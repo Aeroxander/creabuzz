@@ -3,6 +3,16 @@
 Start of the work: `3812ff4fa`. Plan: `MVP-PLAN.md`. The tag `v6.5-full` holds everything the cuts removed. Nothing was pushed
 by this work. Money is play dollars on a test network; nothing here is legal or tax advice.
 
+## Still open for the owner
+
+- The human phone test (`TRY-IT.md` part 4.1); `buzz-review-completed` only after it.
+- The test-network deploy, with `BUZZ_CHAIN_CONFIRMATIONS=2` and the owner's choice of `FEE_BPS` (`DEPLOY-TEST-NETWORK.md`).
+- The Docker image build and a compose start on a bigger machine (P1.10).
+- Counsel on the recovery key after a first Back (D6).
+- The public branch `v4-governance-rework`, which holds a personal file.
+- Overrule or accept D1 to D10 of the plan.
+- Raise goal: none (D5), unless the owner wants one.
+
 ## 1. What was cut
 
 One commit per plan row; the tree built and passed after each. Row ids are the plan's.
@@ -146,8 +156,7 @@ Done:
 
 Declined or left to the owner:
 - **R2-5 Grant Team Shares is dead** (no screen writes the wallet link a grant needs, since `LinkWallet` and the Back checkbox went).
-  True. Either cut the grant section (about 600 lines and its specs) or let the founder paste an address; both change what a team
-  can be paid in, so it is the owner's. Not done.
+  True; the section was cut afterwards in `0eb645165` with its specs and loop claims. The contract-side Vester and the server's reads stay.
 - **R1-I2 no recovery-key prompt after a Back** (D6): left as decided; counsel was to see it before real money.
 - R2-12 "Ask to join" weight, R2-13 the Unlock press before Start, R2-15 You page words, R1-4 to R1-6 (wallet-prompt counts on
   sheets, the parked-Shares sentence, an unreachable sentence): optional, and each adds or moves words against the steer.
@@ -180,7 +189,7 @@ D1 to D10 as the plan recommends. And, in this step:
 7. The shut-door line gets the Money-tab sentence instead of a connect prompt for every visitor.
 8. "Go back" is the accessible name of the header's back press; the visible word stays.
 9. Operator guide steps 6 and 9 stay as one-line "skip" so later step numbers and links hold.
-10. Grant Team Shares left as it is until the owner chooses (R2-5).
+10. Grant Team Shares: cut (R2-5, `0eb645165`); a team is paid by the allowance and tasks.
 11. The phone spec presses Unlock before Start, as a person must after a reload.
 
 ## 8. What stays open
@@ -190,7 +199,7 @@ D1 to D10 as the plan recommends. And, in this step:
   was run by a reviewer with the build step stubbed (exit 0, with and without the chain settings).
 - **P1.11** The human test, and `buzz-review-completed` only after it (AGENTS.md).
 - **C13** Server and CLI cleanup (relay task, room, wallet-binding, manager, push handlers; `docs/web-push-deployment.md`).
-- Owner decisions: Grant Team Shares (R2-5); the recovery key after a first Back (R1-I2); whether the Lately feed (64 words) stays;
+- Owner decisions: the recovery key after a first Back (R1-I2); whether the Lately feed (64 words) stays;
   the You page and whole project page over their maximums; the Unlock press before Start.
 
 ## 9. The checks the owner runs

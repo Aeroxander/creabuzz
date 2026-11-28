@@ -6,7 +6,8 @@
 #                         with its minimum-cash guard, the weekly check-in with a record hash, the door, the allowance (a draw,
 #                         a raise that must wait), a Team grant claimed after the cliff (the chain's clock is moved), a
 #                         member's own exit, outside money, and each refusal read in the app's own words;
-#   pot-screens.test.ts   what the money screens read and send: the Back sheet, the Take out sheet, the allowance;
+#   pot-screens.test.ts   what the money screens read and send: the Back sheet, the Take out sheet, the allowance state,
+#                         a project's parts from the Launcher;
 #   pot-allowance.test.ts an announced raise: the date the app reads is the date the Treasury's own RateProposed log announces
 #                         (announced at + one time unit), applying before it is refused and after it works;
 #   pot-team.test.ts      launching through the launch sheet's own reader, terms and call (the defaults, other numbers, the ceiling, a platform

@@ -48,7 +48,8 @@ forge script script/DeployPot.s.sol --rpc-url sepolia --broadcast --account <you
 - The key stays in your keystore or hardware wallet. Never paste it into a file or a command line, and never into this repository.
 - On Sepolia the defaults are right for a trial: a new play dollar (6 decimals, a faucet of 1,000 once per account), a time unit
   of 7 days, a 2% platform fee. The sender is the platform's fee receiver and the settings admin; set `PLATFORM` and `ADMIN`
-  to other addresses if you want that. Keep the 7 days for a public trial, so what people see is what a real project would do
+  to other addresses if you want that. `FEE_BPS=0` (no platform fee) for the first journey is your choice, not a default: run one
+  zero-fee journey from Launch to Take out before you keep it. Keep the 7 days for a public trial, so what people see is what a real project would do
   (`UNIT`, any multiple of 168 seconds, is allowed on a test network for a private try-out).
 - It writes `contracts/pot/deployments/pot-11155111.json` (the chain id, the Launcher, the play dollar and the settings; git-ignored)
   and `contracts/pot/broadcast/DeployPot.s.sol/11155111/run-latest.json` (git-ignored). Keep both.
@@ -123,7 +124,7 @@ In `.env`, uncomment and fill in. These are read by the running server and are *
 | `BUZZ_CHAIN_ID` | `11155111`. |
 | `BUZZ_CHAIN_LAUNCHER` | The `launcher` in `deployments/pot-11155111.json`. |
 | `BUZZ_CHAIN_START_BLOCK` | The deploy block from step 2. Left out, the server starts at block 0 and reads the whole chain first. |
-| `BUZZ_CHAIN_CONFIRMATIONS` | Optional, default 12: how many blocks old a log must be before the numbers count it. |
+| `BUZZ_CHAIN_CONFIRMATIONS` | `2` on the test network. The default is 12, which leaves a new project's page without its Back box for about 2.5 minutes after Launch; 2 makes that under a minute, and play dollars risk nothing if a block is replaced. A server on a real network keeps 12. You set it in `.env`; it is not built into the page. |
 | `RELAY_URL` | Already set in step 3 (`wss://<host>`). The numbers are signed into the community of that host; `BUZZ_CHAIN_COMMUNITY_HOST` names another if you need one. |
 
 The server refuses to start on a half-set group (a chain setting without the node, a launcher that is not an address).

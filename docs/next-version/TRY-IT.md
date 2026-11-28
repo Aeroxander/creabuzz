@@ -84,8 +84,9 @@ Each account can use the faucet once, so a second Back by the same account uses 
 
 1. Open the printed app address on the phone, in its ordinary browser first. **Working:** the project's name, "Lantern", then "The
    project's money", "This can go up or down. It is not a return.", "This is a test network. The dollars are play money, not real
-   money." and "You can take your money out any time. Nothing here promises a profit." A browser with no wallet shows, under "Back this
-   project", "Open this page in a browser with a wallet to back this project." (**Home**, the first tab, lists Lantern too.)
+   money." and "You can take your money out any time. Nothing here promises a profit." A phone that can make a passkey shows the Back
+   box ("How many dollars?" and the Back press); a browser with no wallet and no passkey shows, under "Back this project", "Open this
+   page in a browser with a wallet to back this project." (**Home**, the first tab, lists Lantern too.)
 2. Open the same address in the wallet's own browser. **Working:** "Connect your wallet to back this project." and a press
    "Connect your wallet". Press it and the wallet asks for the account (import account 3 on the phone for Abe). If the wallet is on
    another network the Money tab says "Your wallet is on another network. Switch it to this project's test network to see your
