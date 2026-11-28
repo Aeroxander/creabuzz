@@ -7,9 +7,10 @@ import { wrap } from "../../../tests/helpers/money-harness";
 import { SignUpPage } from "./SignUpPage";
 
 const arrived: unknown[] = [];
+const passkey = vi.hoisted(() => ({ available: false }));
 
 vi.mock("@creaton/core/account/platform-passkey", () => ({
-  platformPasskeyAvailable: async () => false,
+  platformPasskeyAvailable: async () => passkey.available,
 }));
 vi.mock(
   "../../lib/relay",
@@ -54,6 +55,7 @@ vi.mock("@tanstack/react-router", async (actual) => ({
 afterEach(() => {
   cleanup();
   arrived.length = 0;
+  passkey.available = false;
 });
 
 const pressOf = async () =>
@@ -72,6 +74,19 @@ describe("the sign-up legal boxes", () => {
     fireEvent.click(agree);
     expect(press.disabled).toBe(true);
     fireEvent.click(age);
+    expect(press.disabled).toBe(false);
+  });
+
+  it("hold the passkey press, the one a phone sees first, until both boxes are ticked", async () => {
+    passkey.available = true;
+    wrap(<SignUpPage />);
+    const press = (await screen.findByTestId(
+      "onboarding-passkey",
+    )) as HTMLButtonElement;
+    expect(press.disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("onboarding-policy-age"));
+    expect(press.disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("onboarding-policy-agree"));
     expect(press.disabled).toBe(false);
   });
 
