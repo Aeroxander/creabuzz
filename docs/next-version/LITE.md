@@ -110,3 +110,5 @@ Still cut: the desktop app, the mobile app, push delivery, huddle audio, the tun
 
 The image keeps two targets. `runtime-creaton` (and `runtime`, the last stage, so a plain `docker build .`) serves the Creaton
 app from `app/`. `runtime-web` serves `web/` with the admin dashboard from `admin-web/`.
+
+See `docs/next-version/LITE-PLUS.md` for the branch as a whole: what it is, what is still cut, which image serves which client, and what was and was not run.

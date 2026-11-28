@@ -1,0 +1,69 @@
+# Creaton Lite-plus
+
+Status: the `lite-plus` branch, cut from `lite` on 29 November 2026. The full line before any cut is the tag `v6.5-full`.
+Money is play dollars on a test network. Nothing here is legal or tax advice.
+
+## What this branch is
+
+`lite` plus the parts of `v6.5-full` that a DAO launchpad with social features needs, where anyone can start their own
+community. Put back:
+
+- The old web app (`web/`) and the moderation dashboard (`admin-web/`), with `packages/creaton-core` in full.
+- The earlier contract lines (`contracts/src`, `contracts/next`, their tests, scripts and deployments, and the library
+  submodules they use) and the scripts for the raise flows, simulations and Sepolia deploys.
+- The server side for them: the HTTP admin API, operator provisioning, self-serve communities, the communities list, the
+  `/buzz/v1` read-state API (unread markers), wallet sign-in routes, GIF search and the NIP-IA identity archive.
+- Their wiring: Justfile recipes, CI jobs, lefthook lanes, workspace entries and the keeper's service units in `deploy/ovh`.
+
+`app/` and `contracts/pot` are exactly as on `lite` and still work.
+
+## What is still cut
+
+- The desktop app, the mobile app, push delivery, huddle audio, the tunnel, the inter-relay mesh and the SDK broker.
+- The 19 agent and tooling crates (`buzz-acp`, `buzz-agent`, the backends and the rest) and the `buzz-cli` commands for the
+  launchpad, team, projects and org chain. The shell journeys `cli-milestone-e2e.sh` and `cli-no-raise-e2e.sh` need those
+  commands, so they stayed cut too.
+- The desktop-only scripts, the virtua patch (only the desktop used it), `normative-corpus.json`, `model-capabilities.json`
+  and `e2e-git-perms.sh`.
+- Server parts that need cut crates: the mesh demo echo and the push and huddle-audio settings.
+- Docs for all of the above. Many older docs still name `desktop/` and `mobile/` as history.
+
+## Which client the image serves
+
+The default does not change. A plain `docker build .` and the `runtime-creaton` target serve the Creaton app from `app/`,
+with the admin dashboard off. To build the old client, use `--target runtime-web`: it serves `web/` and `admin-web/` (the
+dashboard stays off until `BUZZ_ADMIN_HOST` is set). The `runtime-debug` target still carries `app/`. Compose
+(`deploy/compose/compose.creaton.yml`) builds `runtime-creaton`; it also passes the old web app's `VITE_*` settings, which
+that target ignores (Docker may warn about unused build arguments).
+
+## Checked on this branch
+
+Everything that needs no database and no browser passes, apart from the one flaky test below: `cargo fmt`, `cargo check` and `clippy -D warnings` over the
+workspace; Rust library and binary tests (4,033 pass, 1,246 ignored because they need Postgres, 1 flaky, see below); `app`
+(2,113), `web` (3,500, 2 skipped) and `creaton-core` (1,281, 2 skipped) tests; type checks and Biome for `app`, `web`, `admin-web` and `creaton-core`; knip; the root
+script tests. The web and admin bundles also build from only the files the Dockerfile copies.
+
+## Next steps
+
+1. Decide what the old web app keeps. The likely shape: oversight for backers and members, and the launchpad flows. The
+   rest moves into `app/` or goes.
+2. Run the journeys that were not run (list below), then test join and leave with a passkey on a real phone.
+3. The one deployed server, creaton.io, still runs `lite`. Nothing here is deployed.
+4. Before a second cut, apply the rule on `lite`: features come out only after the journeys pass.
+
+## What was not run
+
+- Database-backed tests (1,246 Rust tests need Postgres and Redis), and `just test`.
+- Docker builds of either image. The stages and their copy paths were read and the web build was repeated outside Docker.
+- Browser suites (web smoke, `app` Playwright), the shell journeys, and the contract tests (`forge build` and `forge test`
+  for the earlier lines and the fork checks). The Sepolia scripts were not run.
+- `scripts/ci-selection.test.mjs`: it needs the pinned paths-filter action bundle (`PATHS_FILTER_ACTION`).
+
+## Things to know
+
+- One `buzz-cli` test, `an_escaping_symlink_refuses_the_snapshot`, fails now and then when the suite runs in parallel: it
+  looks for any `buzz-check-artifact` folder in the shared temp directory while sibling tests make them. It passes alone,
+  and `buzz-cli` has no change from `lite`.
+- The web file-size ratchet (`just file-size-check`) compares against `origin/main`. This repository's `origin/main` is old, so
+  it reports two `web/` files as new and over the limit. Set `CHECK_FILE_SIZES_BASE=v6.5-full` to compare like for like.
+- `docs/next-version/LITE.md` lists the unread markers as a gap; on this branch the `/buzz/v1` API is back.
