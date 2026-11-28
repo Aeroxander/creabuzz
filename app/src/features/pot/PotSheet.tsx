@@ -157,6 +157,10 @@ export function PotSheet(props: PotSheetProps) {
       testId={props.testId}
       title={props.title}
     >
+      {/* Legal text is read before anything else on the sheet: it sits in the first screen, above the press. */}
+      <p className="text-sm text-muted" data-testid="sheet-banner">
+        {TAKE_OUT_BANNER}
+      </p>
       {/* The numbers and the choice cannot be edited from the press until it ends: what is shown is what is signed. */}
       <fieldset
         className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0"
@@ -173,9 +177,6 @@ export function PotSheet(props: PotSheetProps) {
           {PLAY_MONEY_WORDS}
         </p>
       ) : null}
-      <p className="text-sm text-muted" data-testid="sheet-banner">
-        {TAKE_OUT_BANNER}
-      </p>
       <OwnershipLine />
       {earlierWaiting ? (
         <p className="text-sm" data-testid="sheet-earlier-waiting">

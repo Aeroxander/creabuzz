@@ -3,6 +3,7 @@ import { decodeCall } from "../../../packages/creaton-core/src/pot/abi-codec.ts"
 import { PLAY_DOLLAR_ABI } from "../../../packages/creaton-core/src/pot/abis.generated.ts";
 import * as reads from "../../../packages/creaton-core/src/pot/pot-reads.ts";
 import { call } from "../anvil/rpc";
+import { BANNER_LITERAL } from "../helpers/legal-words";
 import { PLAN_V2_BUDGETS, PressCounter } from "../helpers/press-counter";
 import {
   backFor,
@@ -53,6 +54,21 @@ test(`Back with the wallet: ${PLAN_V2_BUDGETS.back.presses} presses, ${PLAN_V2_B
   const press = await page.getByTestId("sheet-confirm").boundingBox();
   expect(press).not.toBeNull();
   expect((press?.y ?? 0) + (press?.height ?? 0)).toBeLessThanOrEqual(640);
+  // The fixed sentence is read before the press: all of it is on the first screen, above the press, with no scrolling.
+  const banner = page.getByTestId("sheet-banner");
+  await expect(banner).toHaveText(BANNER_LITERAL);
+  const words = await banner.boundingBox();
+  expect(words).not.toBeNull();
+  expect(words?.y ?? -1).toBeGreaterThanOrEqual(0);
+  expect((words?.y ?? 640) + (words?.height ?? 640)).toBeLessThanOrEqual(
+    press?.y ?? 0,
+  );
+  // It comes before the numbers, not after them.
+  const numbers = await page.getByTestId("back-pay").boundingBox();
+  expect((words?.y ?? 640) + (words?.height ?? 640)).toBeLessThanOrEqual(
+    numbers?.y ?? 0,
+  );
+  expect(await sheet.evaluate((el) => el.scrollTop)).toBe(0);
   await path.press(page.getByTestId("sheet-confirm"), "Back with 25 dollars");
   await expect(sheet).toBeHidden({ timeout: 30_000 });
   await expect(page.getByTestId("holding-shares")).toContainText("2,450", {
