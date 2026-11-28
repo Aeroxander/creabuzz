@@ -635,6 +635,7 @@ dependencies = [
  "buzz-core",
  "buzz-datastore-tracing",
  "chrono",
+ "futures-util",
  "hex",
  "metrics",
  "metrics-util",
@@ -692,6 +693,7 @@ name = "buzz-evm-auth"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "chrono",
  "hex",
  "k256",
  "reqwest 0.13.4",

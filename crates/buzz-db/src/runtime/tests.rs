@@ -3809,6 +3809,9 @@ async fn e_tag_any_runs_with_real_binds_on_p_join_and_count() {
     fx.drop().await;
 }
 
+#[path = "tests/thread_window_postgres_tests.rs"]
+mod thread_window_postgres_tests;
+
 #[path = "tests/chain_team_migration_postgres_tests.rs"]
 mod chain_team_migration_postgres_tests;
 

@@ -24,8 +24,9 @@
 mod runtime;
 mod store;
 
-/// Database error types.
 pub mod error;
+/// Database error types.
+pub mod evm_identities;
 
 #[cfg(test)]
 mod test_support;
@@ -64,10 +65,11 @@ pub(crate) use runtime::{
     observability, route_proof, ReadSessionInner, RouteDecision, RoutePredicate,
 };
 pub use store::{
-    admin_moderation, allowlist, api_token, artifact, board_moderation, budget, channel,
-    channel_members, community, deletion, dm, event, feed, git_repo, home_moderation, moderation,
-    org_graph, partition, product_feedback, reaction, relay_admin_actions, relay_invite,
-    relay_members, relay_operators, reminder, replaceable, storage_accounting, thread, usage, user,
+    admin_moderation, allowlist, api_token, archived_identities, artifact, board_moderation,
+    budget, channel, channel_members, community, deletion, dm, event, feed, git_repo,
+    home_moderation, moderation, operator_listener, org_graph, partition, personal_read,
+    product_feedback, reaction, read_state, relay_admin_actions, relay_invite, relay_members,
+    relay_operators, reminder, replaceable, storage_accounting, thread, thread_window, usage, user,
     workflow,
 };
 
