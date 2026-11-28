@@ -1890,12 +1890,12 @@ const testsOf = (extra) => (Array.isArray(extra) ? extra : extra && extra !== "f
 
 // --list prints every entry as JSON, for the script's own test to check which guards have an entry.
 if (flags.includes("--list")) {
-  console.log(
-    JSON.stringify(
-      chosen.map(([i, name, file, guard, broken, extra]) => ({ i, name, file, guard, broken, tests: testsOf(extra) })),
-    ),
+  // The list is larger than a pipe buffer: exit only once it is written, or a reader sees it cut off.
+  const list = JSON.stringify(
+    chosen.map(([i, name, file, guard, broken, extra]) => ({ i, name, file, guard, broken, tests: testsOf(extra) })),
   );
-  process.exit(0);
+  process.stdout.write(`${list}\n`, () => process.exit(0));
+  await new Promise(() => {});
 }
 
 // --check runs no forge: it proves each guard is still in its file exactly once, differs from its broken text, and that
