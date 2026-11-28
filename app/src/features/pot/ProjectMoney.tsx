@@ -1,18 +1,16 @@
 /**
  * The Money tab of a project: what the project holds and means for a person, what you hold and its Take out (the Back box is
  * in the top of the page, drawn once there),
- * and, for the people who run it, the allowance, Team Shares and the calls waiting for a second signer. Every money screen
+ * and, for the people who run it, the allowance and the calls waiting for a second signer. Every money screen
  * of the test network says it is play money. Figures here are the server's record with its age; each sheet reads the chain.
  */
 import { readFailureWords } from "@creaton/core/client/readable-error.ts";
 import { mustSayPlayMoney } from "@creaton/core/pot/network.ts";
 import { Banknote } from "lucide-react";
-import { nameOf, type ProfileMetadata } from "../../lib/profiles";
-import { investingOn } from "../../lib/server";
+import type { ProfileMetadata } from "../../lib/profiles";
 import type { Project } from "../project/project-record";
 import { NotesCard } from "../tasks/chain/holder/NotesSection";
 import { PlannedSection } from "../tasks/chain/holder/PlannedSection";
-import { useTeamWallets } from "../team/use-wallets";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { EmptyState } from "../../ui/empty-state";
@@ -24,11 +22,9 @@ import {
 import { OwnershipLine } from "../money/OwnershipLine";
 import { AllowanceSection } from "./AllowanceSection";
 import { ChainOnlyShares } from "./ChainOnlyShares";
-import type { GrantMember } from "./GrantSheet";
 import { MoneyFacts, StaleMoney } from "./MoneyFacts";
 import { PLAY_MONEY_WORDS } from "../money/copy";
 import { targetOf } from "./target";
-import { TeamSharesSection } from "./TeamSharesSection";
 import { usePotWallet } from "./use-pot";
 import { YourShares } from "./YourShares";
 
@@ -48,7 +44,6 @@ export function ProjectMoney({
   error,
   onRetry,
   now,
-  team,
   profiles,
   project,
 }: {
@@ -61,21 +56,8 @@ export function ProjectMoney({
   error: unknown;
   onRetry: () => void;
   now: number;
-  /** The people on the team (the founder first): a Team Share grant can go to them. */
-  team: readonly string[];
   profiles: Record<string, ProfileMetadata> | undefined;
 }) {
-  const investing = investingOn();
-  const wallets = useTeamWallets(investing ? [...team] : []).data;
-  // The team a grant can go to, each with the wallet they proved is theirs (none: they cannot be granted to yet).
-  const members: GrantMember[] = team.map((pubkey) => {
-    const wallet = wallets?.[pubkey];
-    return {
-      pubkey,
-      name: nameOf(profiles, pubkey),
-      address: wallet?.state === "linked" ? wallet.address : null,
-    };
-  });
   const wallet = usePotWallet(
     numbers && !numbers.removed ? numbers.chainId : undefined,
   );
@@ -153,11 +135,6 @@ export function ProjectMoney({
         />
       ) : null}
       <AllowanceSection address={wallet.address} now={now} numbers={numbers} />
-      <TeamSharesSection
-        address={wallet.address}
-        members={members}
-        numbers={numbers}
-      />
       <OwnershipLine className="text-sm text-muted" />
     </div>
   );

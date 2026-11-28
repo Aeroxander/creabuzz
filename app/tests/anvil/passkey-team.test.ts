@@ -1,8 +1,8 @@
 // biome-ignore-all lint/style/noNonNullAssertion: each read is asserted non-null on the line before it is used
 /**
  * The founder's and the team's presses from a passkey account, on the real pot contracts: launch, check in, draw from the
- * allowance box, grant Team Shares. The passkey account is the founder and the runner; the people on the other side (backers, a
- * worker, a teammate) are plain accounts. Every press goes through the app's own call builders and gates, the sender the
+ * allowance box. The passkey account is the founder and the runner; the people on the other side (backers, a
+ * worker) are plain accounts. Every press goes through the app's own call builders and gates, the sender the
  * app builds (one operation, one passkey prompt, the fee paid by a paymaster) and the app's words for a refusal. Run by
  * `scripts/phone-loop.sh`; skipped without `M7_ANVIL_RPC`.
  */
@@ -33,7 +33,6 @@ import { accounts, call, passTime, RPC } from "./rpc";
 
 const run = RPC ? describe : describe.skip;
 const DOLLAR = 1_000_000n;
-const SHARE = 10n ** 18n;
 const CHAIN = 31337;
 const read = (to: string, data: string) => call(to, data);
 
@@ -55,8 +54,8 @@ async function stoppedWith(
 run(
   "founder and team presses from a passkey account, on the real contracts",
   () => {
-    it("launches, checks in, draws and grants Team Shares: one operation and one prompt each", async () => {
-      const [admin, backer, worker, member] = await accounts();
+    it("launches, checks in and draws: one operation and one prompt each", async () => {
+      const [admin, backer, worker] = await accounts();
       const chain = await deployPot(admin);
       const world = await phoneWorld(admin);
       try {
@@ -82,7 +81,7 @@ run(
           return result;
         };
 
-        for (const who of [backer, worker, member])
+        for (const who of [backer, worker])
           await walletOf(who).sendCalls([pot.faucetCall(chain.dollar)], CHAIN);
 
         // ---- Launch: the launch sheet's own reader, terms and call; the account is the founder --------------------------
@@ -190,41 +189,6 @@ run(
         ).toMatch(/another person's account/);
         pass(
           "a passkey runner draws from the allowance box to a worker, and a draw to the project's own contract is refused in the app's words",
-        );
-
-        // ---- Grant Team Shares to a teammate -------------------------------------------------------------------------
-        const grant = runnerSend(
-          asFounder,
-          founder,
-          pot.grantTeamCall({ treasury, member, amount: 1_000n * SHARE }),
-        );
-        await press(grant!.calls);
-        // The teammate holds a live grant of exactly what was granted, with its clock started.
-        const grants = await Promise.all(
-          [0n, 1n, 2n].map((id) =>
-            state.readGrant(read, parts.vester, id).catch(() => null),
-          ),
-        );
-        expect(
-          grants.some(
-            (g) =>
-              g?.member === member &&
-              g.total === 1_000n * SHARE &&
-              g.state === 0,
-          ),
-        ).toBe(true);
-        // A grant of less than a Share is refused in words and nothing is granted.
-        expect(
-          await stoppedWith(
-            sender.sendCalls(
-              [pot.grantTeamCall({ treasury, member, amount: SHARE / 2n })],
-              CHAIN,
-            ),
-            "grant",
-          ),
-        ).toMatch(/\S/);
-        pass(
-          "a passkey runner grants Team Shares to a teammate in one operation and one prompt",
         );
       } finally {
         await world.close();

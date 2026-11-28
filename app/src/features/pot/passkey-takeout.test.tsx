@@ -110,7 +110,6 @@ describe("the passkey account takes out through the Launcher alone", () => {
         onRetry={() => undefined}
         profiles={undefined}
         projectName="Lantern"
-        team={[]}
       />,
     );
   };

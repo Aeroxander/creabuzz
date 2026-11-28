@@ -61,7 +61,6 @@ function show(numbers: ProjectNumbers) {
       onRetry={() => undefined}
       profiles={undefined}
       projectName="Lantern"
-      team={[]}
     />,
   );
 }

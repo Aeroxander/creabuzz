@@ -96,7 +96,6 @@ describe("extreme records", () => {
           onRetry={() => undefined}
           profiles={undefined}
           projectName="Lantern"
-          team={[]}
         />,
       );
       const text = document.body.textContent ?? "";

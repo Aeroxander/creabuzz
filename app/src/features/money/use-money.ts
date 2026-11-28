@@ -203,11 +203,6 @@ export function useWallet(): MoneyWallet {
   return useSender();
 }
 
-/** The words for the sender in use (`senderWords` of `useWallet()`): "your wallet" or "your account", and so on. */
-export function useSenderWords(): ReturnType<typeof senderWords> {
-  return senderWords(useWallet());
-}
-
 /** The wallet account this site may already see (no prompt), or null. Off with investing off. */
 export function useWalletAddress() {
   const wallet = useWallet();

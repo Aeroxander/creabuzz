@@ -1,4 +1,4 @@
-// The runner's presses from a passkey account, through the real sheets: draw from the box and grant Team Shares each send
+// The runner's presses from a passkey account, through the real sheets: draw from the box sends
 // exactly the one call the sheet showed, as one operation (one passkey prompt, no wallet), and what the sheet says before,
 // during and after names the passkey and the account, never a wallet. The same sheets with a wallet say what they always did.
 import { applyServerSettings } from "@creaton/core/client/server-settings.ts";
@@ -15,13 +15,11 @@ import {
   FOUNDER_EVM,
   nameTheNetwork,
   numbersFor,
-  S,
 } from "../../../tests/helpers/pot-harness";
 import { createPasskeySender } from "../money/passkey-sender";
 import { forgetSendTargets, rememberSendTargets } from "../money/send-targets";
 import { injectedWallet } from "../money/wallet";
 import { AllowanceSection } from "./AllowanceSection";
-import { TeamSharesSection } from "./TeamSharesSection";
 
 const holder = vi.hoisted(() => ({ current: null as unknown }));
 vi.mock("../money/sender", async (actual) => ({
@@ -133,34 +131,6 @@ describe("the runner's sheets, from a passkey account", () => {
     expect(
       await screen.findByText(/Sent\.|dollars? (is|are) on the way|Drawn/i),
     ).toBeTruthy();
-    expect(document.body.textContent).not.toMatch(/your wallet/i);
-  });
-
-  it("grants Team Shares: one operation with the one call shown", async () => {
-    installPotChain({ account: FOUNDER_EVM, answers: answers as never });
-    passkeyFor({ account: FOUNDER_EVM });
-    wrap(
-      <TeamSharesSection
-        address={FOUNDER_EVM}
-        members={[
-          { pubkey: "a".repeat(64), name: "Anna", address: BACKER_EVM },
-        ]}
-        numbers={numbers}
-      />,
-    );
-    fireEvent.click(await screen.findByTestId("grant-open"));
-    await screen.findByTestId("grant-pool");
-    fireEvent.change(screen.getByLabelText("Grant to"), {
-      target: { value: "a".repeat(64) },
-    });
-    fireEvent.change(screen.getByLabelText("How many Team Shares?"), {
-      target: { value: "1,500" },
-    });
-    fireEvent.click(screen.getByTestId("sheet-confirm"));
-    await waitFor(() => expect(operations.length).toBe(1));
-    const decoded = decodeCall(TREASURY_ABI, operations[0]?.[0]?.data ?? "0x");
-    expect(decoded?.name).toBe("grantTeam");
-    expect(decoded?.args).toEqual([BACKER_EVM, 1_500n * S]);
     expect(document.body.textContent).not.toMatch(/your wallet/i);
   });
 

@@ -73,7 +73,6 @@ function show(
       error={options.error}
       loading={options.loading ?? false}
       profiles={undefined}
-      team={[]}
       now={options.now ?? numbers.builtAt + 100}
       numbers={n}
       onRetry={() => undefined}

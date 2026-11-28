@@ -51,7 +51,6 @@ function show(answers: Record<string, unknown>) {
       onRetry={() => undefined}
       profiles={undefined}
       projectName="Lantern"
-      team={[]}
     />,
   );
   return chain;

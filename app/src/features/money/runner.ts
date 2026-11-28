@@ -60,7 +60,7 @@ export function mayCheckIn(
 }
 
 /**
- * A runner-only call (draw, set the rate, the door, grant Team Shares, ...) as this account must send it: straight to the
+ * A runner-only call (draw, set the rate, the door, ...) as this account must send it: straight to the
  * Treasury when it is the runner (`through: "alone"`), as a proposal through the Pair when it is one of the two signers
  * (`through: "pair"`: the other signer confirms the same call), or null when it may not ask at all.
  */

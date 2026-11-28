@@ -153,8 +153,6 @@ The other profiles find Beacon on **Home** (or paste the address from Fay's addr
    "Draw to which account?" and "How many dollars?". Put your own address (account 2) and
    0.05, press "Draw" and sign once: "Drawn from the allowance box.", and "Play dollars you hold" shows 0.05 more. If you type more than
    the box holds, the sheet says "The box holds about ... dollars now. Draw that or less." and the press stays off.
-5. Grant Team Shares (section "Team Shares", press "Grant Team Shares") lists only people on the team and needs a teammate; it is not
-   walked here.
 
 ### 4.4 The project goes quiet
 

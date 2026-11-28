@@ -113,7 +113,6 @@ function ProjectView({
       : null;
   const now = Math.floor(Date.now() / 1000);
   const walletAddress = useWalletAddress().data ?? null;
-  const team = [project.author, ...accepted.map((m) => m.pubkey)];
   return (
     <main
       className="screen mx-auto flex max-w-lg flex-col gap-4"
@@ -205,7 +204,6 @@ function ProjectView({
                           profiles={profiles}
                           project={project}
                           projectName={project.name}
-                          team={team}
                         />
                       </Suspense>
                     </ChunkBoundary>

@@ -1,7 +1,7 @@
 // biome-ignore-all lint/style/noNonNullAssertion: each plan is asserted non-null on the line before it is used
 /**
  * What the money screens read and send, against the real contracts on a local chain: the Back sheet's reader and its
- * plan, the Take out sheet's reader, the allowance state, a grant and what a member keeps on their own exit, a project's
+ * plan, the Take out sheet's reader, the allowance state, a project's
  * parts from the Launcher. Run by `scripts/pot-app-loop.sh`; skipped without `M7_ANVIL_RPC`.
  */
 import { describe, expect, it } from "vitest";
@@ -50,12 +50,12 @@ async function view(
 
 run("the money screens against the real contracts", () => {
   it("reads and sends what the sheets show", async () => {
-    const [admin, founder, backer, second] = await accounts();
+    const [admin, founder, backer] = await accounts();
     const chain = await deployPot(admin);
     const wallets = Object.fromEntries(
-      [founder, backer, second].map((a) => [a, walletOf(a)]),
+      [founder, backer].map((a) => [a, walletOf(a)]),
     );
-    for (const who of [founder, backer, second])
+    for (const who of [founder, backer])
       await wallets[who].sendCalls([pot.faucetCall(chain.dollar)], CHAIN);
     // The faucet's use and amount, as the faucet sheet reads them.
     expect(await state.faucetUsedBy(read, chain.dollar, backer)).toBe(true);
@@ -155,27 +155,5 @@ run("the money screens against the real contracts", () => {
     expect(
       (await reads.balanceOf(read, chain.dollar, backer)) - before,
     ).toBeGreaterThanOrEqual(out.minCash);
-
-    // A grant, and what the member keeps on their own exit (everything built up so far, no cliff).
-    await wallets[founder].sendCalls(
-      [
-        pot.grantTeamCall({
-          treasury: parts.treasury,
-          member: second,
-          amount: 1000n * SHARE,
-        }),
-      ],
-      CHAIN,
-    );
-    const ids = await reads.grantIdsOf(read, parts.vester, second);
-    expect(ids).toHaveLength(1);
-    const grant = await state.readGrant(read, parts.vester, ids[0]!);
-    expect(grant.member).toBe(second);
-    expect(grant.total).toBe(1000n * SHARE);
-    expect(grant.state).toBe(0);
-    expect(grant.protectedGrant).toBe(false);
-    expect(
-      await state.accruedOf(read, parts.vester, ids[0]!),
-    ).toBeLessThanOrEqual(grant.total);
   });
 });

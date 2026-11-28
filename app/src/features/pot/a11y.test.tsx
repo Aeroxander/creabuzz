@@ -60,7 +60,6 @@ function show(account: string) {
       onRetry={() => undefined}
       profiles={undefined}
       projectName="Lantern"
-      team={[]}
     />,
   );
 }
@@ -98,7 +97,7 @@ describe("no serious accessibility violation on the money screens", () => {
     expect(await seriousViolations()).toEqual([]);
   });
 
-  it("the runner's allowance, Team Shares and every sheet", async () => {
+  it("the runner's allowance and every sheet", async () => {
     show(FOUNDER_EVM);
     await screen.findByTestId("allowance-box");
     expect(await seriousViolations()).toEqual([]);
@@ -106,7 +105,6 @@ describe("no serious accessibility violation on the money screens", () => {
       ["allowance-draw", "draw-box", /Draw from the allowance box/],
       ["allowance-rate-open", "rate-now", /Change the daily allowance/],
       ["allowance-apply", "apply-ready", /Apply the announced allowance/],
-      ["grant-open", "grant-pool", /Grant Team Shares/],
     ] as const) {
       fireEvent.click(await screen.findByTestId(open));
       await screen.findByTestId(ready);
