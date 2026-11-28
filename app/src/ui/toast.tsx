@@ -3,6 +3,7 @@ import {
   type ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -19,14 +20,15 @@ interface ToastItem {
 type Show = (text: string, tone?: Tone) => void;
 const ToastContext = createContext<Show>(() => {});
 
-/** How long a note stays: long enough to read a sentence twice. */
+/** How long a note stays that is not a done note: long enough to read a sentence twice. */
 const TOAST_MS = 4_500;
 /** At most this many at once; an older one makes way. */
 const MAX_TOASTS = 3;
 
 /**
  * Short notes at the top of the screen ("Posted", "Could not send"). Announced politely to a screen reader; a
- * problem is announced at once. Each goes by itself, or with a tap.
+ * problem is announced at once. A note goes by itself, or with a tap, except a done note: it says what a press did, so it
+ * stays until the person presses, types or goes back (or taps it).
  */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
@@ -39,10 +41,21 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     (text, tone = "info") => {
       const id = next.current++;
       setItems((all) => [...all, { id, text, tone }].slice(-MAX_TOASTS));
-      window.setTimeout(() => remove(id), TOAST_MS);
+      if (tone !== "done") window.setTimeout(() => remove(id), TOAST_MS);
     },
     [remove],
   );
+  const holdingDone = items.some((item) => item.tone === "done");
+  useEffect(() => {
+    if (!holdingDone) return;
+    const clear = () =>
+      setItems((all) => all.filter((item) => item.tone !== "done"));
+    const events = ["pointerdown", "keydown", "popstate", "hashchange"];
+    for (const name of events) window.addEventListener(name, clear);
+    return () => {
+      for (const name of events) window.removeEventListener(name, clear);
+    };
+  }, [holdingDone]);
   const value = useMemo(() => show, [show]);
   return (
     <ToastContext.Provider value={value}>

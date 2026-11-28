@@ -125,16 +125,20 @@ describe("Sheet", () => {
 });
 
 describe("Toast", () => {
-  it("announces a note and lets it go by itself", () => {
-    vi.useFakeTimers();
-    function Harness() {
-      const toast = useToast();
-      return (
+  function Harness() {
+    const toast = useToast();
+    return (
+      <>
         <button onClick={() => toast("Posted", "done")} type="button">
           go
         </button>
-      );
-    }
+        <button onClick={() => toast("Heads up")} type="button">
+          info
+        </button>
+      </>
+    );
+  }
+  const shown = () => {
     render(
       <ToastProvider>
         <Harness />
@@ -142,10 +146,44 @@ describe("Toast", () => {
     );
     fireEvent.click(screen.getByText("go"));
     expect(screen.getByRole("status").textContent).toContain("Posted");
+  };
+
+  it("lets a plain note go by itself", () => {
+    vi.useFakeTimers();
+    render(
+      <ToastProvider>
+        <Harness />
+      </ToastProvider>,
+    );
+    fireEvent.click(screen.getByText("info"));
+    expect(screen.getByRole("status").textContent).toContain("Heads up");
     act(() => {
       vi.advanceTimersByTime(5_000);
     });
+    expect(screen.queryByText("Heads up")).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it("keeps a done note until the person does something else", () => {
+    vi.useFakeTimers();
+    shown();
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.queryByText("Posted")).not.toBeNull();
+    fireEvent.pointerDown(document.body);
     expect(screen.queryByText("Posted")).toBeNull();
     vi.useRealTimers();
+  });
+
+  it.each([
+    ["a key", () => fireEvent.keyDown(document.body, { key: "a" })],
+    ["going back", () => fireEvent(window, new PopStateEvent("popstate"))],
+    ["a tap on it", () => fireEvent.click(screen.getByText("Posted"))],
+  ])("takes a done note away on %s", (_name, act1) => {
+    shown();
+    expect(screen.queryByText("Posted")).not.toBeNull();
+    act1();
+    expect(screen.queryByText("Posted")).toBeNull();
   });
 });

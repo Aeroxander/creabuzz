@@ -81,6 +81,11 @@ test(`Take out: ${PLAN_V2_BUDGETS.takeMoneyBack.presses} presses from the page, 
     PLAN_V2_BUDGETS.takeMoneyBack.presses,
   );
   expect(path.fields).toBe(0);
+  // The done sentence stays on screen long after the sheet is gone, until the person does something else.
+  const done = page.getByTestId("toast");
+  await expect(done).toHaveText("Taken out. The money is in your wallet.");
+  await page.waitForTimeout(8_500);
+  await expect(done).toBeVisible();
   // The second backer's Shares did not move, and the page now says this account holds none.
   expect(
     await reads.balanceOf(read, project.shares, w.who.second),

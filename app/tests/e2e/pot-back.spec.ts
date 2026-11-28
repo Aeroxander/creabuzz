@@ -75,6 +75,12 @@ test(`Back with the wallet: ${PLAN_V2_BUDGETS.back.presses} presses, ${PLAN_V2_B
     timeout: 20_000,
   });
 
+  // The done sentence stays on screen long after the sheet is gone, until the person does something else.
+  const done = page.getByTestId("toast");
+  await expect(done).toHaveText("Backed. Your new Shares show on this page.");
+  await page.waitForTimeout(8_500);
+  await expect(done).toBeVisible();
+
   // One wallet prompt: the whole Back is one call on the play dollar.
   expect(wallet.prompts).toBe(1);
   expect(wallet.sent).toHaveLength(1);
