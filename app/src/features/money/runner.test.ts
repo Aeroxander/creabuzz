@@ -9,7 +9,13 @@ import {
 } from "../../../tests/helpers/numbers-v2-fixture";
 import { parsedExample } from "../../../tests/helpers/numbers-v2-parse";
 import type { ProjectNumbers } from "./numbers";
-import { asRunner, checkInFor, mayCheckIn, runnerRole } from "./runner";
+import {
+  asRunner,
+  checkInFor,
+  mayCheckIn,
+  NO_RECORD,
+  runnerRole,
+} from "./runner";
 
 const PAIR = `0x${"9".repeat(40)}`;
 const HASH = `0x${"ab".repeat(32)}`;
@@ -86,5 +92,14 @@ describe("who sends what for a project", () => {
     });
     expect(asRunner(parsedExample(), STRANGER_EVM, inner)).toBeNull();
     expect(asRunner(pairRun(), STRANGER_EVM, inner)).toBeNull();
+  });
+});
+
+describe("the check-in a project with no weekly update sends", () => {
+  it("carries 32 zero bytes, the value the contract and the server read as no record", () => {
+    // Written out by hand, never built from the constant: this value is part of the check-in's format.
+    expect(NO_RECORD).toBe(
+      "0x0000000000000000000000000000000000000000000000000000000000000000",
+    );
   });
 });
