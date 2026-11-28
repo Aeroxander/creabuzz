@@ -77,6 +77,14 @@ pub struct RelayInfo {
     pub version: String,
     /// Protocol and resource limits advertised to clients.
     pub limitation: Option<RelayLimitation>,
+    /// Canonical origin (`scheme://host[:port]`, no path) of the deployment
+    /// admin API, advertised only when the admin surface is configured
+    /// (`config.admin.is_some()`). Lets a client auto-discover the admin
+    /// console instead of requiring manual URL entry. Scheme follows the same
+    /// loopback rule as NIP-98 `u`-tag verification (see
+    /// [`crate::api::admin::admin_api_origin`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub admin_api: Option<String>,
     /// Relay's own signing pubkey (NIP-11 `self` field, NIP-43).
     #[serde(rename = "self", skip_serializing_if = "Option::is_none")]
     pub relay_self: Option<String>,
@@ -186,11 +194,16 @@ impl RelayInfo {
     /// gates on NIP-43 events — i.e. has a stable key AND enforces
     /// membership. NIP-43 events are verified against `self`, so it is a
     /// programmer error to advertise NIP-43 without a `relay_self`.
+    ///
+    /// `admin_api` is the canonical admin API origin, advertised only when the
+    /// admin surface is configured; a per-deployment scalar derived from
+    /// config by the caller (see [`nip11_document`]).
     pub(crate) fn build(
         relay_self: Option<&str>,
         icon: Option<&str>,
         flags: RelayCapabilityFlags,
         max_message_length: usize,
+        admin_api: Option<&str>,
     ) -> Self {
         let RelayCapabilityFlags {
             advertise_nip43,
@@ -252,6 +265,7 @@ impl RelayInfo {
             software: "https://github.com/block/buzz".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
             limitation: Some(relay_limitation(max_message_length, advertise_fi)),
+            admin_api: admin_api.map(str::to_string),
             relay_self: relay_self.map(|s| s.to_string()),
             federated_identity,
         }
@@ -280,6 +294,7 @@ pub async fn relay_info_handler(
 pub(crate) async fn nip11_document(state: &crate::state::AppState, raw_host: &str) -> RelayInfo {
     let (relay_self, advertise_nip43) = nip11_facts(state);
     let icon = workspace_icon_for_host(state, raw_host).await;
+    let admin_api = admin_api_advertisement(state.config.admin.as_ref());
     let advertise_fi = state.config.nip_fi.mode.evaluates();
     let mut info = RelayInfo::build(
         relay_self.as_deref(),
@@ -289,6 +304,7 @@ pub(crate) async fn nip11_document(state: &crate::state::AppState, raw_host: &st
             advertise_fi,
         },
         state.config.max_frame_bytes,
+        admin_api.as_deref(),
     );
     info.investing = state.config.investing;
     info.web_push = state
@@ -364,6 +380,18 @@ pub(crate) fn nip11_facts(state: &crate::state::AppState) -> (Option<String>, bo
     (relay_self, advertise_nip43)
 }
 
+/// Derives the NIP-11 `admin_api` advertisement: the canonical admin API
+/// origin, present iff the admin surface is configured
+/// (`config.admin.is_some()`), absent otherwise — never an empty string.
+///
+/// The origin is derived purely from the configured admin host by
+/// [`crate::api::admin::admin_api_origin`] (loopback → `http`, else `https`),
+/// so it is a per-deployment scalar with no unscoped DB/tenant input, keeping
+/// [`RelayInfo::build`] within its static-input contract.
+fn admin_api_advertisement(admin: Option<&crate::config::AdminConfig>) -> Option<String> {
+    admin.map(|admin| crate::api::admin::admin_api_origin(&admin.host))
+}
+
 /// Multi-tenant conformance static-input fence (surface row "NIP-11 relay info
 /// and relay `self`").
 ///
@@ -390,6 +418,7 @@ const _RELAY_INFO_BUILD_STATIC_INPUT_FENCE: fn(
     Option<&str>,
     RelayCapabilityFlags,
     usize,
+    Option<&str>,
 ) -> RelayInfo = RelayInfo::build;
 
 #[cfg(test)]
@@ -474,6 +503,7 @@ mod postgres_tests {
             None,
             RelayCapabilityFlags::default(),
             DEFAULT_MAX_FRAME_BYTES,
+            None,
         );
         assert_eq!(info.software, "https://github.com/block/buzz");
     }
@@ -571,6 +601,7 @@ mod postgres_tests {
             Some("data:image/webp;base64,UklGRg=="),
             RelayCapabilityFlags::default(),
             DEFAULT_MAX_FRAME_BYTES,
+            None,
         );
         assert_eq!(
             info.icon.as_deref(),
@@ -588,6 +619,7 @@ mod postgres_tests {
                 icon,
                 RelayCapabilityFlags::default(),
                 DEFAULT_MAX_FRAME_BYTES,
+                None,
             );
             assert!(info.icon.is_none());
             let json = serde_json::to_value(&info).expect("serialize");
@@ -608,7 +640,7 @@ mod postgres_tests {
 
     #[test]
     fn max_message_length_uses_configured_frame_limit() {
-        let info = RelayInfo::build(None, None, RelayCapabilityFlags::default(), 262_144);
+        let info = RelayInfo::build(None, None, RelayCapabilityFlags::default(), 262_144, None);
         let limitation = info.limitation.expect("limitation");
         assert_eq!(limitation.max_message_length, Some(262_144));
     }
@@ -644,6 +676,7 @@ mod postgres_tests {
             None,
             RelayCapabilityFlags::default(),
             DEFAULT_MAX_FRAME_BYTES,
+            None,
         );
         assert!(info.relay_self.is_none());
         assert!(!info.supported_nips.contains(&NIP_RELAY_MEMBERSHIP));
@@ -662,6 +695,7 @@ mod postgres_tests {
             None,
             RelayCapabilityFlags::default(),
             DEFAULT_MAX_FRAME_BYTES,
+            None,
         );
         assert_eq!(info.relay_self.as_deref(), Some(pk));
         assert!(!info.supported_nips.contains(&NIP_RELAY_MEMBERSHIP));
@@ -679,6 +713,7 @@ mod postgres_tests {
                 advertise_fi: false,
             },
             DEFAULT_MAX_FRAME_BYTES,
+            None,
         );
         assert_eq!(info.relay_self.as_deref(), Some(pk));
         assert!(info.supported_nips.contains(&NIP_RELAY_MEMBERSHIP));
@@ -698,6 +733,66 @@ mod postgres_tests {
                 advertise_fi: false,
             },
             DEFAULT_MAX_FRAME_BYTES,
+            None,
         );
+    }
+
+    fn admin_config(host: &str) -> crate::config::AdminConfig {
+        crate::config::AdminConfig {
+            host: host.to_string(),
+            auth: crate::config::AdminAuth::Nip98,
+            web_dir: None,
+        }
+    }
+
+    /// The admin surface is unconfigured: `admin_api` must be absent, and the
+    /// serialized document must omit the field entirely (not `null`).
+    #[test]
+    fn admin_api_absent_when_admin_surface_not_configured() {
+        assert_eq!(admin_api_advertisement(None), None);
+
+        let info = RelayInfo::build(
+            None,
+            None,
+            RelayCapabilityFlags::default(),
+            DEFAULT_MAX_FRAME_BYTES,
+            None,
+        );
+        assert!(info.admin_api.is_none());
+        let json = serde_json::to_value(&info).expect("serialize");
+        assert!(
+            json.get("admin_api").is_none(),
+            "unconfigured admin surface must omit the `admin_api` field"
+        );
+    }
+
+    /// Loopback admin host → advertised as an `http://` origin (matches the
+    /// NIP-98 canonicalizer's loopback rule so a discovered origin signs
+    /// against the scheme the relay verifies).
+    #[test]
+    fn admin_api_advertised_as_http_for_loopback_host() {
+        let advertised = admin_api_advertisement(Some(&admin_config("127.0.0.1:3000")));
+        assert_eq!(advertised.as_deref(), Some("http://127.0.0.1:3000"));
+
+        let info = RelayInfo::build(
+            None,
+            None,
+            RelayCapabilityFlags::default(),
+            DEFAULT_MAX_FRAME_BYTES,
+            advertised.as_deref(),
+        );
+        let json = serde_json::to_value(&info).expect("serialize");
+        assert_eq!(
+            json.get("admin_api").and_then(|v| v.as_str()),
+            Some("http://127.0.0.1:3000")
+        );
+    }
+
+    /// Non-loopback admin host → advertised as an `https://` origin, with no
+    /// path/query/fragment (a bare origin).
+    #[test]
+    fn admin_api_advertised_as_https_for_non_loopback_host() {
+        let advertised = admin_api_advertisement(Some(&admin_config("admin.example.com")));
+        assert_eq!(advertised.as_deref(), Some("https://admin.example.com"));
     }
 }
