@@ -1,6 +1,8 @@
 packages:
   - "packages/*"
+  - "web"
   - "app"
+  - "admin-web"
 allowBuilds:
   esbuild: true
 overrides:

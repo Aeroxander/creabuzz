@@ -14,7 +14,7 @@ if (process.env.GITHUB_EVENT_NAME === "pull_request") {
   // potentially incomplete list to skip a suite.
   runAll = count >= 3000;
 }
-for (const key of ["rust", "app", "pot"]) {
+for (const key of ["rust", "app", "pot", "web", "contracts"]) {
   assert.ok(
     ["true", "false"].includes(filters[key]),
     `Invalid ${key} selection`,

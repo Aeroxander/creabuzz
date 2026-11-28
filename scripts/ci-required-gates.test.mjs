@@ -18,6 +18,8 @@ const gates = [
   "relay-e2e",
   "app",
   "pot",
+  "web",
+  "contracts",
   "pot-loops",
   "security",
 ];

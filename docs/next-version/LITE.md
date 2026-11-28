@@ -89,3 +89,24 @@ git checkout v6.5-full -- web desktop mobile admin-web
 ```
 
 Or branch from the tag: `git switch -c restore v6.5-full`.
+
+## Lite-plus: what came back (clients, contracts and shared code)
+
+Branch `lite-plus` is `lite` with part of the cut put back, for a product that is a DAO launchpad with social features where
+anyone can start a community. From `v6.5-full`:
+
+- `web/` (the old web app) and `admin-web/` (the moderation dashboard). Neither imports anything from `desktop/`; only
+  comments name it, so no desktop file came back.
+- `packages/creaton-core`, in full (the launchpad, org, dm, link-device and templates modules the second cut removed). The
+  event-kind table is regenerated from `crates/buzz-core/src/kind.rs`, not copied.
+- The earlier contract lines `contracts/src`, `contracts/next`, `contracts/test`, `contracts/script`,
+  `contracts/deployments`, `contracts/foundry.toml`, `contracts/foundry.lock`, `contracts/remappings.txt`, the README, the
+  seven library submodules and `apptoken-dev`. `contracts/pot` is untouched and still builds on its own.
+- Their wiring: workspace entries for `web` and `admin-web`, the web recipes in the Justfile, the web and earlier-contracts
+  CI jobs, the Dockerfile's `web-builder` stage and a `runtime-web` target, `BUZZ_ADMIN_WEB_DIR` in the image, and the
+  scripts that build or test them (web journeys, the simulations, the Sepolia deploys, the contract checks).
+
+Still cut: the desktop app, the mobile app, push delivery, huddle audio, the tunnel, the inter-relay mesh and the SDK broker.
+
+The image keeps two targets. `runtime-creaton` (and `runtime`, the last stage, so a plain `docker build .`) serves the Creaton
+app from `app/`. `runtime-web` serves `web/` with the admin dashboard from `admin-web/`.

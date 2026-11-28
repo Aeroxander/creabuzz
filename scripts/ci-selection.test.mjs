@@ -181,7 +181,7 @@ async function select(paths, pullRequest = false, apiStatus = 200) {
   const rawOutputs = Object.fromEntries(
     [
       ...readFileSync(output, "utf8").matchAll(
-        /^(rust|app|pot)<<([^\n]+)\n(true|false)\n\2/gm,
+        /^(contracts|rust|app|pot|web)<<([^\n]+)\n(true|false)\n\2/gm,
       ),
     ].map(([, key, , value]) => [key, value]),
   );
@@ -210,19 +210,21 @@ async function select(paths, pullRequest = false, apiStatus = 200) {
 const scenarios = [
   ["app source", ["app/src/main.tsx"], ["app"]],
   ["app Markdown", ["app/README.md"], ["app"]],
-  ["shared package", ["packages/creaton-core/src/index.ts"], ["app"]],
-  ["pnpm lockfile", ["pnpm-lock.yaml"], ["app"]],
+  ["shared package", ["packages/creaton-core/src/index.ts"], ["app", "web"]],
+  ["pnpm lockfile", ["pnpm-lock.yaml"], ["app", "web"]],
   ["deploy bundle", ["deploy/compose/test-app-settings.sh"], ["app"]],
-  ["pot contract", ["contracts/pot/src/Pot.sol"], ["pot"]],
-  ["pot contract test", ["contracts/pot/test/Pot.t.sol"], ["pot"]],
-  ["contract library pin", ["contracts/lib/forge-std/src/Test.sol"], ["pot"]],
-  ["solc installer", ["scripts/ensure-solc.sh"], ["pot"]],
+  ["pot contract", ["contracts/pot/src/Pot.sol"], ["contracts", "pot"]],
+  ["pot contract test", ["contracts/pot/test/Pot.t.sol"], ["contracts", "pot"]],
+  ["contract library pin", ["contracts/lib/forge-std/src/Test.sol"], ["contracts", "pot"]],
+  ["earlier contract line", ["contracts/src/Moloch.sol"], ["contracts"]],
+  ["solc installer", ["scripts/ensure-solc.sh"], ["contracts", "pot"]],
   ["pot loop script", ["scripts/pot-app-loop.sh"], ["pot"]],
   ["relay", ["crates/buzz-relay/src/main.rs"], ["rust"]],
   ["migration", ["migrations/123.sql"], ["rust"]],
-  ["shared workflow", [".github/workflows/ci.yml"], ["app", "pot", "rust"]],
+  ["shared workflow", [".github/workflows/ci.yml"], ["app", "contracts", "pot", "rust"]],
   ["app workflow", [".github/workflows/_ci-app.yml"], ["app", "pot", "rust"]],
-  ["contracts workflow", [".github/workflows/_ci-contracts.yml"], ["pot", "rust"]],
+  ["contracts workflow", [".github/workflows/_ci-contracts.yml"], ["contracts", "pot", "rust"]],
+  ["clients workflow", [".github/workflows/_ci-clients.yml"], ["rust", "web"]],
   ["Justfile", ["Justfile"], ["app", "pot", "rust"]],
   ["integration services", ["docker-compose.yml"], ["rust"]],
   ["CI integration images", ["docker-compose.ci.yml"], ["rust"]],
@@ -234,7 +236,7 @@ const scenarios = [
   [
     "mixed app and pot",
     ["app/src/main.tsx", "contracts/pot/src/Pot.sol"],
-    ["app", "pot"],
+    ["app", "contracts", "pot"],
   ],
   ["documentation", ["README.md"], []],
   [
@@ -248,7 +250,8 @@ const scenarios = [
     [],
   ],
   ["crate Markdown", ["crates/buzz-cli/README.md"], ["rust"]],
-  ["pot Markdown", ["contracts/pot/README.md"], ["pot"]],
+  ["pot Markdown", ["contracts/pot/README.md"], ["contracts", "pot"]],
+  ["web Markdown", ["web/docs/design.md"], ["web"]],
   ["schema Markdown", ["schema/README.md"], ["rust"]],
   ["migration Markdown", ["migrations/README.md"], ["rust"]],
   [
@@ -263,13 +266,14 @@ const scenarios = [
   ],
   // Removed surfaces select nothing: no suite runs for a path that no longer has one.
   ["removed desktop path", ["desktop/src/main.tsx"], []],
-  ["removed web path", ["web/src/main.tsx"], []],
+  ["web source", ["web/src/main.tsx"], ["web"]],
+  ["admin dashboard source", ["admin-web/src/main.tsx"], ["web"]],
   ["removed mobile path", ["mobile/lib/main.dart"], []],
 ];
 for (const [name, paths, expected] of scenarios) {
   test(`real paths-filter: ${name}`, async () => {
     const outputs = await select(paths);
-    assert.equal(Object.keys(outputs).length, 3);
+    assert.equal(Object.keys(outputs).length, 5);
     assert.deepEqual(
       Object.keys(outputs)
         .filter((key) => outputs[key] === "true")
@@ -293,12 +297,12 @@ for (const [name, paths, expected] of [
   [
     "mixed pot and Markdown",
     ["VISION_MOBILE.md", "contracts/pot/src/Pot.sol"],
-    ["pot"],
+    ["contracts", "pot"],
   ],
 ]) {
   test(`PR file list ignores newer base changes: ${name}`, async () => {
     const outputs = await select(paths, true);
-    assert.equal(Object.keys(outputs).length, 3);
+    assert.equal(Object.keys(outputs).length, 5);
     assert.deepEqual(
       Object.keys(outputs)
         .filter((key) => outputs[key] === "true")
@@ -310,7 +314,7 @@ for (const [name, paths, expected] of [
 
 test("workflow consumes guarded selection outputs", () => {
   const outputs = workflow.match(/ {4}outputs:\n([\s\S]*?) {4}steps:/)[1];
-  for (const key of ["rust", "app", "pot"]) {
+  for (const key of ["rust", "app", "pot", "web", "contracts"]) {
     assert.ok(outputs.includes(`steps.selection.outputs.${key}`));
   }
   assert.match(

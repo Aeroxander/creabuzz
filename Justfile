@@ -2,6 +2,8 @@
 
 set dotenv-load := true
 
+web_dir := "web"
+
 # List all available tasks
 default:
     @just --list
@@ -109,7 +111,14 @@ build-release:
     cargo build --workspace --release
 
 # Run repo lint, formatting, and repository policy checks
-check: fmt-check clippy app-check app-deploy-check security-review-check file-size-check
+check: fmt-check clippy web-check app-check app-deploy-check security-review-check file-size-check majeur-fork-check
+
+# The Majeur fork may differ from upstream only inside its marked patch
+# regions (docs/token-voting-design.md §7). Strip those and the copy must be
+# byte-identical to `contracts/lib/majeur/src/Moloch.sol`.
+majeur-fork-check:
+    node --test scripts/check-majeur-fork.test.mjs
+    node scripts/check-majeur-fork.mjs
 
 # Validate the trusted security-review workflow support and renderer contract.
 security-review-check:
@@ -117,11 +126,15 @@ security-review-check:
     node --test .github/scripts/codex-security-review.test.js
     actionlint .github/workflows/codex-security-review.yml
 
+# Fix all formatting and lint issues
+fix-all: fmt web-fix
+
 # Run the repository-wide differential file-size ratchet and its policy tests.
 # The ratchet inspects only files changed from the merge base, so this stays
 # cheap enough to run unconditionally without duplicating path filters.
 file-size-check:
     node --test scripts/check-file-sizes-core.test.mjs
+    node web/scripts/check-file-sizes.mjs
 
 # Format all Rust code
 fmt:
@@ -192,7 +205,7 @@ _ensure-migrations: _ensure-services
     ./scripts/seed-local-community.sh
 
 # Run all checks suitable for CI / pre-push (no infra needed)
-ci: check test-unit app-test app-build
+ci: check test-unit web-build app-test app-build
 
 # ─── Test ─────────────────────────────────────────────────────────────────────
 
@@ -348,6 +361,9 @@ test-unit:
     else
         ./scripts/run-tests.sh unit
     fi
+    # Web unit tests (node:test): pure client logic such as the SIWE binding
+    # rules, which no lane ran before. Needs web deps installed, no browser.
+    cd {{web_dir}} && pnpm test
 
 # Run integration tests only (starts services if needed)
 test-integration:
@@ -390,6 +406,64 @@ relay: bootstrap _ensure-migrations
 seed-long-thread replies="187":
     ./scripts/seed-long-thread.sh {{replies}}
 
+# Start the relay with the built web UI served from it
+relay-web: bootstrap _ensure-migrations
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export PATH="{{justfile_directory()}}/bin:$PATH"
+    set -o allexport
+    source .env
+    set +o allexport
+    [[ -d node_modules ]] || pnpm install
+    pnpm -C web build
+    # BUZZ_WEB_SPA=full makes "/" serve the app; without it the root path
+    # content-negotiates to the relay info document for plain HTTP.
+    BUZZ_WEB_DIR=./web/dist BUZZ_WEB_SPA=full cargo run -p buzz-relay
+
+# Build and run the private admin dashboard
+admin: bootstrap _ensure-migrations
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export PATH="{{justfile_directory()}}/bin:$PATH"
+    set -o allexport
+    source .env
+    set +o allexport
+    [[ -d node_modules ]] || pnpm install
+    pnpm -C admin-web build
+    export BUZZ_ADMIN_HOST="${BUZZ_ADMIN_HOST:-admin.localhost:3000}"
+    export BUZZ_ADMIN_WEB_DIR="${BUZZ_ADMIN_WEB_DIR:-{{justfile_directory()}}/admin-web/dist}"
+    # Default to disabled auth locally: a NIP-07 signer extension can't be
+    # assumed in dev. Disabled mode serves every moderation read (reports,
+    # feedback, restrictions, community directory, member profiles, any stored
+    # message by ID) to anyone who can reach the relay port and refuses writes
+    # and staffing, so it binds the relay to 127.0.0.1 (port from .env)
+    # unless the mode is exactly nip98: a padded or misspelled value stays
+    # local. Override per run with BUZZ_ADMIN_AUTH=nip98 (plus
+    # RELAY_OPERATOR_PUBKEYS or RELAY_OWNER_PUBKEY) to exercise the
+    # authenticated path; that keeps BUZZ_BIND_ADDR as configured.
+    export BUZZ_ADMIN_AUTH="${BUZZ_ADMIN_AUTH:-disabled}"
+    if [[ "$BUZZ_ADMIN_AUTH" != nip98 ]]; then
+        bind_addr="${BUZZ_BIND_ADDR:-0.0.0.0:3000}"
+        relay_port="${bind_addr##*:}"; [[ -n "$relay_port" ]] || relay_port=3000
+        export BUZZ_BIND_ADDR="127.0.0.1:${relay_port}"
+    fi
+    echo "Admin dashboard: http://${BUZZ_ADMIN_HOST}/reports"
+    echo "Auth mode: ${BUZZ_ADMIN_AUTH} (set BUZZ_ADMIN_AUTH=nip98 to require a signed operator)"
+    echo "Relay bind: ${BUZZ_BIND_ADDR:-0.0.0.0:3000}"
+    cargo run -p buzz-relay
+
+# Seed deterministic reports and product feedback for local admin dashboard review
+admin-seed: _ensure-migrations
+    ./scripts/seed-admin-dashboard.sh
+
+# Run focused relay and browser checks for the admin dashboard
+admin-check: fmt-check
+    cargo check -p buzz-relay --all-targets
+    cargo test -p buzz-relay api::admin
+    cargo test -p buzz-relay router::tests
+    pnpm -C admin-web check
+    pnpm -C admin-web test:e2e
+
 # Start the relay server in release mode
 relay-release: bootstrap _ensure-migrations
     #!/usr/bin/env bash
@@ -402,6 +476,49 @@ relay-release: bootstrap _ensure-migrations
 
 # ─── Web ─────────────────────────────────────────────────────────────────────
 
+# Run the web frontend dev server (port derived from worktree to avoid collisions)
+web:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [[ -d node_modules ]] || pnpm install
+    source scripts/instance-env.sh
+    export VITE_PORT=$((BUZZ_VITE_PORT + 100))
+    export VITE_RELAY_URL="${BUZZ_RELAY_URL}"
+    echo "Starting web dev server on port ${VITE_PORT}, relay ${BUZZ_RELAY_URL}"
+    cd {{web_dir}}
+    pnpm exec vite --port "${VITE_PORT}" --strictPort
+
+# Run web lint and format checks
+web-check:
+    node --test scripts/check-copy-core.test.mjs
+    cd packages/creaton-core && pnpm check
+    cd {{web_dir}} && pnpm check
+
+# Fix web lint and format issues
+web-fix:
+    cd {{web_dir}} && pnpm exec biome check --write .
+
+# Run web TypeScript checks
+web-typecheck:
+    cd {{web_dir}} && pnpm typecheck
+
+# Build web frontend assets
+web-build:
+    cd {{web_dir}} && pnpm build
+
+# Run web unit tests (node:test; no browser, no relay)
+web-test:
+    cd packages/creaton-core && pnpm test
+    cd {{web_dir}} && pnpm test
+
+# Check the web first-load bundle stays inside its budget (needs a build)
+web-bundle-budget:
+    cd {{web_dir}} && pnpm check:bundle-size
+
+# Run web browser smoke tests
+web-e2e-smoke:
+    cd {{web_dir}} && pnpm test:e2e:smoke
+
 # ─── Creaton app (app/, the new phone-first app) ────────────────────────────
 
 app_dir := "app"
@@ -410,7 +527,7 @@ app_dir := "app"
 app-install:
     pnpm install --frozen-lockfile --filter "@creaton/app..."
 
-# Run the app's checks: Biome, tsc, copy, rem-only text and file size guards, then the unused-exports scan (knip). Needs a full `pnpm install`, not only `just app-install`.
+# Run the app's checks: Biome, tsc, copy, rem-only text and file size guards, then the unused-exports scan (knip). Needs a full `pnpm install` (knip loads the web config), not only `just app-install`.
 app-check:
     cd {{app_dir}} && pnpm check
     pnpm exec knip --no-progress

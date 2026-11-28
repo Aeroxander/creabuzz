@@ -45,6 +45,11 @@ pre-commit:
       glob: ["crates/**"]
       run: just fmt
       stage_fixed: true
+    web-fix:
+      # A lockfile-only change has no web source for Biome to rewrite.
+      glob: ["web/**"]
+      run: just web-fix
+      stage_fixed: true
     app-fix:
       glob: ["app/**"]
       run: cd app && pnpm exec biome check --write .
@@ -109,3 +114,13 @@ pre-push:
       glob: ["app/**", "packages/**", "pnpm-lock.yaml", "pnpm-workspace.yaml", "patches/**", "package.json", "Justfile"]
       env: *pnpm-verify-deps
       run: ./scripts/without-git-env.sh just app-test
+    web-check:
+      files: git diff --name-only origin/main...HEAD
+      glob: ["web/**", "admin-web/**", "packages/**", "pnpm-lock.yaml", "pnpm-workspace.yaml", "patches/**", "package.json", "knip.jsonc", "Justfile"]
+      env: *pnpm-verify-deps
+      run: ./scripts/without-git-env.sh just web-check
+    web-test:
+      files: git diff --name-only origin/main...HEAD
+      glob: ["web/**", "packages/**", "pnpm-lock.yaml", "pnpm-workspace.yaml", "patches/**", "package.json", "Justfile"]
+      env: *pnpm-verify-deps
+      run: ./scripts/without-git-env.sh just web-test

@@ -11,6 +11,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   BUZZ_TEST_POSTGRES_PASSWORD: buzz_dev
+  PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.cache/ms-playwright
 
 jobs:
   changes:
@@ -28,6 +29,8 @@ jobs:
       rust: ${{ steps.selection.outputs.rust }}
       app: ${{ steps.selection.outputs.app }}
       pot: ${{ steps.selection.outputs.pot }}
+      web: ${{ steps.selection.outputs.web }}
+      contracts: ${{ steps.selection.outputs.contracts }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
@@ -64,6 +67,26 @@ jobs:
               - 'docker-compose.ci.yml'
               - 'scripts/run-tests.sh'
               - 'Justfile'
+            web:
+              - 'web/**'
+              - 'admin-web/**'
+              - 'packages/**'
+              - 'patches/**'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'knip.jsonc'
+              - 'package.json'
+              - 'scripts/**/*.mjs'
+              - '.github/workflows/_ci-clients.yml'
+            contracts:
+              - 'contracts/**'
+              - '.gitmodules'
+              - 'scripts/check-foundry-lock.mjs'
+              - 'scripts/ensure-solc.sh'
+              - 'scripts/regen-graduation-artifact.mjs'
+              - 'packages/creaton-core/src/launchpad/graduationArtifact*'
+              - '.github/workflows/_ci-contracts.yml'
+              - '.github/workflows/ci.yml'
             app:
               - 'app/**'
               - 'packages/**'
@@ -182,6 +205,14 @@ jobs:
       rust: ${{ needs.changes.outputs.rust == 'true' }}
       lane: required
 
+  clients:
+    name: Clients
+    needs: [changes]
+    if: github.event_name == 'push' || needs.changes.outputs.web == 'true'
+    uses: ./.github/workflows/_ci-clients.yml
+    with:
+      web: ${{ needs.changes.outputs.web == 'true' }}
+
   app-domain:
     name: App Domain
     needs: [changes]
@@ -194,8 +225,11 @@ jobs:
   contracts-domain:
     name: Contracts Domain
     needs: [changes]
-    if: github.event_name == 'push' || needs.changes.outputs.pot == 'true'
+    if: github.event_name == 'push' || needs.changes.outputs.pot == 'true' || needs.changes.outputs.contracts == 'true'
     uses: ./.github/workflows/_ci-contracts.yml
+    with:
+      pot: ${{ needs.changes.outputs.pot == 'true' }}
+      contracts: ${{ needs.changes.outputs.contracts == 'true' }}
 
   security-domain:
     name: Security Domain
@@ -329,6 +363,34 @@ jobs:
         env:
           SELECTION_RESULT: ${{ needs.changes.result }}
           RESULT: ${{ needs.contracts-domain.outputs.contracts_result }}
+        run: test "$SELECTION_RESULT" = success && test "$RESULT" = success
+
+  web:
+    name: Web
+    if: always() && (needs.changes.result != 'success' || (github.event_name == 'push' || needs.changes.outputs.web == 'true'))
+    needs: [changes, clients]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check Web result
+        env:
+          SELECTION_RESULT: ${{ needs.changes.result }}
+          RESULT: ${{ needs.clients.outputs.web_result }}
+        run: test "$SELECTION_RESULT" = success && test "$RESULT" = success
+
+  contracts:
+    name: Contracts
+    if: always() && (needs.changes.result != 'success' || (github.event_name == 'push' || needs.changes.outputs.contracts == 'true'))
+    needs: [changes, contracts-domain]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check Contracts result
+        env:
+          SELECTION_RESULT: ${{ needs.changes.result }}
+          RESULT: ${{ needs.contracts-domain.outputs.launchpad_contracts_result }}
         run: test "$SELECTION_RESULT" = success && test "$RESULT" = success
 
   pot-loops:
