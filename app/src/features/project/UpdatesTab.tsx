@@ -11,6 +11,7 @@ import { EmptyState } from "../../ui/empty-state";
 import { LazyComposer } from "../posts/LazyComposer";
 import type { Project } from "./project-record";
 import { type ProjectActivity, projectUpdates } from "./use-project";
+import { RetryAction } from "../account/RetryAction";
 
 /** What the team said, newest first: updates, goals and posts about the project. */
 export function UpdatesTab({
@@ -50,9 +51,10 @@ export function UpdatesTab({
     return (
       <EmptyState
         action={
-          <Button onClick={() => void activity.refetch()} variant="secondary">
-            Try again
-          </Button>
+          <RetryAction
+            error={activity.error}
+            onRetry={() => void activity.refetch()}
+          />
         }
         title="Updates could not be read"
       >

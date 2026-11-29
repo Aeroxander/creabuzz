@@ -27,6 +27,7 @@ import { RankedSection } from "./RankedSection";
 import { Section } from "./Section";
 import { useHomeProjects } from "./use-home";
 import { useRanking } from "./use-ranking";
+import { RetryAction } from "../account/RetryAction";
 
 // The old design's open rounds: loaded only with the legacy-screens flag.
 const LegacyOpenRounds = lazy(() =>
@@ -155,12 +156,10 @@ export function HomePage() {
         ) : projects.isError ? (
           <EmptyState
             action={
-              <Button
-                onClick={() => void projects.refetch()}
-                variant="secondary"
-              >
-                Try again
-              </Button>
+              <RetryAction
+                error={projects.error}
+                onRetry={() => void projects.refetch()}
+              />
             }
             title="Projects could not be read"
           >
@@ -209,9 +208,10 @@ export function HomePage() {
         ) : posts.isError ? (
           <EmptyState
             action={
-              <Button onClick={() => void posts.refetch()} variant="secondary">
-                Try again
-              </Button>
+              <RetryAction
+                error={posts.error}
+                onRetry={() => void posts.refetch()}
+              />
             }
             title="Posts could not be read"
           >

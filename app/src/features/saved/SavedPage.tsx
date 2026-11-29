@@ -22,6 +22,7 @@ import {
   savedMore,
 } from "./saved-words";
 import { SAVED_SHOWN, useSavedPosts } from "./use-saved-posts";
+import { RetryAction } from "../account/RetryAction";
 
 /** The posts this person saved, newest save first. The list is private: nobody else can read what is in it. */
 export function SavedPage() {
@@ -100,9 +101,10 @@ function Saved() {
     return (
       <EmptyState
         action={
-          <Button onClick={() => void posts.refetch()} variant="secondary">
-            Try again
-          </Button>
+          <RetryAction
+            error={posts.error}
+            onRetry={() => void posts.refetch()}
+          />
         }
         testId="saved-read-failed"
         title={SAVED_POSTS_FAILED}

@@ -5,7 +5,6 @@ import { Bell } from "lucide-react";
 import { useEffect } from "react";
 import { nameOf, pictureOf, useProfiles } from "../../lib/profiles";
 import { Avatar } from "../../ui/avatar";
-import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { EmptyState } from "../../ui/empty-state";
 import { projectRefFromCoordinate } from "./coordinates";
@@ -14,6 +13,7 @@ import {
   useMarkSeen,
   useNotifications,
 } from "./use-notifications";
+import { RetryAction } from "../account/RetryAction";
 
 const WORDS: Partial<Record<NotificationGroup["kind"], string>> = {
   like: "liked your post",
@@ -58,9 +58,7 @@ export function NotificationsList() {
     return (
       <EmptyState
         action={
-          <Button onClick={() => void read.refetch()} variant="secondary">
-            Try again
-          </Button>
+          <RetryAction error={read.error} onRetry={() => void read.refetch()} />
         }
         title="Notifications could not be read"
       >

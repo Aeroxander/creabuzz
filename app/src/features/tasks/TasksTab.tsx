@@ -19,6 +19,7 @@ import { PlanOnlyCard } from "./chain/team/PlanOnlyCard";
 import { type TabItem, orderTasks } from "./chain/team/tasks-order";
 import { ageNoteOf, queueLine, tasksStaleWords } from "./chain/words";
 import { teamOf, useProjectTasks } from "./use-tasks";
+import { RetryAction } from "../account/RetryAction";
 
 /**
  * The project's tasks: the team posts one with what it is and what it pays, someone outside the team takes it and hands
@@ -73,9 +74,7 @@ export function TasksTab({
     return (
       <EmptyState
         action={
-          <Button onClick={() => void read.refetch()} variant="secondary">
-            Try again
-          </Button>
+          <RetryAction error={read.error} onRetry={() => void read.refetch()} />
         }
         title="Tasks could not be read"
       >

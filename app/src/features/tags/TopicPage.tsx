@@ -1,6 +1,5 @@
 import { readFailureWords } from "@creaton/core/client/readable-error.ts";
 import { BackHeader } from "../../app/BackHeader";
-import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { EmptyState } from "../../ui/empty-state";
 import { PostList } from "../posts/PostList";
@@ -20,6 +19,7 @@ import {
   topicTitle,
 } from "./tag-words";
 import { useTopic } from "./use-topic";
+import { RetryAction } from "../account/RetryAction";
 
 /** Every post under one topic (`#lamps`), newest first, without what the reader hides or the rooms keep to themselves. */
 export function TopicPage({ tag }: { tag: string }) {
@@ -49,9 +49,10 @@ function Topic({ tag }: { tag: string }) {
     return (
       <EmptyState
         action={
-          <Button onClick={() => void topic.refetch()} variant="secondary">
-            Try again
-          </Button>
+          <RetryAction
+            error={topic.error}
+            onRetry={() => void topic.refetch()}
+          />
         }
         testId="topic-failed"
         title={TOPIC_READ_FAILED}

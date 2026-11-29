@@ -28,6 +28,7 @@ import type { Project } from "./project-record";
 import { ProjectTop } from "./ProjectTop";
 import { UpdatesTab } from "./UpdatesTab";
 import { projectPeople, useProject, useProjectActivity } from "./use-project";
+import { RetryAction } from "../account/RetryAction";
 
 // The Tasks tab carries the money calls (paying a task, an agent's limits) and their contract ABIs: it loads when the tab
 // is opened, so the first download stays small.
@@ -84,12 +85,10 @@ export function ProjectPage({
         <EmptyState
           action={
             project.isError ? (
-              <Button
-                onClick={() => void project.refetch()}
-                variant="secondary"
-              >
-                Try again
-              </Button>
+              <RetryAction
+                error={project.error}
+                onRetry={() => void project.refetch()}
+              />
             ) : null
           }
           testId="project-missing"

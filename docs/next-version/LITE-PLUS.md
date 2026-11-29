@@ -33,7 +33,8 @@ community. Put back:
 The default does not change. A plain `docker build .` and the `runtime-creaton` target serve the Creaton app from `app/`,
 with the admin dashboard off. To build the old client, use `--target runtime-web`: it serves `web/` and `admin-web/` (the
 dashboard stays off until `BUZZ_ADMIN_HOST` is set). The `runtime-debug` target still carries `app/`. Compose
-(`deploy/compose/compose.creaton.yml`) builds `runtime-creaton`; it also passes the old web app's `VITE_*` settings, which
+(`deploy/compose/compose.creaton.yml`) builds `runtime-creaton` unless `CREATON_IMAGE_TARGET=runtime-web` is set in `.env`
+(creaton.io sets it); it also passes the old web app's `VITE_*` settings, which
 that target ignores (Docker may warn about unused build arguments).
 
 ## Checked on this branch
@@ -48,7 +49,9 @@ script tests. The web and admin bundles also build from only the files the Docke
 1. Decide what the old web app keeps. The likely shape: oversight for backers and members, and the launchpad flows. The
    rest moves into `app/` or goes.
 2. Run the journeys that were not run (list below), then test join and leave with a passkey on a real phone.
-3. The one deployed server, creaton.io, still runs `lite`. Nothing here is deployed.
+3. creaton.io runs this branch since 29 November 2026 (image target `runtime-web`, so it serves the old web app). The
+   moderation dashboard and self-serve communities are built but off: they need DNS records and a Cloudflare token
+   (`deploy/compose/README.md`, "Admin dashboard and self-serve communities").
 4. Before a second cut, apply the rule on `lite`: features come out only after the journeys pass.
 
 ## What was not run

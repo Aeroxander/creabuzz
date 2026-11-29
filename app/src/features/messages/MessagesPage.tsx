@@ -6,11 +6,11 @@ import { BackHeader } from "../../app/BackHeader";
 import { useAccount } from "../../lib/account";
 import { nameOf, pictureOf, useProfiles } from "../../lib/profiles";
 import { Avatar } from "../../ui/avatar";
-import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { EmptyState } from "../../ui/empty-state";
 import { MessageServerCard } from "./MessageServerCard";
 import { useConversations } from "./use-messages";
+import { RetryAction } from "../account/RetryAction";
 
 /** Private conversations, newest first. Only the two people in one can read it. */
 export function MessagesPage() {
@@ -33,12 +33,10 @@ export function MessagesPage() {
       ) : conversations.isError ? (
         <EmptyState
           action={
-            <Button
-              onClick={() => void conversations.refetch()}
-              variant="secondary"
-            >
-              Try again
-            </Button>
+            <RetryAction
+              error={conversations.error}
+              onRetry={() => void conversations.refetch()}
+            />
           }
           title="Messages could not be read"
         >

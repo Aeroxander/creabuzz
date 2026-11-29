@@ -19,6 +19,7 @@ import {
   usePublishReply,
   useThread,
 } from "./use-posts";
+import { RetryAction } from "../account/RetryAction";
 
 /** How far replies step in: deeper replies line up with the third level so a phone keeps its width. */
 const MAX_DEPTH = 3;
@@ -89,9 +90,10 @@ export function PostPage({ id }: { id: string }) {
       ) : thread.isError ? (
         <EmptyState
           action={
-            <Button onClick={() => void thread.refetch()} variant="secondary">
-              Try again
-            </Button>
+            <RetryAction
+              error={thread.error}
+              onRetry={() => void thread.refetch()}
+            />
           }
           title="This post could not be read"
         >
