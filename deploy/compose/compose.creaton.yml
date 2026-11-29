@@ -12,7 +12,9 @@ services:
     build:
       context: ../..
       dockerfile: Dockerfile
-      target: runtime-creaton
+      # runtime-creaton is the Creaton phone app. Set CREATON_IMAGE_TARGET=runtime-web in .env to serve the old web app
+      # (web/) and carry the admin bundle instead.
+      target: ${CREATON_IMAGE_TARGET:-runtime-creaton}
       args:
         BUZZ_SOURCE_SHA: ${BUZZ_SOURCE_SHA:-unknown}
         # The new app's settings (docs/next-version/DEPLOY-TEST-NETWORK.md). The first three are the values of
