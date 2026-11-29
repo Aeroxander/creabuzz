@@ -1,0 +1,8 @@
+# The private moderation dashboard and its API. Copy to admin.caddy and put your own host name in; it must be the same
+# value as BUZZ_ADMIN_HOST in .env. Needs one DNS record (admin.<domain> -> this server, "DNS only" in Cloudflare).
+# Caddy gets this host's certificate by itself over HTTP, no token needed.
+admin.example.com {
+  encode zstd gzip
+
+  reverse_proxy relay:3000
+}

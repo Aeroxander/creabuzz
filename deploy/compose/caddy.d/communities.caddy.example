@@ -1,0 +1,12 @@
+# Self-serve communities: everyone who starts one gets <name>.<domain>. Copy to communities.caddy and put your own domain in
+# (the same as BUZZ_SELF_SERVE_COMMUNITY_DOMAIN in .env). Needs a wildcard DNS record (*.<domain> -> this server, "DNS only"
+# in Cloudflare) and CLOUDFLARE_API_TOKEN in .env (an API token with Zone > DNS > Edit on that one zone): a wildcard
+# certificate can only be issued after a DNS challenge. A more specific site (such as admin.<domain>) still wins over this.
+*.example.com {
+  tls {
+    dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+  }
+  encode zstd gzip
+
+  reverse_proxy relay:3000
+}

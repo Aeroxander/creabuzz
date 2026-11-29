@@ -3,3 +3,7 @@
 
   reverse_proxy relay:3000
 }
+
+# Optional extra sites (the admin dashboard host, the self-serve communities' wildcard): every caddy.d/*.caddy file is
+# added here. See caddy.d/README.md. With none there, this line does nothing.
+import /etc/caddy/conf.d/*.caddy

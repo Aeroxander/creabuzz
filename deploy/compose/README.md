@@ -87,8 +87,10 @@ $EDITOR .env               # every CHANGE_ME; the Creaton part says what each se
   script wrote, and `run.sh` takes the chain id, Launcher and dollar from it; a value set by hand wins. Changing any
   `VITE_*` setting means `./run.sh build` and then `./run.sh restart`: they are read when the app is built, and `restart`
   alone keeps serving the old page.
-- The image has no admin bundle: the Creaton stack does not serve an admin host (`./run.sh reports` lists the reports
-  passed on to the owner). `BUZZ_ADMIN_WEB_DIR` is empty in this image, so a server that sets `BUZZ_ADMIN_HOST` still starts.
+- The default image (`runtime-creaton`) has no admin bundle (`./run.sh reports` lists the reports passed on to the
+  owner), and `BUZZ_ADMIN_WEB_DIR` is empty in it, so a server that sets `BUZZ_ADMIN_HOST` still starts. With
+  `CREATON_IMAGE_TARGET=runtime-web` the image carries the old web app and the moderation dashboard; see "Admin dashboard
+  and self-serve communities" below for turning those on.
 - Any `VITE_*` value still holding `CHANGE_ME` stops the build. The server's secrets may still be `CHANGE_ME` at a first
   build; `start` refuses those.
 - The server turns on read state (`BUZZ_V1_ENABLED`, unread markers) and the app's page routes (`BUZZ_WEB_SPA=full`),
@@ -110,8 +112,8 @@ $EDITOR .env               # every CHANGE_ME; the Creaton part says what each se
   signs in that way, and the pilot runs no agents. Turn it on only when you run command-line or hosted agents here.
 - **Escalated reports** (the ones a community's moderators pass on to you): `./run.sh reports` lists them, newest
   first, from the database; `./run.sh reports --all` lists every report. The web app's list (Moderation, "Escalated
-  reports") needs `BUZZ_ADMIN_HOST`, a host name of its own for the admin API, which this HTTPS (Caddy) stack does not
-  serve: it serves `BUZZ_DOMAIN` alone, so the admin API is never on the public host. Check `./run.sh reports` every
+  reports") needs `BUZZ_ADMIN_HOST`, a host name of its own for the admin API. The Caddy stack serves `BUZZ_DOMAIN`
+  alone until `caddy.d/admin.caddy` adds that host (below), so the admin API is never on the public host. Check `./run.sh reports` every
   morning and evening of a pilot run, and act on each in the web app the same day.
 - **The owner's pilot commands** (read the database, change nothing; `.env` must be filled in, as for `reports`):
   - `./run.sh due` lists the founders whose last weekly update is 7 or more days old (`--days N` changes the 7), with
@@ -400,3 +402,23 @@ curl -fsS "http://127.0.0.1:$(grep -E '^BUZZ_HTTP_PORT=' .env | cut -d= -f2-)/_l
 ```
 
 With `BUZZ_COMPOSE_TLS=true` the relay's port is not published; check `curl -fsS https://<host>/_liveness` instead.
+
+## Admin dashboard and self-serve communities (HTTPS stack, `CREATON_IMAGE_TARGET=runtime-web`)
+
+Both are off until `.env` and `caddy.d/` say otherwise. Replace `creaton.io` with your domain.
+
+1. **DNS** (Cloudflare, both "DNS only", pointing at this server): `admin.creaton.io` and `*.creaton.io`.
+2. **Admin dashboard.** In `.env`: `BUZZ_ADMIN_HOST=admin.creaton.io`, `BUZZ_ADMIN_AUTH=nip98`,
+   `RELAY_OPERATOR_PUBKEYS=<hex key>[,<hex key>]` and `RELAY_OPERATOR_API_ORIGIN=https://creaton.io`. Copy
+   `caddy.d/admin.caddy.example` to `caddy.d/admin.caddy` with the host filled in. Sign in on the dashboard with a browser
+   Nostr extension (Alby or nos2x) that holds an operator key: the dashboard cannot use a passkey. Never use
+   `BUZZ_ADMIN_AUTH=disabled` on a public server.
+3. **Self-serve communities.** In `.env`: `BUZZ_SELF_SERVE_COMMUNITY_DOMAIN=creaton.io`,
+   `RELAY_OPERATOR_API_ORIGIN=https://creaton.io` (the same value as above), and `CLOUDFLARE_API_TOKEN=<token>` (a token
+   with Zone > DNS > Edit on that one zone; it lives only in `.env`, which is not in git). Copy
+   `caddy.d/communities.caddy.example` to `caddy.d/communities.caddy` with the domain filled in. Anyone with a signing key
+   can then make `<name>.creaton.io`; the server caps creations per hour (`BUZZ_SELF_SERVE_MAX_PER_HOUR`, default 30).
+4. `./run.sh build` (it also builds the Caddy image) then `./run.sh restart`. Check the certificates with
+   `docker compose ... logs caddy`; the first wildcard certificate takes a minute.
+
+`rsync --delete` from a checkout must keep `caddy.d/*.caddy` (add `--exclude 'caddy.d/*.caddy'`).

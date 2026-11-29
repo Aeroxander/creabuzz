@@ -356,7 +356,7 @@ case "${1:-help}" in
       # The Creaton relay image is built here (`build`), not pulled.
       compose pull --ignore-buildable
     else
-      compose pull
+      compose pull --ignore-buildable
     fi
     ;;
   build)
@@ -366,6 +366,7 @@ case "${1:-help}" in
     check_app_settings
     check_app_node
     BUZZ_SOURCE_SHA="$(git -C ../.. rev-parse --short HEAD 2>/dev/null || echo unknown)" compose build relay
+    if tls_on; then compose build caddy; fi
     ;;
   upgrade)
     require_env
@@ -379,8 +380,9 @@ case "${1:-help}" in
       ./backup.sh backup
       compose pull --ignore-buildable
       BUZZ_SOURCE_SHA="$(git -C ../.. rev-parse --short HEAD 2>/dev/null || echo unknown)" compose build relay
+      if tls_on; then compose build caddy; fi
     else
-      compose pull
+      compose pull --ignore-buildable
     fi
     compose up -d --wait
     backup_hint

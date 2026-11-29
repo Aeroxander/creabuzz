@@ -1,0 +1,8 @@
+# Caddy with the Cloudflare DNS plugin, so one certificate can cover every self-serve community (*.<domain>): Let's Encrypt
+# only hands out a wildcard certificate after a DNS challenge. Same Caddy version as before; without a token in .env it
+# behaves exactly like the stock image. Built by `./run.sh build` / `upgrade` (compose.caddy.yml).
+FROM caddy:2.11.7-builder-alpine AS builder
+RUN xcaddy build --with github.com/caddy-dns/cloudflare@v0.2.4
+
+FROM caddy:2.11.7-alpine
+COPY --from=builder /usr/bin/caddy /usr/bin/caddy
