@@ -1,0 +1,594 @@
+RAGEQUIT-TO-CURVE ATTACKS. Deterministic; every number is computed by this script. Dollars shown rounded for reading, the ledger is exact.
+Defences marked 'needs a core change' are built in this file (XMachine, SeasonedBalance, SeasonedVote, StableInflowMin); the core is untouched.
+
+======================================================================================================================
+1. FRONT-RUNNING THE SWITCH: back at pot value just before the curve, sell on the curve just after
+======================================================================================================================
+BASE PROJECT: 20 backers x $1,000 join on day 0 (2% platform fee, so the pot is $19,600); allowance 0.10% of the pot a day; treasury spend 0.10% of the treasury a day; 30-day window, 7-day notice, join open in the notice, no tributes.
+Attacker A backs B at pot value on the last notice day (join open in the notice) and sells everything on the curve after
+`demand` dollars of honest buyers have bought on it. 'control' = the same B bought as the FIRST trade on the curve instead.
+Profit = cash back - B. 'jump' = where the curve starts, as a multiple of pot value (1 = the design: continuous).
+
+curve             A backs    demand | front jump=1      control    front 6/5    front 4/5
+bancor w=1/2       $1,000        $0 |      -$45.10      -$20.00      $145.88     -$236.08
+bancor w=1/2       $1,000   $20,000 |      $663.98      $680.06      $881.47      $438.92
+bancor w=1/2      $10,000        $0 |   -$1,880.91     -$200.00     -$257.10   -$3,504.73
+bancor w=1/2      $10,000   $20,000 |    $3,390.87    $4,649.38    $5,177.20    $1,553.22
+bancor w=1/2     $100,000        $0 |  -$43,132.45   -$2,000.00  -$31,758.94  -$54,505.96
+bancor w=1/2     $100,000   $20,000 |  -$27,888.96   $11,211.84  -$16,340.49  -$39,511.14
+bancor w=1/3       $1,000        $0 |      -$68.43      -$20.00      $117.88     -$254.75
+bancor w=1/3       $1,000   $20,000 |    $1,374.85    $1,381.53    $1,604.22    $1,133.47
+bancor w=1/3      $10,000        $0 |   -$3,171.70     -$200.00   -$1,806.04   -$4,537.36
+bancor w=1/3      $10,000   $20,000 |    $6,124.88    $7,829.30    $7,693.95    $4,491.16
+bancor w=1/3     $100,000        $0 |  -$61,234.77   -$2,000.00  -$53,481.72  -$68,987.81
+bancor w=1/3     $100,000   $20,000 |  -$42,600.04   $14,305.29  -$34,772.37  -$50,463.35
+linear phi=1/2     $1,000        $0 |      -$33.04      -$20.00      $160.35     -$226.43
+linear phi=1/2     $1,000   $20,000 |      $367.83      $386.33      $571.38      $160.79
+linear phi=1/2    $10,000        $0 |   -$1,045.36     -$200.00      $745.57   -$2,836.29
+linear phi=1/2    $10,000   $20,000 |    $1,867.03    $3,017.84    $3,715.70       -$3.14
+linear phi=1/2   $100,000        $0 |  -$22,615.22   -$2,000.00   -$7,138.27  -$38,092.18
+linear phi=1/2   $100,000   $20,000 |  -$14,718.58    $9,267.15      $808.10  -$30,267.89
+
+WHAT IT SHOWS: with a continuous switch (jump=1) A never makes money when no honest buyer comes (demand $0): the 2% fee and the curve's
+slope eat it. With demand, A gains only what any early backer gains from other people buying (the 'control' column is a plain
+early buyer; the gap front minus control is the slope A skipped by entering at pot value, which grows with B). A jump UP of 20%
+pays A at demand $0: that is the first-mover transfer, and it comes out of the treasury (the team's side), not out of backers.
+
+--- Smallest curve start (multiple of pot value) at which front-running is a sure win (no honest demand)
+curve              A backs break-even jump (curve start / pot value)
+bancor w=1/2        $1,000 1.047  (a curve start 4.7% above pot value or more pays a front-runner for sure)
+bancor w=1/2       $10,000 1.232  (a curve start 23.2% above pot value or more pays a front-runner for sure)
+bancor w=1/3        $1,000 1.073  (a curve start 7.3% above pot value or more pays a front-runner for sure)
+bancor w=1/3       $10,000 1.465  (a curve start 46.5% above pot value or more pays a front-runner for sure)
+linear phi=1/2      $1,000 1.034  (a curve start 3.4% above pot value or more pays a front-runner for sure)
+linear phi=1/2     $10,000 1.117  (a curve start 11.7% above pot value or more pays a front-runner for sure)
+
+--- Notice length: does a longer or shorter last call change what a front-runner earns? (bancor w=1/2, B=$10,000, demand $20,000, jump 1; with no notice the attacker joins on the last day before the trigger)
+notice (days) 0: $3,378.52   1: $3,380.28   7: $3,390.87   30: $3,431.46   90: $3,537.31
+
+--- Defence check: join closed during the notice. The attacker joins on day 29 instead (the window is public), so nothing changes
+bancor w=1/2    B=$10,000 demand=$20,000: profit with joins open in notice $3,390.87; joins closed (joins on the last day before the trigger) $3,315.37
+A closed join door does not help against a time window: the trigger day is known. What stops a SURE win is continuity (jump=1),
+not the notice length. Smallest setting: curve start = pot value exactly (the model's rounding puts it within 1/(w x supply) above).
+
+======================================================================================================================
+2. THRESHOLD GAMING: make a 'raised enough' switch fire early on a small real raise
+======================================================================================================================
+REAL PROJECT: 30 backers x $10,000 on day 0 ($294,000 in the pot after the 2% fee). Rule R2: switch when the raised amount
+reaches the threshold and stays there for 7 days. Attacker F (the founder's friend) wants the curve now: the part of the pot
+that is not reserve becomes the treasury, out of backers' reach. Prize = that treasury (bancor w=1/2: half the pot).
+
+threshold    rule                                  cycles    fires   F's cost   treasury prize/cost     pot
+$100,000     cumulative raised (core), hold 7           0    day 7      $0.00 $144,955.32       0.0x $289,911
+$1,000,000   cumulative raised (core), hold 7           8    day 7 $16,000.00 $144,955.32       9.1x $289,911
+$10,000,000  cumulative raised (core), hold 7         100    day 7 $200,000.00 $144,955.32       0.7x $289,911
+$1,000,000   one $725,000 deposit, out the same day         1    day 7 $14,500.00 $144,955.32      10.0x $289,911
+($100,000 row: the real raise alone is already above it, so nothing is faked. $10,000,000 row: faking it costs more than the prize.)
+
+--- Same attack against 'balance' (the pot itself must be above the threshold for D days): F must LEAVE the money in
+threshold    rule                           F deposits   F's cost of which fee   treasury prize/cost
+$1,000,000   balance, hold 7 days             $728,608 $19,555.45 $14,572.17 $144,955.32     7.41x
+$1,000,000   balance, hold 30 days            $752,553 $36,858.26 $15,051.05 $141,657.77     3.84x
+$1,000,000   balance, hold 90 days            $817,672 $85,354.99 $16,353.45 $133,404.26     1.56x
+$1,000,000   balance, hold 180 days           $922,983 $167,529.71 $18,459.67 $121,916.82     0.73x
+
+--- Defence: count only SEASONED money (each deposit must have been held 30 days before it counts) - needs a core change
+threshold    rule                                 F deposits   F's cost prize/cost  note
+$1,000,000   seasoned 30d, hold 7d                  $759,950 $42,264.52     3.33x  fired day 37
+$1,000,000   seasoned 90d, hold 7d                  $825,527 $91,334.93     1.45x  fired day 97
+$1,000,000   seasoned 180d, hold 30d                $960,248 $197,533.41     0.60x  fired day 210
+
+--- A hole found in the first draft of that defence: a TOP-UP of an old account
+F holds $10 from day 0; on day 31 F tops up $737,760. F's seasoned Shares counted by ACCOUNT age (the core's `since`): 980,000,000,000,000,000,000 wei before the top-up, 74,579,077,285,427,329,715,648,661 wei after (the whole top-up counts at once).
+F's seasoned Shares counted by DEPOSIT age (XMachine.tranches): 980,000,000,000,000,000,000 wei before, 980,000,000,000,000,000,000 wei after (only the day-0 $10 counts). So the rule MUST age every deposit, not every account.
+
+--- Smallest hold (balance rule) / season (seasoned rule, hold 7) at which the attack costs more than the prize (treasury)
+balance rule: smallest hold (days) with prize <= cost: 139 days (cost $128,659.24, prize $127,021.90)
+seasoned rule: smallest season (days) with prize <= cost: 133 days (cost $129,578.42, prize $126,894.88)
+Who loses if backers do NOT use the last call: the 30 real backers' pot was $289,910.65; after the switch, everybody taking out one after another gets $144,955.32 in total (the treasury $144,955.32 stays).
+
+WHAT IT SHOWS: a cumulative threshold costs only the 2% fee on the faked amount (one wash cycle of $100,000 costs $2,000, ten cycles $20,000)
+and needs no capital to stay. A balance threshold needs the money to sit in the pot, which costs the fee plus the allowance that leaks out of the
+whole pot each day (0.10% x days held). Seasoning makes the attacker wait AND carry that leak for the whole season. The prize is real money out
+of backers' reach, so a long season is the only setting that gets prize/cost under 1 - but honest backers can also leave in the last call, so the
+harm is the forced decision, not a loss, for backers who watch. Smallest setting here that gets prize/cost under 1: see the table.
+
+======================================================================================================================
+3. WASH-TRADING / SPOOFING THE AUTOMATIC SIGNALS (R4): how cheaply can each be faked, and does it fire on honest projects?
+======================================================================================================================
+FLAT PROJECT: 20 backers x $1,000 on day 0, nobody else ever comes (the case where no switch should fire).
+Prize = the treasury the switch creates (bancor w=1/2: half of the pot). Cost = what the spoofer is out after leaving in the last call.
+
+--- a) What each signal does on HONEST projects (seeded; 'never' = no notice in 200 days)
+signal                                 flat       growth         fade
+StableInflow 14d tol 0%               never        never        never
+StableInflow 14d tol 2%               never       day 14        never
+BackerCount 25, >=$100, 7d            never       day 11        never
+Runway 365d (30d avg spend)          day 29       day 29       day 29
+StableInflow with tolerance 0 can never fire in Phase 1, even on healthy growth: the daily allowance lowers value per Share 0.10% a day
+(1.4% over 14 days), so 'stable or rising' is false unless the pot gets outside money. It needs a tolerance of at least days x allowance.
+Runway fires on the 30th day (the first day it has 30 days of spending to average) on EVERY project, flat or fading: the allowance is a fixed slice of the pot, so runway = 1 / 0.10% = 1,000 days
+whatever the project does. As defined it carries no information (unless the allowance is above 1/365 = 0.27% a day).
+
+--- b) The cheapest way to fake each signal on the flat project (spoofer leaves in the last call, free)
+signal / defence                                     spoofer cost        prize prize/cost how
+StableInflow 14d tol 2% (core)                              $0.21    $9,340.49    44521x one $10 deposit on day 40, fires day 41
+  + net inflow >= 5% of pot                                $23.08    $9,340.49      405x one $1,100 deposit, fires day 41
+  + net inflow >= 5% AND re-checked at notice end          $59.55    $9,340.49      157x must stay the whole 7-day notice; fires day 41
+BackerCount 100, >=$50, hold 7d (core)                    $122.03    $9,275.30     76.0x 80 fake backers x $55, fires day 48
+  BackerCount 100, >=$50, hold 7d (core) + re-check       $545.48    $9,275.30     17.0x fake backers must stay through the notice; fires day 48
+  BackerCount 100, >=$500, hold 30d                     $2,130.98    $9,064.30      4.3x 80 fake backers x $534, fires day 71
+  BackerCount 100, >=$500, hold 30d + re-check         $16,296.90    $9,064.30      0.6x fake backers must stay through the notice; fires day 71
+Runway 365d                                                 $0.00            -       any needs nothing: fires on day 29 by itself
+
+--- c) MarketPremium: market price >= 110% of value per Share for 7 days. Outside market = constant-product pool; arbitrageurs mint at pot value (2% fee) and sell into it
+pool depth   reading of the market price          spoofer cost   arbitrageurs       fires?
+$20,000      closing price (1 push a day, last trade)        $325.79        $174.81   yes day 11
+$20,000      day average (24 pushes a day)          $23,446.88     $17,691.12   yes day 11
+$200,000     closing price (1 push a day, last trade)      $3,257.86      $1,748.13   yes day 11
+$200,000     day average (24 pushes a day)         $234,468.79    $176,911.20   yes day 11
+$2,000,000   closing price (1 push a day, last trade)     $32,578.59     $17,481.33   yes day 11
+$2,000,000   day average (24 pushes a day)       $2,344,687.88  $1,769,111.97   yes day 11
+(cost = dollars the spoofer pays into the pool minus what the Shares fetch when taken out at pot value; arbitrageurs = what they earn)
+A premium above the 2% fee cannot last: anyone can mint at pot value and sell into the pool, so the spoofer buys back what the arbitrageurs sell,
+every round, and ends up holding Shares bought dear. Cost grows with pool depth and with how often the price is read; the pool of a small
+project is shallow, so a closing-price reading is cheap to fake (the prize here is the treasury of a $19,600 pot: $9,800).
+
+======================================================================================================================
+4. VOTE BUYING: buy Shares, pass the vote, leave (switch vote R3 and wind-down vote G1)
+======================================================================================================================
+BASE PROJECT: 20 backers x $1,000 join on day 0 (2% platform fee, so the pot is $19,600); allowance 0.10% of the pot a day; treasury spend 0.10% of the treasury a day; 30-day window, 7-day notice, join open in the notice, no tributes.
+Switch vote: quorum 20% of Shares, yes must beat half of the votes cast, 7 days open. Three honest backers vote NO; the rest do not vote.
+Attacker A backs X at pot value, proposes, votes yes, and leaves as early as the vote's weighting allows. Prize = the treasury created.
+
+--- a) Smallest X that passes, A's cost, and the prize, by how a vote is weighted
+weighting            min X     A's cost     cost / X        prize prize/cost  how A gets out
+live_cast           $3,000       $60.00        2.00%    $9,663.69     161.1x  votes, then leaves the same day (weight kept)
+snapshot            $3,000       $60.00        2.00%    $9,663.69     161.1x  buys before the proposal, votes, leaves the same day
+snapshot_held       $3,000       $80.52        2.68%    $9,663.69     120.0x  must hold until the vote closes, leaves in the notice
+seasoned30          $3,000      $169.68        5.66%    $9,368.56      55.2x  must have held 30 days BEFORE the proposal and until it closes (needs a core change)
+
+--- b) Borrowing instead of buying: an apathetic whale W (a third of the Shares) lends all of them for the proposal, then gets them back
+live_cast        vote PASSES  A's cost $0.00   (the loan itself is free: no fee, nothing paid to the pot)
+snapshot         vote PASSES  A's cost $0.00   (the loan itself is free: no fee, nothing paid to the pot)
+snapshot_held    vote fails   A's cost $0.00   (the loan itself is free: no fee, nothing paid to the pot)
+seasoned30       vote fails   A's cost $0.00   (the loan itself is free: no fee, nothing paid to the pot)
+
+--- c) How long the vote must stay open (and A must hold) before buying it costs more than the prize (weighting snapshot_held, quorum 20%)
+period        A's cost        prize prize/cost
+7 days          $80.52    $9,663.69    120.02x
+14 days        $100.90    $9,596.25     95.11x
+30 days        $146.94    $9,443.85     64.27x
+60 days        $231.30    $9,164.61     39.62x
+90 days        $313.17    $8,893.62     28.40x
+120 days       $392.62    $8,630.64     21.98x
+180 days       $544.54    $8,127.79     14.93x
+240 days       $687.60    $7,654.23     11.13x
+smallest period in this list with cost >= prize: none
+(The cost grows only by the 0.10% a day the pot leaks on A's money while A waits, so break-even is years away: a longer vote is not a defence.)
+
+--- d) Quorum (snapshot_held, 7 days): the bigger the quorum, the more A must buy
+quorum        min X     A's cost        prize prize/cost
+10%          $3,000       $80.52    $9,663.69     120.0x
+20%          $3,000       $80.52    $9,663.69     120.0x
+40%          $8,334      $223.67    $9,663.69      43.2x
+60%         $22,500      $603.90    $9,663.69      16.0x
+
+(The wind-down vote, G1, bought on a falling curve: section 7c, second table.)
+
+======================================================================================================================
+5. SANDWICHING THE NOTICE PERIOD, THE CLIFF AT THE SWITCH, AND REVENUE TIMING
+======================================================================================================================
+19 backers of $1,000 plus one holder X with a given fraction of all Shares (all backed on day 0). 30-day window, 7-day notice.
+
+--- a) The cliff: what X gets taking everything out on the LAST DAY OF THE NOTICE (at pot value) vs the FIRST MORNING OF THE CURVE
+curve            X holds |    last call  first curve     cliff | one of the 19 small backers, by waiting
+bancor w=1           1% |      $181.43      $181.25      0.1% | 0.10%
+bancor w=1           5% |      $945.33      $944.39      0.1% | 0.10%
+bancor w=1          20% |    $4,490.32    $4,485.83      0.1% | 0.10%
+bancor w=1          50% |   $17,961.28   $17,943.32      0.1% | 0.10%
+bancor w=1          90% |  $161,651.51  $161,489.86      0.1% | 0.10%
+bancor w=2/3         1% |      $181.43      $180.79      0.4% | 1.41%
+bancor w=2/3         5% |      $945.33      $932.48      1.4% | 1.36%
+bancor w=2/3        20% |    $4,490.32    $4,253.44      5.3% | 1.16%
+bancor w=2/3        50% |   $17,961.28   $15,465.86     13.9% | 0.76%
+bancor w=2/3        90% |  $161,651.51  $115,839.33     28.3% | 0.23%
+bancor w=1/2         1% |      $181.43      $180.34      0.6% | 2.70%
+bancor w=1/2         5% |      $945.33      $920.78      2.6% | 2.60%
+bancor w=1/2        20% |    $4,490.32    $4,037.25     10.1% | 2.20%
+bancor w=1/2        50% |   $17,961.28   $13,457.49     25.1% | 1.41%
+bancor w=1/2        90% |  $161,651.51   $88,819.42     45.1% | 0.36%
+bancor w=1/3         1% |      $181.43      $179.44      1.1% | 5.21%
+bancor w=1/3         5% |      $945.33      $897.95      5.0% | 5.01%
+bancor w=1/3        20% |    $4,490.32    $3,648.47     18.7% | 4.25%
+bancor w=1/3        50% |   $17,961.28   $10,466.94     41.7% | 2.71%
+bancor w=1/3        90% |  $161,651.51   $59,751.25     63.0% | 0.62%
+linear phi=1/2       1% |      $181.43      $180.79      0.3% | 1.40%
+linear phi=1/2       5% |      $945.33      $932.58      1.3% | 1.35%
+linear phi=1/2      20% |    $4,490.32    $4,261.54      5.1% | 1.15%
+linear phi=1/2      50% |   $17,961.28   $15,700.40     12.6% | 0.76%
+linear phi=1/2      90% |  $161,651.51  $125,154.64     22.6% | 0.23%
+linear phi=9/10      1% |      $181.43      $180.43      0.5% | 2.44%
+linear phi=9/10      5% |      $945.33      $923.14      2.3% | 2.35%
+linear phi=9/10     20% |    $4,490.32    $4,082.10      9.1% | 1.99%
+linear phi=9/10     50% |   $17,961.28   $13,906.07     22.6% | 1.28%
+linear phi=9/10     90% |  $161,651.51   $96,086.47     40.6% | 0.34%
+A holder is hit in proportion to how much of the supply they hold (it is the curve's slope, plus the part of the pot that became treasury).
+Small holders lose almost nothing by waiting, large holders lose a lot. So the notice is a last call FOR WHALES: every large holder who is
+not happy with the switch leaves in the notice, at pot value, first come first served only in time, not in price (Phase 1 pays pro rata).
+
+--- b) A switch forced on a project whose big holder objects: the whale leaves in the notice, the small holders stay
+X (50% of the Shares) takes out $17,961.28 on the last notice day; the pot was $35,922.56, so the project now has $17,943.32 and the 19 small backers hold all Shares;
+the curve starts at value per Share $0.009637; reserve $8,971.66, treasury $8,971.66. Nobody lost money to X's exit (Phase 1 pays pro rata); the project lost its largest backer.
+
+--- c) Join INSIDE the notice at pot value, to be in the pot when the (1 - w) part becomes treasury: does it pay?
+curve                joins | joins B at pot value on the last notice day, sells on the curve next morning with no demand: result
+bancor w=2/3        $1,000 | A gets back $966.86 (96.7% of B) and the treasury gains the rest
+bancor w=2/3       $20,000 | A gets back $16,822.18 (84.1% of B) and the treasury gains the rest
+bancor w=1/2        $1,000 | A gets back $954.90 (95.5% of B) and the treasury gains the rest
+bancor w=1/2       $20,000 | A gets back $14,597.15 (73.0% of B) and the treasury gains the rest
+bancor w=1/3        $1,000 | A gets back $931.57 (93.2% of B) and the treasury gains the rest
+bancor w=1/3       $20,000 | A gets back $11,304.90 (56.5% of B) and the treasury gains the rest
+A joiner in the notice is taxed exactly like everyone else in the pot at the switch (the (1 - w) part), so the late joiner loses more the bigger B is.
+
+--- d) Revenue timing: $20,000 of outside money for the project arrives (the model delivers it at once; the contract streams it over 7 days)
+case (bancor w=1/2, 20 backers, pot $19,600)              reserve     treasury    all-leave
+revenue 1 day BEFORE the switch (into the pot)         $19,433.85   $19,433.85   $19,433.85
+revenue 1 day AFTER, into the reserve                  $29,443.85    $9,443.85   $29,443.85
+revenue 1 day AFTER, into the treasury                  $9,443.85   $29,443.85    $9,443.85
+Where revenue goes after the switch is a design choice with a 3x swing for backers: whoever books the revenue (the team) decides whether it
+lands before the switch (half goes to backers' reach), after into the reserve (all of it), or after into the treasury (none of it). It must be a rule, not a choice.
+
+--- e) Insider front-runs the revenue: backs X at pot value (or on the curve) just before the $20,000 lands, takes out just after
+where                              insider backs    gets back       profit
+Phase 1 (pot value)                     $20,000   $29,600.00    $9,600.00
+Phase 2 bancor w=1/2 (revenue to reserve)      $20,000   $33,096.83   $13,096.83
+The core model delivers revenue at once, so a join-around-the-payment trick is open here (the contract blocks it by streaming over 7 days).
+This must stay true after the pilots: the curve must NOT receive revenue at once, or insiders who know the date can front-run it.
+
+======================================================================================================================
+6. BANK RUNS: in Phase 1 (take out at pot value) and on the curve (reserve exhaustion, first and last seller)
+======================================================================================================================
+BASE PROJECT: 20 backers x $1,000 join on day 0 (2% platform fee, so the pot is $19,600); allowance 0.10% of the pot a day; treasury spend 0.10% of the treasury a day; 30-day window, 7-day notice, join open in the notice, no tributes.
+Everyone takes out everything, one after another in a seeded random order. Payout fraction = cash / what those Shares were worth at pot value
+just before the switch (value per Share = pot / Shares). 1.00 = full pot value.
+
+--- a) The run, by curve and exit tribute e (a share of every sale's proceeds that stays behind in the treasury)
+curve                e |   first  median    last   floor    mean |     paid out     treasury   team spent
+Phase 1, no switch     - |   1.000   1.000   1.000   1.000   1.000 |   $19,600.00        $0.00        $0.00
+bancor w=1          0% |   1.000   1.000   1.000   1.000   1.000 |   $18,887.70        $0.00      $712.30
+bancor w=1          5% |   0.950   0.950   0.950   0.950   0.950 |   $17,943.32      $944.39      $712.30
+bancor w=1         10% |   0.900   0.900   0.900   0.900   0.900 |   $16,998.93    $1,888.77      $712.30
+bancor w=2/3        0% |   0.987   0.725   0.149   0.149   0.667 |   $12,591.80    $6,295.90      $712.30
+bancor w=2/3        5% |   0.938   0.688   0.142   0.142   0.633 |   $11,962.21    $6,925.49      $712.30
+bancor w=2/3       10% |   0.889   0.652   0.134   0.134   0.600 |   $11,332.62    $7,555.08      $712.30
+bancor w=1/2        0% |   0.975   0.525   0.025   0.025   0.500 |    $9,443.85    $9,443.85      $712.30
+bancor w=1/2        5% |   0.926   0.499   0.024   0.024   0.475 |    $8,971.66    $9,916.04      $712.30
+bancor w=1/2       10% |   0.877   0.472   0.023   0.023   0.450 |    $8,499.47   $10,388.24      $712.30
+bancor w=1/3        0% |   0.951   0.276   0.001   0.001   0.333 |    $6,295.90   $12,591.80      $712.30
+bancor w=1/3        5% |   0.903   0.262   0.001   0.001   0.317 |    $5,981.11   $12,906.60      $712.30
+bancor w=1/3       10% |   0.856   0.248   0.001   0.001   0.300 |    $5,666.31   $13,221.39      $712.30
+linear phi=1/2      0% |   0.987   0.762   0.513   0.513   0.750 |   $14,165.78    $4,721.93      $712.30
+linear phi=1/2      5% |   0.938   0.724   0.487   0.487   0.712 |   $13,457.49    $5,430.21      $712.30
+linear phi=1/2     10% |   0.889   0.686   0.461   0.461   0.675 |   $12,749.20    $6,138.50      $712.30
+linear phi=9/10     0% |   0.977   0.572   0.123   0.123   0.550 |   $10,388.24    $8,499.47      $712.30
+linear phi=9/10     5% |   0.929   0.544   0.116   0.116   0.522 |    $9,868.82    $9,018.88      $712.30
+linear phi=9/10    10% |   0.880   0.515   0.110   0.110   0.495 |    $9,349.41    $9,538.29      $712.30
+Phase 1 pays everyone the same whatever the order (no first-mover edge; the floor is 1.00 less the daily allowance). On the curve the first
+seller gets the most and the floor is the LAST seller: with w=1/2 the last seller gets 0.025 of value, with w=1/3 0.0008, linear phi=1/2 0.513.
+The part of the pot that is not reserve (half with w=1/2, two thirds with w=1/3) was never reachable by sellers; it stays as treasury
+(and, if the team spends it, is gone).
+
+--- b) Daily cap on take-outs (at most 10% of the day-start supply a day), run on the curve, w=1/2, e=0, with and without a bargain hunter on day 3
+case                                 first    last   floor | days(<=60) part-fills
+cap none, no buyer                   0.975   0.025   0.025 |     1         0
+cap none, bargain hunter ($8,000) on day 3   0.975   0.025   0.025 |     1         0
+cap 10%/day, no buyer                0.975   0.025   0.025 |    60        59
+cap 10%/day, bargain hunter ($8,000) on day 3   0.975   0.463   0.463 |    13        11
+With no buyer a cap changes nothing for the payouts (the curve is path independent: whoever sells at the end gets what is left). It buys TIME:
+if buyers show up while the queue is still draining, the last sellers get a better price than they would have in one afternoon.
+
+--- c) Phase 1 run with and without the cap: how fast does the project lose its pot? (everyone tries to leave on day 40)
+cap                       day | pot left / team spent so far
+none                          | day+0: $0 / $769; day+1: $0 / $769; day+5: $0 / $769; day+10: $0 / $769; day+30: $0 / $769
+10%/day                       | day+0: $16,948 / $769; day+1: $15,238 / $786; day+5: $9,958 / $838; day+10: $5,851 / $879; day+30: $697 / $930
+3%/day                        | day+0: $18,266 / $769; day+1: $17,700 / $787; day+5: $15,608 / $855; day+10: $13,336 / $928; day+30: $7,108 / $1,129
+(A cap does not protect the money of those who stay in Phase 1: everyone who wants out gets out at pot value, just a few days later. What it
+protects is the project's chance to react (a plan, a message, a vote) before the pot is empty.)
+
+======================================================================================================================
+7. THE WIND-DOWN GUARD: wind down when the price stays under what the project holds per Share. False triggers, cheap attacks, hoarding
+======================================================================================================================
+BASE PROJECT: 20 backers x $1,000 join on day 0 (2% platform fee, so the pot is $19,600); allowance 0.10% of the pot a day; treasury spend 0.10% of the treasury a day; 30-day window, 7-day notice, join open in the notice, no tributes.
+Guard G2 = automatic: after the price sits under value x (1 - margin) for D days in a row, everyone may take out their slice of reserve + treasury.
+'value' = (reserve + treasury) / Shares. price = the curve's marginal price (no outside market) unless stated.
+
+--- a) The guard starts counting after ORDINARY net selling: x of the 20 backers take out everything on the first curve day, then nothing happens
+curve              sold | price / value | G2 margin 0, D=14                  | smallest margin that never fires
+bancor w=1/2         5% |       0.9488 | WOUND DOWN on day 50               | margin >= 5.12%
+bancor w=1/2        10% |       0.8950 | WOUND DOWN on day 50               | margin >= 10.50%
+bancor w=1/2        20% |       0.7805 | WOUND DOWN on day 50               | margin >= 21.95%
+bancor w=1/3         5% |       0.9002 | WOUND DOWN on day 50               | margin >= 9.98%
+bancor w=1/3        10% |       0.8014 | WOUND DOWN on day 50               | margin >= 19.86%
+bancor w=1/3        20% |       0.6115 | WOUND DOWN on day 50               | margin >= 38.85%
+linear phi=1/2       5% |       0.9744 | WOUND DOWN on day 50               | margin >= 2.56%
+linear phi=1/2      10% |       0.9474 | WOUND DOWN on day 50               | margin >= 5.26%
+linear phi=1/2      20% |       0.8889 | WOUND DOWN on day 50               | margin >= 11.11%
+linear phi=9/10      5% |       0.9539 | WOUND DOWN on day 50               | margin >= 4.61%
+linear phi=9/10     10% |       0.9055 | WOUND DOWN on day 50               | margin >= 9.45%
+linear phi=9/10     20% |       0.8020 | WOUND DOWN on day 50               | margin >= 19.80%
+Every sale on a curve whose treasury stays put drops the price under value (value does not move when someone sells at the marginal price).
+With margin 0 the 14-day clock starts as soon as ONE backer takes out and nobody buys. The margin must exceed the biggest net sell-off the
+project should survive: for w=1/2 price / value is about 1 - (share of Shares that left); for w=1/3 about (1 - share)^2.
+
+--- b) False triggers from an honest, noisy outside market (market price / value follows a seeded AR(1): persistence 0.9, daily noise 3% => about 7% sd)
+Share of 200 seeded one-year paths with a wind-down trigger (no real problem in any of them), by margin (down) and D days (across):
+margin        D=3      D=7     D=14     D=30     D=60
+0%         100.0%   100.0%    98.5%    63.0%     7.5%
+5%         100.0%    98.0%    64.5%     7.5%     0.5%
+10%         88.0%    43.5%    13.0%     0.5%     0.0%
+15%         25.5%     5.5%     0.0%     0.0%     0.0%
+20%          1.5%     0.0%     0.0%     0.0%     0.0%
+30%          0.0%     0.0%     0.0%     0.0%     0.0%
+(cross-check: the streak rule above agrees with the real machine's guard on 12 of 12 paths, margin 5%, D=7)
+
+--- c) Buy the discount, let the guard wind down, take out at value: the attacker's profit by how far under value the price has fallen
+State: 20 backers + a panic seller P (50% of the Shares at the start) sells until price / value = 1 - delta. G2 D=5, margin 0. Attacker A buys on the
+curve (2% fee included) as much as keeps the price under value (otherwise the clock resets), waits 5 days, wound down, A takes out.
+delta         A buys       A gets       profit  profit % | value per Share: before -> after (stayers)
+2%           $775.73      $767.82       -$7.91     -1.0% | $0.009893 -> $0.009891
+3%         $1,152.30    $1,146.19       -$6.10     -0.5% | $0.009895 -> $0.009891
+5%         $1,883.91    $1,892.42        $8.51      0.5% | $0.009903 -> $0.009891
+10%        $3,596.56    $3,701.31      $104.74      2.9% | $0.009940 -> $0.009891
+20%        $6,593.70    $7,114.60      $520.90      7.9% | $0.010094 -> $0.009891
+40%       $11,303.48   $13,389.41    $2,085.92     18.5% | $0.010791 -> $0.009891
+Break-even discount (profit turns positive): about 4.09% under value.
+Profit appears once the discount is bigger than the 2% fee plus the slope. The attacker's gain is the stayers' loss (their value per Share falls
+from before to after) and the platform's fee. This is the guard working as designed (an arbitrage that pulls the price back up to value): it
+is NOT cheaper with a bigger margin, but a bigger margin only lets the discount grow before anyone may act. Its price is the project's end.
+
+The same with a wind-down VOTE (G1: vote open 3 days, weights held at the proposal and still held at the close) instead of the automatic guard, discount 20%:
+quorum     A's share bought  vote wins   A's profit
+10%                   18.4%        yes      $520.90
+20%                   18.4%         no     -$131.87
+30%                   18.4%         no     -$131.87
+40%                   18.4%         no     -$131.87
+A buys only as much as keeps the price under value, so a vote quorum above the share A can buy that way stops the vote-bought version (A is left holding
+Shares bought at the curve's price). That is a smallest defence in numbers: quorum above the share in the table.
+
+--- d) Entry tribute vs the guard: a HEALTHY growing project with a team that spends nothing (90 days, $500 from a new backer a day, w as shown, G2 D=7 margin 0)
+w         | entry tribute f:     20%      40%      50%      60%      70%
+1/2       |                    never    never    never   day 18   day 18
+1/3       |                    never    never    never    never   day 18
+2/3       |                    never   day 18   day 18   day 18   day 18
+The treasury grows faster than the reserve once f is above 1 - w, price falls under value, and the guard calls it hoarding. Entry tribute f
+must stay under 1 - w (or the guard needs a margin that covers T/R); a team that spends nothing but takes less than that is NOT caught by the guard.
+
+--- e) Exit tribute vs the guard margin: arbitrageurs selling to the curve get (1 - e) x price, so the outside market can sit at (1 - e) x value on a healthy project
+e        | fires within 60 days? (G2 D=14, market price = (1 - e) x value). Columns = guard margin:     0%     2%     5%    10%
+0%       |                                                                                        no     no     no     no 
+2%       |                                                                                      FIRES    no     no     no 
+5%       |                                                                                      FIRES  FIRES    no     no 
+10%      |                                                                                      FIRES  FIRES  FIRES    no 
+Rule: guard margin >= exit tribute (+ the 2% fee on the buy side). Otherwise a perfectly healthy project is wound down 14 days after its market settles.
+
+--- f) FOUND ATTACK: the treasury raid. After a run the Shares left over are worth (reserve + treasury) / Shares, far above the curve price; the guard then pays the treasury to whoever is left
+10 backers of $1,000; curve live (w=1/2, 7-day notice behind it); 9 sell on the first curve day (the 'last holder' case) or all 10 sell and a stranger F buys $1 at the
+restart price (the 're-entrant' case). Guard: G2 (D=10 days, margin 0) or G1 (the holder proposes and votes, quorum 10%).
+case                                  wound?        who    paid in       gets  (the 9-10 sellers got in total / treasury before the run)
+last holder, G2                       day 20         h9  $1,000.00  $4,894.83  ($4,797.91 / $4,846.37)
+re-entrant stranger, G2               day 20          F      $1.00  $4,847.35  ($4,846.37 / $4,846.37)
+re-entrant stranger, G1 vote          day 23          F      $1.00  $4,847.35  ($4,846.37 / $4,846.37)
+last holder, G2 + guard margin 30%    day 20         h9  $1,000.00  $4,894.83  ($4,797.91 / $4,846.37)
+DEFENCE: guard off below 25% of peak supply        no          F      $1.00      $0.00  ($4,846.37 / $4,846.37)
+DEFENCE: same, last holder                no         h9  $1,000.00      $0.00  ($4,797.91 / $4,846.37)
+A stranger who pays one dollar becomes the only holder of an emptied curve; value per Share is (reserve + treasury) / Shares, which is huge, and the guard
+(automatic, or a vote he wins alone because quorum is a share of a tiny supply) shares the whole treasury out to him. A peak-supply floor (the guard counts days only while supply is at least a share of the peak) ends THIS raid
+but switches the guard off in most bad years of the guard's own test world (ragequit_guard_defences.py section 1: 7 of 48 caught at 25%, 40 of 48 at 2%); the rule that
+worked there is the REGISTER rule (the treasury goes only to Shares held at the last healthy daily reading; ragequit_guard_defences.py). Both need a core change, after the pilots.
+
+--- g) FOUND ATTACK: sniping the wind-down notice. The guard announced a wind-down (7 days of notice) and the curve stays open, price still 20% under value
+case                                     A buys       A gets       profit   value per Share before / after
+$2,000, buys open in notice           $2,000.00    $2,336.04      $336.04   $0.010094 / $0.009977
+same, buys CLOSED in notice               $0.00        $0.00      refused   $0.010094 / $0.010094
+$10,000, buys open in notice         $10,000.00   $10,352.83      $352.83   $0.010094 / $0.009922
+same, buys CLOSED in notice               $0.00        $0.00      refused   $0.010094 / $0.010094
+$30,000, buys open in notice         $30,000.00   $27,609.44   -$2,390.56   $0.010094 / $0.010654
+same, buys CLOSED in notice               $0.00        $0.00      refused   $0.010094 / $0.010094
+Open buys in the notice let anyone buy under value and be paid value; the stayers' value per Share falls by what the buyer gains. Closing buys from the day a
+wind-down is announced removes it. Needs a core change (the core keeps the curve open until the wound-down day).
+
+======================================================================================================================
+8. DUST AND ROUNDING AT TINY SUPPLY: can anyone farm the rounding, or trick the first joiner?
+======================================================================================================================
+
+--- a) The first joins of a new pot (Phase 1, empty): Shares minted for the smallest amounts, and the cash back on an immediate take-out
+backs (units)       fee   to pot      Shares minted (wei)     take-out
+1              refused: zero_mint
+2                     1        1      100,000,000,000,000            1
+3                     1        2      200,000,000,000,000            2
+10                    1        9      900,000,000,000,000            9
+100                   2       98    9,800,000,000,000,000           98
+1000                 20      980   98,000,000,000,000,000          980
+1000000           20000   980000 98,000,000,000,000,000,000       980000
+
+--- b) Round-trip farming in Phase 1 with NO fee (so only rounding is left): 6,000 seeded join / take-out cycles by 1-3 actors, tiny amounts, tiny pots
+12010 cycles: cycles that returned MORE than was paid: 0; best single cycle: +0 units (0 = got back exactly what was paid; the rounding dust stays in the pot).
+
+--- c) The same on the curve at tiny supply (fee 0, no tributes): buy x, sell the same Shares at once, 4,000 cycles per curve
+curve              cycles  gain>0 cycles best single cycle (units)
+bancor w=2/3         4000              0 +0
+bancor w=1/2         4000              0 +0
+bancor w=1/3         4000              0 +0
+linear phi=1/2       4000              0 +0
+linear phi=9/10      4000              0 +0
+
+--- d) The empty-pot trick (donation / inflation attack): A backs the smallest amount, donates X to the pot, then a victim backs $100
+A donates       victim gets    victim paid        A's net
+$1                   $98.50        $100.00         -$0.50
+$100                $131.11        $100.00        -$33.11
+$10,000             $194.12        $100.00        -$96.12
+$1,000,000          $195.98        $100.00        -$97.98
+The 1e14 wei of virtual Shares (the quote offset) makes the victim's price HALF the true price, so the donation is a gift to the victim, not a theft.
+
+--- e) A dust run: 40 backers of 3-9 units each, everyone leaves in random order: refused and slipped take-outs
+paid in 250 units, got back 210, left in the pot as dust 0; refused take-outs none; slipped 0 (total slip 0 units).
+
+======================================================================================================================
+9. THE FOUNDER'S WINDOW: very short (a curve almost at once) vs very long (stuck at pot value, a run can starve the project)
+======================================================================================================================
+BASE PROJECT: 20 backers x $1,000 join on day 0 (2% platform fee, so the pot is $19,600); 7-day notice. A run on day 100: 14 of the 20 backers (70% of the Shares) take out everything, one after another, in a seeded order.
+Then nothing else happens until day 365. 'kept' = what the project holds right after the run as a share of what it held before; 'spent' = what the team
+has drawn by day 365 (daily allowance on the pot in Phase 1, daily spend on the treasury in Phase 2).
+
+curve            window     phase |  leavers     last |     kept |   team spent held day 365
+bancor w=1/2     7d         curve |    0.678    0.339 |    52.5% |    $3,134.43    $7,671.62
+bancor w=1/2     30d        curve |    0.670    0.335 |    53.1% |    $3,354.26    $7,651.83
+bancor w=1/2     90d        curve |    0.651    0.325 |    54.4% |    $3,904.50    $7,602.31
+bancor w=1/2     365d        open |    1.000    1.000 |    30.0% |    $3,105.12    $4,081.13
+bancor w=1/2     3650d       open |    1.000    1.000 |    30.0% |    $3,105.12    $4,081.13
+bancor w=1/3     7d         curve |    0.490    0.112 |    65.7% |    $4,088.36    $9,243.13
+bancor w=1/3     30d        curve |    0.483    0.110 |    66.2% |    $4,234.92    $9,239.17
+bancor w=1/3     90d        curve |    0.464    0.106 |    67.5% |    $4,601.74    $9,229.27
+bancor w=1/3     365d        open |    1.000    1.000 |    30.0% |    $3,105.12    $4,081.13
+bancor w=1/3     3650d       open |    1.000    1.000 |    30.0% |    $3,105.12    $4,081.13
+linear phi=1/2   7d         curve |    0.842    0.676 |    41.0% |    $1,703.53    $6,734.92
+linear phi=1/2   30d        curve |    0.838    0.673 |    41.4% |    $2,033.28    $6,659.07
+linear phi=1/2   90d        curve |    0.826    0.663 |    42.2% |    $2,858.63    $6,469.24
+linear phi=1/2   365d        open |    1.000    1.000 |    30.0% |    $3,105.12    $4,081.13
+linear phi=1/2   3650d       open |    1.000    1.000 |    30.0% |    $3,105.12    $4,081.13
+leavers = average payout of the 14 leavers vs pot value per Share; last = the last of them.
+
+--- A single small backer leaving alone on day 40, by window (one of 20 equal backers, nobody else moves)
+curve            window   payout vs pot value
+bancor w=1/2     7d           0.9877
+bancor w=1/2     30d          0.9765
+bancor w=1/2     365d         1.0000
+After the same run the project holds $7,672 with a 7-day window and $4,081 with a 3,650-day window on day 365 (team spent $3,134 vs $3,105); the 14 leavers got 0.678 vs 1.000 of pot value.
+A very short window turns the project into a curve within two weeks: the leavers of a big run lose a lot and the project keeps more. A very long
+window means the 14 leavers get everything and the project is left with 30% of its pot, and the team's spending shrinks with it.
+
+======================================================================================================================
+10. OTHER THINGS TRIED (short): tributes as free money, the vote's clock, cancelling a switch, the empty switch
+======================================================================================================================
+
+--- a) Tributes as free money: the team washes $10,000 through the curve (buy, then sell all) to move its own money into the treasury
+e=0%: team pays $10,000.00, treasury +$4,900.00, team gets back $4,900.00; team is out $200.00 of which the platform fee is $200.00; money the team now holds in the treasury $4,900.00 more.
+e=5%: team pays $10,000.00, treasury +$5,145.00, team gets back $4,655.00; team is out $200.00 of which the platform fee is $200.00; money the team now holds in the treasury $5,145.00 more.
+The wash moves money into the team's own treasury at a net cost of the fee (2%) alone. It is not free money, but note it can be used to pump the
+treasury ahead of a guard check (see section 7d: more treasury = price under value).
+
+--- b) Cancelling by re-check: a backer leaves on the last notice day, so the re-check fails and the switch is cancelled (StableInflowMin with re-check)
+An honest backer joins on day 40 (signal fires, notice starts); the same backer leaves on the last notice day: phase after the day = open, cancelled switches = 1.
+With a re-check, ANY holder can cancel a switch by leaving at the end of the notice, and the rule fires again next day: a delay attack that costs the canceller nothing.
+(Without a re-check a leaver only leaves; the switch goes ahead.) A re-check should therefore compare against the notice-START value, not today's.
+
+--- c) The empty switch: everyone leaves during the notice
+supply 0 after everyone left in the notice; phase notice; switch deferred for 1 day(s)
+a $50 stranger joins at pot price (empty pot, 1 unit offset) and the next day-close switches: phase curve, reserve $24.48, treasury $24.48, price $0.009990
+
+======================================================================================================================
+11. COMBINING THE RULES (R5): what the cheapest attacker can force, and when
+======================================================================================================================
+FLAT PROJECT: 20 backers x $1,000 on day 0, nobody else ever comes (the case where no switch should fire).
+Attacker plays: nothing / buys the switch vote ($6,000, day 0; the quorum is 20%) / fakes StableInflow ($10 on day 40 and again on day 88) / both. Cells = day the notice starts ('-' = none in 200 days).
+
+rule                                                 no attack     vote    spoof     both
+R1 window 90 days                                      day 89   day 89   day 89   day 89
+AnyOf(window 90, vote)                                 day 89    day 6   day 89    day 6
+AnyOf(window 90, StableInflow 14d 2%)                  day 89   day 89   day 40   day 40
+AllOf(window 90, AnyOf(vote, StableInflow))                 -   day 89   day 89   day 89
+AllOf(window 90, Latch(AnyOf(vote, StableInflow)))          -   day 89   day 89   day 89
+AnyOf is as weak as its weakest child: a bought vote or a faked signal brings the switch from day 89 to day 6 (vote) or 40 (signal). AllOf(window, ...) can never be
+earlier than the window, so a cheap attack only decides WHETHER it fires at the window's end (the plain R1 day) - an attacker cannot force it sooner. The Latch
+variant lets a signal that was true once (faked for one day, even long before) count at the window's end, so use it only for signals that are hard to fake.
+
+======================================================================================================================
+SUMMARY: each attack, what it costs, what it earns, who loses, and the smallest defence setting found
+======================================================================================================================
+
+1 Front-run the switch
+   cost to the attacker : 2% fee + curve slope: $45.10 on a $1,000 buy with no honest demand
+   profit / prize       : none at a continuous switch (best no-demand result in the whole grid: -$33.04). Front-running is never better than buying on the curve first (true in every row). A jump UP pays $145.88 per $1,000 for sure
+   who loses            : with a jump up: the treasury (the team's side), not backers
+   smallest defence     : continuity: curve starts at pot value (jump 1). A start 4.7% above pays a front-runner for sure at $1,000, 23.2% above at $10,000. Notice length and closing joins do not matter
+
+2 Threshold gaming ($1M raised, $294k real pot)
+   cost to the attacker : cumulative basis: $16,000.00 (2% fee on the faked $706k, no capital stays). Balance basis, hold 7 days: $19,555.45
+   profit / prize       : the switch comes $144,955 of treasury out of backers' collective reach (prize/cost 9.1x cumulative, 7.4x balance)
+   who loses            : backers who do not use the last call (mass exit then pays the reserve only); the platform gets the fee
+   smallest defence     : count BALANCE not cumulative; hold D: prize <= cost only at 139 days; seasoned deposits (30-day-old money): prize <= cost at a season of 133 days
+
+3 Fake an automatic signal
+   cost to the attacker : StableInflow $0.21 (one $10 deposit); BackerCount 100 x $50 for 7 days $122.03; Runway nothing (fires alone); MarketPremium $325.79 at a $20k pool (closing price), $23,446.88 read 24 times a day
+   profit / prize       : the same treasury (about $9,340 on this pot): prize/cost 44521x for StableInflow, 76x for BackerCount
+   who loses            : backers who miss the notice
+   smallest defence     : re-check the signal at notice end (the faker must stay: BackerCount cost x4.5) and min size; BackerCount $500 x 30 days + re-check gets prize/cost to 0.6x; read a market price as a day average, never a closing price
+
+4 Buy a vote (switch)
+   cost to the attacker : 2.68% of what is backed (X = $3,000, 3 honest NO votes, quorum 20%) with weights counted as snapshot_held; live_cast 2.00%
+   profit / prize       : prize/cost 120x; borrowing an apathetic whale's Shares passes a live_cast or snapshot vote for $0
+   who loses            : backers who do not use the last call; the whale who lent
+   smallest defence     : weight = snapshot_held (kills the borrow), and Shares must be 30 days old at the proposal (seasoned): cost x2.1. A longer vote period does NOT fix it (break-even: none up to 240 days)
+
+5 Sandwich the notice / the cliff
+   cost to the attacker : nothing to buy: a joiner in the notice is taxed like everyone else at the switch
+   profit / prize       : none; but a 50% holder gets 25.1% less by waiting than by leaving in the notice (w=1/2), a 5% holder 2.6%
+   who loses            : large holders who miss the last call
+   smallest defence     : keep the notice, keep take-outs at pot value in it; w close to 1 shrinks the cliff (w=2/3: 13.9% for a 50% holder)
+
+6 Bank run on the curve
+   cost to the attacker : free: anyone can sell
+   profit / prize       : first seller gets 0.975 of pot value, the last 0.025 (w=1/2); w=1/3: last 0.0008; linear phi=1/2: last 0.513; Phase 1: everyone 1.000
+   who loses            : the LAST sellers, and the treasury is what is left behind
+   smallest defence     : no setting removes the first-mover edge; exit tribute only lowers everybody. A daily cap buys time only (last seller 0.463 with a late buyer vs 0.025 in one afternoon). Prefer w near 1 or a linear curve with small phi
+
+7 Guard false triggers
+   cost to the attacker : free: ordinary net selling or a noisy market
+   profit / prize       : margin 0, any D <= 14: false trigger in 98% of honest one-year paths; margin 10%, D=14: 13%; margin 20%, D=7: 0%
+   who loses            : every holder (the project ends), the team
+   smallest defence     : margin >= the biggest net sell-off it should survive (about the share of Shares that left, w=1/2) and >= exit tribute; D >= 30 with margin 10%; entry tribute f < 1 - w
+
+8 Buy the discount then wind down
+   cost to the attacker : 2% fee plus slope
+   profit / prize       : profit turns positive at a discount of about 4.1% under value; at 20% it is $520.90 on $6,594
+   who loses            : stayers: their value per Share falls by what the buyer gains
+   smallest defence     : no setting removes it for the automatic guard (it IS the guard's arbitrage); a bigger margin only lets the discount grow first. The VOTE version is stopped by a quorum above 18.4% (the most the buyer can hold while the price stays under value)
+
+9 Treasury raid on an emptied curve (NOT in the brief)
+   cost to the attacker : $1 (a stranger buys at the restart price after a run) or nothing (the last holder)
+   profit / prize       : $1 returns $4,847.35 (all of the $4,846.37 treasury); the last holder's $1,000 returns $4,894.83
+   who loses            : the 9 sellers (they got $4,797.91 of their $9,000) and the treasury / the team
+   smallest defence     : a 25% peak-supply floor ends the raid (gets $0) but mutes the guard in bad years (ragequit_guard_defences.py: 7 of 48 caught); the REGISTER rule is the candidate. A margin of 30% does NOT help
+
+10 Snipe the wind-down notice (NOT in the brief)
+   cost to the attacker : 2% fee
+   profit / prize       : buying $2,000 after the wind-down is announced earns $336.04; $10,000 earns $352.83
+   who loses            : stayers
+   smallest defence     : close buying from the day the wind-down is announced (profit 0, buy refused)
+
+11 Dust and rounding
+   cost to the attacker : -
+   profit / prize       : 0 cycles out of 12,010 returned more than paid (Phase 1); curve cycles with a gain: bancor w=2/3 0, bancor w=1/2 0, bancor w=1/3 0, linear phi=1/2 0, linear phi=9/10 0
+   who loses            : nobody
+   smallest defence     : none needed (the quote offset and round-down/round-to-reserve rules hold). A donation to an empty pot is a gift to the next joiner
+
+======================================================================================================================
+WHAT THE ATTACKS SAY ABOUT THE OWNER'S QUESTION (switch rules)
+======================================================================================================================
+R1 a window of any length: nothing here attacks it (the trigger day is public; front-running it earns nothing at a continuous switch). Its
+   cost is the founder's choice of window (section 9): short = leavers lose more in a run, long = the project can be emptied. Keep a platform minimum.
+R2 raised-and-held: cumulative is spoofable for the 2% fee (section 2). Use BALANCE, and age every deposit (seasoned); even then prize/cost stays above 1
+   until the money has sat for months. The threshold is a choice about WHEN, not a security boundary: do not treat it as one.
+R3 vote: buyable for about 2% of the Shares needed (4); snapshot_held + seasoned Shares remove the cheap versions (borrow, vote-and-dump) but nothing
+   makes a vote unbuyable by price. Pair it with 'a vote can only bring the switch FORWARD' (AnyOf with a window) so a bought vote cannot delay.
+R4 automatic signals: StableInflow, BackerCount and MarketPremium (closing price) are spoofable for the cost of the fee; Runway carries no information
+   at a 0.10% allowance. A re-check at notice end plus a minimum size raise the cost, but only a BackerCount of $500 holders for 30 days with a re-check gets
+   prize/cost under 1 (0.6x), and that minimum shuts out small backers. A market price read as a day average costs $23,447 at a $20k pool.
+R5 combinations (section 11): AnyOf(window, X) is as weak as X. AllOf(window, ...) cannot be forced earlier than the window by anyone: that is the only
+   shape where a cheap attack cannot bring the switch forward.
+The notice period ("last call") is the real defence in every case: a switch nobody wants lets anyone leave at pot value first. What it does not protect is
+the large holder who is not watching (section 5a: a 50% holder loses a quarter of their value by waiting).
+THE WIND-DOWN GUARD: with margin 0 it fires after ordinary net selling (7a) and on 98% of noisy-market years at D=14 (7b); it needs margin >= the
+sell-off to survive, margin >= exit tribute, and f < 1 - w. It has two attack surfaces the brief did not name: the treasury raid on an emptied curve (7f)
+and sniping the wind-down notice (7g); the first has no one-line defence (a peak-supply floor mutes the guard: see ragequit_guard_defences.py), the second is closed by closing buying from the announcement or by the register rule.

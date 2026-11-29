@@ -1,0 +1,334 @@
+RAGEQUIT-TO-CURVE: THE RECOMMENDED PACKAGE END TO END (ragequit_package.py). Deterministic; every number is computed by this script. Dollars shown rounded, the ledger is exact.
+
+======================================================================================================================
+1. WORKED EXAMPLE: the same package in a $50,000, a $1,000,000 and a $10,000,000 project (exact ledger)
+======================================================================================================================
+Package: 30-day window, 30-day notice (taking out at pot value keeps working through it), 2% platform fee, entry tribute 0, exit tribute 0, team allowance
+0.10% of the pot a day in Phase 1, and in Phase 2 a daily spend on the treasury set so day-one dollars are the same (parity). 20 equal backers back on day 0 so that the
+pot after the fee is the size shown; nobody else moves. 'last call' = a backer takes out on the last day of the notice, still at pot value. Bank run = all 20 take out
+the first morning of the curve, one after another; fractions are of the backer's slice of the pot at the switch (1.000 = full slice).
+'pot, last day' = the pot on the last notice day before that day's allowance runs; 'split on switch' = the pot after it, which is what is split into reserve + treasury (the handover is a share of it).
+
+--- project size: pot of $50,000 after the fee (backers paid in $51,020 in all)
+curve             pot, last day split on switch      reserve     treasury  handover last call (1/20) price vs value
+linear phi=1/4          $47,134        $47,087      $41,201       $5,886     12.5%           $2,357 $0.009417 vs $0.009417
+linear phi=1/2          $47,134        $47,087      $35,315      $11,772     25.0%           $2,357 $0.009417 vs $0.009417
+bancor w=7/8            $47,134        $47,087      $41,201       $5,886     12.5%           $2,357 $0.009417 vs $0.009417
+bancor w=3/4            $47,134        $47,087      $35,315      $11,772     25.0%           $2,357 $0.009417 vs $0.009417
+
+  curve            buy $1,000 buy 1% pot buy 10% pot |   1st out  10th out  last out | team reach d365   never d365 | who pays the handover
+  linear phi=1/4         2.3%       2.2%       3.4% |     0.994     0.881     0.756 |       $8,799      $15,297 | existing backers: 12.5% of the pot
+  linear phi=1/2         2.6%       2.3%       4.6% |     0.987     0.762     0.513 |      $14,685      $15,297 | existing backers: 25.0% of the pot
+  bancor w=7/8           2.2%       2.1%       2.8% |     0.996     0.912     0.570 |       $8,799      $15,297 | existing backers: 12.5% of the pot
+  bancor w=3/4           2.4%       2.2%       3.7% |     0.992     0.807     0.276 |      $14,685      $15,297 | existing backers: 25.0% of the pot
+  (team reach d365 = spent + still in the treasury on day 365 if nobody else ever moves; never d365 = the team's allowance in Phase 1 for the same year, $15,297)
+
+--- project size: pot of $1,000,000 after the fee (backers paid in $1,020,408 in all)
+curve             pot, last day split on switch      reserve     treasury  handover last call (1/20) price vs value
+linear phi=1/4         $942,679       $941,736     $824,019     $117,717     12.5%          $47,134 $0.009417 vs $0.009417
+linear phi=1/2         $942,679       $941,736     $706,302     $235,434     25.0%          $47,134 $0.009417 vs $0.009417
+bancor w=7/8           $942,679       $941,736     $824,019     $117,717     12.5%          $47,134 $0.009417 vs $0.009417
+bancor w=3/4           $942,679       $941,736     $706,302     $235,434     25.0%          $47,134 $0.009417 vs $0.009417
+
+  curve            buy $1,000 buy 1% pot buy 10% pot |   1st out  10th out  last out | team reach d365   never d365 | who pays the handover
+  linear phi=1/4         2.1%       2.2%       3.4% |     0.994     0.881     0.756 |     $175,981     $305,930 | existing backers: 12.5% of the pot
+  linear phi=1/2         2.1%       2.3%       4.6% |     0.987     0.762     0.513 |     $293,698     $305,930 | existing backers: 25.0% of the pot
+  bancor w=7/8           2.0%       2.1%       2.8% |     0.996     0.912     0.570 |     $175,981     $305,930 | existing backers: 12.5% of the pot
+  bancor w=3/4           2.1%       2.2%       3.7% |     0.992     0.807     0.276 |     $293,698     $305,930 | existing backers: 25.0% of the pot
+  (team reach d365 = spent + still in the treasury on day 365 if nobody else ever moves; never d365 = the team's allowance in Phase 1 for the same year, $305,930)
+
+--- project size: pot of $10,000,000 after the fee (backers paid in $10,204,082 in all)
+curve             pot, last day split on switch      reserve     treasury  handover last call (1/20) price vs value
+linear phi=1/4       $9,426,789     $9,417,363   $8,240,192   $1,177,170     12.5%         $471,339 $0.009417 vs $0.009417
+linear phi=1/2       $9,426,789     $9,417,363   $7,063,022   $2,354,341     25.0%         $471,339 $0.009417 vs $0.009417
+bancor w=7/8         $9,426,789     $9,417,363   $8,240,192   $1,177,170     12.5%         $471,339 $0.009417 vs $0.009417
+bancor w=3/4         $9,426,789     $9,417,363   $7,063,022   $2,354,341     25.0%         $471,339 $0.009417 vs $0.009417
+
+  curve            buy $1,000 buy 1% pot buy 10% pot |   1st out  10th out  last out | team reach d365   never d365 | who pays the handover
+  linear phi=1/4         2.0%       2.2%       3.4% |     0.994     0.881     0.756 |   $1,759,808   $3,059,301 | existing backers: 12.5% of the pot
+  linear phi=1/2         2.0%       2.3%       4.6% |     0.987     0.762     0.513 |   $2,936,978   $3,059,301 | existing backers: 25.0% of the pot
+  bancor w=7/8           2.0%       2.1%       2.8% |     0.996     0.912     0.570 |   $1,759,808   $3,059,301 | existing backers: 12.5% of the pot
+  bancor w=3/4           2.0%       2.2%       3.7% |     0.992     0.807     0.276 |   $2,936,978   $3,059,301 | existing backers: 25.0% of the pot
+  (team reach d365 = spent + still in the treasury on day 365 if nobody else ever moves; never d365 = the team's allowance in Phase 1 for the same year, $3,059,301)
+
+======================================================================================================================
+2. WHAT A FORCED SWITCH IS WORTH WHEN THE HANDOVER IS SMALL (a bought vote; same attack as ragequit_switch_rules.py section 8F and 8G)
+======================================================================================================================
+Honest backers: 100 accounts of equal size, project age 30 days, switch vote quorum 20%% of Shares, yes above 50%%, snapshot-held weights, 7 days open, 25%% of
+honest holders turn out and vote NO. The attacker buys the smallest stake that passes, votes yes, and takes out when the vote has closed. 14-day notice, 2%% fee,
+no entry tribute. 'cost' = what the attacker is out after taking out; 'unlocked' = the treasury the switch creates; ratio = unlocked / cost.
+curve            handover     honest pot  attacker cost       unlocked      ratio
+bancor w=1/2 (headline) 50.0%          $100,000           $651        $46,562        72x
+bancor w=1/2 (headline) 50.0%          $500,000         $3,256       $232,812        72x
+bancor w=1/2 (headline) 50.0%          $900,000         $5,860       $419,062        72x
+linear phi=1/4   12.5%          $100,000           $651        $11,641        18x
+linear phi=1/4   12.5%          $500,000         $3,256        $58,203        18x
+linear phi=1/4   12.5%          $900,000         $5,860       $104,766        18x
+linear phi=1/2   25.0%          $100,000           $651        $23,281        36x
+linear phi=1/2   25.0%          $500,000         $3,256       $116,406        36x
+linear phi=1/2   25.0%          $900,000         $5,860       $209,531        36x
+bancor w=7/8     12.5%          $100,000           $651        $11,641        18x
+bancor w=7/8     12.5%          $500,000         $3,256        $58,203        18x
+bancor w=7/8     12.5%          $900,000         $5,860       $104,766        18x
+bancor w=3/4     25.0%          $100,000           $651        $23,281        36x
+bancor w=3/4     25.0%          $500,000         $3,256       $116,406        36x
+bancor w=3/4     25.0%          $900,000         $5,860       $209,531        36x
+Reading: the attack costs the same whatever the curve (about 2.7% of the money parked); what changes is the prize. A smaller handover cuts the prize in proportion
+and does not make the vote safe: it only caps the harm to those who ignore the notice.
+======================================================================================================================
+3. A DEFECT IN THE CORE'S LINEAR CURVE: outside money paid in after the switch goes to the LAST seller (ragequit_curve.py Machine._linear_sell_gross)
+======================================================================================================================
+10 backers of $1,000 (2% fee), 30-day window, 7-day notice, no allowance, no tribute. After the switch $10,000 of outside money (revenue) is paid in to the reserve
+(the model's default for revenue after the switch). Then the 10 backers take out everything, one after another. Payout is as a multiple of what each paid in.
+A Bancor curve lifts its price with the reserve, so the extra money is shared; the linear curve's price does not move with it, so only the last seller reaches it.
+curve              revenue goes to        payouts of backer 1 .. 10 (x of what they paid in)
+linear phi=1/2     reserve                0.96 0.91 0.86 0.81 0.76 0.71 0.66 0.61 0.56 10.51
+linear phi=1/2     treasury               0.96 0.91 0.86 0.81 0.76 0.71 0.66 0.61 0.56 0.51
+bancor w=3/4       reserve                2.27 2.19 2.10 2.00 1.89 1.77 1.63 1.46 1.22 0.81
+bancor w=3/4       treasury               0.96 0.93 0.89 0.85 0.80 0.75 0.69 0.62 0.52 0.34
+Reading: on the linear curve with revenue to the reserve the last backer collects the whole $10,000 of outside money (a pure last-seller windfall); sending the revenue to
+the treasury removes it. After the pilots, a linear curve needs a fixed rule for where revenue goes (or a re-based price); Bancor does not have this problem.
+======================================================================================================================
+4. THE WINDOW, IN SEVEN HONEST SCENARIOS, ON FOUR CURVES THAT HAND OVER 12.5% OR 25% OF THE POT (notice 30 days, entry tribute 10%)
+======================================================================================================================
+Same crowd and the same seeds as ragequit_switch_rules.py (8 seeds x 150 agents, 540 days, everyone takes out on day 540). The switch trigger is the founder's window.
+Cell = median over 8 seeds of: backers' money-weighted change against the same run with NO switch, in points of what they paid in (positive = better with the switch).
+Curve lines in order: linear phi=1/4 (hands over 12.5%), linear phi=1/2 (hands over 25.0%), bancor w=7/8 (hands over 12.5%), bancor w=3/4 (hands over 25.0%).
+Agents do not react to the switch notice (nobody uses the last call because of it), so these are the outcomes for backers who are not watching.
+IN THIS SECTION income that arrives after the switch goes to the RESERVE (backers), the core's default. Section 6 runs every cell again with income going to the TREASURY (the team); the
+sign of the result depends on that route, so do not read this section without section 6.
+
+--- curve: linear phi=1/4
+window               growth growth_small         hype         flat         fade      badnews        stops |   mean  worst   best
+7 days                  +26          +33           -0          +38          +18           +2           +2 |  +16.9     -0    +38
+14 days                 +27          +32           -1          +38          +18           +2           +1 |  +16.6     -1    +38
+30 days                 +26          +32           -2          +36          +17           +1           +0 |  +15.7     -2    +36
+60 days                 +27          +30           -4          +33          +15           -0           -2 |  +14.2     -4    +33
+90 days                 +26          +28           -7          +31          +13           -3           -4 |  +12.2     -7    +31
+180 days                +22          +22           +0          +23           +6          -11           -5 |   +8.2    -11    +23
+365 days                 +3           +3           -0           +2           -2           +0           +0 |   +0.9     -2     +3
+
+--- curve: linear phi=1/2
+window               growth growth_small         hype         flat         fade      badnews        stops |   mean  worst   best
+7 days                  +25          +33           -4          +28          +12           -2           -3 |  +12.8     -4    +33
+14 days                 +25          +33           -5          +29          +11           -2           -4 |  +12.2     -5    +33
+30 days                 +24          +30           -8          +27           +9           -3           -7 |  +10.4     -8    +30
+60 days                 +26          +28          -12          +25           +5           -7          -10 |   +7.8    -12    +28
+90 days                 +24          +25          -18          +22           +3          -10          -14 |   +4.6    -18    +25
+180 days                +16          +16           +0          +12           -5          -22          -10 |   +0.8    -22    +16
+365 days                 -9           -9           -0          -10           -8           +0           +0 |   -5.3    -10     +0
+
+--- curve: bancor w=7/8
+window               growth growth_small         hype         flat         fade      badnews        stops |   mean  worst   best
+7 days                  +27          +32           -0          +16          +18           +2           +2 |  +13.8     -0    +32
+14 days                 +26          +32           -1          +16          +18           +2           +1 |  +13.4     -1    +32
+30 days                 +27          +31           -2          +16          +17           +1           +0 |  +12.8     -2    +31
+60 days                 +27          +30           -4          +17          +15           -0           -2 |  +11.7     -4    +30
+90 days                 +26          +29           -7          +17          +13           -3           -4 |  +10.2     -7    +29
+180 days                +21          +22           +0          +15           +6          -11           -5 |   +7.1    -11    +22
+365 days                 +3           +3           -0           +2           -2           +0           +0 |   +0.9     -2     +3
+
+--- curve: bancor w=3/4
+window               growth growth_small         hype         flat         fade      badnews        stops |   mean  worst   best
+7 days                  +22          +30           -4           +8          +12           -1           -2 |   +9.3     -4    +30
+14 days                 +22          +29           -5           +8          +11           -2           -4 |   +8.6     -5    +29
+30 days                 +22          +27           -8           +8           +9           -3           -7 |   +7.1     -8    +27
+60 days                 +22          +25          -12           +8           +6           -7          -10 |   +4.5    -12    +25
+90 days                 +22          +23          -18           +7           +3          -10          -14 |   +1.9    -18    +23
+180 days                +15          +15           +0           +4           -5          -22          -10 |   -0.3    -22    +15
+365 days                 -9           -9           -0          -10           -8           +0           +0 |   -5.3    -10     +0
+
+Worst single run (any scenario, any of the 8 seeds), points of paid-in against no switch, by window:
+window          linear phi=1/4  linear phi=1/2    bancor w=7/8    bancor w=3/4
+7 days                      -1              -5              -1              -4
+14 days                     -1              -6              -1              -6
+30 days                     -2              -9              -2              -9
+60 days                     -4             -13              -4             -13
+90 days                     -7             -18              -7             -18
+180 days                   -11             -23             -11             -22
+365 days                    -3             -10              -3             -10
+
+The whole pie (backers' take-out plus what the team can reach), change against no switch, points of paid-in, median over 8 seeds. The switch mostly moves money between
+backers and the team, it hardly makes or loses any; a backer's gain above is largely the team's reach falling (Phase 1's allowance drains the whole pot, Phase 2's only the treasury).
+window         curve                 growth growth_small         hype         flat         fade      badnews        stops |   mean
+30 days        linear phi=1/4            +4           +7           +0           +8           +0           +1           +0 |   +2.9
+30 days        linear phi=1/2            +5           +7           +0           +7           +0           +1           +0 |   +2.9
+30 days        bancor w=7/8              +5           +7           +0          -12           -0           +0           +0 |   +0.0
+30 days        bancor w=3/4              +3           +4           +0          -13           +0           +1           +0 |   -0.6
+90 days        linear phi=1/4            +5           +6           +0           +6           +0           +0           +0 |   +2.5
+90 days        linear phi=1/2            +5           +6           +0           +5           -0           +0           +0 |   +2.3
+90 days        bancor w=7/8              +5           +6           +0           -9           +0           +0           +0 |   +0.4
+90 days        bancor w=3/4              +3           +4           +0           -9           +0           +0           +0 |   -0.2
+365 days       linear phi=1/4            +1           +1           +0           +0           +0           +0           +0 |   +0.2
+365 days       linear phi=1/2            +0           +0           +0           +0           +0           +0           +0 |   +0.1
+365 days       bancor w=7/8              +1           +1           +0           +0           +0           +0           +0 |   +0.2
+365 days       bancor w=3/4              +0           +0           +0           -0           +0           +0           +0 |   +0.1
+
+Window 30 days and 90 days in detail on linear phi=1/4 and bancor w=7/8 (both hand over 12.5%): median over 8 seeds.
+early / late = first / last quarter of backers by entry day, everyone leaving in waves on day 540, as a share of what they paid in;
+last = the last entrant, leaving after everyone else, one after another (Bancor only: on the linear curve it is inflated by the defect in section 3);
+team = what the team can reach (spent + treasury) as a share of all raised; slip = take-outs paid less than the project's value per Share at that moment (on the curve that is the curve's slope at work; in Phase 1 it is a one-unit rounding); refus = take-outs or joins refused.
+--- linear phi=1/4, window 30 days (the curve is live on day 60)
+scenario                   live   early    late    last   d.mwr    team   slip  refus
+growth                       60    156%     56%     n/a     +26     10%      0      0
+growth_small                 60    120%     63%     n/a     +32     11%      0      0
+hype                         60     90%     74%     n/a      -2     13%     79      0
+flat                         60     95%     73%     n/a     +36     14%      1      0
+fade                         60     91%     71%     n/a     +17     14%      9      0
+badnews                      60    106%     72%     n/a      +1     12%     88      0
+stops                        60     82%     74%     n/a      +0     12%     55      0
+
+--- linear phi=1/4, window 90 days (the curve is live on day 120)
+scenario                   live   early    late    last   d.mwr    team   slip  refus
+growth                      120    125%     65%     n/a     +26     11%      0      0
+growth_small                120    114%     67%     n/a     +28     13%      0      0
+hype                        120     81%     81%     n/a      -7     17%    116      0
+flat                        120     92%     74%     n/a     +31     17%      0      0
+fade                        120     78%     82%     n/a     +13     18%     16      0
+badnews                     120     88%     76%     n/a      -3     15%    120      0
+stops                       120     77%     78%     n/a      -4     17%     93      0
+
+--- bancor w=7/8, window 30 days (the curve is live on day 60)
+scenario                   live   early    late    last   d.mwr    team   slip  refus
+growth                       60    214%     96%     35%     +27     10%      0      0
+growth_small                 60    211%     98%     41%     +31     11%      0      0
+hype                         60     94%     81%     36%      -2     13%     62      0
+flat                         60    123%     90%     60%     +16     14%      0      0
+fade                         60     91%     77%     39%     +17     14%      0      0
+badnews                      60    116%     84%     62%      +1     12%     46      0
+stops                        60     87%     78%     69%      +0     12%     47      0
+
+--- bancor w=7/8, window 90 days (the curve is live on day 120)
+scenario                   live   early    late    last   d.mwr    team   slip  refus
+growth                      120    205%     96%     36%     +26     11%      0      0
+growth_small                120    198%     97%     42%     +29     13%      0      0
+hype                        120     83%     83%     37%      -7     17%     90      0
+flat                        120    122%     92%     57%     +17     18%      0      0
+fade                        120     81%     84%     40%     +13     18%      0      0
+badnews                     120    100%     85%     81%      -3     15%     64      0
+stops                       120     80%     80%     73%      -4     17%     75      0
+
+never switching, same seeds (median over 8 seeds), linear phi=1/4 run: early / late / last / team
+  growth            123%    106%    104%     33%
+  growth_small      124%    106%    104%     36%
+  hype               87%     92%     91%     11%
+  flat               98%     98%     98%     43%
+  fade               65%     71%     65%     30%
+  badnews            94%     97%     97%     12%
+  stops              84%     91%     93%     12%
+
+Take-outs refused, whole table (every curve, window and run above): most in any one run = 0.
+Phase 1 only (never switching, linear phi=1/4 run): the most take-outs paid under value in one run = 149, and the largest total shortfall in one run = 79 millionths of a dollar ($0.000079).
+
+======================================================================================================================
+5. THE NOTICE LENGTH (linear phi=1/4, window 90 days, entry tribute 10%): backers' money-weighted change against no switch, median over 8 seeds, points of paid-in
+======================================================================================================================
+notice             growth growth_small         hype         flat         fade      badnews        stops |   mean  worst
+7 days                +27          +30           -4          +33          +14           -1           -2 |  +13.8     -4
+14 days               +27          +29           -5          +33          +14           -1           -3 |  +13.3     -5
+30 days               +26          +28           -7          +31          +13           -3           -4 |  +12.2     -7
+60 days               +25          +27           -9          +29          +10           -5           -5 |  +10.3     -9
+Reading: a longer notice costs little here because agents do not use it; its value is the last call for backers who do (ragequit_attacks.py section 5a, ragequit_params.py section 2).
+
+======================================================================================================================
+6. WHERE THE PROJECT'S OWN INCOME GOES AFTER THE SWITCH: THE FULL WINDOW SWEEP FOR BOTH ROUTES (notice 30 days, entry tribute 10%)
+======================================================================================================================
+Income (revenue) that arrives after the switch goes either to the RESERVE (which backers can take out: the core's default, and what sections 4 and 5 use) or to the TREASURY
+(which only the team can reach). Phase 1 already sends income to the pot (backers). Everything below is the same crowd, seeds and windows as section 4; only the route differs.
+Cell = backers' money-weighted change against no switch (points of paid-in), median over 8 seeds. 'half-weight' = the same, but counting every dollar the team can reach as half a
+dollar to backers (so a switch that only moves money to the team scores about -50% of what it moves). 'team' = what the team can reach as a share of all raised.
+--- curve: linear phi=1/4 (hands over 12.5%)
+window, route                            growth growth_small         hype         flat         fade      badnews        stops |   mean  worst  half-wt team(growth)   team
+7 days, income to reserve                   +26          +33           -0          +38          +18           +2           +2 |  +16.9     -0    +10.0          10%    11%
+7 days, income to treasury                  -26          -27           -2          -11          +18           -8           -1 |   -8.0    -27     -4.1          56%    33%
+14 days, income to reserve                  +27          +32           -1          +38          +18           +2           +1 |  +16.6     -1     +9.8          10%    12%
+14 days, income to treasury                 -26          -27           -2          -11          +18           -8           -1 |   -8.2    -27     -4.2          56%    33%
+30 days, income to reserve                  +26          +32           -2          +36          +17           +1           +0 |  +15.7     -2     +9.4          10%    12%
+30 days, income to treasury                 -26          -27           -3          -11          +17           -8           -1 |   -8.5    -27     -4.4          56%    34%
+60 days, income to reserve                  +27          +30           -4          +33          +15           -0           -2 |  +14.2     -4     +8.5          11%    14%
+60 days, income to treasury                 -26          -27           -4          -11          +15           -9           -2 |   -9.2    -27     -4.7          57%    35%
+90 days, income to reserve                  +26          +28           -7          +31          +13           -3           -4 |  +12.2     -7     +7.3          11%    16%
+90 days, income to treasury                 -26          -27           -7          -11          +13           -9           -4 |  -10.1    -27     -5.2          57%    36%
+180 days, income to reserve                 +22          +22           +0          +23           +6          -11           -5 |   +8.2    -11     +4.9          15%    19%
+180 days, income to treasury                -25          -26           +0          -12           +6          -11           -5 |  -10.4    -26     -5.3          57%    36%
+365 days, income to reserve                  +3           +3           -0           +2           -2           +0           +0 |   +0.9     -2     +0.6          30%    25%
+365 days, income to treasury                -21          -21           -0          -12           -2           +0           +0 |   -8.1    -21     -4.1          54%    33%
+never switching (team reach)                33%          36%          11%          43%          30%          12%          12% |                                 33%    25%
+
+--- curve: linear phi=1/2 (hands over 25.0%)
+window, route                            growth growth_small         hype         flat         fade      badnews        stops |   mean  worst  half-wt team(growth)   team
+7 days, income to reserve                   +25          +33           -4          +28          +12           -2           -3 |  +12.8     -4     +7.8          11%    15%
+7 days, income to treasury                  -27          -29           -6          -18          +12          -11           -5 |  -11.9    -29     -5.7          58%    38%
+14 days, income to reserve                  +25          +33           -5          +29          +11           -2           -4 |  +12.2     -5     +7.6          11%    16%
+14 days, income to treasury                 -27          -29           -7          -18          +11          -11           -6 |  -12.4    -29     -5.9          58%    39%
+30 days, income to reserve                  +24          +30           -8          +27           +9           -3           -7 |  +10.4     -8     +6.7          11%    18%
+30 days, income to treasury                 -27          -29           -9          -18           +9          -12           -8 |  -13.5    -29     -6.6          59%    40%
+60 days, income to reserve                  +26          +28          -12          +25           +5           -7          -10 |   +7.8    -12     +5.2          12%    20%
+60 days, income to treasury                 -27          -30          -13          -19           +5          -14          -11 |  -15.5    -30     -7.6          61%    42%
+90 days, income to reserve                  +24          +25          -18          +22           +3          -10          -14 |   +4.6    -18     +3.4          14%    23%
+90 days, income to treasury                 -28          -31          -18          -19           +3          -17          -14 |  -17.6    -31     -8.6          62%    44%
+180 days, income to reserve                 +16          +16           +0          +12           -5          -22          -10 |   +0.8    -22     +1.1          20%    26%
+180 days, income to treasury                -31          -32           +0          -21           -5          -23          -10 |  -17.5    -32     -8.7          64%    43%
+365 days, income to reserve                  -9           -9           -0          -10           -8           +0           +0 |   -5.3    -10     -2.6          42%    31%
+365 days, income to treasury                -33          -34           -0          -24           -8           +0           +0 |  -14.3    -34     -7.1          67%    40%
+never switching (team reach)                33%          36%          11%          43%          30%          12%          12% |                                 33%    25%
+
+--- curve: bancor w=7/8 (hands over 12.5%)
+window, route                            growth growth_small         hype         flat         fade      badnews        stops |   mean  worst  half-wt team(growth)   team
+7 days, income to reserve                   +27          +32           -0          +16          +18           +2           +2 |  +13.8     -0     +6.9          10%    11%
+7 days, income to treasury                  -26          -27           -2          -11          +18           -7           -0 |   -7.9    -27     -4.1          58%    33%
+14 days, income to reserve                  +26          +32           -1          +16          +18           +2           +1 |  +13.4     -1     +6.7          10%    12%
+14 days, income to treasury                 -26          -27           -2          -11          +18           -8           -1 |   -8.1    -27     -4.1          58%    33%
+30 days, income to reserve                  +27          +31           -2          +16          +17           +1           +0 |  +12.8     -2     +6.4          10%    12%
+30 days, income to treasury                 -26          -27           -3          -11          +17           -8           -1 |   -8.5    -27     -4.3          58%    34%
+60 days, income to reserve                  +27          +30           -4          +17          +15           -0           -2 |  +11.7     -4     +6.0          11%    14%
+60 days, income to treasury                 -26          -27           -4          -11          +15           -8           -2 |   -9.2    -27     -4.7          58%    35%
+90 days, income to reserve                  +26          +29           -7          +17          +13           -3           -4 |  +10.2     -7     +5.3          11%    16%
+90 days, income to treasury                 -26          -27           -7          -11          +13           -9           -4 |  -10.1    -27     -5.2          58%    36%
+180 days, income to reserve                 +21          +22           +0          +15           +6          -11           -5 |   +7.1    -11     +3.8          15%    19%
+180 days, income to treasury                -25          -26           +0          -12           +6          -11           -5 |  -10.4    -26     -5.4          57%    36%
+365 days, income to reserve                  +3           +3           -0           +2           -2           +0           +0 |   +0.9     -2     +0.6          30%    25%
+365 days, income to treasury                -21          -21           -0          -12           -2           +0           +0 |   -8.1    -21     -4.1          54%    33%
+never switching (team reach)                33%          36%          11%          43%          30%          12%          12% |                                 33%    25%
+
+--- curve: bancor w=3/4 (hands over 25.0%)
+window, route                            growth growth_small         hype         flat         fade      badnews        stops |   mean  worst  half-wt team(growth)   team
+7 days, income to reserve                   +22          +30           -4           +8          +12           -1           -2 |   +9.3     -4     +4.2          11%    15%
+7 days, income to treasury                  -26          -29           -6          -17          +12          -10           -4 |  -11.4    -29     -5.3          61%    38%
+14 days, income to reserve                  +22          +29           -5           +8          +11           -2           -4 |   +8.6     -5     +4.1          11%    16%
+14 days, income to treasury                 -26          -29           -7          -17          +11          -11           -5 |  -11.9    -29     -5.5          61%    39%
+30 days, income to reserve                  +22          +27           -8           +8           +9           -3           -7 |   +7.1     -8     +3.2          11%    18%
+30 days, income to treasury                 -27          -29           -9          -18           +9          -12           -8 |  -13.3    -29     -6.2          61%    40%
+60 days, income to reserve                  +22          +25          -12           +8           +6           -7          -10 |   +4.5    -12     +2.1          12%    20%
+60 days, income to treasury                 -27          -30          -13          -18           +6          -14          -10 |  -15.4    -30     -7.3          62%    42%
+90 days, income to reserve                  +22          +23          -18           +7           +3          -10          -14 |   +1.9    -18     +0.9          14%    23%
+90 days, income to treasury                 -28          -30          -18          -19           +3          -16          -14 |  -17.5    -30     -8.5          62%    44%
+180 days, income to reserve                 +15          +15           +0           +4           -5          -22          -10 |   -0.3    -22     -0.1          20%    26%
+180 days, income to treasury                -31          -32           +0          -21           -5          -23          -10 |  -17.5    -32     -8.6          64%    43%
+365 days, income to reserve                  -9           -9           -0          -10           -8           +0           +0 |   -5.3    -10     -2.6          42%    31%
+365 days, income to treasury                -33          -34           -0          -24           -8           +0           +0 |  -14.3    -34     -7.1          67%    40%
+never switching (team reach)                33%          36%          11%          43%          30%          12%          12% |                                 33%    25%
+
+The founder's own side (what the team can reach, share of all raised, mean over the seven scenarios; never switching = 25% on linear phi=1/4):
+  linear phi=1/4, income to reserve:  7 days 11%, 14 days 12%, 30 days 12%, 60 days 14%, 90 days 16%, 180 days 19%, 365 days 25%
+  linear phi=1/4, income to treasury: 7 days 33%, 14 days 33%, 30 days 34%, 60 days 35%, 90 days 36%, 180 days 36%, 365 days 33%
+Counts (computed): of the 28 curve-and-window cells, backers' mean change is above zero in 25 with income to the reserve and in 0 with income to the treasury; at half weight it is above zero in 0
+with income to the treasury (and 25 of 28 with income to the reserve).
+Reading: (1) the window ranking (shorter is better for backers) is a result of income going to the RESERVE; (2) with income to the TREASURY backers do worse than never switching in
+28 of 28 cells and at half weight in 28 of 28, on the 12.5% curves growth is -25 to -26 at every window up to 180 days and the window barely matters; (3) the founder's reach is 33% to 36% at every window with
+income to the treasury (so he gains from switching at any window and does not care which), but with income to the reserve it grows with the window from 12% to 25% (what never switching gives),
+so under that route a founder would choose the longest window the platform allows, the opposite of what backers gain. Where income goes is a rule to fix before launch, and a question for
+counsel (income reaching holders is the nearest thing here to a revenue share).
+
+======================================================================================================================
+7. ATTACK ON THE INCOME ROUTE: THE FOUNDER HOLDS BACK INCOME UNTIL THE CURVE IS LIVE (linear phi=1/4, window 30, notice 30, income to the treasury)
+======================================================================================================================
+Income that would reach the pot before the curve starts is held and paid into the treasury on the first curve day. Cell = backers' money-weighted change against no switch (points of
+paid-in), median over 8 seeds, next to the same run without the trick, and the difference.
+                               growth growth_small         hype         flat         fade      badnews        stops
+income as it arrives            -25.7        -27.2         -2.9        -11.0        +16.6         -7.9         -1.4
+income held to curve day        -25.9        -27.9         -3.4        -12.9        +16.6         -8.6         -1.8
+difference                       -0.2         -0.7         -0.5         -1.9         +0.0         -0.7         -0.4
+Reading: the largest move is 1.9 points (in flat); income is a share of the money held each day, and with a 30-day window and a 30-day notice only about two months of it can be held.
+
+Every run's conservation check passed (dollars in = out + pot + reserve + treasury + fees + spent).

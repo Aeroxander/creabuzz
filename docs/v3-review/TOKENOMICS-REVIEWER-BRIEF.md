@@ -254,6 +254,15 @@ the founder did not know joins and contributes, whether an outside advisor arriv
 people would contribute again. A test network can show whether teams form and deliver; it cannot show whether anyone
 will invest real money.
 
+## Open design: take-out window then curve
+
+A newer design (the pot, `docs/next-version/JOIN-LEAVE-DESIGN.md`) lets backers take out at pot value any day. We have modelled, but not
+built, a founder-set window of 30 to 90 days after which a curve takes over, handing only 12.5% to 25% of the pot to the treasury, with a
+guard that winds the project down at value if the market price stays well under it. The exact-decimal model, the attack scenarios and the
+settings table are in [RAGEQUIT-TO-CURVE.md](../next-version/RAGEQUIT-TO-CURVE.md); the questions for you there are the handover size, where
+the project's income goes after the switch (the model's answer on whether switching helps backers flips with it: with income to holders a short
+window helps them, with income to the team they do worse than never switching), the guard's margin and wait, and which price the guard reads.
+
 ## Appendix A: further questions
 
 Answer any you have a view on.

@@ -1,0 +1,201 @@
+RAGEQUIT-TO-CURVE: THE GUARD DEFENCES (ragequit_guard_defences.py). Deterministic; every number is computed by this script. Dollars shown rounded, the ledger is exact.
+
+==================================================================================================================================
+1. THE GUARD'S TEST WORLD WITH EACH DEFENCE SWITCHED ON (exact ledger, guard G2: 30 days, margin 20%, outside market price, arbitrageurs)
+==================================================================================================================================
+Same world as ragequit_params.py section 7: 12 backers back on day 0 ($1,000,000 of Shares), a 30-day window, a 7-day notice, then the curve; every day an outside price is
+set around what the project is worth (growth, a dip, a bad-news run, a hype crash, an idle team, a hoarding team, a team burning 1% a day, a slow fade) and arbitrageurs trade the gap.
+8 scenarios x 8 seeds. 'caught' = bad years (6 scenarios x 8 seeds = 48) in which the guard wound the project down within the year; 'healthy' = healthy years (2 x 8 = 16)
+in which it did so by mistake. A day counts only while the rule allows it (floor rules); the REGISTER rule changes who is paid, not when the guard fires.
+
+curve                                  defence              | caught/48 healthy/16 | median day the guard fires, by scenario (after the switch; '-' never)
+                                                            |                     |  bad news  hype-cras  idle team   hoarding    burning  slow fade
+Bancor w=7/8                           no defence           |     48/48       0/16 |       130        184         80         75         80        130
+Bancor w=7/8                           floor 25% of peak    |      7/48       0/16 |         -          -    79(4/8)    76(3/8)          -          -
+Bancor w=7/8                           floor 10% of peak    |     27/48       0/16 |         -          -         80         75    82(3/8)        130
+Bancor w=7/8                           floor 5% of peak     |     35/48       0/16 |  130(4/8)          -         80         75         80        130
+Bancor w=7/8                           floor 2% of peak     |     40/48       0/16 |       130          -         80         75         80        130
+Bancor w=7/8                           register rule        |     48/48       0/16 |       130        184         80         75         80        130
+
+linear slope 1/4                       no defence           |     48/48       0/16 |       131        184         83         78         82        130
+linear slope 1/4                       floor 25% of peak    |     20/48       0/16 |         -          -         80         78          -        142
+linear slope 1/4                       floor 10% of peak    |     40/48       0/16 |       131          -         83         78         82        130
+linear slope 1/4                       floor 5% of peak     |     40/48       0/16 |       131          -         83         78         82        130
+linear slope 1/4                       floor 2% of peak     |     48/48       0/16 |       131        184         83         78         82        130
+linear slope 1/4                       register rule        |     48/48       0/16 |       131        184         83         78         82        130
+
+Bancor w=7/8, entry tribute 10%        no defence           |     48/48       2/16 |       130        147         75         71         79        120
+Bancor w=7/8, entry tribute 10%        floor 25% of peak    |     40/48       2/16 |       130        141         75         71    72(1/8)        120
+Bancor w=7/8, entry tribute 10%        floor 10% of peak    |     48/48       2/16 |       130        147         75         71         79        120
+Bancor w=7/8, entry tribute 10%        floor 5% of peak     |     48/48       2/16 |       130        147         75         71         79        120
+Bancor w=7/8, entry tribute 10%        floor 2% of peak     |     48/48       2/16 |       130        147         75         71         79        120
+Bancor w=7/8, entry tribute 10%        register rule        |     48/48       2/16 |       130        147         75         71         79        120
+
+linear slope 1/4, entry tribute 10%    no defence           |     48/48       0/16 |       130        170         75         72         79        120
+linear slope 1/4, entry tribute 10%    floor 25% of peak    |     46/48       0/16 |       130        170         75         72         79        120
+linear slope 1/4, entry tribute 10%    floor 10% of peak    |     48/48       0/16 |       130        170         75         72         79        120
+linear slope 1/4, entry tribute 10%    floor 5% of peak     |     48/48       0/16 |       130        170         75         72         79        120
+linear slope 1/4, entry tribute 10%    floor 2% of peak     |     48/48       0/16 |       130        170         75         72         79        120
+linear slope 1/4, entry tribute 10%    register rule        |     48/48       0/16 |       130        170         75         72         79        120
+
+Bancor w=3/4                           no defence           |     48/48       0/16 |       131        183         81         78        101        179
+Bancor w=3/4                           floor 25% of peak    |     25/48       0/16 |         -          -         81         78    84(1/8)        179
+Bancor w=3/4                           floor 10% of peak    |     40/48       0/16 |       131          -         81         78        101        179
+Bancor w=3/4                           floor 5% of peak     |     40/48       0/16 |       131          -         81         78        101        179
+Bancor w=3/4                           floor 2% of peak     |     40/48       0/16 |       131          -         81         78        101        179
+Bancor w=3/4                           register rule        |     48/48       0/16 |       131        183         81         78        101        179
+
+linear slope 1/2                       no defence           |     48/48       0/16 |       130        183         82         78        101        184
+linear slope 1/2                       floor 25% of peak    |     39/48       0/16 |       130          -         82         78         99        184
+linear slope 1/2                       floor 10% of peak    |     40/48       0/16 |       130          -         82         78        101        184
+linear slope 1/2                       floor 5% of peak     |     48/48       0/16 |       130        183         82         78        101        184
+linear slope 1/2                       floor 2% of peak     |     48/48       0/16 |       130        183         82         78        101        184
+linear slope 1/2                       register rule        |     48/48       0/16 |       130        183         82         78        101        184
+
+Why the floor mutes the guard: on days when the price is under the guard's line but the supply is under the floor's share of its peak, the day does not count and the 30-day clock restarts.
+The supply swings a lot in these worlds (arbitrageurs buy and sell up to a quarter of the reserve a day), so the floor hides days long before the guard would have fired.
+25% floor: the first day it hides a day that would have counted (median over the seeds where it did, after the switch), how many days it hides in the whole year (median),
+and the day the undefended guard fires (median):
+curve                                  scenario     |   first hidden days hidden in a year undefended fires
+Bancor w=7/8                           bad news     |      103 (8/8)         264 (median)      130 (8/8)
+Bancor w=7/8                           hype-crash   |      153 (8/8)         211 (median)      184 (8/8)
+Bancor w=7/8                           idle team    |       50 (4/8)         311 (median)       80 (8/8)
+Bancor w=7/8                           hoarding     |       42 (5/8)         320 (median)       75 (8/8)
+Bancor w=7/8                           burning      |       47 (8/8)         318 (median)       80 (8/8)
+Bancor w=7/8                           slow fade    |       39 (8/8)         291 (median)      130 (8/8)
+linear slope 1/4                       bad news     |      104 (8/8)         261 (median)      131 (8/8)
+linear slope 1/4                       hype-crash   |      153 (8/8)         212 (median)      184 (8/8)
+linear slope 1/4                       idle team    |       47 (1/8)           0 (median)       83 (8/8)
+linear slope 1/4                       hoarding     |       43 (2/8)           0 (median)       78 (8/8)
+linear slope 1/4                       burning      |       46 (8/8)         315 (median)       82 (8/8)
+linear slope 1/4                       slow fade    |       46 (4/8)           2 (median)      130 (8/8)
+Reading: in the bad-news and hype-crash years the floor starts hiding counting days (days 103 to 153) before the undefended guard fires (days 130 to 184), so the clock never completes;
+that is why the 25% floor catches 7 of 48 (Bancor 7/8) and 20 of 48 (linear 1/4) bad years in the table above.
+
+What the early backer takes out when the guard fires (multiple of what they paid in, median of the 8 seeds; the register rule changes who is paid the treasury, not the early backer's slice):
+curve                                  scenario     |   no defence register rule
+Bancor w=7/8                           bad news     |        1.032        1.059
+Bancor w=7/8                           hype-crash   |        1.024        1.024
+Bancor w=7/8                           idle team    |        1.037        1.037
+Bancor w=7/8                           hoarding     |        1.050        1.050
+linear slope 1/4                       bad news     |        1.032        1.051
+linear slope 1/4                       hype-crash   |        1.028        1.028
+linear slope 1/4                       idle team    |        1.040        1.040
+linear slope 1/4                       hoarding     |        1.050        1.050
+
+==================================================================================================================================
+2. THE TREASURY RAID, AND WHAT EACH DEFENCE DOES TO IT (10 backers of $1,000, Bancor w=1/2, the guard reads the curve's own price: D=10 days, margin 0, as in ragequit_attacks.py 7f)
+==================================================================================================================================
+The raid: the curve is live; 9 of the 10 sell on the first curve day ('last holder' case: the 10th stays) or all 10 sell and a stranger pays $1 ('stranger' case). The guard then fires
+on the emptied curve (automatic, G2; or a vote the one holder wins alone, G1) and the whole treasury is shared among whoever holds Shares.
+defence                  case      mode |   wound?    pays in       gets  treasury left
+no defence               stranger  G2   |   day 20      $1.00  $4,847.35          $0.00
+no defence               stranger  G1   |   day 23      $1.00  $4,847.35          $0.00
+no defence               last holder G2   |   day 20  $1,000.00  $4,894.83          $0.00
+floor 25% of peak        stranger  G2   |       no      $1.00      $0.00      $4,846.37
+floor 25% of peak        stranger  G1   |       no      $1.00      $0.00      $4,846.37
+floor 25% of peak        last holder G2   |       no  $1,000.00      $0.00      $4,846.37
+floor 10% of peak        stranger  G2   |       no      $1.00      $0.00      $4,846.37
+floor 10% of peak        stranger  G1   |       no      $1.00      $0.00      $4,846.37
+floor 10% of peak        last holder G2   |   day 20  $1,000.00  $4,894.83          $0.00
+floor 5% of peak         stranger  G2   |       no      $1.00      $0.00      $4,846.37
+floor 5% of peak         stranger  G1   |       no      $1.00      $0.00      $4,846.37
+floor 5% of peak         last holder G2   |   day 20  $1,000.00  $4,894.83          $0.00
+floor 2% of peak         stranger  G2   |       no      $1.00      $0.00      $4,846.37
+floor 2% of peak         stranger  G1   |       no      $1.00      $0.00      $4,846.37
+floor 2% of peak         last holder G2   |   day 20  $1,000.00  $4,894.83          $0.00
+register rule            stranger  G2   |   day 20      $1.00      $0.98      $4,846.37
+register rule            stranger  G1   |   day 23      $1.00      $0.98      $4,846.37
+register rule            last holder G2   |   day 20  $1,000.00  $4,894.83          $0.00
+Reading: the 'last holder' paying $1,000 and getting the treasury is the guard doing what it says (everyone who sold gave up their claim on the treasury); it is not closed by any rule here and
+is a DESIGN QUESTION for the owner. The stranger's $1 is the defect: the floors stop it only by being large; the register rule stops it by making it pointless.
+
+What does a raider pay to PASS a floor? 10 backers sell on the first curve day, then the raider buys $10 at a time until supply is at least the floor's share of the peak, and waits for the guard.
+defence               raider pays  raider gets       profit    guard fired | bad years still caught (table 1): Bancor 7/8 / linear 1/4
+floor 25% of peak     $152,850.00        $0.00 $-152,850.00             no | 7 of 48 / 20 of 48
+floor 10% of peak      $24,460.00        $0.00  $-24,460.00             no | 27 of 48 / 40 of 48
+floor 5% of peak        $6,120.00        $0.00   $-6,120.00             no | 35 of 48 / 40 of 48
+floor 2% of peak          $980.00    $5,806.77    $4,826.77         day 20 | 40 of 48 / 48 of 48
+Reading: a small floor is only a price (at 2% the raider pays $980 and takes $5,806). A floor of 5% or more ends the raid here, because the raider's own buying lifts the curve's price over the guard's line;
+but every floor of 5% or more also switches the guard off in some bad years (right-hand column), so no floor both stops the raid and leaves the guard whole. The register rule does, in these runs.
+
+==================================================================================================================================
+3. A RAIDER INSIDE THE GUARD'S OWN BAD-NEWS WORLD, AND SNIPING THE WIND-DOWN NOTICE (exact ledger)
+==================================================================================================================================
+(a) Bad news (the market price falls to 0.15 of worth on day 100). On the first day the guard's clock has run 5 days, a stranger pays $5,000 for Shares and waits. 8 seeds, median.
+curve                          defence        |      wound      pays in         gets       profit
+Bancor w=7/8                   no defence     |       8/8       $5,000       $5,331         $331
+Bancor w=7/8                   floor 25% of peak |       0/8            -            - no wind-down
+Bancor w=7/8                   floor 10% of peak |       0/8            -            - no wind-down
+Bancor w=7/8                   floor 5% of peak |       4/8       $5,000       $5,452         $452
+Bancor w=7/8                   floor 2% of peak |       8/8       $5,000       $5,331         $331
+Bancor w=7/8                   register rule  |       8/8       $5,000       $3,631      $-1,369
+linear slope 1/4               no defence     |       8/8       $5,000       $6,235       $1,235
+linear slope 1/4               floor 25% of peak |       0/8            -            - no wind-down
+linear slope 1/4               floor 10% of peak |       8/8       $5,000       $6,235       $1,235
+linear slope 1/4               floor 5% of peak |       8/8       $5,000       $6,235       $1,235
+linear slope 1/4               floor 2% of peak |       8/8       $5,000       $6,235       $1,235
+linear slope 1/4               register rule  |       8/8       $5,000       $4,614        $-386
+
+(b) Sniping the wind-down notice: guard G2 with 5 days and a 7-day notice; the day the wind-down is announced a buyer pays $2,000 for Shares (buying is NOT closed). 8 seeds, median.
+curve                          defence        |      pays in         gets       profit
+Bancor w=7/8                   no defence     |       $2,000       $2,429         $429   (8 of 8 seeds announced a wind-down)
+Bancor w=7/8                   floor 25% of peak |            -            -            -   (0 of 8 seeds announced a wind-down)
+Bancor w=7/8                   floor 10% of peak |            -            -            -   (0 of 8 seeds announced a wind-down)
+Bancor w=7/8                   floor 5% of peak |       $2,000       $2,429         $429   (5 of 8 seeds announced a wind-down)
+Bancor w=7/8                   floor 2% of peak |       $2,000       $2,429         $429   (8 of 8 seeds announced a wind-down)
+Bancor w=7/8                   register rule  |       $2,000       $1,655        $-345   (8 of 8 seeds announced a wind-down)
+linear slope 1/4               no defence     |       $2,000       $2,513         $513   (8 of 8 seeds announced a wind-down)
+linear slope 1/4               floor 25% of peak |            -            -            -   (0 of 8 seeds announced a wind-down)
+linear slope 1/4               floor 10% of peak |       $2,000       $2,513         $513   (8 of 8 seeds announced a wind-down)
+linear slope 1/4               floor 5% of peak |       $2,000       $2,513         $513   (8 of 8 seeds announced a wind-down)
+linear slope 1/4               floor 2% of peak |       $2,000       $2,513         $513   (8 of 8 seeds announced a wind-down)
+linear slope 1/4               register rule  |       $2,000       $1,848        $-152   (8 of 8 seeds announced a wind-down)
+
+==================================================================================================================================
+4. THE GUARD ON THE CURVE'S OWN PRICE (no outside market: the case in the pilots). 20 backers of $50,000, 30-day window, 30-day notice, guard G2: 30 days, margin 20%, price_source = curve
+==================================================================================================================================
+(a) A team that hoards (spends nothing) while nobody sells: does the guard ever fire?
+  linear slope 1/4   after 365 days: still in the curve phase (the guard never fired)
+  Bancor w=7/8       after 365 days: still in the curve phase (the guard never fired)
+  Reading: the curve's own price sits at what the project holds per Share until someone sells, so the guard cannot see a hoard. The hoarding and idle-team catches in section 1 need an OUTSIDE price.
+
+(b) A run on the first curve day: k of 20 backers take out one after another, then 120 days pass. Smallest k at which the guard fires, and what the leavers got of their slice at the switch value
+curve                 k |     guard    day | first leaver / last leaver got
+linear slope 1/4     13 |     fires     29 | 0.994 / 0.844
+linear slope 1/4     12 |    silent   None | 0.994 / 0.856   (one fewer leaver than the first that fires: the guard stays silent)
+Bancor w=7/8         14 |     fires     29 | 0.996 / 0.852
+Bancor w=7/8         13 |    silent   None | 0.996 / 0.869   (one fewer leaver than the first that fires: the guard stays silent)
+  Reading: with only the curve's own price the guard fires after a run only once 13 to 14 of the 20 backers have already left, and those leavers got the curve's price, not their slice.
+
+(c) A healthy project (nobody sells) whose income goes to the reserve or the treasury: does the guard, reading the curve's own price, wind it down by mistake? (income a day as a share of what the project holds)
+curve              income route | day the guard fires within 540 days, income of 0.05% / 0.10% / 0.15% a day
+linear slope 1/4   reserve      | never / day 364 / day 241
+linear slope 1/4   treasury     | never / never / never
+Bancor w=7/8       reserve      | never / never / never
+Bancor w=7/8       treasury     | never / never / never
+  Reading: on a linear curve income to the reserve lifts the reserve and not the price, so value per Share runs ahead of the curve's price and the guard misfires on a healthy project;
+  income to the treasury (or a Bancor curve) does not. This is the second face of the linear curve's last-seller defect (ragequit_package.py section 3).
+
+==================================================================================================================================
+5. A CHEAP KILL SWITCH ON A THIN OUTSIDE MARKET (the guard's price is the outside price). Outside market = a constant-product pool; project value per Share $1; project holds $1,000,000
+==================================================================================================================================
+A saboteur sells Shares into the pool until the price is 0.79 of value (under the 20% line) and keeps it there for 30 days; arbitrageurs with capital K buy under 0.95 of value each day and he sells back.
+He bought his Shares at value plus the 2% fee. 'cost' = what he loses on the Shares he dumped. The guard fires after 30 days; he can take out his own remaining Shares at value (that gain is not counted).
+  pool depth    capital K |         cost  cost / K cost / $1,000,000
+     $20,000      $20,000 |       $3,918     19.6%            0.39%
+     $20,000     $100,000 |       $9,467      9.5%            0.95%
+     $20,000     $500,000 |       $9,467      1.9%            0.95%
+     $20,000   $2,000,000 |       $9,467      0.5%            0.95%
+    $100,000      $20,000 |       $5,398     27.0%            0.54%
+    $100,000     $100,000 |      $19,591     19.6%            1.96%
+    $100,000     $500,000 |      $47,336      9.5%            4.73%
+    $100,000   $2,000,000 |      $47,336      2.4%            4.73%
+    $500,000      $20,000 |      $12,915     64.6%            1.29%
+    $500,000     $100,000 |      $26,990     27.0%            2.70%
+    $500,000     $500,000 |      $97,955     19.6%            9.80%
+    $500,000   $2,000,000 |     $236,680     11.8%           23.67%
+Reading: the cost grows with the pool's depth and with the capital behind the price: from $3,918 (0.39% of the project's value) in the thinnest market to $236,680 (23.67%) in the deepest one tried.
+The wind-down pays holders value, so backers lose nothing, but the work stops and the treasury is handed out. A guard that reads an outside price needs a minimum depth for that market, or a price
+averaged over the day (ragequit_attacks.py section 3c: x72 on the cost of a spoofed price in that script's model; not re-run here for the guard).
+

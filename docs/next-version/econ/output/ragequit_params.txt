@@ -1,0 +1,779 @@
+
+======================================================================================================================
+1. THE FLOOR: what the worst-off backer gets in a bank run on the curve, by reserve ratio w and by slope phi
+======================================================================================================================
+Setup: 100 equal backers of $10,000 each (2% fee, pot about $980,000) back on day 0; 7-day window, no notice; the curve goes
+live. Then ALL of them take out everything on the same day, one after another. 'fraction' = cash / (the backer's slice of what
+the project held at the switch). 1.00 = full slice. In Phase 1 (no switch) every one of them gets 1.00 in any order.
+
+setting               reserve/ |     1st    50th    90th   100th | all-leave  team keeps | last backer, from the formula
+                           pot |                                 |  returned  (treasury) |
+pot pricing w=1           100% |   1.000   1.000   1.000   1.000 |    100.0%          $0 | 1.000
+Bancor w=7/8               88% |   0.999   0.907   0.725   0.453 |     87.5%    $122,500 | 0.453
+Bancor w=3/4               75% |   0.998   0.796   0.472   0.162 |     75.0%    $245,000 | 0.162
+Bancor w=2/3               67% |   0.997   0.711   0.324   0.067 |     66.7%    $326,667 | 0.067
+Bancor w=5/8               62% |   0.997   0.664   0.259   0.039 |     62.5%    $367,500 | 0.039
+Bancor w=1/2               50% |   0.995   0.505   0.105   0.005 |     50.0%    $490,000 | 0.005
+Bancor w=1/3               33% |   0.990   0.255   0.011   0.000 |     33.3%    $653,333 | 0.000
+Bancor w=1/4               25% |   0.985   0.129   0.001   0.000 |     25.0%    $735,000 | 0.000
+Linear phi=1/4             88% |   0.999   0.876   0.776   0.751 |     87.5%    $122,500 | 0.751
+Linear phi=1/2             75% |   0.998   0.752   0.552   0.502 |     75.0%    $245,000 | 0.502
+Linear phi=2/3             67% |   0.997   0.670   0.403   0.337 |     66.7%    $326,667 | 0.337
+Linear phi=3/4             62% |   0.996   0.629   0.329   0.254 |     62.5%    $367,500 | 0.254
+Linear phi=9/10            55% |   0.996   0.554   0.195   0.104 |     55.0%    $441,000 | 0.104
+
+Reading: with w below 1 the last backers out get far less than their slice (w=1/2: 0.005, w=1/4: 0.0000). With a linear curve the price
+never goes under p0 = (1 - phi) x the starting price, so the 100th backer still gets about (1 - phi) of the slice. That is a real
+floor; a Bancor curve with w < 1 has none (its price falls to zero as Shares run out). In every row the team keeps what is not
+reserve: that part of the backers' pot is NOT recoverable by a take-out on the curve, only by a wind-down at value (section 6).
+
+--- A panic of a share s of backers on one day, then the rest wait for the guard (G2 on the curve's own price, 7 days, spending 0.5% of the treasury a day)
+'sell now' = what a stayer would get leaving right after the panic (curve price / starting value). 'wait' = what each stayer gets
+from the wind-down when the guard fires 7 days later. 'leavers' = average fraction the panicking backers got. Values in units of
+the starting value per Share (1.000 = no loss). '1st out' = the first panicking backer's payout.
+setting                s |   1st out   leavers |  sell now      wait | days to wound-down
+Bancor w=3/4         10% |     0.998     0.983 |     0.965     0.992 | 7
+Bancor w=3/4         30% |     0.998     0.946 |     0.888     1.011 | 7
+Bancor w=3/4         50% |     0.998     0.905 |     0.794     1.078 | 7
+Bancor w=3/4         80% |     0.998     0.828 |     0.585     1.646 | 7
+Bancor w=1/2         10% |     0.995     0.950 |     0.900     0.986 | 7
+Bancor w=1/2         30% |     0.995     0.850 |     0.700     1.040 | 7
+Bancor w=1/2         50% |     0.995     0.750 |     0.500     1.216 | 7
+Bancor w=1/2         80% |     0.995     0.600 |     0.200     2.514 | 7
+Linear phi=1/2       10% |     0.998     0.975 |     0.950     0.993 | 7
+Linear phi=1/2       30% |     0.998     0.925 |     0.850     1.020 | 7
+Linear phi=1/2       50% |     0.998     0.875 |     0.750     1.108 | 7
+Linear phi=1/2       80% |     0.998     0.800 |     0.600     1.757 | 7
+Linear phi=3/4       10% |     0.996     0.963 |     0.925     0.990 | 7
+Linear phi=3/4       30% |     0.996     0.887 |     0.775     1.030 | 7
+Linear phi=3/4       50% |     0.996     0.812 |     0.625     1.162 | 7
+Linear phi=3/4       80% |     0.996     0.700 |     0.400     2.135 | 7
+
+Reading: after a panic the stayers do better by waiting for the wind-down than by selling into the curve, as long as the guard is
+on the curve's own price; the leavers took the loss (they sold below value) and the stayers got part of it. Only when the panic is small
+does the very first seller beat waiting (the wait is cut by the team's spending in the 7 days: here 0.5% a day of the treasury, a harsh rate).
+
+======================================================================================================================
+2. WHAT THE TEAM CAN REACH, AND HOW LONG THE LAST CALL IS
+======================================================================================================================
+Setup: one backer puts in $1,020,408 (pot $1,000,000 after the 2% fee). Phase 1 spending (allowance) is 0.10% of the pot a day.
+In Phase 1 the team could reach 30.6% of the pot in a year at that allowance (compounding: 1 - (1 - 0.001)^365).
+
+--- Money the team can reach after the switch, no more money coming in (spent in year 1 as % of the pot at the switch), by spend rate
+setting                  reserve   treasury | year-1 spend at a daily rate on the treasury of: 0 | 0.1% | 0.2% | 0.5% | 1% | parity rate
+pot pricing w=1             100%         0% |   0.0%    0.0%    0.0%    0.0%    0.0% | none (no treasury)
+Bancor w=7/8                 88%        12% |   0.0%    3.8%    6.5%   10.5%   12.2% | 0.80%
+Bancor w=3/4                 75%        25% |   0.0%    7.6%   13.0%   21.0%   24.4% | 0.40%
+Bancor w=2/3                 67%        33% |   0.0%   10.2%   17.3%   28.0%   32.5% | 0.30%
+Bancor w=1/2                 50%        50% |   0.0%   15.3%   25.9%   42.0%   48.7% | 0.20%
+Bancor w=1/3                 33%        67% |   0.0%   20.4%   34.6%   56.0%   65.0% | 0.15%
+Linear phi=1/4               88%        12% |   0.0%    3.8%    6.5%   10.5%   12.2% | 0.80%
+Linear phi=1/2               75%        25% |   0.0%    7.6%   13.0%   21.0%   24.4% | 0.40%
+Linear phi=3/4               63%        37% |   0.0%   11.5%   19.4%   31.5%   36.5% | 0.27%
+
+Reading: after the switch the team's reach is (1 - reserve share) of the pot, at whatever pace the treasury rate allows. With the SAME
+0.1%-a-day rate as Phase 1 applied to the smaller treasury, the team's yearly money falls well below Phase 1's 30.6%. 'Parity rate' is the
+daily treasury rate that gives the team the same money per day as Phase 1 on day one.
+
+--- Notice length (last call): who can still take out at pot value, and what the team spends meanwhile
+Chance a backer sees the notice in time, if they look at the project once every c days (uniform): min(1, N / c).
+notice N |      c=14      c=30      c=90 | team allowance spent in notice | trader who backs on the last notice day and sells on day 1 (w=3/4, f=0, e=0)
+0        |        0%        0%        0% | n/a                        | paid $1,000, got back $979 (-2.1%)
+7        |       50%       23%        8% | 0.70% of the pot           | paid $1,000, got back $979 (-2.1%)
+14       |      100%       47%       16% | 1.39% of the pot           | paid $1,000, got back $979 (-2.1%)
+30       |      100%      100%       33% | 2.96% of the pot           | paid $1,000, got back $979 (-2.1%)
+60       |      100%      100%       67% | 5.83% of the pot           | paid $1,000, got back $979 (-2.1%)
+90       |      100%      100%      100% | 8.61% of the pot           | paid $1,000, got back $979 (-2.1%)
+
+Reading: the notice gives backers who dislike the curve a last exit at pot value for N days; a backer who looks every 30 days is
+sure to see it only if N >= 30. The trader row shows the front-run is not helped or hurt by N: it costs the 2% fee plus the curve's
+slope however long the notice is (continuity). A longer notice only delays the team's access to the treasury by N days.
+
+======================================================================================================================
+3. SLIPPAGE: what a $1,000 / $10,000 / $100,000 trade costs, by pot size at the switch
+======================================================================================================================
+'buy cost' = what the buyer pays over the Shares' worth at the price before the trade: X / (Shares x price before) - 1 (this includes
+the 2% fee and any entry tribute). 'sell cost' = same for selling Shares worth X at the price before: 1 - cash / (X).
+'price moves' = how far a buy of X pushes the marginal price up. n/a = more than every Share in existence. (A buy followed at once by a
+sell of the same Shares returns the payment less the 2% fee and any tribute only: the curve itself loses nothing on a round trip, checked below.)
+
+--- Pot of $50,000 at the switch
+setting            | buy cost: $1k  $10k  $100k     | sell cost: $1k  $10k  $100k    | price moves: $1k  $10k  $100k
+pot pricing w=1    |     2.0%     2.0%     2.0% |     0.0%     0.0%     n/a  |     0.0%     0.0%     0.0%
+Bancor w=7/8       |     2.2%     3.4%    11.3% |     0.1%     1.5%     n/a  |     0.3%     2.6%    15.8%
+Bancor w=3/4       |     2.4%     5.1%    23.4% |     0.3%     3.5%     n/a  |     0.6%     6.0%    37.9%
+Bancor w=2/3       |     2.5%     6.7%    33.8% |     0.5%     5.2%     n/a  |     1.0%     9.0%    57.9%
+Bancor w=1/2       |     3.0%    11.2%    64.2% |     1.0%    10.0%     n/a  |     1.9%    18.0%   121.8%
+Bancor w=1/3       |     4.0%    20.0%   121.7% |     2.0%    18.7%     n/a  |     3.9%    36.1%   261.7%
+Linear phi=1/4     |     2.3%     4.5%    22.8% |     0.3%     2.5%     n/a  |     0.5%     4.8%    40.7%
+Linear phi=1/2     |     2.5%     6.8%    38.8% |     0.5%     5.0%     n/a  |     1.0%     9.4%    72.0%
+Linear phi=3/4     |     2.8%     9.1%    52.3% |     0.8%     7.5%     n/a  |     1.5%    13.8%    98.5%
+Linear phi=9/10    |     2.9%    10.4%    59.6% |     0.9%     9.0%     n/a  |     1.7%    16.3%   112.8%
+
+--- Pot of $1,000,000 at the switch
+setting            | buy cost: $1k  $10k  $100k     | sell cost: $1k  $10k  $100k    | price moves: $1k  $10k  $100k
+pot pricing w=1    |     2.0%     2.0%     2.0% |     0.0%     0.0%     0.0% |     0.0%     0.0%     0.0%
+Bancor w=7/8       |     2.0%     2.1%     2.7% |     0.0%     0.1%     0.7% |     0.0%     0.1%     1.3%
+Bancor w=3/4       |     2.1%     2.2%     3.6% |     0.0%     0.2%     1.7% |     0.0%     0.3%     3.1%
+Bancor w=2/3       |     2.1%     2.3%     4.4% |     0.0%     0.3%     2.5% |     0.0%     0.5%     4.7%
+Bancor w=1/2       |     2.1%     2.5%     6.8% |     0.1%     0.5%     5.0% |     0.1%     1.0%     9.4%
+Bancor w=1/3       |     2.1%     3.0%    11.5% |     0.1%     1.0%     9.7% |     0.2%     2.0%    18.7%
+Linear phi=1/4     |     2.1%     2.2%     3.3% |     0.0%     0.1%     1.3% |     0.0%     0.2%     2.4%
+Linear phi=1/2     |     2.1%     2.3%     4.5% |     0.0%     0.3%     2.5% |     0.0%     0.5%     4.8%
+Linear phi=3/4     |     2.1%     2.4%     5.7% |     0.0%     0.4%     3.8% |     0.1%     0.7%     7.1%
+Linear phi=9/10    |     2.1%     2.5%     6.4% |     0.0%     0.5%     4.5% |     0.1%     0.9%     8.5%
+
+--- Pot of $10,000,000 at the switch
+setting            | buy cost: $1k  $10k  $100k     | sell cost: $1k  $10k  $100k    | price moves: $1k  $10k  $100k
+pot pricing w=1    |     2.0%     2.0%     2.0% |     0.0%     0.0%     0.0% |     0.0%     0.0%     0.0%
+Bancor w=7/8       |     2.0%     2.0%     2.1% |     0.0%     0.0%     0.1% |     0.0%     0.0%     0.1%
+Bancor w=3/4       |     2.0%     2.1%     2.2% |     0.0%     0.0%     0.2% |     0.0%     0.0%     0.3%
+Bancor w=2/3       |     2.0%     2.1%     2.3% |     0.0%     0.0%     0.3% |     0.0%     0.0%     0.5%
+Bancor w=1/2       |     2.0%     2.1%     2.5% |     0.0%     0.1%     0.5% |     0.0%     0.1%     1.0%
+Bancor w=1/3       |     2.1%     2.1%     3.0% |     0.0%     0.1%     1.0% |     0.0%     0.2%     2.0%
+Linear phi=1/4     |     2.0%     2.1%     2.2% |     0.0%     0.0%     0.1% |     0.0%     0.0%     0.2%
+Linear phi=1/2     |     2.0%     2.1%     2.3% |     0.0%     0.0%     0.3% |     0.0%     0.0%     0.5%
+Linear phi=3/4     |     2.0%     2.1%     2.4% |     0.0%     0.0%     0.4% |     0.0%     0.1%     0.7%
+Linear phi=9/10    |     2.0%     2.1%     2.5% |     0.0%     0.0%     0.5% |     0.0%     0.1%     0.9%
+
+Reading: pot pricing (w=1) never moves the price (cost is only the 2% fee), and every other setting makes a trade cost more the bigger
+it is against the RESERVE (not the pot): a $100,000 buy into a $1M pot costs about 7% at w=1/2 and 4% at w=3/4, against 2.0% at w=1.
+
+======================================================================================================================
+4. TRIBUTE LIMITS: how big the entry tribute f can be before the guard sees a healthy project as 'under value'
+======================================================================================================================
+The guard compares the price with (reserve + treasury) / Shares. A tribute f puts part of each buy in the treasury (counted in the
+value) but not in the reserve (which is what the price follows). Derived: with a Bancor curve a growing project keeps price >= value
+only while f <= 1 - w; a linear curve keeps it only while f <= phi / (1 + phi) at first (and up to 1/2 once supply has grown a lot).
+Check by machine: $1M pot, then 40 buys of $50,000 (total $2M, supply grows); lowest price / value ratio seen (1.000 = at value).
+setting                   f |    limit | lowest price/value in the run  | guard (curve price) would see 'under value'?
+Bancor w=3/4             0% |    25.0% | 1.0156 (after buy #1)          | no
+Bancor w=3/4             5% |    25.0% | 1.0125 (after buy #1)          | no
+Bancor w=3/4            10% |    25.0% | 1.0093 (after buy #1)          | no
+Bancor w=3/4            25% |    25.0% | 1.0000 (after buy #40)         | no
+Bancor w=3/4            33% |    25.0% | 0.9264 (after buy #40)         | YES, on any day after
+Bancor w=3/4            50% |    25.0% | 0.7793 (after buy #40)         | YES, on any day after
+Bancor w=2/3             0% |    33.3% | 1.0234 (after buy #1)          | no
+Bancor w=2/3             5% |    33.3% | 1.0199 (after buy #1)          | no
+Bancor w=2/3            10% |    33.3% | 1.0163 (after buy #1)          | no
+Bancor w=2/3            25% |    33.3% | 1.0058 (after buy #1)          | no
+Bancor w=2/3            33% |    33.3% | 1.0000 (after buy #1)          | no
+Bancor w=2/3            50% |    33.3% | 0.8345 (after buy #40)         | YES, on any day after
+Bancor w=1/2             0% |    50.0% | 1.0467 (after buy #1)          | no
+Bancor w=1/2             5% |    50.0% | 1.0420 (after buy #1)          | no
+Bancor w=1/2            10% |    50.0% | 1.0374 (after buy #1)          | no
+Bancor w=1/2            25% |    50.0% | 1.0234 (after buy #1)          | no
+Bancor w=1/2            33% |    50.0% | 1.0156 (after buy #1)          | no
+Bancor w=1/2            50% |    50.0% | 1.0000 (after buy #40)         | no
+Linear phi=1/2           0% |    33.3% | 1.0236 (after buy #1)          | no
+Linear phi=1/2           5% |    33.3% | 1.0201 (after buy #1)          | no
+Linear phi=1/2          10% |    33.3% | 1.0166 (after buy #1)          | no
+Linear phi=1/2          25% |    33.3% | 1.0060 (after buy #1)          | no
+Linear phi=1/2          33% |    33.3% | 1.0001 (after buy #1)          | no
+Linear phi=1/2          50% |    33.3% | 0.8625 (after buy #40)         | YES, on any day after
+Linear phi=3/4           0% |    42.9% | 1.0352 (after buy #1)          | no
+Linear phi=3/4           5% |    42.9% | 1.0311 (after buy #1)          | no
+Linear phi=3/4          10% |    42.9% | 1.0270 (after buy #1)          | no
+Linear phi=3/4          25% |    42.9% | 1.0147 (after buy #1)          | no
+Linear phi=3/4          33% |    42.9% | 1.0079 (after buy #1)          | no
+Linear phi=3/4          50% |    42.9% | 0.9356 (after buy #40)         | YES, on any day after
+
+--- What each tribute costs a round-trip trader ($10,000 into a $1M pot, bought then sold at once)
+setting                    buy then sell         lost
+Bancor w=3/4                  $9,800.00        2.00%
+Bancor w=3/4 f=10.0%          $8,820.00       11.80%
+Bancor w=3/4 e=5.0%           $9,310.00        6.90%
+Bancor w=3/4 f=10.0% e=5.0%    $8,379.00       16.21%
+Linear phi=1/2                $9,800.00        2.00%
+Linear phi=1/2 f=10.0%        $8,820.00       11.80%
+Linear phi=1/2 e=5.0%         $9,310.00        6.90%
+Linear phi=1/2 f=10.0% e=5.0%    $8,379.00       16.21%
+
+Reading: the 2% platform fee, plus f (if any), plus e (if any), plus the curve's own slope, is what a round trip costs. A tribute of
+10% on top of the 2% fee is a tax on every trade; any f above the limit column makes a healthy, growing project look 'under value'
+to a guard that reads the curve's price, so f must stay inside the limit or the guard must read an outside price (section 6).
+
+======================================================================================================================
+5. THE GUARD ON A SEEDED MARKET: false triggers and detection delay
+======================================================================================================================
+Model of the gap: market price / value the project holds per Share = exp(mu_t + x_t). mu_t is the project's real standing (0 = the market
+thinks the Shares are worth exactly what the project holds; +0.15 = 16% above). x_t is sentiment noise that pulls back toward zero:
+x <- x (1 - theta) + sigma eps, one step a day. 'Under value' = ratio below (1 - margin). The guard fires when that holds D days in a
+row. Regimes (sigma, theta): calm (0.02, 0.15), typical (0.05, 0.1), wild (0.1, 0.07). 1000 seeded paths of 365 days each; the same
+noise is reused across rules. Percentages are shares of paths. (Behaviour is drawn in floats; no money is touched here: section 6 puts the
+guard on the exact ledger.)
+
+--- A. FALSE TRIGGERS: the project is healthy for a whole year (market sits at value, or 16% above it); % of years in which the guard fires anyway
+
+sentiment calm (sigma 0.02, theta 0.15)
+  market centred ON value (mu = 0)
+  margin \ D           7       14       30       60       90
+          0%      100.0%    98.4%    40.2%     1.6%     0.0%
+          5%       59.1%     7.6%     0.0%     0.0%     0.0%
+         10%        0.8%     0.0%     0.0%     0.0%     0.0%
+         20%        0.0%     0.0%     0.0%     0.0%     0.0%
+  market centred 16% ABOVE value (mu = +0.15)
+  margin \ D           7       14       30       60       90
+          0%        0.0%     0.0%     0.0%     0.0%     0.0%
+          5%        0.0%     0.0%     0.0%     0.0%     0.0%
+         10%        0.0%     0.0%     0.0%     0.0%     0.0%
+         20%        0.0%     0.0%     0.0%     0.0%     0.0%
+
+sentiment typical (sigma 0.05, theta 0.10)
+  market centred ON value (mu = 0)
+  margin \ D           7       14       30       60       90
+          0%      100.0%    99.6%    68.3%     6.6%     0.6%
+          5%       99.6%    90.3%    24.9%     0.4%     0.0%
+         10%       94.3%    54.9%     3.9%     0.2%     0.0%
+         20%       22.6%     2.6%     0.0%     0.0%     0.0%
+  market centred 16% ABOVE value (mu = +0.15)
+  margin \ D           7       14       30       60       90
+          0%       72.5%    22.6%     0.8%     0.0%     0.0%
+          5%       33.7%     5.5%     0.1%     0.0%     0.0%
+         10%        9.5%     0.6%     0.0%     0.0%     0.0%
+         20%        0.0%     0.0%     0.0%     0.0%     0.0%
+
+sentiment wild (sigma 0.10, theta 0.07)
+  market centred ON value (mu = 0)
+  margin \ D           7       14       30       60       90
+          0%      100.0%    99.2%    79.7%    20.3%     2.9%
+          5%      100.0%    98.4%    65.5%    12.0%     1.1%
+         10%       99.5%    95.5%    49.5%     5.4%     0.3%
+         20%       95.9%    74.6%    18.6%     0.4%     0.0%
+  market centred 16% ABOVE value (mu = +0.15)
+  margin \ D           7       14       30       60       90
+          0%       98.9%    90.5%    38.8%     2.0%     0.0%
+          5%       97.1%    79.3%    22.9%     0.6%     0.0%
+         10%       92.2%    65.6%    13.0%     0.0%     0.0%
+         20%       73.2%    30.4%     3.6%     0.0%     0.0%
+
+--- B. A SENTIMENT DIP ON A HEALTHY PROJECT: market 26% under value (mu 0.10 minus 0.40) for L days from day 100, then back. Typical sentiment.
+   % of years with a wind-down caused by the dip (fire between day 100 and 10 days after the dip ends)
+
+  dip of 10 days
+  margin \ D           7       14       30       60       90
+          0%       44.0%    14.4%     0.9%     0.0%     0.0%
+          5%       69.2%     6.4%     0.4%     0.0%     0.0%
+         10%       82.2%     2.3%     0.0%     0.0%     0.0%
+         20%       58.6%     0.0%     0.0%     0.0%     0.0%
+
+  dip of 25 days
+  margin \ D           7       14       30       60       90
+          0%       44.5%    80.4%    15.7%     0.2%     0.0%
+          5%       72.0%    90.3%     6.8%     0.0%     0.0%
+         10%       89.4%    90.7%     2.1%     0.0%     0.0%
+         20%       86.0%    58.8%     0.0%     0.0%     0.0%
+
+  dip of 60 days
+  margin \ D           7       14       30       60       90
+          0%       44.5%    80.9%    98.8%    90.4%     0.1%
+          5%       72.0%    93.1%    97.7%    75.5%     0.0%
+         10%       90.1%    99.0%    90.2%    51.9%     0.0%
+         20%       98.4%    89.3%    44.4%     6.0%     0.0%
+
+--- C. DETECTION DELAY: the project goes bad. Typical sentiment. Days from the true change to the guard firing (wind-down starts the day after + notice).
+   'bad news': mu drops from +0.10 to -0.60 on day 100 (market at 55% of value).   'idle team': mu = 0 until day 30 then falls 0.4% a day
+   (the market loses 0.4% against the project's holdings every day). Delay for idle is counted from the day mu crosses the margin.
+   each cell: median / 90th-percentile delay in days, then the share of paths where the guard fired within the year
+   bad news  margin   0%:  D=7    6/  6 d ( 45%) D=14  13/ 13 d ( 81%) D=30  29/ 29 d ( 99%) D=60  59/ 59 d (100%) D=90  89/ 89 d (100%)
+   bad news  margin  10%:  D=7    6/  6 d ( 90%) D=14  13/ 13 d ( 99%) D=30  29/ 29 d (100%) D=60  59/ 59 d (100%) D=90  89/ 89 d (100%)
+   bad news  margin  20%:  D=7    6/  6 d (100%) D=14  13/ 13 d (100%) D=30  29/ 29 d (100%) D=60  59/ 59 d (100%) D=90  89/ 89 d (100%)
+   idle team margin   0%:  D=7   16/ 33 d ( 38%) D=14  25/ 51 d ( 69%) D=30  50/ 76 d (100%) D=60  88/116 d (100%) D=90 119/147 d (100%)
+   idle team margin  10%:  D=7   14/ 31 d ( 50%) D=14  26/ 49 d ( 82%) D=30  51/ 76 d ( 99%) D=60  86/112 d (100%) D=90 117/144 d (100%)
+   idle team margin  20%:  D=7   14/ 32 d ( 59%) D=14  25/ 48 d ( 86%) D=30  50/ 74 d (100%) D=60  85/114 d (100%) D=90 116/145 d (100%)
+
+--- D. WHICH (margin, D) PAIRS ARE QUIET ON HEALTHY PROJECTS AND STILL CATCH A BAD ONE?
+   A healthy project here = the market sits 16% above value (mu +0.15). Quiet = it is wound down by mistake in at most 1% of years in calm
+   and typical sentiment and at most 5% in wild sentiment, and a 25-day dip to 26% under value brings a wind-down in at most 10% of years.
+   'borderline' = the market sits exactly ON value (mu 0): there a wind-down is not really a mistake, shown for contrast. Delay on bad news = typical sentiment.
+   margin      D | healthy: calm    typical wild    | dip 25d    | borderline | bad news median delay
+   0%          7 |          0.0%    72.5%   98.9%   | 44.5%      | 100%       | 6 days
+   0%         14 |          0.0%    22.6%   90.5%   | 80.4%      | 100%       | 13 days
+   0%         30 |          0.0%    0.8%    38.8%   | 15.7%      | 68%        | 29 days
+   0%         60 |          0.0%    0.0%    2.0%    | 0.2%       | 7%         | 59 days   <- quiet
+   0%         90 |          0.0%    0.0%    0.0%    | 0.0%       | 1%         | 89 days   <- quiet
+   5%          7 |          0.0%    33.7%   97.1%   | 72.0%      | 100%       | 6 days
+   5%         14 |          0.0%    5.5%    79.3%   | 90.3%      | 90%        | 13 days
+   5%         30 |          0.0%    0.1%    22.9%   | 6.8%       | 25%        | 29 days
+   5%         60 |          0.0%    0.0%    0.6%    | 0.0%       | 0%         | 59 days   <- quiet
+   5%         90 |          0.0%    0.0%    0.0%    | 0.0%       | 0%         | 89 days   <- quiet
+   10%         7 |          0.0%    9.5%    92.2%   | 89.4%      | 94%        | 6 days
+   10%        14 |          0.0%    0.6%    65.6%   | 90.7%      | 55%        | 13 days
+   10%        30 |          0.0%    0.0%    13.0%   | 2.1%       | 4%         | 29 days
+   10%        60 |          0.0%    0.0%    0.0%    | 0.0%       | 0%         | 59 days   <- quiet
+   10%        90 |          0.0%    0.0%    0.0%    | 0.0%       | 0%         | 89 days   <- quiet
+   20%         7 |          0.0%    0.0%    73.2%   | 86.0%      | 23%        | 6 days
+   20%        14 |          0.0%    0.0%    30.4%   | 58.8%      | 3%         | 13 days
+   20%        30 |          0.0%    0.0%    3.6%    | 0.0%       | 0%         | 29 days   <- quiet
+   20%        60 |          0.0%    0.0%    0.0%    | 0.0%       | 0%         | 59 days   <- quiet
+   20%        90 |          0.0%    0.0%    0.0%    | 0.0%       | 0%         | 89 days   <- quiet
+
+   Quiet pairs: margin 0% D=60 (bad news caught in a median 59 days); margin 0% D=90 (bad news caught in a median 89 days); margin 5% D=60 (bad news caught in a median 59 days); margin 5% D=90 (bad news caught in a median 89 days); margin 10% D=60 (bad news caught in a median 59 days); margin 10% D=90 (bad news caught in a median 89 days); margin 20% D=30 (bad news caught in a median 29 days); margin 20% D=60 (bad news caught in a median 59 days); margin 20% D=90 (bad news caught in a median 89 days)
+
+======================================================================================================================
+5b. WHAT A MISTAKEN WIND-DOWN COSTS: a healthy project in a sentiment dip, with guards that are too twitchy
+======================================================================================================================
+Same project as section 6 (Bancor w=3/4 and linear phi=1/2), scenario 'dip': healthy (the market thinks a Share is worth 1.2 x what the
+project holds) but sentiment sinks 33% for 25 days from day 100. The market here does NOT price the guard in (worst case: it follows the
+dip all the way down). 'premium given up' = what the early backer would have had at the end with no guard minus what the wind-down pays
+(both as a multiple of what they paid in); nobody loses principal in a wind-down (it pays value) but the project stops.
+curve              guard                  |  wound | early  no-guard   late | project's treasury handed back (the work stops)
+Bancor w=3/4       G2 D=7 m=0%            |   d107 |  1.01      1.11      - | $218,710 returned; premium given up: 0.10 of what the early backer paid
+Bancor w=3/4       G2 D=7 m=10%           |   d107 |  1.01      1.11      - | $218,710 returned; premium given up: 0.10 of what the early backer paid
+Bancor w=3/4       G2 D=14 m=10%          |   d114 |  0.97      1.11      - | $217,183 returned; premium given up: 0.14 of what the early backer paid
+Bancor w=3/4       G2 D=14 m=20%          |      - |  1.11      1.11   1.44 | -
+Bancor w=3/4       G2 D=30 m=10%          |      - |  1.11      1.11   1.44 | -
+Bancor w=3/4       G2 D=30 m=20%          |      - |  1.11      1.11   1.44 | -
+Bancor w=3/4       G1 D=14 m=10% q=20% y=60% |      - |  1.11      1.11   1.44 | -
+Linear phi=1/2     G2 D=7 m=0%            |   d107 |  1.00      1.11      - | $218,710 returned; premium given up: 0.11 of what the early backer paid
+Linear phi=1/2     G2 D=7 m=10%           |   d107 |  1.00      1.11      - | $218,710 returned; premium given up: 0.11 of what the early backer paid
+Linear phi=1/2     G2 D=14 m=10%          |   d114 |  0.96      1.11      - | $217,183 returned; premium given up: 0.15 of what the early backer paid
+Linear phi=1/2     G2 D=14 m=20%          |      - |  1.11      1.11   1.43 | -
+Linear phi=1/2     G2 D=30 m=10%          |      - |  1.11      1.11   1.43 | -
+Linear phi=1/2     G2 D=30 m=20%          |      - |  1.11      1.11   1.43 | -
+Linear phi=1/2     G1 D=14 m=10% q=20% y=60% |      - |  1.11      1.11   1.43 | -
+
+Reading: a guard that fires in a dip hands back the whole treasury and ends the project but pays everyone value; what is lost is the
+premium the market put on the Shares and the team's runway. The cure is a long enough D and a wide enough margin (section 5 D): with
+D = 30 and margin 20% the 25-day dip does not fire.
+
+======================================================================================================================
+6. MARKET SCENARIOS ON THE EXACT LEDGER: an outside market, arbitrageurs, and each guard
+======================================================================================================================
+Project: ten crowd accounts of $98,000, 'early' $20,000 and 'prop' $30,000 back on day 0 at pot value (pot about $1.0M; the team's
+Phase 1 allowance is 0.10% of the pot a day); 30-day window, 7-day notice, then the curve. A new backer 'late' puts in $20,000 on curve
+day 120. An outside market sets a price (value at the switch x the scenario's worth x exp(sentiment); sentiment: sigma 0.04, pulls back
+10% a day). Arbitrageurs buy on the curve when it is cheaper than the market after the 2% fee and sell into it when it pays more.
+Columns: 'wound' = the day (after the switch) the wind-down happened; early/late = cash each would take out at the end (or at the
+wind-down) divided by what they paid in; floor = the worst payout fraction of ANY holder if everyone then left one after another (1.00 = no
+holder loses to order); team = money the team has reached (all spending, Phase 1 included); treasury = money left in the treasury at the
+end (or just before the wind-down); arbs = what arbitrageurs made (the outside traders on the other side pay it, not the project's reserve);
+slip/ref = take-outs paid under value / refused actions. 'stay at pot value' = the same project that never switches (Phase 1 for good, the
+team's allowance 0.10% of the whole pot a day, no outside market can touch it). One seed per row (seed 1); section 7 repeats the guards over
+eight seeds.
+
+--- scenario 'growth': project delivers: worth x3 over the year (+0.3% a day)
+setting | guard                     wound | early  late floor |     team treasury |     arbs | slip/ref
+stay at pot value (no switch)           - |  0.66  0.77  1.00 | $338,528       $0 |       $0 |   0/0  
+Bancor w=3/4 | no guard                 - |  2.97  2.40  0.02 | $111,079 $168,783 | $10,563,043 |   4/0  
+Bancor w=3/4 | G2 D=30 m=20%            - |  2.97  2.40  0.02 | $111,079 $168,783 | $10,563,043 |   4/0  
+Bancor w=3/4 | G2 D=60 m=10%            - |  2.97  2.40  0.02 | $111,079 $168,783 | $10,563,043 |   4/0  
+Bancor w=3/4 | G1 D=14 m=10% q=20% y=60%      - |  2.97  2.40  0.02 | $111,079 $168,783 | $10,563,043 |   4/0  
+Bancor w=1/2 | no guard                 - |  2.96  2.37  0.00 | $185,475 $337,567 | $721,653 |   3/0  
+Bancor w=1/2 | G2 D=30 m=20%            - |  2.96  2.37  0.00 | $185,475 $337,567 | $721,653 |   3/0  
+Bancor w=1/2 | G2 D=60 m=10%            - |  2.96  2.37  0.00 | $185,475 $337,567 | $721,653 |   3/0  
+Bancor w=1/2 | G1 D=14 m=10% q=20% y=60%      - |  2.96  2.37  0.00 | $185,475 $337,567 | $721,653 |   3/0  
+Linear phi=1/2 | no guard               - |  2.96  2.38  0.04 | $111,079 $168,783 | $1,443,711 |   3/0  
+Linear phi=1/2 | G2 D=30 m=20%          - |  2.96  2.38  0.04 | $111,079 $168,783 | $1,443,711 |   3/0  
+Linear phi=1/2 | G2 D=60 m=10%          - |  2.96  2.38  0.04 | $111,079 $168,783 | $1,443,711 |   3/0  
+Linear phi=1/2 | G1 D=14 m=10% q=20% y=60%      - |  2.96  2.38  0.04 | $111,079 $168,783 | $1,443,711 |   3/0  
+Linear phi=1/4 | no guard               - |  2.96  2.39  0.12 |  $73,881  $84,392 | $2,873,533 |   4/0  
+Linear phi=1/4 | G2 D=30 m=20%          - |  2.96  2.39  0.12 |  $73,881  $84,392 | $2,873,533 |   4/0  
+Linear phi=1/4 | G2 D=60 m=10%          - |  2.96  2.39  0.12 |  $73,881  $84,392 | $2,873,533 |   4/0  
+Linear phi=1/4 | G1 D=14 m=10% q=20% y=60%      - |  2.96  2.39  0.12 |  $73,881  $84,392 | $2,873,533 |   4/0  
+
+--- scenario 'hype-crash': worth x4 by day 100, back to 0.35 by day 160, stays
+setting | guard                     wound | early  late floor |     team treasury |     arbs | slip/ref
+stay at pot value (no switch)           - |  0.66  0.77  1.00 | $338,528       $0 |       $0 |   0/0  
+Bancor w=3/4 | no guard                 - |  0.34  0.11  0.00 | $111,079 $168,783 | $28,466,651 |  23/0  
+Bancor w=3/4 | G2 D=30 m=20%         d183 |  0.96  0.35  1.00 |  $77,369 $202,696 | $28,424,793 |   3/0  
+Bancor w=3/4 | G2 D=60 m=10%         d211 |  0.92  0.33  1.00 |  $82,963 $197,096 | $28,419,082 |  54/0  
+Bancor w=3/4 | G1 D=14 m=10% q=20% y=60%   d172 |  0.94  0.34  1.00 |  $75,128 $204,939 | $28,419,648 |   3/0  
+Bancor w=1/2 | no guard                 - |  0.32  0.11  0.00 | $185,475 $337,567 | $935,596 |  90/0  
+Bancor w=1/2 | G2 D=30 m=20%         d183 |  0.88  0.32  1.00 | $118,055 $405,392 | $905,905 |   3/0  
+Bancor w=1/2 | G2 D=60 m=10%         d212 |  0.86  0.31  1.00 | $129,637 $393,799 | $902,033 |  54/0  
+Bancor w=1/2 | G1 D=14 m=10% q=20% y=60%   d173 |  0.88  0.32  1.00 | $113,983 $409,468 | $902,294 |  11/0  
+Linear phi=1/2 | no guard               - |  0.49  0.18  0.00 | $111,079 $168,783 | $1,851,757 |  14/0  
+Linear phi=1/2 | G2 D=30 m=20%       d183 |  0.96  0.35  1.00 |  $77,369 $202,696 | $1,807,650 |   4/0  
+Linear phi=1/2 | G2 D=60 m=10%       d211 |  0.92  0.33  1.00 |  $82,963 $197,096 | $1,805,088 |  55/0  
+Linear phi=1/2 | G1 D=14 m=10% q=20% y=60%   d172 |  0.93  0.34  1.00 |  $75,128 $204,939 | $1,805,271 |   3/0  
+Linear phi=1/4 | no guard               - |  0.72  0.26  0.00 |  $73,881  $84,392 | $3,750,296 |  12/0  
+Linear phi=1/4 | G2 D=30 m=20%       d186 |  1.02  0.37  1.00 |  $57,330 $101,044 | $3,663,978 |   5/0  
+Linear phi=1/4 | G2 D=60 m=10%       d211 |  0.97  0.35  1.00 |  $59,823  $98,548 | $3,647,978 |   3/0  
+Linear phi=1/4 | G1 D=14 m=10% q=20% y=60%   d172 |  0.98  0.35  1.00 |  $55,906 $102,470 | $3,651,046 |   3/0  
+
+--- scenario 'flat': market thinks the Shares are worth what the project held at the switch
+setting | guard                     wound | early  late floor |     team treasury |     arbs | slip/ref
+stay at pot value (no switch)           - |  0.66  0.77  1.00 | $338,528       $0 |       $0 |   0/0  
+Bancor w=3/4 | no guard                 - |  1.01  1.05  0.02 | $111,079 $168,783 | $694,192 |  36/0  
+Bancor w=3/4 | G2 D=30 m=20%            - |  1.01  1.05  0.02 | $111,079 $168,783 | $690,869 |  34/0  
+Bancor w=3/4 | G2 D=60 m=10%            - |  1.01  1.05  0.02 | $111,079 $168,783 | $682,946 |  31/0  
+Bancor w=3/4 | G1 D=14 m=10% q=20% y=60%      - |  1.01  1.05  0.02 | $111,079 $168,783 | $686,052 |  34/0  
+Bancor w=1/2 | no guard                 - |  1.01  1.03  0.00 | $185,475 $337,567 | $210,502 |  23/0  
+Bancor w=1/2 | G2 D=30 m=20%            - |  1.01  1.03  0.00 | $185,475 $337,567 | $210,502 |  23/0  
+Bancor w=1/2 | G2 D=60 m=10%            - |  1.01  1.03  0.00 | $185,475 $337,567 | $206,997 |  26/0  
+Bancor w=1/2 | G1 D=14 m=10% q=20% y=60%      - |  1.01  1.03  0.00 | $185,475 $337,567 | $207,866 |  22/0  
+Linear phi=1/2 | no guard               - |  1.01  1.05  0.05 | $111,079 $168,783 | $418,771 |  35/0  
+Linear phi=1/2 | G2 D=30 m=20%          - |  1.01  1.05  0.05 | $111,079 $168,783 | $416,659 |  34/0  
+Linear phi=1/2 | G2 D=60 m=10%          - |  1.01  1.05  0.05 | $111,079 $168,783 | $408,733 |  29/0  
+Linear phi=1/2 | G1 D=14 m=10% q=20% y=60%      - |  1.01  1.05  0.05 | $111,079 $168,783 | $410,670 |  35/0  
+Linear phi=1/4 | no guard               - |  1.01  1.06  0.14 |  $73,881  $84,392 | $882,010 |  50/0  
+Linear phi=1/4 | G2 D=30 m=20%          - |  1.01  1.06  0.14 |  $73,881  $84,392 | $856,429 |  44/0  
+Linear phi=1/4 | G2 D=60 m=10%          - |  1.01  1.06  0.14 |  $73,881  $84,392 | $811,052 |  39/0  
+Linear phi=1/4 | G1 D=14 m=10% q=20% y=60%    d32 |  1.00     -  1.00 |  $40,514 $117,876 |  $47,004 |  11/0  
+
+--- scenario 'slow fade': worth falls steadily to 0.40 by day 365
+setting | guard                     wound | early  late floor |     team treasury |     arbs | slip/ref
+stay at pot value (no switch)           - |  0.66  0.77  1.00 | $338,528       $0 |       $0 |   0/0  
+Bancor w=3/4 | no guard                 - |  0.38  0.42  0.00 | $111,079 $168,783 | $196,113 | 140/0  
+Bancor w=3/4 | G2 D=30 m=20%         d179 |  0.96  1.23  1.00 |  $76,557 $203,509 | $106,885 |  49/0  
+Bancor w=3/4 | G2 D=60 m=10%          d98 |  0.95     -  1.00 |  $59,395 $220,688 |  $61,623 |  10/0  
+Bancor w=3/4 | G1 D=14 m=10% q=20% y=60%    d85 |  0.96     -  1.00 |  $56,509 $223,577 |  $63,581 |   7/12 
+Bancor w=1/2 | no guard                 - |  0.38  0.45  0.00 | $185,475 $337,567 | $109,941 | 135/0  
+Bancor w=1/2 | G2 D=30 m=20%         d193 |  0.88  1.12  1.00 | $122,087 $401,356 |  $55,890 |  77/0  
+Bancor w=1/2 | G2 D=60 m=10%         d208 |  0.86  1.09  1.00 | $128,059 $395,378 |  $39,576 | 120/0  
+Bancor w=1/2 | G1 D=14 m=10% q=20% y=60%   d119 |  0.90     -  1.00 |  $91,275 $432,199 |  $25,029 |  52/18 
+Linear phi=1/2 | no guard               - |  0.50  0.63  0.00 | $111,079 $168,783 | $191,887 |  93/0  
+Linear phi=1/2 | G2 D=30 m=20%       d184 |  0.95  1.22  1.00 |  $77,572 $202,493 |  $88,689 |  40/0  
+Linear phi=1/2 | G2 D=60 m=10%        d98 |  0.94     -  1.00 |  $59,395 $220,688 |  $44,407 |  19/0  
+Linear phi=1/2 | G1 D=14 m=10% q=20% y=60%    d98 |  0.95     -  1.00 |  $59,395 $220,688 |  $45,601 |   8/18 
+Linear phi=1/4 | no guard               - |  0.72  0.95  0.00 |  $73,881  $84,392 | $203,659 |  50/0  
+Linear phi=1/4 | G2 D=30 m=20%       d102 |  1.04     -  1.00 |  $48,480 $109,903 |  $98,061 |   8/0  
+Linear phi=1/4 | G2 D=60 m=10%        d98 |  0.98     -  1.00 |  $48,039 $110,344 |  $80,240 |   6/0  
+Linear phi=1/4 | G1 D=14 m=10% q=20% y=60%    d72 |  0.99     -  1.00 |  $45,134 $113,252 |  $81,744 |  10/6  
+
+--- scenario 'bad news': worth 1.2 until day 100, then 0.15 at once (a bank run)
+setting | guard                     wound | early  late floor |     team treasury |     arbs | slip/ref
+stay at pot value (no switch)           - |  0.66  0.77  1.00 | $338,528       $0 |       $0 |   0/0  
+Bancor w=3/4 | no guard                 - |  0.42  0.88  0.00 | $111,079 $168,783 | $1,757,263 |  17/0  
+Bancor w=3/4 | G2 D=30 m=20%         d131 |  0.97  1.25  1.00 |  $66,555 $213,521 | $665,052 |  22/0  
+Bancor w=3/4 | G2 D=60 m=10%         d160 |  0.93  1.14  1.00 |  $72,655 $207,414 | $570,250 |  40/0  
+Bancor w=3/4 | G1 D=14 m=10% q=20% y=60%   d121 |  0.95  1.17  1.00 |  $64,411 $215,668 | $583,111 |   5/0  
+Bancor w=1/2 | no guard                 - |  0.14  0.42  0.00 | $185,475 $337,567 | $669,670 |  71/0  
+Bancor w=1/2 | G2 D=30 m=20%         d130 |  0.91  1.24  1.00 |  $96,000 $427,469 | $195,527 |  13/0  
+Bancor w=1/2 | G2 D=60 m=10%         d160 |  0.88  1.12  1.00 | $108,628 $414,829 | $165,094 |  42/0  
+Bancor w=1/2 | G1 D=14 m=10% q=20% y=60%   d121 |  0.90  1.15  1.00 |  $92,138 $431,335 | $169,166 |  20/0  
+Linear phi=1/2 | no guard               - |  0.51  0.96  0.00 | $111,079 $168,783 | $1,182,758 |  14/0  
+Linear phi=1/2 | G2 D=30 m=20%       d131 |  0.96  1.25  1.00 |  $66,555 $213,521 | $365,042 |   6/0  
+Linear phi=1/2 | G2 D=60 m=10%       d160 |  0.93  1.15  1.00 |  $72,655 $207,414 | $306,381 |  37/0  
+Linear phi=1/2 | G1 D=14 m=10% q=20% y=60%   d121 |  0.94  1.18  1.00 |  $64,411 $215,668 | $314,303 |   3/0  
+Linear phi=1/4 | no guard               - |  0.72  0.97  0.00 |  $73,881  $84,392 | $1,900,096 |  13/0  
+Linear phi=1/4 | G2 D=30 m=20%       d138 |  1.03  1.26  1.00 |  $52,364 $106,015 | $692,856 |   8/0  
+Linear phi=1/4 | G2 D=60 m=10%       d160 |  0.97  1.15  1.00 |  $54,669 $103,707 | $582,140 |  38/0  
+Linear phi=1/4 | G1 D=14 m=10% q=20% y=60%   d121 |  0.98  1.16  1.00 |  $50,547 $107,834 | $597,323 |   4/0  
+
+--- scenario 'dip': healthy (worth 1.2), but sentiment sinks 33% for 25 days from day 100
+setting | guard                     wound | early  late floor |     team treasury |     arbs | slip/ref
+stay at pot value (no switch)           - |  0.66  0.77  1.00 | $338,528       $0 |       $0 |   0/0  
+Bancor w=3/4 | no guard                 - |  1.11  1.44  0.02 | $111,079 $168,783 | $1,628,254 |  10/0  
+Bancor w=3/4 | G2 D=30 m=20%            - |  1.11  1.43  0.02 | $111,079 $168,783 | $1,619,000 |   8/0  
+Bancor w=3/4 | G2 D=60 m=10%            - |  1.11  1.36  0.02 | $111,079 $168,783 | $1,572,875 |   2/0  
+Bancor w=3/4 | G1 D=14 m=10% q=20% y=60%      - |  1.11  1.37  0.02 | $111,079 $168,783 | $1,580,501 |   2/2  
+Bancor w=1/2 | no guard                 - |  1.10  1.40  0.00 | $185,475 $337,567 | $435,442 |   9/0  
+Bancor w=1/2 | G2 D=30 m=20%            - |  1.10  1.40  0.00 | $185,475 $337,567 | $435,402 |   8/0  
+Bancor w=1/2 | G2 D=60 m=10%            - |  1.10  1.37  0.00 | $185,475 $337,567 | $424,932 |   8/0  
+Bancor w=1/2 | G1 D=14 m=10% q=20% y=60%      - |  1.10  1.39  0.00 | $185,475 $337,567 | $428,549 |   8/1  
+Linear phi=1/2 | no guard               - |  1.11  1.43  0.05 | $111,079 $168,783 | $863,377 |   9/0  
+Linear phi=1/2 | G2 D=30 m=20%          - |  1.11  1.43  0.05 | $111,079 $168,783 | $855,791 |   8/0  
+Linear phi=1/2 | G2 D=60 m=10%          - |  1.11  1.35  0.05 | $111,079 $168,783 | $818,586 |   3/0  
+Linear phi=1/2 | G1 D=14 m=10% q=20% y=60%      - |  1.11  1.35  0.05 | $111,079 $168,783 | $825,016 |   3/2  
+Linear phi=1/4 | no guard               - |  1.11  1.43  0.14 |  $73,881  $84,392 | $1,659,162 |  11/0  
+Linear phi=1/4 | G2 D=30 m=20%          - |  1.11  1.36  0.14 |  $73,881  $84,392 | $1,603,321 |   5/0  
+Linear phi=1/4 | G2 D=60 m=10%          - |  1.11  1.31  0.14 |  $73,881  $84,392 | $1,541,871 |   5/0  
+Linear phi=1/4 | G1 D=14 m=10% q=20% y=60%      - |  1.11  1.32  0.14 |  $73,881  $84,392 | $1,552,117 |   4/2  
+
+--- scenario 'idle team': team goes quiet at day 30, worth -1% a day; it spends the normal 0.1% of the treasury a day
+setting | guard                     wound | early  late floor |     team treasury |     arbs | slip/ref
+stay at pot value (no switch)           - |  0.66  0.77  1.00 | $338,528       $0 |       $0 |   0/0  
+Bancor w=3/4 | no guard                 - |  0.41  0.72  0.00 | $111,079 $168,783 | $120,948 |  52/0  
+Bancor w=3/4 | G2 D=30 m=20%          d87 |  0.98     -  1.00 |  $56,955 $223,130 |  $91,808 |   9/0  
+Bancor w=3/4 | G2 D=60 m=10%          d99 |  0.95     -  1.00 |  $59,616 $220,467 |  $81,041 |  39/0  
+Bancor w=3/4 | G1 D=14 m=10% q=20% y=60%    d60 |  0.96     -  1.00 |  $50,852 $229,240 |  $82,853 |   8/0  
+Bancor w=1/2 | no guard                 - |  0.08  0.10  0.00 | $185,475 $337,567 |  $58,091 | 124/0  
+Bancor w=1/2 | G2 D=30 m=20%          d87 |  0.93     -  1.00 |  $77,228 $446,260 |  $37,358 |  21/0  
+Bancor w=1/2 | G2 D=60 m=10%         d104 |  0.91     -  1.00 |  $84,746 $438,734 |  $29,916 |  58/0  
+Bancor w=1/2 | G1 D=14 m=10% q=20% y=60%    d65 |  0.93     -  1.00 |  $67,306 $456,192 |  $30,592 |  14/0  
+Linear phi=1/2 | no guard               - |  0.51  0.96  0.00 | $111,079 $168,783 |  $94,967 |  35/0  
+Linear phi=1/2 | G2 D=30 m=20%        d87 |  0.97     -  1.00 |  $56,955 $223,130 |  $67,015 |   9/0  
+Linear phi=1/2 | G2 D=60 m=10%        d99 |  0.94     -  1.00 |  $59,616 $220,467 |  $55,783 |  38/0  
+Linear phi=1/2 | G1 D=14 m=10% q=20% y=60%    d60 |  0.96     -  1.00 |  $50,852 $229,240 |  $57,850 |   7/0  
+Linear phi=1/4 | no guard               - |  0.72  0.97  0.00 |  $73,881  $84,392 | $121,849 |  21/0  
+Linear phi=1/4 | G2 D=30 m=20%        d87 |  1.04     -  1.00 |  $46,819 $111,565 | $106,493 |   8/0  
+Linear phi=1/4 | G2 D=60 m=10%        d98 |  0.98     -  1.00 |  $48,039 $110,344 |  $97,690 |   6/0  
+Linear phi=1/4 | G1 D=14 m=10% q=20% y=60%    d59 |  0.99     -  1.00 |  $43,653 $114,735 |  $99,463 |   6/0  
+
+--- scenario 'hoarding': same fade, team spends nothing (treasury sits)
+setting | guard                     wound | early  late floor |     team treasury |     arbs | slip/ref
+stay at pot value (no switch)           - |  0.66  0.77  1.00 | $338,528       $0 |       $0 |   0/0  
+Bancor w=3/4 | no guard                 - |  0.41  0.78  0.00 |  $36,683 $243,179 | $123,285 |  47/0  
+Bancor w=3/4 | G2 D=30 m=20%          d88 |  1.01     -  1.00 |  $36,683 $243,179 |  $95,245 |  15/0  
+Bancor w=3/4 | G2 D=60 m=10%         d117 |  0.98     -  1.00 |  $36,683 $243,179 |  $83,258 |  10/0  
+Bancor w=3/4 | G1 D=14 m=10% q=20% y=60%    d78 |  0.98     -  1.00 |  $36,683 $243,179 |  $84,382 |  10/0  
+Bancor w=1/2 | no guard                 - |  0.08  0.11  0.00 |  $36,683 $486,358 |  $56,853 | 117/0  
+Bancor w=1/2 | G2 D=30 m=20%          d89 |  0.97     -  1.00 |  $36,683 $486,358 |  $36,020 |  15/0  
+Bancor w=1/2 | G2 D=60 m=10%         d117 |  0.96     -  1.00 |  $36,683 $486,358 |  $28,356 |  10/0  
+Bancor w=1/2 | G1 D=14 m=10% q=20% y=60%    d78 |  0.96     -  1.00 |  $36,683 $486,358 |  $28,958 |  11/0  
+Linear phi=1/2 | no guard               - |  0.51  0.96  0.00 |  $36,683 $243,179 |  $96,975 |  40/0  
+Linear phi=1/2 | G2 D=30 m=20%        d88 |  1.00     -  1.00 |  $36,683 $243,179 |  $68,138 |  15/0  
+Linear phi=1/2 | G2 D=60 m=10%       d117 |  0.97     -  1.00 |  $36,683 $243,179 |  $56,365 |  10/0  
+Linear phi=1/2 | G1 D=14 m=10% q=20% y=60%    d78 |  0.97     -  1.00 |  $36,683 $243,179 |  $57,177 |  10/0  
+Linear phi=1/4 | no guard               - |  0.72  0.97  0.00 |  $36,683 $121,590 | $171,937 |  23/0  
+Linear phi=1/4 | G2 D=30 m=20%        d88 |  1.05     -  1.00 |  $36,683 $121,590 | $122,252 |  13/0  
+Linear phi=1/4 | G2 D=60 m=10%       d116 |  1.00     -  1.00 |  $36,683 $121,590 | $105,699 |  10/0  
+Linear phi=1/4 | G1 D=14 m=10% q=20% y=60%    d58 |  0.98     -  1.00 |  $36,683 $121,590 | $107,021 |  10/0  
+
+--- scenario 'burning': same fade, team spends 1% of the treasury a day
+setting | guard                     wound | early  late floor |     team treasury |     arbs | slip/ref
+stay at pot value (no switch)           - |  0.66  0.77  1.00 | $338,528       $0 |       $0 |   0/0  
+Bancor w=3/4 | no guard                 - |  0.41  0.76  0.00 | $273,657   $6,205 | $107,424 |  49/0  
+Bancor w=3/4 | G2 D=30 m=20%         d109 |  0.76     -  1.00 | $198,549  $82,135 |  $97,192 |  48/0  
+Bancor w=3/4 | G2 D=60 m=10%         d129 |  0.70  1.11  1.00 | $213,356  $67,179 |  $89,935 |  81/0  
+Bancor w=3/4 | G1 D=14 m=10% q=20% y=60%    d90 |  0.78     -  1.00 | $181,440  $99,417 |  $90,393 |  39/0  
+Bancor w=1/2 | no guard                 - |  0.08  0.11  0.00 | $510,631  $12,411 |  $58,029 | 114/0  
+Bancor w=1/2 | G2 D=30 m=20%         d158 |  0.44  0.98  1.00 | $423,658 $100,388 |  $51,487 |  69/0  
+Bancor w=1/2 | G2 D=60 m=10%         d175 |  0.40  0.84  1.00 | $439,266  $84,621 |  $48,377 |  93/0  
+Bancor w=1/2 | G1 D=14 m=10% q=20% y=60%   d136 |  0.48  1.03  1.00 | $399,064 $125,230 |  $49,609 |  56/0  
+Linear phi=1/2 | no guard               - |  0.51  0.96  0.00 | $273,657   $6,205 |  $94,993 |  43/0  
+Linear phi=1/2 | G2 D=30 m=20%       d109 |  0.80     -  1.00 | $198,549  $82,135 |  $83,641 |  54/0  
+Linear phi=1/2 | G2 D=60 m=10%       d129 |  0.74  1.12  1.00 | $213,356  $67,179 |  $74,713 |  74/0  
+Linear phi=1/2 | G1 D=14 m=10% q=20% y=60%    d90 |  0.80     -  1.00 | $181,440  $99,417 |  $76,075 |  38/0  
+Linear phi=1/4 | no guard               - |  0.72  0.97  0.00 | $155,170   $3,103 | $149,146 |  36/0  
+Linear phi=1/4 | G2 D=30 m=20%        d91 |  0.97     -  1.00 | $109,554  $49,211 | $125,920 |  32/0  
+Linear phi=1/4 | G2 D=60 m=10%       d111 |  0.90     -  1.00 | $118,425  $40,250 |  $97,787 |  51/0  
+Linear phi=1/4 | G1 D=14 m=10% q=20% y=60%    d72 |  0.93     -  1.00 |  $99,303  $59,566 | $100,137 |  31/0  
+
+======================================================================================================================
+7. THE SAME GUARDS OVER 8 SEEDS (exact ledger): how often each wind-down happens, and how soon
+======================================================================================================================
+Each cell: wound-down in n of 8 seeded years (median day after the switch) | median early backer cash / paid-in | median team money reached.
+Healthy scenarios (a wind-down is a MISTAKE): growth, dip. Scenarios where a wind-down is the point: bad news, hype-crash, idle team,
+hoarding, burning, slow fade. 'flat' is borderline (the market thinks the Shares are worth exactly what the project held at the switch).
+
+--- curve: Bancor w=3/4
+scenario     | G2 D=30 m=20%               | G2 D=60 m=10%               | G1 D=14 m=10% q=20% y=60%   | G1 D=30 m=10% q=33% y=67%  
+growth       |  0/8 -     | 2.89 | $111,079 |  0/8 -     | 2.89 | $111,079 |  0/8 -     | 2.89 | $111,079 |  0/8 -     | 2.89 | $111,079
+hype-crash   |  8/8 d183  | 0.96 | $77,369 |  8/8 d212  | 0.92 | $83,160 |  8/8 d173  | 0.94 | $75,333 |  8/8 d189  | 0.94 | $78,581
+flat         |  0/8 -     | 0.99 | $111,079 |  0/8 -     | 0.99 | $111,079 |  1/8 d44   | 0.99 | $111,079 |  0/8 -     | 0.99 | $111,079
+slow fade    |  8/8 d179  | 0.97 | $76,557 |  8/8 d150  | 0.94 | $70,572 |  8/8 d112  | 0.95 | $62,462 |  8/8 d140  | 0.95 | $68,467
+bad news     |  8/8 d131  | 0.97 | $66,555 |  8/8 d160  | 0.93 | $72,655 |  8/8 d121  | 0.95 | $64,411 |  8/8 d137  | 0.95 | $67,832
+dip          |  0/8 -     | 1.14 | $111,079 |  0/8 -     | 1.14 | $111,079 |  1/8 d121  | 1.14 | $111,079 |  0/8 -     | 1.14 | $111,079
+idle team    |  8/8 d81   | 0.98 | $55,613 |  8/8 d105  | 0.95 | $60,934 |  8/8 d69   | 0.96 | $52,905 |  8/8 d85   | 0.96 | $56,509
+hoarding     |  8/8 d78   | 1.01 | $36,683 |  8/8 d101  | 0.98 | $36,683 |  8/8 d65   | 0.98 | $36,683 |  8/8 d78   | 0.99 | $36,683
+burning      |  8/8 d101  | 0.78 | $191,741 |  8/8 d126  | 0.72 | $211,320 |  8/8 d90   | 0.78 | $181,440 |  8/8 d103  | 0.76 | $193,495
+
+--- curve: Linear phi=1/2
+scenario     | G2 D=30 m=20%               | G2 D=60 m=10%               | G1 D=14 m=10% q=20% y=60%   | G1 D=30 m=10% q=33% y=67%  
+growth       |  0/8 -     | 2.89 | $111,079 |  0/8 -     | 2.89 | $111,079 |  0/8 -     | 2.89 | $111,079 |  0/8 -     | 2.89 | $111,079
+hype-crash   |  8/8 d183  | 0.96 | $77,369 |  8/8 d212  | 0.92 | $83,160 |  8/8 d173  | 0.93 | $75,333 |  8/8 d189  | 0.93 | $78,581
+flat         |  0/8 -     | 0.99 | $111,079 |  0/8 -     | 0.99 | $111,079 |  1/8 d44   | 0.99 | $111,079 |  0/8 -     | 0.99 | $111,079
+slow fade    |  8/8 d184  | 0.96 | $77,572 |  8/8 d150  | 0.94 | $70,572 |  8/8 d112  | 0.94 | $62,462 |  8/8 d140  | 0.94 | $68,467
+bad news     |  8/8 d130  | 0.96 | $66,342 |  8/8 d160  | 0.93 | $72,655 |  8/8 d121  | 0.94 | $64,411 |  8/8 d137  | 0.94 | $67,832
+dip          |  0/8 -     | 1.14 | $111,079 |  0/8 -     | 1.14 | $111,079 |  0/8 -     | 1.14 | $111,079 |  0/8 -     | 1.14 | $111,079
+idle team    |  8/8 d82   | 0.97 | $55,838 |  8/8 d105  | 0.94 | $60,934 |  8/8 d69   | 0.96 | $52,905 |  8/8 d85   | 0.96 | $56,509
+hoarding     |  8/8 d78   | 1.00 | $36,683 |  8/8 d101  | 0.97 | $36,683 |  8/8 d65   | 0.97 | $36,683 |  8/8 d78   | 0.98 | $36,683
+burning      |  8/8 d101  | 0.81 | $191,741 |  8/8 d117  | 0.76 | $204,831 |  8/8 d90   | 0.80 | $181,440 |  8/8 d100  | 0.79 | $190,851
+
+--- Wind-downs by mistake vs. wind-downs that were needed (both curves, all 8 seeds)
+guard                      | healthy years wound down by mistake | bad years caught within the year (of 6 x 8)
+G2 D=30 m=20%              |  0 of 16  (Bancor w=3/4  )           | 48 of 48
+G2 D=30 m=20%              |  0 of 16  (Linear phi=1/2)           | 48 of 48
+G2 D=60 m=10%              |  0 of 16  (Bancor w=3/4  )           | 48 of 48
+G2 D=60 m=10%              |  0 of 16  (Linear phi=1/2)           | 48 of 48
+G1 D=14 m=10% q=20% y=60%  |  1 of 16  (Bancor w=3/4  )           | 48 of 48
+G1 D=14 m=10% q=20% y=60%  |  0 of 16  (Linear phi=1/2)           | 48 of 48
+G1 D=30 m=10% q=33% y=67%  |  0 of 16  (Bancor w=3/4  )           | 48 of 48
+G1 D=30 m=10% q=33% y=67%  |  0 of 16  (Linear phi=1/2)           | 48 of 48
+
+======================================================================================================================
+8. IF THE MARKET DOES NOT TRUST THE GUARD (nobody prices the wind-down in): who gets the treasury?
+======================================================================================================================
+Same project and scenarios, curve Bancor w=3/4 and linear phi=1/2, guard G2 D=30 margin 20%. Two markets: 'prices it in' (nobody sells
+below what the wind-down would pay, less a waiting discount) and 'ignores it' (the outside price follows the project's worth only).
+With the guard ignored, arbitrageurs keep selling outside holders' Shares into the curve while the project is under value, so the
+Shares that are left (and the treasury they claim) belong to the few who did not sell: that is a transfer from the sellers.
+scenario     curve                  market     |  wound early  late | outside holders' share of the pool at the wind-down
+bad news     Bancor w=3/4           prices in  |   d131  0.97  1.25 | 85.7% of Shares left (14.3% tracked backers: early+prop+late hold the rest)
+bad news     Bancor w=3/4           ignores    |   d130  2.46  6.15 | 0.0% of Shares left (100.0% tracked backers: early+prop+late hold the rest)
+bad news     Linear phi=1/2         prices in  |   d131  0.96  1.25 | 87.4% of Shares left (12.6% tracked backers: early+prop+late hold the rest)
+bad news     Linear phi=1/2         ignores    |   d130  2.89  5.63 | 0.0% of Shares left (100.0% tracked backers: early+prop+late hold the rest)
+hype-crash   Bancor w=3/4           prices in  |   d183  0.96  0.35 | 88.5% of Shares left (11.5% tracked backers: early+prop+late hold the rest)
+hype-crash   Bancor w=3/4           ignores    |   d183  3.81  1.38 | 0.0% of Shares left (100.0% tracked backers: early+prop+late hold the rest)
+hype-crash   Linear phi=1/2         prices in  |   d183  0.96  0.35 | 90.0% of Shares left (10.0% tracked backers: early+prop+late hold the rest)
+hype-crash   Linear phi=1/2         ignores    |   d183  4.02  1.46 | 0.0% of Shares left (100.0% tracked backers: early+prop+late hold the rest)
+hoarding     Bancor w=3/4           prices in  |    d88  1.01     - | 91.3% of Shares left (8.7% tracked backers: early+prop+late hold the rest)
+hoarding     Bancor w=3/4           ignores    |    d88  1.55     - | 76.7% of Shares left (23.3% tracked backers: early+prop+late hold the rest)
+hoarding     Linear phi=1/2         prices in  |    d88  1.00     - | 92.2% of Shares left (7.8% tracked backers: early+prop+late hold the rest)
+hoarding     Linear phi=1/2         ignores    |    d88  2.11     - | 67.1% of Shares left (32.9% tracked backers: early+prop+late hold the rest)
+idle team    Bancor w=3/4           prices in  |    d87  0.98     - | 90.8% of Shares left (9.2% tracked backers: early+prop+late hold the rest)
+idle team    Bancor w=3/4           ignores    |    d87  1.61     - | 72.7% of Shares left (27.3% tracked backers: early+prop+late hold the rest)
+idle team    Linear phi=1/2         prices in  |    d87  0.97     - | 91.9% of Shares left (8.1% tracked backers: early+prop+late hold the rest)
+idle team    Linear phi=1/2         ignores    |    d87  2.23     - | 61.3% of Shares left (38.7% tracked backers: early+prop+late hold the rest)
+
+======================================================================================================================
+9. HOW A GROWING PROJECT FUNDS ITSELF AFTER THE SWITCH: the entry tribute f (and exit tribute e)
+======================================================================================================================
+After the switch the team can reach only the treasury. At the switch that is (1 - reserve share) of the pot, and it then shrinks by the
+spend rate; the reserve (the rest of the pot plus every later buy, less the tribute) cannot be spent. So with f = 0 a project whose Shares
+the market values at x3 still has only its first treasury to spend. Tribute is what makes new money reachable. Same project as section 6,
+guard G2 D=30 margin 20% (outside price), seed 1. 'growth' and 'hype-crash' here have only $2,000,000 of new buying money in the year (a
+market that wants x3 a Share but has $2M to spend), so the price may stay under the market's. 'team reach' = money the team reached in the
+year (spent + still in the treasury); 'reserve' = what is in the reserve at the end.
+setting                        scenario    | team reach   (spent)     reserve      | early  late | wound
+Bancor w=3/4                   growth      | $279,862     $111,079    $1,035,446   |  1.03  0.98 | -
+Bancor w=3/4                   flat        | $279,862     $111,079    $980,835     |  1.01  1.05 | -
+Bancor w=3/4                   hype-crash  | $280,065     $77,369     (wound)      |  0.96  0.75 | d183
+Bancor w=3/4 f=10.0%           growth      | $477,822     $163,345    $1,468,850   |  1.12  0.83 | -
+Bancor w=3/4 f=10.0%           flat        | $608,983     $165,028    $658,325     |  0.92  0.86 | -
+Bancor w=3/4 f=10.0%           hype-crash  | $478,194     $107,112    (wound)      |  1.12  0.77 | d180
+Bancor w=3/4 f=20.0%           growth      | $675,782     $201,060    $1,610,401   |  1.15  0.81 | -
+Bancor w=3/4 f=20.0%           flat        | $516,990     $148,407    $524,042     |  0.87  0.76 | -
+Bancor w=3/4 f=20.0%           hype-crash  | $676,324     $135,106    (wound)      |  1.23  0.77 | d179
+Bancor w=3/4 f=25.0%           growth      | $774,762     $215,701    $1,693,135   |  1.16  0.82 | -
+Bancor w=3/4 f=25.0%           flat        | $447,384     $135,751    $438,119     |  0.83  0.72 | -
+Bancor w=3/4 f=25.0%           hype-crash  | $775,389     $148,583    (wound)      |  1.27  0.75 | d179
+Bancor w=3/4 f=10.0% e=2.0%    growth      | $496,196     $166,404    $1,592,477   |  1.12  0.80 | -
+Bancor w=3/4 f=10.0% e=2.0%    flat        | $621,566     $166,947    $672,304     |  0.90  0.83 | -
+Bancor w=3/4 f=10.0% e=2.0%    hype-crash  | $517,125     $108,358    (wound)      |  1.14  0.79 | d180
+Linear phi=1/2                 growth      | $279,862     $111,079    $969,084     |  1.05  0.97 | -
+Linear phi=1/2                 flat        | $279,862     $111,079    $884,695     |  1.01  1.05 | -
+Linear phi=1/2                 hype-crash  | $280,065     $77,369     (wound)      |  0.96  0.60 | d183
+Linear phi=1/2 f=10.0%         growth      | $477,822     $158,962    $1,137,050   |  1.12  0.81 | -
+Linear phi=1/2 f=10.0%         flat        | $531,131     $151,256    $680,664     |  0.92  0.85 | -
+Linear phi=1/2 f=10.0%         hype-crash  | $478,194     $106,194    (wound)      |  1.11  0.61 | d180
+Linear phi=1/2 f=30.0%         growth      | $873,742     $206,362    $1,997,446   |  1.43  1.00 | -
+Linear phi=1/2 f=30.0%         flat        | $376,430     $123,671    $424,341     |  0.78  0.68 | -
+Linear phi=1/2 f=30.0%         hype-crash  | $874,458     $158,465    (wound)      |  1.33  0.62 | d178
+
+--- A tribute above the limit makes a healthy growing project look 'under value' to a guard that reads the CURVE's own price
+Bancor w=3/4, growth with no limit on buying money (x3 a Share). Limit for large growth: price / value tends to (1 - f) / w, so the guard
+(margin 10%) sees 'under value' for good once (1 - f) / w < 0.90, that is f > 1 - 0.9 w = 32.5%.
+  Bancor w=3/4 f=25.0%       guard reads the outside price  | not wound down
+  Bancor w=3/4 f=25.0%       guard reads the curve's own price | not wound down
+  Bancor w=3/4 f=40.0%       guard reads the outside price  | not wound down
+  Bancor w=3/4 f=40.0%       guard reads the curve's own price | WOUND DOWN on day 209: a healthy project (early backer takes out 1.18x)
+  Bancor w=3/4 f=50.0%       guard reads the outside price  | not wound down
+  Bancor w=3/4 f=50.0%       guard reads the curve's own price | WOUND DOWN on day 277: a healthy project (early backer takes out 1.47x)
+
+Reading: the entry tribute is what pays the team after the switch (10% of every buy at f = 10%); it is paid by buyers, so it lowers
+what a late buyer gets back (rows 'late'), and above its limit it makes the guard misfire if it reads the curve's price.
+
+======================================================================================================================
+10. BUYING A VOTE TO WIND A PROJECT DOWN (G1): what share an attacker must own, and when it pays
+======================================================================================================================
+State: a project on the curve whose market price has sat under (1 - margin) x value for D days, so a wind-down vote may be raised. An
+attacker buys Shares from the outside market at the low price, raises the vote, wins it, and takes out at value (no fee, no tribute
+on a wind-down). Votes count the Shares held when the vote was raised ('snapshot_held'), so buying AFTER the proposal gives nothing;
+buying BEFORE it (during the D days) is the attack. The other holders are ten equal accounts; 'turnout' of them vote and a third of
+those vote yes (they want out). The attack pays only if the market price does not rise by more than the dip when he buys: a dip to
+70% of value is a 43% room, so if buying a* of all Shares would lift the price more than 43% the attacker loses.
+
+rule           | honest turnout 3 of 10 (yes: 1) | honest turnout 6 of 10 (yes: 2)
+               | attacker must own              | attacker must own             
+q 10% y 50%    | 9.1% of all Shares             | 16.7% of all Shares           
+q 20% y 60%    | 16.7% of all Shares            | 28.6% of all Shares           
+q 33% y 66%    | 23.1% of all Shares            | 37.6% of all Shares           
+q 40% y 75%    | 33.4% of all Shares            | 50.1% of all Shares           
+
+(Checked against the machine's own VoteProcess at the threshold and one thousandth below it.)
+
+--- When does buying that much pay? A $1,000,000 project, the market at 70% of value (a 30% dip), 10 days of price lift not counted
+The attacker pays the market price, which rises as he buys; he takes out at value ($1,000,000 in all). Break-even: he loses money if his
+buying lifts the average price he pays by more than value / market - 1 = 43%.
+rule           turnout   | needs     | pays (no lift) takes out    profit (no lift) | profit if his buying lifts the price 20%
+q 10% y 50%    3 of 10   | 9.1%      | $63,700        $91,000      $27,300          | $14,560
+q 10% y 50%    6 of 10   | 16.7%     | $116,900       $167,000     $50,100          | $26,720
+q 20% y 60%    3 of 10   | 16.7%     | $116,900       $167,000     $50,100          | $26,720
+q 20% y 60%    6 of 10   | 28.6%     | $200,200       $286,000     $85,800          | $45,760
+q 33% y 66%    3 of 10   | 23.1%     | $161,700       $231,000     $69,300          | $36,960
+q 33% y 66%    6 of 10   | 37.6%     | $263,200       $376,000     $112,800         | $60,160
+q 40% y 75%    3 of 10   | 33.4%     | $233,800       $334,000     $100,200         | $53,440
+q 40% y 75%    6 of 10   | 50.1%     | $350,700       $501,000     $150,300         | $80,160
+
+Who loses: holders who vote no because they think their Shares are worth more than the wind-down pays are taken out at value anyway.
+For a project the market values at 1.2 x what it holds, that is a 20% loss on each such Share: up to $200,000 per $1M of project if every holder
+disagreed. The honest holders cannot stop a vote they lose; they can only vote, so the bars (quorum, yes share) are the defence.
+
+======================================================================================================================
+11. BANCOR AGAINST LINEAR, SIDE BY SIDE (pairs with the same reserve share, so the same team money at the switch)
+======================================================================================================================
+A linear curve with slope phi and a Bancor curve with w = 1 - phi/2 put the same share of the pot in the reserve (so the same money in the
+treasury). Everything below is computed by machine on a $1M pot, f = e = 0, 2% fee.
+
+Bancor           Linear           | 100 backers leave (50th / last)  | $10k / $100k buy cost      | price x2: money paid in (supply multiple)
+Bancor w=7/8     Linear phi=1/4   | 0.907 / 0.453  |  0.876 / 0.751  | 2.1% / 2.7%  |  2.2% / 3.3% | $227,678,571 (x128.0)  |  $6,122,449 (x5.0)
+Bancor w=3/4     Linear phi=1/2   | 0.796 / 0.162  |  0.752 / 0.502  | 2.2% / 3.6%  |  2.3% / 4.5% | $11,479,592 (x8.0)  |  $3,061,224 (x3.0)
+Bancor w=2/3     Linear phi=2/3   | 0.711 / 0.067  |  0.670 / 0.337  | 2.3% / 4.4%  |  2.4% / 5.3% | $4,761,905 (x4.0)  |  $2,295,918 (x2.5)
+Bancor w=5/8     Linear phi=3/4   | 0.664 / 0.039  |  0.629 / 0.254  | 2.3% / 4.9%  |  2.4% / 5.7% | $3,411,737 (x3.2)  |  $2,040,816 (x2.3)
+Bancor w=9/16    Linear phi=9/10  | 0.588 / 0.016  |  0.554 / 0.104  | 2.4% / 5.8%  |  2.5% / 6.4% | $2,224,776 (x2.4)  |  $1,700,680 (x2.1)
+
+--- What a growing project looks like (money paid in to get there; price against the start; reserve / (price x Shares) = how much of the price is backed)
+setting            |            | supply x3: paid price x    backed    | supply x10: paid price x    backed   
+Bancor w=3/4       |            | $2,545,981     1.44       75%       | $15,722,714    2.15       75%      
+Linear phi=1/2     |            | $3,061,224     2.00       63%       | $29,846,939    5.50       55%      
+Bancor w=1/2       |            | $4,081,633     3.00       50%       | $50,510,204    10.00      50%      
+Linear phi=9/10    |            | $3,877,551     2.80       52%       | $46,377,551    9.10       51%      
+
+--- The same hype-and-crash year, no guard and with the guard G2 (D=30, margin 20%): a backer who joins on curve day 120 near the top
+setting            guard          | early  late | team reached / treasury left
+Bancor w=3/4       no guard       |  0.34  0.11 | $111,079 / $168,783
+Bancor w=3/4       G2 D=30 m=20%  |  0.96  0.35 | $77,369 / $202,696
+Linear phi=1/2     no guard       |  0.49  0.18 | $111,079 / $168,783
+Linear phi=1/2     G2 D=30 m=20%  |  0.96  0.35 | $77,369 / $202,696
+Bancor w=5/8       no guard       |  0.32  0.11 | $148,277 / $253,175
+Bancor w=5/8       G2 D=30 m=20%  |  0.92  0.33 | $97,712 / $304,044
+Linear phi=3/4     no guard       |  0.33  0.11 | $148,277 / $253,175
+Linear phi=3/4     G2 D=30 m=20%  |  0.92  0.33 | $97,712 / $304,044
+
+Reading: at the same reserve share the two curves agree to within a point or two on slippage; the one clear difference is the last backer
+out (linear: about 1 - phi of their slice; Bancor: near zero) and, as the project grows, what the price does. For the same RISE IN PRICE
+Bancor takes in several times more money than linear (it needs far more Shares to lift the price); for the same rise in Shares, linear
+lifts the price faster and backs less of it (63% at x3, 55% at x10; Bancor keeps w). Linear needs a square root; Bancor with w = 3/4
+needs a 4th-power root and w = 5/8 an 8th (the model limits w to sixteenths for that reason).
+
+======================================================================================================================
+12. RANGES TO CARRY FORWARD (every number below is recomputed here; 'JUDGEMENT' = for the outside expert or the owner, not for a model)
+======================================================================================================================
+
+CURVE
+  * Linear curve, slope phi between 1/4 and 1/2: reserve 87.5% to 75.0% of the pot at the switch, treasury 12.5% to 25.0%. It is the only one of the two with
+    a floor: 100 backers leaving one after another, the last gets 0.751 of their slice at phi = 1/4 and 0.502 at phi = 1/2; Bancor gets 0.453 at w = 7/8,
+    0.162 at w = 3/4 and 0.005 at w = 1/2. At the same reserve share slippage agrees to within a point or two: a $100,000 buy costs 3.3% (phi=1/4),
+    4.5% (phi=1/2) against 2.7% (w=7/8) and 3.6% (w=3/4) in a $1M pot, and 2.2% / 2.3% / 2.1% / 2.2% in a $10M pot (2.0% is the platform fee alone).
+    Linear needs only a square root. What linear gives up: as the project grows its price rises faster (supply x10: price x5.50 against Bancor
+    3/4's x2.15) and less of the price is backed (63% at supply x3, 55% at x10; Bancor keeps w). In the hype-and-crash year that cost nothing: with
+    no guard the early backer takes out 0.49 and the late one 0.18 (linear 1/2) against 0.34 and 0.11 (Bancor 3/4). JUDGEMENT: floor against growth.
+  * JUDGEMENT: how much of the backers' pot may become the team's treasury at the switch. Every point is money a backer cannot take out on the
+    curve (section 1): 12.5% at phi = 1/4, 25.0% at phi = 1/2. A founder who needs more spending room should get it from the entry tribute (only new
+    buyers pay it), not from existing backers' money.
+TRIBUTE AND SPENDING
+  * Entry tribute f: 0 to 10%, and never above phi / (1 + phi) at the start (20.0% at phi = 1/4, 33.3% at phi = 1/2) if the guard reads the curve's
+    own price. It is the only thing that makes new money reachable (section 9) and a point of cost on every round trip (2% fee + f + e). JUDGEMENT.
+  * Exit tribute e: 0 to 2% (it taxes leavers and slows a run). JUDGEMENT.
+  * Treasury spend rate: money per day equal to Phase 1's 0.10% of the pot needs 0.80% a day of the treasury at phi = 1/4 and 0.40% at phi = 1/2
+    (section 2). A rate of 1% a day burns the treasury inside the guard's wait: in the 'burning' year the wind-down finds $89,011 left of $243,179 and
+    the early backer takes out 0.81 of what they paid (against 1.00 for a team that hoards).
+NOTICE
+  * 30 days or more: a backer who looks once a month is sure to see it only then (7 days reaches 23% of them, 30 days all; section 2); at most
+    60. The backers' pot keeps paying the Phase 1 allowance meanwhile (0.70% of the pot in 7 days, 2.96% in 30, 5.83% in 60). The notice length does
+    not change the front-run (it costs the fee plus the curve's slope).
+GUARD
+  * Automatic (G2) on the outside price, margin 20%, D = 30 days: in the seeded market it winds down 0.0% of healthy years in typical sentiment and 3.6%
+    in wild sentiment, and 0.0% of years with a 25-day 26% dip. It catches a bad-news crash after a median of 29 days and an idle team 50 days after
+    the market first sits 20% under value (section 5). On the exact ledger (linear 1/2, six seeds): healthy years wound down: growth 0 of 6, dip 0
+    of 6; wound down: bad news 6 of 6 (median day 131), idle team 6 of 6 (day 82), hoarding 6 of 6 (day 78, $243,179 back to backers from the
+    treasury), burning 6 of 6 (day 103, the early backer gets 0.81).
+  * A twitchier guard is a real cost (section 5b): G2 with D = 14 and margin 10% winds down the healthy project in the 25-day dip on day 114, hands back
+    the treasury ($217,183) and stops the work; the early backer takes out 0.96 instead of 1.11.
+  * More cautious: margin 10%, D = 60: wrongly winds down 0.0% (typical) and 0.0% (wild) of healthy years in the seeded market, and is a month slower.
+  * A vote (G1) with D = 14, margin 10%, quorum 20%, yes above 60% is about ten days faster than that G2 (bad news: day 121, idle team day 70)
+    and the voters' own beliefs filter dips (mistaken wind-downs in 12 healthy years: 1 on Bancor w=3/4, 0 on Linear phi=1/2), but it can be bought: an attacker needs 16.7% of all Shares
+    if only 3 in 10 holders turn out, and 37.6% with quorum 33%, yes above 66% and 6 in 10 turning out (section 10). JUDGEMENT: vote or automatic.
+  * The guard needs a price to read: an outside market, or the curve's own price after net selling (with arbitrageurs the two sit within the
+    2% fee band). With neither it never fires.
+  * The guard works best when the market believes it: a market that ignores it lets arbitrageurs drain the reserve into the few who stay (section 8).
+FLAGGED FOR AFTER THE PILOTS (no contract is touched here)
+  * The treasury counts as part of the wind-down value. That makes a wind-down a transfer from whoever paid the tribute to whoever holds Shares
+    that day. If that is not wanted the guard and the payout should use the reserve alone (the treasury returning to the buyers who funded it).
+  * A guard needs an outside price that cannot be pushed around cheaply (section 5 assumes noise only; manipulation of the outside price is not
+    modelled here).
+
+NOTES ON THE CORE MODEL (ragequit_curve.py; not edited)
+  * A Machine deep-copies the `votes` and `guard` it is given: read results from m.votes[name], not from the VoteProcess you passed in.
+  * `Machine.arbitrage` pushes the curve to the market price ignoring the 2% fee and any tribute (the last stretch loses money) and has no size limit;
+    this file uses its own fee-aware arbitrage (built on quote_buy / quote_sell) limited to a quarter of the reserve a day. Without the limit,
+    an arbitrageur following a value-per-Share floor on a shallow curve swung the supply between 7e24 and 1.6e26 wei in a day and booked $100M on a $1M project.
+  * With notice_days = 0 the switch happens at the same day close as the trigger, so phase 'notice' is never visible (a loop waiting for it never ends).
+  * `exit_all()` measures `fair` at the value when each holder leaves, which rises as earlier leavers sold under value; this file's sequential_exit
+    measures against the value at the start.
+  * `Guard(price_source='market')` falls back to the curve price on days when no market price is set (silently).
+

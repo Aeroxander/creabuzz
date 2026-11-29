@@ -1,0 +1,33 @@
+=== 1. CONTINUITY: the curve starts at the pot value per Share (two backers, $1,000 each, 2% fee, 30-day window, 7-day notice)
+curve                         pot   pot value/Sh    curve price      reserve     treasury equal?
+bancor w=1              $1,960.00      $0.010000      $0.010000    $1,960.00        $0.00 yes
+bancor w=1/2            $1,960.00      $0.010000      $0.010000      $980.00      $980.00 yes
+bancor w=1/3            $1,960.00      $0.010000      $0.010000      $653.33    $1,306.67 within 1 unit of reserve rounding (1/98000000000000000000000)
+linear phi=1/2          $1,960.00      $0.010000      $0.010000    $1,470.00      $490.00 yes
+linear phi=9/10         $1,960.00      $0.010000      $0.010000    $1,078.00      $882.00 yes
+
+=== 2. FIRST-MOVER TRANSFER AT THE SWITCH: a trader backs $100 at pot value on the last day of the notice, sells on the curve the day it goes live
+(two holders of $1,000, bancor w=1/2, 2% fee. 'jump' is where the curve starts, as a multiple of pot value; 1 = continuous)
+jump    trader paid    trader gets       treasury who gains or loses
+1           $100.00         $95.67      $1,029.00 loses to the 2% fee and the curve's slope
+6/5         $100.00        $114.80        $823.20 gains; the extra reserve came out of the treasury (team side)
+4/5         $100.00         $76.53      $1,234.80 loses more; the treasury got the difference
+
+--- jump DOWN then wind-down: a sniper buys $100 right after a curve that starts 20% under value, then everyone takes out at value
+curve price paid $0.008000 per Share vs value $0.009899 per Share; sniper put in $100.00 and took out $120.10
+
+=== 3. A BANK RUN: three backers of $1,000 each (2% fee), the switch happens, then all three take out everything, biggest first
+(the same run in Phase 1 without any switch is the first row: everyone gets the pot's value, in whatever order)
+setting                  1st gets   2nd gets   3rd gets     treasury of 2,940 paid-in
+pot, no switch            $980.00    $980.00    $980.00        $0.00    $2,940.00
+bancor w=1                $980.00    $980.00    $980.00        $0.00    $2,940.00
+bancor w=1/2              $816.67    $490.00    $163.33    $1,470.00    $1,470.00
+bancor w=1/3              $689.63    $254.07     $36.30    $1,960.00      $980.00
+linear phi=1/2            $898.33    $735.00    $571.67      $735.00    $2,205.00
+linear phi=9/10           $833.00    $539.00    $245.00    $1,323.00    $1,617.00
+
+=== 4. THE GUARD: a team that hoards. bancor w=1/2, entry tribute 80% of every buy to the treasury, team spends nothing; automatic guard (G2): wind down after the price has been under value 5 days in a row
+at the switch: price $0.010000, value $0.010000 per Share, reserve $1,000.00, treasury $1,000.00
+after 40 buys of $400: price $0.020494, value $0.043916 per Share, reserve $4,200.00, treasury $13,800.00
+wound down on day 42 (5 days after the buys); pool shared pro rata $18,000.00 over 409878.030638383935328813 Shares
+each holder's cash vs value: buyer $9,216.90 (paid in $16,000.00), holder1 $4,391.55 (paid in $1,000.00), holder2 $4,391.55 (paid in $1,000.00)
