@@ -65,6 +65,17 @@ auto-discover the admin endpoint instead of requiring manual URL entry. IPv6
 admin hosts must be bracketed (`[::1]`, `[::1]:3000`); an unbracketed literal is
 a startup error.
 
+#### The dashboard inside the web app (`/admin`)
+
+The same dashboard is also mounted in the web app at `/admin` (for example `https://example.com/admin`), for operators
+whose identity is a passkey on the main address. A browser keeps a passkey per address, so the separate admin address
+cannot use it; `/admin` is the main address, so it can. The page reads `admin_api` from the info document above,
+checks with a signed probe that the signed-in account is an operator, and then calls the admin API at that origin,
+signing each request for the **admin** origin (the `u` tag is always the admin URL, never the page's own). Nothing
+changes on the server: the admin address keeps serving the standalone dashboard (NIP-07 extension sign-in), and the
+admin address's own Content-Security-Policy is not used for `/admin`. Requests are cross-origin and carry no cookies.
+Operators also see an "Open the full dashboard" link in the web app's Moderation area.
+
 Each request requires:
 
 ```http

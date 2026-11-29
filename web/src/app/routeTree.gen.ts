@@ -17,6 +17,7 @@ import { Route as identityDemoRouteImport } from "./routes/identity-demo";
 import { Route as discoverRouteImport } from "./routes/discover";
 import { Route as courtRouteImport } from "./routes/court";
 import { Route as cRouteImport } from "./routes/c";
+import { Route as adminRouteImport } from "./routes/admin";
 import { Route as indexRouteImport } from "./routes/index";
 import { Route as uDotpubkeyRouteImport } from "./routes/u.$pubkey";
 import { Route as startDotcontributorRouteImport } from "./routes/start.contributor";
@@ -32,6 +33,7 @@ import { Route as launchpadDotlaunchIdRouteImport } from "./routes/launchpad.$la
 import { Route as inviteDotcodeRouteImport } from "./routes/invite.$code";
 import { Route as cDothostRouteImport } from "./routes/c.$host";
 import { Route as bDotboardIdRouteImport } from "./routes/b.$boardId";
+import { Route as adminDotsplatRouteImport } from "./routes/admin.$";
 import { Route as socialDottagDottagRouteImport } from "./routes/social.tag.$tag";
 import { Route as socialDotpostDotidRouteImport } from "./routes/social.post.$id";
 import { Route as socialDotmessagesDotpeerRouteImport } from "./routes/social.messages.$peer";
@@ -95,6 +97,11 @@ const courtRoute = courtRouteImport.update({
 const cRoute = cRouteImport.update({
   id: "/c",
   path: "/c",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const adminRoute = adminRouteImport.update({
+  id: "/admin",
+  path: "/admin",
   getParentRoute: () => rootRouteImport,
 } as any);
 const indexRoute = indexRouteImport.update({
@@ -172,6 +179,11 @@ const bDotboardIdRoute = bDotboardIdRouteImport.update({
   path: "/b/$boardId",
   getParentRoute: () => rootRouteImport,
 } as any);
+const adminDotsplatRoute = adminDotsplatRouteImport.update({
+  id: "/admin/$",
+  path: "/admin/$",
+  getParentRoute: () => rootRouteImport,
+} as any);
 const socialDottagDottagRoute = socialDottagDottagRouteImport.update({
   id: "/social/tag/$tag",
   path: "/social/tag/$tag",
@@ -197,6 +209,7 @@ const reposDotrepoIdDotblobDotsplatRoute =
 
 export interface FileRoutesByFullPath {
   "/": typeof indexRoute;
+  "/admin": typeof adminRoute;
   "/c": typeof cRoute;
   "/court": typeof courtRoute;
   "/discover": typeof discoverRoute;
@@ -209,6 +222,7 @@ export interface FileRoutesByFullPath {
   "/social": typeof socialRoute;
   "/start": typeof startRoute;
   "/work": typeof workRoute;
+  "/admin/$": typeof adminDotsplatRoute;
   "/b/$boardId": typeof bDotboardIdRoute;
   "/c/$host": typeof cDothostRoute;
   "/invite/$code": typeof inviteDotcodeRoute;
@@ -230,6 +244,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   "/": typeof indexRoute;
+  "/admin": typeof adminRoute;
   "/c": typeof cRoute;
   "/court": typeof courtRoute;
   "/discover": typeof discoverRoute;
@@ -242,6 +257,7 @@ export interface FileRoutesByTo {
   "/social": typeof socialRoute;
   "/start": typeof startRoute;
   "/work": typeof workRoute;
+  "/admin/$": typeof adminDotsplatRoute;
   "/b/$boardId": typeof bDotboardIdRoute;
   "/c/$host": typeof cDothostRoute;
   "/invite/$code": typeof inviteDotcodeRoute;
@@ -264,6 +280,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport;
   "/": typeof indexRoute;
+  "/admin": typeof adminRoute;
   "/c": typeof cRoute;
   "/court": typeof courtRoute;
   "/discover": typeof discoverRoute;
@@ -276,6 +293,7 @@ export interface FileRoutesById {
   "/social": typeof socialRoute;
   "/start": typeof startRoute;
   "/work": typeof workRoute;
+  "/admin/$": typeof adminDotsplatRoute;
   "/b/$boardId": typeof bDotboardIdRoute;
   "/c/$host": typeof cDothostRoute;
   "/invite/$code": typeof inviteDotcodeRoute;
@@ -299,6 +317,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath;
   fullPaths:
     | "/"
+    | "/admin"
     | "/c"
     | "/court"
     | "/discover"
@@ -311,6 +330,7 @@ export interface FileRouteTypes {
     | "/social"
     | "/start"
     | "/work"
+    | "/admin/$"
     | "/b/$boardId"
     | "/c/$host"
     | "/invite/$code"
@@ -332,6 +352,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo;
   to:
     | "/"
+    | "/admin"
     | "/c"
     | "/court"
     | "/discover"
@@ -344,6 +365,7 @@ export interface FileRouteTypes {
     | "/social"
     | "/start"
     | "/work"
+    | "/admin/$"
     | "/b/$boardId"
     | "/c/$host"
     | "/invite/$code"
@@ -365,6 +387,7 @@ export interface FileRouteTypes {
   id:
     | "__root__"
     | "/"
+    | "/admin"
     | "/c"
     | "/court"
     | "/discover"
@@ -377,6 +400,7 @@ export interface FileRouteTypes {
     | "/social"
     | "/start"
     | "/work"
+    | "/admin/$"
     | "/b/$boardId"
     | "/c/$host"
     | "/invite/$code"
@@ -399,6 +423,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   indexRoute: typeof indexRoute;
+  adminRoute: typeof adminRoute;
   cRoute: typeof cRoute;
   courtRoute: typeof courtRoute;
   discoverRoute: typeof discoverRoute;
@@ -411,6 +436,7 @@ export interface RootRouteChildren {
   socialRoute: typeof socialRoute;
   startRoute: typeof startRoute;
   workRoute: typeof workRoute;
+  adminDotsplatRoute: typeof adminDotsplatRoute;
   bDotboardIdRoute: typeof bDotboardIdRoute;
   cDothostRoute: typeof cDothostRoute;
   inviteDotcodeRoute: typeof inviteDotcodeRoute;
@@ -515,6 +541,13 @@ declare module "@tanstack/react-router" {
       path: "/c";
       fullPath: "/c";
       preLoaderRoute: typeof cRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/admin": {
+      id: "/admin";
+      path: "/admin";
+      fullPath: "/admin";
+      preLoaderRoute: typeof adminRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/": {
@@ -622,6 +655,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof bDotboardIdRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    "/admin/$": {
+      id: "/admin/$";
+      path: "/admin/$";
+      fullPath: "/admin/$";
+      preLoaderRoute: typeof adminDotsplatRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
     "/social/tag/$tag": {
       id: "/social/tag/$tag";
       path: "/social/tag/$tag";
@@ -655,6 +695,7 @@ declare module "@tanstack/react-router" {
 
 const rootRouteChildren: RootRouteChildren = {
   indexRoute: indexRoute,
+  adminRoute: adminRoute,
   cRoute: cRoute,
   courtRoute: courtRoute,
   discoverRoute: discoverRoute,
@@ -667,6 +708,7 @@ const rootRouteChildren: RootRouteChildren = {
   socialRoute: socialRoute,
   startRoute: startRoute,
   workRoute: workRoute,
+  adminDotsplatRoute: adminDotsplatRoute,
   bDotboardIdRoute: bDotboardIdRoute,
   cDothostRoute: cDothostRoute,
   inviteDotcodeRoute: inviteDotcodeRoute,

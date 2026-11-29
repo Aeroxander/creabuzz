@@ -43,6 +43,8 @@ export default defineConfig({
         // `/c/<another host>` shows that community's card, never the connected server's rooms under its name.
         "**/community-other-host.spec.ts",
         "**/report.spec.ts",
+        // The full moderation dashboard at /admin, signed with this app's own sign-in.
+        "**/admin-dashboard.spec.ts",
         "**/chat-removal.spec.ts",
         // DM threads only under Messages; the server's room notes as sentences.
         "**/room-notes.spec.ts",

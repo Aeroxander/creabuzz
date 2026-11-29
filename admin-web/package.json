@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "exports": {
+    "./embed": "./src/embed.tsx"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",

@@ -22,6 +22,8 @@ export const routes = rootRoute("root.tsx", [
   route("/work", "work.tsx"),
   route("/p/$slug", "p.$slug.tsx"),
   route("/court", "court.tsx"),
+  route("/admin", "admin.tsx"),
+  route("/admin/$", "admin.$.tsx"),
   route("/social", "social.tsx"),
   route("/social/explore", "social.explore.tsx"),
   route("/social/notifications", "social.notifications.tsx"),

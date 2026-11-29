@@ -756,6 +756,10 @@ test("the server's owner sees each escalated report, who sent it, the community 
   await page.getByTestId("moderation-toggle").click({ timeout: 20_000 });
 
   const list = page.getByTestId("escalated-reports");
+  // The people who run the server are offered the full dashboard here, as a real link to its page.
+  await expect(
+    list.getByRole("link", { name: "Open the full dashboard" }),
+  ).toHaveAttribute("href", "/admin");
   const row = list.getByTestId("escalated-report-row");
   await expect(row).toContainText(
     "Spam or a scam · about a message or board post",
@@ -846,6 +850,7 @@ test("someone the server does not accept as one of the people who run it never s
   await expect.poll(() => asked.map((r) => r.path)).toContain("/probe");
   await page.waitForTimeout(500);
   await expect(page.getByTestId("escalated-reports")).toHaveCount(0);
+  await expect(page.getByTestId("open-admin-dashboard")).toHaveCount(0);
   // Refused at the probe: no report list is ever asked for.
   expect(asked.map((r) => r.path)).toEqual(["/probe"]);
 });

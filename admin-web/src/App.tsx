@@ -1,7 +1,9 @@
 import {
   type ChangeEvent,
+  createContext,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useState,
@@ -21,20 +23,89 @@ import type {
   Report,
   ReportDetail as ReportDetailData,
 } from "./types";
+import { isBlobHash, isRasterImageType } from "./attachment-safety";
 import { useResource } from "./useResource";
 
-function usePath() {
+/// Where the dashboard is in the address bar, and how it moves. `path` is
+/// relative to where the dashboard is mounted (`/reports/…`), `toHref` turns
+/// such a path into the address a link points at, and `navigate` moves to one.
+/// The standalone page owns the address bar; a host page that mounts the
+/// dashboard owns its router and passes these in (`embed.tsx`).
+export interface Routing {
+  /// True when a host page mounts the dashboard inside its own page.
+  embedded: boolean;
+  path: string;
+  toHref: (path: string) => string;
+  navigate: (path: string) => void;
+}
+
+const RoutingContext = createContext<Routing>({
+  embedded: false,
+  path: "/",
+  toHref: (path) => path,
+  navigate: () => {},
+});
+
+function useRouting() {
+  return useContext(RoutingContext);
+}
+
+/// The standalone page's routing: the History API on the page itself.
+function BrowserRouting({ children }: { children: ReactNode }) {
   const [path, setPath] = useState(location.pathname);
   useEffect(() => {
     const update = () => setPath(location.pathname);
     addEventListener("popstate", update);
     return () => removeEventListener("popstate", update);
   }, []);
-  const navigate = useCallback((url: string) => {
-    history.pushState(null, "", url);
-    dispatchEvent(new PopStateEvent("popstate"));
-  }, []);
-  return { path, navigate };
+  const routing = useMemo<Routing>(
+    () => ({
+      embedded: false,
+      path,
+      toHref: (target) => target,
+      navigate: (url) => {
+        history.pushState(null, "", url);
+        dispatchEvent(new PopStateEvent("popstate"));
+      },
+    }),
+    [path],
+  );
+  return (
+    <RoutingContext.Provider value={routing}>
+      {children}
+    </RoutingContext.Provider>
+  );
+}
+
+/// A host page's routing: it says where the dashboard is mounted (`basePath`,
+/// e.g. `/admin`) and what the address is now, and moves its own router.
+export function HostRouting({
+  basePath,
+  pathname,
+  navigate,
+  children,
+}: {
+  basePath: string;
+  pathname: string;
+  navigate: (url: string) => void;
+  children: ReactNode;
+}) {
+  const routing = useMemo<Routing>(
+    () => ({
+      embedded: true,
+      path: pathname.startsWith(basePath)
+        ? pathname.slice(basePath.length) || "/"
+        : "/",
+      toHref: (target) => `${basePath}${target}`,
+      navigate: (target) => navigate(`${basePath}${target}`),
+    }),
+    [basePath, pathname, navigate],
+  );
+  return (
+    <RoutingContext.Provider value={routing}>
+      {children}
+    </RoutingContext.Provider>
+  );
 }
 
 function Link({
@@ -48,19 +119,28 @@ function Link({
   activeWhenNested?: boolean;
   children: ReactNode;
 }) {
-  const { path, navigate } = usePath();
+  const { path, toHref, navigate } = useRouting();
   const active =
     path === href || (activeWhenNested && path.startsWith(`${href}/`));
   return (
     <a
-      href={href}
+      href={toHref(href)}
       className={className}
       aria-current={active ? "page" : undefined}
       onClick={(event) => {
-        if (!event.metaKey && !event.ctrlKey) {
-          event.preventDefault();
-          navigate(href);
-        }
+        // Only a plain primary-button click stays in the page; a modified or
+        // middle click keeps the browser's own behaviour (new tab, window).
+        if (
+          event.defaultPrevented ||
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        )
+          return;
+        event.preventDefault();
+        navigate(href);
       }}
     >
       {children}
@@ -114,7 +194,8 @@ function Reports({ authMode }: { authMode: AuthMode }) {
                   href={`/reports/${report.id}`}
                   className="card-link"
                 >
-                  <article className="record-card">
+                  {/* A div, not an article: a link's name is read from its content, and browsers skip an article's text, which left each card link without a name. */}
+                  <div className="record-card">
                     <span className="record-icon report-icon">
                       <ReportIcon />
                     </span>
@@ -130,7 +211,7 @@ function Reports({ authMode }: { authMode: AuthMode }) {
                       <time>{date(report.createdAt)}</time>
                     </div>
                     <ArrowIcon />
-                  </article>
+                  </div>
                 </Link>
               ))}
             </div>
@@ -633,7 +714,7 @@ function feedbackAttachments(
     const mimeType = values.get("m");
     const hash = values.get("x");
     const safeUrl = url && safeAttachmentUrl(url, communityHost);
-    if (!safeUrl || !mimeType || !hash) return [];
+    if (!safeUrl || !mimeType || !hash || !isBlobHash(hash)) return [];
     const parsedSize = Number(values.get("size"));
     return [
       {
@@ -735,7 +816,7 @@ function Attachment({
   // reporter-supplied `attachment.mimeType`: the relay only labels sniffed
   // passive raster images as `image/*` and forces everything else to
   // `application/octet-stream`, so a hostile payload can never render inline.
-  if (objectUrl && objectType?.startsWith("image/")) {
+  if (objectUrl && isRasterImageType(objectType)) {
     return (
       <figure className="image-attachment">
         <a href={objectUrl} target="_blank" rel="noreferrer">
@@ -965,31 +1046,12 @@ function Nip07Screen() {
   );
 }
 
-export function App() {
-  const { path } = usePath();
-
-  // Probe the relay once to discover the auth mode. `null` means the probe is
-  // still in flight. Once resolved, the mode is stable for the session.
-  const [authMode, setAuthMode] = useState<AuthMode | null>(null);
-  useEffect(() => {
-    let active = true;
-    probeAuthMode().then((mode) => {
-      if (active) setAuthMode(mode);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
+/// The dashboard's pages, for an auth mode that is already known. Shared by
+/// the standalone page and the embedded one.
+export function AdminShell({ authMode }: { authMode: AuthMode }) {
+  const { path, embedded } = useRouting();
   const report = path.match(/^\/reports\/([^/]+)$/);
   const feedback = path.match(/^\/feedback\/([^/]+)$/);
-
-  // Probe still in flight — render nothing to avoid a visible flash.
-  if (authMode === null) return null;
-
-  // NIP-98 mode: require a NIP-07 extension.
-  if (authMode === "nip98" && !(window as Window & { nostr?: unknown }).nostr)
-    return <Nip07Screen />;
 
   const content = report ? (
     <ReportDetail id={report[1]} authMode={authMode} />
@@ -1020,7 +1082,45 @@ export function App() {
           </Link>
         </nav>
       </header>
-      <main>{content}</main>
+      {embedded ? (
+        // The host page already has its one main landmark; this is a named
+        // region inside it.
+        <section className="admin-embed-main" aria-label="Moderation dashboard">
+          {content}
+        </section>
+      ) : (
+        <main>{content}</main>
+      )}
     </div>
+  );
+}
+
+/// The standalone page: finds out which auth mode the server needs, asks for a
+/// NIP-07 extension when it is NIP-98, then shows the dashboard.
+export function App() {
+  // Probe the relay once to discover the auth mode. `null` means the probe is
+  // still in flight. Once resolved, the mode is stable for the session.
+  const [authMode, setAuthMode] = useState<AuthMode | null>(null);
+  useEffect(() => {
+    let active = true;
+    probeAuthMode().then((mode) => {
+      if (active) setAuthMode(mode);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Probe still in flight — render nothing to avoid a visible flash.
+  if (authMode === null) return null;
+
+  // NIP-98 mode: require a NIP-07 extension.
+  if (authMode === "nip98" && !(window as Window & { nostr?: unknown }).nostr)
+    return <Nip07Screen />;
+
+  return (
+    <BrowserRouting>
+      <AdminShell authMode={authMode} />
+    </BrowserRouting>
   );
 }

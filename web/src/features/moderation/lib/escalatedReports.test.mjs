@@ -56,6 +56,19 @@ test("the admin origin comes from the server's info document, and only a web ori
     adminOriginFromInfo({ admin_api: "http://admin.localhost:3001" }),
     "http://admin.localhost:3001",
   );
+  assert.equal(
+    adminOriginFromInfo({ admin_api: "http://127.0.0.1:3001" }),
+    "http://127.0.0.1:3001",
+  );
+  // Plain http to anywhere but this machine would send the signed request in the clear.
+  assert.equal(
+    adminOriginFromInfo({ admin_api: "http://admin.example" }),
+    null,
+  );
+  assert.equal(
+    adminOriginFromInfo({ admin_api: "http://localhost.evil.example" }),
+    null,
+  );
   assert.equal(adminOriginFromInfo({}), null);
   assert.equal(adminOriginFromInfo(null), null);
   assert.equal(adminOriginFromInfo({ admin_api: "javascript:alert(1)" }), null);

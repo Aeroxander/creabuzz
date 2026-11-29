@@ -17,6 +17,7 @@ import { useBoundedPoll } from "@/shared/hooks/use-bounded-poll";
 import { assertMayAct } from "@/shared/lib/action-guard";
 import { existingUserPubkey } from "@/shared/lib/identity";
 import { makeNip98AuthHeader } from "@/shared/lib/nip98";
+import { isSigningBlockedError } from "@/shared/lib/nostr-signer";
 import { relayHttpBaseUrl } from "@/shared/lib/relay-url";
 import { isServerTimeout, timedFetchStreamed } from "@/shared/lib/timed-fetch";
 import {
@@ -39,6 +40,13 @@ import {
   reportedWords,
   resolveBody,
 } from "./lib/escalatedReports";
+
+import {
+  answerForRefusal,
+  type OperatorAnswer,
+  type OperatorStatus,
+  operatorStatus,
+} from "./lib/operatorStatus";
 
 const POLL_MS = 60_000;
 
@@ -77,18 +85,22 @@ async function adminFetch(
   return json;
 }
 
-/** Where the admin API is, and whether this person is an operator there. Probed once per page and signer. */
-let operatorProbe: { key: string; answer: Promise<string | null> } | null =
+/**
+ * What the server says about this person as an operator: where its admin API is, and whether it accepts them there.
+ * Probed once per page and signer. A failed check (the network, a passkey not unlocked) is not an answer: it is not
+ * kept, so asking again asks the server again.
+ */
+let operatorProbe: { key: string; answer: Promise<OperatorAnswer> } | null =
   null;
 
-function probeOperator(me: string): Promise<string | null> {
+function probeOperator(me: string): Promise<OperatorAnswer> {
   const key = `${relayHttpBaseUrl()}|${me}`;
   if (operatorProbe?.key !== key) {
-    const answer = (async () => {
+    const answer = (async (): Promise<OperatorAnswer> => {
       const info = await timedFetchStreamed(`${relayHttpBaseUrl()}/info`, {
         headers: { Accept: "application/nostr+json" },
       });
-      if (!info.ok) return null;
+      if (!info.ok) return { kind: "no-admin" };
       // A document that never finished is a failed check (asked again next time), not "no admin API here".
       const origin = adminOriginFromInfo(
         await info.json().catch((error: unknown) => {
@@ -96,38 +108,63 @@ function probeOperator(me: string): Promise<string | null> {
           return null;
         }),
       );
-      if (!origin) return null;
+      if (!origin) return { kind: "no-admin" };
       const probe = await adminFetch(
         `${origin}${ADMIN_API_PREFIX}/probe`,
         "GET",
       );
-      return isOperatorProbe(probe) ? origin : null;
-    })().catch((error: unknown) => {
-      // A refusal is an answer; a failed check is not, so the next time the queue opens asks again.
-      if (!(error instanceof Refused) && operatorProbe?.key === key)
-        operatorProbe = null;
-      return null;
+      return isOperatorProbe(probe)
+        ? { kind: "operator", origin }
+        : { kind: "not-operator" };
+    })().catch((error: unknown): OperatorAnswer => {
+      // Only a 401 or 403 is an answer ("not one of the people who run it"). A failed check (the network, a server
+      // that is restarting, a passkey not unlocked) is not, so it is not kept and asking again asks the server again.
+      const refused =
+        error instanceof Refused ? answerForRefusal(error.status) : null;
+      if (refused?.kind === "not-operator") return refused;
+      if (operatorProbe?.key === key) operatorProbe = null;
+      return (
+        refused ?? { kind: "failed", locked: isSigningBlockedError(error) }
+      );
     });
     operatorProbe = { key, answer };
   }
   return operatorProbe.answer;
 }
 
-/** The admin origin when the signed-in person runs this server, else null (also while it is being checked). */
-export function useOperatorOrigin(): string | null {
+/**
+ * Whether the signed-in person runs this server, in the words a page needs to say what is missing: not signed in, no
+ * admin API on this server, not one of its operators, a passkey that must be unlocked first, or a check that did not
+ * finish. `recheck` asks again (after an unlock, or a failed check).
+ */
+export function useOperatorStatus(): {
+  status: OperatorStatus;
+  recheck: () => void;
+} {
   const me = existingUserPubkey();
-  const [origin, setOrigin] = useState<string | null>(null);
+  const [answer, setAnswer] = useState<OperatorAnswer | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!me) return;
+    // `attempt` is what makes a recheck run this again.
+    void attempt;
     let cancelled = false;
-    void probeOperator(me).then((answer) => {
-      if (!cancelled) setOrigin(answer);
+    setAnswer(null);
+    void probeOperator(me).then((next) => {
+      if (!cancelled) setAnswer(next);
     });
     return () => {
       cancelled = true;
     };
-  }, [me]);
-  return origin;
+  }, [me, attempt]);
+  const recheck = useCallback(() => setAttempt((value) => value + 1), []);
+  return { status: operatorStatus(me, answer), recheck };
+}
+
+/** The admin origin when the signed-in person runs this server, else null (also while it is being checked). */
+export function useOperatorOrigin(): string | null {
+  const { status } = useOperatorStatus();
+  return status.kind === "operator" ? status.origin : null;
 }
 
 export type EscalatedReportsState = {

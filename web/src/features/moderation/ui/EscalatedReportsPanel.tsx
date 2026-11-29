@@ -6,6 +6,7 @@
  */
 
 import { useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { Ban, Trash2 } from "lucide-react";
 
 import { ReasonDialog } from "@/features/board/ui/ReasonDialog";
@@ -20,6 +21,7 @@ import {
   personOf,
 } from "../lib/escalatedReports";
 import { reportDate } from "../lib/moderationQueue";
+import { ADMIN_PAGE_PATH } from "../lib/operatorStatus";
 import { useEscalatedReports } from "../use-escalated-reports";
 
 const MUTED = "text-2xs text-black/60 dark:text-white/60";
@@ -177,9 +179,19 @@ export function EscalatedReportsPanel({ origin }: { origin: string }) {
       >
         Escalated reports
       </h3>
-      <p className={`mb-2 ${MUTED}`}>
+      <p className={MUTED}>
         Reports a community’s moderators sent on to you, as someone who runs
         this server.
+      </p>
+      {/* Only operators get this panel, so only they are offered the dashboard. */}
+      <p className="mb-2 mt-1">
+        <Link
+          className="text-2xs font-medium text-black underline underline-offset-2 dark:text-white"
+          data-testid="open-admin-dashboard"
+          to={ADMIN_PAGE_PATH}
+        >
+          Open the full dashboard
+        </Link>
       </p>
       {error ? (
         <p

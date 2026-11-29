@@ -21,8 +21,15 @@ export function adminOriginFromInfo(info: unknown): string | null {
   if (typeof origin !== "string") return null;
   try {
     const url = new URL(origin);
-    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
-    return url.origin;
+    if (url.protocol === "https:") return url.origin;
+    // Plain http only to this machine (a local server); a signed request never goes in the clear anywhere else.
+    const host = url.hostname;
+    const local =
+      host === "localhost" ||
+      host.endsWith(".localhost") ||
+      host === "[::1]" ||
+      /^127(\.\d{1,3}){3}$/.test(host);
+    return url.protocol === "http:" && local ? url.origin : null;
   } catch {
     return null;
   }

@@ -39,6 +39,9 @@ export default defineConfig({
     sqliteWasmUrlPlugin,
   ],
   resolve: {
+    // The moderation dashboard is a sibling workspace package (admin-web); it must render with this app's React, not
+    // a second copy resolved from its own folder.
+    dedupe: ["react", "react-dom"],
     alias: {
       "@": "/src",
       // op-sqlite (web) imports the sqlite wasm through its peer's exports;

@@ -9,6 +9,79 @@ export class ApiFailure extends Error {
   }
 }
 
+/// A request could not be signed (no extension, a passkey that is locked, a
+/// refused prompt). Kept apart from `ApiFailure` so a host page can offer the
+/// way out (an unlock press) instead of a bare error.
+export class SigningFailure extends Error {
+  constructor(
+    message: string,
+    public cause?: unknown,
+  ) {
+    super(message);
+    this.name = "SigningFailure";
+  }
+}
+
+/// How the dashboard reaches the admin API and signs for it.
+///
+/// The defaults are the standalone page's: the API on the page's own origin,
+/// every request signed by a NIP-07 extension (`window.nostr`). A host page
+/// that mounts the dashboard (`embed.tsx`) swaps both through
+/// `configureAdminApi`.
+export interface AdminApiConfig {
+  /// Origin of the admin API (`scheme://host[:port]`). Empty means the page's
+  /// own origin, reached by relative URLs.
+  origin: string;
+  /// Returns the full `Authorization` header value for one request. `body` is
+  /// the exact bytes the request sends, when it has any; the signed event must
+  /// carry their SHA-256 in a `payload` tag. The `u` tag must be `url`.
+  sign: (url: string, method: string, body?: Uint8Array) => Promise<string>;
+  /// Called when a request could not be signed, before the call fails with
+  /// `SigningFailure`. Lets the host show its own sign-in recovery.
+  onSignInNeeded?: (failure: SigningFailure) => void;
+}
+
+const STANDALONE: AdminApiConfig = { origin: "", sign: signNip98 };
+
+let config: AdminApiConfig = STANDALONE;
+
+/// Point the API layer at another origin and signer, or pass `null` to go back
+/// to the standalone defaults. The embedded dashboard calls this on mount and
+/// resets it on unmount.
+export function configureAdminApi(next: AdminApiConfig | null): void {
+  if (!next) {
+    config = STANDALONE;
+    return;
+  }
+  const origin = next.origin ? new URL(next.origin).origin : "";
+  // `data:` and the like parse to the origin "null", which would turn every URL into a relative one.
+  if (next.origin && !/^https?:\/\//.test(origin)) {
+    throw new Error(`The admin API origin must be http or https: ${origin}`);
+  }
+  config = { ...next, origin };
+}
+
+/// The URL the admin API is called at, and the one that is signed. Empty
+/// origin: this page's own origin. The signed `u` tag must be the exact URL
+/// the server verifies against, so an embedded page signs the ADMIN origin,
+/// never `location`.
+function adminUrl(cfg: AdminApiConfig, path: string): string {
+  const origin = cfg.origin || `${location.protocol}//${location.host}`;
+  return `${origin}${PREFIX}${path}`;
+}
+
+/// What `fetch` is given: relative on the page's own origin (as always), the
+/// full URL on another.
+function fetchUrl(cfg: AdminApiConfig, path: string): string {
+  return cfg.origin ? adminUrl(cfg, path) : `${PREFIX}${path}`;
+}
+
+/// Cookies are never sent to another origin: the admin API is authenticated by
+/// the signed request alone.
+function credentialsFor(cfg: AdminApiConfig): RequestCredentials {
+  return cfg.origin && cfg.origin !== location.origin ? "omit" : "same-origin";
+}
+
 /// The authentication mode the relay requires, discovered via the probe.
 /// - `nip98`    — NIP-98 HTTP Auth; each request signed with a NIP-07 extension
 /// - `disabled` — relay returned 200 with no auth; no credential needed
@@ -89,18 +162,30 @@ async function send(
   authMode: AuthMode,
   init?: { method?: string; body?: Uint8Array; contentType?: string },
 ): Promise<Response> {
+  const cfg = config;
   const method = init?.method ?? "GET";
   const body = init?.body;
   const doRequest = async () => {
     const headers: Record<string, string> = { accept };
     if (init?.contentType) headers["content-type"] = init.contentType;
+    const url = adminUrl(cfg, path);
     if (authMode === "nip98") {
-      const url = `${location.protocol}//${location.host}${PREFIX}${path}`;
-      headers.authorization = await signNip98(url, method, body);
+      try {
+        headers.authorization = await cfg.sign(url, method, body);
+      } catch (reason) {
+        const failure = new SigningFailure(
+          reason instanceof Error && reason.message
+            ? reason.message
+            : "The request could not be signed.",
+          reason,
+        );
+        cfg.onSignInNeeded?.(failure);
+        throw failure;
+      }
     }
-    return fetch(`${PREFIX}${path}`, {
+    return fetch(fetchUrl(cfg, path), {
       method,
-      credentials: "same-origin",
+      credentials: credentialsFor(cfg),
       headers,
       body: body as BodyInit | undefined,
     });
@@ -156,8 +241,9 @@ export async function mutate<T>(
 /// - anything else → `nip98` (the only authenticated mode; fail-secure)
 export async function probeAuthMode(): Promise<AuthMode> {
   try {
-    const response = await fetch(`${PREFIX}/reports`, {
-      credentials: "same-origin",
+    const cfg = config;
+    const response = await fetch(fetchUrl(cfg, "/reports"), {
+      credentials: credentialsFor(cfg),
       headers: { accept: "application/json" },
     });
     return response.status === 200 ? "disabled" : "nip98";
