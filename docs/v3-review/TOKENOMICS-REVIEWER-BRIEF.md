@@ -262,6 +262,7 @@ guard that winds the project down at value if the market price stays well under 
 settings table are in [RAGEQUIT-TO-CURVE.md](../next-version/RAGEQUIT-TO-CURVE.md); the questions for you there are the handover size, where
 the project's income goes after the switch (the model's answer on whether switching helps backers flips with it: with income to holders a short
 window helps them, with income to the team they do worse than never switching), the guard's margin and wait, and which price the guard reads.
+Research on other mechanisms (Uniswap v4 pools and hooks, mosh.trade, MetaDAO, refundable raises, redeemable treasuries) and four candidate designs: [FUNDRAISING-MECHANISMS.md](../next-version/FUNDRAISING-MECHANISMS.md).
 
 ## Appendix A: further questions
 
