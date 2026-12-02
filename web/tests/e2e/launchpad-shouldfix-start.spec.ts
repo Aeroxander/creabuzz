@@ -1,6 +1,18 @@
 import { expect, type Page, test } from "@playwright/test";
 import { getPublicKey } from "nostr-tools/pure";
 
+import {
+  GOOD_ANSWERS,
+  expectStep,
+  fillAbout,
+  fillAndReachReview,
+  fillWork,
+  goToStep,
+  openContributorForm,
+  openDisclosure,
+  pasteReviewers,
+  pressNext,
+} from "./helpers/contributor-start";
 import { createMockRelay, matches } from "./mock-relay";
 
 /**
@@ -10,8 +22,8 @@ import { createMockRelay, matches } from "./mock-relay";
  *   what happened, offers the sign-in and Try again, and never says the project is not there. "Not found" is said only
  *   after a read that worked found nothing.
  * - A project removed from the list and published again afterwards shows (a removal hides only what came before it).
- * - The Start page offers the passkey unlock before anything is sent, says who the reviewers named are, and says when
- *   every reviewer must agree, with a one-press way to let any one decide.
+ * - The Start page offers the passkey unlock before anything is sent (on its last step, beside Start), says who the
+ *   reviewers named are, and says when every reviewer must agree, with a one-press way to let any one decide.
  *
  * Making a project needs a contributor kit this build does not name, so a new project's id (never a removed one's) is
  * pinned in `src/features/start/lib/contributor-gate.test.mjs`, on the function the Start page calls.
@@ -247,7 +259,9 @@ test("a locked passkey is asked to unlock on the Start page, before anything is 
   await seedLockedPasskey(page);
   await relay.install(page);
   await installChain(page);
-  await page.goto("/start/contributor");
+  await openContributorForm(page);
+  // The steps before the last are not held up by it: the person can still type.
+  await fillAndReachReview(page);
 
   const unlock = page.getByTestId("contributor-unlock");
   await expect(unlock).toBeVisible({ timeout: 30_000 });
@@ -326,18 +340,20 @@ test("the Start page says who the reviewers are, when all must agree, and one pr
     window.localStorage.setItem("buzz.identity.nsec", nsec);
     window.localStorage.setItem("buzz.identity.backedUp", "1");
   }, NSEC);
-  await page.goto("/start/contributor");
+  await openContributorForm(page);
+  await fillAbout(page, GOOD_ANSWERS);
+  await pressNext(page, "about");
+  await fillWork(page, GOOD_ANSWERS.areas);
+  await pressNext(page, "work");
 
-  // Nobody here has linked an account to a name: it says what to ask of the reviewers, with a way to read again.
+  // Nobody here has linked an account to a name: it says what to do, with a way to read again.
   await expect(page.getByTestId("contributor-people-none")).toContainText(
-    "Show your name with this account",
+    "Nobody here can be picked yet. Ask people to link an account, or paste addresses.",
     { timeout: 30_000 },
   );
   await expect(page.getByTestId("contributor-unlock")).toHaveCount(0);
 
-  await page
-    .getByTestId("contributor-reviewers")
-    .fill(`0x${"71".repeat(20)}\n0x${"72".repeat(20)}`);
+  await pasteReviewers(page, [`0x${"71".repeat(20)}`, `0x${"72".repeat(20)}`]);
   const picked = page.getByTestId("contributor-reviewer-picked");
   await expect(picked).toHaveCount(2);
   await expect(picked.first()).toHaveAttribute("data-linked", "no");
@@ -350,9 +366,15 @@ test("the Start page says who the reviewers are, when all must agree, and one pr
     "If they split, or one doesn't answer, that piece of work stays stuck until its deadline passes. Name another reviewer.",
   );
   await expect(page.getByTestId("contributor-quorum-majority")).toHaveCount(0);
-  await page
-    .getByTestId("contributor-reviewers")
-    .fill(`0x${"71".repeat(20)}\n0x${"72".repeat(20)}\n0x${"73".repeat(20)}`);
+  await pasteReviewers(page, [
+    `0x${"71".repeat(20)}`,
+    `0x${"72".repeat(20)}`,
+    `0x${"73".repeat(20)}`,
+  ]);
+  // How many must agree is one sentence with a Change beside it; the box appears when asked for.
+  await expect(page.getByTestId("contributor-quorum")).toHaveCount(0);
+  await page.getByTestId("contributor-quorum-change").click();
+  await expect(page.getByTestId("contributor-quorum")).toBeFocused();
   await page.getByTestId("contributor-quorum").fill("3");
   await expect(page.getByTestId("contributor-quorum-said")).toHaveText(
     "All 3 must agree: 3 approvals approve it, 3 turn-downs turn it down.",
@@ -363,11 +385,17 @@ test("the Start page says who the reviewers are, when all must agree, and one pr
   await expect(page.getByTestId("contributor-quorum-said")).toHaveText(
     "2 of these 3 decide: 2 approvals approve it, 2 turn-downs turn it down.",
   );
-  // And the founder is asked how they know them (funding review D1); the form refuses a new project without it.
+  // And the founder is asked how they know them (funding review D1); the step refuses to go on without it.
   await expect(page.getByTestId("contributor-reviewer-ties")).toBeVisible();
+  await page.getByTestId("contributor-next").click();
+  await expectStep(page, "reviewers");
+  await expect(page.getByTestId("contributor-problem")).toContainText(
+    "Say how you know each reviewer",
+  );
+  await expect(page.getByTestId("contributor-reviewer-ties")).toBeFocused();
 });
 
-test("the Start form comes back after a reload, reads reviewers split by semicolons, and Start over empties it", async ({
+test("the Start form comes back after a reload on the same step, reads reviewers split by semicolons, and Start over empties it", async ({
   page,
 }) => {
   const relay = createMockRelay();
@@ -377,30 +405,40 @@ test("the Start form comes back after a reload, reads reviewers split by semicol
     window.localStorage.setItem("buzz.identity.nsec", nsec);
     window.localStorage.setItem("buzz.identity.backedUp", "1");
   }, NSEC);
-  await page.goto("/start/contributor");
-
-  await expect(page.getByTestId("contributor-form")).toBeVisible({
-    timeout: 30_000,
-  });
+  await openContributorForm(page);
   await expect(page.getByTestId("contributor-form-restored")).toHaveCount(0);
-  await page.getByTestId("contributor-name").fill("Garden Guides");
+  await fillAbout(page, { ...GOOD_ANSWERS, name: "Garden Guides" });
+  await pressNext(page, "about");
+  await fillWork(page, GOOD_ANSWERS.areas);
+  await pressNext(page, "work");
   const reviewers = `0x${"71".repeat(20)}; 0x${"72".repeat(20)};0x${"73".repeat(20)}`;
+  await openDisclosure(page, "contributor-reviewers-paste");
   await page.getByTestId("contributor-reviewers").fill(reviewers);
   // Semicolons separate reviewers here as they do on a raise's reviewer form.
   await expect(page.getByTestId("contributor-reviewer-picked")).toHaveCount(3);
 
   await page.reload();
+  // The address names the step, so the reload lands where the person was.
+  await expect(page).toHaveURL(/step=reviewers/);
+  await expectStep(page, "reviewers");
   await expect(page.getByTestId("contributor-form-restored")).toBeVisible({
     timeout: 30_000,
   });
-  await expect(page.getByTestId("contributor-name")).toHaveValue(
-    "Garden Guides",
+  await expect(page.getByTestId("contributor-form-restored")).toContainText(
+    "Draft restored",
   );
+  await expect(page.getByTestId("contributor-reviewer-picked")).toHaveCount(3);
+  await openDisclosure(page, "contributor-reviewers-paste");
   await expect(page.getByTestId("contributor-reviewers")).toHaveValue(
     reviewers,
   );
+  await goToStep(page, "about");
+  await expect(page.getByTestId("contributor-name")).toHaveValue(
+    "Garden Guides",
+  );
 
   await page.getByTestId("contributor-form-start-over").click();
+  await expectStep(page, "about");
   await expect(page.getByTestId("contributor-name")).toHaveValue("");
   await expect(page.getByTestId("contributor-form-restored")).toHaveCount(0);
   await page.reload();

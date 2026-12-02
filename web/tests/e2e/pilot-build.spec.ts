@@ -2,6 +2,13 @@ import { expect, test, type Page } from "@playwright/test";
 import { getPublicKey } from "nostr-tools/pure";
 
 import { expectAccessible } from "../helpers/a11y";
+import {
+  GOOD_ANSWERS,
+  fillAbout,
+  fillReviewers,
+  fillWork,
+  pressNext,
+} from "./helpers/contributor-start";
 import { COMMUNITY_HOST, createMockRelay } from "./mock-relay";
 
 /**
@@ -321,7 +328,6 @@ test("Start offers building with contributors, and no raise", async ({
   await relay.install(page);
   await signIn(page);
   await page.goto("/start");
-  await page.getByText("More ways to start").click();
   const contributor = page.getByTestId("start-contributor");
   await expect(contributor).toContainText("Build with contributors", {
     timeout: 20_000,
@@ -333,26 +339,46 @@ test("Start offers building with contributors, and no raise", async ({
   );
 });
 
-test("Start's contributor page defines Shares once, in the header, with the pilot build's words", async ({
+test("Start's contributor page defines Shares once, on the Shares step, and offers no raise and no remix", async ({
   page,
 }) => {
   const relay = createMockRelay();
   await relay.install(page);
   await signIn(page);
   await page.goto("/start/contributor");
-  const intro = page.getByTestId("contributor-no-raise");
-  await expect(intro).toContainText("How Shares work", { timeout: 20_000 });
+  await expect(page.getByTestId("contributor-form")).toBeVisible({
+    timeout: 20_000,
+  });
+  // Nothing about a sale or about building on another project, and no way across to a raise.
+  await expect(page.getByTestId("contributor-remix-disclosure")).toHaveCount(0);
   await expect(
-    page
-      .getByRole("heading", { level: 1 })
-      .locator("xpath=following-sibling::p"),
-  ).toHaveText(
-    "Set up a project where reviewed work is awarded Shares, which are votes in the project.",
+    page.getByRole("link", { name: "Other ways to start" }),
+  ).toHaveCount(0);
+  await expect(page.getByTestId("contributor-form")).not.toContainText(
+    /raise|sale|backer/i,
   );
-  await expect(intro).not.toContainText(/are votes|voting tokens/i);
+  await fillAbout(page, GOOD_ANSWERS);
+  await pressNext(page, "about");
+  await fillWork(page, GOOD_ANSWERS.areas);
+  await pressNext(page, "work");
+  await fillReviewers(page, GOOD_ANSWERS);
+  await pressNext(page, "reviewers");
+  await expect(page.getByTestId("contributor-step-hint")).toHaveText(
+    "Shares are votes in the project.",
+  );
   await expect(
     page.getByText(/votes in the project|voting tokens/i),
   ).toHaveCount(1);
+  // The pilot build has no weekly sale in its form either.
+  await expect(page.getByTestId("contributor-weekly-disclosure")).toHaveCount(
+    0,
+  );
+  await pressNext(page, "shares");
+  // The rules before Start keep every rule and never bring a sale up, not even to say there is none.
+  const rules = page.getByTestId("contributor-no-raise");
+  await expect(rules).toContainText("You start with Shares of your own.");
+  await expect(rules).toContainText("Shares can't be sold at first.");
+  await expect(rules).not.toContainText(/token sale|raise/i);
 });
 
 test("Home's navigation shows You only to someone with an account", async ({

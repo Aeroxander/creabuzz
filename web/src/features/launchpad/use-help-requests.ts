@@ -45,9 +45,11 @@ import {
   type HelpSignal,
   isHelpSignalTags,
   offerEvent,
+  offersOnRequests,
   type OpenHelpRequest,
   parseHelpSignal,
   replyEvent,
+  type RequestOffers,
   stillOpen,
 } from "./lib/help-request";
 import {
@@ -330,6 +332,11 @@ export function useStillOpen(
 ): {
   requests: OpenHelpRequest[];
   known: boolean;
+  /**
+   * The offers on each request, by update id, from the same read; null while that read has not answered or when it hit
+   * its limit (a count from part of the answers would be wrong, so none is given).
+   */
+  offers: ReadonlyMap<string, RequestOffers> | null;
   /** The read hit its limit: which requests are open cannot be said. */
   cut: boolean;
   failed: boolean;
@@ -360,10 +367,19 @@ export function useStillOpen(
         : [],
     [candidates, read.data, limit],
   );
+  const viewer = existingUserPubkey();
+  const offers = useMemo(
+    () =>
+      read.data && !read.data.cut
+        ? offersOnRequests(candidates, read.data.signals, viewer)
+        : null,
+    [candidates, read.data, viewer],
+  );
   const { refetch } = read;
   return {
     requests,
     known: Boolean(read.data && !read.data.cut),
+    offers,
     cut: Boolean(read.data?.cut),
     failed: read.isError && !read.data,
     retry: () => void refetch(),

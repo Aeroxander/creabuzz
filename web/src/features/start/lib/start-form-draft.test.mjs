@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  adoptAnonymousForm,
+  anonymousFormKey,
   clearFormDraft,
   formDraftKey,
+  isAnonymousFormKey,
   keptFormFor,
   loadFormDraft,
   saveFormDraft,
@@ -139,4 +142,52 @@ test("what was typed while setting up Shares for one project is never brought ba
     formDraftKey({ ...scope, fromBoard: "board-1" }),
     formDraftKey({ ...scope, fromBoard: "board-1", fromIdea: "foo" }),
   );
+});
+
+test("a form typed before anyone signed in has its own key, for the same server and project", () => {
+  const out = formDraftKey({ server: "wss://one.example", account: null });
+  assert.equal(isAnonymousFormKey(out), true);
+  assert.equal(
+    formDraftKey({ server: "wss://one.example", account: null }),
+    out,
+  );
+  const account = formDraftKey({
+    server: "wss://one.example",
+    account: "AB",
+    fromBoard: "garden",
+  });
+  assert.equal(isAnonymousFormKey(account), false);
+  // The visit's copy of that account's form: same server, same project, no account.
+  assert.equal(
+    anonymousFormKey(account),
+    formDraftKey({
+      server: "wss://one.example",
+      account: null,
+      fromBoard: "garden",
+    }),
+  );
+  assert.notEqual(
+    anonymousFormKey(account),
+    formDraftKey({ server: "wss://one.example", account: null }),
+  );
+});
+
+test("what was typed before signing in round-trips through the visit's storage and moves to the account", () => {
+  const visit = memory();
+  const own = memory();
+  const scope = { server: "wss://one.example" };
+  const before = formDraftKey({ ...scope, account: null });
+  const after = formDraftKey({ ...scope, account: "ab" });
+  assert.equal(saveFormDraft(before, typed, BLANK, visit), true);
+  assert.deepEqual(loadFormDraft(before, visit), typed);
+  // Signed in with nothing of its own kept: the account's form starts from what was typed.
+  assert.deepEqual(adoptAnonymousForm(after, own, visit), typed);
+  // Never over a form the account already kept.
+  saveFormDraft(after, { ...typed, name: "Mine" }, BLANK, own);
+  assert.equal(adoptAnonymousForm(after, own, visit), null);
+  // Nothing typed, nothing to adopt; an anonymous key adopts nothing.
+  clearFormDraft(before, visit);
+  clearFormDraft(after, own);
+  assert.equal(adoptAnonymousForm(after, own, visit), null);
+  assert.equal(adoptAnonymousForm(before, own, visit), null);
 });

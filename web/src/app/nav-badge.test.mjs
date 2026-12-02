@@ -29,7 +29,10 @@ test("a read poll shows its count; nothing new shows nothing", () => {
 test("the one bell reads the rooms' poll through communityBadge, and counts it with the rest", () => {
   const source = readFileSync(new URL("./AppNav.tsx", import.meta.url), "utf8");
   assert.match(source, /communityBadge\(\{ view, unread \}\)/);
-  assert.match(source, /<InboxLinks rooms=\{rooms\} \/>/);
+  assert.match(
+    source,
+    /<SideMenuLazy key=\{String\(signedIn\)\} rooms=\{rooms\} \/>/,
+  );
   const bell = readFileSync(
     new URL("../features/social/ui/SocialShell.tsx", import.meta.url),
     "utf8",

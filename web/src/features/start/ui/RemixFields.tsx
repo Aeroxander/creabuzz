@@ -10,8 +10,9 @@ import { useLaunches } from "@/features/launchpad/use-launches";
 import type { ContributorDraft } from "../lib/contributor-project";
 
 /**
- * Where the project comes from, and whether others may build on it (N11). Optional: picking nothing says it is a new
- * idea; leaving the box unticked says others are not invited (which they can still ask about).
+ * Where the project comes from, and whether others may build on it (N11), inside the first step's disclosure. Optional:
+ * picking nothing says it is a new idea; leaving the box unticked says others are not invited (which they can still ask
+ * about).
  */
 export function RemixFields({
   draft,
@@ -37,10 +38,9 @@ export function RemixFields({
       )
     : null;
   return (
-    <fieldset className="flex flex-col gap-3" data-testid="contributor-remix">
-      <legend className="text-sm font-semibold">Where it comes from</legend>
+    <div className="flex flex-col gap-3" data-testid="contributor-remix">
       <SelectField
-        hint="If this builds on another project here, name it: both pages will say so."
+        hint="If it builds on another project here, both pages will say so."
         label="Built on"
         onChange={(builtOn) => onChange({ builtOn })}
         options={[
@@ -77,7 +77,7 @@ export function RemixFields({
       </label>
       {draft.remixInvited ? (
         <TextField
-          hint="Optional. In your own words; nothing here is enforced yet."
+          hint="Optional. In your own words."
           label="What you ask in return"
           onChange={(remixAsks) => onChange({ remixAsks })}
           placeholder="Credit us on your page."
@@ -85,6 +85,6 @@ export function RemixFields({
           value={draft.remixAsks ?? ""}
         />
       ) : null}
-    </fieldset>
+    </div>
   );
 }

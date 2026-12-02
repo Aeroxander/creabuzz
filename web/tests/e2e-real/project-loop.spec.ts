@@ -1344,7 +1344,7 @@ test("7. a project's records are still read when more than 500 newer records of 
   ).toEqual(["confirmed", "confirmed"]);
 });
 
-test("8. boards made inside the project, Home's Boards tab, a private bookmark, a reply's page on two connections, and the side panel", async () => {
+test("8. boards made inside the project, the Boards page, a private bookmark, a reply's page on two connections, and the side panel", async () => {
   test.setTimeout(240_000);
 
   // The founder makes the project's two boards from its Boards tab; they are still there after a reload, for anyone.
@@ -1362,8 +1362,8 @@ test("8. boards made inside the project, Home's Boards tab, a private bookmark, 
   // The founders board is private: someone who was not added to it is not shown it.
   await expect(names(helperPage)).toHaveText(["supporters"]);
 
-  // Home's Boards tab lists them under the project's name, and the name opens the project.
-  await helperPage.goto("/?tab=boards");
+  // The Boards page lists them under the project's name, and the name opens the project.
+  await helperPage.goto("/boards");
   const group = helperPage
     .locator('[data-testid^="board-directory-group-"]')
     .filter({ hasText: PROJECT_NAME });
@@ -1756,8 +1756,8 @@ test("9. the scoreboard, Work, the public scorecard, a cheer and the note after 
   await expect(board.getByTestId("project-board-failed")).toHaveCount(0);
   await shot(visitor, "11-scoreboard");
 
-  // Work: the page reads for a visitor, and the helper's own tasks are there step by step. The piece the team
-  // confirmed in test 5 has all four steps.
+  // Work: the page reads for a visitor, and the helper's own tasks are on the board. The piece the team confirmed in
+  // test 5 is a card in Done.
   await visitor.goto("/work");
   await expect(visitor.getByTestId("work-page")).toBeVisible();
   await expect(visitor.getByTestId("work-open-failed")).toHaveCount(0);
@@ -1767,8 +1767,8 @@ test("9. the scoreboard, Work, the public scorecard, a cheer and the note after 
   );
   await expect(confirmed).toHaveCount(1);
   await expect(confirmed).toContainText(PROJECT_NAME);
-  await expect(confirmed.locator('[data-step][data-done="true"]')).toHaveCount(
-    4,
+  await expect(helperPage.getByTestId("work-lane-done")).toContainText(
+    PROJECT_NAME,
   );
   await expect(helperPage.getByTestId("work-yours-failed")).toHaveCount(0);
   await expect(helperPage.getByTestId("work-waiting-failed")).toHaveCount(0);
@@ -1899,7 +1899,7 @@ test("10. the next update starts from last time's promises, Home shows it live, 
   await expect(fresh).toContainText(PROOF);
   await expect(feed.getByTestId("record-feed-failed")).toHaveCount(0);
 
-  // Work lists the request with its size and one tap to offer; the tap lands on the request itself.
+  // Work lists the request with its size and one tap to offer: the tap opens a note on the card itself.
   await helperPage.goto("/work");
   const item = helperPage
     .getByTestId("work-open-item")
@@ -1908,20 +1908,12 @@ test("10. the next update starts from last time's promises, Home shows it live, 
   await expect(item).toContainText(PROOF);
   await expect(item).toContainText("Small");
   await item.getByTestId("work-open-do").click();
-  await expect(helperPage).toHaveURL(/tab=updates/);
-  const request = helperPage
-    .getByTestId("help-request")
-    .filter({ hasText: PROOF });
-  await expect(request).toBeVisible();
-  await request.getByRole("button", { name: "I can help" }).click();
-  const box = request.getByTestId("help-offer-box");
+  const box = item.getByTestId("work-offer-box");
   await box
     .getByLabel("Add a short note (optional)")
     .fill("I have an hour on Thursday.");
   await box.getByRole("button", { name: "Send offer" }).click();
-  await expect(request.getByTestId("help-my-offer")).toContainText(
-    "I have an hour on Thursday.",
-  );
+  await expect(item.getByTestId("work-card-offered")).toHaveText("You offered");
   // The server has it: the command line reads the request as already offered on by this helper.
   const listed = await buzz(helper, [
     "launchpad",

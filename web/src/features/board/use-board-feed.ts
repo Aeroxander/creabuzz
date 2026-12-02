@@ -1,5 +1,5 @@
 /**
- * Posts from many boards at once, with their votes and replies, for the boards front page on Home and the hot posts
+ * Posts from many boards at once, with their votes and replies, for the Boards page and the hot posts
  * in Everyone.
  *
  * Read a page at a time, newest first: each page is the next posts (the server keeps them to the boards this reader may

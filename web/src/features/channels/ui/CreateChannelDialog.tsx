@@ -309,7 +309,7 @@ export function CreateChannelDialog({
           </AlertDialogTitle>
           <AlertDialogDescription>
             {channelType === "forum"
-              ? "A board is where people post topics and reply under them. It stays easy to find later. You can add AI helpers and teams now or later."
+              ? "Topics people reply to."
               : "Rooms are where your community talks. You can add AI helpers and teams now or later."}
           </AlertDialogDescription>
         </AlertDialogHeader>

@@ -1,13 +1,15 @@
 /**
  * The board's list of posts: sorting, the filter for proposals, the composer, and the "show" button that keeps the
  * list still while it is read. Above them, the board's rules; pinned threads come first, and locked ones say so. The
- * Moderation button opens who moderates the board and its public moderation log.
+ * Moderation button opens who moderates the board and its public moderation log. On the board's own page the head, the
+ * "Create a post" row and the sort pills are laid out like a page of posts; in the workspace and a project's
+ * discussion one header row holds the same controls.
  *
  * Proposal posts are not ranked by votes. With "Proposals" chosen the order is fixed (decisions that can still change
  * first, then latest activity) and the sort buttons are hidden, because a vote on a board is not the DAO's vote.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import type { Channel } from "@/features/channels/use-channels";
@@ -16,6 +18,7 @@ import type { Profile } from "@/features/profiles/use-profiles";
 import { needAccountTo } from "@/features/identity/lib/account-copy";
 import { existingUserPubkey } from "@/shared/lib/identity";
 import { liveRefusalText, whenText } from "@/shared/lib/refusal-text";
+import { SortPills } from "@/features/social/ui/SortPills";
 import { Button } from "@/shared/ui/button";
 
 import {
@@ -37,9 +40,11 @@ import { type BoardRecords, POST_LIMIT } from "../use-board";
 import type { BoardActions } from "../use-board-actions";
 import type { BoardModerationActions } from "../use-board-moderation";
 import type { BoardReports } from "../use-board-reports";
+import { BoardHeader } from "./BoardHeader";
 import { BoardModerationPanel } from "./BoardModerationPanel";
 import { BoardPeople } from "./BoardPeople";
 import { BoardRules } from "./BoardRules";
+import { CreatePostBar } from "./CreatePostBar";
 import { JoinBoardButton } from "./JoinBoardButton";
 import { PostComposer } from "./PostComposer";
 import { PostRow } from "./PostRow";
@@ -92,6 +97,7 @@ export function BoardList({
   moderation,
   mutedHidden = null,
   nameInBar = false,
+  memberCount,
   canEdit = false,
   fixedVisibility = false,
 }: {
@@ -100,8 +106,14 @@ export function BoardList({
   canEdit?: boolean;
   /** Who can read it is not offered in the edit (a project's board stays open). */
   fixedVisibility?: boolean;
-  /** The page bar above already shows the board's name: the heading is kept for screen readers only. */
+  /**
+   * The board's own page: its bar above holds the name and Join, and the board is laid out as a page of posts (a head with
+   * who is on it, a "Create a post" row, the sort pills). Off, it is the workspace's and a project's discussion, with the
+   * name, sort and buttons in one header row.
+   */
   nameInBar?: boolean;
+  /** People on the board, when the server's member list was read; undefined says nothing (never a zero). */
+  memberCount?: number;
   moderation: BoardListModeration;
   /** Posts left out because the reader muted their authors, and how to show them anyway. */
   mutedHidden?: { count: number; onShow: () => void } | null;
@@ -128,6 +140,7 @@ export function BoardList({
       ? `You are muted on this board until ${whenText(moderation.mutedUntil)}.`
       : null;
   const [frozen, setFrozen] = useState<string[] | null>(null);
+  const createBar = useRef<HTMLButtonElement | null>(null);
 
   const proposalsView = filter === "proposals";
   const visible = useMemo(
@@ -192,142 +205,156 @@ export function BoardList({
       className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
       data-testid="board"
     >
-      <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3">
-        <div className="min-w-0">
-          <h2
-            className={nameInBar ? "sr-only" : "truncate text-base font-bold"}
-            data-testid="board-name"
-          >
-            {channel.name}
-          </h2>
-          {channel.description ? (
-            <p className="truncate text-xs text-muted-foreground">
-              {channel.description}
-            </p>
-          ) : null}
-        </div>
-        {/* On a phone the actions take their own row, so New post does not wrap onto a line of its own. */}
-        <div className="ml-auto flex flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-end">
-          {proposalsView ? null : (
-            <fieldset className="m-0 flex min-w-0 rounded-md border p-0.5">
-              <legend className="sr-only">Sort posts</legend>
-              {SORTS.map((key) => (
-                <button
-                  aria-pressed={sort === key}
-                  className={`rounded px-2.5 py-1 text-xs font-medium ${
-                    sort === key
-                      ? "bg-secondary text-foreground"
-                      : "text-muted-foreground hover:bg-secondary/60"
-                  }`}
-                  data-testid={`board-sort-${key}`}
-                  key={key}
-                  onClick={() => {
-                    setSort(key);
-                    setFrozen(null);
-                  }}
-                  type="button"
-                >
-                  {SORT_LABELS[key]}
-                </button>
-              ))}
-            </fieldset>
-          )}
-          {hasProposals ? (
-            <fieldset className="m-0 flex min-w-0 rounded-md border p-0.5">
-              <legend className="sr-only">Show</legend>
-              {(["all", "proposals"] as const).map((key) => (
-                <button
-                  aria-pressed={filter === key}
-                  className={`rounded px-2.5 py-1 text-xs font-medium ${
-                    filter === key
-                      ? "bg-secondary text-foreground"
-                      : "text-muted-foreground hover:bg-secondary/60"
-                  }`}
-                  data-testid={`board-filter-${key}`}
-                  key={key}
-                  onClick={() => {
-                    setFilter(key);
-                    setFrozen(null);
-                  }}
-                  type="button"
-                >
-                  {key === "all" ? "All" : "Proposals"}
-                </button>
-              ))}
-            </fieldset>
-          ) : null}
-          {channel.visibility === "private" ? (
-            <Button
-              aria-expanded={showingPeople}
-              data-testid="board-people-toggle"
-              onClick={() => setShowingPeople((v) => !v)}
-              size="sm"
-              variant="outline"
+      {nameInBar ? (
+        <BoardHeader
+          canEdit={canEdit}
+          channel={channel}
+          memberCount={memberCount}
+          moderation={moderation}
+          onEdit={() => setEditing(true)}
+          onToggleModeration={() => setShowingModeration((v) => !v)}
+          onTogglePeople={() => setShowingPeople((v) => !v)}
+          showingModeration={showingModeration}
+          showingPeople={showingPeople}
+        />
+      ) : (
+        <header className="flex flex-wrap items-center gap-2 border-b px-4 py-3">
+          <div className="min-w-0">
+            <h2
+              className="truncate text-base font-bold"
+              data-testid="board-name"
             >
-              People
-            </Button>
-          ) : null}
-          {canEdit ? (
-            <Button
-              aria-haspopup="dialog"
-              data-testid="board-edit"
-              onClick={() => setEditing(true)}
-              size="sm"
-              variant="outline"
-            >
-              Edit board
-            </Button>
-          ) : null}
-          {/* For a moderator it is a tool; for anyone else only who moderates and what they did, so it reads as a link. */}
-          <Button
-            aria-expanded={showingModeration}
-            data-testid="board-moderation-toggle"
-            onClick={() => setShowingModeration((v) => !v)}
-            size="sm"
-            variant={moderation.canModerate ? "outline" : "link"}
-          >
-            {moderation.canModerate ? "Moderation" : "Moderators and log"}
-            {moderation.canModerate && moderation.reports.rows.length > 0 ? (
-              <span
-                className="ml-1.5 rounded-full bg-destructive px-1.5 text-2xs font-semibold text-destructive-foreground"
-                data-testid="board-report-count"
-              >
-                {moderation.reports.rows.length}
-                <span className="sr-only">
-                  {moderation.reports.rows.length === 1
-                    ? " open report"
-                    : " open reports"}
-                </span>
-              </span>
+              {channel.name}
+            </h2>
+            {channel.description ? (
+              <p className="truncate text-xs text-muted-foreground">
+                {channel.description}
+              </p>
             ) : null}
-          </Button>
-          {channel.visibility === "public" ? (
-            <JoinBoardButton
-              boardId={channel.id}
-              boardName={channel.name}
-              moderator={
-                moderation.me !== null &&
-                (moderation.state.moderators.get(moderation.me) ?? 0) >
-                  Date.now() / 1000
+          </div>
+          {/* On a phone the actions take their own row, so New post does not wrap onto a line of its own. */}
+          <div className="ml-auto flex flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-end">
+            {proposalsView ? null : (
+              <fieldset className="m-0 flex min-w-0 rounded-md border p-0.5">
+                <legend className="sr-only">Sort posts</legend>
+                {SORTS.map((key) => (
+                  <button
+                    aria-pressed={sort === key}
+                    className={`rounded px-2.5 py-1 text-xs font-medium ${
+                      sort === key
+                        ? "bg-secondary text-foreground"
+                        : "text-muted-foreground hover:bg-secondary/60"
+                    }`}
+                    data-testid={`board-sort-${key}`}
+                    key={key}
+                    onClick={() => {
+                      setSort(key);
+                      setFrozen(null);
+                    }}
+                    type="button"
+                  >
+                    {SORT_LABELS[key]}
+                  </button>
+                ))}
+              </fieldset>
+            )}
+            {hasProposals ? (
+              <fieldset className="m-0 flex min-w-0 rounded-md border p-0.5">
+                <legend className="sr-only">Show</legend>
+                {(["all", "proposals"] as const).map((key) => (
+                  <button
+                    aria-pressed={filter === key}
+                    className={`rounded px-2.5 py-1 text-xs font-medium ${
+                      filter === key
+                        ? "bg-secondary text-foreground"
+                        : "text-muted-foreground hover:bg-secondary/60"
+                    }`}
+                    data-testid={`board-filter-${key}`}
+                    key={key}
+                    onClick={() => {
+                      setFilter(key);
+                      setFrozen(null);
+                    }}
+                    type="button"
+                  >
+                    {key === "all" ? "All" : "Proposals"}
+                  </button>
+                ))}
+              </fieldset>
+            ) : null}
+            {channel.visibility === "private" ? (
+              <Button
+                aria-expanded={showingPeople}
+                data-testid="board-people-toggle"
+                onClick={() => setShowingPeople((v) => !v)}
+                size="sm"
+                variant="outline"
+              >
+                People
+              </Button>
+            ) : null}
+            {canEdit ? (
+              <Button
+                aria-haspopup="dialog"
+                data-testid="board-edit"
+                onClick={() => setEditing(true)}
+                size="sm"
+                variant="outline"
+              >
+                Edit board
+              </Button>
+            ) : null}
+            {/* For a moderator it is a tool; for anyone else only who moderates and what they did, so it reads as a link. */}
+            <Button
+              aria-expanded={showingModeration}
+              data-testid="board-moderation-toggle"
+              onClick={() => setShowingModeration((v) => !v)}
+              size="sm"
+              variant={moderation.canModerate ? "outline" : "link"}
+            >
+              {moderation.canModerate ? "Moderation" : "Moderators and log"}
+              {moderation.canModerate && moderation.reports.rows.length > 0 ? (
+                <span
+                  className="ml-1.5 rounded-full bg-destructive px-1.5 text-2xs font-semibold text-destructive-foreground"
+                  data-testid="board-report-count"
+                >
+                  {moderation.reports.rows.length}
+                  <span className="sr-only">
+                    {moderation.reports.rows.length === 1
+                      ? " open report"
+                      : " open reports"}
+                  </span>
+                </span>
+              ) : null}
+            </Button>
+            {channel.visibility === "public" ? (
+              <JoinBoardButton
+                boardId={channel.id}
+                boardName={channel.name}
+                moderator={
+                  moderation.me !== null &&
+                  (moderation.state.moderators.get(moderation.me) ?? 0) >
+                    Date.now() / 1000
+                }
+              />
+            ) : null}
+            <Button
+              aria-describedby={
+                mutedReason !== null ? "board-muted-note" : undefined
               }
-            />
-          ) : null}
-          <Button
-            aria-describedby={
-              mutedReason !== null ? "board-muted-note" : undefined
-            }
-            data-testid="board-new-post"
-            disabled={mutedReason !== null}
-            onClick={() => {
-              if (needAccount("post")) setComposing(true);
-            }}
-            size="sm"
-            title={mutedReason ?? undefined}
-          >
-            New post
-          </Button>
-        </div>
-      </header>
+              data-testid="board-new-post"
+              disabled={mutedReason !== null}
+              onClick={() => {
+                if (needAccount("post")) setComposing(true);
+              }}
+              size="sm"
+              title={mutedReason ?? undefined}
+            >
+              New post
+            </Button>
+          </div>
+        </header>
+      )}
 
       {editing ? (
         <EditChannelDialog
@@ -393,14 +420,68 @@ export function BoardList({
             still read it, and post everywhere else.
           </p>
         ) : null}
+        {nameInBar ? (
+          <CreatePostBar
+            me={me}
+            mutedReason={mutedReason}
+            onCreate={() => {
+              if (needAccount("post")) setComposing(true);
+            }}
+            open={composing}
+            ref={createBar}
+          />
+        ) : null}
         {composing ? (
           <PostComposer
-            onCancel={() => setComposing(false)}
+            onCancel={() => {
+              setComposing(false);
+              // The composer is gone with the focus that was in it: back to the row that opened it.
+              createBar.current?.focus();
+            }}
             onSubmit={async (title, body) => {
               await actions.createPost({ title, body });
               setComposing(false);
             }}
           />
+        ) : null}
+
+        {nameInBar ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {proposalsView ? (
+              <span />
+            ) : (
+              <SortPills<BoardSort>
+                legend="Sort posts"
+                onChange={(key) => {
+                  setSort(key);
+                  setFrozen(null);
+                }}
+                options={SORTS.map((key) => ({
+                  key,
+                  label: SORT_LABELS[key],
+                }))}
+                tall
+                testIdPrefix="board-sort"
+                value={sort}
+              />
+            )}
+            {hasProposals ? (
+              <SortPills<BoardFilter>
+                legend="Show"
+                onChange={(key) => {
+                  setFilter(key);
+                  setFrozen(null);
+                }}
+                options={[
+                  { key: "all", label: "All" },
+                  { key: "proposals", label: "Proposals" },
+                ]}
+                tall
+                testIdPrefix="board-filter"
+                value={filter}
+              />
+            ) : null}
+          </div>
         ) : null}
 
         <div
@@ -426,17 +507,20 @@ export function BoardList({
           </p>
         ) : arrangement.rows.length === 0 && arrangement.fresh === 0 ? (
           <p
-            className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground"
+            className="px-4 py-8 text-center text-sm text-muted-foreground"
             data-testid="board-empty"
           >
             {filter === "proposals"
               ? "No decisions are being discussed yet."
               : mutedHidden
                 ? "Nothing here but posts from people you muted."
-                : "No posts yet. Write the first one."}
+                : "No posts yet."}
           </p>
         ) : (
-          <ul className="flex flex-col gap-3" data-testid="board-posts">
+          <ul
+            className="-mx-4 divide-y divide-border/60 border-y border-border/60"
+            data-testid="board-posts"
+          >
             {pinnedFirst(arrangement.rows, moderation.state.pinned).map(
               (post) => (
                 <PostRow

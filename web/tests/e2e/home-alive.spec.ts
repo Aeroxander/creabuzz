@@ -747,12 +747,10 @@ test("a signed-out visitor sees one green button on Home, and no green Post in t
   await install(page, relay, null);
   await page.goto("/");
   await expect(page.getByTestId("home-welcome")).toBeVisible();
-  await expect(page.getByTestId("social-nav")).toBeVisible();
+  await expect(page.getByTestId("side-menu")).toBeVisible();
   await expect(page.getByTestId("social-compose")).toHaveCount(0);
   await expect(
-    page
-      .getByTestId("social-nav")
-      .getByRole("button", { name: "Write a post" }),
+    page.getByTestId("side-menu").getByRole("button", { name: "Write a post" }),
   ).toHaveCount(0);
   // Signed in, the same rail has it.
   await page.unrouteAll({ behavior: "ignoreErrors" });

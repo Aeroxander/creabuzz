@@ -84,7 +84,7 @@ function SuggestForm({
   const submit = async () => {
     if (!board) {
       setProblem(
-        "There is no board on this server to post it on yet. Start one on Home's Boards tab first.",
+        "There is no board on this server to post it on yet. Start one from Boards first.",
       );
       return;
     }

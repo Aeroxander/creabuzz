@@ -148,7 +148,7 @@ test("nothing asks on arrival; after following a project the offer's button asks
 
   // Something new arrives while the page is in view: the bell counts, and no notification is shown.
   const bell = page
-    .getByTestId("app-nav-inbox")
+    .getByTestId("side-menu")
     .getByTestId("social-nav-notifications");
   relay.seed(mention(1));
   await expect(bell.getByTestId("social-unread")).toHaveText("1", {

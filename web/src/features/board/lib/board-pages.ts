@@ -1,5 +1,5 @@
 /**
- * Reading the boards of a server for a list of them (Home's Boards tab), a bounded step at a time.
+ * Reading the boards of a server for a list of them (the Boards page), a bounded step at a time.
  *
  * The server keeps one record per channel and pages them newest first. It cannot be asked for the boards alone: a
  * `#t` filter is only applied to the page it has already cut (`buzz-relay` matches it after the read's limit), so a

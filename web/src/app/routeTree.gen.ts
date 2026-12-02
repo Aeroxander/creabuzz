@@ -17,6 +17,7 @@ import { Route as identityDemoRouteImport } from "./routes/identity-demo";
 import { Route as discoverRouteImport } from "./routes/discover";
 import { Route as courtRouteImport } from "./routes/court";
 import { Route as cRouteImport } from "./routes/c";
+import { Route as boardsRouteImport } from "./routes/boards";
 import { Route as adminRouteImport } from "./routes/admin";
 import { Route as indexRouteImport } from "./routes/index";
 import { Route as uDotpubkeyRouteImport } from "./routes/u.$pubkey";
@@ -97,6 +98,11 @@ const courtRoute = courtRouteImport.update({
 const cRoute = cRouteImport.update({
   id: "/c",
   path: "/c",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const boardsRoute = boardsRouteImport.update({
+  id: "/boards",
+  path: "/boards",
   getParentRoute: () => rootRouteImport,
 } as any);
 const adminRoute = adminRouteImport.update({
@@ -210,6 +216,7 @@ const reposDotrepoIdDotblobDotsplatRoute =
 export interface FileRoutesByFullPath {
   "/": typeof indexRoute;
   "/admin": typeof adminRoute;
+  "/boards": typeof boardsRoute;
   "/c": typeof cRoute;
   "/court": typeof courtRoute;
   "/discover": typeof discoverRoute;
@@ -245,6 +252,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   "/": typeof indexRoute;
   "/admin": typeof adminRoute;
+  "/boards": typeof boardsRoute;
   "/c": typeof cRoute;
   "/court": typeof courtRoute;
   "/discover": typeof discoverRoute;
@@ -281,6 +289,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport;
   "/": typeof indexRoute;
   "/admin": typeof adminRoute;
+  "/boards": typeof boardsRoute;
   "/c": typeof cRoute;
   "/court": typeof courtRoute;
   "/discover": typeof discoverRoute;
@@ -318,6 +327,7 @@ export interface FileRouteTypes {
   fullPaths:
     | "/"
     | "/admin"
+    | "/boards"
     | "/c"
     | "/court"
     | "/discover"
@@ -353,6 +363,7 @@ export interface FileRouteTypes {
   to:
     | "/"
     | "/admin"
+    | "/boards"
     | "/c"
     | "/court"
     | "/discover"
@@ -388,6 +399,7 @@ export interface FileRouteTypes {
     | "__root__"
     | "/"
     | "/admin"
+    | "/boards"
     | "/c"
     | "/court"
     | "/discover"
@@ -424,6 +436,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   indexRoute: typeof indexRoute;
   adminRoute: typeof adminRoute;
+  boardsRoute: typeof boardsRoute;
   cRoute: typeof cRoute;
   courtRoute: typeof courtRoute;
   discoverRoute: typeof discoverRoute;
@@ -541,6 +554,13 @@ declare module "@tanstack/react-router" {
       path: "/c";
       fullPath: "/c";
       preLoaderRoute: typeof cRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/boards": {
+      id: "/boards";
+      path: "/boards";
+      fullPath: "/boards";
+      preLoaderRoute: typeof boardsRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/admin": {
@@ -696,6 +716,7 @@ declare module "@tanstack/react-router" {
 const rootRouteChildren: RootRouteChildren = {
   indexRoute: indexRoute,
   adminRoute: adminRoute,
+  boardsRoute: boardsRoute,
   cRoute: cRoute,
   courtRoute: courtRoute,
   discoverRoute: discoverRoute,

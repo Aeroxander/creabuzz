@@ -67,6 +67,8 @@ export default defineConfig({
         "**/launchpad-journey.spec.ts",
         "**/launchpad-paid-work.spec.ts",
         "**/contributor-project.spec.ts",
+        // The five steps of starting a contributor project: order, focus, validation, drafts, sign-up, the phone's bar.
+        "**/contributor-start-steps.spec.ts",
         // One reviewer is enough, and a server with no network says so (D218).
         "**/contributor-reviewers.spec.ts",
         "**/contributor-journey.spec.ts",
@@ -103,6 +105,8 @@ export default defineConfig({
         "**/board.spec.ts",
         "**/board-moderation.spec.ts",
         "**/board-reports.spec.ts",
+        // The Boards page: a list of rows to search, join and open, and a board's calm page with Create a post.
+        "**/boards-directory.spec.ts",
         "**/mute-everywhere.spec.ts",
         "**/unread-rooms.spec.ts",
         "**/access-refused.spec.ts",
@@ -162,6 +166,8 @@ export default defineConfig({
         "**/app-nav.spec.ts",
         // Work: open requests across every listed project, and what waits on you.
         "**/work.spec.ts",
+        // The Work board: lanes by state, a yes and an offer from the card, the phone's tabs, reads said as failed.
+        "**/work-board.spec.ts",
         // Agent accounts: labelled from their own profile, and not offered what the server refuses them.
         "**/agent-account.spec.ts",
         // Projects as a scoreboard: streaks, kept promises, open requests; nothing a founder can inflate by re-saving.
@@ -265,6 +271,15 @@ export default defineConfig({
               },
             }
           : {}),
+      },
+    },
+    {
+      // The last step of starting a contributor project on a network that can start one (signed out, no wallet), against a
+      // build of its own that names a contributor kit: run it with web/scripts/start-kit-e2e.sh. Anywhere else it skips itself.
+      name: "start-kit",
+      testMatch: ["**/contributor-start-kit.spec.ts"],
+      use: {
+        ...devices["Desktop Chrome"],
       },
     },
     {

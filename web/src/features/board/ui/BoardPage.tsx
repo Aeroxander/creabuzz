@@ -16,6 +16,37 @@ import { PageBar, SocialShell } from "@/features/social/ui/SocialShell";
 import { QueryError } from "@/shared/ui/query-error";
 
 import { BoardView } from "./BoardView";
+import { JoinBoardButton } from "./JoinBoardButton";
+
+/** The shape of a board while it is read: its head and a few rows, so the page does not jump when they arrive. */
+function BoardSkeleton() {
+  return (
+    <div aria-busy="true" role="status">
+      <span className="sr-only">Loading the board…</span>
+      <div aria-hidden>
+        <div className="flex gap-3 border-b px-4 py-3">
+          <span className="h-12 w-12 shrink-0 animate-pulse rounded-lg bg-foreground/10" />
+          <span className="flex flex-1 flex-col gap-2 pt-1">
+            <span className="h-3.5 w-2/3 animate-pulse rounded bg-foreground/10" />
+            <span className="h-3 w-1/4 animate-pulse rounded bg-foreground/10" />
+          </span>
+        </div>
+        <ul className="divide-y divide-border/60">
+          {[0, 1, 2].map((row) => (
+            <li className="flex gap-3 px-4 py-3" key={row}>
+              <span className="h-20 w-9 shrink-0 animate-pulse rounded-full bg-foreground/10" />
+              <span className="flex flex-1 flex-col gap-2 pt-1">
+                <span className="h-3 w-1/3 animate-pulse rounded bg-foreground/10" />
+                <span className="h-4 w-3/4 animate-pulse rounded bg-foreground/10" />
+                <span className="h-3 w-1/2 animate-pulse rounded bg-foreground/10" />
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
 
 // A thread about a DAO decision reads the chain; only then is that code needed.
 const ProposalExtras = lazy(() =>
@@ -53,7 +84,7 @@ export function BoardPage({
   const back = postId ? (
     <Link
       aria-label="Back to all posts"
-      className="-ml-2 rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10"
+      className="-ml-3 rounded-full p-3 hover:bg-black/5 dark:hover:bg-white/10"
       data-testid="board-back"
       params={{ boardId }}
       search={{}}
@@ -64,9 +95,8 @@ export function BoardPage({
   ) : (
     <Link
       aria-label="Back to all boards"
-      className="-ml-2 rounded-full p-2 hover:bg-black/5 dark:hover:bg-white/10"
-      search={{ tab: "boards" }}
-      to="/"
+      className="-ml-3 rounded-full p-3 hover:bg-black/5 dark:hover:bg-white/10"
+      to="/boards"
     >
       <ArrowLeft aria-hidden className="h-5 w-5" />
     </Link>
@@ -74,7 +104,16 @@ export function BoardPage({
 
   return (
     <SocialShell>
-      <PageBar back={back} title={board?.name ?? "Board"} />
+      <PageBar
+        actions={
+          // Always reachable at the top, not only in the head that scrolls away. Only an open board can be joined.
+          board && board.visibility === "public" ? (
+            <JoinBoardButton boardId={board.id} boardName={board.name} quiet />
+          ) : null
+        }
+        back={back}
+        title={board?.name ?? "Board"}
+      />
       {channels.error ? (
         <div className="p-4">
           <QueryError
@@ -86,13 +125,21 @@ export function BoardPage({
           />
         </div>
       ) : channels.isLoading ? (
-        <p className="p-4 text-sm text-muted-foreground" role="status">
-          Loading the board…
-        </p>
+        <BoardSkeleton />
       ) : !board ? (
-        <p className="p-6 text-sm" data-testid="board-page-missing">
-          This board isn't here. It may be private, or it may have been removed.
-        </p>
+        <div className="flex flex-col items-start gap-3 p-6 text-sm">
+          <p data-testid="board-page-missing">
+            This board isn't here. It may be private, or it may have been
+            removed.
+          </p>
+          <Link
+            className="text-primary-ink underline-offset-4 hover:underline"
+            data-testid="board-page-all-boards"
+            to="/boards"
+          >
+            See all boards
+          </Link>
+        </div>
       ) : (
         <BoardView
           channel={board}

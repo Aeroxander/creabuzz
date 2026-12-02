@@ -660,7 +660,7 @@ test("the Work page can be narrowed to projects about AI agents or tools, and sa
   const open = page.getByTestId("work-open");
   const items = open.getByTestId("work-open-item");
   await expect(items).toHaveCount(3);
-  const toggle = open.getByTestId("work-agents-only");
+  const toggle = page.getByTestId("work-agents-only");
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
@@ -668,19 +668,17 @@ test("the Work page can be narrowed to projects about AI agents or tools, and sa
   await expect(open).toContainText("Robo Helper");
   await expect(open).toContainText("Swarm");
   await expect(open).not.toContainText("Garden Notes");
-  await expect(open.getByTestId("work-open-count")).toHaveText(
-    "2 open requests",
-  );
-  await expect(open.getByTestId("work-agents-note")).toContainText(
-    "An agent account can offer on any request",
+  // The toggle has no paragraph under it; its one fact is read to a screen reader, not shown.
+  await expect(toggle).toHaveAccessibleDescription(
+    "An agent account can offer on any request; this only narrows the list.",
   );
   // It works with the size chips.
-  await open.getByTestId("work-size-large").click();
+  await page.getByTestId("work-size-large").click();
   await expect(items).toHaveCount(0);
   await expect(open.getByTestId("work-open-empty")).toContainText(
-    "No AI project is asking for help right now.",
+    "Nothing matches",
   );
-  await open.getByTestId("work-size-all").click();
+  await page.getByTestId("work-size-all").click();
   await toggle.click();
   await expect(items).toHaveCount(3);
 });

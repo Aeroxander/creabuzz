@@ -702,3 +702,14 @@ test("the kit-made-it log filter asks the DAO factory for NewDAO(kit, dao)", () 
     );
   });
 }
+
+test('"none" answers how the founder knows the reviewers, as the form asks, and nothing shorter does', () => {
+  for (const ties of ["none", "None", "none."])
+    assert.equal(contributorIssue(draft({ reviewerTies: ties })), null, ties);
+  for (const ties of ["", "  ", "no", "nope", "n/a"])
+    assert.equal(
+      contributorIssue(draft({ reviewerTies: ties }))?.field,
+      "reviewerTies",
+      ties,
+    );
+});

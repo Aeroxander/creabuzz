@@ -346,6 +346,8 @@ export function teamOf(record: HelpLaunch["record"]): Set<string> {
 export interface OpenHelpRequest {
   project: HelpLaunch["record"];
   updateId: string;
+  /** Who wrote the update: an offer on it names them. */
+  updateAuthor: string;
   ask: HelpAsk;
   at: number;
 }
@@ -367,6 +369,7 @@ export function helpCandidates(
       out.push({
         project: launch.record,
         updateId: asking.id,
+        updateAuthor: asking.author,
         ask: asking.help,
         at: asking.createdAt,
       });
@@ -393,6 +396,39 @@ export function stillOpen(
       );
     })
     .slice(0, limit);
+}
+
+/** How many people offered on a request, and whether `viewer` is one of them. */
+export interface RequestOffers {
+  count: number;
+  mine: boolean;
+}
+
+/**
+ * The offers on each of `candidates`, by update id, counted as the project's own card counts them (one per person, the
+ * team's own records left out). Valid only for `signals` that were read to their end: the caller says nothing for a read
+ * that was cut.
+ */
+export function offersOnRequests(
+  candidates: readonly OpenHelpRequest[],
+  signals: readonly HelpSignal[],
+  viewer: string | null,
+): Map<string, RequestOffers> {
+  const out = new Map<string, RequestOffers>();
+  for (const candidate of candidates) {
+    const view = helpRequest({
+      update: { id: candidate.updateId, help: candidate.ask },
+      signals,
+      team: teamOf(candidate.project),
+      viewer,
+    });
+    if (view)
+      out.set(candidate.updateId, {
+        count: view.offerCount,
+        mine: view.mine !== null,
+      });
+  }
+  return out;
 }
 
 export interface HelpNotice {

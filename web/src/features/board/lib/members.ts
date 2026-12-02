@@ -110,3 +110,26 @@ export function joinedBoards(
   }
   return joined;
 }
+
+/**
+ * How many people each board's newest member list names, by board id. A board with no record among `records` is left
+ * out, never counted as zero: not knowing is not "nobody". A list that names nobody is left out too: a board always has
+ * the person who started it, so an empty list is a record that was not read right, not an empty board.
+ */
+export function memberCounts(
+  records: readonly { created_at: number; tags: string[][] }[],
+): Map<string, number> {
+  const newest = new Map<string, { created_at: number; tags: string[][] }>();
+  for (const record of records) {
+    const d = record.tags.find((tag) => tag[0] === "d")?.[1];
+    if (!d) continue;
+    const seen = newest.get(d);
+    if (!seen || record.created_at > seen.created_at) newest.set(d, record);
+  }
+  const counts = new Map<string, number>();
+  for (const [board, record] of newest) {
+    const count = parseMembers(record.tags).length;
+    if (count > 0) counts.set(board, count);
+  }
+  return counts;
+}

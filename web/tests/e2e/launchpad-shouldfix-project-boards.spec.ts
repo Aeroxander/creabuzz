@@ -7,7 +7,7 @@ import { COMMUNITY_HOST } from "./mock-relay";
 
 /**
  * Boards belong to a project (owner decision): a project's page lists its own boards, the supporters and founders
- * boards are made inside the project and never loose on the server, and Home's Boards tab groups boards under their
+ * boards are made inside the project and never loose on the server, and the Boards page groups boards under their
  * project's name, with the server's own last.
  *
  * The tie is the project's record: it names the boards it owns (`buzz-channel` tags and its own board), which the server
@@ -123,7 +123,10 @@ test("a project's page lists its own boards and nobody else's", async ({
   await openAs(page, relay, `/launchpad/nebula?author=${ME}&tab=boards`);
 
   const section = page.getByTestId("project-boards");
-  await expect(section).toContainText("These belong to Nebula.");
+  // No paragraph explaining what a board is: the heading and the rows say it.
+  await expect(section.getByRole("heading", { name: "Boards" })).toBeVisible();
+  await expect(section).not.toContainText("A board is where people post");
+  await expect(section).not.toContainText("These belong to");
   const list = page.getByTestId("project-boards-list");
   // Its own board first, then the other it names; not the chat room it names, not Orbit's, not the loose board.
   await expect(list.getByTestId("project-board-name")).toHaveText([
@@ -132,6 +135,10 @@ test("a project's page lists its own boards and nobody else's", async ({
   ]);
   await expect(section).not.toContainText("orbit-talk");
   await expect(section).not.toContainText("film-making");
+  // Each is a row like the Boards page's: how many are on it, and its owner's role in place of Join.
+  const first = list.getByTestId(`project-board-${NEBULA_BOARD}`);
+  await expect(first.getByTestId("board-row-facts")).toHaveText("1 member");
+  await expect(first.getByTestId("board-join-state")).toHaveText("Owner");
   await list.getByTestId("project-board-name").first().click();
   await expect(page).toHaveURL(new RegExp(`/b/${NEBULA_BOARD}$`));
 });
@@ -286,7 +293,7 @@ test("a board started from the sidebar can be put under one of your projects, or
   expect(relay.events.filter((e) => e.kind === 37001)).toHaveLength(saved);
 });
 
-test("Home's Boards tab groups boards under their project, with the server's own last", async ({
+test("the Boards page groups boards under their project, with the server's own last", async ({
   page,
 }) => {
   const relay = createOwningRelay();
@@ -306,7 +313,7 @@ test("Home's Boards tab groups boards under their project, with the server's own
   relay.seed(
     project({ id: "ghost", name: "Ghost", author: OTHER, channels: [id(77)] }),
   );
-  await openAs(page, relay, "/?tab=boards");
+  await openAs(page, relay, "/boards");
 
   const groups = page.locator('[data-testid^="board-directory-group-"]');
   await expect(groups).toHaveCount(3);
@@ -341,7 +348,7 @@ test("with no project naming a board, Boards lists them under the server without
 }) => {
   const relay = createOwningRelay();
   relay.seed(channel(LOOSE_BOARD, "alpha-films", "forum"));
-  await openAs(page, relay, "/?tab=boards");
+  await openAs(page, relay, "/boards");
   await expect(page.getByTestId("board-directory-group-server")).toBeVisible();
   await expect(
     page.getByTestId("board-directory-group-server").getByRole("heading"),
@@ -396,7 +403,7 @@ test("a project cannot list a board its founder does not run: not another projec
   );
 
   // On Home, each board stays with the one that made it; the server's board stays the server's.
-  await page.goto("/?tab=boards");
+  await page.goto("/boards");
   const groups = page.locator('[data-testid^="board-directory-group-"]');
   await expect(groups.getByRole("heading")).toHaveText([
     "Nebula",
@@ -501,7 +508,7 @@ test("adding boards keeps what the project's record was changed to since the pag
   expect(named(record)).toHaveLength(3);
 });
 
-test("two projects with the same name are told apart on Home's Boards tab", async ({
+test("two projects with the same name are told apart on the Boards page", async ({
   page,
 }) => {
   const relay = createOwningRelay();
@@ -520,7 +527,7 @@ test("two projects with the same name are told apart on Home's Boards tab", asyn
       channels: [ORBIT_BOARD],
     }),
   );
-  await openAs(page, relay, "/?tab=boards");
+  await openAs(page, relay, "/boards");
 
   const headings = page.locator('[data-testid^="board-directory-group-"] h2');
   await expect(headings).toHaveCount(2);
@@ -643,7 +650,7 @@ test("while a project's boards are still being read, the page offers no boards t
   ).toHaveText(["nebula-talk"]);
 });
 
-/** Home's Boards tab, with one board of a project and one of the server's. */
+/** the Boards page, with one board of a project and one of the server's. */
 function seedHomeBoards(relay: Relay) {
   relay.seed(channel(LOOSE_BOARD, "alpha-films", "forum"));
   relay.seed(channel(NEBULA_BOARD, "beta-nebula", "forum"));
@@ -653,13 +660,13 @@ function seedHomeBoards(relay: Relay) {
   );
 }
 
-test("Home's Boards tab lists the boards while their projects are still being read, then groups them", async ({
+test("the Boards page lists the boards while their projects are still being read, then groups them", async ({
   page,
 }) => {
   const relay = createOwningRelay();
   seedHomeBoards(relay);
   relay.holdReads(ownersRead);
-  await openAs(page, relay, "/?tab=boards");
+  await openAs(page, relay, "/boards");
 
   // Both boards are there well before the stalled read would give up, under no heading that claims whose they are.
   const names = page.getByTestId("board-directory-name");
@@ -685,13 +692,13 @@ test("Home's Boards tab lists the boards while their projects are still being re
   ]);
 });
 
-test("when the projects cannot be read, Home's Boards tab keeps the boards, says the grouping is missing and can try again from the keyboard", async ({
+test("when the projects cannot be read, the Boards page keeps the boards, says the grouping is missing and can try again from the keyboard", async ({
   page,
 }) => {
   const relay = createOwningRelay();
   seedHomeBoards(relay);
   relay.setClosingSockets(ownersRead);
-  await openAs(page, relay, "/?tab=boards");
+  await openAs(page, relay, "/boards");
 
   const problem = page.getByTestId("board-directory-grouping-problem");
   await expect(problem).toBeVisible({ timeout: 15_000 });
@@ -734,14 +741,14 @@ const olderChannelsRead = (
   typeof f?.until === "number" &&
   !Array.isArray(f?.["#d"]);
 
-test("Home's Boards tab lists a board older than 200 newer channel records", async ({
+test("the Boards page lists a board older than 200 newer channel records", async ({
   page,
 }) => {
   const relay = createOwningRelay();
   relay.seed(channel(LOOSE_BOARD, "old-talk", "forum"));
   // The newest 200 channel records are all chat rooms: the first page of the channel list holds no board.
   seedNewerRooms(relay, 230);
-  await openAs(page, relay, "/?tab=boards");
+  await openAs(page, relay, "/boards");
 
   await expect(page.getByTestId("board-directory-name")).toHaveText([
     "old-talk",
@@ -751,13 +758,13 @@ test("Home's Boards tab lists a board older than 200 newer channel records", asy
   await expect(page.getByTestId("board-directory-more")).toHaveCount(0);
 });
 
-test("Home's Boards tab looks through a bounded number of channel records, then offers the older boards", async ({
+test("the Boards page looks through a bounded number of channel records, then offers the older boards", async ({
   page,
 }) => {
   const relay = createOwningRelay();
   relay.seed(channel(LOOSE_BOARD, "old-talk", "forum"));
   seedNewerRooms(relay, 1100);
-  await openAs(page, relay, "/?tab=boards");
+  await openAs(page, relay, "/boards");
 
   const more = page.getByTestId("board-directory-more");
   await expect(more).toContainText("There may be older ones.");
@@ -776,7 +783,7 @@ test("Home's Boards tab looks through a bounded number of channel records, then 
   await expect(more).toHaveCount(0);
 });
 
-test("when older boards cannot be read, Home's Boards tab keeps the ones listed and can try again from the keyboard", async ({
+test("when older boards cannot be read, the Boards page keeps the ones listed and can try again from the keyboard", async ({
   page,
 }) => {
   const relay = createOwningRelay();
@@ -786,7 +793,7 @@ test("when older boards cannot be read, Home's Boards tab keeps the ones listed 
     ...channel(NEBULA_BOARD, "new-talk", "forum"),
     created_at: 50_000,
   });
-  await openAs(page, relay, "/?tab=boards");
+  await openAs(page, relay, "/boards");
 
   const names = page.getByTestId("board-directory-name");
   const more = page.getByTestId("board-directory-more");
@@ -827,7 +834,7 @@ async function expectInsideWindow(locator: Locator, what: string) {
 test.describe("on a phone", () => {
   test.use({ viewport: PHONE });
 
-  test("a project's Boards tab and Home's Boards tab do not scroll sideways, whatever the names", async ({
+  test("a project's Boards tab and the Boards page do not scroll sideways, whatever the names", async ({
     page,
   }) => {
     const longProject =
@@ -852,25 +859,22 @@ test.describe("on a phone", () => {
       "a long board name on a project's page",
     );
 
-    await page.goto("/?tab=boards");
+    await page.goto("/boards");
     await expect(
       page.getByTestId("board-directory-group-server"),
     ).toBeVisible();
     await expect(
       page.getByRole("heading", { name: longProject }),
     ).toBeVisible();
-    await expectNoSidewaysScroll(page, "Home's Boards tab");
+    await expectNoSidewaysScroll(page, "the Boards page");
     // A heading too long for the screen is cut short with an ellipsis, not left running off the edge.
     const heading = page.getByRole("heading", { name: longProject });
     await expect(heading).toHaveCSS("text-overflow", "ellipsis");
     await expect(heading).toHaveCSS("overflow-x", "hidden");
-    await expectInsideWindow(
-      heading,
-      "a long project name on Home's Boards tab",
-    );
+    await expectInsideWindow(heading, "a long project name on the Boards page");
     await expectInsideWindow(
       page.getByTestId(`board-directory-${NEBULA_BOARD}`),
-      "a board's row on Home's Boards tab",
+      "a board's row on the Boards page",
     );
   });
 });

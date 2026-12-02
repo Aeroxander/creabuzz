@@ -29,7 +29,10 @@ test("Home opens on the feed of project records for everyone, signed in or not",
 });
 
 test("a tab in the address wins over the pick, and the pick wins over the landing", () => {
-  assert.equal(homeTab({ asked: "boards", stored: "everyone" }), "boards");
+  assert.equal(
+    homeTab({ asked: "following", stored: "everyone" }),
+    "following",
+  );
   assert.equal(homeTab({ asked: undefined, stored: "everyone" }), "everyone");
   assert.equal(homeTab({ asked: "updates", stored: "everyone" }), "updates");
 });
@@ -43,7 +46,7 @@ test("a pick is kept for that person on that server only", () => {
   assert.equal(storedHomeTab(store, "host:ben"), null);
   assert.equal(storedHomeTab(store, "other:ana"), null);
   // A visitor has no pick to keep.
-  rememberHomeTab(store, null, "boards");
+  rememberHomeTab(store, null, "following");
   assert.equal(storedHomeTab(store, null), null);
   assert.equal(storedHomeTab(store, "host:ana"), "everyone");
 });
@@ -52,11 +55,14 @@ test("a note that is not a tab, or a browser that refuses, reads as no pick", ()
   const store = memory();
   store.setItem("creaton.home.tab", '{"scope":"host:ana","tab":"prices"}');
   assert.equal(storedHomeTab(store, "host:ana"), null);
+  // Boards was a tab once: a pick kept by that version is no pick now, and Home opens on its landing.
+  store.setItem("creaton.home.tab", '{"scope":"host:ana","tab":"boards"}');
+  assert.equal(storedHomeTab(store, "host:ana"), null);
   store.setItem("creaton.home.tab", "not json");
   assert.equal(storedHomeTab(store, "host:ana"), null);
   assert.equal(storedHomeTab(refusing, "host:ana"), null);
   assert.equal(storedHomeTab(null, "host:ana"), null);
-  assert.doesNotThrow(() => rememberHomeTab(refusing, "host:ana", "boards"));
+  assert.doesNotThrow(() => rememberHomeTab(refusing, "host:ana", "following"));
 });
 
 test("the address is bare only for the tab the bare address opens on", () => {

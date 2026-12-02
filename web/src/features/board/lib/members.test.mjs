@@ -6,6 +6,7 @@ import { nip19 } from "nostr-tools";
 import {
   boardRemovers,
   canAddMembers,
+  memberCounts,
   parseMembers,
   parsePersonInput,
   canRemoveMember,
@@ -145,5 +146,41 @@ describe("canRemoveMember", () => {
       "leaving is not removing",
     );
     assert.equal(canRemoveMember(members, null, "m"), false);
+  });
+});
+
+describe("memberCounts", () => {
+  const list = (d, at, keys) => ({
+    created_at: at,
+    tags: [["d", d], ...keys.map((key) => ["p", key, "", "member"])],
+  });
+
+  it("counts the people in each board's newest member list", () => {
+    const counts = memberCounts([
+      list("film", 10, [A]),
+      list("film", 20, [A, B]),
+      list("music", 5, [B]),
+    ]);
+    assert.equal(counts.get("film"), 2, "the older list is out of date");
+    assert.equal(counts.get("music"), 1);
+  });
+
+  it("leaves out a board it has no list for, and a record that names no board", () => {
+    const counts = memberCounts([
+      list("film", 10, [A]),
+      { created_at: 1, tags: [["p", A, "", "member"]] },
+    ]);
+    assert.equal(counts.has("music"), false);
+    assert.equal(counts.size, 1);
+  });
+
+  it("counts a person once, however often the list names them", () => {
+    const counts = memberCounts([list("film", 10, [A, A])]);
+    assert.equal(counts.get("film"), 1);
+  });
+
+  it("leaves out a list that names nobody: a board has its owner at least, so that is unknown, not an empty board", () => {
+    const counts = memberCounts([list("empty", 10, [])]);
+    assert.equal(counts.has("empty"), false);
   });
 });

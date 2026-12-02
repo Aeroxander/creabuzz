@@ -2,6 +2,13 @@ import { expect, test, type Page } from "@playwright/test";
 import { getPublicKey } from "nostr-tools/pure";
 
 import { expectAccessible } from "../helpers/a11y";
+import {
+  GOOD_ANSWERS,
+  fillAbout,
+  fillReviewers,
+  fillWork,
+  pressNext,
+} from "./helpers/contributor-start";
 import { createMockRelay } from "./mock-relay";
 
 /**
@@ -223,7 +230,7 @@ async function signIn(page: Page) {
   }, NSEC);
 }
 
-test("Start offers a contributor project, says it has no token sale, and shows who holds what at the start and later", async ({
+test("Start offers a contributor project as a row, then asks one thing at a time, and the rules and the split come before Start", async ({
   page,
 }) => {
   const relay = createMockRelay();
@@ -231,68 +238,128 @@ test("Start offers a contributor project, says it has no token sale, and shows w
   await installChain(page);
   await signIn(page);
   await page.goto("/start");
-  // The short form leads; a project with reviewers and Shares is one of the other ways to start.
-  await page.getByText("More ways to start").click();
-
+  // The short form leads; a project with reviewers and Shares is one of the other ways to start, a row that is a link.
+  await expect(
+    page.getByRole("heading", { name: "Other ways to start" }),
+  ).toBeVisible();
   const path = page.getByTestId("start-contributor");
-  await expect(path).toContainText("Start without a token sale");
+  await expect(path).toContainText("Build with contributors");
+  await expect(path).toContainText(
+    "Reviewers and Shares for the people who help.",
+  );
   await path.getByTestId("start-go-contributor").click();
   await expect(page).toHaveURL(/\/start\/contributor$/);
 
-  const intro = page.getByTestId("contributor-no-raise");
-  await expect(intro).toContainText("Starts without a token sale");
-  // No promise the treasury can never receive money, the founder's starting Shares said before signing, review and
-  // award as separate steps, and the transfer rule as it is.
-  await expect(intro).toContainText(
-    "The project can still receive money into its funds.",
+  // No explaining above the questions: a title, the progress and the first question.
+  const form = page.getByTestId("contributor-form");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Start a contributor project",
   );
-  await expect(intro).toContainText(
-    "You start with Shares of your own, and at first may hold all of them.",
-  );
-  // The header defines Shares, in this build as in the one with no raises; the card and the form do not say it again.
   await expect(
     page
       .getByRole("heading", { level: 1 })
       .locator("xpath=following-sibling::p"),
-  ).toHaveText(
-    "Set up a project where reviewed work can be awarded Shares, which are votes in the project.",
+  ).toHaveCount(0);
+  await expect(page.getByTestId("contributor-no-raise")).toHaveCount(0);
+  await expect(page.getByTestId("contributor-step-heading")).toHaveText(
+    "What are you making?",
   );
-  await expect(intro).not.toContainText(/are votes|voting tokens/i);
+  // One step at a time: the other steps' answers are not on the page at all.
+  await expect(page.getByTestId("contributor-name")).toBeVisible();
+  await expect(page.getByTestId("contributor-pitch")).toBeVisible();
+  for (const later of [
+    "contributor-symbol",
+    "contributor-budget-shares",
+    "contributor-reviewers",
+    "contributor-project-name",
+  ])
+    await expect(page.getByTestId(later)).toHaveCount(0);
+  // This build names no DAO maker for the local network: the first step already says so, with the way out beside it.
+  await expect(page.getByTestId("contributor-gate-banner")).toContainText(
+    "Contributor projects cannot be started on",
+  );
+  await expect(page.getByTestId("contributor-gate-banner-leave")).toHaveText(
+    "Back to Start",
+  );
+  await expectAccessible(page, "contributor start, what are you making");
+
+  await fillAbout(page, GOOD_ANSWERS);
+  await pressNext(page, "about");
+  await expect(page.getByTestId("contributor-step-heading")).toHaveText(
+    "What can people work on first?",
+  );
+  // The first work area is part of the form: work can start the day the project exists.
+  await expect(page.getByTestId("contributor-project-name")).toBeVisible();
+  await expect(page.getByTestId("contributor-project-check")).toBeVisible();
+  await expectAccessible(page, "contributor start, work");
+  await fillWork(page, GOOD_ANSWERS.areas);
+  await pressNext(page, "work");
+  await expectAccessible(page, "contributor start, reviewers");
+  await fillReviewers(page, GOOD_ANSWERS);
+  await pressNext(page, "reviewers");
+
+  // The short name follows the name until the founder types their own.
+  await expect(page.getByTestId("contributor-symbol")).toHaveValue("DOCS");
+  // The one place Shares are said to be votes.
+  await expect(page.getByTestId("contributor-step-hint")).toHaveText(
+    "Shares are votes in the project.",
+  );
   await expect(
     page.getByText(/votes in the project|voting tokens/i),
   ).toHaveCount(1);
-  await expect(intro).toContainText("Approval alone gives no Shares.");
-  await expect(intro).toContainText(
-    "Shares can't be sold at first. Selling opens only after two project votes, at least 30 days apart.",
-  );
-  // The first project is part of the form: work can start the day the project exists.
-  await expect(page.getByTestId("contributor-project-name")).toBeVisible();
-  await expect(page.getByTestId("contributor-project-check")).toBeVisible();
-
-  // The short name follows the name until the founder types their own.
-  await page.getByTestId("contributor-name").fill("Docs Commons");
-  await expect(page.getByTestId("contributor-symbol")).toHaveValue("DOCS");
-  await page
-    .getByTestId("contributor-pitch")
-    .fill("Open docs for everyone, written by the people who use them.");
   // Today and the illustration kept apart: the unawarded budget is never shown as contributors' Shares now.
   await expect(page.getByTestId("contributor-preview-start")).toHaveText(
-    "At the start: you hold 100,000 of 100,000 Shares, every Share that votes. The work budget can award up to 300,000 more; those do not vote until they are awarded.",
+    "Now: you hold 100,000 of 100,000 Shares.",
   );
-  await expect(page.getByTestId("contributor-preview-full")).toContainText(
-    "If the whole work budget is awarded (an illustration, not a prediction): contributors would hold 75% of all Shares and you 25%",
+  await expect(page.getByTestId("contributor-preview-full")).toHaveText(
+    "If all work is awarded: you 25%, contributors 75% (an example).",
+  );
+  // The bar is decoration: the same figures are the text above, so a screen reader hears them once.
+  await expect(page.getByTestId("contributor-split-bar")).toHaveAttribute(
+    "aria-hidden",
+    "true",
   );
   await page.getByTestId("contributor-budget-shares").fill("900000");
-  await expect(page.getByTestId("contributor-preview-full")).toContainText(
-    "contributors would hold 90% of all Shares and you 10%",
+  await expect(page.getByTestId("contributor-preview-full")).toHaveText(
+    "If all work is awarded: you 10%, contributors 90% (an example).",
   );
+  await page.getByTestId("contributor-budget-shares").fill("300000");
+  // The most for one work area and the weekly sale are behind their own buttons, closed.
+  await expect(page.getByTestId("contributor-project-cap")).toHaveCount(0);
+  await expect(page.getByTestId("contributor-limits-toggle")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await expectAccessible(page, "contributor start, shares");
+  await pressNext(page, "shares");
 
+  // The rules a founder agrees to, before Start, one short line each.
+  const rules = page.getByTestId("contributor-no-raise");
+  await expect(rules).toContainText("Before you start");
+  await expect(rules.getByRole("listitem")).toHaveText([
+    "No token sale. You start with Shares of your own.",
+    "New Shares come only from awards: the reviewers you name check the work, then the project votes on an award. Approval alone gives no Shares.",
+    "Shares can't be sold at first. Selling opens after two project votes, at least 30 days apart.",
+    "The project can still receive money.",
+  ]);
+  // What was typed, read back with a way to change each part.
+  await expect(page.getByTestId("contributor-summary-about")).toContainText(
+    "Docs Commons",
+  );
+  await expect(page.getByTestId("contributor-summary-work")).toContainText(
+    "docs · up to 25,000 Shares",
+  );
+  await expect(page.getByTestId("contributor-summary-reviewers")).toContainText(
+    "2 of 3 decide",
+  );
+  await expect(form.getByRole("button", { name: /^Edit /i })).toHaveCount(4);
+  await expect(page.getByTestId("contributor-issues")).toHaveCount(0);
   // This build names no DAO maker for the local network: it says so and offers no button that would fail.
   await expect(page.getByTestId("contributor-gate")).toContainText(
     "Contributor projects cannot be started on",
   );
   await expect(page.getByTestId("contributor-submit")).toBeDisabled();
-  await expectAccessible(page, "contributor start page");
+  await expectAccessible(page, "contributor start, review");
 });
 
 test("a contributor project's page names what it is, sells nothing, and shows who earned the Shares for what", async ({

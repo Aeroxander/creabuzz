@@ -25,9 +25,3 @@ export function bySize<T extends { ask: { size: HelpSize } }>(
     ? [...requests]
     : requests.filter((request) => request.ask.size === filter);
 }
-
-/** "3 open requests", "1 open request", "No open requests". */
-export function openCountLine(count: number): string {
-  if (count === 0) return "No open requests";
-  return count === 1 ? "1 open request" : `${count} open requests`;
-}

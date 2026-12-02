@@ -24,6 +24,7 @@ const PAGES: [string, string][] = [
   ["Your projects", "/portfolio"],
   ["Messages", "/social/messages"],
   ["Explore", "/social/explore"],
+  ["Boards", "/boards"],
   ["Communities", "/c"],
   ["Your profile", `/u/${ME}`],
 ];

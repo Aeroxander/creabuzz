@@ -32,16 +32,13 @@ export function ProjectChoice({
         onChange={(event) => onChange(event.target.value)}
         value={value}
       >
-        <option value="">No project: a board for the whole server</option>
+        <option value="">No project</option>
         {projects.map((launch) => (
           <option key={launch.record.id} value={launch.record.id}>
             {launch.record.name}
           </option>
         ))}
       </select>
-      <p className="text-xs text-muted-foreground">
-        A project's boards are on its page and under its name in Boards.
-      </p>
     </div>
   );
 }

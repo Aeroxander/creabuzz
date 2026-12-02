@@ -30,10 +30,10 @@ import { CreatonMark } from "@/shared/ui/CreatonMark";
 import { communityBadge } from "./nav-badge";
 import { TestnetChip, TestnetStrip } from "./TestnetTag";
 
-// Notifications and Messages in the top bar: their reads load with them, after the page.
-const InboxLinks = lazy(() =>
+// The side menu (Home, Explore, Boards, Notifications, Messages, Rooms, Bookmarks, Profile): its reads load with it, after the page.
+const SideMenuLazy = lazy(() =>
   import("@/features/social/ui/SocialShell").then((m) => ({
-    default: m.InboxLinks,
+    default: m.SideMenu,
   })),
 );
 
@@ -60,15 +60,20 @@ interface NavItem {
 /**
  * Four places, and no second way to reach the same thing: Home (what is happening), Projects (who is building what,
  * and how they are keeping their word), Work (what there is to do, and what waits on you) and You (your own projects
- * and record). Messages and notifications are the two icons beside them. Rooms, Explore and the old directories are
- * still at their addresses, reached from where they belong (a project, the bell, the account menu).
+ * and record). On wide screens Home, Explore, Boards, Notifications, Messages, Rooms, Bookmarks and your Profile are in the side
+ * menu beside the page, and not repeated here; the phone's tab bar keeps Home. The old directories are still at their
+ * addresses, reached from where they belong (a project, the account menu).
  */
 const NAV_ITEMS: readonly NavItem[] = [
   {
     to: "/",
     label: "Home",
     icon: Home,
-    matches: (p) => p === "/" || p.startsWith("/social") || p.startsWith("/b/"),
+    matches: (p) =>
+      p === "/" ||
+      p.startsWith("/social") ||
+      p.startsWith("/boards") ||
+      p.startsWith("/b/"),
   },
   {
     to: "/discover",
@@ -128,6 +133,23 @@ function useRoomsBadge(): { count: number; failed: boolean } {
   return communityBadge({ view, unread });
 }
 
+/**
+ * The side menu, beside the page on wide screens (a phone has the tab bar and each page's own strip). Home, Explore,
+ * Boards, Notifications, Messages, Rooms, Bookmarks and Profile live here and nowhere else.
+ */
+export function AppSideMenu() {
+  const wide = useMediaQuery("(min-width: 768px)");
+  const rooms = useRoomsBadge();
+  const signedIn = useSignedIn();
+  if (!wide) return null;
+  return (
+    <Suspense fallback={<div aria-hidden className="w-14 shrink-0 xl:w-56" />}>
+      {/* Keyed by who is signed in, so signing in or out builds the menu again (the signed-out one reads nothing). */}
+      <SideMenuLazy key={String(signedIn)} rooms={rooms} />
+    </Suspense>
+  );
+}
+
 /** The test id of a section's link: by its address, so a build that renames a section keeps it. */
 function navTestId(item: NavItem): string {
   return `app-nav-${item.to === "/" ? "home" : item.to.slice(1)}`;
@@ -148,8 +170,10 @@ export function hidesAppNav(pathname: string): boolean {
 export function AppNav() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const wide = useMediaQuery("(min-width: 768px)");
-  const items = navItems();
-  const rooms = useRoomsBadge();
+  // Home is in the side menu on wide screens; the phone's tab bar keeps it.
+  const items = wide
+    ? navItems().filter((item) => item.to !== "/")
+    : navItems();
   const signedIn = useSignedIn();
 
   const bar = wide ? (
@@ -181,11 +205,6 @@ export function AppNav() {
           />
         ))}
       </div>
-      {signedIn ? (
-        <Suspense fallback={null}>
-          <InboxLinks rooms={rooms} />
-        </Suspense>
-      ) : null}
       <StartButton signedIn={signedIn} />
       <ProfileMenu placement="header" />
     </nav>

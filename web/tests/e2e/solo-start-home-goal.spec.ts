@@ -123,16 +123,21 @@ test("a goal already typed on Start is the Home box's first value, and Home asks
   );
 });
 
-test("Start is three short answers: under 100 words on the screen, the button in reach", async ({
+test("Start is three short answers: under 100 words on the screen besides the other ways, which are short rows, and the button in reach", async ({
   page,
 }) => {
   await visit(page, "/start", false);
+  const words = (text: string) => (text.match(/\S+/g) ?? []).length;
   const wordCount = () =>
     page.evaluate(() => (document.body.innerText.match(/\S+/g) ?? []).length);
 
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(page.getByTestId("quick-start")).toBeVisible();
-  expect(await wordCount()).toBeLessThan(100);
+  // The other ways to start are labels with one short line each, not paragraphs, and the screen without them stays light.
+  const others = page.getByRole("region", { name: "Other ways to start" });
+  const otherWords = words(await others.innerText());
+  expect(otherWords).toBeLessThan(60);
+  expect((await wordCount()) - otherWords).toBeLessThan(100);
   const go = page.getByTestId("quick-start-go");
   const wide = await go.boundingBox();
   expect(wide?.y).toBeGreaterThan(0);
@@ -148,7 +153,7 @@ test("Start is three short answers: under 100 words on the screen, the button in
   await expect(form.getByText("Tap one to start")).toBeVisible();
   await expect(form.getByText("What kind of project?")).toBeVisible();
   await expect(
-    page.getByText("Three short answers make your project page."),
+    page.getByText("Three answers make your project page."),
   ).toBeVisible();
   await expect(page.getByText("Free to start")).toHaveCount(0);
   await expect(page.getByText("No money, no Shares")).toHaveCount(0);
@@ -208,6 +213,6 @@ test("at 390 every control on Home's goal box and on Start is 44 px tall", async
 
   await page.getByTestId("home-welcome-start").click();
   await expect(page.getByTestId("quick-start")).toBeVisible();
-  // The chips, the boxes, "More options" and the button. (The start steps under "More ways to start" are closed.)
+  // The chips, the boxes, "More options" and the button. (The rows under "Other ways to start" are outside this form.)
   expect(await small(page.getByTestId("quick-start"))).toEqual([]);
 });

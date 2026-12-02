@@ -3,11 +3,14 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   Bell,
   Bookmark,
+  Compass,
   Feather,
   Mail,
+  MessagesSquare,
   PenLine,
   Search,
   User,
+  Users,
 } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -21,9 +24,11 @@ import { RightRail } from "./RightRail";
 type NavLinkTarget =
   | { to: "/" }
   | { to: "/social/explore" }
+  | { to: "/boards" }
   | { to: "/social/notifications" }
   | { to: "/social/messages" }
   | { to: "/social/bookmarks" }
+  | { to: "/c" }
   | { to: "/social/search" }
   | { to: "/u/$pubkey"; params: { pubkey: string } };
 
@@ -62,6 +67,22 @@ function navEntries(
       link: { to: "/" },
       prefix: "/",
     },
+    // Explore and Rooms are not in the app's top bar, so this column is where they live. Explore is public.
+    {
+      key: "explore",
+      label: "Explore",
+      icon: Compass,
+      link: { to: "/social/explore" as const },
+      prefix: "/social/explore",
+    },
+    // Boards are a place of their own, like Explore: anyone can look. A board's own page (/b/<id>) is under it.
+    {
+      key: "boards",
+      label: "Boards",
+      icon: MessagesSquare,
+      link: { to: "/boards" as const },
+      prefix: "/boards",
+    },
     ...(me
       ? [
           {
@@ -80,6 +101,13 @@ function navEntries(
             link: { to: "/social/messages" as const },
             prefix: "/social/messages",
             dot: newMessages,
+          },
+          {
+            key: "rooms",
+            label: "Rooms",
+            icon: Users,
+            link: { to: "/c" as const },
+            prefix: "/c",
           },
           {
             key: "bookmarks",
@@ -156,8 +184,14 @@ function useCompose() {
 }
 
 function pathMatches(pathname: string, prefix: string): boolean {
-  // A board opens from Home's Boards tab, so Home stays the place you are in.
-  if (prefix === "/") return pathname === "/" || pathname.startsWith("/b/");
+  // A board opens from the Boards page, so Boards stays the place you are in; Home is only Home.
+  if (prefix === "/") return pathname === "/";
+  if (prefix === "/boards")
+    return (
+      pathname === "/boards" ||
+      pathname.startsWith("/boards/") ||
+      pathname.startsWith("/b/")
+    );
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
 }
 
@@ -186,8 +220,6 @@ export function SocialShell({
     },
     ...entries.filter((entry) => entry.key !== "feed"),
   ];
-  const compose = useCompose();
-  const me = existingUserPubkey();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   return (
@@ -200,38 +232,7 @@ export function SocialShell({
       {/* On a phone the one column is told it may shrink: left to size itself, a long name that is cut with an
           ellipsis (a project in the side panel) would set the column's width and push the page sideways. */}
       <div className="mx-auto grid w-full max-w-[96rem] grid-cols-[minmax(0,1fr)] items-start md:grid-cols-[minmax(0,1fr)_minmax(0,38rem)_minmax(0,1fr)]">
-        <nav
-          aria-label="Social"
-          className="sticky top-0 hidden w-14 shrink-0 flex-col items-center gap-1 self-start justify-self-end px-1 py-3 md:flex xl:w-56 xl:items-stretch xl:px-3"
-          data-testid="social-nav"
-        >
-          {/* Home and your profile are in the app's own nav and account menu, and Notifications and Messages sit in
-              its top bar: this column keeps what only the timeline has. */}
-          {entries
-            .filter((entry) => !IN_APP_NAV.has(entry.key))
-            .map((entry) => (
-              <SocialNavLink
-                entry={entry}
-                key={entry.key}
-                pathname={pathname}
-              />
-            ))}
-          {/* Signed out, the page's one green button is the hero's "Start a project": no green "Post" beside it. */}
-          {me ? (
-            <button
-              aria-label="Write a post"
-              className="mt-3 flex h-11 w-11 items-center justify-center gap-2 rounded-full bg-primary text-sm font-semibold text-primary-foreground hover:bg-primary/90 xl:w-full"
-              data-testid="social-compose"
-              onClick={compose}
-              type="button"
-            >
-              <PenLine aria-hidden className="h-5 w-5 xl:hidden" />
-              <span className="hidden xl:inline">Post</span>
-            </button>
-          ) : null}
-        </nav>
-
-        <div className="glass min-w-0 border-x xl:min-h-full">
+        <div className="glass min-w-0 border-x md:col-start-2 md:row-start-1 xl:min-h-full">
           {/* On a phone Home is already in the app's own tab bar, so the strip carries the rest. */}
           {mobileEntries.length > 0 ? (
             <nav
@@ -270,14 +271,12 @@ export function SocialShell({
   );
 }
 
-/** The timeline's sections that wide screens reach from the app's top bar instead. */
-const IN_APP_NAV = new Set(["feed", "profile", "notifications", "messages"]);
-
 /**
- * Notifications and Messages for the app's top bar on wide screens, with the same counts and names as the timeline's
- * own nav. Rendered only for someone with an account (its reads need one).
+ * The app's one side menu on wide screens, on every page: Home, Explore, Boards, Notifications, Messages, Rooms, Bookmarks and
+ * your Profile, and the Post button. They are not repeated in the top bar. The bell's count includes what is new in
+ * the rooms (`rooms`), so there is one bell and one number. Rendered by the app shell, beside the page.
  */
-export function InboxLinks({
+export function SideMenu({
   rooms = { count: 0, failed: false },
 }: {
   /**
@@ -287,26 +286,71 @@ export function InboxLinks({
   rooms?: { count: number; failed: boolean };
 }) {
   const me = existingUserPubkey();
+  // Signed out there is nothing to count, so none of the count reads run: a visitor's page makes no extra requests.
+  return me ? (
+    <SignedInSideMenu me={me} rooms={rooms} />
+  ) : (
+    <SideMenuFrame entries={navEntries(null, 0, false, false)} me={null} />
+  );
+}
+
+function SignedInSideMenu({
+  me,
+  rooms,
+}: {
+  me: string;
+  rooms: { count: number; failed: boolean };
+}) {
   const badge = useNotificationBadge();
   const unread = badge.unread + rooms.count;
   const failed = badge.failed || rooms.failed;
   const newMessages = useHasNewMessages();
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const entries = navEntries(me, unread, failed, newMessages).filter(
-    (entry) => entry.key === "notifications" || entry.key === "messages",
-  );
   return (
-    <div className="flex items-center gap-0.5" data-testid="app-nav-inbox">
-      {me && !failed ? <BrowserNotifications me={me} unread={unread} /> : null}
+    <SideMenuFrame
+      entries={navEntries(me, unread, failed, newMessages)}
+      me={me}
+      notify={failed ? null : { unread }}
+    />
+  );
+}
+
+function SideMenuFrame({
+  entries,
+  me,
+  notify = null,
+}: {
+  entries: NavEntry[];
+  me: string | null;
+  notify?: { unread: number } | null;
+}) {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const compose = useCompose();
+  return (
+    <nav
+      aria-label="Side menu"
+      className="flex w-14 shrink-0 flex-col items-center gap-1 overflow-y-auto px-1 py-3 xl:w-56 xl:items-stretch xl:px-3"
+      data-testid="side-menu"
+    >
+      {me && notify ? (
+        <BrowserNotifications me={me} unread={notify.unread} />
+      ) : null}
       {entries.map((entry) => (
-        <SocialNavLink
-          compact
-          entry={entry}
-          key={entry.key}
-          pathname={pathname}
-        />
+        <SocialNavLink entry={entry} key={entry.key} pathname={pathname} />
       ))}
-    </div>
+      {/* Signed out, the page's one green button is the hero's "Start a project": no green "Post" beside it. */}
+      {me ? (
+        <button
+          aria-label="Write a post"
+          className="mt-3 flex h-11 w-11 items-center justify-center gap-2 rounded-full bg-primary text-sm font-semibold text-primary-foreground hover:bg-primary/90 xl:w-full"
+          data-testid="social-compose"
+          onClick={compose}
+          type="button"
+        >
+          <PenLine aria-hidden className="h-5 w-5 xl:hidden" />
+          <span className="hidden xl:inline">Post</span>
+        </button>
+      ) : null}
+    </nav>
   );
 }
 
@@ -325,11 +369,8 @@ function SocialNavLink({
     <Link
       {...entry.link}
       aria-current={active ? "page" : undefined}
-      aria-label={
-        compact || entry.dot
-          ? `${entry.label}${entry.badge && !entry.badgeFailed ? `, ${entry.badge} new` : ""}${entry.badgeFailed ? ", couldn't check for new ones" : ""}${entry.dot ? ", new messages" : ""}`
-          : undefined
-      }
+      // Always named in full: on a narrow screen the side menu shows only icons, so the name cannot come from the text.
+      aria-label={`${entry.label}${entry.badge && !entry.badgeFailed ? `, ${entry.badge} new` : ""}${entry.badgeFailed ? ", couldn't check for new ones" : ""}${entry.dot ? ", new messages" : ""}`}
       className={cn(
         "flex shrink-0 items-center gap-4 rounded-full text-base transition-colors hover:bg-black/5 dark:hover:bg-white/10",
         compact
@@ -339,7 +380,9 @@ function SocialNavLink({
           ? "font-bold text-black dark:text-white"
           : "text-black/70 dark:text-white/70",
       )}
-      data-testid={`social-nav-${entry.key}`}
+      data-testid={
+        entry.key === "feed" ? "app-nav-home" : `social-nav-${entry.key}`
+      }
       title={entry.label}
     >
       <span className="relative">

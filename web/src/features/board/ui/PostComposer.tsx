@@ -144,10 +144,6 @@ export function PostComposer({
           <ImagePlus aria-hidden className="mr-1 h-4 w-4" />
           {uploading ? "Uploading…" : "Add a picture"}
         </Button>
-        <span className="text-xs text-muted-foreground">
-          {" "}
-          Or paste a link to a picture in the text.
-        </span>
       </div>
       {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
       {problem ? (

@@ -17,7 +17,7 @@ const PAGES = [
   "launchpad/ui/ProjectRecordCard.tsx",
   "launchpad/ui/TaskParts.tsx",
   "launchpad/ui/ProjectOpenHelp.tsx",
-  "work/ui/YourWork.tsx",
+  "work/ui/WorkCard.tsx",
   "portfolio/ui/YourProjects.tsx",
   "feed/ui/ProjectProgressFeed.tsx",
 ];

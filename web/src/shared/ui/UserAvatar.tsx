@@ -34,7 +34,7 @@ const fallbackColorClasses = [
   "bg-orange-700 text-white",
 ] as const;
 
-function fallbackColorClass(displayName: string) {
+export function fallbackColorClass(displayName: string) {
   const hash = Array.from(displayName.trim().toLowerCase()).reduce(
     (value, character) => (value * 31 + (character.codePointAt(0) ?? 0)) >>> 0,
     0,

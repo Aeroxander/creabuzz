@@ -320,7 +320,7 @@ test("a kit that makes a different kind of DAO is refused before sending", async
   assert.equal(out.step, "create");
   assert.match(
     t.state.errorMessage,
-    /^Make the project: .* failed: This network makes a different kind of project/,
+    /^Create the project failed: This network makes a different kind of project/,
   );
   assert.equal(state.sends.length, 0);
 });
@@ -477,7 +477,7 @@ test("a send that fails keeps the original words for Technical details", async (
   assert.doesNotMatch(t.state.errorMessage, /bundler/);
 });
 
-test("the first step is named for what the form calls them: work areas", () => {
-  assert.match(CONTRIBUTOR_STEP_LABELS.create, /work areas/);
-  assert.doesNotMatch(CONTRIBUTOR_STEP_LABELS.create, /first project/);
+test("the two steps of the run are named for what they do, in a few words", () => {
+  assert.equal(CONTRIBUTOR_STEP_LABELS.create, "Create the project");
+  assert.equal(CONTRIBUTOR_STEP_LABELS.record, "Publish the page");
 });

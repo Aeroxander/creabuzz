@@ -1,8 +1,12 @@
-import { createFileRoute, lazyRouteComponent } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  lazyRouteComponent,
+  redirect,
+} from "@tanstack/react-router";
 
-type HomeTab = "everyone" | "following" | "boards" | "updates";
+type HomeTab = "everyone" | "following" | "updates";
 
-const TABS: readonly HomeTab[] = ["everyone", "following", "boards", "updates"];
+const TABS: readonly HomeTab[] = ["everyone", "following", "updates"];
 
 /** Older names for a tab, so links and bookmarks made before a rename still open it. */
 const TAB_ALIASES: Readonly<Record<string, HomeTab>> = {
@@ -19,6 +23,11 @@ interface HomeSearch {
 }
 
 export const Route = createFileRoute("/")({
+  // Boards was Home's third tab: an older link or bookmark to it opens the Boards page.
+  beforeLoad: ({ location }) => {
+    if (new URLSearchParams(location.searchStr).get("tab") === "boards")
+      throw redirect({ to: "/boards", replace: true });
+  },
   validateSearch: (search: Record<string, unknown>): HomeSearch => {
     const asked =
       typeof search.tab === "string"

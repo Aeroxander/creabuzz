@@ -31,7 +31,7 @@ const places = (page: Page) =>
     .locator('a[data-testid^="app-nav-"]:not([data-testid="app-nav-start"])')
     .evaluateAll((links) => links.map((a) => a.textContent?.trim()));
 
-test("the navigation is four places, with no second way to the same thing", async ({
+test("wide screens: three places in the top bar, the rest in one side menu, no second way to the same thing", async ({
   page,
 }) => {
   const relay = createMockRelay();
@@ -39,15 +39,29 @@ test("the navigation is four places, with no second way to the same thing", asyn
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   await expect(page.getByTestId("user-chip")).toBeVisible();
-  expect(await places(page)).toEqual(["Home", "Projects", "Work", "You"]);
+  // Home is in the side menu on a wide screen, not in the top bar.
+  expect(await places(page)).toEqual(["Projects", "Work", "You"]);
   const nav = page.getByTestId("app-nav");
   await expect(nav.getByText("Communities")).toHaveCount(0);
   await expect(nav.getByText("Discover")).toHaveCount(0);
-  // Explore is no longer a place of its own beside Home.
-  await expect(page.getByTestId("social-nav-explore")).toHaveCount(0);
-  // One bell and one inbox.
-  await expect(nav.getByTestId("social-nav-notifications")).toHaveCount(1);
-  await expect(nav.getByTestId("social-nav-messages")).toHaveCount(1);
+  // The side menu holds the rest, once each, and the top bar holds none of them.
+  const side = page.getByTestId("side-menu");
+  for (const id of [
+    "app-nav-home",
+    "social-nav-explore",
+    "social-nav-boards",
+    "social-nav-notifications",
+    "social-nav-messages",
+    "social-nav-rooms",
+    "social-nav-bookmarks",
+    "social-nav-profile",
+  ]) {
+    await expect(side.getByTestId(id)).toHaveCount(1);
+    await expect(nav.getByTestId(id)).toHaveCount(0);
+  }
+  // It stays on the other pages too.
+  await page.goto("/work");
+  await expect(side.getByTestId("social-nav-notifications")).toBeVisible();
 
   await nav.getByTestId("app-nav-work").click();
   await expect(page).toHaveURL(/\/work$/);
@@ -84,8 +98,13 @@ test("signed out, the places are the same, except that the pilot build keeps You
   await page.goto("/");
   await expect(page.getByTestId("app-nav-home")).toBeVisible();
   expect(await places(page)).toEqual(
-    PILOT ? ["Home", "Projects", "Work"] : ["Home", "Projects", "Work", "You"],
+    PILOT ? ["Projects", "Work"] : ["Projects", "Work", "You"],
   );
+  // Signed out, the side menu has Home, Explore and Boards only: anyone can look at the boards.
+  const side = page.getByTestId("side-menu");
+  await expect(side.getByTestId("social-nav-explore")).toBeVisible();
+  await expect(side.getByTestId("social-nav-boards")).toBeVisible();
+  await expect(side.getByTestId("social-nav-notifications")).toHaveCount(0);
 });
 
 test("on a phone the four places and Start fit the bar", async ({ page }) => {
@@ -105,6 +124,29 @@ test("on a phone the four places and Start fit the bar", async ({ page }) => {
   }
 });
 
+test("on a phone the social strip has Boards between Explore and Notifications, and it opens the Boards page", async ({
+  page,
+}) => {
+  const relay = createMockRelay();
+  await install(page, relay, ME_KEY);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const strip = page.getByTestId("social-nav-mobile");
+  await expect(strip.getByTestId("social-nav-boards")).toBeVisible();
+  const order = await strip
+    .locator("a")
+    .evaluateAll((links) => links.map((a) => a.getAttribute("aria-label")));
+  const at = (name: string) => order.findIndex((n) => n?.startsWith(name));
+  expect(at("Explore")).toBeGreaterThan(-1);
+  expect(at("Boards")).toBe(at("Explore") + 1);
+  expect(at("Notifications")).toBe(at("Boards") + 1);
+  await strip.getByTestId("social-nav-boards").click();
+  await expect(page).toHaveURL(/\/boards$/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Boards" }),
+  ).toBeVisible();
+});
+
 test("older addresses still open", async ({ page }) => {
   const relay = createMockRelay();
   relay.seed(projectRecord(FOUNDER, "nebula", "Nebula", now() - DAY));
@@ -120,10 +162,18 @@ test("older addresses still open", async ({ page }) => {
   await expect(
     page.getByRole("heading", { level: 1, name: "Your projects" }),
   ).toBeVisible();
+  // Boards was Home's third tab: the old address opens the Boards page, and Boards is the place marked in the menu.
   await page.goto("/?tab=boards");
-  await expect(page.getByRole("tab", { name: "Boards" })).toHaveAttribute(
-    "aria-selected",
-    "true",
+  await expect(page).toHaveURL(/\/boards$/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Boards" }),
+  ).toBeVisible();
+  await expect(
+    page.getByTestId("side-menu").getByTestId("social-nav-boards"),
+  ).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("app-nav-home")).not.toHaveAttribute(
+    "aria-current",
+    "page",
   );
   await page.goto(`/launchpad/nebula?author=${FOUNDER}`);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Nebula");
@@ -152,7 +202,7 @@ test("one bell counts what is new in rooms too, and reading it is remembered for
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   const bell = page
-    .getByTestId("app-nav-inbox")
+    .getByTestId("side-menu")
     .getByTestId("social-nav-notifications");
   await expect(bell.getByTestId("social-unread")).toHaveText("1", {
     timeout: 20_000,

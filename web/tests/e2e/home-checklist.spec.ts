@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { getPublicKey } from "nostr-tools/pure";
 
 import { createMockRelay } from "./mock-relay";
@@ -49,13 +49,6 @@ async function openHome(
   await page.goto("/");
 }
 
-/** Opens "More ways to start" unless it is already open (the page remembers it for the visit). */
-async function openMoreWays(page: Page) {
-  const more = page.getByTestId("start-more");
-  if ((await more.getAttribute("open")) === null)
-    await more.locator("summary").click();
-}
-
 test("a signed-in person never sees a Get started block on Home, however new the account", async ({
   page,
 }) => {
@@ -77,17 +70,27 @@ test.describe("the one door for starting something", () => {
     await openHome(page);
     await page.getByTestId("app-nav-start").click();
     await expect(page).toHaveURL(/\/start$/);
-    // The short form leads; the steps toward a raise are among the other ways to start.
-    await openMoreWays(page);
+    // The short form leads; the steps toward a raise are rows under "Other ways to start", always in view.
     const steps = page.getByTestId("start-steps").getByRole("listitem");
     await expect(steps).toHaveCount(4);
-    const titles = await steps.locator("h2").allTextContents();
+    const titles = await steps.locator("h3").allTextContents();
     expect(titles).toEqual([
       "Set up a place to work",
       "Share your idea",
       "Raise money",
       "Run it together",
     ]);
+    // Each step is a whole row that is a link (title, one short line, no paragraph), and so is the contributor row.
+    await expect(page.getByTestId("start-go-workspace")).toHaveAttribute(
+      "href",
+      /\/c$/,
+    );
+    await expect(page.getByTestId("start-go-contributor")).toHaveAttribute(
+      "href",
+      /\/start\/contributor$/,
+    );
+    for (const row of await steps.all())
+      expect(((await row.textContent()) ?? "").length).toBeLessThan(80);
     // Nothing has been done yet, so the first step is the next one and nothing is ticked.
     await expect(page.getByTestId("start-next")).toHaveCount(1);
     await expect(page.getByTestId("start-step-workspace")).toContainText(
@@ -101,7 +104,6 @@ test.describe("the one door for starting something", () => {
   }) => {
     await openHome(page);
     await page.goto("/start");
-    await openMoreWays(page);
     await page.getByTestId("start-go-idea").click();
     await expect(page.getByLabel("What is it called?")).toBeVisible({
       timeout: 20_000,
@@ -113,7 +115,6 @@ test.describe("the one door for starting something", () => {
     await expect(page.getByLabel("What is it called?")).toHaveCount(0);
 
     await page.goto("/start");
-    await openMoreWays(page);
     await page.getByTestId("start-go-raise").click();
     await expect(
       page.locator('div[data-testid="wizard-step-token"]'),
@@ -128,7 +129,6 @@ test.describe("the one door for starting something", () => {
       "creaton.first-steps": JSON.stringify(["project"]),
     });
     await page.goto("/start");
-    await openMoreWays(page);
     await expect(page.getByTestId("start-step-workspace")).toContainText(
       "Done",
     );

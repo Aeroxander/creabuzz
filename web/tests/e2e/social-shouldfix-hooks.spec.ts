@@ -159,7 +159,7 @@ test("the one bell is marked when the rooms' notification check failed, instead 
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/social/explore");
   const bell = page
-    .getByTestId("app-nav-inbox")
+    .getByTestId("side-menu")
     .getByTestId("social-nav-notifications");
   await expect(bell.getByTestId("social-unread-failed")).toBeVisible({
     timeout: 20_000,

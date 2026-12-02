@@ -196,10 +196,13 @@ test("every surface that works out accepted work reads who the agents are", () =
   ])
     assert.match(feature(path), /readRunAgents\(/, path);
   assert.match(feature("launchpad/use-tasks.ts"), /agents: new Set\(agents\)/);
+  // The Work board takes its tasks from the hook that looked the agents up, and words each one with the shared label.
   assert.match(
-    feature("work/ui/YourWork.tsx"),
-    /agents: new Set\(read\.data\.agents\)/,
+    feature("launchpad/use-my-projects.ts"),
+    /team: teamOf\(record\),\s+now,\s+agents,/,
   );
+  assert.match(feature("work/ui/WorkPage.tsx"), /useMyNeeds\(/);
+  assert.match(feature("work/lib/work-board.ts"), /taskStateLabel\(/);
   assert.match(feature("feed/use-record-feed.ts"), /agents: new Set\(/);
   assert.match(feature("launchpad/lib/public-record.ts"), /runAgentsSigning\(/);
 });

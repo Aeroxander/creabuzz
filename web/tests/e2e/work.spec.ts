@@ -15,9 +15,10 @@ import {
 import { ME_KEY, seedWorld } from "./helpers/your-projects-world";
 
 /**
- * The Work page: every open request for help across the listed projects in one list, filtered by size, with "I can
- * do this" as the one tap; and, signed in, everything that is waiting on you first. Requests a team marked as found,
- * and projects that are not listed, are not on it. A failed read is said, never shown as "no work".
+ * The Work page: every open request for help across the listed projects, filtered by size, with "I can do this" as the
+ * one tap; and, signed in, a board of the person's tasks by lane with what needs them in a strip above it. Requests a
+ * team marked as found, and projects that are not listed, are not on it. A failed read is said, never shown as "no
+ * work". The board's own lanes, tabs and actions are in work-board.spec.ts.
  */
 
 const A = pubkeyOf("91".repeat(32));
@@ -101,30 +102,49 @@ test("open work across every listed project is one list, by size, with one tap t
   await expect(items.nth(1)).toContainText("Atlas");
   await expect(open).not.toContainText("Write the docs.");
   await expect(open).not.toContainText("A secret task.");
-  await expect(open.getByTestId("work-open-count")).toHaveText(
-    "2 open requests",
-  );
-  // Signed out there is nothing "waiting on you".
+  // A visitor has no tasks, so no board, no strip and no explaining paragraph: one line that says where tasks show.
   await expect(page.getByTestId("work-waiting")).toHaveCount(0);
+  await expect(page.getByTestId("work-board")).toHaveCount(0);
+  await expect(page.getByTestId("work-signin")).toContainText(
+    "Sign in to see tasks you take on.",
+  );
+  await expect(page.getByTestId("work-scope-mine")).toHaveCount(0);
   await expectAccessible(page, "Work");
 
-  await open.getByTestId("work-size-small").click();
+  const size = (id: string) => page.getByTestId(`work-size-${id}`);
+  await size("small").click();
+  await expect(size("small")).toHaveAttribute("aria-pressed", "true");
   await expect(items).toHaveCount(1);
   await expect(items).toContainText("Atlas");
-  await open.getByTestId("work-size-medium").click();
+  await size("medium").click();
   await expect(open.getByTestId("work-open-empty")).toContainText(
-    "Nothing of that size right now.",
+    "Nothing matches",
   );
-  await open.getByTestId("work-size-all").click();
+  // The way back is on the page while a filter hides anything.
+  await page.getByTestId("work-clear-filters").click();
   await expect(items).toHaveCount(2);
+  await expect(size("all")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("work-clear-filters")).toHaveCount(0);
+
+  // The project filter narrows to one project.
+  await page
+    .getByTestId("work-project-filter")
+    .selectOption({ label: "Birch" });
+  await expect(items).toHaveCount(1);
+  await expect(items).toContainText("Birch");
+  await page
+    .getByTestId("work-project-filter")
+    .selectOption({ label: "All projects" });
 
   // The one tap leads to the request on its project's page, where the offer is made.
-  await items.nth(1).getByTestId("work-open-do").click();
+  const tap = items.nth(1).getByTestId("work-open-do");
+  await expect(tap).toHaveAttribute("href", new RegExp(`#update-${atlas.id}$`));
+  await tap.click();
   await expect(page).toHaveURL(new RegExp(`#update-${atlas.id}$`));
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Atlas");
 });
 
-test("signed in, everything waiting on you comes first, each with its one action", async ({
+test("signed in, what needs you is a short strip with one button each, and the board holds the tasks", async ({
   page,
 }) => {
   test.setTimeout(60_000);
@@ -133,14 +153,21 @@ test("signed in, everything waiting on you comes first, each with its one action
   await install(page, relay, ME_KEY);
   await page.goto("/work");
   const waiting = page.getByTestId("work-waiting");
+  const rows = waiting.getByTestId("work-waiting-item");
+  const kinds = () =>
+    rows.evaluateAll((list) => list.map((r) => r.getAttribute("data-kind")));
+  // Six things need me, the ones others wait on first; the strip shows three until the rest are asked for.
+  await expect(waiting.getByTestId("work-waiting-count")).toHaveText("6", {
+    timeout: 30_000,
+  });
+  await expect.poll(kinds).toEqual(["check", "offers", "task-yes"]);
+  const toggle = waiting.getByTestId("work-waiting-toggle");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(toggle).toBeFocused();
   await expect
-    .poll(
-      () =>
-        waiting
-          .getByTestId("work-waiting-item")
-          .evaluateAll((rows) => rows.map((r) => r.getAttribute("data-kind"))),
-      { timeout: 30_000 },
-    )
+    .poll(kinds)
     .toEqual([
       "check",
       "offers",
@@ -149,44 +176,44 @@ test("signed in, everything waiting on you comes first, each with its one action
       "task-due",
       "update-due",
     ]);
-  const first = waiting.getByTestId("work-waiting-item").first();
-  await expect(first).toContainText("Work is waiting for your check in Nebula");
-  await expect(first.getByRole("link")).toHaveText("Check the work");
-  // Your work: the task I said yes to, with its dated steps. The one that only names me is not my work yet.
-  const yours = page.getByTestId("work-yours");
-  const items = yours.getByTestId("work-yours-item");
-  await expect(items).toHaveCount(1, { timeout: 30_000 });
-  await expect(items).toContainText("Write the readme.");
-  await expect(items).toContainText("Orbit");
-  await expect(items.getByTestId("work-yours-state")).toHaveText("In progress");
-  await expect(yours).not.toContainText("Draw the logo.");
-  const steps = items.getByTestId("work-yours-steps").locator("li");
-  await expect
-    .poll(() =>
-      steps.evaluateAll((list) =>
-        list.map(
-          (li) =>
-            `${li.getAttribute("data-step")}:${li.getAttribute("data-done")}`,
-        ),
-      ),
-    )
-    .toEqual([
-      "offered:true",
-      "accepted:true",
-      "handed-in:false",
-      "checked:false",
-    ]);
-  const dayOf = (ago: number) =>
-    new Date((now() - ago * DAY) * 1000).toLocaleDateString(undefined, {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-    });
-  await expect(steps.nth(0)).toContainText(dayOf(5));
-  await expect(steps.nth(1)).toContainText(dayOf(4));
-  await expect(steps.nth(2)).toContainText("Not yet");
+  const first = rows.first();
+  await expect(first).toContainText("Check: Record sign-up.");
+  await expect(first).toContainText("Nebula");
+  await expect(first.getByRole("link")).toHaveAccessibleName(
+    "Needs you: Check, Nebula - Record sign-up.",
+  );
+  // No paragraph of explanation anywhere on the page.
+  await expect(page.getByTestId("work-page")).not.toContainText(
+    "Things only you can move forward",
+  );
+  await expect(page.getByTestId("work-page")).not.toContainText(
+    "Waiting on you",
+  );
+
+  // The tasks I was given, by lane: the one waiting for my yes, and the one I took on.
+  const accept = page.getByTestId("work-lane-accept");
+  await expect(accept.getByTestId("work-yours-item")).toHaveCount(1, {
+    timeout: 30_000,
+  });
+  await expect(accept).toContainText("Draw the logo.");
+  await expect(
+    accept.getByRole("button", { name: /Yes, I'll do it/ }),
+  ).toBeVisible();
+  const doing = page.getByTestId("work-lane-doing");
+  await expect(doing.getByTestId("work-yours-item")).toHaveCount(1);
+  await expect(doing.getByTestId("work-yours-item")).toHaveAttribute(
+    "data-state",
+    "in-progress",
+  );
+  await expect(doing).toContainText("Write the readme.");
+  await expect(doing).toContainText("Orbit");
+  // A task that waits for my yes is on its lane, and the card a strip row is about carries the mark.
+  await expect(accept.getByTestId("work-card")).toHaveAttribute(
+    "data-needs-you",
+    "true",
+  );
   await expectAccessible(page, "the Work page, signed in");
-  // Their own project's request is in the open list too.
+  // Their own project's request is in the open lane too.
   await expect(page.getByTestId("work-open")).toContainText(
     "Someone to test on an older phone.",
   );
@@ -243,10 +270,9 @@ test("with no open request the page says so and offers one thing to do alone: st
   await install(page, relay, null);
   await page.goto("/work");
   const empty = page.getByTestId("work-open-empty");
-  await expect(empty).toContainText("No open requests.");
-  await expect(empty).toContainText(
-    "Projects post what they need here. Start one and ask for help.",
-  );
+  await expect(empty).toContainText("No open requests");
+  // A title and one thing to do: no paragraph about what projects post here.
+  await expect(empty).not.toContainText("Projects post what they need");
   const start = empty.getByRole("link", { name: "Start a project" });
   await expect(start).toHaveAttribute("href", "/start");
   // Not the page's green button: the size filter already is, and an empty state is quiet.

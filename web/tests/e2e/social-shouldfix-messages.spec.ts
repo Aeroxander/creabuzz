@@ -424,8 +424,8 @@ test("a board read on its own page is read everywhere: Home's board list and the
   await signIn(page);
   const marks = await offerReadState(page, counts);
 
-  // Home's board list shows what is unread on a board the reader joined.
-  await page.goto("/?tab=boards");
+  // The Boards page shows what is unread on a board the reader joined.
+  await page.goto("/boards");
   const listed = page.getByTestId(`board-directory-${BOARD}-unread`);
   await expect(listed).toHaveText("2", { timeout: 20_000 });
   // A screen reader hears the count with the board's name.
@@ -443,7 +443,7 @@ test("a board read on its own page is read everywhere: Home's board list and the
       { type: "mark_channel_read", channel_id: BOARD, message_id: ANCHOR },
     ]);
 
-  await page.goto("/?tab=boards");
+  await page.goto("/boards");
   await expect(page.getByTestId(`board-directory-${BOARD}`)).toBeVisible({
     timeout: 20_000,
   });

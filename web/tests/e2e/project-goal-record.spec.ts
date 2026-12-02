@@ -199,10 +199,18 @@ test("one person starts a project alone with three answers and lands on its page
   await install(page, relay, FOUNDER_KEY);
   await page.goto("/start");
 
-  // The short form is the first thing; every other way to start is behind one disclosure, still reachable.
+  // The short form is the first thing; every other way to start is a row below it, one press away.
   const form = page.getByTestId("quick-start");
   await expect(form).toBeVisible();
-  await expect(page.getByTestId("start-go-contributor")).toBeHidden();
+  await expect(page.getByTestId("start-go-contributor")).toBeVisible();
+  expect(
+    await form.evaluate(
+      (el, row) =>
+        el.compareDocumentPosition(row as Node) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      await page.getByTestId("start-go-contributor").elementHandle(),
+    ),
+  ).toBeTruthy();
   // Only three things are asked: the name, the goal and how we will know. The one-liner has a default.
   await expect(form.locator("input, textarea, select")).toHaveCount(3);
 
@@ -278,7 +286,6 @@ test("one person starts a project alone with three answers and lands on its page
 
   // The other ways to start are one press away.
   await page.goto("/start");
-  await page.getByText("More ways to start").click();
   await expect(page.getByTestId("start-go-contributor")).toBeVisible();
   await expect(page.getByTestId("start-steps")).toBeVisible();
 });
@@ -1385,11 +1392,11 @@ test("setting up Shares for one project never brings back what was typed for ano
   );
   await page.goto("/start/contributor");
   await expect(page.getByTestId("contributor-carry-on")).toContainText(
-    "You are setting up Shares for Nebula.",
+    "Adding Shares to Nebula",
   );
   // The form under that line is Nebula's, not Foo's.
   await expect(page.getByLabel("Project name")).toHaveValue("Nebula");
-  await expect(page.getByLabel("What it is")).toHaveValue(
+  await expect(page.getByLabel("What is it, and who is it for?")).toHaveValue(
     "A map of the night sky for everyone.",
   );
   // Nothing typed yet is not "what you typed before".
@@ -1624,7 +1631,7 @@ test("at 390px Start, the project page and its dialogs fit with no sideways scro
 
   await page.goto("/start");
   await expect(page.getByTestId("quick-start")).toBeVisible();
-  await page.getByText("More ways to start").click();
+  await expect(page.getByTestId("start-go-contributor")).toBeVisible();
   expect(await noSidewaysScroll(page)).toBe(true);
   await expectAccessible(page, "start, phone");
 

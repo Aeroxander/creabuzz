@@ -61,9 +61,8 @@ export const CONTRIBUTOR_STEPS: readonly ContributorStep[] = [
 ];
 
 export const CONTRIBUTOR_STEP_LABELS: Record<ContributorStep, string> = {
-  create:
-    "Make the project: its shared money and rules, first work budget and work areas",
-  record: "Publish the project",
+  create: "Create the project",
+  record: "Publish the page",
 };
 
 const flow = createStepFlow<ContributorStep, never>(

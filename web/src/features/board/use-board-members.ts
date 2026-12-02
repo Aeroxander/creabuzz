@@ -143,9 +143,11 @@ export function useRosterSync(boardId: string): () => void {
  */
 export function useChannelRemovers(channelId: string): {
   members: BoardMember[];
+  /** The member list was read: `members` is who is on the board, not just "not read yet" (a board's count waits on it). */
+  membersKnown: boolean;
   removers: ReadonlySet<string>;
 } {
-  const { members } = useBoardMembers(channelId, true);
+  const { members, isLoading, error } = useBoardMembers(channelId, true);
   const community = useCommunityPeople();
   const removers = useMemo(() => {
     const set = new Set(boardRemovers(members));
@@ -155,5 +157,5 @@ export function useChannelRemovers(channelId: string): {
     }
     return set;
   }, [members, community.people]);
-  return { members, removers };
+  return { members, membersKnown: !isLoading && !error, removers };
 }

@@ -7,6 +7,7 @@ import { generateSecretKey } from "nostr-tools/pure";
 import { installKeyWallet, walletFromKey } from "../helpers/key-wallet";
 import { checksumAddress } from "../../src/features/identity/lib/wallet-proof";
 import { waitForAnimations } from "../helpers/animations";
+import { pressNext } from "../e2e/helpers/contributor-start";
 
 /**
  * Every screen of the web app, with the screen audit's world behind it (`scripts/web-screen-audit.sh` builds the world
@@ -550,7 +551,7 @@ const STOPS: Stop[] = [
   // ── Home and the social side ───────────────────────────────────────────────────────────────────────
   { name: "c01-home-member", who: "nia", path: "/", dark: true },
   { name: "c02-home-following", who: "nia", path: "/?tab=following" },
-  { name: "c03-home-boards", who: "nia", path: "/?tab=boards" },
+  { name: "c03-home-boards", who: "nia", path: "/boards" },
   { name: "c04-home-projects", who: "nia", path: "/?tab=projects" },
   {
     name: "c05-home-composer",
@@ -653,7 +654,7 @@ const STOPS: Stop[] = [
   {
     name: "d10-start-board",
     who: "nia",
-    path: "/?tab=boards",
+    path: "/boards",
     open: click("board-directory-start"),
   },
   // ── Communities ────────────────────────────────────────────────────────────────────────────────────
@@ -734,6 +735,7 @@ const STOPS: Stop[] = [
   },
   { name: "f03-contributor-form", who: "cora", path: "/start/contributor" },
   {
+    // The second step, filled: the form is five steps, one on screen at a time.
     name: "f04-contributor-form-filled",
     who: "cora",
     path: "/start/contributor",
@@ -742,6 +744,7 @@ const STOPS: Stop[] = [
       await page
         .getByTestId("contributor-pitch")
         .fill("Shared tools and a rota for the Elm Street garden.");
+      await pressNext(page, "about");
       await page.getByTestId("contributor-project-name").fill("rota");
       await page
         .getByTestId("contributor-project-check")
@@ -749,13 +752,13 @@ const STOPS: Stop[] = [
     },
   },
   {
+    // Next with an answer missing stays on the step and says which.
     name: "f05-contributor-form-problem",
     who: "cora",
     path: "/start/contributor",
     open: async (page) => {
       await page.getByTestId("contributor-name").fill("Garden Commons");
-      await page.getByTestId("contributor-founder-shares").fill("999999999");
-      await page.getByTestId("contributor-submit").click();
+      await page.getByTestId("contributor-next").click();
     },
   },
   // ── A contributor project, as each person meets it ─────────────────────────────────────────────────
@@ -1152,7 +1155,6 @@ test("the contributor-only build shows no sale", async ({ browser }) => {
   const page = await openAs(browser, "frida", "desktop", false);
   try {
     await page.goto("/start");
-    await page.getByText("More ways to start").click();
     await expect(page.getByTestId("start-go-contributor")).toBeVisible();
     await expect(page.getByTestId("start-step-raise")).toHaveCount(0);
     await expect(page.getByTestId("start-step-run")).toHaveCount(0);

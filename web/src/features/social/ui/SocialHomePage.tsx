@@ -1,13 +1,5 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   FEED_PERIOD_LABELS,
@@ -48,6 +40,7 @@ import { PostComposer } from "./PostComposer";
 import { PostList } from "./PostList";
 import { EmptyState, TimelineSkeleton } from "./Status";
 import { PageBar, SocialShell } from "./SocialShell";
+import { SortPills } from "./SortPills";
 import { TabStrip, tabPanelProps } from "./TabStrip";
 import { type TimelineSort, useMixedTimeline } from "../use-mixed-timeline";
 import { useFollowing } from "../use-social-data";
@@ -56,16 +49,9 @@ import { needAccountTo } from "@/features/identity/lib/account-copy";
 const TABS: readonly { id: Tab; label: string; testId?: string }[] = [
   { id: "everyone", label: "Everyone" },
   { id: "following", label: "Following" },
-  { id: "boards", label: "Boards" },
   // The projects' progress reports: "Projects" is Discover's list of the projects themselves. The test id is the old one.
   { id: "updates", label: "Updates", testId: "social-tab-projects" },
 ];
-
-const BoardDirectory = lazy(() =>
-  import("@/features/board/ui/BoardDirectory").then((m) => ({
-    default: m.BoardDirectory,
-  })),
-);
 
 /** This browser's own storage, or null where it refuses to be read (the tab pick is then kept in the address). */
 function browserStore(): Storage | null {
@@ -79,8 +65,8 @@ function browserStore(): Storage | null {
 /**
  * Home. It opens on Updates, the feed of project records, unless the address or the person's own earlier pick says
  * another tab (`lib/home-tab.ts`). Everyone is the General board: every post on this server, short posts and board posts together, ranked by
- * recency lifted by votes. Following is the people you follow, from General and every board, newest first. Boards
- * lists the boards to browse and join, and Updates is the feed of project records: updates, promises kept and missed,
+ * recency lifted by votes. Following is the people you follow, from General and every board, newest first. The boards
+ * to browse and join are their own page (Boards, in the side menu), and Updates is the feed of project records: updates, promises kept and missed,
  * goals, help wanted and work accepted, from the projects the reader follows or helps (every listed project otherwise). One composer on top posts to
  * General or a board. Above it, for someone signed in, what is waiting on them and their projects; for a visitor,
  * what this place is for.
@@ -207,7 +193,7 @@ export function SocialHomePage() {
           {tab === "updates" ? <MovingNow /> : null}
         </div>
         {/* Signed out, the welcome above already offers the account: no second offer right under it. */}
-        {tab === "boards" || !me ? null : <PostComposer postTo />}
+        {me ? <PostComposer postTo /> : null}
         {tab === "everyone" ? (
           <SortBar
             onPeriod={setPeriod}
@@ -225,11 +211,7 @@ export function SocialHomePage() {
             shown={shownNote}
           />
         ) : null}
-        {tab === "boards" ? (
-          <Suspense fallback={<TimelineSkeleton />}>
-            <BoardDirectory />
-          </Suspense>
-        ) : tab === "updates" ? (
+        {tab === "updates" ? (
           <div className="p-3">
             <RecordFeed />
           </div>
@@ -308,11 +290,11 @@ export function SocialHomePage() {
   );
 }
 
-const SORT_LABELS: Record<TimelineSort, string> = {
-  hot: "Hot",
-  new: "New",
-  top: "Top",
-};
+const SORT_OPTIONS: readonly { key: TimelineSort; label: string }[] = [
+  { key: "hot", label: "Hot" },
+  { key: "new", label: "New" },
+  { key: "top", label: "Top" },
+];
 
 /** Everyone's order: Hot (newer and better voted first), New, or Top for a period. */
 function SortBar({
@@ -331,25 +313,13 @@ function SortBar({
       className="flex items-center gap-2 border-b border-black/10 px-4 py-2 dark:border-white/10"
       data-testid="home-sort"
     >
-      <fieldset className="m-0 flex min-w-0 rounded-full border border-black/10 p-0.5 dark:border-white/15">
-        <legend className="sr-only">Order posts by</legend>
-        {(Object.keys(SORT_LABELS) as TimelineSort[]).map((key) => (
-          <button
-            aria-pressed={sort === key}
-            className={`rounded-full px-3 py-0.5 text-xs font-semibold ${
-              sort === key
-                ? "bg-black/10 text-black dark:bg-white/15 dark:text-white"
-                : "text-black/60 hover:bg-black/5 dark:text-white/60 dark:hover:bg-white/10"
-            }`}
-            data-testid={`home-sort-${key}`}
-            key={key}
-            onClick={() => onSort(key)}
-            type="button"
-          >
-            {SORT_LABELS[key]}
-          </button>
-        ))}
-      </fieldset>
+      <SortPills
+        legend="Order posts by"
+        onChange={onSort}
+        options={SORT_OPTIONS}
+        testIdPrefix="home-sort"
+        value={sort}
+      />
       {sort === "top" ? (
         <label className="text-xs">
           <span className="sr-only">Top posts from</span>

@@ -6,17 +6,15 @@
  * in the address wins, so a link and Back still open what they say. A person who picked a tab keeps it: the pick is
  * kept in this browser, for that person on that server, and the bare address then opens on it.
  *
+ * The boards to browse are not a tab: they are their own page (/boards), and a pick of "boards" kept by an earlier
+ * version reads as no pick.
+ *
  * Pure and alias-free: `home-tab.test.mjs` drives it under `node --test`.
  */
 
-export type HomeTab = "everyone" | "following" | "boards" | "updates";
+export type HomeTab = "everyone" | "following" | "updates";
 
-const HOME_TABS: readonly HomeTab[] = [
-  "everyone",
-  "following",
-  "boards",
-  "updates",
-];
+const HOME_TABS: readonly HomeTab[] = ["everyone", "following", "updates"];
 
 /** The tab Home opens on when nothing says otherwise: the feed of project records. */
 const HOME_LANDING: HomeTab = "updates";

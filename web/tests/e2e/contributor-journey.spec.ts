@@ -2,6 +2,16 @@ import { expect, test, type Page } from "@playwright/test";
 import { finalizeEvent, getPublicKey } from "nostr-tools/pure";
 
 import { installAnvilWallet } from "../helpers/anvil-wallet";
+import {
+  expectStep,
+  fillAbout,
+  fillReviewers,
+  fillShares,
+  fillWork,
+  goToStep,
+  openDisclosure,
+  pressNext,
+} from "./helpers/contributor-start";
 import { PREVIEW_ORIGIN } from "./mock-relay";
 
 /**
@@ -51,6 +61,8 @@ const FOUNDER = getPublicKey(
 );
 const NEWCOMER_NSEC = "44".repeat(32);
 const CHECK = "docs merged and reviewed";
+const TIES =
+  "Both reviewers are test accounts; the third is a stand-in nobody acts as.";
 /** `ContributorProjectLaunched(address,address,address,bytes32,uint256)`. */
 const LAUNCHED =
   "0x7f4eb55556e4a4d7639e36b6ec8b0e6d4ab4fcfff92dd9c201bed8e870716583";
@@ -225,50 +237,55 @@ test("a contributor project is started from the page, work is claimed the same d
   // ── 1. the founder starts it: one transaction makes the DAO, its budget and first project; then it is published ──
   const founder = await context.newPage();
   await open(founder, FOUNDER_WALLET, "/start");
-  // The short form leads; a project with reviewers and Shares is one of the other ways to start.
-  await founder.getByText("More ways to start").click();
+  // The short form leads; a project with reviewers and Shares is one of the other ways to start, a row below it.
   await founder.getByTestId("start-go-contributor").click();
-  // The pilot build never brings sales up, not even to say there is none.
-  await expect(founder.getByTestId("contributor-no-raise")).toContainText(
-    PILOT ? "How Shares work" : "Starts without a token sale",
-  );
-  // Every network this journey runs on is a test network: Shares awarded on it stay there.
-  await expect(founder.getByTestId("contributor-test-records")).toContainText(
-    "Shares awarded here are test records: they will not move to a real network automatically.",
-    { timeout: 20_000 },
-  );
-  await founder.getByTestId("contributor-name").fill("Docs Commons");
-  await founder
-    .getByTestId("contributor-pitch")
-    .fill("Open docs for everyone, written by the people who use them.");
-  await founder.getByTestId("contributor-founder-shares").fill("200");
-  // Three times the founder's 200: the founder starts with at most a third of the first budget (D79).
-  await founder.getByTestId("contributor-budget-shares").fill("600");
-  await founder.getByTestId("contributor-project-cap").fill("40");
-  await founder
-    .getByTestId("contributor-reviewers")
-    .fill(`${REVIEWER1}\n${REVIEWER2}\n${REVIEWER3}`);
-  await founder
-    .getByTestId("contributor-reviewer-ties")
-    .fill(
-      "Both reviewers are test accounts; the third is a stand-in nobody acts as.",
-    );
-  await founder.getByTestId("contributor-project-name").fill("docs");
-  await founder.getByTestId("contributor-project-check").fill(CHECK);
+  await expectStep(founder, "about");
+  await fillAbout(founder, {
+    name: "Docs Commons",
+    pitch: "Open docs for everyone, written by the people who use them.",
+  });
   if (PILOT) {
     // Remixes (N11) are not in the pilot build: the form has no "Built on" or invitation.
+    await expect(
+      founder.getByTestId("contributor-remix-disclosure"),
+    ).toHaveCount(0);
     await expect(founder.getByTestId("contributor-remix-invited")).toHaveCount(
       0,
     );
     await expect(founder.getByTestId("contributor-built-on")).toHaveCount(0);
   } else {
     // Others may build on Docs Commons (N11): the second journey's project does.
+    await openDisclosure(founder, "contributor-remix-disclosure");
     await founder.getByTestId("contributor-remix-invited").check();
     await founder
       .getByTestId("contributor-remix-asks")
       .fill("Credit Docs Commons on your page.");
     docsCommonsPublished = true;
   }
+  await pressNext(founder, "about");
+  await fillWork(founder, [{ name: "docs", check: CHECK }]);
+  await pressNext(founder, "work");
+  await fillReviewers(founder, {
+    reviewers: [REVIEWER1, REVIEWER2, REVIEWER3],
+    ties: TIES,
+  });
+  await pressNext(founder, "reviewers");
+  // Three times the founder's 200: the founder starts with at most a third of the first budget (D79).
+  await fillShares(founder, {
+    founderShares: "200",
+    budgetShares: "600",
+    projectCap: "40",
+  });
+  // Every network this journey runs on is a test network: Shares awarded on it stay there.
+  await expect(founder.getByTestId("contributor-test-records")).toContainText(
+    "Shares awarded here are test records: they will not move to a real network automatically.",
+    { timeout: 20_000 },
+  );
+  await pressNext(founder, "shares");
+  // The rules before Start; the pilot build never brings sales up, not even to say there is none.
+  await expect(founder.getByTestId("contributor-no-raise")).toContainText(
+    PILOT ? "You start with Shares of your own." : "No token sale.",
+  );
   await expect(founder.getByTestId("contributor-gate")).toHaveCount(0, {
     timeout: 20_000,
   });
@@ -276,27 +293,40 @@ test("a contributor project is started from the page, work is claimed the same d
   // The founder limits (D79), refused in the form before the wallet is asked: one Share above a third of the budget,
   // then the founder on the review panel. The kit refuses both too (the script checks it on the same chain).
   const refusedFrom = BigInt(String(await rpc("eth_blockNumber")));
+  await goToStep(founder, "shares");
   await founder.getByTestId("contributor-founder-shares").fill("201");
-  await founder.getByTestId("contributor-submit").click();
+  await founder.getByTestId("contributor-next").click();
+  await expectStep(founder, "shares");
   await expect(founder.getByTestId("contributor-problem")).toContainText(
     "Start with at most a third of the Shares the first budget can award",
   );
-  await founder.getByTestId("contributor-founder-shares").fill("200");
-  await founder
-    .getByTestId("contributor-reviewers")
-    .fill(`${REVIEWER1}\n${REVIEWER2}\n${FOUNDER_WALLET}`);
+  // Going to the last step is never refused; Start there takes the founder back to the answer that is wrong.
+  await founder.getByTestId("step-progress-go-review").click();
+  await expectStep(founder, "review");
+  await expect(founder.getByTestId("contributor-problem")).toContainText(
+    "Start with at most a third of the Shares the first budget can award",
+  );
   await founder.getByTestId("contributor-submit").click();
+  await expectStep(founder, "shares");
+  await expect(founder.getByTestId("contributor-founder-shares")).toBeFocused();
+  await founder.getByTestId("contributor-founder-shares").fill("200");
+  await goToStep(founder, "reviewers");
+  await fillReviewers(founder, {
+    reviewers: [REVIEWER1, REVIEWER2, FOUNDER_WALLET],
+    ties: TIES,
+  });
+  await founder.getByTestId("contributor-next").click();
+  await expectStep(founder, "reviewers");
   await expect(founder.getByTestId("contributor-problem")).toContainText(
     "You cannot review the first budget's work yourself",
   );
-  await founder
-    .getByTestId("contributor-reviewers")
-    .fill(`${REVIEWER1}\n${REVIEWER2}\n${REVIEWER3}`);
-  await founder
-    .getByTestId("contributor-reviewer-ties")
-    .fill(
-      "Both reviewers are test accounts; the third is a stand-in nobody acts as.",
-    );
+  await fillReviewers(founder, {
+    reviewers: [REVIEWER1, REVIEWER2, REVIEWER3],
+    ties: TIES,
+  });
+  await expect(founder.getByTestId("contributor-problem")).toHaveCount(0);
+  await pressNext(founder, "reviewers");
+  await pressNext(founder, "shares");
   await expect(founder.getByTestId("contributor-problem")).toHaveCount(0);
   await expect(founder.getByTestId("contributor-run")).toHaveCount(0);
   expect(BigInt(String(await rpc("eth_blockNumber")))).toBe(refusedFrom);
@@ -1155,33 +1185,15 @@ test("several people earn in one contributor project: two first projects, and a 
   // ── 1. the founder starts it with two first projects, in one transaction ─────────────────────────
   const founder = await context.newPage();
   await open(founder, FOUNDER_WALLET, "/start/contributor");
-  await founder.getByTestId("contributor-name").fill("Field Guide");
-  await founder
-    .getByTestId("contributor-pitch")
-    .fill(
+  await fillAbout(founder, {
+    name: "Field Guide",
+    pitch:
       "A field guide to the city's trees, written by the people who walk it.",
-    );
-  await founder.getByTestId("contributor-founder-shares").fill("200");
-  await founder.getByTestId("contributor-budget-shares").fill("900");
-  await founder.getByTestId("contributor-project-cap").fill("60");
-  await founder
-    .getByTestId("contributor-reviewers")
-    .fill(`${REVIEWER1}\n${REVIEWER2}\n${REVIEWER3}`);
-  await founder
-    .getByTestId("contributor-reviewer-ties")
-    .fill(
-      "Both reviewers are test accounts; the third is a stand-in nobody acts as.",
-    );
-  await founder.getByTestId("contributor-project-name").fill("guide");
-  await founder.getByTestId("contributor-project-shares-0").fill("40");
-  await founder.getByTestId("contributor-project-check").fill(GUIDE);
-  await founder.getByTestId("contributor-project-add").click();
-  await founder.getByTestId("contributor-project-name-1").fill("examples");
-  await founder.getByTestId("contributor-project-shares-1").fill("30");
-  await founder.getByTestId("contributor-project-check-1").fill(EXAMPLES);
+  });
   // Built on Docs Commons (N11), whenever the first journey made it in this run: wait for the list to have it.
   const builtOn = docsCommonsPublished;
   if (builtOn) {
+    await openDisclosure(founder, "contributor-remix-disclosure");
     await expect(
       founder
         .getByTestId("contributor-built-on")
@@ -1194,6 +1206,23 @@ test("several people earn in one contributor project: two first projects, and a 
       "Docs Commons invites projects built on it, and asks: Credit Docs Commons on your page.",
     );
   }
+  await pressNext(founder, "about");
+  await fillWork(founder, [
+    { name: "guide", check: GUIDE, shares: "40" },
+    { name: "examples", check: EXAMPLES, shares: "30" },
+  ]);
+  await pressNext(founder, "work");
+  await fillReviewers(founder, {
+    reviewers: [REVIEWER1, REVIEWER2, REVIEWER3],
+    ties: TIES,
+  });
+  await pressNext(founder, "reviewers");
+  await fillShares(founder, {
+    founderShares: "200",
+    budgetShares: "900",
+    projectCap: "60",
+  });
+  await pressNext(founder, "shares");
   await expect(founder.getByTestId("contributor-gate")).toHaveCount(0, {
     timeout: 20_000,
   });

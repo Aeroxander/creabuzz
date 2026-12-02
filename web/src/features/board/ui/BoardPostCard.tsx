@@ -7,7 +7,6 @@ import {
   MessageCircle,
   ScrollText,
   Share,
-  Users,
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -33,6 +32,7 @@ import type { BoardEvent } from "../lib/board-model";
 import { useBoardActions } from "../use-board-actions";
 import { useBoardStateRecord } from "../use-board-moderation";
 import { failureWords } from "@/shared/lib/readable-error";
+import { BoardMark } from "./BoardMark";
 
 /**
  * A board post in the timeline, looking like every other post there: picture, name and time, then which board it is
@@ -148,7 +148,8 @@ export function BoardPostCard({
             params={{ boardId: board.id }}
             to="/b/$boardId"
           >
-            <Users aria-hidden className="h-3 w-3 shrink-0" />
+            <BoardMark name={board.name} size={16} />
+            <span className="sr-only">Posted in </span>
             <span className="truncate">{board.name}</span>
           </Link>
           {locked ? (

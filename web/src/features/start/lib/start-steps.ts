@@ -24,11 +24,8 @@ export type StartTarget =
 export interface StartStep {
   key: StartStepKey;
   title: string;
-  body: string;
-  /** The label of the one button. */
-  action: string;
-  /** A line under the button when the step needs a word of explanation. */
-  note?: string;
+  /** The one short line under the title: what the step is for. */
+  line: string;
   target: StartTarget;
 }
 
@@ -36,31 +33,25 @@ export const START_STEPS: readonly StartStep[] = [
   {
     key: "workspace",
     title: "Set up a place to work",
-    body: "Pick a creative or a technical project. Rooms, AI helpers and pages are set up for you.",
-    action: "Set up your community",
-    note: "Create one of your own, or open one you are in. Then press Start a project in its sidebar.",
+    line: "Rooms, helpers and pages, set up for you.",
     target: { to: "/c" },
   },
   {
     key: "idea",
     title: "Share your idea",
-    body: "Say what you are making in a sentence. People can say they would back it, so you see real interest before you raise anything.",
-    action: "Share an idea",
+    line: "See who would back it.",
     target: { to: "/launchpad", start: "idea" },
   },
   {
     key: "raise",
     title: "Raise money",
-    body: "Open a sale when people are interested. Pick a size, and the people who back it become owners who vote on how the money is used.",
-    action: "Set up a sale",
-    note: "Best after you have shared your idea. You can also start here.",
+    line: "Open it once people are interested.",
     target: { to: "/launchpad", start: "sale" },
   },
   {
     key: "run",
     title: "Run it together",
-    body: "After a raise the project is run by its owners: they vote on decisions, work is paid when reviewers approve it, and a public track record shows what happened.",
-    action: "Try it with pretend money",
+    line: "Try it with pretend money.",
     target: { to: "/launchpad/$launchId", launchId: "nebula-sandbox" },
   },
 ];
@@ -88,12 +79,8 @@ const LEFT_OUT_WITHOUT_RAISES: ReadonlySet<StartStepKey> = new Set([
 ]);
 
 /** The words a build without raises uses instead: nothing about backing. */
-const WITHOUT_RAISES: Partial<
-  Record<StartStepKey, Partial<Pick<StartStep, "body" | "note">>>
-> = {
-  idea: {
-    body: "Say what you are making in a sentence. People can say they're interested, so you see who wants to help.",
-  },
+const WITHOUT_RAISES: Partial<Record<StartStepKey, Pick<StartStep, "line">>> = {
+  idea: { line: "See who wants to help." },
 };
 
 /**

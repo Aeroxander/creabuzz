@@ -268,6 +268,14 @@ export function withReviewer(
   };
 }
 
+/** The reviewers box without `address` (in any letter case), one address to a line; anything else typed there is kept. */
+export function withoutReviewer(text: string, address: string): string {
+  const unwanted = address.trim().toLowerCase();
+  return reviewerList(text)
+    .filter((entry) => entry.toLowerCase() !== unwanted)
+    .join("\n");
+}
+
 export interface ContributorTerms {
   name: string;
   pitch: string;
@@ -286,7 +294,7 @@ export interface ContributorTerms {
 }
 
 /** The first projects, checked: one to eight, distinct names, each within the per-project limit, all within the budget. */
-function checkProjects(
+export function checkProjects(
   drafts: readonly ProjectDraft[],
   capWhole: bigint,
   budgetWhole: bigint,
@@ -377,20 +385,11 @@ function checkProjects(
   return projects;
 }
 
-/**
- * The founder's answers, checked: every refusal names the field and says what to change. `founderWallet` is the account
- * the founder acts with when there is one, or every address known to be theirs (the acting account and any wallet their
- * name is linked to, D139): none of them may review.
- */
-export function contributorTerms(
-  draft: ContributorDraft,
-  founderWallet: string | readonly string[] | null = null,
-  /**
-   * `resumed`: the job was started under the rules of its day, so rules added since (the panel's size and the ties)
-   * are not applied again; otherwise a job cut short by an update could never be finished.
-   */
-  { resumed = false }: { resumed?: boolean } = {},
-): ContributorTerms {
+/** The project's name and its one sentence, checked (the first step of the form). */
+export function checkAbout(draft: Pick<ContributorDraft, "name" | "pitch">): {
+  name: string;
+  pitch: string;
+} {
   const name = draft.name.trim();
   if (name.length < 2) fail("name", "Give the project a name.");
   if (name.length > NAME_MAX)
@@ -401,6 +400,21 @@ export function contributorTerms(
   if (pitch.length < 10) fail("pitch", "Say what it is in a sentence.");
   if (pitch.length > PITCH_MAX)
     fail("pitch", `Keep the one-liner under ${PITCH_MAX} characters.`);
+  return { name, pitch };
+}
+
+/** The short name and the three Share sizes, checked (the form's Shares step), in whole Shares. */
+export function checkShares(
+  draft: Pick<
+    ContributorDraft,
+    "symbol" | "founderShares" | "budgetShares" | "projectCap"
+  >,
+): {
+  symbol: string;
+  founderWhole: bigint;
+  budgetWhole: bigint;
+  capWhole: bigint;
+} {
   const symbol = draft.symbol.trim().toUpperCase();
   if (!SYMBOL_RE.test(symbol))
     fail("symbol", "The short name is 2 to 8 letters or numbers.");
@@ -431,7 +445,18 @@ export function contributorTerms(
       "founderShares",
       "Start with at most a third of the Shares the first budget can award, so the people who do the work can end up holding most of the project.",
     );
+  return { symbol, founderWhole, budgetWhole, capWhole };
+}
 
+/**
+ * The reviewers and how many must agree, checked (the form's reviewers step). `founderWallet` is every address known to
+ * be the founder's: none of them may review. `resumed` skips the minimums added since the job started.
+ */
+export function checkReviewers(
+  draft: Pick<ContributorDraft, "reviewers" | "quorum">,
+  founderWallet: string | readonly string[] | null,
+  resumed: boolean,
+): { reviewers: string[]; quorum: number } {
   const reviewers = reviewerList(draft.reviewers);
   if (reviewers.length === 0)
     fail(
@@ -472,16 +497,52 @@ export function contributorTerms(
       "reviewers",
       "You cannot review the first budget's work yourself. Name other people: they check everyone's work, yours too.",
     );
+  return { reviewers, quorum };
+}
 
+/** How the founder knows each reviewer, checked (the reviewers step); empty is allowed only for a resumed job. */
+export function checkTies(
+  draft: Pick<ContributorDraft, "reviewerTies">,
+  resumed: boolean,
+): string {
   const reviewerTies = (draft.reviewerTies ?? "").trim();
-  if (!resumed && reviewerTies.length < TIES_MIN)
+  // "none" is the answer the form itself asks for where there is no tie, so it is never refused for being short.
+  if (
+    !resumed &&
+    reviewerTies.length < TIES_MIN &&
+    !/^none\.?$/i.test(reviewerTies)
+  )
     fail(
       "reviewerTies",
       'Say how you know each reviewer, and any tie to you or to the people who will do the work. Write "none" where there is none.',
     );
   if (reviewerTies.length > TIES_MAX)
     fail("reviewerTies", `Keep this under ${TIES_MAX} characters.`);
+  return reviewerTies;
+}
 
+/** The ceiling of one form's Shares, for a check that must not depend on a field not typed yet. */
+export const NO_SHARES_LIMIT = MAX_WHOLE_SHARES;
+
+/**
+ * The founder's answers, checked: every refusal names the field and says what to change. `founderWallet` is the account
+ * the founder acts with when there is one, or every address known to be theirs (the acting account and any wallet their
+ * name is linked to, D139): none of them may review. The checks run in the order the form's steps ask them, which is
+ * also the order a first refusal is found in.
+ */
+export function contributorTerms(
+  draft: ContributorDraft,
+  founderWallet: string | readonly string[] | null = null,
+  /**
+   * `resumed`: the job was started under the rules of its day, so rules added since (the panel's size and the ties)
+   * are not applied again; otherwise a job cut short by an update could never be finished.
+   */
+  { resumed = false }: { resumed?: boolean } = {},
+): ContributorTerms {
+  const { name, pitch } = checkAbout(draft);
+  const { symbol, founderWhole, budgetWhole, capWhole } = checkShares(draft);
+  const { reviewers, quorum } = checkReviewers(draft, founderWallet, resumed);
+  const reviewerTies = checkTies(draft, resumed);
   const projects = checkProjects(draft.projects, capWhole, budgetWhole);
 
   const total = founderWhole + budgetWhole;
@@ -544,20 +605,20 @@ export function founderShareWarning(preview: {
   return `Your starting Shares are more than a third of the Shares for work, so the people who do the work could never hold most of the project. Start with at most ${formatWhole(preview.budgetWhole / 3n)}, or raise the Shares for work.`;
 }
 
-/** The first refusal for a draft, or null when it can be started. */
-export function contributorIssue(
-  draft: ContributorDraft,
-  founderWallet: string | readonly string[] | null = null,
-): {
+/** What one refusal says: the field it is about, the words, and for a work area which one and which of its boxes. */
+export interface ContributorProblem {
   field: keyof ContributorDraft;
   message: string;
   /** Which first project, for a problem with one of them. */
   index: number | null;
   /** Which box of that work area (its name, what finished looks like, or its Shares). */
   part: ProjectPart | null;
-} | null {
+}
+
+/** The refusal `check` throws, as data, or null when it passes. Anything that is not a refusal is still thrown. */
+export function problemOf(check: () => unknown): ContributorProblem | null {
   try {
-    contributorTerms(draft, founderWallet);
+    check();
     return null;
   } catch (error) {
     if (error instanceof ContributorInputError)
@@ -569,6 +630,14 @@ export function contributorIssue(
       };
     throw error;
   }
+}
+
+/** The first refusal for a draft, or null when it can be started. */
+export function contributorIssue(
+  draft: ContributorDraft,
+  founderWallet: string | readonly string[] | null = null,
+): ContributorProblem | null {
+  return problemOf(() => contributorTerms(draft, founderWallet));
 }
 
 /** A whole number with thousands separators. */

@@ -73,7 +73,7 @@ test("a build that offers no raises shows only the idea, as an option and not a 
     assert.notEqual(step.target.to, "/launchpad/$launchId");
     assert.notEqual(step.target.to, "/c");
     assert.doesNotMatch(
-      `${step.title} ${step.body} ${step.action} ${step.note ?? ""}`,
+      `${step.title} ${step.line}`,
       /raise|sale|back|AI helpers/i,
     );
   }
@@ -91,9 +91,19 @@ test("without raises, a shared idea is ticked and still nothing is next", () => 
   assert.equal(steps.filter((s) => s.next).length, 0);
 });
 
-test("with raises, the idea step still says interest comes before the raise", () => {
+test("each row is a title and one short line, with no paragraph and no note", () => {
+  for (const raises of [true, false])
+    for (const step of startSteps(none, raises)) {
+      assert.ok(step.line.split(/\s+/).length <= 9, step.line);
+      assert.doesNotMatch(step.line, /[.!?]\s+\S/, "one sentence");
+      assert.equal("body" in step, false);
+      assert.equal("note" in step, false);
+    }
+});
+
+test("with raises, the idea row says it shows who would back it", () => {
   const idea = startSteps(none, true).find((s) => s.key === "idea");
-  assert.match(idea?.body ?? "", /before you raise/);
+  assert.equal(idea?.line, "See who would back it.");
 });
 
 test("only the two known starts open a dialog", () => {
@@ -105,9 +115,7 @@ test("only the two known starts open a dialog", () => {
 });
 
 test("no step's words talk in protocol terms", () => {
-  const text = START_STEPS.map(
-    (s) => `${s.title} ${s.body} ${s.note ?? ""}`,
-  ).join(" ");
+  const text = START_STEPS.map((s) => `${s.title} ${s.line}`).join(" ");
   assert.doesNotMatch(text, /relay|nsec|npub|kind \d|contract|token/i);
 });
 
@@ -121,8 +129,14 @@ test("the last step opens the sandbox launch the launchpad really has", () => {
 
 test("a build with raises keeps the place to work, in its own words", () => {
   const workspace = startSteps(none, true).find((s) => s.key === "workspace");
+  assert.equal(workspace?.title, "Set up a place to work");
   assert.equal(
-    workspace?.note,
-    START_STEPS.find((s) => s.key === "workspace")?.note,
+    workspace?.line,
+    START_STEPS.find((s) => s.key === "workspace")?.line,
   );
+});
+
+test("a build without raises words the idea row without backing", () => {
+  const idea = startSteps(none, false).find((s) => s.key === "idea");
+  assert.equal(idea?.line, "See who wants to help.");
 });

@@ -8,7 +8,7 @@ import {
   siweMessageHash,
   walletAttestationDigest,
 } from "../../src/features/identity/lib/wallet-proof";
-import { waitForAnimations } from "../../../desktop/tests/helpers/animations";
+import { waitForAnimations } from "./helpers/animations";
 import {
   ADDRESS,
   ME,

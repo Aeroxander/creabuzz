@@ -6,7 +6,7 @@ import { createMockRelay } from "./mock-relay";
 /**
  * Home as one Twitter-and-Reddit timeline (D71): Everyone is General (short posts) and every board's posts together,
  * Hot / New / Top; Following is the people you follow from General and every board; every post has up and down votes;
- * a short post's replies nest Reddit style; one composer posts to General or a board; Boards is a directory to join
+ * a short post's replies nest Reddit style; one composer posts to General or a board; Boards (its own page) is a directory to join
  * and start boards; a profile shows both kinds of post and a score.
  */
 
@@ -176,9 +176,13 @@ test("Everyone mixes short posts and every board's posts, and New and Top reorde
       "Keeping a character steady",
     ]);
   const board = page.getByTestId("social-board-post").first();
-  await expect(board.getByTestId("social-board-post-board")).toHaveText(
-    "music",
-  );
+  // The board is a tag on the post, read as "Posted in music" by a screen reader (one name, the mark is decoration).
+  await expect(
+    board.getByTestId("social-board-post-board"),
+  ).toHaveAccessibleName("Posted in music");
+  await expect(
+    board.getByRole("link", { name: "Posted in music" }),
+  ).toHaveAttribute("href", new RegExp(`/b/${MUSIC}$`));
 
   await page.getByTestId("home-sort-top").click();
   await page.getByTestId("home-sort-period").selectOption("week");
@@ -414,7 +418,7 @@ test("Boards lists every board to join or start; joining writes a join request",
 }) => {
   const { relay } = seeded();
   relay.seed(members(FILM, [[ME, "owner"]]));
-  await open(page, relay, "/?tab=boards");
+  await open(page, relay, "/boards");
   const film = page.getByTestId(`board-directory-${FILM}`);
   const music = page.getByTestId(`board-directory-${MUSIC}`);
   await expect(film.getByTestId("board-join-state")).toHaveText("Owner");
@@ -441,7 +445,7 @@ test("starting a board from the directory, and a refusal said plainly with the n
         : null,
   });
   relay.seed(meta(FILM, "film-making", "forum"));
-  await open(page, relay, "/?tab=boards");
+  await open(page, relay, "/boards");
   await page.getByTestId("board-directory-start").click();
   await page.locator("#start-board-name").fill("indie-games");
   await page.getByTestId("start-board-submit").click();
@@ -454,7 +458,7 @@ test("starting a board from the directory, and a refusal said plainly with the n
   );
 
   refuseNext = true;
-  await page.goto("/?tab=boards");
+  await page.goto("/boards");
   await page.getByTestId("board-directory-start").click();
   await page.locator("#start-board-name").fill("one-too-many");
   await page.getByTestId("start-board-submit").click();

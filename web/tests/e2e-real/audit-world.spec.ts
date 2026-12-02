@@ -12,6 +12,7 @@ import { finalizeEvent } from "nostr-tools/pure";
 
 import { installKeyWallet, walletFromKey } from "../helpers/key-wallet";
 import { checksumAddress } from "../../src/features/identity/lib/wallet-proof";
+import { fillAndReachReview } from "../e2e/helpers/contributor-start";
 import { CAST, LOOP, pubkeyOfCast, pubkeyOfLoop } from "./audit-people.mjs";
 import {
   accountFromKey,
@@ -417,40 +418,27 @@ test("the screen audit's world", async ({ browser }) => {
   // ── The Creaton project, started on the Start page ──────────────────────────────────────────────────
   const frida = pages.frida;
   await frida.goto("/start/contributor");
-  await frida.getByTestId("contributor-name").fill("Creaton");
-  await frida
-    .getByTestId("contributor-pitch")
-    .fill(
+  await fillAndReachReview(frida, {
+    name: "Creaton",
+    pitch:
       "A place to meet, discuss projects, do useful work and earn a say in what a project does.",
-    );
-  await frida.getByTestId("contributor-symbol").fill("CREA");
-  await frida.getByTestId("contributor-founder-shares").fill("100000");
-  await frida.getByTestId("contributor-budget-shares").fill("300000");
-  await frida.getByTestId("contributor-project-cap").fill("25000");
-  await frida
-    .getByTestId("contributor-reviewers")
+    areas: AREAS.map((area) => ({
+      name: area.name,
+      check: area.check,
+      shares: area.shares,
+    })),
     // A third reviewer nobody acts as: a new project names at least three, two of whom decide (funding review D1).
-    .fill(
-      `${CAST.rui.wallet}\n${CAST.rae.wallet}\n0x00000000000000000000000000000000000000c3`,
-    );
-  await frida
-    .getByTestId("contributor-reviewer-ties")
-    .fill(
-      "Rui and Rae help run the supporters board; neither will claim work here. The third is a placeholder.",
-    );
-  for (const [index, area] of AREAS.entries()) {
-    if (index > 0) await frida.getByTestId("contributor-project-add").click();
-    const suffix = index === 0 ? "" : `-${index}`;
-    await frida
-      .getByTestId(`contributor-project-name${suffix}`)
-      .fill(area.name);
-    await frida
-      .getByTestId(`contributor-project-shares-${index}`)
-      .fill(area.shares);
-    await frida
-      .getByTestId(`contributor-project-check${suffix}`)
-      .fill(area.check);
-  }
+    reviewers: [
+      CAST.rui.wallet,
+      CAST.rae.wallet,
+      "0x00000000000000000000000000000000000000c3",
+    ],
+    ties: "Rui and Rae help run the supporters board; neither will claim work here. The third is a placeholder.",
+    symbol: "CREA",
+    founderShares: "100000",
+    budgetShares: "300000",
+    projectCap: "25000",
+  });
   await expect(frida.getByTestId("contributor-gate")).toHaveCount(0, {
     timeout: 30_000,
   });

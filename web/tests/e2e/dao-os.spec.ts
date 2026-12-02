@@ -195,8 +195,14 @@ test("Home connects project reports, reading history, discussion and the four ma
   await progress.getByRole("button", { name: "Copy update link" }).click();
   await expect(progress).toContainText("Could not copy the link");
   const nav = page.getByTestId("app-nav");
-  for (const name of ["Home", "Projects", "Work", "You"])
+  for (const name of ["Projects", "Work", "You"])
     await expect(nav.getByRole("link", { name, exact: true })).toBeVisible();
+  // Home is in the side menu on a wide screen.
+  await expect(
+    page
+      .getByTestId("side-menu")
+      .getByRole("link", { name: "Home", exact: true }),
+  ).toBeVisible();
   await progress
     .getByRole("link", { name: "Nebula OS", exact: true })
     .first()

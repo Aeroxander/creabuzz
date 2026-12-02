@@ -504,6 +504,8 @@ export function useMyProjects() {
     retryFollows: follows.retry,
     /** The person's own tasks on the projects they started, too (a founder can be their own helper). */
     myTasks: tasks.data?.projects ?? [],
+    /** The person's tasks were read (an empty `myTasks` before that means "not read", not "none"). */
+    myTasksKnown: tasks.data !== undefined,
     failed: data === null && reads.some((r) => r.isError),
     cut:
       Boolean(own.data?.cut) ||
@@ -516,6 +518,16 @@ export function useMyProjects() {
       for (const r of reads) if (r.isError) void r.refetch();
     },
   };
+}
+
+/** One project the person acts for, with its tasks as its state read them. */
+export interface ProjectTasks {
+  project: LaunchRecord;
+  tasks: TaskView[];
+  /** All of the project's tasks were read. */
+  known: boolean;
+  /** The ids of handed-in tasks the person may check. */
+  checks: string[];
 }
 
 /**
@@ -576,8 +588,38 @@ export function useMyNeeds() {
       return project ? [{ need, project }] : [];
     });
   }, [me, mine.data, mine.myTasks, stamp]);
+  // The tasks of the projects whose state was read, with the handed-in work the person may check: zero new reads.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `stamp` stands for the states' contents
+  const projectTasks = useMemo(
+    (): ProjectTasks[] =>
+      acted.slice(0, NEXT_STEP_PROJECTS).flatMap((project, i) => {
+        const state = stateData[i];
+        return state
+          ? [
+              {
+                project,
+                tasks: state.tasks,
+                known: state.tasksKnown,
+                checks: state.checks.map((task) => task.id),
+              },
+            ]
+          : [];
+      }),
+    [acted, stamp],
+  );
   return {
     needs,
+    /** The person's own tasks, by project (`myTasksKnown` false until they were read). */
+    myTasks: mine.myTasks,
+    myTasksKnown: mine.myTasksKnown,
+    /** The tasks of the projects the person acts for whose state was read: at most {@link NEXT_STEP_PROJECTS}. */
+    projectTasks,
+    /** A list of the person's projects or tasks hit its bound. */
+    cut: mine.cut,
+    /** The person's own projects or tasks could not be read (apart from a failed read of one project's state). */
+    loadFailed: mine.failed,
+    /** The person acts for more projects than were read for their state. */
+    moreProjects: acted.length > NEXT_STEP_PROJECTS,
     /** Nothing ties the person to any project yet. */
     noProject:
       mine.data !== null &&

@@ -4,14 +4,15 @@
  * boards to it, because the project's record is what names them.
  */
 
-import { Link } from "@tanstack/react-router";
-import { Lock, Newspaper } from "lucide-react";
+import { Newspaper } from "lucide-react";
+import { useMemo } from "react";
 import { toast } from "sonner";
 
 import { knownBoards } from "@/features/board/lib/named-boards";
 import { droppedLinksNotice } from "@/features/board/lib/project-boards";
 import { missingStarterBoards } from "@/features/board/lib/starter-boards";
-import { UnreadChip } from "@/features/board/ui/UnreadChip";
+import { BoardRow } from "@/features/board/ui/BoardRow";
+import { useBoardMemberCounts } from "@/features/board/use-board-member-counts";
 import { useMyBoards } from "@/features/board/use-my-boards";
 import {
   useProjectBoardsOf,
@@ -45,6 +46,9 @@ export function ProjectBoardsTab({
   const failed = error != null;
   const mine = useMyBoards();
   const unread = useUnreadRooms();
+  const memberCounts = useBoardMemberCounts(
+    useMemo(() => boards.map((board) => board.id), [boards]),
+  );
   const missing = missingStarterBoards(boards);
   // Null until the project's boards have been read: nothing is offered, or made, from a list that is not known.
   const known = knownBoards({ boards, loading, error });
@@ -74,101 +78,74 @@ export function ProjectBoardsTab({
           {working ? "Setting up…" : addBoardsLabel(missing)}
         </Button>
         <p className="mt-1 text-xs text-muted-foreground">
-          Supporters is open to everyone here. Founders is private: only people
-          you add can read it.
+          Founders is invite only.
         </p>
       </div>
     ) : null;
 
   return (
-    <Card className="p-4" data-testid="project-boards">
-      <div className="flex items-start gap-3">
-        <Newspaper
-          aria-hidden
-          className="mt-0.5 h-5 w-5 shrink-0 text-primary-ink"
-        />
-        <div className="min-w-0 flex-1">
-          <h2 className="text-sm font-bold">Boards</h2>
-          <p className="text-xs text-muted-foreground">
-            A board is where people post a topic and reply under it. These
-            belong to {launch.record.name}.
-          </p>
-
-          {failed ? (
-            <div className="mt-3">
-              <QueryError
-                description="The server did not answer, so the boards can't be listed."
-                error={error}
-                onRetry={retry}
-                testId="project-boards-error"
-                title="Couldn't load the boards"
-              />
-            </div>
-          ) : loading ? (
-            <p className="mt-3 text-sm text-muted-foreground" role="status">
-              Loading boards…
-            </p>
-          ) : boards.length === 0 ? (
-            <p
-              className="mt-3 text-sm text-muted-foreground"
-              data-testid="project-boards-empty"
-            >
-              {isFounder
-                ? "This project has no boards yet."
-                : "This project has no boards yet. Its founder can add them."}
-            </p>
-          ) : (
-            <ul
-              className="mt-2 divide-y divide-border/60"
-              data-testid="project-boards-list"
-            >
-              {boards.map((board) => {
-                const marker = mine.joined.has(board.id)
+    <Card className="overflow-hidden" data-testid="project-boards">
+      <div className="px-4 pt-4">
+        <h2 className="flex items-center gap-2 text-sm font-bold">
+          <Newspaper
+            aria-hidden
+            className="h-4 w-4 shrink-0 text-primary-ink"
+          />
+          Boards
+        </h2>
+      </div>
+      {failed ? (
+        <div className="p-4">
+          <QueryError
+            description="The server did not answer, so the boards can't be listed."
+            error={error}
+            onRetry={retry}
+            testId="project-boards-error"
+            title="Couldn't load the boards"
+          />
+        </div>
+      ) : loading ? (
+        <p
+          className="px-4 pb-4 pt-3 text-sm text-muted-foreground"
+          role="status"
+        >
+          Loading boards…
+        </p>
+      ) : boards.length === 0 ? (
+        <p
+          className="px-4 pb-4 pt-3 text-sm text-muted-foreground"
+          data-testid="project-boards-empty"
+        >
+          {isFounder
+            ? "This project has no boards yet."
+            : "This project has no boards yet. Its founder can add them."}
+        </p>
+      ) : (
+        <ul
+          className="mt-2 divide-y divide-border/60 border-t border-border/60"
+          data-testid="project-boards-list"
+        >
+          {boards.map((board) => (
+            <BoardRow
+              board={board}
+              joined={mine.joined.has(board.id)}
+              key={board.id}
+              marker={
+                mine.joined.has(board.id)
                   ? unreadMarker(unread.rows.get(board.id))
-                  : null;
-                return (
-                  <li
-                    className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2"
-                    data-testid={`project-board-${board.id}`}
-                    key={board.id}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <Link
-                          className="block truncate text-sm font-semibold hover:underline"
-                          data-testid="project-board-name"
-                          params={{ boardId: board.id }}
-                          to="/b/$boardId"
-                        >
-                          {board.name}
-                          {marker ? (
-                            <span className="sr-only">{`, ${marker.words}`}</span>
-                          ) : null}
-                        </Link>
-                        {marker ? (
-                          <UnreadChip
-                            marker={marker}
-                            testId={`project-board-${board.id}-unread`}
-                          />
-                        ) : null}
-                      </div>
-                      {board.description ? (
-                        <p className="line-clamp-2 text-xs text-muted-foreground">
-                          {board.description}
-                        </p>
-                      ) : null}
-                    </div>
-                    {board.visibility === "private" ? (
-                      <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-                        <Lock aria-hidden className="h-3 w-3" /> Invite only
-                      </span>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+                  : null
+              }
+              members={memberCounts?.get(board.id)}
+              nameTestId="project-board-name"
+              testId={`project-board-${board.id}`}
+              unreadTestId={`project-board-${board.id}-unread`}
+            />
+          ))}
+        </ul>
+      )}
 
+      {offer || starter.state.phase === "error" ? (
+        <div className="px-4 pb-4">
           {offer}
           {starter.state.phase === "error" ? (
             <p
@@ -187,7 +164,7 @@ export function ProjectBoardsTab({
             </p>
           ) : null}
         </div>
-      </div>
+      ) : null}
     </Card>
   );
 }

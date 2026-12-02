@@ -11,6 +11,7 @@ import {
 } from "@playwright/test";
 
 import { installAnvilWallet } from "../helpers/anvil-wallet";
+import { fillAndReachReview } from "./helpers/contributor-start";
 import {
   installStandInBundler,
   type StandInBundler,
@@ -218,30 +219,22 @@ test("a founder and a contributor with no wallet start a project, do the work an
     window.localStorage.getItem("buzz.passkey.pubkey"),
   )) as string;
   await founder.goto("/start");
-  await founder.getByText("More ways to start").click();
   await founder.getByTestId("start-go-contributor").click();
+  await fillAndReachReview(founder, {
+    name: "Docs Commons",
+    pitch: "Open docs for everyone, written by the people who use them.",
+    areas: [{ name: "docs", check: CHECK }],
+    reviewers: [REVIEWER1, REVIEWER2, REVIEWER3],
+    ties: "Both reviewers are test accounts; the third is a stand-in nobody acts as.",
+    founderShares: "200",
+    budgetShares: "600",
+    projectCap: "40",
+  });
   // The account that acts is the passkey account: no wallet asked for, the fees covered.
   await expect(founder.getByTestId("contributor-account-wallet")).toContainText(
     "passkey; fees are covered on the test network",
     { timeout: 30_000 },
   );
-  await founder.getByTestId("contributor-name").fill("Docs Commons");
-  await founder
-    .getByTestId("contributor-pitch")
-    .fill("Open docs for everyone, written by the people who use them.");
-  await founder.getByTestId("contributor-founder-shares").fill("200");
-  await founder.getByTestId("contributor-budget-shares").fill("600");
-  await founder.getByTestId("contributor-project-cap").fill("40");
-  await founder
-    .getByTestId("contributor-reviewers")
-    .fill(`${REVIEWER1}\n${REVIEWER2}\n${REVIEWER3}`);
-  await founder
-    .getByTestId("contributor-reviewer-ties")
-    .fill(
-      "Both reviewers are test accounts; the third is a stand-in nobody acts as.",
-    );
-  await founder.getByTestId("contributor-project-name").fill("docs");
-  await founder.getByTestId("contributor-project-check").fill(CHECK);
   await expect(founder.getByTestId("contributor-gate")).toHaveCount(0, {
     timeout: 30_000,
   });

@@ -162,10 +162,11 @@ test.describe("desktop viewport", () => {
   }) => {
     await boot(page);
 
-    // The channel list sits directly under the app's top bar, at the left edge.
+    // The channel list sits directly under the app's top bar, beside the side menu.
     const nav = await box(page, "[data-testid='app-nav']");
+    const menu = await box(page, "[data-testid='side-menu']");
     const sidebar = await box(page, "#channel-sidebar");
-    expect(sidebar.x).toBe(0);
+    expect(sidebar.x).toBe(menu.x + menu.width);
     expect(sidebar.y).toBe(nav.y + nav.height);
     expect(sidebar.width).toBeGreaterThan(200);
 

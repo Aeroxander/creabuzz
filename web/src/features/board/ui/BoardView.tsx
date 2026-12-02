@@ -132,7 +132,11 @@ export function BoardView({
   const actions = useBoardActions(channel.id, records.add);
   // Who may remove other people's words here: the board's owners and admins, the community's, and the board's appointed
   // moderators. A removal sent by anyone else is not applied.
-  const { members, removers: rosterRemovers } = useChannelRemovers(channel.id);
+  const {
+    members,
+    membersKnown,
+    removers: rosterRemovers,
+  } = useChannelRemovers(channel.id);
   const ownsOrAdministers = canAddMembers(members, me);
   const moderationRecords = useBoardModerationRecords(channel.id);
   const moderationActions = useBoardModerationActions(channel.id);
@@ -404,6 +408,10 @@ export function BoardView({
       board={listBoard}
       canEdit={ownsOrAdministers}
       fixedVisibility={projectBoard}
+      // A board always has the person who started it: an empty list is one that was not read, not an empty board.
+      memberCount={
+        membersKnown && members.length > 0 ? members.length : undefined
+      }
       mutedHidden={
         mutedPosts > 0 && !showMuted
           ? { count: mutedPosts, onShow: () => setShowMuted(true) }

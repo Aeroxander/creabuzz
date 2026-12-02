@@ -10,7 +10,7 @@ import { useMyBoards } from "../use-my-boards";
 import { failureWords } from "@/shared/lib/readable-error";
 
 /**
- * Join or leave an open board. Joining puts it in "Your boards" on Home; anyone can read and post on an open board
+ * Join or leave an open board. Joining marks it Joined on the Boards page; anyone can read and post on an open board
  * either way. The person who started a board (or runs it) is on it for good, so they get no Leave: their role is shown
  * instead. An appointed moderator who has not joined is told they moderate it, beside Join.
  */
@@ -18,9 +18,12 @@ export function JoinBoardButton({
   boardId,
   boardName,
   moderator = false,
+  quiet = false,
 }: {
   boardId: string;
   boardName: string;
+  /** Join is an outline button with the accent on its words, not a filled one: for a list or a bar that has no one main button. */
+  quiet?: boolean;
   /** The reader is one of the board's appointed moderators. */
   moderator?: boolean;
 }) {
@@ -79,8 +82,13 @@ export function JoinBoardButton({
           setBusy(false);
         }
       }}
+      className={
+        quiet && !joined
+          ? "border-primary/60 text-primary-ink hover:bg-primary/10"
+          : undefined
+      }
       size="sm"
-      variant={joined ? "outline" : "default"}
+      variant={joined || quiet ? "outline" : "default"}
     >
       {joined ? (
         <>

@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { getPublicKey } from "nostr-tools/pure";
-import { waitForAnimations } from "../../../desktop/tests/helpers/animations";
+import { waitForAnimations } from "./helpers/animations";
 
 import { COMMUNITY_HOST, createMockRelay } from "./mock-relay";
 

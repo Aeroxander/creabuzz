@@ -1,5 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-import { waitForAnimations } from "../../../desktop/tests/helpers/animations";
+import { waitForAnimations } from "./helpers/animations";
+import {
+  GOOD_ANSWERS,
+  fillReviewers,
+  pressNext,
+} from "./helpers/contributor-start";
 import { getPublicKey } from "nostr-tools/pure";
 
 import { createMockRelay } from "./mock-relay";
@@ -311,28 +316,28 @@ test("the founder starts the board's team as a contributor project: each role is
   await page.goto(`/projects/nebula?author=${FOUNDER}`);
   await page.getByTestId("start-contributor-project").click();
   await expect(page).toHaveURL(/\/start\/contributor\?/);
-
-  // 1,000,000 Shares are the whole project: the founder's 40% is what they start with, and the writer's 12% and the
-  // designer's 8% are projects of 120,000 and 80,000. The budget is three times the founder's start (D79), so it has
-  // room for 1,000,000 more for people who join later.
-  const from = page.getByTestId("contributor-from-board");
-  await expect(from).toContainText(
-    "Your declared stake is what you start with",
-  );
-  await expect(from).toContainText("room for 1,000,000 Shares");
+  // The board's name and sentence fill the first step.
   await expect(page.getByTestId("contributor-name")).toHaveValue("Nebula");
   await expect(page.getByTestId("contributor-pitch")).toHaveValue(
     "A social app for stargazers.",
   );
-  await expect(page.getByTestId("contributor-founder-shares")).toHaveValue(
-    "400000",
+  await pressNext(page, "about");
+
+  // Each role is a first work area, said in one line; the writer's 12% and the designer's 8% of the 1,000,000 Shares are
+  // areas of 120,000 and 80,000, shown as "Up to ..." with the box behind a Change.
+  await expect(page.getByTestId("contributor-from-board")).toHaveText(
+    "From the Projects board: each role became a work area.",
   );
-  await expect(page.getByTestId("contributor-budget-shares")).toHaveValue(
-    "1200000",
+  await expect(page.getByTestId("contributor-from-board-left-out")).toHaveCount(
+    0,
   );
   await expect(page.getByTestId("contributor-project-name")).toHaveValue(
     "The writer",
   );
+  await expect(page.getByTestId("contributor-project-size-0")).toHaveText(
+    "Up to 120,000 Shares",
+  );
+  await page.getByTestId("contributor-project-change-0").click();
   await expect(page.getByTestId("contributor-project-shares-0")).toHaveValue(
     "120000",
   );
@@ -342,12 +347,27 @@ test("the founder starts the board's team as a contributor project: each role is
   await expect(page.getByTestId("contributor-project-name-1")).toHaveValue(
     "The designer",
   );
-  await expect(page.getByTestId("contributor-project-shares-1")).toHaveValue(
-    "80000",
+  await expect(page.getByTestId("contributor-project-size-1")).toHaveText(
+    "Up to 80,000 Shares",
   );
   // The designer's role has a person in it: the check names them.
   await expect(page.getByTestId("contributor-project-check-1")).toHaveValue(
     /^The designer: the work agreed for this role is delivered by .+, and the reviewers accept it\.$/,
+  );
+  await pressNext(page, "work");
+  await fillReviewers(page, GOOD_ANSWERS);
+  await pressNext(page, "reviewers");
+
+  // The founder's 40% is what they start with; the budget is three times the founder's start (D79), so it has room for
+  // 1,000,000 more for people who join later.
+  await expect(page.getByTestId("contributor-founder-shares")).toHaveValue(
+    "400000",
+  );
+  await expect(page.getByTestId("contributor-budget-shares")).toHaveValue(
+    "1200000",
+  );
+  await expect(page.getByTestId("contributor-preview-start")).toHaveText(
+    "Now: you hold 400,000 of 400,000 Shares.",
   );
   // Nothing is sent until the founder presses start.
   expect(relay.events.filter((event) => event.kind === 37001)).toHaveLength(0);
