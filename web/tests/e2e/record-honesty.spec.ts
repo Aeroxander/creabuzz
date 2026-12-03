@@ -403,7 +403,7 @@ test("a promise the update did not answer is Not answered, and the answers it ga
   await expect(page.getByTestId("update-this-week")).toContainText("Shipped.");
 });
 
-test("a profile opens on Record once there is a record to read, and on Posts when there is none", async ({
+test("a profile opens on Posts; its Record is one press away and counts the founder's own check apart", async ({
   page,
 }) => {
   const relay = createMockRelay({ applyDeletions: true });
@@ -411,11 +411,13 @@ test("a profile opens on Record once there is a record to read, and on Posts whe
   relay.seed(event(0, NEWBIE, { name: "Nia Newcomer" }, [], now() - 90 * DAY));
   await install(page, relay, VISITOR_KEY);
   await page.goto(`/u/${FOUNDER}`);
-  await expect(page.getByRole("tab", { name: "Record" })).toHaveAttribute(
+  // Social first: a profile opens on what the person posts, even with a record to read.
+  await expect(page.getByRole("tab", { name: "Posts" })).toHaveAttribute(
     "aria-selected",
     "true",
     { timeout: 30_000 },
   );
+  await page.getByRole("tab", { name: "Record" }).click();
   // The line counts the founder's own check on its own, never as accepted.
   const track = page.getByTestId("track-record");
   await expect(track.getByTestId("track-record-alone")).toHaveText(

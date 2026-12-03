@@ -37,6 +37,13 @@ const SideMenuLazy = lazy(() =>
   })),
 );
 
+// The phone's bell, in its top bar: its reads load with the bar, after the page, as the side menu's do.
+const PhoneBellLazy = lazy(() =>
+  import("@/features/social/ui/SocialShell").then((m) => ({
+    default: m.PhoneBell,
+  })),
+);
+
 interface NavItem {
   to:
     | "/"
@@ -51,6 +58,11 @@ interface NavItem {
   icon: LucideIcon;
   /** Whether a pathname belongs to this section. */
   matches: (pathname: string) => boolean;
+  /**
+   * The same test for the top bar on a wide screen, where the side menu marks Profile and Rooms itself: a page of the
+   * side menu's is not also marked here. Defaults to `matches`.
+   */
+  wideMatches?: (pathname: string) => boolean;
   /**
    * Optional secondary destinations can stay out of the four-item phone bar.
    */
@@ -69,11 +81,8 @@ const NAV_ITEMS: readonly NavItem[] = [
     to: "/",
     label: "Home",
     icon: Home,
-    matches: (p) =>
-      p === "/" ||
-      p.startsWith("/social") ||
-      p.startsWith("/boards") ||
-      p.startsWith("/b/"),
+    // Boards is a place of its own with no tab on a phone: Home is not marked for it (the phone's Boards place is on Home).
+    matches: (p) => p === "/" || p.startsWith("/social"),
   },
   {
     to: "/discover",
@@ -102,6 +111,10 @@ const NAV_ITEMS: readonly NavItem[] = [
       p.startsWith("/u/") ||
       p === "/c" ||
       p.startsWith("/c/") ||
+      p.startsWith("/repos"),
+    wideMatches: (p) =>
+      p.startsWith("/portfolio") ||
+      p.startsWith("/court") ||
       p.startsWith("/repos"),
   },
 ];
@@ -155,6 +168,50 @@ function navTestId(item: NavItem): string {
   return `app-nav-${item.to === "/" ? "home" : item.to.slice(1)}`;
 }
 
+/**
+ * The phone's top bar, on every page of the app: the logo, search and, for someone signed in, the one bell. Nothing
+ * else is up here; the sections are the tab bar below. Wide screens have the top bar in `AppNav` instead, so this is
+ * not mounted there.
+ */
+export function AppTopBar() {
+  const wide = useMediaQuery("(min-width: 768px)");
+  const rooms = useRoomsBadge();
+  const signedIn = useSignedIn();
+  if (wide) return null;
+  return (
+    <header
+      className="flex h-11 shrink-0 items-center gap-1 border-b border-border/60 bg-background px-2"
+      data-testid="app-topbar"
+    >
+      <Link
+        aria-label={`${APP_NAME} home`}
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg"
+        to="/"
+      >
+        <CreatonMark className="h-8 w-8" />
+      </Link>
+      <div className="ml-auto flex items-center gap-1">
+        <Link
+          aria-label="Search"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-foreground/75 transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
+          data-testid="app-topbar-search"
+          title="Search"
+          to="/social/search"
+        >
+          <Search aria-hidden className="h-6 w-6" />
+        </Link>
+        {signedIn ? (
+          <Suspense
+            fallback={<div aria-hidden className="h-11 w-11 shrink-0" />}
+          >
+            <PhoneBellLazy key={String(signedIn)} rooms={rooms} />
+          </Suspense>
+        ) : null}
+      </div>
+    </header>
+  );
+}
+
 /** Pages people land on from outside the app, shown without app chrome. */
 export function hidesAppNav(pathname: string): boolean {
   return pathname.startsWith("/invite/");
@@ -198,7 +255,7 @@ export function AppNav() {
       <div className="ml-auto flex items-center gap-0.5">
         {items.map((item) => (
           <NavLink
-            active={item.matches(pathname)}
+            active={(item.wideMatches ?? item.matches)(pathname)}
             item={item}
             key={item.to}
             variant="top"

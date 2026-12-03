@@ -7,22 +7,8 @@ import {
   openCardLabel,
 } from "./project-list-copy.ts";
 
-test("a build with no sales sends every project's back link to Projects, as the top bar calls it", () => {
-  assert.deepEqual(listLink({ contributor: false, raises: false }), {
-    to: "/discover",
-    label: "Projects",
-  });
-  assert.deepEqual(listLink({ contributor: true, raises: true }), {
-    to: "/discover",
-    label: "Projects",
-  });
-});
-
-test("only a sale in a build that offers sales goes back to the Launchpad", () => {
-  assert.deepEqual(listLink({ contributor: false, raises: true }), {
-    to: "/launchpad",
-    label: "Launchpad",
-  });
+test("every project's back link goes to Projects, as the top bar calls it, in every build", () => {
+  assert.deepEqual(listLink(), { to: "/discover", label: "Projects" });
 });
 
 test("a card opens a project, and says View launch only for a sale", () => {

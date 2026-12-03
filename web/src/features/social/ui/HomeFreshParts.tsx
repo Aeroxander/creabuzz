@@ -54,7 +54,7 @@ export function NewPostsBar({
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none sticky top-24 z-10 flex h-0 items-start justify-center max-md:top-36"
+      className="pointer-events-none sticky top-24 z-10 flex h-0 items-start justify-center"
       data-testid="home-new-posts"
       role="status"
     >

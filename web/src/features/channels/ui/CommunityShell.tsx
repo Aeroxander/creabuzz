@@ -194,6 +194,12 @@ export function CommunityShell({
   const selfServe = useSelfServe();
   const label = communityLabel(host, selfServe.data?.domain ?? null, APP_NAME);
   /**
+   * The title on screen: the community's name, or "Rooms" when it has none. A community with no name falls back to
+   * its address, which `communityLabel` reports as the name with no separate address line; the address is never the
+   * title of a room list (it stays in the URL and the community directory).
+   */
+  const title = label.address === null ? "Rooms" : label.name;
+  /**
    * Slide-over channel list. Below `lg` the panel is off-canvas, so this is the
    * only way to reach it; at `lg` and up it is a static column and this state
    * no longer affects the layout.
@@ -385,7 +391,7 @@ export function CommunityShell({
             </div>
             <div className="min-w-0" data-testid="community-name-header">
               <p className="truncate text-sm font-semibold text-black dark:text-white">
-                {label.name}
+                {title}
               </p>
               {label.address ? (
                 <p className="truncate text-xs text-black/60 dark:text-white/60">
@@ -636,7 +642,7 @@ export function CommunityShell({
               <Menu className="h-4 w-4" />
             </button>
             <span className="truncate text-sm font-semibold text-black dark:text-white">
-              {label.name}
+              {title}
             </span>
           </div>
           <div className="buzz-content-card mb-2 mr-2 mt-px flex min-h-0 min-w-0 flex-1 flex-col">

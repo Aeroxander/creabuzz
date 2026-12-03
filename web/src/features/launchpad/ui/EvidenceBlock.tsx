@@ -39,7 +39,8 @@ export function Linked({ text }: { text: string }) {
         return (
           <span key={key}>
             <a
-              className="break-words text-primary-ink underline-offset-4 [overflow-wrap:anywhere] hover:underline"
+              // Only a raw URL may break anywhere; a name such as a domain breaks at its word boundaries.
+              className={`text-primary-ink underline-offset-4 hover:underline ${linkLabel(link, window.location.origin) === link ? "[overflow-wrap:anywhere]" : "break-words"}`}
               href={link}
               rel="noopener noreferrer"
               target="_blank"

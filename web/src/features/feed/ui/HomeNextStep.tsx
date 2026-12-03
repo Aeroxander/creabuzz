@@ -137,7 +137,7 @@ function NextStep({ me }: { me: string }) {
     body = (
       <>
         <p
-          className="min-w-0 flex-1 break-words text-sm"
+          className="min-w-0 flex-1 break-words text-sm max-sm:basis-full"
           data-testid="home-next-step-text"
         >
           {words.text}
@@ -175,7 +175,10 @@ function NextStep({ me }: { me: string }) {
   } else if (mine.noProject) {
     body = (
       <>
-        <p className="min-w-0 flex-1 text-sm" data-testid="home-next-step-text">
+        <p
+          className="min-w-0 flex-1 text-sm max-sm:basis-full"
+          data-testid="home-next-step-text"
+        >
           You have no project yet. Start one with three answers, or{" "}
           <Link
             className="underline"

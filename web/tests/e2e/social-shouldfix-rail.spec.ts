@@ -301,38 +301,15 @@ test("each See all opens its full page, and the old Explore address still works"
   );
 });
 
-test("on a phone the rail sits below the feed with every block reachable and no sideways scroll", async ({
+test("on a phone the rail is not drawn at all, and the page does not scroll sideways", async ({
   page,
 }) => {
   await setUp(page, seeded());
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-
-  await expect(rail(page)).toHaveCount(1);
-  // Every block has its content before anything is scrolled to: a block that fills in afterwards grows the rail and
-  // moves the heading that was just scrolled into view back out of it.
-  await expect(rail(page).getByTestId("social-rail-people")).toContainText(
-    "Dan Drummer",
-  );
-  for (const name of [
-    "Projects",
-    "Most discussed posts",
-    "Hashtags",
-    "People to follow",
-  ]) {
-    const heading = rail(page).getByRole("heading", {
-      level: 2,
-      name,
-      exact: true,
-    });
-    await heading.scrollIntoViewIfNeeded();
-    await expect(heading).toBeInViewport();
-    const box = await heading.boundingBox();
-    expect(box && box.x >= 0 && box.x + box.width <= 390).toBe(true);
-  }
-  await expect(rail(page).getByTestId("social-rail-people")).toContainText(
-    "Dan Drummer",
-  );
+  await expect(page.getByTestId("app-nav")).toBeVisible({ timeout: 20_000 });
+  // The rail is for a screen of 1024 px or more: below that it is not drawn under the feed, and its reads do not run.
+  await expect(page.getByTestId("social-rail")).toHaveCount(0);
   const overflow = await page.evaluate(() => {
     const doc = document.documentElement;
     const shell = document.querySelector('[data-testid="social-shell"]');
@@ -343,37 +320,21 @@ test("on a phone the rail sits below the feed with every block reachable and no 
   });
   expect(overflow.page).toBeLessThanOrEqual(0);
   expect(overflow.shell).toBeLessThanOrEqual(0);
-
-  // A link in a block works from there.
-  await rail(page).getByRole("link", { name: "See all projects" }).click();
-  await expect(page).toHaveURL(/\/discover$/);
 });
 
-test("a tablet keeps the rail under the feed, not beside it", async ({
+test("a tablet (900 px) draws no rail, so the feed is the whole page", async ({
   page,
 }) => {
   await setUp(page, seeded());
   await page.setViewportSize({ width: 900, height: 900 });
   await page.goto("/");
-  const aside = page.getByTestId("social-rail");
-  await expect(
-    aside.getByRole("heading", { name: "Projects", exact: true }),
-  ).toBeVisible({
-    timeout: 20_000,
-  });
-  const layout = await page.evaluate(() => {
-    const rect = (selector: string) =>
-      document.querySelector(selector)?.getBoundingClientRect();
-    const feed = rect('[role="tablist"]');
-    const side = rect('[data-testid="social-rail"]');
-    return {
-      feedBottom: feed?.bottom ?? 0,
-      sideTop: side?.top ?? 0,
-      overflow: document.documentElement.scrollWidth - window.innerWidth,
-    };
-  });
-  expect(layout.sideTop).toBeGreaterThan(layout.feedBottom);
-  expect(layout.overflow).toBeLessThanOrEqual(0);
+  await expect(page.getByTestId("app-nav")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("social-rail")).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    ),
+  ).toBeLessThanOrEqual(0);
 });
 
 const blocks = (page: Page) =>
@@ -397,7 +358,7 @@ test("a server with nothing on it draws no rail boxes, not a row of 'No ... yet'
     .toBe(true);
   await page.waitForTimeout(1500);
   await expect(blocks(page)).toHaveCount(0);
-  await expect(rail(page)).not.toContainText(/No .* yet|Loading/);
+  await expect(page.getByTestId("social-rail")).toBeHidden();
 });
 
 test("with three projects and no posts, the rail shows Projects alone", async ({
@@ -453,28 +414,26 @@ test("projects the server would not answer for are a failure with a retry, not a
   );
 });
 
-for (const width of [390, 900]) {
-  test(`on a short page at ${width}px the rail starts below the page, never over it`, async ({
-    page,
-  }) => {
-    // A person with nothing posted is a page far shorter than the screen: the rail used to be laid over its lower half.
-    await setUp(page, seeded());
-    await page.setViewportSize({ width, height: 844 });
-    await page.goto(`/u/${DAN}`);
-    await expect(
-      rail(page).getByRole("heading", { name: "Projects", exact: true }),
-    ).toBeVisible({ timeout: 20_000 });
-    const gap = await page.evaluate(() => {
-      const side = document.querySelector('[data-testid="social-rail"]');
-      const timeline = side?.previousElementSibling?.getBoundingClientRect();
-      return side && timeline
-        ? side.getBoundingClientRect().top - timeline.bottom
-        : null;
-    });
-    expect(gap).not.toBeNull();
-    expect(gap).toBeGreaterThanOrEqual(-1);
+test("on a short page the rail sits beside the timeline, never over it", async ({
+  page,
+}) => {
+  // A person with nothing posted is a page far shorter than the screen: the rail used to be laid over its lower half.
+  await setUp(page, seeded());
+  await page.setViewportSize({ width: 1440, height: 844 });
+  await page.goto(`/u/${DAN}`);
+  await expect(
+    rail(page).getByRole("heading", { name: "Projects", exact: true }),
+  ).toBeVisible({ timeout: 20_000 });
+  const gap = await page.evaluate(() => {
+    const side = document.querySelector('[data-testid="social-rail"]');
+    const timeline = side?.previousElementSibling?.getBoundingClientRect();
+    return side && timeline
+      ? side.getBoundingClientRect().left - timeline.right
+      : null;
   });
-}
+  expect(gap).not.toBeNull();
+  expect(gap).toBeGreaterThanOrEqual(-1);
+});
 
 test("a muted person is left out of the rail's trending posts and people to follow", async ({
   page,

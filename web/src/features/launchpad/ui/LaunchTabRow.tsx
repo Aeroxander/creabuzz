@@ -1,7 +1,8 @@
 /**
- * The row of tabs under a project's header. On a narrow screen the row scrolls: the chosen tab is kept in view, and a
- * fade with an arrow says more tabs are off to a side. The tabs themselves stay buttons, reachable by keyboard and
- * screen reader whatever is scrolled. One tab is no choice: the row shows once there is a second one.
+ * The row of tabs under a project's header. On a phone the tabs wrap onto more lines, so none is cut off by an edge
+ * fade; on a wider screen the row scrolls sideways: the chosen tab is kept in view, and a fade with an arrow says more
+ * tabs are off to a side. The tabs themselves stay buttons, reachable by keyboard and screen reader whatever is shown.
+ * One tab is no choice: the row shows once there is a second one.
  */
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -56,7 +57,7 @@ export function LaunchTabRow({
     <div className={cn("relative", tabs.length < 2 && "hidden")}>
       <div
         aria-label={label}
-        className="flex gap-x-5 overflow-x-auto border-b border-border [scrollbar-width:none]"
+        className="flex flex-wrap gap-x-5 gap-y-1 border-b border-border sm:flex-nowrap sm:overflow-x-auto [scrollbar-width:none]"
         onScroll={measure}
         ref={row}
         role="tablist"
@@ -65,7 +66,8 @@ export function LaunchTabRow({
           <button
             aria-selected={shown === t.id}
             className={cn(
-              "-mb-px shrink-0 whitespace-nowrap border-b-[3px] px-1 pb-2 text-sm font-semibold transition-colors",
+              // 44px tall on a phone (a thumb's target); the desktop row keeps its compact tabs.
+              "-mb-px flex min-h-11 shrink-0 items-center whitespace-nowrap border-b-[3px] px-1 py-2 text-sm font-semibold transition-colors sm:min-h-0 sm:py-0 sm:pb-2",
               shown === t.id
                 ? "border-primary text-foreground"
                 : "border-transparent text-muted-foreground hover:text-foreground",

@@ -55,12 +55,13 @@ test("an idea asks for supporters, and reads who they are, only where the build 
   assert.match(card, /useSupporters\(raises \? \[coord\] : \[\]\)/);
 });
 
-test("an idea promises a sale only where the build offers raises", () => {
+test("an idea says nothing about a sale or money: it is a project in the open, and only following is offered", () => {
   const overview = source("./IdeaOverview.tsx");
-  assert.match(overview, /const raises = raisesOffered\(\);/);
-  const promise = overview.indexOf("If the founder opens a sale");
-  assert.notEqual(promise, -1);
-  assert.match(overview.slice(0, promise), /\{raises\s*\?\s*"\s*$/);
+  assert.doesNotMatch(
+    overview,
+    /opens a sale|no token and no money|raisesOffered/,
+  );
+  assert.match(overview, /Follow it to get its updates/);
 });
 
 test("the launchpad's sale buttons stay behind the same setting", () => {

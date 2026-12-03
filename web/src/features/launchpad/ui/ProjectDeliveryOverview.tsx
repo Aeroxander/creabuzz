@@ -6,6 +6,8 @@ import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
 import type { Launch } from "../models";
 import { useChallengeLock } from "../use-challenge-lock";
+import { openTasks } from "../lib/tasks";
+import { useProjectTasks } from "../use-tasks";
 import { hashText } from "@creaton/core/launchpad/work.ts";
 
 /** The project-first bridge from the next delivery to work, people, agents and money. */
@@ -19,6 +21,9 @@ export function ProjectDeliveryOverview({
   onOpen: (target: "milestones" | "work" | "agents" | "treasury") => void;
 }) {
   const tasks = useProjectWork(launch.record);
+  // The Tasks card on the same page reads the project's own tasks; this overview must not say "no work" while those wait.
+  const ownTasks = useProjectTasks(launch.record);
+  const ownOpen = ownTasks.tasks ? openTasks(ownTasks.tasks).length : 0;
   const lock = useChallengeLock(dao);
   const planned = launch.record.unlocks?.milestones ?? [];
   const next = lock.data?.milestones.find((m) => m.phase !== "stood");
@@ -109,10 +114,21 @@ export function ProjectDeliveryOverview({
           </Button>
         </p>
       ) : null}
-      {tasks.isSuccess && !tasks.data.incomplete && !active.length ? (
+      {ownOpen > 0 ? (
         <p className="mt-2 text-sm text-muted-foreground">
-          No work is under way yet. Tasks the team adds in the workspace&apos;s
-          Work tab show up here.
+          {ownOpen === 1
+            ? "One task is open under Tasks."
+            : `${ownOpen} tasks are open under Tasks.`}
+        </p>
+      ) : null}
+      {/* Only once the project's own tasks have loaded: while they are read, or failed, the Tasks card says so. */}
+      {tasks.isSuccess &&
+      !tasks.data.incomplete &&
+      ownTasks.tasks !== null &&
+      !active.length &&
+      ownOpen === 0 ? (
+        <p className="mt-2 text-sm text-muted-foreground">
+          No work is under way yet. Tasks the team adds show up here.
         </p>
       ) : null}
       <ul className="mt-2 divide-y divide-border">

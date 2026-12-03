@@ -341,6 +341,15 @@ test("on a wide screen five lanes sit side by side; on a laptop the board scroll
   expect(new Set(boxes.map((b) => b.top)).size).toBe(1);
   for (const box of boxes)
     expect(box.width).toBeGreaterThanOrEqual(13.5 * 16 - 1);
+  // The lanes are columns that fill the screen, not a strip across the top: at least 60% of its 900px height, and
+  // never past the maximum (80% of the screen) before they scroll inside themselves.
+  const heights = await lanes.evaluateAll((els) =>
+    els.map((el) => el.getBoundingClientRect().height),
+  );
+  for (const height of heights) {
+    expect(height).toBeGreaterThanOrEqual(0.6 * 900 - 1);
+    expect(height).toBeLessThanOrEqual(0.8 * 900 + 1);
+  }
   expect(boxes[4].right).toBeLessThanOrEqual(1440);
   expect(
     await page.evaluate(
@@ -472,7 +481,7 @@ test.describe("on a phone", () => {
     await expectAccessible(page, "the Work page on a phone");
   });
 
-  test("a filter keeps the lane the person is on, and the strip shows two rows until asked for the rest", async ({
+  test("a filter keeps the lane the person is on, and the strip lists every row its count names", async ({
     page,
   }) => {
     test.setTimeout(60_000);
@@ -481,10 +490,9 @@ test.describe("on a phone", () => {
     await install(page, relay, ME_KEY);
     await page.goto("/work");
     const waiting = page.getByTestId("work-waiting");
-    await expect(waiting.getByTestId("work-waiting-item")).toHaveCount(2, {
+    await expect(waiting.getByTestId("work-waiting-count")).toHaveText("6", {
       timeout: 30_000,
     });
-    await waiting.getByTestId("work-waiting-toggle").click();
     await expect(waiting.getByTestId("work-waiting-item")).toHaveCount(6);
     await page.getByRole("tab", { name: /^In progress/ }).click();
     await page.getByTestId("work-size-large").click();
@@ -498,6 +506,48 @@ test.describe("on a phone", () => {
     await expect(page.getByTestId("work-lane-doing")).toContainText(
       "Write the readme.",
     );
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+  });
+
+  test("at 390px every filter is on the screen with no sideways scroll, and the chosen lane tab is kept in view", async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    const relay = createMockRelay({ applyDeletions: true });
+    world(relay);
+    await install(page, relay, ME_KEY);
+    await page.goto("/work");
+    const tabs = page.getByRole("tablist", { name: "Work status" });
+    const tab = (name: RegExp) => tabs.getByRole("tab", { name });
+    await expect(tab(/^To accept 1$/)).toHaveAttribute(
+      "aria-selected",
+      "true",
+      { timeout: 30_000 },
+    );
+    // The filters wrap onto as many rows as they need: none is cut off at the edge or scrolled out of reach.
+    const inView = (testId: string) =>
+      page.getByTestId(testId).evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return r.left >= 0 && r.right <= window.innerWidth;
+      });
+    for (const id of [
+      "work-scope-mine",
+      "work-scope-projects",
+      "work-size-all",
+      "work-size-small",
+      "work-size-medium",
+      "work-size-large",
+      "work-project-filter",
+      "work-agents-only",
+    ])
+      expect(await inView(id), id).toBe(true);
+    // The row of lanes scrolls inside itself; picking the last lane brings its tab into view.
+    await tab(/^Done/).click();
+    expect(await inView("work-tab-done")).toBe(true);
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,

@@ -64,10 +64,7 @@ export function LaunchHero({
   const { data: profiles } = useProfiles([record.author]);
   const founder = profiles?.[record.author];
   const founderName = resolveUserName(founder, record.author);
-  const back = listLink({
-    contributor: isContributorProject(record),
-    raises: raisesOffered(),
-  });
+  const back = listLink();
   const { data: progress } = useAuctionProgress(record);
   const measurable =
     progress !== undefined && progress.source !== "unavailable";
@@ -82,19 +79,21 @@ export function LaunchHero({
       value,
       currency && currency.kind !== "custom" ? currency : undefined,
     );
+  // The sale figures are a raise's: a contributor project, or a build with no raises, shows none of them.
+  const sale = raisesOffered() && !isContributorProject(record);
   const stats: Array<{ label: string; value: string }> = [];
-  if (record.requiredRaised) {
+  if (sale && record.requiredRaised) {
     stats.push({ label: "Target", value: money(record.requiredRaised) });
   }
   // An idea has no sale yet, so the default split is not a fact about it; a project whose sale is over is no longer
   // "up for sale".
-  if (record.allocation && !idea && stage !== "graduated") {
+  if (sale && record.allocation && !idea && stage !== "graduated") {
     stats.push({
       label: "Up for sale",
       value: `${record.allocation.sale}% of supply`,
     });
   }
-  if (pct !== null) {
+  if (sale && pct !== null) {
     stats.push({ label: "Raised", value: `${pct.toFixed(1)}%` });
   }
 
@@ -178,6 +177,7 @@ export function LaunchHero({
           <div className="flex flex-wrap justify-end gap-2">
             {showFollow ? (
               <Button
+                className="max-sm:h-11"
                 data-testid="launch-follow"
                 disabled={followDisabled}
                 onClick={onToggleFollow}

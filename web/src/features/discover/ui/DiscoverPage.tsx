@@ -30,6 +30,7 @@ import { SignRecovery } from "@/features/identity/ui/SignRecovery";
 import { useUserNames } from "@/features/profiles/use-profiles";
 import { cn } from "@/shared/lib/cn";
 import { relayWsUrl } from "@/shared/lib/relay-url";
+import { useMediaQuery } from "@/shared/hooks/use-media-query";
 import { Button } from "@/shared/ui/button";
 import { PageHeader } from "@/shared/ui/PageHeader";
 import { QueryError, errorMessage } from "@/shared/ui/query-error";
@@ -153,6 +154,8 @@ export function DiscoverPage() {
     if (startIdea) void navigate({ to: "/discover", replace: true });
   }, [startIdea, navigate]);
 
+  // A phone shows each project as a compact row; a wider screen as a card.
+  const compact = useMediaQuery("(max-width: 639px)");
   const sections = visibleSections(filter, raises);
   const snapshot = paged.data ? data : undefined;
   const daos = snapshot?.daos ?? [];
@@ -272,7 +275,7 @@ export function DiscoverPage() {
           {isLoading
             ? "Loading…"
             : raises
-              ? `${countOf(daos.length, "DAO")} · ${countOf(launches.length, "launch", "launches")} · ${countOf(projects.length, "project")}`
+              ? `${countOf(launches.length, "project")} · ${countOf(daos.length, "DAO")} · ${countOf(projects.length, "pitch", "pitches")}`
               : projectCountLine(allLaunches, ideasSplit)}
         </span>
       </div>
@@ -400,6 +403,7 @@ export function DiscoverPage() {
                     >
                       {launches.map((launch) => (
                         <DiscoverLaunchCard
+                          compact={compact}
                           key={`${launch.record.author}:${launch.record.id}`}
                           launch={launch}
                           raises={raises}
@@ -423,7 +427,7 @@ export function DiscoverPage() {
                   />
                   {projects.length === 0 ? (
                     <EmptyState
-                      message="No projects on this server yet. Start one. Pitch the idea, the role you take, and the roles you need."
+                      message="No pitches on the board yet. Pitch the idea, the role you take, and the roles you need."
                       onPitch={() => setPitchOpen(true)}
                       testId="discover-projects-empty"
                     />

@@ -278,12 +278,21 @@ export function LaunchDetailPage({
     return <LaunchChoice authors={several} launchId={launchId} />;
   if (!sandbox && !isLoading && !launch && isInviteOnlyRefusal(readError))
     return (
-      <div className="mx-auto w-full max-w-5xl px-4 py-8">
+      <div className="mx-auto flex w-full max-w-5xl flex-col items-center gap-3 px-4 py-8 text-center">
         <ProjectLoadError
           error={readError}
           onRetry={() => void refetch()}
           testId="launch-load-error"
         />
+        {existingUserPubkey() === null ? (
+          <p
+            className="max-w-md text-sm text-black/60 dark:text-white/60"
+            data-testid="launch-load-signed-out"
+          >
+            This browser isn&apos;t signed in. If you have an account, sign in
+            from your account menu, then press Try again.
+          </p>
+        ) : null}
       </div>
     );
   if (isLoading || !launch) {
@@ -382,6 +391,15 @@ export function LaunchDetailPage({
   const idea = isIdea(launch.record);
   // A DAO made with no sale: its Shares are only ever earned for work, so who earned them leads, and no sale copy shows.
   const contributor = isContributorProject(launch.record);
+  // Buyers are told they get ownership only where Shares are sold: a sale on the record, or a raise the project says it
+  // is in. A project that is not raising, and a contributor project, say nothing about buying.
+  const sellsShares =
+    raisesOffered() &&
+    !contributor &&
+    !idea &&
+    (Boolean(launch.record.auction) ||
+      (effectiveFundingAt(launch, stage, blockHeight)?.stance ??
+        "not-raising") !== "not-raising");
   const coord = launchCoord(launch.record);
   const followed = follows.followed.has(coord);
   // Signed out: the account dialog, then the person can come back to the same button.
@@ -473,6 +491,46 @@ export function LaunchDetailPage({
     sandbox || stage === "graduated" ? null : (
       <LaunchChatCard isFounder={isFounder} launch={launch} />
     );
+  // The cards the Overview opens with (goal, what is being done, who is on it, help, money), in the order a reader
+  // needs them. They are put away from the top of the page so the tabs are on the first screen.
+  const overviewCards = sandbox ? null : (
+    <div className="flex flex-col gap-6" data-testid="project-overview-cards">
+      {founderPerson && welcome ? (
+        <StartedCard onDismiss={dismissWelcome} project={launch.record} />
+      ) : null}
+      {/* The listing choice itself is under "More to set up"; that the project is not listed is said here, always. */}
+      {founderPerson && notListedYet(launch.record) ? (
+        <p
+          className="text-sm text-muted-foreground"
+          data-testid="project-unlisted-note"
+          role="status"
+        >
+          {NOT_LISTED_LINE}
+        </p>
+      ) : null}
+      {goalCard}
+      <AgentWorkNote launch={launch} />
+      {founderPerson && isAiCategory(launch.record.category) ? (
+        <AgentPostCard project={launch.record} />
+      ) : null}
+      <ProjectOpenHelp launch={launch} workTab={hasWorkTab} />
+      <SetUpCards isFounder={isFounder} launch={launch} />
+      {/* Backing comes after the record, so the record is read first and the money second. It renders nothing unless
+          the build turns investing on, and nothing for a project that cannot be backed. */}
+      <BackingBlock isFounder={isFounder} launch={launch} variant="page" />
+      {isFounder && idea && !founderPerson ? (
+        <IdeaProgressCard launch={launch} />
+      ) : null}
+      {isFounder && !idea && isSetupStage(stage) ? (
+        <SaleProgressCard
+          launch={launch}
+          onOpenManage={() => setTab("manage")}
+          onPostUpdate={() => setUpdateOpen(true)}
+        />
+      ) : null}
+      {founderPerson ? null : chatCard}
+    </div>
+  );
 
   const page = (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8">
@@ -557,11 +615,11 @@ export function LaunchDetailPage({
             ) : null
           }
           note={
-            contributor ? null : (
+            sellsShares ? (
               /* §7 "Launch page copy": what a buyer acquires, said before the
                bid button — ownership only, never a yield. */
               <OwnershipOnlyNote className="max-w-60 text-right max-sm:max-w-none max-sm:text-left" />
-            )
+            ) : null
           }
           onToggleFollow={() => toggleFollow()}
           record={launch.record}
@@ -569,19 +627,6 @@ export function LaunchDetailPage({
           showFollow={!sandbox && !idea && !onTeam}
           stage={stage}
         />
-        {founderPerson && welcome ? (
-          <StartedCard onDismiss={dismissWelcome} project={launch.record} />
-        ) : null}
-        {/* The listing choice itself is under "More to set up"; that the project is not listed is said here, always. */}
-        {founderPerson && notListedYet(launch.record) ? (
-          <p
-            className="text-sm text-muted-foreground"
-            data-testid="project-unlisted-note"
-            role="status"
-          >
-            {NOT_LISTED_LINE}
-          </p>
-        ) : null}
       </div>
 
       {sandbox ? null : (
@@ -622,48 +667,10 @@ export function LaunchDetailPage({
           project={launch.record}
         />
       ) : null}
-      {/* A founder's first week is the next step, so it comes first. Everyone else reads what the project is for
-          (its goal, and how everyone will know) before its news. The news is above the tabs; the Updates tab is the
-          full list, so it is not repeated there. */}
-      {founderPerson ? (
-        <>
-          {news}
-          {goalCard}
-        </>
-      ) : (
-        <>
-          {goalCard}
-          {news}
-        </>
-      )}
-
-      {sandbox ? null : (
-        <>
-          <AgentWorkNote launch={launch} />
-          {founderPerson && isAiCategory(launch.record.category) ? (
-            <AgentPostCard project={launch.record} />
-          ) : null}
-          <ProjectOpenHelp launch={launch} workTab={hasWorkTab} />
-          <SetUpCards isFounder={isFounder} launch={launch} />
-          {/* Backing comes after the record, so the record is read first and the money second. It renders nothing unless
-              the build turns investing on, and nothing for a project that cannot be backed. */}
-          <BackingBlock isFounder={isFounder} launch={launch} variant="page" />
-        </>
-      )}
-
-      {!sandbox && isFounder && idea && !founderPerson ? (
-        <IdeaProgressCard launch={launch} />
-      ) : null}
-
-      {!sandbox && isFounder && !idea && isSetupStage(stage) ? (
-        <SaleProgressCard
-          launch={launch}
-          onOpenManage={() => setTab("manage")}
-          onPostUpdate={() => setUpdateOpen(true)}
-        />
-      ) : null}
-
-      {founderPerson ? null : chatCard}
+      {/* The week's news is the one strip above the tabs: a founder's first week or what is due this week. Everything
+          else the page holds (goal, tasks, team, help, money) is in the Overview, so the tabs are on the first screen.
+          The news is not repeated on the Updates tab. */}
+      {news}
 
       <LaunchTabRow
         label={contributor ? "Project sections" : "Launch sections"}
@@ -671,6 +678,8 @@ export function LaunchDetailPage({
         shown={shown}
         tabs={rowTabs}
       />
+
+      {shown === "overview" ? overviewCards : null}
 
       {shown === "overview" && idea ? (
         <>

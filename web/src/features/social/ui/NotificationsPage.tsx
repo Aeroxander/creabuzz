@@ -1,5 +1,4 @@
 import { NotifyToggle } from "@/features/notifications/ui/BrowserNotifications";
-import { useRoomsLink } from "@/features/communities/use-rooms-link";
 import { Button } from "@/shared/ui/button";
 import { useNotifications as useRoomNotifications } from "@/features/notifications/use-notifications";
 import { YourLaunchesSection } from "@/features/launchpad/ui/YourLaunchesSection";
@@ -63,7 +62,7 @@ import {
 import { usePeople } from "../use-people";
 import { useNotesById } from "../use-social-data";
 import { PostList } from "./PostList";
-import { PageBar, SocialShell } from "./SocialShell";
+import { PageBar, ROOMS_TO, SocialShell } from "./SocialShell";
 import { EmptyState, TimelineSkeleton } from "./Status";
 import { TabStrip, tabPanelProps } from "./TabStrip";
 
@@ -617,7 +616,6 @@ function RoomsNotice({ visitSeenAt }: { visitSeenAt: number }) {
   const fresh = rooms.items.filter(
     (item) => item.at > visitSeenAt * 1000,
   ).length;
-  const link = useRoomsLink();
   if (rooms.view === "error")
     return (
       <p
@@ -640,7 +638,7 @@ function RoomsNotice({ visitSeenAt }: { visitSeenAt: number }) {
       {fresh === 1
         ? "1 new mention or notice in your rooms."
         : `${fresh} new mentions or notices in your rooms.`}{" "}
-      <Link className="font-medium underline" {...link}>
+      <Link className="font-medium underline" to={ROOMS_TO}>
         Open rooms
       </Link>
     </p>

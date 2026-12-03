@@ -7,7 +7,7 @@ import {
 import { PolicyReacceptHost } from "@/features/identity/ui/PolicyReacceptHost";
 import { RecoveryOfferHost } from "@/features/identity/ui/RecoveryOfferHost";
 
-import { AppNav, AppSideMenu, hidesAppNav } from "../AppNav";
+import { AppNav, AppSideMenu, AppTopBar, hidesAppNav } from "../AppNav";
 import { MAIN_ID } from "../main-scroll";
 import { NotFoundView, RouteErrorView } from "../BoundaryViews";
 
@@ -24,6 +24,8 @@ function RootLayout() {
     <div className="flex h-dvh flex-col">
       {/* Asks a signed-in person to agree again when the server's terms change. */}
       <PolicyReacceptHost />
+      {/* The phone's top bar (logo, search, bell) is the same on every page, Work included: first, above the page. */}
+      {showNav ? <AppTopBar /> : null}
       {/* One nav element: first on wide screens (top bar), last on phones (tab bar). */}
       {showNav ? (
         <div className="relative z-20 order-last flex md:order-first">

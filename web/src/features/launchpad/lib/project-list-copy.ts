@@ -6,14 +6,12 @@
  * Pure and alias-free: `project-list-copy.test.mjs` drives it under `node --test`.
  */
 
-/** Where a project's back link goes and what it says: the page that lists projects. */
-export function listLink(input: { contributor: boolean; raises: boolean }): {
-  to: "/discover" | "/launchpad";
-  label: string;
-} {
-  return input.contributor || !input.raises
-    ? { to: "/discover", label: "Projects" }
-    : { to: "/launchpad", label: "Launchpad" };
+/**
+ * Where a project's back link goes and what it says: always the page that lists projects, named as the top bar names
+ * it. "Launchpad" is never a back link: it is a page a sale is started from, not the way back from a project.
+ */
+export function listLink(): { to: "/discover"; label: "Projects" } {
+  return { to: "/discover", label: "Projects" };
 }
 
 /** What a project's card in a list says on its link: a project is opened; only a sale is "viewed". */

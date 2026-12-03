@@ -12,6 +12,7 @@ import {
   INVITE_ONLY_TEXT,
   restrictionText,
 } from "../../../shared/lib/refusal-text.ts";
+import { UNREADABLE_QUERY_REPLY } from "../../../shared/lib/query-reply.ts";
 
 /** Who to ask when the server is invite-only: the person whose link brought the reader here. */
 export const ASK_FOR_INVITE_TEXT =
@@ -44,6 +45,27 @@ export const PUBLIC_RECORD_BUSY_TEXT =
  */
 export function publicRecordFailure(error: unknown): "closed" | "busy" {
   return isInviteOnlyRefusal(error) ? "closed" : "busy";
+}
+
+/**
+ * True when the read of the public record failed in a way that says the record may be open but could not be read this
+ * time: the server stated it is busy (a limit, too long, a 5xx, a 429), or no answer came at all (a timeout, a dropped
+ * connection). Both match `publicRecordFailure`'s "busy", so the reader is asked to try again rather than sent for an
+ * invite. A reply that is not a record list, or a door that does not exist on this server (any other 4xx, e.g. a 404
+ * from a server with no `/query`), says nothing about public records: the reader keeps the refusal the server already
+ * gave them on the socket.
+ */
+export function publicRecordBusy(error: unknown): boolean {
+  // No failure at all is not busy.
+  if (error === null || error === undefined) return false;
+  const said = relayMessageOf(error);
+  // No answer at all is "busy", the same as `publicRecordFailure` says of it.
+  if (said === null) return publicRecordFailure(error) === "busy";
+  if (said === UNREADABLE_QUERY_REPLY) return false;
+  const status = /^server responded (\d{3})$/.exec(said.trim());
+  if (status && Number(status[1]) >= 400 && Number(status[1]) < 500)
+    return Number(status[1]) === 429;
+  return publicRecordFailure(error) === "busy";
 }
 
 /** What the page says when it failed for any other reason. */

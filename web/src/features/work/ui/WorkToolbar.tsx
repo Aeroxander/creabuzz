@@ -1,7 +1,8 @@
 /**
- * The Work page's one slim row of filters: whose tasks, what size, which project, projects about AI agents. Every
- * control is a native button or select with its own label, and "Clear" is always there while a filter is on: a filter
- * can never hide the way back.
+ * The Work page's filters: whose tasks, what size, which project, projects about AI agents. They wrap onto as many
+ * rows as the screen needs, so every control is on the screen at 390px with no sideways scroll. Every control is a
+ * native button or select with its own label, and "Clear" is always there while a filter is on: a filter can never
+ * hide the way back.
  */
 
 import { useId } from "react";
@@ -11,7 +12,6 @@ import { Button } from "@/shared/ui/button";
 
 import { SIZE_FILTERS, type SizeFilter } from "../lib/open-work";
 import type { Scope } from "../lib/work-board";
-import { ScrollRow } from "./ScrollRow";
 
 const SCOPES: ReadonlyArray<{ id: Scope; label: string }> = [
   { id: "mine", label: "Mine" },
@@ -85,11 +85,9 @@ export function WorkToolbar({
   const projectId = useId();
   const agentsNote = useId();
   return (
-    <ScrollRow
-      className="min-w-0 lg:max-w-full"
+    <div
+      className="flex min-w-0 flex-wrap items-center gap-2 lg:max-w-full"
       data-testid="work-toolbar"
-      rowClassName="flex items-center gap-2 overflow-x-auto lg:flex-wrap lg:overflow-visible"
-      watch={`${scope}${size}${projectKey}${agentsOnly}${filtersOn}`}
     >
       {signedIn ? (
         <Segmented
@@ -155,6 +153,6 @@ export function WorkToolbar({
           </Button>
         </div>
       ) : null}
-    </ScrollRow>
+    </div>
   );
 }

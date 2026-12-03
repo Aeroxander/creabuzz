@@ -4,7 +4,7 @@
  * regardless, with a reason that is shown as it is said.
  */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { type FailureWords, failureWords } from "@/shared/lib/readable-error";
@@ -37,6 +37,11 @@ export function BanForm({
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<FailureWords | null>(null);
+  const formRef = useRef<HTMLDivElement>(null);
+  // Opened from a row low in the list, the form would sit below a phone's screen: bring all of it into view.
+  useEffect(() => {
+    formRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, []);
 
   const ban = async () => {
     if (length === null) return;
@@ -58,7 +63,7 @@ export function BanForm({
   };
 
   return (
-    <div className="mt-2 space-y-2" data-testid="ban-form">
+    <div className="mt-2 space-y-2" data-testid="ban-form" ref={formRef}>
       <p className="text-xs">
         {name} will be signed out right away and cannot get back in, even with
         an invite link, until the ban ends or you lift it. They are told the

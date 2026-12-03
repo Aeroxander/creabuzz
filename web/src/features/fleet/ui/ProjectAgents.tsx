@@ -47,9 +47,9 @@ export function ProjectAgents({ launch }: { launch: Launch }) {
       <Card className="p-4">
         <h2 className="text-lg font-bold">People & agents</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          See the project's work and the helper seats its founders manage. Seats
-          belong to the whole community. Only tasks the team created count as
-          project work here. Other people's updates stay on the workspace board.
+          The people and agents working on this project, and what they are
+          doing. Only tasks the team created count as project work here. Other
+          people's updates stay on the project's board.
         </p>
         <div className="mt-3 flex flex-wrap gap-3">
           <Link
@@ -58,7 +58,7 @@ export function ProjectAgents({ launch }: { launch: Launch }) {
             params={{ host }}
             search={{ view: "org" }}
           >
-            Manage roles, budgets & emergency stops
+            Manage roles and budgets, or pause an agent
           </Link>
           <Link
             className="text-sm underline"
@@ -66,7 +66,7 @@ export function ProjectAgents({ launch }: { launch: Launch }) {
             params={{ host }}
             search={{ view: "fleet" }}
           >
-            Run or stop your tab helper
+            Run or stop the helper in this tab
           </Link>
         </div>
         <p className="mt-2 text-xs text-muted-foreground">

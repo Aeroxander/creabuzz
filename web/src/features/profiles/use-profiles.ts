@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { queryEvents } from "@/shared/lib/nostr-client";
+import { queryEventsMulti } from "@/shared/lib/nostr-client";
 import { relayWsUrl } from "@/shared/lib/relay-url";
 import { truncatePubkey } from "@/shared/lib/pubkey";
 
@@ -20,23 +20,59 @@ export type ProfilesByPubkey = Record<string, ProfileMetadata>;
 
 const KIND_METADATA = 0;
 
-async function fetchProfiles(authors: string[]): Promise<ProfilesByPubkey> {
-  if (authors.length === 0) return {};
-  const events = await queryEvents(relayWsUrl(), {
-    kinds: [KIND_METADATA],
-    authors,
-    limit: authors.length,
-  });
-  return indexProfiles(events);
+/**
+ * People per filter. A busy room has more authors than one filter should ask for, so the list goes out in batches and
+ * every author gets a read: an author past the first batch used to stay "Someone" for good.
+ */
+const PROFILE_BATCH = 50;
+/** Filters per socket read (the relay's REQ limit is 10): one connection covers PROFILE_BATCH * this many people. */
+const PROFILE_FILTERS = 10;
+/** Socket reads in flight at once: a room with many authors opens a couple of connections, never one per batch. */
+const PROFILE_READS_IN_FLIGHT = 2;
+
+function chunks<T>(items: readonly T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    out.push(items.slice(i, i + size));
+  }
+  return out;
 }
 
-/** Resolve display names/avatars for the visible author set (capped). */
+async function fetchProfiles(authors: string[]): Promise<ProfilesByPubkey> {
+  if (authors.length === 0) return {};
+  const reads = chunks(chunks(authors, PROFILE_BATCH), PROFILE_FILTERS);
+  const parts: ProfilesByPubkey[] = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < reads.length) {
+      const read = reads[next++];
+      const lists = await queryEventsMulti(
+        relayWsUrl(),
+        read.map((batch) => ({
+          kinds: [KIND_METADATA],
+          authors: batch,
+          limit: batch.length,
+        })),
+      );
+      parts.push(indexProfiles(lists.flat()));
+    }
+  };
+  await Promise.all(
+    Array.from(
+      { length: Math.min(PROFILE_READS_IN_FLIGHT, reads.length) },
+      () => worker(),
+    ),
+  );
+  return Object.assign({}, ...parts);
+}
+
+/** Resolve display names/avatars for the visible author set, however many people it holds. */
 export function useProfiles(authors: string[]) {
-  const bounded = authors.slice(0, 60);
+  const unique = [...new Set(authors)].sort();
   return useQuery({
-    queryKey: ["profiles", [...bounded].sort().join(",")],
-    queryFn: () => fetchProfiles(bounded),
-    enabled: bounded.length > 0,
+    queryKey: ["profiles", unique.join(",")],
+    queryFn: () => fetchProfiles(unique),
+    enabled: unique.length > 0,
     staleTime: 5 * 60_000,
   });
 }

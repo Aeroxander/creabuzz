@@ -35,7 +35,7 @@ import { isIdea } from "@/features/launchpad/lib/idea";
 import { openCardLabel } from "@/features/launchpad/lib/project-list-copy";
 import { resolveUserName, useProfiles } from "@/features/profiles/use-profiles";
 import { effectiveStage, type Launch } from "@/features/launchpad/models";
-import { ProgressBar } from "@/features/launchpad/ui/widgets";
+import { ProgressBar, StageBadge } from "@/features/launchpad/ui/widgets";
 import { truncatePubkey } from "@/shared/lib/pubkey";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
@@ -282,15 +282,79 @@ export function DiscoverDaoCard({
   );
 }
 
-export function DiscoverLaunchCard({
+/**
+ * One project as a compact row, for a phone: the name, its stage and one action, instead of a full-width banner with
+ * a cover. Same title test id and link as the card, so a row and a card are found the same way.
+ */
+function DiscoverLaunchRow({
   launch,
   raises,
   summary,
 }: {
   launch: Launch;
-  /** Whether this build offers raises (`raisesOffered`): without them nothing offers to back a launch. */
   raises: boolean;
-  /** The project's one line and promises kept (`ProjectRecordLine`), shown above the card's action. */
+  summary?: ReactNode;
+}) {
+  const stage = effectiveStage(launch);
+  const contributor = isContributorProject(launch.record);
+  const back = canBackLaunch(stage, raises);
+  const label = back
+    ? "Back this launch"
+    : openCardLabel({ contributor, raises });
+  return (
+    <li data-testid="discover-launch">
+      <div className="flex items-center gap-3 rounded-xl border border-border/60 p-3">
+        <div className="min-w-0 flex-1 space-y-1">
+          <Link
+            className="block truncate text-base font-semibold hover:underline"
+            data-testid="discover-launch-title"
+            params={{ launchId: launch.record.id }}
+            search={{
+              action: back ? "bid" : undefined,
+              author: launch.record.author,
+            }}
+            to="/launchpad/$launchId"
+          >
+            {launch.record.name}
+          </Link>
+          <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <StageBadge record={launch.record} stage={stage} />
+            {launch.record.category ? (
+              <span className="truncate">{launch.record.category}</span>
+            ) : null}
+          </p>
+          {summary}
+        </div>
+        <Button
+          asChild
+          className="max-sm:h-11 shrink-0"
+          size="sm"
+          variant={back ? "default" : "outline"}
+        >
+          <Link
+            params={{ launchId: launch.record.id }}
+            search={{
+              action: back ? "bid" : undefined,
+              author: launch.record.author,
+            }}
+            to="/launchpad/$launchId"
+          >
+            {label}
+          </Link>
+        </Button>
+      </div>
+    </li>
+  );
+}
+
+/** The project as a full card (a banner with its cover), for a wider screen. */
+function DiscoverLaunchBanner({
+  launch,
+  raises,
+  summary,
+}: {
+  launch: Launch;
+  raises: boolean;
   summary?: ReactNode;
 }) {
   const follows = useLaunchFollows();
@@ -377,6 +441,27 @@ export function DiscoverLaunchCard({
         updates={launch.updates.length}
       />
     </li>
+  );
+}
+
+export function DiscoverLaunchCard({
+  launch,
+  raises,
+  summary,
+  compact = false,
+}: {
+  launch: Launch;
+  /** Whether this build offers raises (`raisesOffered`): without them nothing offers to back a launch. */
+  raises: boolean;
+  /** The project's one line and promises kept (`ProjectRecordLine`), shown above the card's action. */
+  summary?: ReactNode;
+  /** A phone shows the project as a compact row (`DiscoverLaunchRow`) instead of a full-width card. */
+  compact?: boolean;
+}) {
+  return compact ? (
+    <DiscoverLaunchRow launch={launch} raises={raises} summary={summary} />
+  ) : (
+    <DiscoverLaunchBanner launch={launch} raises={raises} summary={summary} />
   );
 }
 

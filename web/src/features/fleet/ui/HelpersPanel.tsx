@@ -207,7 +207,7 @@ export function HelpersPanel({
                         size="sm"
                         title={
                           noService
-                            ? "This server has no AI service set up for tab helpers."
+                            ? "This server has no AI service set up for helpers."
                             : undefined
                         }
                       >

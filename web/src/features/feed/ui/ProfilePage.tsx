@@ -70,8 +70,8 @@ import { launchCoord, LaunchVoteCard } from "./LaunchVoteCard";
 import { ForecastRecordLine } from "@/features/launchpad/ui/ForecastRecordLine";
 import { AccountAgentBadge } from "@/features/launchpad/ui/AccountAgentBadge";
 import { moneyOffered } from "@/features/launchpad/lib/money-offered";
+import { raisesOffered } from "@/features/launchpad/lib/raises-offered";
 import { PersonTrackRecord } from "@/features/launchpad/ui/PersonTrackRecord";
-import { useTrackRecord } from "@/features/launchpad/use-tasks";
 
 type Tab = ProfileTab;
 
@@ -378,31 +378,8 @@ export function ProfilePage({ pubkey }: { pubkey: string }) {
     tabFromHash(window.location.hash),
   );
   const [editing, setEditing] = useState(false);
-  const record = useTrackRecord(pubkey);
-  const launches = useLaunches();
-  const recordRead = record.data
-    ? "done"
-    : record.isError
-      ? "failed"
-      : "pending";
-  const preferred = defaultProfileTab({
-    // A project list still being read counts as unread: a founder is not shown "Posts" first and then moved.
-    read: recordRead === "done" && launches.isLoading ? "pending" : recordRead,
-    foundedProject: (launches.data ?? []).some(
-      (launch) =>
-        launch.record.author === pubkey &&
-        (me === pubkey || !notListedYet(launch.record)),
-    ),
-    hasWork: Boolean(
-      record.data &&
-        (record.data.helper.accepted.length > 0 ||
-          record.data.helper.doneAlone.length > 0 ||
-          record.data.helper.open > 0 ||
-          record.data.founder.updates > 0),
-    ),
-  });
-  const waiting = chosen === null && preferred === "pending";
-  const tab: Tab = chosen ?? (preferred === "pending" ? "posts" : preferred);
+  // Every profile opens on Posts; the record is a tab the reader can press.
+  const tab: Tab = chosen ?? defaultProfileTab();
   const people = usePeople([pubkey]);
   const profile = people[pubkey];
   const isSelf = me === pubkey;
@@ -412,6 +389,8 @@ export function ProfilePage({ pubkey }: { pubkey: string }) {
   const following = useFollowing(pubkey);
   const followers = useFollowerCount(pubkey);
   const money = moneyOffered();
+  // The payment wallet and the money card are for raising; a stage 1 server shows neither.
+  const raises = raisesOffered();
   const score = useAuthorScore(pubkey, money);
   // What points are, shown on a tap as well as on hover: a phone has no hover.
   const [pointsHelp, setPointsHelp] = useState(false);
@@ -531,16 +510,16 @@ export function ProfilePage({ pubkey }: { pubkey: string }) {
         ) : null}
         {/* A server with no sales, no investing and no contributor kit pays nobody: no wallet line, and no score
             beside a track record that says nobody is scored (`money-offered.ts`). */}
-        {money ? (
+        {raises ? (
           <PaymentWalletCard isSelf={isSelf} key={pubkey} pubkey={pubkey} />
         ) : null}
-        {isSelf ? <AccountMoneyCard /> : null}
-        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1">
+        {isSelf && raises ? <AccountMoneyCard /> : null}
+        <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1">
           {money ? (
             <button
               aria-controls="profile-points-help"
               aria-expanded={pointsHelp}
-              className="text-left max-sm:min-h-11"
+              className="inline-flex items-center text-left max-sm:min-h-11"
               onClick={() => setPointsHelp((open) => !open)}
               title={`Up votes minus down votes on their newest ${SCORE_POSTS} posts and ${SCORE_POSTS} board posts: feedback on posts, not votes in any project and not Shares`}
               type="button"
@@ -584,7 +563,7 @@ export function ProfilePage({ pubkey }: { pubkey: string }) {
         <ForecastRecordLine pubkey={pubkey} />
       </div>
 
-      <div className="sticky top-12 z-10 border-b border-border/60 bg-background/45 backdrop-blur-xl max-md:top-[5.75rem]">
+      <div className="sticky top-12 z-10 border-b border-border/60 bg-background/45 backdrop-blur-xl">
         <TabStrip
           idBase="profile-tabs"
           label="Profile"
@@ -595,29 +574,8 @@ export function ProfilePage({ pubkey }: { pubkey: string }) {
       </div>
 
       <div {...tabPanelProps("profile-tabs", tab)}>
-        {waiting ? (
-          <TimelineSkeleton />
-        ) : tab === "posts" || tab === "replies" || tab === "media" ? (
-          <>
-            {chosen === null && recordRead === "failed" && tab === "posts" ? (
-              <p
-                className="px-4 pt-3 text-sm"
-                data-testid="profile-record-failed"
-                role="status"
-              >
-                Couldn't read their record, so this opens on Posts.{" "}
-                <Button
-                  onClick={() => void record.refetch()}
-                  size="sm"
-                  type="button"
-                  variant="outline"
-                >
-                  Try again
-                </Button>
-              </p>
-            ) : null}
-            <AuthorPosts pubkey={pubkey} tab={tab} />
-          </>
+        {tab === "posts" || tab === "replies" || tab === "media" ? (
+          <AuthorPosts pubkey={pubkey} tab={tab} />
         ) : tab === "likes" ? (
           <Likes pubkey={pubkey} />
         ) : tab === "record" ? (

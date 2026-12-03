@@ -1,20 +1,6 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import {
-  Ban,
-  Copy,
-  Flag,
-  Hash,
-  Link2,
-  Lock,
-  MessageSquare,
-  Pencil,
-  Reply,
-  Smile,
-  Trash2,
-  ListChecks,
-  Users,
-} from "lucide-react";
+import { Hash, Lock, MessageSquare, ListChecks, Users } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -59,11 +45,10 @@ import { MutedLine } from "@/features/social/ui/MutedLine";
 import { useMutedSet } from "@/features/social/use-social-actions";
 import { BoardPeople } from "@/features/board/ui/BoardPeople";
 import { EditRoomButton } from "./EditChannelDialog";
+import { MessageActions } from "./MessageActions";
 import { RoomInviteCards } from "./RoomInviteCards";
 import { SystemNoteRow } from "./SystemNoteRow";
 import { failureWords, readFailureWords } from "@/shared/lib/readable-error";
-
-const QUICK_REACTIONS = ["👍", "❤️", "😂", "🎉"];
 
 /** kind:7 events grouped by the event they react to. */
 function useReactionGroups(
@@ -139,31 +124,6 @@ function ReactionPills({ events }: { events: NostrEvent[] }) {
 /** Anchor id used by message permalinks. */
 function messageAnchor(eventId: string): string {
   return `message-${eventId}`;
-}
-
-/**
- * Permalink for a message.
- *
- * The web client addresses a thread by channel with `?channel=`; the message id
- * rides along so the target row can be scrolled to and highlighted.
- */
-function messagePermalink(eventId: string, channelId?: string): string {
-  const url = new URL(window.location.href);
-  url.search = "";
-  if (channelId) url.searchParams.set("channel", channelId);
-  url.searchParams.set("message", eventId);
-  return url.toString();
-}
-
-async function copyText(value: string, label: string) {
-  try {
-    await navigator.clipboard.writeText(value);
-    toast.success(label);
-  } catch (error) {
-    toast.error("Couldn't copy", {
-      description: failureWords(error).text,
-    });
-  }
 }
 
 function MessageRow({
@@ -248,7 +208,7 @@ function MessageRow({
 
   return (
     <div
-      className={`group flex gap-3 rounded-2xl px-2 py-conversation-row transition-colors ${isReply ? "ml-8" : "hover:bg-muted/50"} ${
+      className={`group relative flex gap-3 rounded-2xl px-2 py-conversation-row transition-colors [@media(hover:none)]:pr-11 ${isReply ? "ml-8" : "hover:bg-muted/50"} ${
         highlighted ? "bg-amber-300/20" : ""
       }`}
       data-highlighted={highlighted ? "true" : undefined}
@@ -279,102 +239,6 @@ function MessageRow({
               minute: "2-digit",
             })}
           </time>
-          {/* Shown on hover or focus; a touch screen has no hover, so there they are always shown. */}
-          <span className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-black/60 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 dark:text-white/60">
-            {!isDeleted && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => void copyText(event.content, "Message copied")}
-                  className="flex items-center gap-1 hover:text-black/70 dark:hover:text-white/70"
-                  aria-label="Copy message text"
-                  data-testid="copy-message"
-                >
-                  <Copy className="h-3 w-3" /> Copy
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void copyText(
-                      messagePermalink(event.id, channelId),
-                      "Link copied",
-                    )
-                  }
-                  className="flex items-center gap-1 hover:text-black/70 dark:hover:text-white/70"
-                  aria-label="Copy link to message"
-                  data-testid="copy-message-link"
-                >
-                  <Link2 className="h-3 w-3" /> Link
-                </button>
-              </>
-            )}
-            {onReply && !isDeleted && (
-              <button
-                type="button"
-                onClick={() => onReply(event.id)}
-                className="flex items-center gap-1 hover:text-black/70 dark:hover:text-white/70"
-                aria-label="Reply"
-                data-testid="reply-button"
-              >
-                <Reply className="h-3 w-3" /> Reply
-              </button>
-            )}
-            {isOwn && onEdit && !isDeleted && (
-              <button
-                type="button"
-                onClick={() => onEdit(event)}
-                className="flex items-center gap-1 hover:text-black/70 dark:hover:text-white/70"
-                aria-label="Edit message"
-                data-testid="edit-button"
-              >
-                <Pencil className="h-3 w-3" /> Edit
-              </button>
-            )}
-            {!isOwn && !isDeleted && (
-              <button
-                type="button"
-                onClick={() => setReporting(true)}
-                className="flex items-center gap-1 hover:text-red-500"
-                aria-label="Report message"
-                data-testid="report-button"
-              >
-                <Flag className="h-3 w-3" /> Report
-              </button>
-            )}
-            {!isOwn && !isDeleted && ban.allowed && (
-              <button
-                type="button"
-                onClick={ban.start}
-                className="flex items-center gap-1 hover:text-red-500"
-                aria-label="Ban the person who wrote this"
-                data-testid="ban-author-button"
-              >
-                <Ban className="h-3 w-3" /> Ban
-              </button>
-            )}
-            {!isOwn && !isDeleted && onRemove && (
-              <button
-                type="button"
-                onClick={() => onRemove(event.id)}
-                className="flex items-center gap-1 hover:text-red-500"
-                aria-label="Remove message"
-                data-testid="remove-button"
-              >
-                <Trash2 className="h-3 w-3" /> Remove
-              </button>
-            )}
-            {isOwn && onDelete && (
-              <button
-                type="button"
-                onClick={() => onDelete(event.id)}
-                className="flex items-center gap-1 hover:text-red-500"
-                aria-label="Delete message"
-                data-testid="delete-button"
-              >
-                <Trash2 className="h-3 w-3" /> Delete
-              </button>
-            )}
-          </span>
         </div>
         {isDeleted ? (
           <p className="mt-0.5 text-sm italic text-black/60 dark:text-white/60">
@@ -389,21 +253,21 @@ function MessageRow({
           </div>
         )}
         {reactions.length > 0 && <ReactionPills events={reactions} />}
-        <div className="mt-1 flex items-center gap-2 text-xs text-black/60 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 dark:text-white/60">
-          <Smile className="h-3.5 w-3.5" />
-          {QUICK_REACTIONS.map((emoji) => (
-            <button
-              key={emoji}
-              type="button"
-              onClick={() => void react(emoji)}
-              className="hover:scale-125"
-              data-testid={`quick-react-${emoji}`}
-            >
-              {emoji}
-            </button>
-          ))}
-        </div>
       </div>
+      {isDeleted ? null : (
+        <MessageActions
+          ban={ban}
+          channelId={channelId}
+          event={event}
+          isOwn={isOwn}
+          onDelete={onDelete}
+          onEdit={onEdit}
+          onReact={(emoji) => void react(emoji)}
+          onRemove={onRemove}
+          onReply={onReply}
+          onReport={() => setReporting(true)}
+        />
+      )}
       {reporting ? (
         <ReportDialog
           onClose={() => setReporting(false)}
@@ -804,7 +668,7 @@ export function ChannelTimeline({
       ) : null}
 
       <div
-        className="min-h-0 flex-1 overflow-y-auto px-4 py-2"
+        className="min-h-0 flex-1 overflow-y-auto px-4 pb-2 pt-3"
         onScroll={(e) => {
           const el = e.currentTarget;
           setAutoScroll(el.scrollHeight - el.scrollTop - el.clientHeight < 120);

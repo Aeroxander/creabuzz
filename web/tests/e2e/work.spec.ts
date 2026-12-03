@@ -12,7 +12,7 @@ import {
   pubkeyOf,
   type Relay,
 } from "./helpers/project-world";
-import { ME_KEY, seedWorld } from "./helpers/your-projects-world";
+import { ME, ME_KEY, seedWorld } from "./helpers/your-projects-world";
 
 /**
  * The Work page: every open request for help across the listed projects, filtered by size, with "I can do this" as the
@@ -156,16 +156,10 @@ test("signed in, what needs you is a short strip with one button each, and the b
   const rows = waiting.getByTestId("work-waiting-item");
   const kinds = () =>
     rows.evaluateAll((list) => list.map((r) => r.getAttribute("data-kind")));
-  // Six things need me, the ones others wait on first; the strip shows three until the rest are asked for.
+  // Six things need me, the ones others wait on first. Every one is listed, so the count and the rows agree.
   await expect(waiting.getByTestId("work-waiting-count")).toHaveText("6", {
     timeout: 30_000,
   });
-  await expect.poll(kinds).toEqual(["check", "offers", "task-yes"]);
-  const toggle = waiting.getByTestId("work-waiting-toggle");
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await expect(toggle).toBeFocused();
   await expect
     .poll(kinds)
     .toEqual([
@@ -176,12 +170,16 @@ test("signed in, what needs you is a short strip with one button each, and the b
       "task-due",
       "update-due",
     ]);
+  await expect(waiting.getByTestId("work-waiting-toggle")).toHaveCount(0);
   const first = rows.first();
   await expect(first).toContainText("Check: Record sign-up.");
   await expect(first).toContainText("Nebula");
   await expect(first.getByRole("link")).toHaveAccessibleName(
     "Needs you: Check, Nebula - Record sign-up.",
   );
+  // An offer says what it answers, and in which project, not only how many there are.
+  await expect(rows.nth(1)).toContainText("1 offer:");
+  await expect(rows.nth(1)).toContainText("Nebula");
   // No paragraph of explanation anywhere on the page.
   await expect(page.getByTestId("work-page")).not.toContainText(
     "Things only you can move forward",
@@ -261,6 +259,36 @@ test("at 390px the Work page fits with no sideways scroll", async ({
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+});
+
+test("an offer on an older request says what it answers, even when its project has a newer request", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const relay = createMockRelay({ applyDeletions: true });
+  seedWorld(relay);
+  // A newer request on the same project: the older one with the offer is no longer the project's newest request.
+  ask(relay, ME, "nebula", "Someone to write the FAQ.", "small", now() - DAY);
+  await install(page, relay, ME_KEY);
+  await page.goto("/work");
+  const waiting = page.getByTestId("work-waiting");
+  // The newer update also means the team posted lately, so "Update due" is no longer needed: five, not six.
+  await expect(waiting.getByTestId("work-waiting-count")).toHaveText("5", {
+    timeout: 30_000,
+  });
+  await expect(waiting.locator('[data-kind="update-due"]')).toHaveCount(0);
+  const offer = waiting.locator('[data-kind="offers"]');
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await expect(offer).toContainText(
+      "1 offer: Someone to test on an older phone.",
+    );
+    await expect(offer).toContainText("Nebula");
+    await expect(offer).toBeVisible();
+  }
 });
 
 test("with no open request the page says so and offers one thing to do alone: start a project", async ({

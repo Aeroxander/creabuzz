@@ -1,7 +1,9 @@
 /**
- * "Needs you": the few things only this person can move forward, one line each with one button, the ones other people
- * wait on first. It is not drawn at all when nothing needs the person; while it is read it is one quiet bar; when it
- * could not be read it says so with a retry. The first rows show, the rest on "Show all".
+ * "Needs you": the things only this person can move forward, one row each with one button, the ones other people wait
+ * on first. Every row the count names is in the list; the list scrolls inside the card once it is taller than the card
+ * should be, so the count and the rows always agree. Each row says what it is and which project it is in. It is not
+ * drawn at all when nothing needs the person; while it is read it is one quiet bar; when it could not be read it says
+ * so with a retry.
  */
 
 import {
@@ -14,7 +16,7 @@ import {
   type LucideIcon,
   UserPlus,
 } from "lucide-react";
-import { useId, useState } from "react";
+import { useId } from "react";
 
 import type { Need } from "@/features/launchpad/lib/project-state";
 import { NeedLink } from "@/features/launchpad/ui/NeedLink";
@@ -43,18 +45,16 @@ export function NeedsYouStrip({
   ready,
   failed,
   retry,
-  shown,
+  asks,
 }: {
   needs: ReadonlyArray<{ need: Need; project: LaunchRecord }>;
   ready: boolean;
   failed: boolean;
   retry: () => void;
-  /** How many rows show before "Show all". */
-  shown: number;
+  /** The words of each open request, by update id: an offer row says what it answers. */
+  asks: ReadonlyMap<string, string>;
 }) {
-  const [all, setAll] = useState(false);
   const headingId = useId();
-  const listId = useId();
   if (failed) {
     return (
       <p
@@ -79,7 +79,6 @@ export function NeedsYouStrip({
     );
   }
   if (needs.length === 0) return null;
-  const rows = all ? needs : needs.slice(0, shown);
   return (
     <section
       aria-labelledby={headingId}
@@ -94,9 +93,14 @@ export function NeedsYouStrip({
           {needs.length}
         </Chip>
       </div>
-      <ul className="flex flex-col px-2 pb-1 pt-1" id={listId}>
-        {rows.map(({ need, project }) => {
-          const line = needLine(need);
+      <ul
+        className="flex max-h-72 flex-col overflow-y-auto px-2 pb-1 pt-1"
+        data-testid="work-waiting-list"
+      >
+        {needs.map(({ need, project }) => {
+          const ask =
+            need.kind === "offers" ? (asks.get(need.updateId) ?? null) : null;
+          const line = needLine(need, ask);
           const Icon = ICONS[need.kind];
           const late = need.kind === "task-due" && need.late;
           const taskId = "taskId" in need ? need.taskId : undefined;
@@ -139,28 +143,14 @@ export function NeedsYouStrip({
               </span>
               <NeedLink className={BUTTON_CLASS} need={need} project={project}>
                 <span aria-hidden>{line.action}</span>
-                <span className="sr-only">{needLabel(need, project.name)}</span>
+                <span className="sr-only">
+                  {needLabel(need, project.name, ask)}
+                </span>
               </NeedLink>
             </li>
           );
         })}
       </ul>
-      {needs.length > shown ? (
-        <div className="px-2">
-          <Button
-            aria-controls={listId}
-            aria-expanded={all}
-            className="w-full justify-center text-muted-foreground"
-            data-testid="work-waiting-toggle"
-            onClick={() => setAll((on) => !on)}
-            size="sm"
-            type="button"
-            variant="ghost"
-          >
-            {all ? "Show less" : `Show all ${needs.length}`}
-          </Button>
-        </div>
-      ) : null}
     </section>
   );
 }

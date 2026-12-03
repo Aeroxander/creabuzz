@@ -1,10 +1,10 @@
 /**
  * Which tab Home opens on.
  *
- * Home is the feed of project records, so with nothing else to go on it opens on Updates (Just started, Update day,
- * This week and the records themselves) for everyone, signed in or not. The other tabs stay one press away. A tab named
- * in the address wins, so a link and Back still open what they say. A person who picked a tab keeps it: the pick is
- * kept in this browser, for that person on that server, and the bare address then opens on it.
+ * Home opens on Everyone, the timeline of every post on this server, for everyone, signed in or not. Updates (the feed
+ * of project records) and Following stay one press away. A tab named in the address wins, so a link and Back still
+ * open what they say. A person who picked a tab keeps it: the pick is kept in this browser, for that person on that
+ * server, and the bare address then opens on it.
  *
  * The boards to browse are not a tab: they are their own page (/boards), and a pick of "boards" kept by an earlier
  * version reads as no pick.
@@ -16,8 +16,8 @@ export type HomeTab = "everyone" | "following" | "updates";
 
 const HOME_TABS: readonly HomeTab[] = ["everyone", "following", "updates"];
 
-/** The tab Home opens on when nothing says otherwise: the feed of project records. */
-const HOME_LANDING: HomeTab = "updates";
+/** The tab Home opens on when nothing says otherwise: the timeline of every post. */
+const HOME_LANDING: HomeTab = "everyone";
 
 const KEY = "creaton.home.tab";
 

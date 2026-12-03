@@ -83,7 +83,7 @@ export function describeWays(input: {
     tab = {
       state: "unavailable",
       status:
-        "This server has no AI service set up, so a tab helper cannot answer. Use another way, or ask whoever runs the server.",
+        "This server has no AI service set up, so a helper in this tab cannot answer. Use another way, or ask whoever runs the server.",
     };
   } else if (input.gateway === "unknown") {
     tab = {

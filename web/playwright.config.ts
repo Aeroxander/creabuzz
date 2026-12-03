@@ -48,6 +48,10 @@ export default defineConfig({
         "**/chat-removal.spec.ts",
         // DM threads only under Messages; the server's room notes as sentences.
         "**/room-notes.spec.ts",
+        // A room's author names from their profiles, the room list's title, and the phone's message actions.
+        "**/room-names.spec.ts",
+        // One centred page on wide screens, the rail only from 1024 px, and Rooms always the rooms list.
+        "**/shell-layout.spec.ts",
         "**/social-safety.spec.ts",
         // A post's page reads its thread on two sockets at most, however deep the reply.
         "**/social-thread-load.spec.ts",
@@ -237,6 +241,7 @@ export default defineConfig({
       // The listing spec holds in both builds, so it runs here too.
       testMatch: [
         "**/pilot-build.spec.ts",
+        "**/stage1-surfaces.spec.ts",
         "**/project-listing.spec.ts",
         "**/app-nav.spec.ts",
       ],

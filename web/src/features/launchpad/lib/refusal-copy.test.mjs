@@ -88,3 +88,27 @@ test("a public record the server could not give this time is 'busy, try again', 
   assert.doesNotMatch(PUBLIC_RECORD_BUSY_TITLE, /invite/i);
   assert.match(PUBLIC_RECORD_BUSY_TEXT, /Try again/);
 });
+
+test("a busy or unanswered public-record read shows 'busy'; a refusal the reader already has, or a door that is not there, does not hide it", async () => {
+  const { publicRecordBusy } = await import("./refusal-copy.ts");
+  const { UNREADABLE_QUERY_REPLY } = await import(
+    "../../../shared/lib/query-reply.ts"
+  );
+  // The server said it is busy with public records: busy.
+  assert.equal(
+    publicRecordBusy(
+      relayAnswered("rate-limited: public reads are busy; retry in 41s"),
+    ),
+    true,
+  );
+  assert.equal(publicRecordBusy(relayAnswered("query timed out")), true);
+  assert.equal(publicRecordBusy(relayAnswered("server responded 503")), true);
+  assert.equal(publicRecordBusy(relayAnswered("server responded 429")), true);
+  // No answer at all (a dropped connection, a read that timed out): busy, the same as publicRecordFailure says.
+  assert.equal(publicRecordBusy(new TypeError("Failed to fetch")), true);
+  // An unreadable reply, or a door this server does not have: not busy, the refusal stands.
+  assert.equal(publicRecordBusy(relayAnswered(UNREADABLE_QUERY_REPLY)), false);
+  assert.equal(publicRecordBusy(relayAnswered("server responded 404")), false);
+  assert.equal(publicRecordBusy(relayAnswered("server responded 403")), false);
+  assert.equal(publicRecordBusy(null), false);
+});

@@ -236,7 +236,9 @@ export function LaneSection({
       data-testid={`work-lane-${lane.id}`}
     >
       <LaneHeading id={id} lane={lane} read={read} />
-      <LaneBody ensure={ensure} lane={lane} onRetry={onRetry} read={read} />
+      <div className="min-h-0 min-w-0 min-[1440px]:flex-1 min-[1440px]:overflow-y-auto">
+        <LaneBody ensure={ensure} lane={lane} onRetry={onRetry} read={read} />
+      </div>
     </section>
   );
 }

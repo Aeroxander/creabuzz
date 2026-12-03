@@ -276,11 +276,12 @@ export function ProjectUpdateCard({
       ) : null}
 
       {showNudge ? (
+        // Under 480px the sentence has the full width and the buttons sit under it; wider, they sit beside it.
         <div
-          className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-muted/60 p-3 text-sm"
+          className="mt-3 flex flex-col gap-2 rounded-xl bg-muted/60 p-3 text-sm min-[480px]:flex-row min-[480px]:flex-wrap min-[480px]:items-center"
           data-testid="update-nudge"
         >
-          <p className="min-w-0 flex-1">{nudgeText}</p>
+          <p className="min-w-0 break-words min-[480px]:flex-1">{nudgeText}</p>
           <Button onClick={onPostUpdate} size="sm" type="button">
             {POST_UPDATE}
           </Button>

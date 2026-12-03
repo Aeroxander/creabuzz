@@ -284,7 +284,7 @@ test("a removal from someone the room does not know makes it read the roster aga
   expect(relay.requestsFor(13534)).toBeGreaterThan(readsBefore);
 });
 
-test("on a phone the message actions are there without hovering, and the page does not scroll sideways", async ({
+test("on a phone the message actions open from the More button and close again, and the page does not scroll sideways", async ({
   browser,
 }) => {
   // A touch device has no hover, so an action that only appears on hover could never be reached.
@@ -307,10 +307,14 @@ test("on a phone the message actions are there without hovering, and the page do
   await expect(page.getByText("Buy my coin at example dot com")).toBeVisible({
     timeout: 20_000,
   });
-  // The owner has every action on someone else's message: Copy, Link, Reply, Report, Remove, Ban.
+  // The owner has every action on someone else's message: Copy, Link, Reply, Report, Remove, Ban. A touch screen has no
+  // hover, so they stay shut behind the row's More button until a tap opens them.
   await expect(theirRow(page).getByTestId("remove-button")).toHaveCount(1);
+  const bar = theirRow(page).getByTestId("message-actions");
+  await expect(bar).toHaveCSS("opacity", "0");
+  await theirRow(page).getByTestId("message-actions-toggle").tap();
+  await expect(bar).toHaveCSS("opacity", "1");
   const remove = theirRow(page).getByTestId("remove-button");
-  await expect(remove.locator("..")).toHaveCSS("opacity", "1");
   await expect(remove).toBeInViewport();
   const viewport = page.viewportSize();
   const box = await remove.boundingBox();
@@ -319,5 +323,8 @@ test("on a phone the message actions are there without hovering, and the page do
   );
   await expectNoSidewaysScroll(page, "a chat message with every action");
   await expectAccessible(page, "a chat room with every moderator action shown");
+  // A tap anywhere else closes them again: they are never left on screen.
+  await page.getByRole("heading", { name: "general" }).tap();
+  await expect(bar).toHaveCSS("opacity", "0");
   await context.close();
 });

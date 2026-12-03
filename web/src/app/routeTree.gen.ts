@@ -8,6 +8,7 @@ import { Route as rootRouteImport } from "./routes/root";
 import { Route as workRouteImport } from "./routes/work";
 import { Route as startRouteImport } from "./routes/start";
 import { Route as socialRouteImport } from "./routes/social";
+import { Route as roomsRouteImport } from "./routes/rooms";
 import { Route as reposRouteImport } from "./routes/repos";
 import { Route as projectsRouteImport } from "./routes/projects";
 import { Route as portfolioRouteImport } from "./routes/portfolio";
@@ -53,6 +54,11 @@ const startRoute = startRouteImport.update({
 const socialRoute = socialRouteImport.update({
   id: "/social",
   path: "/social",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const roomsRoute = roomsRouteImport.update({
+  id: "/rooms",
+  path: "/rooms",
   getParentRoute: () => rootRouteImport,
 } as any);
 const reposRoute = reposRouteImport.update({
@@ -226,6 +232,7 @@ export interface FileRoutesByFullPath {
   "/portfolio": typeof portfolioRoute;
   "/projects": typeof projectsRoute;
   "/repos": typeof reposRoute;
+  "/rooms": typeof roomsRoute;
   "/social": typeof socialRoute;
   "/start": typeof startRoute;
   "/work": typeof workRoute;
@@ -262,6 +269,7 @@ export interface FileRoutesByTo {
   "/portfolio": typeof portfolioRoute;
   "/projects": typeof projectsRoute;
   "/repos": typeof reposRoute;
+  "/rooms": typeof roomsRoute;
   "/social": typeof socialRoute;
   "/start": typeof startRoute;
   "/work": typeof workRoute;
@@ -299,6 +307,7 @@ export interface FileRoutesById {
   "/portfolio": typeof portfolioRoute;
   "/projects": typeof projectsRoute;
   "/repos": typeof reposRoute;
+  "/rooms": typeof roomsRoute;
   "/social": typeof socialRoute;
   "/start": typeof startRoute;
   "/work": typeof workRoute;
@@ -337,6 +346,7 @@ export interface FileRouteTypes {
     | "/portfolio"
     | "/projects"
     | "/repos"
+    | "/rooms"
     | "/social"
     | "/start"
     | "/work"
@@ -373,6 +383,7 @@ export interface FileRouteTypes {
     | "/portfolio"
     | "/projects"
     | "/repos"
+    | "/rooms"
     | "/social"
     | "/start"
     | "/work"
@@ -409,6 +420,7 @@ export interface FileRouteTypes {
     | "/portfolio"
     | "/projects"
     | "/repos"
+    | "/rooms"
     | "/social"
     | "/start"
     | "/work"
@@ -446,6 +458,7 @@ export interface RootRouteChildren {
   portfolioRoute: typeof portfolioRoute;
   projectsRoute: typeof projectsRoute;
   reposRoute: typeof reposRoute;
+  roomsRoute: typeof roomsRoute;
   socialRoute: typeof socialRoute;
   startRoute: typeof startRoute;
   workRoute: typeof workRoute;
@@ -491,6 +504,13 @@ declare module "@tanstack/react-router" {
       path: "/social";
       fullPath: "/social";
       preLoaderRoute: typeof socialRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/rooms": {
+      id: "/rooms";
+      path: "/rooms";
+      fullPath: "/rooms";
+      preLoaderRoute: typeof roomsRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/repos": {
@@ -726,6 +746,7 @@ const rootRouteChildren: RootRouteChildren = {
   portfolioRoute: portfolioRoute,
   projectsRoute: projectsRoute,
   reposRoute: reposRoute,
+  roomsRoute: roomsRoute,
   socialRoute: socialRoute,
   startRoute: startRoute,
   workRoute: workRoute,

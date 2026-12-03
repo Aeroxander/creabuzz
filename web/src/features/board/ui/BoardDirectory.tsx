@@ -151,7 +151,10 @@ export function BoardDirectory({
   return (
     <div data-testid="board-directory">
       {/* One row under the page bar: find a board, or show only yours. */}
-      <div className="sticky top-12 z-20 flex flex-wrap items-center gap-2 border-b border-border/60 bg-background px-4 py-2 max-md:top-[5.75rem]">
+      <div
+        className="sticky top-12 z-20 flex flex-wrap items-center gap-2 border-b border-border/60 bg-background px-4 py-2"
+        data-testid="boards-filter-bar"
+      >
         <div className="relative min-w-0 flex-1 basis-48">
           <label className="sr-only" htmlFor="boards-filter">
             Find a board

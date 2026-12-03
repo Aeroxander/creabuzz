@@ -24,8 +24,13 @@ const refusing = {
   },
 };
 
-test("Home opens on the feed of project records for everyone, signed in or not", () => {
-  assert.equal(homeTab({ asked: undefined, stored: null }), "updates");
+test("Home opens on the timeline of every post for everyone, signed in or not", () => {
+  assert.equal(homeTab({ asked: undefined, stored: null }), "everyone");
+});
+
+test("Updates is still a tab: asked for by the address or picked, it opens there", () => {
+  assert.equal(homeTab({ asked: "updates", stored: null }), "updates");
+  assert.equal(homeTab({ asked: undefined, stored: "updates" }), "updates");
 });
 
 test("a tab in the address wins over the pick, and the pick wins over the landing", () => {
@@ -69,8 +74,8 @@ test("the address is bare only for the tab the bare address opens on", () => {
   // The pick was kept: the bare address opens on it.
   assert.deepEqual(homeTabSearch("everyone", "everyone"), {});
   // Nothing was kept (a visitor, or a browser that refused): the tab rides in the address, except the landing.
-  assert.deepEqual(homeTabSearch("everyone", null), { tab: "everyone" });
-  assert.deepEqual(homeTabSearch("updates", null), {});
+  assert.deepEqual(homeTabSearch("everyone", null), {});
+  assert.deepEqual(homeTabSearch("updates", null), { tab: "updates" });
   // Going back to Updates after picking it: kept, so bare.
   assert.deepEqual(homeTabSearch("updates", "updates"), {});
 });

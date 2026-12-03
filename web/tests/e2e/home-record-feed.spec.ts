@@ -337,7 +337,7 @@ test("someone new is told the feed is everyone's, follows a project from a card,
   await expect(feed.getByTestId("record-card-follow")).toHaveCount(0);
 });
 
-test("signed in, Home opens on the feed of project records; another tab is one press away and the pick is kept", async ({
+test("signed in, Home opens on Everyone; the feed of project records is one press away and the pick is kept", async ({
   page,
 }) => {
   const relay = createMockRelay();
@@ -348,23 +348,24 @@ test("signed in, Home opens on the feed of project records; another tab is one p
   const tabs = page.getByRole("tablist", { name: "Timeline" });
   const updates = tabs.getByRole("tab", { name: "Updates" });
   const everyone = tabs.getByRole("tab", { name: "Everyone" });
+  // Social first: the timeline of everyone's posts is what Home opens on.
+  await expect(everyone).toHaveAttribute("aria-selected", "true");
+  await expect(page).toHaveURL(/\/$/);
+  // The project records are one press away.
+  await updates.click();
   await expect(updates).toHaveAttribute("aria-selected", "true");
   await expect(cards(page)).not.toHaveCount(0);
-  await expect(page).toHaveURL(/\/$/);
-  // The other tabs are one press away.
-  await everyone.click();
-  await expect(everyone).toHaveAttribute("aria-selected", "true");
   // The pick is this person's: the bare address opens on it from now on.
   await page.goto("/");
-  await expect(everyone).toHaveAttribute("aria-selected", "true");
-  // A tab named in the address still wins, and going back to Updates is kept the same way.
-  await page.goto("/?tab=updates");
   await expect(updates).toHaveAttribute("aria-selected", "true");
-  await page.goto("/");
+  // A tab named in the address still wins, and going back to Everyone is kept the same way.
+  await page.goto("/?tab=everyone");
   await expect(everyone).toHaveAttribute("aria-selected", "true");
-  await updates.click();
   await page.goto("/");
   await expect(updates).toHaveAttribute("aria-selected", "true");
+  await everyone.click();
+  await page.goto("/");
+  await expect(everyone).toHaveAttribute("aria-selected", "true");
 });
 
 test("help wanted is answered from the card", async ({ page }) => {
@@ -562,7 +563,7 @@ test("an update by someone the founder added is the project's only once that per
   await expect(cards(page).first()).toContainText("From someone added");
 });
 
-test("a visitor lands on what is happening: one sentence, two ways in, who is moving, and the live records", async ({
+test("a visitor lands on what is happening: one sentence, two ways in, the timeline, and the live records one press away", async ({
   page,
 }) => {
   const relay = createMockRelay({ applyDeletions: true });
@@ -595,12 +596,13 @@ test("a visitor lands on what is happening: one sentence, two ways in, who is mo
     "/work",
   );
   await expect(welcome).not.toContainText(/earn/i);
-  // The feed is the first thing under it, without choosing a tab.
-  await expect(cards(page)).not.toHaveCount(0);
-  await expect(page.getByRole("tab", { name: "Updates" })).toHaveAttribute(
+  // The timeline is the first thing under it, without choosing a tab; the live records are one press away.
+  await expect(page.getByRole("tab", { name: "Everyone" })).toHaveAttribute(
     "aria-selected",
     "true",
   );
+  await page.getByRole("tab", { name: "Updates" }).click();
+  await expect(cards(page)).not.toHaveCount(0);
   // Who is moving: by days the team posted on this week, not by whose record was saved last.
   const moving = page.getByTestId("moving-now").getByTestId("moving-now-item");
   await expect(moving).toHaveCount(2);

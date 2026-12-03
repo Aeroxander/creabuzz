@@ -8,7 +8,6 @@ import {
   Mail,
   MessagesSquare,
   PenLine,
-  Search,
   User,
   Users,
 } from "lucide-react";
@@ -16,10 +15,17 @@ import type { ReactNode } from "react";
 
 import { cn } from "@/shared/lib/cn";
 import { existingUserPubkey } from "@/shared/lib/identity";
+import { useMediaQuery } from "@/shared/hooks/use-media-query";
 
 import { useNotificationBadge } from "../use-discovery";
 import { useHasNewMessages } from "../use-messages-seen";
 import { RightRail } from "./RightRail";
+
+/**
+ * The Rooms list. The side menu's Rooms and the phone's Rooms place both go here, so one name means one page on every
+ * size (the Communities directory at `/c` is a different page, reached from the account menu).
+ */
+export const ROOMS_TO = "/rooms" as const;
 
 type NavLinkTarget =
   | { to: "/" }
@@ -28,7 +34,7 @@ type NavLinkTarget =
   | { to: "/social/notifications" }
   | { to: "/social/messages" }
   | { to: "/social/bookmarks" }
-  | { to: "/c" }
+  | { to: "/rooms" }
   | { to: "/social/search" }
   | { to: "/u/$pubkey"; params: { pubkey: string } };
 
@@ -44,13 +50,6 @@ interface NavEntry {
   badgeFailed?: boolean;
   /** Something new without a count: a dot, and the link's name says so. */
   dot?: boolean;
-}
-
-function useNavEntries(): NavEntry[] {
-  const me = existingUserPubkey();
-  const { unread, failed } = useNotificationBadge();
-  const newMessages = useHasNewMessages();
-  return navEntries(me, unread, failed, newMessages);
 }
 
 function navEntries(
@@ -106,8 +105,8 @@ function navEntries(
             key: "rooms",
             label: "Rooms",
             icon: Users,
-            link: { to: "/c" as const },
-            prefix: "/c",
+            link: { to: ROOMS_TO },
+            prefix: "/rooms",
           },
           {
             key: "bookmarks",
@@ -192,14 +191,19 @@ function pathMatches(pathname: string, prefix: string): boolean {
       pathname.startsWith("/boards/") ||
       pathname.startsWith("/b/")
     );
+  // Rooms stays the place you are in while a room is open (`/c/<host>`), and on the Communities page (`/c`) that opens
+  // the same rooms, as well as on its own list.
+  if (prefix === ROOMS_TO)
+    return (
+      pathname === ROOMS_TO || pathname === "/c" || pathname.startsWith("/c/")
+    );
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
 }
 
 /**
- * The social section's own frame, inside the app shell: a section nav, the
- * timeline column and a rail of projects, trends and people to follow.
- * On phones the section nav becomes a strip along the top of the page, and
- * the rail moves below the timeline.
+ * The social section's own frame, inside the app shell: the timeline column and, on a wide screen, a rail of projects,
+ * trends and people to follow. The section nav is the app's side menu (wide) and the phone's tab bar, not repeated here.
+ * The timeline and the rail are one group in the middle of the page, so the space either side of it is even.
  */
 export function SocialShell({
   children,
@@ -208,59 +212,26 @@ export function SocialShell({
   children: ReactNode;
   rail?: boolean;
 }) {
-  const entries = useNavEntries();
-  // On a phone the app's own tab bar has Home but no search box, so the strip carries Search, and is always shown.
-  const mobileEntries: NavEntry[] = [
-    {
-      key: "search",
-      label: "Search",
-      icon: Search,
-      link: { to: "/social/search" },
-      prefix: "/social/search",
-    },
-    ...entries.filter((entry) => entry.key !== "feed"),
-  ];
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
-
+  // The rail is for a wide screen only: below 1024px it is not drawn under the feed, so its reads do not run either.
+  const wideRail = useMediaQuery("(min-width: 1024px)");
   return (
     <div
       className="flex h-full w-full flex-1 overflow-y-auto"
       data-testid="social-shell"
     >
-      {/* Three columns with equal outer tracks, so the timeline sits in the exact
-          middle of the screen whether or not the nav and the rail are shown. */}
       {/* On a phone the one column is told it may shrink: left to size itself, a long name that is cut with an
           ellipsis (a project in the side panel) would set the column's width and push the page sideways. */}
-      <div className="mx-auto grid w-full max-w-[96rem] grid-cols-[minmax(0,1fr)] items-start md:grid-cols-[minmax(0,1fr)_minmax(0,38rem)_minmax(0,1fr)]">
-        <div className="glass min-w-0 border-x md:col-start-2 md:row-start-1 xl:min-h-full">
-          {/* On a phone Home is already in the app's own tab bar, so the strip carries the rest. */}
-          {mobileEntries.length > 0 ? (
-            <nav
-              aria-label="Social"
-              // Solid: inside the timeline's glass card a bar's own blur does not apply (a blur inside a blur), and any
-              // see-through background leaves scrolled text readable under it.
-              className="sticky top-0 z-20 flex gap-1 overflow-x-auto border-b border-border/60 bg-background px-2 py-1 md:hidden"
-              data-testid="social-nav-mobile"
-            >
-              {mobileEntries.map((entry) => (
-                <SocialNavLink
-                  compact
-                  entry={entry}
-                  key={entry.key}
-                  pathname={pathname}
-                />
-              ))}
-            </nav>
-          ) : null}
+      <div className="mx-auto flex w-full max-w-[64rem] items-start justify-center gap-6">
+        <div className="glass min-w-0 w-full border-x md:max-w-[42rem] md:flex-1 xl:min-h-full">
           <div className="min-h-full">{children}</div>
         </div>
 
-        {rail ? (
-          // One landmark in every layout, last in reading order: on wide screens it is the third column; below that it
-          // sits under the timeline (in its column on a tablet, full width on a phone), so no block is lost.
+        {rail && wideRail ? (
+          // The rail's one box is empty when none of its blocks has anything to show: then the column is not reserved, so
+          // the timeline stays centred on the page instead of sitting beside a blank third of the screen.
           <aside
             aria-label="Discover"
-            className="w-full min-w-0 max-w-full px-4 py-3 md:col-start-2 md:row-start-2 xl:sticky xl:top-0 xl:col-start-3 xl:row-start-1 xl:max-h-[calc(100dvh-4rem)] xl:w-80 xl:self-start xl:justify-self-start xl:overflow-y-auto"
+            className="sticky top-0 w-80 shrink-0 self-start overflow-y-auto py-3 max-h-[calc(100dvh-4rem)] has-[>div:empty]:hidden"
             data-testid="social-rail"
           >
             <RightRail />
@@ -268,6 +239,34 @@ export function SocialShell({
         ) : null}
       </div>
     </div>
+  );
+}
+
+/**
+ * The phone's bell, in the top bar: the same one number the side menu's bell shows on a wide screen (the page's
+ * notifications and what is new in the rooms), so there is one bell and one number on every size.
+ */
+export function PhoneBell({
+  rooms,
+}: {
+  rooms: { count: number; failed: boolean };
+}) {
+  const badge = useNotificationBadge();
+  const unread = badge.unread + rooms.count;
+  const failed = badge.failed || rooms.failed;
+  return (
+    <Link
+      aria-label={`Notifications${failed ? ", couldn't check for new ones" : unread > 0 ? `, ${unread} new` : ""}`}
+      className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-foreground/75 transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
+      data-testid="social-nav-notifications"
+      title="Notifications"
+      to="/social/notifications"
+    >
+      <span className="relative">
+        <Bell aria-hidden className="h-6 w-6" />
+        <UnreadBadge count={unread} failed={failed} />
+      </span>
+    </Link>
   );
 }
 
@@ -357,11 +356,9 @@ function SideMenuFrame({
 function SocialNavLink({
   entry,
   pathname,
-  compact = false,
 }: {
   entry: NavEntry;
   pathname: string;
-  compact?: boolean;
 }) {
   const Icon = entry.icon;
   const active = pathMatches(pathname, entry.prefix);
@@ -373,9 +370,7 @@ function SocialNavLink({
       aria-label={`${entry.label}${entry.badge && !entry.badgeFailed ? `, ${entry.badge} new` : ""}${entry.badgeFailed ? ", couldn't check for new ones" : ""}${entry.dot ? ", new messages" : ""}`}
       className={cn(
         "flex shrink-0 items-center gap-4 rounded-full text-base transition-colors hover:bg-black/5 dark:hover:bg-white/10",
-        compact
-          ? "px-3 py-2 max-sm:min-h-11"
-          : "h-11 w-11 justify-center xl:w-auto xl:justify-start xl:px-3",
+        "h-11 w-11 justify-center xl:w-auto xl:justify-start xl:px-3",
         active
           ? "font-bold text-black dark:text-white"
           : "text-black/70 dark:text-white/70",
@@ -393,7 +388,7 @@ function SocialNavLink({
           failed={entry.badgeFailed}
         />
       </span>
-      {compact ? null : <span className="hidden xl:inline">{entry.label}</span>}
+      <span className="hidden xl:inline">{entry.label}</span>
     </Link>
   );
 }
@@ -413,8 +408,11 @@ export function PageBar({
 }) {
   return (
     // Above the timeline: a post's avatar link is lifted (z-10) over its card's own link, and must still pass under this.
-    // Solid for the same reason as the phone's strip: a blur does not apply inside the glass card.
-    <header className="sticky top-0 z-20 border-b border-border/60 bg-background max-md:top-11">
+    // Solid, because a blur does not apply inside the glass card.
+    <header
+      className="sticky top-0 z-20 border-b border-border/60 bg-background"
+      data-testid="social-page-bar"
+    >
       <div className="flex min-h-12 items-center gap-3 px-4">
         {back}
         <h1 className="min-w-0 flex-1 truncate text-lg font-bold text-black dark:text-white">

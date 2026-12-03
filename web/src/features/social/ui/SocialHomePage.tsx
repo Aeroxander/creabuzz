@@ -39,7 +39,7 @@ import { NewPostsBar } from "./HomeFreshParts";
 import { PostComposer } from "./PostComposer";
 import { PostList } from "./PostList";
 import { EmptyState, TimelineSkeleton } from "./Status";
-import { PageBar, SocialShell } from "./SocialShell";
+import { PageBar, ROOMS_TO, SocialShell } from "./SocialShell";
 import { SortPills } from "./SortPills";
 import { TabStrip, tabPanelProps } from "./TabStrip";
 import { type TimelineSort, useMixedTimeline } from "../use-mixed-timeline";
@@ -63,13 +63,13 @@ function browserStore(): Storage | null {
 }
 
 /**
- * Home. It opens on Updates, the feed of project records, unless the address or the person's own earlier pick says
- * another tab (`lib/home-tab.ts`). Everyone is the General board: every post on this server, short posts and board posts together, ranked by
- * recency lifted by votes. Following is the people you follow, from General and every board, newest first. The boards
- * to browse and join are their own page (Boards, in the side menu), and Updates is the feed of project records: updates, promises kept and missed,
- * goals, help wanted and work accepted, from the projects the reader follows or helps (every listed project otherwise). One composer on top posts to
- * General or a board. Above it, for someone signed in, what is waiting on them and their projects; for a visitor,
- * what this place is for.
+ * Home. It opens on Everyone, the timeline, unless the address or the person's own earlier pick says another tab
+ * (`lib/home-tab.ts`). Everyone is every post on this server, short posts and board posts together, ranked by recency
+ * lifted by votes. Following is the people you follow, from General and every board, newest first. Updates is the feed
+ * of project records: updates, promises kept and missed, goals, help wanted and work accepted, from the projects the
+ * reader follows or helps (every listed project otherwise). The boards to browse and join are their own page (Boards,
+ * in the side menu). One composer on top posts to General or a board. Above it, for someone signed in, what is waiting
+ * on them and their projects; for a visitor, what this place is for.
  */
 export function SocialHomePage() {
   const me = existingUserPubkey();
@@ -182,6 +182,7 @@ export function SocialHomePage() {
         />
       </PageBar>
       <div {...tabPanelProps("home-tabs", tab)}>
+        <PhonePlaces signedIn={me !== null} />
         <div className="flex flex-col gap-3 px-3 pt-3" data-testid="home-top">
           {me ? (
             <NewcomerWelcome me={me}>
@@ -287,6 +288,41 @@ export function SocialHomePage() {
         )}
       </div>
     </SocialShell>
+  );
+}
+
+/**
+ * The places the side menu holds on a wide screen and a phone's tab bar does not. A phone has no side menu, so these
+ * are one tap from Home, in words, on Home only. Signed out, only the places anyone can look at are offered.
+ */
+const PHONE_PLACES = [
+  { label: "Explore", to: "/social/explore", signedIn: false },
+  { label: "Boards", to: "/boards", signedIn: false },
+  { label: "Messages", to: "/social/messages", signedIn: true },
+  { label: "Bookmarks", to: "/social/bookmarks", signedIn: true },
+  { label: "Rooms", to: ROOMS_TO, signedIn: true },
+] as const;
+
+function PhonePlaces({ signedIn }: { signedIn: boolean }) {
+  return (
+    <nav
+      aria-label="More places"
+      className="flex flex-wrap gap-2 px-3 pt-3 md:hidden"
+      data-testid="home-places"
+    >
+      {PHONE_PLACES.filter((place) => signedIn || !place.signedIn).map(
+        (place) => (
+          <Link
+            className="inline-flex min-h-11 items-center rounded-full border border-black/10 px-4 text-sm font-semibold text-foreground hover:bg-foreground/[0.06] dark:border-white/15"
+            data-testid={`home-place-${place.label.toLowerCase()}`}
+            key={place.to}
+            to={place.to}
+          >
+            {place.label}
+          </Link>
+        ),
+      )}
+    </nav>
   );
 }
 

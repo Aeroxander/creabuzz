@@ -212,6 +212,9 @@ test("at 390px Home's next step fits with no sideways scroll", async ({
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+  // The sentence takes its own row: it is not squeezed into a narrow column beside the buttons.
+  const text = await page.getByTestId("home-next-step-text").boundingBox();
+  expect(text?.width ?? 0).toBeGreaterThan(300);
 });
 
 test("a week later Home asks once, for one project, with one green button and no second reminder", async ({

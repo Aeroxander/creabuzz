@@ -79,14 +79,42 @@ test("wide screens: three places in the top bar, the rest in one side menu, no s
     page.getByRole("heading", { level: 1, name: "Your projects" }),
   ).toBeVisible();
 
-  // Rooms are reached from the account menu, and belong to You.
+  // Rooms are reached from the account menu. The side menu marks Rooms; the top bar's You is not also marked.
   await page.getByTestId("user-chip").click();
   await page.getByTestId("profile-menu-rooms").click();
-  await expect(page).toHaveURL(/\/c(\/|$)/);
+  await expect(page).toHaveURL(/\/rooms$/);
+  await expect(side.getByTestId("social-nav-rooms")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(nav.getByTestId("app-nav-portfolio")).not.toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+});
+
+test("wide screens: the side menu and the top bar never mark two sections at once", async ({
+  page,
+}) => {
+  const relay = createMockRelay();
+  await install(page, relay, ME_KEY);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const nav = page.getByTestId("app-nav");
+  const side = page.getByTestId("side-menu");
+  // Your profile: the side menu marks Profile, and the top bar marks nothing.
+  await page.goto(`/u/${ME}`);
+  await expect(side.getByTestId("social-nav-profile")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(nav.locator("[aria-current='page']")).toHaveCount(0);
+  // Your projects: the top bar marks You, and the side menu marks nothing.
+  await page.goto("/portfolio");
   await expect(nav.getByTestId("app-nav-portfolio")).toHaveAttribute(
     "aria-current",
     "page",
   );
+  await expect(side.locator("[aria-current='page']")).toHaveCount(0);
 });
 
 test("signed out, the places are the same, except that the pilot build keeps You for people with an account", async ({
@@ -124,27 +152,56 @@ test("on a phone the four places and Start fit the bar", async ({ page }) => {
   }
 });
 
-test("on a phone the social strip has Boards between Explore and Notifications, and it opens the Boards page", async ({
+test("on a phone the top bar is the logo, search and the one bell, and the places a phone has no menu for are one tap from Home", async ({
   page,
 }) => {
   const relay = createMockRelay();
   await install(page, relay, ME_KEY);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  const strip = page.getByTestId("social-nav-mobile");
-  await expect(strip.getByTestId("social-nav-boards")).toBeVisible();
-  const order = await strip
-    .locator("a")
-    .evaluateAll((links) => links.map((a) => a.getAttribute("aria-label")));
-  const at = (name: string) => order.findIndex((n) => n?.startsWith(name));
-  expect(at("Explore")).toBeGreaterThan(-1);
-  expect(at("Boards")).toBe(at("Explore") + 1);
-  expect(at("Notifications")).toBe(at("Boards") + 1);
-  await strip.getByTestId("social-nav-boards").click();
+  const top = page.getByTestId("app-topbar");
+  await expect(top).toBeVisible();
+  await expect(top.getByTestId("app-topbar-search")).toBeVisible();
+  await expect(top.getByTestId("social-nav-notifications")).toBeVisible();
+  // No second strip of section icons under the top bar.
+  await expect(page.getByTestId("social-nav-mobile")).toHaveCount(0);
+  await expect(page.getByTestId("side-menu")).toHaveCount(0);
+  await page.getByTestId("home-place-boards").click();
   await expect(page).toHaveURL(/\/boards$/);
   await expect(
     page.getByRole("heading", { level: 1, name: "Boards" }),
   ).toBeVisible();
+});
+
+test("on a phone the top bar is on every page, Work included, and its controls are 44 px tap targets", async ({
+  page,
+}) => {
+  const relay = createMockRelay();
+  await install(page, relay, ME_KEY);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/work");
+  await expect(page.getByTestId("app-topbar")).toBeVisible();
+  await expect(page.getByTestId("app-nav")).toHaveAttribute(
+    "data-layout",
+    "phone",
+  );
+  const bell = page
+    .getByTestId("app-topbar")
+    .getByTestId("social-nav-notifications");
+  await expect(bell).toHaveAttribute("href", "/social/notifications");
+  // Every control in the top bar is a 44 px tap target.
+  for (const control of [page.getByTestId("app-topbar-search"), bell]) {
+    const box = await control.boundingBox();
+    expect(box && box.width >= 44 && box.height >= 44).toBe(true);
+  }
+  // The page does not scroll sideways.
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    ),
+  ).toBe(0);
 });
 
 test("older addresses still open", async ({ page }) => {
@@ -212,6 +269,12 @@ test("one bell counts what is new in rooms too, and reading it is remembered for
   await expect(page.getByTestId("social-rooms-notice")).toContainText(
     "1 new mention or notice in your rooms.",
   );
+  // Its link goes to the rooms list, never the list of communities.
+  await expect(
+    page
+      .getByTestId("social-rooms-notice")
+      .getByRole("link", { name: "Open rooms" }),
+  ).toHaveAttribute("href", "/rooms");
   // Looking at Notifications marks everything read, rooms included: one read state.
   await page.goto("/discover");
   await expect(bell).toBeVisible();

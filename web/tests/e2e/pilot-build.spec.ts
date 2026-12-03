@@ -334,7 +334,10 @@ test("Start offers building with contributors, and no raise", async ({
   });
   await expect(page.getByTestId("start-go-contributor")).toBeVisible();
   await expect(page.getByTestId("start-step-raise")).toHaveCount(0);
-  await expect(page.getByTestId("start-steps")).not.toContainText(
+  // No second list of options: the form is the way to start, and the contributor project the only other one.
+  await expect(page.getByTestId("start-steps")).toHaveCount(0);
+  await expect(page.getByText("Other ways to start")).toHaveCount(0);
+  await expect(page.getByTestId("start-other")).not.toContainText(
     /raise|sale|backer/i,
   );
 });

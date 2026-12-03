@@ -15,6 +15,7 @@ import { Hammer } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { SIGN_IN_EVENT } from "@/features/identity/lib/account-copy";
+import { teamOf } from "@/features/launchpad/lib/help-request";
 import { raisesOffered } from "@/features/launchpad/lib/raises-offered";
 import { useViewerIsAgent } from "@/features/launchpad/use-account-agent";
 import { useStillOpen } from "@/features/launchpad/use-help-requests";
@@ -77,6 +78,18 @@ function WorkView({ mine }: { mine: { needs: Mine; agent: boolean } | null }) {
     [launches.data, raises],
   );
   const open = useStillOpen(candidates, REQUESTS);
+  // The words of every help request a team asked in, by update id, so an offer row in "Needs you" says what it answers.
+  // Read from all the team's updates, not only each project's newest request: the count in "Needs you" covers those too.
+  const asks = useMemo(() => {
+    const out = new Map<string, string>();
+    for (const launch of launches.data ?? []) {
+      const team = teamOf(launch.record);
+      for (const update of launch.updates)
+        if (update.help && team.has(update.author))
+          out.set(update.id, update.help.text);
+    }
+    return out;
+  }, [launches.data]);
   const desktop = useMediaQuery("(min-width: 1024px)");
   const fetching = useIsFetching({ queryKey: ["launchpad"] }) > 0;
 
@@ -391,11 +404,11 @@ function WorkView({ mine }: { mine: { needs: Mine; agent: boolean } | null }) {
         </div>
         {signedIn && needs ? (
           <NeedsYouStrip
+            asks={asks}
             failed={needs.failed}
             needs={needs.needs}
             ready={needs.ready}
             retry={needs.retry}
-            shown={desktop ? 3 : 2}
           />
         ) : null}
         {signedIn && tasksFailed ? (

@@ -2,12 +2,11 @@
  * The one door for starting something.
  *
  * First comes the short form: a name, one sentence, the goal, and how everyone will know (`QuickStartForm`). It makes a
- * project one person can start alone. Below it, "Other ways to start" is a list of rows that look like links, because
- * they are: a project with reviewers and Shares, and the steps toward a raise in the order most projects take them, each
- * ticked when the person has really done it. Every row opens the same screens as before.
+ * project one person can start alone. Below it come the other ways: the contributor project and, in a build that offers
+ * raises, the steps toward a raise in the order most projects take them, each ticked when the person has really done it.
  *
- * Where the build offers no raises (the contributor-only hosted image), the raise steps are left out, so a
- * contributor-only server never sends anyone to a sale it cannot launch; what is left is the idea.
+ * Where the build offers no raises (the contributor-only hosted image, the stage 1 build), nothing about raising is
+ * listed: the form is the one way to start, plus the contributor project where a kit exists.
  */
 
 import { Link } from "@tanstack/react-router";
@@ -149,13 +148,30 @@ export function StartPage() {
   const mine = (launches.data ?? []).filter(
     (launch) => me !== null && launch.record.author === me,
   );
+  const raises = raisesOffered();
   const steps = startSteps(
     {
       madeProject: hasFirstStep(localStorage, "project"),
       hasIdea: mine.some((launch) => isIdea(launch.record)),
       hasSale: mine.some((launch) => !isIdea(launch.record)),
     },
-    raisesOffered(),
+    raises,
+  );
+  // The contributor project is the one other way to start, as it has always been: it stays listed on every build, so the
+  // contributor flow is reachable from here (a build with no contributor kit reports that on the project itself).
+  const contributorRow = (
+    <li data-testid="start-contributor">
+      <Link
+        className={cn(ROW, "border-border/60")}
+        data-testid="start-go-contributor"
+        to="/start/contributor"
+      >
+        <RowText
+          line="Reviewers and Shares for the people who help."
+          title="Build with contributors"
+        />
+      </Link>
+    </li>
   );
 
   return (
@@ -165,37 +181,32 @@ export function StartPage() {
         title="Start a project"
       />
       <QuickStartForm />
-      <section
-        aria-labelledby="start-other-ways"
-        className="flex flex-col gap-3"
-      >
-        <h2
-          className="text-sm font-semibold text-muted-foreground"
-          id="start-other-ways"
+      {/* A build that offers raises also lists the steps toward one, in order. A build without raises has one way to
+          start (the form above) and, with a contributor kit, the contributor project: no second list of options. */}
+      {raises ? (
+        <section
+          aria-labelledby="start-other-ways"
+          className="flex flex-col gap-3"
         >
-          Other ways to start
-        </h2>
-        <ul className="flex flex-col gap-2">
-          <li data-testid="start-contributor">
-            <Link
-              className={cn(ROW, "border-border/60")}
-              data-testid="start-go-contributor"
-              to="/start/contributor"
-            >
-              <RowText
-                line="Reviewers and Shares for the people who help."
-                title="Build with contributors"
-              />
-            </Link>
-          </li>
+          <h2
+            className="text-sm font-semibold text-muted-foreground"
+            id="start-other-ways"
+          >
+            Other ways to start
+          </h2>
+          <ul className="flex flex-col gap-2">{contributorRow}</ul>
+          {/* These are steps in an order, and the next one is marked. */}
+          <ul className="flex flex-col gap-2" data-testid="start-steps">
+            {steps.map((step) => (
+              <StepRow key={step.key} step={step} />
+            ))}
+          </ul>
+        </section>
+      ) : (
+        <ul className="flex flex-col gap-2" data-testid="start-other">
+          {contributorRow}
         </ul>
-        {/* With raises these are steps in an order, and the next one is marked; without, the idea is an option. */}
-        <ul className="flex flex-col gap-2" data-testid="start-steps">
-          {steps.map((step) => (
-            <StepRow key={step.key} step={step} />
-          ))}
-        </ul>
-      </section>
+      )}
     </div>
   );
 }

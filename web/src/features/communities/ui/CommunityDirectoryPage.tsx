@@ -30,6 +30,22 @@ type CardEntry = Omit<CommunityDirectoryEntry, "member_count"> & {
   member_count: number | null;
 };
 
+/**
+ * A community's name and, beside it, its address. A server that sends a name shows that; one that sends none is named
+ * by where it makes communities, and its address is never the name (it is shown only as the small line under it).
+ */
+function cardLabel(
+  entry: CardEntry,
+  domain: string | null,
+): { name: string; address: string | null } {
+  if (entry.name && entry.name !== entry.host)
+    return { name: entry.name, address: entry.host };
+  const label = communityLabel(entry.host, domain, APP_NAME);
+  return label.name === entry.host
+    ? { name: APP_NAME, address: entry.host }
+    : label;
+}
+
 function CommunityCard({
   entry,
   domain,
@@ -38,13 +54,8 @@ function CommunityCard({
   /** Where this server makes new communities, to name the ones made there. */
   domain: string | null;
 }) {
-  // The server's own name for it when it sends one; otherwise the name it was started under (see `communityLabel`).
-  const label = entry.name
-    ? {
-        name: entry.name,
-        address: entry.name === entry.host ? null : entry.host,
-      }
-    : communityLabel(entry.host, domain, APP_NAME);
+  // The server's own name for it when it sends one; otherwise the name it was started under (see `cardLabel`).
+  const label = cardLabel(entry, domain);
   const hostName = label.name;
   return (
     <Link

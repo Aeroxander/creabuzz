@@ -14,13 +14,14 @@ import { useMemo } from "react";
 
 import { SIGN_IN_EVENT } from "@/features/identity/lib/account-copy";
 import { existingUserPubkey } from "@/shared/lib/identity";
+import { relayFailureOutcome } from "@/shared/lib/relay-failure";
 import { Button } from "@/shared/ui/button";
 import { projectAtAddress } from "../lib/public-record";
 import {
   PUBLIC_RECORD_BUSY_TEXT,
   PUBLIC_RECORD_BUSY_TITLE,
   projectLoadFailure,
-  publicRecordFailure,
+  publicRecordBusy,
 } from "../lib/refusal-copy";
 import { usePublicRecord } from "../use-public-record";
 import { PublicRecord } from "./PublicRecord";
@@ -52,8 +53,9 @@ export function ProjectLoadError({
       </p>
     );
   if (open.data) return <PublicRecord signedIn={signedIn} view={open.data} />;
-  // The server does show public records but could not answer this time: that is not "you need an invite".
-  if (address && open.isError && publicRecordFailure(open.error) === "busy")
+  // The server does show public records but said it is busy with them this time: that is not "you need an invite".
+  // Any other failure of this optional read leaves the refusal the reader was given as the answer, below.
+  if (address && open.isError && publicRecordBusy(open.error))
     return (
       <div
         className="flex flex-col items-start gap-2 text-sm"
@@ -74,16 +76,22 @@ export function ProjectLoadError({
         </Button>
       </div>
     );
+  // The refusal is an answer from the server (the same vocabulary as QueryError: answered, unanswered, auth-required),
+  // so the reader can always retry it; the public-record read never takes that away.
   return (
     <div
       className="flex flex-col items-start gap-2 text-sm"
-      data-outcome={failure.kind}
+      data-outcome={relayFailureOutcome(error)}
       data-testid={testId}
       role="alert"
     >
       <p className="font-medium">{failure.title}</p>
-      {failure.lines.map((line) => (
-        <p className="text-muted-foreground" key={line}>
+      {failure.lines.map((line, index) => (
+        <p
+          className="text-muted-foreground"
+          data-testid={index === 0 ? `${testId}-description` : undefined}
+          key={line}
+        >
           {line}
         </p>
       ))}
@@ -96,8 +104,14 @@ export function ProjectLoadError({
           Sign in
         </Button>
       ) : null}
-      {failure.retry ? (
-        <Button onClick={onRetry} size="sm" type="button" variant="outline">
+      {failure.retry || turnedAway ? (
+        <Button
+          data-testid={`${testId}-retry`}
+          onClick={onRetry}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
           Try again
         </Button>
       ) : null}

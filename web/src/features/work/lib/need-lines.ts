@@ -3,6 +3,9 @@
  * in a few words for the button's spoken name. The long sentences of `needWords` (`launchpad/lib/project-state.ts`)
  * stay for Home's next step, Notifications and Your projects.
  *
+ * An offer names the request it answers when the page knows its words ("1 offer: Someone to test on an old phone"),
+ * so the row says what it is about and not only how many.
+ *
  * Pure and alias-free: `need-lines.test.mjs` drives it under `node --test`.
  */
 
@@ -20,7 +23,11 @@ export interface NeedLine {
 const plural = (count: number, one: string, many: string) =>
   count === 1 ? one : many;
 
-export function needLine(need: Need): NeedLine {
+/**
+ * One need as a row. `ask` is the words of the request an offer answers, when the page has them: the offer's count
+ * alone says how many, not what.
+ */
+export function needLine(need: Need, ask?: string | null): NeedLine {
   switch (need.kind) {
     case "check":
       return {
@@ -29,8 +36,14 @@ export function needLine(need: Need): NeedLine {
         subject: need.what,
       };
     case "offers": {
-      const text = `${need.count} ${plural(need.count, "offer", "offers")}`;
-      return { text, action: "Reply", subject: text };
+      const count = `${need.count} ${plural(need.count, "offer", "offers")}`;
+      const words = ask?.trim() ?? "";
+      if (!words) return { text: count, action: "Reply", subject: count };
+      return {
+        text: `${count}: ${words}`,
+        action: "Reply",
+        subject: words,
+      };
     }
     case "task-yes":
       return {
@@ -56,7 +69,11 @@ export function needLine(need: Need): NeedLine {
 }
 
 /** The button's spoken name: the need's kind and project first, then its subject. */
-export function needLabel(need: Need, project: string): string {
-  const { action, subject } = needLine(need);
+export function needLabel(
+  need: Need,
+  project: string,
+  ask?: string | null,
+): string {
+  const { action, subject } = needLine(need, ask);
   return `Needs you: ${action}, ${project}${subject ? ` - ${subject}` : ""}`;
 }

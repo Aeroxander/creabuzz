@@ -390,7 +390,7 @@ export function FleetView({ channels }: { channels: Channel[] }) {
                 <Play className="h-3.5 w-3.5" />
               )}
               {state === "running"
-                ? "Stop tab helper"
+                ? "Stop helper"
                 : starting
                   ? "Starting…"
                   : "Run in this tab"}

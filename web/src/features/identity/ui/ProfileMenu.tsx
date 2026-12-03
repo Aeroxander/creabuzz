@@ -4,7 +4,6 @@
 
 import { useEffect, useState, useRef } from "react";
 import { Link } from "@tanstack/react-router";
-import { useRoomsLink } from "@/features/communities/use-rooms-link";
 import {
   AlertTriangle,
   KeyRound,
@@ -121,7 +120,6 @@ export function ProfileMenu({
   const compact = placement !== "sidebar";
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
-  const roomsLink = useRoomsLink();
   // Portalled and measured against the trigger: the header's blur would
   // otherwise trap this popover in its own stacking context.
   const popoverStyle = useAnchoredStyle(triggerRef, open, ANCHOR[placement]);
@@ -508,7 +506,7 @@ export function ProfileMenu({
                   className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-black/70 hover:bg-black/5 dark:text-white/70 dark:hover:bg-white/10"
                   data-testid="profile-menu-rooms"
                   onClick={() => setOpen(false)}
-                  {...roomsLink}
+                  to="/rooms"
                 >
                   <MessagesSquare aria-hidden className="h-3.5 w-3.5" />
                   Rooms

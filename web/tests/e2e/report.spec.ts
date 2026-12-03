@@ -292,7 +292,7 @@ test("the message actions are reachable and visible from the keyboard, not only 
   const relay = chatRelay();
   await openChat(page, relay);
   const button = theirRow(page).getByTestId("report-button");
-  const actions = button.locator("..");
+  const actions = theirRow(page).getByTestId("message-actions");
   // Hidden until the row is hovered or something inside it has focus.
   await page.mouse.move(0, 0);
   await expect(actions).toHaveCSS("opacity", "0");
@@ -463,6 +463,8 @@ test("when the server will not ban someone, its words are shown in the dialog", 
     sig: "sig",
   });
   await openChat(page, relay);
+  // A pointer reaches the actions by hovering the message first, as a person does.
+  await theirRow(page).hover();
   await theirRow(page).getByTestId("ban-author-button").click();
   await page.getByTestId("ban-length").selectOption({ label: "For good" });
   await page.getByTestId("ban-yes").click();

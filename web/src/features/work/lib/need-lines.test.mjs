@@ -75,3 +75,21 @@ test("the spoken name starts with the kind and the project, so it never matches 
     "Needs you: Answer, Dune",
   );
 });
+
+test("an offer says what it answers when the page knows the request, and only the count when it does not", () => {
+  const offer = { kind: "offers", coordinate: C, updateId: "u", count: 1 };
+  assert.equal(
+    needLine(offer, "Someone to test on an old phone.").text,
+    "1 offer: Someone to test on an old phone.",
+  );
+  assert.equal(
+    needLine({ ...offer, count: 2 }, "Two testers.").text,
+    "2 offers: Two testers.",
+  );
+  assert.equal(needLine(offer, "   ").text, "1 offer");
+  assert.equal(needLine(offer, null).text, "1 offer");
+  assert.equal(
+    needLabel(offer, "Nebula", "Someone to test."),
+    "Needs you: Reply, Nebula - Someone to test.",
+  );
+});
