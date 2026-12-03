@@ -16,7 +16,6 @@ import { AuthDialogsHost } from "@/features/identity/ui/AuthDialogsHost";
 import { ProfileMenu } from "@/features/identity/ui/ProfileMenu";
 import { useNotifications } from "@/features/notifications/use-notifications";
 import { raisesOffered } from "@/features/launchpad/lib/raises-offered";
-import { useOwnLaunchIds } from "@/features/launchpad/use-launches";
 import {
   portfolioInNav,
   portfolioLabel,
@@ -263,7 +262,7 @@ export function AppNav() {
           />
         ))}
       </div>
-      <StartButton signedIn={signedIn} />
+      <StartButton pathname={pathname} signedIn={signedIn} />
       <ProfileMenu placement="header" />
     </nav>
   ) : (
@@ -315,14 +314,17 @@ function useSignedIn(): boolean {
 }
 
 /**
- * The top bar's Start button. It is the one green button until it has done its job: for a visitor, "Start a project";
- * for someone signed in who has no project yet, "Start". Once they have a project it is an outline button. While that is
- * still being read, or when it could not be, it stays an outline button rather than guess.
+ * The top bar's Start button. One green button per view: signed in, the side menu's Post is it, so Start is an outline
+ * button; signed out, Start a project is green, except on Home, where the welcome's own Start a project is the green one.
  */
-function StartButton({ signedIn }: { signedIn: boolean }) {
-  const own = useOwnLaunchIds(existingUserPubkey());
-  const noProjectYet = own.isSuccess && own.data.length === 0;
-  const lead = !signedIn || noProjectYet;
+function StartButton({
+  signedIn,
+  pathname,
+}: {
+  signedIn: boolean;
+  pathname: string;
+}) {
+  const lead = !signedIn && pathname !== "/";
   return (
     <Button asChild variant={lead ? "default" : "outline"}>
       <Link data-testid="app-nav-start" to="/start">

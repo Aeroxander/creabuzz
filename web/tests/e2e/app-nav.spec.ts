@@ -303,7 +303,13 @@ test("signed out, the top bar has one green button: Start a project, then an out
   const relay = createMockRelay();
   await install(page, relay, null);
   await page.setViewportSize({ width: 1280, height: 800 });
+  // On Home the welcome's own Start a project is the page's one green button, so the bar's is an outline button there.
   await page.goto("/");
+  await expect(page.getByTestId("app-nav-start")).toHaveText("Start a project");
+  await expect(page.getByTestId("app-nav-start")).not.toHaveClass(FILLED);
+  await expect(page.locator("a.bg-primary, button.bg-primary")).toHaveCount(1);
+  // Anywhere else the bar's Start a project is the green one.
+  await page.goto("/discover");
   const nav = page.getByTestId("app-nav");
   const start = nav.getByTestId("app-nav-start");
   const signUp = nav.getByTestId("create-identity-cta");
@@ -348,7 +354,7 @@ test("signed out, the top bar has one green button: Start a project, then an out
   await expect(page).toHaveURL(/\/start$/);
 });
 
-test("signed in with no project the Start button is green; with a project it is an outline button", async ({
+test("signed in the Start button is an outline button: the side menu's Post is the one green button", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -358,7 +364,8 @@ test("signed in with no project the Start button is green; with a project it is 
   await page.goto("/");
   const start = page.getByTestId("app-nav").getByTestId("app-nav-start");
   await expect(start).toHaveText("Start");
-  await expect(start).toHaveClass(FILLED);
+  await expect(start).not.toHaveClass(FILLED);
+  await expect(page.getByTestId("social-compose")).toHaveClass(FILLED);
 
   await page.unrouteAll({ behavior: "ignoreErrors" });
   const some = createMockRelay();

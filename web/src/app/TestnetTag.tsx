@@ -14,8 +14,10 @@ import { useEffect, useId, useRef, useState } from "react";
 import { mainnetEnabled } from "@/features/launchpad/chain";
 import { Portal, useAnchoredStyle } from "@/shared/ui/portal";
 
+// Short on purpose. The phone strip already shows "No real money here.", so its explanation adds only the Shares rule.
 const EXPLANATION =
-  "This is a test version. Nothing here uses real money, and Shares awarded here are test records that will not move to a real network automatically.";
+  "Test build. No real money. Shares here are test records that will not move.";
+const STRIP_EXPLANATION = "Shares here are test records that will not move.";
 
 /** The wide top bar's tag beside the logo; pressing it opens the explanation below it. */
 export function TestnetChip() {
@@ -29,7 +31,8 @@ export function TestnetChip() {
   useEffect(() => {
     if (!open) return;
     const close = () => setOpen(false);
-    const onPress = (event: MouseEvent) => {
+    // A press anywhere else closes it, and so does focus moving elsewhere (Tab away), since the popover holds no focus.
+    const onOutside = (event: Event) => {
       if (
         !(event.target as HTMLElement).closest(
           "[data-testid='testnet-chip'], [data-testid='testnet-explanation']",
@@ -44,10 +47,12 @@ export function TestnetChip() {
         triggerRef.current?.focus();
       }
     };
-    document.addEventListener("mousedown", onPress);
+    document.addEventListener("mousedown", onOutside);
+    document.addEventListener("focusin", onOutside);
     document.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("mousedown", onPress);
+      document.removeEventListener("mousedown", onOutside);
+      document.removeEventListener("focusin", onOutside);
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
@@ -108,7 +113,7 @@ export function TestnetStrip() {
       </button>
       {open ? (
         <p className="pb-1" data-testid="testnet-explanation" id={panelId}>
-          {EXPLANATION}
+          {STRIP_EXPLANATION}
         </p>
       ) : null}
     </div>

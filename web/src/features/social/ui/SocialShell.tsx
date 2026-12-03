@@ -157,6 +157,7 @@ function UnreadBadge({
       />
     ) : null;
   }
+  // The link's own name ("N new") is what a screen reader reads; the pill is only what the eye sees.
   return (
     <span
       className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-3xs font-bold text-primary-foreground"
@@ -369,11 +370,10 @@ function SocialNavLink({
       // Always named in full: on a narrow screen the side menu shows only icons, so the name cannot come from the text.
       aria-label={`${entry.label}${entry.badge && !entry.badgeFailed ? `, ${entry.badge} new` : ""}${entry.badgeFailed ? ", couldn't check for new ones" : ""}${entry.dot ? ", new messages" : ""}`}
       className={cn(
-        "flex shrink-0 items-center gap-4 rounded-full text-base transition-colors hover:bg-black/5 dark:hover:bg-white/10",
+        "flex shrink-0 items-center gap-4 rounded-full text-base transition-colors hover:bg-foreground/[0.06] hover:text-foreground",
         "h-11 w-11 justify-center xl:w-auto xl:justify-start xl:px-3",
-        active
-          ? "font-bold text-black dark:text-white"
-          : "text-black/70 dark:text-white/70",
+        // The app's tab style: the mint ink marks the place you are in, the other items read as quiet foreground.
+        active ? "font-bold text-primary-ink" : "text-foreground/75",
       )}
       data-testid={
         entry.key === "feed" ? "app-nav-home" : `social-nav-${entry.key}`
@@ -381,7 +381,7 @@ function SocialNavLink({
       title={entry.label}
     >
       <span className="relative">
-        <Icon aria-hidden className="h-6 w-6" />
+        <Icon aria-hidden size={22} />
         <UnreadBadge
           count={entry.badge}
           dot={entry.dot}
