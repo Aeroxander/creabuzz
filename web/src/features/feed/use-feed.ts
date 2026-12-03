@@ -35,6 +35,7 @@ import {
 import { tallyVotes, type VoteTally } from "./lib/ranking";
 import { orgGraphFromEvents, voteWeights } from "./lib/trust-weight";
 import { publishAsUser } from "@/shared/lib/publish-as-user";
+import { refreshAfterWrite } from "@/shared/lib/refresh-after-write";
 
 /** How many recent notes one feed read pulls. */
 const NOTE_LIMIT = 300;
@@ -322,16 +323,14 @@ export function usePublishFeedEvent() {
     // Never mirrored: only the composer's box asks for a copy.
     mutationFn: (template: EventTemplate) => publishFeedEvent(template),
     onSuccess: (event) => {
-      if (event.kind === KIND_REACTION) {
-        void queryClient.invalidateQueries({ queryKey: feedKeys.reactions });
-      } else if (
-        event.kind === KIND_CONTACT_LIST ||
-        event.kind === KIND_BOOKMARK_LIST
-      ) {
-        void queryClient.invalidateQueries({ queryKey: ["feed", "lists"] });
-      } else {
-        void queryClient.invalidateQueries({ queryKey: ["feed"] });
-      }
+      const changed =
+        event.kind === KIND_REACTION
+          ? feedKeys.reactions
+          : event.kind === KIND_CONTACT_LIST ||
+              event.kind === KIND_BOOKMARK_LIST
+            ? ["feed", "lists"]
+            : ["feed"];
+      void refreshAfterWrite(queryClient, [changed]);
     },
   });
 }

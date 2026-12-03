@@ -6,6 +6,7 @@ import {
   nip44DecryptAsUser,
   nip44EncryptAsUser,
 } from "@/shared/lib/identity";
+import { refreshAfterWrite } from "@/shared/lib/refresh-after-write";
 
 import {
   type EventTemplate,
@@ -35,8 +36,7 @@ export function useSocialPublish() {
     }: EventTemplate & { mirror?: boolean }) =>
       publishFeedEvent(template, { mirror }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: socialKeys.all });
-      void queryClient.invalidateQueries({ queryKey: ["feed"] });
+      void refreshAfterWrite(queryClient, [socialKeys.all, ["feed"]]);
     },
   });
 }
