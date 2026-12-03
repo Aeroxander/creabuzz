@@ -21,12 +21,6 @@ const allow = [
   },
   {
     file: "src/features/identity/ui/PasskeyCeremonyPage.tsx",
-    contains: "Nostr key",
-    reason:
-      "the passkey demo page explains its own key derivation to developers",
-  },
-  {
-    file: "src/features/identity/ui/PasskeyCeremonyPage.tsx",
     contains: "(npub, hex)",
     reason:
       "the passkey demo page explains its own key derivation to developers",

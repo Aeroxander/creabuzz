@@ -22,7 +22,7 @@ export function TechnicalDetails({
       )}
       data-testid={testId}
     >
-      <summary className="cursor-pointer select-none font-medium">
+      <summary className="cursor-pointer select-none font-medium max-sm:py-3.5">
         Technical details
       </summary>
       <p className="mt-1 break-words">{detail}</p>

@@ -7,7 +7,7 @@
  */
 
 import { useState } from "react";
-import { Fingerprint, KeyRound } from "lucide-react";
+import { Fingerprint, KeyRound, Lock } from "lucide-react";
 
 import { explainPasskeyError, type PasskeyIdentity } from "../lib/passkey";
 import {
@@ -21,9 +21,17 @@ import {
   setupPasskey,
   signInPasskeyIdentity,
 } from "../lib/passkey-identity";
+import { Chip } from "@/shared/ui/chip";
+import { TechnicalDetails } from "@/shared/ui/technical-details";
 import { UserOpDemoCard } from "./UserOpDemoCard";
 
 type Busy = "create" | "unlock" | null;
+
+/** How the passkey is used, in words a person can act on; the raw mode name stays in Technical details. */
+const MODE_WORDS = {
+  prf: "Asks each time you post or vote",
+  unlock: "Unlocked until you close this tab",
+} as const;
 
 function webAuthnAvailable(): boolean {
   return (
@@ -36,45 +44,45 @@ function webAuthnAvailable(): boolean {
 
 function RootsTable({ identity }: { identity: PasskeyIdentity }) {
   return (
-    <dl className="mt-3 space-y-2 text-left">
-      <div>
-        <dt className="text-xs text-black/60 dark:text-muted-foreground">
-          Nostr identity (npub, hex): lives in page memory only
-        </dt>
-        <dd
-          className="font-mono text-2xs break-all text-black/80 dark:text-white/80"
-          data-testid="passkey-nostr-pubkey"
-        >
-          {identity.nostr.pubkeyHex}
-        </dd>
-      </div>
-      <div>
-        <dt className="text-xs text-black/60 dark:text-muted-foreground">
-          Smart-wallet owner (secp256r1, uncompressed): the future Kernel owner
-          (wave 4b)
-        </dt>
-        <dd
-          className="font-mono text-2xs break-all text-black/80 dark:text-white/80"
-          data-testid="passkey-r1-key"
-        >
-          {identity.evmOwner.r1UncompressedHex}
-        </dd>
-      </div>
-      {identity.evmOwner.addressPreview ? (
+    <div className="mt-3 space-y-3 text-left">
+      <dl className="space-y-2">
         <div>
           <dt className="text-xs text-black/60 dark:text-muted-foreground">
-            Owner key address (preview: the Kernel account address is assigned
-            on deployment)
+            Account key
           </dt>
           <dd
             className="font-mono text-2xs break-all text-black/80 dark:text-white/80"
-            data-testid="passkey-r1-address"
+            data-testid="passkey-nostr-pubkey"
           >
-            {identity.evmOwner.addressPreview}
+            {identity.nostr.pubkeyHex}
           </dd>
         </div>
-      ) : null}
-    </dl>
+        <div>
+          <dt className="text-xs text-black/60 dark:text-muted-foreground">
+            Wallet key
+          </dt>
+          <dd
+            className="font-mono text-2xs break-all text-black/80 dark:text-white/80"
+            data-testid="passkey-r1-key"
+          >
+            {identity.evmOwner.r1UncompressedHex}
+          </dd>
+        </div>
+        {identity.evmOwner.addressPreview ? (
+          <div>
+            <dt className="text-xs text-black/60 dark:text-muted-foreground">
+              Wallet address (preview)
+            </dt>
+            <dd
+              className="font-mono text-2xs break-all text-black/80 dark:text-white/80"
+              data-testid="passkey-r1-address"
+            >
+              {identity.evmOwner.addressPreview}
+            </dd>
+          </div>
+        ) : null}
+      </dl>
+    </div>
   );
 }
 
@@ -110,7 +118,7 @@ export function PasskeyCeremonyPage() {
   const missingOwnerRoot = registered && !identity;
 
   return (
-    <div className="flex min-h-full flex-col items-center justify-center p-4">
+    <div className="flex min-h-full flex-col items-center justify-center p-4 pt-20">
       <div
         className="w-full max-w-lg rounded-3xl bg-background p-6 shadow-2xl"
         data-testid="passkey-ceremony"
@@ -126,21 +134,29 @@ export function PasskeyCeremonyPage() {
           {busy ? "Waiting for your passkey…" : "Passkey identity"}
         </h1>
         <p className="mt-1 text-center text-sm text-muted-foreground">
-          One passkey creates both identity roots: a Nostr key derived here in
-          page memory, and the passkey&apos;s own secp256r1 key as the owner of
-          the future smart wallet. Nothing secret is stored on this browser.
+          Your passkey makes your account key and your wallet key. Nothing
+          secret is stored on this browser.
         </p>
+        <div className="mt-1 text-center">
+          <TechnicalDetails detail="Account key: derived here in page memory from the passkey's PRF output. Nostr identity (npub, hex). Wallet key: the passkey's own secp256r1 key, the owner of the future smart wallet; the Kernel account address is assigned on deployment. Mode prf derives the key from the passkey on each use; mode unlock keeps it in this tab until you close it." />
+        </div>
 
         {envOk ? null : (
-          <p
+          <div
             className="mt-3 rounded-md bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300"
             role="alert"
             data-testid="passkey-env-warning"
           >
-            Passkeys need the WebAuthn API in a secure context. Open this page
-            over https, or http://localhost in development. This browser reports
-            neither, so the passkey setup can't run here.
-          </p>
+            <p>
+              Passkeys need a secure connection. Open this page over https, or
+              on http://localhost in development. This browser has neither, so
+              passkey setup can&apos;t run here.
+            </p>
+            <TechnicalDetails
+              className="mt-1 text-amber-700 dark:text-amber-300"
+              detail="The WebAuthn API is missing, or the page is not in a secure context."
+            />
+          </div>
         )}
 
         <div className="mt-4 space-y-2">
@@ -174,7 +190,7 @@ export function PasskeyCeremonyPage() {
               <Fingerprint className="h-4 w-4" aria-hidden="true" />
               {busy === "unlock"
                 ? "Waiting for your passkey…"
-                : "Continue with Touch ID / platform authenticator"}
+                : "Continue with your passkey"}
             </button>
           ) : null}
         </div>
@@ -191,28 +207,25 @@ export function PasskeyCeremonyPage() {
 
         {registered ? (
           <div className="mt-4 border-t border-black/10 pt-3 dark:border-white/10">
-            <p className="text-xs text-black/60 dark:text-muted-foreground">
-              Registered on this browser · mode{" "}
-              <span className="font-medium" data-testid="passkey-mode">
-                {mode ?? "unknown"}
-              </span>
-              {mode === "unlock"
-                ? " (passkey gates the touch; the key stays in this browser)"
-                : " (Nostr key derived from the passkey's PRF output)"}
-              . Secret key:{" "}
-              {active
-                ? "in page memory now"
-                : "not in memory (touch to re-derive)"}
-              .
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Chip icon={Fingerprint} tone="success">
+                Saved on this browser
+              </Chip>
+              {mode ? (
+                <Chip data-testid="passkey-mode">{MODE_WORDS[mode]}</Chip>
+              ) : null}
+              <Chip icon={active ? KeyRound : Lock}>
+                {active ? "Account key in memory" : "Locked until you unlock"}
+              </Chip>
+            </div>
 
             {missingOwnerRoot ? (
               <p
                 className="mt-2 text-xs text-amber-700 dark:text-amber-300"
                 data-testid="passkey-r1-missing"
               >
-                This registration predates wallet-owner capture. Create a new
-                passkey to also get the smart-wallet owner root.
+                This passkey is from before wallet support. Create a new passkey
+                to add the wallet key.
               </p>
             ) : identity ? (
               <RootsTable identity={identity} />
@@ -226,7 +239,7 @@ export function PasskeyCeremonyPage() {
                     aria-hidden="true"
                   />
                   <span>
-                    Back up your secret key now. It is the one-time, portable
+                    Back up your account key now. It is the one-time, portable
                     recovery for this identity. Losing the passkey without this
                     backup loses the identity for good.
                   </span>
@@ -243,7 +256,7 @@ export function PasskeyCeremonyPage() {
                   className="mt-2 rounded-full border border-input bg-background px-3 py-1 text-xs font-medium"
                   data-testid="passkey-backup"
                 >
-                  {copied ? "Key copied" : "Copy key backup"}
+                  {copied ? "Copied" : "Copy backup"}
                 </button>
               </div>
             ) : null}
@@ -265,14 +278,14 @@ export function PasskeyCeremonyPage() {
           </div>
         ) : (
           <p className="mt-4 text-center text-xs text-black/60 dark:text-muted-foreground">
-            After registering, back up your secret key once. It is the only
+            After registering, back up your account key once. It is the only
             portable recovery for this identity.
           </p>
         )}
 
         {registered && !active ? (
           <p className="mt-2 text-center text-2xs text-black/50 dark:text-muted-foreground">
-            Registered Nostr identity (re-derived on touch):{" "}
+            Account key:{" "}
             <span className="font-mono">{passkeyStoredPubkey()}</span>
           </p>
         ) : null}

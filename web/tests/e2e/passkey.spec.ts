@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { getPublicKey } from "nostr-tools/pure";
 
+import { expectAccessible } from "../helpers/a11y";
 import { COMMUNITY_HOST, createMockRelay, PREVIEW_PORT } from "./mock-relay";
 
 /**
@@ -67,7 +68,9 @@ test("one registration derives both identity roots and stores only public materi
 
   // PRF evaluation at create, through the real extension plumbing — the
   // wave-4 unknown this prototype exists to retire.
-  await expect(page.getByTestId("passkey-mode")).toHaveText("prf");
+  await expect(page.getByTestId("passkey-mode")).toHaveText(
+    "Asks each time you post or vote",
+  );
 
   // Storage posture: exactly the public record, and a PRF-derived identity
   // must not mint a browser nsec on the side.
@@ -88,9 +91,10 @@ test("one registration derives both identity roots and stores only public materi
       window.localStorage.getItem("buzz.identity.nsec"),
     ),
   ).toBeNull();
+  await expectAccessible(page, "passkey ceremony (registered)");
 });
 
-test("reload → Continue with Touch ID re-derives the registered identity", async ({
+test("reload → Continue with your passkey re-derives the registered identity", async ({
   page,
 }) => {
   await addVirtualAuthenticator(page);
@@ -106,13 +110,14 @@ test("reload → Continue with Touch ID re-derives the registered identity", asy
   // A reload drops the page-memory key; only the public record survives.
   await page.reload();
   await expect(page.getByTestId("passkey-signin")).toBeVisible();
+  await expectAccessible(page, "passkey ceremony (locked)");
 
   await page.getByTestId("passkey-signin").click();
 
   // Unlock succeeds only if the assertion's PRF output re-derives the
   // registered key (ensureSamePubkey refuses anything else), and the public
   // roots must be byte-identical across the reload.
-  await expect(page.getByText("in page memory now")).toBeVisible();
+  await expect(page.getByText("Account key in memory")).toBeVisible();
   await expect(page.getByTestId("passkey-nostr-pubkey")).toHaveText(
     nostrBefore ?? "",
   );

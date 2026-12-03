@@ -149,9 +149,10 @@ test("Sign in on the last step opens the sign-in box, and an invite-only server 
   await fillAndReachReview(page);
   const panel = page.getByTestId("contributor-signed-out");
   const notice = panel.getByTestId("start-invite-only");
-  await expect(notice).toContainText("This server is invite-only.", {
+  await expect(notice).toContainText("Invite only", {
     timeout: 20_000,
   });
+  await expect(notice).toContainText("This server is invite-only.");
   // Said first: above the buttons in the page, not after them.
   const noticeFirst = await panel.evaluate((el) => {
     const first = el.querySelector('[data-testid="start-invite-only"]');

@@ -196,12 +196,37 @@ test("invite-only: the requirement is at the top of Start for someone with no ac
   await open(page, relay, { access: "invite_only" });
 
   const notice = page.getByTestId("start-invite-only");
+  await expect(notice).toContainText("Invite only");
   await expect(notice).toContainText("This server is invite-only.");
   await expect(notice).toContainText("open the invite link you were sent");
+  await expect(notice).toContainText("can't read or post");
   // First in the form, before the heading and every box.
   const noticeBox = await notice.boundingBox();
   const nameBox = await page.getByTestId("quick-name").boundingBox();
   expect(noticeBox && nameBox && noticeBox.y < nameBox.y).toBe(true);
+});
+
+test("invite-only: the sign-up dialog opened from Start keeps its own notice in view", async ({
+  page,
+}) => {
+  const relay = createMockRelay();
+  await open(page, relay, { access: "invite_only" });
+
+  const form = page.getByTestId("quick-start");
+  await form.getByLabel("Project name").fill("Nebula");
+  await form
+    .getByLabel("What is the goal?")
+    .fill("A first version ten people use");
+  await form.getByTestId("quick-how-number").click();
+  await form.getByTestId("quick-category-software").click();
+  await form.getByTestId("quick-start-go").click();
+
+  await expect(page.getByTestId("onboarding-dialog")).toBeVisible();
+  // The dialog covers the Start notice, so the account's own warning is said in the dialog too.
+  const notice = page.getByTestId("onboarding-invite-only");
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText("Invite only");
+  await expect(notice).toContainText("can't read or post");
 });
 
 test("an open server, or someone already signed in, sees no invite notice on Start", async ({

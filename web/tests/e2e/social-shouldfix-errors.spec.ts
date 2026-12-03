@@ -235,8 +235,12 @@ test("Sign up on an invite-only server says so before an account is made", async
   const dialog = page.getByTestId("onboarding-dialog");
   await expect(dialog).toBeVisible();
   const notice = page.getByTestId("onboarding-invite-only");
+  await expect(notice).toContainText("Invite only");
   await expect(notice).toContainText("This server is invite-only.");
   await expect(notice).toContainText("Open the invite link you were sent");
+  await expect(notice).toContainText(
+    "An account made here without one can't read or post",
+  );
   // Said before the buttons that make the account.
   const noticeBox = await notice.boundingBox();
   const createBox = await page.getByTestId("onboarding-passkey").boundingBox();

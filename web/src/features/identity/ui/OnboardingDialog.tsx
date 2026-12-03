@@ -20,6 +20,7 @@ import {
 } from "@/shared/lib/readable-error";
 import { Button } from "@/shared/ui/button";
 import { FailureNote } from "@/shared/ui/failure-note";
+import { Chip } from "@/shared/ui/chip";
 import { communityHostName } from "@/shared/lib/relay-url";
 import { raisesOffered } from "@/features/launchpad/lib/raises-offered";
 import { CREATE_ACCOUNT } from "../lib/account-copy";
@@ -48,9 +49,7 @@ async function saveTypedName(name: string, about: string): Promise<void> {
     about: about || undefined,
   });
   if (!saved) {
-    toast.message(
-      "Your account is ready. Your name will be saved as soon as you join a community.",
-    );
+    toast.message("Account ready. Your name saves once you join a community.");
   }
 }
 
@@ -292,14 +291,19 @@ export function OnboardingDialog({
                 <Fingerprint className="h-4 w-4" />
                 Create with a passkey
               </Button>
-              <p
-                className="mt-1.5 text-center text-xs text-muted-foreground"
-                data-testid="onboarding-passkey-note"
-              >
-                Sign in here with your fingerprint, face or device PIN. On
-                another device you need your recovery key, which you can save
-                next.
-              </p>
+              <div className="mt-1.5 flex flex-col items-center gap-1.5">
+                <Chip icon={Fingerprint} tone="success">
+                  Recommended
+                </Chip>
+                <p
+                  className="text-center text-xs text-muted-foreground"
+                  data-testid="onboarding-passkey-note"
+                >
+                  Sign in here with your fingerprint, face or device PIN. On
+                  another device you need your recovery key, which you can save
+                  next.
+                </p>
+              </div>
             </div>
             <div>
               <Button
