@@ -801,7 +801,7 @@ test("when older boards cannot be read, the Boards page keeps the ones listed an
   await expect(more).toContainText("older boards that may not be listed yet");
 
   relay.setClosingSockets(olderChannelsRead);
-  const button = more.getByRole("button");
+  const button = more.getByTestId("board-directory-more-button");
   await button.focus();
   await page.keyboard.press("Enter");
   const problem = page.getByTestId("board-directory-more-problem");

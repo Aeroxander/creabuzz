@@ -9,6 +9,7 @@
  * first, then latest activity) and the sort buttons are hidden, because a vote on a board is not the DAO's vote.
  */
 
+import { VolumeX } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -20,6 +21,8 @@ import { existingUserPubkey } from "@/shared/lib/identity";
 import { liveRefusalText, whenText } from "@/shared/lib/refusal-text";
 import { SortPills } from "@/features/social/ui/SortPills";
 import { Button } from "@/shared/ui/button";
+import { Chip } from "@/shared/ui/chip";
+import { MoreInfo } from "@/shared/ui/more-info";
 
 import {
   arrange,
@@ -409,16 +412,21 @@ export function BoardList({
           rules={moderation.state.rules}
         />
         {moderation.mutedUntil !== null ? (
-          <p
-            className="rounded-xl border bg-secondary/30 p-3 text-sm"
-            data-testid="board-muted-note"
-            id="board-muted-note"
-            role="status"
-          >
-            You are muted on this board until{" "}
-            {new Date(moderation.mutedUntil * 1000).toLocaleString()}. You can
-            still read it, and post everywhere else.
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Chip
+              data-testid="board-muted-note"
+              icon={VolumeX}
+              id="board-muted-note"
+              role="status"
+              tone="warning"
+            >
+              Muted until{" "}
+              {new Date(moderation.mutedUntil * 1000).toLocaleString()}
+            </Chip>
+            <MoreInfo label="What muted means">
+              You can still read it, and post everywhere else.
+            </MoreInfo>
+          </div>
         ) : null}
         {nameInBar ? (
           <CreatePostBar

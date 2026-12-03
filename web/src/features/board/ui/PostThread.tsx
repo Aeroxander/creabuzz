@@ -13,7 +13,14 @@
  * board's public log.
  */
 
-import { ArrowLeft, Lock, Pin, ScrollText } from "lucide-react";
+import {
+  ArrowLeft,
+  Lock,
+  Pin,
+  ScrollText,
+  Trash2,
+  VolumeX,
+} from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -28,6 +35,8 @@ import {
 import { whenText } from "@/shared/lib/refusal-text";
 import { shortRelativeTime } from "@/shared/lib/relative-time";
 import { Button } from "@/shared/ui/button";
+import { Chip } from "@/shared/ui/chip";
+import { MoreInfo } from "@/shared/ui/more-info";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 
 import type { BoardComment, BoardPost } from "../lib/board-model";
@@ -223,6 +232,10 @@ export function PostThread({
     });
   };
 
+  const removedReasons = moderation.removed
+    .map((entry) => entry.reason.trim())
+    .filter((reason) => reason !== "");
+
   const replyForm = (
     <form
       className="flex flex-col gap-2 rounded-lg border border-border bg-secondary/20 p-3"
@@ -387,23 +400,54 @@ export function PostThread({
               }}
             />
           </div>
-          {moderation.pinned || moderation.locked ? (
-            <div className="mt-3 flex flex-wrap gap-2 text-xs">
+          {moderation.pinned ||
+          moderation.locked ||
+          moderation.mutedUntil !== null ||
+          moderation.rules.trim() !== "" ? (
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
               {moderation.pinned ? (
-                <span
-                  className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5"
-                  data-testid="board-thread-pinned"
-                >
-                  <Pin aria-hidden className="h-3 w-3" /> Pinned
-                </span>
+                <Chip data-testid="board-thread-pinned" icon={Pin}>
+                  Pinned
+                </Chip>
               ) : null}
               {moderation.locked ? (
-                <span
-                  className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5"
-                  data-testid="board-thread-locked"
-                >
-                  <Lock aria-hidden className="h-3 w-3" /> Locked
-                </span>
+                <>
+                  <Chip
+                    data-testid="board-thread-locked"
+                    icon={Lock}
+                    role="status"
+                  >
+                    Locked
+                  </Chip>
+                  <MoreInfo label="Who can reply">
+                    <span data-testid="board-thread-locked-note">
+                      {moderation.canModerate
+                        ? "This thread is locked. Only moderators, owners and admins can reply."
+                        : "This thread is locked. No new replies."}
+                    </span>
+                  </MoreInfo>
+                </>
+              ) : null}
+              {moderation.mutedUntil !== null ? (
+                <>
+                  <Chip
+                    data-testid="board-thread-muted-note"
+                    icon={VolumeX}
+                    role="status"
+                    tone="warning"
+                  >
+                    Muted until{" "}
+                    {new Date(moderation.mutedUntil * 1000).toLocaleString()}
+                  </Chip>
+                  <MoreInfo label="What muted means">
+                    You can still read it, and post everywhere else.
+                  </MoreInfo>
+                </>
+              ) : null}
+              {moderation.rules.trim() !== "" ? (
+                <MoreInfo label="Board rules" testId="board-thread-rules">
+                  <BoardMarkdown text={moderation.rules} />
+                </MoreInfo>
               ) : null}
             </div>
           ) : null}
@@ -433,40 +477,6 @@ export function PostThread({
         </div>
       </article>
 
-      {moderation.mutedUntil !== null ? (
-        <p
-          className="mx-4 mb-4 rounded-lg border bg-secondary/30 p-3 text-sm"
-          data-testid="board-thread-muted-note"
-          role="status"
-        >
-          You are muted on this board until{" "}
-          {new Date(moderation.mutedUntil * 1000).toLocaleString()}. You can
-          still read it, and post everywhere else.
-        </p>
-      ) : moderation.locked ? (
-        <p
-          className="mx-4 mb-4 rounded-lg border bg-secondary/30 p-3 text-sm"
-          data-testid="board-thread-locked-note"
-          role="status"
-        >
-          {moderation.canModerate
-            ? "This thread is locked. Only moderators, owners and admins can reply."
-            : "This thread is locked. No new replies."}
-        </p>
-      ) : null}
-      {moderation.rules.trim() !== "" ? (
-        <details
-          className="mx-4 mb-3 rounded-lg border px-3 py-2 text-xs"
-          data-testid="board-thread-rules"
-        >
-          <summary className="cursor-pointer font-medium">
-            This board's rules
-          </summary>
-          <div className="mt-2 text-sm">
-            <BoardMarkdown text={moderation.rules} />
-          </div>
-        </details>
-      ) : null}
       {me === null ? (
         <p
           className="mx-4 mb-4 text-sm text-muted-foreground"
@@ -490,19 +500,21 @@ export function PostThread({
         </h3>
         {moderation.removed.length > 0 ? (
           <div
-            className="mt-2 text-xs text-muted-foreground"
+            className="mt-2 flex flex-wrap items-center gap-2"
             data-testid="board-thread-removed"
           >
-            {moderation.removed.length === 1
-              ? "1 reply was removed by moderators"
-              : `${moderation.removed.length} replies were removed by moderators`}
-            {moderation.removed.some((entry) => entry.reason.trim())
-              ? `: ${moderation.removed
-                  .map((entry) => entry.reason.trim())
-                  .filter((reason) => reason !== "")
-                  .join("; ")}.`
-              : "."}{" "}
-            The board's moderation log says who and when.
+            <Chip icon={Trash2} tone="warning">
+              {moderation.removed.length === 1
+                ? "1 reply removed"
+                : `${moderation.removed.length} replies removed`}
+            </Chip>
+            <MoreInfo label="Why">
+              Removed by moderators.
+              {removedReasons.length > 0
+                ? ` ${removedReasons.join("; ")}.`
+                : null}{" "}
+              The board's moderation log says who and when.
+            </MoreInfo>
           </div>
         ) : null}
         <CommentReplies

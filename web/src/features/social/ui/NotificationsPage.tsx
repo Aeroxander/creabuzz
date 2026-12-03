@@ -1,5 +1,6 @@
 import { NotifyToggle } from "@/features/notifications/ui/BrowserNotifications";
 import { Button } from "@/shared/ui/button";
+import { Chip } from "@/shared/ui/chip";
 import { useNotifications as useRoomNotifications } from "@/features/notifications/use-notifications";
 import { YourLaunchesSection } from "@/features/launchpad/ui/YourLaunchesSection";
 import { Link } from "@tanstack/react-router";
@@ -340,6 +341,17 @@ function noticeSubject(notice: HelpNotice): string {
     : `an update in ${notice.project.name}`;
 }
 
+/** The kinds of thing that arrive here, as chips rather than a sentence. */
+function KindChips({ labels }: { labels: string[] }) {
+  return (
+    <div className="mt-2 flex flex-wrap gap-1.5">
+      {labels.map((label) => (
+        <Chip key={label}>{label}</Chip>
+      ))}
+    </div>
+  );
+}
+
 /**
  * Offers to help on your projects' requests, and the team's replies to offers you made. Each opens the update it is
  * about. Someone you muted is left out, as everywhere else on this page.
@@ -515,7 +527,7 @@ export function NotificationsPage() {
         ) : null}
         {!me ? (
           <EmptyState title="Sign in to see notifications">
-            Votes, replies, reposts and new followers show up here.
+            <KindChips labels={["Votes", "Replies", "Reposts", "Follows"]} />
           </EmptyState>
         ) : view === "loading" ? (
           <TimelineSkeleton />
@@ -538,7 +550,7 @@ export function NotificationsPage() {
             testId="social-notifications-empty"
             title={tab === "all" ? "No notifications yet" : "No mentions yet"}
           >
-            Replies, votes, follows and mentions show up here.
+            <KindChips labels={["Replies", "Votes", "Follows", "Mentions"]} />
           </EmptyState>
         ) : (
           groups.map((group) =>

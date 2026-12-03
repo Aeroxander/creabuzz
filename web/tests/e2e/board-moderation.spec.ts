@@ -135,7 +135,8 @@ test("the rules show above the posts, pinned threads come first and locked ones 
   );
   await open(page, relay);
 
-  await expect(page.getByTestId("board-rules")).toContainText("Board rules");
+  // Plain-text rules have no count; a list would show "Rules (n)".
+  await expect(page.getByTestId("board-rules")).toContainText("Rules");
   await page.getByTestId("board-rules").locator("summary").click();
   await expect(page.getByTestId("board-rules")).toContainText(
     "Be kind. Stay on topic.",
@@ -160,6 +161,13 @@ test("the rules show above the posts, pinned threads come first and locked ones 
     .getByTestId(`board-post-${locked.id}`)
     .getByTestId("board-post-title")
     .click();
+  // The lock is a chip; who can reply is one tap away.
+  await expect(page.getByTestId("board-thread-locked")).toContainText("Locked");
+  await page
+    .getByTestId("board-thread")
+    .getByRole("button", { name: "Who can reply" })
+    .click();
+  await expect(page.getByTestId("board-thread-locked-note")).toBeVisible();
   await expect(page.getByTestId("board-thread-locked-note")).toContainText(
     "No new replies",
   );
@@ -275,7 +283,7 @@ test("the moderation log reads in plain words, a muted reader is told, and a rem
   await open(page, relay);
 
   await expect(page.getByTestId("board-muted-note")).toContainText(
-    "You are muted on this board until",
+    "Muted until",
   );
   await page.getByTestId("board-moderation-toggle").click();
   const entries = page.getByTestId("board-log-entry");
@@ -291,8 +299,16 @@ test("the moderation log reads in plain words, a muted reader is told, and a rem
     .getByTestId("board-post-title")
     .click();
   await expect(page.getByTestId("board-thread-removed")).toContainText(
-    "1 reply was removed by moderators: Spam link.",
+    "1 reply removed",
   );
+  // The reason is one tap away, behind "Why".
+  await page
+    .getByTestId("board-thread-removed")
+    .getByRole("button", { name: "Why" })
+    .click();
+  await expect(
+    page.getByTestId("board-thread-removed").getByText("Spam link"),
+  ).toBeVisible();
   await expect(page.getByTestId("board-thread-muted-note")).toBeVisible();
   await expect(page.getByTestId("board-reply-form")).toHaveCount(0);
 });
@@ -503,7 +519,7 @@ test("a second moderator confirms a longer mute from the log, and the log names 
   );
 });
 
-test("a thread shows the board's rules, and a muted reader cannot vote or start a post", async ({
+test("a thread shows the board's rules one tap away, and a muted reader cannot vote or start a post", async ({
   page,
 }) => {
   const thread = post(ANN, now() - 900, "Ruled thread");
@@ -530,10 +546,10 @@ test("a thread shows the board's rules, and a muted reader cannot vote or start 
     .getByTestId(`board-post-${thread.id}`)
     .getByTestId("board-post-title")
     .click();
-  await page.getByTestId("board-thread-rules").locator("summary").click();
-  await expect(page.getByTestId("board-thread-rules")).toContainText(
-    "No spam. Be kind.",
-  );
+  await page.getByTestId("board-thread-rules").click();
+  await expect(
+    page.getByTestId("board-thread").getByText("No spam. Be kind."),
+  ).toBeVisible();
   await expect(
     page.getByTestId("board-thread").getByTestId("board-vote-up").first(),
   ).toBeDisabled();

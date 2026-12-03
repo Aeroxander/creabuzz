@@ -5,11 +5,14 @@
  */
 
 import { useNavigate } from "@tanstack/react-router";
+import { Bell, BellOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { APP_NAME } from "@/shared/constants/brand";
 import { relayWsUrl } from "@/shared/lib/relay-url";
 import { Button } from "@/shared/ui/button";
+import { Chip } from "@/shared/ui/chip";
+import { MoreInfo } from "@/shared/ui/more-info";
 import { Portal } from "@/shared/ui/portal";
 
 import {
@@ -169,10 +172,11 @@ function NotifyOffer({ me }: { me: string }) {
         className="glass fixed inset-x-3 bottom-24 z-40 mx-auto flex max-w-md flex-wrap items-center gap-2 rounded-2xl border p-3 text-sm shadow-lg md:bottom-4"
         data-testid="notify-offer"
       >
-        <p className="min-w-0 flex-1">
-          Want a heads-up when there's news for you? It works while a tab of the
-          app is open.
-        </p>
+        <p className="min-w-0 font-semibold">Get a heads-up for news?</p>
+        <Chip icon={Bell}>Only while the app is open</Chip>
+        <MoreInfo label="How it works">
+          It works while a tab of the app is open.
+        </MoreInfo>
         <Button
           className="max-sm:h-11"
           data-testid="notify-offer-on"
@@ -226,36 +230,52 @@ export function NotifyToggle({ me }: { me: string }) {
   const { pref, permission, choose, turnOn } = useNotifyState(me);
   const on = notificationsOn({ pref, permission });
   const unavailable = permission === "unsupported" || permission === "denied";
+  const blocked = permission === "denied";
+  const state = on ? "On" : blocked ? "Blocked" : "Off";
   return (
     <div
       className="flex flex-wrap items-center gap-3 border-b border-black/10 px-4 py-3 text-sm dark:border-white/10"
       data-testid="notify-toggle-row"
     >
-      <div className="min-w-0 flex-1">
-        <p className="font-semibold" id="notify-toggle-label">
-          Browser notifications
-        </p>
-        <p
-          className="text-xs text-muted-foreground"
-          data-testid="notify-toggle-state"
-          id="notify-toggle-state"
-        >
-          {notifyStateLine({ pref, permission })}
-        </p>
-      </div>
+      {on ? (
+        <Bell aria-hidden className="h-4 w-4 shrink-0 text-primary-ink" />
+      ) : (
+        <BellOff
+          aria-hidden
+          className="h-4 w-4 shrink-0 text-muted-foreground"
+        />
+      )}
+      <p className="min-w-0 flex-1 font-semibold" id="notify-toggle-label">
+        Browser notifications
+      </p>
+      <Chip
+        data-testid="notify-toggle-state"
+        id="notify-toggle-state"
+        tone={on ? "success" : blocked ? "warning" : "neutral"}
+      >
+        {state}
+      </Chip>
+      <MoreInfo
+        label={blocked ? "Why it's blocked" : "How it works"}
+        testId="notify-toggle-info"
+      >
+        {notifyStateLine({ pref, permission })}
+      </MoreInfo>
+      {/* The name holds the visible "Turn on"/"Turn off" too (WCAG 2.5.3), so the label comes first. */}
       <Button
         aria-checked={on}
         aria-describedby="notify-toggle-state"
-        aria-labelledby="notify-toggle-label"
+        aria-labelledby="notify-toggle-label notify-toggle"
         data-testid="notify-toggle"
+        id="notify-toggle"
         disabled={unavailable && !on}
         onClick={() => (on ? choose("off") : void turnOn())}
         role="switch"
         size="sm"
         type="button"
-        variant={on ? "default" : "outline"}
+        variant={on ? "outline" : "default"}
       >
-        {on ? "On" : "Off"}
+        {on ? "Turn off" : "Turn on"}
       </Button>
     </div>
   );

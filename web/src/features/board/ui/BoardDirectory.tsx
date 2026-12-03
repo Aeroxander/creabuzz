@@ -22,6 +22,7 @@ import { SortPills } from "@/features/social/ui/SortPills";
 import { useUserNames } from "@/features/profiles/use-profiles";
 import { existingUserPubkey } from "@/shared/lib/identity";
 import { Button } from "@/shared/ui/button";
+import { MoreInfo } from "@/shared/ui/more-info";
 import { QueryError } from "@/shared/ui/query-error";
 
 import { groupBoardsByProject, projectQualifiers } from "../lib/project-boards";
@@ -392,11 +393,13 @@ export function BoardDirectory({
                 ? "Couldn't load more boards. The ones above are still listed."
                 : "Couldn't load more boards."}
             </p>
+          ) : boards.length > 0 ? (
+            <MoreInfo label="Older boards">
+              This server has older boards that may not be listed yet.
+            </MoreInfo>
           ) : (
             <p className="text-xs text-muted-foreground">
-              {boards.length > 0
-                ? "This server has older boards that may not be listed yet."
-                : "No boards found yet. There may be older ones."}
+              No boards found yet. There may be older ones.
             </p>
           )}
           <Button

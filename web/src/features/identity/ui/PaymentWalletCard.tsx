@@ -12,6 +12,7 @@ import {
   failureWords,
 } from "@/shared/lib/readable-error";
 import { Button } from "@/shared/ui/button";
+import { Chip } from "@/shared/ui/chip";
 import { TechnicalDetails } from "@/shared/ui/technical-details";
 
 import {
@@ -184,10 +185,9 @@ export function PaymentWalletCard({
           Payment wallet
         </h3>
         {wallet && !query.isError ? (
-          <span className="flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400">
-            <Check aria-hidden className="h-3.5 w-3.5" />
+          <Chip icon={Check} tone="success">
             Verified
-          </span>
+          </Chip>
         ) : null}
       </div>
       {query.isLoading ? (
@@ -262,18 +262,24 @@ export function PaymentWalletCard({
             </p>
           ) : null}
         </>
-      ) : (
+      ) : result?.state === "expired" ||
+        result?.state === "invalid" ||
+        result?.state === "unreachable" ||
+        result?.state === "revoked" ? (
         <p className="mt-2 text-muted-foreground">
-          {result?.state === "expired"
+          {result.state === "expired"
             ? "This wallet needs to be connected again before anyone pays it."
-            : result?.state === "invalid"
+            : result.state === "invalid"
               ? "This wallet could not be confirmed. Ask them to connect it again before paying."
-              : result?.state === "unreachable"
+              : result.state === "unreachable"
                 ? "This account uses a wallet that can only be checked on the network, and the check did not go through. Try again in a moment."
-                : result?.state === "revoked"
-                  ? "This account removed its public payment wallet."
-                  : "No verified payment wallet has been shared."}
+                : "This account removed its public payment wallet."}
         </p>
+      ) : (
+        <div className="mt-2">
+          {/* Someone else's card says a payer cannot be paid here; one's own card offers the Connect button below. */}
+          <Chip>{isSelf ? "Not connected" : "No wallet shared"}</Chip>
+        </div>
       )}
       {isSelf ? (
         <div className="mt-2">

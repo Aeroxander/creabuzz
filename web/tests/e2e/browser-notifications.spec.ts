@@ -173,10 +173,12 @@ test("nothing asks on arrival; after following a project the offer's button asks
   await bell.click();
   const toggle = page.getByTestId("notify-toggle");
   await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await expect(toggle).toHaveText("Turn off");
   await expectAccessible(page, "Notifications with the browser switch");
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "false");
-  await expect(page.getByTestId("notify-toggle-state")).toContainText("Off.");
+  await expect(toggle).toHaveText("Turn on");
+  await expect(page.getByTestId("notify-toggle-state")).toContainText("Off");
   await page.goto("/discover");
   await hide(page, true);
   relay.seed(mention(3));
@@ -206,8 +208,11 @@ test("when the browser says no, the page says so and the switch explains how to 
   await page.goto("/social/notifications");
   const toggle = page.getByTestId("notify-toggle");
   await expect(toggle).toHaveAttribute("aria-checked", "false");
+  await expect(toggle).toHaveText("Turn on");
   await expect(toggle).toBeDisabled();
-  await expect(page.getByTestId("notify-toggle-state")).toContainText(
+  // The reason is one tap away, behind "Why it's blocked".
+  await page.getByTestId("notify-toggle-info").click();
+  await expect(page.getByTestId("notify-toggle-row")).toContainText(
     "blocking notifications",
   );
 });
@@ -236,8 +241,10 @@ test("the switch turns them on from the Notifications page, asking the browser o
   await page.goto("/social/notifications");
   const toggle = page.getByTestId("notify-toggle");
   await expect(toggle).toHaveAttribute("aria-checked", "false");
+  await expect(toggle).toHaveText("Turn on");
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await expect(toggle).toHaveText("Turn off");
   expect(await asked(page)).toBe(1);
-  await expect(page.getByTestId("notify-toggle-state")).toContainText("On.");
+  await expect(page.getByTestId("notify-toggle-state")).toContainText("On");
 });

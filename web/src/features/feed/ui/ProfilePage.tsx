@@ -1,8 +1,9 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, Link as LinkIcon, Mail } from "lucide-react";
+import { ArrowLeft, Link as LinkIcon, Mail, Scale } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import {
+  CREATE_ACCOUNT,
   SIGN_IN_EVENT,
   SIGN_UP_EVENT,
 } from "@/features/identity/lib/account-copy";
@@ -54,6 +55,8 @@ import { existingUserPubkey } from "@/shared/lib/identity";
 import { relayWsUrl } from "@/shared/lib/relay-url";
 import { QueryError } from "@/shared/ui/query-error";
 import { Button } from "@/shared/ui/button";
+import { Chip } from "@/shared/ui/chip";
+import { MoreInfo } from "@/shared/ui/more-info";
 import { UserAvatar } from "@/shared/ui/UserAvatar";
 import { ServerImage } from "@/shared/ui/ServerImage";
 
@@ -178,9 +181,7 @@ function AuthorPosts({
   }
   if (view === "empty") {
     return (
-      <EmptyState testId="profile-posts-list" title="Nothing posted yet.">
-        Updates and work from this person show up here.
-      </EmptyState>
+      <EmptyState testId="profile-posts-list" title="Nothing posted yet." />
     );
   }
   return (
@@ -245,11 +246,7 @@ function Likes({ pubkey }: { pubkey: string }) {
     );
   }
   if (view === "empty") {
-    return (
-      <EmptyState title="No upvotes yet">
-        Posts this account voted up show up here.
-      </EmptyState>
-    );
+    return <EmptyState title="No upvotes yet" />;
   }
   return (
     <>
@@ -283,18 +280,21 @@ function Launches({ pubkey }: { pubkey: string }) {
   return (
     <div className="p-4">
       {weight !== undefined ? (
-        <p
-          className="text-xs text-black/60 dark:text-muted-foreground"
+        <div
+          className="flex flex-wrap items-center gap-2"
           data-testid="profile-vote-weight"
         >
-          Trust: {trustTierLabel(weight)}. Votes count more once someone with a
-          role in the organisation has accepted a person's work.
-        </p>
+          <Chip icon={Scale}>Trust: {trustTierLabel(weight)}</Chip>
+          <MoreInfo label="What trust does">
+            Votes count more once someone with a role in the organisation has
+            accepted a person's work.
+          </MoreInfo>
+        </div>
       ) : null}
       {founded.length === 0 ? (
-        <p className="mt-3 text-sm text-black/60 dark:text-muted-foreground">
-          No projects started yet.
-        </p>
+        <div className="mt-3">
+          <Chip data-testid="profile-projects-count">0 projects</Chip>
+        </div>
       ) : (
         <ul className="mt-3 flex flex-col gap-2">
           {founded.map((launch) => (
@@ -331,9 +331,28 @@ export function ProfileMissing({ signedOut }: { signedOut: boolean }) {
         title="Profile"
       />
       {signedOut ? (
-        <EmptyState testId="profile-signed-out" title="You're not signed in">
-          Sign in to see your profile, or make an account.
-        </EmptyState>
+        <EmptyState
+          action={
+            <div className="flex flex-wrap gap-2">
+              <Button
+                onClick={() => window.dispatchEvent(new Event(SIGN_IN_EVENT))}
+                size="sm"
+                variant="outline"
+              >
+                Sign in
+              </Button>
+              <Button
+                onClick={() => window.dispatchEvent(new Event(SIGN_UP_EVENT))}
+                size="sm"
+                variant="ghost"
+              >
+                {CREATE_ACCOUNT}
+              </Button>
+            </div>
+          }
+          testId="profile-signed-out"
+          title="You're not signed in"
+        />
       ) : (
         <EmptyState
           testId="profile-not-found"
@@ -392,8 +411,6 @@ export function ProfilePage({ pubkey }: { pubkey: string }) {
   // The payment wallet and the money card are for raising; a stage 1 server shows neither.
   const raises = raisesOffered();
   const score = useAuthorScore(pubkey, money);
-  // What points are, shown on a tap as well as on hover: a phone has no hover.
-  const [pointsHelp, setPointsHelp] = useState(false);
   const hue = bannerHue(pubkey);
 
   return (
@@ -516,23 +533,12 @@ export function ProfilePage({ pubkey }: { pubkey: string }) {
         {isSelf && raises ? <AccountMoneyCard /> : null}
         <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1">
           {money ? (
-            <button
-              aria-controls="profile-points-help"
-              aria-expanded={pointsHelp}
-              className="inline-flex items-center text-left max-sm:min-h-11"
-              onClick={() => setPointsHelp((open) => !open)}
-              title={`Up votes minus down votes on their newest ${SCORE_POSTS} posts and ${SCORE_POSTS} board posts: feedback on posts, not votes in any project and not Shares`}
-              type="button"
-            >
-              <Count
-                label="Score"
-                labelFirst
-                testId="profile-score"
-                value={
-                  score.data === undefined ? undefined : String(score.data)
-                }
-              />
-            </button>
+            <Count
+              label="Score"
+              labelFirst
+              testId="profile-score"
+              value={score.data === undefined ? undefined : String(score.data)}
+            />
           ) : null}
           <Count
             label="Following"
@@ -549,16 +555,16 @@ export function ProfilePage({ pubkey }: { pubkey: string }) {
             }
           />
         </div>
-        {money && pointsHelp ? (
-          <p
-            className="mt-1 text-xs text-black/60 dark:text-muted-foreground"
-            data-testid="profile-points-help"
-            id="profile-points-help"
-          >
-            The score is up votes minus down votes on their newest {SCORE_POSTS}{" "}
-            posts and {SCORE_POSTS} board posts: feedback on posts, not votes in
-            any project and not Shares.
-          </p>
+        {money ? (
+          <div className="mt-1">
+            <MoreInfo label="How the score counts">
+              <span data-testid="profile-points-help">
+                Up votes minus down votes on their newest {SCORE_POSTS} posts
+                and {SCORE_POSTS} board posts: feedback on posts, not votes in
+                any project and not Shares.
+              </span>
+            </MoreInfo>
+          </div>
         ) : null}
         <ForecastRecordLine pubkey={pubkey} />
       </div>

@@ -379,8 +379,10 @@ test("Start's contributor page defines Shares once, on the Shares step, and offe
   await pressNext(page, "shares");
   // The rules before Start keep every rule and never bring a sale up, not even to say there is none.
   const rules = page.getByTestId("contributor-no-raise");
-  await expect(rules).toContainText("You start with Shares of your own.");
-  await expect(rules).toContainText("Shares can't be sold at first.");
+  await expect(rules).toContainText("You start with Shares");
+  await expect(rules).toContainText(
+    "Can't sell until 2 votes, at least 30 days apart",
+  );
   await expect(rules).not.toContainText(/token sale|raise/i);
 });
 
@@ -430,7 +432,7 @@ test("with no sales, no investing and no contributor kit, You and a profile carr
   await expect(page.getByTestId("profile-followers-count")).toBeVisible();
   await expect(page.getByTestId("payment-wallet")).toHaveCount(0);
   await expect(page.getByTestId("profile-score")).toHaveCount(0);
-  await expect(page.getByText("No verified payment wallet")).toHaveCount(0);
+  await expect(page.getByText("No wallet shared")).toHaveCount(0);
 });
 
 test("a contributor project's Funds tab shows no Trading card: trading is off in the pilot build", async ({
