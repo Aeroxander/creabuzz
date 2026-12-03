@@ -85,7 +85,7 @@ function PostResults({ q }: { q: string }) {
   }
   return (
     <>
-      <p className="border-b border-black/10 px-4 py-2 text-xs text-black/60 dark:border-white/10 dark:text-muted-foreground">
+      <p className="border-b border-foreground/10 px-4 py-2 text-xs text-muted-foreground">
         Showing matches from the latest posts and board posts on this server.
       </p>
       {notesFailed}
@@ -183,7 +183,7 @@ export function SearchPage() {
           <>
             {hashtag ? (
               <Link
-                className="flex items-center gap-3 border-b border-black/10 px-4 py-3 text-sm font-bold text-black hover:bg-black/[0.03] dark:border-white/10 dark:text-white dark:hover:bg-white/[0.04]"
+                className="flex items-center gap-3 border-b border-foreground/10 px-4 py-3 text-sm font-bold text-foreground hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
                 params={{ tag: hashtag }}
                 to="/social/tag/$tag"
               >

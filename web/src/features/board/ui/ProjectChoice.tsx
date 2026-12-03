@@ -26,7 +26,7 @@ export function ProjectChoice({
         Project (optional)
       </label>
       <select
-        className="h-9 w-full rounded-md border border-black/15 bg-white px-2 text-sm dark:border-white/15 dark:bg-white/5"
+        className="h-9 w-full rounded-md border border-foreground/15 bg-white px-2 text-sm dark:bg-white/5"
         disabled={disabled}
         id={id}
         onChange={(event) => onChange(event.target.value)}

@@ -165,7 +165,7 @@ export function PostComposer({
   const listBase = useId();
   if (!me) {
     return (
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-black/10 px-4 py-4 text-sm text-black/70 dark:border-white/10 dark:text-white/70">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-foreground/10 px-4 py-4 text-sm text-foreground/70">
         <Button
           data-testid={`${testId}-sign-in`}
           onClick={() => setOnboarding(true)}
@@ -344,7 +344,7 @@ export function PostComposer({
   const activeOption = Math.min(active, suggestions.length - 1);
   return (
     <form
-      className="flex gap-3 border-b border-black/10 px-4 pb-2 pt-3 dark:border-white/10"
+      className="flex gap-3 border-b border-foreground/10 px-4 pb-2 pt-3"
       data-testid={testId}
       onSubmit={submit}
     >
@@ -358,7 +358,7 @@ export function PostComposer({
       />
       <div className="relative min-w-0 flex-1">
         {postTo && !quote && !replyTo && toBoard.boards.length > 0 ? (
-          <label className="mb-1.5 flex w-fit items-center gap-1.5 text-xs font-medium text-black/70 dark:text-white/70">
+          <label className="mb-1.5 flex w-fit items-center gap-1.5 text-xs font-medium text-foreground/70">
             Post to
             <select
               className="rounded-full border border-black/15 bg-transparent px-2 py-0.5 text-xs font-semibold text-primary-ink dark:border-white/20"
@@ -382,7 +382,7 @@ export function PostComposer({
               Title
             </label>
             <input
-              className="mt-1 w-full bg-transparent pt-1 text-lg font-bold text-black outline-none placeholder:text-black/50 dark:text-white dark:placeholder:text-muted-foreground"
+              className="mt-1 w-full bg-transparent pt-1 text-lg font-bold text-foreground outline-none placeholder:text-muted-foreground"
               data-testid={`${testId}-title`}
               id={`${inputId}-title`}
               maxLength={180}
@@ -402,7 +402,7 @@ export function PostComposer({
                 : "Your post"}
         </label>
         <textarea
-          className="min-h-12 w-full resize-none bg-transparent pt-2 text-lg text-black outline-none placeholder:text-black/50 dark:text-white dark:placeholder:text-muted-foreground"
+          className="min-h-12 w-full resize-none bg-transparent pt-2 text-lg text-foreground outline-none placeholder:text-muted-foreground"
           data-testid={inputId}
           id={inputId}
           onChange={(e) => {
@@ -452,7 +452,7 @@ export function PostComposer({
                   displayName={resolveUserName(profile, pubkey)}
                   size="sm"
                 />
-                <span className="truncate font-semibold text-black dark:text-white">
+                <span className="truncate font-semibold text-foreground">
                   {profileDisplayName(profile, pubkey)}
                 </span>
               </button>
@@ -475,7 +475,7 @@ export function PostComposer({
             />
           </>
         ) : null}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/10 py-2 dark:border-white/10">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-foreground/10 py-2">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <input
               accept="image/png,image/jpeg,image/gif,image/webp"
@@ -544,7 +544,7 @@ export function PostComposer({
               </span>
             ) : null}
             {onBoard || !shareOffered ? null : (
-              <label className="flex items-center gap-2 text-xs text-black/60 dark:text-muted-foreground">
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
                 <input
                   checked={mirror}
                   data-testid={`${testId}-mirror`}
@@ -563,7 +563,7 @@ export function PostComposer({
                   "text-xs tabular-nums",
                   remaining < 0
                     ? "text-red-600 dark:text-red-400"
-                    : "text-black/60 dark:text-muted-foreground",
+                    : "text-muted-foreground",
                 )}
               >
                 {remaining}

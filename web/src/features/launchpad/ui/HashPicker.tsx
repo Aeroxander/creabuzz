@@ -69,7 +69,7 @@ export function HashPicker({
         </>
       ) : (
         <select
-          className="mt-1 w-full rounded-md border border-black/15 bg-transparent px-2 py-1.5 text-sm dark:border-white/15"
+          className="mt-1 w-full rounded-md border border-foreground/15 bg-transparent px-2 py-1.5 text-sm"
           data-testid={testId}
           id={id}
           onChange={(e) => {

@@ -100,7 +100,7 @@ export function BoardPostCard({
   return (
     <article
       aria-label={`Board post by ${name}: ${post.title}`}
-      className="relative border-b border-black/10 px-4 pb-1 pt-3 transition-colors hover:bg-black/[0.02] dark:border-white/10 dark:hover:bg-white/[0.03]"
+      className="relative border-b border-foreground/10 px-4 pb-1 pt-3 transition-colors hover:bg-black/[0.02] dark:hover:bg-white/[0.03]"
       data-testid="social-board-post"
     >
       <div className="flex gap-3">
@@ -119,21 +119,19 @@ export function BoardPostCard({
         <div className="min-w-0 flex-1">
           <p className="flex items-baseline gap-1 text-sm">
             <Link
-              className="relative z-10 truncate font-bold text-black hover:underline dark:text-white"
+              className="relative z-10 truncate font-bold text-foreground hover:underline"
               params={{ pubkey: post.author }}
               to="/u/$pubkey"
             >
               {name}
             </Link>
             {handle ? (
-              <span className="truncate text-black/60 dark:text-muted-foreground">
-                {handle}
-              </span>
+              <span className="truncate text-muted-foreground">{handle}</span>
             ) : null}
-            <span className="text-black/60 dark:text-muted-foreground">·</span>
+            <span className="text-muted-foreground">·</span>
             <Link
               aria-label={`Open post from ${relativeTime(post.createdAt)}`}
-              className="shrink-0 text-black/60 after:absolute after:inset-0 hover:underline dark:text-muted-foreground"
+              className="shrink-0 text-muted-foreground after:absolute after:inset-0 hover:underline"
               params={{ boardId: post.boardId }}
               search={{ post: post.id }}
               title={new Date(post.createdAt * 1000).toLocaleString()}
@@ -143,7 +141,7 @@ export function BoardPostCard({
             </Link>
           </p>
           <Link
-            className="relative z-10 mt-0.5 inline-flex max-w-full items-center gap-1 rounded-full bg-black/5 px-2 py-0.5 text-xs font-medium text-black/70 hover:bg-black/10 dark:bg-white/10 dark:text-white/70 dark:hover:bg-white/15"
+            className="relative z-10 mt-0.5 inline-flex max-w-full items-center gap-1 rounded-full bg-black/5 px-2 py-0.5 text-xs font-medium text-foreground/70 hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/15"
             data-testid="social-board-post-board"
             params={{ boardId: board.id }}
             to="/b/$boardId"
@@ -154,27 +152,27 @@ export function BoardPostCard({
           </Link>
           {locked ? (
             <span
-              className="ml-1.5 inline-flex items-center gap-1 text-xs text-black/60 dark:text-muted-foreground"
+              className="ml-1.5 inline-flex items-center gap-1 text-xs text-muted-foreground"
               data-testid="social-board-post-locked"
             >
               <Lock aria-hidden className="h-3 w-3" /> Locked
             </span>
           ) : null}
           <h3
-            className="mt-1 text-base font-bold leading-snug text-black dark:text-white"
+            className="mt-1 text-base font-bold leading-snug text-foreground"
             data-testid="social-board-post-title"
           >
             {post.title}
           </h3>
           {preview ? (
-            <p className="mt-0.5 line-clamp-4 whitespace-pre-line text-sm text-black/80 dark:text-white/80">
+            <p className="mt-0.5 line-clamp-4 whitespace-pre-line text-sm text-foreground/80">
               {preview}
             </p>
           ) : null}
           {media.image ? (
             <ServerImage
               alt=""
-              className="mt-2 max-h-80 w-full rounded-2xl border border-black/10 object-cover dark:border-white/10"
+              className="mt-2 max-h-80 w-full rounded-2xl border border-foreground/10 object-cover"
               data-testid="social-board-post-picture"
               loading="lazy"
               referrerPolicy="no-referrer"
@@ -195,7 +193,7 @@ export function BoardPostCard({
           <div className="mt-1 flex max-w-md items-center justify-between">
             <button
               aria-label={`Replies: ${post.commentCount}`}
-              className="relative z-10 flex items-center gap-1 rounded-full py-1 pr-2 text-xs text-black/60 hover:text-primary-ink dark:text-muted-foreground"
+              className="relative z-10 flex items-center gap-1 rounded-full py-1 pr-2 text-xs text-muted-foreground hover:text-primary-ink"
               data-testid="social-board-post-replies"
               onClick={open}
               type="button"
@@ -209,7 +207,7 @@ export function BoardPostCard({
               {post.commentCount}
             </button>
             {post.proposal ? (
-              <span className="inline-flex items-center gap-1 text-xs text-black/60 dark:text-muted-foreground">
+              <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                 <ScrollText aria-hidden className="h-4 w-4" /> About a decision
               </span>
             ) : (
@@ -225,9 +223,7 @@ export function BoardPostCard({
               aria-label="Bookmark"
               aria-pressed={bookmark.saved}
               className={`relative z-10 grid h-8 w-8 place-items-center rounded-full hover:bg-primary/10 hover:text-primary-ink ${
-                bookmark.saved
-                  ? "text-primary-ink"
-                  : "text-black/60 dark:text-muted-foreground"
+                bookmark.saved ? "text-primary-ink" : "text-muted-foreground"
               }`}
               data-testid="social-board-bookmark"
               onClick={bookmark.toggle}
@@ -240,7 +236,7 @@ export function BoardPostCard({
             </button>
             <button
               aria-label="Copy link to post"
-              className="relative z-10 grid h-8 w-8 place-items-center rounded-full text-black/60 hover:bg-primary/10 hover:text-primary-ink dark:text-muted-foreground"
+              className="relative z-10 grid h-8 w-8 place-items-center rounded-full text-muted-foreground hover:bg-primary/10 hover:text-primary-ink"
               onClick={share}
               type="button"
             >
@@ -249,7 +245,7 @@ export function BoardPostCard({
             {me !== null && me !== post.author ? (
               <button
                 aria-label="Report post"
-                className="relative z-10 grid h-8 w-8 place-items-center rounded-full text-black/60 hover:bg-red-500/10 hover:text-red-600 dark:text-muted-foreground"
+                className="relative z-10 grid h-8 w-8 place-items-center rounded-full text-muted-foreground hover:bg-red-500/10 hover:text-red-600"
                 data-testid="social-board-report"
                 onClick={() => setReporting(true)}
                 type="button"

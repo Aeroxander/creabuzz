@@ -109,7 +109,7 @@ export function ReportDialog({
           </legend>
           {REPORT_REASONS.map((reason) => (
             <label
-              className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-black/10 p-2 has-[:checked]:border-black/40 dark:border-white/10 dark:has-[:checked]:border-white/40"
+              className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-foreground/10 p-2 has-[:checked]:border-black/40 dark:has-[:checked]:border-white/40"
               key={reason.value}
             >
               <input

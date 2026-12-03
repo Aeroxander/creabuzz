@@ -127,19 +127,19 @@ export function AgentStopDialog({
       role="alertdialog"
     >
       <h2
-        className="text-sm font-semibold text-black dark:text-white"
+        className="text-sm font-semibold text-foreground"
         id="agent-stop-title"
       >
         {one ? `Stop ${names}?` : `Stop ${targets.length} AI helpers?`}
       </h2>
       <p
-        className="mt-1 text-xs text-black/60 dark:text-muted-foreground"
+        className="mt-1 text-xs text-muted-foreground"
         id="agent-stop-description"
       >
         {names} will be stopped: it gets no budget, loses its permissions and is
         taken off its seats.
       </p>
-      <label className="mt-3 flex items-center gap-2 text-xs text-black dark:text-white">
+      <label className="mt-3 flex items-center gap-2 text-xs text-foreground">
         <input
           checked={ban}
           className="size-4"

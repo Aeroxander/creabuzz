@@ -164,9 +164,9 @@ export function SenderPickerControls({
   legend?: string;
 }) {
   return (
-    <fieldset className="mt-3 rounded-lg border border-black/10 p-3 dark:border-white/10">
+    <fieldset className="mt-3 rounded-lg border border-foreground/10 p-3">
       <legend className="text-sm font-medium">{legend}</legend>
-      <label className="flex items-start gap-2 text-sm text-black/80 dark:text-white/80">
+      <label className="flex items-start gap-2 text-sm text-foreground/80">
         <input
           checked={state.kind === "wallet"}
           data-testid={`${testIdPrefix}sender-wallet`}
@@ -177,14 +177,14 @@ export function SenderPickerControls({
         <span>
           Your wallet
           {!state.wallet ? (
-            <span className="block text-xs text-black/60 dark:text-muted-foreground">
+            <span className="block text-xs text-muted-foreground">
               No wallet was found in this browser. Use your passkey account
               instead.
             </span>
           ) : null}
         </span>
       </label>
-      <label className="mt-2 flex items-start gap-2 text-sm text-black/80 dark:text-white/80">
+      <label className="mt-2 flex items-start gap-2 text-sm text-foreground/80">
         <input
           checked={state.kind === "passkey"}
           data-testid={`${testIdPrefix}sender-passkey`}
@@ -196,7 +196,7 @@ export function SenderPickerControls({
           {passkeyChoiceLabel(state.chainId)}
           {state.kind === "passkey" ? (
             <span
-              className="block text-xs text-black/60 dark:text-muted-foreground"
+              className="block text-xs text-muted-foreground"
               data-testid={`${testIdPrefix}sender-passkey-status`}
             >
               {state.passkeyStatusText}

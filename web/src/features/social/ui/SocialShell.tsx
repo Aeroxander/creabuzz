@@ -415,7 +415,7 @@ export function PageBar({
     >
       <div className="flex min-h-12 items-center gap-3 px-4">
         {back}
-        <h1 className="min-w-0 flex-1 truncate text-lg font-bold text-black dark:text-white">
+        <h1 className="min-w-0 flex-1 truncate text-lg font-bold text-foreground">
           {title}
         </h1>
         {actions ? (

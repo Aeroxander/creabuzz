@@ -22,11 +22,11 @@ export function HashtagRow({
       to="/social/tag/$tag"
     >
       <span
-        className={`block font-bold text-black dark:text-white ${compact ? "text-sm" : "text-base"}`}
+        className={`block font-bold text-foreground ${compact ? "text-sm" : "text-base"}`}
       >
         #{tag}
       </span>
-      <span className="text-xs text-black/60 dark:text-muted-foreground">
+      <span className="text-xs text-muted-foreground">
         {count} {count === 1 ? "person" : "people"} posting
       </span>
     </Link>

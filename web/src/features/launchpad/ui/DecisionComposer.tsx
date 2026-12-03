@@ -514,7 +514,7 @@ export function DecisionComposer({
             {KINDS.filter((k) => offered(k.id)).map((k) => (
               <button
                 aria-pressed={kind === k.id}
-                className={`rounded-lg border p-3 text-left text-sm ${kind === k.id ? "border-primary bg-primary/5" : "border-black/10 dark:border-white/10"}`}
+                className={`rounded-lg border p-3 text-left text-sm ${kind === k.id ? "border-primary bg-primary/5" : "border-foreground/10"}`}
                 data-testid={`decision-kind-${k.id}`}
                 key={k.id}
                 onClick={() => setKind(k.id)}

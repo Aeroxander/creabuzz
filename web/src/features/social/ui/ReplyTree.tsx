@@ -88,8 +88,7 @@ export function ReplyTree({
   const branch = (nodes: ReplyNode[], depth: number) => (
     <ol
       className={cn(
-        depth > 0 &&
-          "ml-6 border-l-2 border-black/10 dark:border-white/10 max-sm:ml-3",
+        depth > 0 && "ml-6 border-l-2 border-foreground/10 max-sm:ml-3",
       )}
       data-testid={depth === 0 ? "social-reply-tree" : "social-reply-branch"}
     >

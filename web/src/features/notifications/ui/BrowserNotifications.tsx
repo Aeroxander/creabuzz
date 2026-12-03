@@ -234,7 +234,7 @@ export function NotifyToggle({ me }: { me: string }) {
   const state = on ? "On" : blocked ? "Blocked" : "Off";
   return (
     <div
-      className="flex flex-wrap items-center gap-3 border-b border-black/10 px-4 py-3 text-sm dark:border-white/10"
+      className="flex flex-wrap items-center gap-3 border-b border-foreground/10 px-4 py-3 text-sm"
       data-testid="notify-toggle-row"
     >
       {on ? (

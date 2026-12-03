@@ -112,7 +112,7 @@ function ReactionPills({ events }: { events: NostrEvent[] }) {
       {[...byEmoji.entries()].map(([emoji, count]) => (
         <span
           key={emoji}
-          className="inline-flex items-center gap-1 rounded-full border border-black/10 bg-white px-1.5 py-0.5 text-xs dark:border-white/10 dark:bg-white/5"
+          className="inline-flex items-center gap-1 rounded-full border border-foreground/10 bg-white px-1.5 py-0.5 text-xs dark:bg-white/5"
         >
           {emoji} {count}
         </span>
@@ -228,7 +228,7 @@ function MessageRow({
             {agent?.name ?? resolveUserName(profile, event.pubkey)}
           </span>
           {agent ? (
-            <Bot className="h-3 w-3 self-center text-black/60 dark:text-muted-foreground" />
+            <Bot className="h-3 w-3 self-center text-muted-foreground" />
           ) : null}
           <time
             className="text-message-timestamp font-normal text-muted-foreground tabular-nums"
@@ -241,13 +241,13 @@ function MessageRow({
           </time>
         </div>
         {isDeleted ? (
-          <p className="mt-0.5 text-sm italic text-black/60 dark:text-muted-foreground">
+          <p className="mt-0.5 text-sm italic text-muted-foreground">
             {removedByModerator
               ? "message removed by a moderator"
               : "message deleted"}
           </p>
         ) : (
-          <div className="mt-0.5 break-words text-message leading-relaxed text-black dark:text-white [&_p]:my-1 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-black/5 [&_pre]:p-2 [&_pre]:dark:bg-white/10">
+          <div className="mt-0.5 break-words text-message leading-relaxed text-foreground [&_p]:my-1 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-black/5 [&_pre]:p-2 [&_pre]:dark:bg-white/10">
             <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
             <DecisionEmbeds text={content} />
           </div>
@@ -557,22 +557,22 @@ export function ChannelTimeline({
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
-      <header className="flex flex-wrap items-center gap-2 border-b border-black/10 px-4 py-3 dark:border-white/10">
+      <header className="flex flex-wrap items-center gap-2 border-b border-foreground/10 px-4 py-3">
         {/* The sidebar's mark: a lock for a private room, # for an open one. */}
         {channel.visibility === "private" ? (
           <Lock
             aria-hidden
-            className="h-4 w-4 shrink-0 text-black/60 dark:text-muted-foreground"
+            className="h-4 w-4 shrink-0 text-muted-foreground"
             data-testid="channel-header-private"
           />
         ) : (
-          <Hash className="h-4 w-4 shrink-0 text-black/60 dark:text-muted-foreground" />
+          <Hash className="h-4 w-4 shrink-0 text-muted-foreground" />
         )}
-        <h2 className="min-w-0 truncate text-sm font-semibold text-black dark:text-white">
+        <h2 className="min-w-0 truncate text-sm font-semibold text-foreground">
           {channel.name}
         </h2>
         {channel.description && (
-          <span className="truncate text-xs text-black/60 dark:text-muted-foreground">
+          <span className="truncate text-xs text-muted-foreground">
             · {channel.description}
           </span>
         )}
@@ -617,7 +617,7 @@ export function ChannelTimeline({
           ) : null}
           {agentsOnline > 0 && (
             <span
-              className="inline-flex items-center gap-1 rounded-full border border-black/10 bg-white px-2 py-1 text-xs font-medium text-black/60 dark:border-white/10 dark:bg-white/5 dark:text-muted-foreground"
+              className="inline-flex items-center gap-1 rounded-full border border-foreground/10 bg-white px-2 py-1 text-xs font-medium text-muted-foreground dark:bg-white/5"
               title="AI helpers online in this community"
               data-testid="agents-online-chip"
             >
@@ -641,7 +641,7 @@ export function ChannelTimeline({
       </header>
       {messages.liveStatus === "refused" ? (
         <p
-          className="border-b border-black/10 px-4 py-2 text-xs text-amber-800 dark:border-white/10 dark:text-amber-300"
+          className="border-b border-foreground/10 px-4 py-2 text-xs text-amber-800 dark:text-amber-300"
           data-testid="live-refusal"
           role="status"
         >
@@ -701,7 +701,7 @@ export function ChannelTimeline({
             ) : (
               <button
                 type="button"
-                className="rounded-full border border-black/10 bg-white px-3 py-1 text-xs font-medium text-black/70 disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:text-white/70"
+                className="rounded-full border border-foreground/10 bg-white px-3 py-1 text-xs font-medium text-foreground/70 disabled:opacity-50 dark:bg-white/5"
                 data-testid="load-older-messages"
                 disabled={messages.loadingOlder}
                 onClick={() => void messages.loadOlder()}
@@ -751,8 +751,8 @@ export function ChannelTimeline({
           />
         ) : roots.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
-            <MessageSquare className="h-7 w-7 text-black/60 dark:text-muted-foreground" />
-            <p className="mt-2 text-sm text-black/60 dark:text-muted-foreground">
+            <MessageSquare className="h-7 w-7 text-muted-foreground" />
+            <p className="mt-2 text-sm text-muted-foreground">
               No messages yet in {channel.name}.
             </p>
           </div>
@@ -801,7 +801,7 @@ export function ChannelTimeline({
 
       {readOnlyNote ? (
         <p
-          className="border-t border-black/10 px-4 py-3 text-xs text-black/60 dark:border-white/10 dark:text-muted-foreground"
+          className="border-t border-foreground/10 px-4 py-3 text-xs text-muted-foreground"
           data-testid="timeline-read-only"
         >
           {readOnlyNote}

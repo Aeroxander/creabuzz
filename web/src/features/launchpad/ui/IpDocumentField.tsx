@@ -13,7 +13,7 @@ import { sha256Hex } from "../lib/file-hash";
 import type { IpDocumentDraft } from "../lib/ip-record";
 
 const INPUT =
-  "w-full rounded-md border border-black/10 bg-white px-2 py-1.5 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring dark:border-white/10 dark:bg-white/5";
+  "w-full rounded-md border border-foreground/10 bg-white px-2 py-1.5 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring dark:bg-white/5";
 
 export function IpDocumentField({
   slot,
@@ -51,11 +51,11 @@ export function IpDocumentField({
 
   return (
     <fieldset
-      className="flex flex-col gap-2 rounded-lg border border-black/10 p-3 dark:border-white/10"
+      className="flex flex-col gap-2 rounded-lg border border-foreground/10 p-3"
       data-testid={`ip-doc-${slot}`}
     >
       <legend className="px-1 text-sm font-medium">{label}</legend>
-      <p className="text-xs text-black/60 dark:text-muted-foreground">{hint}</p>
+      <p className="text-xs text-muted-foreground">{hint}</p>
       <label className="flex flex-col gap-1 text-xs">
         Title
         <input

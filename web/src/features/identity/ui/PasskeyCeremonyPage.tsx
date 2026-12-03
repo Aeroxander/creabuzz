@@ -47,22 +47,18 @@ function RootsTable({ identity }: { identity: PasskeyIdentity }) {
     <div className="mt-3 space-y-3 text-left">
       <dl className="space-y-2">
         <div>
-          <dt className="text-xs text-black/60 dark:text-muted-foreground">
-            Account key
-          </dt>
+          <dt className="text-xs text-muted-foreground">Account key</dt>
           <dd
-            className="font-mono text-2xs break-all text-black/80 dark:text-white/80"
+            className="font-mono text-2xs break-all text-foreground/80"
             data-testid="passkey-nostr-pubkey"
           >
             {identity.nostr.pubkeyHex}
           </dd>
         </div>
         <div>
-          <dt className="text-xs text-black/60 dark:text-muted-foreground">
-            Wallet key
-          </dt>
+          <dt className="text-xs text-muted-foreground">Wallet key</dt>
           <dd
-            className="font-mono text-2xs break-all text-black/80 dark:text-white/80"
+            className="font-mono text-2xs break-all text-foreground/80"
             data-testid="passkey-r1-key"
           >
             {identity.evmOwner.r1UncompressedHex}
@@ -70,11 +66,11 @@ function RootsTable({ identity }: { identity: PasskeyIdentity }) {
         </div>
         {identity.evmOwner.addressPreview ? (
           <div>
-            <dt className="text-xs text-black/60 dark:text-muted-foreground">
+            <dt className="text-xs text-muted-foreground">
               Wallet address (preview)
             </dt>
             <dd
-              className="font-mono text-2xs break-all text-black/80 dark:text-white/80"
+              className="font-mono text-2xs break-all text-foreground/80"
               data-testid="passkey-r1-address"
             >
               {identity.evmOwner.addressPreview}
@@ -126,11 +122,11 @@ export function PasskeyCeremonyPage() {
       >
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-black/5 dark:bg-white/10">
           <Fingerprint
-            className="h-6 w-6 text-black/60 dark:text-muted-foreground"
+            className="h-6 w-6 text-muted-foreground"
             aria-hidden="true"
           />
         </div>
-        <h1 className="mt-3 text-center text-lg font-semibold tracking-tight text-black dark:text-white">
+        <h1 className="mt-3 text-center text-lg font-semibold tracking-tight text-foreground">
           {busy ? "Waiting for your passkey…" : "Passkey identity"}
         </h1>
         <p className="mt-1 text-center text-sm text-muted-foreground">
@@ -206,7 +202,7 @@ export function PasskeyCeremonyPage() {
         ) : null}
 
         {registered ? (
-          <div className="mt-4 border-t border-black/10 pt-3 dark:border-white/10">
+          <div className="mt-4 border-t border-foreground/10 pt-3">
             <div className="flex flex-wrap items-center gap-2">
               <Chip icon={Fingerprint} tone="success">
                 Saved on this browser
@@ -232,7 +228,7 @@ export function PasskeyCeremonyPage() {
             ) : null}
 
             {active ? (
-              <div className="mt-3 rounded-md bg-black/[0.03] p-3 text-xs text-black/70 dark:bg-white/5 dark:text-white/70">
+              <div className="mt-3 rounded-md bg-black/[0.03] p-3 text-xs text-foreground/70 dark:bg-white/5">
                 <p className="flex items-start gap-1.5">
                   <KeyRound
                     className="mt-0.5 h-3 w-3 shrink-0"
@@ -277,14 +273,14 @@ export function PasskeyCeremonyPage() {
             </button>
           </div>
         ) : (
-          <p className="mt-4 text-center text-xs text-black/60 dark:text-muted-foreground">
+          <p className="mt-4 text-center text-xs text-muted-foreground">
             After registering, back up your account key once. It is the only
             portable recovery for this identity.
           </p>
         )}
 
         {registered && !active ? (
-          <p className="mt-2 text-center text-2xs text-black/50 dark:text-muted-foreground">
+          <p className="mt-2 text-center text-2xs text-muted-foreground">
             Account key:{" "}
             <span className="font-mono">{passkeyStoredPubkey()}</span>
           </p>

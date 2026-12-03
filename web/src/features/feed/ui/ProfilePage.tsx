@@ -119,11 +119,9 @@ function Count({
         role="img"
       />
     ) : (
-      <b className="text-black dark:text-white">{value}</b>
+      <b className="text-foreground">{value}</b>
     );
-  const words = (
-    <span className="text-black/60 dark:text-muted-foreground">{label}</span>
-  );
+  const words = <span className="text-muted-foreground">{label}</span>;
   return (
     <span className="text-sm" data-testid={testId}>
       {labelFirst ? words : figure} {labelFirst ? figure : words}
@@ -428,7 +426,7 @@ export function ProfilePage({ pubkey }: { pubkey: string }) {
         title={name}
       />
       <div
-        className="h-28 bg-black/10 sm:h-40 dark:bg-white/10"
+        className="h-28 bg-foreground/10 sm:h-40"
         style={
           profile?.banner
             ? undefined
@@ -501,16 +499,14 @@ export function ProfilePage({ pubkey }: { pubkey: string }) {
           </div>
         </div>
 
-        <h2 className="mt-2 text-xl font-extrabold text-black dark:text-white">
-          {name}
-        </h2>
+        <h2 className="mt-2 text-xl font-extrabold text-foreground">{name}</h2>
         {nameless ? null : (
-          <p className="text-sm text-black/60 dark:text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             {resolveUserSecondaryName(profile, pubkey)}
           </p>
         )}
         {profile?.about ? (
-          <p className="mt-3 whitespace-pre-wrap break-words text-sm text-black dark:text-white">
+          <p className="mt-3 whitespace-pre-wrap break-words text-sm text-foreground">
             {profile.about}
           </p>
         ) : null}

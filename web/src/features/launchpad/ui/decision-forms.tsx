@@ -130,7 +130,7 @@ export function DraftPanel({
   const sending = busy === "open-decision";
   return (
     <div
-      className="mt-3 rounded-lg border border-black/10 p-3 dark:border-white/10"
+      className="mt-3 rounded-lg border border-foreground/10 p-3"
       data-testid="decision-draft"
     >
       {"draft" in result ? (

@@ -26,12 +26,12 @@ function PhoneSearchBar({
   if (!onTermChange || !onClear) return null;
   return (
     <div
-      className="flex items-center gap-1 border-b border-black/10 px-2 py-2 lg:hidden dark:border-white/10"
+      className="flex items-center gap-1 border-b border-foreground/10 px-2 py-2 lg:hidden"
       data-testid="search-phone-bar"
     >
       <button
         aria-label="Back"
-        className="rounded-md p-1.5 text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/10"
+        className="rounded-md p-1.5 text-muted-foreground hover:bg-black/5 dark:hover:bg-white/10"
         data-testid="search-back"
         onClick={onClear}
         type="button"
@@ -40,7 +40,7 @@ function PhoneSearchBar({
       </button>
       <input
         aria-label="Search this community"
-        className="min-w-0 flex-1 rounded-md border border-black/10 bg-white px-2 py-1.5 text-sm text-black outline-none dark:border-white/10 dark:bg-white/5 dark:text-white"
+        className="min-w-0 flex-1 rounded-md border border-foreground/10 bg-white px-2 py-1.5 text-sm text-foreground outline-none dark:bg-white/5"
         data-testid="search-phone-input"
         onChange={(event) => onTermChange(event.target.value)}
         type="search"
@@ -48,7 +48,7 @@ function PhoneSearchBar({
       />
       <button
         aria-label="Clear search"
-        className="rounded-md p-1.5 text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/10"
+        className="rounded-md p-1.5 text-muted-foreground hover:bg-black/5 dark:hover:bg-white/10"
         data-testid="search-clear"
         onClick={onClear}
         type="button"
@@ -142,8 +142,8 @@ export function SearchResults({
   if (!data || data.length === 0) {
     return withBar(
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center p-8 text-center">
-        <SearchX className="h-7 w-7 text-black/60 dark:text-muted-foreground" />
-        <p className="mt-2 text-sm text-black/60 dark:text-muted-foreground">
+        <SearchX className="h-7 w-7 text-muted-foreground" />
+        <p className="mt-2 text-sm text-muted-foreground">
           Nothing matches “{term}”. Try different words.
         </p>
       </div>,
@@ -152,7 +152,7 @@ export function SearchResults({
 
   return withBar(
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
-      <p className="mb-2 text-xs text-black/60 dark:text-muted-foreground">
+      <p className="mb-2 text-xs text-muted-foreground">
         {data.length} result{data.length === 1 ? "" : "s"} for “{term}”
       </p>
       <div className="divide-y divide-black/5 dark:divide-white/5">
@@ -182,9 +182,9 @@ export function SearchResults({
             >
               {/* Where and who as one line of text that wraps, the time at the right; then the title on its own line
                   and a short excerpt. */}
-              <div className="flex items-baseline gap-2 text-xs text-black/60 dark:text-muted-foreground">
+              <div className="flex items-baseline gap-2 text-xs text-muted-foreground">
                 <p className="min-w-0 flex-1 break-words">
-                  <span className="font-medium text-black/70 dark:text-white/70">
+                  <span className="font-medium text-foreground/70">
                     {channel
                       ? channel.type === "forum"
                         ? `${channel.name} · ${target.label}`
@@ -205,13 +205,13 @@ export function SearchResults({
                 </span>
               </div>
               {parts.title ? (
-                <p className="mt-0.5 line-clamp-2 text-sm font-semibold text-black dark:text-white">
+                <p className="mt-0.5 line-clamp-2 text-sm font-semibold text-foreground">
                   {parts.title}
                 </p>
               ) : null}
               {parts.excerpt ? (
                 <p
-                  className={`mt-0.5 text-sm text-black/80 dark:text-white/80 ${parts.title ? "line-clamp-1" : "line-clamp-2"}`}
+                  className={`mt-0.5 text-sm text-foreground/80 ${parts.title ? "line-clamp-1" : "line-clamp-2"}`}
                 >
                   {parts.excerpt.slice(0, 300)}
                 </p>

@@ -166,7 +166,7 @@ export function RecoveryKeyDialog({
         tabIndex={-1}
       >
         <h3
-          className="text-base font-semibold text-black dark:text-white"
+          className="text-base font-semibold text-foreground"
           id="backup-dialog-title"
         >
           Save your recovery key
@@ -180,7 +180,7 @@ export function RecoveryKeyDialog({
           or if this browser is ever cleared.
         </p>
         {recovery.kind === "ready" ? (
-          <div className="mt-3 rounded-md border border-input bg-black/[0.03] p-2 font-mono text-2xs break-all text-black/70 dark:bg-white/5 dark:text-white/70">
+          <div className="mt-3 rounded-md border border-input bg-black/[0.03] p-2 font-mono text-2xs break-all text-foreground/70 dark:bg-white/5">
             {revealKey
               ? recovery.hex
               : `${recovery.hex.slice(0, 12)}…${recovery.hex.slice(-8)}`}

@@ -12,7 +12,7 @@ import { existingUserPubkey } from "@/shared/lib/identity";
 import { relayWsUrl } from "@/shared/lib/relay-url";
 import { QueryError, errorMessage } from "@/shared/ui/query-error";
 
-const QUIET = "text-sm text-black/60 dark:text-muted-foreground";
+const QUIET = "text-sm text-muted-foreground";
 
 export function LaunchMissing({
   loading,
@@ -68,7 +68,7 @@ export function LaunchMissing({
       className={`mx-auto flex w-full max-w-5xl flex-col items-center gap-1 px-4 py-16 text-center ${QUIET}`}
       data-testid="launch-not-found"
     >
-      <p className="font-medium text-black dark:text-white">
+      <p className="font-medium text-foreground">
         This project wasn&apos;t found.
       </p>
       <p>

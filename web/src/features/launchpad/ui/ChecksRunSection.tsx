@@ -367,7 +367,7 @@ export function ChecksRunSection({
 function Excerpt({ text, cut }: { text: string; cut: boolean }) {
   return (
     <p
-      className="mt-1 break-words whitespace-pre-wrap rounded-md bg-black/5 p-1.5 text-2xs dark:bg-white/5"
+      className="mt-1 break-words whitespace-pre-wrap rounded-md bg-foreground/5 p-1.5 text-2xs"
       data-testid={
         cut ? "work-check-run-excerpt-cut" : "work-check-run-excerpt"
       }
@@ -403,7 +403,7 @@ function ModelBlock({ record }: { record: CheckRunRecord }) {
   if (!record.model) return null;
   return (
     <div
-      className="mt-2 rounded-md bg-black/5 p-2 dark:bg-white/5"
+      className="mt-2 rounded-md bg-foreground/5 p-2"
       data-testid="work-check-runs-model"
     >
       <p className="text-xs font-medium text-muted-foreground">

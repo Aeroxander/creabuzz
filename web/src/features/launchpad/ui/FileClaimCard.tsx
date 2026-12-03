@@ -521,7 +521,7 @@ export function FileClaimCard({
         <label className="mt-2 flex flex-col gap-1 text-sm">
           <span className="font-medium">Work budget</span>
           <select
-            className="rounded-md border border-black/10 bg-transparent px-2 py-1 dark:border-white/10"
+            className="rounded-md border border-foreground/10 bg-transparent px-2 py-1"
             onChange={(e) => {
               // Another budget: the chosen area's words do not come along.
               if (chosenArea) {
@@ -560,7 +560,7 @@ export function FileClaimCard({
             <span className="font-medium">Work area</span>
             <select
               {...invalid("area")}
-              className="rounded-md border border-black/10 bg-transparent px-2 py-1 dark:border-white/10"
+              className="rounded-md border border-foreground/10 bg-transparent px-2 py-1"
               data-testid="work-claim-area"
               onChange={(e) =>
                 moveTo(budgetAreas.find((a) => a.id === e.target.value) ?? null)

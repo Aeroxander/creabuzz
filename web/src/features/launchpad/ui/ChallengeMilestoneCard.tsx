@@ -155,7 +155,7 @@ export function ChallengeMilestoneCard({
 
         {objection ? (
           <div
-            className="mt-2 rounded-md bg-black/5 p-2 text-sm dark:bg-white/5"
+            className="mt-2 rounded-md bg-foreground/5 p-2 text-sm"
             data-testid={`challenge-tally-${index}`}
           >
             <p>
@@ -179,7 +179,7 @@ export function ChallengeMilestoneCard({
         ) : null}
 
         {evidenceView === "verified" && standing.kind === "verified" ? (
-          <details className="mt-2 rounded-md bg-black/5 p-2 text-sm dark:bg-white/5">
+          <details className="mt-2 rounded-md bg-foreground/5 p-2 text-sm">
             <summary
               className="cursor-pointer text-xs font-medium"
               data-testid={`challenge-evidence-toggle-${index}`}
@@ -485,7 +485,7 @@ function ObjectForm({
   }
   return (
     <div
-      className="mt-3 rounded-md border border-black/10 p-3 text-sm dark:border-white/10"
+      className="mt-3 rounded-md border border-foreground/10 p-3 text-sm"
       data-testid={`challenge-object-confirm-${index}`}
     >
       <p>

@@ -38,8 +38,8 @@ function ToolbarButton({
       title={label}
       className={`rounded-md p-1.5 disabled:opacity-40 ${
         active
-          ? "bg-black/15 text-black dark:bg-white/20 dark:text-white"
-          : "bg-black/5 text-black/70 hover:bg-black/10 hover:text-black dark:bg-white/10 dark:text-white/70 dark:hover:bg-white/15 dark:hover:text-white"
+          ? "bg-black/15 text-foreground dark:bg-white/20"
+          : "bg-black/5 text-foreground/70 hover:bg-black/10 hover:text-foreground dark:bg-white/10 dark:hover:bg-white/15"
       }`}
     >
       {children}
@@ -49,7 +49,7 @@ function ToolbarButton({
 
 function Toolbar({ editor }: { editor: Editor }) {
   return (
-    <div className="flex flex-wrap items-center gap-0.5 border-b border-black/10 px-2 py-1.5 dark:border-white/10">
+    <div className="flex flex-wrap items-center gap-0.5 border-b border-foreground/10 px-2 py-1.5">
       <ToolbarButton
         label="Bold"
         active={editor.isActive("bold")}
@@ -71,7 +71,7 @@ function Toolbar({ editor }: { editor: Editor }) {
       >
         <Strikethrough className="h-4 w-4" />
       </ToolbarButton>
-      <div className="mx-1 h-4 w-px bg-black/10 dark:bg-white/10" />
+      <div className="mx-1 h-4 w-px bg-foreground/10" />
       <ToolbarButton
         label="Heading 1"
         active={editor.isActive("heading", { level: 1 })}
@@ -86,7 +86,7 @@ function Toolbar({ editor }: { editor: Editor }) {
       >
         <Heading2 className="h-4 w-4" />
       </ToolbarButton>
-      <div className="mx-1 h-4 w-px bg-black/10 dark:bg-white/10" />
+      <div className="mx-1 h-4 w-px bg-foreground/10" />
       <ToolbarButton
         label="Bullet list"
         active={editor.isActive("bulletList")}

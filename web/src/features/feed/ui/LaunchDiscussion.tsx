@@ -37,18 +37,18 @@ function PinnedUpdates({ updates }: { updates: PinnedUpdatable[] }) {
           key={update.id}
           data-testid="pinned-update"
         >
-          <p className="flex flex-wrap items-center gap-2 text-2xs text-black/60 dark:text-muted-foreground">
-            <span className="rounded-full bg-black/10 px-2 py-0.5 font-medium text-black/70 dark:bg-white/15 dark:text-white/70">
+          <p className="flex flex-wrap items-center gap-2 text-2xs text-muted-foreground">
+            <span className="rounded-full bg-black/10 px-2 py-0.5 font-medium text-foreground/70 dark:bg-white/15">
               Pinned · team update
             </span>
             {relativeTime(update.createdAt)}
           </p>
           {update.title ? (
-            <h3 className="mt-1 text-sm font-semibold text-black dark:text-white">
+            <h3 className="mt-1 text-sm font-semibold text-foreground">
               {update.title}
             </h3>
           ) : null}
-          <p className="mt-0.5 text-sm whitespace-pre-wrap break-words text-black/80 [overflow-wrap:anywhere] dark:text-white/80">
+          <p className="mt-0.5 text-sm whitespace-pre-wrap break-words text-foreground/80 [overflow-wrap:anywhere]">
             {update.body}
           </p>
           {update.replyTo ? (
@@ -260,7 +260,7 @@ export function LaunchDiscussion({
             target={launchVoteTarget(record)}
             testId="launch-vote"
           />
-          <span className="text-sm text-black/60 dark:text-muted-foreground">
+          <span className="text-sm text-muted-foreground">
             Support this project
           </span>
         </div>

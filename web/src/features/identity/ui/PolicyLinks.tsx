@@ -42,12 +42,12 @@ export function PolicyLinks() {
   if (links.length === 0) return null;
   return (
     <div
-      className="mt-2 border-t border-black/10 pt-2 dark:border-white/10"
+      className="mt-2 border-t border-foreground/10 pt-2"
       data-testid="profile-policy-links"
     >
       {links.map((link) => (
         <a
-          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-black/70 hover:bg-black/5 dark:text-white/70 dark:hover:bg-white/10"
+          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-foreground/70 hover:bg-black/5 dark:hover:bg-white/10"
           data-testid={`profile-policy-${link.key}`}
           href={link.href}
           key={link.key}

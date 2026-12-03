@@ -83,16 +83,12 @@ export function PageDialog({
         role="dialog"
         aria-modal="true"
       >
-        <h2 className="text-lg font-semibold text-black dark:text-white">
-          {title}
-        </h2>
+        <h2 className="text-lg font-semibold text-foreground">{title}</h2>
         {description ? (
-          <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
-            {description}
-          </p>
+          <p className="mt-1 text-sm text-muted-foreground">{description}</p>
         ) : null}
         <label
-          className="mt-4 block text-sm font-medium text-black/70 dark:text-white/70"
+          className="mt-4 block text-sm font-medium text-foreground/70"
           htmlFor={inputId}
         >
           Page name
@@ -107,7 +103,7 @@ export function PageDialog({
           data-testid="page-name-input"
         />
         <p
-          className={`mt-1.5 text-xs ${invalid ? "text-amber-700 dark:text-amber-400" : "text-black/60 dark:text-muted-foreground"}`}
+          className={`mt-1.5 text-xs ${invalid ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"}`}
           data-testid="page-name-hint"
         >
           {message}

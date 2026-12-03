@@ -87,8 +87,8 @@ export function TabStrip<T extends string>({
               className={cn(
                 "relative flex h-full items-center",
                 selected
-                  ? "font-bold text-black dark:text-white"
-                  : "font-medium text-black/60 dark:text-muted-foreground",
+                  ? "font-bold text-foreground"
+                  : "font-medium text-muted-foreground",
               )}
             >
               {tab.label}

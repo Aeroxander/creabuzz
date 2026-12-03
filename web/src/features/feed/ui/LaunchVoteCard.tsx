@@ -62,14 +62,14 @@ export function LaunchVoteCard({
       </div>
       <div className="min-w-0 flex-1">
         <Link
-          className="text-sm font-semibold text-black hover:underline dark:text-white"
+          className="text-sm font-semibold text-foreground hover:underline"
           params={{ launchId: record.id }}
           search={{ author: record.author, action: undefined }}
           to="/launchpad/$launchId"
         >
           {record.name}
         </Link>
-        <p className="mt-0.5 line-clamp-2 text-sm text-black/70 dark:text-white/70">
+        <p className="mt-0.5 line-clamp-2 text-sm text-foreground/70">
           {record.pitch}
         </p>
         {/* A contributor project raises nothing: no progress bar, and its stage is not a sale's. */}
@@ -78,7 +78,7 @@ export function LaunchVoteCard({
             <ProgressBar quietWhenUnknown record={record} />
           </div>
         )}
-        <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-black/60 dark:text-muted-foreground">
+        <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           {/* One stage vocabulary for every surface: `StageBadge` knows a contributor project from a sale. */}
           {contributor ? (
             <span className="rounded-full bg-black/5 px-2 py-0.5 dark:bg-white/10">

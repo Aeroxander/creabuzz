@@ -94,7 +94,7 @@ function ActionButton({
         tone === "bookmark" || tone === "repost" ? active : undefined
       }
       className={cn(
-        "group relative z-10 flex items-center gap-0.5 text-xs text-black/60 transition-colors disabled:cursor-default dark:text-muted-foreground",
+        "group relative z-10 flex items-center gap-0.5 text-xs text-muted-foreground transition-colors disabled:cursor-default",
         HOVER[tone],
         active && ACTIVE[tone],
       )}
@@ -230,7 +230,7 @@ export function PostCard({
     <article
       aria-label={`Post by ${name}`}
       className={cn(
-        "relative border-b border-black/10 px-4 pb-1 pt-3 transition-colors hover:bg-black/[0.02] dark:border-white/10 dark:hover:bg-white/[0.03]",
+        "relative border-b border-foreground/10 px-4 pb-1 pt-3 transition-colors hover:bg-black/[0.02] dark:hover:bg-white/[0.03]",
         launchUpdate && "border-l-[3px] border-l-primary bg-primary/[0.06]",
       )}
       data-launch-update={launchUpdate ? "true" : undefined}
@@ -246,7 +246,7 @@ export function PostCard({
       ) : null}
       {row.repostedBy ? (
         <p
-          className="mb-1 flex items-center gap-2 pl-12 text-xs font-semibold text-black/60 dark:text-muted-foreground"
+          className="mb-1 flex items-center gap-2 pl-12 text-xs font-semibold text-muted-foreground"
           data-testid="social-reposted-by"
         >
           <Repeat2 aria-hidden className="h-4 w-4" />
@@ -276,7 +276,7 @@ export function PostCard({
         <div className="min-w-0 flex-1">
           <p className="flex items-baseline gap-1 text-sm">
             <Link
-              className="relative z-10 truncate font-bold text-black hover:underline dark:text-white"
+              className="relative z-10 truncate font-bold text-foreground hover:underline"
               params={{ pubkey: note.pubkey }}
               to="/u/$pubkey"
             >
@@ -291,14 +291,12 @@ export function PostCard({
               </span>
             ) : null}
             {handle ? (
-              <span className="truncate text-black/60 dark:text-muted-foreground">
-                {handle}
-              </span>
+              <span className="truncate text-muted-foreground">{handle}</span>
             ) : null}
-            <span className="text-black/60 dark:text-muted-foreground">·</span>
+            <span className="text-muted-foreground">·</span>
             <Link
               aria-label={`Open post from ${relativeTime(note.created_at)}`}
-              className="shrink-0 text-black/60 after:absolute after:inset-0 hover:underline dark:text-muted-foreground"
+              className="shrink-0 text-muted-foreground after:absolute after:inset-0 hover:underline"
               params={{ id: note.id }}
               title={new Date(note.created_at * 1000).toLocaleString()}
               to="/social/post/$id"
@@ -374,7 +372,7 @@ export function PostCard({
                     role="menu"
                   >
                     <button
-                      className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-semibold text-black hover:bg-black/5 dark:text-white dark:hover:bg-white/10"
+                      className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-semibold text-foreground hover:bg-black/5 dark:hover:bg-white/10"
                       data-testid="social-repost-confirm"
                       onClick={repost}
                       role="menuitem"
@@ -384,7 +382,7 @@ export function PostCard({
                       {isReposted ? "Undo repost" : "Repost"}
                     </button>
                     <button
-                      className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-semibold text-black hover:bg-black/5 dark:text-white dark:hover:bg-white/10"
+                      className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm font-semibold text-foreground hover:bg-black/5 dark:hover:bg-white/10"
                       data-testid="social-quote"
                       onClick={() => {
                         setMenuOpen(false);

@@ -121,7 +121,7 @@ export function PersonTrackRecord({
       data-testid="track-record"
     >
       <h2
-        className="text-sm font-bold text-black dark:text-white"
+        className="text-sm font-bold text-foreground"
         id="track-record-heading"
       >
         Track record
@@ -282,9 +282,7 @@ export function PersonTrackRecord({
 
       {helperKnown && helper.doneAlone.length > 0 ? (
         <>
-          <h3 className="mt-4 text-sm font-bold text-black dark:text-white">
-            Work done
-          </h3>
+          <h3 className="mt-4 text-sm font-bold text-foreground">Work done</h3>
           <ol
             className="mt-2 flex flex-col gap-3"
             data-testid="track-work-alone"
@@ -332,7 +330,7 @@ export function PersonTrackRecord({
       ) : null}
       {helperKnown && helper.accepted.length > 0 ? (
         <>
-          <h3 className="mt-4 text-sm font-bold text-black dark:text-white">
+          <h3 className="mt-4 text-sm font-bold text-foreground">
             Work accepted
           </h3>
           <ol className="mt-2 flex flex-col gap-3" data-testid="track-work">

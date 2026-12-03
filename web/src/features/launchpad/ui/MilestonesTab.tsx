@@ -182,7 +182,7 @@ function PanelMilestones({ launch, dao, onOpenDecisions }: MilestonesTabProps) {
           </p>
         ) : null}
         <p
-          className="mt-2 rounded-lg bg-black/5 p-2 text-xs text-muted-foreground dark:bg-white/5"
+          className="mt-2 rounded-lg bg-foreground/5 p-2 text-xs text-muted-foreground"
           data-testid="milestones-limits"
         >
           What this does not do: it holds back the team&apos;s original Shares.
@@ -317,7 +317,7 @@ function MilestoneCard({
         ) : null}
 
         {entry.evidence ? (
-          <details className="mt-2 rounded-md bg-black/5 p-2 text-sm dark:bg-white/5">
+          <details className="mt-2 rounded-md bg-foreground/5 p-2 text-sm">
             <summary
               className="cursor-pointer text-xs font-medium"
               data-testid={`milestone-evidence-toggle-${entry.index}`}

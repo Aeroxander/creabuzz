@@ -53,12 +53,11 @@ export function StageBadge({
  * declaration, not just the stance.
  */
 const FUNDING_TONES: Record<FundingStance, string> = {
-  "not-raising":
-    "bg-black/10 text-black/70 dark:bg-white/10 dark:text-white/70",
+  "not-raising": "bg-foreground/10 text-foreground/70",
   planning: "bg-primary/15 text-primary-ink",
   raising: "bg-emerald-500/20 text-emerald-800 dark:text-emerald-300",
   closing: "bg-amber-500/20 text-amber-800 dark:text-amber-300",
-  closed: "bg-black/10 text-black/70 dark:bg-white/10 dark:text-white/70",
+  closed: "bg-foreground/10 text-foreground/70",
   rolling: "bg-violet-500/15 text-violet-800 dark:text-violet-300",
 };
 
@@ -134,7 +133,7 @@ export function ProgressBar({
         </span>
         {data ? (
           <span
-            className="text-xs text-black/60 dark:text-muted-foreground"
+            className="text-xs text-muted-foreground"
             data-testid="launch-progress-source"
             title={
               data.source === "rpc"
@@ -171,7 +170,7 @@ export function ProgressBar({
       </div>
       {measurable && data.goal !== null && data.goal > 0n ? (
         <p
-          className="mt-1 text-2xs text-black/60 dark:text-muted-foreground"
+          className="mt-1 text-2xs text-muted-foreground"
           data-testid="launch-raise-line"
         >
           {formatMoney(data.raised, currency)} of{" "}
@@ -192,10 +191,7 @@ export function ProgressBar({
 export function OwnershipOnlyNote({ className }: { className?: string }) {
   return (
     <p
-      className={cn(
-        "text-2xs text-black/50 dark:text-muted-foreground",
-        className,
-      )}
+      className={cn("text-2xs text-muted-foreground", className)}
       data-testid="ownership-only-note"
     >
       Buyers acquire ownership only: governance and exit. No dividends or

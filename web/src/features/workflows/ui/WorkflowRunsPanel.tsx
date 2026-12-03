@@ -57,18 +57,18 @@ function RunRow({
   );
   return (
     <li
-      className="rounded-lg border border-black/10 px-3 py-2 dark:border-white/10"
+      className="rounded-lg border border-foreground/10 px-3 py-2"
       data-testid="workflow-run-row"
     >
       <div className="flex items-baseline justify-between gap-2">
-        <p className="truncate text-xs font-medium text-black dark:text-white">
+        <p className="truncate text-xs font-medium text-foreground">
           {workflow.name}
         </p>
-        <span className="shrink-0 text-2xs font-medium text-black/70 dark:text-white/70">
+        <span className="shrink-0 text-2xs font-medium text-foreground/70">
           {runStatusLabel(run.status)}
         </span>
       </div>
-      <p className="text-2xs text-black/60 dark:text-muted-foreground">
+      <p className="text-2xs text-muted-foreground">
         {new Date(run.createdAt * 1000).toLocaleString()}
       </p>
       {steps.length > 0 ? (
@@ -78,10 +78,8 @@ function RunRow({
               className="flex items-baseline gap-1.5 text-2xs"
               key={step.stepId}
             >
-              <span className="truncate text-black/70 dark:text-white/70">
-                {step.stepId}
-              </span>
-              <span className="shrink-0 text-black/50 dark:text-muted-foreground">
+              <span className="truncate text-foreground/70">{step.stepId}</span>
+              <span className="shrink-0 text-muted-foreground">
                 {step.label}
               </span>
               {step.error ? (
@@ -108,7 +106,7 @@ function RunRow({
             </p>
           ) : null}
           <button
-            className="mt-1 inline-flex items-center gap-1 rounded-md border border-black/10 px-2 py-1 text-2xs font-medium text-black/70 disabled:opacity-50 dark:border-white/10 dark:text-white/70"
+            className="mt-1 inline-flex items-center gap-1 rounded-md border border-foreground/10 px-2 py-1 text-2xs font-medium text-foreground/70 disabled:opacity-50"
             data-testid="workflow-run-retry"
             disabled={retrying}
             onClick={onRetry}
@@ -124,11 +122,11 @@ function RunRow({
         const error = tokenErrors.get(approval.approvalRef);
         return (
           <div
-            className="mt-1.5 border-t border-black/10 pt-1.5 dark:border-white/10"
+            className="mt-1.5 border-t border-foreground/10 pt-1.5"
             data-testid="workflow-run-approval"
             key={approval.approvalRef}
           >
-            <p className="text-2xs text-black/70 dark:text-white/70">
+            <p className="text-2xs text-foreground/70">
               Step {approval.stepIndex + 1} is waiting for approval.
             </p>
             {error ? (
@@ -154,7 +152,7 @@ function RunRow({
                 </button>
                 <button
                   aria-label="Reject this step"
-                  className="inline-flex items-center gap-1 rounded-md border border-black/10 px-2 py-1 text-2xs font-medium text-black/70 disabled:opacity-50 dark:border-white/10 dark:text-white/70"
+                  className="inline-flex items-center gap-1 rounded-md border border-foreground/10 px-2 py-1 text-2xs font-medium text-foreground/70 disabled:opacity-50"
                   data-testid="run-reject"
                   disabled={busy}
                   onClick={() => onApprove(approval.approvalRef, false)}
@@ -165,7 +163,7 @@ function RunRow({
                 </button>
               </div>
             ) : approval.status !== "pending" ? (
-              <p className="text-2xs text-black/60 dark:text-muted-foreground">
+              <p className="text-2xs text-muted-foreground">
                 {APPROVAL_STATUS_TEXT[approval.status] ?? "Closed"}
                 {approval.approverPubkey
                   ? ` by ${nameOf(approval.approverPubkey)}`
@@ -173,7 +171,7 @@ function RunRow({
                 .
               </p>
             ) : (
-              <p className="text-2xs text-black/60 dark:text-muted-foreground">
+              <p className="text-2xs text-muted-foreground">
                 Waiting on {approval.approverSpec || "the approver"}.
               </p>
             )}
@@ -203,11 +201,11 @@ export function WorkflowRunsPanel() {
   return (
     <div data-testid="workflow-runs-panel">
       <div className="flex items-center justify-between gap-2 px-1 pb-2">
-        <p className="text-2xs font-semibold uppercase tracking-wide text-black/60 dark:text-muted-foreground">
+        <p className="text-2xs font-semibold uppercase tracking-wide text-muted-foreground">
           {pollPaused ? "Auto-refresh paused" : "Recent runs"}
         </p>
         <button
-          className="inline-flex items-center gap-1 rounded-md border border-black/10 px-2 py-1 text-2xs font-medium text-black/70 dark:border-white/10 dark:text-white/70"
+          className="inline-flex items-center gap-1 rounded-md border border-foreground/10 px-2 py-1 text-2xs font-medium text-foreground/70"
           data-testid="workflow-runs-refresh"
           onClick={() => {
             void refresh();
@@ -228,12 +226,12 @@ export function WorkflowRunsPanel() {
         </p>
       ) : null}
       {loading && visible.length === 0 ? (
-        <p className="px-1 py-4 text-center text-2xs text-black/60 dark:text-muted-foreground">
+        <p className="px-1 py-4 text-center text-2xs text-muted-foreground">
           Loading runs…
         </p>
       ) : visible.length === 0 ? (
         <p
-          className="px-1 py-4 text-center text-2xs text-black/60 dark:text-muted-foreground"
+          className="px-1 py-4 text-center text-2xs text-muted-foreground"
           data-testid="workflow-runs-empty"
         >
           No runs yet. When a workflow runs, it shows up here.

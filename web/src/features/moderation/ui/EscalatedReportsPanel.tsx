@@ -24,9 +24,9 @@ import { reportDate } from "../lib/moderationQueue";
 import { ADMIN_PAGE_PATH } from "../lib/operatorStatus";
 import { useEscalatedReports } from "../use-escalated-reports";
 
-const MUTED = "text-2xs text-black/60 dark:text-muted-foreground";
+const MUTED = "text-2xs text-muted-foreground";
 const BUTTON =
-  "inline-flex items-center gap-1 rounded-md border border-black/10 px-2 py-1 text-2xs font-medium text-black/70 disabled:opacity-50 dark:border-white/10 dark:text-white/70";
+  "inline-flex items-center gap-1 rounded-md border border-foreground/10 px-2 py-1 text-2xs font-medium text-foreground/70 disabled:opacity-50";
 
 function actionLabel(action: OperatorAction, personName: string): string {
   if (action === "delete") return "Remove it…";
@@ -62,10 +62,10 @@ function Row({
 
   return (
     <li
-      className="rounded-lg border border-black/10 px-3 py-2 dark:border-white/10"
+      className="rounded-lg border border-foreground/10 px-3 py-2"
       data-testid="escalated-report-row"
     >
-      <p className="truncate text-xs font-medium text-black dark:text-white">
+      <p className="truncate text-xs font-medium text-foreground">
         {aboutLine(report)}
       </p>
       <p className={MUTED} data-testid="escalated-report-community">
@@ -74,7 +74,7 @@ function Row({
       </p>
       {words ? (
         <p
-          className="mt-1 whitespace-pre-wrap break-words text-xs text-black dark:text-white"
+          className="mt-1 whitespace-pre-wrap break-words text-xs text-foreground"
           data-testid="escalated-report-words"
         >
           “{words.length > 200 ? `${words.slice(0, 200).trimEnd()}…` : words}”
@@ -90,9 +90,7 @@ function Row({
         Reported by {nameOf(report.reporterPubkey)}
       </p>
       {report.note ? (
-        <p className="mt-1 text-2xs text-black/70 dark:text-white/70">
-          Why: “{report.note}”
-        </p>
+        <p className="mt-1 text-2xs text-foreground/70">Why: “{report.note}”</p>
       ) : null}
       {done ? (
         <p className={`mt-1 ${MUTED}`} data-testid="escalated-report-done">
@@ -170,11 +168,11 @@ export function EscalatedReportsPanel({ origin }: { origin: string }) {
   return (
     <section
       aria-labelledby="escalated-reports-heading"
-      className="mb-3 rounded-lg border border-black/10 p-2 dark:border-white/10"
+      className="mb-3 rounded-lg border border-foreground/10 p-2"
       data-testid="escalated-reports"
     >
       <h3
-        className="text-xs font-semibold text-black dark:text-white"
+        className="text-xs font-semibold text-foreground"
         id="escalated-reports-heading"
       >
         Escalated reports
@@ -186,7 +184,7 @@ export function EscalatedReportsPanel({ origin }: { origin: string }) {
       {/* Only operators get this panel, so only they are offered the dashboard. */}
       <p className="mb-2 mt-1">
         <Link
-          className="text-2xs font-medium text-black underline underline-offset-2 dark:text-white"
+          className="text-2xs font-medium text-foreground underline underline-offset-2"
           data-testid="open-admin-dashboard"
           to={ADMIN_PAGE_PATH}
         >

@@ -88,7 +88,7 @@ function AccessControl({ current }: { current: Access }) {
       <legend className="text-sm font-medium">Who can join?</legend>
       {ACCESS_CHOICES.map((choice) => (
         <label
-          className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-black/10 p-2.5 has-[:checked]:border-black/40 dark:border-white/10 dark:has-[:checked]:border-white/40"
+          className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-foreground/10 p-2.5 has-[:checked]:border-black/40 dark:has-[:checked]:border-white/40"
           key={choice.value}
         >
           <input
@@ -314,7 +314,7 @@ function ActiveInvites({
       <ul className="space-y-1.5">
         {invites.map((invite) => (
           <li
-            className="flex items-center gap-2 rounded-lg border border-black/10 p-2 dark:border-white/10"
+            className="flex items-center gap-2 rounded-lg border border-foreground/10 p-2"
             data-testid="active-invite"
             key={invite.id}
           >
@@ -413,7 +413,7 @@ function PersonRow({
 
   return (
     <li
-      className="rounded-lg border border-black/10 p-2 dark:border-white/10"
+      className="rounded-lg border border-foreground/10 p-2"
       data-role={person.role}
       data-testid="person"
     >
@@ -545,11 +545,11 @@ export function PeopleSection() {
 
   return (
     <section
-      className="space-y-4 border-t border-black/10 p-3 dark:border-white/10"
+      className="space-y-4 border-t border-foreground/10 p-3"
       data-testid="people-section"
     >
       <div>
-        <h2 className="text-sm font-semibold text-black dark:text-white">
+        <h2 className="text-sm font-semibold text-foreground">
           People and access
         </h2>
         {known && !mayChangeAccess(myRole) ? (

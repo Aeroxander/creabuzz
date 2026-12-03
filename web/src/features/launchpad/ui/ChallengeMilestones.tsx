@@ -171,7 +171,7 @@ export function ChallengeMilestones({
           {shares(view.locked)} Shares still locked.
         </p>
         <p
-          className="mt-2 rounded-lg bg-black/5 p-2 text-xs text-muted-foreground dark:bg-white/5"
+          className="mt-2 rounded-lg bg-foreground/5 p-2 text-xs text-muted-foreground"
           data-testid="challenge-limits"
         >
           What this does not do: it holds back the team&apos;s original Shares.

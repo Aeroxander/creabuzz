@@ -74,7 +74,7 @@ export function LaunchReviewFields({
             className={`flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm ${
               draft.review === choice.mode
                 ? "border-primary"
-                : "border-black/10 dark:border-white/10"
+                : "border-foreground/10"
             }`}
             key={choice.mode}
           >
@@ -97,7 +97,7 @@ export function LaunchReviewFields({
       </fieldset>
       {draft.review === "challenge" ? (
         <div
-          className="mt-3 grid gap-3 rounded-lg border border-black/10 p-3 dark:border-white/10"
+          className="mt-3 grid gap-3 rounded-lg border border-foreground/10 p-3"
           data-testid="launch-challenge-fields"
         >
           <div className="text-sm text-muted-foreground">

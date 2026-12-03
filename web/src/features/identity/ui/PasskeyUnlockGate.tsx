@@ -117,10 +117,10 @@ export function PasskeyUnlockGate({ children }: { children: React.ReactNode }) {
     >
       <div>
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-black/5 dark:bg-white/10">
-          <Fingerprint className="h-6 w-6 text-black/60 dark:text-muted-foreground" />
+          <Fingerprint className="h-6 w-6 text-muted-foreground" />
         </div>
         <h1
-          className="mt-3 text-lg font-semibold text-black dark:text-white"
+          className="mt-3 text-lg font-semibold text-foreground"
           id="passkey-unlock-title"
         >
           {unlocking ? "Waiting for your passkey…" : "Sign in with passkey"}
@@ -129,7 +129,7 @@ export function PasskeyUnlockGate({ children }: { children: React.ReactNode }) {
           Confirm with your passkey to unlock your account for this session.
         </p>
         <p
-          className="mt-2 text-2xs text-black/60 dark:text-muted-foreground"
+          className="mt-2 text-2xs text-muted-foreground"
           data-testid="passkey-unlock-mode-note"
         >
           {passkeyModeCopy(passkeyMode())}
@@ -202,7 +202,7 @@ export function PasskeyUnlockGate({ children }: { children: React.ReactNode }) {
           <button
             type="button"
             onClick={() => setShowKeyForm(true)}
-            className="mt-3 block w-full text-xs text-black/60 underline-offset-2 hover:underline dark:text-muted-foreground"
+            className="mt-3 block w-full text-xs text-muted-foreground underline-offset-2 hover:underline"
             data-testid="passkey-unlock-use-key"
           >
             Sign in with my recovery key instead
@@ -211,7 +211,7 @@ export function PasskeyUnlockGate({ children }: { children: React.ReactNode }) {
         <button
           type="button"
           onClick={() => setConfirmSignOut(true)}
-          className="mt-2 block w-full text-xs text-black/60 underline-offset-2 hover:underline dark:text-muted-foreground"
+          className="mt-2 block w-full text-xs text-muted-foreground underline-offset-2 hover:underline"
           data-testid="passkey-unlock-signout"
         >
           Sign out

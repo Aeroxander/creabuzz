@@ -179,7 +179,7 @@ export function EditChannelDialog({
                     ? "edit-channel-visibility-note"
                     : undefined
                 }
-                className="h-9 w-full rounded-md border border-black/15 bg-white px-2 text-sm dark:border-white/15 dark:bg-white/5"
+                className="h-9 w-full rounded-md border border-foreground/15 bg-white px-2 text-sm dark:bg-white/5"
                 data-testid="edit-channel-visibility"
                 id="edit-channel-visibility"
                 onChange={(e) =>
@@ -211,7 +211,7 @@ export function EditChannelDialog({
         <AlertDialogFooter className="sm:items-center">
           {why !== null && !edit.isPending ? (
             <p
-              className="text-xs text-black/60 sm:mr-auto dark:text-muted-foreground"
+              className="text-xs text-muted-foreground sm:mr-auto"
               data-testid="edit-channel-why"
               id="edit-channel-why"
             >

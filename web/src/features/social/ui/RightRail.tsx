@@ -41,10 +41,10 @@ export function SearchBox({ initial = "" }: { initial?: string }) {
       <div className="relative">
         <Search
           aria-hidden
-          className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-black/50 dark:text-muted-foreground"
+          className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
         />
         <input
-          className="h-10 w-full rounded-full border border-transparent bg-black/5 pl-10 pr-4 text-sm text-black outline-none placeholder:text-black/50 focus:border-primary focus:bg-white dark:bg-white/10 dark:text-white dark:placeholder:text-muted-foreground dark:focus:bg-black"
+          className="h-10 w-full rounded-full border border-transparent bg-black/5 pl-10 pr-4 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-primary focus:bg-white dark:bg-white/10 dark:focus:bg-black"
           data-testid="social-search-input"
           id="social-search-input"
           onChange={(e) => setValue(e.target.value)}
@@ -90,10 +90,7 @@ function RailBlock({
       className="glass overflow-hidden rounded-2xl border"
       data-testid={`social-rail-block-${id}`}
     >
-      <h2
-        className="px-4 pb-1 pt-3 text-lg font-bold text-black dark:text-white"
-        id={id}
-      >
+      <h2 className="px-4 pb-1 pt-3 text-lg font-bold text-foreground" id={id}>
         {title}
       </h2>
       {children}
@@ -114,7 +111,7 @@ function RailNote({
 }) {
   return (
     <p
-      className="px-4 pb-3 text-sm text-black/60 dark:text-muted-foreground"
+      className="px-4 pb-3 text-sm text-muted-foreground"
       data-testid={testId}
       role="alert"
     >
@@ -213,11 +210,11 @@ function ProjectsBlock() {
                 search={{ author: record.author }}
                 to="/launchpad/$launchId"
               >
-                <span className="block break-words text-sm font-bold text-black dark:text-white">
+                <span className="block break-words text-sm font-bold text-foreground">
                   {record.name}
                 </span>
                 {record.pitch ? (
-                  <span className="block truncate text-xs text-black/60 dark:text-muted-foreground">
+                  <span className="block truncate text-xs text-muted-foreground">
                     {record.pitch}
                   </span>
                 ) : null}
@@ -233,7 +230,7 @@ function ProjectsBlock() {
       ) : null}
       {view === "list" && asking.requests.length > 0 ? (
         <div data-testid="social-rail-help">
-          <h3 className="px-4 pt-2 text-xs font-bold text-black/60 dark:text-muted-foreground">
+          <h3 className="px-4 pt-2 text-xs font-bold text-muted-foreground">
             Asking for help
           </h3>
           <ul>
@@ -246,10 +243,10 @@ function ProjectsBlock() {
                   search={{ author: project.author, tab: "updates" }}
                   to="/launchpad/$launchId"
                 >
-                  <span className="block break-words text-sm font-bold text-black dark:text-white">
+                  <span className="block break-words text-sm font-bold text-foreground">
                     {project.name}
                   </span>
-                  <span className="line-clamp-2 text-xs text-black/60 dark:text-muted-foreground">
+                  <span className="line-clamp-2 text-xs text-muted-foreground">
                     {ask.text}
                   </span>
                 </Link>
@@ -324,10 +321,10 @@ function TrendingPostsBlock() {
                 params={{ id: event.id }}
                 to="/social/post/$id"
               >
-                <span className="block truncate text-sm font-bold text-black dark:text-white">
+                <span className="block truncate text-sm font-bold text-foreground">
                   {resolveUserName(people[event.pubkey], event.pubkey)}
                 </span>
-                <span className="line-clamp-2 text-xs text-black/60 dark:text-muted-foreground">
+                <span className="line-clamp-2 text-xs text-muted-foreground">
                   {railBlurb(event.content) || (
                     <>
                       <ImagePlus aria-hidden className="inline h-3.5 w-3.5" />

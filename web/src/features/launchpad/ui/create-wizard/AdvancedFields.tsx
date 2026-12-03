@@ -163,17 +163,17 @@ export function AdvancedFields(fields: AdvancedFieldsState): ReactNode {
           value={id}
         />
       </Field>
-      <div className="rounded-xl border border-black/15 px-3 py-2 dark:border-white/15">
+      <div className="rounded-xl border border-foreground/15 px-3 py-2">
         <FundingStatusEditor onChange={setFunding} value={funding} />
       </div>
       <details
-        className="rounded-xl border border-black/15 px-3 py-2 dark:border-white/15"
+        className="rounded-xl border border-foreground/15 px-3 py-2"
         data-testid="launch-advanced-founder"
         {...(initial ? { open: true } : {})}
       >
-        <summary className="cursor-pointer text-sm font-medium select-none text-black dark:text-white">
+        <summary className="cursor-pointer text-sm font-medium select-none text-foreground">
           Founder commitments
-          <span className="ml-2 text-xs font-normal text-black/50 dark:text-muted-foreground">
+          <span className="ml-2 text-xs font-normal text-muted-foreground">
             required before the launch goes live
           </span>
         </summary>
@@ -186,7 +186,7 @@ export function AdvancedFields(fields: AdvancedFieldsState): ReactNode {
             <textarea
               id="launch-long-pitch"
               data-testid="launch-long-pitch"
-              className="w-full rounded-lg border border-black/15 bg-transparent px-2 py-1.5 text-sm text-black dark:border-white/15 dark:text-white"
+              className="w-full rounded-lg border border-foreground/15 bg-transparent px-2 py-1.5 text-sm text-foreground"
               onChange={(e) => setLongPitch(e.target.value)}
               placeholder="What is already built, who is on the team, what you will build next, and what would show the idea is wrong."
               rows={4}
@@ -201,7 +201,7 @@ export function AdvancedFields(fields: AdvancedFieldsState): ReactNode {
             <textarea
               id="launch-ip-list"
               data-testid="launch-ip-list"
-              className="w-full rounded-lg border border-black/15 bg-transparent px-2 py-1.5 text-sm text-black dark:border-white/15 dark:text-white"
+              className="w-full rounded-lg border border-foreground/15 bg-transparent px-2 py-1.5 text-sm text-foreground"
               onChange={(e) => setIpList(e.target.value)}
               placeholder={"https://github.com/…\nhttps://docs.example.com/…"}
               rows={3}
@@ -224,7 +224,7 @@ export function AdvancedFields(fields: AdvancedFieldsState): ReactNode {
         </div>
       </details>
 
-      <div className="rounded-xl border border-black/15 px-3 py-2 dark:border-white/15">
+      <div className="rounded-xl border border-foreground/15 px-3 py-2">
         <span className="text-sm font-medium">
           {tokenMode === "dao" ? "Project Shares" : "Token"}
         </span>
@@ -233,7 +233,7 @@ export function AdvancedFields(fields: AdvancedFieldsState): ReactNode {
             className="mt-2 flex flex-col gap-3"
             data-testid="token-mode-dao"
           >
-            <p className="text-xs text-black/60 dark:text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Sell the project's own Shares. One launch creates the project's
               DAO and the sale together: the raise goes to the DAO, the team's
               Shares unlock over time, and everyone who buys can vote and leave
@@ -265,13 +265,13 @@ export function AdvancedFields(fields: AdvancedFieldsState): ReactNode {
             className="mt-2 flex flex-col gap-3"
             data-testid="token-mode-earlier"
           >
-            <p className="text-xs text-black/60 dark:text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               This launch was published with a token made outside a project DAO,
               before new launches always sold the project&apos;s own Shares. It
               stays as it was published.
             </p>
             {isEvmAddress(importAddress) ? (
-              <p className="text-xs text-black/60 dark:text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Token contract:{" "}
                 <span className="font-mono">{importAddress}</span>
               </p>
@@ -317,7 +317,7 @@ export function AdvancedFields(fields: AdvancedFieldsState): ReactNode {
                 className={`flex-1 rounded-md px-2 py-1 text-sm capitalize ${
                   admission === track
                     ? "bg-white shadow-sm dark:bg-black"
-                    : "text-black/60 dark:text-muted-foreground"
+                    : "text-muted-foreground"
                 }`}
                 type="button"
               >
@@ -329,11 +329,11 @@ export function AdvancedFields(fields: AdvancedFieldsState): ReactNode {
       </div>
       <div className="flex flex-col gap-3">
         <p
-          className="text-sm text-black/60 dark:text-muted-foreground"
+          className="text-sm text-muted-foreground"
           data-testid="launch-currency"
         >
           Raised in{" "}
-          <span className="font-medium text-black dark:text-white">
+          <span className="font-medium text-foreground">
             {saleCurrency.kind === "custom"
               ? `token ${saleCurrency.value}`
               : saleCurrency.symbol}
@@ -341,27 +341,27 @@ export function AdvancedFields(fields: AdvancedFieldsState): ReactNode {
           . The choice between ETH and USDC is made on the sale step.
         </p>
         <details
-          className="rounded-xl border border-black/15 px-3 py-2 dark:border-white/15"
+          className="rounded-xl border border-foreground/15 px-3 py-2"
           data-testid="launch-advanced-vesting"
           {...(initial ? { open: true } : {})}
         >
-          <summary className="cursor-pointer text-sm font-medium select-none text-black dark:text-white">
+          <summary className="cursor-pointer text-sm font-medium select-none text-foreground">
             Price-based unlocks (optional)
           </summary>
           <div className="mt-3">
             <div
-              className="rounded-lg border border-black/10 p-3 dark:border-white/10"
+              className="rounded-lg border border-foreground/10 p-3"
               data-testid="launch-vesting"
             >
               <p className="text-sm font-medium">Price-based unlocks</p>
-              <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
+              <p className="mt-1 text-xs text-muted-foreground">
                 Parts unlock as the token price reaches multiples of the raise
                 price (2x up to 32x by default). This is recorded on the launch
                 for now; the network will enforce it later, with milestone
                 reviewers.
               </p>
               <label
-                className="mt-2 block text-sm text-black/60 dark:text-muted-foreground"
+                className="mt-2 block text-sm text-muted-foreground"
                 htmlFor="launch-cliff"
               >
                 Wait before the first unlock (blocks)
@@ -382,7 +382,7 @@ export function AdvancedFields(fields: AdvancedFieldsState): ReactNode {
                 value={vesting?.cliffBlocks ?? 0}
               />
               <label
-                className="mt-2 block text-sm text-black/60 dark:text-muted-foreground"
+                className="mt-2 block text-sm text-muted-foreground"
                 htmlFor="launch-tranches"
               >
                 Parts (multiple:percent, one per line)
@@ -390,7 +390,7 @@ export function AdvancedFields(fields: AdvancedFieldsState): ReactNode {
               <textarea
                 id="launch-tranches"
                 data-testid="launch-tranches"
-                className="mt-1 w-full rounded-lg border border-black/15 bg-transparent px-2 py-1.5 text-sm text-black dark:border-white/15 dark:text-white"
+                className="mt-1 w-full rounded-lg border border-foreground/15 bg-transparent px-2 py-1.5 text-sm text-foreground"
                 onChange={(e) => {
                   const parsed: Array<{
                     multiple: number;
@@ -501,13 +501,13 @@ export function AdvancedFields(fields: AdvancedFieldsState): ReactNode {
         </Field>
       </div>
       <details
-        className="rounded-xl border border-black/15 px-3 py-2 dark:border-white/15"
+        className="rounded-xl border border-foreground/15 px-3 py-2"
         data-testid="launch-advanced-sale"
         {...(initial ? { open: true } : {})}
       >
-        <summary className="cursor-pointer text-sm font-medium select-none text-black dark:text-white">
+        <summary className="cursor-pointer text-sm font-medium select-none text-foreground">
           Sale and money details
-          <span className="ml-2 text-xs font-normal text-black/50 dark:text-muted-foreground">
+          <span className="ml-2 text-xs font-normal text-muted-foreground">
             defaults are fine to start
           </span>
         </summary>
@@ -565,7 +565,7 @@ export function AdvancedFields(fields: AdvancedFieldsState): ReactNode {
         </div>
       </details>
       <fieldset>
-        <legend className="text-sm font-medium text-black dark:text-white">
+        <legend className="text-sm font-medium text-foreground">
           Discussion channels
         </legend>
         <div
@@ -580,8 +580,8 @@ export function AdvancedFields(fields: AdvancedFieldsState): ReactNode {
                 aria-pressed={bound}
                 className={`rounded-full border px-2.5 py-1 text-xs font-medium disabled:opacity-40 ${
                   bound
-                    ? "border-black/30 bg-black/10 dark:border-white/30 dark:bg-white/15"
-                    : "border-black/15 dark:border-white/15"
+                    ? "border-foreground/30 bg-black/10 dark:bg-white/15"
+                    : "border-foreground/15"
                 }`}
                 data-testid={`launch-channel-${channel.name}`}
                 disabled={!bound && atCap}
@@ -600,13 +600,13 @@ export function AdvancedFields(fields: AdvancedFieldsState): ReactNode {
             );
           })}
         </div>
-        <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
+        <p className="mt-1 text-xs text-muted-foreground">
           {channelList && channelList.length > 0
             ? `Up to ${MAX_BOUND_CHANNELS}. The launch is listed in the rooms where it is discussed.`
             : "No channels in this community yet."}
         </p>
       </fieldset>
-      <label className="flex items-start gap-2 text-sm text-black/60 dark:text-muted-foreground">
+      <label className="flex items-start gap-2 text-sm text-muted-foreground">
         <input
           checked={asAgent}
           data-testid="launch-as-agent"
@@ -616,7 +616,7 @@ export function AdvancedFields(fields: AdvancedFieldsState): ReactNode {
         Sign as agent instead of me
       </label>
       <p
-        className="mt-1 text-xs text-black/60 dark:text-muted-foreground"
+        className="mt-1 text-xs text-muted-foreground"
         data-testid="launch-as-agent-explainer"
       >
         The launch record will be signed by this browser&apos;s agent key (an

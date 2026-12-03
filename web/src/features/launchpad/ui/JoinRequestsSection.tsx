@@ -31,7 +31,7 @@ export function JoinRequestsSection() {
   if (read.isError && !read.data)
     return (
       <p
-        className="border-b border-black/10 px-4 py-3 text-sm dark:border-white/10"
+        className="border-b border-foreground/10 px-4 py-3 text-sm"
         data-testid="social-join-requests-failed"
         role="alert"
       >
@@ -51,10 +51,10 @@ export function JoinRequestsSection() {
   return (
     <section
       aria-label="Asks to join your projects"
-      className="border-b border-black/10 dark:border-white/10"
+      className="border-b border-foreground/10"
       data-testid="social-join-requests"
     >
-      <h2 className="flex items-center gap-2 px-4 pt-3 text-sm font-bold text-black dark:text-white">
+      <h2 className="flex items-center gap-2 px-4 pt-3 text-sm font-bold text-foreground">
         <UserPlus aria-hidden className="h-4 w-4" /> Asked to join
       </h2>
       <div className="flex flex-col gap-3 px-4 py-3">
@@ -75,7 +75,7 @@ export function JoinRequestsSection() {
       </div>
       {read.data && read.data.hidden > 0 ? (
         <p
-          className="px-4 pb-3 text-xs text-black/60 dark:text-muted-foreground"
+          className="px-4 pb-3 text-xs text-muted-foreground"
           data-testid="social-join-hidden"
           role="note"
         >
@@ -87,7 +87,7 @@ export function JoinRequestsSection() {
       ) : null}
       {read.data?.cut ? (
         <p
-          className="px-4 pb-3 text-xs text-black/60 dark:text-muted-foreground"
+          className="px-4 pb-3 text-xs text-muted-foreground"
           data-testid="social-join-cut"
           role="note"
         >

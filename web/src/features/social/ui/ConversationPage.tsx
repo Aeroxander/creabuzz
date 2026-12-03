@@ -145,7 +145,7 @@ export function ConversationPage() {
             title="Couldn't load this conversation"
           />
         ) : messages.length === 0 ? (
-          <p className="py-16 text-center text-sm text-black/60 dark:text-muted-foreground">
+          <p className="py-16 text-center text-sm text-muted-foreground">
             No messages yet. Say hello. Only you and the person you write to can
             read your messages.
           </p>
@@ -165,13 +165,13 @@ export function ConversationPage() {
                     "max-w-[80%] whitespace-pre-wrap break-words rounded-3xl px-4 py-2 text-sm",
                     mine
                       ? "rounded-br-md bg-primary text-primary-foreground"
-                      : "rounded-bl-md bg-black/10 text-black dark:bg-white/15 dark:text-white",
+                      : "rounded-bl-md bg-black/10 text-foreground dark:bg-white/15",
                   )}
                   data-testid="social-message"
                 >
                   {m.content}
                 </div>
-                <span className="mt-0.5 px-1 text-2xs text-black/60 dark:text-muted-foreground">
+                <span className="mt-0.5 px-1 text-2xs text-muted-foreground">
                   {shortRelativeTime(m.at)}
                 </span>
               </div>
@@ -192,7 +192,7 @@ export function ConversationPage() {
             Message
           </label>
           <textarea
-            className="max-h-32 min-h-10 flex-1 resize-none rounded-2xl bg-black/5 px-4 py-2 text-sm text-black outline-none placeholder:text-black/50 focus:ring-1 focus:ring-primary dark:bg-white/10 dark:text-white dark:placeholder:text-muted-foreground"
+            className="max-h-32 min-h-10 flex-1 resize-none rounded-2xl bg-black/5 px-4 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-primary dark:bg-white/10"
             data-testid="social-message-input"
             id="social-message-input"
             onChange={(e) => setText(e.target.value)}

@@ -66,7 +66,7 @@ export function PolicyBoxes({
   );
   return (
     <div
-      className="mb-3 space-y-2 rounded-xl border border-black/10 bg-black/[0.03] p-3 text-xs text-muted-foreground dark:border-white/10 dark:bg-white/[0.04]"
+      className="mb-3 space-y-2 rounded-xl border border-foreground/10 bg-black/[0.03] p-3 text-xs text-muted-foreground dark:bg-white/[0.04]"
       data-testid="onboarding-policy"
     >
       {needs.age ? (

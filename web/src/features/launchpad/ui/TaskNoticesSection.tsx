@@ -37,10 +37,10 @@ export function TaskNoticesSection({
   return (
     <section
       aria-label="Tasks"
-      className="border-b border-black/10 dark:border-white/10"
+      className="border-b border-foreground/10"
       data-testid="social-task-notices"
     >
-      <h2 className="flex items-center gap-2 px-4 pt-3 text-sm font-bold text-black dark:text-white">
+      <h2 className="flex items-center gap-2 px-4 pt-3 text-sm font-bold text-foreground">
         <ClipboardCheck aria-hidden className="h-4 w-4" /> Tasks
       </h2>
       <ul>
@@ -57,16 +57,16 @@ export function TaskNoticesSection({
               data-unread={notice.at > visitSeenAt ? "true" : undefined}
               key={notice.id}
             >
-              <p className="break-words text-black dark:text-white">
+              <p className="break-words text-foreground">
                 <span className="font-bold">{names(notice.actor)}</span>{" "}
                 {noticeVerb(notice)} “{short(notice.what)}”
-                <span className="text-black/60 dark:text-muted-foreground">
+                <span className="text-muted-foreground">
                   {" "}
                   in {notice.project.name} · {relativeTime(notice.at)}
                 </span>
               </p>
               {notice.note ? (
-                <p className="mt-1 line-clamp-2 break-words text-black/60 dark:text-muted-foreground">
+                <p className="mt-1 line-clamp-2 break-words text-muted-foreground">
                   {notice.note}
                 </p>
               ) : null}
@@ -96,7 +96,7 @@ export function TaskNoticesSection({
       ) : null}
       {cut ? (
         <p
-          className="px-4 pb-3 text-xs text-black/60 dark:text-muted-foreground"
+          className="px-4 pb-3 text-xs text-muted-foreground"
           data-testid="social-task-notices-cut"
           role="note"
         >

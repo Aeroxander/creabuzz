@@ -20,7 +20,7 @@ export function UnreadChip({
       className={`shrink-0 rounded-full px-1.5 text-2xs font-semibold ${
         marker.attention
           ? "bg-destructive text-destructive-foreground"
-          : "bg-black/10 text-black dark:bg-white/15 dark:text-white"
+          : "bg-black/10 text-foreground dark:bg-white/15"
       }`}
       data-testid={testId}
     >

@@ -38,8 +38,8 @@ export function SortPills<K extends string>({
             "rounded-full px-3 py-0.5 text-xs font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
             tall && "max-sm:min-h-11 max-sm:px-4",
             value === option.key
-              ? "bg-black/10 text-black dark:bg-white/15 dark:text-white"
-              : "text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/10",
+              ? "bg-black/10 text-foreground dark:bg-white/15"
+              : "text-muted-foreground hover:bg-black/5 dark:hover:bg-white/10",
           )}
           data-testid={`${testIdPrefix}-${option.key}`}
           key={option.key}

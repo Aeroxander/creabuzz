@@ -34,10 +34,10 @@ function Figure({
 }) {
   return (
     <div>
-      <p className="text-black/70 dark:text-white/70">
+      <p className="text-foreground/70">
         <span className="font-medium">{label}:</span> {value}
       </p>
-      <p className="text-black/60 dark:text-muted-foreground">{meaning}</p>
+      <p className="text-muted-foreground">{meaning}</p>
     </div>
   );
 }
@@ -78,10 +78,7 @@ export function OrgDiagnosticCard() {
     <Card className="m-4 mb-0 p-4" data-testid="org-diagnostic">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold">Team health check</h3>
-        <span
-          className="text-xs text-black/60 dark:text-muted-foreground"
-          role="status"
-        >
+        <span className="text-xs text-muted-foreground" role="status">
           {diag.isLoading
             ? "Reading the team's activity…"
             : report
@@ -112,13 +109,13 @@ export function OrgDiagnosticCard() {
                   meaning="When work was passed on, how long the next person took to act."
                   value={`${report.timeSignal.handoffMedianLagS} seconds`}
                 />
-                <p className="text-black/60 dark:text-muted-foreground">
+                <p className="text-muted-foreground">
                   Based on {report.timeSignal.events} events.{" "}
                   {readingCopy(report.timeSignal.reading)}
                 </p>
               </>
             ) : (
-              <p className="text-black/60 dark:text-muted-foreground">
+              <p className="text-muted-foreground">
                 Not enough activity yet (fewer than 20 events), so nothing is
                 shown instead of a zero.
               </p>
@@ -147,16 +144,14 @@ export function OrgDiagnosticCard() {
                 ).map(([label, meaning, layer]) => (
                   <div key={label}>
                     <p className="font-medium">{label}</p>
-                    <p className="text-black/70 dark:text-white/70">
+                    <p className="text-foreground/70">
                       {layer.events} events · {pct(layer.shareBp)}
                     </p>
-                    <p className="text-black/60 dark:text-muted-foreground">
-                      {meaning}
-                    </p>
+                    <p className="text-muted-foreground">{meaning}</p>
                   </div>
                 ))}
               </div>
-              <p className="text-black/60 dark:text-muted-foreground">
+              <p className="text-muted-foreground">
                 {readingCopy(report.tomasello.reading)}
               </p>
             </section>
@@ -177,7 +172,7 @@ export function OrgDiagnosticCard() {
                       {statusWord(mode.status)}
                     </span>
                     {copy.meaning ? (
-                      <span className="ml-2 text-black/60 dark:text-muted-foreground">
+                      <span className="ml-2 text-muted-foreground">
                         {copy.meaning}
                       </span>
                     ) : null}
@@ -206,7 +201,7 @@ export function OrgDiagnosticCard() {
                 meaning="Share of items written once and then left alone."
                 value={pct(report.thrash.settledRateBp)}
               />
-              <p className="text-black/60 dark:text-muted-foreground">
+              <p className="text-muted-foreground">
                 {readingCopy(report.thrash.reading)}
               </p>
             </section>
@@ -216,11 +211,11 @@ export function OrgDiagnosticCard() {
           <section aria-label="Changes in behaviour">
             <h4 className="font-medium">Changes in behaviour</h4>
             {report.drift.length === 0 ? (
-              <p className="text-black/60 dark:text-muted-foreground">
+              <p className="text-muted-foreground">
                 Nobody had at least 8 events in both halves of the period.
               </p>
             ) : (
-              <p className="text-black/70 dark:text-white/70">
+              <p className="text-foreground/70">
                 {report.drift
                   .filter((p) => p.flagged)
                   .map(
@@ -259,7 +254,7 @@ export function OrgDiagnosticCard() {
                   {statusWord(report.supervision.status)}
                 </span>
               </p>
-              <p className="text-black/60 dark:text-muted-foreground">
+              <p className="text-muted-foreground">
                 When most approvals come from one reviewer, or agents mostly
                 approve other agents, oversight is thinner than it looks.
               </p>

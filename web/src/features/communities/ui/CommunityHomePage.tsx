@@ -59,7 +59,7 @@ function CommunityLoadState({
 }) {
   return (
     <div className="flex h-dvh min-h-0 w-full flex-1 items-center justify-center px-4">
-      <div className="w-full max-w-md rounded-xl border border-black/10 bg-white p-6 dark:border-white/10 dark:bg-white/5">
+      <div className="w-full max-w-md rounded-xl border border-foreground/10 bg-white p-6 dark:bg-white/5">
         <QueryError
           description={
             description ??
@@ -103,17 +103,15 @@ function InviteOnlyNotice({
   return (
     <div className="flex h-dvh min-h-0 w-full flex-1 items-center justify-center px-4">
       <div
-        className="w-full max-w-md rounded-xl border border-black/10 bg-white p-6 text-center dark:border-white/10 dark:bg-white/5"
+        className="w-full max-w-md rounded-xl border border-foreground/10 bg-white p-6 text-center dark:bg-white/5"
         data-testid="community-invite-only"
       >
-        <Lock className="mx-auto h-6 w-6 text-black/60 dark:text-muted-foreground" />
+        <Lock className="mx-auto h-6 w-6 text-muted-foreground" />
         <h1 className="mt-3 text-lg font-semibold">
           This community is invite-only
         </h1>
-        <p className="mt-1 break-all text-xs text-black/60 dark:text-muted-foreground">
-          {host}
-        </p>
-        <p className="mt-3 text-sm text-black/70 dark:text-white/70">
+        <p className="mt-1 break-all text-xs text-muted-foreground">{host}</p>
+        <p className="mt-3 text-sm text-foreground/70">
           Ask someone in it for an invite link, then open the link to join.
         </p>
         <div className="mt-4 flex flex-wrap justify-center gap-2">
@@ -142,14 +140,12 @@ function BannedNotice({ host, ban }: { host: string; ban: BanNotice | null }) {
   return (
     <div className="flex h-dvh min-h-0 w-full flex-1 items-center justify-center px-4">
       <div
-        className="w-full max-w-md rounded-xl border border-black/10 bg-white p-6 text-center dark:border-white/10 dark:bg-white/5"
+        className="w-full max-w-md rounded-xl border border-foreground/10 bg-white p-6 text-center dark:bg-white/5"
         data-testid="community-banned"
       >
-        <Ban className="mx-auto h-6 w-6 text-black/60 dark:text-muted-foreground" />
+        <Ban className="mx-auto h-6 w-6 text-muted-foreground" />
         <h1 className="mt-3 text-lg font-semibold">{banHeadline(ends)}</h1>
-        <p className="mt-1 break-all text-xs text-black/60 dark:text-muted-foreground">
-          {host}
-        </p>
+        <p className="mt-1 break-all text-xs text-muted-foreground">{host}</p>
         {ban?.reason ? (
           <p
             className="mt-3 break-words text-sm"
@@ -158,7 +154,7 @@ function BannedNotice({ host, ban }: { host: string; ban: BanNotice | null }) {
             Reason: {asSentence(ban.reason)}
           </p>
         ) : null}
-        <p className="mt-3 text-sm text-black/70 dark:text-white/70">
+        <p className="mt-3 text-sm text-foreground/70">
           The people who run it have turned you away.
           {typeof ends === "number" ? " You can come back once it ends." : ""}
         </p>
@@ -341,12 +337,12 @@ export function CommunityHomePage() {
       <div className="w-full max-w-2xl">
         <Link
           to="/c"
-          className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-black/60 hover:text-black dark:text-muted-foreground dark:hover:text-white"
+          className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="h-4 w-4" /> All communities
         </Link>
 
-        <div className="rounded-xl border border-black/10 bg-white p-8 shadow-xs dark:border-white/10 dark:bg-white/5">
+        <div className="rounded-xl border border-foreground/10 bg-white p-8 shadow-xs dark:bg-white/5">
           <div className="flex items-center gap-4">
             {icon ? (
               <ServerImage
@@ -361,20 +357,18 @@ export function CommunityHomePage() {
               </div>
             )}
             <div className="min-w-0">
-              <h1 className="truncate text-2xl font-semibold text-black dark:text-white">
+              <h1 className="truncate text-2xl font-semibold text-foreground">
                 {hostName}
               </h1>
-              <p className="truncate text-sm text-black/60 dark:text-muted-foreground">
-                {host}
-              </p>
-              <p className="mt-1 flex items-center gap-1.5 text-sm text-black/60 dark:text-muted-foreground">
+              <p className="truncate text-sm text-muted-foreground">{host}</p>
+              <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
                 <Users className="h-4 w-4" />
                 {memberCount} member{memberCount === 1 ? "" : "s"}
               </p>
             </div>
           </div>
 
-          <p className="mt-5 text-sm leading-relaxed text-black/70 dark:text-white/70">
+          <p className="mt-5 text-sm leading-relaxed text-foreground/70">
             {entry?.description ||
               "Look around this community here. Join to see its rooms, messages, repositories and AI helpers."}
           </p>
@@ -383,7 +377,7 @@ export function CommunityHomePage() {
             <Button
               disabled={joinHere.checking}
               onClick={() => void joinInBrowser()}
-              className="bg-black text-white hover:bg-black/90 dark:bg-white dark:text-black dark:hover:bg-white/90"
+              className="bg-black text-white hover:bg-foreground/90 dark:bg-white dark:text-black"
             >
               Join this community
             </Button>
@@ -392,7 +386,7 @@ export function CommunityHomePage() {
               <Button
                 asChild
                 variant="outline"
-                className="border-black/15 dark:border-white/15"
+                className="border-foreground/15"
               >
                 <a href={deepLink}>Open in Creaton</a>
               </Button>
@@ -406,15 +400,13 @@ export function CommunityHomePage() {
             role="status"
           >
             {joinHere.checking ? (
-              <span className="text-black/60 dark:text-muted-foreground">
-                Checking {host}…
-              </span>
+              <span className="text-muted-foreground">Checking {host}…</span>
             ) : (
               joinHere.problem
             )}
           </p>
 
-          <p className="mt-4 text-xs text-black/60 dark:text-muted-foreground">
+          <p className="mt-4 text-xs text-muted-foreground">
             Joining doesn't need an account here. An account is made in this
             browser only when you post or join privately.
           </p>

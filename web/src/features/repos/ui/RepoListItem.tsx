@@ -17,21 +17,21 @@ export function RepoListItem({
   preview?: boolean;
 }) {
   return (
-    <div className="py-6 text-black dark:text-white">
+    <div className="py-6 text-foreground">
       {/* Row 1: Name + badge */}
       <div className="flex items-center gap-2">
-        <BookMarked className="h-4 w-4 shrink-0 text-black/60 dark:text-muted-foreground" />
+        <BookMarked className="h-4 w-4 shrink-0 text-muted-foreground" />
         <Link
           to="/repos/$repoId"
           params={{ repoId: repo.id }}
           search={preview ? { preview: "repositories" } : undefined}
-          className="text-lg font-semibold text-black underline-offset-4 hover:text-black/70 hover:underline dark:text-white dark:hover:text-white/70"
+          className="text-lg font-semibold text-foreground underline-offset-4 hover:text-foreground/70 hover:underline"
         >
           {repo.name}
         </Link>
         <Badge
           variant="outline"
-          className="ml-1 border-black/15 text-black/60 dark:border-white/15 dark:text-muted-foreground"
+          className="ml-1 border-foreground/15 text-muted-foreground"
         >
           Public
         </Badge>
@@ -39,13 +39,13 @@ export function RepoListItem({
 
       {/* Row 2: Description */}
       {repo.description && (
-        <p className="mt-1 line-clamp-2 text-sm text-black/60 dark:text-muted-foreground">
+        <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
           {repo.description}
         </p>
       )}
 
       {/* Row 3: Metadata */}
-      <div className="mt-2 flex items-center gap-4 text-xs text-black/60 dark:text-muted-foreground">
+      <div className="mt-2 flex items-center gap-4 text-xs text-muted-foreground">
         <Tooltip>
           <TooltipTrigger asChild>
             <span className="cursor-default">{ownerName}</span>

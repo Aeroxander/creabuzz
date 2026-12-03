@@ -34,7 +34,7 @@ function NewMessage({ me }: { me: string }) {
   const navigate = useNavigate();
   return (
     <div
-      className="border-b border-black/10 p-4 dark:border-white/10"
+      className="border-b border-foreground/10 p-4"
       data-testid="social-new-message"
     >
       <PersonSearch
@@ -62,10 +62,10 @@ function ReceiveFromOtherAppsBanner() {
   if (has.isLoading || has.data !== false) return null;
   return (
     <div
-      className="flex items-center gap-3 border-b border-black/10 bg-primary/5 px-4 py-3 dark:border-white/10"
+      className="flex items-center gap-3 border-b border-foreground/10 bg-primary/5 px-4 py-3"
       data-testid="social-dm-relay-banner"
     >
-      <p className="flex-1 text-sm text-black dark:text-white">
+      <p className="flex-1 text-sm text-foreground">
         Let people using other apps message you here. This posts a public note
         saying where to reach you.
       </p>
@@ -120,7 +120,7 @@ export function MessagesPage() {
           <button
             aria-label="New message"
             aria-pressed={composing}
-            className="absolute right-3 top-1.5 flex h-9 w-9 items-center justify-center rounded-full text-black hover:bg-black/5 dark:text-white dark:hover:bg-white/10"
+            className="absolute right-3 top-1.5 flex h-9 w-9 items-center justify-center rounded-full text-foreground hover:bg-black/5 dark:hover:bg-white/10"
             data-testid="social-new-message-button"
             onClick={() => setComposing((v) => !v)}
             type="button"
@@ -161,7 +161,7 @@ export function MessagesPage() {
               const name = resolveUserName(profile, c.peer);
               return (
                 <Link
-                  className="flex gap-3 border-b border-black/10 px-4 py-3 transition-colors hover:bg-black/[0.03] dark:border-white/10 dark:hover:bg-white/[0.04]"
+                  className="flex gap-3 border-b border-foreground/10 px-4 py-3 transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
                   data-testid="social-conversation"
                   key={c.peer}
                   params={{ peer: c.peer }}
@@ -174,14 +174,14 @@ export function MessagesPage() {
                   />
                   <span className="min-w-0 flex-1 text-sm leading-5">
                     <span className="flex items-baseline gap-1">
-                      <span className="truncate font-bold text-black dark:text-white">
+                      <span className="truncate font-bold text-foreground">
                         {name}
                       </span>
-                      <span className="text-black/60 dark:text-muted-foreground">
+                      <span className="text-muted-foreground">
                         · {shortRelativeTime(c.last.at)}
                       </span>
                     </span>
-                    <span className="block truncate text-black/60 dark:text-muted-foreground">
+                    <span className="block truncate text-muted-foreground">
                       {c.last.from === me ? "You: " : ""}
                       {c.last.content}
                     </span>
@@ -192,7 +192,7 @@ export function MessagesPage() {
           )}
           {hidden > 0 ? (
             <p
-              className="px-4 py-3 text-xs text-black/60 dark:text-muted-foreground"
+              className="px-4 py-3 text-xs text-muted-foreground"
               data-testid="social-muted-hidden"
             >
               Hidden: {countOf(hidden, "conversation", "conversations")} with

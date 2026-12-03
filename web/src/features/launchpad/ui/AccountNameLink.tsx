@@ -104,7 +104,7 @@ export function AccountNameLink({
   }
   return (
     <div
-      className="mt-2 rounded-md border border-black/10 p-2 dark:border-white/10"
+      className="mt-2 rounded-md border border-foreground/10 p-2"
       data-testid={`${testIdPrefix}-link-name-panel`}
     >
       <p>

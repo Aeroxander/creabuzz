@@ -39,14 +39,14 @@ function Missing({
       data-testid="admin-missing"
     >
       <h1
-        className="text-lg font-semibold text-black dark:text-white"
+        className="text-lg font-semibold text-foreground"
         id="admin-missing-heading"
       >
         {said.title}
       </h1>
       {/* Always a status region: the same paragraph holds "checking" and then the outcome, and a region that appears
           with its text already in it is not announced. */}
-      <p className="text-black/60 dark:text-muted-foreground" role="status">
+      <p className="text-muted-foreground" role="status">
         {said.body}
       </p>
       {said.next === "sign-in" ? (
@@ -94,7 +94,7 @@ function Dashboard({ origin }: { origin: string }) {
     <div className="flex min-h-0 flex-1 flex-col">
       {need ? (
         <div
-          className="border-b border-black/10 bg-white px-4 py-3 dark:border-white/10 dark:bg-black"
+          className="border-b border-foreground/10 bg-white px-4 py-3 dark:bg-black"
           data-testid="admin-sign-in-needed"
         >
           <SignRecovery

@@ -113,7 +113,7 @@ export function CreateCommunityDialog({
           <div className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
             {ACCESS_CHOICES.map((choice) => (
               <label
-                className="group relative flex cursor-pointer flex-col gap-0.5 rounded-lg border border-black/10 p-3 pr-8 has-[:checked]:border-black/60 has-[:checked]:bg-black/[0.03] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring dark:border-white/10 dark:has-[:checked]:border-white/60 dark:has-[:checked]:bg-white/[0.06]"
+                className="group relative flex cursor-pointer flex-col gap-0.5 rounded-lg border border-foreground/10 p-3 pr-8 has-[:checked]:border-black/60 has-[:checked]:bg-black/[0.03] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring dark:has-[:checked]:border-white/60 dark:has-[:checked]:bg-white/[0.06]"
                 key={choice.value}
               >
                 <input

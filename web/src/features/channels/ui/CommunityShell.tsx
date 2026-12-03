@@ -395,11 +395,11 @@ export function CommunityShell({
               <Zap className="h-4 w-4 text-[#0e9f66] dark:text-[#43e296]" />
             </div>
             <div className="min-w-0" data-testid="community-name-header">
-              <p className="truncate text-sm font-semibold text-black dark:text-white">
+              <p className="truncate text-sm font-semibold text-foreground">
                 {title}
               </p>
               {label.address ? (
-                <p className="truncate text-xs text-black/60 dark:text-muted-foreground">
+                <p className="truncate text-xs text-muted-foreground">
                   {label.address}
                 </p>
               ) : null}
@@ -421,8 +421,8 @@ export function CommunityShell({
             onOpenWork={() => setView("work")}
           />
           <div className="px-3 pb-2 pt-3">
-            <div className="flex items-center gap-2 rounded-md border border-black/10 bg-white px-2 py-1.5 dark:border-white/10 dark:bg-white/5">
-              <Search className="h-3.5 w-3.5 shrink-0 text-black/60 dark:text-muted-foreground" />
+            <div className="flex items-center gap-2 rounded-md border border-foreground/10 bg-white px-2 py-1.5 dark:bg-white/5">
+              <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               <input
                 aria-keyshortcuts="Control+K Meta+K"
                 ref={searchInputRef}
@@ -433,10 +433,10 @@ export function CommunityShell({
                   if (e.target.value.trim().length >= 2) setSidebarOpen(false);
                 }}
                 placeholder="Search messages…"
-                className="w-full bg-transparent text-sm text-black outline-none placeholder:text-black/60 dark:text-white dark:placeholder:text-muted-foreground"
+                className="w-full bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
                 data-testid="search-input"
               />
-              <kbd className="hidden shrink-0 rounded border border-black/10 px-1 text-2xs font-medium text-black/60 lg:block dark:border-white/15 dark:text-muted-foreground">
+              <kbd className="hidden shrink-0 rounded border border-black/10 px-1 text-2xs font-medium text-muted-foreground lg:block dark:border-white/15">
                 ⌘K
               </kbd>
             </div>
@@ -449,8 +449,8 @@ export function CommunityShell({
                   onClick={() => showStart(!showingStart)}
                   className={`mx-3 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm ${
                     showingStart
-                      ? "bg-black/10 text-black dark:bg-white/15 dark:text-white"
-                      : "text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/5"
+                      ? "bg-black/10 text-foreground dark:bg-white/15"
+                      : "text-muted-foreground hover:bg-foreground/5"
                   }`}
                   data-testid="start-project-toggle"
                 >
@@ -466,8 +466,8 @@ export function CommunityShell({
                 }}
                 className={`mx-3 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm ${
                   showingWiki
-                    ? "bg-black/10 text-black dark:bg-white/15 dark:text-white"
-                    : "text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/5"
+                    ? "bg-black/10 text-foreground dark:bg-white/15"
+                    : "text-muted-foreground hover:bg-foreground/5"
                 }`}
                 data-testid="wiki-toggle"
               >
@@ -483,8 +483,8 @@ export function CommunityShell({
                   }}
                   className={`mx-3 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm ${
                     showingFleet
-                      ? "bg-black/10 text-black dark:bg-white/15 dark:text-white"
-                      : "text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/10"
+                      ? "bg-black/10 text-foreground dark:bg-white/15"
+                      : "text-muted-foreground hover:bg-black/5 dark:hover:bg-white/10"
                   }`}
                   data-testid="fleet-toggle"
                 >
@@ -500,8 +500,8 @@ export function CommunityShell({
                 }}
                 className={`mx-3 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm ${
                   showingWork
-                    ? "bg-black/10 text-black dark:bg-white/15 dark:text-white"
-                    : "text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/10"
+                    ? "bg-black/10 text-foreground dark:bg-white/15"
+                    : "text-muted-foreground hover:bg-black/5 dark:hover:bg-white/10"
                 }`}
                 data-testid="work-toggle"
               >
@@ -517,8 +517,8 @@ export function CommunityShell({
                   }}
                   className={`mx-3 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm ${
                     showingOrg
-                      ? "bg-black/10 text-black dark:bg-white/15 dark:text-white"
-                      : "text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/10"
+                      ? "bg-black/10 text-foreground dark:bg-white/15"
+                      : "text-muted-foreground hover:bg-black/5 dark:hover:bg-white/10"
                   }`}
                   data-testid="org-toggle"
                 >
@@ -546,8 +546,8 @@ export function CommunityShell({
             }}
             className={`mx-3 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm ${
               showingDms
-                ? "bg-black/10 text-black dark:bg-white/15 dark:text-white"
-                : "text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/5"
+                ? "bg-black/10 text-foreground dark:bg-white/15"
+                : "text-muted-foreground hover:bg-foreground/5"
             }`}
             data-testid="dms-toggle"
           >
@@ -563,8 +563,8 @@ export function CommunityShell({
             }}
             className={`mx-3 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm ${
               showingPeople
-                ? "bg-black/10 text-black dark:bg-white/15 dark:text-white"
-                : "text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/5"
+                ? "bg-black/10 text-foreground dark:bg-white/15"
+                : "text-muted-foreground hover:bg-foreground/5"
             }`}
             data-testid="people-toggle"
           >
@@ -590,8 +590,8 @@ export function CommunityShell({
               }}
               className={`mx-3 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm ${
                 showingModeration
-                  ? "bg-black/10 text-black dark:bg-white/15 dark:text-white"
-                  : "text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/5"
+                  ? "bg-black/10 text-foreground dark:bg-white/15"
+                  : "text-muted-foreground hover:bg-foreground/5"
               }`}
               data-testid="moderation-toggle"
             >
@@ -635,19 +635,19 @@ export function CommunityShell({
           className="flex min-h-0 min-w-0 flex-1 flex-col"
           data-testid="content-pane"
         >
-          <div className="flex items-center gap-2 border-b border-black/10 px-3 py-2 lg:hidden dark:border-white/10">
+          <div className="flex items-center gap-2 border-b border-foreground/10 px-3 py-2 lg:hidden">
             <button
               type="button"
               aria-controls="channel-sidebar"
               aria-expanded={sidebarOpen}
               aria-label="Open room list"
-              className="rounded-md p-1.5 text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/10"
+              className="rounded-md p-1.5 text-muted-foreground hover:bg-black/5 dark:hover:bg-white/10"
               data-testid="open-channel-list"
               onClick={() => setSidebarOpen(true)}
             >
               <Menu className="h-4 w-4" />
             </button>
-            <span className="truncate text-sm font-semibold text-black dark:text-white">
+            <span className="truncate text-sm font-semibold text-foreground">
               {title}
             </span>
           </div>
@@ -814,7 +814,7 @@ export function CommunityShell({
               />
             ) : (
               <div
-                className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-black/60 dark:text-muted-foreground"
+                className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground"
                 data-testid={
                   channels.length === 0 ? "empty-community" : undefined
                 }

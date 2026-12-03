@@ -97,7 +97,7 @@ export function EditProfileDialog({
           save();
         }}
       >
-        <div className="flex items-center gap-2 border-b border-black/10 px-4 py-3 dark:border-white/10">
+        <div className="flex items-center gap-2 border-b border-foreground/10 px-4 py-3">
           <Button
             aria-label="Close"
             className="-ml-2 rounded-full"
@@ -130,9 +130,7 @@ export function EditProfileDialog({
         </div>
         <div className="max-h-[70dvh] space-y-4 overflow-y-auto p-4">
           <fieldset className="text-sm">
-            <legend className="text-black/60 dark:text-muted-foreground">
-              Picture
-            </legend>
+            <legend className="text-muted-foreground">Picture</legend>
             <div className="mt-1">
               {open ? (
                 <ProfilePictureField
@@ -150,7 +148,7 @@ export function EditProfileDialog({
           {FIELDS.map(({ key, label, multiline }) => (
             <div className="text-sm" key={key}>
               <label
-                className="text-black/60 dark:text-muted-foreground"
+                className="text-muted-foreground"
                 htmlFor={`social-profile-${key}`}
               >
                 {label}

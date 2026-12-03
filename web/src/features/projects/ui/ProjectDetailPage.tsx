@@ -55,17 +55,17 @@ function StatusPill({ status }: { status: RequestState["status"] }) {
     },
     declined: {
       label: "Declined",
-      tone: "bg-black/10 text-black/60 dark:bg-white/15 dark:text-muted-foreground",
+      tone: "bg-black/10 text-muted-foreground dark:bg-white/15",
       testid: "request-status-declined",
     },
     "role-filled": {
       label: "Role filled",
-      tone: "bg-black/10 text-black/60 dark:bg-white/15 dark:text-muted-foreground",
+      tone: "bg-black/10 text-muted-foreground dark:bg-white/15",
       testid: "request-status-role-filled",
     },
     "role-removed": {
       label: "Role removed",
-      tone: "bg-black/10 text-black/60 dark:bg-white/15 dark:text-muted-foreground",
+      tone: "bg-black/10 text-muted-foreground dark:bg-white/15",
       testid: "request-status-role-removed",
     },
     pending: {
@@ -88,25 +88,25 @@ function StatusPill({ status }: { status: RequestState["status"] }) {
 function PoolStrip({ project }: { project: ProjectState }) {
   return (
     <div
-      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-black/10 bg-black/[0.02] px-4 py-3 text-sm dark:border-white/10 dark:bg-white/[0.03]"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-foreground/10 bg-black/[0.02] px-4 py-3 text-sm dark:bg-white/[0.03]"
       data-testid="pool-strip"
     >
-      <span className="text-black/70 dark:text-white/70">
-        <span className="font-semibold text-black dark:text-white">
+      <span className="text-foreground/70">
+        <span className="font-semibold text-foreground">
           {project.grantedPct}%
         </span>{" "}
         recorded ·{" "}
-        <span className="font-semibold text-black dark:text-white">
+        <span className="font-semibold text-foreground">
           {project.declaredPct}%
         </span>{" "}
         declared ·{" "}
-        <span className="font-semibold text-black dark:text-white">
+        <span className="font-semibold text-foreground">
           {project.remainingPct}%
         </span>{" "}
         of the {POOL_PCT}% pool still unrecorded
       </span>
       <span
-        className="text-xs text-black/50 dark:text-muted-foreground"
+        className="text-xs text-muted-foreground"
         data-testid="stake-disclaimer"
       >
         {STAKE_DISCLAIMER}
@@ -126,7 +126,7 @@ function TeamMap({
     <Card className="p-4" data-testid="team-map">
       <div className="flex items-baseline justify-between gap-2">
         <h2 className="text-base font-semibold">Team map</h2>
-        <span className="text-2xs text-black/50 dark:text-muted-foreground">
+        <span className="text-2xs text-muted-foreground">
           {project.team.length} of {project.roles.length} roles placed
         </span>
       </div>
@@ -143,7 +143,7 @@ function TeamMap({
               >
                 {nameOf(member.pubkey)}
               </span>
-              <span className="block text-2xs text-black/50 dark:text-muted-foreground">
+              <span className="block text-2xs text-muted-foreground">
                 {member.role.label}
               </span>
             </span>
@@ -155,7 +155,7 @@ function TeamMap({
                 className={`rounded-full px-2 py-0.5 text-2xs font-medium ${
                   member.source === "grant"
                     ? "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
-                    : "bg-black/5 text-black/50 dark:bg-white/10 dark:text-muted-foreground"
+                    : "bg-black/5 text-muted-foreground dark:bg-white/10"
                 }`}
                 data-testid={`team-source-${member.source}`}
                 title={
@@ -170,13 +170,13 @@ function TeamMap({
           </li>
         ))}
         {project.team.length === 0 ? (
-          <li className="py-3 text-sm text-black/50 dark:text-muted-foreground">
+          <li className="py-3 text-sm text-muted-foreground">
             Nothing recorded yet. The founder's stake appears once the pitch
             declares it.
           </li>
         ) : null}
       </ul>
-      <p className="mt-3 text-2xs text-black/50 dark:text-muted-foreground">
+      <p className="mt-3 text-2xs text-muted-foreground">
         <span className="font-medium">recorded</span> = a role the founder
         approved on this board · <span className="font-medium">declared</span> =
         a stake the pitch names. Both are records the founder can change, not
@@ -216,7 +216,7 @@ function RequestRow({
           >
             {nameOf(state.request.requester)}
           </span>
-          <span className="text-2xs text-black/50 dark:text-muted-foreground">
+          <span className="text-2xs text-muted-foreground">
             {state.role?.label ?? state.request.role} · asks{" "}
             <span className="font-semibold">{state.request.pct}%</span>
           </span>
@@ -224,9 +224,7 @@ function RequestRow({
         <StatusPill status={state.status} />
       </div>
       {state.request.note ? (
-        <p className="text-sm text-black/60 dark:text-muted-foreground">
-          “{state.request.note}”
-        </p>
+        <p className="text-sm text-muted-foreground">“{state.request.note}”</p>
       ) : null}
       {isFounder && state.status === "pending" ? (
         <div className="flex flex-wrap items-center gap-2">
@@ -292,7 +290,7 @@ function LaunchpadBridge({
             ? "This project is running"
             : "Start it as a contributor project"}
         </h2>
-        <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
+        <p className="mt-1 text-sm text-muted-foreground">
           Each role becomes a work area in its first work budget, able to award
           up to its stake. The person in it submits work, reviewers check it,
           and Shareholders then vote separately on each award: approval does not
@@ -327,7 +325,7 @@ function LaunchpadBridge({
             <ArrowRight className="h-4 w-4" aria-hidden />
           </Link>
         ) : (
-          <p className="text-2xs text-black/50 dark:text-muted-foreground">
+          <p className="text-2xs text-muted-foreground">
             The founder starts it. Then each role&apos;s person can be awarded
             Shares for reviewed work, each award by a separate vote.
           </p>
@@ -419,9 +417,7 @@ export function ProjectDetailPage({
   if (isLoading) {
     return (
       <div className="mx-auto w-full max-w-3xl px-4 py-8">
-        <p className="text-sm text-black/60 dark:text-muted-foreground">
-          Loading project…
-        </p>
+        <p className="text-sm text-muted-foreground">Loading project…</p>
       </div>
     );
   }
@@ -452,16 +448,16 @@ export function ProjectDetailPage({
     return (
       <div className="mx-auto w-full max-w-3xl px-4 py-8">
         <Link
-          className="inline-flex items-center gap-1 text-sm text-black/60 hover:underline dark:text-muted-foreground"
+          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"
           to="/projects"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden /> All projects
         </Link>
         <div
-          className="mt-4 rounded-2xl border border-dashed border-black/15 px-5 py-10 text-center dark:border-white/15"
+          className="mt-4 rounded-2xl border border-dashed border-foreground/15 px-5 py-10 text-center"
           data-testid="project-empty"
         >
-          <p className="text-sm text-black/60 dark:text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             No pitch on this server for <code>{projectId}</code>
             {author ? "" : " under any author"}. If it was just published, the
             query may not have it yet.
@@ -486,7 +482,7 @@ export function ProjectDetailPage({
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-8">
       <Link
-        className="inline-flex w-fit items-center gap-1 text-sm text-black/60 hover:underline dark:text-muted-foreground"
+        className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:underline"
         to="/projects"
       >
         <ArrowLeft className="h-4 w-4" aria-hidden /> All projects
@@ -497,7 +493,7 @@ export function ProjectDetailPage({
         title={project.manifest.name}
       />
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-black/50 dark:text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
         <span title={project.founder}>{nameOf(project.founder)} · founder</span>
         <span>Updated {relativeTime(project.manifest.createdAt)}</span>
         <span>
@@ -538,12 +534,12 @@ export function ProjectDetailPage({
       <Card className="p-4" data-testid="open-roles">
         <div className="flex items-baseline justify-between gap-2">
           <h2 className="text-base font-semibold">Open roles</h2>
-          <span className="text-2xs text-black/50 dark:text-muted-foreground">
+          <span className="text-2xs text-muted-foreground">
             {openRoles.length} open
           </span>
         </div>
         {openRoles.length === 0 ? (
-          <p className="mt-2 text-sm text-black/50 dark:text-muted-foreground">
+          <p className="mt-2 text-sm text-muted-foreground">
             Nothing to ask for: every declared role is taken by the founder or
             recorded to someone.
           </p>
@@ -563,7 +559,7 @@ export function ProjectDetailPage({
                     <span className="block text-sm font-medium">
                       {roleState.role.label}
                     </span>
-                    <span className="text-2xs text-black/50 dark:text-muted-foreground">
+                    <span className="text-2xs text-muted-foreground">
                       targets {roleState.role.pct}% · id{" "}
                       <code className="font-mono">{roleState.role.slug}</code>
                     </span>
@@ -571,7 +567,7 @@ export function ProjectDetailPage({
                   <span className="flex items-center gap-2">
                     {mine ? <StatusPill status={mine.status} /> : null}
                     {isFounder ? (
-                      <span className="text-2xs text-black/50 dark:text-muted-foreground">
+                      <span className="text-2xs text-muted-foreground">
                         open · you're the founder
                       </span>
                     ) : (
@@ -590,7 +586,7 @@ export function ProjectDetailPage({
           </ul>
         )}
         {project.manifest.description ? (
-          <p className="mt-4 whitespace-pre-wrap text-sm text-black/60 dark:text-muted-foreground">
+          <p className="mt-4 whitespace-pre-wrap text-sm text-muted-foreground">
             {project.manifest.description}
           </p>
         ) : null}
@@ -620,17 +616,17 @@ export function ProjectDetailPage({
         <Card className="p-4" data-testid="founder-requests">
           <div className="flex items-baseline justify-between gap-2">
             <h2 className="text-base font-semibold">Requests needing you</h2>
-            <span className="text-2xs text-black/50 dark:text-muted-foreground">
+            <span className="text-2xs text-muted-foreground">
               {pendingRequests.length} waiting
             </span>
           </div>
-          <p className="mt-1 text-xs text-black/50 dark:text-muted-foreground">
+          <p className="mt-1 text-xs text-muted-foreground">
             Approving records this share on the board as a stake you can take
             back. Declining records your answer on the request. Nothing here is
             a contract.
           </p>
           {pendingRequests.length === 0 ? (
-            <p className="mt-3 text-sm text-black/50 dark:text-muted-foreground">
+            <p className="mt-3 text-sm text-muted-foreground">
               No open requests. Roles stay open on the board until someone asks.
             </p>
           ) : (

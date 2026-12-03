@@ -14,11 +14,11 @@ export function WizardHeader({
 }) {
   return (
     <>
-      <h2 className="text-lg font-semibold text-black dark:text-white">
+      <h2 className="text-lg font-semibold text-foreground">
         {isEdit ? "Edit terms" : "Set up a sale"}
       </h2>
       {isEdit || quick ? null : (
-        <p className="mt-0.5 text-sm text-black/60 dark:text-muted-foreground">
+        <p className="mt-0.5 text-sm text-muted-foreground">
           Four short steps. Nothing is published until the last one.
         </p>
       )}

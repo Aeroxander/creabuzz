@@ -26,14 +26,14 @@ function ListItemSkeleton() {
   return (
     <div className="py-6">
       <div className="flex items-center gap-2">
-        <div className="h-4 w-4 shrink-0 animate-pulse rounded bg-black/10 dark:bg-white/10" />
-        <div className="h-5 w-48 animate-pulse rounded bg-black/10 dark:bg-white/10" />
-        <div className="h-5 w-14 animate-pulse rounded bg-black/10 dark:bg-white/10" />
+        <div className="h-4 w-4 shrink-0 animate-pulse rounded bg-foreground/10" />
+        <div className="h-5 w-48 animate-pulse rounded bg-foreground/10" />
+        <div className="h-5 w-14 animate-pulse rounded bg-foreground/10" />
       </div>
-      <div className="mt-2 h-4 w-3/4 animate-pulse rounded bg-black/10 dark:bg-white/10" />
+      <div className="mt-2 h-4 w-3/4 animate-pulse rounded bg-foreground/10" />
       <div className="mt-2 flex gap-4">
-        <div className="h-3 w-24 animate-pulse rounded bg-black/10 dark:bg-white/10" />
-        <div className="h-3 w-20 animate-pulse rounded bg-black/10 dark:bg-white/10" />
+        <div className="h-3 w-24 animate-pulse rounded bg-foreground/10" />
+        <div className="h-3 w-20 animate-pulse rounded bg-foreground/10" />
       </div>
     </div>
   );
@@ -43,12 +43,12 @@ function SearchEmptyState() {
   return (
     <div className="flex flex-col items-center justify-center py-20 text-center">
       <div className="flex h-14 w-14 items-center justify-center rounded-full bg-black/5 dark:bg-white/10">
-        <GitBranch className="h-7 w-7 text-black/60 dark:text-muted-foreground" />
+        <GitBranch className="h-7 w-7 text-muted-foreground" />
       </div>
-      <h2 className="mt-4 text-lg font-semibold text-black dark:text-white">
+      <h2 className="mt-4 text-lg font-semibold text-foreground">
         No matching repositories
       </h2>
-      <p className="mt-1 max-w-sm text-sm text-black/60 dark:text-muted-foreground">
+      <p className="mt-1 max-w-sm text-sm text-muted-foreground">
         Try adjusting your search term.
       </p>
     </div>
@@ -65,10 +65,10 @@ function CommunityEmptyState() {
         >
           <CreatonMark className="h-full w-full" label="Creaton" />
         </div>
-        <h1 className="mt-6 text-2xl font-semibold tracking-tight text-black dark:text-white">
+        <h1 className="mt-6 text-2xl font-semibold tracking-tight text-foreground">
           No code yet
         </h1>
-        <p className="mt-2 max-w-md text-sm leading-relaxed text-black/60 dark:text-muted-foreground">
+        <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
           Code pushed to this community shows up here.
         </p>
         <Button asChild className="mt-6" variant="outline">
@@ -139,9 +139,9 @@ function CommunityConnectionError({ error }: { error: Error }) {
           testId="repos-load-error"
           title="Couldn't load this community's code"
         />
-        <p className="mt-2 max-w-md text-xs leading-relaxed text-black/60 dark:text-muted-foreground">
+        <p className="mt-2 max-w-md text-xs leading-relaxed text-muted-foreground">
           The app is asking{" "}
-          <code className="rounded bg-black/10 px-1 py-0.5 dark:bg-white/10">
+          <code className="rounded bg-foreground/10 px-1 py-0.5">
             {currentServer}
           </code>
           . If that isn't your community's server, enter its address to connect.
@@ -161,7 +161,7 @@ function CommunityConnectionError({ error }: { error: Error }) {
             onChange={(e) => setServerInput(e.target.value)}
             aria-invalid={connectError ? true : undefined}
             aria-describedby={connectError ? "server-address-error" : undefined}
-            className="border-black/10 bg-white text-black placeholder:text-black/60 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-muted-foreground"
+            className="border-foreground/10 bg-white text-foreground placeholder:text-muted-foreground dark:bg-white/5"
           />
           <Button type="submit">Connect</Button>
           {connectError && (
@@ -238,7 +238,7 @@ export function ReposPage() {
     return (
       <div className="flex w-full flex-1 gap-8 bg-background px-4 py-8">
         <div className="min-w-0 flex-1">
-          <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold text-black dark:text-white">
+          <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold text-foreground">
             <BookMarked className="h-4 w-4" /> Repositories
           </h2>
           <div className="divide-y">
@@ -269,7 +269,7 @@ export function ReposPage() {
           <ConnectButton className="w-full" />
         </div>
 
-        <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold text-black dark:text-white">
+        <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold text-foreground">
           <BookMarked className="h-4 w-4" /> Repositories
         </h2>
 
@@ -279,13 +279,13 @@ export function ReposPage() {
             placeholder="Find a repository..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="flex-1 border-black/10 bg-white text-black placeholder:text-black/60 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-muted-foreground"
+            className="flex-1 border-foreground/10 bg-white text-foreground placeholder:text-muted-foreground dark:bg-white/5"
           />
           <select
             value={sort}
             onChange={(e) => setSort(e.target.value as SortOrder)}
             aria-label="Sort repositories"
-            className="rounded-md border border-black/10 bg-white px-3 py-1 text-sm text-black shadow-xs focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-black dark:border-white/10 dark:bg-white/5 dark:text-white dark:focus-visible:ring-white"
+            className="rounded-md border border-foreground/10 bg-white px-3 py-1 text-sm text-foreground shadow-xs focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-black dark:bg-white/5 dark:focus-visible:ring-white"
           >
             <option value="newest">Newest</option>
             <option value="oldest">Oldest</option>
@@ -311,7 +311,7 @@ export function ReposPage() {
       </div>
 
       {/* Sidebar */}
-      <aside className="hidden w-72 shrink-0 border-l border-black/10 pl-8 dark:border-white/10 lg:block">
+      <aside className="hidden w-72 shrink-0 border-l border-foreground/10 pl-8 lg:block">
         <OrgSidebar repos={repos} />
       </aside>
     </div>

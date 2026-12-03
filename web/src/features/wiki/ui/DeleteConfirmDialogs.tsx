@@ -59,7 +59,7 @@ export function PurgeConfirmDialog({
         </AlertDialogHeader>
         <div className="space-y-1.5">
           <label
-            className="text-2xs text-black/60 dark:text-muted-foreground"
+            className="text-2xs text-muted-foreground"
             htmlFor="wiki-purge-confirm-input"
           >
             {PURGE_TYPE_PROMPT}

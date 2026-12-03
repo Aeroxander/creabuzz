@@ -51,7 +51,7 @@ export function BondReturn({
   if (mandate.walletBondUnreadable) {
     return (
       <div
-        className="mt-2 rounded-lg border border-black/10 p-3 text-sm dark:border-white/10"
+        className="mt-2 rounded-lg border border-foreground/10 p-3 text-sm"
         data-testid="work-bond-unreadable"
         role="status"
       >
@@ -76,7 +76,7 @@ export function BondReturn({
   const ready = walletUnbond !== null && chainTime >= walletUnbond.availableAt;
   return (
     <div
-      className="mt-2 rounded-lg border border-black/10 p-3 text-sm dark:border-white/10"
+      className="mt-2 rounded-lg border border-foreground/10 p-3 text-sm"
       data-testid="work-bond-return"
     >
       {termsUnreadable ? (

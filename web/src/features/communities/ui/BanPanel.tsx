@@ -156,7 +156,7 @@ function BannedRow({
 
   return (
     <li
-      className="rounded-lg border border-black/10 p-2 dark:border-white/10"
+      className="rounded-lg border border-foreground/10 p-2"
       data-testid="banned-person"
     >
       <div className="flex items-center gap-2">
@@ -264,7 +264,7 @@ function MutedRow({
 
   return (
     <li
-      className="rounded-lg border border-black/10 p-2 dark:border-white/10"
+      className="rounded-lg border border-foreground/10 p-2"
       data-testid="muted-person"
     >
       <div className="flex items-center gap-2">

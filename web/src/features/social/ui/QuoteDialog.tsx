@@ -45,7 +45,7 @@ export function QuoteDialog({
               Quote post
             </h2>
             <button
-              className="rounded-full px-3 py-1 text-sm font-medium text-black/70 hover:bg-black/5 dark:text-white/70 dark:hover:bg-white/10"
+              className="rounded-full px-3 py-1 text-sm font-medium text-foreground/70 hover:bg-black/5 dark:hover:bg-white/10"
               data-testid="social-quote-cancel"
               onClick={onClose}
               type="button"
@@ -72,7 +72,7 @@ function QuotedPost({ note }: { note: SignedEventLike }) {
   return (
     <div className="px-4 pb-4 pt-2">
       <div
-        className="rounded-xl border border-black/10 p-3 text-sm dark:border-white/10"
+        className="rounded-xl border border-foreground/10 p-3 text-sm"
         data-testid="social-quote-original"
       >
         <p className="mb-1 flex items-center gap-2">

@@ -62,7 +62,7 @@ function CommunityCard({
     <Link
       to="/c/$host"
       params={{ host: entry.host }}
-      className="group flex flex-col gap-3 rounded-lg border border-black/10 bg-white p-5 shadow-xs transition-colors hover:border-black/25 hover:bg-black/[0.02] dark:border-white/10 dark:bg-white/5 dark:hover:border-white/25"
+      className="group flex flex-col gap-3 rounded-lg border border-foreground/10 bg-white p-5 shadow-xs transition-colors hover:border-foreground/25 hover:bg-black/[0.02] dark:bg-white/5"
     >
       <div className="flex items-center gap-3">
         {entry.icon ? (
@@ -78,22 +78,22 @@ function CommunityCard({
           </div>
         )}
         <div className="min-w-0">
-          <h3 className="truncate text-base font-semibold text-black dark:text-white">
+          <h3 className="truncate text-base font-semibold text-foreground">
             {hostName}
           </h3>
           {label.address ? (
-            <p className="truncate text-xs text-black/60 dark:text-muted-foreground">
+            <p className="truncate text-xs text-muted-foreground">
               {label.address}
             </p>
           ) : null}
         </div>
       </div>
       {entry.description ? (
-        <p className="line-clamp-2 text-sm text-black/60 dark:text-muted-foreground">
+        <p className="line-clamp-2 text-sm text-muted-foreground">
           {entry.description}
         </p>
       ) : null}
-      <p className="mt-auto flex items-center gap-1.5 text-xs text-black/60 dark:text-muted-foreground">
+      <p className="mt-auto flex items-center gap-1.5 text-xs text-muted-foreground">
         {entry.member_count !== null ? (
           <>
             <Users aria-hidden className="h-3.5 w-3.5" />
@@ -117,16 +117,16 @@ function CommunityCard({
 
 function CardSkeleton() {
   return (
-    <div className="flex h-44 animate-pulse flex-col gap-3 rounded-lg border border-black/10 bg-white p-5 dark:border-white/10 dark:bg-white/5">
+    <div className="flex h-44 animate-pulse flex-col gap-3 rounded-lg border border-foreground/10 bg-white p-5 dark:bg-white/5">
       <div className="flex items-center gap-3">
-        <div className="h-10 w-10 rounded-lg bg-black/10 dark:bg-white/10" />
+        <div className="h-10 w-10 rounded-lg bg-foreground/10" />
         <div className="flex-1 space-y-2">
-          <div className="h-4 w-2/3 rounded bg-black/10 dark:bg-white/10" />
-          <div className="h-3 w-1/2 rounded bg-black/10 dark:bg-white/10" />
+          <div className="h-4 w-2/3 rounded bg-foreground/10" />
+          <div className="h-3 w-1/2 rounded bg-foreground/10" />
         </div>
       </div>
-      <div className="h-3 w-full rounded bg-black/10 dark:bg-white/10" />
-      <div className="h-3 w-4/5 rounded bg-black/10 dark:bg-white/10" />
+      <div className="h-3 w-full rounded bg-foreground/10" />
+      <div className="h-3 w-4/5 rounded bg-foreground/10" />
     </div>
   );
 }
@@ -228,7 +228,7 @@ function AddCommunityForm() {
             if (state.step !== "idle") reset();
           }}
           placeholder="e.g. community.example.com"
-          className="min-w-0 flex-1 rounded-md border border-black/10 bg-white px-3 py-1.5 text-sm text-black placeholder:text-black/60 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-muted-foreground"
+          className="min-w-0 flex-1 rounded-md border border-foreground/10 bg-white px-3 py-1.5 text-sm text-foreground placeholder:text-muted-foreground dark:bg-white/5"
           data-testid="add-community-input"
         />
         <Button
@@ -244,7 +244,7 @@ function AddCommunityForm() {
       </form>
       <div aria-live="polite" id="add-community-status" role="status">
         {state.step === "checking" ? (
-          <p className="text-xs text-black/60 dark:text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             Checking {state.host}…
           </p>
         ) : state.step === "problem" ? (
@@ -302,7 +302,7 @@ export function CommunityDirectoryPage() {
   return (
     <div className="flex h-full w-full flex-1 flex-col gap-6 overflow-y-auto px-4 py-8">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="flex items-center gap-2 text-xl font-semibold text-black dark:text-white">
+        <h1 className="flex items-center gap-2 text-xl font-semibold text-foreground">
           <Compass className="h-5 w-5" /> Communities
         </h1>
         {selfServe.data?.enabled ? (
@@ -333,7 +333,7 @@ export function CommunityDirectoryPage() {
         <details className="text-sm" data-testid="add-community-advanced">
           <summary
             aria-label="Other server (Advanced: open a community on another server)"
-            className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-black/15 px-3 font-medium text-black/70 select-none dark:border-white/15 dark:text-white/70"
+            className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-foreground/15 px-3 font-medium text-foreground/70 select-none"
           >
             <Globe aria-hidden className="h-4 w-4" />
             Other server

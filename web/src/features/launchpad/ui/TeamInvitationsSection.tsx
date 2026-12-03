@@ -18,7 +18,7 @@ export function TeamInvitationsSection() {
   if (read.isError && !read.data)
     return (
       <p
-        className="border-b border-black/10 px-4 py-3 text-sm dark:border-white/10"
+        className="border-b border-foreground/10 px-4 py-3 text-sm"
         data-testid="social-team-invitations-failed"
         role="alert"
       >
@@ -37,10 +37,10 @@ export function TeamInvitationsSection() {
   return (
     <section
       aria-label="Team invitations"
-      className="border-b border-black/10 dark:border-white/10"
+      className="border-b border-foreground/10"
       data-testid="social-team-invitations"
     >
-      <h2 className="flex items-center gap-2 px-4 pt-3 text-sm font-bold text-black dark:text-white">
+      <h2 className="flex items-center gap-2 px-4 pt-3 text-sm font-bold text-foreground">
         <Users aria-hidden className="h-4 w-4" /> Team invitations
       </h2>
       <ul>
@@ -50,7 +50,7 @@ export function TeamInvitationsSection() {
             data-testid="social-team-invitation"
             key={`${record.author}:${record.id}`}
           >
-            <p className="break-words text-black dark:text-white">
+            <p className="break-words text-foreground">
               <span className="font-bold">{names(record.author)}</span> added
               you to the team of{" "}
               <span className="font-bold">{record.name}</span>. Say yes or no on
@@ -67,10 +67,7 @@ export function TeamInvitationsSection() {
         ))}
       </ul>
       {read.data?.cut ? (
-        <p
-          className="px-4 pb-3 text-xs text-black/60 dark:text-muted-foreground"
-          role="note"
-        >
+        <p className="px-4 pb-3 text-xs text-muted-foreground" role="note">
           There are more projects naming you than could be read, so an
           invitation may be missing here.
         </p>

@@ -16,10 +16,7 @@ export function TechnicalDetails({
   if (!detail) return null;
   return (
     <details
-      className={cn(
-        "text-xs text-black/60 dark:text-muted-foreground",
-        className,
-      )}
+      className={cn("text-xs text-muted-foreground", className)}
       data-testid={testId}
     >
       <summary className="cursor-pointer select-none font-medium max-sm:py-3.5">

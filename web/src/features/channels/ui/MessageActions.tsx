@@ -45,7 +45,7 @@ async function copyText(value: string, label: string) {
 /** One action in a message's action list: a text-size label with a comfortable touch target. */
 const ACTION_BUTTON_BASE =
   "flex min-h-11 items-center gap-1 rounded px-2 py-1 hover:bg-black/5 [@media(hover:hover)]:min-h-7 [@media(hover:hover)]:px-1.5 dark:hover:bg-white/10";
-const actionButton = `${ACTION_BUTTON_BASE} hover:text-black/70 dark:hover:text-white/70`;
+const actionButton = `${ACTION_BUTTON_BASE} hover:text-foreground/70`;
 /** An action that removes something: its hover colour is red. */
 const actionButtonDanger = `${ACTION_BUTTON_BASE} hover:text-red-500`;
 
@@ -110,7 +110,7 @@ export function MessageActions({
       ref={wrapRef}
     >
       <div
-        className={`flex max-w-[18rem] flex-col gap-1 rounded-md border border-black/10 bg-background p-1 text-xs text-black/60 shadow-md transition-opacity dark:border-white/10 dark:text-muted-foreground ${
+        className={`flex max-w-[18rem] flex-col gap-1 rounded-md border border-foreground/10 bg-background p-1 text-xs text-muted-foreground shadow-md transition-opacity ${
           open
             ? "pointer-events-auto opacity-100"
             : "pointer-events-none opacity-0 [@media(hover:none)]:invisible [@media(hover:hover)]:group-hover:pointer-events-auto [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus-within:pointer-events-auto [@media(hover:hover)]:focus-within:opacity-100"
@@ -231,7 +231,7 @@ export function MessageActions({
             </button>
           ) : null}
         </div>
-        <div className="flex items-center gap-1 border-t border-black/10 pt-1 dark:border-white/10">
+        <div className="flex items-center gap-1 border-t border-foreground/10 pt-1">
           <Smile aria-hidden="true" className="ml-1 h-3.5 w-3.5" />
           {QUICK_REACTIONS.map((emoji) => (
             <button
@@ -255,7 +255,7 @@ export function MessageActions({
         aria-label="More message actions"
         aria-controls={barId}
         aria-expanded={open}
-        className="pointer-events-auto hidden h-11 w-11 items-center justify-center rounded-full text-black/60 hover:bg-black/5 [@media(hover:none)]:flex dark:text-muted-foreground dark:hover:bg-white/10"
+        className="pointer-events-auto hidden h-11 w-11 items-center justify-center rounded-full text-muted-foreground hover:bg-black/5 [@media(hover:none)]:flex dark:hover:bg-white/10"
         data-testid="message-actions-toggle"
         onClick={() => setOpen((value) => !value)}
       >

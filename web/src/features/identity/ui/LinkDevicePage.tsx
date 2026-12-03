@@ -178,7 +178,7 @@ export function LinkDevicePage() {
             good.
           </p>
           {confirmReset ? (
-            <div className="mt-4 rounded-md border border-black/10 p-3 text-sm dark:border-white/10">
+            <div className="mt-4 rounded-md border border-foreground/10 p-3 text-sm">
               <p>
                 Starting over removes the unreadable saved account and creates a
                 new one. This cannot be undone.
@@ -234,7 +234,7 @@ export function LinkDevicePage() {
               : "The desktop app will be able to act as this account. Only confirm on a desktop you trust."}
           </p>
           <div
-            className="mt-3 rounded-md border border-black/10 px-3 py-2 text-sm dark:border-white/10"
+            className="mt-3 rounded-md border border-foreground/10 px-3 py-2 text-sm"
             data-testid="link-device-identity"
           >
             <span className="font-medium">{name}</span>{" "}
@@ -299,7 +299,7 @@ export function LinkDevicePage() {
             </>
           ) : null}
           <p
-            className="mt-3 break-all rounded-md border border-black/10 px-3 py-2 font-mono text-2xs dark:border-white/10"
+            className="mt-3 break-all rounded-md border border-foreground/10 px-3 py-2 font-mono text-2xs"
             data-testid="link-device-npub"
           >
             {npub}

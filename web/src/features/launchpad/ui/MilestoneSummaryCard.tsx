@@ -43,7 +43,7 @@ export function MilestoneSummaryCard({
         The team&apos;s Shares unlock with{" "}
         {countOf(milestones.length, "milestone")}
       </h2>
-      <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
+      <p className="mt-1 text-sm text-muted-foreground">
         Each milestone unlocks part of the team&apos;s locked Shares when the
         team shows it was reached and the project&apos;s rule for judging it is
         satisfied. Each milestone is judged by exactly these words.
@@ -67,7 +67,7 @@ export function MilestoneSummaryCard({
             const next = agreementNextAction(lock);
             return next ? (
               <p
-                className="mt-2 rounded-lg bg-black/5 p-2 text-xs text-black/70 dark:bg-white/5 dark:text-white/70"
+                className="mt-2 rounded-lg bg-foreground/5 p-2 text-xs text-foreground/70"
                 data-testid="launch-agreement-next"
               >
                 The one thing next: milestone {next.index + 1} —{" "}
@@ -92,7 +92,7 @@ export function MilestoneSummaryCard({
               <span className="font-medium">{index + 1}. </span>
               {milestone.label}
             </span>
-            <span className="text-xs text-black/60 tabular-nums dark:text-muted-foreground">
+            <span className="text-xs text-muted-foreground tabular-nums">
               {tokens[index] !== null && tokens[index] !== undefined
                 ? `about ${formatShares(tokens[index] as bigint)} Shares`
                 : `${milestone.percent}% of the locked Shares`}

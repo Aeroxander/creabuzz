@@ -59,7 +59,7 @@ function AddressLine({
 }) {
   return (
     <div className="min-w-0">
-      <span className="text-2xs font-medium tracking-wide text-black/70 uppercase dark:text-white/70">
+      <span className="text-2xs font-medium tracking-wide text-foreground/70 uppercase">
         {label}
       </span>
       {url ? (
@@ -78,7 +78,7 @@ function AddressLine({
           {address}
         </span>
       )}
-      <span className="text-2xs text-black/70 dark:text-white/70">
+      <span className="text-2xs text-foreground/70">
         {url
           ? "link opens its public page"
           : chainId === null
@@ -146,7 +146,7 @@ function ContributorDaoCard({
             DAO
           </span>
         </div>
-        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 text-2xs text-black/70 dark:text-white/70">
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 text-2xs text-foreground/70">
           <span className="truncate" title={card.founder ?? undefined}>
             {card.founder ? nameOf(card.founder) : "founder not recorded"}
           </span>
@@ -215,13 +215,13 @@ export function DiscoverDaoCard({
             url={card.addressUrl}
           />
         ) : (
-          <p className="text-xs text-black/60 dark:text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             No network address recorded on this server yet.
           </p>
         )}
 
         <div className="flex flex-wrap items-center gap-1.5 text-2xs">
-          <span className="inline-flex items-center gap-1 rounded-full bg-black/5 px-2 py-0.5 text-black/60 dark:bg-white/10 dark:text-muted-foreground">
+          <span className="inline-flex items-center gap-1 rounded-full bg-black/5 px-2 py-0.5 text-muted-foreground dark:bg-white/10">
             <Users className="h-3 w-3" aria-hidden />
             {card.teamSize === null
               ? "Team not listed"
@@ -250,7 +250,7 @@ export function DiscoverDaoCard({
           </a>
         ) : null}
 
-        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 text-2xs text-black/70 dark:text-white/70">
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 text-2xs text-foreground/70">
           <span className="truncate" title={card.founder ?? undefined}>
             {card.founder ? nameOf(card.founder) : "founder not recorded"}
           </span>
@@ -380,7 +380,7 @@ function DiscoverLaunchBanner({
             {summary}
             {dao ? (
               <p
-                className="flex flex-wrap items-center gap-2 text-2xs text-black/70 dark:text-white/70"
+                className="flex flex-wrap items-center gap-2 text-2xs text-foreground/70"
                 data-testid="discover-launch-dao"
               >
                 <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-700 dark:text-emerald-300">
@@ -480,7 +480,7 @@ export function DiscoverProjectCard({
           className={
             joinable
               ? "shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-2xs font-medium text-primary-ink"
-              : "shrink-0 rounded-full bg-black/5 px-2 py-0.5 text-2xs font-medium text-black/70 dark:bg-white/10 dark:text-white/70"
+              : "shrink-0 rounded-full bg-black/5 px-2 py-0.5 text-2xs font-medium text-foreground/70 dark:bg-white/10"
           }
           data-testid="discover-project-hiring"
         >

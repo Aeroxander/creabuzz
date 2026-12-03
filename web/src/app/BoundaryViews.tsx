@@ -29,14 +29,14 @@ export function RouteErrorView({
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center px-4 py-10">
       <div
-        className="w-full max-w-md rounded-xl border border-black/10 bg-white p-6 text-center dark:border-white/10 dark:bg-white/5"
+        className="w-full max-w-md rounded-xl border border-foreground/10 bg-white p-6 text-center dark:bg-white/5"
         data-testid="route-error"
         role="alert"
       >
-        <h1 className="text-lg font-semibold text-black dark:text-white">
+        <h1 className="text-lg font-semibold text-foreground">
           This page hit a problem
         </h1>
-        <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
+        <p className="mt-1 text-sm text-muted-foreground">
           This page couldn&apos;t show its content. Try again, or reload the
           page.
         </p>
@@ -54,14 +54,14 @@ export function RouteErrorView({
             Try again
           </button>
           <button
-            className="rounded-md border border-black/15 px-3 py-1.5 text-sm font-medium dark:border-white/15"
+            className="rounded-md border border-foreground/15 px-3 py-1.5 text-sm font-medium"
             onClick={() => window.location.reload()}
             type="button"
           >
             Reload
           </button>
           <Link
-            className="rounded-md border border-black/15 px-3 py-1.5 text-sm font-medium dark:border-white/15"
+            className="rounded-md border border-foreground/15 px-3 py-1.5 text-sm font-medium"
             to="/c"
           >
             All communities
@@ -79,15 +79,15 @@ export function NotFoundView() {
         className="w-full max-w-md text-center"
         data-testid="route-not-found"
       >
-        <h1 className="text-lg font-semibold text-black dark:text-white">
+        <h1 className="text-lg font-semibold text-foreground">
           Page not found
         </h1>
-        <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
+        <p className="mt-1 text-sm text-muted-foreground">
           This page doesn&apos;t exist. It may have moved, or the link may be
           wrong.
         </p>
         <Link
-          className="mt-4 inline-block rounded-md border border-black/15 px-3 py-1.5 text-sm font-medium dark:border-white/15"
+          className="mt-4 inline-block rounded-md border border-foreground/15 px-3 py-1.5 text-sm font-medium"
           to="/c"
         >
           All communities

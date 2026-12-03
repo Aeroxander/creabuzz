@@ -52,7 +52,7 @@ export function RoomsListPage() {
 
       {channels.isLoading ? (
         <p
-          className="py-8 text-center text-sm text-black/60 dark:text-muted-foreground"
+          className="py-8 text-center text-sm text-muted-foreground"
           role="status"
         >
           Loading rooms…
@@ -102,7 +102,7 @@ export function RoomsListPage() {
                   ) : null}
                 </div>
                 {room.type === "forum" ? (
-                  <span className="shrink-0 rounded-full bg-black/5 px-2 py-0.5 text-2xs font-medium text-black/70 dark:bg-white/10 dark:text-white/70">
+                  <span className="shrink-0 rounded-full bg-black/5 px-2 py-0.5 text-2xs font-medium text-foreground/70 dark:bg-white/10">
                     Board
                   </span>
                 ) : null}

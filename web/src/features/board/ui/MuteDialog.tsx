@@ -66,7 +66,7 @@ export function MuteDialog({
           <legend className="text-sm font-medium">For how long?</legend>
           {choices.map((choice) => (
             <label
-              className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-black/10 p-2 has-[:checked]:border-black/40 dark:border-white/10 dark:has-[:checked]:border-white/40"
+              className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-foreground/10 p-2 has-[:checked]:border-black/40 dark:has-[:checked]:border-white/40"
               key={choice.days}
             >
               <input

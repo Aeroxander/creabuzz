@@ -358,7 +358,7 @@ export function CreateChannelDialog({
               </label>
               <select
                 id="channel-visibility"
-                className="h-9 w-full rounded-md border border-black/15 bg-white px-2 text-sm dark:border-white/15 dark:bg-white/5"
+                className="h-9 w-full rounded-md border border-foreground/15 bg-white px-2 text-sm dark:bg-white/5"
                 value={visibility}
                 onChange={(e) => {
                   visibilityTouchedRef.current = true;
@@ -375,7 +375,7 @@ export function CreateChannelDialog({
               </label>
               <select
                 id="channel-type"
-                className="h-9 w-full rounded-md border border-black/15 bg-white px-2 text-sm dark:border-white/15 dark:bg-white/5"
+                className="h-9 w-full rounded-md border border-foreground/15 bg-white px-2 text-sm dark:bg-white/5"
                 value={channelType}
                 onChange={(e) =>
                   setChannelType(e.target.value as ChannelTypeChoice)
@@ -403,7 +403,7 @@ export function CreateChannelDialog({
             </label>
             <select
               id="channel-template"
-              className="h-9 w-full rounded-md border border-black/15 bg-white px-2 text-sm dark:border-white/15 dark:bg-white/5"
+              className="h-9 w-full rounded-md border border-foreground/15 bg-white px-2 text-sm dark:bg-white/5"
               value={templateId}
               onChange={(e) => applyTemplate(e.target.value)}
               aria-describedby="channel-template-summary"
@@ -416,7 +416,7 @@ export function CreateChannelDialog({
             </select>
             <p
               id="channel-template-summary"
-              className="text-xs text-black/60 dark:text-muted-foreground"
+              className="text-xs text-muted-foreground"
             >
               {template?.summary}
             </p>
@@ -427,7 +427,7 @@ export function CreateChannelDialog({
                 </label>
                 <select
                   id="channel-team"
-                  className="h-9 w-full rounded-md border border-black/15 bg-white px-2 text-sm dark:border-white/15 dark:bg-white/5"
+                  className="h-9 w-full rounded-md border border-foreground/15 bg-white px-2 text-sm dark:bg-white/5"
                   value={teamName}
                   onChange={(e) => setTeamName(e.target.value)}
                 >
@@ -451,11 +451,11 @@ export function CreateChannelDialog({
           {notContributorOnlyBuild() ? (
             <fieldset className="space-y-2">
               <legend className="text-sm font-medium">Who joins</legend>
-              <p className="text-xs text-black/60 dark:text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 AI helpers join as members. You can add or remove them later.
               </p>
               {roster.loading ? (
-                <p className="text-xs text-black/60 dark:text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Loading AI helpers…
                 </p>
               ) : roster.loadError != null ? (
@@ -467,7 +467,7 @@ export function CreateChannelDialog({
                   and add them later.
                 </p>
               ) : agents.length === 0 ? (
-                <p className="text-xs text-black/60 dark:text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   No AI helpers in this community yet.
                 </p>
               ) : (
@@ -488,7 +488,7 @@ export function CreateChannelDialog({
                             }
                           />
                           {team || "Not on a team"}
-                          <span className="text-xs text-black/50 dark:text-muted-foreground">
+                          <span className="text-xs text-muted-foreground">
                             {teamAgents.length}{" "}
                             {teamAgents.length === 1
                               ? "AI helper"
@@ -561,7 +561,7 @@ export function CreateChannelDialog({
           {/* Why the button is not ready yet, beside it. */}
           {name.trim().length === 0 && !isCreating ? (
             <p
-              className="text-xs text-black/60 sm:mr-auto dark:text-muted-foreground"
+              className="text-xs text-muted-foreground sm:mr-auto"
               data-testid="create-channel-why"
               id="create-channel-why"
             >

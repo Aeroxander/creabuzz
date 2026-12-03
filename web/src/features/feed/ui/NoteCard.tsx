@@ -77,9 +77,9 @@ export function NoteCard({
     >
       <VoteButtonsColumn note={note} tally={tally} author={author} />
       <div className="min-w-0 flex-1">
-        <p className="flex flex-wrap items-center gap-x-2 text-xs text-black/60 dark:text-muted-foreground">
+        <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
           <Link
-            className="font-semibold text-black hover:underline dark:text-white"
+            className="font-semibold text-foreground hover:underline"
             params={{ pubkey: note.author }}
             to="/u/$pubkey"
           >
@@ -98,7 +98,7 @@ export function NoteCard({
             {relativeTime(note.createdAt)}
           </time>
         </p>
-        <p className="mt-1 whitespace-pre-wrap break-words text-sm text-black dark:text-white">
+        <p className="mt-1 whitespace-pre-wrap break-words text-sm text-foreground">
           {displayText(note.text)}
         </p>
         {note.launches.length > 0 ? (
@@ -125,7 +125,7 @@ export function NoteCard({
         <div className="mt-2 flex items-center gap-1">
           {onReply ? (
             <button
-              className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs text-black/60 hover:bg-black/5 hover:text-black dark:text-muted-foreground dark:hover:bg-white/10 dark:hover:text-white"
+              className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs text-muted-foreground hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10"
               aria-controls={expanded ? repliesId : undefined}
               aria-expanded={expanded}
               data-testid="note-reply"
@@ -141,7 +141,7 @@ export function NoteCard({
           {!isMine ? (
             <button
               aria-label="Report post"
-              className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs text-black/60 hover:bg-red-500/10 hover:text-red-600 dark:text-muted-foreground"
+              className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs text-muted-foreground hover:bg-red-500/10 hover:text-red-600"
               data-testid="note-report"
               onClick={() => setReporting(true)}
               type="button"
@@ -153,7 +153,7 @@ export function NoteCard({
           {!isMine && ban.allowed ? (
             <button
               aria-label={`Ban ${author}`}
-              className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs text-black/60 hover:bg-red-500/10 hover:text-red-600 dark:text-muted-foreground"
+              className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs text-muted-foreground hover:bg-red-500/10 hover:text-red-600"
               data-testid="note-ban"
               onClick={ban.start}
               type="button"
@@ -165,7 +165,7 @@ export function NoteCard({
           {isMine ? (
             <button
               aria-label="Delete post"
-              className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs text-black/60 hover:bg-red-500/10 hover:text-red-600 dark:text-muted-foreground"
+              className="inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs text-muted-foreground hover:bg-red-500/10 hover:text-red-600"
               data-testid="note-delete"
               onClick={() => setConfirmDelete(true)}
               type="button"

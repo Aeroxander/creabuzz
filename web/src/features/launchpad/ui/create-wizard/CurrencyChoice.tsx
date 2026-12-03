@@ -24,7 +24,7 @@ export function CurrencyChoice({
 }) {
   return (
     <fieldset data-testid={testId}>
-      <legend className="text-sm font-medium text-black dark:text-white">
+      <legend className="text-sm font-medium text-foreground">
         The sale raises
       </legend>
       <div className="mt-1 grid grid-cols-2 gap-2">
@@ -34,8 +34,8 @@ export function CurrencyChoice({
             <label
               className={`relative flex cursor-pointer flex-col rounded-lg border p-3 text-left transition-colors focus-within:ring-2 focus-within:ring-black/40 dark:focus-within:ring-white/50 ${
                 checked
-                  ? "border-black bg-black/5 dark:border-white dark:bg-white/10"
-                  : "border-black/15 hover:bg-black/5 dark:border-white/15 dark:hover:bg-white/5"
+                  ? "border-foreground bg-black/5 dark:bg-white/10"
+                  : "border-foreground/15 hover:bg-foreground/5"
               }`}
               data-testid={`${testId}-${choice.kind}`}
               key={choice.kind}
@@ -48,14 +48,12 @@ export function CurrencyChoice({
                 type="radio"
                 value={choice.kind}
               />
-              <span className="flex items-center justify-between gap-2 text-sm font-semibold text-black dark:text-white">
+              <span className="flex items-center justify-between gap-2 text-sm font-semibold text-foreground">
                 {choice.symbol}
                 <span
                   aria-hidden
                   className={`grid size-4 place-items-center rounded-full border ${
-                    checked
-                      ? "border-black dark:border-white"
-                      : "border-black/30 dark:border-white/30"
+                    checked ? "border-foreground" : "border-foreground/30"
                   }`}
                 >
                   {checked ? (
@@ -63,7 +61,7 @@ export function CurrencyChoice({
                   ) : null}
                 </span>
               </span>
-              <span className="mt-0.5 text-xs text-black/60 dark:text-muted-foreground">
+              <span className="mt-0.5 text-xs text-muted-foreground">
                 {BLURB[choice.kind] ?? "Another token"}
               </span>
             </label>

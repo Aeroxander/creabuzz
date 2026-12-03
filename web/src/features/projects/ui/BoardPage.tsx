@@ -105,7 +105,7 @@ export function BoardPage() {
       />
 
       {isLoading ? (
-        <p className="py-8 text-center text-sm text-black/60 dark:text-muted-foreground">
+        <p className="py-8 text-center text-sm text-muted-foreground">
           Loading projects…
         </p>
       ) : error ? (
@@ -128,10 +128,10 @@ export function BoardPage() {
         />
       ) : projects.length === 0 ? (
         <div
-          className="rounded-2xl border border-dashed border-black/15 px-5 py-12 text-center dark:border-white/15"
+          className="rounded-2xl border border-dashed border-foreground/15 px-5 py-12 text-center"
           data-testid="board-empty"
         >
-          <p className="text-sm text-black/60 dark:text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             {raises
               ? "No projects on the board yet. Founders, pitch the first one: the idea, the role you take, and the roles you need."
               : "No projects on the board yet."}
@@ -148,7 +148,7 @@ export function BoardPage() {
         </div>
       ) : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-black/60 dark:text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <span>
               {projects.length} {projects.length === 1 ? "project" : "projects"}
             </span>

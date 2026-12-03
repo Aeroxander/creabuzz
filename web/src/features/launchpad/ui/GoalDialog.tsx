@@ -26,7 +26,7 @@ import {
 import { Modal } from "./Modal";
 
 const AREA_CLASS =
-  "mt-1 w-full rounded-lg border border-black/15 bg-transparent px-2 py-1.5 text-sm text-black dark:border-white/15 dark:text-white";
+  "mt-1 w-full rounded-lg border border-foreground/15 bg-transparent px-2 py-1.5 text-sm text-foreground";
 
 const SHORTER: readonly GoalLevel[] = ["quarter", "month", "week"];
 

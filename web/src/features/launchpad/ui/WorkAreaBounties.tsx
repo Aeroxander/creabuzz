@@ -98,7 +98,7 @@ export function WorkAreaBounties({
       className={
         empty && !open
           ? "mt-2"
-          : "mt-2 rounded-lg border border-black/10 p-2 dark:border-white/10"
+          : "mt-2 rounded-lg border border-foreground/10 p-2"
       }
       data-testid="work-bounties"
     >

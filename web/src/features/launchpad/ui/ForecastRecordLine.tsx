@@ -11,7 +11,7 @@ export function ForecastRecordLine({ pubkey }: { pubkey: string }) {
   if (!data || data.forecasts === 0) return null;
   return (
     <p
-      className="mt-2 text-sm text-black/70 dark:text-white/70"
+      className="mt-2 text-sm text-foreground/70"
       data-testid="profile-forecasts"
     >
       {data.score === null

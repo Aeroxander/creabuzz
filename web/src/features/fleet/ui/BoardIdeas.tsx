@@ -40,7 +40,7 @@ import type { WorkItem } from "../use-work-board";
 const IDEAS_PER_BOARD = 8;
 
 const INPUT =
-  "w-24 rounded-md border border-black/10 bg-white px-2 py-1 text-sm outline-none dark:border-white/10 dark:bg-white/5";
+  "w-24 rounded-md border border-foreground/10 bg-white px-2 py-1 text-sm outline-none dark:bg-white/5";
 const BUTTON =
   "rounded-full bg-black px-3 py-1 text-xs font-medium text-white disabled:opacity-40 dark:bg-white dark:text-black";
 
@@ -83,11 +83,7 @@ function BoardIdeasList({
   };
 
   if (records.isLoading) {
-    return (
-      <p className="text-xs text-black/60 dark:text-muted-foreground">
-        Loading…
-      </p>
-    );
+    return <p className="text-xs text-muted-foreground">Loading…</p>;
   }
   if (records.error) {
     return (
@@ -98,7 +94,7 @@ function BoardIdeasList({
   }
   if (posts.length === 0) {
     return (
-      <p className="text-xs text-black/60 dark:text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         Nothing waiting on #{board.name}.
       </p>
     );
@@ -137,13 +133,13 @@ function BoardIdeasList({
         return (
           <li
             key={post.id}
-            className="rounded-md border border-black/10 p-2 dark:border-white/10"
+            className="rounded-md border border-foreground/10 p-2"
             data-testid="idea-row"
           >
             <div className="flex items-start gap-2">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{post.title}</p>
-                <p className="text-2xs text-black/60 dark:text-muted-foreground">
+                <p className="text-2xs text-muted-foreground">
                   #{board.name} · by{" "}
                   {resolveUserName(profiles?.[post.author], post.author)} ·{" "}
                   {post.score} {Math.abs(post.score) === 1 ? "vote" : "votes"} ·{" "}
@@ -153,7 +149,7 @@ function BoardIdeasList({
               </div>
               <button
                 type="button"
-                className="rounded-full border border-black/10 px-3 py-1 text-xs font-medium hover:bg-black/5 dark:border-white/10 dark:hover:bg-white/10"
+                className="rounded-full border border-foreground/10 px-3 py-1 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/10"
                 data-testid="idea-make-task"
                 onClick={() => choose(open === post.id ? null : post.id)}
               >
@@ -205,7 +201,7 @@ function BoardIdeasList({
                   {busy ? "Making…" : "Make task"}
                 </button>
                 {raises ? (
-                  <p className="basis-full text-2xs text-black/60 dark:text-muted-foreground">
+                  <p className="basis-full text-2xs text-muted-foreground">
                     They can claim the credit once the task is done, and a
                     reviewer accepts it. Leave it empty for the usual tenth of
                     the reward.
@@ -265,11 +261,11 @@ function YourSuggestions({
           <li
             key={item.key}
             data-testid="suggestion-row"
-            className="flex items-center gap-2 rounded-md border border-black/10 p-2 dark:border-white/10"
+            className="flex items-center gap-2 rounded-md border border-foreground/10 p-2"
           >
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium">{item.title}</p>
-              <p className="text-2xs text-black/60 dark:text-muted-foreground">
+              <p className="text-2xs text-muted-foreground">
                 {suggestionStatus(item)}
                 {credit !== null
                   ? ` · ${credit} ${credit === 1 ? "point" : "points"} for you`
@@ -331,7 +327,7 @@ export function BoardIdeas({
   return (
     <section
       aria-label="Ideas from the boards"
-      className="rounded-lg border border-black/10 bg-white p-2.5 dark:border-white/10 dark:bg-white/5"
+      className="rounded-lg border border-foreground/10 bg-white p-2.5 dark:bg-white/5"
       data-testid="board-ideas"
     >
       <button
@@ -342,7 +338,7 @@ export function BoardIdeas({
         type="button"
       >
         Ideas from the boards
-        <span className="text-2xs font-normal text-black/60 dark:text-muted-foreground">
+        <span className="text-2xs font-normal text-muted-foreground">
           {mine.length > 0 ? `${mine.length} of yours became tasks · ` : ""}
           {open ? "Hide" : "Show"}
         </span>

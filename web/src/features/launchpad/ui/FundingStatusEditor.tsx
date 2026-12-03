@@ -90,17 +90,17 @@ export function FundingStatusEditor({
   return (
     <section className="flex flex-col gap-3">
       <fieldset>
-        <legend className="text-sm font-medium text-black dark:text-white">
+        <legend className="text-sm font-medium text-foreground">
           Funding status
         </legend>
-        <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
+        <p className="mt-1 text-xs text-muted-foreground">
           What you say here is what people see on every card. Say the same thing
           the money does.
         </p>
         <div className="mt-2 flex flex-col gap-1.5">
           {FUNDING_STANCES.map((option) => (
             <label
-              className="flex items-start gap-2 text-sm text-black dark:text-white"
+              className="flex items-start gap-2 text-sm text-foreground"
               key={option}
             >
               <input
@@ -115,7 +115,7 @@ export function FundingStatusEditor({
                 <span className="font-medium">
                   {FUNDING_STANCE_LABELS[option]}
                 </span>
-                <span className="block text-xs text-black/60 dark:text-muted-foreground">
+                <span className="block text-xs text-muted-foreground">
                   {STANCE_HINTS[option]}
                 </span>
               </span>
@@ -125,17 +125,17 @@ export function FundingStatusEditor({
       </fieldset>
 
       <fieldset>
-        <legend className="text-sm font-medium text-black dark:text-white">
+        <legend className="text-sm font-medium text-foreground">
           How do you want to fund this?
         </legend>
-        <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
+        <p className="mt-1 text-xs text-muted-foreground">
           Each one turns on as its contract is ready. You can change this before
           you go live.
         </p>
         <div className="mt-2 flex flex-col gap-1.5">
           {FUNDING_PATHS.map((option) => (
             <label
-              className="flex items-start gap-2 text-sm text-black dark:text-white"
+              className="flex items-start gap-2 text-sm text-foreground"
               key={option}
             >
               <input
@@ -150,14 +150,14 @@ export function FundingStatusEditor({
                 <span className="font-medium">
                   {FUNDING_PATH_LABELS[option]}
                 </span>
-                <span className="block text-xs text-black/60 dark:text-muted-foreground">
+                <span className="block text-xs text-muted-foreground">
                   {FUNDING_PATH_HINTS[option]}
                 </span>
               </span>
             </label>
           ))}
           <label
-            className="flex items-start gap-2 text-sm text-black dark:text-white"
+            className="flex items-start gap-2 text-sm text-foreground"
             key="none"
           >
             <input
@@ -170,7 +170,7 @@ export function FundingStatusEditor({
             />
             <span>
               <span className="font-medium">Not decided yet</span>
-              <span className="block text-xs text-black/60 dark:text-muted-foreground">
+              <span className="block text-xs text-muted-foreground">
                 Choose a path before you ask anyone for money.
               </span>
             </span>
@@ -179,13 +179,13 @@ export function FundingStatusEditor({
       </fieldset>
 
       <fieldset>
-        <legend className="text-sm font-medium text-black dark:text-white">
+        <legend className="text-sm font-medium text-foreground">
           Who are you looking for?
         </legend>
         <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1.5">
           {FUNDING_SEEKING.map((wanted) => (
             <label
-              className="flex items-center gap-2 text-sm text-black dark:text-white"
+              className="flex items-center gap-2 text-sm text-foreground"
               key={wanted}
             >
               <input
@@ -204,26 +204,26 @@ export function FundingStatusEditor({
             </label>
           ))}
         </div>
-        <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
+        <p className="mt-1 text-xs text-muted-foreground">
           A project can be not raising and still want contributors.
         </p>
       </fieldset>
 
       <div className="flex flex-col gap-3 sm:flex-row">
-        <label className="flex flex-1 flex-col gap-1 text-sm font-medium text-black dark:text-white">
+        <label className="flex flex-1 flex-col gap-1 text-sm font-medium text-foreground">
           When might it open?
           <input
-            className="rounded-md border border-black/15 bg-transparent px-2 py-1.5 text-sm font-normal dark:border-white/15"
+            className="rounded-md border border-foreground/15 bg-transparent px-2 py-1.5 text-sm font-normal"
             max="2100-12-31"
             onChange={(e) => update({ opensAt: e.target.value })}
             type="date"
             value={opensAt}
           />
         </label>
-        <label className="flex flex-[2] flex-col gap-1 text-sm font-medium text-black dark:text-white">
+        <label className="flex flex-[2] flex-col gap-1 text-sm font-medium text-foreground">
           Anything to add?
           <input
-            className="rounded-md border border-black/15 bg-transparent px-2 py-1.5 text-sm font-normal dark:border-white/15"
+            className="rounded-md border border-foreground/15 bg-transparent px-2 py-1.5 text-sm font-normal"
             maxLength={140}
             onChange={(e) => update({ note: e.target.value })}
             placeholder="A sentence people read beside the status."

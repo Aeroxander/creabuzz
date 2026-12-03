@@ -38,7 +38,7 @@ export function WikiGraph({ pages }: { pages: WikiPage[] }) {
 
   return (
     <div className="min-h-0 flex-1 overflow-auto p-4">
-      <p className="mb-2 text-xs text-black/60 dark:text-muted-foreground">
+      <p className="mb-2 text-xs text-muted-foreground">
         {nodes.size} items · {edges.size} links · built from [[page links]] and
         #tags
       </p>
@@ -47,7 +47,7 @@ export function WikiGraph({ pages }: { pages: WikiPage[] }) {
         viewBox="0 0 600 600"
         role="img"
         aria-label="Map of wiki pages and the links between them"
-        className="h-[560px] w-full max-w-[640px] rounded-md border border-black/10 bg-white dark:border-white/10 dark:bg-white/5"
+        className="h-[560px] w-full max-w-[640px] rounded-md border border-foreground/10 bg-white dark:bg-white/5"
         data-testid="wiki-graph"
       >
         {[...edges].map(([from, to]) => {

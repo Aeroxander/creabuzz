@@ -133,7 +133,7 @@ function ModerationRow({
   return (
     <div
       className={cn(
-        "relative flex gap-3 border-b border-black/10 px-4 py-3 transition-colors hover:bg-black/[0.02] dark:border-white/10 dark:hover:bg-white/[0.03]",
+        "relative flex gap-3 border-b border-foreground/10 px-4 py-3 transition-colors hover:bg-black/[0.02] dark:hover:bg-white/[0.03]",
         unread && "bg-primary/5",
       )}
       data-testid="social-notification"
@@ -141,15 +141,15 @@ function ModerationRow({
     >
       <Icon aria-hidden className={cn("mt-1 h-6 w-6 shrink-0", className)} />
       <div className="min-w-0 flex-1 text-sm">
-        <p className="font-bold text-black dark:text-white">
+        <p className="font-bold text-foreground">
           {notice.title}
-          <span className="font-normal text-black/60 dark:text-muted-foreground">
+          <span className="font-normal text-muted-foreground">
             {" "}
             · {shortRelativeTime(group.at)}
           </span>
         </p>
         <p
-          className="mt-1 text-black/60 dark:text-muted-foreground"
+          className="mt-1 text-muted-foreground"
           data-testid="social-notification-reason"
         >
           {notice.preview}
@@ -214,7 +214,7 @@ function ReactionRow({
   return (
     <div
       className={cn(
-        "relative flex gap-3 border-b border-black/10 px-4 py-3 transition-colors hover:bg-black/[0.02] dark:border-white/10 dark:hover:bg-white/[0.03]",
+        "relative flex gap-3 border-b border-foreground/10 px-4 py-3 transition-colors hover:bg-black/[0.02] dark:hover:bg-white/[0.03]",
         unread && "bg-primary/5",
       )}
       data-testid="social-notification"
@@ -232,7 +232,7 @@ function ReactionRow({
             />
           ))}
         </div>
-        <p className="mt-2 text-black dark:text-white">
+        <p className="mt-2 text-foreground">
           <Link
             className="relative z-10 font-bold hover:underline"
             params={{ pubkey: first }}
@@ -244,13 +244,13 @@ function ReactionRow({
             ? ` and ${others} ${others === 1 ? "other" : "others"}`
             : ""}{" "}
           {verb}
-          <span className="text-black/60 dark:text-muted-foreground">
+          <span className="text-muted-foreground">
             {" "}
             · {shortRelativeTime(group.at)}
           </span>
         </p>
         {targetText ? (
-          <p className="mt-1 line-clamp-2 text-black/60 dark:text-muted-foreground">
+          <p className="mt-1 line-clamp-2 text-muted-foreground">
             {targetText}
           </p>
         ) : null}
@@ -364,10 +364,10 @@ function HelpNoticesSection({ visitSeenAt }: { visitSeenAt: number }) {
   return (
     <section
       aria-label="Offers to help"
-      className="border-b border-black/10 dark:border-white/10"
+      className="border-b border-foreground/10"
       data-testid="social-help-notices"
     >
-      <h2 className="flex items-center gap-2 px-4 pt-3 text-sm font-bold text-black dark:text-white">
+      <h2 className="flex items-center gap-2 px-4 pt-3 text-sm font-bold text-foreground">
         <HandHelping aria-hidden className="h-4 w-4" /> Offers to help
       </h2>
       <ul>
@@ -382,7 +382,7 @@ function HelpNoticesSection({ visitSeenAt }: { visitSeenAt: number }) {
             data-unread={notice.at > visitSeenAt ? "true" : undefined}
             key={notice.id}
           >
-            <p className="break-words text-black dark:text-white">
+            <p className="break-words text-foreground">
               <span className="font-bold">
                 {bylineName(people[notice.actor])}
               </span>{" "}
@@ -390,13 +390,13 @@ function HelpNoticesSection({ visitSeenAt }: { visitSeenAt: number }) {
                 ? "offered to help with"
                 : "replied to your offer to help with"}{" "}
               {noticeSubject(notice)}
-              <span className="text-black/60 dark:text-muted-foreground">
+              <span className="text-muted-foreground">
                 {" "}
                 · {shortRelativeTime(notice.at)}
               </span>
             </p>
             {notice.note ? (
-              <p className="mt-1 line-clamp-2 break-words text-black/60 dark:text-muted-foreground">
+              <p className="mt-1 line-clamp-2 break-words text-muted-foreground">
                 {notice.note}
               </p>
             ) : null}
@@ -508,7 +508,7 @@ export function NotificationsPage() {
         ) : null}
         {me && notifications.error && notifications.data ? (
           <div
-            className="flex items-center justify-between gap-3 border-b border-black/10 bg-amber-500/10 px-4 py-2 text-sm text-black dark:border-white/10 dark:text-white"
+            className="flex items-center justify-between gap-3 border-b border-foreground/10 bg-amber-500/10 px-4 py-2 text-sm text-foreground"
             data-testid="social-notifications-stale"
             role="status"
           >
@@ -610,7 +610,7 @@ function NoteNotification({
       data-testid="social-notification"
       data-kind={group.kind}
     >
-      <p className="px-4 pt-2 text-xs font-semibold text-black/60 dark:text-muted-foreground">
+      <p className="px-4 pt-2 text-xs font-semibold text-muted-foreground">
         {VERB[group.kind]}
       </p>
       <PostList rows={[row]} />
@@ -631,7 +631,7 @@ function RoomsNotice({ visitSeenAt }: { visitSeenAt: number }) {
   if (rooms.view === "error")
     return (
       <p
-        className="border-b border-black/10 px-4 py-3 text-sm dark:border-white/10"
+        className="border-b border-foreground/10 px-4 py-3 text-sm"
         data-testid="social-rooms-notice-failed"
         role="alert"
       >
@@ -644,7 +644,7 @@ function RoomsNotice({ visitSeenAt }: { visitSeenAt: number }) {
   if (fresh === 0) return null;
   return (
     <p
-      className="border-b border-black/10 px-4 py-3 text-sm dark:border-white/10"
+      className="border-b border-foreground/10 px-4 py-3 text-sm"
       data-testid="social-rooms-notice"
     >
       {fresh === 1

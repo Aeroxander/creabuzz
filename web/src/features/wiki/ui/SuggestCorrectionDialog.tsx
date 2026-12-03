@@ -63,22 +63,22 @@ export function SuggestCorrectionDialog({
         aria-modal="true"
         data-testid="suggest-correction-dialog"
       >
-        <h2 className="text-lg font-semibold text-black dark:text-white">
+        <h2 className="text-lg font-semibold text-foreground">
           Suggest a correction
         </h2>
-        <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
+        <p className="mt-1 text-sm text-muted-foreground">
           An AI helper keeps this page up to date, so it can&apos;t be edited
           here. Describe the correction; it is reviewed and added in a later
           update.
         </p>
         <label
-          className="mt-4 block text-sm font-medium text-black/70 dark:text-white/70"
+          className="mt-4 block text-sm font-medium text-foreground/70"
           htmlFor={textareaId}
         >
           Your correction
         </label>
         <textarea
-          className="mt-1 h-32 w-full resize-none rounded-md border border-black/10 bg-white p-2 text-sm text-black outline-none focus:ring-1 focus:ring-black dark:border-white/10 dark:bg-white/5 dark:text-white dark:focus:ring-white"
+          className="mt-1 h-32 w-full resize-none rounded-md border border-foreground/10 bg-white p-2 text-sm text-foreground outline-none focus:ring-1 focus:ring-black dark:bg-white/5 dark:focus:ring-white"
           id={textareaId}
           onChange={(e) => setNote(e.target.value)}
           placeholder="What should change, and why?"

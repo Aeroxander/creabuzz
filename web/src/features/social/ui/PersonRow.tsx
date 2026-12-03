@@ -34,19 +34,19 @@ export function PersonRow({
       />
       <div className="min-w-0 flex-1">
         <Link
-          className="block truncate text-sm font-bold text-black after:absolute after:inset-0 hover:underline dark:text-white"
+          className="block truncate text-sm font-bold text-foreground after:absolute after:inset-0 hover:underline"
           params={{ pubkey }}
           to="/u/$pubkey"
         >
           {name}
         </Link>
-        <p className="truncate text-sm text-black/60 dark:text-muted-foreground">
+        <p className="truncate text-sm text-muted-foreground">
           {[resolveUserSecondaryName(profile, pubkey), detail]
             .filter(Boolean)
             .join(" · ")}
         </p>
         {showBio && profile?.about ? (
-          <p className="mt-1 line-clamp-2 text-sm text-black/80 dark:text-white/80">
+          <p className="mt-1 line-clamp-2 text-sm text-foreground/80">
             {profile.about}
           </p>
         ) : null}

@@ -128,7 +128,7 @@ export function OverviewTab({
         <dl className="mt-2 divide-y divide-black/10 text-sm dark:divide-white/10">
           {rows.map(([k, v]) => (
             <div key={k} className="flex justify-between gap-2 py-1.5">
-              <dt className="text-black/60 dark:text-muted-foreground">{k}</dt>
+              <dt className="text-muted-foreground">{k}</dt>
               <dd className="tabular-nums">{v}</dd>
             </div>
           ))}
@@ -137,14 +137,14 @@ export function OverviewTab({
           <ProgressBar record={record} />
         </div>
         {progress.data?.source === "preview" ? (
-          <p className="mt-2 text-xs text-black/60 dark:text-muted-foreground">
+          <p className="mt-2 text-xs text-muted-foreground">
             Preview data for development builds only. These are not live
             figures.
           </p>
         ) : null}
         {progress.data?.source === "unavailable" ? (
           <div
-            className="mt-2 text-xs text-black/60 dark:text-muted-foreground"
+            className="mt-2 text-xs text-muted-foreground"
             data-testid="launch-progress-unavailable"
           >
             <p>
@@ -161,7 +161,7 @@ export function OverviewTab({
                   Network connection address
                 </label>
                 <input
-                  className="min-w-56 flex-1 rounded-md border border-black/15 bg-transparent px-2 py-1 text-xs dark:border-white/15"
+                  className="min-w-56 flex-1 rounded-md border border-foreground/15 bg-transparent px-2 py-1 text-xs"
                   data-testid="launch-rpc-endpoint"
                   defaultValue={getRpcEndpoint()}
                   id="launch-rpc-endpoint"
@@ -232,9 +232,7 @@ export function OverviewTab({
                       key={key}
                       className="flex justify-between gap-2 py-1.5"
                     >
-                      <dt className="text-black/60 dark:text-muted-foreground">
-                        {label}
-                      </dt>
+                      <dt className="text-muted-foreground">{label}</dt>
                       <dd className="tabular-nums">
                         {share}%
                         {tokens !== null
@@ -246,14 +244,14 @@ export function OverviewTab({
                 })}
               </dl>
               <p className="mt-2 text-sm">
-                <span className="text-black/60 dark:text-muted-foreground">
+                <span className="text-muted-foreground">
                   Valuation at the floor
                 </span>{" "}
                 <span className="font-medium tabular-nums">
                   {fdv !== null ? formatMoney(fdv, cur) : "—"}
                 </span>
               </p>
-              <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
+              <p className="mt-1 text-xs text-muted-foreground">
                 {perThousand !== null
                   ? `${sample.label} buys about ${formatAtomic(perThousand, 0)} tokens at the floor price. Expect less if the sale clears higher.`
                   : "Set a floor price and a token plan to see what a budget buys."}{" "}
@@ -275,9 +273,7 @@ export function OverviewTab({
           {SETTLEMENT_TERMS.map((term) => (
             <div key={term.outcome}>
               <dt className="font-medium">{term.outcome}</dt>
-              <dd className="text-black/60 dark:text-muted-foreground">
-                {term.detail}
-              </dd>
+              <dd className="text-muted-foreground">{term.detail}</dd>
             </div>
           ))}
         </dl>
@@ -293,7 +289,7 @@ export function OverviewTab({
       {/* Everything a person checks for themselves rather than reads: addresses, what the record promises against what the
           chain proves, the trust gate and the raw verdict and receipt counts. Folded away so the page leads with the terms. */}
       <details
-        className="rounded-2xl border border-black/10 p-4 lg:col-span-2 dark:border-white/10"
+        className="rounded-2xl border border-foreground/10 p-4 lg:col-span-2"
         data-testid="launch-technical"
       >
         <summary
@@ -302,14 +298,14 @@ export function OverviewTab({
         >
           Technical details and checks
         </summary>
-        <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
+        <p className="mt-1 text-sm text-muted-foreground">
           For people who want to check the sale for themselves: the contract
           addresses, what the record promises and what the chain proves, and the
           raw counts behind the track record.
         </p>
         <dl className="mt-2 divide-y divide-black/10 text-sm dark:divide-white/10">
           <div className="flex justify-between gap-2 py-1.5">
-            <dt className="text-black/60 dark:text-muted-foreground">
+            <dt className="text-muted-foreground">
               Price steps (smallest price change a bid can make)
             </dt>
             <dd className="tabular-nums">
@@ -317,13 +313,11 @@ export function OverviewTab({
             </dd>
           </div>
           <div className="flex justify-between gap-2 py-1.5">
-            <dt className="text-black/60 dark:text-muted-foreground">
-              Network
-            </dt>
+            <dt className="text-muted-foreground">Network</dt>
             <dd className="tabular-nums">{record.chainId ?? "Undeployed"}</dd>
           </div>
           <div className="flex justify-between gap-2 py-1.5">
-            <dt className="text-black/60 dark:text-muted-foreground">
+            <dt className="text-muted-foreground">
               Sale window (block numbers)
             </dt>
             <dd className="tabular-nums">
@@ -333,7 +327,7 @@ export function OverviewTab({
             </dd>
           </div>
           <div className="flex justify-between gap-2 py-1.5">
-            <dt className="text-black/60 dark:text-muted-foreground">
+            <dt className="text-muted-foreground">
               Collection opens (block number)
             </dt>
             <dd className="tabular-nums">{record.claimBlock || "—"}</dd>
@@ -445,7 +439,7 @@ function ProvenCommitmentsCard({ launch }: { launch: TabLaunch }) {
   return (
     <Card className="p-4" data-testid="launch-commitments">
       <h2 className="text-base font-semibold">Proven commitments</h2>
-      <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
+      <p className="mt-1 text-xs text-muted-foreground">
         The team signs what it promises here; the contracts at these addresses
         are what actually hold the money. We check that each one is a live
         contract on the network. Anything we can&apos;t read is labeled, never
@@ -454,9 +448,7 @@ function ProvenCommitmentsCard({ launch }: { launch: TabLaunch }) {
       <dl className="mt-2 divide-y divide-black/10 text-sm dark:divide-white/10">
         {commitments.map(([label, state]) => (
           <div key={label} className="flex justify-between gap-2 py-1.5">
-            <dt className="text-black/60 dark:text-muted-foreground">
-              {label}
-            </dt>
+            <dt className="text-muted-foreground">{label}</dt>
             <dd
               className={
                 state === "deployed"
@@ -464,7 +456,7 @@ function ProvenCommitmentsCard({ launch }: { launch: TabLaunch }) {
                   : state === "unreadable" ||
                       state === "no code at this address"
                     ? "text-amber-700 dark:text-amber-300"
-                    : "text-black/60 dark:text-muted-foreground"
+                    : "text-muted-foreground"
               }
             >
               {state}
@@ -495,15 +487,15 @@ function ScoreRootsCard() {
       <h2 className="text-base font-semibold">Community scores</h2>
       <dl className="mt-2 divide-y divide-black/10 text-sm dark:divide-white/10">
         <div className="flex justify-between gap-2 py-1.5">
-          <dt className="text-black/60 dark:text-muted-foreground">Program</dt>
+          <dt className="text-muted-foreground">Program</dt>
           <dd className="tabular-nums">{latest.program}</dd>
         </div>
         <div className="flex justify-between gap-2 py-1.5">
-          <dt className="text-black/60 dark:text-muted-foreground">Epoch</dt>
+          <dt className="text-muted-foreground">Epoch</dt>
           <dd className="tabular-nums">{latest.epoch}</dd>
         </div>
         <div className="flex justify-between gap-2 py-1.5">
-          <dt className="text-black/60 dark:text-muted-foreground">Root</dt>
+          <dt className="text-muted-foreground">Root</dt>
           <dd className="font-mono text-xs tabular-nums">
             {latest.root.slice(0, 18)}…
           </dd>
@@ -512,7 +504,7 @@ function ScoreRootsCard() {
       <p
         className={
           latest.standing === "accepted"
-            ? "mt-2 text-xs text-black/60 dark:text-muted-foreground"
+            ? "mt-2 text-xs text-muted-foreground"
             : "mt-2 text-xs text-amber-800 dark:text-amber-200"
         }
         data-testid="launch-score-roots-standing"
@@ -530,7 +522,7 @@ function ScoreRootsCard() {
           </>
         )}
       </p>
-      <p className="mt-2 text-xs text-black/60 dark:text-muted-foreground">
+      <p className="mt-2 text-xs text-muted-foreground">
         Scores are published as a signed list. A score shown on a profile is
         only marked proven after we check it against this list — proven to be in
         the list, that is, not proven right: how the scores were computed is not

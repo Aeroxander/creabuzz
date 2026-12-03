@@ -133,8 +133,8 @@ export function DmView() {
         data-testid="dm-list"
       >
         <div className="flex items-start gap-2 px-4 pt-3">
-          <MessageSquare className="mt-0.5 h-4 w-4 shrink-0 text-black/70 dark:text-white/70" />
-          <h2 className="text-sm font-semibold text-black/70 dark:text-white/70">
+          <MessageSquare className="mt-0.5 h-4 w-4 shrink-0 text-foreground/70" />
+          <h2 className="text-sm font-semibold text-foreground/70">
             {startsChats
               ? "Private chats in this community"
               : "Notices from this community"}
@@ -146,7 +146,7 @@ export function DmView() {
                 setOpenError(null);
                 setComposeOpen(true);
               }}
-              className="ml-auto rounded-md p-1.5 text-black/60 hover:bg-black/5 hover:text-black dark:text-muted-foreground dark:hover:bg-white/10 dark:hover:text-white"
+              className="ml-auto rounded-md p-1.5 text-muted-foreground hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10"
               aria-label="New chat"
               title="New chat"
               data-testid="new-dm-open"
@@ -155,12 +155,12 @@ export function DmView() {
             </button>
           ) : null}
         </div>
-        <p className="px-4 pb-3 pt-1 text-xs text-black/60 dark:text-muted-foreground">
+        <p className="px-4 pb-3 pt-1 text-xs text-muted-foreground">
           {startsChats
             ? "Only the people in a chat can see it. Your other private messages are under "
             : "Only you can see these. To write to someone, use "}
           <Link
-            className="font-medium text-black underline dark:text-white"
+            className="font-medium text-foreground underline"
             data-testid="dm-home-messages"
             to="/social/messages"
           >
@@ -182,10 +182,10 @@ export function DmView() {
                 onClick={() => select(conversation.id)}
                 className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm ${
                   conversation.id === selectedId
-                    ? "bg-black/10 text-black dark:bg-white/15 dark:text-white"
+                    ? "bg-black/10 text-foreground dark:bg-white/15"
                     : unread
-                      ? "font-medium text-black hover:bg-black/5 dark:text-white dark:hover:bg-white/5"
-                      : "text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/5"
+                      ? "font-medium text-foreground hover:bg-foreground/5"
+                      : "text-muted-foreground hover:bg-foreground/5"
                 }`}
                 data-testid={`dm-${conversation.id.slice(0, 8)}`}
               >
@@ -203,7 +203,7 @@ export function DmView() {
             );
           })}
           {!isLoading && error == null && rows.length === 0 ? (
-            <p className="px-2 py-1 text-xs text-black/60 dark:text-muted-foreground">
+            <p className="px-2 py-1 text-xs text-muted-foreground">
               {startsChats ? "No chats yet." : "No notices."}
             </p>
           ) : null}
@@ -236,9 +236,9 @@ export function DmView() {
           />
         ) : selected ? (
           <>
-            <div className="flex items-center border-b border-black/10 px-2 py-1 md:hidden dark:border-white/10">
+            <div className="flex items-center border-b border-foreground/10 px-2 py-1 md:hidden">
               <button
-                className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-black/70 hover:bg-black/5 dark:text-white/70 dark:hover:bg-white/10"
+                className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-foreground/70 hover:bg-black/5 dark:hover:bg-white/10"
                 data-testid="dm-back"
                 onClick={() => {
                   setReturnTo(selected.id);
@@ -272,7 +272,7 @@ export function DmView() {
             />
           </>
         ) : rows.length === 0 && startsChats ? (
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-black/60 dark:text-muted-foreground">
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
             <p>No private chats yet.</p>
             <button
               className="rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground"
@@ -287,7 +287,7 @@ export function DmView() {
             </button>
           </div>
         ) : (
-          <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-center text-sm text-black/60 dark:text-muted-foreground">
+          <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-center text-sm text-muted-foreground">
             {rows.length === 0
               ? "Nothing here yet."
               : startsChats

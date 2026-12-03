@@ -363,7 +363,7 @@ function SortBar({
 }) {
   return (
     <div
-      className="flex items-center gap-2 border-b border-black/10 px-4 py-2 dark:border-white/10"
+      className="flex items-center gap-2 border-b border-foreground/10 px-4 py-2"
       data-testid="home-sort"
     >
       <SortPills

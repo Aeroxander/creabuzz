@@ -286,7 +286,7 @@ export function LaunchDetailPage({
         />
         {existingUserPubkey() === null ? (
           <p
-            className="max-w-md text-sm text-black/60 dark:text-muted-foreground"
+            className="max-w-md text-sm text-muted-foreground"
             data-testid="launch-load-signed-out"
           >
             This browser isn&apos;t signed in. If you have an account, sign in

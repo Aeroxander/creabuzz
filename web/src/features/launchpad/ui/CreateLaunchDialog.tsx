@@ -923,12 +923,12 @@ export function CreateLaunchDialog({
           <>
             <WizardSteps controller={controller} />
             <details
-              className="rounded-xl border border-black/15 px-3 py-2 dark:border-white/15"
+              className="rounded-xl border border-foreground/15 px-3 py-2"
               data-testid="launch-advanced"
             >
-              <summary className="cursor-pointer text-sm font-medium select-none text-black dark:text-white">
+              <summary className="cursor-pointer text-sm font-medium select-none text-foreground">
                 Advanced
-                <span className="ml-2 text-xs font-normal text-black/60 dark:text-muted-foreground">
+                <span className="ml-2 text-xs font-normal text-muted-foreground">
                   exact values, block numbers and price-based unlocks
                 </span>
               </summary>

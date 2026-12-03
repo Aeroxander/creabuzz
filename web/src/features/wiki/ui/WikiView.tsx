@@ -370,17 +370,17 @@ export function WikiView({
     <div className="flex h-full min-h-0 w-full flex-1 flex-col lg:flex-row">
       {/* Page list: a stacked strip on narrow screens, a column from `lg` up. */}
       <aside
-        className="flex max-h-48 w-full shrink-0 flex-col border-b border-black/10 bg-sidebar lg:max-h-none lg:w-56 lg:border-b-0 lg:border-r dark:border-white/10"
+        className="flex max-h-48 w-full shrink-0 flex-col border-b border-foreground/10 bg-sidebar lg:max-h-none lg:w-56 lg:border-b-0 lg:border-r"
         data-testid="wiki-page-list"
       >
         <div className="flex items-center justify-between px-3 py-3">
-          <span className="flex items-center gap-1.5 text-sm font-semibold text-black/70 dark:text-white/70">
+          <span className="flex items-center gap-1.5 text-sm font-semibold text-foreground/70">
             <BookOpen className="h-4 w-4" /> Wiki
           </span>
           <button
             type="button"
             onClick={() => setDialog("new")}
-            className="rounded p-1 text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/10"
+            className="rounded p-1 text-muted-foreground hover:bg-black/5 dark:hover:bg-white/10"
             aria-label="New page"
             data-testid="wiki-new-page"
           >
@@ -435,7 +435,7 @@ export function WikiView({
         {/* One wrapping row: at 390px the old fixed row clipped "Source" off
             the card, leaving that mode unreachable. */}
         <div
-          className="flex flex-wrap items-center gap-2 border-b border-black/10 px-2 py-2 sm:px-4 dark:border-white/10"
+          className="flex flex-wrap items-center gap-2 border-b border-foreground/10 px-2 py-2 sm:px-4"
           data-testid="wiki-toolbar"
         >
           <div className="flex items-center gap-1 rounded-md bg-black/5 p-1 dark:bg-white/10">
@@ -448,8 +448,8 @@ export function WikiView({
                 disabled={t === "edit" && pages.length === 0}
                 className={`rounded-md px-2 py-1 text-xs font-medium disabled:opacity-50 ${
                   tab === t
-                    ? "bg-white text-black shadow-xs dark:bg-white/20 dark:text-white"
-                    : "text-black/60 dark:text-muted-foreground"
+                    ? "bg-white text-foreground shadow-xs dark:bg-white/20"
+                    : "text-muted-foreground"
                 }`}
                 data-testid={`wiki-tab-${t}`}
               >
@@ -458,11 +458,11 @@ export function WikiView({
             ))}
           </div>
           {activeSlug ? (
-            <span className="min-w-0 truncate text-sm font-medium text-black/70 dark:text-white/70">
+            <span className="min-w-0 truncate text-sm font-medium text-foreground/70">
               {activeSlug}
             </span>
           ) : null}
-          <div className="ml-auto flex flex-wrap items-center gap-1.5 text-xs text-black/60 dark:text-muted-foreground">
+          <div className="ml-auto flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
             {/* Editing controls belong to an open page: with none open they only read as broken. */}
             {activeSlug ? (
               <>
@@ -473,8 +473,8 @@ export function WikiView({
                     onClick={() => setMode(m)}
                     className={`rounded-md border px-2 py-1 ${
                       mode === m
-                        ? "border-black/25 bg-black/5 dark:border-white/25 dark:bg-white/10"
-                        : "border-black/15 dark:border-white/15"
+                        ? "border-foreground/25 bg-black/5 dark:bg-white/10"
+                        : "border-foreground/15"
                     }`}
                     data-testid={`wiki-mode-${m}`}
                   >
@@ -494,7 +494,7 @@ export function WikiView({
                   {liveText.editors}
                 </span>
                 <span
-                  className="flex items-center gap-1 rounded border border-black/15 px-1.5 py-0.5 dark:border-white/15"
+                  className="flex items-center gap-1 rounded border border-foreground/15 px-1.5 py-0.5"
                   data-live-state={live.state}
                   data-testid="wiki-live-status"
                   role="status"
@@ -518,7 +518,7 @@ export function WikiView({
                 </span>
                 <button
                   type="button"
-                  className="inline-flex items-center gap-1 rounded border border-black/15 px-2 py-1 dark:border-white/15"
+                  className="inline-flex items-center gap-1 rounded border border-foreground/15 px-2 py-1"
                   data-testid="wiki-copy-link"
                   onClick={copyPageLink}
                   title="Copy a link to this page"
@@ -531,7 +531,7 @@ export function WikiView({
               type="button"
               onClick={exportWiki}
               disabled={pages.length === 0}
-              className="inline-flex items-center gap-1 rounded border border-black/15 px-2 py-1 disabled:opacity-50 dark:border-white/15"
+              className="inline-flex items-center gap-1 rounded border border-foreground/15 px-2 py-1 disabled:opacity-50"
               aria-label="Export all wiki pages"
               data-testid="wiki-export"
               title="Download all pages as one file"
@@ -549,7 +549,7 @@ export function WikiView({
                 type="button"
                 onClick={() => setDialog({ rename: active.slug })}
                 key="rename"
-                className="inline-flex items-center gap-1 rounded border border-black/15 px-2 py-1 dark:border-white/15"
+                className="inline-flex items-center gap-1 rounded border border-foreground/15 px-2 py-1"
                 data-testid="wiki-rename"
                 title="Rename this page"
               >
@@ -571,7 +571,7 @@ export function WikiView({
                 type="button"
                 key="delete"
                 onClick={() => removal.requestDelete(active)}
-                className="inline-flex items-center gap-1 rounded border border-black/15 px-2 py-1 text-red-700 dark:border-white/15 dark:text-red-400"
+                className="inline-flex items-center gap-1 rounded border border-foreground/15 px-2 py-1 text-red-700 dark:text-red-400"
                 data-testid="wiki-delete"
                 title="Delete this page"
               >
@@ -597,10 +597,10 @@ export function WikiView({
                 key="trash"
                 onClick={() => setShowTrash((v) => !v)}
                 aria-pressed={showTrash}
-                className={`inline-flex items-center gap-1 rounded border px-2 py-1 dark:border-white/15 ${
+                className={`inline-flex items-center gap-1 rounded border px-2 py-1 ${
                   showTrash
-                    ? "border-black/25 bg-black/5 dark:border-white/25 dark:bg-white/10"
-                    : "border-black/15"
+                    ? "border-foreground/25 bg-black/5 dark:bg-white/10"
+                    : "border-foreground/15"
                 }`}
                 data-testid="wiki-recently-deleted-open"
                 title="Pages in Recently deleted"
@@ -614,7 +614,7 @@ export function WikiView({
                 key="scope"
                 onClick={() => setScopeEditorOpen((v) => !v)}
                 aria-pressed={scopeEditorOpen}
-                className="inline-flex items-center gap-1 rounded border border-black/15 px-2 py-1 dark:border-white/15"
+                className="inline-flex items-center gap-1 rounded border border-foreground/15 px-2 py-1"
                 data-testid="wiki-scope-open"
                 title={
                   conflicting
@@ -630,10 +630,10 @@ export function WikiView({
                 type="button"
                 onClick={() => setShowHistory((v) => !v)}
                 aria-pressed={showHistory}
-                className={`inline-flex items-center gap-1 rounded border px-2 py-1 dark:border-white/15 ${
+                className={`inline-flex items-center gap-1 rounded border px-2 py-1 ${
                   showHistory
-                    ? "border-black/25 bg-black/5 dark:border-white/25 dark:bg-white/10"
-                    : "border-black/15"
+                    ? "border-foreground/25 bg-black/5 dark:bg-white/10"
+                    : "border-foreground/15"
                 }`}
                 data-testid="wiki-history-toggle"
                 title="Show this page's version history"
@@ -645,7 +645,7 @@ export function WikiView({
               <button
                 type="button"
                 onClick={() => setSuggestOpen(true)}
-                className="inline-flex items-center gap-1 rounded border border-black/15 px-2 py-1 dark:border-white/15"
+                className="inline-flex items-center gap-1 rounded border border-foreground/15 px-2 py-1"
                 data-testid="wiki-suggest"
                 title={
                   isAgentPage
@@ -737,7 +737,7 @@ export function WikiView({
             <div className="mx-auto w-full max-w-3xl space-y-3 p-4">
               <div className="space-y-1">
                 <p
-                  className="text-2xs text-black/60 dark:text-muted-foreground"
+                  className="text-2xs text-muted-foreground"
                   data-testid="wiki-agent-provenance"
                 >
                   {activeAgent.provenance
@@ -749,7 +749,7 @@ export function WikiView({
                       )
                     : `Published by ${signerName}`}
                 </p>
-                <p className="text-2xs text-black/50 dark:text-muted-foreground">
+                <p className="text-2xs text-muted-foreground">
                   An AI helper keeps this page up to date, so it can&apos;t be
                   edited here. Suggest a correction to propose a change.
                 </p>
@@ -769,7 +769,7 @@ export function WikiView({
             {!canEditThis ? (
               <>
                 <p
-                  className="border-b border-black/10 bg-amber-500/10 px-3 py-1.5 text-2xs text-amber-700 dark:border-white/10 dark:text-amber-300"
+                  className="border-b border-foreground/10 bg-amber-500/10 px-3 py-1.5 text-2xs text-amber-700 dark:text-amber-300"
                   data-testid="wiki-edit-locked"
                   role="status"
                 >
@@ -800,13 +800,13 @@ export function WikiView({
                       setDirty(true);
                       setContent(e.target.value);
                     }}
-                    className="h-full min-h-[60vh] w-full resize-none rounded-md border border-black/10 bg-white p-3 font-mono text-sm text-black outline-none focus:ring-1 focus:ring-black dark:border-white/10 dark:bg-white/5 dark:text-white dark:focus:ring-white"
+                    className="h-full min-h-[60vh] w-full resize-none rounded-md border border-foreground/10 bg-white p-3 font-mono text-sm text-foreground outline-none focus:ring-1 focus:ring-black dark:bg-white/5 dark:focus:ring-white"
                     placeholder="Write here. Put a page name in double square brackets, like [[Other Page]], to link to it."
                     data-testid="wiki-editor"
                   />
                 ) : (
                   <div
-                    className="border-b border-black/10 dark:border-white/10"
+                    className="border-b border-foreground/10"
                     data-testid="wiki-wysiwyg"
                   >
                     <WikiEditor
@@ -823,7 +823,7 @@ export function WikiView({
           </div>
         ) : (
           <div
-            className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-black/60 dark:text-muted-foreground"
+            className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground"
             data-testid="wiki-empty"
           >
             <p>Pick a page from the list, or start a new one.</p>

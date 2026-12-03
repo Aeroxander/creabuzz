@@ -181,7 +181,7 @@ export function AccountMoneyCard() {
           </div>
           {reviewing && !("problem" in plan) ? (
             <div
-              className="rounded-md border border-black/10 p-2 dark:border-white/10"
+              className="rounded-md border border-foreground/10 p-2"
               data-testid="account-money-review"
             >
               <p>

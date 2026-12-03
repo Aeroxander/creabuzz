@@ -56,7 +56,7 @@ function AgentCard({ agent }: { agent: AgentCapabilities }) {
   // id alone does not establish that this row is this tab's agent.
   const me = agent.pubkey === peekAgentPubkey();
   return (
-    <div className="flex items-start gap-3 rounded-lg border border-black/10 bg-white p-3 dark:border-white/10 dark:bg-white/5">
+    <div className="flex items-start gap-3 rounded-lg border border-foreground/10 bg-white p-3 dark:bg-white/5">
       <div className="relative mt-0.5 shrink-0">
         <UserAvatar
           avatarUrl={null}
@@ -71,7 +71,7 @@ function AgentCard({ agent }: { agent: AgentCapabilities }) {
           className={`absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full border-2 border-white dark:border-white/10 ${
             agent.alive
               ? "bg-emerald-500 text-white"
-              : "bg-black/20 text-black/60 dark:bg-white/20 dark:text-muted-foreground"
+              : "bg-foreground/20 text-muted-foreground"
           }`}
         >
           <RuntypeIcon runtype={agent.runtype} />
@@ -79,24 +79,24 @@ function AgentCard({ agent }: { agent: AgentCapabilities }) {
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <p className="truncate text-sm font-semibold text-black dark:text-white">
+          <p className="truncate text-sm font-semibold text-foreground">
             {agent.name}
           </p>
           {me ? (
-            <span className="rounded bg-black/5 px-1.5 py-0.5 text-2xs font-medium text-black/60 dark:bg-white/10 dark:text-muted-foreground">
+            <span className="rounded bg-black/5 px-1.5 py-0.5 text-2xs font-medium text-muted-foreground dark:bg-white/10">
               this tab
             </span>
           ) : null}
-          <span className="ml-auto flex items-center gap-1 text-2xs text-black/60 dark:text-muted-foreground">
+          <span className="ml-auto flex items-center gap-1 text-2xs text-muted-foreground">
             {agent.alive ? (
               <Wifi className="h-3 w-3 text-emerald-500" />
             ) : (
-              <WifiOff className="h-3 w-3 text-black/60 dark:text-muted-foreground" />
+              <WifiOff className="h-3 w-3 text-muted-foreground" />
             )}
             {agent.alive ? "online" : "offline"}
           </span>
         </div>
-        <p className="mt-0.5 truncate font-mono text-2xs text-black/60 dark:text-muted-foreground">
+        <p className="mt-0.5 truncate font-mono text-2xs text-muted-foreground">
           {agent.pubkey}
         </p>
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -124,48 +124,42 @@ function UsageCard() {
   const totals = usageTotals();
   return (
     <section
-      className="rounded-lg border border-black/10 bg-white/60 p-3 dark:border-white/10 dark:bg-white/5"
+      className="rounded-lg border border-foreground/10 bg-white/60 p-3 dark:bg-white/5"
       data-testid="usage-card"
     >
       <div className="flex items-center gap-2">
-        <Gauge className="h-3.5 w-3.5 text-black/60 dark:text-muted-foreground" />
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-black/60 dark:text-muted-foreground">
+        <Gauge className="h-3.5 w-3.5 text-muted-foreground" />
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           This tab's helper · usage
         </h3>
-        <span className="ml-auto text-xs text-black/60 dark:text-muted-foreground">
+        <span className="ml-auto text-xs text-muted-foreground">
           ~${totals.est.toFixed(3)}
         </span>
       </div>
       <div className="mt-1.5 grid grid-cols-3 gap-2 text-center">
         <div className="rounded-md bg-black/[0.03] p-1.5 dark:bg-white/5">
-          <p className="text-sm font-semibold text-black dark:text-white">
+          <p className="text-sm font-semibold text-foreground">
             {totals.calls}
           </p>
-          <p className="text-2xs text-black/60 dark:text-muted-foreground">
-            calls
-          </p>
+          <p className="text-2xs text-muted-foreground">calls</p>
         </div>
         <div className="rounded-md bg-black/[0.03] p-1.5 dark:bg-white/5">
-          <p className="text-sm font-semibold text-black dark:text-white">
+          <p className="text-sm font-semibold text-foreground">
             {totals.prompt.toLocaleString()}
           </p>
-          <p className="text-2xs text-black/60 dark:text-muted-foreground">
-            tokens in
-          </p>
+          <p className="text-2xs text-muted-foreground">tokens in</p>
         </div>
         <div className="rounded-md bg-black/[0.03] p-1.5 dark:bg-white/5">
-          <p className="text-sm font-semibold text-black dark:text-white">
+          <p className="text-sm font-semibold text-foreground">
             {totals.completion.toLocaleString()}
           </p>
-          <p className="text-2xs text-black/60 dark:text-muted-foreground">
-            tokens out
-          </p>
+          <p className="text-2xs text-muted-foreground">tokens out</p>
         </div>
       </div>
       <button
         type="button"
         onClick={() => resetUsage()}
-        className="mt-1.5 text-2xs text-black/60 hover:text-black/70 dark:text-muted-foreground dark:hover:text-white/70"
+        className="mt-1.5 text-2xs text-muted-foreground hover:text-foreground/70"
       >
         Reset counts
       </button>
@@ -187,12 +181,12 @@ const STATUS_VARIANT: Record<
 
 function TaskCard({ task }: { task: FleetTask }) {
   return (
-    <div className="flex items-start gap-2 rounded-lg border border-black/10 bg-white p-3 dark:border-white/10 dark:bg-white/5">
+    <div className="flex items-start gap-2 rounded-lg border border-foreground/10 bg-white p-3 dark:bg-white/5">
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-black dark:text-white">
+        <p className="truncate text-sm font-medium text-foreground">
           {task.title}
         </p>
-        <p className="mt-0.5 truncate font-mono text-2xs text-black/60 dark:text-muted-foreground">
+        <p className="mt-0.5 truncate font-mono text-2xs text-muted-foreground">
           {task.id}
         </p>
       </div>
@@ -230,13 +224,13 @@ function TasksSection({
   const [taskError, setTaskError] = useState<string | null>(null);
 
   return (
-    <section className="rounded-lg border border-black/10 bg-white/60 p-3 dark:border-white/10 dark:bg-white/5">
+    <section className="rounded-lg border border-foreground/10 bg-white/60 p-3 dark:bg-white/5">
       <div className="flex items-center gap-2">
-        <ListChecks className="h-3.5 w-3.5 text-black/60 dark:text-muted-foreground" />
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-black/60 dark:text-muted-foreground">
+        <ListChecks className="h-3.5 w-3.5 text-muted-foreground" />
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           Tasks
         </h3>
-        <span className="ml-auto text-xs text-black/60 dark:text-muted-foreground">
+        <span className="ml-auto text-xs text-muted-foreground">
           {tasks.length}
         </span>
       </div>
@@ -263,14 +257,14 @@ function TasksSection({
           value={taskTitle}
           onChange={(e) => setTaskTitle(e.target.value)}
           placeholder="Assign a task…"
-          className="min-w-0 flex-1 rounded-md border border-black/10 bg-white px-2 py-1.5 text-sm outline-none placeholder:text-black/60 focus:ring-1 focus:ring-black/20 dark:border-white/10 dark:bg-white/5 dark:placeholder:text-muted-foreground"
+          className="min-w-0 flex-1 rounded-md border border-foreground/10 bg-white px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-black/20 dark:bg-white/5"
           data-testid="task-title-input"
         />
         <select
           aria-label="Assign the task to"
           value={taskAssignee}
           onChange={(e) => setTaskAssignee(e.target.value)}
-          className="w-32 rounded-md border border-black/10 bg-white px-2 py-1.5 text-sm outline-none dark:border-white/10 dark:bg-white/5"
+          className="w-32 rounded-md border border-foreground/10 bg-white px-2 py-1.5 text-sm outline-none dark:bg-white/5"
           data-testid="task-assignee-select"
         >
           <option value="">Anyone</option>
@@ -298,7 +292,7 @@ function TasksSection({
                 setTaskTitle("");
               });
           }}
-          className="rounded-md bg-black px-2.5 py-1.5 text-xs font-medium text-white hover:bg-black/80 disabled:opacity-40 dark:bg-white dark:text-black dark:hover:bg-white/80"
+          className="rounded-md bg-black px-2.5 py-1.5 text-xs font-medium text-white hover:bg-foreground/80 disabled:opacity-40 dark:bg-white dark:text-black"
           data-testid="task-create"
         >
           Create
@@ -371,7 +365,7 @@ export function FleetView({ channels }: { channels: Channel[] }) {
         title="AI helpers"
         action={
           <div className="flex items-center gap-3">
-            <span className="text-xs text-black/60 dark:text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               {agents.filter((a) => a.alive).length} online · {agents.length}{" "}
               total
             </span>
@@ -383,8 +377,8 @@ export function FleetView({ channels }: { channels: Channel[] }) {
               disabled={starting}
               className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium disabled:opacity-50 ${
                 state === "running"
-                  ? "border border-black/15 bg-white text-black hover:bg-black/5 dark:border-white/15 dark:bg-white/10 dark:text-white dark:hover:bg-white/20"
-                  : "bg-black text-white hover:bg-black/80 dark:bg-white dark:text-black dark:hover:bg-white/80"
+                  ? "border border-foreground/15 bg-white text-foreground hover:bg-black/5 dark:bg-white/10 dark:hover:bg-white/20"
+                  : "bg-black text-white hover:bg-foreground/80 dark:bg-white dark:text-black"
               }`}
               data-testid="browser-agent-toggle"
             >
@@ -412,7 +406,7 @@ export function FleetView({ channels }: { channels: Channel[] }) {
       <HelpersPanel agents={agents} gateway={gateway} seats={seats} tab={tab} />
 
       {state === "running" ? (
-        <p className="rounded-md border border-black/10 bg-white px-3 py-2 text-xs text-black/60 dark:border-white/10 dark:bg-white/5 dark:text-muted-foreground">
+        <p className="rounded-md border border-foreground/10 bg-white px-3 py-2 text-xs text-muted-foreground dark:bg-white/5">
           {tab.persona ? (
             <>
               <strong>{tab.persona.name}</strong> is <strong>online</strong>.
@@ -438,7 +432,7 @@ export function FleetView({ channels }: { channels: Channel[] }) {
       {state === "running" ? <UsageCard /> : null}
 
       <p
-        className="text-xs text-black/60 dark:text-muted-foreground"
+        className="text-xs text-muted-foreground"
         data-testid="agent-key-disclosure"
       >
         {state === "running"
@@ -447,13 +441,13 @@ export function FleetView({ channels }: { channels: Channel[] }) {
       </p>
       {/* Only when this browser holds a helper account: with none, there is nothing to remove. */}
       {state !== "running" && tabAgentPubkey ? (
-        <details className="text-xs text-black/60 dark:text-muted-foreground">
+        <details className="text-xs text-muted-foreground">
           <summary className="cursor-pointer font-medium">
             Remove this tab's helper account
           </summary>
           <div className="mt-2">
             <button
-              className="rounded-md border border-black/15 px-2.5 py-1.5 text-xs font-medium dark:border-white/15"
+              className="rounded-md border border-foreground/15 px-2.5 py-1.5 text-xs font-medium"
               data-testid="reset-agent-key"
               onClick={() => setConfirmReset(true)}
               type="button"
@@ -491,12 +485,10 @@ export function FleetView({ channels }: { channels: Channel[] }) {
         tabIndex={0}
       >
         {loading && agents.length === 0 ? (
-          <p className="text-xs text-black/60 dark:text-muted-foreground">
-            Loading roster…
-          </p>
+          <p className="text-xs text-muted-foreground">Loading roster…</p>
         ) : agents.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-black/15 p-6 text-center text-sm text-black/60 dark:border-white/15 dark:text-muted-foreground">
-            <Bot className="mx-auto mb-2 h-8 w-8 text-black/60 dark:text-muted-foreground" />
+          <div className="rounded-lg border border-dashed border-foreground/15 p-6 text-center text-sm text-muted-foreground">
+            <Bot className="mx-auto mb-2 h-8 w-8 text-muted-foreground" />
             No helpers have announced themselves yet. Start one above and it
             shows up here.
           </div>

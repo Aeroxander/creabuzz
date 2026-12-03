@@ -133,7 +133,7 @@ export function EvidenceBlock({
     const parts = splitSelfCheck(standing.packet.evidence);
     return (
       <div
-        className="mt-2 rounded-md bg-black/5 p-2 text-sm dark:bg-white/5"
+        className="mt-2 rounded-md bg-foreground/5 p-2 text-sm"
         data-testid="work-evidence"
       >
         <p className="text-xs font-medium text-muted-foreground">
@@ -290,7 +290,7 @@ export function EvidenceBlock({
           <label className="grid gap-1 text-xs">
             Evidence, exactly as you submitted it
             <textarea
-              className="min-h-16 rounded-md border border-black/10 bg-white p-1.5 text-sm text-black dark:border-white/10 dark:bg-white/5 dark:text-white"
+              className="min-h-16 rounded-md border border-foreground/10 bg-white p-1.5 text-sm text-foreground dark:bg-white/5"
               data-testid="work-evidence-again"
               onChange={(event) => setEvidence(event.target.value)}
               value={evidence}
@@ -299,7 +299,7 @@ export function EvidenceBlock({
           <label className="grid gap-1 text-xs">
             The words it is judged against, exactly
             <textarea
-              className="min-h-12 rounded-md border border-black/10 bg-white p-1.5 text-sm text-black dark:border-white/10 dark:bg-white/5 dark:text-white"
+              className="min-h-12 rounded-md border border-foreground/10 bg-white p-1.5 text-sm text-foreground dark:bg-white/5"
               data-testid="work-evidence-check-again"
               onChange={(event) => setCheck(event.target.value)}
               value={check}

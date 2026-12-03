@@ -10,7 +10,7 @@
     "check:file-sizes": "node ./scripts/check-file-sizes.mjs",
     "check:pubkey-truncation": "node ./scripts/check-pubkey-truncation.mjs",
     "lint": "biome lint .",
-    "check": "biome check . && pnpm check:pubkey-truncation && pnpm check:px-text && pnpm check:copy && pnpm check:kinds && pnpm check:templates && pnpm check:unused",
+    "check": "biome check . && pnpm check:pubkey-truncation && pnpm check:px-text && pnpm check:colour && pnpm check:copy && pnpm check:kinds && pnpm check:templates && pnpm check:unused",
     "check:unused": "cd .. && knip --no-progress",
     "check:kinds": "node ../scripts/regen-kinds.mjs --check",
     "check:templates": "node ../scripts/regen-template-catalog.mjs --check",
@@ -21,6 +21,7 @@
     "test": "node --experimental-strip-types --test \"src/**/*.test.mjs\" \"tests/**/*.test.mjs\"",
     "check:bundle-size": "node ./scripts/check-bundle-size.mjs",
     "check:px-text": "node ./scripts/check-px-text.mjs",
+    "check:colour": "node ./scripts/check-colour-pairs.mjs",
     "check:copy": "node ./scripts/check-copy.mjs",
     "test:e2e:real": "playwright test --config=playwright.real-relay.config.ts"
   },

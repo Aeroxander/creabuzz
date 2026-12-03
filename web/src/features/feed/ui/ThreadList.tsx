@@ -102,7 +102,7 @@ export function ThreadList({
             />
             {expanded ? (
               <div
-                className="ml-6 mt-2 border-l border-black/10 pl-3 dark:border-white/10"
+                className="ml-6 mt-2 border-l border-foreground/10 pl-3"
                 data-testid="thread-replies"
                 id={`thread-replies-${note.id}`}
               >

@@ -253,7 +253,7 @@ export function ProjectUpdateCard({
             Your update day
           </label>
           <select
-            className="h-8 rounded-md border border-black/15 bg-white px-2 text-xs text-black dark:border-white/15 dark:bg-white/5 dark:text-white"
+            className="h-8 rounded-md border border-foreground/15 bg-white px-2 text-xs text-foreground dark:bg-white/5"
             data-testid="update-day-select"
             id="update-day-select"
             onChange={(event) =>

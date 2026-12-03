@@ -133,7 +133,7 @@ export function SignRecovery({
       ) : null}
       {recovery ? (
         <>
-          <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
+          <p className="mt-1 text-xs text-muted-foreground">
             {recovery.helper}
           </p>
           <Button

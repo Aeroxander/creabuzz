@@ -42,8 +42,8 @@ function ChannelButton({
       aria-current={selected ? "page" : undefined}
       className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm ${
         selected
-          ? "bg-black/10 text-black dark:bg-white/15 dark:text-white"
-          : "text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/5"
+          ? "bg-black/10 text-foreground dark:bg-white/15"
+          : "text-muted-foreground hover:bg-foreground/5"
       }`}
       data-testid={testId}
     >
@@ -55,7 +55,7 @@ function ChannelButton({
         <Hash className="h-3.5 w-3.5 shrink-0" />
       )}
       <span
-        className={`truncate ${marker ? "font-semibold text-black dark:text-white" : ""}`}
+        className={`truncate ${marker ? "font-semibold text-foreground" : ""}`}
       >
         {channel.name}
       </span>
@@ -64,7 +64,7 @@ function ChannelButton({
           className={`ml-auto shrink-0 rounded-full px-1.5 text-2xs font-semibold ${
             marker.attention
               ? "bg-destructive text-destructive-foreground"
-              : "bg-black/10 text-black dark:bg-white/15 dark:text-white"
+              : "bg-black/10 text-foreground dark:bg-white/15"
           }`}
           data-testid={`${testId}-unread`}
         >
@@ -74,7 +74,7 @@ function ChannelButton({
       ) : null}
       {channel.visibility === "private" && (
         <span
-          className={`${marker ? "" : "ml-auto "}shrink-0 text-2xs text-black/60 uppercase dark:text-muted-foreground`}
+          className={`${marker ? "" : "ml-auto "}shrink-0 text-2xs text-muted-foreground uppercase`}
           title={
             board
               ? "Private board. Only people who were added can read it."
@@ -112,11 +112,11 @@ function SectionHeader({
         type="button"
         onClick={onToggle}
         aria-expanded={!collapsed}
-        className="flex items-center gap-2 text-sm font-semibold text-black/70 dark:text-white/70"
+        className="flex items-center gap-2 text-sm font-semibold text-foreground/70"
       >
         {icon} {label}
         <ChevronDown
-          className={`h-3.5 w-3.5 text-black/60 transition-transform dark:text-muted-foreground ${
+          className={`h-3.5 w-3.5 text-muted-foreground transition-transform ${
             collapsed ? "-rotate-90" : ""
           }`}
         />
@@ -191,7 +191,7 @@ export function ChannelSidebar({
         <nav aria-label="Boards" className="px-2 pb-2" data-testid="board-list">
           {boards.length === 0 ? (
             <div className="px-2">
-              <p className="text-xs text-black/60 dark:text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 Posts and replies that stay easy to find. A project's own boards
                 are made on its page.
               </p>
@@ -259,7 +259,7 @@ export function ChannelSidebar({
               ) : (
                 <button
                   type="button"
-                  className="rounded-full border border-black/10 bg-white px-3 py-1 text-xs font-medium text-black/70 disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:text-white/70"
+                  className="rounded-full border border-foreground/10 bg-white px-3 py-1 text-xs font-medium text-foreground/70 disabled:opacity-50 dark:bg-white/5"
                   data-testid="load-more-channels"
                   disabled={loadingMore}
                   onClick={onLoadMore}
@@ -273,7 +273,7 @@ export function ChannelSidebar({
       )}
       {unreadPaused && onRefreshUnread ? (
         <p
-          className="border-t border-black/10 px-4 py-2 text-xs text-black/60 dark:border-white/10 dark:text-muted-foreground"
+          className="border-t border-foreground/10 px-4 py-2 text-xs text-muted-foreground"
           data-testid="unread-paused"
           role="status"
         >
@@ -283,7 +283,7 @@ export function ChannelSidebar({
           </button>
         </p>
       ) : null}
-      <p className="border-t border-black/10 px-4 py-2 text-xs text-black/60 dark:border-white/10 dark:text-muted-foreground">
+      <p className="border-t border-foreground/10 px-4 py-2 text-xs text-muted-foreground">
         {chats.length} room{chats.length === 1 ? "" : "s"}
         {boards.length > 0
           ? ` · ${boards.length} board${boards.length === 1 ? "" : "s"}`
@@ -302,8 +302,8 @@ export function ChannelSidebar({
 
 export function ChannelSidebarLoading() {
   return (
-    <aside className="flex w-60 shrink-0 flex-col border-r border-black/10 bg-sidebar px-4 py-4 dark:border-white/10">
-      <LoaderCircle className="h-4 w-4 animate-spin text-black/60 dark:text-muted-foreground" />
+    <aside className="flex w-60 shrink-0 flex-col border-r border-foreground/10 bg-sidebar px-4 py-4">
+      <LoaderCircle className="h-4 w-4 animate-spin text-muted-foreground" />
     </aside>
   );
 }

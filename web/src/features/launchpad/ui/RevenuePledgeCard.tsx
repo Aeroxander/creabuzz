@@ -25,7 +25,7 @@ import { useCreateLaunch } from "../use-launches";
 import { IpDocumentField } from "./IpDocumentField";
 
 const INPUT =
-  "w-full rounded-md border border-black/10 bg-white px-2 py-1.5 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring dark:border-white/10 dark:bg-white/5";
+  "w-full rounded-md border border-foreground/10 bg-white px-2 py-1.5 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring dark:bg-white/5";
 
 const EVERY: { value: PledgeEvery; label: string }[] = [
   { value: "month", label: "Every month" },

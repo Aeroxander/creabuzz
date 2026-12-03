@@ -286,7 +286,7 @@ export function MilestoneRow({
 
   return (
     <li
-      className="rounded-lg border border-black/10 p-3 text-sm dark:border-white/10"
+      className="rounded-lg border border-foreground/10 p-3 text-sm"
       data-testid={`locked-shares-milestone-${tranche.index}`}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -341,7 +341,7 @@ export function MilestoneRow({
         <div className="mt-2 grid gap-2">
           {resuming && draft && panel ? (
             <div
-              className="grid gap-2 rounded-md bg-black/5 p-2 dark:bg-white/5"
+              className="grid gap-2 rounded-md bg-foreground/5 p-2"
               data-testid={`milestone-resume-${tranche.index}`}
             >
               <p>
@@ -389,7 +389,7 @@ export function MilestoneRow({
               <label className="grid gap-1 text-xs">
                 Evidence that this milestone was reached
                 <textarea
-                  className="min-h-16 rounded-md border border-black/10 bg-transparent p-1.5 text-sm dark:border-white/10"
+                  className="min-h-16 rounded-md border border-foreground/10 bg-transparent p-1.5 text-sm"
                   data-testid={`milestone-evidence-${tranche.index}`}
                   onChange={(event) => setEvidence(event.target.value)}
                   placeholder="What shipped, with links the reviewers can open"

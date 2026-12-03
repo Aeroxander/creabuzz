@@ -26,17 +26,12 @@ export function Field({
 }) {
   return (
     <div data-testid={testId}>
-      <label
-        className="text-sm font-medium text-black dark:text-white"
-        htmlFor={id}
-      >
+      <label className="text-sm font-medium text-foreground" htmlFor={id}>
         {label}
       </label>
       <div className="mt-1">{children}</div>
       {hint ? (
-        <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
-          {hint}
-        </p>
+        <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
       ) : null}
     </div>
   );
@@ -67,7 +62,7 @@ export function Select({
     <Field id={id} label={label} hint={hint} testId={testId}>
       <select
         {...props}
-        className="h-9 w-full rounded-md border border-black/15 bg-transparent px-2 text-sm text-black focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring dark:border-white/15 dark:text-white"
+        className="h-9 w-full rounded-md border border-foreground/15 bg-transparent px-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
         id={id}
       >
         {options.map((option) => (

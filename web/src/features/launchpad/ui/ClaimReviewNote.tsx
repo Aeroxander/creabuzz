@@ -32,7 +32,7 @@ export function ClaimReviewNote({
         <ul className="mt-1 flex flex-col gap-1">
           {review.reasons.map((reason) => (
             <li
-              className="rounded-md bg-black/5 p-2 text-sm dark:bg-white/5"
+              className="rounded-md bg-foreground/5 p-2 text-sm"
               data-testid="work-claim-reason"
               key={reason.eventId}
             >

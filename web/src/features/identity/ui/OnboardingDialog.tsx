@@ -200,7 +200,7 @@ export function OnboardingDialog({
     >
       <div>
         <h1
-          className="text-lg font-semibold tracking-tight text-black dark:text-white"
+          className="text-lg font-semibold tracking-tight text-foreground"
           id="onboarding-title"
         >
           {CREATE_ACCOUNT}
@@ -346,7 +346,7 @@ export function OnboardingDialog({
             Use a wallet app instead
           </button>
         ) : null}
-        <div className="mt-4 flex items-center justify-between gap-2 border-t border-black/10 pt-3 text-sm dark:border-white/10">
+        <div className="mt-4 flex items-center justify-between gap-2 border-t border-foreground/10 pt-3 text-sm">
           <button
             type="button"
             onClick={() => setSigningIn(true)}
@@ -431,7 +431,7 @@ function SignInView({
         }}
       >
         <h1
-          className="text-lg font-semibold tracking-tight text-black dark:text-white"
+          className="text-lg font-semibold tracking-tight text-foreground"
           id="onboarding-signin-title"
         >
           Sign in

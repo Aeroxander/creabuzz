@@ -63,7 +63,7 @@ export function RecentlyDeleted({
         </div>
       ) : entries.length === 0 ? (
         <p
-          className="text-2xs text-black/60 dark:text-muted-foreground"
+          className="text-2xs text-muted-foreground"
           data-testid="wiki-recently-deleted-empty"
         >
           {RECENTLY_DELETED_EMPTY}
@@ -72,7 +72,7 @@ export function RecentlyDeleted({
         <ul className="space-y-2">
           {entries.map((entry) => (
             <li
-              className="flex flex-wrap items-center gap-2 rounded-md border border-black/10 px-3 py-2 dark:border-white/10"
+              className="flex flex-wrap items-center gap-2 rounded-md border border-foreground/10 px-3 py-2"
               data-testid="wiki-recently-deleted-row"
               key={entry.slug}
             >
@@ -80,7 +80,7 @@ export function RecentlyDeleted({
                 {entry.slug}
               </span>
               <button
-                className="inline-flex items-center gap-1 rounded border border-black/15 px-2 py-1 dark:border-white/15"
+                className="inline-flex items-center gap-1 rounded border border-foreground/15 px-2 py-1"
                 data-testid="wiki-restore"
                 disabled={busySlug === entry.slug}
                 onClick={() => onRestore(entry)}
@@ -90,7 +90,7 @@ export function RecentlyDeleted({
               </button>
               {isAdmin ? (
                 <button
-                  className="inline-flex items-center gap-1 rounded border border-black/15 px-2 py-1 text-red-700 dark:border-white/15 dark:text-red-400"
+                  className="inline-flex items-center gap-1 rounded border border-foreground/15 px-2 py-1 text-red-700 dark:text-red-400"
                   data-testid="wiki-purge"
                   disabled={busySlug === entry.slug}
                   onClick={() => onPurge(entry)}

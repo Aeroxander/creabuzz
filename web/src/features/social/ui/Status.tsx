@@ -25,11 +25,9 @@ export function EmptyState({
       {Icon ? (
         <Icon aria-hidden className="mx-auto mb-2 h-6 w-6 text-primary-ink" />
       ) : null}
-      <h2 className="text-xl font-bold text-black dark:text-white">{title}</h2>
+      <h2 className="text-xl font-bold text-foreground">{title}</h2>
       {children ? (
-        <p className="mt-2 text-sm text-black/60 dark:text-muted-foreground">
-          {children}
-        </p>
+        <p className="mt-2 text-sm text-muted-foreground">{children}</p>
       ) : null}
       {action ? <div className="mt-4 flex justify-center">{action}</div> : null}
     </div>
@@ -38,12 +36,12 @@ export function EmptyState({
 
 function SkeletonRow() {
   return (
-    <div className="flex gap-3 border-b border-black/10 px-4 py-3 dark:border-white/10">
-      <div className="h-10 w-10 shrink-0 animate-pulse rounded-full bg-black/10 dark:bg-white/10" />
+    <div className="flex gap-3 border-b border-foreground/10 px-4 py-3">
+      <div className="h-10 w-10 shrink-0 animate-pulse rounded-full bg-foreground/10" />
       <div className="flex-1 space-y-2 pt-1">
-        <div className="h-3 w-40 animate-pulse rounded bg-black/10 dark:bg-white/10" />
-        <div className="h-3 w-full animate-pulse rounded bg-black/10 dark:bg-white/10" />
-        <div className="h-3 w-2/3 animate-pulse rounded bg-black/10 dark:bg-white/10" />
+        <div className="h-3 w-40 animate-pulse rounded bg-foreground/10" />
+        <div className="h-3 w-full animate-pulse rounded bg-foreground/10" />
+        <div className="h-3 w-2/3 animate-pulse rounded bg-foreground/10" />
       </div>
     </div>
   );
@@ -74,7 +72,7 @@ export function PartialFailure({
 }) {
   return (
     <p
-      className="border-b border-black/10 px-4 py-2 text-xs text-amber-700 dark:border-white/10 dark:text-amber-300"
+      className="border-b border-foreground/10 px-4 py-2 text-xs text-amber-700 dark:text-amber-300"
       data-testid={testId}
       role="status"
     >

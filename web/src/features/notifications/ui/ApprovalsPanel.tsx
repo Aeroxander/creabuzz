@@ -32,10 +32,10 @@ export function ApprovalsPanel() {
 
   return (
     <div
-      className="mb-2 border-b border-black/10 pb-2 dark:border-white/10"
+      className="mb-2 border-b border-foreground/10 pb-2"
       data-testid="approvals-panel"
     >
-      <p className="px-2 pb-1 pt-1 text-2xs font-semibold uppercase tracking-wide text-black/60 dark:text-muted-foreground">
+      <p className="px-2 pb-1 pt-1 text-2xs font-semibold uppercase tracking-wide text-muted-foreground">
         Needs you
       </p>
       {visible.map((item) => {
@@ -50,10 +50,10 @@ export function ApprovalsPanel() {
             data-testid="approval-row"
             key={item.id}
           >
-            <p className="text-xs font-medium text-black dark:text-white">
+            <p className="text-xs font-medium text-foreground">
               {approvalHeadline(item)}
             </p>
-            <p className="text-2xs text-black/60 dark:text-muted-foreground">
+            <p className="text-2xs text-muted-foreground">
               {approvalPreview(item)}
             </p>
             {detailRows.length > 0 ? (
@@ -63,17 +63,15 @@ export function ApprovalsPanel() {
                     className="flex items-baseline gap-1.5 text-2xs"
                     key={row.label}
                   >
-                    <dt className="text-black/60 dark:text-muted-foreground">
-                      {row.label}
-                    </dt>
-                    <dd className="truncate font-medium text-black dark:text-white">
+                    <dt className="text-muted-foreground">{row.label}</dt>
+                    <dd className="truncate font-medium text-foreground">
                       {row.value}
                     </dd>
                   </div>
                 ))}
               </dl>
             ) : null}
-            <p className="mt-0.5 text-2xs text-black/60 dark:text-muted-foreground">
+            <p className="mt-0.5 text-2xs text-muted-foreground">
               Requested for{" "}
               {item.subjectPubkey ? nameOf(item.subjectPubkey) : "an AI helper"}
             </p>
@@ -88,7 +86,7 @@ export function ApprovalsPanel() {
             ) : null}
             {decided ? (
               <p
-                className="mt-1 text-2xs font-medium text-black/70 dark:text-white/70"
+                className="mt-1 text-2xs font-medium text-foreground/70"
                 data-testid="approval-outcome"
               >
                 {STATUS_TEXT[item.status]}
@@ -110,7 +108,7 @@ export function ApprovalsPanel() {
                 </button>
                 <button
                   aria-label="Decline this request"
-                  className="inline-flex items-center gap-1 rounded-md border border-black/10 px-2 py-1 text-2xs font-medium text-black/70 disabled:opacity-50 dark:border-white/10 dark:text-white/70"
+                  className="inline-flex items-center gap-1 rounded-md border border-foreground/10 px-2 py-1 text-2xs font-medium text-foreground/70 disabled:opacity-50"
                   data-testid="approval-reject"
                   disabled={busy}
                   onClick={() => {
@@ -123,7 +121,7 @@ export function ApprovalsPanel() {
                 </button>
                 {error ? (
                   <button
-                    className="text-2xs text-black/60 underline dark:text-muted-foreground"
+                    className="text-2xs text-muted-foreground underline"
                     onClick={() => clearError(item.tokenHash)}
                     type="button"
                   >
@@ -133,9 +131,7 @@ export function ApprovalsPanel() {
               </div>
             )}
             {busy && !decided ? (
-              <p className="mt-1 text-2xs text-black/60 dark:text-muted-foreground">
-                Sending…
-              </p>
+              <p className="mt-1 text-2xs text-muted-foreground">Sending…</p>
             ) : null}
           </div>
         );

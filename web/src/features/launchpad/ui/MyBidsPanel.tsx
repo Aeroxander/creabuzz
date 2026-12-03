@@ -220,10 +220,10 @@ export function MyBidsPanel({
     >
       <div className="flex items-center justify-between gap-2">
         <div>
-          <h2 className="text-lg font-semibold text-black dark:text-white">
+          <h2 className="text-lg font-semibold text-foreground">
             {words?.title ?? "My bids"}
           </h2>
-          <p className="text-sm text-black/60 dark:text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             {words?.intro ??
               "Your bids on this sale, from your wallet or passkey account. Take back the money that did not buy anything, then collect the tokens you bought once the sale pays out."}
           </p>
@@ -233,7 +233,7 @@ export function MyBidsPanel({
         </Button>
       </div>
       {groups.length === 0 ? (
-        <p className="rounded-lg bg-black/5 p-3 text-sm text-black/60 dark:bg-white/5 dark:text-muted-foreground">
+        <p className="rounded-lg bg-foreground/5 p-3 text-sm text-muted-foreground">
           No connected account found. Connect a wallet app, or set up passkey
           sign-in from your profile menu, to see your bids here.
         </p>
@@ -242,13 +242,13 @@ export function MyBidsPanel({
         const snap: GroupSnapshot | undefined = snapshots[group.address];
         return (
           <div
-            className="rounded-lg border border-black/10 p-3 dark:border-white/10"
+            className="rounded-lg border border-foreground/10 p-3"
             key={group.address}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm font-medium text-black dark:text-white">
+              <p className="text-sm font-medium text-foreground">
                 {group.kind === "passkey" ? "Passkey account" : "Wallet"}{" "}
-                <span className="font-normal text-black/60 dark:text-muted-foreground">
+                <span className="font-normal text-muted-foreground">
                   {truncatePubkey(group.address)}
                 </span>
               </p>
@@ -267,7 +267,7 @@ export function MyBidsPanel({
               ) : null}
             </div>
             {!snap || snap.status === "loading" ? (
-              <p className="mt-2 text-sm text-black/60 dark:text-muted-foreground">
+              <p className="mt-2 text-sm text-muted-foreground">
                 Reading bids…
               </p>
             ) : snap.status === "error" ? (
@@ -279,7 +279,7 @@ export function MyBidsPanel({
                 <TechnicalDetails className="mt-1" detail={snap.error} />
               </div>
             ) : snap.snapshot.bids.length === 0 ? (
-              <p className="mt-2 text-sm text-black/60 dark:text-muted-foreground">
+              <p className="mt-2 text-sm text-muted-foreground">
                 This account has no bids on this sale.
               </p>
             ) : (
@@ -372,10 +372,10 @@ function BidRow({
   const exitReady = actions.exit.kind !== "unavailable";
   const claimReady = actions.claim.kind === "claim";
   return (
-    <li className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-black/5 p-2 dark:bg-white/5">
-      <div className="text-sm text-black dark:text-white">
+    <li className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-foreground/5 p-2">
+      <div className="text-sm text-foreground">
         <span className="font-medium">Bid #{bidId.toString()}</span>{" "}
-        <span className="text-black/60 dark:text-muted-foreground">
+        <span className="text-muted-foreground">
           {bidSummary(actions.status, bid.amountQ96, currency)}
         </span>
       </div>
@@ -397,7 +397,7 @@ function BidRow({
         ) : actions.status === "exited" &&
           actions.claim.kind === "unavailable" ? (
           // Why the tokens cannot be collected yet, when that is news: the other states already say what to do.
-          <span className="self-center text-xs text-black/60 dark:text-muted-foreground">
+          <span className="self-center text-xs text-muted-foreground">
             {actions.claim.reason}
           </span>
         ) : null}
@@ -481,10 +481,8 @@ function MoneyActionDialog({
 
   return (
     <Modal label={title} onClose={onClose}>
-      <h2 className="text-lg font-semibold text-black dark:text-white">
-        {title}
-      </h2>
-      <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
+      <h2 className="text-lg font-semibold text-foreground">{title}</h2>
+      <p className="mt-1 text-sm text-muted-foreground">
         {action.mode === "exit"
           ? "Takes back the part of your bid the sale didn't use, and sets aside the tokens it bought for you to collect later."
           : "Sends the tokens your bid bought to the account that placed it, once the sale's waiting time is over."}
@@ -493,7 +491,7 @@ function MoneyActionDialog({
       <ol className="mt-3 flex flex-col gap-1">
         {state.order.map((step) => (
           <li
-            className="flex items-center justify-between text-sm text-black/80 dark:text-white/80"
+            className="flex items-center justify-between text-sm text-foreground/80"
             key={step}
           >
             <span>{EXIT_STEP_LABELS[step]}</span>

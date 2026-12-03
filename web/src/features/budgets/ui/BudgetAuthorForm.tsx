@@ -106,35 +106,33 @@ export function BudgetAuthorForm() {
 
   return (
     <form
-      className="space-y-3 rounded-lg border border-black/10 p-3 dark:border-white/10"
+      className="space-y-3 rounded-lg border border-foreground/10 p-3"
       data-testid="budget-author-form"
       onSubmit={onSubmit}
     >
       <div>
-        <h3 className="text-sm font-semibold text-black dark:text-white">
-          Create budget
-        </h3>
-        <p className="text-2xs text-black/60 dark:text-muted-foreground">
+        <h3 className="text-sm font-semibold text-foreground">Create budget</h3>
+        <p className="text-2xs text-muted-foreground">
           Cap what an agent can run, send or spend. Each limit says whether the
           server enforces it or it is only a note.
         </p>
       </div>
       <label className="block">
-        <span className="text-2xs font-medium text-black/70 dark:text-white/70">
+        <span className="text-2xs font-medium text-foreground/70">
           Budget ID
         </span>
         <input
-          className="mt-0.5 w-full rounded-md border border-black/10 bg-background px-2 py-1.5 text-sm dark:border-white/10"
+          className="mt-0.5 w-full rounded-md border border-foreground/10 bg-background px-2 py-1.5 text-sm"
           onChange={(e) => setDtag(e.target.value)}
           value={dtag}
         />
       </label>
       <label className="block">
-        <span className="text-2xs font-medium text-black/70 dark:text-white/70">
+        <span className="text-2xs font-medium text-foreground/70">
           Covers agent (its 64-character public key, or * for all agents)
         </span>
         <input
-          className="mt-0.5 w-full rounded-md border border-black/10 bg-background px-2 py-1.5 text-sm dark:border-white/10"
+          className="mt-0.5 w-full rounded-md border border-foreground/10 bg-background px-2 py-1.5 text-sm"
           data-testid="budget-subject"
           onChange={(e) => setSubject(e.target.value)}
           placeholder="e.g. 953d… or *"
@@ -142,11 +140,9 @@ export function BudgetAuthorForm() {
         />
       </label>
       <label className="block">
-        <span className="text-2xs font-medium text-black/70 dark:text-white/70">
-          Window
-        </span>
+        <span className="text-2xs font-medium text-foreground/70">Window</span>
         <select
-          className="mt-0.5 w-full rounded-md border border-black/10 bg-background px-2 py-1.5 text-sm dark:border-white/10"
+          className="mt-0.5 w-full rounded-md border border-foreground/10 bg-background px-2 py-1.5 text-sm"
           onChange={(e) => setWindowValue(e.target.value as BudgetWindow)}
           value={windowValue}
         >
@@ -158,15 +154,15 @@ export function BudgetAuthorForm() {
         </select>
       </label>
       <fieldset className="space-y-2">
-        <legend className="text-2xs font-medium text-black/70 dark:text-white/70">
+        <legend className="text-2xs font-medium text-foreground/70">
           Limits
         </legend>
         {BUDGET_LIMIT_FIELDS.map((field) => (
           <label className="block" key={field.key}>
-            <span className="flex items-center gap-1.5 text-2xs font-medium text-black/70 dark:text-white/70">
+            <span className="flex items-center gap-1.5 text-2xs font-medium text-foreground/70">
               {field.label}
               <span
-                className="rounded-sm bg-black/5 px-1 py-0.5 text-2xs text-black/60 dark:bg-white/10 dark:text-muted-foreground"
+                className="rounded-sm bg-black/5 px-1 py-0.5 text-2xs text-muted-foreground dark:bg-white/10"
                 data-enforcement={field.enforcement}
                 data-testid={`budget-enforcement-${field.key}`}
               >
@@ -174,7 +170,7 @@ export function BudgetAuthorForm() {
               </span>
             </span>
             <input
-              className="mt-0.5 w-full rounded-md border border-black/10 bg-background px-2 py-1.5 text-sm dark:border-white/10"
+              className="mt-0.5 w-full rounded-md border border-foreground/10 bg-background px-2 py-1.5 text-sm"
               inputMode="numeric"
               onChange={(e) =>
                 setDrafts((current) => ({
@@ -186,7 +182,7 @@ export function BudgetAuthorForm() {
               value={drafts[field.key]}
             />
             {field.note ? (
-              <span className="mt-0.5 block text-2xs text-black/60 dark:text-muted-foreground">
+              <span className="mt-0.5 block text-2xs text-muted-foreground">
                 {field.note}
               </span>
             ) : null}
@@ -203,9 +199,7 @@ export function BudgetAuthorForm() {
         </p>
       ) : null}
       {created ? (
-        <p className="text-2xs text-black/70 dark:text-white/70">
-          Budget created.
-        </p>
+        <p className="text-2xs text-foreground/70">Budget created.</p>
       ) : null}
       <button
         className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
@@ -223,11 +217,7 @@ export function BudgetAuthorForm() {
 export function BudgetList() {
   const { budgets, loading, error, reload } = useBudgets();
   if (loading) {
-    return (
-      <p className="text-2xs text-black/60 dark:text-muted-foreground">
-        Loading…
-      </p>
-    );
+    return <p className="text-2xs text-muted-foreground">Loading…</p>;
   }
   if (error) {
     return (
@@ -236,7 +226,7 @@ export function BudgetList() {
           {error}
         </p>
         <button
-          className="mt-1 rounded-md border border-black/10 px-2 py-1 text-2xs dark:border-white/10"
+          className="mt-1 rounded-md border border-foreground/10 px-2 py-1 text-2xs"
           onClick={reload}
           type="button"
         >
@@ -246,11 +236,7 @@ export function BudgetList() {
     );
   }
   if (budgets.length === 0) {
-    return (
-      <p className="text-2xs text-black/60 dark:text-muted-foreground">
-        No budgets yet.
-      </p>
-    );
+    return <p className="text-2xs text-muted-foreground">No budgets yet.</p>;
   }
   return (
     <ul className="space-y-2" data-testid="budget-list">
@@ -262,10 +248,10 @@ export function BudgetList() {
         });
         return (
           <li
-            className="rounded-lg border border-black/10 p-2 dark:border-white/10"
+            className="rounded-lg border border-foreground/10 p-2"
             key={budget.id}
           >
-            <p className="text-xs font-medium text-black dark:text-white">
+            <p className="text-xs font-medium text-foreground">
               {budget.subject === COMMUNITY_DEFAULT_SUBJECT
                 ? "All agents (community default)"
                 : (budget.subject ?? budget.dtag)}
@@ -276,12 +262,12 @@ export function BudgetList() {
               <ul className="mt-1 space-y-0.5">
                 {rows.map((row) => (
                   <li
-                    className="flex items-center gap-1.5 text-2xs text-black/70 dark:text-white/70"
+                    className="flex items-center gap-1.5 text-2xs text-foreground/70"
                     key={row.key}
                   >
                     <span>{row.text}</span>
                     <span
-                      className="rounded-sm bg-black/5 px-1 py-0.5 text-2xs text-black/60 dark:bg-white/10 dark:text-muted-foreground"
+                      className="rounded-sm bg-black/5 px-1 py-0.5 text-2xs text-muted-foreground dark:bg-white/10"
                       data-enforcement={row.enforcement}
                     >
                       {row.badge}
@@ -290,11 +276,9 @@ export function BudgetList() {
                 ))}
               </ul>
             ) : (
-              <p className="mt-1 text-2xs text-black/60 dark:text-muted-foreground">
-                no limits
-              </p>
+              <p className="mt-1 text-2xs text-muted-foreground">no limits</p>
             )}
-            <p className="mt-1 text-2xs text-black/60 dark:text-muted-foreground">
+            <p className="mt-1 text-2xs text-muted-foreground">
               If a limit is passed, {describeOnExceed(budget.onExceed)}.
             </p>
           </li>

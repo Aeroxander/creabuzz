@@ -28,7 +28,7 @@ import {
 } from "../lib/tasks";
 
 export const FIELD_CLASS =
-  "mt-1 w-full rounded-lg border border-black/15 bg-transparent px-2 py-1.5 text-sm text-black dark:border-white/15 dark:text-white";
+  "mt-1 w-full rounded-lg border border-foreground/15 bg-transparent px-2 py-1.5 text-sm text-foreground";
 
 export const day = recordDay;
 /** A `YYYY-MM-DD` date as the reader's own calendar writes it. */

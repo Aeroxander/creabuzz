@@ -93,7 +93,7 @@ export function TaskPartOfPanel({
   return (
     <section
       aria-label="Part of a project"
-      className="mt-3 flex flex-col gap-2 border-t border-black/10 pt-3 dark:border-white/10"
+      className="mt-3 flex flex-col gap-2 border-t border-foreground/10 pt-3"
       data-testid="task-part-of"
     >
       {saved ? (
@@ -116,7 +116,7 @@ export function TaskPartOfPanel({
         </p>
       ) : null}
       {saved && !launch ? (
-        <p className="text-2xs text-black/60 dark:text-muted-foreground">
+        <p className="text-2xs text-muted-foreground">
           This project is not listed in this community, so there is no Work tab
           to open.
         </p>
@@ -128,7 +128,7 @@ export function TaskPartOfPanel({
           options={options}
           saved={saved}
           label="This task is part of"
-          className="min-w-0 max-w-full rounded-md border border-black/10 bg-white px-2 py-1.5 text-sm outline-none dark:border-white/10 dark:bg-white/5"
+          className="min-w-0 max-w-full rounded-md border border-foreground/10 bg-white px-2 py-1.5 text-sm outline-none dark:bg-white/5"
           testId="task-part-of-select"
         />
         {dirty ? (
@@ -152,7 +152,7 @@ export function TaskPartOfPanel({
           </button>
         ) : null}
       </div>
-      <p className="text-2xs text-black/60 dark:text-muted-foreground">
+      <p className="text-2xs text-muted-foreground">
         Finishing this task here awards nothing. Shares are awarded for accepted
         work: take the work area on and submit your work on the project's Work
         tab.

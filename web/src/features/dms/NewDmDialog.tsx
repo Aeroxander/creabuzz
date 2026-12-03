@@ -59,13 +59,13 @@ export function NewDmDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="new-dm-title"
-        className={`relative w-full max-w-md rounded-2xl border border-black/10 bg-background p-4 text-foreground shadow-xl dark:border-white/10 ${MODAL_CONTENT_MOTION_CLASS}`}
+        className={`relative w-full max-w-md rounded-2xl border border-foreground/10 bg-background p-4 text-foreground shadow-xl ${MODAL_CONTENT_MOTION_CLASS}`}
         data-testid="new-dm-dialog"
       >
         <div className="mb-3 flex items-center justify-between">
           <h2
             id="new-dm-title"
-            className="text-sm font-semibold text-black dark:text-white"
+            className="text-sm font-semibold text-foreground"
           >
             New chat in this community
           </h2>
@@ -73,7 +73,7 @@ export function NewDmDialog({
             type="button"
             aria-label="Close"
             onClick={onClose}
-            className="rounded-md p-1.5 text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/10"
+            className="rounded-md p-1.5 text-muted-foreground hover:bg-black/5 dark:hover:bg-white/10"
           >
             <X className="h-4 w-4" />
           </button>
@@ -91,7 +91,7 @@ export function NewDmDialog({
         />
         {pending ? (
           <p
-            className="mt-2 text-xs text-black/60 dark:text-muted-foreground"
+            className="mt-2 text-xs text-muted-foreground"
             data-testid="new-dm-pending"
             role="status"
           >
@@ -108,7 +108,7 @@ export function NewDmDialog({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md px-3 py-1.5 text-sm text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/10"
+            className="rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-black/5 dark:hover:bg-white/10"
           >
             Cancel
           </button>

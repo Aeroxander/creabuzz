@@ -83,7 +83,7 @@ export function UpdatePosted({
     >
       <div className="flex flex-col gap-3">
         <h2
-          className="flex items-center gap-2 text-lg font-semibold text-black dark:text-white"
+          className="flex items-center gap-2 text-lg font-semibold text-foreground"
           id={headingId}
         >
           <CheckCircle2 aria-hidden className="h-5 w-5 text-primary" />

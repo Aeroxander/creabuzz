@@ -83,7 +83,7 @@ export function PostBountyCard({ post }: { post: string }) {
   return (
     <section
       aria-labelledby="post-bounty-title"
-      className="border-b border-black/10 p-4 dark:border-white/10"
+      className="border-b border-foreground/10 p-4"
       data-testid="post-bounty"
     >
       <h2

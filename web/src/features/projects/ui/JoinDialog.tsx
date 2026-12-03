@@ -113,7 +113,7 @@ export function JoinDialog({
 
         <div>
           <label
-            className="text-sm font-medium text-black dark:text-white"
+            className="text-sm font-medium text-foreground"
             htmlFor="join-pct"
           >
             Stake you are asking for (%)
@@ -129,7 +129,7 @@ export function JoinDialog({
               type="number"
               value={pct}
             />
-            <span className="text-xs text-black/60 dark:text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               of {role.pct}% declared · {project.remainingPct}% of the pool
               still unrecorded
             </span>
@@ -146,7 +146,7 @@ export function JoinDialog({
 
         <div>
           <label
-            className="text-sm font-medium text-black dark:text-white"
+            className="text-sm font-medium text-foreground"
             htmlFor="join-note"
           >
             Why you
@@ -159,13 +159,13 @@ export function JoinDialog({
             placeholder="One or two lines the founder will read first."
             value={note}
           />
-          <p className="mt-1 text-2xs text-black/50 dark:text-muted-foreground">
+          <p className="mt-1 text-2xs text-muted-foreground">
             {note.length}/500
           </p>
         </div>
 
         <p
-          className="rounded-xl bg-black/5 px-3 py-2 text-xs text-black/60 dark:bg-white/10 dark:text-muted-foreground"
+          className="rounded-xl bg-black/5 px-3 py-2 text-xs text-muted-foreground dark:bg-white/10"
           data-testid="join-disclaimer"
         >
           {STAKE_DISCLAIMER}
@@ -190,7 +190,7 @@ export function JoinDialog({
           </Button>
         </AlertDialogFooter>
         {signedAs ? (
-          <p className="text-2xs text-black/40 dark:text-muted-foreground">
+          <p className="text-2xs text-muted-foreground">
             Signed as {truncatePubkey(signedAs)}
           </p>
         ) : null}

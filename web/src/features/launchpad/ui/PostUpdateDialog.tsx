@@ -199,10 +199,7 @@ export function PostUpdateDialog({
       labelledBy={headingId}
       onClose={onClose}
     >
-      <h2
-        className="text-lg font-semibold text-black dark:text-white"
-        id={headingId}
-      >
+      <h2 className="text-lg font-semibold text-foreground" id={headingId}>
         {POST_UPDATE}
       </h2>
       <p className="mt-2 text-sm text-muted-foreground">

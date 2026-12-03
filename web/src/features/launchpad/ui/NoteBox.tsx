@@ -6,7 +6,7 @@ import { HELP_NOTE_MAX } from "../lib/help-request";
 import { SendFailed } from "./TaskParts";
 
 const NOTE_CLASS =
-  "mt-1 w-full rounded-lg border border-black/15 bg-transparent px-2 py-1.5 text-sm text-black dark:border-white/15 dark:text-white";
+  "mt-1 w-full rounded-lg border border-foreground/15 bg-transparent px-2 py-1.5 text-sm text-foreground";
 
 /**
  * A short optional note with Send and Cancel: the offer box, and the team's reply box. Escape puts it away, as Cancel

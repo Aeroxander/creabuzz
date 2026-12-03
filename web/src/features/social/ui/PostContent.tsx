@@ -146,7 +146,7 @@ function QuoteCard({ id }: { id: string }) {
   if (!row || !author || state !== "shown") {
     return (
       <div
-        className="relative z-10 mt-3 rounded-xl border border-black/10 p-3 text-sm text-black/60 dark:border-white/10 dark:text-muted-foreground"
+        className="relative z-10 mt-3 rounded-xl border border-foreground/10 p-3 text-sm text-muted-foreground"
         data-testid="social-quote-missing"
       >
         {state === "loading"
@@ -160,7 +160,7 @@ function QuoteCard({ id }: { id: string }) {
   const name = bylineName(people[author]);
   return (
     <div
-      className="relative z-10 mt-3 overflow-hidden rounded-xl border border-black/10 p-3 transition-colors hover:bg-black/[0.03] dark:border-white/10 dark:hover:bg-white/[0.04]"
+      className="relative z-10 mt-3 overflow-hidden rounded-xl border border-foreground/10 p-3 transition-colors hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
       data-testid="social-quote-card"
     >
       <div className="flex items-center gap-2 text-sm">
@@ -170,13 +170,13 @@ function QuoteCard({ id }: { id: string }) {
           size="xs"
         />
         <Link
-          className="truncate font-semibold text-black after:absolute after:inset-0 dark:text-white"
+          className="truncate font-semibold text-foreground after:absolute after:inset-0"
           params={{ id }}
           to="/social/post/$id"
         >
           {name}
         </Link>
-        <span className="shrink-0 text-black/60 dark:text-muted-foreground">
+        <span className="shrink-0 text-muted-foreground">
           · {shortRelativeTime(row.event.created_at)}
         </span>
       </div>
@@ -209,7 +209,7 @@ export function PostContent({
 
   return (
     <>
-      <p className="whitespace-pre-wrap break-words text-base text-black dark:text-white">
+      <p className="whitespace-pre-wrap break-words text-base text-foreground">
         {tokens.map((token, i) => {
           const key = `${token.type}-${i}`;
           switch (token.type) {
@@ -250,7 +250,7 @@ export function PostContent({
       </p>
       {images.length > 0 ? (
         <div
-          className={`mt-3 grid gap-0.5 overflow-hidden rounded-xl border border-black/10 dark:border-white/10 ${images.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}
+          className={`mt-3 grid gap-0.5 overflow-hidden rounded-xl border border-foreground/10 ${images.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}
         >
           {images.slice(0, MAX_IMAGES).map((src) => (
             <PostImage key={src} src={src} />

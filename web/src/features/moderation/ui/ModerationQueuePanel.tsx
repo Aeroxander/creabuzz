@@ -55,8 +55,7 @@ const TIMEOUT_CHOICES: { label: string; seconds: number }[] = [
   { label: "7 days", seconds: 604800 },
 ];
 
-const LINK =
-  "font-medium text-black underline underline-offset-2 dark:text-white";
+const LINK = "font-medium text-foreground underline underline-offset-2";
 
 /** What the report is about: the reported words and who wrote them, the reported person, or why neither is shown. */
 function Subject({
@@ -72,14 +71,14 @@ function Subject({
     return (
       <>
         <p
-          className="mt-1 whitespace-pre-wrap break-words text-xs text-black dark:text-white"
+          className="mt-1 whitespace-pre-wrap break-words text-xs text-foreground"
           data-testid="moderation-report-words"
         >
           {subject.excerpt
             ? `“${subject.excerpt}”`
             : "(no words, only a picture or a file)"}
         </p>
-        <p className="text-2xs text-black/60 dark:text-muted-foreground">
+        <p className="text-2xs text-muted-foreground">
           Written by{" "}
           <a
             className={LINK}
@@ -103,7 +102,7 @@ function Subject({
   }
   if (subject.type === "person") {
     return (
-      <p className="mt-1 text-xs text-black dark:text-white">
+      <p className="mt-1 text-xs text-foreground">
         Reported person:{" "}
         <a
           className={LINK}
@@ -118,7 +117,7 @@ function Subject({
   if (subject.type === "gone") {
     return (
       <p
-        className="mt-1 text-2xs text-black/60 dark:text-muted-foreground"
+        className="mt-1 text-2xs text-muted-foreground"
         data-testid="moderation-report-gone"
       >
         The reported words aren’t here any more. They may have been removed or
@@ -129,7 +128,7 @@ function Subject({
   if (subject.type === "notFound") {
     return (
       <p
-        className="mt-1 text-2xs text-black/60 dark:text-muted-foreground"
+        className="mt-1 text-2xs text-muted-foreground"
         data-testid="moderation-report-not-found"
       >
         Couldn’t find the reported words. They may have been removed, or be in a
@@ -140,7 +139,7 @@ function Subject({
   if (subject.type === "unread") {
     return (
       <p
-        className="mt-1 text-2xs text-black/60 dark:text-muted-foreground"
+        className="mt-1 text-2xs text-muted-foreground"
         data-testid="moderation-report-unread"
       >
         Couldn’t load the reported words. Refresh to try again.
@@ -174,34 +173,32 @@ function Row({
 
   return (
     <li
-      className="rounded-lg border border-black/10 px-3 py-2 dark:border-white/10"
+      className="rounded-lg border border-foreground/10 px-3 py-2"
       data-testid="moderation-report-row"
     >
       <div className="flex items-baseline justify-between gap-2">
-        <p className="truncate text-xs font-medium text-black dark:text-white">
+        <p className="truncate text-xs font-medium text-foreground">
           {reportTypeLabel(report.reportType)} · about {subject.about}
         </p>
         {/* A status, not a button: a filled pill, unlike the outlined filters and actions. */}
         <span
-          className="shrink-0 rounded-full bg-black/[0.06] px-2 py-0.5 text-2xs font-medium text-black/70 dark:bg-white/10 dark:text-white/70"
+          className="shrink-0 rounded-full bg-black/[0.06] px-2 py-0.5 text-2xs font-medium text-foreground/70 dark:bg-white/10"
           data-testid="moderation-report-status"
         >
           {reportStatusLabel(status)}
         </span>
       </div>
       <Subject nameOf={nameOf} row={row} />
-      <p className="mt-1 text-2xs text-black/60 dark:text-muted-foreground">
+      <p className="mt-1 text-2xs text-muted-foreground">
         {reporter ? `Reported by ${nameOf(reporter)}` : "Reported"}
         {report.createdAt ? ` · ${reportDate(report.createdAt)}` : ""}
       </p>
       {report.note ? (
-        <p className="mt-1 text-2xs text-black/70 dark:text-white/70">
-          Why: “{report.note}”
-        </p>
+        <p className="mt-1 text-2xs text-foreground/70">Why: “{report.note}”</p>
       ) : null}
       {status === "escalated" ? (
         <p
-          className="mt-1 text-2xs text-black/60 dark:text-muted-foreground"
+          className="mt-1 text-2xs text-muted-foreground"
           data-testid="moderation-report-escalated"
         >
           {ESCALATED_STATUS_LINE}
@@ -214,12 +211,12 @@ function Row({
               className="flex flex-wrap items-center gap-1.5"
               data-testid="timeout-choices"
             >
-              <legend className="float-left mr-1.5 text-2xs text-black/60 dark:text-muted-foreground">
+              <legend className="float-left mr-1.5 text-2xs text-muted-foreground">
                 Mute {personName} everywhere in this community for
               </legend>
               {TIMEOUT_CHOICES.map((choice) => (
                 <button
-                  className="rounded-md border border-black/10 px-2 py-1 text-2xs font-medium text-black/70 dark:border-white/10 dark:text-white/70"
+                  className="rounded-md border border-foreground/10 px-2 py-1 text-2xs font-medium text-foreground/70"
                   key={choice.seconds}
                   onClick={() => {
                     setPickingTimeout(false);
@@ -233,13 +230,13 @@ function Row({
                 </button>
               ))}
               <button
-                className="text-2xs text-black/60 underline dark:text-muted-foreground"
+                className="text-2xs text-muted-foreground underline"
                 onClick={() => setPickingTimeout(false)}
                 type="button"
               >
                 Cancel
               </button>
-              <p className="w-full text-2xs text-black/60 dark:text-muted-foreground">
+              <p className="w-full text-2xs text-muted-foreground">
                 They can still read, but not post in any room or board here. A
                 board mute covers one board.
               </p>
@@ -249,7 +246,7 @@ function Row({
               {actions.map((action) => (
                 <button
                   aria-label={`${actionLabel(action, row).replace("…", "")}: ${reportTypeLabel(report.reportType)} report`}
-                  className="inline-flex items-center gap-1 rounded-md border border-black/10 px-2 py-1 text-2xs font-medium text-black/70 disabled:opacity-50 dark:border-white/10 dark:text-white/70"
+                  className="inline-flex items-center gap-1 rounded-md border border-foreground/10 px-2 py-1 text-2xs font-medium text-foreground/70 disabled:opacity-50"
                   data-testid={`moderation-${action}`}
                   key={action}
                   onClick={() => {
@@ -339,20 +336,18 @@ export function ModerationQueuePanel() {
       className="flex min-h-0 flex-1 flex-col"
       data-testid="moderation-queue-panel"
     >
-      <div className="flex items-center justify-between gap-2 border-b border-black/10 px-3 py-2 dark:border-white/10">
+      <div className="flex items-center justify-between gap-2 border-b border-foreground/10 px-3 py-2">
         <div className="flex items-center gap-1.5">
-          <ShieldCheck className="h-3.5 w-3.5 text-black/60 dark:text-muted-foreground" />
-          <h2 className="text-sm font-semibold text-black dark:text-white">
-            Reports
-          </h2>
+          <ShieldCheck className="h-3.5 w-3.5 text-muted-foreground" />
+          <h2 className="text-sm font-semibold text-foreground">Reports</h2>
           {pollPaused ? (
-            <span className="text-2xs text-black/60 dark:text-muted-foreground">
+            <span className="text-2xs text-muted-foreground">
               Stopped checking for new reports
             </span>
           ) : null}
         </div>
         <button
-          className="inline-flex items-center gap-1 rounded-md border border-black/10 px-2 py-1 text-2xs font-medium text-black/70 dark:border-white/10 dark:text-white/70"
+          className="inline-flex items-center gap-1 rounded-md border border-foreground/10 px-2 py-1 text-2xs font-medium text-foreground/70"
           data-testid="moderation-refresh"
           onClick={() => {
             void refresh();
@@ -373,7 +368,7 @@ export function ModerationQueuePanel() {
             {QUEUE_FILTERS.map((choice) => (
               <button
                 aria-pressed={filter === choice.value}
-                className="rounded-md border border-black/10 px-2 py-1 text-2xs font-medium text-black/70 aria-pressed:border-black/40 aria-pressed:bg-black/5 aria-pressed:text-black dark:border-white/10 dark:text-white/70 dark:aria-pressed:border-white/40 dark:aria-pressed:bg-white/10 dark:aria-pressed:text-white"
+                className="rounded-md border border-foreground/10 px-2 py-1 text-2xs font-medium text-foreground/70 aria-pressed:border-black/40 aria-pressed:bg-black/5 aria-pressed:text-black dark:aria-pressed:border-white/40 dark:aria-pressed:bg-white/10 dark:aria-pressed:text-white"
                 data-testid={`moderation-filter-${choice.value}`}
                 key={choice.value}
                 onClick={() => setFilter(choice.value)}
@@ -395,19 +390,19 @@ export function ModerationQueuePanel() {
         ) : null}
         {!moderator && !accessLoading && access === "denied" ? (
           <p
-            className="py-6 text-center text-2xs text-black/60 dark:text-muted-foreground"
+            className="py-6 text-center text-2xs text-muted-foreground"
             data-testid="moderation-denied"
           >
             Only community moderators can review reports. Ask an owner or admin
             if you think this is wrong.
           </p>
         ) : loading && visible.length === 0 ? (
-          <p className="py-6 text-center text-2xs text-black/60 dark:text-muted-foreground">
+          <p className="py-6 text-center text-2xs text-muted-foreground">
             Loading reports…
           </p>
         ) : visible.length === 0 ? (
           <p
-            className="py-6 text-center text-2xs text-black/60 dark:text-muted-foreground"
+            className="py-6 text-center text-2xs text-muted-foreground"
             data-testid="moderation-empty"
           >
             {filter === "escalated"
@@ -425,7 +420,7 @@ export function ModerationQueuePanel() {
         )}
         {moderator && hasOlder ? (
           <button
-            className="mt-2 rounded-md border border-black/10 px-2 py-1 text-2xs font-medium text-black/70 disabled:opacity-50 dark:border-white/10 dark:text-white/70"
+            className="mt-2 rounded-md border border-foreground/10 px-2 py-1 text-2xs font-medium text-foreground/70 disabled:opacity-50"
             data-testid="moderation-show-older"
             disabled={loadingOlder}
             onClick={showOlder}
@@ -435,9 +430,7 @@ export function ModerationQueuePanel() {
           </button>
         ) : null}
         {acting.size > 0 ? (
-          <p className="pt-2 text-2xs text-black/60 dark:text-muted-foreground">
-            Sending…
-          </p>
+          <p className="pt-2 text-2xs text-muted-foreground">Sending…</p>
         ) : null}
         {[...errors.entries()].map(([key, message]) => (
           <p

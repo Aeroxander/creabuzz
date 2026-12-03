@@ -155,12 +155,10 @@ export function WizardSteps({
         ? WIZARD_STEPS.map((meta) => (
             <section className="flex flex-col gap-3" key={meta.key}>
               <div>
-                <h3 className="text-sm font-semibold text-black dark:text-white">
+                <h3 className="text-sm font-semibold text-foreground">
                   {meta.title}
                 </h3>
-                <p className="text-xs text-black/60 dark:text-muted-foreground">
-                  {meta.blurb}
-                </p>
+                <p className="text-xs text-muted-foreground">{meta.blurb}</p>
               </div>
               {stepBody(meta.key)}
             </section>
@@ -190,7 +188,7 @@ function TokenStep({ controller }: { controller: WizardController }) {
         hint="What people see. It also sets the page address and suggests the symbol."
       >
         <input
-          className="h-9 w-full rounded-md border border-black/15 bg-transparent px-3 text-sm text-black dark:border-white/15 dark:text-white"
+          className="h-9 w-full rounded-md border border-foreground/15 bg-transparent px-3 text-sm text-foreground"
           id="launch-name"
           onChange={(event) => token.onName(event.target.value)}
           placeholder="Nebula DAO"
@@ -240,7 +238,7 @@ function TokenStep({ controller }: { controller: WizardController }) {
           hint="A short code for the token, like NEB."
         >
           <input
-            className="h-9 w-full rounded-md border border-black/15 bg-transparent px-3 text-sm uppercase text-black dark:border-white/15 dark:text-white"
+            className="h-9 w-full rounded-md border border-foreground/15 bg-transparent px-3 text-sm uppercase text-foreground"
             id="launch-symbol"
             onChange={(event) => token.onSymbol(event.target.value)}
             placeholder="NEB"
@@ -254,7 +252,7 @@ function TokenStep({ controller }: { controller: WizardController }) {
           hint="How many exist in all. The part you put up for sale is chosen just below."
         >
           <input
-            className="h-9 w-full rounded-md border border-black/15 bg-transparent px-3 text-sm tabular-nums text-black dark:border-white/15 dark:text-white"
+            className="h-9 w-full rounded-md border border-foreground/15 bg-transparent px-3 text-sm tabular-nums text-foreground"
             id="launch-supply"
             inputMode="numeric"
             onChange={(event) => token.onTotalSupply(event.target.value)}
@@ -264,15 +262,13 @@ function TokenStep({ controller }: { controller: WizardController }) {
           />
         </Field>
       </div>
-      <dl className="rounded-lg border border-black/10 p-3 text-sm dark:border-white/10">
+      <dl className="rounded-lg border border-foreground/10 p-3 text-sm">
         <div className="flex justify-between gap-2">
-          <dt className="text-black/60 dark:text-muted-foreground">Called</dt>
+          <dt className="text-muted-foreground">Called</dt>
           <dd data-testid="token-name-preview">{token.tokenName || "—"}</dd>
         </div>
         <div className="mt-1 flex justify-between gap-2">
-          <dt className="text-black/60 dark:text-muted-foreground">
-            Page address
-          </dt>
+          <dt className="text-muted-foreground">Page address</dt>
           <dd className="font-mono text-xs" data-testid="launch-id-preview">
             {token.launchId || "—"}
           </dd>
@@ -287,7 +283,7 @@ function TokenStep({ controller }: { controller: WizardController }) {
         teamLocked={controller.wizard.unlockMode === "milestones"}
         totalSupply={token.totalSupply}
       />
-      <p className="text-xs text-black/60 dark:text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         Everything else has a sensible default. Open Advanced at the bottom to
         change it.
       </p>
@@ -319,7 +315,7 @@ function SaleStep({ controller }: { controller: WizardController }) {
       )}
       {sale.currency.kind === "eth" ? (
         <p
-          className="text-xs text-black/60 dark:text-muted-foreground"
+          className="text-xs text-muted-foreground"
           data-testid="sale-eth-note"
         >
           Prices and targets below are in ETH. Nothing is converted from
@@ -365,7 +361,7 @@ function SaleStep({ controller }: { controller: WizardController }) {
               label="Sale ends on"
             >
               <input
-                className="h-9 w-full rounded-md border border-black/15 bg-transparent px-3 text-sm text-black dark:border-white/15 dark:text-white"
+                className="h-9 w-full rounded-md border border-foreground/15 bg-transparent px-3 text-sm text-foreground"
                 id="sale-end"
                 onChange={(event) => patch({ endDate: event.target.value })}
                 type="date"
@@ -396,7 +392,7 @@ function SaleStep({ controller }: { controller: WizardController }) {
           label={`Price per token (${sale.currency.symbol})`}
         >
           <input
-            className="h-9 w-full rounded-md border border-black/15 bg-transparent px-3 text-sm tabular-nums text-black dark:border-white/15 dark:text-white"
+            className="h-9 w-full rounded-md border border-foreground/15 bg-transparent px-3 text-sm tabular-nums text-foreground"
             id="sale-price"
             inputMode="decimal"
             onChange={(event) => sale.onPrice(event.target.value)}
@@ -412,7 +408,7 @@ function SaleStep({ controller }: { controller: WizardController }) {
           label={`Raise target (${sale.currency.symbol})`}
         >
           <input
-            className="h-9 w-full rounded-md border border-black/15 bg-transparent px-3 text-sm tabular-nums text-black dark:border-white/15 dark:text-white"
+            className="h-9 w-full rounded-md border border-foreground/15 bg-transparent px-3 text-sm tabular-nums text-foreground"
             id="sale-raise"
             inputMode="decimal"
             onChange={(event) => sale.onRaiseTarget(event.target.value)}
@@ -422,11 +418,11 @@ function SaleStep({ controller }: { controller: WizardController }) {
           />
         </Field>
       )}
-      <p className="rounded-lg border border-black/10 p-3 text-sm dark:border-white/10">
+      <p className="rounded-lg border border-foreground/10 p-3 text-sm">
         {sale.summary}
       </p>
       <p
-        className="text-xs text-black/60 dark:text-muted-foreground"
+        className="text-xs text-muted-foreground"
         data-testid="sale-blocks-conversion"
       >
         {sale.conversion}
@@ -445,7 +441,7 @@ function UnlockStep({ controller }: { controller: WizardController }) {
     return (
       <div className="flex flex-col gap-3" data-testid="wizard-step-unlocks">
         <p
-          className="rounded-lg border border-black/10 p-3 text-sm dark:border-white/10"
+          className="rounded-lg border border-foreground/10 p-3 text-sm"
           data-testid="unlock-edit-note"
         >
           Unlocks are chosen when the launch is created. This launch keeps the
@@ -508,7 +504,7 @@ function UnlockStep({ controller }: { controller: WizardController }) {
         />
       ) : null}
       {wizard.unlockMode === "none" ? (
-        <p className="rounded-lg border border-black/10 p-3 text-sm dark:border-white/10">
+        <p className="rounded-lg border border-foreground/10 p-3 text-sm">
           {ownDao
             ? "Nothing is locked: your team Shares can be sold, or used to leave with a share of the project's money, straight away."
             : "Nothing locks: everything your allocation holds releases when the sale closes."}
@@ -523,7 +519,7 @@ function UnlockStep({ controller }: { controller: WizardController }) {
           : UNLOCK_ENFORCEMENT_GAP}
       </p>
       {unlocks.customLadderNote ? (
-        <p className="text-xs text-black/60 dark:text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {unlocks.customLadderNote}
         </p>
       ) : null}
@@ -539,7 +535,7 @@ function MilestoneEditor({ controller }: { controller: WizardController }) {
       <div className="flex flex-wrap gap-1.5">
         {MILESTONE_TEMPLATES.map((template) => (
           <button
-            className="rounded-full border border-black/15 px-2.5 py-1 text-xs font-medium dark:border-white/15"
+            className="rounded-full border border-foreground/15 px-2.5 py-1 text-xs font-medium"
             data-testid={`unlock-template-${template.key}`}
             key={template.key}
             onClick={() => unlocks.adoptTemplate(template.key)}
@@ -549,23 +545,23 @@ function MilestoneEditor({ controller }: { controller: WizardController }) {
           </button>
         ))}
       </div>
-      <p className="text-xs text-black/60 dark:text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         Write each milestone so a stranger could check it: what will exist, and
         where they can see it. Holders (or reviewers, if you name them) judge it
         by exactly these words, and backers read them before they bid.
       </p>
       {wizard.milestones.map((row, index) => (
         <div
-          className="flex items-end gap-2 rounded-lg border border-black/10 p-2 dark:border-white/10"
+          className="flex items-end gap-2 rounded-lg border border-foreground/10 p-2"
           key={row.claim}
         >
-          <div className="w-6 shrink-0 pb-2 text-sm font-semibold text-black/50 dark:text-muted-foreground">
+          <div className="w-6 shrink-0 pb-2 text-sm font-semibold text-muted-foreground">
             {index + 1}
           </div>
           <div className="min-w-0 flex-1">
             <Field id={`milestone-label-${index}`} label="What has to happen">
               <textarea
-                className="w-full resize-y rounded-md border border-black/15 bg-transparent px-2 py-1.5 text-sm text-black dark:border-white/15 dark:text-white"
+                className="w-full resize-y rounded-md border border-foreground/15 bg-transparent px-2 py-1.5 text-sm text-foreground"
                 id={`milestone-label-${index}`}
                 // A milestone is one statement; a line break would only look odd on the page and in the record.
                 onChange={(event) =>
@@ -583,7 +579,7 @@ function MilestoneEditor({ controller }: { controller: WizardController }) {
           <div className="w-20 shrink-0">
             <Field id={`milestone-percent-${index}`} label="Unlocks %">
               <input
-                className="h-9 w-full rounded-md border border-black/15 bg-transparent px-2 text-sm tabular-nums text-black dark:border-white/15 dark:text-white"
+                className="h-9 w-full rounded-md border border-foreground/15 bg-transparent px-2 text-sm tabular-nums text-foreground"
                 id={`milestone-percent-${index}`}
                 inputMode="numeric"
                 onChange={(event) =>
@@ -597,7 +593,7 @@ function MilestoneEditor({ controller }: { controller: WizardController }) {
           {wizard.milestones.length > MIN_MILESTONES ? (
             <button
               aria-label={`Remove milestone ${index + 1}`}
-              className="pb-2 text-xs text-black/50 hover:underline dark:text-muted-foreground"
+              className="pb-2 text-xs text-muted-foreground hover:underline"
               onClick={() => unlocks.onRemove(index)}
               type="button"
             >
@@ -608,7 +604,7 @@ function MilestoneEditor({ controller }: { controller: WizardController }) {
       ))}
       <div className="flex items-center justify-between gap-2">
         <button
-          className="text-xs font-medium text-black underline underline-offset-2 dark:text-white"
+          className="text-xs font-medium text-foreground underline underline-offset-2"
           data-testid="milestone-add"
           disabled={wizard.milestones.length >= MAX_MILESTONES}
           onClick={() => unlocks.onAdd()}
@@ -617,7 +613,7 @@ function MilestoneEditor({ controller }: { controller: WizardController }) {
           Add a milestone
         </button>
         <span
-          className={`text-xs ${total === 100 ? "text-black/60 dark:text-muted-foreground" : "text-red-600 dark:text-red-400"}`}
+          className={`text-xs ${total === 100 ? "text-muted-foreground" : "text-red-600 dark:text-red-400"}`}
           data-testid="milestone-sum"
         >
           {total === 100
@@ -625,7 +621,7 @@ function MilestoneEditor({ controller }: { controller: WizardController }) {
             : `These add up to ${total}%. They need to add up to 100%.`}
         </span>
       </div>
-      <p className="text-xs text-black/60 dark:text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         {controller.unlocks.ownDao
           ? "The project's reviewers decide whether each milestone was met."
           : "You confirm each milestone yourself for now."}
@@ -647,13 +643,13 @@ function DaoStep({ controller }: { controller: WizardController }) {
     <div className="flex flex-col gap-3" data-testid="wizard-step-dao">
       {controller.unlocks.ownDao ? (
         <div
-          className="rounded-lg border border-black/10 p-3 text-sm dark:border-white/10"
+          className="rounded-lg border border-foreground/10 p-3 text-sm"
           data-testid="wizard-own-dao-note"
         >
-          <p className="font-medium text-black dark:text-white">
+          <p className="font-medium text-foreground">
             Your project gets its own DAO when it launches
           </p>
-          <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
+          <p className="mt-1 text-xs text-muted-foreground">
             A DAO is a project run by its holders&apos; votes, with its money
             held in the open. Everyone who holds Shares votes on how the money
             is spent, from the first day. It is created in the same step that
@@ -661,8 +657,8 @@ function DaoStep({ controller }: { controller: WizardController }) {
           </p>
         </div>
       ) : (
-        <fieldset className="rounded-lg border border-black/10 p-3 dark:border-white/10">
-          <legend className="text-sm font-medium text-black dark:text-white">
+        <fieldset className="rounded-lg border border-foreground/10 p-3">
+          <legend className="text-sm font-medium text-foreground">
             Turn the project into a DAO when the raise succeeds?
           </legend>
           <div className="mt-1 flex gap-4">
@@ -685,7 +681,7 @@ function DaoStep({ controller }: { controller: WizardController }) {
               No
             </label>
           </div>
-          <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
+          <p className="mt-1 text-xs text-muted-foreground">
             A DAO lets everyone who holds Shares vote on how the money is spent.
             This only records your choice; you set the DAO up after the sale.
           </p>
@@ -737,20 +733,16 @@ function DaoStep({ controller }: { controller: WizardController }) {
         </p>
       ) : null}
       <div
-        className="rounded-lg border border-black/10 p-3 text-sm dark:border-white/10"
+        className="rounded-lg border border-foreground/10 p-3 text-sm"
         data-testid="dao-equity-map"
       >
         <p className="font-medium">Who gets what</p>
-        <p className="mt-0.5 text-xs text-black/60 dark:text-muted-foreground">
-          {dao.equityNote}
-        </p>
+        <p className="mt-0.5 text-xs text-muted-foreground">{dao.equityNote}</p>
         {dao.equity && dao.equity.length > 0 ? (
           <ul className="mt-1">
             {dao.equity.map((row) => (
               <li className="flex justify-between gap-2" key={row.label}>
-                <span className="text-black/70 dark:text-white/70">
-                  {row.label}
-                </span>
+                <span className="text-foreground/70">{row.label}</span>
                 <span className="tabular-nums">{row.pct}%</span>
               </li>
             ))}

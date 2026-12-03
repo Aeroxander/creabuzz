@@ -41,7 +41,7 @@ export function BackButton({
       className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium disabled:opacity-40 ${
         backed
           ? "bg-black text-white dark:bg-white dark:text-black"
-          : "border border-black/15 bg-white text-black/70 hover:bg-black/5 dark:border-white/15 dark:bg-white/5 dark:text-white/70 dark:hover:bg-white/10"
+          : "border border-foreground/15 bg-white text-foreground/70 hover:bg-black/5 dark:bg-white/5 dark:hover:bg-white/10"
       }`}
       data-testid="task-back"
     >
@@ -101,7 +101,7 @@ export function TaskPlanningPanel({
   return (
     <section
       aria-label="Planning"
-      className="mt-3 flex flex-col gap-2 border-t border-black/10 pt-3 dark:border-white/10"
+      className="mt-3 flex flex-col gap-2 border-t border-foreground/10 pt-3"
       data-testid="task-planning"
     >
       <div className="flex items-center gap-2">
@@ -111,7 +111,7 @@ export function TaskPlanningPanel({
           busy={backing}
           onBusy={setBacking}
         />
-        <span className="text-xs text-black/60 dark:text-muted-foreground">
+        <span className="text-xs text-muted-foreground">
           {support.up === 0
             ? "Nobody has backed this yet."
             : `Backed by ${support.up} ${support.up === 1 ? "person" : "people"}.`}
@@ -128,7 +128,7 @@ export function TaskPlanningPanel({
             onChange={(e) => setMilestone(e.target.value)}
             placeholder="e.g. Public beta"
             maxLength={120}
-            className="rounded-md border border-black/10 bg-white px-2 py-1.5 text-sm outline-none dark:border-white/10 dark:bg-white/5"
+            className="rounded-md border border-foreground/10 bg-white px-2 py-1.5 text-sm outline-none dark:bg-white/5"
             data-testid="task-milestone"
           />
         </label>
@@ -143,14 +143,14 @@ export function TaskPlanningPanel({
               value={reward}
               onChange={(e) => setReward(e.target.value)}
               placeholder="None"
-              className="rounded-md border border-black/10 bg-white px-2 py-1.5 text-sm outline-none dark:border-white/10 dark:bg-white/5"
+              className="rounded-md border border-foreground/10 bg-white px-2 py-1.5 text-sm outline-none dark:bg-white/5"
               data-testid="task-reward"
             />
           </label>
         ) : null}
       </div>
       {raises ? (
-        <p className="text-2xs text-black/60 dark:text-muted-foreground">
+        <p className="text-2xs text-muted-foreground">
           Points show on your profile once a reviewer accepts the task. They are
           not Shares and are not money. Shares are awarded for accepted work:
           take the work on the project's Work tab.
@@ -202,7 +202,7 @@ export function TaskPlanningPanel({
                 )
                 .finally(() => setClaiming(false));
             }}
-            className="rounded-full border border-black/15 bg-white px-3 py-1.5 text-xs font-medium text-black/80 hover:bg-black/5 disabled:opacity-40 dark:border-white/15 dark:bg-white/5 dark:text-white/80 dark:hover:bg-white/10"
+            className="rounded-full border border-foreground/15 bg-white px-3 py-1.5 text-xs font-medium text-foreground/80 hover:bg-black/5 disabled:opacity-40 dark:bg-white/5 dark:hover:bg-white/10"
             data-testid="task-claim"
           >
             {claimed

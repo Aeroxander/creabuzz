@@ -85,9 +85,9 @@ function SectionHeading({
 }) {
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-2">
-      <h2 className="text-base font-semibold text-black dark:text-white">
+      <h2 className="text-base font-semibold text-foreground">
         {title}
-        <span className="ml-2 text-xs font-normal text-black/60 dark:text-muted-foreground">
+        <span className="ml-2 text-xs font-normal text-muted-foreground">
           {more ? `${count} shown so far` : `${count} listed`}
         </span>
       </h2>
@@ -238,7 +238,7 @@ export function DiscoverPage() {
           </div>
         ) : null}
         <span
-          className="ml-auto text-xs text-black/60 dark:text-muted-foreground"
+          className="ml-auto text-xs text-muted-foreground"
           data-testid="discover-count-line"
         >
           {isLoading
@@ -252,7 +252,7 @@ export function DiscoverPage() {
       <CategoryBrowse />
 
       {isLoading ? (
-        <p className="py-8 text-center text-sm text-black/60 dark:text-muted-foreground">
+        <p className="py-8 text-center text-sm text-muted-foreground">
           Loading…
         </p>
       ) : error ? (
@@ -319,7 +319,7 @@ export function DiscoverPage() {
                   />
                   {launches.length === 0 &&
                   (paged.hasMore || paged.moreError) ? (
-                    <p className="text-sm text-black/60 dark:text-muted-foreground">
+                    <p className="text-sm text-muted-foreground">
                       None among the newest projects read so far.
                     </p>
                   ) : launches.length === 0 && !raises ? (

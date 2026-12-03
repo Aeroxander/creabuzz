@@ -164,7 +164,7 @@ export function TrustGraphCuratorPanel() {
   return (
     <Card className="p-4" data-testid="trustgraph-curator">
       <h2 className="text-base font-semibold">TrustGraph scores</h2>
-      <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
+      <p className="mt-1 text-sm text-muted-foreground">
         Build this community&apos;s score list from a set of scores, publish it
         for a period, and point the gate on the network at the new list.
         Publishing saves a signed record. Updating the gate is a network step
@@ -191,14 +191,14 @@ export function TrustGraphCuratorPanel() {
             Scores
           </label>
           <textarea
-            className="mt-1 min-h-24 w-full rounded-md border border-black/15 bg-transparent px-2 py-1.5 font-mono text-sm dark:border-white/15"
+            className="mt-1 min-h-24 w-full rounded-md border border-foreground/15 bg-transparent px-2 py-1.5 font-mono text-sm"
             data-testid="trustgraph-scores"
             id="trustgraph-scores"
             onChange={(e) => setScoresText(e.target.value)}
             placeholder={SCORES_PLACEHOLDER}
             value={scoresText}
           />
-          <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
+          <p className="mt-1 text-xs text-muted-foreground">
             One member and score per row, in the format shown. The scores stay
             private. Only a proof-backed fingerprint of the list is published.
           </p>
@@ -262,10 +262,10 @@ export function TrustGraphCuratorPanel() {
       {/* ── technical details ────────────────────────────────────────────── */}
       {bundle ? (
         <details
-          className="mt-3 rounded-xl border border-black/15 px-3 py-2 dark:border-white/15"
+          className="mt-3 rounded-xl border border-foreground/15 px-3 py-2"
           data-testid="trustgraph-technical"
         >
-          <summary className="cursor-pointer text-sm font-medium select-none text-black dark:text-white">
+          <summary className="cursor-pointer text-sm font-medium select-none text-foreground">
             Technical details
           </summary>
           <div className="mt-2 flex flex-col gap-2 text-xs">
@@ -280,14 +280,14 @@ export function TrustGraphCuratorPanel() {
                 value={program}
               />
             </div>
-            <p className="font-mono text-black/70 dark:text-white/70">
+            <p className="font-mono text-foreground/70">
               List fingerprint: {bundle.root}
             </p>
-            <p className="text-black/60 dark:text-muted-foreground">
+            <p className="text-muted-foreground">
               {memberCount} member proof{memberCount === 1 ? "" : "s"},
               published as the score list record, replaceable for each period.
             </p>
-            <pre className="max-h-48 overflow-auto rounded-md border border-black/15 p-2 font-mono text-3xs dark:border-white/15">
+            <pre className="max-h-48 overflow-auto rounded-md border border-foreground/15 p-2 font-mono text-3xs">
               {JSON.stringify(bundle.proofs, null, 2)}
             </pre>
           </div>
@@ -299,7 +299,7 @@ export function TrustGraphCuratorPanel() {
         <div className="mt-3 flex flex-col gap-2">
           {publishPhase === "confirm" ? (
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs text-black/70 dark:text-white/70">
+              <span className="text-xs text-foreground/70">
                 Publish this score list for period {bundle.epoch}?
               </span>
               <Button
@@ -359,9 +359,9 @@ export function TrustGraphCuratorPanel() {
       ) : null}
 
       {/* ── gate rotation ───────────────────────────────────────────────── */}
-      <div className="mt-4 border-t border-black/10 pt-3 dark:border-white/10">
+      <div className="mt-4 border-t border-foreground/10 pt-3">
         <h3 className="text-sm font-semibold">Update the gate</h3>
-        <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
+        <p className="mt-1 text-xs text-muted-foreground">
           This points the gate on the network at a new score list and minimum
           score. The gate owner&apos;s account sends it, and you confirm before
           it goes.
@@ -413,7 +413,7 @@ export function TrustGraphCuratorPanel() {
           <SenderPickerControls state={sender} testIdPrefix="trustgraph-" />
           {rotatePhase === "confirm" ? (
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs text-black/70 dark:text-white/70">
+              <span className="text-xs text-foreground/70">
                 Update the gate to {gateRoot.trim().slice(0, 10)}… at minimum
                 score {minScore.trim()}?
               </span>

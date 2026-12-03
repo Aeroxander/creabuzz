@@ -342,16 +342,12 @@ export function ProfileMenu({
     }
     return (
       <div
-        className={
-          compact
-            ? ""
-            : "border-t border-black/10 px-3 py-2.5 dark:border-white/10"
-        }
+        className={compact ? "" : "border-t border-foreground/10 px-3 py-2.5"}
       >
         <button
           type="button"
           onClick={askFor(SIGN_UP_EVENT)}
-          className="flex w-full items-center gap-2 rounded-md border border-dashed border-black/20 px-2 py-2 text-left text-sm text-black/60 hover:bg-black/5 dark:border-white/20 dark:text-muted-foreground dark:hover:bg-white/10"
+          className="flex w-full items-center gap-2 rounded-md border border-dashed border-foreground/20 px-2 py-2 text-left text-sm text-muted-foreground hover:bg-black/5 dark:hover:bg-white/10"
           data-testid="create-identity-cta"
         >
           {CREATE_ACCOUNT}
@@ -381,11 +377,11 @@ export function ProfileMenu({
           size="sm"
         />
         <span className={compact ? "sr-only" : "min-w-0 flex-1"}>
-          <span className="block truncate text-sm font-medium text-black dark:text-white">
+          <span className="block truncate text-sm font-medium text-foreground">
             {displayName}
           </span>
           <span
-            className="block truncate font-mono text-2xs text-black/60 dark:text-muted-foreground"
+            className="block truncate font-mono text-2xs text-muted-foreground"
             data-testid="user-chip-username"
             title={pubkey}
           >
@@ -407,7 +403,7 @@ export function ProfileMenu({
       {open ? (
         <Portal>
           <div
-            className="fixed z-50 max-h-[80dvh] w-72 overflow-y-auto rounded-xl border border-black/10 bg-background p-3 shadow-xl dark:border-white/10"
+            className="fixed z-50 max-h-[80dvh] w-72 overflow-y-auto rounded-xl border border-foreground/10 bg-background p-3 shadow-xl"
             data-testid="profile-popover"
             style={popoverStyle}
           >
@@ -425,11 +421,11 @@ export function ProfileMenu({
                 size="md"
               />
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-black dark:text-white">
+                <p className="truncate text-sm font-semibold text-foreground">
                   {displayName}
                 </p>
                 <p
-                  className="truncate font-mono text-2xs text-black/60 dark:text-muted-foreground"
+                  className="truncate font-mono text-2xs text-muted-foreground"
                   data-testid="profile-menu-username"
                   title={pubkey}
                 >
@@ -492,7 +488,7 @@ export function ProfileMenu({
               <div className="mt-3 space-y-0.5">
                 {/* The way to your own profile: the timeline's side nav no longer repeats it. */}
                 <Link
-                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-black/70 hover:bg-black/5 dark:text-white/70 dark:hover:bg-white/10"
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-foreground/70 hover:bg-black/5 dark:hover:bg-white/10"
                   data-testid="profile-menu-profile"
                   onClick={() => setOpen(false)}
                   params={{ pubkey }}
@@ -503,7 +499,7 @@ export function ProfileMenu({
                 </Link>
                 {/* Rooms are no longer one of the main places: they are reached from here, a project or the bell. */}
                 <Link
-                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-black/70 hover:bg-black/5 dark:text-white/70 dark:hover:bg-white/10"
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-foreground/70 hover:bg-black/5 dark:hover:bg-white/10"
                   data-testid="profile-menu-rooms"
                   onClick={() => setOpen(false)}
                   to="/rooms"
@@ -553,9 +549,7 @@ export function ProfileMenu({
                   }}
                 />
                 <div className="px-2 py-1.5">
-                  <p className="text-xs text-black/60 dark:text-muted-foreground">
-                    Appearance
-                  </p>
+                  <p className="text-xs text-muted-foreground">Appearance</p>
                   <div
                     className="mt-1 flex items-center gap-1"
                     data-testid="theme-control"
@@ -564,8 +558,8 @@ export function ProfileMenu({
                       <button
                         className={`rounded-md border px-2 py-1 text-xs font-medium capitalize ${
                           theme === option
-                            ? "border-black/30 bg-black/10 dark:border-white/30 dark:bg-white/15"
-                            : "border-black/15 dark:border-white/15"
+                            ? "border-foreground/30 bg-black/10 dark:bg-white/15"
+                            : "border-foreground/15"
                         }`}
                         data-testid={`theme-${option}`}
                         key={option}
@@ -576,7 +570,7 @@ export function ProfileMenu({
                       </button>
                     ))}
                   </div>
-                  <p className="mt-2 text-xs text-black/60 dark:text-muted-foreground">
+                  <p className="mt-2 text-xs text-muted-foreground">
                     Text size
                   </p>
                   <div
@@ -588,8 +582,8 @@ export function ProfileMenu({
                         <button
                           className={`rounded-md border px-2 py-1 text-xs font-medium capitalize ${
                             fontSize === option
-                              ? "border-black/30 bg-black/10 dark:border-white/30 dark:bg-white/15"
-                              : "border-black/15 dark:border-white/15"
+                              ? "border-foreground/30 bg-black/10 dark:bg-white/15"
+                              : "border-foreground/15"
                           }`}
                           data-testid={`font-size-${option}`}
                           key={option}
@@ -601,7 +595,7 @@ export function ProfileMenu({
                       ),
                     )}
                   </div>
-                  <p className="mt-2 text-xs text-black/60 dark:text-muted-foreground">
+                  <p className="mt-2 text-xs text-muted-foreground">
                     Message spacing
                   </p>
                   <div
@@ -612,8 +606,8 @@ export function ProfileMenu({
                       <button
                         className={`rounded-md border px-2 py-1 text-xs font-medium capitalize ${
                           density === option
-                            ? "border-black/30 bg-black/10 dark:border-white/30 dark:bg-white/15"
-                            : "border-black/15 dark:border-white/15"
+                            ? "border-foreground/30 bg-black/10 dark:bg-white/15"
+                            : "border-foreground/15"
                         }`}
                         data-testid={`density-${option}`}
                         key={option}
@@ -627,7 +621,7 @@ export function ProfileMenu({
                 </div>
                 {passkeySetUp ? (
                   <div
-                    className="mt-1 flex items-start gap-1.5 rounded-md bg-black/[0.03] px-2 py-1.5 text-2xs text-black/60 dark:bg-white/5 dark:text-muted-foreground"
+                    className="mt-1 flex items-start gap-1.5 rounded-md bg-black/[0.03] px-2 py-1.5 text-2xs text-muted-foreground dark:bg-white/5"
                     data-testid="passkey-mode-note"
                   >
                     <Fingerprint className="mt-0.5 h-3 w-3 shrink-0" />
@@ -653,7 +647,7 @@ export function ProfileMenu({
                       }}
                     />
                     <p
-                      className="mb-1 px-2 text-2xs leading-4 text-black/55 dark:text-muted-foreground"
+                      className="mb-1 px-2 text-2xs leading-4 text-muted-foreground"
                       data-testid="recovery-export-note"
                     >
                       Your recovery key signs you in on another device. Anyone
@@ -711,15 +705,15 @@ export function ProfileMenu({
               />
             ) : null}
             {passkeyBusy ? (
-              <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
+              <p className="mt-1 text-xs text-muted-foreground">
                 Waiting for your passkey…
               </p>
             ) : null}
 
             {walletBinding ? (
-              <div className="mt-2 border-t border-black/10 pt-2 dark:border-white/10">
+              <div className="mt-2 border-t border-foreground/10 pt-2">
                 <div
-                  className="flex items-center gap-1.5 rounded-md bg-black/[0.03] px-2 py-1.5 text-2xs text-black/60 dark:bg-white/5 dark:text-muted-foreground"
+                  className="flex items-center gap-1.5 rounded-md bg-black/[0.03] px-2 py-1.5 text-2xs text-muted-foreground dark:bg-white/5"
                   data-testid="wallet-binding"
                 >
                   <Wallet className="h-3 w-3" />
@@ -741,7 +735,7 @@ export function ProfileMenu({
               </p>
             ) : null}
             <PolicyLinks />
-            <div className="mt-2 border-t border-black/10 pt-2 dark:border-white/10">
+            <div className="mt-2 border-t border-foreground/10 pt-2">
               <MenuItem
                 icon={<LogOut className="h-3.5 w-3.5" />}
                 label="Sign out"
@@ -786,7 +780,7 @@ export function ProfileMenu({
           data-testid="remove-passkey-dialog"
         >
           <div className="w-full max-w-sm rounded-3xl bg-background p-6 shadow-2xl">
-            <h3 className="text-base font-semibold text-black dark:text-white">
+            <h3 className="text-base font-semibold text-foreground">
               Remove passkey sign-in?
             </h3>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -858,7 +852,7 @@ export function ProfileMenu({
           data-testid="signout-dialog"
         >
           <div className="w-full max-w-sm rounded-3xl bg-background p-6 shadow-2xl">
-            <h3 className="text-base font-semibold text-black dark:text-white">
+            <h3 className="text-base font-semibold text-foreground">
               Sign out of this browser?
             </h3>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -930,7 +924,7 @@ function MenuItem({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-black/70 hover:bg-black/5 disabled:opacity-40 dark:text-white/70 dark:hover:bg-white/10"
+      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-foreground/70 hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/10"
     >
       {icon}
       {label}

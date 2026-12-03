@@ -40,9 +40,9 @@ export function IdentityRecoveryBanner() {
     <div
       role="alert"
       data-testid="identity-recovery-banner"
-      className="border-t border-black/10 px-3 py-2.5 dark:border-white/10"
+      className="border-t border-foreground/10 px-3 py-2.5"
     >
-      <p className="text-sm text-black dark:text-white">
+      <p className="text-sm text-foreground">
         Your saved account can't be read. Paste your recovery key, or start
         over.
       </p>
@@ -76,8 +76,8 @@ export function IdentityRecoveryBanner() {
         </button>
       </form>
       {confirmReset ? (
-        <div className="mt-2 rounded-md border border-black/10 p-2 text-2xs dark:border-white/10">
-          <p className="text-black/70 dark:text-white/70">
+        <div className="mt-2 rounded-md border border-foreground/10 p-2 text-2xs">
+          <p className="text-foreground/70">
             This removes the saved account this browser can't read and gives you
             a new one. It can't be undone.
           </p>

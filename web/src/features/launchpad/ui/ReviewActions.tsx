@@ -198,7 +198,7 @@ export function ReviewActions({
               // A form the person just opened: the reason is what they came to write.
               // biome-ignore lint/a11y/noAutofocus: opened by the person's own press
               autoFocus
-              className="min-h-16 rounded-md border border-black/10 bg-white p-1.5 text-sm text-black dark:border-white/10 dark:bg-white/5 dark:text-white"
+              className="min-h-16 rounded-md border border-foreground/10 bg-white p-1.5 text-sm text-foreground dark:bg-white/5"
               data-testid="work-object-reason"
               id={reasonId}
               maxLength={REASON_MAX_CHARS}
@@ -211,7 +211,7 @@ export function ReviewActions({
             What was missing? Counted across the project, so the team can see
             what to fix in how work is set up.
             <select
-              className="h-8 w-fit rounded-md border border-black/10 bg-white px-2 text-sm text-black dark:border-white/10 dark:bg-white/5 dark:text-white"
+              className="h-8 w-fit rounded-md border border-foreground/10 bg-white px-2 text-sm text-foreground dark:bg-white/5"
               data-testid="work-object-cause"
               id={causeId}
               onChange={(event) =>

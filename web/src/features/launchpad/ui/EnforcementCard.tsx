@@ -52,21 +52,18 @@ export function EnforcementCard({ dao }: { dao: string }) {
   return (
     <Card className="p-4" data-testid="enforcement-card">
       <h2 className="text-base font-semibold">Enforcement</h2>
-      <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
+      <p className="mt-1 text-xs text-muted-foreground">
         What this project says its rules guarantee, checked against the rules it
         runs on right now. If those rules say otherwise, the line is shown as
         contradicted. The published list is only a statement; this card is the
         check.
       </p>
       {doc.isLoading || state.isLoading ? (
-        <p
-          className="mt-2 text-sm text-black/60 dark:text-muted-foreground"
-          role="status"
-        >
+        <p className="mt-2 text-sm text-muted-foreground" role="status">
           Checking…
         </p>
       ) : checked.length === 0 ? (
-        <p className="mt-2 text-sm text-black/60 dark:text-muted-foreground">
+        <p className="mt-2 text-sm text-muted-foreground">
           This project has not published a list of what its rules guarantee yet,
           so there is nothing to check.
         </p>
@@ -75,7 +72,7 @@ export function EnforcementCard({ dao }: { dao: string }) {
           {checked.map((row) => (
             <li
               key={row.detail}
-              className="rounded-md border border-black/10 px-2 py-1 dark:border-white/10"
+              className="rounded-md border border-foreground/10 px-2 py-1"
             >
               <span
                 className={`rounded-full px-2 py-0.5 text-xs font-medium ${
@@ -90,9 +87,7 @@ export function EnforcementCard({ dao }: { dao: string }) {
               >
                 {row.status}
               </span>
-              <p className="mt-1 text-xs text-black/70 dark:text-white/70">
-                {row.detail}
-              </p>
+              <p className="mt-1 text-xs text-foreground/70">{row.detail}</p>
             </li>
           ))}
         </ul>

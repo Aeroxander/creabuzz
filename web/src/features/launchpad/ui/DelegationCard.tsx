@@ -160,13 +160,13 @@ export function DelegationCard({
   return (
     <Card className="p-4" data-testid="delegation-card">
       <h2 className="text-base font-semibold">Hand over your votes</h2>
-      <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
+      <p className="mt-1 text-xs text-muted-foreground">
         Hand your votes to someone you trust. They vote with your Shares, and
         your Shares stay yours: you can take the votes back at any time.
       </p>
       {current.data ? (
         <p
-          className="mt-1 text-xs text-black/60 dark:text-muted-foreground"
+          className="mt-1 text-xs text-muted-foreground"
           data-testid="delegation-current"
         >
           {self ? (
@@ -183,10 +183,7 @@ export function DelegationCard({
         </p>
       ) : null}
       {!dao ? (
-        <p
-          className="mt-2 text-xs text-black/60 dark:text-muted-foreground"
-          role="status"
-        >
+        <p className="mt-2 text-xs text-muted-foreground" role="status">
           You can hand over your votes once this project is set up for voting.
         </p>
       ) : (

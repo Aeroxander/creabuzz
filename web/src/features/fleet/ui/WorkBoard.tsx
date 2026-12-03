@@ -81,20 +81,20 @@ function WorkItemRow({
       onClick={onSelect}
       className={`flex w-full items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors ${
         selected
-          ? "border-black/25 bg-black/5 dark:border-white/25 dark:bg-white/10"
-          : "border-black/10 bg-white hover:bg-black/[0.02] dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
+          ? "border-foreground/25 bg-foreground/5 dark:bg-white/10"
+          : "border-foreground/10 bg-white hover:bg-black/[0.02] dark:hover:bg-white/10"
       }`}
     >
       {item.type === "task" ? (
-        <CircleDot className="mt-0.5 h-4 w-4 shrink-0 text-black/60 dark:text-muted-foreground" />
+        <CircleDot className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
       ) : (
-        <GitPullRequest className="mt-0.5 h-4 w-4 shrink-0 text-black/60 dark:text-muted-foreground" />
+        <GitPullRequest className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
       )}
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium text-black dark:text-white">
+        <span className="block truncate text-sm font-medium text-foreground">
           {item.title}
         </span>
-        <span className="mt-0.5 flex items-center gap-1.5 text-2xs text-black/60 dark:text-muted-foreground">
+        <span className="mt-0.5 flex items-center gap-1.5 text-2xs text-muted-foreground">
           <Badge
             variant={statusVariant(item.status)}
             className="px-1.5 py-0 text-2xs"
@@ -347,7 +347,7 @@ export function WorkBoard({
       className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
         active
           ? "bg-black text-white dark:bg-white dark:text-black"
-          : "border border-black/10 bg-white text-black/70 hover:bg-black/5 dark:border-white/10 dark:bg-white/5 dark:text-white/70 dark:hover:bg-white/10"
+          : "border border-foreground/10 bg-white text-foreground/70 hover:bg-black/5 dark:bg-white/5 dark:hover:bg-white/10"
       }`}
     >
       {label}
@@ -383,7 +383,7 @@ export function WorkBoard({
       <PageHeader
         title="Tasks"
         action={
-          <span className="text-xs text-black/60 dark:text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             {countOf(items.length, "item")} ·{" "}
             {countOf(items.filter((i) => i.type === "task").length, "task")} ·{" "}
             {countOf(items.filter((i) => i.type === "issue").length, "issue")}
@@ -426,7 +426,7 @@ export function WorkBoard({
             onClick={() => setFilter(f)}
           />
         ))}
-        <span className="mx-1 h-4 w-px bg-black/10 dark:bg-white/10" />
+        <span className="mx-1 h-4 w-px bg-foreground/10" />
         {(["all", "task", "issue"] as const).map((t) => (
           <Pill
             key={t}
@@ -440,19 +440,19 @@ export function WorkBoard({
       </div>
 
       {/* create */}
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-black/10 bg-white p-2.5 dark:border-white/10 dark:bg-white/5">
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-foreground/10 bg-white p-2.5 dark:bg-white/5">
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder="New task…"
           aria-label="New task"
-          className="min-w-0 basis-full rounded-md border border-black/10 bg-white px-2 py-1.5 text-sm outline-none placeholder:text-black/60 focus:ring-1 focus:ring-black/20 sm:basis-0 sm:flex-1 dark:border-white/10 dark:bg-white/5 dark:placeholder:text-muted-foreground"
+          className="min-w-0 basis-full rounded-md border border-foreground/10 bg-white px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-black/20 sm:basis-0 sm:flex-1 dark:bg-white/5"
           data-testid="work-create-input"
         />
         <select
           value={channelId}
           onChange={(e) => setChannelId(e.target.value)}
-          className="w-28 rounded-md border border-black/10 bg-white px-2 py-1.5 text-sm outline-none dark:border-white/10 dark:bg-white/5"
+          className="w-28 rounded-md border border-foreground/10 bg-white px-2 py-1.5 text-sm outline-none dark:bg-white/5"
           aria-label="Channel"
         >
           <option value="">No room</option>
@@ -465,7 +465,7 @@ export function WorkBoard({
         <select
           value={assignee}
           onChange={(e) => setAssignee(e.target.value)}
-          className="w-28 rounded-md border border-black/10 bg-white px-2 py-1.5 text-sm outline-none dark:border-white/10 dark:bg-white/5"
+          className="w-28 rounded-md border border-foreground/10 bg-white px-2 py-1.5 text-sm outline-none dark:bg-white/5"
           aria-label="Assignee"
         >
           <option value="">Anyone</option>
@@ -478,7 +478,7 @@ export function WorkBoard({
         <select
           value={priority}
           onChange={(e) => setPriority(e.target.value as TaskPriority)}
-          className="w-24 rounded-md border border-black/10 bg-white px-2 py-1.5 text-sm outline-none dark:border-white/10 dark:bg-white/5"
+          className="w-24 rounded-md border border-foreground/10 bg-white px-2 py-1.5 text-sm outline-none dark:bg-white/5"
           aria-label="Priority"
         >
           <option value="low">Low</option>
@@ -493,18 +493,18 @@ export function WorkBoard({
             options={partOfOptions}
             saved={null}
             label="New task is part of"
-            className="w-44 rounded-md border border-black/10 bg-white px-2 py-1.5 text-sm outline-none dark:border-white/10 dark:bg-white/5"
+            className="w-44 rounded-md border border-foreground/10 bg-white px-2 py-1.5 text-sm outline-none dark:bg-white/5"
             testId="work-create-part-of"
           />
         ) : null}
-        <label className="flex items-center gap-1 text-xs text-black/60 dark:text-muted-foreground">
+        <label className="flex items-center gap-1 text-xs text-muted-foreground">
           Due
           <input
             type="date"
             value={due}
             onChange={(e) => setDue(e.target.value)}
             aria-label="Due date"
-            className="w-36 rounded-md border border-black/10 bg-white px-2 py-1.5 text-sm text-black outline-none dark:border-white/10 dark:bg-white/5 dark:text-white"
+            className="w-36 rounded-md border border-foreground/10 bg-white px-2 py-1.5 text-sm text-foreground outline-none dark:bg-white/5"
           />
         </label>
         <button
@@ -529,7 +529,7 @@ export function WorkBoard({
             className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
               view === v
                 ? "bg-black text-white dark:bg-white dark:text-black"
-                : "border border-black/10 bg-white text-black/70 hover:bg-black/5 dark:border-white/10 dark:bg-white/5 dark:text-white/70 dark:hover:bg-white/10"
+                : "border border-foreground/10 bg-white text-foreground/70 hover:bg-black/5 dark:bg-white/5 dark:hover:bg-white/10"
             }`}
             data-testid={`work-view-${v}`}
           >
@@ -587,11 +587,9 @@ export function WorkBoard({
         <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 overflow-y-auto lg:grid-cols-2">
           <div className="flex min-h-0 min-w-0 flex-col gap-1.5 overflow-y-auto pr-1">
             {loading && filtered.length === 0 ? (
-              <p className="text-xs text-black/60 dark:text-muted-foreground">
-                Loading…
-              </p>
+              <p className="text-xs text-muted-foreground">Loading…</p>
             ) : filtered.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-black/15 p-6 text-center text-sm text-black/60 dark:border-white/15 dark:text-muted-foreground">
+              <p className="rounded-lg border border-dashed border-foreground/15 p-6 text-center text-sm text-muted-foreground">
                 {items.length === 0
                   ? "No tasks yet. Add one above."
                   : "No tasks match."}
@@ -611,7 +609,7 @@ export function WorkBoard({
 
           {/* On a phone the two panes stack: the detail pane shows once a task is picked. */}
           <div
-            className={`min-h-0 min-w-0 flex-col overflow-y-auto rounded-lg border border-black/10 bg-white p-3 dark:border-white/10 dark:bg-white/5 ${
+            className={`min-h-0 min-w-0 flex-col overflow-y-auto rounded-lg border border-foreground/10 bg-white p-3 dark:bg-white/5 ${
               selected ? "flex" : "hidden lg:flex"
             }`}
           >
@@ -619,12 +617,12 @@ export function WorkBoard({
               <>
                 <div className="flex items-start gap-2">
                   {selected.type === "task" ? (
-                    <CircleDot className="mt-0.5 h-4 w-4 shrink-0 text-black/60 dark:text-muted-foreground" />
+                    <CircleDot className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                   ) : (
-                    <GitPullRequest className="mt-0.5 h-4 w-4 shrink-0 text-black/60 dark:text-muted-foreground" />
+                    <GitPullRequest className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                   )}
                   <div className="min-w-0 flex-1">
-                    <h3 className="text-sm font-semibold text-black dark:text-white">
+                    <h3 className="text-sm font-semibold text-foreground">
                       {selected.title}
                     </h3>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -637,14 +635,14 @@ export function WorkBoard({
                       <Badge variant="outline" className="capitalize">
                         {selected.type}
                       </Badge>
-                      <span className="text-2xs text-black/60 dark:text-muted-foreground">
+                      <span className="text-2xs text-muted-foreground">
                         by {userName(selected.author)}
                       </span>
                     </div>
                   </div>
                 </div>
 
-                <p className="mt-2 whitespace-pre-wrap text-sm text-black/70 dark:text-white/70">
+                <p className="mt-2 whitespace-pre-wrap text-sm text-foreground/70">
                   {selected.description || "No description."}
                 </p>
 
@@ -714,12 +712,12 @@ export function WorkBoard({
                             setBusy(null),
                           );
                         }}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-black/15 bg-white px-3 py-1.5 text-xs font-medium text-black/70 hover:bg-black/5 dark:border-white/15 dark:bg-white/5 dark:text-white/70 dark:hover:bg-white/10"
+                        className="inline-flex items-center gap-1.5 rounded-full border border-foreground/15 bg-white px-3 py-1.5 text-xs font-medium text-foreground/70 hover:bg-black/5 dark:bg-white/5 dark:hover:bg-white/10"
                       >
                         <ShieldX className="h-3.5 w-3.5" /> Reject
                       </button>
                       {selected.approver ? (
-                        <span className="text-2xs text-black/60 dark:text-muted-foreground">
+                        <span className="text-2xs text-muted-foreground">
                           resolved by {userName(selected.approver)}
                         </span>
                       ) : null}
@@ -741,21 +739,21 @@ export function WorkBoard({
                             setBusy(null),
                           );
                         }}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-black/15 bg-white px-3 py-1.5 text-xs font-medium text-black/70 hover:bg-black/5 dark:border-white/15 dark:bg-white/5 dark:text-white/70 dark:hover:bg-white/10"
+                        className="inline-flex items-center gap-1.5 rounded-full border border-foreground/15 bg-white px-3 py-1.5 text-xs font-medium text-foreground/70 hover:bg-black/5 dark:bg-white/5 dark:hover:bg-white/10"
                       >
                         <Check className="h-3.5 w-3.5" /> Request approval
                       </button>
                     </div>
                   )}
 
-                <div className="mt-4 border-t border-black/10 pt-3 dark:border-white/10">
-                  <h4 className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-black/60 dark:text-muted-foreground">
+                <div className="mt-4 border-t border-foreground/10 pt-3">
+                  <h4 className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     <ListChecks className="h-3 w-3" /> Thread
                   </h4>
                   {selected.parentEventId ? (
                     <RecentThread parentId={selected.parentEventId} />
                   ) : (
-                    <p className="text-xs text-black/60 dark:text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       No linked thread
                       {selected.type === "issue"
                         ? " (issues live in Projects)"
@@ -766,13 +764,13 @@ export function WorkBoard({
                 </div>
 
                 {canReplyToThread ? (
-                  <div className="mt-2 flex items-end gap-2 border-t border-black/10 pt-2 dark:border-white/10">
+                  <div className="mt-2 flex items-end gap-2 border-t border-foreground/10 pt-2">
                     <textarea
                       value={reply}
                       onChange={(e) => setReply(e.target.value)}
                       rows={2}
                       placeholder={"Ask @buzz-tab in this thread…"}
-                      className="min-w-0 flex-1 resize-none rounded-md border border-black/10 bg-white px-2 py-1.5 text-sm outline-none placeholder:text-black/60 focus:ring-1 focus:ring-black/20 dark:border-white/10 dark:bg-white/5 dark:placeholder:text-muted-foreground"
+                      className="min-w-0 flex-1 resize-none rounded-md border border-foreground/10 bg-white px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-black/20 dark:bg-white/5"
                       data-testid="thread-reply-input"
                     />
                     <button
@@ -795,8 +793,8 @@ export function WorkBoard({
               </>
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center text-center">
-                <X className="mb-2 h-6 w-6 text-black/20 dark:text-white/20" />
-                <p className="text-sm text-black/60 dark:text-muted-foreground">
+                <X className="mb-2 h-6 w-6 text-foreground/20" />
+                <p className="text-sm text-muted-foreground">
                   Select a task to see its thread and actions.
                 </p>
               </div>
@@ -851,7 +849,7 @@ function TaskEditors({
   };
 
   return (
-    <div className="mt-3 space-y-2 rounded-lg border border-black/10 bg-black/[0.02] p-2.5 dark:border-white/10 dark:bg-white/5">
+    <div className="mt-3 space-y-2 rounded-lg border border-foreground/10 bg-black/[0.02] p-2.5 dark:bg-white/5">
       <textarea
         value={desc}
         onChange={(e) => {

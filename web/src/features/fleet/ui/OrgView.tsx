@@ -62,7 +62,7 @@ function AgentOrgCard({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(agent.team ?? "");
   return (
-    <div className="flex items-start gap-2.5 rounded-lg border border-black/10 bg-white p-2.5 dark:border-white/10 dark:bg-white/5">
+    <div className="flex items-start gap-2.5 rounded-lg border border-foreground/10 bg-white p-2.5 dark:bg-white/5">
       <div className="relative shrink-0">
         <UserAvatar
           avatarUrl={null}
@@ -75,13 +75,13 @@ function AgentOrgCard({
         />
         <span
           className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-white dark:border-white/10 ${
-            agent.alive ? "bg-emerald-500" : "bg-black/20 dark:bg-white/20"
+            agent.alive ? "bg-emerald-500" : "bg-foreground/20"
           }`}
         />
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
-          <p className="truncate text-sm font-medium text-black dark:text-white">
+          <p className="truncate text-sm font-medium text-foreground">
             {agent.name}
           </p>
           {isMine ? (
@@ -94,7 +94,7 @@ function AgentOrgCard({
             name above: a username when the community knows this pubkey, the
             truncated pubkey otherwise, with the full key on hover. */}
         <p
-          className="truncate font-mono text-2xs text-black/60 dark:text-muted-foreground"
+          className="truncate font-mono text-2xs text-muted-foreground"
           title={agent.pubkey}
         >
           {userName(agent.pubkey)}
@@ -130,7 +130,7 @@ function AgentOrgCard({
             <button
               type="button"
               onClick={() => setEditing(true)}
-              className="rounded-full border border-black/10 bg-background px-2 py-0.5 text-2xs text-black/60 hover:bg-black/5 dark:border-white/10 dark:text-muted-foreground dark:hover:bg-white/10"
+              className="rounded-full border border-foreground/10 bg-background px-2 py-0.5 text-2xs text-muted-foreground hover:bg-black/5 dark:hover:bg-white/10"
               title={
                 isMine
                   ? "Put this tab's AI helper in a team"
@@ -163,11 +163,11 @@ function OrgNodeCard({
   const [stopTarget, setStopTarget] = useState<AgentStopTarget | null>(null);
   return (
     <div style={{ marginLeft: level > 0 ? level * 20 : 0 }}>
-      <div className="flex items-start gap-2.5 rounded-lg border border-black/10 bg-white p-2.5 dark:border-white/10 dark:bg-white/5">
+      <div className="flex items-start gap-2.5 rounded-lg border border-foreground/10 bg-white p-2.5 dark:bg-white/5">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <Users className="h-3.5 w-3.5 shrink-0 text-black/60 dark:text-muted-foreground" />
-            <p className="truncate text-sm font-medium text-black dark:text-white">
+            <Users className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            <p className="truncate text-sm font-medium text-foreground">
               {node.entry.name}
             </p>
             <Badge
@@ -177,7 +177,7 @@ function OrgNodeCard({
               {SEAT_KIND_LABEL[node.entry.kind] ?? node.entry.kind}
             </Badge>
           </div>
-          <p className="mt-0.5 truncate text-2xs text-black/60 dark:text-muted-foreground">
+          <p className="mt-0.5 truncate text-2xs text-muted-foreground">
             {occupants.length} {occupants.length === 1 ? "seat" : "seats"}
           </p>
           {occupants.length > 0 ? (
@@ -186,7 +186,7 @@ function OrgNodeCard({
                 <span
                   key={pubkey}
                   title={pubkey}
-                  className="inline-flex items-center gap-1 rounded-full border border-black/10 px-1.5 py-0.5 text-2xs dark:border-white/10"
+                  className="inline-flex items-center gap-1 rounded-full border border-foreground/10 px-1.5 py-0.5 text-2xs"
                 >
                   <UserAvatar
                     avatarUrl={null}
@@ -276,7 +276,7 @@ function OrgChartView({
       <PageHeader
         title="Org"
         action={
-          <span className="text-xs text-black/60 dark:text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             {nodeCount} {nodeCount === 1 ? "team" : "teams"} · {seatCount}{" "}
             {seatCount === 1 ? "seat" : "seats"}
           </span>
@@ -284,7 +284,7 @@ function OrgChartView({
       />
       <div className="space-y-4">
         {loading && forest.length === 0 ? (
-          <p className="text-xs text-black/60 dark:text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             Loading the team chart…
           </p>
         ) : (
@@ -342,12 +342,10 @@ export function OrgView() {
       {/* Budgets: community spend/usage ceilings with their enforcement
           honesty labels. Owns creation and the active list. */}
       <section
-        className="space-y-2 border-t border-black/10 p-3 dark:border-white/10"
+        className="space-y-2 border-t border-foreground/10 p-3"
         data-testid="org-budgets-section"
       >
-        <h2 className="text-sm font-semibold text-black dark:text-white">
-          Budgets
-        </h2>
+        <h2 className="text-sm font-semibold text-foreground">Budgets</h2>
         <BudgetList key={budgetsKey} />
         <details data-testid="org-budget-author">
           <summary className="cursor-pointer text-sm font-medium select-none">
@@ -361,7 +359,7 @@ export function OrgView() {
       {/* The Phase 4 instrument (OA.md §6), recomputable via `buzz diag`. It reads like a lab report, so it is
           there for whoever wants it and out of the way for everyone else. */}
       <details
-        className="border-t border-black/10 p-3 dark:border-white/10"
+        className="border-t border-foreground/10 p-3"
         data-testid="org-health"
       >
         <summary className="cursor-pointer text-sm font-semibold select-none">
@@ -411,7 +409,7 @@ function OrgRosterFallback({
         title="Org"
         action={
           agents.length > 0 ? (
-            <span className="text-xs text-black/60 dark:text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               {countOf(agents.length, "AI helper")} · {online} online ·{" "}
               {countOf(groups.length, "team")}
             </span>
@@ -421,7 +419,7 @@ function OrgRosterFallback({
 
       {TEAM_SUGGESTIONS.length > 0 && tabHelperListed ? (
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-xs text-black/60 dark:text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             Put this tab's AI helper in a team:
           </span>
           {TEAM_SUGGESTIONS.map((t) => (
@@ -429,7 +427,7 @@ function OrgRosterFallback({
               key={t}
               type="button"
               onClick={() => getBrowserAgent().setTeam(t)}
-              className="rounded-full border border-black/10 bg-white px-2.5 py-1 text-xs text-black/70 hover:bg-black/5 dark:border-white/10 dark:bg-white/5 dark:text-white/70 dark:hover:bg-white/10"
+              className="rounded-full border border-foreground/10 bg-white px-2.5 py-1 text-xs text-foreground/70 hover:bg-black/5 dark:bg-white/5 dark:hover:bg-white/10"
               data-testid={`team-suggest-${t.split(" ")[0].toLowerCase()}`}
             >
               {t}
@@ -440,12 +438,10 @@ function OrgRosterFallback({
 
       <div className="space-y-4">
         {loading && agents.length === 0 ? (
-          <p className="text-xs text-black/60 dark:text-muted-foreground">
-            Loading AI helpers…
-          </p>
+          <p className="text-xs text-muted-foreground">Loading AI helpers…</p>
         ) : agents.length === 0 ? (
           <p
-            className="text-xs text-black/60 dark:text-muted-foreground"
+            className="text-xs text-muted-foreground"
             data-testid="org-no-helpers"
           >
             No AI helpers here yet.
@@ -454,11 +450,11 @@ function OrgRosterFallback({
           groups.map(([team, members]) => (
             <section key={team}>
               <div className="mb-1.5 flex items-center gap-2">
-                <Users className="h-3.5 w-3.5 text-black/60 dark:text-muted-foreground" />
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-black/55 dark:text-muted-foreground">
+                <Users className="h-3.5 w-3.5 text-muted-foreground" />
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   {team}
                 </h3>
-                <span className="text-2xs text-black/60 dark:text-muted-foreground">
+                <span className="text-2xs text-muted-foreground">
                   {members.length}
                 </span>
               </div>

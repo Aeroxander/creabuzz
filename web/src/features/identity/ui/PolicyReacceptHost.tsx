@@ -175,7 +175,7 @@ export function PolicyReacceptHost() {
       {left ? (
         <section
           aria-label="Terms notice"
-          className="order-first flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-black/10 bg-black/[0.04] px-4 py-2 text-sm text-foreground dark:border-white/10 dark:bg-white/[0.06]"
+          className="order-first flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-foreground/10 bg-black/[0.04] px-4 py-2 text-sm text-foreground dark:bg-white/[0.06]"
           data-testid="terms-again-notice"
         >
           <p className="min-w-0 flex-1">

@@ -113,16 +113,16 @@ export function QueryError({
       role="alert"
     >
       <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400" />
-      <p className="text-sm font-medium text-black dark:text-white">{title}</p>
+      <p className="text-sm font-medium text-foreground">{title}</p>
       <p
-        className="max-w-md text-sm text-black/60 dark:text-muted-foreground"
+        className="max-w-md text-sm text-muted-foreground"
         data-testid={`${testId}-description`}
       >
         {shownDescription}
       </p>
       {outcome === "unanswered" ? (
         <p
-          className="max-w-md text-xs text-black/60 dark:text-muted-foreground"
+          className="max-w-md text-xs text-muted-foreground"
           data-testid={`${testId}-hint`}
         >
           The server may be offline, or this browser can't reach it.
@@ -130,7 +130,7 @@ export function QueryError({
       ) : null}
       {detailMessage || kindsDetail || relayUrl ? (
         <details
-          className="max-w-md text-xs text-black/60 dark:text-muted-foreground"
+          className="max-w-md text-xs text-muted-foreground"
           data-testid={`${testId}-details`}
         >
           <summary className="cursor-pointer select-none font-medium">
@@ -163,7 +163,7 @@ export function QueryError({
       ) : null}
       {onRetry ? (
         <button
-          className="mt-1 inline-flex items-center gap-1.5 rounded-md border border-black/15 px-3 py-1.5 text-sm font-medium dark:border-white/15"
+          className="mt-1 inline-flex items-center gap-1.5 rounded-md border border-foreground/15 px-3 py-1.5 text-sm font-medium"
           data-testid={`${testId}-retry`}
           onClick={onRetry}
           type="button"
