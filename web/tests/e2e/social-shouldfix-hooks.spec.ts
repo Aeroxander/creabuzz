@@ -5,7 +5,7 @@ import { createMockRelay } from "./mock-relay";
 
 /**
  * Reads behind social pages that failed quietly before (batch 3, social-hooks): a saved board post that could not be
- * read, an older page of board posts that failed, the main nav's notification count when its poll failed, and the
+ * read, an older page of board posts that failed, the top bar's notification count when its poll failed, and the
  * timeline tabs tied to the content they show.
  */
 
@@ -148,7 +148,7 @@ test("an older page of board posts that fails is said at the bottom of Home, and
   });
 });
 
-test("the one bell is marked when the rooms' notification check failed, instead of showing no count", async ({
+test("the one bell in the top bar is marked when the rooms' notification check failed, instead of showing no count", async ({
   page,
 }) => {
   const relay = createMockRelay();
@@ -158,8 +158,9 @@ test("the one bell is marked when the rooms' notification check failed, instead 
   await signIn(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/social/explore");
+  // On a wide screen the bell is in the top bar's inbox links (Notifications and Messages), not the side menu.
   const bell = page
-    .getByTestId("side-menu")
+    .getByTestId("app-nav-inbox")
     .getByTestId("social-nav-notifications");
   await expect(bell.getByTestId("social-unread-failed")).toBeVisible({
     timeout: 20_000,

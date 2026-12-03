@@ -7,7 +7,7 @@ import {
 import { PolicyReacceptHost } from "@/features/identity/ui/PolicyReacceptHost";
 import { RecoveryOfferHost } from "@/features/identity/ui/RecoveryOfferHost";
 
-import { AppNav, AppSideMenu, AppTopBar, hidesAppNav } from "../AppNav";
+import { AppNav, AppTopBar, hidesAppNav } from "../AppNav";
 import { MAIN_ID } from "../main-scroll";
 import { NotFoundView, RouteErrorView } from "../BoundaryViews";
 
@@ -34,17 +34,14 @@ function RootLayout() {
       ) : null}
       {/* The one scroll container for pages that have none of their own, so the nav (and the phone's tab bar) never
           scrolls away or paints over a page; pages with their own scroller fill it exactly. */}
-      <div className="flex min-h-0 flex-1">
-        {showNav ? <AppSideMenu /> : null}
-        {/* relative: absolutely placed text (sr-only lines) stays inside the scroller, so the document never grows past
-            the phone frame. */}
-        <main
-          className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
-          id={MAIN_ID}
-        >
-          <Outlet />
-        </main>
-      </div>
+      {/* relative: absolutely placed text (sr-only lines) stays inside the scroller, so the document never grows past
+          the phone frame. */}
+      <main
+        className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
+        id={MAIN_ID}
+      >
+        <Outlet />
+      </main>
       {/* The recovery-key offer after a passkey sign-up: here, so no page's re-render can close it. */}
       <RecoveryOfferHost />
     </div>

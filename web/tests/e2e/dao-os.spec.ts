@@ -195,14 +195,20 @@ test("Home connects project reports, reading history, discussion and the four ma
   await progress.getByRole("button", { name: "Copy update link" }).click();
   await expect(progress).toContainText("Couldn't copy");
   const nav = page.getByTestId("app-nav");
-  for (const name of ["Projects", "Work", "You"])
+  // The four main destinations are the wide top bar's links; Home is marked there while on the home page.
+  for (const name of ["Home", "Projects", "Work", "You"])
     await expect(nav.getByRole("link", { name, exact: true })).toBeVisible();
-  // Home is in the side menu on a wide screen.
   await expect(
-    page
-      .getByTestId("side-menu")
-      .getByRole("link", { name: "Home", exact: true }),
+    nav.getByRole("link", { name: "Home", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
+  // The side menu beside the timeline holds the social places only, so it does not repeat Home: one way to Home.
+  const sideMenu = page.getByTestId("side-menu");
+  await expect(
+    sideMenu.getByRole("link", { name: "Explore", exact: true }),
   ).toBeVisible();
+  await expect(
+    sideMenu.getByRole("link", { name: "Home", exact: true }),
+  ).toHaveCount(0);
   await progress
     .getByRole("link", { name: "Nebula OS", exact: true })
     .first()

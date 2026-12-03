@@ -30,10 +30,11 @@ function getSystemDark(): boolean {
 const THEME_STORAGE_KEY = "buzz.theme";
 
 /**
- * The look everyone gets until they choose otherwise: app/'s dark violet wash,
- * whatever the system preference says. Light and "system" are settings.
+ * The look everyone gets until they choose otherwise: the light mint and
+ * lavender wash, whatever the system preference says. The dark violet look and
+ * "system" are settings.
  */
-const DEFAULT_THEME: Theme = "dark";
+const DEFAULT_THEME: Theme = "light";
 
 /** The browser chrome colour per theme (`<meta name="theme-color">`). */
 const THEME_COLOR = { dark: "#120821", light: "#eefbf5" } as const;
@@ -53,7 +54,7 @@ function getInitialTheme(): Theme {
     const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
     if (isTheme(stored)) return stored;
   } catch {
-    // Storage unavailable: fall through to the default (dark).
+    // Storage unavailable: fall through to the default (light).
   }
   return DEFAULT_THEME;
 }

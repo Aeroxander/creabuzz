@@ -1407,13 +1407,15 @@ test.describe("document shell", () => {
 
   test("the theme is applied before the app bundle runs", async ({ page }) => {
     // Abort the bundle: whatever sets the theme must be independent of it, or
-    // dark-mode users see a white flash while React boots.
+    // the page flashes the wrong look while React boots. With no choice made it
+    // is the light look, even on a system set to dark.
     await page.route(/\/assets\/index-.*\.js$/, (route) => route.abort());
     await page.goto("/");
     const classes = await page.evaluate(
       () => document.documentElement.className,
     );
-    expect(classes).toContain("dark");
+    expect(classes).toContain("light");
+    expect(classes).not.toContain("dark");
   });
 
   test("the document carries a content security policy", async ({ page }) => {

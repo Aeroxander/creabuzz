@@ -31,7 +31,7 @@ test("the one bell reads the rooms' poll through communityBadge, and counts it w
   assert.match(source, /communityBadge\(\{ view, unread \}\)/);
   assert.match(
     source,
-    /<SideMenuLazy key=\{String\(signedIn\)\} rooms=\{rooms\} \/>/,
+    /<InboxLinksLazy key=\{String\(signedIn\)\} rooms=\{rooms\} \/>/,
   );
   const bell = readFileSync(
     new URL("../features/social/ui/SocialShell.tsx", import.meta.url),

@@ -146,10 +146,14 @@ test("nothing asks on arrival; after following a project the offer's button asks
     ),
   ).toBe(true);
 
-  // Something new arrives while the page is in view: the bell counts, and no notification is shown.
+  // Something new arrives while the page is in view: the bell counts, and no notification is shown. The bell is in the
+  // wide top bar (with Messages), and the side menu does not repeat it.
   const bell = page
-    .getByTestId("side-menu")
+    .getByTestId("app-nav-inbox")
     .getByTestId("social-nav-notifications");
+  await expect(
+    page.getByTestId("side-menu").getByTestId("social-nav-notifications"),
+  ).toHaveCount(0);
   relay.seed(mention(1));
   await expect(bell.getByTestId("social-unread")).toHaveText("1", {
     timeout: 40_000,

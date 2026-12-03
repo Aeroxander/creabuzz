@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { createMockRelay } from "./mock-relay";
 import {
@@ -31,7 +31,7 @@ const places = (page: Page) =>
     .locator('a[data-testid^="app-nav-"]:not([data-testid="app-nav-start"])')
     .evaluateAll((links) => links.map((a) => a.textContent?.trim()));
 
-test("wide screens: three places in the top bar, the rest in one side menu, no second way to the same thing", async ({
+test("wide screens: four places and the inbox in the top bar, Explore, Boards, Rooms and Bookmarks in the side menu, no second way to the same thing", async ({
   page,
 }) => {
   const relay = createMockRelay();
@@ -39,29 +39,47 @@ test("wide screens: three places in the top bar, the rest in one side menu, no s
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   await expect(page.getByTestId("user-chip")).toBeVisible();
-  // Home is in the side menu on a wide screen, not in the top bar.
-  expect(await places(page)).toEqual(["Projects", "Work", "You"]);
+  // The top bar holds the four places, Home first.
+  expect(await places(page)).toEqual(["Home", "Projects", "Work", "You"]);
   const nav = page.getByTestId("app-nav");
   await expect(nav.getByText("Communities")).toHaveCount(0);
   await expect(nav.getByText("Discover")).toHaveCount(0);
-  // The side menu holds the rest, once each, and the top bar holds none of them.
   const side = page.getByTestId("side-menu");
+  // The side menu holds the social extras, once each, and the top bar holds none of them.
   for (const id of [
-    "app-nav-home",
     "social-nav-explore",
     "social-nav-boards",
-    "social-nav-notifications",
-    "social-nav-messages",
     "social-nav-rooms",
     "social-nav-bookmarks",
-    "social-nav-profile",
   ]) {
     await expect(side.getByTestId(id)).toHaveCount(1);
     await expect(nav.getByTestId(id)).toHaveCount(0);
   }
-  // It stays on the other pages too.
+  // The top bar holds Home and the inbox (the bell and Messages); the side menu repeats none of them.
+  for (const id of [
+    "app-nav-home",
+    "social-nav-notifications",
+    "social-nav-messages",
+  ]) {
+    await expect(nav.getByTestId(id)).toHaveCount(1);
+    await expect(side.getByTestId(id)).toHaveCount(0);
+  }
+  // Your profile is in the account menu, so neither bar has a Profile link.
+  await expect(side.getByTestId("social-nav-profile")).toHaveCount(0);
+  await expect(nav.getByTestId("social-nav-profile")).toHaveCount(0);
+  // The top bar and the side menu share no destination.
+  const hrefs = (root: Locator) =>
+    root
+      .locator("a[href]")
+      .evaluateAll((links) => links.map((a) => a.getAttribute("href")));
+  const topHrefs = await hrefs(nav);
+  const sideHrefs = await hrefs(side);
+  expect(sideHrefs.length).toBeGreaterThan(0);
+  expect(topHrefs.filter((href) => sideHrefs.includes(href))).toEqual([]);
+  // Outside the social frame there is no side menu: Work uses the full width, and the top bar keeps the inbox.
   await page.goto("/work");
-  await expect(side.getByTestId("social-nav-notifications")).toBeVisible();
+  await expect(side).toHaveCount(0);
+  await expect(nav.getByTestId("social-nav-notifications")).toBeVisible();
 
   await nav.getByTestId("app-nav-work").click();
   await expect(page).toHaveURL(/\/work$/);
@@ -79,21 +97,19 @@ test("wide screens: three places in the top bar, the rest in one side menu, no s
     page.getByRole("heading", { level: 1, name: "Your projects" }),
   ).toBeVisible();
 
-  // Rooms are reached from the account menu. The side menu marks Rooms; the top bar's You is not also marked.
+  // Rooms are reached from the account menu. /rooms is outside the social frame, so there is no side menu, and the
+  // top bar's You is the place your rooms belong to.
   await page.getByTestId("user-chip").click();
   await page.getByTestId("profile-menu-rooms").click();
   await expect(page).toHaveURL(/\/rooms$/);
-  await expect(side.getByTestId("social-nav-rooms")).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
-  await expect(nav.getByTestId("app-nav-portfolio")).not.toHaveAttribute(
+  await expect(side).toHaveCount(0);
+  await expect(nav.getByTestId("app-nav-portfolio")).toHaveAttribute(
     "aria-current",
     "page",
   );
 });
 
-test("wide screens: the side menu and the top bar never mark two sections at once", async ({
+test("wide screens: the top bar marks one place and the side menu at most one, never two of the same section", async ({
   page,
 }) => {
   const relay = createMockRelay();
@@ -101,20 +117,34 @@ test("wide screens: the side menu and the top bar never mark two sections at onc
   await page.setViewportSize({ width: 1440, height: 900 });
   const nav = page.getByTestId("app-nav");
   const side = page.getByTestId("side-menu");
-  // Your profile: the side menu marks Profile, and the top bar marks nothing.
+  // Your profile: the side menu has no Profile to mark, and the top bar marks You, which your profile belongs to.
   await page.goto(`/u/${ME}`);
-  await expect(side.getByTestId("social-nav-profile")).toHaveAttribute(
+  await expect(nav.getByTestId("app-nav-portfolio")).toHaveAttribute(
     "aria-current",
     "page",
   );
-  await expect(nav.locator("[aria-current='page']")).toHaveCount(0);
-  // Your projects: the top bar marks You, and the side menu marks nothing.
+  await expect(nav.locator("[aria-current='page']")).toHaveCount(1);
+  await expect(side.locator("[aria-current='page']")).toHaveCount(0);
+  // Boards: the side menu marks Boards, and the top bar marks Home, because Boards sits in Home's frame.
+  await page.goto("/boards");
+  await expect(side.getByTestId("social-nav-boards")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(side.locator("[aria-current='page']")).toHaveCount(1);
+  await expect(nav.getByTestId("app-nav-home")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(nav.locator("[aria-current='page']")).toHaveCount(1);
+  // Your projects: the top bar marks You, and there is no side menu on this page.
   await page.goto("/portfolio");
   await expect(nav.getByTestId("app-nav-portfolio")).toHaveAttribute(
     "aria-current",
     "page",
   );
-  await expect(side.locator("[aria-current='page']")).toHaveCount(0);
+  await expect(nav.locator("[aria-current='page']")).toHaveCount(1);
+  await expect(side).toHaveCount(0);
 });
 
 test("signed out, the places are the same, except that the pilot build keeps You for people with an account", async ({
@@ -126,13 +156,18 @@ test("signed out, the places are the same, except that the pilot build keeps You
   await page.goto("/");
   await expect(page.getByTestId("app-nav-home")).toBeVisible();
   expect(await places(page)).toEqual(
-    PILOT ? ["Projects", "Work"] : ["Projects", "Work", "You"],
+    PILOT ? ["Home", "Projects", "Work"] : ["Home", "Projects", "Work", "You"],
   );
-  // Signed out, the side menu has Home, Explore and Boards only: anyone can look at the boards.
+  // Signed out, the side menu has Explore and Boards only, and no Post: anyone can look at the boards. The top bar
+  // has no inbox, and the side menu has no Rooms or Bookmarks.
+  const nav = page.getByTestId("app-nav");
   const side = page.getByTestId("side-menu");
   await expect(side.getByTestId("social-nav-explore")).toBeVisible();
   await expect(side.getByTestId("social-nav-boards")).toBeVisible();
-  await expect(side.getByTestId("social-nav-notifications")).toHaveCount(0);
+  await expect(side.getByTestId("social-nav-rooms")).toHaveCount(0);
+  await expect(side.getByTestId("social-nav-bookmarks")).toHaveCount(0);
+  await expect(side.getByTestId("social-compose")).toHaveCount(0);
+  await expect(nav.getByTestId("app-nav-inbox")).toHaveCount(0);
 });
 
 test("on a phone the four places and Start fit the bar", async ({ page }) => {
@@ -219,7 +254,8 @@ test("older addresses still open", async ({ page }) => {
   await expect(
     page.getByRole("heading", { level: 1, name: "Your projects" }),
   ).toBeVisible();
-  // Boards was Home's third tab: the old address opens the Boards page, and Boards is the place marked in the menu.
+  // Boards was Home's third tab: the old address opens the Boards page, which the side menu marks. Home stays marked in
+  // the top bar, since Boards sits in Home's frame on a wide screen.
   await page.goto("/?tab=boards");
   await expect(page).toHaveURL(/\/boards$/);
   await expect(
@@ -228,7 +264,7 @@ test("older addresses still open", async ({ page }) => {
   await expect(
     page.getByTestId("side-menu").getByTestId("social-nav-boards"),
   ).toHaveAttribute("aria-current", "page");
-  await expect(page.getByTestId("app-nav-home")).not.toHaveAttribute(
+  await expect(page.getByTestId("app-nav-home")).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -236,7 +272,7 @@ test("older addresses still open", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Nebula");
 });
 
-test("one bell counts what is new in rooms too, and reading it is remembered for this account only", async ({
+test("one bell in the top bar counts what is new in rooms too, and reading it is remembered for this account only", async ({
   page,
 }) => {
   test.setTimeout(60_000);
@@ -258,9 +294,13 @@ test("one bell counts what is new in rooms too, and reading it is remembered for
   await install(page, relay, ME_KEY);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
+  // The bell is in the top bar's inbox, and the side menu does not repeat it.
   const bell = page
-    .getByTestId("side-menu")
+    .getByTestId("app-nav-inbox")
     .getByTestId("social-nav-notifications");
+  await expect(
+    page.getByTestId("side-menu").getByTestId("social-nav-notifications"),
+  ).toHaveCount(0);
   await expect(bell.getByTestId("social-unread")).toHaveText("1", {
     timeout: 20_000,
   });

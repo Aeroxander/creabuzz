@@ -202,9 +202,10 @@ function pathMatches(pathname: string, prefix: string): boolean {
 }
 
 /**
- * The social section's own frame, inside the app shell: the timeline column and, on a wide screen, a rail of projects,
- * trends and people to follow. The section nav is the app's side menu (wide) and the phone's tab bar, not repeated here.
- * The timeline and the rail are one group in the middle of the page, so the space either side of it is even.
+ * The social section's own frame, inside the app shell. On a wide screen it is three columns with equal outer tracks:
+ * the side menu right beside the timeline, the timeline in the exact middle of the screen, and from 1280px a rail of
+ * projects, trends and people to follow. The rest of the app (Projects, Work, You) has no side menu and uses the full
+ * width. On a phone it is the one column; the tab bar and Home's places do the side menu's job.
  */
 export function SocialShell({
   children,
@@ -213,8 +214,9 @@ export function SocialShell({
   children: ReactNode;
   rail?: boolean;
 }) {
-  // The rail is for a wide screen only: below 1024px it is not drawn under the feed, so its reads do not run either.
-  const wideRail = useMediaQuery("(min-width: 1024px)");
+  const wide = useMediaQuery("(min-width: 768px)");
+  // The rail is drawn only where it fits beside the timeline, so below 1280px its reads do not run either.
+  const wideRail = useMediaQuery("(min-width: 1280px)");
   return (
     <div
       className="flex h-full w-full flex-1 overflow-y-auto"
@@ -222,23 +224,64 @@ export function SocialShell({
     >
       {/* On a phone the one column is told it may shrink: left to size itself, a long name that is cut with an
           ellipsis (a project in the side panel) would set the column's width and push the page sideways. */}
-      <div className="mx-auto flex w-full max-w-[64rem] items-start justify-center gap-6">
-        <div className="plain min-w-0 w-full border-x md:max-w-[42rem] md:flex-1 xl:min-h-full">
+      {/* As tall as its content and never shorter than the window: a grid stretched to the window's height would hold
+          the sticky side menu and rail inside that height, and they would scroll away with the page. */}
+      <div className="mx-auto grid min-h-full w-full max-w-[96rem] grid-cols-[minmax(0,1fr)] items-start self-start md:grid-cols-[minmax(0,1fr)_minmax(0,40rem)_minmax(0,1fr)]">
+        {wide ? <SideMenu /> : null}
+        <div className="plain min-w-0 border-x md:col-start-2 xl:min-h-full">
           <div className="min-h-full">{children}</div>
         </div>
-
         {rail && wideRail ? (
-          // The rail's one box is empty when none of its blocks has anything to show: then the column is not reserved, so
-          // the timeline stays centred on the page instead of sitting beside a blank third of the screen.
+          // When none of its blocks has anything to show the box is empty and hidden; the timeline stays in the middle.
           <aside
             aria-label="Discover"
-            className="sticky top-0 w-80 shrink-0 self-start overflow-y-auto py-3 max-h-[calc(100dvh-4rem)] has-[>div:empty]:hidden"
+            className="sticky top-0 col-start-3 row-start-1 w-80 max-w-full self-start justify-self-start overflow-y-auto px-4 py-3 max-h-[calc(100dvh-4rem)] has-[>div:empty]:hidden"
             data-testid="social-rail"
           >
             <RightRail />
           </aside>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+/** The sections wide screens reach from the app's top bar (Home, You, the bell and Messages), not the side menu. */
+const IN_TOP_BAR = new Set(["feed", "profile", "notifications", "messages"]);
+
+/**
+ * Notifications and Messages for the app's top bar on wide screens. The bell's count includes what is new in the rooms
+ * (`rooms`), so there is one bell and one number. Rendered only for someone with an account (its reads need one).
+ */
+export function InboxLinks({
+  rooms = { count: 0, failed: false },
+}: {
+  /**
+   * What is new in the rooms (mentions, a moderator's notice): counted on the same bell, so there is one bell and one
+   * number. The Notifications page says how many of them are in rooms and links there.
+   */
+  rooms?: { count: number; failed: boolean };
+}) {
+  const me = existingUserPubkey();
+  const badge = useNotificationBadge();
+  const unread = badge.unread + rooms.count;
+  const failed = badge.failed || rooms.failed;
+  const newMessages = useHasNewMessages();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const entries = navEntries(me, unread, failed, newMessages).filter(
+    (entry) => entry.key === "notifications" || entry.key === "messages",
+  );
+  return (
+    <div className="flex items-center gap-0.5" data-testid="app-nav-inbox">
+      {me && !failed ? <BrowserNotifications me={me} unread={unread} /> : null}
+      {entries.map((entry) => (
+        <SocialNavLink
+          compact
+          entry={entry}
+          key={entry.key}
+          pathname={pathname}
+        />
+      ))}
     </div>
   );
 }
@@ -272,68 +315,22 @@ export function PhoneBell({
 }
 
 /**
- * The app's one side menu on wide screens, on every page: Home, Explore, Boards, Notifications, Messages, Rooms, Bookmarks and
- * your Profile, and the Post button. They are not repeated in the top bar. The bell's count includes what is new in
- * the rooms (`rooms`), so there is one bell and one number. Rendered by the app shell, beside the page.
+ * The side menu beside the timeline on wide screens: Explore, Boards, Rooms and Bookmarks, and the Post button. Home,
+ * your profile, Notifications and Messages are in the app's top bar, so they are not repeated here.
  */
-export function SideMenu({
-  rooms = { count: 0, failed: false },
-}: {
-  /**
-   * What is new in the rooms (mentions, a moderator's notice): counted on the same bell, so there is one bell and one
-   * number. The Notifications page says how many of them are in rooms and links there.
-   */
-  rooms?: { count: number; failed: boolean };
-}) {
+function SideMenu() {
   const me = existingUserPubkey();
-  // Signed out there is nothing to count, so none of the count reads run: a visitor's page makes no extra requests.
-  return me ? (
-    <SignedInSideMenu me={me} rooms={rooms} />
-  ) : (
-    <SideMenuFrame entries={navEntries(null, 0, false, false)} me={null} />
-  );
-}
-
-function SignedInSideMenu({
-  me,
-  rooms,
-}: {
-  me: string;
-  rooms: { count: number; failed: boolean };
-}) {
-  const badge = useNotificationBadge();
-  const unread = badge.unread + rooms.count;
-  const failed = badge.failed || rooms.failed;
-  const newMessages = useHasNewMessages();
-  return (
-    <SideMenuFrame
-      entries={navEntries(me, unread, failed, newMessages)}
-      me={me}
-      notify={failed ? null : { unread }}
-    />
-  );
-}
-
-function SideMenuFrame({
-  entries,
-  me,
-  notify = null,
-}: {
-  entries: NavEntry[];
-  me: string | null;
-  notify?: { unread: number } | null;
-}) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const compose = useCompose();
+  const entries = navEntries(me, 0, false, false).filter(
+    (entry) => !IN_TOP_BAR.has(entry.key),
+  );
   return (
     <nav
       aria-label="Side menu"
-      className="flex w-14 shrink-0 flex-col items-center gap-1 overflow-y-auto px-1 py-3 xl:w-56 xl:items-stretch xl:px-3"
+      className="sticky top-0 flex w-14 shrink-0 flex-col items-center gap-1 self-start justify-self-end px-1 py-3 xl:w-56 xl:items-stretch xl:px-3"
       data-testid="side-menu"
     >
-      {me && notify ? (
-        <BrowserNotifications me={me} unread={notify.unread} />
-      ) : null}
       {entries.map((entry) => (
         <SocialNavLink entry={entry} key={entry.key} pathname={pathname} />
       ))}
@@ -357,9 +354,12 @@ function SideMenuFrame({
 function SocialNavLink({
   entry,
   pathname,
+  compact = false,
 }: {
   entry: NavEntry;
   pathname: string;
+  /** Icon only, for the top bar. */
+  compact?: boolean;
 }) {
   const Icon = entry.icon;
   const active = pathMatches(pathname, entry.prefix);
@@ -367,11 +367,13 @@ function SocialNavLink({
     <Link
       {...entry.link}
       aria-current={active ? "page" : undefined}
-      // Always named in full: on a narrow screen the side menu shows only icons, so the name cannot come from the text.
+      // Always named in full: the top bar and a narrow side menu show only icons, so the name cannot come from the text.
       aria-label={`${entry.label}${entry.badge && !entry.badgeFailed ? `, ${entry.badge} new` : ""}${entry.badgeFailed ? ", couldn't check for new ones" : ""}${entry.dot ? ", new messages" : ""}`}
       className={cn(
         "flex shrink-0 items-center gap-4 rounded-full text-base transition-colors hover:bg-foreground/[0.06] hover:text-foreground",
-        "h-11 w-11 justify-center xl:w-auto xl:justify-start xl:px-3",
+        compact
+          ? "h-11 w-11 justify-center"
+          : "h-11 w-11 justify-center xl:w-auto xl:justify-start xl:px-3",
         // The app's tab style: the mint ink marks the place you are in, the other items read as quiet foreground.
         active ? "font-bold text-primary-ink" : "text-foreground/75",
       )}
@@ -388,7 +390,7 @@ function SocialNavLink({
           failed={entry.badgeFailed}
         />
       </span>
-      <span className="hidden xl:inline">{entry.label}</span>
+      {compact ? null : <span className="hidden xl:inline">{entry.label}</span>}
     </Link>
   );
 }

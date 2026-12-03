@@ -4,9 +4,9 @@ import { createMockRelay } from "./mock-relay";
 import { DAY, install, now } from "./helpers/project-world";
 
 /**
- * The app shell on Home: one navigation per size, the rail only from 1024 px and only when it has something to show,
- * the timeline centred on a wide screen (with or without the rail), the side menu staying in view as the page scrolls,
- * Home opening on Everyone, and one Rooms page on every size.
+ * The app shell on Home: one navigation per size, the side menu beside the timeline on the social pages, the rail only
+ * from 1280 px and only when it has something to show, the timeline centred on a wide screen (with or without the
+ * rail), the side menu staying in view as the page scrolls, Home opening on Everyone, and one Rooms page on every size.
  */
 
 const ME_KEY = "f1".repeat(32);
@@ -116,7 +116,7 @@ test("at 1440 with nothing for the rail to show, the rail is not drawn and the t
   ).toBe(true);
 });
 
-test("at 1440 with the rail's content, the side menu, timeline and rail are one centred group, with even space either side", async ({
+test("at 1440 with the rail's content, the timeline is in the middle of the screen, the side menu sits right against its left edge, and the rail is to its right", async ({
   page,
 }) => {
   await openHome(page, 1440, 900, { withRail: true });
@@ -124,21 +124,21 @@ test("at 1440 with the rail's content, the side menu, timeline and rail are one 
     "Nebula",
     { timeout: 20_000 },
   );
+  // The timeline is the centre column, so it stays in the middle whether or not the rail shows beside it.
+  expect(await centreOffset(page)).toBeLessThan(24);
   const side = await box(page, "side-menu");
-  const main = await page.locator("main#app-main").boundingBox();
   const glass = await page
     .getByTestId("social-shell")
     .locator(".plain")
     .first()
     .boundingBox();
   const rail = await box(page, "social-rail");
-  if (!main || !glass) throw new Error("the shell has no box");
-  // The rail sits to the right of the timeline, and nothing is left empty between the side menu and the timeline.
-  expect(rail.x).toBeGreaterThan(glass.x + glass.width);
-  const leftGap = glass.x - (side.x + side.width);
-  const rightGap = main.x + main.width - (rail.x + rail.width);
-  expect(Math.abs(leftGap - rightGap)).toBeLessThan(24);
-  expect(leftGap).toBeLessThan(200);
+  if (!glass) throw new Error("the timeline has no box");
+  // The side menu is the column just left of the timeline: its right edge is the timeline's left edge.
+  expect(Math.abs(glass.x - (side.x + side.width))).toBeLessThan(2);
+  // The rail is the column just right of the timeline: it is not over the timeline, and it is to the right of it.
+  expect(rail.x).toBeGreaterThanOrEqual(glass.x + glass.width - 1);
+  expect(rail.x).toBeGreaterThan(glass.x);
   // The timeline keeps a comfortable reading width.
   expect(glass.width).toBeGreaterThan(560);
   expect(glass.width).toBeLessThan(700);
@@ -172,12 +172,14 @@ test("at 1440 the side menu stays in view while the page scrolls, and the top ba
   await expect(page.getByTestId("app-nav")).toBeInViewport();
 });
 
-test("the rail is drawn from 1024 px and not below it, and it is not drawn on a phone", async ({
+test("the rail is drawn from 1280 px and not below it, and it is not drawn on a phone", async ({
   page,
 }) => {
-  await openHome(page, 1024, 768, { withRail: true });
+  await openHome(page, 1280, 800, { withRail: true });
   await expect(page.getByTestId("social-rail")).toBeVisible();
-  await page.setViewportSize({ width: 1023, height: 768 });
+  await page.setViewportSize({ width: 1279, height: 800 });
+  await expect(page.getByTestId("social-rail")).toHaveCount(0);
+  await page.setViewportSize({ width: 1024, height: 768 });
   await expect(page.getByTestId("social-rail")).toHaveCount(0);
   await page.setViewportSize({ width: 820, height: 1180 });
   await expect(page.getByTestId("social-rail")).toHaveCount(0);
@@ -237,14 +239,25 @@ test("Rooms is one page on both sizes: the phone's Rooms place and the side menu
     page.getByRole("heading", { level: 1, name: "Rooms" }),
   ).toBeVisible();
 
+  // On a wide screen the side menu is part of the social pages (Home here), and its Rooms goes to the same page.
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
   await expect(page.getByTestId("social-nav-rooms")).toHaveAttribute(
     "href",
     "/rooms",
   );
-  // The Communities directory is its own page: the side menu keeps Rooms marked there, as it does in a room.
+  await page.getByTestId("social-nav-rooms").click();
+  await expect(page).toHaveURL(/\/rooms$/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Rooms" }),
+  ).toBeVisible();
+  // The Rooms page is outside the social frame, so it has no side menu and uses the full width.
+  await expect(page.getByTestId("side-menu")).toHaveCount(0);
+  // The Communities directory is its own page, also outside the social frame: no side menu there, and the top bar's
+  // You (the place Communities belongs to) is the one marked.
   await page.goto("/c");
-  await expect(page.getByTestId("social-nav-rooms")).toHaveAttribute(
+  await expect(page.getByTestId("side-menu")).toHaveCount(0);
+  await expect(page.getByTestId("app-nav-portfolio")).toHaveAttribute(
     "aria-current",
     "page",
   );

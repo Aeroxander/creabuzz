@@ -157,21 +157,26 @@ test.describe("narrow viewport", () => {
 test.describe("desktop viewport", () => {
   test.use({ viewport: DESKTOP });
 
-  test("the channel list stays a static column and no header button appears", async ({
+  test("the channel list is a static column at the left edge under the top bar, with no side menu and no header button", async ({
     page,
   }) => {
     await boot(page);
 
-    // The channel list sits directly under the app's top bar, beside the side menu.
+    // Rooms sit outside the social frame: no side menu, so the room list starts at the screen's left edge,
+    // directly under the app's top bar, and the content runs beside it to the right edge.
+    await expect(page.getByTestId("side-menu")).toHaveCount(0);
     const nav = await box(page, "[data-testid='app-nav']");
-    const menu = await box(page, "[data-testid='side-menu']");
     const sidebar = await box(page, "#channel-sidebar");
-    expect(sidebar.x).toBe(menu.x + menu.width);
+    expect(sidebar.x).toBe(0);
     expect(sidebar.y).toBe(nav.y + nav.height);
     expect(sidebar.width).toBeGreaterThan(200);
 
     const pane = await box(page, "[data-testid='content-pane']");
     expect(pane.x).toBeGreaterThan(sidebar.width - 1);
+    expect(
+      pane.x + pane.width,
+      "content should use the full width to the right edge",
+    ).toBeGreaterThan(DESKTOP.width - 16);
 
     await expect(page.getByTestId("open-channel-list")).toBeHidden();
 
