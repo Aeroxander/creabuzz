@@ -346,8 +346,9 @@ test("a repost shows on your timeline and can be undone", async ({ page }) => {
       ["p", fixture.people.bob],
     ]),
   );
-  // The original is embedded so other clients can show it without a lookup.
-  expect(JSON.parse(reposts[0].content).id).toBe(note.id);
+  // NIP-18 repost: the original is named by id, not copied into content (buildRepost), so a deleted post leaves
+  // no readable copy on the server. The timeline fetches the original by that id.
+  expect(reposts[0].content).toBe("");
 
   await page.goto("/social");
   await expect(
@@ -976,10 +977,12 @@ test("an idea starts in one step with an open supporters room, and a supporter j
   await page.getByTestId("idea-pitch").fill("A thing worth talking about.");
   await page.getByTestId("idea-create").click();
 
-  // Straight onto the page they just made, as an idea, with their checklist.
-  await expect(page.getByTestId("launch-idea-badge")).toBeVisible({
+  // Straight onto the page they just made, as an idea (there is no "Project" chip any more). The founder's checklist
+  // sits under "More to set up", closed until opened.
+  await expect(page.getByTestId("idea-overview")).toBeAttached({
     timeout: 30_000,
   });
+  await page.getByTestId("more-to-set-up-toggle").click();
   await expect(page.getByTestId("idea-progress")).toBeVisible();
   const launchId = new URL(page.url()).pathname.split("/").pop() as string;
 
@@ -1016,7 +1019,8 @@ test("an idea starts in one step with an open supporters room, and a supporter j
   ).toHaveLength(0);
 
   // An idea's page is quiet: no empty money tabs, and a plain "what happens next".
-  await expect(page.getByTestId("idea-overview")).toBeVisible();
+  // The founder's overview is empty on purpose (their steps are under "More to set up"), so it is present, not shown.
+  await expect(page.getByTestId("idea-overview")).toBeAttached();
   await expect(page.getByRole("tab", { name: /Proposals/ })).toHaveCount(0);
   await expect(page.getByRole("tab", { name: "Treasury" })).toHaveCount(0);
 
@@ -1049,6 +1053,7 @@ test("an idea starts in one step with an open supporters room, and a supporter j
       .filter({ hasText: name }),
   ).toBeVisible({ timeout: 30_000 });
   await page.goto(`/launchpad/${launchId}?author=${fixture.people.dev}`);
+  await page.getByTestId("more-to-set-up-toggle").click();
   await expect(page.getByTestId("idea-progress")).toBeVisible();
 
   // Until ten people show up, the sale is not the next step (but can be skipped). The contributor-only build runs no
@@ -1071,7 +1076,7 @@ test("an idea starts in one step with an open supporters room, and a supporter j
     await alice.goto(
       `${BASE_URL}/launchpad/${launchId}?author=${fixture.people.dev}`,
     );
-    await expect(alice.getByTestId("launch-idea-badge")).toBeVisible({
+    await expect(alice.getByTestId("idea-overview")).toBeVisible({
       timeout: 30_000,
     });
     // She is not a backer, so there is no gated room to be locked out of yet.
@@ -1127,11 +1132,16 @@ test("an idea starts in one step with an open supporters room, and a supporter j
 
   // Opening the launch shows the count, and counts as having seen them.
   await page.goto(`/launchpad/${launchId}?author=${fixture.people.dev}`);
+  // People who press Follow are "followers" (77852058a).
   await expect(page.getByTestId("launch-supporters")).toContainText(
-    "1 supporter",
+    "1 follower",
     { timeout: 30_000 },
   );
-  await expect(page.getByTestId("idea-supporters")).toContainText("1 of 10");
+  // The supporter gate belongs to a raise, so only a build that offers raises shows it, under "More to set up".
+  if (!CONTRIBUTOR_ONLY) {
+    await page.getByTestId("more-to-set-up-toggle").click();
+    await expect(page.getByTestId("idea-supporters")).toContainText("1 of 10");
+  }
   expect(errors, errors.join(" | ")).toEqual([]);
 });
 

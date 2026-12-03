@@ -48,6 +48,8 @@ export function IdeaProgressCard({ launch }: { launch: Launch }) {
   const progress = gateProgress(count ?? 0);
   const notes = useLaunchNotes(coord);
   const [writing, setWriting] = useState(false);
+  // Set once the announcement is posted, so the button does not come back while the notes are read again.
+  const [posted, setPosted] = useState(false);
   const announced =
     launch.updates.length > 0 ||
     (notes.data ?? []).some((note) => note.author === record.author);
@@ -101,7 +103,10 @@ export function IdeaProgressCard({ launch }: { launch: Launch }) {
             <div className="mt-1.5">
               <PostComposer
                 initialText={`I'm starting ${record.name}: ${record.pitch}\n\n${raises ? "Say you'd back it and join the chat." : "Follow it to see how it goes."}`}
-                onPosted={() => setWriting(false)}
+                onPosted={() => {
+                  setWriting(false);
+                  setPosted(true);
+                }}
                 teamUpdateFor={{
                   author: record.author,
                   id: record.id,
@@ -110,7 +115,7 @@ export function IdeaProgressCard({ launch }: { launch: Launch }) {
                 testId="idea-share"
               />
             </div>
-          ) : (
+          ) : announced || posted ? null : (
             <Button
               className="mt-1.5"
               data-testid="idea-announce"

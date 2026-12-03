@@ -79,7 +79,7 @@ function browserStore(): Storage | null {
 export function SocialHomePage() {
   const me = existingUserPubkey();
   const search = useSearch({ from: "/" });
-  // Home is the feed of project records: it opens on Updates for everyone. A tab in the address wins, and someone who
+  // Home opens on Everyone, the timeline of every post (lib/home-tab.ts). A tab in the address wins, and someone who
   // picked a tab before keeps it (kept in this browser, for this person on this server).
   const tabScope = me ? `${communityHostName()}:${me}` : null;
   // The pick is read once and then held here: pressing a tab the bare address now opens on changes no address, so
