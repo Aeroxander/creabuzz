@@ -68,7 +68,7 @@ export function TeamInvitationsSection() {
       </ul>
       {read.data?.cut ? (
         <p
-          className="px-4 pb-3 text-xs text-black/60 dark:text-white/60"
+          className="px-4 pb-3 text-xs text-black/60 dark:text-muted-foreground"
           role="note"
         >
           There are more projects naming you than could be read, so an

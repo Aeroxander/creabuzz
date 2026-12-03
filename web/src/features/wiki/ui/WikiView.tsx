@@ -380,7 +380,7 @@ export function WikiView({
           <button
             type="button"
             onClick={() => setDialog("new")}
-            className="rounded p-1 text-black/60 hover:bg-black/5 dark:text-white/60 dark:hover:bg-white/10"
+            className="rounded p-1 text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/10"
             aria-label="New page"
             data-testid="wiki-new-page"
           >
@@ -449,7 +449,7 @@ export function WikiView({
                 className={`rounded-md px-2 py-1 text-xs font-medium disabled:opacity-50 ${
                   tab === t
                     ? "bg-white text-black shadow-xs dark:bg-white/20 dark:text-white"
-                    : "text-black/60 dark:text-white/60"
+                    : "text-black/60 dark:text-muted-foreground"
                 }`}
                 data-testid={`wiki-tab-${t}`}
               >
@@ -462,7 +462,7 @@ export function WikiView({
               {activeSlug}
             </span>
           ) : null}
-          <div className="ml-auto flex flex-wrap items-center gap-1.5 text-xs text-black/60 dark:text-white/60">
+          <div className="ml-auto flex flex-wrap items-center gap-1.5 text-xs text-black/60 dark:text-muted-foreground">
             {/* Editing controls belong to an open page: with none open they only read as broken. */}
             {activeSlug ? (
               <>
@@ -737,7 +737,7 @@ export function WikiView({
             <div className="mx-auto w-full max-w-3xl space-y-3 p-4">
               <div className="space-y-1">
                 <p
-                  className="text-2xs text-black/60 dark:text-white/60"
+                  className="text-2xs text-black/60 dark:text-muted-foreground"
                   data-testid="wiki-agent-provenance"
                 >
                   {activeAgent.provenance
@@ -749,7 +749,7 @@ export function WikiView({
                       )
                     : `Published by ${signerName}`}
                 </p>
-                <p className="text-2xs text-black/50 dark:text-white/50">
+                <p className="text-2xs text-black/50 dark:text-muted-foreground">
                   An AI helper keeps this page up to date, so it can&apos;t be
                   edited here. Suggest a correction to propose a change.
                 </p>
@@ -823,7 +823,7 @@ export function WikiView({
           </div>
         ) : (
           <div
-            className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-black/60 dark:text-white/60"
+            className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-black/60 dark:text-muted-foreground"
             data-testid="wiki-empty"
           >
             <p>Pick a page from the list, or start a new one.</p>

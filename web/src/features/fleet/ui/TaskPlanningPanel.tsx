@@ -111,7 +111,7 @@ export function TaskPlanningPanel({
           busy={backing}
           onBusy={setBacking}
         />
-        <span className="text-xs text-black/60 dark:text-white/60">
+        <span className="text-xs text-black/60 dark:text-muted-foreground">
           {support.up === 0
             ? "Nobody has backed this yet."
             : `Backed by ${support.up} ${support.up === 1 ? "person" : "people"}.`}
@@ -150,7 +150,7 @@ export function TaskPlanningPanel({
         ) : null}
       </div>
       {raises ? (
-        <p className="text-2xs text-black/60 dark:text-white/60">
+        <p className="text-2xs text-black/60 dark:text-muted-foreground">
           Points show on your profile once a reviewer accepts the task. They are
           not Shares and are not money. Shares are awarded for accepted work:
           take the work on the project's Work tab.

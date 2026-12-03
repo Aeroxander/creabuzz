@@ -281,7 +281,7 @@ export function RecordBidDialog({
         Back {launchName}
       </h2>
       <UnauditedNotice chainId={record.chainId} />
-      <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+      <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
         Your bid goes from your account straight to the sale, and is recorded on
         this launch&apos;s page so the founder and others can see it.
       </p>
@@ -321,7 +321,7 @@ export function RecordBidDialog({
               value={budget}
               type="text"
             />
-            <p className="mt-1 text-xs text-black/60 dark:text-white/60">
+            <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
               The most you will spend. You pay the clearing price (the going
               price at each moment of the sale) for what you win; the rest is
               refunded.
@@ -341,13 +341,13 @@ export function RecordBidDialog({
               value={maxPrice}
               type="text"
             />
-            <p className="mt-1 text-xs text-black/60 dark:text-white/60">
+            <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
               You never pay more than this, and usually pay less.
             </p>
           </div>
         </div>
         <p
-          className="text-xs text-black/60 dark:text-white/60"
+          className="text-xs text-black/60 dark:text-muted-foreground"
           data-testid="bid-price-context"
         >
           Floor price{" "}
@@ -388,7 +388,7 @@ export function RecordBidDialog({
       >
         <summary className="cursor-pointer text-sm font-medium select-none text-black dark:text-white">
           Advanced
-          <span className="ml-2 text-xs font-normal text-black/60 dark:text-white/60">
+          <span className="ml-2 text-xs font-normal text-black/60 dark:text-muted-foreground">
             record a bid made elsewhere, bid group, who records it
           </span>
         </summary>
@@ -414,7 +414,7 @@ export function RecordBidDialog({
               {isPublishing ? "Recording…" : "Record bid"}
             </Button>
           </div>
-          <p className="mt-1 text-xs text-black/60 dark:text-white/60">
+          <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
             This only saves a note of the bid on this page. Sending a bid above
             does that for you.
           </p>
@@ -430,12 +430,12 @@ export function RecordBidDialog({
             placeholder="bucket-0"
             value={bucket}
           />
-          <p className="mt-1 text-xs text-black/60 dark:text-white/60">
+          <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
             A label that groups related bids on the launch page. The default is
             fine.
           </p>
         </div>
-        <label className="mt-2 flex items-start gap-2 text-sm text-black/60 dark:text-white/60">
+        <label className="mt-2 flex items-start gap-2 text-sm text-black/60 dark:text-muted-foreground">
           <input
             checked={asAgent}
             data-testid="bid-as-agent"
@@ -445,7 +445,7 @@ export function RecordBidDialog({
           Record this bid under your helper instead of you
         </label>
         <p
-          className="mt-1 text-xs text-black/60 dark:text-white/60"
+          className="mt-1 text-xs text-black/60 dark:text-muted-foreground"
           data-testid="bid-as-agent-explainer"
         >
           The note of this bid will be recorded under the helper set up in this

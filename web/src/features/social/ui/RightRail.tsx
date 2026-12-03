@@ -41,10 +41,10 @@ export function SearchBox({ initial = "" }: { initial?: string }) {
       <div className="relative">
         <Search
           aria-hidden
-          className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-black/50 dark:text-white/50"
+          className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-black/50 dark:text-muted-foreground"
         />
         <input
-          className="h-10 w-full rounded-full border border-transparent bg-black/5 pl-10 pr-4 text-sm text-black outline-none placeholder:text-black/50 focus:border-primary focus:bg-white dark:bg-white/10 dark:text-white dark:placeholder:text-white/50 dark:focus:bg-black"
+          className="h-10 w-full rounded-full border border-transparent bg-black/5 pl-10 pr-4 text-sm text-black outline-none placeholder:text-black/50 focus:border-primary focus:bg-white dark:bg-white/10 dark:text-white dark:placeholder:text-muted-foreground dark:focus:bg-black"
           data-testid="social-search-input"
           id="social-search-input"
           onChange={(e) => setValue(e.target.value)}
@@ -103,7 +103,7 @@ function RailNote({
 }) {
   return (
     <p
-      className="px-4 pb-3 text-sm text-black/60 dark:text-white/60"
+      className="px-4 pb-3 text-sm text-black/60 dark:text-muted-foreground"
       data-testid={testId}
       role="alert"
     >
@@ -204,7 +204,7 @@ function ProjectsBlock() {
                   {record.name}
                 </span>
                 {record.pitch ? (
-                  <span className="line-clamp-2 text-xs text-black/60 dark:text-white/60">
+                  <span className="line-clamp-2 text-xs text-black/60 dark:text-muted-foreground">
                     {record.pitch}
                   </span>
                 ) : null}
@@ -220,7 +220,7 @@ function ProjectsBlock() {
       ) : null}
       {view === "list" && asking.requests.length > 0 ? (
         <div data-testid="social-rail-help">
-          <h3 className="px-4 pt-2 text-xs font-bold text-black/60 dark:text-white/60">
+          <h3 className="px-4 pt-2 text-xs font-bold text-black/60 dark:text-muted-foreground">
             Asking for help
           </h3>
           <ul>
@@ -236,7 +236,7 @@ function ProjectsBlock() {
                   <span className="block break-words text-sm font-bold text-black dark:text-white">
                     {project.name}
                   </span>
-                  <span className="line-clamp-2 text-xs text-black/60 dark:text-white/60">
+                  <span className="line-clamp-2 text-xs text-black/60 dark:text-muted-foreground">
                     {ask.text}
                   </span>
                 </Link>
@@ -313,7 +313,7 @@ function TrendingPostsBlock() {
                 <span className="block truncate text-sm font-bold text-black dark:text-white">
                   {resolveUserName(people[event.pubkey], event.pubkey)}
                 </span>
-                <span className="line-clamp-2 text-xs text-black/60 dark:text-white/60">
+                <span className="line-clamp-2 text-xs text-black/60 dark:text-muted-foreground">
                   {railBlurb(event.content) || "A post with a link or picture"}
                 </span>
               </Link>

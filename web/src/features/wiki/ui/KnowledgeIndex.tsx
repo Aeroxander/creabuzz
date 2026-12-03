@@ -30,7 +30,7 @@ function PageRow({
       className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm ${
         active
           ? "bg-black/10 text-black dark:bg-white/15 dark:text-white"
-          : "text-black/60 hover:bg-black/5 dark:text-white/60 dark:hover:bg-white/5"
+          : "text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/5"
       }`}
       data-testid={`knowledge-page-${page.slug}`}
     >
@@ -41,7 +41,7 @@ function PageRow({
       )}
       <span className="min-w-0 truncate">{page.slug}</span>
       {page.kind === "agent" ? (
-        <span className="ml-auto shrink-0 text-2xs text-black/60 dark:text-white/60">
+        <span className="ml-auto shrink-0 text-2xs text-black/60 dark:text-muted-foreground">
           AI helper
         </span>
       ) : null}
@@ -66,14 +66,14 @@ function Group({
 }) {
   return (
     <div className="mb-2" data-testid={testId}>
-      <p className="px-2 pb-1 text-2xs font-semibold uppercase tracking-wide text-black/60 dark:text-white/60">
+      <p className="px-2 pb-1 text-2xs font-semibold uppercase tracking-wide text-black/60 dark:text-muted-foreground">
         {label}{" "}
-        <span className="text-black/60 dark:text-white/60">
+        <span className="text-black/60 dark:text-muted-foreground">
           ({pages.length})
         </span>
       </p>
       {pages.length === 0 ? (
-        <p className="px-2 py-1 text-2xs text-black/60 dark:text-white/60">
+        <p className="px-2 py-1 text-2xs text-black/60 dark:text-muted-foreground">
           {empty}
         </p>
       ) : (
@@ -116,12 +116,12 @@ export function KnowledgeIndex({
       <div className="px-2 pb-2">
         <div className="relative">
           <Search
-            className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-black/60 dark:text-white/60"
+            className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-black/60 dark:text-muted-foreground"
             aria-hidden="true"
           />
           <input
             aria-label="Find a page"
-            className="w-full rounded-md border border-black/10 bg-white py-1 pl-7 pr-2 text-sm text-black outline-none placeholder:text-black/60 focus:ring-1 focus:ring-black/20 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-white/40"
+            className="w-full rounded-md border border-black/10 bg-white py-1 pl-7 pr-2 text-sm text-black outline-none placeholder:text-black/60 focus:ring-1 focus:ring-black/20 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-muted-foreground"
             data-testid="knowledge-search"
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Find a page…"

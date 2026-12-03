@@ -66,7 +66,7 @@ export function SuggestCorrectionDialog({
         <h2 className="text-lg font-semibold text-black dark:text-white">
           Suggest a correction
         </h2>
-        <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+        <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
           An AI helper keeps this page up to date, so it can&apos;t be edited
           here. Describe the correction; it is reviewed and added in a later
           update.

@@ -93,7 +93,7 @@ function ActionButton({
         tone === "bookmark" || tone === "repost" ? active : undefined
       }
       className={cn(
-        "group relative z-10 flex items-center gap-0.5 text-xs text-black/60 transition-colors disabled:cursor-default dark:text-white/60",
+        "group relative z-10 flex items-center gap-0.5 text-xs text-black/60 transition-colors disabled:cursor-default dark:text-muted-foreground",
         HOVER[tone],
         active && ACTIVE[tone],
       )}
@@ -245,7 +245,7 @@ export function PostCard({
       ) : null}
       {row.repostedBy ? (
         <p
-          className="mb-1 flex items-center gap-2 pl-12 text-xs font-semibold text-black/60 dark:text-white/60"
+          className="mb-1 flex items-center gap-2 pl-12 text-xs font-semibold text-black/60 dark:text-muted-foreground"
           data-testid="social-reposted-by"
         >
           <Repeat2 aria-hidden className="h-4 w-4" />
@@ -290,14 +290,14 @@ export function PostCard({
               </span>
             ) : null}
             {handle ? (
-              <span className="truncate text-black/60 dark:text-white/60">
+              <span className="truncate text-black/60 dark:text-muted-foreground">
                 {handle}
               </span>
             ) : null}
-            <span className="text-black/60 dark:text-white/60">·</span>
+            <span className="text-black/60 dark:text-muted-foreground">·</span>
             <Link
               aria-label={`Open post from ${relativeTime(note.created_at)}`}
-              className="shrink-0 text-black/60 after:absolute after:inset-0 hover:underline dark:text-white/60"
+              className="shrink-0 text-black/60 after:absolute after:inset-0 hover:underline dark:text-muted-foreground"
               params={{ id: note.id }}
               title={new Date(note.created_at * 1000).toLocaleString()}
               to="/social/post/$id"

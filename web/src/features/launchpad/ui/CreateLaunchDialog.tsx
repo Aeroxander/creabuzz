@@ -928,7 +928,7 @@ export function CreateLaunchDialog({
             >
               <summary className="cursor-pointer text-sm font-medium select-none text-black dark:text-white">
                 Advanced
-                <span className="ml-2 text-xs font-normal text-black/60 dark:text-white/60">
+                <span className="ml-2 text-xs font-normal text-black/60 dark:text-muted-foreground">
                   exact values, block numbers and price-based unlocks
                 </span>
               </summary>

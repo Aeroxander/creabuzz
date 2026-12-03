@@ -119,7 +119,7 @@ function Count({
       <b className="text-black dark:text-white">{value}</b>
     );
   const words = (
-    <span className="text-black/60 dark:text-white/60">{label}</span>
+    <span className="text-black/60 dark:text-muted-foreground">{label}</span>
   );
   return (
     <span className="text-sm" data-testid={testId}>
@@ -284,7 +284,7 @@ function Launches({ pubkey }: { pubkey: string }) {
     <div className="p-4">
       {weight !== undefined ? (
         <p
-          className="text-xs text-black/60 dark:text-white/60"
+          className="text-xs text-black/60 dark:text-muted-foreground"
           data-testid="profile-vote-weight"
         >
           Trust: {trustTierLabel(weight)}. Votes count more once someone with a
@@ -292,7 +292,7 @@ function Launches({ pubkey }: { pubkey: string }) {
         </p>
       ) : null}
       {founded.length === 0 ? (
-        <p className="mt-3 text-sm text-black/60 dark:text-white/60">
+        <p className="mt-3 text-sm text-black/60 dark:text-muted-foreground">
           No projects started yet.
         </p>
       ) : (
@@ -488,7 +488,7 @@ export function ProfilePage({ pubkey }: { pubkey: string }) {
           {name}
         </h2>
         {nameless ? null : (
-          <p className="text-sm text-black/60 dark:text-white/60">
+          <p className="text-sm text-black/60 dark:text-muted-foreground">
             {resolveUserSecondaryName(profile, pubkey)}
           </p>
         )}
@@ -551,7 +551,7 @@ export function ProfilePage({ pubkey }: { pubkey: string }) {
         </div>
         {money && pointsHelp ? (
           <p
-            className="mt-1 text-xs text-black/60 dark:text-white/60"
+            className="mt-1 text-xs text-black/60 dark:text-muted-foreground"
             data-testid="profile-points-help"
             id="profile-points-help"
           >

@@ -63,7 +63,7 @@ export function RecentlyDeleted({
         </div>
       ) : entries.length === 0 ? (
         <p
-          className="text-2xs text-black/60 dark:text-white/60"
+          className="text-2xs text-black/60 dark:text-muted-foreground"
           data-testid="wiki-recently-deleted-empty"
         >
           {RECENTLY_DELETED_EMPTY}

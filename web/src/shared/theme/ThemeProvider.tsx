@@ -24,10 +24,19 @@ function getSystemDark(): boolean {
 /**
  * Storage key for the user's theme choice.
  *
- * `public/theme-boot.js` reads the same key before the bundle runs, so dark-mode
- * users never see a white flash; keep the two in step.
+ * `public/assets/theme-boot.js` reads the same key before the bundle runs, so
+ * the chosen theme never flashes; keep the two in step.
  */
 const THEME_STORAGE_KEY = "buzz.theme";
+
+/**
+ * The look everyone gets until they choose otherwise: app/'s dark violet wash,
+ * whatever the system preference says. Light and "system" are settings.
+ */
+const DEFAULT_THEME: Theme = "dark";
+
+/** The browser chrome colour per theme (`<meta name="theme-color">`). */
+const THEME_COLOR = { dark: "#120821", light: "#eefbf5" } as const;
 
 function isTheme(value: unknown): value is Theme {
   return value === "light" || value === "dark" || value === "system";
@@ -44,15 +53,18 @@ function getInitialTheme(): Theme {
     const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
     if (isTheme(stored)) return stored;
   } catch {
-    // Storage unavailable: fall through to the system preference.
+    // Storage unavailable: fall through to the default (dark).
   }
-  return "system";
+  return DEFAULT_THEME;
 }
 
 function applyClass(isDark: boolean) {
   const root = document.documentElement;
   root.classList.remove("light", "dark");
   root.classList.add(isDark ? "dark" : "light");
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute("content", isDark ? THEME_COLOR.dark : THEME_COLOR.light);
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {

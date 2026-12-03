@@ -68,7 +68,7 @@ function RestoreConfirm({
         >
           Restore this version?
         </h2>
-        <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+        <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
           This publishes the version from {relativeTime(revision.createdAt)} as
           the page&apos;s newest version. Nothing is deleted. The current
           version stays in the history.
@@ -105,7 +105,7 @@ export function VersionHistory({
   if (revisions.length === 0) {
     return (
       <div
-        className="flex flex-1 items-center justify-center p-6 text-sm text-black/60 dark:text-white/60"
+        className="flex flex-1 items-center justify-center p-6 text-sm text-black/60 dark:text-muted-foreground"
         data-testid="version-history-empty"
       >
         No earlier versions yet.
@@ -133,13 +133,13 @@ export function VersionHistory({
                 {relativeTime(revision.createdAt)}
               </span>
               <span
-                className="shrink-0 text-2xs text-black/50 dark:text-white/50"
+                className="shrink-0 text-2xs text-black/50 dark:text-muted-foreground"
                 title={revision.authorPubkey}
               >
                 {nameOf(revision.authorPubkey)}
               </span>
             </div>
-            <p className="mt-0.5 line-clamp-2 text-2xs text-black/60 dark:text-white/60">
+            <p className="mt-0.5 line-clamp-2 text-2xs text-black/60 dark:text-muted-foreground">
               {revision.excerpt || "(empty)"}
             </p>
             <button

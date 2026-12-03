@@ -394,7 +394,7 @@ export function CommunityShell({
                 {title}
               </p>
               {label.address ? (
-                <p className="truncate text-xs text-black/60 dark:text-white/60">
+                <p className="truncate text-xs text-black/60 dark:text-muted-foreground">
                   {label.address}
                 </p>
               ) : null}
@@ -417,7 +417,7 @@ export function CommunityShell({
           />
           <div className="px-3 pb-2 pt-3">
             <div className="flex items-center gap-2 rounded-md border border-black/10 bg-white px-2 py-1.5 dark:border-white/10 dark:bg-white/5">
-              <Search className="h-3.5 w-3.5 shrink-0 text-black/60 dark:text-white/60" />
+              <Search className="h-3.5 w-3.5 shrink-0 text-black/60 dark:text-muted-foreground" />
               <input
                 aria-keyshortcuts="Control+K Meta+K"
                 ref={searchInputRef}
@@ -428,10 +428,10 @@ export function CommunityShell({
                   if (e.target.value.trim().length >= 2) setSidebarOpen(false);
                 }}
                 placeholder="Search messages…"
-                className="w-full bg-transparent text-sm text-black outline-none placeholder:text-black/60 dark:text-white dark:placeholder:text-white/40"
+                className="w-full bg-transparent text-sm text-black outline-none placeholder:text-black/60 dark:text-white dark:placeholder:text-muted-foreground"
                 data-testid="search-input"
               />
-              <kbd className="hidden shrink-0 rounded border border-black/10 px-1 text-2xs font-medium text-black/60 lg:block dark:border-white/15 dark:text-white/60">
+              <kbd className="hidden shrink-0 rounded border border-black/10 px-1 text-2xs font-medium text-black/60 lg:block dark:border-white/15 dark:text-muted-foreground">
                 ⌘K
               </kbd>
             </div>
@@ -445,7 +445,7 @@ export function CommunityShell({
                   className={`mx-3 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm ${
                     showingStart
                       ? "bg-black/10 text-black dark:bg-white/15 dark:text-white"
-                      : "text-black/60 hover:bg-black/5 dark:text-white/60 dark:hover:bg-white/5"
+                      : "text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/5"
                   }`}
                   data-testid="start-project-toggle"
                 >
@@ -462,7 +462,7 @@ export function CommunityShell({
                 className={`mx-3 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm ${
                   showingWiki
                     ? "bg-black/10 text-black dark:bg-white/15 dark:text-white"
-                    : "text-black/60 hover:bg-black/5 dark:text-white/60 dark:hover:bg-white/5"
+                    : "text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/5"
                 }`}
                 data-testid="wiki-toggle"
               >
@@ -479,7 +479,7 @@ export function CommunityShell({
                   className={`mx-3 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm ${
                     showingFleet
                       ? "bg-black/10 text-black dark:bg-white/15 dark:text-white"
-                      : "text-black/60 hover:bg-black/5 dark:text-white/60 dark:hover:bg-white/10"
+                      : "text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/10"
                   }`}
                   data-testid="fleet-toggle"
                 >
@@ -496,7 +496,7 @@ export function CommunityShell({
                 className={`mx-3 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm ${
                   showingWork
                     ? "bg-black/10 text-black dark:bg-white/15 dark:text-white"
-                    : "text-black/60 hover:bg-black/5 dark:text-white/60 dark:hover:bg-white/10"
+                    : "text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/10"
                 }`}
                 data-testid="work-toggle"
               >
@@ -513,7 +513,7 @@ export function CommunityShell({
                   className={`mx-3 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm ${
                     showingOrg
                       ? "bg-black/10 text-black dark:bg-white/15 dark:text-white"
-                      : "text-black/60 hover:bg-black/5 dark:text-white/60 dark:hover:bg-white/10"
+                      : "text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/10"
                   }`}
                   data-testid="org-toggle"
                 >
@@ -542,7 +542,7 @@ export function CommunityShell({
             className={`mx-3 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm ${
               showingDms
                 ? "bg-black/10 text-black dark:bg-white/15 dark:text-white"
-                : "text-black/60 hover:bg-black/5 dark:text-white/60 dark:hover:bg-white/5"
+                : "text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/5"
             }`}
             data-testid="dms-toggle"
           >
@@ -559,7 +559,7 @@ export function CommunityShell({
             className={`mx-3 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm ${
               showingPeople
                 ? "bg-black/10 text-black dark:bg-white/15 dark:text-white"
-                : "text-black/60 hover:bg-black/5 dark:text-white/60 dark:hover:bg-white/5"
+                : "text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/5"
             }`}
             data-testid="people-toggle"
           >
@@ -586,7 +586,7 @@ export function CommunityShell({
               className={`mx-3 flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm ${
                 showingModeration
                   ? "bg-black/10 text-black dark:bg-white/15 dark:text-white"
-                  : "text-black/60 hover:bg-black/5 dark:text-white/60 dark:hover:bg-white/5"
+                  : "text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/5"
               }`}
               data-testid="moderation-toggle"
             >
@@ -635,7 +635,7 @@ export function CommunityShell({
               aria-controls="channel-sidebar"
               aria-expanded={sidebarOpen}
               aria-label="Open room list"
-              className="rounded-md p-1.5 text-black/60 hover:bg-black/5 dark:text-white/60 dark:hover:bg-white/10"
+              className="rounded-md p-1.5 text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/10"
               data-testid="open-channel-list"
               onClick={() => setSidebarOpen(true)}
             >
@@ -808,7 +808,7 @@ export function CommunityShell({
               />
             ) : (
               <div
-                className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-black/60 dark:text-white/60"
+                className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-black/60 dark:text-muted-foreground"
                 data-testid={
                   channels.length === 0 ? "empty-community" : undefined
                 }

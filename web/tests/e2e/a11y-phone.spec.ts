@@ -37,10 +37,15 @@ for (const scheme of ["light", "dark"] as const) {
     const relay = createMockRelay();
     await relay.install(page);
     await page.emulateMedia({ colorScheme: scheme });
-    await page.addInitScript((nsec) => {
-      window.localStorage.setItem("buzz.identity.nsec", nsec);
-      window.localStorage.setItem("buzz.identity.backedUp", "1");
-    }, NSEC);
+    // The OS preference no longer decides the theme (dark is the default), so each run states its theme.
+    await page.addInitScript(
+      ([nsec, theme]) => {
+        window.localStorage.setItem("buzz.identity.nsec", nsec);
+        window.localStorage.setItem("buzz.identity.backedUp", "1");
+        window.localStorage.setItem("buzz.theme", theme);
+      },
+      [NSEC, scheme],
+    );
     await page.setViewportSize(PHONE);
     for (const [name, path] of PAGES) {
       await page.goto(path);

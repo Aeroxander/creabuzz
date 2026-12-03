@@ -177,11 +177,11 @@ export function MessagesPage() {
                       <span className="truncate font-bold text-black dark:text-white">
                         {name}
                       </span>
-                      <span className="text-black/60 dark:text-white/60">
+                      <span className="text-black/60 dark:text-muted-foreground">
                         · {shortRelativeTime(c.last.at)}
                       </span>
                     </span>
-                    <span className="block truncate text-black/60 dark:text-white/60">
+                    <span className="block truncate text-black/60 dark:text-muted-foreground">
                       {c.last.from === me ? "You: " : ""}
                       {c.last.content}
                     </span>
@@ -192,7 +192,7 @@ export function MessagesPage() {
           )}
           {hidden > 0 ? (
             <p
-              className="px-4 py-3 text-xs text-black/60 dark:text-white/60"
+              className="px-4 py-3 text-xs text-black/60 dark:text-muted-foreground"
               data-testid="social-muted-hidden"
             >
               Hidden: {countOf(hidden, "conversation", "conversations")} with

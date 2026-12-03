@@ -55,7 +55,7 @@ export function IpDocumentField({
       data-testid={`ip-doc-${slot}`}
     >
       <legend className="px-1 text-sm font-medium">{label}</legend>
-      <p className="text-xs text-black/60 dark:text-white/60">{hint}</p>
+      <p className="text-xs text-black/60 dark:text-muted-foreground">{hint}</p>
       <label className="flex flex-col gap-1 text-xs">
         Title
         <input

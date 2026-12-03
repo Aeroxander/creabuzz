@@ -46,7 +46,7 @@ function Missing({
       </h1>
       {/* Always a status region: the same paragraph holds "checking" and then the outcome, and a region that appears
           with its text already in it is not announced. */}
-      <p className="text-black/60 dark:text-white/60" role="status">
+      <p className="text-black/60 dark:text-muted-foreground" role="status">
         {said.body}
       </p>
       {said.next === "sign-in" ? (

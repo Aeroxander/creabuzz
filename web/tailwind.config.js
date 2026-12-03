@@ -8,13 +8,19 @@ export default {
         sm: "calc(var(--radius) - 4px)",
       },
       fontFamily: {
+        // Geist, the same face as app/ (app/src/styles/app.css). Mono is for figures (`.num`).
         sans: [
-          '"Figtree Variable"',
-          "Figtree",
-          '"Avenir Next"',
-          "Avenir",
-          '"Segoe UI"',
+          '"Geist Variable"',
+          "Geist",
+          '"Helvetica Neue"',
+          "system-ui",
           "sans-serif",
+        ],
+        mono: [
+          '"Geist Mono Variable"',
+          '"Geist Mono"',
+          "ui-monospace",
+          "monospace",
         ],
       },
       // Meta-text ramp (see AGENTS.md): the sub-`text-xs` sizes for timestamps,
@@ -101,6 +107,7 @@ export default {
           DEFAULT: "var(--ui-warning)",
           bg: "var(--ui-warning-bg)",
         },
+        warn: "hsl(var(--warn))",
       },
     },
   },

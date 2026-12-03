@@ -177,7 +177,7 @@ export function SenderPickerControls({
         <span>
           Your wallet
           {!state.wallet ? (
-            <span className="block text-xs text-black/60 dark:text-white/60">
+            <span className="block text-xs text-black/60 dark:text-muted-foreground">
               No wallet was found in this browser. Use your passkey account
               instead.
             </span>
@@ -196,7 +196,7 @@ export function SenderPickerControls({
           {passkeyChoiceLabel(state.chainId)}
           {state.kind === "passkey" ? (
             <span
-              className="block text-xs text-black/60 dark:text-white/60"
+              className="block text-xs text-black/60 dark:text-muted-foreground"
               data-testid={`${testIdPrefix}sender-passkey-status`}
             >
               {state.passkeyStatusText}

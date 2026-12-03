@@ -73,7 +73,7 @@ export function NewDmDialog({
             type="button"
             aria-label="Close"
             onClick={onClose}
-            className="rounded-md p-1.5 text-black/60 hover:bg-black/5 dark:text-white/60 dark:hover:bg-white/10"
+            className="rounded-md p-1.5 text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/10"
           >
             <X className="h-4 w-4" />
           </button>
@@ -91,7 +91,7 @@ export function NewDmDialog({
         />
         {pending ? (
           <p
-            className="mt-2 text-xs text-black/60 dark:text-white/60"
+            className="mt-2 text-xs text-black/60 dark:text-muted-foreground"
             data-testid="new-dm-pending"
             role="status"
           >
@@ -108,7 +108,7 @@ export function NewDmDialog({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md px-3 py-1.5 text-sm text-black/60 hover:bg-black/5 dark:text-white/60 dark:hover:bg-white/10"
+            className="rounded-md px-3 py-1.5 text-sm text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/10"
           >
             Cancel
           </button>

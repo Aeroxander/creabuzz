@@ -85,7 +85,7 @@ function PostResults({ q }: { q: string }) {
   }
   return (
     <>
-      <p className="border-b border-black/10 px-4 py-2 text-xs text-black/60 dark:border-white/10 dark:text-white/60">
+      <p className="border-b border-black/10 px-4 py-2 text-xs text-black/60 dark:border-white/10 dark:text-muted-foreground">
         Showing matches from the latest posts and board posts on this server.
       </p>
       {notesFailed}

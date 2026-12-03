@@ -73,7 +73,7 @@ export function ProjectCardFrame({
           </Link>
           {aside}
         </div>
-        <p className="line-clamp-2 text-sm text-black/60 dark:text-white/60">
+        <p className="line-clamp-2 text-sm text-black/60 dark:text-muted-foreground">
           {card.summary || "No pitch yet. Open it and read the roles."}
         </p>
         <div className="flex flex-wrap gap-1.5">

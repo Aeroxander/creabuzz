@@ -371,7 +371,7 @@ export function ManagePanel({
           <h2 className="text-base font-semibold">
             Your plans may have changed
           </h2>
-          <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+          <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
             This project has said it is planning a raise for over a month.
             Update the funding status so people reading the card see the plan as
             it is now.
@@ -384,7 +384,7 @@ export function ManagePanel({
       {saleStarted ? null : (
         <Card className="p-4" data-testid="launch-readiness">
           <h2 className="text-base font-semibold">Before the sale can open</h2>
-          <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+          <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
             {open === 0
               ? "Everything is ready."
               : `${open} step${open === 1 ? "" : "s"} still open.`}
@@ -404,7 +404,7 @@ export function ManagePanel({
                     {item.ok ? ": set" : ": open"}
                   </span>
                   {!item.ok ? (
-                    <span className="block text-xs text-black/60 dark:text-white/60">
+                    <span className="block text-xs text-black/60 dark:text-muted-foreground">
                       {item.hint}
                     </span>
                   ) : null}
@@ -417,7 +417,7 @@ export function ManagePanel({
 
       <Card className="p-4">
         <h2 className="text-base font-semibold">Terms and status</h2>
-        <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+        <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
           Stage: {stage} ·{" "}
           {record.admission === "community"
             ? "Open to the community"
@@ -428,7 +428,7 @@ export function ManagePanel({
             : "not on a network yet"}
         </p>
         {stageIsAutomatic ? (
-          <p className="mt-1 text-xs text-black/60 dark:text-white/60">
+          <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
             This follows the sale on the network, so there is nothing to advance
             by hand.
           </p>
@@ -506,18 +506,18 @@ export function ManagePanel({
         <h2 className="mt-2 text-sm font-semibold" id="expert-tools">
           Expert tools
         </h2>
-        <p className="text-xs text-black/60 dark:text-white/60">
+        <p className="text-xs text-black/60 dark:text-muted-foreground">
           Most projects never need these. They are here for the people who run
           the sale's contracts and the trust scores.
         </p>
         <Card className="p-4" data-testid="launch-graduation">
           <h2 className="text-base font-semibold">When the sale ends</h2>
-          <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+          <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
             If the sale reaches its goal, the money goes to the project, part of
             the supply is set aside so people can trade it, and any tokens that
             did not sell are returned. If it falls short, every bid is refunded.
           </p>
-          <details className="mt-2 text-xs text-black/60 dark:text-white/60">
+          <details className="mt-2 text-xs text-black/60 dark:text-muted-foreground">
             <summary className="cursor-pointer select-none">
               How the money moves
             </summary>
@@ -537,13 +537,13 @@ export function ManagePanel({
         >
           <summary className="cursor-pointer text-sm font-medium select-none text-black dark:text-white">
             Milestone verdicts
-            <span className="ml-2 text-xs font-normal text-black/60 dark:text-white/60">
+            <span className="ml-2 text-xs font-normal text-black/60 dark:text-muted-foreground">
               for people who settle milestone submissions
             </span>
           </summary>
           <div className="mt-3" data-testid="launch-milestones">
             <h2 className="text-base font-semibold">Milestone verdicts</h2>
-            <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+            <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
               Reviewers settle a milestone submission on the network. Here you
               post that submission and your verdict to the project&apos;s feed,
               with the confirmation ID of the step that settled it, so people
@@ -671,7 +671,7 @@ export function ManagePanel({
                   Send rejection
                 </Button>
               </div>
-              <p className="mt-2 text-xs text-black/60 dark:text-white/60">
+              <p className="mt-2 text-xs text-black/60 dark:text-muted-foreground">
                 After the submission is sent, the project sets its payout aside.
                 Once enough reviewers approve it, anyone can settle it, and the
                 contributor then collects the payout.
@@ -737,7 +737,7 @@ export function ManagePanel({
         >
           <summary className="cursor-pointer text-sm font-medium select-none text-black dark:text-white">
             Trust scores
-            <span className="ml-2 text-xs font-normal text-black/60 dark:text-white/60">
+            <span className="ml-2 text-xs font-normal text-black/60 dark:text-muted-foreground">
               for the person who publishes this community's scores
             </span>
           </summary>
@@ -773,7 +773,7 @@ export function ManagePanel({
 
       <Card className="border-red-500/30 p-4">
         <h2 className="text-base font-semibold text-red-600">Danger zone</h2>
-        <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+        <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
           Removes the launch from the directory. Nothing that already happened
           on the network is changed.
         </p>

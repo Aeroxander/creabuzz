@@ -126,14 +126,14 @@ export function BoardPostCard({
               {name}
             </Link>
             {handle ? (
-              <span className="truncate text-black/60 dark:text-white/60">
+              <span className="truncate text-black/60 dark:text-muted-foreground">
                 {handle}
               </span>
             ) : null}
-            <span className="text-black/60 dark:text-white/60">·</span>
+            <span className="text-black/60 dark:text-muted-foreground">·</span>
             <Link
               aria-label={`Open post from ${relativeTime(post.createdAt)}`}
-              className="shrink-0 text-black/60 after:absolute after:inset-0 hover:underline dark:text-white/60"
+              className="shrink-0 text-black/60 after:absolute after:inset-0 hover:underline dark:text-muted-foreground"
               params={{ boardId: post.boardId }}
               search={{ post: post.id }}
               title={new Date(post.createdAt * 1000).toLocaleString()}
@@ -154,7 +154,7 @@ export function BoardPostCard({
           </Link>
           {locked ? (
             <span
-              className="ml-1.5 inline-flex items-center gap-1 text-xs text-black/60 dark:text-white/60"
+              className="ml-1.5 inline-flex items-center gap-1 text-xs text-black/60 dark:text-muted-foreground"
               data-testid="social-board-post-locked"
             >
               <Lock aria-hidden className="h-3 w-3" /> Locked
@@ -195,7 +195,7 @@ export function BoardPostCard({
           <div className="mt-1 flex max-w-md items-center justify-between">
             <button
               aria-label={`Replies: ${post.commentCount}`}
-              className="relative z-10 flex items-center gap-1 rounded-full py-1 pr-2 text-xs text-black/60 hover:text-sky-600 dark:text-white/60"
+              className="relative z-10 flex items-center gap-1 rounded-full py-1 pr-2 text-xs text-black/60 hover:text-sky-600 dark:text-muted-foreground"
               data-testid="social-board-post-replies"
               onClick={open}
               type="button"
@@ -209,7 +209,7 @@ export function BoardPostCard({
               {post.commentCount}
             </button>
             {post.proposal ? (
-              <span className="inline-flex items-center gap-1 text-xs text-black/60 dark:text-white/60">
+              <span className="inline-flex items-center gap-1 text-xs text-black/60 dark:text-muted-foreground">
                 <ScrollText aria-hidden className="h-4 w-4" /> About a decision
               </span>
             ) : (
@@ -227,7 +227,7 @@ export function BoardPostCard({
               className={`relative z-10 grid h-8 w-8 place-items-center rounded-full hover:bg-sky-500/10 hover:text-sky-600 ${
                 bookmark.saved
                   ? "text-sky-600"
-                  : "text-black/60 dark:text-white/60"
+                  : "text-black/60 dark:text-muted-foreground"
               }`}
               data-testid="social-board-bookmark"
               onClick={bookmark.toggle}
@@ -240,7 +240,7 @@ export function BoardPostCard({
             </button>
             <button
               aria-label="Copy link to post"
-              className="relative z-10 grid h-8 w-8 place-items-center rounded-full text-black/60 hover:bg-sky-500/10 hover:text-sky-600 dark:text-white/60"
+              className="relative z-10 grid h-8 w-8 place-items-center rounded-full text-black/60 hover:bg-sky-500/10 hover:text-sky-600 dark:text-muted-foreground"
               onClick={share}
               type="button"
             >
@@ -249,7 +249,7 @@ export function BoardPostCard({
             {me !== null && me !== post.author ? (
               <button
                 aria-label="Report post"
-                className="relative z-10 grid h-8 w-8 place-items-center rounded-full text-black/60 hover:bg-red-500/10 hover:text-red-600 dark:text-white/60"
+                className="relative z-10 grid h-8 w-8 place-items-center rounded-full text-black/60 hover:bg-red-500/10 hover:text-red-600 dark:text-muted-foreground"
                 data-testid="social-board-report"
                 onClick={() => setReporting(true)}
                 type="button"

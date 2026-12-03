@@ -28,12 +28,14 @@ export function StepRow({
       className="grid grid-cols-[1.25rem_1fr] items-baseline gap-x-2 text-sm text-black/80 dark:text-white/80"
       data-testid={testId}
     >
-      <span aria-hidden className="text-black/50 dark:text-white/50">
+      <span aria-hidden className="text-black/50 dark:text-muted-foreground">
         {marker}
       </span>
       <span>
         <span className="font-medium">{label}</span>{" "}
-        <span className="text-black/60 dark:text-white/60">{detail}</span>{" "}
+        <span className="text-black/60 dark:text-muted-foreground">
+          {detail}
+        </span>{" "}
         <span className="font-medium">{status}</span>
       </span>
     </li>
@@ -61,7 +63,7 @@ export function AddressRow({
   return (
     <div className="mt-2 flex min-w-0 items-start gap-2 rounded-lg bg-black/5 px-2 py-1.5 dark:bg-white/10">
       <div className="min-w-0 flex-1">
-        <div className="text-xs font-medium text-black/60 dark:text-white/60">
+        <div className="text-xs font-medium text-black/60 dark:text-muted-foreground">
           {label}
         </div>
         <div className="break-all font-mono text-xs">{value}</div>
@@ -119,7 +121,9 @@ export function StatusLine({ text, testId }: { text: string; testId: string }) {
     <p
       aria-live="polite"
       className={
-        text ? "mt-2 text-sm text-black/60 dark:text-white/60" : "sr-only"
+        text
+          ? "mt-2 text-sm text-black/60 dark:text-muted-foreground"
+          : "sr-only"
       }
       data-testid={testId}
       role="status"

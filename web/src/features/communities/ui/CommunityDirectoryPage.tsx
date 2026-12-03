@@ -81,18 +81,18 @@ function CommunityCard({
             {hostName}
           </h3>
           {label.address ? (
-            <p className="truncate text-xs text-black/60 dark:text-white/60">
+            <p className="truncate text-xs text-black/60 dark:text-muted-foreground">
               {label.address}
             </p>
           ) : null}
         </div>
       </div>
       {entry.description ? (
-        <p className="line-clamp-2 text-sm text-black/60 dark:text-white/60">
+        <p className="line-clamp-2 text-sm text-black/60 dark:text-muted-foreground">
           {entry.description}
         </p>
       ) : null}
-      <p className="mt-auto flex items-center gap-1.5 text-xs text-black/60 dark:text-white/60">
+      <p className="mt-auto flex items-center gap-1.5 text-xs text-black/60 dark:text-muted-foreground">
         {entry.member_count !== null ? (
           <>
             <Users aria-hidden className="h-3.5 w-3.5" />
@@ -227,7 +227,7 @@ function AddCommunityForm() {
             if (state.step !== "idle") reset();
           }}
           placeholder="e.g. community.example.com"
-          className="min-w-0 flex-1 rounded-md border border-black/10 bg-white px-3 py-1.5 text-sm text-black placeholder:text-black/60 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-white/40"
+          className="min-w-0 flex-1 rounded-md border border-black/10 bg-white px-3 py-1.5 text-sm text-black placeholder:text-black/60 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-muted-foreground"
           data-testid="add-community-input"
         />
         <Button
@@ -243,7 +243,7 @@ function AddCommunityForm() {
       </form>
       <div aria-live="polite" id="add-community-status" role="status">
         {state.step === "checking" ? (
-          <p className="text-xs text-black/60 dark:text-white/60">
+          <p className="text-xs text-black/60 dark:text-muted-foreground">
             Checking {state.host}…
           </p>
         ) : state.step === "problem" ? (
@@ -374,12 +374,12 @@ export function CommunityDirectoryPage() {
           ))}
         </div>
       ) : data?.available === false ? (
-        <p className="text-sm text-black/60 dark:text-white/60">
+        <p className="text-sm text-black/60 dark:text-muted-foreground">
           This server doesn't list its communities. Open your community above to
           reach its rooms.
         </p>
       ) : otherCommunities?.length === 0 ? (
-        <p className="text-sm text-black/60 dark:text-white/60">
+        <p className="text-sm text-black/60 dark:text-muted-foreground">
           No other communities are listed on this server.
         </p>
       ) : (

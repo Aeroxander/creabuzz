@@ -130,7 +130,7 @@ export function EditProfileDialog({
         </div>
         <div className="max-h-[70dvh] space-y-4 overflow-y-auto p-4">
           <fieldset className="text-sm">
-            <legend className="text-black/60 dark:text-white/60">
+            <legend className="text-black/60 dark:text-muted-foreground">
               Picture
             </legend>
             <div className="mt-1">
@@ -150,7 +150,7 @@ export function EditProfileDialog({
           {FIELDS.map(({ key, label, multiline }) => (
             <div className="text-sm" key={key}>
               <label
-                className="text-black/60 dark:text-white/60"
+                className="text-black/60 dark:text-muted-foreground"
                 htmlFor={`social-profile-${key}`}
               >
                 {label}

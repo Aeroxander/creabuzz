@@ -43,12 +43,12 @@ function SearchEmptyState() {
   return (
     <div className="flex flex-col items-center justify-center py-20 text-center">
       <div className="flex h-14 w-14 items-center justify-center rounded-full bg-black/5 dark:bg-white/10">
-        <GitBranch className="h-7 w-7 text-black/60 dark:text-white/60" />
+        <GitBranch className="h-7 w-7 text-black/60 dark:text-muted-foreground" />
       </div>
       <h2 className="mt-4 text-lg font-semibold text-black dark:text-white">
         No matching repositories
       </h2>
-      <p className="mt-1 max-w-sm text-sm text-black/60 dark:text-white/60">
+      <p className="mt-1 max-w-sm text-sm text-black/60 dark:text-muted-foreground">
         Try adjusting your search term.
       </p>
     </div>
@@ -68,7 +68,7 @@ function CommunityEmptyState() {
         <h1 className="mt-6 text-2xl font-semibold tracking-tight text-black dark:text-white">
           No code yet
         </h1>
-        <p className="mt-2 max-w-md text-sm leading-relaxed text-black/60 dark:text-white/60">
+        <p className="mt-2 max-w-md text-sm leading-relaxed text-black/60 dark:text-muted-foreground">
           Code pushed to this community shows up here.
         </p>
         <Button asChild className="mt-6" variant="outline">
@@ -139,7 +139,7 @@ function CommunityConnectionError({ error }: { error: Error }) {
           testId="repos-load-error"
           title="Couldn't load this community's code"
         />
-        <p className="mt-2 max-w-md text-xs leading-relaxed text-black/60 dark:text-white/60">
+        <p className="mt-2 max-w-md text-xs leading-relaxed text-black/60 dark:text-muted-foreground">
           The app is asking{" "}
           <code className="rounded bg-black/10 px-1 py-0.5 dark:bg-white/10">
             {currentServer}
@@ -161,7 +161,7 @@ function CommunityConnectionError({ error }: { error: Error }) {
             onChange={(e) => setServerInput(e.target.value)}
             aria-invalid={connectError ? true : undefined}
             aria-describedby={connectError ? "server-address-error" : undefined}
-            className="border-black/10 bg-white text-black placeholder:text-black/60 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-white/40"
+            className="border-black/10 bg-white text-black placeholder:text-black/60 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-muted-foreground"
           />
           <Button type="submit">Connect</Button>
           {connectError && (
@@ -279,7 +279,7 @@ export function ReposPage() {
             placeholder="Find a repository..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="flex-1 border-black/10 bg-white text-black placeholder:text-black/60 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-white/40"
+            className="flex-1 border-black/10 bg-white text-black placeholder:text-black/60 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-muted-foreground"
           />
           <select
             value={sort}

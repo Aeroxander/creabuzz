@@ -560,6 +560,9 @@ for (const scheme of ["light", "dark"] as const) {
       const relay = seeded();
       relay.seed(members(IDEAS, [ANN, ME]));
       await page.emulateMedia({ colorScheme: scheme });
+      await page.addInitScript((theme) => {
+        window.localStorage.setItem("buzz.theme", theme);
+      }, scheme);
       await page.setViewportSize(viewport);
       await openAs(page, relay, "/boards");
       await expect(page.getByTestId("board-directory-name")).toHaveCount(4);

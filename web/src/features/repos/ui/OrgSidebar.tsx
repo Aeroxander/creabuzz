@@ -38,7 +38,7 @@ export function OrgSidebar({ repos }: { repos: Repo[] }) {
             <PeopleAvatars pubkeys={visiblePubkeys} />
           </div>
           {overflowCount > 0 && (
-            <span className="mt-2 block text-xs text-black/60 dark:text-white/60">
+            <span className="mt-2 block text-xs text-black/60 dark:text-muted-foreground">
               {uniquePubkeys.length} people
             </span>
           )}

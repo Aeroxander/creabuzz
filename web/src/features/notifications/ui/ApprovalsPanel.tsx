@@ -35,7 +35,7 @@ export function ApprovalsPanel() {
       className="mb-2 border-b border-black/10 pb-2 dark:border-white/10"
       data-testid="approvals-panel"
     >
-      <p className="px-2 pb-1 pt-1 text-2xs font-semibold uppercase tracking-wide text-black/60 dark:text-white/60">
+      <p className="px-2 pb-1 pt-1 text-2xs font-semibold uppercase tracking-wide text-black/60 dark:text-muted-foreground">
         Needs you
       </p>
       {visible.map((item) => {
@@ -53,7 +53,7 @@ export function ApprovalsPanel() {
             <p className="text-xs font-medium text-black dark:text-white">
               {approvalHeadline(item)}
             </p>
-            <p className="text-2xs text-black/60 dark:text-white/60">
+            <p className="text-2xs text-black/60 dark:text-muted-foreground">
               {approvalPreview(item)}
             </p>
             {detailRows.length > 0 ? (
@@ -63,7 +63,7 @@ export function ApprovalsPanel() {
                     className="flex items-baseline gap-1.5 text-2xs"
                     key={row.label}
                   >
-                    <dt className="text-black/60 dark:text-white/60">
+                    <dt className="text-black/60 dark:text-muted-foreground">
                       {row.label}
                     </dt>
                     <dd className="truncate font-medium text-black dark:text-white">
@@ -73,7 +73,7 @@ export function ApprovalsPanel() {
                 ))}
               </dl>
             ) : null}
-            <p className="mt-0.5 text-2xs text-black/60 dark:text-white/60">
+            <p className="mt-0.5 text-2xs text-black/60 dark:text-muted-foreground">
               Requested for{" "}
               {item.subjectPubkey ? nameOf(item.subjectPubkey) : "an AI helper"}
             </p>
@@ -123,7 +123,7 @@ export function ApprovalsPanel() {
                 </button>
                 {error ? (
                   <button
-                    className="text-2xs text-black/60 underline dark:text-white/60"
+                    className="text-2xs text-black/60 underline dark:text-muted-foreground"
                     onClick={() => clearError(item.tokenHash)}
                     type="button"
                   >
@@ -133,7 +133,7 @@ export function ApprovalsPanel() {
               </div>
             )}
             {busy && !decided ? (
-              <p className="mt-1 text-2xs text-black/60 dark:text-white/60">
+              <p className="mt-1 text-2xs text-black/60 dark:text-muted-foreground">
                 Sending…
               </p>
             ) : null}

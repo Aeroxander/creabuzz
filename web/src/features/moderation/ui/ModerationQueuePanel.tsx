@@ -79,7 +79,7 @@ function Subject({
             ? `“${subject.excerpt}”`
             : "(no words, only a picture or a file)"}
         </p>
-        <p className="text-2xs text-black/60 dark:text-white/60">
+        <p className="text-2xs text-black/60 dark:text-muted-foreground">
           Written by{" "}
           <a
             className={LINK}
@@ -118,7 +118,7 @@ function Subject({
   if (subject.type === "gone") {
     return (
       <p
-        className="mt-1 text-2xs text-black/60 dark:text-white/60"
+        className="mt-1 text-2xs text-black/60 dark:text-muted-foreground"
         data-testid="moderation-report-gone"
       >
         The reported words aren’t here any more. They may have been removed or
@@ -129,7 +129,7 @@ function Subject({
   if (subject.type === "notFound") {
     return (
       <p
-        className="mt-1 text-2xs text-black/60 dark:text-white/60"
+        className="mt-1 text-2xs text-black/60 dark:text-muted-foreground"
         data-testid="moderation-report-not-found"
       >
         Couldn’t find the reported words. They may have been removed, or be in a
@@ -140,7 +140,7 @@ function Subject({
   if (subject.type === "unread") {
     return (
       <p
-        className="mt-1 text-2xs text-black/60 dark:text-white/60"
+        className="mt-1 text-2xs text-black/60 dark:text-muted-foreground"
         data-testid="moderation-report-unread"
       >
         Couldn’t load the reported words. Refresh to try again.
@@ -190,7 +190,7 @@ function Row({
         </span>
       </div>
       <Subject nameOf={nameOf} row={row} />
-      <p className="mt-1 text-2xs text-black/60 dark:text-white/60">
+      <p className="mt-1 text-2xs text-black/60 dark:text-muted-foreground">
         {reporter ? `Reported by ${nameOf(reporter)}` : "Reported"}
         {report.createdAt ? ` · ${reportDate(report.createdAt)}` : ""}
       </p>
@@ -201,7 +201,7 @@ function Row({
       ) : null}
       {status === "escalated" ? (
         <p
-          className="mt-1 text-2xs text-black/60 dark:text-white/60"
+          className="mt-1 text-2xs text-black/60 dark:text-muted-foreground"
           data-testid="moderation-report-escalated"
         >
           {ESCALATED_STATUS_LINE}
@@ -214,7 +214,7 @@ function Row({
               className="flex flex-wrap items-center gap-1.5"
               data-testid="timeout-choices"
             >
-              <legend className="float-left mr-1.5 text-2xs text-black/60 dark:text-white/60">
+              <legend className="float-left mr-1.5 text-2xs text-black/60 dark:text-muted-foreground">
                 Mute {personName} everywhere in this community for
               </legend>
               {TIMEOUT_CHOICES.map((choice) => (
@@ -233,13 +233,13 @@ function Row({
                 </button>
               ))}
               <button
-                className="text-2xs text-black/60 underline dark:text-white/60"
+                className="text-2xs text-black/60 underline dark:text-muted-foreground"
                 onClick={() => setPickingTimeout(false)}
                 type="button"
               >
                 Cancel
               </button>
-              <p className="w-full text-2xs text-black/60 dark:text-white/60">
+              <p className="w-full text-2xs text-black/60 dark:text-muted-foreground">
                 They can still read, but not post in any room or board here. A
                 board mute covers one board.
               </p>
@@ -341,12 +341,12 @@ export function ModerationQueuePanel() {
     >
       <div className="flex items-center justify-between gap-2 border-b border-black/10 px-3 py-2 dark:border-white/10">
         <div className="flex items-center gap-1.5">
-          <ShieldCheck className="h-3.5 w-3.5 text-black/60 dark:text-white/60" />
+          <ShieldCheck className="h-3.5 w-3.5 text-black/60 dark:text-muted-foreground" />
           <h2 className="text-sm font-semibold text-black dark:text-white">
             Reports
           </h2>
           {pollPaused ? (
-            <span className="text-2xs text-black/60 dark:text-white/60">
+            <span className="text-2xs text-black/60 dark:text-muted-foreground">
               Stopped checking for new reports
             </span>
           ) : null}
@@ -395,19 +395,19 @@ export function ModerationQueuePanel() {
         ) : null}
         {!moderator && !accessLoading && access === "denied" ? (
           <p
-            className="py-6 text-center text-2xs text-black/60 dark:text-white/60"
+            className="py-6 text-center text-2xs text-black/60 dark:text-muted-foreground"
             data-testid="moderation-denied"
           >
             Only community moderators can review reports. Ask an owner or admin
             if you think this is wrong.
           </p>
         ) : loading && visible.length === 0 ? (
-          <p className="py-6 text-center text-2xs text-black/60 dark:text-white/60">
+          <p className="py-6 text-center text-2xs text-black/60 dark:text-muted-foreground">
             Loading reports…
           </p>
         ) : visible.length === 0 ? (
           <p
-            className="py-6 text-center text-2xs text-black/60 dark:text-white/60"
+            className="py-6 text-center text-2xs text-black/60 dark:text-muted-foreground"
             data-testid="moderation-empty"
           >
             {filter === "escalated"
@@ -435,7 +435,7 @@ export function ModerationQueuePanel() {
           </button>
         ) : null}
         {acting.size > 0 ? (
-          <p className="pt-2 text-2xs text-black/60 dark:text-white/60">
+          <p className="pt-2 text-2xs text-black/60 dark:text-muted-foreground">
             Sending…
           </p>
         ) : null}

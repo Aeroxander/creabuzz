@@ -51,7 +51,7 @@ export function VoteControl({
             ? up
               ? "text-orange-600 dark:text-orange-400"
               : "text-indigo-600 dark:text-indigo-400"
-            : "text-black/60 dark:text-white/60",
+            : "text-black/60 dark:text-muted-foreground",
         )}
         data-testid={`${testId}-${up ? "up" : "down"}`}
         onClick={() => {

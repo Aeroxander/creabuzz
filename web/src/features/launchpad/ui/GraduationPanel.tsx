@@ -145,7 +145,7 @@ export function GraduationPanel({ launch }: { launch: Launch }) {
       <h3 className="text-sm font-semibold text-black dark:text-white">
         Pay out the sale
       </h3>
-      <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+      <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
         {record.tokenPlan?.mode === "dao"
           ? "Paying out the sale (its technical name is graduation) comes once the sale has ended and raised enough: one step moves the money raised and the unsold tokens to the project's money and records it. Anyone can run it; the money can only go there."
           : `Paying out the sale (its technical name is graduation) comes once the sale has ended and raised enough: one step moves the money raised and the unsold tokens, sets ${DEFAULT_RESERVE_BPS / 100}% of the raise aside to back the token's price floor, sends the rest to the project's money, and records it. Anyone can run it; the money can only go to those two places.`}
@@ -167,7 +167,7 @@ export function GraduationPanel({ launch }: { launch: Launch }) {
         }
       />
       {readiness ? (
-        <details className="mt-1 text-xs text-black/50 dark:text-white/50">
+        <details className="mt-1 text-xs text-black/50 dark:text-muted-foreground">
           <summary className="cursor-pointer">Technical detail</summary>
           <p className="mt-1 [overflow-wrap:anywhere]">{readiness.message}</p>
         </details>
@@ -205,7 +205,9 @@ export function GraduationPanel({ launch }: { launch: Launch }) {
               className="flex flex-wrap items-baseline justify-between gap-x-3 py-1.5"
               key={label}
             >
-              <dt className="text-black/60 dark:text-white/60">{label}</dt>
+              <dt className="text-black/60 dark:text-muted-foreground">
+                {label}
+              </dt>
               <dd className="ml-auto text-right font-medium tabular-nums">
                 {value}
               </dd>
@@ -283,7 +285,7 @@ export function GraduationPanel({ launch }: { launch: Launch }) {
           onSubmit={submitTxHash}
         >
           <label
-            className="text-xs text-black/60 dark:text-white/60"
+            className="text-xs text-black/60 dark:text-muted-foreground"
             htmlFor="graduation-tx-hash"
           >
             Confirmation ID of the payout

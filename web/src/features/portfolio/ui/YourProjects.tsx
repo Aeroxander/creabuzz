@@ -303,7 +303,9 @@ function Group({
         title={<span id={`${id}-heading`}>{title}</span>}
       />
       {count === 0 ? (
-        <p className="text-sm text-black/60 dark:text-white/60">{empty}</p>
+        <p className="text-sm text-black/60 dark:text-muted-foreground">
+          {empty}
+        </p>
       ) : (
         <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {children(shown)}

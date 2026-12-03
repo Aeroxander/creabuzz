@@ -116,7 +116,7 @@ export function TaskPartOfPanel({
         </p>
       ) : null}
       {saved && !launch ? (
-        <p className="text-2xs text-black/60 dark:text-white/60">
+        <p className="text-2xs text-black/60 dark:text-muted-foreground">
           This project is not listed in this community, so there is no Work tab
           to open.
         </p>
@@ -152,7 +152,7 @@ export function TaskPartOfPanel({
           </button>
         ) : null}
       </div>
-      <p className="text-2xs text-black/60 dark:text-white/60">
+      <p className="text-2xs text-black/60 dark:text-muted-foreground">
         Finishing this task here awards nothing. Shares are awarded for accepted
         work: take the work area on and submit your work on the project's Work
         tab.

@@ -71,7 +71,7 @@ export function RecentThread({ parentId }: { parentId: string }) {
   return (
     <div className="flex flex-col gap-1.5">
       {rows.length === 0 ? (
-        <p className="text-xs text-black/60 dark:text-white/60">
+        <p className="text-xs text-black/60 dark:text-muted-foreground">
           Loading thread…
         </p>
       ) : (
@@ -87,7 +87,7 @@ export function RecentThread({ parentId }: { parentId: string }) {
               className="mt-0.5"
             />
             <div className="min-w-0">
-              <p className="truncate text-2xs font-medium text-black/60 dark:text-white/60">
+              <p className="truncate text-2xs font-medium text-black/60 dark:text-muted-foreground">
                 {userName(row.author)}
               </p>
               <p className="whitespace-pre-wrap break-words text-xs text-black/80 dark:text-white/80">
@@ -156,10 +156,10 @@ export function TaskHistory({ taskId }: { taskId: string }) {
   if (rows.length === 0) return null;
   return (
     <div className="border-t border-black/10 pt-1.5 dark:border-white/10">
-      <p className="text-2xs font-semibold uppercase tracking-wide text-black/60 dark:text-white/60">
+      <p className="text-2xs font-semibold uppercase tracking-wide text-black/60 dark:text-muted-foreground">
         History
       </p>
-      <ol className="mt-1 space-y-0.5 text-2xs text-black/55 dark:text-white/55">
+      <ol className="mt-1 space-y-0.5 text-2xs text-black/55 dark:text-muted-foreground">
         {rows.map((r) => (
           <li key={`${r.at}-${r.who.slice(0, 8)}`}>
             {new Date(r.at * 1000).toLocaleString()} ·{" "}

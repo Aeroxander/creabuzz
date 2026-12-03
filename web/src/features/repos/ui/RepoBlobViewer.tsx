@@ -167,7 +167,7 @@ function HtmlRunView({ doc }: { doc: string }) {
         className="h-[80vh] w-full rounded-lg border border-black/10 bg-white dark:border-white/10"
       />
       <p
-        className="text-xs text-black/60 dark:text-white/60"
+        className="text-xs text-black/60 dark:text-muted-foreground"
         data-testid="repo-html-preview-note"
       >
         Preview only. This page's scripts do not run here, so buttons and
@@ -213,14 +213,14 @@ function ViewerBody({
       );
     case "binary":
       return (
-        <div className="rounded-lg border border-black/10 bg-white/50 p-6 text-sm text-black/60 dark:border-white/10 dark:bg-white/5 dark:text-white/60">
+        <div className="rounded-lg border border-black/10 bg-white/50 p-6 text-sm text-black/60 dark:border-white/10 dark:bg-white/5 dark:text-muted-foreground">
           This file can't be shown as text ({formatBytes(view.sizeBytes)}). Use
           the Download button above to save it.
         </div>
       );
     case "too-large":
       return (
-        <div className="rounded-lg border border-black/10 bg-white/50 p-6 text-sm text-black/60 dark:border-white/10 dark:bg-white/5 dark:text-white/60">
+        <div className="rounded-lg border border-black/10 bg-white/50 p-6 text-sm text-black/60 dark:border-white/10 dark:bg-white/5 dark:text-muted-foreground">
           File is {formatBytes(view.sizeBytes)}, over the{" "}
           {formatBytes(view.limitBytes)} preview limit. Use the Download button
           above to save it.
@@ -289,7 +289,7 @@ export function RepoBlobPage() {
       <BackLink repoId={repoId} preview={showMockBlob} />
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <FileText className="h-4 w-4 text-black/60 dark:text-white/60" />
+        <FileText className="h-4 w-4 text-black/60 dark:text-muted-foreground" />
         <h1 className="min-w-0 truncate font-mono text-sm">{filepath}</h1>
         <div className="ml-auto flex items-center gap-2">
           {view &&
@@ -383,7 +383,7 @@ function BackLink({ repoId, preview }: { repoId: string; preview: boolean }) {
       to="/repos/$repoId"
       params={{ repoId }}
       search={preview ? { preview: "repositories" } : undefined}
-      className="inline-flex items-center gap-1 text-sm text-black/60 hover:text-black dark:text-white/60 dark:hover:text-white"
+      className="inline-flex items-center gap-1 text-sm text-black/60 hover:text-black dark:text-muted-foreground dark:hover:text-white"
     >
       <ArrowLeft className="h-4 w-4" />
       Back to repository

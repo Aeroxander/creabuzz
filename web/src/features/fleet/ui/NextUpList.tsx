@@ -51,7 +51,7 @@ export function NextUpList({
         <h3 id="next-up-heading" className="text-sm font-semibold">
           Next up
         </h3>
-        <p className="text-xs text-black/60 dark:text-white/60">
+        <p className="text-xs text-black/60 dark:text-muted-foreground">
           Tasks nobody has started yet, most-backed first. Back the ones you
           think matter most. Backing from people with a track record counts
           more.
@@ -68,7 +68,7 @@ export function NextUpList({
         ) : null}
       </div>
       {ordered.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-black/15 p-6 text-center text-sm text-black/60 dark:border-white/15 dark:text-white/60">
+        <p className="rounded-lg border border-dashed border-black/15 p-6 text-center text-sm text-black/60 dark:border-white/15 dark:text-muted-foreground">
           Nothing waiting. New tasks show up here until someone starts them.
         </p>
       ) : (
@@ -82,7 +82,7 @@ export function NextUpList({
                 className="flex items-start gap-3 rounded-lg border border-black/10 bg-white p-2.5 dark:border-white/10 dark:bg-white/5"
                 data-testid="next-up-item"
               >
-                <span className="mt-0.5 w-5 shrink-0 text-right text-xs tabular-nums text-black/50 dark:text-white/50">
+                <span className="mt-0.5 w-5 shrink-0 text-right text-xs tabular-nums text-black/50 dark:text-muted-foreground">
                   {index + 1}
                 </span>
                 <div className="min-w-0 flex-1">
@@ -93,7 +93,7 @@ export function NextUpList({
                   >
                     {item.title}
                   </button>
-                  <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-2xs text-black/60 dark:text-white/60">
+                  <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-2xs text-black/60 dark:text-muted-foreground">
                     {item.priority !== "normal" ? (
                       <span className="capitalize">
                         {item.priority} priority

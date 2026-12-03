@@ -461,6 +461,9 @@ for (const scheme of ["light", "dark"] as const) {
     await relay.install(page);
     await signIn(page);
     await page.emulateMedia({ colorScheme: scheme });
+    await page.addInitScript((theme) => {
+      window.localStorage.setItem("buzz.theme", theme);
+    }, scheme);
     await page.setViewportSize(PHONE);
     await page.goto(`/launchpad/docs-commons?author=${FOUNDER}`);
     await expect(

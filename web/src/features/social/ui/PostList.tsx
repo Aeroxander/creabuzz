@@ -192,7 +192,7 @@ export function PostList({
         {more === "loading" ? (
           <Loader2
             aria-label="Loading more"
-            className="h-5 w-5 animate-spin text-black/50 dark:text-white/50"
+            className="h-5 w-5 animate-spin text-black/50 dark:text-muted-foreground"
           />
         ) : more === "failed" ? (
           <p

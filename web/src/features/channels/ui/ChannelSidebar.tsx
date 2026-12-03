@@ -43,7 +43,7 @@ function ChannelButton({
       className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm ${
         selected
           ? "bg-black/10 text-black dark:bg-white/15 dark:text-white"
-          : "text-black/60 hover:bg-black/5 dark:text-white/60 dark:hover:bg-white/5"
+          : "text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/5"
       }`}
       data-testid={testId}
     >
@@ -74,7 +74,7 @@ function ChannelButton({
       ) : null}
       {channel.visibility === "private" && (
         <span
-          className={`${marker ? "" : "ml-auto "}shrink-0 text-2xs text-black/60 uppercase dark:text-white/60`}
+          className={`${marker ? "" : "ml-auto "}shrink-0 text-2xs text-black/60 uppercase dark:text-muted-foreground`}
           title={
             board
               ? "Private board. Only people who were added can read it."
@@ -116,7 +116,7 @@ function SectionHeader({
       >
         {icon} {label}
         <ChevronDown
-          className={`h-3.5 w-3.5 text-black/60 transition-transform dark:text-white/60 ${
+          className={`h-3.5 w-3.5 text-black/60 transition-transform dark:text-muted-foreground ${
             collapsed ? "-rotate-90" : ""
           }`}
         />
@@ -185,7 +185,7 @@ export function ChannelSidebar({
         <nav aria-label="Boards" className="px-2 pb-2" data-testid="board-list">
           {boards.length === 0 ? (
             <div className="px-2">
-              <p className="text-xs text-black/60 dark:text-white/60">
+              <p className="text-xs text-black/60 dark:text-muted-foreground">
                 Posts and replies that stay easy to find. A project's own boards
                 are made on its page.
               </p>
@@ -267,7 +267,7 @@ export function ChannelSidebar({
       )}
       {unreadPaused && onRefreshUnread ? (
         <p
-          className="border-t border-black/10 px-4 py-2 text-xs text-black/60 dark:border-white/10 dark:text-white/60"
+          className="border-t border-black/10 px-4 py-2 text-xs text-black/60 dark:border-white/10 dark:text-muted-foreground"
           data-testid="unread-paused"
           role="status"
         >
@@ -277,7 +277,7 @@ export function ChannelSidebar({
           </button>
         </p>
       ) : null}
-      <p className="border-t border-black/10 px-4 py-2 text-xs text-black/60 dark:border-white/10 dark:text-white/60">
+      <p className="border-t border-black/10 px-4 py-2 text-xs text-black/60 dark:border-white/10 dark:text-muted-foreground">
         {chats.length} room{chats.length === 1 ? "" : "s"}
         {boards.length > 0
           ? ` · ${boards.length} board${boards.length === 1 ? "" : "s"}`
@@ -297,7 +297,7 @@ export function ChannelSidebar({
 export function ChannelSidebarLoading() {
   return (
     <aside className="flex w-60 shrink-0 flex-col border-r border-black/10 bg-sidebar px-4 py-4 dark:border-white/10">
-      <LoaderCircle className="h-4 w-4 animate-spin text-black/60 dark:text-white/60" />
+      <LoaderCircle className="h-4 w-4 animate-spin text-black/60 dark:text-muted-foreground" />
     </aside>
   );
 }

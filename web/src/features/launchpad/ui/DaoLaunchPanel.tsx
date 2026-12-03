@@ -224,7 +224,7 @@ export function DaoLaunchPanel({
       <h3 className="text-sm font-semibold text-black dark:text-white">
         Launch with its own DAO
       </h3>
-      <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+      <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
         A DAO is a project run by its holders&apos; votes, with its money held
         in the open. One step creates the project&apos;s DAO and opens the sale
         of its Shares. The raise goes straight to the DAO&apos;s money, never to
@@ -237,9 +237,13 @@ export function DaoLaunchPanel({
           className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm"
           data-testid="dao-launch-summary"
         >
-          <dt className="text-black/60 dark:text-white/60">Sold in the sale</dt>
+          <dt className="text-black/60 dark:text-muted-foreground">
+            Sold in the sale
+          </dt>
           <dd>{shares(summary.sale)} Shares</dd>
-          <dt className="text-black/60 dark:text-white/60">Your team</dt>
+          <dt className="text-black/60 dark:text-muted-foreground">
+            Your team
+          </dt>
           <dd>
             {shares(summary.team)} Shares
             {plan && summary.team > 0n
@@ -248,9 +252,11 @@ export function DaoLaunchPanel({
                 : ", none of it locked"
               : ""}
           </dd>
-          <dt className="text-black/60 dark:text-white/60">Kept by the DAO</dt>
+          <dt className="text-black/60 dark:text-muted-foreground">
+            Kept by the DAO
+          </dt>
           <dd>{shares(summary.treasury)} Shares (they never vote)</dd>
-          <dt className="text-black/60 dark:text-white/60">
+          <dt className="text-black/60 dark:text-muted-foreground">
             Backers can leave with
           </dt>
           <dd>
@@ -341,7 +347,7 @@ export function DaoLaunchPanel({
           </Button>
         )}
         {failure?.retry === "launch" ? (
-          <span className="text-sm text-black/60 dark:text-white/60">
+          <span className="text-sm text-black/60 dark:text-muted-foreground">
             Nothing was created, so you can try again.
           </span>
         ) : null}

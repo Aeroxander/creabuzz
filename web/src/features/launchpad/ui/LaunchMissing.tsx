@@ -12,7 +12,7 @@ import { existingUserPubkey } from "@/shared/lib/identity";
 import { relayWsUrl } from "@/shared/lib/relay-url";
 import { QueryError, errorMessage } from "@/shared/ui/query-error";
 
-const QUIET = "text-sm text-black/60 dark:text-white/60";
+const QUIET = "text-sm text-black/60 dark:text-muted-foreground";
 
 export function LaunchMissing({
   loading,

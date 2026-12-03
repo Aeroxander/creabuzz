@@ -38,7 +38,7 @@ function RootsTable({ identity }: { identity: PasskeyIdentity }) {
   return (
     <dl className="mt-3 space-y-2 text-left">
       <div>
-        <dt className="text-xs text-black/60 dark:text-white/60">
+        <dt className="text-xs text-black/60 dark:text-muted-foreground">
           Nostr identity (npub, hex): lives in page memory only
         </dt>
         <dd
@@ -49,7 +49,7 @@ function RootsTable({ identity }: { identity: PasskeyIdentity }) {
         </dd>
       </div>
       <div>
-        <dt className="text-xs text-black/60 dark:text-white/60">
+        <dt className="text-xs text-black/60 dark:text-muted-foreground">
           Smart-wallet owner (secp256r1, uncompressed): the future Kernel owner
           (wave 4b)
         </dt>
@@ -62,7 +62,7 @@ function RootsTable({ identity }: { identity: PasskeyIdentity }) {
       </div>
       {identity.evmOwner.addressPreview ? (
         <div>
-          <dt className="text-xs text-black/60 dark:text-white/60">
+          <dt className="text-xs text-black/60 dark:text-muted-foreground">
             Owner key address (preview: the Kernel account address is assigned
             on deployment)
           </dt>
@@ -118,7 +118,7 @@ export function PasskeyCeremonyPage() {
       >
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-black/5 dark:bg-white/10">
           <Fingerprint
-            className="h-6 w-6 text-black/60 dark:text-white/60"
+            className="h-6 w-6 text-black/60 dark:text-muted-foreground"
             aria-hidden="true"
           />
         </div>
@@ -191,7 +191,7 @@ export function PasskeyCeremonyPage() {
 
         {registered ? (
           <div className="mt-4 border-t border-black/10 pt-3 dark:border-white/10">
-            <p className="text-xs text-black/60 dark:text-white/60">
+            <p className="text-xs text-black/60 dark:text-muted-foreground">
               Registered on this browser · mode{" "}
               <span className="font-medium" data-testid="passkey-mode">
                 {mode ?? "unknown"}
@@ -264,14 +264,14 @@ export function PasskeyCeremonyPage() {
             </button>
           </div>
         ) : (
-          <p className="mt-4 text-center text-xs text-black/60 dark:text-white/60">
+          <p className="mt-4 text-center text-xs text-black/60 dark:text-muted-foreground">
             After registering, back up your secret key once. It is the only
             portable recovery for this identity.
           </p>
         )}
 
         {registered && !active ? (
-          <p className="mt-2 text-center text-2xs text-black/50 dark:text-white/50">
+          <p className="mt-2 text-center text-2xs text-black/50 dark:text-muted-foreground">
             Registered Nostr identity (re-derived on touch):{" "}
             <span className="font-mono">{passkeyStoredPubkey()}</span>
           </p>

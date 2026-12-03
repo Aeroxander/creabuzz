@@ -52,7 +52,7 @@ export function EnforcementCard({ dao }: { dao: string }) {
   return (
     <Card className="p-4" data-testid="enforcement-card">
       <h2 className="text-base font-semibold">Enforcement</h2>
-      <p className="mt-1 text-xs text-black/60 dark:text-white/60">
+      <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
         What this project says its rules guarantee, checked against the rules it
         runs on right now. If those rules say otherwise, the line is shown as
         contradicted. The published list is only a statement; this card is the
@@ -60,13 +60,13 @@ export function EnforcementCard({ dao }: { dao: string }) {
       </p>
       {doc.isLoading || state.isLoading ? (
         <p
-          className="mt-2 text-sm text-black/60 dark:text-white/60"
+          className="mt-2 text-sm text-black/60 dark:text-muted-foreground"
           role="status"
         >
           Checking…
         </p>
       ) : checked.length === 0 ? (
-        <p className="mt-2 text-sm text-black/60 dark:text-white/60">
+        <p className="mt-2 text-sm text-black/60 dark:text-muted-foreground">
           This project has not published a list of what its rules guarantee yet,
           so there is nothing to check.
         </p>

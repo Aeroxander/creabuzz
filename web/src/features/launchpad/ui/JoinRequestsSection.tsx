@@ -75,7 +75,7 @@ export function JoinRequestsSection() {
       </div>
       {read.data && read.data.hidden > 0 ? (
         <p
-          className="px-4 pb-3 text-xs text-black/60 dark:text-white/60"
+          className="px-4 pb-3 text-xs text-black/60 dark:text-muted-foreground"
           data-testid="social-join-hidden"
           role="note"
         >
@@ -87,7 +87,7 @@ export function JoinRequestsSection() {
       ) : null}
       {read.data?.cut ? (
         <p
-          className="px-4 pb-3 text-xs text-black/60 dark:text-white/60"
+          className="px-4 pb-3 text-xs text-black/60 dark:text-muted-foreground"
           data-testid="social-join-cut"
           role="note"
         >

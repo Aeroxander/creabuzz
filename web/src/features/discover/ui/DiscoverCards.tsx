@@ -215,13 +215,13 @@ export function DiscoverDaoCard({
             url={card.addressUrl}
           />
         ) : (
-          <p className="text-xs text-black/60 dark:text-white/60">
+          <p className="text-xs text-black/60 dark:text-muted-foreground">
             No network address recorded on this server yet.
           </p>
         )}
 
         <div className="flex flex-wrap items-center gap-1.5 text-2xs">
-          <span className="inline-flex items-center gap-1 rounded-full bg-black/5 px-2 py-0.5 text-black/60 dark:bg-white/10 dark:text-white/60">
+          <span className="inline-flex items-center gap-1 rounded-full bg-black/5 px-2 py-0.5 text-black/60 dark:bg-white/10 dark:text-muted-foreground">
             <Users className="h-3 w-3" aria-hidden />
             {card.teamSize === null
               ? "Team not listed"

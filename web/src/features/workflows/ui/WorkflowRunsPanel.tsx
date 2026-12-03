@@ -68,7 +68,7 @@ function RunRow({
           {runStatusLabel(run.status)}
         </span>
       </div>
-      <p className="text-2xs text-black/60 dark:text-white/60">
+      <p className="text-2xs text-black/60 dark:text-muted-foreground">
         {new Date(run.createdAt * 1000).toLocaleString()}
       </p>
       {steps.length > 0 ? (
@@ -81,7 +81,7 @@ function RunRow({
               <span className="truncate text-black/70 dark:text-white/70">
                 {step.stepId}
               </span>
-              <span className="shrink-0 text-black/50 dark:text-white/50">
+              <span className="shrink-0 text-black/50 dark:text-muted-foreground">
                 {step.label}
               </span>
               {step.error ? (
@@ -165,7 +165,7 @@ function RunRow({
                 </button>
               </div>
             ) : approval.status !== "pending" ? (
-              <p className="text-2xs text-black/60 dark:text-white/60">
+              <p className="text-2xs text-black/60 dark:text-muted-foreground">
                 {APPROVAL_STATUS_TEXT[approval.status] ?? "Closed"}
                 {approval.approverPubkey
                   ? ` by ${nameOf(approval.approverPubkey)}`
@@ -173,7 +173,7 @@ function RunRow({
                 .
               </p>
             ) : (
-              <p className="text-2xs text-black/60 dark:text-white/60">
+              <p className="text-2xs text-black/60 dark:text-muted-foreground">
                 Waiting on {approval.approverSpec || "the approver"}.
               </p>
             )}
@@ -203,7 +203,7 @@ export function WorkflowRunsPanel() {
   return (
     <div data-testid="workflow-runs-panel">
       <div className="flex items-center justify-between gap-2 px-1 pb-2">
-        <p className="text-2xs font-semibold uppercase tracking-wide text-black/60 dark:text-white/60">
+        <p className="text-2xs font-semibold uppercase tracking-wide text-black/60 dark:text-muted-foreground">
           {pollPaused ? "Auto-refresh paused" : "Recent runs"}
         </p>
         <button
@@ -228,12 +228,12 @@ export function WorkflowRunsPanel() {
         </p>
       ) : null}
       {loading && visible.length === 0 ? (
-        <p className="px-1 py-4 text-center text-2xs text-black/60 dark:text-white/60">
+        <p className="px-1 py-4 text-center text-2xs text-black/60 dark:text-muted-foreground">
           Loading runs…
         </p>
       ) : visible.length === 0 ? (
         <p
-          className="px-1 py-4 text-center text-2xs text-black/60 dark:text-white/60"
+          className="px-1 py-4 text-center text-2xs text-black/60 dark:text-muted-foreground"
           data-testid="workflow-runs-empty"
         >
           No runs yet. When a workflow runs, it shows up here.

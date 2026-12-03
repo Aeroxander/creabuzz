@@ -211,7 +211,7 @@ export function EditChannelDialog({
         <AlertDialogFooter className="sm:items-center">
           {why !== null && !edit.isPending ? (
             <p
-              className="text-xs text-black/60 sm:mr-auto dark:text-white/60"
+              className="text-xs text-black/60 sm:mr-auto dark:text-muted-foreground"
               data-testid="edit-channel-why"
               id="edit-channel-why"
             >

@@ -15,6 +15,14 @@ const Toaster = ({ ...props }: ToasterProps) => {
       offset={{ top: 72 }}
       mobileOffset={{ top: 16 }}
       className="toaster group"
+      // Sonner's own dark theme paints toasts pure black; the page's surface colour is the one that belongs here.
+      style={
+        {
+          "--normal-bg": "hsl(var(--background))",
+          "--normal-border": "hsl(var(--border))",
+          "--normal-text": "hsl(var(--foreground))",
+        } as React.CSSProperties
+      }
       toastOptions={{
         classNames: {
           toast:

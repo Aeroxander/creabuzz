@@ -378,7 +378,7 @@ export function PostComposer({
               Title
             </label>
             <input
-              className="mt-1 w-full bg-transparent pt-1 text-lg font-bold text-black outline-none placeholder:text-black/50 dark:text-white dark:placeholder:text-white/40"
+              className="mt-1 w-full bg-transparent pt-1 text-lg font-bold text-black outline-none placeholder:text-black/50 dark:text-white dark:placeholder:text-muted-foreground"
               data-testid={`${testId}-title`}
               id={`${inputId}-title`}
               maxLength={180}
@@ -398,7 +398,7 @@ export function PostComposer({
                 : "Your post"}
         </label>
         <textarea
-          className="min-h-12 w-full resize-none bg-transparent pt-2 text-lg text-black outline-none placeholder:text-black/50 dark:text-white dark:placeholder:text-white/40"
+          className="min-h-12 w-full resize-none bg-transparent pt-2 text-lg text-black outline-none placeholder:text-black/50 dark:text-white dark:placeholder:text-muted-foreground"
           data-testid={inputId}
           id={inputId}
           onChange={(e) => {
@@ -538,7 +538,7 @@ export function PostComposer({
               </span>
             ) : null}
             {onBoard || !shareOffered ? null : (
-              <label className="flex items-center gap-2 text-xs text-black/60 dark:text-white/60">
+              <label className="flex items-center gap-2 text-xs text-black/60 dark:text-muted-foreground">
                 <input
                   checked={mirror}
                   data-testid={`${testId}-mirror`}
@@ -557,7 +557,7 @@ export function PostComposer({
                   "text-xs tabular-nums",
                   remaining < 0
                     ? "text-red-600 dark:text-red-400"
-                    : "text-black/60 dark:text-white/60",
+                    : "text-black/60 dark:text-muted-foreground",
                 )}
               >
                 {remaining}

@@ -24,7 +24,7 @@ import { reportDate } from "../lib/moderationQueue";
 import { ADMIN_PAGE_PATH } from "../lib/operatorStatus";
 import { useEscalatedReports } from "../use-escalated-reports";
 
-const MUTED = "text-2xs text-black/60 dark:text-white/60";
+const MUTED = "text-2xs text-black/60 dark:text-muted-foreground";
 const BUTTON =
   "inline-flex items-center gap-1 rounded-md border border-black/10 px-2 py-1 text-2xs font-medium text-black/70 disabled:opacity-50 dark:border-white/10 dark:text-white/70";
 

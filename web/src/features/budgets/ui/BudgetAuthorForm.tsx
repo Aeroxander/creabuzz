@@ -114,7 +114,7 @@ export function BudgetAuthorForm() {
         <h3 className="text-sm font-semibold text-black dark:text-white">
           Create budget
         </h3>
-        <p className="text-2xs text-black/60 dark:text-white/60">
+        <p className="text-2xs text-black/60 dark:text-muted-foreground">
           Cap what an agent can run, send or spend. Each limit says whether the
           server enforces it or it is only a note.
         </p>
@@ -166,7 +166,7 @@ export function BudgetAuthorForm() {
             <span className="flex items-center gap-1.5 text-2xs font-medium text-black/70 dark:text-white/70">
               {field.label}
               <span
-                className="rounded-sm bg-black/5 px-1 py-0.5 text-2xs text-black/60 dark:bg-white/10 dark:text-white/60"
+                className="rounded-sm bg-black/5 px-1 py-0.5 text-2xs text-black/60 dark:bg-white/10 dark:text-muted-foreground"
                 data-enforcement={field.enforcement}
                 data-testid={`budget-enforcement-${field.key}`}
               >
@@ -186,7 +186,7 @@ export function BudgetAuthorForm() {
               value={drafts[field.key]}
             />
             {field.note ? (
-              <span className="mt-0.5 block text-2xs text-black/60 dark:text-white/60">
+              <span className="mt-0.5 block text-2xs text-black/60 dark:text-muted-foreground">
                 {field.note}
               </span>
             ) : null}
@@ -224,7 +224,9 @@ export function BudgetList() {
   const { budgets, loading, error, reload } = useBudgets();
   if (loading) {
     return (
-      <p className="text-2xs text-black/60 dark:text-white/60">Loading…</p>
+      <p className="text-2xs text-black/60 dark:text-muted-foreground">
+        Loading…
+      </p>
     );
   }
   if (error) {
@@ -245,7 +247,7 @@ export function BudgetList() {
   }
   if (budgets.length === 0) {
     return (
-      <p className="text-2xs text-black/60 dark:text-white/60">
+      <p className="text-2xs text-black/60 dark:text-muted-foreground">
         No budgets yet.
       </p>
     );
@@ -279,7 +281,7 @@ export function BudgetList() {
                   >
                     <span>{row.text}</span>
                     <span
-                      className="rounded-sm bg-black/5 px-1 py-0.5 text-2xs text-black/60 dark:bg-white/10 dark:text-white/60"
+                      className="rounded-sm bg-black/5 px-1 py-0.5 text-2xs text-black/60 dark:bg-white/10 dark:text-muted-foreground"
                       data-enforcement={row.enforcement}
                     >
                       {row.badge}
@@ -288,11 +290,11 @@ export function BudgetList() {
                 ))}
               </ul>
             ) : (
-              <p className="mt-1 text-2xs text-black/60 dark:text-white/60">
+              <p className="mt-1 text-2xs text-black/60 dark:text-muted-foreground">
                 no limits
               </p>
             )}
-            <p className="mt-1 text-2xs text-black/60 dark:text-white/60">
+            <p className="mt-1 text-2xs text-black/60 dark:text-muted-foreground">
               If a limit is passed, {describeOnExceed(budget.onExceed)}.
             </p>
           </li>

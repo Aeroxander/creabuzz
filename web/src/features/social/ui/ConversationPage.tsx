@@ -145,7 +145,7 @@ export function ConversationPage() {
             title="Couldn't load this conversation"
           />
         ) : messages.length === 0 ? (
-          <p className="py-16 text-center text-sm text-black/60 dark:text-white/60">
+          <p className="py-16 text-center text-sm text-black/60 dark:text-muted-foreground">
             No messages yet. Say hello. Only you and the person you write to can
             read your messages.
           </p>
@@ -171,7 +171,7 @@ export function ConversationPage() {
                 >
                   {m.content}
                 </div>
-                <span className="mt-0.5 px-1 text-2xs text-black/60 dark:text-white/60">
+                <span className="mt-0.5 px-1 text-2xs text-black/60 dark:text-muted-foreground">
                   {shortRelativeTime(m.at)}
                 </span>
               </div>
@@ -192,7 +192,7 @@ export function ConversationPage() {
             Message
           </label>
           <textarea
-            className="max-h-32 min-h-10 flex-1 resize-none rounded-2xl bg-black/5 px-4 py-2 text-sm text-black outline-none placeholder:text-black/50 focus:ring-1 focus:ring-primary dark:bg-white/10 dark:text-white dark:placeholder:text-white/50"
+            className="max-h-32 min-h-10 flex-1 resize-none rounded-2xl bg-black/5 px-4 py-2 text-sm text-black outline-none placeholder:text-black/50 focus:ring-1 focus:ring-primary dark:bg-white/10 dark:text-white dark:placeholder:text-muted-foreground"
             data-testid="social-message-input"
             id="social-message-input"
             onChange={(e) => setText(e.target.value)}

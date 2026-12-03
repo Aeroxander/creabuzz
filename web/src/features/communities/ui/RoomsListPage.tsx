@@ -48,7 +48,7 @@ export function RoomsListPage() {
 
       {channels.isLoading ? (
         <p
-          className="py-8 text-center text-sm text-black/60 dark:text-white/60"
+          className="py-8 text-center text-sm text-black/60 dark:text-muted-foreground"
           role="status"
         >
           Loading rooms…
@@ -63,7 +63,7 @@ export function RoomsListPage() {
         />
       ) : rooms.length === 0 ? (
         <p
-          className="rounded-xl border border-dashed border-black/15 px-5 py-8 text-center text-sm text-black/60 dark:border-white/15 dark:text-white/60"
+          className="rounded-xl border border-dashed border-black/15 px-5 py-8 text-center text-sm text-black/60 dark:border-white/15 dark:text-muted-foreground"
           data-testid="rooms-empty"
         >
           No rooms here yet. Rooms you can open show up in this list.

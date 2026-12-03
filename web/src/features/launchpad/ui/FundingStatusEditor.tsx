@@ -93,7 +93,7 @@ export function FundingStatusEditor({
         <legend className="text-sm font-medium text-black dark:text-white">
           Funding status
         </legend>
-        <p className="mt-1 text-xs text-black/60 dark:text-white/60">
+        <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
           What you say here is what people see on every card. Say the same thing
           the money does.
         </p>
@@ -115,7 +115,7 @@ export function FundingStatusEditor({
                 <span className="font-medium">
                   {FUNDING_STANCE_LABELS[option]}
                 </span>
-                <span className="block text-xs text-black/60 dark:text-white/60">
+                <span className="block text-xs text-black/60 dark:text-muted-foreground">
                   {STANCE_HINTS[option]}
                 </span>
               </span>
@@ -128,7 +128,7 @@ export function FundingStatusEditor({
         <legend className="text-sm font-medium text-black dark:text-white">
           How do you want to fund this?
         </legend>
-        <p className="mt-1 text-xs text-black/60 dark:text-white/60">
+        <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
           Each one turns on as its contract is ready. You can change this before
           you go live.
         </p>
@@ -150,7 +150,7 @@ export function FundingStatusEditor({
                 <span className="font-medium">
                   {FUNDING_PATH_LABELS[option]}
                 </span>
-                <span className="block text-xs text-black/60 dark:text-white/60">
+                <span className="block text-xs text-black/60 dark:text-muted-foreground">
                   {FUNDING_PATH_HINTS[option]}
                 </span>
               </span>
@@ -170,7 +170,7 @@ export function FundingStatusEditor({
             />
             <span>
               <span className="font-medium">Not decided yet</span>
-              <span className="block text-xs text-black/60 dark:text-white/60">
+              <span className="block text-xs text-black/60 dark:text-muted-foreground">
                 Choose a path before you ask anyone for money.
               </span>
             </span>
@@ -204,7 +204,7 @@ export function FundingStatusEditor({
             </label>
           ))}
         </div>
-        <p className="mt-1 text-xs text-black/60 dark:text-white/60">
+        <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
           A project can be not raising and still want contributors.
         </p>
       </fieldset>

@@ -241,7 +241,7 @@ export function TrustGateCard({ launch }: { launch: Launch }) {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold">Trust gate</h3>
         <span
-          className="text-xs text-black/60 dark:text-white/60"
+          className="text-xs text-black/60 dark:text-muted-foreground"
           role="status"
         >
           {hook
@@ -250,7 +250,7 @@ export function TrustGateCard({ launch }: { launch: Launch }) {
         </span>
       </div>
 
-      <p className="mt-1 text-xs text-black/60 dark:text-white/60">
+      <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
         A trust gate lets only people with a high enough score place bids. Each
         bid group has its own gate.
       </p>
@@ -261,14 +261,16 @@ export function TrustGateCard({ launch }: { launch: Launch }) {
           <section aria-label="Gate state">
             <h4 className="font-medium">Gate on the network</h4>
             {gate.isLoading ? (
-              <p className="text-black/60 dark:text-white/60">reading…</p>
+              <p className="text-black/60 dark:text-muted-foreground">
+                reading…
+              </p>
             ) : gate.data?.root ? (
               <p className="text-black/70 dark:text-white/70">
                 Score list {shortHex(gate.data.root)} · minimum score{" "}
                 {gate.data.minScore?.toString() ?? "could not be read"}
               </p>
             ) : (
-              <p className="text-black/60 dark:text-white/60">
+              <p className="text-black/60 dark:text-muted-foreground">
                 Could not be read: the network did not answer. That is not the
                 same as empty.
               </p>
@@ -318,13 +320,13 @@ export function TrustGateCard({ launch }: { launch: Launch }) {
                     : ""}
               </p>
             ) : (
-              <p className="mt-1 text-black/60 dark:text-white/60">
+              <p className="mt-1 text-black/60 dark:text-muted-foreground">
                 No score lists published yet. The scoring operator publishes one
                 each period.
               </p>
             )}
             {selected && selected.standing === "publisher-claim" ? (
-              <p className="mt-1 text-black/60 dark:text-white/60">
+              <p className="mt-1 text-black/60 dark:text-muted-foreground">
                 This community has not named an accepted scoring publisher, so
                 this record is shown as its publisher&apos;s own claim — not as
                 the community&apos;s reputation.
@@ -335,25 +337,25 @@ export function TrustGateCard({ launch }: { launch: Launch }) {
           {/* The graph: the roster + the Merkle tree every consumer verifies. */}
           <section aria-label="Check the scores">
             <h4 className="font-medium">Check the scores</h4>
-            <p className="text-black/60 dark:text-white/60">
+            <p className="text-black/60 dark:text-muted-foreground">
               An included score is proven to be in the list. That says nothing
               about how the scores were computed — only a working method read
               and its result checked would.
             </p>
             {!selected ? (
-              <p className="text-black/60 dark:text-white/60">
+              <p className="text-black/60 dark:text-muted-foreground">
                 Choose a period, then load its proofs to check them against the
                 published list.
               </p>
             ) : !selected.proofUrl ? (
-              <p className="text-black/60 dark:text-white/60">
+              <p className="text-black/60 dark:text-muted-foreground">
                 This record has no link to its proofs, or the link is one this
                 app will not load. Only the list's fingerprint is shared. The
                 underlying data stays private.
               </p>
             ) : !approved ? (
               <div className="flex flex-wrap items-center gap-2">
-                <p className="text-black/60 dark:text-white/60">
+                <p className="text-black/60 dark:text-muted-foreground">
                   The proofs live somewhere other than this workspace; the page
                   fetches them only when you ask.
                 </p>
@@ -368,12 +370,12 @@ export function TrustGateCard({ launch }: { launch: Launch }) {
                 </Button>
               </div>
             ) : bundle.isLoading ? (
-              <p className="text-black/60 dark:text-white/60">
+              <p className="text-black/60 dark:text-muted-foreground">
                 Loading the proofs…
               </p>
             ) : entries.length === 0 ? (
               <>
-                <p className="text-black/60 dark:text-white/60">
+                <p className="text-black/60 dark:text-muted-foreground">
                   The proofs could not be read: their host did not answer, or
                   some entries were damaged and left out rather than guessed.
                 </p>
@@ -450,7 +452,7 @@ export function TrustGateCard({ launch }: { launch: Launch }) {
           {/* Rotation (owner-only on chain — the call reverts otherwise). */}
           <section aria-label="Update the gate">
             <h4 className="font-medium">Update the gate</h4>
-            <p className="text-black/60 dark:text-white/60">
+            <p className="text-black/60 dark:text-muted-foreground">
               Owner only. Points the gate at the chosen period's score list and
               sets the minimum score.
             </p>

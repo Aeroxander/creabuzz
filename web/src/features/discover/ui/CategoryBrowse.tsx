@@ -121,7 +121,7 @@ export function CategoryBrowse() {
             "rounded-full px-3 py-1 text-xs font-medium max-sm:min-h-11",
             category === null
               ? "bg-black text-white dark:bg-white dark:text-black"
-              : "text-black/60 hover:bg-black/5 dark:text-white/60 dark:hover:bg-white/10",
+              : "text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/10",
           )}
           data-testid="category-all"
           key="all"
@@ -138,7 +138,7 @@ export function CategoryBrowse() {
               "rounded-full px-3 py-1 text-xs font-medium max-sm:min-h-11",
               category === entry.id
                 ? "bg-black text-white dark:bg-white dark:text-black"
-                : "text-black/60 hover:bg-black/5 dark:text-white/60 dark:hover:bg-white/10",
+                : "text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/10",
             )}
             data-testid={`category-${chipSlug(entry)}`}
             key={entry.id}
@@ -153,14 +153,14 @@ export function CategoryBrowse() {
 
       {category === null ? null : page.isLoading ? (
         <p
-          className="mt-3 text-sm text-black/60 dark:text-white/60"
+          className="mt-3 text-sm text-black/60 dark:text-muted-foreground"
           role="status"
         >
           Loading this topic…
         </p>
       ) : page.isError ? (
         <div className="mt-3">
-          <p className="text-sm text-black/60 dark:text-white/60">
+          <p className="text-sm text-black/60 dark:text-muted-foreground">
             The server did not answer, so this topic can't be shown.
           </p>
           <Button
@@ -179,7 +179,7 @@ export function CategoryBrowse() {
             data-testid="category-grid"
           >
             {launches.length === 0 ? (
-              <li className="text-sm text-black/60 dark:text-white/60">
+              <li className="text-sm text-black/60 dark:text-muted-foreground">
                 Nothing filed under this topic yet. A founder picks one when
                 they start a project.
               </li>

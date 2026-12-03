@@ -59,7 +59,7 @@ const shortFingerprint = (sha256: string) =>
 function DocumentLine({ label, doc }: { label: string; doc: IpDocument }) {
   return (
     <li className="flex flex-col gap-0.5 py-1.5 text-sm">
-      <span className="text-black/60 dark:text-white/60">{label}</span>
+      <span className="text-black/60 dark:text-muted-foreground">{label}</span>
       <a
         className="break-all text-primary-ink underline-offset-4 hover:underline"
         href={doc.url}
@@ -68,7 +68,7 @@ function DocumentLine({ label, doc }: { label: string; doc: IpDocument }) {
       >
         {doc.title}
       </a>
-      <span className="font-mono text-2xs text-black/60 dark:text-white/60">
+      <span className="font-mono text-2xs text-black/60 dark:text-muted-foreground">
         Fingerprint {shortFingerprint(doc.sha256)}
       </span>
     </li>
@@ -100,12 +100,14 @@ function Standing({
       >
         {summary.headline}
       </p>
-      <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+      <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
         {summary.detail}
       </p>
       {record?.entity ? (
         <p className="mt-2 text-sm" data-testid="ip-entity">
-          <span className="text-black/60 dark:text-white/60">Entity: </span>
+          <span className="text-black/60 dark:text-muted-foreground">
+            Entity:{" "}
+          </span>
           {record.entity.name}, {record.entity.jurisdiction}
           {record.entity.registration
             ? ` (registration ${record.entity.registration})`
@@ -143,11 +145,11 @@ function Standing({
       ) : null}
       {(record?.assignment || record?.operating || record?.contributorTerms) &&
       explainFingerprint ? (
-        <p className="mt-2 text-xs text-black/60 dark:text-white/60">
+        <p className="mt-2 text-xs text-black/60 dark:text-muted-foreground">
           {FINGERPRINT_NOTE}
         </p>
       ) : null}
-      <p className="mt-3 text-xs text-black/60 dark:text-white/60">
+      <p className="mt-3 text-xs text-black/60 dark:text-muted-foreground">
         This is the project's own statement. The documents are linked and pinned
         by a fingerprint so they cannot change quietly, but the app has not read
         them or checked who signed them, and none of this is legal advice. A
@@ -212,7 +214,7 @@ function Editor({ launch, onDone }: { launch: Launch; onDone: () => void }) {
             />
             <span>
               {option.label}
-              <span className="block text-xs text-black/60 dark:text-white/60">
+              <span className="block text-xs text-black/60 dark:text-muted-foreground">
                 {option.hint}
               </span>
             </span>
@@ -267,7 +269,7 @@ function Editor({ launch, onDone }: { launch: Launch; onDone: () => void }) {
         </div>
       ) : null}
 
-      <p className="text-xs text-black/60 dark:text-white/60">
+      <p className="text-xs text-black/60 dark:text-muted-foreground">
         {FINGERPRINT_NOTE}
       </p>
       {draft.holder !== "open" ? (
@@ -352,7 +354,7 @@ export function IpRecordCard({ launch }: { launch: Launch }) {
           </Button>
         ) : null}
       </div>
-      <p className="mt-1 text-xs text-black/60 dark:text-white/60">
+      <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
         IP means the rights to the project&apos;s work, such as its code, name
         and designs.
       </p>

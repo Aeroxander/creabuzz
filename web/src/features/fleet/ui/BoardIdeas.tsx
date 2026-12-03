@@ -83,7 +83,11 @@ function BoardIdeasList({
   };
 
   if (records.isLoading) {
-    return <p className="text-xs text-black/60 dark:text-white/60">Loading…</p>;
+    return (
+      <p className="text-xs text-black/60 dark:text-muted-foreground">
+        Loading…
+      </p>
+    );
   }
   if (records.error) {
     return (
@@ -94,7 +98,7 @@ function BoardIdeasList({
   }
   if (posts.length === 0) {
     return (
-      <p className="text-xs text-black/60 dark:text-white/60">
+      <p className="text-xs text-black/60 dark:text-muted-foreground">
         Nothing waiting on #{board.name}.
       </p>
     );
@@ -139,7 +143,7 @@ function BoardIdeasList({
             <div className="flex items-start gap-2">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{post.title}</p>
-                <p className="text-2xs text-black/60 dark:text-white/60">
+                <p className="text-2xs text-black/60 dark:text-muted-foreground">
                   #{board.name} · by{" "}
                   {resolveUserName(profiles?.[post.author], post.author)} ·{" "}
                   {post.score} {Math.abs(post.score) === 1 ? "vote" : "votes"} ·{" "}
@@ -201,7 +205,7 @@ function BoardIdeasList({
                   {busy ? "Making…" : "Make task"}
                 </button>
                 {raises ? (
-                  <p className="basis-full text-2xs text-black/60 dark:text-white/60">
+                  <p className="basis-full text-2xs text-black/60 dark:text-muted-foreground">
                     They can claim the credit once the task is done, and a
                     reviewer accepts it. Leave it empty for the usual tenth of
                     the reward.
@@ -265,7 +269,7 @@ function YourSuggestions({
           >
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium">{item.title}</p>
-              <p className="text-2xs text-black/60 dark:text-white/60">
+              <p className="text-2xs text-black/60 dark:text-muted-foreground">
                 {suggestionStatus(item)}
                 {credit !== null
                   ? ` · ${credit} ${credit === 1 ? "point" : "points"} for you`
@@ -338,7 +342,7 @@ export function BoardIdeas({
         type="button"
       >
         Ideas from the boards
-        <span className="text-2xs font-normal text-black/60 dark:text-white/60">
+        <span className="text-2xs font-normal text-black/60 dark:text-muted-foreground">
           {mine.length > 0 ? `${mine.length} of yours became tasks · ` : ""}
           {open ? "Hide" : "Show"}
         </span>

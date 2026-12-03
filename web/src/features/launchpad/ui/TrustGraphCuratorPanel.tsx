@@ -164,7 +164,7 @@ export function TrustGraphCuratorPanel() {
   return (
     <Card className="p-4" data-testid="trustgraph-curator">
       <h2 className="text-base font-semibold">TrustGraph scores</h2>
-      <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+      <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
         Build this community&apos;s score list from a set of scores, publish it
         for a period, and point the gate on the network at the new list.
         Publishing saves a signed record. Updating the gate is a network step
@@ -198,7 +198,7 @@ export function TrustGraphCuratorPanel() {
             placeholder={SCORES_PLACEHOLDER}
             value={scoresText}
           />
-          <p className="mt-1 text-xs text-black/60 dark:text-white/60">
+          <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
             One member and score per row, in the format shown. The scores stay
             private. Only a proof-backed fingerprint of the list is published.
           </p>
@@ -283,7 +283,7 @@ export function TrustGraphCuratorPanel() {
             <p className="font-mono text-black/70 dark:text-white/70">
               List fingerprint: {bundle.root}
             </p>
-            <p className="text-black/60 dark:text-white/60">
+            <p className="text-black/60 dark:text-muted-foreground">
               {memberCount} member proof{memberCount === 1 ? "" : "s"},
               published as the score list record, replaceable for each period.
             </p>
@@ -361,7 +361,7 @@ export function TrustGraphCuratorPanel() {
       {/* ── gate rotation ───────────────────────────────────────────────── */}
       <div className="mt-4 border-t border-black/10 pt-3 dark:border-white/10">
         <h3 className="text-sm font-semibold">Update the gate</h3>
-        <p className="mt-1 text-xs text-black/60 dark:text-white/60">
+        <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
           This points the gate on the network at a new score list and minimum
           score. The gate owner&apos;s account sends it, and you confirm before
           it goes.

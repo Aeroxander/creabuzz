@@ -17,7 +17,7 @@ export function EmptyState({
     >
       <h2 className="text-xl font-bold text-black dark:text-white">{title}</h2>
       {children ? (
-        <p className="mt-2 text-sm text-black/60 dark:text-white/60">
+        <p className="mt-2 text-sm text-black/60 dark:text-muted-foreground">
           {children}
         </p>
       ) : null}

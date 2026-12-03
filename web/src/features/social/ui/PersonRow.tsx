@@ -40,7 +40,7 @@ export function PersonRow({
         >
           {name}
         </Link>
-        <p className="truncate text-sm text-black/60 dark:text-white/60">
+        <p className="truncate text-sm text-black/60 dark:text-muted-foreground">
           {[resolveUserSecondaryName(profile, pubkey), detail]
             .filter(Boolean)
             .join(" · ")}

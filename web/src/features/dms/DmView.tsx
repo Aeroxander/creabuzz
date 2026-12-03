@@ -146,7 +146,7 @@ export function DmView() {
                 setOpenError(null);
                 setComposeOpen(true);
               }}
-              className="ml-auto rounded-md p-1.5 text-black/60 hover:bg-black/5 hover:text-black dark:text-white/60 dark:hover:bg-white/10 dark:hover:text-white"
+              className="ml-auto rounded-md p-1.5 text-black/60 hover:bg-black/5 hover:text-black dark:text-muted-foreground dark:hover:bg-white/10 dark:hover:text-white"
               aria-label="New chat"
               title="New chat"
               data-testid="new-dm-open"
@@ -155,7 +155,7 @@ export function DmView() {
             </button>
           ) : null}
         </div>
-        <p className="px-4 pb-3 pt-1 text-xs text-black/60 dark:text-white/60">
+        <p className="px-4 pb-3 pt-1 text-xs text-black/60 dark:text-muted-foreground">
           {startsChats
             ? "Only the people in a chat can see it. Your other private messages are under "
             : "Only you can see these. To write to someone, use "}
@@ -185,7 +185,7 @@ export function DmView() {
                     ? "bg-black/10 text-black dark:bg-white/15 dark:text-white"
                     : unread
                       ? "font-medium text-black hover:bg-black/5 dark:text-white dark:hover:bg-white/5"
-                      : "text-black/60 hover:bg-black/5 dark:text-white/60 dark:hover:bg-white/5"
+                      : "text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/5"
                 }`}
                 data-testid={`dm-${conversation.id.slice(0, 8)}`}
               >
@@ -203,7 +203,7 @@ export function DmView() {
             );
           })}
           {!isLoading && error == null && rows.length === 0 ? (
-            <p className="px-2 py-1 text-xs text-black/60 dark:text-white/60">
+            <p className="px-2 py-1 text-xs text-black/60 dark:text-muted-foreground">
               {startsChats ? "No chats yet." : "No notices."}
             </p>
           ) : null}
@@ -272,7 +272,7 @@ export function DmView() {
             />
           </>
         ) : rows.length === 0 && startsChats ? (
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-black/60 dark:text-white/60">
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-black/60 dark:text-muted-foreground">
             <p>No private chats yet.</p>
             <button
               className="rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground"
@@ -287,7 +287,7 @@ export function DmView() {
             </button>
           </div>
         ) : (
-          <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-center text-sm text-black/60 dark:text-white/60">
+          <div className="flex min-h-0 flex-1 items-center justify-center p-6 text-center text-sm text-black/60 dark:text-muted-foreground">
             {rows.length === 0
               ? "Nothing here yet."
               : startsChats

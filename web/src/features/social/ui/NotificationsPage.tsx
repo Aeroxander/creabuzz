@@ -142,13 +142,13 @@ function ModerationRow({
       <div className="min-w-0 flex-1 text-sm">
         <p className="font-bold text-black dark:text-white">
           {notice.title}
-          <span className="font-normal text-black/60 dark:text-white/60">
+          <span className="font-normal text-black/60 dark:text-muted-foreground">
             {" "}
             · {shortRelativeTime(group.at)}
           </span>
         </p>
         <p
-          className="mt-1 text-black/60 dark:text-white/60"
+          className="mt-1 text-black/60 dark:text-muted-foreground"
           data-testid="social-notification-reason"
         >
           {notice.preview}
@@ -243,13 +243,13 @@ function ReactionRow({
             ? ` and ${others} ${others === 1 ? "other" : "others"}`
             : ""}{" "}
           {verb}
-          <span className="text-black/60 dark:text-white/60">
+          <span className="text-black/60 dark:text-muted-foreground">
             {" "}
             · {shortRelativeTime(group.at)}
           </span>
         </p>
         {targetText ? (
-          <p className="mt-1 line-clamp-2 text-black/60 dark:text-white/60">
+          <p className="mt-1 line-clamp-2 text-black/60 dark:text-muted-foreground">
             {targetText}
           </p>
         ) : null}
@@ -378,13 +378,13 @@ function HelpNoticesSection({ visitSeenAt }: { visitSeenAt: number }) {
                 ? "offered to help with"
                 : "replied to your offer to help with"}{" "}
               {noticeSubject(notice)}
-              <span className="text-black/60 dark:text-white/60">
+              <span className="text-black/60 dark:text-muted-foreground">
                 {" "}
                 · {shortRelativeTime(notice.at)}
               </span>
             </p>
             {notice.note ? (
-              <p className="mt-1 line-clamp-2 break-words text-black/60 dark:text-white/60">
+              <p className="mt-1 line-clamp-2 break-words text-black/60 dark:text-muted-foreground">
                 {notice.note}
               </p>
             ) : null}
@@ -598,7 +598,7 @@ function NoteNotification({
       data-testid="social-notification"
       data-kind={group.kind}
     >
-      <p className="px-4 pt-2 text-xs font-semibold text-black/60 dark:text-white/60">
+      <p className="px-4 pt-2 text-xs font-semibold text-black/60 dark:text-muted-foreground">
         {VERB[group.kind]}
       </p>
       <PostList rows={[row]} />

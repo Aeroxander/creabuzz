@@ -71,7 +71,7 @@ export function PersonSearch({
         {label}
       </label>
       <input
-        className="h-10 w-full rounded-full bg-black/5 px-4 text-sm text-black outline-none placeholder:text-black/50 focus:ring-1 focus:ring-primary dark:bg-white/10 dark:text-white dark:placeholder:text-white/50"
+        className="h-10 w-full rounded-full bg-black/5 px-4 text-sm text-black outline-none placeholder:text-black/50 focus:ring-1 focus:ring-primary dark:bg-white/10 dark:text-white dark:placeholder:text-muted-foreground"
         data-testid={inputTestId}
         id={inputId}
         onChange={(e) => setQuery(e.target.value)}
@@ -88,7 +88,7 @@ export function PersonSearch({
         </p>
       ) : searched && matches.length === 0 ? (
         <p
-          className="mt-2 px-2 text-xs text-black/60 dark:text-white/60"
+          className="mt-2 px-2 text-xs text-black/60 dark:text-muted-foreground"
           role="status"
         >
           No one by that name here. Check the spelling, or paste their profile
@@ -113,7 +113,7 @@ export function PersonSearch({
                 <span className="block truncate font-bold text-black dark:text-white">
                   {resolveUserName(people[pubkey], pubkey)}
                 </span>
-                <span className="block truncate text-black/60 dark:text-white/60">
+                <span className="block truncate text-black/60 dark:text-muted-foreground">
                   {resolveUserSecondaryName(people[pubkey], pubkey)}
                 </span>
               </span>

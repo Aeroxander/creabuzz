@@ -26,7 +26,7 @@ export function HashtagRow({
       >
         #{tag}
       </span>
-      <span className="text-xs text-black/60 dark:text-white/60">
+      <span className="text-xs text-black/60 dark:text-muted-foreground">
         {count} {count === 1 ? "person" : "people"} posting
       </span>
     </Link>

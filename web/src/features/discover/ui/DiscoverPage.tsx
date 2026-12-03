@@ -85,7 +85,9 @@ function EmptyState({
       className="rounded-2xl border border-dashed border-black/15 px-5 py-8 text-center dark:border-white/15"
       data-testid={testId}
     >
-      <p className="text-sm text-black/60 dark:text-white/60">{message}</p>
+      <p className="text-sm text-black/60 dark:text-muted-foreground">
+        {message}
+      </p>
       <div className="mt-3 flex justify-center">
         {children ?? (
           <Button onClick={onPitch} className="max-sm:h-11" size="sm">
@@ -113,11 +115,13 @@ function SectionHeading({
     <div className="flex flex-wrap items-baseline justify-between gap-2">
       <h2 className="text-base font-semibold text-black dark:text-white">
         {title}
-        <span className="ml-2 text-xs font-normal text-black/60 dark:text-white/60">
+        <span className="ml-2 text-xs font-normal text-black/60 dark:text-muted-foreground">
           {more ? `${count} shown so far` : `${count} listed`}
         </span>
       </h2>
-      <p className="text-xs text-black/60 dark:text-white/60">{description}</p>
+      <p className="text-xs text-black/60 dark:text-muted-foreground">
+        {description}
+      </p>
     </div>
   );
 }
@@ -269,7 +273,7 @@ export function DiscoverPage() {
           </div>
         ) : null}
         <span
-          className="ml-auto text-xs text-black/60 dark:text-white/60"
+          className="ml-auto text-xs text-black/60 dark:text-muted-foreground"
           data-testid="discover-count-line"
         >
           {isLoading
@@ -283,7 +287,7 @@ export function DiscoverPage() {
       <CategoryBrowse />
 
       {isLoading ? (
-        <p className="py-8 text-center text-sm text-black/60 dark:text-white/60">
+        <p className="py-8 text-center text-sm text-black/60 dark:text-muted-foreground">
           Loading…
         </p>
       ) : error ? (
@@ -359,7 +363,7 @@ export function DiscoverPage() {
                   />
                   {launches.length === 0 &&
                   (paged.hasMore || paged.moreError) ? (
-                    <p className="text-sm text-black/60 dark:text-white/60">
+                    <p className="text-sm text-black/60 dark:text-muted-foreground">
                       None among the newest projects read so far.
                     </p>
                   ) : launches.length === 0 && !raises ? (

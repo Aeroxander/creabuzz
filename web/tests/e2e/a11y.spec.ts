@@ -160,144 +160,158 @@ async function mockRelay(page: Page, options?: { failReads?: boolean }) {
   });
 }
 
-test.use({ viewport: { width: 1280, height: 900 } });
+// Each surface is checked in both themes: the default is dark, and light is a setting. The theme is set before the
+// app loads so a run never depends on the OS preference.
+for (const theme of ["light", "dark"] as const) {
+  test.describe(`${theme} theme`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.addInitScript((value) => {
+        window.localStorage.setItem("buzz.theme", value);
+      }, theme);
+    });
 
-test("the discovery landing is accessible", async ({ page }) => {
-  await mockRelay(page);
-  await page.goto("/c");
-  await expect(
-    page.getByRole("heading", { name: "Communities" }),
-  ).toBeVisible();
-  await expectAccessible(page, "landing");
-});
+    test.use({ viewport: { width: 1280, height: 900 } });
 
-test("the channel shell and timeline are accessible", async ({ page }) => {
-  await mockRelay(page);
-  await page.goto(`/c/${COMMUNITY_HOST}?channel=${CHANNEL_ID}`);
-  await expect(page.getByText("A message with a")).toBeVisible();
-  await expectAccessible(page, "channel");
-});
+    test("the discovery landing is accessible", async ({ page }) => {
+      await mockRelay(page);
+      await page.goto("/c");
+      await expect(
+        page.getByRole("heading", { name: "Communities" }),
+      ).toBeVisible();
+      await expectAccessible(page, "landing");
+    });
 
-test("a failed read is accessible", async ({ page }) => {
-  await mockRelay(page, { failReads: true });
-  await page.goto(`/c/${COMMUNITY_HOST}?channel=${CHANNEL_ID}`);
-  await expect(page.getByTestId("timeline-load-error")).toBeVisible({
-    timeout: 20_000,
-  });
-  await expectAccessible(page, "channel (read failed)");
+    test("the channel shell and timeline are accessible", async ({ page }) => {
+      await mockRelay(page);
+      await page.goto(`/c/${COMMUNITY_HOST}?channel=${CHANNEL_ID}`);
+      await expect(page.getByText("A message with a")).toBeVisible();
+      await expectAccessible(page, "channel");
+    });
 
-  await page.getByTestId("wiki-toggle").click();
-  await expect(page.getByTestId("wiki-load-error")).toBeVisible({
-    timeout: 20_000,
-  });
-  await expectAccessible(page, "wiki (read failed)");
-});
+    test("a failed read is accessible", async ({ page }) => {
+      await mockRelay(page, { failReads: true });
+      await page.goto(`/c/${COMMUNITY_HOST}?channel=${CHANNEL_ID}`);
+      await expect(page.getByTestId("timeline-load-error")).toBeVisible({
+        timeout: 20_000,
+      });
+      await expectAccessible(page, "channel (read failed)");
 
-test("the wiki is accessible", async ({ page }) => {
-  await mockRelay(page);
-  await page.goto(`/c/${COMMUNITY_HOST}?channel=${CHANNEL_ID}`);
-  await page.getByTestId("wiki-toggle").click();
-  await expect(page.getByTestId("wiki-page-list")).toBeVisible();
-  await expectAccessible(page, "wiki");
-});
+      await page.getByTestId("wiki-toggle").click();
+      await expect(page.getByTestId("wiki-load-error")).toBeVisible({
+        timeout: 20_000,
+      });
+      await expectAccessible(page, "wiki (read failed)");
+    });
 
-test("the invite landing is accessible", async ({ page }) => {
-  await mockRelay(page);
-  await page.route("**/api/join-policy", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ policy: null }),
+    test("the wiki is accessible", async ({ page }) => {
+      await mockRelay(page);
+      await page.goto(`/c/${COMMUNITY_HOST}?channel=${CHANNEL_ID}`);
+      await page.getByTestId("wiki-toggle").click();
+      await expect(page.getByTestId("wiki-page-list")).toBeVisible();
+      await expectAccessible(page, "wiki");
+    });
+
+    test("the invite landing is accessible", async ({ page }) => {
+      await mockRelay(page);
+      await page.route("**/api/join-policy", async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ policy: null }),
+        });
+      });
+      await page.goto("/invite/v2.demo-codeAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+      // The browser join (the first release offers no desktop app).
+      await expect(page.getByTestId("invite-create-and-join")).toBeVisible({
+        timeout: 20_000,
+      });
+      await expectAccessible(page, "invite");
+    });
+
+    test("the repository browser is accessible", async ({ page }) => {
+      // Reached through the directory rather than directly, so the page gets
+      // whatever state the relay gave it — including the failure state it shows
+      // when the read does not answer.
+      await mockRelay(page);
+      await page.goto("/repos");
+      await expect(page.getByRole("heading").first()).toBeVisible({
+        timeout: 20_000,
+      });
+      await expectAccessible(page, "repositories");
+    });
+
+    test("the launchpad is accessible", async ({ page }) => {
+      await mockRelay(page);
+      await page.goto("/launchpad");
+      await expect(
+        page.getByRole("heading", { name: "Launchpad" }),
+      ).toBeVisible();
+      await expectAccessible(page, "launchpad");
+    });
+
+    test("the work board is accessible", async ({ page }) => {
+      await mockRelay(page);
+      await page.goto(`/c/${COMMUNITY_HOST}?channel=${CHANNEL_ID}`);
+      await page.getByTestId("work-toggle").click();
+      // Scoped: the board renders the title on a card and in the list beside it.
+      await expect(page.getByText("Ship the work board").first()).toBeVisible({
+        timeout: 20_000,
+      });
+      await expectAccessible(page, "work board");
+    });
+
+    test("the org view is accessible", async ({ page }) => {
+      await mockRelay(page);
+      await page.goto(`/c/${COMMUNITY_HOST}?channel=${CHANNEL_ID}`);
+      await page.getByTestId("org-toggle").click();
+      await expect(page.getByText("buzz-tab").first()).toBeVisible({
+        timeout: 20_000,
+      });
+      await expectAccessible(page, "org");
+    });
+
+    test("search results are accessible", async ({ page }) => {
+      await mockRelay(page);
+      // Search goes through the HTTP bridge (NIP-50), not the socket.
+      await page.route("**/query", async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([
+            {
+              id: "e".repeat(64),
+              pubkey: "b".repeat(64),
+              // Two hours old, so the result's age can be asserted rather than assumed.
+              created_at: Math.floor(Date.now() / 1000) - 2 * 60 * 60,
+              kind: 9,
+              tags: [["h", CHANNEL_ID]],
+              content: "A message with a [[wikilink]] and #tag",
+              sig: "sig",
+            },
+          ]),
+        });
+      });
+      await page.goto(`/c/${COMMUNITY_HOST}?channel=${CHANNEL_ID}`);
+      await page.getByTestId("search-input").fill("wikilink");
+      await page.keyboard.press("Enter");
+      // Results, not the channel view again: the seeded message matches.
+      await expect(page.getByTestId("search-result").first()).toBeVisible({
+        timeout: 20_000,
+      });
+      // The age, not "just now": the result passed milliseconds where the formatter
+      // takes seconds, which rendered every hit as brand new.
+      await expect(page.getByTestId("search-result").first()).toContainText(
+        "2 hours ago",
+      );
+      await expectAccessible(page, "search");
+    });
+
+    test("the agents view is accessible", async ({ page }) => {
+      await mockRelay(page);
+      await page.goto(`/c/${COMMUNITY_HOST}?channel=${CHANNEL_ID}`);
+      await page.getByTestId("fleet-toggle").click();
+      await expect(page.getByTestId("browser-agent-toggle")).toBeVisible();
+      await expectAccessible(page, "fleet");
     });
   });
-  await page.goto("/invite/v2.demo-codeAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
-  // The browser join (the first release offers no desktop app).
-  await expect(page.getByTestId("invite-create-and-join")).toBeVisible({
-    timeout: 20_000,
-  });
-  await expectAccessible(page, "invite");
-});
-
-test("the repository browser is accessible", async ({ page }) => {
-  // Reached through the directory rather than directly, so the page gets
-  // whatever state the relay gave it — including the failure state it shows
-  // when the read does not answer.
-  await mockRelay(page);
-  await page.goto("/repos");
-  await expect(page.getByRole("heading").first()).toBeVisible({
-    timeout: 20_000,
-  });
-  await expectAccessible(page, "repositories");
-});
-
-test("the launchpad is accessible", async ({ page }) => {
-  await mockRelay(page);
-  await page.goto("/launchpad");
-  await expect(page.getByRole("heading", { name: "Launchpad" })).toBeVisible();
-  await expectAccessible(page, "launchpad");
-});
-
-test("the work board is accessible", async ({ page }) => {
-  await mockRelay(page);
-  await page.goto(`/c/${COMMUNITY_HOST}?channel=${CHANNEL_ID}`);
-  await page.getByTestId("work-toggle").click();
-  // Scoped: the board renders the title on a card and in the list beside it.
-  await expect(page.getByText("Ship the work board").first()).toBeVisible({
-    timeout: 20_000,
-  });
-  await expectAccessible(page, "work board");
-});
-
-test("the org view is accessible", async ({ page }) => {
-  await mockRelay(page);
-  await page.goto(`/c/${COMMUNITY_HOST}?channel=${CHANNEL_ID}`);
-  await page.getByTestId("org-toggle").click();
-  await expect(page.getByText("buzz-tab").first()).toBeVisible({
-    timeout: 20_000,
-  });
-  await expectAccessible(page, "org");
-});
-
-test("search results are accessible", async ({ page }) => {
-  await mockRelay(page);
-  // Search goes through the HTTP bridge (NIP-50), not the socket.
-  await page.route("**/query", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify([
-        {
-          id: "e".repeat(64),
-          pubkey: "b".repeat(64),
-          // Two hours old, so the result's age can be asserted rather than assumed.
-          created_at: Math.floor(Date.now() / 1000) - 2 * 60 * 60,
-          kind: 9,
-          tags: [["h", CHANNEL_ID]],
-          content: "A message with a [[wikilink]] and #tag",
-          sig: "sig",
-        },
-      ]),
-    });
-  });
-  await page.goto(`/c/${COMMUNITY_HOST}?channel=${CHANNEL_ID}`);
-  await page.getByTestId("search-input").fill("wikilink");
-  await page.keyboard.press("Enter");
-  // Results, not the channel view again: the seeded message matches.
-  await expect(page.getByTestId("search-result").first()).toBeVisible({
-    timeout: 20_000,
-  });
-  // The age, not "just now": the result passed milliseconds where the formatter
-  // takes seconds, which rendered every hit as brand new.
-  await expect(page.getByTestId("search-result").first()).toContainText(
-    "2 hours ago",
-  );
-  await expectAccessible(page, "search");
-});
-
-test("the agents view is accessible", async ({ page }) => {
-  await mockRelay(page);
-  await page.goto(`/c/${COMMUNITY_HOST}?channel=${CHANNEL_ID}`);
-  await page.getByTestId("fleet-toggle").click();
-  await expect(page.getByTestId("browser-agent-toggle")).toBeVisible();
-  await expectAccessible(page, "fleet");
-});
+}

@@ -416,7 +416,7 @@ export function CreateChannelDialog({
             </select>
             <p
               id="channel-template-summary"
-              className="text-xs text-black/60 dark:text-white/60"
+              className="text-xs text-black/60 dark:text-muted-foreground"
             >
               {template?.summary}
             </p>
@@ -451,11 +451,11 @@ export function CreateChannelDialog({
           {notContributorOnlyBuild() ? (
             <fieldset className="space-y-2">
               <legend className="text-sm font-medium">Who joins</legend>
-              <p className="text-xs text-black/60 dark:text-white/60">
+              <p className="text-xs text-black/60 dark:text-muted-foreground">
                 AI helpers join as members. You can add or remove them later.
               </p>
               {roster.loading ? (
-                <p className="text-xs text-black/60 dark:text-white/60">
+                <p className="text-xs text-black/60 dark:text-muted-foreground">
                   Loading AI helpers…
                 </p>
               ) : roster.loadError != null ? (
@@ -467,7 +467,7 @@ export function CreateChannelDialog({
                   and add them later.
                 </p>
               ) : agents.length === 0 ? (
-                <p className="text-xs text-black/60 dark:text-white/60">
+                <p className="text-xs text-black/60 dark:text-muted-foreground">
                   No AI helpers in this community yet.
                 </p>
               ) : (
@@ -488,7 +488,7 @@ export function CreateChannelDialog({
                             }
                           />
                           {team || "Not on a team"}
-                          <span className="text-xs text-black/50 dark:text-white/50">
+                          <span className="text-xs text-black/50 dark:text-muted-foreground">
                             {teamAgents.length}{" "}
                             {teamAgents.length === 1
                               ? "AI helper"
@@ -561,7 +561,7 @@ export function CreateChannelDialog({
           {/* Why the button is not ready yet, beside it. */}
           {name.trim().length === 0 && !isCreating ? (
             <p
-              className="text-xs text-black/60 sm:mr-auto dark:text-white/60"
+              className="text-xs text-black/60 sm:mr-auto dark:text-muted-foreground"
               data-testid="create-channel-why"
               id="create-channel-why"
             >

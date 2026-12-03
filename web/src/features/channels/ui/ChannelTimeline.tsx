@@ -228,7 +228,7 @@ function MessageRow({
             {agent?.name ?? resolveUserName(profile, event.pubkey)}
           </span>
           {agent ? (
-            <Bot className="h-3 w-3 self-center text-black/60 dark:text-white/60" />
+            <Bot className="h-3 w-3 self-center text-black/60 dark:text-muted-foreground" />
           ) : null}
           <time
             className="text-message-timestamp font-normal text-muted-foreground tabular-nums"
@@ -241,7 +241,7 @@ function MessageRow({
           </time>
         </div>
         {isDeleted ? (
-          <p className="mt-0.5 text-sm italic text-black/60 dark:text-white/60">
+          <p className="mt-0.5 text-sm italic text-black/60 dark:text-muted-foreground">
             {removedByModerator
               ? "message removed by a moderator"
               : "message deleted"}
@@ -562,17 +562,17 @@ export function ChannelTimeline({
         {channel.visibility === "private" ? (
           <Lock
             aria-hidden
-            className="h-4 w-4 shrink-0 text-black/60 dark:text-white/60"
+            className="h-4 w-4 shrink-0 text-black/60 dark:text-muted-foreground"
             data-testid="channel-header-private"
           />
         ) : (
-          <Hash className="h-4 w-4 shrink-0 text-black/60 dark:text-white/60" />
+          <Hash className="h-4 w-4 shrink-0 text-black/60 dark:text-muted-foreground" />
         )}
         <h2 className="min-w-0 truncate text-sm font-semibold text-black dark:text-white">
           {channel.name}
         </h2>
         {channel.description && (
-          <span className="truncate text-xs text-black/60 dark:text-white/60">
+          <span className="truncate text-xs text-black/60 dark:text-muted-foreground">
             · {channel.description}
           </span>
         )}
@@ -617,7 +617,7 @@ export function ChannelTimeline({
           ) : null}
           {agentsOnline > 0 && (
             <span
-              className="inline-flex items-center gap-1 rounded-full border border-black/10 bg-white px-2 py-1 text-xs font-medium text-black/60 dark:border-white/10 dark:bg-white/5 dark:text-white/60"
+              className="inline-flex items-center gap-1 rounded-full border border-black/10 bg-white px-2 py-1 text-xs font-medium text-black/60 dark:border-white/10 dark:bg-white/5 dark:text-muted-foreground"
               title="AI helpers online in this community"
               data-testid="agents-online-chip"
             >
@@ -751,8 +751,8 @@ export function ChannelTimeline({
           />
         ) : roots.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
-            <MessageSquare className="h-7 w-7 text-black/60 dark:text-white/60" />
-            <p className="mt-2 text-sm text-black/60 dark:text-white/60">
+            <MessageSquare className="h-7 w-7 text-black/60 dark:text-muted-foreground" />
+            <p className="mt-2 text-sm text-black/60 dark:text-muted-foreground">
               No messages yet in {channel.name}.
             </p>
           </div>
@@ -801,7 +801,7 @@ export function ChannelTimeline({
 
       {readOnlyNote ? (
         <p
-          className="border-t border-black/10 px-4 py-3 text-xs text-black/60 dark:border-white/10 dark:text-white/60"
+          className="border-t border-black/10 px-4 py-3 text-xs text-black/60 dark:border-white/10 dark:text-muted-foreground"
           data-testid="timeline-read-only"
         >
           {readOnlyNote}

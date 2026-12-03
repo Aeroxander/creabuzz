@@ -54,7 +54,7 @@ function CopyableUrl({ url }: { url: string }) {
       <button
         type="button"
         onClick={handleCopy}
-        className="shrink-0 text-black/60 hover:text-black dark:text-white/60 dark:hover:text-white"
+        className="shrink-0 text-black/60 hover:text-black dark:text-muted-foreground dark:hover:text-white"
         aria-label="Copy download address"
       >
         {copied ? (
@@ -90,7 +90,7 @@ function BackToRepositories({
   mockPreview?: boolean;
 }) {
   const className =
-    "inline-flex items-center gap-1 text-sm text-black/60 hover:text-black dark:text-white/60 dark:hover:text-white";
+    "inline-flex items-center gap-1 text-sm text-black/60 hover:text-black dark:text-muted-foreground dark:hover:text-white";
   const content = (
     <>
       <ArrowLeft className="h-4 w-4" />
@@ -142,7 +142,7 @@ function RepoTabs({
           className={`px-4 py-2 text-sm font-medium transition-colors ${
             tab === "code"
               ? "border-b-2 border-black text-black dark:border-white dark:text-white"
-              : "text-black/60 hover:text-black dark:text-white/60 dark:hover:text-white"
+              : "text-black/60 hover:text-black dark:text-muted-foreground dark:hover:text-white"
           }`}
         >
           Code
@@ -153,7 +153,7 @@ function RepoTabs({
           className={`px-4 py-2 text-sm font-medium transition-colors ${
             tab === "commits"
               ? "border-b-2 border-black text-black dark:border-white dark:text-white"
-              : "text-black/60 hover:text-black dark:text-white/60 dark:hover:text-white"
+              : "text-black/60 hover:text-black dark:text-muted-foreground dark:hover:text-white"
           }`}
         >
           Commits
@@ -261,10 +261,10 @@ export function RepoDetailPage() {
             <h1 className="text-xl font-semibold text-black dark:text-white">
               Couldn't load this repository
             </h1>
-            <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+            <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
               {error?.message}
             </p>
-            <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+            <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
               Check your connection and try again.
             </p>
             <Button
@@ -288,11 +288,11 @@ export function RepoDetailPage() {
         <div className="min-w-0 flex-1">
           <BackToRepositories />
           <div className="mt-12 text-center">
-            <BookMarked className="mx-auto h-10 w-10 text-black/60 dark:text-white/60" />
+            <BookMarked className="mx-auto h-10 w-10 text-black/60 dark:text-muted-foreground" />
             <h1 className="mt-4 text-xl font-semibold text-black dark:text-white">
               Repository not found
             </h1>
-            <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+            <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
               This repository may have been removed or doesn't exist on this
               server.
             </p>
@@ -318,23 +318,23 @@ export function RepoDetailPage() {
         {/* Header */}
         <div className="mt-6">
           <div className="flex items-center gap-3">
-            <BookMarked className="h-6 w-6 shrink-0 text-black/60 dark:text-white/60" />
+            <BookMarked className="h-6 w-6 shrink-0 text-black/60 dark:text-muted-foreground" />
             <h1 className="text-2xl font-semibold tracking-tight text-black dark:text-white">
               {repo.name}
             </h1>
             <Badge
               variant="outline"
-              className="border-black/15 text-black/60 dark:border-white/15 dark:text-white/60"
+              className="border-black/15 text-black/60 dark:border-white/15 dark:text-muted-foreground"
             >
               Public
             </Badge>
           </div>
           {repo.description && (
-            <p className="mt-2 text-sm leading-relaxed text-black/60 dark:text-white/60">
+            <p className="mt-2 text-sm leading-relaxed text-black/60 dark:text-muted-foreground">
               {repo.description}
             </p>
           )}
-          <p className="mt-2 text-xs text-black/60 dark:text-white/60">
+          <p className="mt-2 text-xs text-black/60 dark:text-muted-foreground">
             Updated {relativeTime(repo.createdAt)}
           </p>
         </div>

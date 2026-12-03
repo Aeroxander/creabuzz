@@ -1,11 +1,12 @@
 /**
  * Theme bootstrap, loaded before the app bundle.
  *
- * Mirrors `ThemeProvider.getInitialTheme`: an explicit choice from the profile
- * menu wins, otherwise the system preference. Kept as a separate file rather
- * than an inline script so the document can carry a Content-Security-Policy
- * without a script hash. Storage key and semantics must stay in step with
- * `src/shared/theme/ThemeProvider.tsx`.
+ * Mirrors `ThemeProvider.getInitialTheme`: a stored "light" or "dark" choice
+ * wins; "system" follows the OS preference; no choice (or anything unknown)
+ * is dark, the app's violet look, whatever the OS says. Kept as a separate file
+ * rather than an inline script so the document can carry a
+ * Content-Security-Policy without a script hash. Storage key and semantics must
+ * stay in step with `src/shared/theme/ThemeProvider.tsx`.
  */
 (() => {
   var stored = null;
@@ -15,9 +16,11 @@
     stored = null;
   }
   var dark =
-    stored === "dark" ||
-    (stored !== "light" &&
-      window.matchMedia("(prefers-color-scheme: dark)").matches);
+    stored === "system"
+      ? window.matchMedia("(prefers-color-scheme: dark)").matches
+      : stored !== "light";
   document.documentElement.classList.add(dark ? "dark" : "light");
   document.documentElement.style.colorScheme = dark ? "dark" : "light";
+  var meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", dark ? "#120821" : "#eefbf5");
 })();

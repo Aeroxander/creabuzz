@@ -25,7 +25,7 @@ export function PageHeader({
 }: HeaderProps) {
   const copy = (
     <>
-      <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+      <h1 className="headline text-3xl">{title}</h1>
       {description ? (
         <p className="text-base font-normal text-muted-foreground">
           {description}

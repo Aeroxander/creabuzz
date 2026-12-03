@@ -158,7 +158,7 @@ export function WizardSteps({
                 <h3 className="text-sm font-semibold text-black dark:text-white">
                   {meta.title}
                 </h3>
-                <p className="text-xs text-black/60 dark:text-white/60">
+                <p className="text-xs text-black/60 dark:text-muted-foreground">
                   {meta.blurb}
                 </p>
               </div>
@@ -266,11 +266,13 @@ function TokenStep({ controller }: { controller: WizardController }) {
       </div>
       <dl className="rounded-lg border border-black/10 p-3 text-sm dark:border-white/10">
         <div className="flex justify-between gap-2">
-          <dt className="text-black/60 dark:text-white/60">Called</dt>
+          <dt className="text-black/60 dark:text-muted-foreground">Called</dt>
           <dd data-testid="token-name-preview">{token.tokenName || "—"}</dd>
         </div>
         <div className="mt-1 flex justify-between gap-2">
-          <dt className="text-black/60 dark:text-white/60">Page address</dt>
+          <dt className="text-black/60 dark:text-muted-foreground">
+            Page address
+          </dt>
           <dd className="font-mono text-xs" data-testid="launch-id-preview">
             {token.launchId || "—"}
           </dd>
@@ -285,7 +287,7 @@ function TokenStep({ controller }: { controller: WizardController }) {
         teamLocked={controller.wizard.unlockMode === "milestones"}
         totalSupply={token.totalSupply}
       />
-      <p className="text-xs text-black/60 dark:text-white/60">
+      <p className="text-xs text-black/60 dark:text-muted-foreground">
         Everything else has a sensible default. Open Advanced at the bottom to
         change it.
       </p>
@@ -317,7 +319,7 @@ function SaleStep({ controller }: { controller: WizardController }) {
       )}
       {sale.currency.kind === "eth" ? (
         <p
-          className="text-xs text-black/60 dark:text-white/60"
+          className="text-xs text-black/60 dark:text-muted-foreground"
           data-testid="sale-eth-note"
         >
           Prices and targets below are in ETH. Nothing is converted from
@@ -424,7 +426,7 @@ function SaleStep({ controller }: { controller: WizardController }) {
         {sale.summary}
       </p>
       <p
-        className="text-xs text-black/60 dark:text-white/60"
+        className="text-xs text-black/60 dark:text-muted-foreground"
         data-testid="sale-blocks-conversion"
       >
         {sale.conversion}
@@ -521,7 +523,7 @@ function UnlockStep({ controller }: { controller: WizardController }) {
           : UNLOCK_ENFORCEMENT_GAP}
       </p>
       {unlocks.customLadderNote ? (
-        <p className="text-xs text-black/60 dark:text-white/60">
+        <p className="text-xs text-black/60 dark:text-muted-foreground">
           {unlocks.customLadderNote}
         </p>
       ) : null}
@@ -547,7 +549,7 @@ function MilestoneEditor({ controller }: { controller: WizardController }) {
           </button>
         ))}
       </div>
-      <p className="text-xs text-black/60 dark:text-white/60">
+      <p className="text-xs text-black/60 dark:text-muted-foreground">
         Write each milestone so a stranger could check it: what will exist, and
         where they can see it. Holders (or reviewers, if you name them) judge it
         by exactly these words, and backers read them before they bid.
@@ -557,7 +559,7 @@ function MilestoneEditor({ controller }: { controller: WizardController }) {
           className="flex items-end gap-2 rounded-lg border border-black/10 p-2 dark:border-white/10"
           key={row.claim}
         >
-          <div className="w-6 shrink-0 pb-2 text-sm font-semibold text-black/50 dark:text-white/50">
+          <div className="w-6 shrink-0 pb-2 text-sm font-semibold text-black/50 dark:text-muted-foreground">
             {index + 1}
           </div>
           <div className="min-w-0 flex-1">
@@ -595,7 +597,7 @@ function MilestoneEditor({ controller }: { controller: WizardController }) {
           {wizard.milestones.length > MIN_MILESTONES ? (
             <button
               aria-label={`Remove milestone ${index + 1}`}
-              className="pb-2 text-xs text-black/50 hover:underline dark:text-white/50"
+              className="pb-2 text-xs text-black/50 hover:underline dark:text-muted-foreground"
               onClick={() => unlocks.onRemove(index)}
               type="button"
             >
@@ -615,7 +617,7 @@ function MilestoneEditor({ controller }: { controller: WizardController }) {
           Add a milestone
         </button>
         <span
-          className={`text-xs ${total === 100 ? "text-black/60 dark:text-white/60" : "text-red-600 dark:text-red-400"}`}
+          className={`text-xs ${total === 100 ? "text-black/60 dark:text-muted-foreground" : "text-red-600 dark:text-red-400"}`}
           data-testid="milestone-sum"
         >
           {total === 100
@@ -623,7 +625,7 @@ function MilestoneEditor({ controller }: { controller: WizardController }) {
             : `These add up to ${total}%. They need to add up to 100%.`}
         </span>
       </div>
-      <p className="text-xs text-black/60 dark:text-white/60">
+      <p className="text-xs text-black/60 dark:text-muted-foreground">
         {controller.unlocks.ownDao
           ? "The project's reviewers decide whether each milestone was met."
           : "You confirm each milestone yourself for now."}
@@ -651,7 +653,7 @@ function DaoStep({ controller }: { controller: WizardController }) {
           <p className="font-medium text-black dark:text-white">
             Your project gets its own DAO when it launches
           </p>
-          <p className="mt-1 text-xs text-black/60 dark:text-white/60">
+          <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
             A DAO is a project run by its holders&apos; votes, with its money
             held in the open. Everyone who holds Shares votes on how the money
             is spent, from the first day. It is created in the same step that
@@ -683,7 +685,7 @@ function DaoStep({ controller }: { controller: WizardController }) {
               No
             </label>
           </div>
-          <p className="mt-1 text-xs text-black/60 dark:text-white/60">
+          <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
             A DAO lets everyone who holds Shares vote on how the money is spent.
             This only records your choice; you set the DAO up after the sale.
           </p>
@@ -739,7 +741,7 @@ function DaoStep({ controller }: { controller: WizardController }) {
         data-testid="dao-equity-map"
       >
         <p className="font-medium">Who gets what</p>
-        <p className="mt-0.5 text-xs text-black/60 dark:text-white/60">
+        <p className="mt-0.5 text-xs text-black/60 dark:text-muted-foreground">
           {dao.equityNote}
         </p>
         {dao.equity && dao.equity.length > 0 ? (

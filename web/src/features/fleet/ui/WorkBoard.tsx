@@ -86,15 +86,15 @@ function WorkItemRow({
       }`}
     >
       {item.type === "task" ? (
-        <CircleDot className="mt-0.5 h-4 w-4 shrink-0 text-black/60 dark:text-white/60" />
+        <CircleDot className="mt-0.5 h-4 w-4 shrink-0 text-black/60 dark:text-muted-foreground" />
       ) : (
-        <GitPullRequest className="mt-0.5 h-4 w-4 shrink-0 text-black/60 dark:text-white/60" />
+        <GitPullRequest className="mt-0.5 h-4 w-4 shrink-0 text-black/60 dark:text-muted-foreground" />
       )}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium text-black dark:text-white">
           {item.title}
         </span>
-        <span className="mt-0.5 flex items-center gap-1.5 text-2xs text-black/60 dark:text-white/60">
+        <span className="mt-0.5 flex items-center gap-1.5 text-2xs text-black/60 dark:text-muted-foreground">
           <Badge
             variant={statusVariant(item.status)}
             className="px-1.5 py-0 text-2xs"
@@ -383,7 +383,7 @@ export function WorkBoard({
       <PageHeader
         title="Tasks"
         action={
-          <span className="text-xs text-black/60 dark:text-white/60">
+          <span className="text-xs text-black/60 dark:text-muted-foreground">
             {countOf(items.length, "item")} ·{" "}
             {countOf(items.filter((i) => i.type === "task").length, "task")} ·{" "}
             {countOf(items.filter((i) => i.type === "issue").length, "issue")}
@@ -446,7 +446,7 @@ export function WorkBoard({
           onChange={(e) => setTitle(e.target.value)}
           placeholder="New task…"
           aria-label="New task"
-          className="min-w-0 basis-full rounded-md border border-black/10 bg-white px-2 py-1.5 text-sm outline-none placeholder:text-black/60 focus:ring-1 focus:ring-black/20 sm:basis-0 sm:flex-1 dark:border-white/10 dark:bg-white/5 dark:placeholder:text-white/40"
+          className="min-w-0 basis-full rounded-md border border-black/10 bg-white px-2 py-1.5 text-sm outline-none placeholder:text-black/60 focus:ring-1 focus:ring-black/20 sm:basis-0 sm:flex-1 dark:border-white/10 dark:bg-white/5 dark:placeholder:text-muted-foreground"
           data-testid="work-create-input"
         />
         <select
@@ -497,7 +497,7 @@ export function WorkBoard({
             testId="work-create-part-of"
           />
         ) : null}
-        <label className="flex items-center gap-1 text-xs text-black/60 dark:text-white/60">
+        <label className="flex items-center gap-1 text-xs text-black/60 dark:text-muted-foreground">
           Due
           <input
             type="date"
@@ -587,11 +587,11 @@ export function WorkBoard({
         <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 overflow-y-auto lg:grid-cols-2">
           <div className="flex min-h-0 min-w-0 flex-col gap-1.5 overflow-y-auto pr-1">
             {loading && filtered.length === 0 ? (
-              <p className="text-xs text-black/60 dark:text-white/60">
+              <p className="text-xs text-black/60 dark:text-muted-foreground">
                 Loading…
               </p>
             ) : filtered.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-black/15 p-6 text-center text-sm text-black/60 dark:border-white/15 dark:text-white/60">
+              <p className="rounded-lg border border-dashed border-black/15 p-6 text-center text-sm text-black/60 dark:border-white/15 dark:text-muted-foreground">
                 {items.length === 0
                   ? "No tasks yet. Add one above."
                   : "No tasks match."}
@@ -619,9 +619,9 @@ export function WorkBoard({
               <>
                 <div className="flex items-start gap-2">
                   {selected.type === "task" ? (
-                    <CircleDot className="mt-0.5 h-4 w-4 shrink-0 text-black/60 dark:text-white/60" />
+                    <CircleDot className="mt-0.5 h-4 w-4 shrink-0 text-black/60 dark:text-muted-foreground" />
                   ) : (
-                    <GitPullRequest className="mt-0.5 h-4 w-4 shrink-0 text-black/60 dark:text-white/60" />
+                    <GitPullRequest className="mt-0.5 h-4 w-4 shrink-0 text-black/60 dark:text-muted-foreground" />
                   )}
                   <div className="min-w-0 flex-1">
                     <h3 className="text-sm font-semibold text-black dark:text-white">
@@ -637,7 +637,7 @@ export function WorkBoard({
                       <Badge variant="outline" className="capitalize">
                         {selected.type}
                       </Badge>
-                      <span className="text-2xs text-black/60 dark:text-white/60">
+                      <span className="text-2xs text-black/60 dark:text-muted-foreground">
                         by {userName(selected.author)}
                       </span>
                     </div>
@@ -719,7 +719,7 @@ export function WorkBoard({
                         <ShieldX className="h-3.5 w-3.5" /> Reject
                       </button>
                       {selected.approver ? (
-                        <span className="text-2xs text-black/60 dark:text-white/60">
+                        <span className="text-2xs text-black/60 dark:text-muted-foreground">
                           resolved by {userName(selected.approver)}
                         </span>
                       ) : null}
@@ -749,13 +749,13 @@ export function WorkBoard({
                   )}
 
                 <div className="mt-4 border-t border-black/10 pt-3 dark:border-white/10">
-                  <h4 className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-black/60 dark:text-white/60">
+                  <h4 className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-black/60 dark:text-muted-foreground">
                     <ListChecks className="h-3 w-3" /> Thread
                   </h4>
                   {selected.parentEventId ? (
                     <RecentThread parentId={selected.parentEventId} />
                   ) : (
-                    <p className="text-xs text-black/60 dark:text-white/60">
+                    <p className="text-xs text-black/60 dark:text-muted-foreground">
                       No linked thread
                       {selected.type === "issue"
                         ? " (issues live in Projects)"
@@ -772,7 +772,7 @@ export function WorkBoard({
                       onChange={(e) => setReply(e.target.value)}
                       rows={2}
                       placeholder={"Ask @buzz-tab in this thread…"}
-                      className="min-w-0 flex-1 resize-none rounded-md border border-black/10 bg-white px-2 py-1.5 text-sm outline-none placeholder:text-black/60 focus:ring-1 focus:ring-black/20 dark:border-white/10 dark:bg-white/5 dark:placeholder:text-white/40"
+                      className="min-w-0 flex-1 resize-none rounded-md border border-black/10 bg-white px-2 py-1.5 text-sm outline-none placeholder:text-black/60 focus:ring-1 focus:ring-black/20 dark:border-white/10 dark:bg-white/5 dark:placeholder:text-muted-foreground"
                       data-testid="thread-reply-input"
                     />
                     <button
@@ -796,7 +796,7 @@ export function WorkBoard({
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center text-center">
                 <X className="mb-2 h-6 w-6 text-black/20 dark:text-white/20" />
-                <p className="text-sm text-black/60 dark:text-white/60">
+                <p className="text-sm text-black/60 dark:text-muted-foreground">
                   Select a task to see its thread and actions.
                 </p>
               </div>

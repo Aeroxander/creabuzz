@@ -37,7 +37,7 @@ function PinnedUpdates({ updates }: { updates: PinnedUpdatable[] }) {
           key={update.id}
           data-testid="pinned-update"
         >
-          <p className="flex flex-wrap items-center gap-2 text-2xs text-black/60 dark:text-white/60">
+          <p className="flex flex-wrap items-center gap-2 text-2xs text-black/60 dark:text-muted-foreground">
             <span className="rounded-full bg-black/10 px-2 py-0.5 font-medium text-black/70 dark:bg-white/15 dark:text-white/70">
               Pinned · team update
             </span>
@@ -260,7 +260,7 @@ export function LaunchDiscussion({
             target={launchVoteTarget(record)}
             testId="launch-vote"
           />
-          <span className="text-sm text-black/60 dark:text-white/60">
+          <span className="text-sm text-black/60 dark:text-muted-foreground">
             Support this project
           </span>
         </div>

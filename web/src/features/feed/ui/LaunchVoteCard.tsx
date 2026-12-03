@@ -78,7 +78,7 @@ export function LaunchVoteCard({
             <ProgressBar quietWhenUnknown record={record} />
           </div>
         )}
-        <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-black/60 dark:text-white/60">
+        <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-black/60 dark:text-muted-foreground">
           {/* One stage vocabulary for every surface: `StageBadge` knows a contributor project from a sale. */}
           {contributor ? (
             <span className="rounded-full bg-black/5 px-2 py-0.5 dark:bg-white/10">

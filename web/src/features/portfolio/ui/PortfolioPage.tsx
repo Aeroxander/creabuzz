@@ -80,7 +80,7 @@ function plural(n: number, one: string, many = `${one}s`): string {
 function Muted({ children, testId }: { children: ReactNode; testId?: string }) {
   return (
     <p
-      className="text-sm text-black/60 dark:text-white/60"
+      className="text-sm text-black/60 dark:text-muted-foreground"
       data-testid={testId}
     >
       {children}
@@ -256,7 +256,7 @@ function RaiseRow({ raise }: { raise: BackedRaise }) {
             </>
           ) : null}
         </p>
-        <p className="text-xs text-black/60 dark:text-white/60">
+        <p className="text-xs text-black/60 dark:text-muted-foreground">
           {summary.tokens > 0n
             ? `${formatAtomic(summary.tokens, TOKEN_DECIMALS, {
                 symbol,
@@ -370,7 +370,7 @@ function BackingSection() {
           </div>
         ) : null}
         {unchecked > 0 ? (
-          <p className="text-xs text-black/50 dark:text-white/50">
+          <p className="text-xs text-black/50 dark:text-muted-foreground">
             Only the {MAX_RAISES_CHECKED} newest raises were checked.
           </p>
         ) : null}
@@ -524,7 +524,7 @@ function HoldingsSection({
           </div>
         ) : null}
         {unchecked > 0 ? (
-          <p className="text-xs text-black/50 dark:text-white/50">
+          <p className="text-xs text-black/50 dark:text-muted-foreground">
             Only the {MAX_RAISES_CHECKED} newest projects were checked.
           </p>
         ) : null}

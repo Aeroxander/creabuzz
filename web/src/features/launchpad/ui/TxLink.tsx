@@ -52,7 +52,7 @@ export function TxLink({
     </a>
   ) : (
     <span
-      className="break-all text-black/60 dark:text-white/60"
+      className="break-all text-black/60 dark:text-muted-foreground"
       data-testid="tx-link"
       title="Only the record's ID is shown. Keep it if you need to look the record up later."
     >

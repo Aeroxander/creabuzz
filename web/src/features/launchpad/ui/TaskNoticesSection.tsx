@@ -60,13 +60,13 @@ export function TaskNoticesSection({
               <p className="break-words text-black dark:text-white">
                 <span className="font-bold">{names(notice.actor)}</span>{" "}
                 {noticeVerb(notice)} “{short(notice.what)}”
-                <span className="text-black/60 dark:text-white/60">
+                <span className="text-black/60 dark:text-muted-foreground">
                   {" "}
                   in {notice.project.name} · {relativeTime(notice.at)}
                 </span>
               </p>
               {notice.note ? (
-                <p className="mt-1 line-clamp-2 break-words text-black/60 dark:text-white/60">
+                <p className="mt-1 line-clamp-2 break-words text-black/60 dark:text-muted-foreground">
                   {notice.note}
                 </p>
               ) : null}
@@ -96,7 +96,7 @@ export function TaskNoticesSection({
       ) : null}
       {cut ? (
         <p
-          className="px-4 pb-3 text-xs text-black/60 dark:text-white/60"
+          className="px-4 pb-3 text-xs text-black/60 dark:text-muted-foreground"
           data-testid="social-task-notices-cut"
           role="note"
         >

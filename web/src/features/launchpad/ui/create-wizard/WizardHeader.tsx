@@ -18,7 +18,7 @@ export function WizardHeader({
         {isEdit ? "Edit terms" : "Set up a sale"}
       </h2>
       {isEdit || quick ? null : (
-        <p className="mt-0.5 text-sm text-black/60 dark:text-white/60">
+        <p className="mt-0.5 text-sm text-black/60 dark:text-muted-foreground">
           Four short steps. Nothing is published until the last one.
         </p>
       )}

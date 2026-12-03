@@ -199,7 +199,7 @@ function PowersCard({
       <h2 className="text-base font-semibold">
         What can and cannot be changed
       </h2>
-      <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+      <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
         {locked
           ? "The lock on the team's Shares is a real commitment, but it is not the only thing that decides what happens to the money. Read both halves before you bid."
           : "This project does not lock the team's Shares. Read what a vote can still decide before you bid."}
@@ -245,7 +245,7 @@ function PowersCard({
             milestone can be objected to; what stands behind the last milestone
             is the bond.
           </p>
-          <p className="mt-1 text-black/60 dark:text-white/60">
+          <p className="mt-1 text-black/60 dark:text-muted-foreground">
             This protects you only as far as someone is watching: a milestone
             nobody objects to unlocks. You can leave with your share of the
             project&apos;s money while one waits.
@@ -259,7 +259,7 @@ function PowersCard({
               just now. It is shown on the Milestones tab once it can be.
             </p>
           ) : (
-            <p className="text-black/60 dark:text-white/60">
+            <p className="text-black/60 dark:text-muted-foreground">
               Whether holders can object or named reviewers approve is chosen
               when the project launches, and is shown here and on the Milestones
               tab from then on.
@@ -286,7 +286,7 @@ function PowersCard({
               ? `In the team's own words, the reviewers will work like this: ${reviewerTerms}`
               : "The team has not said how its reviewers will work."}
           </p>
-          <p className="mt-1 text-black/60 dark:text-white/60">
+          <p className="mt-1 text-black/60 dark:text-muted-foreground">
             That is the team&apos;s statement; the network cannot check it. The
             reviewers are fixed. If too few of them can be reached, or the panel
             closes, no milestone can be approved and the locked Shares stay
@@ -298,7 +298,7 @@ function PowersCard({
       <h3 className="mt-3 text-sm font-medium">
         The holders can change by vote
       </h3>
-      <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+      <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
         The team votes too
         {locked ? ", with its locked Shares," : ""} from the first day.
       </p>

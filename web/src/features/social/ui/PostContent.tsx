@@ -146,7 +146,7 @@ function QuoteCard({ id }: { id: string }) {
   if (!row || !author || state !== "shown") {
     return (
       <div
-        className="relative z-10 mt-3 rounded-xl border border-black/10 p-3 text-sm text-black/60 dark:border-white/10 dark:text-white/60"
+        className="relative z-10 mt-3 rounded-xl border border-black/10 p-3 text-sm text-black/60 dark:border-white/10 dark:text-muted-foreground"
         data-testid="social-quote-missing"
       >
         {state === "loading"
@@ -176,7 +176,7 @@ function QuoteCard({ id }: { id: string }) {
         >
           {name}
         </Link>
-        <span className="shrink-0 text-black/60 dark:text-white/60">
+        <span className="shrink-0 text-black/60 dark:text-muted-foreground">
           · {shortRelativeTime(row.event.created_at)}
         </span>
       </div>

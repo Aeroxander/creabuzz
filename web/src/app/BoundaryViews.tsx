@@ -36,7 +36,7 @@ export function RouteErrorView({
         <h1 className="text-lg font-semibold text-black dark:text-white">
           This page hit a problem
         </h1>
-        <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+        <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
           This page couldn&apos;t show its content. Try again, or reload the
           page.
         </p>
@@ -82,7 +82,7 @@ export function NotFoundView() {
         <h1 className="text-lg font-semibold text-black dark:text-white">
           Page not found
         </h1>
-        <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+        <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
           This page doesn&apos;t exist. It may have moved, or the link may be
           wrong.
         </p>

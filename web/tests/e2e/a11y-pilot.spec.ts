@@ -72,6 +72,10 @@ async function open(
   });
   await relay.install(page);
   await page.emulateMedia({ colorScheme });
+  // The theme class follows the stored choice, not the OS (dark is the default), so each run states its theme.
+  await page.addInitScript((theme) => {
+    window.localStorage.setItem("buzz.theme", theme);
+  }, colorScheme);
   await page.addInitScript((nsec) => {
     window.localStorage.setItem("buzz.identity.nsec", nsec);
   }, NSEC);

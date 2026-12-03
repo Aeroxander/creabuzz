@@ -201,12 +201,12 @@ export function UserOpDemoCard({ disabled }: { disabled: boolean }) {
       <h2 className="text-sm font-semibold tracking-tight text-black dark:text-white">
         Sign demo UserOp (ERC-4337 v0.8)
       </h2>
-      <p className="mt-1 text-xs text-black/60 dark:text-white/60">
+      <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
         Hashes a dummy self-call UserOp exactly as EntryPoint v0.8 does
         (EIP-712), then signs the hash with this passkey via Touch ID. Nothing
         is broadcast.
       </p>
-      <label className="mt-2 block text-xs text-black/60 dark:text-white/60">
+      <label className="mt-2 block text-xs text-black/60 dark:text-muted-foreground">
         EntryPoint v0.8 address
         <input
           type="text"
@@ -217,7 +217,7 @@ export function UserOpDemoCard({ disabled }: { disabled: boolean }) {
           data-testid="userop-entrypoint"
         />
       </label>
-      <label className="mt-2 block text-xs text-black/60 dark:text-white/60">
+      <label className="mt-2 block text-xs text-black/60 dark:text-muted-foreground">
         Chain id
         <input
           type="text"
@@ -227,7 +227,7 @@ export function UserOpDemoCard({ disabled }: { disabled: boolean }) {
           data-testid="userop-chainid"
         />
       </label>
-      <label className="mt-2 block text-xs text-black/60 dark:text-white/60">
+      <label className="mt-2 block text-xs text-black/60 dark:text-muted-foreground">
         Sender (optional, zero address is fine for hash-shape checks)
         <input
           type="text"
@@ -259,7 +259,7 @@ export function UserOpDemoCard({ disabled }: { disabled: boolean }) {
       ) : null}
       {result ? (
         <div className="mt-3" role="status" data-testid="userop-result">
-          <p className="text-xs text-black/60 dark:text-white/60">
+          <p className="text-xs text-black/60 dark:text-muted-foreground">
             Packed UserOperation, hash, and both signature wraps:
           </p>
           <pre className="mt-1 max-h-64 overflow-auto rounded-md bg-black/[0.03] p-2 font-mono text-2xs break-all whitespace-pre-wrap text-black/80 dark:bg-white/5 dark:text-white/80">
@@ -272,7 +272,7 @@ export function UserOpDemoCard({ disabled }: { disabled: boolean }) {
         <h2 className="text-sm font-semibold tracking-tight text-black dark:text-white">
           Send sponsored UserOp (Touch ID)
         </h2>
-        <p className="mt-1 text-xs text-black/60 dark:text-white/60">
+        <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
           The real end-to-end proof: sends a sponsored self-call from this
           passkey&rsquo;s own Kernel&nbsp;0.3.3 account on Sepolia (deployed on
           first use). The paymaster covers the gas, the locally computed v0.7 op
@@ -295,7 +295,7 @@ export function UserOpDemoCard({ disabled }: { disabled: boolean }) {
         </button>
         {sponsoredBusy && sponsoredPhase ? (
           <p
-            className="mt-2 text-center text-xs text-black/60 dark:text-white/60"
+            className="mt-2 text-center text-xs text-black/60 dark:text-muted-foreground"
             role="status"
             data-testid="sponsored-phase"
           >

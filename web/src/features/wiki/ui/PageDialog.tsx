@@ -87,7 +87,7 @@ export function PageDialog({
           {title}
         </h2>
         {description ? (
-          <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+          <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
             {description}
           </p>
         ) : null}
@@ -107,7 +107,7 @@ export function PageDialog({
           data-testid="page-name-input"
         />
         <p
-          className={`mt-1.5 text-xs ${invalid ? "text-amber-700 dark:text-amber-400" : "text-black/60 dark:text-white/60"}`}
+          className={`mt-1.5 text-xs ${invalid ? "text-amber-700 dark:text-amber-400" : "text-black/60 dark:text-muted-foreground"}`}
           data-testid="page-name-hint"
         >
           {message}

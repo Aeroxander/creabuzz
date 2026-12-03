@@ -31,7 +31,7 @@ function PhoneSearchBar({
     >
       <button
         aria-label="Back"
-        className="rounded-md p-1.5 text-black/60 hover:bg-black/5 dark:text-white/60 dark:hover:bg-white/10"
+        className="rounded-md p-1.5 text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/10"
         data-testid="search-back"
         onClick={onClear}
         type="button"
@@ -48,7 +48,7 @@ function PhoneSearchBar({
       />
       <button
         aria-label="Clear search"
-        className="rounded-md p-1.5 text-black/60 hover:bg-black/5 dark:text-white/60 dark:hover:bg-white/10"
+        className="rounded-md p-1.5 text-black/60 hover:bg-black/5 dark:text-muted-foreground dark:hover:bg-white/10"
         data-testid="search-clear"
         onClick={onClear}
         type="button"
@@ -142,8 +142,8 @@ export function SearchResults({
   if (!data || data.length === 0) {
     return withBar(
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center p-8 text-center">
-        <SearchX className="h-7 w-7 text-black/60 dark:text-white/60" />
-        <p className="mt-2 text-sm text-black/60 dark:text-white/60">
+        <SearchX className="h-7 w-7 text-black/60 dark:text-muted-foreground" />
+        <p className="mt-2 text-sm text-black/60 dark:text-muted-foreground">
           Nothing matches “{term}”. Try different words.
         </p>
       </div>,
@@ -152,7 +152,7 @@ export function SearchResults({
 
   return withBar(
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
-      <p className="mb-2 text-xs text-black/60 dark:text-white/60">
+      <p className="mb-2 text-xs text-black/60 dark:text-muted-foreground">
         {data.length} result{data.length === 1 ? "" : "s"} for “{term}”
       </p>
       <div className="divide-y divide-black/5 dark:divide-white/5">
@@ -182,7 +182,7 @@ export function SearchResults({
             >
               {/* Where and who as one line of text that wraps, the time at the right; then the title on its own line
                   and a short excerpt. */}
-              <div className="flex items-baseline gap-2 text-xs text-black/60 dark:text-white/60">
+              <div className="flex items-baseline gap-2 text-xs text-black/60 dark:text-muted-foreground">
                 <p className="min-w-0 flex-1 break-words">
                   <span className="font-medium text-black/70 dark:text-white/70">
                     {channel

@@ -63,7 +63,7 @@ export function CurrencyChoice({
                   ) : null}
                 </span>
               </span>
-              <span className="mt-0.5 text-xs text-black/60 dark:text-white/60">
+              <span className="mt-0.5 text-xs text-black/60 dark:text-muted-foreground">
                 {BLURB[choice.kind] ?? "Another token"}
               </span>
             </label>

@@ -351,7 +351,7 @@ export function ProfileMenu({
         <button
           type="button"
           onClick={askFor(SIGN_UP_EVENT)}
-          className="flex w-full items-center gap-2 rounded-md border border-dashed border-black/20 px-2 py-2 text-left text-sm text-black/60 hover:bg-black/5 dark:border-white/20 dark:text-white/60 dark:hover:bg-white/10"
+          className="flex w-full items-center gap-2 rounded-md border border-dashed border-black/20 px-2 py-2 text-left text-sm text-black/60 hover:bg-black/5 dark:border-white/20 dark:text-muted-foreground dark:hover:bg-white/10"
           data-testid="create-identity-cta"
         >
           {CREATE_ACCOUNT}
@@ -385,7 +385,7 @@ export function ProfileMenu({
             {displayName}
           </span>
           <span
-            className="block truncate font-mono text-2xs text-black/60 dark:text-white/60"
+            className="block truncate font-mono text-2xs text-black/60 dark:text-muted-foreground"
             data-testid="user-chip-username"
             title={pubkey}
           >
@@ -429,7 +429,7 @@ export function ProfileMenu({
                   {displayName}
                 </p>
                 <p
-                  className="truncate font-mono text-2xs text-black/60 dark:text-white/60"
+                  className="truncate font-mono text-2xs text-black/60 dark:text-muted-foreground"
                   data-testid="profile-menu-username"
                   title={pubkey}
                 >
@@ -553,7 +553,7 @@ export function ProfileMenu({
                   }}
                 />
                 <div className="px-2 py-1.5">
-                  <p className="text-xs text-black/60 dark:text-white/60">
+                  <p className="text-xs text-black/60 dark:text-muted-foreground">
                     Appearance
                   </p>
                   <div
@@ -576,7 +576,7 @@ export function ProfileMenu({
                       </button>
                     ))}
                   </div>
-                  <p className="mt-2 text-xs text-black/60 dark:text-white/60">
+                  <p className="mt-2 text-xs text-black/60 dark:text-muted-foreground">
                     Text size
                   </p>
                   <div
@@ -601,7 +601,7 @@ export function ProfileMenu({
                       ),
                     )}
                   </div>
-                  <p className="mt-2 text-xs text-black/60 dark:text-white/60">
+                  <p className="mt-2 text-xs text-black/60 dark:text-muted-foreground">
                     Message spacing
                   </p>
                   <div
@@ -627,7 +627,7 @@ export function ProfileMenu({
                 </div>
                 {passkeySetUp ? (
                   <div
-                    className="mt-1 flex items-start gap-1.5 rounded-md bg-black/[0.03] px-2 py-1.5 text-2xs text-black/60 dark:bg-white/5 dark:text-white/60"
+                    className="mt-1 flex items-start gap-1.5 rounded-md bg-black/[0.03] px-2 py-1.5 text-2xs text-black/60 dark:bg-white/5 dark:text-muted-foreground"
                     data-testid="passkey-mode-note"
                   >
                     <Fingerprint className="mt-0.5 h-3 w-3 shrink-0" />
@@ -653,7 +653,7 @@ export function ProfileMenu({
                       }}
                     />
                     <p
-                      className="mb-1 px-2 text-2xs leading-4 text-black/55 dark:text-white/55"
+                      className="mb-1 px-2 text-2xs leading-4 text-black/55 dark:text-muted-foreground"
                       data-testid="recovery-export-note"
                     >
                       Your recovery key signs you in on another device. Anyone
@@ -711,7 +711,7 @@ export function ProfileMenu({
               />
             ) : null}
             {passkeyBusy ? (
-              <p className="mt-1 text-xs text-black/60 dark:text-white/60">
+              <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
                 Waiting for your passkey…
               </p>
             ) : null}
@@ -719,7 +719,7 @@ export function ProfileMenu({
             {walletBinding ? (
               <div className="mt-2 border-t border-black/10 pt-2 dark:border-white/10">
                 <div
-                  className="flex items-center gap-1.5 rounded-md bg-black/[0.03] px-2 py-1.5 text-2xs text-black/60 dark:bg-white/5 dark:text-white/60"
+                  className="flex items-center gap-1.5 rounded-md bg-black/[0.03] px-2 py-1.5 text-2xs text-black/60 dark:bg-white/5 dark:text-muted-foreground"
                   data-testid="wallet-binding"
                 >
                   <Wallet className="h-3 w-3" />

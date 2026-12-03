@@ -134,7 +134,7 @@ export function ProgressBar({
         </span>
         {data ? (
           <span
-            className="text-xs text-black/60 dark:text-white/60"
+            className="text-xs text-black/60 dark:text-muted-foreground"
             data-testid="launch-progress-source"
             title={
               data.source === "rpc"
@@ -171,7 +171,7 @@ export function ProgressBar({
       </div>
       {measurable && data.goal !== null && data.goal > 0n ? (
         <p
-          className="mt-1 text-2xs text-black/60 dark:text-white/60"
+          className="mt-1 text-2xs text-black/60 dark:text-muted-foreground"
           data-testid="launch-raise-line"
         >
           {formatMoney(data.raised, currency)} of{" "}
@@ -192,7 +192,10 @@ export function ProgressBar({
 export function OwnershipOnlyNote({ className }: { className?: string }) {
   return (
     <p
-      className={cn("text-2xs text-black/50 dark:text-white/50", className)}
+      className={cn(
+        "text-2xs text-black/50 dark:text-muted-foreground",
+        className,
+      )}
       data-testid="ownership-only-note"
     >
       Buyers acquire ownership only: governance and exit. No dividends or

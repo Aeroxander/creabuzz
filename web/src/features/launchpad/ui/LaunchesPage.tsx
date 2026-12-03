@@ -110,7 +110,7 @@ function FundingChip({
         "rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
         active
           ? "border-primary bg-primary/10 text-primary-ink"
-          : "border-black/10 text-black/60 hover:border-black/25 hover:text-black dark:border-white/15 dark:text-white/60 dark:hover:text-white",
+          : "border-black/10 text-black/60 hover:border-black/25 hover:text-black dark:border-white/15 dark:text-muted-foreground dark:hover:text-white",
       )}
       data-testid={testId}
       onClick={onClick}
@@ -314,7 +314,7 @@ export function LaunchesPage() {
               </button>
             ))}
         </div>
-        <span className="ml-auto flex items-center gap-2 text-xs text-black/60 dark:text-white/60">
+        <span className="ml-auto flex items-center gap-2 text-xs text-black/60 dark:text-muted-foreground">
           <label className="sr-only" htmlFor="launch-sort">
             {raises ? "Sort launches" : "Sort ideas"}
           </label>
@@ -346,7 +346,7 @@ export function LaunchesPage() {
           data-testid="launch-chips"
         >
           <fieldset className="min-w-0 border-0 p-0">
-            <legend className="text-2xs font-semibold uppercase tracking-wide text-black/50 dark:text-white/50">
+            <legend className="text-2xs font-semibold uppercase tracking-wide text-black/50 dark:text-muted-foreground">
               Funding
             </legend>
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
@@ -372,7 +372,7 @@ export function LaunchesPage() {
             </div>
           </fieldset>
           <fieldset className="min-w-0 border-0 p-0">
-            <legend className="text-2xs font-semibold uppercase tracking-wide text-black/50 dark:text-white/50">
+            <legend className="text-2xs font-semibold uppercase tracking-wide text-black/50 dark:text-muted-foreground">
               Looking for
             </legend>
             <div className="mt-1.5 flex flex-wrap items-center gap-2">
@@ -410,7 +410,7 @@ export function LaunchesPage() {
         >
           <span>
             <span className="block text-sm font-semibold">Try the sandbox</span>
-            <span className="block text-xs text-black/60 dark:text-white/60">
+            <span className="block text-xs text-black/60 dark:text-muted-foreground">
               Walk through a full raise, start to finish. It is only practice:
               no real money is used.
             </span>
@@ -420,7 +420,7 @@ export function LaunchesPage() {
       ) : null}
 
       {isLoading ? (
-        <p className="py-8 text-center text-sm text-black/60 dark:text-white/60">
+        <p className="py-8 text-center text-sm text-black/60 dark:text-muted-foreground">
           {raises ? "Loading launches…" : "Loading ideas…"}
         </p>
       ) : error ? (
@@ -445,7 +445,7 @@ export function LaunchesPage() {
         />
       ) : visible.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-black/15 px-5 py-12 text-center dark:border-white/15">
-          <p className="text-sm text-black/60 dark:text-white/60">
+          <p className="text-sm text-black/60 dark:text-muted-foreground">
             {stanceFilter !== null || seekingFilter !== null
               ? "Nothing matches those filters. Try removing one."
               : filter === "all"

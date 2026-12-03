@@ -133,7 +133,7 @@ export function AgentStopDialog({
         {one ? `Stop ${names}?` : `Stop ${targets.length} AI helpers?`}
       </h2>
       <p
-        className="mt-1 text-xs text-black/60 dark:text-white/60"
+        className="mt-1 text-xs text-black/60 dark:text-muted-foreground"
         id="agent-stop-description"
       >
         {names} will be stopped: it gets no budget, loses its permissions and is

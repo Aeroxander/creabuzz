@@ -115,7 +115,7 @@ function ClaimRow({
 }) {
   return (
     <li className="flex items-center justify-between gap-2 text-sm text-black/80 dark:text-white/80">
-      <span className="text-black/60 dark:text-white/60">
+      <span className="text-black/60 dark:text-muted-foreground">
         The project holds {formatTokenAmount(pool, info)}
       </span>
       <span className="font-medium" data-testid="ragequit-claim-row">
@@ -217,7 +217,7 @@ export function RagequitPanel({
         <h3 className="text-base font-semibold text-black dark:text-white">
           Leave and take your share
         </h3>
-        <p className="mt-2 text-sm text-black/60 dark:text-white/60">
+        <p className="mt-2 text-sm text-black/60 dark:text-muted-foreground">
           This project has no shared money to leave yet. This opens once the
           sale ends and the project is set up.
         </p>
@@ -233,7 +233,7 @@ export function RagequitPanel({
       <h3 className="text-base font-semibold text-black dark:text-white">
         Leave and take your share
       </h3>
-      <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+      <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
         Your Shares are a claim on the project&apos;s money. If you want out,
         you can give them up and take your part of it. Shares the project keeps
         for itself do not count, so they never shrink what you get. Leaving pays
@@ -251,7 +251,7 @@ export function RagequitPanel({
         testIdPrefix="ragequit-"
       />
       {holder && exit.status === "reading" ? (
-        <p className="mt-2 text-sm text-black/60 dark:text-white/60">
+        <p className="mt-2 text-sm text-black/60 dark:text-muted-foreground">
           Checking what currency this project was funded in…
         </p>
       ) : holder && exit.status === "failed" ? (
@@ -285,7 +285,7 @@ export function RagequitPanel({
           onExit={() => setDialogOpen(true)}
         />
       ) : (
-        <p className="mt-2 text-sm text-black/60 dark:text-white/60">
+        <p className="mt-2 text-sm text-black/60 dark:text-muted-foreground">
           Choose an account above to see what it could take.
         </p>
       )}
@@ -332,14 +332,14 @@ function PositionBody({
   }
   if (!position || loading) {
     return (
-      <p className="mt-2 text-sm text-black/60 dark:text-white/60">
+      <p className="mt-2 text-sm text-black/60 dark:text-muted-foreground">
         Reading what you could take back…
       </p>
     );
   }
   if (position.zeroSupply) {
     return (
-      <p className="mt-2 text-sm text-black/60 dark:text-white/60">
+      <p className="mt-2 text-sm text-black/60 dark:text-muted-foreground">
         Nobody but the project itself holds shares yet, so there is nothing to
         take back.
       </p>
@@ -358,7 +358,7 @@ function PositionBody({
   }
   if (position.sharesBalance === 0n) {
     return (
-      <p className="mt-2 text-sm text-black/60 dark:text-white/60">
+      <p className="mt-2 text-sm text-black/60 dark:text-muted-foreground">
         This account holds no shares, so there is nothing to leave with.
       </p>
     );
@@ -436,7 +436,7 @@ function PositionBody({
       </dl>
       {position.feeApplies ? (
         <p
-          className="mt-2 text-sm text-black/60 dark:text-white/60"
+          className="mt-2 text-sm text-black/60 dark:text-muted-foreground"
           data-testid="ragequit-exit-fee"
         >
           This project&apos;s funding terms set an exit fee of{" "}
@@ -447,7 +447,7 @@ function PositionBody({
       ) : null}
       {position.exitRule === "legacy" ? (
         <p
-          className="mt-2 text-sm text-black/60 dark:text-white/60"
+          className="mt-2 text-sm text-black/60 dark:text-muted-foreground"
           data-testid="ragequit-legacy"
         >
           This project was made before Shares still locked behind milestones
@@ -461,7 +461,7 @@ function PositionBody({
       </p>
       <ul className="mt-1 flex flex-col gap-1">
         {payable.length === 0 ? (
-          <li className="text-sm text-black/60 dark:text-white/60">
+          <li className="text-sm text-black/60 dark:text-muted-foreground">
             The project holds no money to take back right now.
           </li>
         ) : null}
@@ -765,7 +765,7 @@ function RagequitDialog({
         </p>
       ) : (
         <p
-          className="mt-1 text-sm text-black/60 dark:text-white/60"
+          className="mt-1 text-sm text-black/60 dark:text-muted-foreground"
           data-testid="ragequit-dialog-summary"
         >
           Your {formatShares(sharesToBurn)} Shares are destroyed, and you get{" "}

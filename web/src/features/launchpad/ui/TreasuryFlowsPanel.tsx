@@ -126,7 +126,7 @@ function AddrLink({ chainId, address }: { chainId: number; address: string }) {
       {truncatePubkey(address)}
     </a>
   ) : (
-    <span className="break-all text-black/60 dark:text-white/60">
+    <span className="break-all text-black/60 dark:text-muted-foreground">
       {truncatePubkey(address)}
     </span>
   );
@@ -189,7 +189,7 @@ function SplitSection({
         </dd>
       </dl>
       {state.record.tokenMasterPool !== `0x${"0".repeat(40)}` ? (
-        <p className="mt-1 text-xs text-black/50 dark:text-white/50">
+        <p className="mt-1 text-xs text-black/50 dark:text-muted-foreground">
           Market pool contract:{" "}
           <AddrLink chainId={chainId} address={state.record.tokenMasterPool} />
         </p>
@@ -214,7 +214,7 @@ function ReceiptSection({
         <h4 className="text-sm font-semibold text-black dark:text-white">
           Recorded movements
         </h4>
-        <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+        <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
           No money movements are recorded for this project yet. They are
           recorded when the sale ends.
         </p>
@@ -245,7 +245,7 @@ function ReceiptSection({
           </li>
         ))}
       </ul>
-      <p className="mt-1 text-xs text-black/50 dark:text-white/50">
+      <p className="mt-1 text-xs text-black/50 dark:text-muted-foreground">
         Source: the records this project saved when the sale ended and when
         people left; each links to its record on the network.
       </p>
@@ -289,7 +289,7 @@ function PositionSection({
           </li>
         ))}
       </ul>
-      <p className="mt-1 text-xs text-black/50 dark:text-white/50">
+      <p className="mt-1 text-xs text-black/50 dark:text-muted-foreground">
         Read live from the network (balances of the linked addresses).
       </p>
     </section>
@@ -347,7 +347,7 @@ function BudgetRow({
           {PER_WINDOW[window]}
           {budget.rollover ? " (rolls over)" : ""}
         </span>
-        <span className="text-black/60 dark:text-white/60">
+        <span className="text-black/60 dark:text-muted-foreground">
           for {truncatePubkey(budget.subject)}
         </span>
       </div>
@@ -377,12 +377,12 @@ function BudgetRow({
             ) : null}
           </p>
         ) : (
-          <p className="mt-1 text-black/60 dark:text-white/60">
+          <p className="mt-1 text-black/60 dark:text-muted-foreground">
             Reading the spending limit…
           </p>
         )
       ) : (
-        <p className="mt-1 text-black/60 dark:text-white/60">
+        <p className="mt-1 text-black/60 dark:text-muted-foreground">
           The network does not enforce a spending limit for this budget; its
           limit is a written record only.
         </p>
@@ -401,13 +401,13 @@ function BudgetRow({
               <TxLink chainId={chainId} tx={spend.txHash} />
             </li>
           ))}
-          <li className="text-black/60 dark:text-white/60">
+          <li className="text-black/60 dark:text-muted-foreground">
             recorded payments total {amounts.money(recorded)} (a copy for
             information; the network&apos;s own ledger is the source)
           </li>
         </ul>
       ) : (
-        <p className="mt-1 text-black/60 dark:text-white/60">
+        <p className="mt-1 text-black/60 dark:text-muted-foreground">
           No payments recorded against this budget yet.
         </p>
       )}
@@ -451,7 +451,7 @@ export function TreasuryFlowsPanel({
 
   return (
     <div className="flex flex-col gap-6" data-testid="treasury-flows-panel">
-      <p className="text-sm text-black/60 dark:text-white/60">
+      <p className="text-sm text-black/60 dark:text-muted-foreground">
         When the sale ended, the money raised was split: part is set aside to
         back the token&apos;s price floor, and the rest is the project&apos;s
         money. You only need to act if you hold shares and want out (see Exit
@@ -459,7 +459,7 @@ export function TreasuryFlowsPanel({
       </p>
       {graduationQuery.error ? (
         <p
-          className="text-sm text-black/60 dark:text-white/60"
+          className="text-sm text-black/60 dark:text-muted-foreground"
           data-testid="fundflow-unavailable"
         >
           This sale does not use the standard payout step, so how the money was
@@ -469,7 +469,7 @@ export function TreasuryFlowsPanel({
             : "the read failed"}
         </p>
       ) : graduationQuery.isFetching || !graduation ? (
-        <p className="text-sm text-black/60 dark:text-white/60">
+        <p className="text-sm text-black/60 dark:text-muted-foreground">
           Reading how the money was split…
         </p>
       ) : (
@@ -498,7 +498,7 @@ export function TreasuryFlowsPanel({
                 : "the request failed"}
             </p>
           ) : (
-            <p className="text-sm text-black/60 dark:text-white/60">
+            <p className="text-sm text-black/60 dark:text-muted-foreground">
               Reading live positions…
             </p>
           )}
@@ -516,12 +516,12 @@ export function TreasuryFlowsPanel({
               : "the request failed"}
           </p>
         ) : orgMoney.isFetching ? (
-          <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+          <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
             Reading budgets and payments…
           </p>
         ) : orgMoney.data && orgMoney.data.budgets.length > 0 ? (
           <>
-            <p className="mt-1 text-xs text-black/50 dark:text-white/50">
+            <p className="mt-1 text-xs text-black/50 dark:text-muted-foreground">
               Source: the budgets and payments published in this community,
               checked against the spending limit on the network. Current period:{" "}
               {budgetEpoch(
@@ -544,7 +544,7 @@ export function TreasuryFlowsPanel({
             </ul>
           </>
         ) : (
-          <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+          <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
             No budgets are published in this community yet, so only what the
             network records is shown. Budgets appear here once they are
             recorded.

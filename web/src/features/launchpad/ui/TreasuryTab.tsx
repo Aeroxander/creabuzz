@@ -143,7 +143,7 @@ export function TreasuryTab({
       />
       <Card className="p-4" data-testid="launch-treasury-plan">
         <h2 className="text-base font-semibold">Treasury plan</h2>
-        <p className="mt-1 text-xs text-black/60 dark:text-white/60">
+        <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
           The money the project holds together. These figures come from the
           published terms: commitments, not a measured balance.
         </p>
@@ -175,12 +175,14 @@ export function TreasuryTab({
             ],
           ].map(([label, value]) => (
             <div key={label} className="flex justify-between gap-2 py-1.5">
-              <dt className="text-black/60 dark:text-white/60">{label}</dt>
+              <dt className="text-black/60 dark:text-muted-foreground">
+                {label}
+              </dt>
               <dd className="tabular-nums">{value}</dd>
             </div>
           ))}
         </dl>
-        <p className="mt-2 text-xs text-black/60 dark:text-white/60">
+        <p className="mt-2 text-xs text-black/60 dark:text-muted-foreground">
           When the sale ends, part of the raise is set aside to start a market
           for the token, at the price the sale settled on. The rest is the
           project&apos;s money. Spending limits, payment streams and how to wind
@@ -190,13 +192,13 @@ export function TreasuryTab({
       <Card className="p-4" data-testid="launch-treasury-balance">
         <h2 className="text-base font-semibold">Token balance</h2>
         {!record.token || !record.treasury ? (
-          <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+          <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
             This project has no money account linked yet. Ask the founder to add
             it.
           </p>
         ) : (
           <>
-            <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+            <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
               {balance.state === "idle"
                 ? "Check how much of the project's token the project holds."
                 : balance.state === "loading"
@@ -220,7 +222,7 @@ export function TreasuryTab({
       <Card className="p-4">
         <h2 className="text-base font-semibold">Funding streams</h2>
         {streams.length === 0 ? (
-          <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+          <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
             No payment streams yet. Sub-projects are paid in streams tied to
             milestones, and a stream can be cancelled. Continuing, topping up or
             cancelling a stream follows a budget vote.
@@ -238,7 +240,7 @@ export function TreasuryTab({
 
       <Card className="p-4" data-testid="treasury-return">
         <h2 className="text-base font-semibold">Exit</h2>
-        <p className="mt-1 text-sm text-black/60 dark:text-white/60">
+        <p className="mt-1 text-sm text-black/60 dark:text-muted-foreground">
           Anyone can suggest returning the project&apos;s money to holders. A
           suggestion is a public note for the holders to discuss: it does not
           move any money and it is not a vote. A decision that does is put to

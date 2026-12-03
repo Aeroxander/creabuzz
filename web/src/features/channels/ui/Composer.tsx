@@ -222,24 +222,24 @@ export function Composer({
       className="border-t border-black/10 px-4 py-3 dark:border-white/10"
     >
       {replyTo && (
-        <div className="mb-2 flex items-center gap-2 text-xs text-black/60 dark:text-white/60">
+        <div className="mb-2 flex items-center gap-2 text-xs text-black/60 dark:text-muted-foreground">
           <span>Replying to a message</span>
           <button
             type="button"
             onClick={onCancelReply}
-            className="text-black/60 underline dark:text-white/60"
+            className="text-black/60 underline dark:text-muted-foreground"
           >
             Cancel
           </button>
         </div>
       )}
       {isEditing && (
-        <div className="mb-2 flex items-center gap-2 text-xs text-black/60 dark:text-white/60">
+        <div className="mb-2 flex items-center gap-2 text-xs text-black/60 dark:text-muted-foreground">
           <span>Editing your message</span>
           <button
             type="button"
             onClick={onCancelEdit}
-            className="text-black/60 underline dark:text-white/60"
+            className="text-black/60 underline dark:text-muted-foreground"
           >
             Cancel
           </button>
@@ -276,7 +276,7 @@ export function Composer({
                 />
                 <span className="truncate">{candidateName(c)}</span>
                 {c.agent ? (
-                  <span className="ml-auto text-2xs text-black/60 dark:text-white/60">
+                  <span className="ml-auto text-2xs text-black/60 dark:text-muted-foreground">
                     AI helper
                   </span>
                 ) : null}
@@ -318,14 +318,14 @@ export function Composer({
           aria-controls={suggestionsOpen ? mentionListId : undefined}
           rows={2}
           placeholder={`Message #${channelName ?? channelId.slice(0, 8)}…`}
-          className="w-full resize-none border-0 bg-transparent p-0 text-sm text-black placeholder:text-black/60 focus:outline-hidden focus:ring-0 dark:text-white dark:placeholder:text-white/40"
+          className="w-full resize-none border-0 bg-transparent p-0 text-sm text-black placeholder:text-black/60 focus:outline-hidden focus:ring-0 dark:text-white dark:placeholder:text-muted-foreground"
           data-testid="composer-input"
         />
         <div className="mt-1 flex items-center gap-0.5">
           <button
             type="button"
             onClick={insertMention}
-            className="rounded-md p-1.5 text-black/60 hover:bg-black/5 hover:text-black dark:text-white/60 dark:hover:bg-white/10 dark:hover:text-white"
+            className="rounded-md p-1.5 text-black/60 hover:bg-black/5 hover:text-black dark:text-muted-foreground dark:hover:bg-white/10 dark:hover:text-white"
             aria-label="Mention someone"
             title="Mention someone"
           >
@@ -335,7 +335,7 @@ export function Composer({
             type="button"
             disabled={uploading || sending || isEditing}
             onClick={() => fileInputRef.current?.click()}
-            className="rounded-md p-1.5 text-black/60 hover:bg-black/5 hover:text-black disabled:opacity-40 dark:text-white/60 dark:hover:bg-white/10 dark:hover:text-white"
+            className="rounded-md p-1.5 text-black/60 hover:bg-black/5 hover:text-black disabled:opacity-40 dark:text-muted-foreground dark:hover:bg-white/10 dark:hover:text-white"
             aria-label="Attach file"
             data-testid="attach-button"
             title={uploading ? "Uploading…" : "Attach a file"}
@@ -352,7 +352,7 @@ export function Composer({
             }}
           />
           {identityError && (
-            <span className="ml-1 text-xs text-black/60 dark:text-white/60">
+            <span className="ml-1 text-xs text-black/60 dark:text-muted-foreground">
               Sign in to post
             </span>
           )}

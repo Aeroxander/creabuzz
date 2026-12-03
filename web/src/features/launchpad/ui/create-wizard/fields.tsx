@@ -34,7 +34,9 @@ export function Field({
       </label>
       <div className="mt-1">{children}</div>
       {hint ? (
-        <p className="mt-1 text-xs text-black/60 dark:text-white/60">{hint}</p>
+        <p className="mt-1 text-xs text-black/60 dark:text-muted-foreground">
+          {hint}
+        </p>
       ) : null}
     </div>
   );

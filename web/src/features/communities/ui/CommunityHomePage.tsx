@@ -101,11 +101,11 @@ function InviteOnlyNotice({
         className="w-full max-w-md rounded-xl border border-black/10 bg-white p-6 text-center dark:border-white/10 dark:bg-white/5"
         data-testid="community-invite-only"
       >
-        <Lock className="mx-auto h-6 w-6 text-black/60 dark:text-white/60" />
+        <Lock className="mx-auto h-6 w-6 text-black/60 dark:text-muted-foreground" />
         <h1 className="mt-3 text-lg font-semibold">
           This community is invite-only
         </h1>
-        <p className="mt-1 break-all text-xs text-black/60 dark:text-white/60">
+        <p className="mt-1 break-all text-xs text-black/60 dark:text-muted-foreground">
           {host}
         </p>
         <p className="mt-3 text-sm text-black/70 dark:text-white/70">
@@ -140,9 +140,9 @@ function BannedNotice({ host, ban }: { host: string; ban: BanNotice | null }) {
         className="w-full max-w-md rounded-xl border border-black/10 bg-white p-6 text-center dark:border-white/10 dark:bg-white/5"
         data-testid="community-banned"
       >
-        <Ban className="mx-auto h-6 w-6 text-black/60 dark:text-white/60" />
+        <Ban className="mx-auto h-6 w-6 text-black/60 dark:text-muted-foreground" />
         <h1 className="mt-3 text-lg font-semibold">{banHeadline(ends)}</h1>
-        <p className="mt-1 break-all text-xs text-black/60 dark:text-white/60">
+        <p className="mt-1 break-all text-xs text-black/60 dark:text-muted-foreground">
           {host}
         </p>
         {ban?.reason ? (
@@ -325,7 +325,7 @@ export function CommunityHomePage() {
       <div className="w-full max-w-2xl">
         <Link
           to="/c"
-          className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-black/60 hover:text-black dark:text-white/60 dark:hover:text-white"
+          className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-black/60 hover:text-black dark:text-muted-foreground dark:hover:text-white"
         >
           <ArrowLeft className="h-4 w-4" /> All communities
         </Link>
@@ -348,10 +348,10 @@ export function CommunityHomePage() {
               <h1 className="truncate text-2xl font-semibold text-black dark:text-white">
                 {hostName}
               </h1>
-              <p className="truncate text-sm text-black/60 dark:text-white/60">
+              <p className="truncate text-sm text-black/60 dark:text-muted-foreground">
                 {host}
               </p>
-              <p className="mt-1 flex items-center gap-1.5 text-sm text-black/60 dark:text-white/60">
+              <p className="mt-1 flex items-center gap-1.5 text-sm text-black/60 dark:text-muted-foreground">
                 <Users className="h-4 w-4" />
                 {memberCount} member{memberCount === 1 ? "" : "s"}
               </p>
@@ -390,7 +390,7 @@ export function CommunityHomePage() {
             role="status"
           >
             {joinHere.checking ? (
-              <span className="text-black/60 dark:text-white/60">
+              <span className="text-black/60 dark:text-muted-foreground">
                 Checking {host}…
               </span>
             ) : (
@@ -398,7 +398,7 @@ export function CommunityHomePage() {
             )}
           </p>
 
-          <p className="mt-4 text-xs text-black/60 dark:text-white/60">
+          <p className="mt-4 text-xs text-black/60 dark:text-muted-foreground">
             Joining doesn't need an account here. An account is made in this
             browser only when you post or join privately.
           </p>
