@@ -9,15 +9,29 @@ import { expect, type Page } from "@playwright/test";
 export async function expectAccessible(page: Page, surface: string) {
   // A colour that is still fading in is measured half way, and fails a contrast
   // check it would pass a moment later. Let every running animation and
-  // transition finish before looking.
-  await page.evaluate(() =>
-    Promise.all(
-      // A cancelled animation rejects; that is also "finished" for this purpose.
-      document
+  // transition finish before looking, again if something (a toast) started
+  // while waiting, up to a few rounds.
+  await page.evaluate(async () => {
+    const frame = () =>
+      new Promise((done) => requestAnimationFrame(() => done(undefined)));
+    for (let round = 0; round < 8; round += 1) {
+      // A spinner never finishes: only animations with an end are waited for.
+      const running = document
         .getAnimations()
-        .map((animation) => animation.finished.catch(() => undefined)),
-    ),
-  );
+        .filter(
+          (animation) =>
+            animation.effect?.getTiming().iterations !==
+            Number.POSITIVE_INFINITY,
+        );
+      if (running.length === 0) break;
+      await Promise.all(
+        // A cancelled animation rejects; that is also "finished" for this purpose.
+        running.map((animation) => animation.finished.catch(() => undefined)),
+      );
+      await frame();
+      await frame();
+    }
+  });
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
