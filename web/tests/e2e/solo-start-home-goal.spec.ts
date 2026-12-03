@@ -55,7 +55,7 @@ for (const size of SIZES) {
       await expect(greens(hero)).toHaveText("Start a project");
       await expect(hero.getByLabel("What are you making?")).toHaveAttribute(
         "placeholder",
-        "A first version that ten people use.",
+        "A sign-in app",
       );
       await expect(hero.getByTestId("home-welcome-work")).toHaveText(
         "Find work",

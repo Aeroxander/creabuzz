@@ -10,14 +10,12 @@
 import { Link } from "@tanstack/react-router";
 import { useMemo } from "react";
 
-import {
-  needAccountTo,
-  SIGN_UP_EVENT,
-} from "@/features/identity/lib/account-copy";
+import { SIGN_UP_EVENT } from "@/features/identity/lib/account-copy";
 import { whenWords } from "@/features/launchpad/lib/record-date";
 import { launchCoordinate } from "@/features/launchpad/models";
 import { existingUserPubkey } from "@/shared/lib/identity";
 import { Button } from "@/shared/ui/button";
+import { Chip } from "@/shared/ui/chip";
 
 import { justStarted } from "../lib/just-started";
 import { useListedLaunches } from "../use-listed-launches";
@@ -54,10 +52,9 @@ export function JustStarted({
       <h3 className="text-sm font-bold" id="just-started-title">
         Just started
       </h3>
-      <p className="text-xs text-muted-foreground">
-        New this week, with no update yet.
-        {me === null ? ` ${needAccountTo("follow one")}` : ""}
-      </p>
+      <div>
+        <Chip>No update yet</Chip>
+      </div>
       <ul className="mt-2 flex flex-col gap-2">
         {picks.map(({ record }) => (
           <li

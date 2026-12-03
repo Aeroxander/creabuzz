@@ -399,7 +399,7 @@ test("projects the server would not answer for are a failure with a retry, not a
   const error = rail(page).getByTestId("social-rail-projects-error");
   await expect(error).toBeVisible({ timeout: 30_000 });
   // A failed read is drawn, with its line and its retry, even though the block has no rows.
-  await expect(blocks(page).first()).toContainText("Couldn't load projects.");
+  await expect(blocks(page).first()).toContainText("Couldn't load.");
   // A failed read is said as an alert; a block still reading is plain text, so four loading blocks do not announce.
   await expect(error).toHaveAttribute("role", "alert");
   await expect(rail(page).getByRole("status")).toHaveCount(0);

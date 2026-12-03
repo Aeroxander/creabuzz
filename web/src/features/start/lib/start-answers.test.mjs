@@ -55,11 +55,11 @@ test("the screens that count Start's answers say the number the form asks", () =
   );
   says(
     "src/features/feed/ui/NewcomerWelcome.tsx",
-    new RegExp(`${cap} answers and it's live\\.`),
+    new RegExp(`<Chip>${cap} answers</Chip>`),
   );
   says(
     "src/features/feed/ui/HomeNextStep.tsx",
-    new RegExp(`Start one with ${word} answers`),
+    new RegExp(`<Chip>${cap} answers</Chip>`),
   );
   says(
     "src/features/portfolio/ui/YourProjects.tsx",

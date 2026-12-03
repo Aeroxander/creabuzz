@@ -653,6 +653,11 @@ test("a milestone is turned down by the holders, tried again, unlocks when nobod
       : route.continue(),
   );
   await founder.goto("/");
+  // The reason sits behind one info button: open it, then read the names.
+  await founder
+    .getByTestId("home-waiting-unread")
+    .getByRole("button", { name: "What is missing?" })
+    .click({ timeout: 60_000 });
   await expect(founder.getByTestId("home-waiting-unread")).toContainText(
     "Could not read Nebula DAO just now",
     { timeout: 60_000 },

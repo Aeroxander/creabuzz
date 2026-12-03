@@ -1,4 +1,5 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { MessageSquarePlus, Users } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -15,6 +16,7 @@ import { RecordFeed } from "@/features/feed/ui/RecordFeed";
 import { KIND_CONTACT_LIST, KIND_TEXT_NOTE } from "@/shared/constants/kinds";
 import { existingUserPubkey } from "@/shared/lib/identity";
 import { communityHostName, relayWsUrl } from "@/shared/lib/relay-url";
+import { Button } from "@/shared/ui/button";
 import { QueryError } from "@/shared/ui/query-error";
 
 import {
@@ -44,7 +46,10 @@ import { SortPills } from "./SortPills";
 import { TabStrip, tabPanelProps } from "./TabStrip";
 import { type TimelineSort, useMixedTimeline } from "../use-mixed-timeline";
 import { useFollowing } from "../use-social-data";
-import { needAccountTo } from "@/features/identity/lib/account-copy";
+import {
+  CREATE_ACCOUNT,
+  SIGN_UP_EVENT,
+} from "@/features/identity/lib/account-copy";
 
 const TABS: readonly { id: Tab; label: string; testId?: string }[] = [
   { id: "everyone", label: "Everyone" },
@@ -217,22 +222,35 @@ export function SocialHomePage() {
             <RecordFeed />
           </div>
         ) : tab === "following" && !me ? (
-          <EmptyState title="Sign in to see who you follow">
-            {needAccountTo("follow people and see their posts here")}
+          <EmptyState
+            action={
+              <Button
+                onClick={() => window.dispatchEvent(new Event(SIGN_UP_EVENT))}
+                size="sm"
+                type="button"
+                variant="outline"
+              >
+                {CREATE_ACCOUNT}
+              </Button>
+            }
+            icon={Users}
+            title="Following"
+          >
+            Create an account to follow people.
           </EmptyState>
         ) : tab === "following" &&
           following.isSuccess &&
           (following.data?.length ?? 0) === 0 ? (
           <EmptyState
+            action={
+              <Button asChild size="sm" variant="outline">
+                <Link to="/social/explore">Find people</Link>
+              </Button>
+            }
+            icon={Users}
             testId="social-following-empty"
-            title="You don't follow anyone yet"
-          >
-            Follow people and their posts show up here.{" "}
-            <Link className="text-primary-ink underline" to="/social/explore">
-              Find people to follow
-            </Link>
-            .
-          </EmptyState>
+            title="None yet"
+          />
         ) : tab === "following" && following.error && !following.data ? (
           // Without who you follow there is no Following timeline: a failure, not "Nothing here yet".
           <div className="p-4">
@@ -262,9 +280,11 @@ export function SocialHomePage() {
           (tab === "following" && following.isLoading) ? (
           <TimelineSkeleton />
         ) : timeline.items.length === 0 ? (
-          <EmptyState testId="social-feed-empty" title="Nothing here yet">
-            Be the first to post.
-          </EmptyState>
+          <EmptyState
+            icon={MessageSquarePlus}
+            testId="social-feed-empty"
+            title="Nothing here yet"
+          />
         ) : (
           <section
             aria-label="Posts"
@@ -310,7 +330,7 @@ function PhonePlaces({ signedIn }: { signedIn: boolean }) {
       {PHONE_PLACES.filter((place) => signedIn || !place.signedIn).map(
         (place) => (
           <Link
-            className="inline-flex min-h-11 items-center rounded-full border border-black/10 px-4 text-sm font-semibold text-foreground hover:bg-foreground/[0.06] dark:border-white/15"
+            className="glass inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-semibold text-foreground hover:bg-foreground/[0.06]"
             data-testid={`home-place-${place.label.toLowerCase()}`}
             key={place.to}
             to={place.to}

@@ -1,3 +1,4 @@
+import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 /** An empty timeline or page: what is missing and what to do about it. */
@@ -5,22 +6,32 @@ export function EmptyState({
   title,
   children,
   testId,
+  icon: Icon,
+  action,
 }: {
   title: string;
   children?: ReactNode;
   testId?: string;
+  /** A glyph above the title, decorative. */
+  icon?: LucideIcon;
+  /** The one thing to do next, a button or a link. */
+  action?: ReactNode;
 }) {
   return (
     <div
       className="mx-auto max-w-sm px-6 py-14 text-center"
       data-testid={testId}
     >
+      {Icon ? (
+        <Icon aria-hidden className="mx-auto mb-2 h-6 w-6 text-primary-ink" />
+      ) : null}
       <h2 className="text-xl font-bold text-black dark:text-white">{title}</h2>
       {children ? (
         <p className="mt-2 text-sm text-black/60 dark:text-muted-foreground">
           {children}
         </p>
       ) : null}
+      {action ? <div className="mt-4 flex justify-center">{action}</div> : null}
     </div>
   );
 }

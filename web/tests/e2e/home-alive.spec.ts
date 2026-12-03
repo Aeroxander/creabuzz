@@ -420,7 +420,7 @@ test("this week on Creaton shows from week two, from the signed records, never a
   await install(page, relay, READER_KEY);
   await page.goto("/?tab=updates");
   const week = page.getByTestId("week-in-review");
-  await expect(week).toContainText("This week on Creaton");
+  await expect(week).toContainText("This week");
   await expect(week.getByTestId("week-in-review-line")).toHaveText([
     "2 updates posted",
     "1 promise kept",

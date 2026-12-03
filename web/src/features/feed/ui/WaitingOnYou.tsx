@@ -8,11 +8,12 @@
  */
 
 import { Link } from "@tanstack/react-router";
-import { Clock, Rocket } from "lucide-react";
+import { Clock, RotateCw, Rocket, TriangleAlert } from "lucide-react";
 
 import { deadline } from "@/features/launchpad/lib/challenge-copy";
 import { Button } from "@/shared/ui/button";
 import { Chip } from "@/shared/ui/chip";
+import { MoreInfo } from "@/shared/ui/more-info";
 
 import { useWaitingOnMe } from "../use-waiting-on-me";
 
@@ -39,19 +40,26 @@ export function WaitingOnYou() {
           data-testid="home-waiting-unread"
           role="status"
         >
-          <span>
-            {queue.length === 0
-              ? `Could not read ${names(incomplete.map((l) => l.record.name))} just now, so we cannot say whether anything is waiting there.`
-              : `Could not read ${names(incomplete.map((l) => l.record.name))} just now, so this list may be missing something.`}
-          </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <Chip icon={TriangleAlert} tone="warning">
+              {queue.length === 0 ? "Can't tell yet" : "Some missing"}
+            </Chip>
+            <MoreInfo label="What is missing?">
+              {queue.length === 0
+                ? `Could not read ${names(incomplete.map((l) => l.record.name))} just now, so we cannot say whether anything is waiting there.`
+                : `Could not read ${names(incomplete.map((l) => l.record.name))} just now, so this list may be missing something.`}
+            </MoreInfo>
+          </div>
           <Button
+            aria-label="Try again"
+            className="max-sm:h-11 max-sm:w-11"
             data-testid="home-waiting-retry"
             onClick={retry}
-            size="sm"
+            size="icon"
             type="button"
             variant="outline"
           >
-            Try again
+            <RotateCw />
           </Button>
         </div>
       ) : null}

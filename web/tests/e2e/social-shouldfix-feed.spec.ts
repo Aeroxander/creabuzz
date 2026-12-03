@@ -122,7 +122,8 @@ test("a new post waits behind the bar, and Show puts it on top without moving th
   // Nothing moves until the next check (every 45 seconds while Home is on screen).
   await page.clock.runFor(46_000).catch(() => {});
   const show = page.getByTestId("home-show-new");
-  await expect(show).toHaveText("2 new posts. Show");
+  await expect(show).toHaveAccessibleName("2 new posts. Show");
+  await expect(show).toHaveText("2 new");
   await expect(page.getByTestId("home-new-posts")).toHaveAttribute(
     "aria-live",
     "polite",
@@ -167,9 +168,10 @@ test("a muted person's new post is not counted", async ({ page }) => {
   relay.seed(note(ANN, now(), "From someone muted"));
   relay.seed(note(BOB, now(), "From someone else"));
   await page.clock.runFor(46_000).catch(() => {});
-  await expect(page.getByTestId("home-show-new")).toHaveText(
+  await expect(page.getByTestId("home-show-new")).toHaveAccessibleName(
     "1 new post. Show",
   );
+  await expect(page.getByTestId("home-show-new")).toHaveText("1 new");
 });
 
 /** `n` replies to `target`, one a second, the last at `at`. */
@@ -204,7 +206,8 @@ test("replies between two posts do not stop Home finding the next one", async ({
   relay.seed(note(BOB, now() - 40, "Posted after the replies"));
   await page.clock.runFor(46_000).catch(() => {});
   const show = page.getByTestId("home-show-new");
-  await expect(show).toHaveText("1 new post. Show");
+  await expect(show).toHaveAccessibleName("1 new post. Show");
+  await expect(show).toHaveText("1 new");
   // Not squashed into a 0-high row: the pill holds its words.
   expect(await show.evaluate((el) => el.clientHeight >= el.scrollHeight)).toBe(
     true,
@@ -224,7 +227,8 @@ test("a full read of replies still offers Show, which reads Home again from the 
   seedReplies(relay, shown, 40, now() - 100);
   await page.clock.runFor(46_000).catch(() => {});
   const show = page.getByTestId("home-show-new");
-  await expect(show).toHaveText("Many new posts. Show");
+  await expect(show).toHaveAccessibleName("Many new posts. Show");
+  await expect(show).toHaveText("Many new");
   relay.seed(note(BOB, now() - 50, "Waiting below the replies"));
   await show.click();
   await expect(post(page, "Waiting below the replies")).toBeVisible();
@@ -458,7 +462,9 @@ for (const access of ["invite_only", "open"] as const) {
           ),
         )
         .toBe(true);
-      await expect(line).toContainText("to post, reply, vote and follow.");
+      await expect(line).toContainText(
+        "To post, reply, vote and follow, create one.",
+      );
       await expect(line).not.toContainText("Reading needs no account");
     }
   });

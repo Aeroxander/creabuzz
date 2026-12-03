@@ -21,6 +21,7 @@ import { launchCoordinate } from "@/features/launchpad/models";
 import { useMyNeeds } from "@/features/launchpad/use-my-projects";
 import { existingUserPubkey } from "@/shared/lib/identity";
 import { relayWsUrl } from "@/shared/lib/relay-url";
+import { Chip } from "@/shared/ui/chip";
 
 import { updateDayTally, updateDayWords } from "../lib/update-day-tally";
 import { progressScope } from "../use-progress-seen";
@@ -65,12 +66,11 @@ export function UpdateDayRail() {
   );
   const mayPost = mine.ready || mine.failed;
   if (me && !mayPost) return null;
-  const words = updateDayWords(
-    tally.posted.length,
-    tally.due.filter(
-      ({ record }) => !covered.has(launchCoordinate(record.author, record.id)),
-    ).length,
-  );
+  const dueCount = tally.due.filter(
+    ({ record }) => !covered.has(launchCoordinate(record.author, record.id)),
+  ).length;
+  const postedCount = tally.posted.length;
+  const words = updateDayWords(postedCount, dueCount);
   if (!words) return null;
   const own = tally.due.filter(
     ({ record }) =>
@@ -85,8 +85,22 @@ export function UpdateDayRail() {
       data-testid="update-day-rail"
     >
       <CalendarCheck aria-hidden className="h-4 w-4 shrink-0 text-primary" />
-      <p className="min-w-0 flex-1 text-sm" data-testid="update-day-words">
-        <span className="font-semibold">Update day.</span> {words}
+      <p
+        className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-sm"
+        data-testid="update-day-words"
+      >
+        <span className="font-semibold">Update day</span>
+        {postedCount > 0 ? (
+          <Chip aria-hidden tone="success">
+            {postedCount} posted
+          </Chip>
+        ) : null}
+        {dueCount > 0 ? (
+          <Chip aria-hidden tone="warning">
+            {dueCount} {dueCount === 1 ? "update due" : "updates due"}
+          </Chip>
+        ) : null}
+        <span className="sr-only">{words}</span>
       </p>
       {own.map(({ record }) => (
         <Link

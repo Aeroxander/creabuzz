@@ -9,6 +9,8 @@
 
 import { useMemo } from "react";
 
+import { Chip } from "@/shared/ui/chip";
+
 import { type FeedScope, useRecordFeed } from "../use-record-feed";
 import { FEED_PROJECTS } from "../lib/record-feed";
 import { weekInReview, weekInReviewLines } from "../lib/week-in-review";
@@ -66,12 +68,12 @@ function Review({
       data-testid="week-in-review"
     >
       <h3 className="text-sm font-bold" id="week-in-review-title">
-        This week on Creaton
+        This week
       </h3>
-      <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+      <ul className="mt-2 flex flex-wrap gap-2">
         {lines.map((line) => (
           <li data-testid="week-in-review-line" key={line}>
-            {line}
+            <Chip>{line}</Chip>
           </li>
         ))}
       </ul>

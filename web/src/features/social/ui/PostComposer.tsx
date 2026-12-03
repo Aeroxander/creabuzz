@@ -23,6 +23,7 @@ import { uploadFailureWords } from "@/shared/lib/media-refusal";
 import { type FailureWords, failureWords } from "@/shared/lib/readable-error";
 import { uploadBlob } from "@/shared/lib/upload-blob";
 import { Button } from "@/shared/ui/button";
+import { MoreInfo } from "@/shared/ui/more-info";
 import { TechnicalDetails } from "@/shared/ui/technical-details";
 import { UserAvatar } from "@/shared/ui/UserAvatar";
 
@@ -164,17 +165,20 @@ export function PostComposer({
   const listBase = useId();
   if (!me) {
     return (
-      <div className="border-b border-black/10 px-4 py-4 text-sm text-black/70 dark:border-white/10 dark:text-white/70">
-        <button
-          className="font-semibold underline underline-offset-2"
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-black/10 px-4 py-4 text-sm text-black/70 dark:border-white/10 dark:text-white/70">
+        <Button
           data-testid={`${testId}-sign-in`}
           onClick={() => setOnboarding(true)}
+          size="sm"
           type="button"
+          variant="outline"
         >
           {CREATE_ACCOUNT}
-        </button>{" "}
-        to post, reply, vote and follow.
-        {readingIsOpen ? " Reading needs no account." : null}
+        </Button>
+        <MoreInfo label="About accounts">
+          {readingIsOpen ? "Reading needs no account. " : ""}
+          To post, reply, vote and follow, create one.
+        </MoreInfo>
         {onboarding ? (
           <OnboardingDialog
             onDone={() => window.location.reload()}
@@ -484,14 +488,16 @@ export function PostComposer({
               type="file"
             />
             <button
-              className="flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold text-primary-ink hover:bg-primary/10 disabled:opacity-50 dark:hover:bg-white/10"
+              aria-label={uploading ? "Uploading…" : "Add a picture"}
+              className="flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold text-primary-ink hover:bg-primary/10 disabled:opacity-50 max-sm:min-h-11 max-sm:min-w-11 dark:hover:bg-white/10"
               data-testid={`${testId}-picture`}
               disabled={uploading || publish.isPending || boardBusy}
               onClick={() => fileInput.current?.click()}
+              title={uploading ? "Uploading…" : "Add a picture"}
               type="button"
             >
               <ImagePlus aria-hidden className="h-4 w-4" />
-              {uploading ? "Uploading…" : "Add a picture"}
+              {uploading ? "Uploading…" : null}
             </button>
             {teamUpdateFor ? (
               <span

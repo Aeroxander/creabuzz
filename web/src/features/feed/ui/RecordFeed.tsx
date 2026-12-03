@@ -11,7 +11,14 @@
  */
 
 import { Link } from "@tanstack/react-router";
-import { Link as LinkIcon, PartyPopper } from "lucide-react";
+import {
+  Check,
+  Globe,
+  Link as LinkIcon,
+  PartyPopper,
+  TriangleAlert,
+  Users,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import {
@@ -37,6 +44,8 @@ import { readableError } from "@/shared/lib/readable-error";
 import { relativeTime } from "@/shared/lib/relative-time";
 import { relayWsUrl } from "@/shared/lib/relay-url";
 import { Button } from "@/shared/ui/button";
+import { Chip } from "@/shared/ui/chip";
+import { MoreInfo } from "@/shared/ui/more-info";
 
 import {
   type CheerKind,
@@ -47,7 +56,12 @@ import {
 } from "../lib/cheers";
 import { newPillWords, splitLive } from "../lib/live-feed";
 import { progressArtifacts } from "../lib/project-progress";
-import { answersLine, type FeedItem, itemLabel } from "../lib/record-feed";
+import {
+  answersLine,
+  FEED_PROJECTS,
+  type FeedItem,
+  itemLabel,
+} from "../lib/record-feed";
 import { BackingFeed } from "./BackingFeed";
 import { JustStarted } from "./JustStarted";
 import { ProjectMark } from "./MovingNow";
@@ -103,8 +117,8 @@ export function RecordFeed() {
     );
     setMessage(
       saved
-        ? "The records shown here are marked as read in this browser."
-        : "This browser could not save your reading history.",
+        ? "Marked as read in this browser"
+        : "Couldn't save reading history",
     );
   };
   // Live: what arrives after the page was shown waits behind a pill, so nothing moves under the reader.
@@ -196,19 +210,26 @@ export function RecordFeed() {
         </p>
       ) : (
         <>
-          <p
-            className="text-sm text-muted-foreground"
+          <div
+            className="flex flex-wrap items-center gap-x-3 gap-y-1"
             data-mode={scope.mode}
             data-testid="record-feed-scope"
           >
-            {scope.mode === "yours"
-              ? "From the projects you started, help or follow."
-              : me === null
-                ? `This shows every listed project. ${needAccountTo("follow the ones you care about")}`
-                : scoped.followsFailed
-                  ? "This shows every listed project, because which projects you follow could not be read."
-                  : "You follow no projects yet, so this shows every listed project. Follow one and this becomes your own feed."}
-          </p>
+            <Chip icon={scope.mode === "yours" ? Users : Globe}>
+              {scope.mode === "yours"
+                ? "Your projects"
+                : "Every listed project"}
+            </Chip>
+            <MoreInfo label="About this feed">
+              {scope.mode === "yours"
+                ? "From the projects you started, help or follow."
+                : me === null
+                  ? `This shows every listed project. ${needAccountTo("follow the ones you care about")}`
+                  : scoped.followsFailed
+                    ? "This shows every listed project, because which projects you follow could not be read."
+                    : "You follow no projects yet, so this shows every listed project. Follow one and this becomes your own feed."}
+            </MoreInfo>
+          </div>
           {me === null && scope.mode !== "yours" ? (
             // A phone's bar has Sign in only, so the sentence above would name an action with nothing to press. Outline:
             // the hero's "Start a project" is the one green button.
@@ -250,15 +271,18 @@ export function RecordFeed() {
           <JustStarted announced={announced} />
           <WeekInReview />
           {scope.cut ? (
-            <p
-              className="text-xs"
+            <div
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"
               data-testid="record-feed-scope-cut"
               role="status"
             >
-              {scope.mode === "yours"
-                ? "You have more projects than this feed follows at once, so some are not in it."
-                : "There are more listed projects than this feed follows at once: these are the newest."}
-            </p>
+              <Chip>{`Up to ${FEED_PROJECTS} projects`}</Chip>
+              <MoreInfo label="Which ones?">
+                {scope.mode === "yours"
+                  ? "You have more projects than this feed follows at once, so some are not in it."
+                  : "There are more listed projects than this feed follows at once: these are the newest."}
+              </MoreInfo>
+            </div>
           ) : null}
           {feed.error ? (
             <p
@@ -281,19 +305,20 @@ export function RecordFeed() {
               Loading project records…
             </p>
           ) : feed.items.length === 0 && !feed.hasMore && !feed.moreError ? (
-            <p className="text-sm" data-testid="record-feed-empty">
-              {feed.idle
-                ? "No projects on this server yet. "
-                : "Nothing on the record yet from these projects. "}
-              <Link className="underline" to="/start">
-                Start a project
-              </Link>
-              {" or "}
-              <Link className="underline" to="/discover">
-                find one to follow
-              </Link>
-              .
-            </p>
+            <div
+              className="glass flex flex-col items-start gap-3 rounded-2xl border p-4"
+              data-testid="record-feed-empty"
+            >
+              <Chip>{feed.idle ? "No projects yet" : "Nothing yet"}</Chip>
+              <div className="flex flex-wrap gap-2">
+                <Button asChild size="sm" variant="outline">
+                  <Link to="/start">Start a project</Link>
+                </Button>
+                <Button asChild size="sm" variant="outline">
+                  <Link to="/discover">Find a project</Link>
+                </Button>
+              </div>
+            </div>
           ) : (
             <ul className="flex flex-col gap-3">
               {live.waiting.length > 0 ? (
@@ -393,10 +418,16 @@ export function RecordFeed() {
               </Button>
             </div>
           ) : feed.cut ? (
-            <p className="text-xs" data-testid="record-feed-cut" role="status">
-              There are older records than this feed can reach. Each project's
-              own page has all of its record.
-            </p>
+            <div
+              className="text-xs"
+              data-testid="record-feed-cut"
+              role="status"
+            >
+              <MoreInfo label="Older records">
+                There are older records than this feed can reach. Each project's
+                own page has all of its record.
+              </MoreInfo>
+            </div>
           ) : null}
           {feed.items.length > 0 ? (
             <div>
@@ -407,7 +438,8 @@ export function RecordFeed() {
                 type="button"
                 variant="outline"
               >
-                Mark shown records as read
+                <Check aria-hidden />
+                Mark read
               </Button>
             </div>
           ) : null}
@@ -421,15 +453,20 @@ export function RecordFeed() {
             </p>
           ) : null}
           {feed.workCut || feed.authorsCut ? (
-            <p
-              className="text-xs"
+            <div
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"
               data-testid="record-feed-partial"
               role="status"
             >
-              Not everything behind these records could be read, so some
-              accepted work or some teams' updates may be missing here. Each
-              project's own page has all of its record.
-            </p>
+              <Chip icon={TriangleAlert} tone="warning">
+                Some records missing
+              </Chip>
+              <MoreInfo label="What is missing">
+                Not everything behind these records could be read, so some
+                accepted work or some teams' updates may be missing here. Each
+                project's own page has all of its record.
+              </MoreInfo>
+            </div>
           ) : null}
         </>
       )}
@@ -632,9 +669,7 @@ function RecordCard({
                   await navigator.clipboard.writeText(href);
                   onMessage("Update link copied.");
                 } catch {
-                  onMessage(
-                    "Could not copy the link. Open the project's page to share it.",
-                  );
+                  onMessage("Couldn't copy");
                 }
               }}
               size="icon"

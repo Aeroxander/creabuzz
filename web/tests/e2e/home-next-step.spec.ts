@@ -41,8 +41,9 @@ test("Home shows the most pressing need as one line with one action, and it can 
   );
   // One line, one action; the rest is one tap away on the Work page.
   await expect(line.getByRole("link")).toHaveCount(2);
-  await expect(line.getByTestId("home-next-step-more")).toHaveText(
-    "5 more waiting",
+  await expect(line.getByTestId("home-next-step-more")).toHaveText("+5");
+  await expect(line.getByTestId("home-next-step-more")).toHaveAccessibleName(
+    "+5 more waiting",
   );
   await expect(line.getByTestId("home-next-step-more")).toHaveAttribute(
     "href",
@@ -153,14 +154,15 @@ test("someone with no project yet is offered to start one or help one; a visitor
   await page.getByTestId("welcome-dismiss").click();
   await expect(line).toHaveAttribute("data-kind", "start");
   await expect(line.getByTestId("home-next-step-text")).toContainText(
-    "You have no project yet.",
+    "No project yet",
   );
   await expect(line.getByTestId("home-next-step-action")).toHaveText(
     "Start a project",
   );
-  await expect(
-    line.getByRole("link", { name: "find work on one" }),
-  ).toHaveAttribute("href", "/work");
+  await expect(line.getByRole("link", { name: "Find work" })).toHaveAttribute(
+    "href",
+    "/work",
+  );
 
   await openAs(page, null, "/");
   await expect(page.getByTestId("home-top")).toBeVisible();

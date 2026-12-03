@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import {
   AlertDialog,
   AlertDialogAction,
@@ -14,12 +16,14 @@ import {
  *
  * Wraps the shared alert-dialog primitives so destructive actions get one
  * accessible implementation (focus trap, Escape, labelled description) instead
- * of an inline confirm or a second dialog style.
+ * of an inline confirm or a second dialog style. `details` is an optional
+ * explanation under the one consequence line (for example a MoreInfo).
  */
 export function ConfirmDialog({
   open,
   title,
   description,
+  details,
   confirmLabel,
   cancelLabel = "Cancel",
   onCancel,
@@ -28,6 +32,7 @@ export function ConfirmDialog({
   open: boolean;
   title: string;
   description: string;
+  details?: ReactNode;
   confirmLabel: string;
   cancelLabel?: string;
   onCancel: () => void;
@@ -44,6 +49,7 @@ export function ConfirmDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
+          {details ? <div>{details}</div> : null}
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel onClick={onCancel} type="button">

@@ -11,7 +11,7 @@
  */
 
 import { Link } from "@tanstack/react-router";
-import { PartyPopper } from "lucide-react";
+import { Briefcase, PartyPopper, RotateCw, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 
 import {
@@ -26,6 +26,7 @@ import { useMyNeeds } from "@/features/launchpad/use-my-projects";
 import { useCheerLines } from "@/features/notifications/use-notifications";
 import { relayWsUrl } from "@/shared/lib/relay-url";
 import { Button } from "@/shared/ui/button";
+import { Chip } from "@/shared/ui/chip";
 
 const ACTION_CLASS =
   "inline-flex shrink-0 items-center rounded-full bg-primary px-3 py-1 text-sm font-semibold text-primary-foreground hover:bg-primary/90 max-sm:min-h-11 max-sm:px-4";
@@ -137,18 +138,19 @@ function NextStep({ me }: { me: string }) {
     body = (
       <>
         <p
-          className="min-w-0 flex-1 break-words text-sm max-sm:basis-full"
+          className="min-w-0 flex-1 text-sm sm:truncate max-sm:basis-full"
           data-testid="home-next-step-text"
         >
           {words.text}
         </p>
         {needs.length > 1 ? (
           <Link
-            className="whitespace-nowrap text-sm underline"
+            aria-label={`+${needs.length - 1} more waiting`}
+            className="inline-flex shrink-0 items-center rounded-full bg-foreground/10 px-2.5 py-0.5 text-xs font-semibold tabular-nums max-sm:min-h-11 max-sm:px-4"
             data-testid="home-next-step-more"
             to="/work"
           >
-            {needs.length - 1} more waiting
+            +{needs.length - 1}
           </Link>
         ) : null}
         <NeedLink
@@ -163,10 +165,21 @@ function NextStep({ me }: { me: string }) {
     );
   } else if (mine.failed) {
     return (
-      <p className="text-sm" data-testid="home-next-step-failed" role="alert">
-        Couldn't check what needs you in your projects.{" "}
-        <Button onClick={mine.retry} size="sm" type="button" variant="outline">
-          Try again
+      <p
+        className="flex items-center gap-2 text-sm"
+        data-testid="home-next-step-failed"
+        role="alert"
+      >
+        Couldn't check.
+        <Button
+          aria-label="Try again"
+          className="max-sm:h-11 max-sm:w-11"
+          onClick={mine.retry}
+          size="icon"
+          type="button"
+          variant="outline"
+        >
+          <RotateCw />
         </Button>
       </p>
     );
@@ -176,18 +189,11 @@ function NextStep({ me }: { me: string }) {
     body = (
       <>
         <p
-          className="min-w-0 flex-1 text-sm max-sm:basis-full"
+          className="flex min-w-0 flex-1 flex-wrap gap-2 text-sm max-sm:basis-full"
           data-testid="home-next-step-text"
         >
-          You have no project yet. Start one with three answers, or{" "}
-          <Link
-            className="underline"
-            data-testid="home-next-step-work"
-            to="/work"
-          >
-            find work on one
-          </Link>
-          .
+          <Chip>No project yet</Chip>
+          <Chip>Three answers</Chip>
         </p>
         <Link
           className={ACTION_CLASS}
@@ -195,6 +201,15 @@ function NextStep({ me }: { me: string }) {
           to="/start"
         >
           Start a project
+        </Link>
+        <Link
+          aria-label="Find work"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border hover:bg-foreground/10 max-sm:h-11 max-sm:w-11"
+          data-testid="home-next-step-work"
+          title="Find work"
+          to="/work"
+        >
+          <Briefcase aria-hidden className="h-4 w-4" />
         </Link>
       </>
     );
@@ -212,13 +227,15 @@ function NextStep({ me }: { me: string }) {
       {body}
       <Button
         aria-label="Not now: hide this for a day"
+        className="max-sm:h-11 max-sm:w-11"
         data-testid="home-next-step-dismiss"
         onClick={putAway}
-        size="sm"
+        size="icon"
+        title="Not now"
         type="button"
         variant="ghost"
       >
-        Not now
+        <X />
       </Button>
     </section>
   );

@@ -39,6 +39,7 @@ import { PostContent } from "./PostContent";
 import { PostMoneyChip } from "./PostMoneyChip";
 import { PostVotes } from "./PostVotes";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
+import { MoreInfo } from "@/shared/ui/more-info";
 import { QuoteDialog } from "./QuoteDialog";
 
 function compact(n: number): string {
@@ -492,7 +493,13 @@ export function PostCard({
       ) : null}
       <ConfirmDialog
         confirmLabel="Delete"
-        description="This removes your post for everyone. Reposts and quotes that already copied it may still show it elsewhere."
+        description="Removed for everyone. Copies in reposts may stay."
+        details={
+          <MoreInfo label="Copies elsewhere">
+            Reposts and quotes that already copied it may still show it
+            elsewhere.
+          </MoreInfo>
+        }
         onCancel={() => setConfirmDelete(false)}
         onConfirm={remove}
         open={confirmDelete}

@@ -193,7 +193,7 @@ test("Home connects project reports, reading history, discussion and the four ma
     }),
   );
   await progress.getByRole("button", { name: "Copy update link" }).click();
-  await expect(progress).toContainText("Could not copy the link");
+  await expect(progress).toContainText("Couldn't copy");
   const nav = page.getByTestId("app-nav");
   for (const name of ["Projects", "Work", "You"])
     await expect(nav.getByRole("link", { name, exact: true })).toBeVisible();
@@ -228,7 +228,7 @@ test("Home connects project reports, reading history, discussion and the four ma
   await expect(page.getByTestId("record-feed")).toContainText("1 new to you");
   await page
     .getByTestId("record-feed")
-    .getByRole("button", { name: "Mark shown records as read" })
+    .getByRole("button", { name: "Mark read" })
     .click();
   await expect(page.getByTestId("record-feed")).not.toContainText(
     "new to you",
@@ -279,10 +279,8 @@ test("marking reports from multiple projects uses one atomic reading-history wri
   const progress = page.getByTestId("record-feed");
   await expect(progress).toContainText("Beta demo shipped");
   await expect(progress).toContainText("Second project ships");
-  await progress
-    .getByRole("button", { name: "Mark shown records as read" })
-    .click();
-  await expect(progress).toContainText("marked as read in this browser");
+  await progress.getByRole("button", { name: "Mark read" }).click();
+  await expect(progress).toContainText("Marked as read");
   const saved = await page.evaluate(() => ({
     count: (window as Window & { readingWrites?: number }).readingWrites,
     history: JSON.parse(

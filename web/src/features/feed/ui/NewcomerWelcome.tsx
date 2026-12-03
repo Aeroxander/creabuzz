@@ -5,7 +5,7 @@
  */
 
 import { Link } from "@tanstack/react-router";
-import { Hammer, Rocket, Star } from "lucide-react";
+import { Hammer, LoaderCircle, Rocket, RotateCw, Star, X } from "lucide-react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 
 import { listedProject } from "@/features/launchpad/lib/listing";
@@ -15,6 +15,7 @@ import { useLaunches } from "@/features/launchpad/use-launches";
 import { useMyNeeds } from "@/features/launchpad/use-my-projects";
 import { relayWsUrl } from "@/shared/lib/relay-url";
 import { Button } from "@/shared/ui/button";
+import { Chip } from "@/shared/ui/chip";
 
 import { exampleFirst } from "../lib/example-project";
 import { markWelcomeSeen, welcomePicks, welcomeSeen } from "../lib/welcome";
@@ -54,28 +55,35 @@ function FollowSome({ me }: { me: string }) {
   }, [launches.data, me, example]);
   if (launches.isError && !launches.data)
     return (
-      <p className="text-sm" data-testid="welcome-follow-failed" role="alert">
-        Couldn't load projects to follow.{" "}
+      <p
+        className="flex items-center gap-2 text-sm"
+        data-testid="welcome-follow-failed"
+        role="alert"
+      >
+        Couldn't load.
         <Button
+          aria-label="Try again"
+          className="max-sm:h-11 max-sm:w-11"
           onClick={() => void launches.refetch()}
-          size="sm"
+          size="icon"
           type="button"
           variant="outline"
         >
-          Try again
+          <RotateCw />
         </Button>
       </p>
     );
   if (launches.isLoading)
     return (
       <p className="text-sm text-muted-foreground" role="status">
-        Finding active projects…
+        <LoaderCircle aria-hidden className="h-4 w-4 animate-spin" />
+        <span className="sr-only">Finding active projects…</span>
       </p>
     );
   if (picks.length === 0)
     return (
       <p className="text-sm text-muted-foreground" data-testid="welcome-none">
-        No projects to follow yet. Yours could be the first.
+        None yet
       </p>
     );
   return (
@@ -143,21 +151,20 @@ export function NewcomerWelcome({
       <div className="flex flex-wrap items-start gap-2">
         <div className="min-w-0 flex-1">
           <h2 className="text-base font-bold" id="welcome-title">
-            Welcome. What brings you here?
+            What brings you here?
           </h2>
-          <p className="text-sm text-muted-foreground">
-            Pick one to begin. You can do the others any time.
-          </p>
         </div>
         <Button
           aria-label="Not now: close this welcome"
+          className="max-sm:h-11 max-sm:w-11"
           data-testid="welcome-dismiss"
           onClick={done}
-          size="sm"
+          size="icon"
+          title="Not now"
           type="button"
           variant="ghost"
         >
-          Not now
+          <X />
         </Button>
       </div>
       <div className="flex flex-wrap gap-3">
@@ -169,9 +176,7 @@ export function NewcomerWelcome({
         >
           <Rocket aria-hidden className="h-5 w-5 text-primary" />
           <span className="text-sm font-bold">Start a project</span>
-          <span className="text-xs text-muted-foreground">
-            Three answers and it's live.
-          </span>
+          <Chip>Three answers</Chip>
         </Link>
         <Link
           className={CHOICE_CLASS}
@@ -181,9 +186,6 @@ export function NewcomerWelcome({
         >
           <Hammer aria-hidden className="h-5 w-5 text-primary" />
           <span className="text-sm font-bold">Find work</span>
-          <span className="text-xs text-muted-foreground">
-            Help a real project and build your record.
-          </span>
         </Link>
         <button
           aria-expanded={following}
@@ -194,9 +196,6 @@ export function NewcomerWelcome({
         >
           <Star aria-hidden className="h-5 w-5 text-primary" />
           <span className="text-sm font-bold">Just follow some projects</span>
-          <span className="text-xs text-muted-foreground">
-            See what they ship, week by week.
-          </span>
         </button>
       </div>
       {following ? (

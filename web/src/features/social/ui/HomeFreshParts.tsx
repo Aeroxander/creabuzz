@@ -1,4 +1,4 @@
-import { ArrowUp } from "lucide-react";
+import { ArrowUp, RotateCw } from "lucide-react";
 
 import { freshLabel, freshOffered } from "../lib/home-fresh";
 
@@ -16,7 +16,6 @@ export function LastVisitLine() {
       <span className="flex items-center gap-1">
         <ArrowUp aria-hidden className="h-3.5 w-3.5" />
         New since your last visit
-        <span className="sr-only">: the posts above</span>
       </span>
       <span aria-hidden className="h-px flex-1 bg-primary-ink/30" />
     </div>
@@ -54,21 +53,25 @@ export function NewPostsBar({
     >
       {freshOffered(fresh) ? (
         <button
+          aria-label={`${freshLabel(fresh)}. Show`}
           className={pill}
           data-testid="home-show-new"
           onClick={onShow}
           type="button"
         >
-          {freshLabel(fresh)}. Show
+          <ArrowUp aria-hidden className="mr-1 inline h-3.5 w-3.5" />
+          {fresh.capped ? "Many new" : `${fresh.count} new`}
         </button>
       ) : failed ? (
         <button
+          aria-label="Couldn't check for new posts. Try again"
           className={pill}
           data-testid="home-new-retry"
           onClick={onRetry}
           type="button"
         >
-          Couldn&apos;t check for new posts. Try again
+          Couldn&apos;t check
+          <RotateCw aria-hidden className="ml-1 inline h-3.5 w-3.5" />
         </button>
       ) : shown ? (
         <span className="sr-only">{shown}</span>

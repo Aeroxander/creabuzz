@@ -215,7 +215,7 @@ test("a visitor reads every listed project's records, one card each, and only fr
   await page.goto("/?tab=updates");
   const feed = page.getByTestId("record-feed");
   await expect(feed.getByTestId("record-feed-scope")).toContainText(
-    "This shows every listed project.",
+    "Every listed project",
   );
   await expect(feed.getByTestId("record-feed-scope")).toHaveAttribute(
     "data-mode",
@@ -291,6 +291,7 @@ test("on a phone a visitor told to create an account is given the button for it;
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/?tab=updates");
   const feed = page.getByTestId("record-feed");
+  await feed.getByRole("button", { name: "About this feed" }).click();
   await expect(feed.getByTestId("record-feed-scope")).toContainText(
     "Create your account to follow the ones you care about.",
   );
@@ -312,6 +313,7 @@ test("someone new is told the feed is everyone's, follows a project from a card,
   await install(page, relay, READER_KEY);
   await page.goto("/?tab=updates");
   const feed = page.getByTestId("record-feed");
+  await feed.getByRole("button", { name: "About this feed" }).click();
   await expect(feed.getByTestId("record-feed-scope")).toContainText(
     "You follow no projects yet, so this shows every listed project.",
   );
@@ -329,8 +331,8 @@ test("someone new is told the feed is everyone's, follows a project from a card,
     )
     .toBe(true);
   // Now it is the reader's own feed: the project they follow, and nothing else.
-  await expect(feed.getByTestId("record-feed-scope")).toHaveText(
-    "From the projects you started, help or follow.",
+  await expect(feed.getByTestId("record-feed-scope")).toContainText(
+    "Your projects",
   );
   await expect(cards(page)).toHaveCount(4);
   await expect(feed).not.toContainText("Orbit ships");
@@ -405,7 +407,7 @@ test("records this browser has not shown are marked new, and marking them read i
   await expect(feed.getByTestId("record-feed-new")).toHaveCount(0);
   await feed.getByTestId("record-feed-mark-read").click();
   await expect(feed.getByTestId("record-feed-message")).toHaveText(
-    "The records shown here are marked as read in this browser.",
+    "Marked as read in this browser",
   );
   relay.seed(
     update(

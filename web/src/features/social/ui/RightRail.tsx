@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Search } from "lucide-react";
+import { ChevronRight, ImagePlus, RotateCw, Search } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 
 import { raisesOffered } from "@/features/launchpad/lib/raises-offered";
@@ -120,11 +120,12 @@ function RailNote({
     >
       {children}{" "}
       <button
-        className={`${LINK_CLASS} max-sm:min-h-11`}
+        aria-label="Try again"
+        className={`${LINK_CLASS} inline-flex items-center justify-center max-sm:min-h-11 max-sm:min-w-11`}
         onClick={onRetry}
         type="button"
       >
-        Try again
+        <RotateCw aria-hidden className="h-4 w-4" />
       </button>
     </p>
   );
@@ -151,11 +152,11 @@ function SeeAll({
   return (
     <Link
       aria-label={`See all ${label}`}
-      className="block px-4 py-3 text-sm text-primary-ink hover:bg-black/5 dark:hover:bg-white/10"
+      className="flex justify-end px-4 py-3 text-primary-ink hover:bg-black/5 dark:hover:bg-white/10 max-sm:min-h-11"
       data-testid={testId}
       {...target}
     >
-      See all
+      <ChevronRight aria-hidden className="h-4 w-4" />
     </Link>
   );
 }
@@ -199,7 +200,7 @@ function ProjectsBlock() {
           onRetry={() => void launches.refetch()}
           testId="social-rail-projects-error"
         >
-          Couldn't load projects.
+          Couldn't load.
         </RailNote>
       ) : (
         <ul data-testid="social-rail-projects">
@@ -216,7 +217,7 @@ function ProjectsBlock() {
                   {record.name}
                 </span>
                 {record.pitch ? (
-                  <span className="line-clamp-2 text-xs text-black/60 dark:text-muted-foreground">
+                  <span className="block truncate text-xs text-black/60 dark:text-muted-foreground">
                     {record.pitch}
                   </span>
                 ) : null}
@@ -227,7 +228,7 @@ function ProjectsBlock() {
       )}
       {view === "list" && asking.failed ? (
         <RailNote onRetry={asking.retry} testId="social-rail-help-error">
-          Couldn't check who is asking for help.
+          Couldn't check.
         </RailNote>
       ) : null}
       {view === "list" && asking.requests.length > 0 ? (
@@ -312,7 +313,7 @@ function TrendingPostsBlock() {
     >
       {view === "error" ? (
         <RailNote onRetry={retry} testId="social-rail-posts-error">
-          Couldn't load the most discussed posts.
+          Couldn't load.
         </RailNote>
       ) : (
         <ul data-testid="social-rail-posts">
@@ -327,7 +328,14 @@ function TrendingPostsBlock() {
                   {resolveUserName(people[event.pubkey], event.pubkey)}
                 </span>
                 <span className="line-clamp-2 text-xs text-black/60 dark:text-muted-foreground">
-                  {railBlurb(event.content) || "A post with a link or picture"}
+                  {railBlurb(event.content) || (
+                    <>
+                      <ImagePlus aria-hidden className="inline h-3.5 w-3.5" />
+                      <span className="sr-only">
+                        A post with a link or picture
+                      </span>
+                    </>
+                  )}
                 </span>
               </Link>
             </li>
@@ -368,7 +376,7 @@ function HashtagsBlock() {
           onRetry={() => void trending.refetch()}
           testId="social-rail-hashtags-error"
         >
-          Couldn't load hashtags.
+          Couldn't load.
         </RailNote>
       ) : (
         <ul data-testid="social-rail-trending">
@@ -428,7 +436,7 @@ function PeopleBlock() {
     >
       {view === "error" ? (
         <RailNote onRetry={retry} testId="social-rail-people-error">
-          Couldn't load suggestions.
+          Couldn't load.
         </RailNote>
       ) : (
         <div data-testid="social-rail-people">

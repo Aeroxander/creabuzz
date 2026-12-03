@@ -14,6 +14,8 @@ import { raisesOffered } from "@/features/launchpad/lib/raises-offered";
 import { effectiveStage } from "@/features/launchpad/models";
 import { useLaunches } from "@/features/launchpad/use-launches";
 import { Button } from "@/shared/ui/button";
+import { Chip } from "@/shared/ui/chip";
+import { MoreInfo } from "@/shared/ui/more-info";
 
 import { movingLine, movingNow } from "../lib/moving";
 
@@ -105,9 +107,14 @@ export function MovingNow() {
         ))}
       </ul>
       {launches.newsCut || launches.hasMore ? (
-        <p className="text-xs text-muted-foreground" role="status">
-          From the newest projects and their newest news.
-        </p>
+        <div className="px-1" role="status">
+          <div className="flex items-center gap-3">
+            <Chip tone="neutral">Newest only</Chip>
+            <MoreInfo label="Which projects?">
+              From the newest projects and their newest news.
+            </MoreInfo>
+          </div>
+        </div>
       ) : null}
     </section>
   );
