@@ -29,19 +29,19 @@ rail from 1024 px, the Stage 1 phone shell) and brings in `app/`'s look, then cu
 
 | # | Slice | What changes | Status |
 |---|---|---|---|
-| 1a | Tokens and wash | Violet-to-blue wash with violet and mint glows as the default theme; glass (12 % white, blur 14) and a calmer reading surface; mint primary with dark ink; Geist with tabular figures; headline style. Light theme kept as a setting with its own passing values. | next |
-| 1c | Shared components | Button (gradient primary, glass outline, desktop h-10, phone 44 px), card radius 16, chip tones, count badge, avatar hue (keeping the darker initials palette), meter, input, empty state, toasts, stat rows, tabs. | |
-| 1b | Colour literals | `text-black dark:text-white` pairs to theme tokens, one folder per commit, excluding fixed-colour fills (e.g. the amber unread badge); a check blocks new pairs. | |
-| 2 | Chrome | Side menu items in `app/`'s style; test strip keeps "No real money", its long explanation shortens. | |
-| 3 | Home | Welcome, newcomer cards, next step, record feed scope and footers, update-day banner, week card, divider, rail pitches, composer: chips and one info button each. | |
-| 4 | Project page | Stat tiles for the record (kept, missed, changed), chips for late/due, one "How work counts" info, People & agents as tiles. The ownership line waits (raises are hidden). | |
-| 5 | Work | Needs-you rows as icon + subject + one verb; empty lanes collapse; explanations behind info. | |
-| 6 | Boards, notifications, profile | Rules, muted, locked and removed as chips with the reason one tap away; offer and task rows keep one line saying what Yes does. | |
-| 7 | Start | Steps as a checklist with chips; the Shares rule stays in full beside the final button. | |
-| 8 | You, Discover, Rooms, Communities | Hide empty groups; one wallet card; one empty state per page. | |
-| 9 | Sign-up and recovery | Duplicates and jargon only; consent and recovery lines stay until signed off. | |
+| 1a | Tokens and wash | Violet-to-blue wash with violet and mint glows as the default theme; glass (12 % white, blur 14) and a calmer reading surface; mint primary with dark ink; Geist with tabular figures; headline style. Light theme kept as a setting with its own passing values. | done `ac45de435` |
+| 1c | Shared components | Button (gradient primary, glass outline, desktop h-10, phone 44 px), card radius 16, chip tones, count badge, avatar hue (keeping the darker initials palette), meter, input, empty state, toasts, stat rows, tabs. | done `eb76f0ed4` |
+| 1b | Colour literals | `text-black dark:text-white` pairs to theme tokens, one folder per commit, excluding fixed-colour fills (e.g. the amber unread badge); a check blocks new pairs. | done `b2f1dec5e` (one change; `check:colour` in `pnpm check`) |
+| 2 | Chrome | Side menu items in `app/`'s style; test strip keeps "No real money", its long explanation shortens. | done `e6b450ef6` (phone places and the strip's "No real money here." kept, per owner) |
+| 3 | Home | Welcome, newcomer cards, next step, record feed scope and footers, update-day banner, week card, divider, rail pitches, composer: chips and one info button each. | done `3f0d8f7a3` |
+| 4 | Project page | Stat tiles for the record (kept, missed, changed), chips for late/due, one "How work counts" info, People & agents as tiles. The ownership line waits (raises are hidden). | done `035ae5cf0` (ownership line waits) |
+| 5 | Work | Needs-you rows as icon + subject + one verb; empty lanes collapse; explanations behind info. | done `f97dfdfcc` |
+| 6 | Boards, notifications, profile | Rules, muted, locked and removed as chips with the reason one tap away; offer and task rows keep one line saying what Yes does. | done `2be2fa9b2` |
+| 7 | Start | Steps as a checklist with chips; the Shares rule stays in full beside the final button. | done `f97dfdfcc` |
+| 8 | You, Discover, Rooms, Communities | Hide empty groups; one wallet card; one empty state per page. | done `d70dc808b` |
+| 9 | Sign-up and recovery | Duplicates and jargon only; consent and recovery lines stay until signed off. | done `35fd7670c` (duplicates and jargon only) |
 
-Also to cover: Explore, search, replies, Messages, Bookmarks, sign-in, settings, error pages. A word-count script per
+Also done: the invite landing in the violet look (`51cd19d39`), the main scroller as the containing block for screen-reader-only text (`8d6e0519d`), and one green button per view in the top bar. Still to cover: Explore, search, replies, Messages, Bookmarks, sign-in, settings, error pages (checked by the screen audit). A word-count script per
 route at 1440 and 390 records the before numbers and checks each slice.
 
 Source: the mapping workflow of 2026-12-03 (`app/` look, `web/` look, text inventories for Home, project, Work/Start),
