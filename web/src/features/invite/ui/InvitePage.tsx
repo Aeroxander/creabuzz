@@ -37,7 +37,11 @@ import {
 } from "@/shared/lib/relay-url";
 import { desktopJoinDeepLink } from "@/shared/lib/desktop-deep-link";
 import { Button } from "@/shared/ui/button";
-import { Fingerprint } from "lucide-react";
+import { Chip } from "@/shared/ui/chip";
+import { Input } from "@/shared/ui/input";
+import { MoreInfo } from "@/shared/ui/more-info";
+import { TechnicalDetails } from "@/shared/ui/technical-details";
+import { Fingerprint, TriangleAlert, UserPlus, X } from "lucide-react";
 import * as React from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -76,11 +80,6 @@ function passkeysAvailable(): boolean {
 function problemText(text: string): InviteProblem {
   return { text, detail: null, reloadTerms: false };
 }
-
-/** The invite landing's yellow-to-blue wash behind its white card. */
-const PAGE_BACKGROUND = {
-  backgroundImage: "linear-gradient(180deg, #D7D72E 0%, #D7E7F6 100%)",
-};
 
 /** Landing page for a community invite link (`/invite/<code>`). */
 export function InvitePage({ code }: { code: string }) {
@@ -409,22 +408,22 @@ function InviteLanding({ code }: { code: string }) {
   }, [closeMacChoice, showMacChoice]);
 
   return (
-    <div
-      className="flex flex-1 flex-col items-center justify-center px-4 py-16 text-center"
-      style={PAGE_BACKGROUND}
-    >
+    <div className="flex flex-1 flex-col items-center justify-center px-4 py-16 text-center">
       <div className="w-full max-w-xl space-y-4">
-        <div className="flex w-full flex-col items-center rounded-3xl bg-white px-6 py-10 sm:px-12 sm:py-12">
+        <div className="glass flex w-full flex-col items-center rounded-3xl border px-6 py-10 sm:px-12 sm:py-12">
           <div
             className="h-12 w-12 overflow-hidden bg-black"
             style={{ borderRadius: "22.37%" }}
           >
             <CreatonMark className="h-full w-full" label={APP_NAME} />
           </div>
-          <h1 className="mt-4 text-2xl font-semibold tracking-tight text-black">
+          <h1 className="headline mt-4 text-2xl">
             You&apos;re invited to a community on {APP_NAME}
           </h1>
-          <p className="mt-2 text-sm text-black/60" data-testid="invite-host">
+          <p
+            className="mt-2 text-sm text-muted-foreground"
+            data-testid="invite-host"
+          >
             {host}
           </p>
 
@@ -451,7 +450,7 @@ function InviteLanding({ code }: { code: string }) {
 
           {policyLoad.status === "loading" ? (
             <p
-              className="mt-9 text-sm text-black/60"
+              className="mt-9 text-sm text-muted-foreground"
               data-testid="invite-policy-loading"
               role="status"
             >
@@ -459,26 +458,22 @@ function InviteLanding({ code }: { code: string }) {
             </p>
           ) : policyLoad.status === "failed" ? (
             <div
-              className="mt-9 w-full max-w-md rounded-xl border border-black/10 bg-black/[0.03] p-4 text-left"
+              className="mt-9 w-full max-w-md rounded-xl border bg-foreground/5 p-4 text-left"
               data-testid="invite-policy-failed"
             >
-              <p className="text-sm text-black" role="alert">
+              <p className="text-sm text-danger-ink" role="alert">
                 Couldn't load this server's terms. You need to agree to them
                 before you join.
               </p>
               <Button
-                className="mt-3 h-9 border border-black bg-white px-4 text-black hover:bg-black/5"
+                className="mt-3 h-10 px-4 max-sm:h-11"
                 data-testid="invite-policy-retry"
                 onClick={loadPolicy}
+                variant="outline"
               >
                 Try again
               </Button>
-              <details className="mt-3 text-xs text-black/60">
-                <summary className="cursor-pointer">Technical details</summary>
-                <p className="mt-1 break-words font-mono">
-                  {policyLoad.detail}
-                </p>
-              </details>
+              <TechnicalDetails className="mt-3" detail={policyLoad.detail} />
             </div>
           ) : null}
 
@@ -486,20 +481,19 @@ function InviteLanding({ code }: { code: string }) {
             {browserSigningAvailable ? (
               <>
                 {passkeyLocked ? (
-                  <p
-                    className="text-sm text-black/70"
-                    data-testid="invite-passkey-locked"
+                  <Chip
+                    icon={Fingerprint}
                     id="invite-passkey-locked"
+                    data-testid="invite-passkey-locked"
                   >
-                    Your account in this browser uses a passkey. Unlock it to
-                    join.
-                  </p>
+                    Passkey account in this browser
+                  </Chip>
                 ) : null}
                 <Button
                   aria-describedby={
                     passkeyLocked ? "invite-passkey-locked" : undefined
                   }
-                  className="h-10 w-full bg-black text-white hover:bg-black/90 focus-visible:ring-black disabled:cursor-not-allowed disabled:bg-black/30 disabled:text-white/70"
+                  className="h-10 w-full max-sm:h-11"
                   data-testid="invite-join"
                   disabled={disabled}
                   onClick={joinInBrowser}
@@ -508,7 +502,7 @@ function InviteLanding({ code }: { code: string }) {
                     busyLabel
                   ) : passkeyLocked ? (
                     <>
-                      <Fingerprint aria-hidden className="h-4 w-4" />
+                      <Fingerprint aria-hidden />
                       Unlock with your passkey
                     </>
                   ) : (
@@ -521,16 +515,16 @@ function InviteLanding({ code }: { code: string }) {
                 className="space-y-2 text-left"
                 data-testid="invite-new-account"
               >
+                <Chip icon={UserPlus}>No account yet</Chip>
                 <label
-                  className="text-sm font-medium text-black"
+                  className="block text-sm font-medium"
                   htmlFor="invite-name"
                 >
-                  No account yet? Pick a name and we will make one in this
-                  browser.
+                  Pick a name
                 </label>
-                <input
+                <Input
                   autoComplete="nickname"
-                  className="h-10 w-full rounded-md border border-black/20 bg-white px-3 text-sm text-black"
+                  className="h-10 max-sm:h-11"
                   data-testid="invite-name"
                   id="invite-name"
                   maxLength={60}
@@ -538,11 +532,19 @@ function InviteLanding({ code }: { code: string }) {
                   placeholder="Your name"
                   value={newName}
                 />
+                <Chip icon={TriangleAlert} tone="warning">
+                  Only in this browser
+                </Chip>
+                <MoreInfo label="Where is it kept?">
+                  Clearing this browser&apos;s data loses it. Save a recovery
+                  key to keep it.
+                </MoreInfo>
                 <Button
-                  className="h-10 w-full bg-black text-white hover:bg-black/90 focus-visible:ring-black disabled:cursor-not-allowed disabled:bg-black/30 disabled:text-white/70"
+                  className="h-10 w-full max-sm:h-11"
                   data-testid="invite-create-and-join"
                   disabled={disabled}
                   onClick={createAccountAndJoin}
+                  variant={passkeysAvailable() ? "outline" : "default"}
                 >
                   {joinStep === "joining"
                     ? busyLabel
@@ -550,9 +552,12 @@ function InviteLanding({ code }: { code: string }) {
                 </Button>
                 {passkeysAvailable() ? (
                   <>
+                    <Chip icon={Fingerprint} id="invite-passkey-how">
+                      Fingerprint, face or device PIN
+                    </Chip>
                     <Button
-                      aria-describedby="invite-passkey-note"
-                      className="h-10 w-full border border-black bg-white text-black hover:bg-black/5 disabled:cursor-not-allowed disabled:border-black/30 disabled:text-black/40"
+                      aria-describedby="invite-passkey-how invite-passkey-note"
+                      className="h-10 w-full max-sm:h-11"
                       data-testid="invite-passkey-create"
                       disabled={disabled}
                       onClick={createPasskeyAndJoin}
@@ -561,18 +566,17 @@ function InviteLanding({ code }: { code: string }) {
                         busyLabel
                       ) : (
                         <>
-                          <Fingerprint aria-hidden className="h-4 w-4" />
+                          <Fingerprint aria-hidden />
                           Create with a passkey
                         </>
                       )}
                     </Button>
                     <p
-                      className="text-center text-xs text-black/60"
+                      className="text-center text-xs text-muted-foreground"
                       id="invite-passkey-note"
                     >
-                      Sign in here with your fingerprint, face or device PIN. On
-                      another device you need your recovery key, which you can
-                      save next.
+                      On another device you need your recovery key, which you
+                      can save next.
                     </p>
                   </>
                 ) : null}
@@ -581,7 +585,8 @@ function InviteLanding({ code }: { code: string }) {
             {!DESKTOP_APP ? null : policy === null ? (
               <Button
                 asChild
-                className="h-10 w-full border border-black bg-white text-black hover:bg-black/5"
+                className="h-10 w-full max-sm:h-11"
+                variant="outline"
               >
                 <a href={desktopJoinDeepLink({ relay, code })}>
                   Accept invite in Creaton
@@ -589,39 +594,34 @@ function InviteLanding({ code }: { code: string }) {
               </Button>
             ) : (
               <Button
-                className="h-10 w-full border border-black bg-white text-black hover:bg-black/5 disabled:cursor-not-allowed disabled:bg-black/30 disabled:text-white/70"
+                className="h-10 w-full max-sm:h-11"
                 disabled={disabled}
                 onClick={openInvite}
+                variant="outline"
               >
                 Accept invite in Creaton
               </Button>
             )}
             {joinProblem ? (
               <div className="text-left" data-testid="invite-join-problem">
-                <p className="text-sm text-red-700" role="alert">
+                <p className="text-sm text-danger-ink" role="alert">
                   {joinProblem.text}
                 </p>
-                {joinProblem.detail ? (
-                  <details className="mt-1 text-xs text-black/60">
-                    <summary className="cursor-pointer">
-                      Technical details
-                    </summary>
-                    <p className="mt-1 break-words font-mono">
-                      {joinProblem.detail}
-                    </p>
-                  </details>
-                ) : null}
+                <TechnicalDetails
+                  className="mt-1"
+                  detail={joinProblem.detail}
+                />
               </div>
             ) : null}
           </div>
         </div>
         {DESKTOP_APP ? (
-          <p className="flex h-[3.125rem] items-center justify-center rounded-2xl bg-white text-sm text-black/60">
+          <p className="glass flex h-[3.125rem] items-center justify-center rounded-2xl border text-sm text-muted-foreground">
             Don&apos;t have the app?{" "}
             <a
               aria-expanded={needsMacChoice ? showMacChoice : undefined}
               aria-haspopup={needsMacChoice ? "dialog" : undefined}
-              className="ml-1 font-medium text-black underline-offset-4 hover:text-black/70 hover:underline focus-visible:underline"
+              className="ml-1 inline-flex min-h-11 items-center font-medium text-foreground underline-offset-4 hover:underline focus-visible:underline"
               href={downloadUrl}
               ref={downloadTriggerRef}
               rel="noreferrer"
@@ -634,11 +634,11 @@ function InviteLanding({ code }: { code: string }) {
             >
               Download the app
             </a>
-            <span aria-hidden="true" className="mx-1.5 text-black/30">
+            <span aria-hidden="true" className="mx-1.5 text-muted-foreground">
               ·
             </span>
             <a
-              className="font-medium text-black underline-offset-4 hover:text-black/70 hover:underline focus-visible:underline"
+              className="inline-flex min-h-11 items-center font-medium text-foreground underline-offset-4 hover:underline focus-visible:underline"
               href={BUZZ_RELEASES_URL}
               rel="noreferrer"
               target="_blank"
@@ -659,29 +659,23 @@ function InviteLanding({ code }: { code: string }) {
             if (event.currentTarget === event.target) closeMacChoice();
           }}
         >
-          <div className="w-full max-w-lg rounded-3xl bg-white p-7 text-black shadow-xl sm:p-9">
+          <div className="glass-dialog w-full max-w-lg rounded-3xl border p-7 shadow-xl sm:p-9">
             <div className="flex items-start justify-between gap-4">
-              <div>
-                <h2 className="text-2xl font-semibold tracking-tight">
-                  Which Mac do you have?
-                </h2>
-                <p className="mt-2 text-sm text-black/60">
-                  Choose based on when your Mac was released.
-                </p>
-              </div>
-              <button
+              <h2 className="headline text-2xl">Which Mac do you have?</h2>
+              <Button
                 aria-label="Close"
-                className="text-2xl leading-none text-black/60 hover:text-black"
-                type="button"
+                className="-mr-2 -mt-1 max-sm:h-11 max-sm:w-11"
                 onClick={closeMacChoice}
+                size="icon"
+                variant="ghost"
               >
-                ×
-              </button>
+                <X aria-hidden />
+              </Button>
             </div>
             <div className="mt-6 grid gap-3">
               <a
                 aria-disabled={choosingMacDownload}
-                className="rounded-2xl border border-black p-5 text-black no-underline hover:bg-black hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                className="btn-glass rounded-2xl border p-5 text-foreground no-underline hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-disabled:pointer-events-none aria-disabled:opacity-50"
                 href={BUZZ_RELEASES_URL}
                 onClick={(event) =>
                   void chooseMacDownload(event, {
@@ -691,13 +685,13 @@ function InviteLanding({ code }: { code: string }) {
                 }
               >
                 <strong className="block text-lg">Newer Mac</strong>
-                <span className="mt-1 block text-sm">
+                <span className="mt-1 block text-sm text-muted-foreground">
                   2021 or later, or a late-2020 Mac with an Apple M1 chip
                 </span>
               </a>
               <a
                 aria-disabled={choosingMacDownload}
-                className="rounded-2xl border border-black p-5 text-black no-underline hover:bg-black hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                className="btn-glass rounded-2xl border p-5 text-foreground no-underline hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-disabled:pointer-events-none aria-disabled:opacity-50"
                 href={BUZZ_RELEASES_URL}
                 onClick={(event) =>
                   void chooseMacDownload(event, {
@@ -707,16 +701,18 @@ function InviteLanding({ code }: { code: string }) {
                 }
               >
                 <strong className="block text-lg">Older Mac</strong>
-                <span className="mt-1 block text-sm">
+                <span className="mt-1 block text-sm text-muted-foreground">
                   2019 or earlier, or a 2020 Mac with an Intel processor
                 </span>
               </a>
             </div>
-            <p className="mt-5 text-sm leading-5">
-              <strong>Not sure?</strong> Open the Apple menu and choose{" "}
-              <strong>About This Mac</strong>. “Chip: Apple M…” means Newer Mac.
-              “Processor: Intel” means Older Mac.
-            </p>
+            <div className="mt-5">
+              <MoreInfo label="Not sure?">
+                Open the Apple menu and choose <strong>About This Mac</strong>.
+                “Chip: Apple M…” means Newer Mac. “Processor: Intel” means Older
+                Mac.
+              </MoreInfo>
+            </div>
           </div>
         </div>
       )}
@@ -740,19 +736,20 @@ function InviteLanding({ code }: { code: string }) {
             if (event.currentTarget === event.target) setDocument(null);
           }}
         >
-          <div className="max-h-[85vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 text-black shadow-xl sm:p-8">
+          <div className="glass-dialog max-h-[85vh] w-full max-w-3xl overflow-y-auto rounded-2xl border p-6 shadow-xl sm:p-8">
             <div className="mb-6 flex items-start justify-between gap-4">
-              <h2 className="text-xl font-semibold">{document.title}</h2>
-              <button
+              <h2 className="headline text-xl">{document.title}</h2>
+              <Button
                 aria-label="Close"
-                className="text-2xl leading-none text-black/60 hover:text-black"
-                type="button"
+                className="-mr-2 -mt-1 max-sm:h-11 max-sm:w-11"
                 onClick={() => setDocument(null)}
+                size="icon"
+                variant="ghost"
               >
-                ×
-              </button>
+                <X aria-hidden />
+              </Button>
             </div>
-            <div className="prose prose-sm max-w-none">
+            <div className="prose prose-sm dark:prose-invert max-w-none">
               <Markdown remarkPlugins={[remarkGfm]}>
                 {document.markdown}
               </Markdown>

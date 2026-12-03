@@ -480,6 +480,8 @@ test("invite asks Safari users to choose their Mac download", async ({
   await expect(chooser.getByRole("link", { name: /Older Mac/ })).toContainText(
     "2019 or earlier, or a 2020 Mac with an Intel processor",
   );
+  // The "Not sure?" steps sit behind one info button: open it, then the steps are there.
+  await chooser.getByRole("button", { name: "Not sure?" }).click();
   await expect(chooser.getByText("About This Mac")).toBeVisible();
 
   const openedPagePromise = context.waitForEvent("page");
