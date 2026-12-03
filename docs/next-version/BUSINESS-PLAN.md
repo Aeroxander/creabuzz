@@ -20,7 +20,7 @@ Today the product is a social app and a relay. The social app (`web/`) has a tim
 
 The business idea has three parts. The platform takes a stake of about 1% in each project. This was an owner decision on 1 December 2026, and its mechanism is not designed or built. The platform also takes fees, but the documents disagree on the fee schedule. Finally, the documents say that fees alone cannot reach the owner's 1 billion goal. Only the stake scales with outlier outcomes, and that is design-only. [docs: docs/next-version/COMPETE-AND-EXITS.md section 0 and 6; docs/next-version/STAKE-DESIGN.md]
 
-The sequence is not settled. The 19 October roadmap says social first, then contributor projects without a raise, then an audited raise. The 2 December MVP plan says a pot with play dollars for invited founders first, with no raise until audit and counsel. [docs: docs/v3-review/SOCIAL-MVP-ROADMAP-2026-10-19.md; docs/next-version/MVP-PLAN.md section 8] The next 90 days should settle one client, run a two-week pilot with three to five founders, and clear the safety gates (restore test, real-phone test, counsel, audit scope) before any money moves.
+The sequence is settled. Decided by the owner on 4 December 2026: the social web app (`web/`) launches first, then contributor projects without a raise, then an audited raise. This is the 19 October order; the 2 December MVP plan's pot-first order is superseded, and the pot stays a candidate for the raise stage. [docs: docs/v3-review/SOCIAL-MVP-ROADMAP-2026-10-19.md; docs/next-version/MVP-PLAN.md] The next 90 days should run a two-week pilot with three to five founders on the social web app and clear the safety gates (restore test, real-phone test, counsel, audit scope) before any money moves.
 
 Correction to the brief: the figure of about 130 to 210 million dollars is not fee income in the documents. The documents give 127 to 211 million as company value at 3 to 5 times Upside income. Upside fee income is about 42.2 million a year. [docs: docs/next-version/COMPETE-AND-EXITS.md section 6]
 
@@ -41,7 +41,7 @@ Correction to the brief: the figure of about 130 to 210 million dollars is not f
 
 ### 3.1 Real, and what is planned
 
-The launch client is in dispute. `docs/next-version/LITE-PLUS.md` says the Docker target `runtime-web` serves `web/` and that creaton.io has run it since 29 November 2026. The 2 December MVP plan picks `app/` as the one client. The default Docker target `runtime-creaton` serves `app/`. Neither claim was checked against the live site. [docs: Dockerfile lines 342-358; deploy/compose/compose.creaton.yml:15-17; docs/next-version/MVP-PLAN.md]
+The launch client is `web/`. Decided by the owner on 4 December 2026. `docs/next-version/LITE-PLUS.md` says the Docker target `runtime-web` serves `web/` and that creaton.io has run it since 29 November 2026 (not checked against the live site). The default Docker target `runtime-creaton` still serves `app/`, and the 2 December MVP plan had picked `app/`; both are now behind the decision, and the deploy default should follow it. [docs: Dockerfile lines 342-358; deploy/compose/compose.creaton.yml:15-17; docs/next-version/MVP-PLAN.md]
 
 | Capability | State | Where |
 |---|---|---|
@@ -113,7 +113,7 @@ Evidence against the exit thesis: median solo revenue fell 23% in 2025, per a ci
 
 ## 6. Product and launch stages
 
-The repo's stated order is Stage 1 social, then Stage 2 contributor projects without a raise, then Stage 3 an audited raise. The owner's 2 December plan puts a pot with play dollars first. The stages below use the Oct order, with the Dec items marked.
+The order is Stage 1 social, then Stage 2 contributor projects without a raise, then Stage 3 an audited raise (decided by the owner on 4 december 2026). The 2 December plan's pot-first order is superseded; the pot is described under Stage 3 as one candidate for the raise.
 
 ### Stage 1: social launch (web build on the hosted server)
 
@@ -137,7 +137,7 @@ The repo's stated order is Stage 1 social, then Stage 2 contributor projects wit
 
 **How we know it worked:** the gates in COMPETE-AND-EXITS.md section 12. Week 2 gate: fewer than 10 of 30 builders sign a letter of intent (K1). End-of-cohort kill criteria at week 14: fewer than 100 accepted items from 40 non-founder humans across 20 projects (K2); fewer than half of 30 buyers bid without discount (K3); counsel says a sale payout cannot be offered (K4). [docs: docs/next-version/COMPETE-AND-EXITS.md section 12]
 
-### Stage 3: audited raise (and the Dec pot route)
+### Stage 3: audited raise (the pot is one candidate)
 
 **Needs, and every item is a gate:**
 - An external audit of `contracts/pot`, which has none, and of the raise path. The audit scope covers the raise path only, its freeze has not been done, and no firm is named. [docs: docs/v3-review/AUDIT-SCOPE.md; contracts/pot/README.md]
@@ -146,7 +146,7 @@ The repo's stated order is Stage 1 social, then Stage 2 contributor projects wit
 - Numbers on the record checked against the chain; one full cohort cycle; then a small, capped real-money pilot with named people. [docs: docs/next-version/MVP-PLAN.md section 9.4]
 - Mainnet stays off until an audit replaces the "unaudited" notice. [docs: docs/v3-review/AUDIT-SCOPE.md]
 
-**The Dec pot route in brief:** pot with play dollars in `app/`, invites in about 8 weeks (range 6 to 10), first cohort of three to five projects in week 7, cutover to the app target after a real-phone test. Sales and any real money stay out of the invite build. [docs: docs/next-version/MVP-PLAN.md sections 1, 6.2, 8] The owner also decided that a raise for small projects is in scope, so the pot needs one client and an audit. [docs: docs/next-version/COMPETE-AND-EXITS.md section 0 item 4] No document reconciles this with the October order. [docs: docs/next-version/MVP-PLAN.md section 8]
+**The pot, as the 2 December plan described it (superseded as a first step; kept as a raise candidate):** pot with play dollars in `app/`, invites in about 8 weeks (range 6 to 10), first cohort of three to five projects in week 7, cutover to the app target after a real-phone test. Sales and any real money stay out of the invite build. [docs: docs/next-version/MVP-PLAN.md sections 1, 6.2, 8] The owner also decided that a raise for small projects is in scope, so the pot needs one client and an audit. [docs: docs/next-version/COMPETE-AND-EXITS.md section 0 item 4] Whether the pot becomes the raise product is open (section 13). [docs: docs/next-version/MVP-PLAN.md section 8]
 
 **How we know it worked (pot cohort, play dollars):** the 60-day tests in MVP-PLAN section 10. They are the author's guesses, and play dollars test usability and habits, not money behaviour. If any backer in the phone tests cannot take out unaided in two minutes, stop. Fewer than three of the first five founders check in at least three weeks in four. Fewer than 10 accepted tasks from five non-founder helpers. Fewer than one in five notices gets a reaction. [docs: docs/next-version/MVP-PLAN.md section 10]
 
@@ -274,7 +274,7 @@ Sources: docs/next-version/COMPETE-AND-EXITS.md sections 2, 3, 4 and 15; docs/ne
 | Unaudited money contracts | No audit of `contracts/pot`; raise audit not frozen | Keep money off until the audit and the gates in section 6 |
 | Securities and payout questions unanswered | No written counsel view on sale payouts or share classes | Counsel engaged first; no sale terms published until answered |
 | Zero revenue and an undecided fee model | Seven fee lines, several conflicting | Owner picks one schedule for the pilot; costs paid by the owner in pilots |
-| Strategy drift | Oct and Dec orders not reconciled; client choice open; CREATE conflicts between docs | One decision log; mark the superseded plan |
+| Strategy drift | Client and order now decided (4 Dec 2026), but CREATE, fee and split conflicts remain between docs | One decision log; superseded plans marked as such |
 | Demand is unproven | No closed sale; no contributor has assigned work | Pilot A yes line; return rule; week-14 kill criteria |
 | Moderation capacity | No staffing or rota in any doc | Define who reads reports before invites |
 | Gate does not cover the product | `scripts/mvp-gate.sh` runs two pilot and eight later journeys; about 30 e2e scripts are in no set; CI runs only `pot-full-loop`; docs name journeys the branch does not run | Map each journey to a gate or retire it, before calling anything "green" |
@@ -292,7 +292,7 @@ Sources: docs/next-version/COMPETE-AND-EXITS.md sections 2, 3, 4 and 15; docs/ne
 Dates are approximate. The 3-month window is counted from the 2 December plan start. The MVP plan gives invites in 6 to 10 weeks, so invites fall roughly between mid-January and mid-February 2027. [docs: docs/next-version/MVP-PLAN.md section 8]
 
 **By about March 2027 (3 months)**
-- One client chosen and written down; the launch order chosen; sign-up openness set to match the config; the fee schedule for pilots set; moderation rota defined.
+- The deploy default switched to `runtime-web` to match the launch client; sign-up openness set to match the config; the fee schedule for pilots set; moderation rota defined.
 - Restore rehearsal done and recorded; uptime monitor live; the hosted social suite run, and its journeys mapped into the gate scripts.
 - A person completes passkey sign-up and a join on a real phone.
 - Creaton's own example project live with a first update.
@@ -316,8 +316,8 @@ Dates are approximate. The 3-month window is counted from the 2 December plan st
 
 ## 13. Open decisions for the founder
 
-1. **Which client is the launch client.** `app/` (MVP plan, 2 Dec) or `web/` (LITE-PLUS says creaton.io runs `web/`). Check the live site.
-2. **Launch order.** The 19 Oct roadmap (social, then contributor projects, then a raise) or the 2 Dec plan (pot invites first). Mark the other superseded.
+1. **Which client is the launch client.** Decided: `web/` (decided by the owner on 4 december 2026). Left to do: make `runtime-web` the deploy default and check the live site.
+2. **Launch order.** Decided: social web first, then contributor projects without a raise, then an audited raise (4 Dec 2026). MVP-PLAN.md is marked superseded on this point.
 3. **Sign-up.** Open (example env) or invite-only (README, PILOT-RUNBOOK).
 4. **Fee schedule.** Which of the lines in section 7.2 apply to pilots and to launch, and at what rate.
 5. **Platform stake.** One-off grant or share of every mint; base (team pool or all Shares); whether invited founders see it before counsel. MVP plan recommends a protected Team grant at birth.
@@ -343,6 +343,6 @@ Dates are approximate. The 3-month window is counted from the 2 December plan st
 - Nothing was run for this plan: no build, test, server or browser check.
 - The live creaton.io configuration, the env values in use, and whether Sepolia kits are still live were not checked.
 - Market, competitor and legal figures are doc claims from reports and summaries.
-- The "Stage 1 social-first" name in the brief does not appear in the repo. The closest documents are the 19 Oct roadmap and the NEXT-GEN-DAO stage 1 (money behind work, testnet). The owner should say which is meant.
+- "Stage 1" means the social launch of the web app, the first step of the 19 Oct order the owner confirmed on 4 Dec 2026.
 - The 1 billion goal, the 130 to 210 million figure and the 50 thousand bear-year figure are each treated here as open, not decided.
 - Several documents are written for other branches (STATUS for v4-governance-rework; LAUNCH-READINESS is only on the v7 checkout).

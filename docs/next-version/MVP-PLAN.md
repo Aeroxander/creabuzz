@@ -1,5 +1,10 @@
 # MVP plan: slow money, open exit
 
+> **Superseded on launch order (4 December 2026).** The owner decided: the social web app (`web/`) launches first, then
+> contributor projects without a raise, then an audited raise (the 19 October order). This plan's pot-first order and its
+> choice of `app/` as the one client no longer apply. The pot design below stays as one candidate for the raise stage.
+> See `BUSINESS-PLAN.md` section 6.
+
 Written 2026-12-02 for the owner. This is the one page that says what to build before invites. It picks one spine from three proposals, keeps what six critics said survived, and drops what they refuted. Nothing was built, run or edited to write it. Not legal advice: **LAWYER** marks questions for counsel.
 
 Marks: **UNVERIFIED** = nobody opened a primary source. **[assumption]** = a number I chose. **[derived]** = my arithmetic. **[critic]** = a figure a critic took from cached build output or ran in a small model; it may be stale. Words: holders have **Shares** or **onchain ownership**. I opened no web page myself. Every outside claim comes from four map reports and six critiques written today, which opened those pages on 2026-12-02. I did read the lite-plus pot code and the exit chapter of `COMPETE-AND-EXITS.md` read-only to check the constants used here.

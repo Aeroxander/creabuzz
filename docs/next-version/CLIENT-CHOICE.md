@@ -1,5 +1,9 @@
 # Which client carries the MVP (2026-12-02)
 
+> **Decided 4 December 2026: `web/` is the launch client.** The owner chose social web first (then contributor projects
+> without a raise, then an audited raise). Where this page recommends otherwise, the decision wins; see
+> `BUSINESS-PLAN.md` section 6.
+
 Written for the owner, after you said: "I didn't like the new app UI. It should work for both desktop web and mobile well. Not sure if `web/` looked good on mobile." It changes sections 1, 6, 7 and 8 of `MVP-PLAN.md` only as listed in section 5 below. Nothing was built for this page. I ran no code and changed nothing else in the repo. The pictures behind it are 100 screenshots taken today of both clients at 1440 and 390 wide, with a mock server. Compare page: `scratchpad/client/compare/index.html` (session scratchpad, not in the repo).
 
 Marks: **[estimate]** = weeks from line counts at about 1,500 lines a day with agents, not measured. **[read]** = read from code, not run. Words: holders have **Shares**.
