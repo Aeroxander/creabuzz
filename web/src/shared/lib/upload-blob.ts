@@ -5,6 +5,8 @@
  * expiration, server tag) and the mandatory X-SHA-256 header.
  */
 
+import { sha256 as sha256Bytes } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { assertMayAct } from "@/shared/lib/action-guard";
 import { signAsUser } from "@/shared/lib/identity";
 import { relayHttpBaseUrl } from "@/shared/lib/relay-url";
@@ -18,11 +20,10 @@ export interface BlobDescriptor {
   uploaded: number;
 }
 
+// Not crypto.subtle: a browser offers it only on https, and a phone on a test server over the home network
+// (http://192.168.x.x) would then fail every photo.
 async function sha256Hex(data: ArrayBuffer): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", data);
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
+  return bytesToHex(sha256Bytes(new Uint8Array(data)));
 }
 
 export async function uploadBlob(file: File): Promise<BlobDescriptor> {

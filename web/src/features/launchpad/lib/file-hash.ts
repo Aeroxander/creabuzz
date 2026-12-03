@@ -1,10 +1,8 @@
-/** SHA-256 of a file's bytes as lowercase hex. Done in the browser: the file never leaves it. */
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
+
+/** SHA-256 of a file's bytes as lowercase hex. Done in the browser: the file never leaves it. Not crypto.subtle,
+ * which a browser offers only on https. */
 export async function sha256Hex(file: Blob): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    await file.arrayBuffer(),
-  );
-  return Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
+  return bytesToHex(sha256(new Uint8Array(await file.arrayBuffer())));
 }
