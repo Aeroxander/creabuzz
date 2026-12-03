@@ -36,8 +36,10 @@ function RootLayout() {
           scrolls away or paints over a page; pages with their own scroller fill it exactly. */}
       <div className="flex min-h-0 flex-1">
         {showNav ? <AppSideMenu /> : null}
+        {/* relative: absolutely placed text (sr-only lines) stays inside the scroller, so the document never grows past
+            the phone frame. */}
         <main
-          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
+          className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
           id={MAIN_ID}
         >
           <Outlet />
