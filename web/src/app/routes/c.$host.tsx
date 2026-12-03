@@ -20,6 +20,8 @@ interface CommunitySearch {
   work?: string;
   /** A post on the board in `channel`: opens its thread. */
   post?: string;
+  /** `new`: the Rooms list's "New room" opens the create-room dialog once. */
+  room?: "new";
 }
 
 const VIEWS: CommunityView[] = [
@@ -50,6 +52,7 @@ export const Route = createFileRoute("/c/$host")({
       page: typeof search.page === "string" ? search.page : undefined,
       work: typeof search.work === "string" ? search.work : undefined,
       post: typeof search.post === "string" ? search.post : undefined,
+      room: search.room === "new" ? "new" : undefined,
     };
   },
   component: CommunityHomePage,

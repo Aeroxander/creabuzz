@@ -1,5 +1,10 @@
 import { ArrowLeft, Ban, Lock, Users } from "lucide-react";
-import { Link, useParams, useSearch } from "@tanstack/react-router";
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useSearch,
+} from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -186,9 +191,19 @@ function sameServer(a: string, b: string): boolean {
 export function CommunityHomePage() {
   const { host } = useParams({ from: "/c/$host" });
   const search = useSearch({ from: "/c/$host" });
+  const navigate = useNavigate({ from: "/c/$host" });
   const { data } = useCommunities();
   const channels = useChannels();
   const access = useCommunityAccess();
+  // "New room" opens the create dialog once: the param is dropped after the first render, so a reload does not reopen it.
+  const newRoomRequested = search.room === "new";
+  useEffect(() => {
+    if (!newRoomRequested) return;
+    void navigate({
+      search: (prev) => ({ ...prev, room: undefined }),
+      replace: true,
+    });
+  }, [navigate, newRoomRequested]);
   const entry = data?.communities.find((c) => c.host === host);
 
   const hostName = entry?.name || host;
@@ -310,6 +325,7 @@ export function CommunityHomePage() {
           initialPage={search.page}
           initialWorkId={search.work}
           initialPostId={search.post}
+          initialNewRoom={search.room === "new"}
           host={host}
           hasMoreChannels={channels.hasMoreChannels}
           loadingMoreChannels={channels.loadingMore}

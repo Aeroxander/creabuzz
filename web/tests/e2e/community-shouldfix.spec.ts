@@ -152,7 +152,12 @@ test("a member can share a room, and only whoever runs the community adds AI hel
   await open(page, community("member"), { signedIn: true, moderator: false });
   const share = page.getByTestId("channel-add-people");
   await expect(share).toContainText("Share this room");
-  await expect(share).toContainText("Copy a link to this room.");
+  // What each tile does sits behind its one info button: open it, then read it.
+  await page.getByTestId("room-invite-info").click();
+  await expect(page.getByTestId("room-invite-details")).toBeVisible();
+  await expect(page.getByTestId("room-invite-details")).toContainText(
+    "Copy a link to this room.",
+  );
   await expect(page.getByTestId("channel-add-agent")).toHaveCount(0);
   await expect(page.getByTestId("channel-new-work")).toHaveCount(0);
   // Signed in, they can still start a room or a board.
@@ -168,7 +173,11 @@ test("the owner adds AI helpers and tasks, and Add people opens the community's 
   );
   await expect(page.getByTestId("channel-new-work")).toHaveText("New task");
   const add = page.getByTestId("channel-add-people");
-  await expect(add).toContainText("Make an invite link.");
+  await page.getByTestId("room-invite-info").click();
+  await expect(page.getByTestId("room-invite-details")).toBeVisible();
+  await expect(page.getByTestId("room-invite-details")).toContainText(
+    "Make an invite link.",
+  );
   await add.click();
   await expect(page.getByTestId("people-section")).toBeVisible({
     timeout: 20_000,
@@ -276,7 +285,7 @@ async function openAdvanced(page: Page) {
   }, NSEC);
   await community("member").install(page);
   await page.goto("/c");
-  await page.getByText("Advanced: open a community on another server").click();
+  await page.getByTestId("add-community-advanced").locator("summary").click();
 }
 
 test("a typo or a server that does not answer is never saved", async ({

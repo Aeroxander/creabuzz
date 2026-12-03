@@ -148,9 +148,12 @@ export function ChannelSidebar({
   unread,
   unreadPaused = false,
   onRefreshUnread,
+  initialNewRoom = false,
 }: {
   channels: Channel[];
   selectedId: string | null;
+  /** Open the create-room dialog once, when the page was reached from the Rooms list's "New room". */
+  initialNewRoom?: boolean;
   /** Unread counts by room or board, when the server offers them. */
   unread?: ReadonlyMap<string, ChannelUnread>;
   /** The unread counts stopped refreshing and may be out of date. */
@@ -165,7 +168,10 @@ export function ChannelSidebar({
 }) {
   const [chatsCollapsed, setChatsCollapsed] = useState(false);
   const [boardsCollapsed, setBoardsCollapsed] = useState(false);
-  const [creating, setCreating] = useState<"stream" | "forum" | null>(null);
+  const signedInAtOpen = existingUserPubkey() !== null;
+  const [creating, setCreating] = useState<"stream" | "forum" | null>(
+    initialNewRoom && signedInAtOpen ? "stream" : null,
+  );
   const boards = channels.filter((channel) => channel.type === "forum");
   const chats = channels.filter((channel) => channel.type !== "forum");
   const moreFailure = moreError != null ? readFailureWords(moreError) : null;

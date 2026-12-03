@@ -169,10 +169,9 @@ test("the default order pairs weeks in a row with kept promises; a bare weekly p
     "true",
   );
   const note = board.getByTestId("project-board-note");
-  // One short line says how it is ranked; the whole rule is one press away, and the keyboard opens it too.
-  await expect(note).toContainText(
-    "Ranked by weeks in a row, then promises kept.",
-  );
+  // Two chips say how it is ranked; the whole rule is one press away, and the keyboard opens it too.
+  await expect(note).toContainText("Weeks in a row");
+  await expect(note).toContainText("Promises kept");
   const how = note.getByRole("button", { name: "How ranking works" });
   await expect(how).toHaveAttribute("aria-expanded", "false");
   await expect(

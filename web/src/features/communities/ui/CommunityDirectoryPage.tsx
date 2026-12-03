@@ -13,7 +13,8 @@ import {
 } from "../use-communities";
 import { Button } from "@/shared/ui/button";
 import { ServerImage } from "@/shared/ui/ServerImage";
-import { QueryError } from "@/shared/ui/query-error";
+import { Chip } from "@/shared/ui/chip";
+import { MoreInfo } from "@/shared/ui/more-info";
 import { useSelfServe } from "../use-self-serve";
 import { CreateCommunityDialog } from "./CreateCommunityDialog";
 import { communityLabel, listedCommunities } from "../lib/community-label";
@@ -287,7 +288,7 @@ function AddCommunityForm() {
 }
 
 export function CommunityDirectoryPage() {
-  const { data, isLoading, isError, error, refetch } = useCommunities();
+  const { data, isLoading, isError, refetch } = useCommunities();
   const selfServe = useSelfServe();
   const [createOpen, setCreateOpen] = useState(false);
   const host = new URL(relayWsUrl()).host;
@@ -326,13 +327,24 @@ export function CommunityDirectoryPage() {
           </Link>
         ) : null}
       </header>
-      {/* Pointing this browser at another server is rare and only matters to someone with an account. */}
+      {/* Pointing this browser at another server is rare and only matters to someone with an account. The icon button
+          keeps the longer name for screen readers. */}
       {signedIn ? (
         <details className="text-sm" data-testid="add-community-advanced">
-          <summary className="cursor-pointer font-medium text-black/70 select-none dark:text-white/70">
-            Advanced: open a community on another server
+          <summary
+            aria-label="Other server (Advanced: open a community on another server)"
+            className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-black/15 px-3 font-medium text-black/70 select-none dark:border-white/15 dark:text-white/70"
+          >
+            <Globe aria-hidden className="h-4 w-4" />
+            Other server
           </summary>
-          <AddCommunityForm />
+          <div className="mt-3 flex flex-col gap-3">
+            {/* The icon name is short; what it does is said here, one tap away, for everyone who opens it. */}
+            <MoreInfo label="What is this?">
+              Advanced: open a community on another server.
+            </MoreInfo>
+            <AddCommunityForm />
+          </div>
         </details>
       ) : null}
 
@@ -360,13 +372,20 @@ export function CommunityDirectoryPage() {
       </section>
 
       {isError ? (
-        <QueryError
-          title="Couldn't load the list of communities"
-          description="You can still open your community above. Try again to see the others."
-          error={error}
-          onRetry={() => void refetch()}
-          testId="community-directory-error"
-        />
+        <div
+          className="flex flex-wrap items-center gap-2 text-sm"
+          data-testid="community-directory-error"
+          role="alert"
+        >
+          <Chip tone="danger">Communities not loaded</Chip>
+          <Button onClick={() => void refetch()} size="sm" variant="outline">
+            Try again
+          </Button>
+          <MoreInfo label="What still works">
+            You can still open your community above. Try again to see the
+            others.
+          </MoreInfo>
+        </div>
       ) : isLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {["a", "b", "c", "d", "e", "f"].map((key) => (
@@ -374,15 +393,17 @@ export function CommunityDirectoryPage() {
           ))}
         </div>
       ) : data?.available === false ? (
-        <p className="text-sm text-black/60 dark:text-muted-foreground">
-          This server doesn't list its communities. Open your community above to
-          reach its rooms.
-        </p>
-      ) : otherCommunities?.length === 0 ? (
-        <p className="text-sm text-black/60 dark:text-muted-foreground">
-          No other communities are listed on this server.
-        </p>
-      ) : (
+        <div
+          className="flex flex-wrap items-center gap-2 text-sm"
+          data-testid="community-directory-unlisted"
+        >
+          <Chip icon={Users}>Not listed</Chip>
+          <MoreInfo label="Why">
+            This server doesn't list its communities. Open your community above
+            to reach its rooms.
+          </MoreInfo>
+        </div>
+      ) : otherCommunities?.length === 0 ? null : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {otherCommunities?.map((entry) => (
             <CommunityCard domain={domain} entry={entry} key={entry.host} />

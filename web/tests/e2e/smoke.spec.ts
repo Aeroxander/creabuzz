@@ -85,9 +85,10 @@ test("empty directory keeps the connected community reachable", async ({
     });
   });
   await page.goto("/c");
+  // No other communities: the section is not shown at all, rather than saying none are listed.
   await expect(
     page.getByText("No other communities are listed on this server."),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await expect(
     page.getByRole("link", {
       name: new RegExp(`127\\.0\\.0\\.1:${PREVIEW_PORT}.*Open community`),
@@ -103,11 +104,10 @@ test("an unpublished directory keeps the connected community reachable", async (
     await route.fulfill({ status: 404, body: "not found" });
   });
   await page.goto("/c");
-  await expect(
-    page.getByText("This server doesn't list its communities.", {
-      exact: false,
-    }),
-  ).toBeVisible();
+  // The explanation sits behind the info button on the "Not listed" chip.
+  await expect(page.getByTestId("community-directory-unlisted")).toContainText(
+    "This server doesn't list its communities.",
+  );
   await expect(
     page.getByRole("link", {
       name: new RegExp(`127\\.0\\.0\\.1:${PREVIEW_PORT}.*Open community`),

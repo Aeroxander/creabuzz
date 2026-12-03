@@ -690,10 +690,11 @@ test("a founder and a contributor with no wallet start a project, do the work an
   expect(bundler.sent.every((op) => op.success === true)).toBe(true);
   // "Your work" no longer lists the project: the Shares it showed were the ones just given up.
   await contributor.goto("/portfolio");
-  await expect(contributor.getByTestId("portfolio-holdings-empty")).toBeVisible(
-    {
-      timeout: 60_000,
-    },
-  );
+  // Nothing held: the Shares card is not shown at all (no "none" card), and the page has finished reading.
+  await expect(contributor.getByTestId("portfolio-page")).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(contributor.getByText("Checking what you hold…")).toHaveCount(0);
+  await expect(contributor.getByTestId("portfolio-holdings")).toHaveCount(0);
   await expect(contributor.getByTestId("portfolio-holding")).toHaveCount(0);
 });

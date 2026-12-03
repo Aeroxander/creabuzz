@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { getPublicKey } from "nostr-tools/pure";
 
+import { expectAccessible } from "../helpers/a11y";
 import { createMockRelay } from "./mock-relay";
 
 /**
@@ -300,6 +301,7 @@ test("the directory lists DAOs, live launches, and open projects", async ({
   // Every row parsed — the honest counts line only appears when something
   // could not be listed.
   await expect(page.getByTestId("discover-counts")).toHaveCount(0);
+  await expectAccessible(page, "Discover");
 });
 
 test("each filter chip shows exactly its own section", async ({ page }) => {
@@ -377,7 +379,8 @@ test("an empty relay says so and offers the pitch dialog", async ({ page }) => {
   await page.goto("/discover");
   const empty = page.getByTestId("discover-empty");
   await expect(empty).toBeVisible();
-  await expect(empty).toContainText("No projects on this server yet.");
+  await expect(empty).toContainText("No projects yet");
+  await expectAccessible(page, "Discover, empty");
 
   await empty.getByRole("button", { name: "Pitch a project" }).click();
   await expect(page.getByLabel("Project name")).toBeVisible();

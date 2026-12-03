@@ -23,6 +23,7 @@ import {
   Lock,
   PieChart,
   Star,
+  Wallet as WalletIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -91,12 +92,10 @@ function Muted({ children, testId }: { children: ReactNode; testId?: string }) {
 function Section({
   id,
   title,
-  description,
   children,
 }: {
   id: string;
   title: string;
-  description: string;
   children: ReactNode;
 }) {
   return (
@@ -105,12 +104,45 @@ function Section({
       className="flex flex-col gap-3"
       data-testid={id}
     >
-      <SectionHeader
-        description={description}
-        title={<span id={`${id}-heading`}>{title}</span>}
-      />
+      <SectionHeader title={<span id={`${id}-heading`}>{title}</span>} />
       {children}
     </section>
+  );
+}
+
+type Wallet = ReturnType<typeof useBacking>["wallet"];
+
+/**
+ * The one place a person connects a wallet on this page. The page shows it once, where the raises or the Shares would
+ * be; what a wallet is sits behind one info button.
+ */
+function WalletCard({ wallet, testId }: { wallet: Wallet; testId: string }) {
+  return (
+    <Card className="flex flex-col items-start gap-3 p-4" data-testid={testId}>
+      <Chip icon={WalletIcon}>No wallet connected</Chip>
+      <MoreInfo label="What a wallet is">
+        Raises you back and the Shares you hold are kept in a wallet: an app
+        that holds your money and proves it is you.
+      </MoreInfo>
+      {wallet.hasProvider ? (
+        <Button
+          disabled={wallet.connecting}
+          onClick={() => void wallet.connect()}
+          size="sm"
+        >
+          {wallet.connecting ? "Connecting…" : "Connect wallet"}
+        </Button>
+      ) : (
+        <Link className="text-sm underline" to="/launchpad">
+          Browse launches
+        </Link>
+      )}
+      {wallet.error ? (
+        <p className="text-xs text-red-700 dark:text-red-300" role="alert">
+          {wallet.error}
+        </p>
+      ) : null}
+    </Card>
   );
 }
 
@@ -169,7 +201,6 @@ function WorkSection({
     );
   } else {
     const standing = work.data;
-    const nothingYet = standing.accepted === 0 && standing.waiting === 0;
     body = (
       <Card className="flex flex-col gap-3 p-4">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -200,15 +231,11 @@ function WorkSection({
             value={String(standing.waiting)}
           />
         </div>
-        {nothingYet ? (
-          <Muted>
-            Finish a task on your community's work board and submit it. Once a
-            reviewer accepts it, it counts here.
-          </Muted>
-        ) : null}
         <MoreInfo label="How points work">
-          Points never expire. Your share only shrinks when others keep
-          contributing and you don't.
+          Points are not Shares in any project. Finish a task on your
+          community's work board and submit it; once a reviewer accepts it, it
+          counts here. Points never expire. Your share only shrinks when others
+          keep contributing and you don't.
         </MoreInfo>
         {standing.partial ? (
           <p className="text-xs text-amber-700 dark:text-amber-300">
@@ -220,11 +247,7 @@ function WorkSection({
     );
   }
   return (
-    <Section
-      description="Points for work a reviewer accepted on this server's work boards. They are not Shares in any project."
-      id="portfolio-work"
-      title="Your community points"
-    >
+    <Section id="portfolio-work" title="Your community points">
       {body}
     </Section>
   );
@@ -293,32 +316,7 @@ function BackingSection() {
   if (backing.findingWallets) {
     body = <Muted>Looking for your wallets…</Muted>;
   } else if (backing.owners.length === 0) {
-    body = (
-      <Card className="flex flex-col items-start gap-2 p-4">
-        <Muted testId="portfolio-backing-no-wallet">
-          Raises you back are kept in a wallet: an app that holds your money and
-          proves it is you. Connect yours to see them here.
-        </Muted>
-        {wallet.hasProvider ? (
-          <Button
-            disabled={wallet.connecting}
-            onClick={() => void wallet.connect()}
-            size="sm"
-          >
-            {wallet.connecting ? "Connecting…" : "Connect wallet"}
-          </Button>
-        ) : (
-          <Link className="text-sm underline" to="/launchpad">
-            Browse launches
-          </Link>
-        )}
-        {wallet.error ? (
-          <p className="text-xs text-red-700 dark:text-red-300" role="alert">
-            {wallet.error}
-          </p>
-        ) : null}
-      </Card>
-    );
+    body = <WalletCard testId="portfolio-backing-no-wallet" wallet={wallet} />;
   } else if (backing.error) {
     body = (
       <Card className="flex flex-col items-start gap-2 p-4">
@@ -338,6 +336,14 @@ function BackingSection() {
     body = <Muted>Checking your bids…</Muted>;
   } else {
     const { raises, failed, unchecked } = backing.data;
+    // Nothing backed, nothing that failed to read and no cut list: the section is not shown, rather than saying "none" here.
+    if (
+      raises.length === 0 &&
+      failed.length === 0 &&
+      unchecked === 0 &&
+      !backing.passkeyFailed
+    )
+      return null;
     body = (
       <>
         {raises.length > 0 ? (
@@ -346,13 +352,6 @@ function BackingSection() {
               <RaiseRow key={raise.launch.record.eventId} raise={raise} />
             ))}
           </ul>
-        ) : failed.length === 0 ? (
-          <Muted testId="portfolio-backing-empty">
-            You haven't backed a raise from this wallet yet.{" "}
-            <Link className="underline" to="/launchpad">
-              Browse launches
-            </Link>
-          </Muted>
         ) : null}
         {failed.length > 0 ? (
           <div
@@ -378,11 +377,7 @@ function BackingSection() {
     );
   }
   return (
-    <Section
-      description="Money you put into raises, and how much of each raise it is."
-      id="portfolio-backing"
-      title="Raises you backed"
-    >
+    <Section id="portfolio-backing" title="Raises you backed">
       {body}
       {backing.passkeyFailed && !backing.findingWallets ? (
         <div
@@ -458,22 +453,18 @@ function HoldingRow({ held }: { held: HeldInDao }) {
 
 function HoldingsSection({
   holdings,
-  walletExplained = false,
+  walletShownAbove = false,
 }: {
   holdings: ReturnType<typeof useHoldings>;
-  /** True when the section above already said what a wallet is, so it is not said twice on one screen. */
-  walletExplained?: boolean;
+  /** True when the wallet card already sits above this section on the page: it is shown once, not twice. */
+  walletShownAbove?: boolean;
 }) {
   const { wallet } = holdings;
   let body: ReactNode;
   if (holdings.owners.length === 0) {
-    body = (
-      <Muted testId="portfolio-holdings-no-wallet">
-        {walletExplained
-          ? "Shares are kept in the wallet you connect. Connect it to see what you hold here."
-          : "Shares are kept in a wallet: an app that holds your money and proves it is you. Connect yours to see what you hold here."}
-      </Muted>
-    );
+    // With the wallet card above, there is nothing to show here yet: the section waits for the card's connection.
+    if (walletShownAbove) return null;
+    body = <WalletCard testId="portfolio-holdings-no-wallet" wallet={wallet} />;
   } else if (holdings.error) {
     body = (
       <Card className="flex flex-col items-start gap-2 p-4">
@@ -493,6 +484,9 @@ function HoldingsSection({
     body = <Muted>Checking what you hold…</Muted>;
   } else {
     const { held, failed, unchecked } = holdings.data;
+    // No Shares held, nothing that failed to read and no cut list: the card is hidden, not an empty "you hold none".
+    if (held.length === 0 && failed.length === 0 && unchecked === 0)
+      return null;
     body = (
       <>
         {held.length > 0 ? (
@@ -501,12 +495,6 @@ function HoldingsSection({
               <HoldingRow held={h} key={`${h.dao}-${h.owner}`} />
             ))}
           </ul>
-        ) : failed.length === 0 ? (
-          <Muted testId="portfolio-holdings-empty">
-            You don't hold Shares in any project from{" "}
-            {holdings.owners.length === 1 ? "this wallet" : "these wallets"}{" "}
-            yet.
-          </Muted>
         ) : null}
         {failed.length > 0 ? (
           <div
@@ -532,11 +520,7 @@ function HoldingsSection({
     );
   }
   return (
-    <Section
-      description="Shares you hold in each project."
-      id="portfolio-holdings"
-      title="Project Shares you hold"
-    >
+    <Section id="portfolio-holdings" title="Project Shares you hold">
       {body}
       {wallet.error && holdings.owners.length === 0 ? (
         <p className="text-xs text-red-700 dark:text-red-300" role="alert">
@@ -571,13 +555,7 @@ export function PortfolioPage() {
       data-testid="portfolio-page"
     >
       <PageHeader
-        description={
-          raises
-            ? "The projects you started, help and follow, and how each is keeping its promises. Below: what you backed and what you hold."
-            : money || holdsShares
-              ? "The projects you started, help and follow, and how each is keeping its promises. Below: the Shares you hold."
-              : "The projects you started, help and follow, and how each is keeping its promises."
-        }
+        description="Projects you started, help and follow, and how each is keeping its promises."
         title={
           <span className="flex items-center gap-2">
             <Briefcase aria-hidden className="h-5 w-5" /> Your projects
@@ -592,7 +570,7 @@ export function PortfolioPage() {
         <>
           <WorkSection holdsShares={holdsShares} />
           <BackingSection />
-          <HoldingsSection holdings={holdings} walletExplained />
+          <HoldingsSection holdings={holdings} walletShownAbove />
         </>
       ) : (
         <>
@@ -618,12 +596,16 @@ function CourtSection() {
   return (
     <section className="flex flex-col gap-3" data-testid="portfolio-court">
       <SectionHeader title="Judging" />
-      <Card className="flex flex-col items-start gap-2 p-4">
-        <p className="text-sm">
-          Put down a deposit of CREATE, the court's deposit token, to be picked
-          as a juror on disputes about work. Jurors who vote with the final
-          ruling are paid.
-        </p>
+      <Card className="flex flex-col items-start gap-3 p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* The deposit is a cost at stake: it stays visible beside the action, the mechanics one tap away. */}
+          <Chip tone="warning">Deposit needed</Chip>
+          <MoreInfo label="How judging works">
+            Put down a deposit of CREATE, the court's deposit token, to be
+            picked as a juror on disputes about work. Jurors who vote with the
+            final ruling are paid.
+          </MoreInfo>
+        </div>
         <Button asChild size="sm" variant="outline">
           <Link to="/court">Open the court</Link>
         </Button>

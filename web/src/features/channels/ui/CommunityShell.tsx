@@ -8,6 +8,7 @@ import {
   Rocket,
   Search,
   ShieldCheck,
+  Sparkles,
   Users,
   Zap,
 } from "lucide-react";
@@ -27,6 +28,7 @@ import { NotificationBell } from "@/features/notifications/ui/NotificationBell";
 import { communityLabel } from "@/features/communities/lib/community-label";
 import { useSelfServe } from "@/features/communities/use-self-serve";
 import { APP_NAME } from "@/shared/constants/brand";
+import { MoreInfo } from "@/shared/ui/more-info";
 import { notContributorOnlyBuild } from "@/app/lib/build-gates";
 import { ViewLoadingFallback } from "@/shared/ui/ViewLoadingFallback";
 
@@ -102,6 +104,7 @@ export function CommunityShell({
   initialPage,
   initialWorkId,
   initialPostId,
+  initialNewRoom,
   host,
   hasMoreChannels = false,
   loadingMoreChannels = false,
@@ -120,6 +123,8 @@ export function CommunityShell({
   initialWorkId?: string;
   /** A board post from the URL: opens its thread. */
   initialPostId?: string;
+  /** Open the create-room dialog once (from the Rooms list's "New room"). */
+  initialNewRoom?: boolean;
   host: string;
   /** Paging for a community with more channels than one relay page. */
   hasMoreChannels?: boolean;
@@ -596,6 +601,7 @@ export function CommunityShell({
           ) : null}
           <ChannelSidebar
             channels={channels}
+            initialNewRoom={initialNewRoom}
             hasMore={
               onLoadMoreChannels != null &&
               (hasMoreChannels ||
@@ -815,14 +821,18 @@ export function CommunityShell({
               >
                 {channels.length === 0 ? (
                   <>
+                    <Sparkles
+                      aria-hidden
+                      className="h-7 w-7 text-primary-ink"
+                    />
                     <p className="text-base font-semibold text-foreground">
                       Nothing here yet
                     </p>
-                    <p className="max-w-sm">
+                    <MoreInfo label="What fills a community">
                       {helpers
                         ? "Pick a creative or a technical project and this community fills with rooms, AI helpers and shared pages."
                         : "Pick a creative or a technical project and this community fills with rooms and shared pages."}
-                    </p>
+                    </MoreInfo>
                     <button
                       className="rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground"
                       data-testid="empty-community-start"

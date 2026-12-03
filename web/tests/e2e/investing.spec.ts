@@ -962,7 +962,7 @@ test.describe("what a backer holds", () => {
     await expectAccessible(page, "Projects you back");
   });
 
-  test("with nothing held it says so, and with no account it says to sign in", async ({
+  test("with nothing held the card is not shown, and with no account it says to sign in", async ({
     page,
   }) => {
     await open(page, {
@@ -970,12 +970,14 @@ test.describe("what a backer holds", () => {
       as: "visitor",
       path: "/portfolio",
     });
-    await expect(page.getByTestId("projects-you-back-empty")).toContainText(
-      "You hold no backing in the projects read here",
-      {
-        timeout: 30_000,
-      },
-    );
+    // The page is up, the read finishes, and an empty "Projects you back" card is not shown at all.
+    await expect(page.getByTestId("portfolio-page")).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.getByText("Reading what you hold…")).toHaveCount(0, {
+      timeout: 30_000,
+    });
+    await expect(page.getByTestId("projects-you-back")).toHaveCount(0);
   });
 
   test("Home's next step names a milestone window about to end for a position held", async ({

@@ -344,9 +344,19 @@ test("the founder sees what is locked, unlocks the first milestone with one clic
 
   const nobody = await ownPage(browser);
   await openPortfolio(nobody, STRANGER);
-  await expect(nobody.getByTestId("portfolio-holdings-empty")).toBeVisible({
+  // Nothing held: the Shares card is not shown at all, and nothing is claimed as held. The reads have to settle first, so
+  // the "not shown" checks are not passed by a card that is still loading.
+  await expect(nobody.getByTestId("portfolio-page")).toBeVisible({
     timeout: 30_000,
   });
+  for (const loading of [
+    "Looking for your wallets…",
+    "Checking your bids…",
+    "Checking what you hold…",
+  ]) {
+    await expect(nobody.getByText(loading)).toHaveCount(0, { timeout: 30_000 });
+  }
+  await expect(nobody.getByTestId("portfolio-holdings")).toHaveCount(0);
   await expect(nobody.getByTestId("portfolio-holding")).toHaveCount(0);
   await nobody.close();
 

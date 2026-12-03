@@ -32,6 +32,8 @@ import { cn } from "@/shared/lib/cn";
 import { relayWsUrl } from "@/shared/lib/relay-url";
 import { useMediaQuery } from "@/shared/hooks/use-media-query";
 import { Button } from "@/shared/ui/button";
+import { EmptyState } from "@/shared/ui/empty-state";
+import { MoreInfo } from "@/shared/ui/more-info";
 import { PageHeader } from "@/shared/ui/PageHeader";
 import { QueryError, errorMessage } from "@/shared/ui/query-error";
 import { CategoryBrowse } from "./CategoryBrowse";
@@ -68,48 +70,18 @@ function StartProjectButton({ variant }: { variant?: "outline" }) {
   );
 }
 
-function EmptyState({
-  testId,
-  message,
-  onPitch,
-  children,
-}: {
-  testId: string;
-  message: string;
-  /** The default CTA: open the pitch dialog (pass `children` to override). */
-  onPitch?: () => void;
-  children?: ReactNode;
-}) {
-  return (
-    <div
-      className="rounded-2xl border border-dashed border-black/15 px-5 py-8 text-center dark:border-white/15"
-      data-testid={testId}
-    >
-      <p className="text-sm text-black/60 dark:text-muted-foreground">
-        {message}
-      </p>
-      <div className="mt-3 flex justify-center">
-        {children ?? (
-          <Button onClick={onPitch} className="max-sm:h-11" size="sm">
-            <Plus className="mr-1 h-4 w-4" aria-hidden /> Pitch a project
-          </Button>
-        )}
-      </div>
-    </div>
-  );
-}
-
 function SectionHeading({
   title,
   count,
   more = false,
-  description,
+  info,
 }: {
   title: string;
   count: number;
   /** There are more than `count`: the list is read a page at a time and has not reached its end. */
   more?: boolean;
-  description: string;
+  /** One explanation, behind one info button, when the section needs one. */
+  info?: ReactNode;
 }) {
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -119,9 +91,7 @@ function SectionHeading({
           {more ? `${count} shown so far` : `${count} listed`}
         </span>
       </h2>
-      <p className="text-xs text-black/60 dark:text-muted-foreground">
-        {description}
-      </p>
+      {info ? <div>{info}</div> : null}
     </div>
   );
 }
@@ -232,11 +202,6 @@ export function DiscoverPage() {
             </div>
           )
         }
-        description={
-          raises
-            ? "Who is posting every week, who keeps their promises, and who is looking for people. Raises open now and projects that hold shared money are below."
-            : "Who is posting every week, who keeps their promises, and who is looking for people."
-        }
         title={
           <span className="flex items-center gap-2">
             <Search aria-hidden className="h-5 w-5" /> Projects
@@ -320,20 +285,26 @@ export function DiscoverPage() {
           ) : null}
 
           {nothingHere ? (
-            raises ? (
-              <EmptyState
-                message="No projects on this server yet. Start one: add a pitch and the roles you need, and it shows up here for everyone."
-                onPitch={() => setPitchOpen(true)}
-                testId="discover-empty"
-              />
-            ) : (
-              <EmptyState
-                message="No projects on this server yet. Start one and it shows up here."
-                testId="discover-empty"
-              >
-                <StartProjectButton />
-              </EmptyState>
-            )
+            <EmptyState
+              action={
+                raises ? (
+                  <Button
+                    className="max-sm:h-11"
+                    onClick={() => setPitchOpen(true)}
+                    size="sm"
+                    variant="outline"
+                  >
+                    <Plus className="mr-1 h-4 w-4" aria-hidden /> Pitch a
+                    project
+                  </Button>
+                ) : (
+                  <StartProjectButton variant="outline" />
+                )
+              }
+              icon={Search}
+              testId="discover-empty"
+              title="No projects yet"
+            />
           ) : (
             <>
               {filter === "all" ? (
@@ -344,22 +315,7 @@ export function DiscoverPage() {
                   <SectionHeading
                     count={launches.length}
                     more={paged.hasMore || paged.cut}
-                    description={
-                      raises
-                        ? "Projects on this server. A raise shows its stage, target and progress as the sale itself reports them."
-                        : filter === "ideas"
-                          ? "Ideas people shared before starting a project."
-                          : ideasSplit
-                            ? "Projects looking for people to help, and ideas shared before one starts."
-                            : "Projects on this server, and who they are looking for."
-                    }
-                    title={
-                      raises
-                        ? "Projects"
-                        : filter === "ideas"
-                          ? "Ideas"
-                          : "Projects"
-                    }
+                    title={filter === "ideas" ? "Ideas" : "Projects"}
                   />
                   {launches.length === 0 &&
                   (paged.hasMore || paged.moreError) ? (
@@ -368,38 +324,45 @@ export function DiscoverPage() {
                     </p>
                   ) : launches.length === 0 && !raises ? (
                     <EmptyState
-                      message={
-                        filter === "ideas"
-                          ? "No ideas yet. Share one and it shows up here."
-                          : "No projects yet. Start one and it shows up here."
+                      action={
+                        filter === "ideas" ? (
+                          <Button
+                            data-testid="discover-share-idea"
+                            onClick={() => setIdeaOpen(true)}
+                            size="sm"
+                          >
+                            <Lightbulb aria-hidden className="mr-1 h-4 w-4" />{" "}
+                            Share an idea
+                          </Button>
+                        ) : (
+                          <StartProjectButton variant="outline" />
+                        )
                       }
+                      icon={Search}
                       testId="discover-launches-empty"
-                    >
-                      {filter === "ideas" ? (
-                        <Button
-                          data-testid="discover-share-idea"
-                          onClick={() => setIdeaOpen(true)}
-                          size="sm"
-                        >
-                          <Lightbulb aria-hidden className="mr-1 h-4 w-4" />{" "}
-                          Share an idea
-                        </Button>
-                      ) : (
-                        <StartProjectButton />
-                      )}
-                    </EmptyState>
+                      title={
+                        filter === "ideas" ? "No ideas yet" : "No projects yet"
+                      }
+                    />
                   ) : launches.length === 0 ? (
                     <EmptyState
-                      message="No projects listed right now. Start one and it shows up here."
+                      action={
+                        <Button
+                          asChild
+                          className="max-sm:h-11"
+                          size="sm"
+                          variant="outline"
+                        >
+                          <Link to="/start">
+                            <Plus className="mr-1 h-4 w-4" aria-hidden /> Start
+                            a project
+                          </Link>
+                        </Button>
+                      }
+                      icon={Search}
                       testId="discover-launches-empty"
-                    >
-                      <Button asChild className="max-sm:h-11" size="sm">
-                        <Link to="/start">
-                          <Plus className="mr-1 h-4 w-4" aria-hidden /> Start a
-                          project
-                        </Link>
-                      </Button>
-                    </EmptyState>
+                      title="No projects yet"
+                    />
                   ) : (
                     <ul
                       className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3"
@@ -422,74 +385,51 @@ export function DiscoverPage() {
                 </section>
               ) : null}
 
-              {sections.projects ? (
+              {/* A pitch board and a DAO list with nothing in them are not shown: the empty page says it once above. */}
+              {sections.projects && projects.length > 0 ? (
                 <section className="flex flex-col gap-3">
                   <SectionHeading
                     count={projects.length}
-                    description="Pitches with the roles they need. Each tag is a role you can ask to join."
                     title="Project board"
                   />
-                  {projects.length === 0 ? (
-                    <EmptyState
-                      message="No pitches on the board yet. Pitch the idea, the role you take, and the roles you need."
-                      onPitch={() => setPitchOpen(true)}
-                      testId="discover-projects-empty"
-                    />
-                  ) : (
-                    <ul
-                      className="grid grid-cols-1 gap-4 md:grid-cols-2"
-                      data-testid="discover-project-list"
-                    >
-                      {projects.map((card) => (
-                        <DiscoverProjectCard
-                          card={card}
-                          key={card.key}
-                          nameOf={nameOf}
-                        />
-                      ))}
-                    </ul>
-                  )}
+                  <ul
+                    className="grid grid-cols-1 gap-4 md:grid-cols-2"
+                    data-testid="discover-project-list"
+                  >
+                    {projects.map((card) => (
+                      <DiscoverProjectCard
+                        card={card}
+                        key={card.key}
+                        nameOf={nameOf}
+                      />
+                    ))}
+                  </ul>
                 </section>
               ) : null}
-              {sections.daos ? (
+              {sections.daos && daos.length > 0 ? (
                 <section className="flex flex-col gap-3">
                   <SectionHeading
                     count={daos.length}
-                    description="A DAO is a project run by its holders' votes, with its money held in the open."
+                    info={
+                      <MoreInfo label="What is a DAO?">
+                        A DAO is a project run by its holders' votes, with its
+                        money held in the open.
+                      </MoreInfo>
+                    }
                     title="DAOs"
                   />
-                  {daos.length === 0 ? (
-                    <EmptyState
-                      message="No projects with shared funds yet. One shows up here once it is set up."
-                      testId="discover-daos-empty"
-                    >
-                      {raises ? (
-                        <Button
-                          asChild
-                          className="max-sm:h-11"
-                          size="sm"
-                          variant="outline"
-                        >
-                          <Link to="/launchpad">Open the launchpad</Link>
-                        </Button>
-                      ) : (
-                        <StartProjectButton variant="outline" />
-                      )}
-                    </EmptyState>
-                  ) : (
-                    <ul
-                      className="grid grid-cols-1 gap-4 md:grid-cols-2"
-                      data-testid="discover-dao-list"
-                    >
-                      {daos.map((card) => (
-                        <DiscoverDaoCard
-                          card={card}
-                          key={card.projectId}
-                          nameOf={nameOf}
-                        />
-                      ))}
-                    </ul>
-                  )}
+                  <ul
+                    className="grid grid-cols-1 gap-4 md:grid-cols-2"
+                    data-testid="discover-dao-list"
+                  >
+                    {daos.map((card) => (
+                      <DiscoverDaoCard
+                        card={card}
+                        key={card.projectId}
+                        nameOf={nameOf}
+                      />
+                    ))}
+                  </ul>
                 </section>
               ) : null}
             </>

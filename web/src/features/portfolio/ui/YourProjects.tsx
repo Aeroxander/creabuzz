@@ -4,10 +4,12 @@
  * help are open, and what in it needs the person now.
  *
  * Nothing here is a price, an amount or a return: it is the record. Each number shows only when the read it rests on
- * reached its end; otherwise the card says it is not known. A read that fails says so, with a retry.
+ * reached its end; otherwise the card says it is not known. A read that fails says so, with a retry. A group with no
+ * project is not shown; a person with no project at all is offered the two ways in.
  */
 
 import { Link } from "@tanstack/react-router";
+import { Briefcase, Search } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { needAccountTo } from "@/features/identity/lib/account-copy";
@@ -48,6 +50,9 @@ import {
 import { existingUserPubkey } from "@/shared/lib/identity";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
+import { Chip } from "@/shared/ui/chip";
+import { EmptyState } from "@/shared/ui/empty-state";
+import { MoreInfo } from "@/shared/ui/more-info";
 import { SectionHeader } from "@/shared/ui/PageHeader";
 import { recordDate } from "@/features/launchpad/lib/record-date";
 
@@ -128,9 +133,7 @@ function ProjectCard({
         >
           {record.name}
         </Link>
-        {notListedYet(record) ? (
-          <span className="text-xs text-muted-foreground">Not listed yet</span>
-        ) : null}
+        {notListedYet(record) ? <Chip>Not listed yet</Chip> : null}
       </div>
       {read.isError && !state ? (
         <p className="text-sm" data-testid="your-project-failed" role="alert">
@@ -149,56 +152,70 @@ function ProjectCard({
           Reading its record…
         </p>
       ) : (
-        <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
-          <dt className="text-muted-foreground">Last update</dt>
-          <dd>
-            <span data-testid="your-project-update">
-              {state.updatesKnown
-                ? freshnessLine(state.lastUpdateAt, now)
-                : "Not known: its updates could not all be read"}
-            </span>
-            {due ? (
-              <span
-                className={`ml-2 text-xs font-semibold ${due.late ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground"}`}
-                data-testid="your-project-due"
-              >
-                {due.text}
+        <>
+          <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+            <dt className="text-muted-foreground">Last update</dt>
+            <dd>
+              <span data-testid="your-project-update">
+                {state.updatesKnown
+                  ? freshnessLine(state.lastUpdateAt, now)
+                  : "Not known"}
               </span>
+              {due ? (
+                <span
+                  className={`ml-2 text-xs font-semibold ${due.late ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground"}`}
+                  data-testid="your-project-due"
+                >
+                  {due.text}
+                </span>
+              ) : null}
+            </dd>
+            {streak ? (
+              <>
+                <dt className="text-muted-foreground">Run</dt>
+                <dd>
+                  <span data-testid="your-project-streak">{streak}</span>
+                  {atRisk !== null ? (
+                    <span
+                      className="ml-2 text-xs font-semibold text-muted-foreground"
+                      data-testid="your-project-streak-risk"
+                    >
+                      {streakRiskWords(atRisk)}
+                    </span>
+                  ) : null}
+                </dd>
+              </>
             ) : null}
-          </dd>
-          {streak ? (
-            <>
-              <dt className="text-muted-foreground">Run</dt>
-              <dd>
-                <span data-testid="your-project-streak">{streak}</span>
-                {atRisk !== null ? (
-                  <span
-                    className="ml-2 text-xs font-semibold text-muted-foreground"
-                    data-testid="your-project-streak-risk"
-                  >
-                    {streakRiskWords(atRisk)}
-                  </span>
-                ) : null}
-              </dd>
-            </>
+            <dt className="text-muted-foreground">Promises</dt>
+            <dd data-testid="your-project-promises">
+              {state.promises
+                ? (promiseTotalsLine(state.promises) ?? "None answered yet")
+                : "Not known"}
+            </dd>
+            <dt className="text-muted-foreground">Help wanted</dt>
+            <dd data-testid="your-project-help">
+              {state.openHelp === null
+                ? "Not known"
+                : state.openHelp === 0
+                  ? "No open requests"
+                  : state.openHelp === 1
+                    ? "1 open request"
+                    : `${state.openHelp} open requests`}
+            </dd>
+          </dl>
+          {/* A "Not known" value is a record that could not be read, not a project with nothing to report: said once here. */}
+          {!state.updatesKnown || !state.promises || state.openHelp === null ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+              <Chip data-testid="your-project-not-read" tone="warning">
+                Not all read
+              </Chip>
+              <MoreInfo label="What this means">
+                Some of this project's updates could not be read, so the values
+                marked not known are missing, not zero.
+              </MoreInfo>
+            </div>
           ) : null}
-          <dt className="text-muted-foreground">Promises</dt>
-          <dd data-testid="your-project-promises">
-            {state.promises
-              ? (promiseTotalsLine(state.promises) ?? "None answered yet")
-              : "Not known: its updates could not all be read"}
-          </dd>
-          <dt className="text-muted-foreground">Help wanted</dt>
-          <dd data-testid="your-project-help">
-            {state.openHelp === null
-              ? "Not known: its updates could not all be read"
-              : state.openHelp === 0
-                ? "No open requests"
-                : state.openHelp === 1
-                  ? "1 open request"
-                  : `${state.openHelp} open requests`}
-          </dd>
-        </dl>
+        </>
       )}
       {mine.length > 0 ? (
         <div>
@@ -266,7 +283,7 @@ function ProjectCard({
             {state?.tasksKnown && state.updatesKnown
               ? "Nothing right now."
               : state
-                ? "Nothing found, but not all of its record could be read."
+                ? "Not all of its record could be read."
                 : "Not known yet."}
           </p>
         )}
@@ -278,16 +295,11 @@ function ProjectCard({
 function Group({
   id,
   title,
-  description,
-  empty,
   children,
   count,
 }: {
   id: string;
   title: string;
-  description: string;
-  /** Shown when the group has no project. */
-  empty: ReactNode;
   count: number;
   children: (shown: number) => ReactNode;
 }) {
@@ -298,19 +310,10 @@ function Group({
       className="flex flex-col gap-3"
       data-testid={id}
     >
-      <SectionHeader
-        description={description}
-        title={<span id={`${id}-heading`}>{title}</span>}
-      />
-      {count === 0 ? (
-        <p className="text-sm text-black/60 dark:text-muted-foreground">
-          {empty}
-        </p>
-      ) : (
-        <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {children(shown)}
-        </ul>
-      )}
+      <SectionHeader title={<span id={`${id}-heading`}>{title}</span>} />
+      <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        {children(shown)}
+      </ul>
       {count > shown ? (
         <div>
           <Button
@@ -323,6 +326,36 @@ function Group({
           </Button>
         </div>
       ) : null}
+    </section>
+  );
+}
+
+/** A group that cannot be read says so, with a retry; it is never shown as "none". */
+function FollowsFailed({ retry }: { retry: () => void }) {
+  return (
+    <section
+      aria-labelledby="your-projects-following-heading"
+      className="flex flex-col gap-3"
+      data-testid="your-projects-following"
+    >
+      <SectionHeader
+        title={
+          <span id="your-projects-following-heading">Projects you follow</span>
+        }
+      />
+      <div
+        className="flex flex-wrap items-center gap-2 text-sm"
+        data-testid="your-projects-follows-failed"
+        role="alert"
+      >
+        <Chip tone="warning">Follows not read</Chip>
+        <Button onClick={retry} size="sm" type="button" variant="outline">
+          Try again
+        </Button>
+        <MoreInfo label="What this means">
+          Couldn't read which projects you follow, so none are listed here.
+        </MoreInfo>
+      </div>
     </section>
   );
 }
@@ -360,13 +393,41 @@ export function YourProjects() {
         entry.coordinate === launchCoordinate(record.author, record.id),
     )?.tasks ?? [];
   const key = (record: LaunchRecord) => `${record.author}:${record.id}`;
+  const nothingAtAll =
+    invitations.length === 0 &&
+    started.length === 0 &&
+    helping.length === 0 &&
+    following.length === 0 &&
+    !mine.followsFailed;
   return (
     <div className="flex flex-col gap-8" data-testid="your-projects">
+      {nothingAtAll ? (
+        <EmptyState
+          action={
+            <div className="flex flex-wrap gap-2">
+              <Button asChild size="sm">
+                <Link to="/start">
+                  <Briefcase aria-hidden className="mr-1 h-4 w-4" /> Start a
+                  project
+                </Link>
+              </Button>
+              <Button asChild size="sm" variant="outline">
+                <Link to="/work">
+                  <Search aria-hidden className="mr-1 h-4 w-4" /> Find work
+                </Link>
+              </Button>
+            </div>
+          }
+          bare
+          icon={Briefcase}
+          line="Start with three answers."
+          testId="your-projects-empty"
+          title="No projects yet"
+        />
+      ) : null}
       {invitations.length > 0 ? (
         <Group
           count={invitations.length}
-          description="Projects that added you to their team. Say yes or no on each project's page."
-          empty={null}
           id="your-projects-invited"
           title="Waiting for your answer"
         >
@@ -379,101 +440,69 @@ export function YourProjects() {
           }
         </Group>
       ) : null}
-      <Group
-        count={started.length}
-        description="Each with its last update, how its promises stand, and what needs you."
-        empty={
-          <>
-            You have not started a project.{" "}
-            <Link className="underline" to="/start">
-              Start one
-            </Link>{" "}
-            with three answers.
-          </>
-        }
-        id="your-projects-started"
-        title="Projects you started"
-      >
-        {(shown) =>
-          started.slice(0, shown).map((record) => (
-            <li key={key(record)}>
-              <ProjectCard
-                record={record}
-                tasks={tasksOn(record)}
-                testId="your-project"
-              />
-            </li>
-          ))
-        }
-      </Group>
-      <Group
-        count={helping.length}
-        description="Projects whose team you are on or that gave you a task. Tasks waiting on you come first."
-        empty={
-          <>
-            You are not helping a project yet.{" "}
-            <Link className="underline" to="/discover">
-              Find one that asks for help
-            </Link>
-            .
-          </>
-        }
-        id="your-projects-helping"
-        title="Projects you help"
-      >
-        {(shown) =>
-          helping.slice(0, shown).map(({ record, tasks }) => (
-            <li key={key(record)}>
-              <ProjectCard
-                record={record}
-                tasks={tasks}
-                testId="your-project"
-              />
-            </li>
-          ))
-        }
-      </Group>
-      <Group
-        count={following.length}
-        description="Projects you follow, and how each is keeping its promises."
-        empty={
-          mine.followsFailed ? (
-            <span data-testid="your-projects-follows-failed" role="alert">
-              Couldn't read which projects you follow, so none are listed here.{" "}
-              <Button
-                onClick={mine.retryFollows}
-                size="sm"
-                type="button"
-                variant="outline"
-              >
-                Try again
-              </Button>
-            </span>
-          ) : (
-            <>
-              Follow a project to keep an eye on it here.{" "}
-              <Link className="underline" to="/discover">
-                Browse projects
-              </Link>
-            </>
-          )
-        }
-        id="your-projects-following"
-        title="Projects you follow"
-      >
-        {(shown) =>
-          following.slice(0, shown).map((record) => (
-            <li key={key(record)}>
-              <ProjectCard record={record} testId="portfolio-followed" />
-            </li>
-          ))
-        }
-      </Group>
+      {started.length > 0 ? (
+        <Group
+          count={started.length}
+          id="your-projects-started"
+          title="Projects you started"
+        >
+          {(shown) =>
+            started.slice(0, shown).map((record) => (
+              <li key={key(record)}>
+                <ProjectCard
+                  record={record}
+                  tasks={tasksOn(record)}
+                  testId="your-project"
+                />
+              </li>
+            ))
+          }
+        </Group>
+      ) : null}
+      {helping.length > 0 ? (
+        <Group
+          count={helping.length}
+          id="your-projects-helping"
+          title="Projects you help"
+        >
+          {(shown) =>
+            helping.slice(0, shown).map(({ record, tasks }) => (
+              <li key={key(record)}>
+                <ProjectCard
+                  record={record}
+                  tasks={tasks}
+                  testId="your-project"
+                />
+              </li>
+            ))
+          }
+        </Group>
+      ) : null}
+      {mine.followsFailed && following.length === 0 ? (
+        <FollowsFailed retry={mine.retryFollows} />
+      ) : following.length > 0 ? (
+        <Group
+          count={following.length}
+          id="your-projects-following"
+          title="Projects you follow"
+        >
+          {(shown) =>
+            following.slice(0, shown).map((record) => (
+              <li key={key(record)}>
+                <ProjectCard record={record} testId="portfolio-followed" />
+              </li>
+            ))
+          }
+        </Group>
+      ) : null}
       {mine.cut && !mine.followsFailed ? (
-        <p className="text-xs" data-testid="your-projects-cut" role="status">
-          You have more projects, tasks or follows than could be read here, so
-          some may be missing from these lists.
-        </p>
+        <div className="text-xs" data-testid="your-projects-cut" role="status">
+          <Chip tone="warning">Some missing</Chip>{" "}
+          <MoreInfo label="Why some are missing">
+            You have more projects, tasks or follows than could be read here, so
+            some may be missing from these lists.
+          </MoreInfo>
+        </div>
       ) : null}
     </div>
   );

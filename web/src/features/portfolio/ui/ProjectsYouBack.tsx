@@ -20,6 +20,8 @@ import { investingOffered } from "@/features/launchpad/lib/investing-offered";
 import { useBackingPositions } from "@/features/launchpad/use-backing-positions";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
+import { Chip } from "@/shared/ui/chip";
+import { MoreInfo } from "@/shared/ui/more-info";
 import { SectionHeader } from "@/shared/ui/PageHeader";
 
 export function ProjectsYouBack() {
@@ -29,6 +31,16 @@ export function ProjectsYouBack() {
 
 function ProjectsYouBackBody() {
   const backing = useBackingPositions();
+  // Nothing held, nothing that failed to read and no bound that cut the list: the card is not shown at all. A cut list is
+  // still said, so "you back nothing" is never read where other projects were not asked about.
+  if (
+    !backing.noAccount &&
+    !backing.loading &&
+    backing.held.length === 0 &&
+    backing.failed === 0 &&
+    !backing.cut
+  )
+    return null;
   return (
     <section
       aria-label="Projects you back"
@@ -41,20 +53,11 @@ function ProjectsYouBackBody() {
           className="text-sm text-muted-foreground"
           data-testid="projects-you-back-no-account"
         >
-          Sign in, or connect an account, to see what you hold in a project's
-          backing.
+          Sign in to see what you hold in a project's backing.
         </p>
       ) : backing.loading && backing.held.length === 0 ? (
         <p className="text-sm text-muted-foreground" role="status">
           Reading what you hold…
-        </p>
-      ) : backing.held.length === 0 && backing.failed === 0 ? (
-        <p
-          className="text-sm text-muted-foreground"
-          data-testid="projects-you-back-empty"
-        >
-          You hold no backing in the projects read here. When you back a
-          project, it shows up here.
         </p>
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2">
@@ -148,15 +151,18 @@ function ProjectsYouBackBody() {
         </p>
       ) : null}
       {backing.cut ? (
-        <p
-          className="text-xs text-muted-foreground"
+        <div
+          className="text-xs"
           data-testid="projects-you-back-cut"
           role="status"
         >
-          Only the projects you follow, help or started and the newest listed
-          ones are read, so a project you back elsewhere may not be here. Follow
-          it to be sure.
-        </p>
+          <Chip>Some not read</Chip>{" "}
+          <MoreInfo label="Why some are missing">
+            Only the projects you follow, help or started and the newest listed
+            ones are read, so a project you back elsewhere may not be here.
+            Follow it to be sure.
+          </MoreInfo>
+        </div>
       ) : null}
     </section>
   );

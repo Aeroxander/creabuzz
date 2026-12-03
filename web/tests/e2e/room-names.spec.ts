@@ -154,10 +154,17 @@ test("on a phone the author line sits on the message, and the actions wait behin
   ]);
   expect(authorBox).not.toBeNull();
   expect(bodyBox).not.toBeNull();
-  // The body starts right under the author line, not after a row of hidden actions.
-  const gap =
-    (bodyBox?.y ?? 0) - ((authorBox?.y ?? 0) + (authorBox?.height ?? 0));
-  expect(gap).toBeLessThan(24);
+  // The body starts right under the author line, not after a row of hidden actions. The list scrolls to its newest
+  // message after it loads, so the gap is read once the list has stopped moving.
+  await expect
+    .poll(async () => {
+      const [author, body] = await Promise.all([
+        row.getByText("ben", { exact: true }).boundingBox(),
+        row.getByText("Yes, it is much faster now.").boundingBox(),
+      ]);
+      return (body?.y ?? 0) - ((author?.y ?? 0) + (author?.height ?? 0));
+    })
+    .toBeLessThan(24);
   // The closed actions float over the message's top corner and take no taps: the body's top-right corner, where the
   // card would sit, is still the body text (a hit on the card's wrapper would swallow taps on the first lines).
   const topRightIsBody = await body.evaluate((el) => {

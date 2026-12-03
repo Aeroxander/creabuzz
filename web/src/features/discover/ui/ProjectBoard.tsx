@@ -5,11 +5,13 @@
  */
 
 import { Link } from "@tanstack/react-router";
+import { CircleCheck, Flame } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { ProjectMark } from "@/features/feed/ui/MovingNow";
 import { type Launch, launchCoordinate } from "@/features/launchpad/models";
 import { Button } from "@/shared/ui/button";
+import { Chip } from "@/shared/ui/chip";
 import { MoreInfo } from "@/shared/ui/more-info";
 
 import {
@@ -25,12 +27,11 @@ import { useLeaderboard } from "../use-leaderboard";
 const ROWS = 10;
 
 const EMPTY: Record<BoardTab, string> = {
-  reliable:
-    "No project has posted a real update yet. The first weekly update that makes or answers a promise puts it here.",
-  moving: "No project has posted this week yet.",
+  reliable: "Nothing ranked yet.",
+  moving: "Nothing posted this week yet.",
   new: "No projects yet.",
-  kept: "No project has kept a promise yet. The first weekly update that answers one puts it here.",
-  help: "No project is asking for help right now.",
+  kept: "No promises kept yet.",
+  help: "No requests for help right now.",
 };
 
 export function ProjectBoard({ launches }: { launches: readonly Launch[] }) {
@@ -88,16 +89,20 @@ export function ProjectBoard({ launches }: { launches: readonly Launch[] }) {
         ))}
       </div>
       {tab === "reliable" ? (
-        <div data-testid="project-board-note">
-          <p className="text-sm text-muted-foreground">
-            Ranked by weeks in a row, then promises kept.
-          </p>
-          <MoreInfo label="How ranking works" testId="project-board-ranking">
-            Ordered by weeks posted in a row and promises kept, then by the
-            newest real update. A run of weeks counts once a project has
-            answered at least two promises and kept at least as many as it
-            missed.
-          </MoreInfo>
+        <div
+          className="flex flex-wrap items-center gap-2"
+          data-testid="project-board-note"
+        >
+          <Chip icon={Flame}>Weeks in a row</Chip>
+          <Chip icon={CircleCheck}>Promises kept</Chip>
+          <div className="basis-full">
+            <MoreInfo label="How ranking works" testId="project-board-ranking">
+              Ordered by weeks posted in a row and promises kept, then by the
+              newest real update. A run of weeks counts once a project has
+              answered at least two promises and kept at least as many as it
+              missed.
+            </MoreInfo>
+          </div>
         </div>
       ) : null}
       {board.failed ? (

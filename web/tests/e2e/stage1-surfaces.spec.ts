@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { getPublicKey } from "nostr-tools/pure";
 
+import { expectAccessible } from "../helpers/a11y";
 import { COMMUNITY_HOST, createMockRelay } from "./mock-relay";
 
 /**
@@ -194,12 +195,13 @@ for (const viewport of VIEWPORTS) {
         page.getByRole("heading", { level: 1, name: "Rooms" }),
       ).toBeVisible({ timeout: 20_000 });
       await expect(page.getByTestId("rooms-list-row")).toContainText("general");
+      await expectAccessible(page, "Rooms list");
       // The server is named by its name, never by its address, and the directory is not linked from here.
       await expect(page.getByText(COMMUNITY_HOST)).toHaveCount(0);
       await expect(
         page.getByRole("link", { name: "Repositories" }),
       ).toHaveCount(0);
-      await expect(page.getByText("Advanced: open a community")).toHaveCount(0);
+      await expect(page.getByTestId("add-community-advanced")).toHaveCount(0);
       await noSidewaysScroll(page);
     });
 
@@ -219,6 +221,7 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByTestId("discover-count-line")).toHaveText(
         "1 project",
       );
+      await expectAccessible(page, "Discover");
       await expect(page.getByText("Fundraising")).toHaveCount(0);
       await expect(page.getByText("View launch")).toHaveCount(0);
       await expect(page.getByTestId("discover-project-list")).toHaveCount(0);
