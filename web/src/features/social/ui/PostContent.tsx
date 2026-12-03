@@ -25,7 +25,7 @@ function Mention({ pubkey }: { pubkey: string }) {
   const people = usePeople([pubkey]);
   return (
     <Link
-      className="relative z-10 text-sky-700 hover:underline dark:text-sky-400"
+      className="relative z-10 text-primary-ink hover:underline"
       params={{ pubkey }}
       to="/u/$pubkey"
     >
@@ -218,7 +218,7 @@ export function PostContent({
             case "hashtag":
               return (
                 <Link
-                  className="relative z-10 text-sky-700 hover:underline dark:text-sky-400"
+                  className="relative z-10 text-primary-ink hover:underline"
                   key={key}
                   params={{ tag: token.tag }}
                   to="/social/tag/$tag"
@@ -233,7 +233,7 @@ export function PostContent({
             case "link":
               return (
                 <a
-                  className="relative z-10 break-all text-sky-700 hover:underline dark:text-sky-400"
+                  className="relative z-10 break-all text-primary-ink hover:underline"
                   href={token.url}
                   key={key}
                   rel="noopener noreferrer nofollow"

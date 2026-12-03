@@ -207,8 +207,17 @@ test("a hand-in says how it was checked and carries the numbers it reports; they
   await page.reload();
   const verdicts = row.getByTestId("task-threshold");
   await expect(verdicts).toHaveCount(2);
-  await expect(verdicts.nth(0)).toHaveAttribute("data-verdict", "yes");
-  await expect(verdicts.nth(1)).toHaveAttribute("data-verdict", "no");
+  // Waiting pieces are ordered by id (their dates are the helper's own to write), so the order is not fixed: one says
+  // yes and the other no.
+  await expect
+    .poll(async () =>
+      (
+        await verdicts.evaluateAll((nodes) =>
+          nodes.map((node) => node.getAttribute("data-verdict")),
+        )
+      ).sort(),
+    )
+    .toEqual(["no", "yes"]);
 });
 
 test("a piece that reports a number for words that state no limit says the threshold is not stated, and bad number tags show none", async ({

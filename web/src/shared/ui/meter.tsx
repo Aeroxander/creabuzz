@@ -1,10 +1,11 @@
 import { cn } from "@/shared/lib/cn";
 import { meterPercent } from "@/shared/lib/meter-percent";
 
+/** Mint is the reached part; a warning is amber. */
 const fills = {
-  success: "bg-emerald-500",
-  info: "bg-blue-500",
-  warning: "bg-amber-500",
+  success: "bg-primary",
+  info: "bg-primary-ink",
+  warning: "bg-warn",
 } as const;
 
 /**
@@ -35,7 +36,7 @@ export function Meter({
       aria-valuemin={0}
       aria-valuenow={percent}
       className={cn(
-        "h-1.5 w-full overflow-hidden rounded-full bg-muted",
+        "h-2 w-full overflow-hidden rounded-full bg-foreground/[0.18]",
         className,
       )}
       data-testid={testId}

@@ -479,7 +479,7 @@ export function DiscoverProjectCard({
         <span
           className={
             joinable
-              ? "shrink-0 rounded-full bg-sky-500/15 px-2 py-0.5 text-2xs font-medium text-sky-700 dark:text-sky-300"
+              ? "shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-2xs font-medium text-primary-ink"
               : "shrink-0 rounded-full bg-black/5 px-2 py-0.5 text-2xs font-medium text-black/70 dark:bg-white/10 dark:text-white/70"
           }
           data-testid="discover-project-hiring"

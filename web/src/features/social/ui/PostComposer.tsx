@@ -357,7 +357,7 @@ export function PostComposer({
           <label className="mb-1.5 flex w-fit items-center gap-1.5 text-xs font-medium text-black/70 dark:text-white/70">
             Post to
             <select
-              className="rounded-full border border-black/15 bg-transparent px-2 py-0.5 text-xs font-semibold text-sky-700 dark:border-white/20 dark:text-sky-400"
+              className="rounded-full border border-black/15 bg-transparent px-2 py-0.5 text-xs font-semibold text-primary-ink dark:border-white/20"
               data-testid={`${testId}-post-to`}
               onChange={(e) => setBoardId(e.target.value)}
               value={boardId}
@@ -484,7 +484,7 @@ export function PostComposer({
               type="file"
             />
             <button
-              className="flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold text-sky-700 hover:bg-sky-50 disabled:opacity-50 dark:text-sky-400 dark:hover:bg-white/10"
+              className="flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold text-primary-ink hover:bg-primary/10 disabled:opacity-50 dark:hover:bg-white/10"
               data-testid={`${testId}-picture`}
               disabled={uploading || publish.isPending || boardBusy}
               onClick={() => fileInput.current?.click()}

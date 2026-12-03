@@ -228,10 +228,7 @@ export function SocialHomePage() {
             title="You don't follow anyone yet"
           >
             Follow people and their posts show up here.{" "}
-            <Link
-              className="text-sky-700 underline dark:text-sky-400"
-              to="/social/explore"
-            >
+            <Link className="text-primary-ink underline" to="/social/explore">
               Find people to follow
             </Link>
             .

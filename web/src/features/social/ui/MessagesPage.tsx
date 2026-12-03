@@ -62,7 +62,7 @@ function ReceiveFromOtherAppsBanner() {
   if (has.isLoading || has.data !== false) return null;
   return (
     <div
-      className="flex items-center gap-3 border-b border-black/10 bg-sky-500/5 px-4 py-3 dark:border-white/10"
+      className="flex items-center gap-3 border-b border-black/10 bg-primary/5 px-4 py-3 dark:border-white/10"
       data-testid="social-dm-relay-banner"
     >
       <p className="flex-1 text-sm text-black dark:text-white">

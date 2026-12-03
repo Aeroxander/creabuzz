@@ -3,12 +3,13 @@ import type * as React from "react";
 
 import { cn } from "@/shared/lib/cn";
 
+/** Tones are theme tokens: mint for done, amber for a warning, a pastel red for a risk, a white tint for a fact. */
 const tones = {
-  neutral: "bg-muted text-muted-foreground",
-  success: "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300",
-  warning: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
-  info: "bg-blue-500/15 text-blue-800 dark:text-blue-300",
-  danger: "bg-red-500/15 text-red-800 dark:text-red-300",
+  neutral: "bg-foreground/10 text-foreground",
+  success: "bg-primary/20 text-primary-ink",
+  warning: "bg-warn/20 text-warn",
+  info: "bg-foreground/10 text-foreground",
+  danger: "bg-danger-fill/20 text-danger-ink dark:bg-danger-fill/55",
 } as const;
 
 export type ChipTone = keyof typeof tones;

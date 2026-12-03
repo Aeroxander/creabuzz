@@ -85,6 +85,8 @@ export default {
           DEFAULT: "hsl(var(--destructive))",
           foreground: "hsl(var(--destructive-foreground))",
         },
+        "danger-ink": "hsl(var(--danger-ink))",
+        "danger-fill": "hsl(var(--danger-fill))",
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",

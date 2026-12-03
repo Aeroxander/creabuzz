@@ -87,7 +87,7 @@ export function NoteCard({
           </Link>
           {note.byAgent ? (
             <span
-              className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-1.5 py-0.5 text-2xs font-medium text-sky-800 dark:text-sky-200"
+              className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-1.5 py-0.5 text-2xs font-medium text-primary-ink"
               data-testid="note-agent-badge"
               title="Posted by an agent on its owner's behalf"
             >

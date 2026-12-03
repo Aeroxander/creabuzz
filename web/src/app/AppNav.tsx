@@ -111,6 +111,7 @@ const NAV_ITEMS: readonly NavItem[] = [
       p.startsWith("/u/") ||
       p === "/c" ||
       p.startsWith("/c/") ||
+      p.startsWith("/rooms") ||
       p.startsWith("/repos"),
     wideMatches: (p) =>
       p.startsWith("/portfolio") ||
@@ -180,7 +181,7 @@ export function AppTopBar() {
   if (wide) return null;
   return (
     <header
-      className="flex h-11 shrink-0 items-center gap-1 border-b border-border/60 bg-background px-2"
+      className="bar-glass flex h-11 shrink-0 items-center gap-1 border-b border-border/60 px-2"
       data-testid="app-topbar"
     >
       <Link
@@ -236,7 +237,7 @@ export function AppNav() {
   const bar = wide ? (
     <nav
       aria-label="Main"
-      className="flex h-16 w-full shrink-0 items-center gap-3 border-b border-border/60 bg-background/70 px-4 backdrop-blur-md lg:gap-6 lg:px-8"
+      className="bar-glass flex h-16 w-full shrink-0 items-center gap-3 border-b border-border/60 px-4 lg:gap-6 lg:px-8"
       data-testid="app-nav"
       data-layout="wide"
     >
@@ -270,7 +271,7 @@ export function AppNav() {
       <TestnetStrip />
       <nav
         aria-label="Main"
-        className="flex h-14 w-full shrink-0 items-stretch justify-around border-t border-border/60 bg-sidebar px-1"
+        className="bar-glass flex h-14 w-full shrink-0 items-stretch justify-around border-t border-border/60 px-1"
         data-testid="app-nav"
         data-layout="phone"
       >

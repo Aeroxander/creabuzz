@@ -21,7 +21,7 @@ import { WorkCard } from "./WorkCard";
 const SHOWN = 8;
 
 const DOT: Record<LaneId, string> = {
-  open: "bg-sky-500",
+  open: "bg-primary",
   accept: "bg-amber-500",
   doing: "bg-primary",
   review: "bg-violet-500",

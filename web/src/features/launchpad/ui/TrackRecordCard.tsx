@@ -118,7 +118,7 @@ function TxRef({
   }
   return (
     <a
-      className="break-all text-sky-700 underline dark:text-sky-300"
+      className="break-all text-primary-ink underline"
       href={url}
       rel="noreferrer"
       target="_blank"

@@ -6,7 +6,7 @@
  */
 
 import { cn } from "@/shared/lib/cn";
-import { fallbackColorClass } from "@/shared/ui/UserAvatar";
+import { avatarFallbackStyle } from "@/shared/ui/UserAvatar";
 
 import { boardMarkLetter } from "../lib/board-mark";
 
@@ -32,10 +32,11 @@ export function BoardMark({
       className={cn(
         "grid shrink-0 place-items-center font-bold leading-none",
         SIZES[size],
-        fallbackColorClass(name),
+        "text-white",
         className,
       )}
       data-testid="board-mark"
+      style={avatarFallbackStyle(name)}
     >
       {boardMarkLetter(name)}
     </span>

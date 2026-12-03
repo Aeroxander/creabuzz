@@ -306,6 +306,7 @@ export function ProjectTasksCard({ launch }: { launch: Launch }) {
         read.complete ? (
           soloAccess.available ? (
             <EmptyState
+              bare
               action={
                 <Button
                   data-testid="add-task-solo"

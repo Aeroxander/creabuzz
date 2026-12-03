@@ -183,7 +183,7 @@ export function BoardPostCard({
           ) : null}
           {media.link ? (
             <a
-              className="relative z-10 mt-1 inline-flex max-w-full items-center gap-1 text-xs text-sky-700 hover:underline dark:text-sky-400"
+              className="relative z-10 mt-1 inline-flex max-w-full items-center gap-1 text-xs text-primary-ink hover:underline"
               href={media.link.url}
               rel="noopener noreferrer"
               target="_blank"
@@ -195,7 +195,7 @@ export function BoardPostCard({
           <div className="mt-1 flex max-w-md items-center justify-between">
             <button
               aria-label={`Replies: ${post.commentCount}`}
-              className="relative z-10 flex items-center gap-1 rounded-full py-1 pr-2 text-xs text-black/60 hover:text-sky-600 dark:text-muted-foreground"
+              className="relative z-10 flex items-center gap-1 rounded-full py-1 pr-2 text-xs text-black/60 hover:text-primary-ink dark:text-muted-foreground"
               data-testid="social-board-post-replies"
               onClick={open}
               type="button"
@@ -224,9 +224,9 @@ export function BoardPostCard({
             <button
               aria-label="Bookmark"
               aria-pressed={bookmark.saved}
-              className={`relative z-10 grid h-8 w-8 place-items-center rounded-full hover:bg-sky-500/10 hover:text-sky-600 ${
+              className={`relative z-10 grid h-8 w-8 place-items-center rounded-full hover:bg-primary/10 hover:text-primary-ink ${
                 bookmark.saved
-                  ? "text-sky-600"
+                  ? "text-primary-ink"
                   : "text-black/60 dark:text-muted-foreground"
               }`}
               data-testid="social-board-bookmark"
@@ -240,7 +240,7 @@ export function BoardPostCard({
             </button>
             <button
               aria-label="Copy link to post"
-              className="relative z-10 grid h-8 w-8 place-items-center rounded-full text-black/60 hover:bg-sky-500/10 hover:text-sky-600 dark:text-muted-foreground"
+              className="relative z-10 grid h-8 w-8 place-items-center rounded-full text-black/60 hover:bg-primary/10 hover:text-primary-ink dark:text-muted-foreground"
               onClick={share}
               type="button"
             >

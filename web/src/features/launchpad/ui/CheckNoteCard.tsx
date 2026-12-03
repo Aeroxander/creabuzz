@@ -430,7 +430,7 @@ function CheckNoteForm({
           ) : null}
           {questions?.[i] ? (
             <p
-              className="rounded-md bg-sky-50 px-2 py-1 text-sm text-sky-900 dark:bg-sky-950 dark:text-sky-100"
+              className="rounded-md bg-primary/10 px-2 py-1 text-sm text-primary-ink"
               data-testid={`check-note-question-${i}`}
             >
               <span className="font-medium">A question to consider (AI):</span>{" "}

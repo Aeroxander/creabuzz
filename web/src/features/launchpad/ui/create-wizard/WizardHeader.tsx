@@ -25,7 +25,7 @@ export function WizardHeader({
       <UnauditedNotice />
       {relaunchNote ? (
         <p
-          className="mt-2 rounded-lg bg-blue-50 p-3 text-sm text-blue-800 dark:bg-blue-950 dark:text-blue-200"
+          className="mt-2 rounded-lg bg-primary/10 p-3 text-sm text-primary-ink"
           data-testid="launch-relaunch-note"
         >
           {relaunchNote}

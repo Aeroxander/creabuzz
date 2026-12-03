@@ -29,7 +29,11 @@ export function MoreInfo({
         <Info aria-hidden className="h-3.5 w-3.5" />
         {label}
       </button>
-      <div className="mt-1 text-muted-foreground" hidden={!open} id={id}>
+      <div
+        className="glass-dialog mt-1 rounded-xl border p-3 text-muted-foreground"
+        hidden={!open}
+        id={id}
+      >
         {children}
       </div>
     </div>

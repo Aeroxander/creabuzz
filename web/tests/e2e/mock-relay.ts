@@ -486,13 +486,15 @@ export function createMockRelay({
     // A server with no terms set, as most mock worlds are. Without an answer the preview serves its HTML page here, the
     // signed-in terms check reads that as "could not check", and its notice covers the top of the page at random.
     // Routed on the context, so any spec that answers the terms itself with page.route (before or after this) wins.
-    await page.context().route("**/api/join-policy", async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({}),
+    // A stand-in page (a spec that captures the socket handler) may have no context: then it answers for itself.
+    if (typeof page.context === "function")
+      await page.context().route("**/api/join-policy", async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({}),
+        });
       });
-    });
     await page.route("**/communities", async (route) => {
       await route.fulfill({
         status: 200,

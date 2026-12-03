@@ -123,7 +123,7 @@ export function ReplyTree({
             ) : null}
             {node.children.length === 0 ? null : depth + 1 >= MAX_DEPTH ? (
               <Link
-                className="ml-6 block py-2 text-sm font-medium text-sky-700 hover:underline dark:text-sky-400 max-sm:ml-3"
+                className="ml-6 block py-2 text-sm font-medium text-primary-ink hover:underline max-sm:ml-3"
                 data-testid="social-reply-continue"
                 params={{ id: note.id }}
                 to="/social/post/$id"

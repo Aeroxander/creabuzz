@@ -62,7 +62,7 @@ export function TabStrip<T extends string>({
   };
 
   return (
-    <div aria-label={label} className="flex" role="tablist">
+    <div aria-label={label} className="bar-glass flex" role="tablist">
       {tabs.map((tab, index) => {
         const ids = tabIds(base, tab.id);
         const selected = value === tab.id;

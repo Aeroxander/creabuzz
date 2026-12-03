@@ -118,7 +118,7 @@ function AddrLink({ chainId, address }: { chainId: number; address: string }) {
   const url = explorerAddressUrl(chainId, address);
   return url ? (
     <a
-      className="break-all text-sky-700 underline dark:text-sky-300"
+      className="break-all text-primary-ink underline"
       href={url}
       rel="noreferrer"
       target="_blank"

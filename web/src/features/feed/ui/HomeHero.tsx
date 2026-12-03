@@ -55,7 +55,9 @@ function Welcome() {
         id="welcome-title"
       >
         Real projects,{" "}
-        <span className="text-[var(--brand-violet)]">built in the open.</span>
+        <span className="text-[var(--brand-violet-ink)] dark:text-[var(--brand-violet)]">
+          built in the open.
+        </span>
       </h2>
       <p className="mt-3 max-w-lg text-base text-muted-foreground">
         Every project says what it will do, posts what it did each week, and

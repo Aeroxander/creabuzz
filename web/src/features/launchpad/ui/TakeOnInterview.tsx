@@ -115,7 +115,7 @@ export function TakeOnInterview({
   const question = INTERVIEW_QUESTIONS[step];
   return (
     <div
-      className="flex flex-col gap-2 rounded-md bg-sky-50 p-2 dark:bg-sky-950"
+      className="flex flex-col gap-2 rounded-md bg-primary/10 p-2"
       data-testid="take-on-interview-form"
     >
       {question ? (

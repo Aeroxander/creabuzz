@@ -399,6 +399,7 @@ export function ProjectTeamCard({
 
       {onlyYou ? (
         <EmptyState
+          bare
           action={
             <Button
               data-testid="team-add"

@@ -97,7 +97,7 @@ export function WorkCheckAi(input: {
           </p>
         ) : (
           <ul
-            className="list-disc rounded-md bg-sky-50 py-1.5 pr-2 pl-6 text-sky-900 dark:bg-sky-950 dark:text-sky-100"
+            className="list-disc rounded-md bg-primary/10 py-1.5 pr-2 pl-6 text-primary-ink"
             data-testid="work-claim-ai-gaps"
           >
             {current.map((gap) => (

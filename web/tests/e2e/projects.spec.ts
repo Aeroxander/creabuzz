@@ -700,6 +700,8 @@ for (const viewport of [
         name: "Publish pitch",
         exact: true,
       });
+      // Layout, not hover: the pointer is kept off the buttons (the primary lifts a pixel under it).
+      await page.mouse.move(0, 0);
       const footer = await publish.boundingBox();
       if (!footer) throw new Error("Publish action is missing");
       expect(footer.y + footer.height).toBeLessThanOrEqual(
@@ -730,6 +732,7 @@ for (const viewport of [
       await expect
         .poll(() => scroll.evaluate((element) => element.scrollTop))
         .toBeGreaterThan(0);
+      await page.mouse.move(0, 0);
       const after = await publish.boundingBox();
       expect(after?.y).toBe(footer.y);
       // Closing returns focus to the form's opener.

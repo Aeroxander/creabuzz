@@ -313,10 +313,10 @@ test("signed out, the top bar has one green button: Start a project, then an out
   await expect(start).toHaveClass(FILLED);
   await expect(signUp).toHaveText("Sign up");
   await expect(signUp).not.toHaveClass(FILLED);
-  await expect(signUp).toHaveClass(/border-input/);
+  await expect(signUp).toHaveClass(/btn-glass/);
   await expect(signIn).toHaveText("Sign in");
   await expect(signIn).not.toHaveClass(FILLED);
-  await expect(signIn).not.toHaveClass(/border-input/);
+  await expect(signIn).not.toHaveClass(/btn-glass/);
   // One filled green button in the whole bar.
   await expect(nav.locator("button.bg-primary, a.bg-primary")).toHaveCount(1);
 
@@ -369,5 +369,5 @@ test("signed in with no project the Start button is green; with a project it is 
   await expect(page.getByTestId("quick-start-go")).toBeEnabled();
   await expect(start).toHaveText("Start");
   await expect(start).not.toHaveClass(FILLED);
-  await expect(start).toHaveClass(/border-input/);
+  await expect(start).toHaveClass(/btn-glass/);
 });

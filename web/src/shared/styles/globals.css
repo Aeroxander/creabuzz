@@ -49,6 +49,7 @@
     --popover: 0 0% 100%;
     --popover-foreground: 266 43% 17%;
     --primary: 153 59% 47%;
+    --primary-deep: 153 50% 38%;
     --primary-foreground: 266 43% 17%;
     /* Mint as text on a light page: the action colour itself is too pale. */
     --primary-ink: 153 75% 24%;
@@ -62,8 +63,12 @@
     --accent-foreground: 266 43% 17%;
     --destructive: 347 86.67% 41%;
     --destructive-foreground: 0 0% 100%;
+    /* Danger chips: the ink reads 5:1 on its pale fill (the destructive red at low alpha). */
+    --danger-ink: 347 86.67% 32%;
+    --danger-fill: 347 86.67% 41%;
     --border: 262 20% 84%;
-    --input: 262 20% 84%;
+    /* A control edge at 3:1 against the light page. */
+    --input: 262 18% 56%;
     --ring: 153 59% 36%;
     --chart-1: 345 57.65% 74.12%;
     --chart-2: 185 37.25% 70.59%;
@@ -79,8 +84,8 @@
     --sidebar-accent-foreground: 266 43% 17%;
     --sidebar-border: 262 20% 84%;
     --sidebar-ring: 153 59% 42%;
-    /* Warning text on the light page: 6.2:1 on white. */
-    --warn: 32 90% 30%;
+    /* Warning text on the light page: amber-brown that holds 4.5:1 on a warning chip (warn/20 over the glass card). */
+    --warn: 32 90% 24%;
     /* Creaton gradient wash (mint-on-midnight brand) + brand tokens. */
     --brand-mint: #43e296;
     --brand-mint-deep: #0e9f66;
@@ -94,6 +99,8 @@
     --buzz-gradient-light-bottom: #e6f6ee;
     /* Creaton accents: the purple the brand uses for emphasis words. */
     --brand-violet: #a77bff;
+    /* The violet as text on the light page (the bright one reads 2.6:1 there). */
+    --brand-violet-ink: #6b3fd4;
     /* Dark content canvas: the violet-black page, so panes sit on the wash. */
     --buzz-content-dark: 266 66% 8%;
   }
@@ -111,6 +118,8 @@
     --popover-foreground: 0 0% 100%;
     /* The app's mint action (#63c88e) with dark violet ink on it (8.6:1). */
     --primary: 146 48% 59%;
+    /* The app's #47a873: the lower stop of the primary gradient. */
+    --primary-deep: 146 41% 46%;
     --primary-foreground: 266 55% 14%;
     /* Mint text on the dark wash (#86d6a8): the app's mint-ink. */
     --primary-ink: 145 49% 68%;
@@ -122,9 +131,13 @@
     --accent-foreground: 0 0% 100%;
     --destructive: 4 92% 80%;
     --destructive-foreground: 266 66% 8%;
+    /* Danger chips on the violet wash: a deep red fill keeps the pastel ink at 6:1. */
+    --danger-ink: 4 92% 88%;
+    --danger-fill: 348 70% 30%;
     --warn: 40 90% 62%;
     --border: 266 24% 28%;
-    --input: 266 24% 28%;
+    /* A control edge at 3:1 against the violet wash. */
+    --input: 266 20% 52%;
     /* Mint-ink: focus rings and mint text on the dark wash. */
     --ring: 145 49% 68%;
     --chart-1: 333 20.78% 38.04%;
@@ -177,6 +190,52 @@
   .num {
     font-family: "Geist Mono Variable", "Geist Mono", ui-monospace, monospace;
     font-variant-numeric: tabular-nums;
+  }
+
+  /* The one primary action: app/'s glossy mint (top to bottom), dark ink on it, an inner top highlight, a lower
+     shade and a soft mint drop. Used by Button's default variant. */
+  .btn-primary {
+    background-image: linear-gradient(
+      180deg,
+      hsl(var(--primary)),
+      hsl(var(--primary-deep))
+    );
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.45),
+      inset 0 -1px 0 rgb(0 0 0 / 0.14),
+      0 1px 2px rgb(0 0 0 / 0.28),
+      0 8px 18px -10px hsl(var(--primary) / 0.7);
+  }
+
+  /* Secondary and outline buttons: app/'s glass (white 12% fill, white 38% edge) over a violet tint, so the text
+     stays readable where the wash is mint. Light keeps a white fill with a hairline edge. */
+  .btn-glass {
+    background-color: hsl(266 60% 12% / 0.6);
+    background-image: linear-gradient(
+      rgb(255 255 255 / 0.12),
+      rgb(255 255 255 / 0.12)
+    );
+    border-color: rgb(255 255 255 / 0.38);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.2),
+      0 4px 12px -8px hsl(266 70% 8% / 0.6);
+  }
+  :root:not(.dark) .btn-glass {
+    background-color: hsl(0 0% 100% / 0.72);
+    background-image: none;
+    border-color: hsl(262 20% 45%);
+    box-shadow: 0 1px 2px rgb(60 30 120 / 0.12);
+  }
+
+  /* Title bars, tab strips and the navigation bars: a translucent dark violet fill over the wash (app/'s
+     frosted bars), so the page colour shows through without costing the title its contrast. */
+  .bar-glass {
+    background-color: hsl(266 55% 11% / 0.7);
+    -webkit-backdrop-filter: blur(14px) saturate(1.2);
+    backdrop-filter: blur(14px) saturate(1.2);
+  }
+  :root:not(.dark) .bar-glass {
+    background-color: hsl(0 0% 100% / 0.78);
   }
 }
 

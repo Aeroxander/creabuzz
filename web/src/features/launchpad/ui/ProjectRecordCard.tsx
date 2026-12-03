@@ -448,6 +448,7 @@ export function ProjectRecordCard({
       {view.lines.length === 0 ? (
         record.facts.totals ? (
           <EmptyState
+            bare
             action={
               isFounder && solo.available ? (
                 <Button

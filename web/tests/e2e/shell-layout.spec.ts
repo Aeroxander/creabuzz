@@ -85,7 +85,7 @@ async function centreOffset(page: Page): Promise<number> {
   const main = await page.locator("main#app-main").boundingBox();
   const glass = await page
     .getByTestId("social-shell")
-    .locator(".glass")
+    .locator(".plain")
     .first()
     .boundingBox();
   if (!main || !glass) throw new Error("the shell has no box");
@@ -103,7 +103,7 @@ test("at 1440 with nothing for the rail to show, the rail is not drawn and the t
   const side = await box(page, "side-menu");
   const glass = await page
     .getByTestId("social-shell")
-    .locator(".glass")
+    .locator(".plain")
     .first()
     .boundingBox();
   if (!glass) throw new Error("the timeline has no box");
@@ -128,7 +128,7 @@ test("at 1440 with the rail's content, the side menu, timeline and rail are one 
   const main = await page.locator("main#app-main").boundingBox();
   const glass = await page
     .getByTestId("social-shell")
-    .locator(".glass")
+    .locator(".plain")
     .first()
     .boundingBox();
   const rail = await box(page, "social-rail");

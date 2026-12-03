@@ -55,7 +55,7 @@ export function StageBadge({
 const FUNDING_TONES: Record<FundingStance, string> = {
   "not-raising":
     "bg-black/10 text-black/70 dark:bg-white/10 dark:text-white/70",
-  planning: "bg-blue-500/15 text-blue-800 dark:text-blue-300",
+  planning: "bg-primary/15 text-primary-ink",
   raising: "bg-emerald-500/20 text-emerald-800 dark:text-emerald-300",
   closing: "bg-amber-500/20 text-amber-800 dark:text-amber-300",
   closed: "bg-black/10 text-black/70 dark:bg-white/10 dark:text-white/70",

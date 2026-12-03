@@ -48,7 +48,7 @@ function ProjectCard({
           ) : null}
           {card.myRequestPending ? (
             <span
-              className="rounded-full bg-sky-500/15 px-2 py-0.5 text-2xs font-medium text-sky-700 dark:text-sky-300"
+              className="rounded-full bg-primary/15 px-2 py-0.5 text-2xs font-medium text-primary-ink"
               data-testid="board-my-request"
             >
               Your request is waiting

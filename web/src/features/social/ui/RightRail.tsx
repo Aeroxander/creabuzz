@@ -59,9 +59,20 @@ export function SearchBox({ initial = "" }: { initial?: string }) {
 
 const NOBODY: ReadonlySet<string> = new Set();
 
-const LINK_CLASS = "font-semibold text-sky-700 underline dark:text-sky-400";
+const LINK_CLASS = "font-semibold text-primary-ink underline";
 
 /** One block of the rail: a heading, a short list and a "See all" link to the full page. */
+/**
+ * A block that is still reading holds the rail's place: the rail's box is not empty, so the column stays reserved and
+ * the timeline does not jump sideways when the block fills in. Nothing is drawn; once every block has answered and none
+ * has anything to show, the box is empty and the rail is not drawn.
+ */
+function RailLoading() {
+  return (
+    <span aria-hidden="true" className="block" data-testid="rail-loading" />
+  );
+}
+
 function RailBlock({
   id,
   title,
@@ -140,7 +151,7 @@ function SeeAll({
   return (
     <Link
       aria-label={`See all ${label}`}
-      className="block px-4 py-3 text-sm text-sky-700 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10"
+      className="block px-4 py-3 text-sm text-primary-ink hover:bg-black/5 dark:hover:bg-white/10"
       data-testid={testId}
       {...target}
     >
@@ -169,7 +180,8 @@ function ProjectsBlock() {
   });
   // A block with nothing to list is not drawn (and neither is one still reading): a new server shows no row of
   // "No ... yet" boxes. A failed read is the exception: it is drawn, with its retry.
-  if (view === "loading" || view === "empty") return null;
+  if (view === "loading") return <RailLoading />;
+  if (view === "empty") return null;
   return (
     <RailBlock
       id="rail-projects"
@@ -283,7 +295,8 @@ function TrendingPostsBlock() {
   };
   // A block with nothing to list is not drawn (and neither is one still reading): a new server shows no row of
   // "No ... yet" boxes. A failed read is the exception: it is drawn, with its retry.
-  if (view === "loading" || view === "empty") return null;
+  if (view === "loading") return <RailLoading />;
+  if (view === "empty") return null;
   return (
     <RailBlock
       id="rail-posts"
@@ -335,7 +348,8 @@ function HashtagsBlock() {
   });
   // A block with nothing to list is not drawn (and neither is one still reading): a new server shows no row of
   // "No ... yet" boxes. A failed read is the exception: it is drawn, with its retry.
-  if (view === "loading" || view === "empty") return null;
+  if (view === "loading") return <RailLoading />;
+  if (view === "empty") return null;
   return (
     <RailBlock
       id="rail-hashtags"
@@ -397,7 +411,8 @@ function PeopleBlock() {
   };
   // A block with nothing to list is not drawn (and neither is one still reading): a new server shows no row of
   // "No ... yet" boxes. A failed read is the exception: it is drawn, with its retry.
-  if (view === "loading" || view === "empty") return null;
+  if (view === "loading") return <RailLoading />;
+  if (view === "empty") return null;
   return (
     <RailBlock
       id="rail-people"

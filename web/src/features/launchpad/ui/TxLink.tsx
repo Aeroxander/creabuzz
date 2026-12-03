@@ -29,7 +29,7 @@ export function TxLink({
       <>
         {lead}
         <a
-          className="text-sky-700 underline dark:text-sky-300"
+          className="text-primary-ink underline"
           data-testid="tx-link"
           href={url}
           rel="noreferrer"
@@ -42,7 +42,7 @@ export function TxLink({
   }
   return url ? (
     <a
-      className="break-all text-sky-700 underline dark:text-sky-300"
+      className="break-all text-primary-ink underline"
       data-testid="tx-link"
       href={url}
       rel="noreferrer"

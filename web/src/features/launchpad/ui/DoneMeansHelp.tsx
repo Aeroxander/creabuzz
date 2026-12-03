@@ -158,7 +158,7 @@ function ProposalBox({
   const [edited, setEdited] = useState(words);
   return (
     <div
-      className="rounded-md bg-sky-50 p-2 text-sky-900 dark:bg-sky-950 dark:text-sky-100"
+      className="rounded-md bg-primary/10 p-2 text-primary-ink"
       data-testid="done-means-ai-proposal"
     >
       <label className="text-xs font-medium" htmlFor="done-means-ai-words">

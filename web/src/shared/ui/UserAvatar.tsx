@@ -1,4 +1,5 @@
 import * as React from "react";
+import type { CSSProperties } from "react";
 
 import { parseAnimatedAvatarUrl } from "@/shared/lib/animatedAvatar";
 import { cn } from "@/shared/lib/cn";
@@ -19,32 +20,26 @@ const sizeClasses: Record<UserAvatarSize, string> = {
 };
 
 /**
- * Fallback discs for readers with no picture. The darker steps are deliberate:
- * the 400/500 shades with white text fall under the 4.5:1 contrast floor at the
- * `text-3xs` size these are rendered at (axe flags them as serious), and a name
- * chip nobody can read is worse than a duller one.
+ * A person's picture-less colour, from a stable key (their key, or their name): app/'s hue-from-key gradient. The
+ * lightness is the darker step the contrast check needs: white initials on the gradient measure at least 4.9:1 for
+ * every hue (the bright 400/500 shades fall under 4.5:1 at the `text-3xs` size these are drawn at, and axe flags them).
  */
-const fallbackColorClasses = [
-  "bg-blue-700 text-white",
-  "bg-emerald-700 text-white",
-  "bg-amber-700 text-white",
-  "bg-rose-700 text-white",
-  "bg-cyan-700 text-white",
-  "bg-violet-700 text-white",
-  "bg-orange-700 text-white",
-] as const;
-
-export function fallbackColorClass(displayName: string) {
-  const hash = Array.from(displayName.trim().toLowerCase()).reduce(
+export function avatarFallbackStyle(key: string): CSSProperties {
+  const hash = Array.from(key.trim().toLowerCase()).reduce(
     (value, character) => (value * 31 + (character.codePointAt(0) ?? 0)) >>> 0,
     0,
   );
-  return fallbackColorClasses[hash % fallbackColorClasses.length];
+  const hue = hash % 360;
+  return {
+    backgroundImage: `linear-gradient(160deg, hsl(${hue} 50% 30%), hsl(${(hue + 40) % 360} 50% 22%))`,
+  };
 }
 
 type UserAvatarProps = {
   avatarUrl: string | null;
   displayName: string;
+  /** The person's key: the colour of a picture-less avatar follows it (their name when none is given). */
+  pubkey?: string;
   size?: UserAvatarSize;
   accent?: boolean;
   shape?: "circle" | "squircle";
@@ -57,6 +52,7 @@ type UserAvatarProps = {
 export function UserAvatar({
   avatarUrl,
   displayName,
+  pubkey,
   size = "md",
   accent = false,
   shape,
@@ -92,6 +88,7 @@ export function UserAvatar({
         sizeClasses[size],
         radiusClass,
         !animated && "shadow-xs",
+        "border border-white/30",
         className,
       )}
       data-testid={testId}
@@ -110,11 +107,10 @@ export function UserAvatar({
       ) : null}
       <AvatarFallback
         className={cn(
-          "font-semibold",
-          accent
-            ? "bg-primary text-primary-foreground"
-            : fallbackColorClass(displayName),
+          "font-semibold text-white",
+          accent && "bg-primary text-primary-foreground",
         )}
+        style={accent ? undefined : avatarFallbackStyle(pubkey ?? displayName)}
         data-testid={testId ? `${testId}-fallback` : undefined}
         delayMs={fallbackDelayMs}
       >

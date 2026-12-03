@@ -84,7 +84,7 @@ export function EnforcementCard({ dao }: { dao: string }) {
                     : row.status === "contradicted"
                       ? "bg-red-500/15 text-red-800 dark:text-red-300"
                       : row.status === "documented"
-                        ? "bg-sky-500/15 text-sky-700 dark:text-sky-300"
+                        ? "bg-primary/15 text-primary-ink"
                         : "bg-muted text-muted-foreground"
                 }`}
               >

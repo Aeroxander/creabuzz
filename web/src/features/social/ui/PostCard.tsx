@@ -50,10 +50,10 @@ function compact(n: number): string {
 type Tone = "reply" | "repost" | "bookmark" | "share" | "delete" | "report";
 
 const HOVER: Record<Tone, string> = {
-  reply: "hover:text-sky-600 [&:hover>span:first-child]:bg-sky-500/10",
+  reply: "hover:text-primary-ink [&:hover>span:first-child]:bg-primary/10",
   repost: "hover:text-emerald-600 [&:hover>span:first-child]:bg-emerald-500/10",
-  bookmark: "hover:text-sky-600 [&:hover>span:first-child]:bg-sky-500/10",
-  share: "hover:text-sky-600 [&:hover>span:first-child]:bg-sky-500/10",
+  bookmark: "hover:text-primary-ink [&:hover>span:first-child]:bg-primary/10",
+  share: "hover:text-primary-ink [&:hover>span:first-child]:bg-primary/10",
   delete: "hover:text-red-600 [&:hover>span:first-child]:bg-red-500/10",
   report: "hover:text-red-600 [&:hover>span:first-child]:bg-red-500/10",
 };
@@ -61,7 +61,7 @@ const HOVER: Record<Tone, string> = {
 const ACTIVE: Record<Tone, string> = {
   reply: "",
   repost: "text-emerald-600",
-  bookmark: "text-sky-600",
+  bookmark: "text-primary-ink",
   share: "",
   delete: "",
   report: "",
@@ -283,7 +283,7 @@ export function PostCard({
             </Link>
             {parsed?.byAgent ? (
               <span
-                className="inline-flex shrink-0 items-center gap-1 self-center rounded-full bg-sky-500/15 px-1.5 text-2xs font-medium text-sky-800 dark:text-sky-200"
+                className="inline-flex shrink-0 items-center gap-1 self-center rounded-full bg-primary/15 px-1.5 text-2xs font-medium text-primary-ink"
                 title="Posted by an agent on its owner's behalf"
               >
                 <Bot aria-hidden className="h-3 w-3" /> Agent

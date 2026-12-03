@@ -82,12 +82,12 @@ const ICON: Record<
     Icon: ArrowBigUp,
     className: "fill-orange-500 text-orange-500",
   },
-  "board-reply": { Icon: MessagesSquare, className: "text-sky-600" },
+  "board-reply": { Icon: MessagesSquare, className: "text-primary-ink" },
   repost: { Icon: Repeat2, className: "text-emerald-600" },
-  quote: { Icon: Quote, className: "text-sky-600" },
-  follow: { Icon: UserPlus, className: "text-sky-600" },
-  reply: { Icon: MessageCircle, className: "text-sky-600" },
-  mention: { Icon: MessageCircle, className: "text-sky-600" },
+  quote: { Icon: Quote, className: "text-primary-ink" },
+  follow: { Icon: UserPlus, className: "text-primary-ink" },
+  reply: { Icon: MessageCircle, className: "text-primary-ink" },
+  mention: { Icon: MessageCircle, className: "text-primary-ink" },
   moderation: { Icon: ShieldAlert, className: "text-amber-600" },
 };
 
@@ -133,7 +133,7 @@ function ModerationRow({
     <div
       className={cn(
         "relative flex gap-3 border-b border-black/10 px-4 py-3 transition-colors hover:bg-black/[0.02] dark:border-white/10 dark:hover:bg-white/[0.03]",
-        unread && "bg-sky-500/5",
+        unread && "bg-primary/5",
       )}
       data-testid="social-notification"
       data-kind="moderation"
@@ -214,7 +214,7 @@ function ReactionRow({
     <div
       className={cn(
         "relative flex gap-3 border-b border-black/10 px-4 py-3 transition-colors hover:bg-black/[0.02] dark:border-white/10 dark:hover:bg-white/[0.03]",
-        unread && "bg-sky-500/5",
+        unread && "bg-primary/5",
       )}
       data-testid="social-notification"
       data-kind={group.kind}
@@ -363,7 +363,7 @@ function HelpNoticesSection({ visitSeenAt }: { visitSeenAt: number }) {
           <li
             className={cn(
               "relative px-4 py-3 text-sm transition-colors hover:bg-black/[0.02] dark:hover:bg-white/[0.03]",
-              notice.at > visitSeenAt && "bg-sky-500/5",
+              notice.at > visitSeenAt && "bg-primary/5",
             )}
             data-kind={notice.kind}
             data-testid="social-help-notice"
@@ -594,7 +594,7 @@ function NoteNotification({
   if (!row) return null;
   return (
     <div
-      className={cn(unread && "bg-sky-500/5")}
+      className={cn(unread && "bg-primary/5")}
       data-testid="social-notification"
       data-kind={group.kind}
     >

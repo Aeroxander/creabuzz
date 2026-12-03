@@ -50,7 +50,7 @@ export function TaskNoticesSection({
             <li
               className={cn(
                 "relative px-4 py-3 text-sm transition-colors hover:bg-black/[0.02] dark:hover:bg-white/[0.03]",
-                notice.at > visitSeenAt && "bg-sky-500/5",
+                notice.at > visitSeenAt && "bg-primary/5",
               )}
               data-part={notice.part}
               data-testid="social-task-notice"

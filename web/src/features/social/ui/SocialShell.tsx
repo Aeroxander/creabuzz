@@ -222,7 +222,7 @@ export function SocialShell({
       {/* On a phone the one column is told it may shrink: left to size itself, a long name that is cut with an
           ellipsis (a project in the side panel) would set the column's width and push the page sideways. */}
       <div className="mx-auto flex w-full max-w-[64rem] items-start justify-center gap-6">
-        <div className="glass min-w-0 w-full border-x md:max-w-[42rem] md:flex-1 xl:min-h-full">
+        <div className="plain min-w-0 w-full border-x md:max-w-[42rem] md:flex-1 xl:min-h-full">
           <div className="min-h-full">{children}</div>
         </div>
 
@@ -408,9 +408,9 @@ export function PageBar({
 }) {
   return (
     // Above the timeline: a post's avatar link is lifted (z-10) over its card's own link, and must still pass under this.
-    // Solid, because a blur does not apply inside the glass card.
+    // Translucent dark violet over the wash (`.bar-glass`), so the bar reads as one with the page.
     <header
-      className="sticky top-0 z-20 border-b border-border/60 bg-background"
+      className="bar-glass sticky top-0 z-20 border-b border-border/60"
       data-testid="social-page-bar"
     >
       <div className="flex min-h-12 items-center gap-3 px-4">

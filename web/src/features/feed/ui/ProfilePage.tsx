@@ -499,7 +499,7 @@ export function ProfilePage({ pubkey }: { pubkey: string }) {
         ) : null}
         {profile?.website ? (
           <a
-            className="mt-2 inline-flex items-center gap-1 text-sm text-sky-700 hover:underline dark:text-sky-400"
+            className="mt-2 inline-flex items-center gap-1 text-sm text-primary-ink hover:underline"
             href={profile.website}
             rel="noopener noreferrer nofollow"
             target="_blank"
