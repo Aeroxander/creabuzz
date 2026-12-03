@@ -105,9 +105,11 @@ test("open work across every listed project is one list, by size, with one tap t
   // A visitor has no tasks, so no board, no strip and no explaining paragraph: one line that says where tasks show.
   await expect(page.getByTestId("work-waiting")).toHaveCount(0);
   await expect(page.getByTestId("work-board")).toHaveCount(0);
-  await expect(page.getByTestId("work-signin")).toContainText(
-    "Sign in to see tasks you take on.",
-  );
+  await expect(
+    page
+      .getByTestId("work-signin")
+      .getByRole("button", { name: "Sign in", exact: true }),
+  ).toBeVisible();
   await expect(page.getByTestId("work-scope-mine")).toHaveCount(0);
   await expectAccessible(page, "Work");
 
@@ -172,7 +174,7 @@ test("signed in, what needs you is a short strip with one button each, and the b
     ]);
   await expect(waiting.getByTestId("work-waiting-toggle")).toHaveCount(0);
   const first = rows.first();
-  await expect(first).toContainText("Check: Record sign-up.");
+  await expect(first).toContainText("Record sign-up.");
   await expect(first).toContainText("Nebula");
   await expect(first.getByRole("link")).toHaveAccessibleName(
     "Needs you: Check, Nebula - Record sign-up.",

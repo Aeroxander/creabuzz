@@ -9,7 +9,7 @@ test("each need is one short line with one word on its button", () => {
   const cases = [
     [
       { kind: "check", coordinate: C, taskId: "t", what: "Record it" },
-      "Check: Record it",
+      "Record it",
       "Check",
     ],
     [
@@ -24,7 +24,7 @@ test("each need is one short line with one word on its button", () => {
     ],
     [
       { kind: "task-yes", coordinate: C, taskId: "t", what: "Draw it" },
-      "Yes or no: Draw it",
+      "Draw it",
       "Answer",
     ],
     [{ kind: "invitation", coordinate: C }, "Join the team", "Answer"],
@@ -73,6 +73,24 @@ test("the spoken name starts with the kind and the project, so it never matches 
   assert.equal(
     needLabel({ kind: "invitation", coordinate: C }, "Dune"),
     "Needs you: Answer, Dune",
+  );
+});
+
+test("a yes-or-no task keeps its kind in a chip and in the spoken name", () => {
+  const need = {
+    kind: "task-yes",
+    coordinate: C,
+    taskId: "t",
+    what: "Draw it",
+  };
+  assert.equal(needLine(need).tag, "Yes or no");
+  assert.equal(
+    needLine({ kind: "check", coordinate: C, taskId: "t", what: "x" }).tag,
+    null,
+  );
+  assert.equal(
+    needLabel(need, "Nebula"),
+    "Needs you: Answer, Nebula - Yes or no: Draw it",
   );
 });
 

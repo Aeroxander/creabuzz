@@ -6,7 +6,11 @@ import {
   TextField,
 } from "@/features/launchpad/ui/decision-fields";
 import { usePeopleWithWallets } from "@/features/launchpad/use-people";
+import { TriangleAlert } from "lucide-react";
+
 import { Button } from "@/shared/ui/button";
+import { Chip } from "@/shared/ui/chip";
+import { MoreInfo } from "@/shared/ui/more-info";
 
 import {
   everyReviewerMustAgree,
@@ -15,7 +19,11 @@ import {
   withReviewer,
   withoutReviewer,
 } from "../../lib/contributor-project";
-import { QUORUM_HINT, TIES_HINT } from "../../lib/contributor-start-copy";
+import {
+  QUORUM_HINT,
+  TIES_HINT,
+  TIES_SHOWN,
+} from "../../lib/contributor-start-copy";
 import { ReviewersPicked } from "../ReviewersPicked";
 import { Disclosure } from "./Disclosure";
 import { ReviewerChips, useReviewerEntries } from "./ReviewerChips";
@@ -152,10 +160,10 @@ export function ReviewersStep({
         <div className="max-w-xs max-sm:[&_input]:h-11">
           <TextField
             error={errorFor("quorum")}
-            hint={QUORUM_HINT}
             inputMode="numeric"
             label="How many reviewers must agree"
             onChange={set("quorum")}
+            hint={QUORUM_HINT}
             testId="contributor-quorum"
             value={draft.quorum}
           />
@@ -166,13 +174,16 @@ export function ReviewersStep({
           className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100"
           data-testid="contributor-quorum-all"
         >
-          <span>
+          <Chip icon={TriangleAlert} tone="warning">
+            Could get stuck
+          </Chip>
+          <MoreInfo label="Why?">
             If they split, or one doesn&apos;t answer, that piece of work stays
             stuck until its deadline passes.{" "}
             {majorityHelps
               ? "Name another reviewer, or let more than half of them decide."
               : "Name another reviewer."}
-          </span>
+          </MoreInfo>
           {majorityHelps ? (
             <Button
               data-testid="contributor-quorum-majority"
@@ -187,6 +198,9 @@ export function ReviewersStep({
         </div>
       ) : null}
 
+      <div className="flex flex-wrap items-center gap-2">
+        <Chip tone="info">{TIES_SHOWN}</Chip>
+      </div>
       <TextAreaField
         error={errorFor("reviewerTies")}
         hint={TIES_HINT}

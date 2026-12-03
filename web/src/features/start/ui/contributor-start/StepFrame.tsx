@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import { MAIN_ID } from "@/app/main-scroll";
+import { MoreInfo } from "@/shared/ui/more-info";
 
 import { STEP_COPY } from "../../lib/contributor-start-copy";
 import type { ContributorStep } from "../../lib/contributor-steps";
@@ -96,12 +97,15 @@ export function StepFrame({
           >
             {copy.title}
           </h2>
-          <p
-            className="text-sm text-muted-foreground"
-            data-testid="contributor-step-hint"
+          {/* The step's one line sits behind its one info button; on Shares the button names the rule itself. */}
+          <MoreInfo
+            label={
+              step === "shares" ? "What is a Share?" : "More about this step"
+            }
+            testId="contributor-step-hint-toggle"
           >
-            {copy.hint}
-          </p>
+            <span data-testid="contributor-step-hint">{copy.hint}</span>
+          </MoreInfo>
         </div>
         {children}
       </section>

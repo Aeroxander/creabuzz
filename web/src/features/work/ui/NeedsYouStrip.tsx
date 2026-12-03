@@ -126,6 +126,11 @@ export function NeedsYouStrip({
                   className="line-clamp-2 break-words text-sm sm:line-clamp-1"
                   title={line.text}
                 >
+                  {line.tag ? (
+                    <Chip className="mr-1.5 align-middle" tone="info">
+                      {line.tag}
+                    </Chip>
+                  ) : null}
                   {line.text}
                 </span>
                 <span

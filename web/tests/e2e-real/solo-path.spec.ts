@@ -533,7 +533,7 @@ test("7. an agent-labelled account sees no solo box and cannot confirm; the serv
   // The project is made; the goal is the one thing the server will not take from an agent, and the form says so. It
   // offers the project's own page to go on from, which is where a person would set the goal.
   await expect(form.getByRole("alert")).toContainText(
-    "Your project was made, but its goal was not saved.",
+    "Made, but the goal was not saved.",
     { timeout: 60_000 },
   );
   await stopOf(agentPage, "17-agent-start-goal-refused");

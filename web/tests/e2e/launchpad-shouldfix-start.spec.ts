@@ -363,6 +363,13 @@ test("the Start page says who the reviewers are, when all must agree, and one pr
   );
   // With two, more than half is both: only another reviewer helps, so no shortcut is offered.
   await expect(page.getByTestId("contributor-quorum-all")).toContainText(
+    "Could get stuck",
+  );
+  await page
+    .getByTestId("contributor-quorum-all")
+    .getByRole("button", { name: "Why?" })
+    .click();
+  await expect(page.getByTestId("contributor-quorum-all")).toContainText(
     "If they split, or one doesn't answer, that piece of work stays stuck until its deadline passes. Name another reviewer.",
   );
   await expect(page.getByTestId("contributor-quorum-majority")).toHaveCount(0);

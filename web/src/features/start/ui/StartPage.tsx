@@ -10,8 +10,20 @@
  */
 
 import { Link } from "@tanstack/react-router";
-import { Check, ChevronRight } from "lucide-react";
-import type { ReactNode } from "react";
+import {
+  Check,
+  ChevronRight,
+  DoorOpen,
+  HandCoins,
+  Lightbulb,
+  Lock,
+  type LucideIcon,
+  Play,
+  UserCheck,
+  Users,
+  Vote,
+} from "lucide-react";
+import { type ReactNode, useId } from "react";
 
 import { useLaunches } from "@/features/launchpad/use-launches";
 import { isIdea } from "@/features/launchpad/lib/idea";
@@ -19,10 +31,12 @@ import { raisesOffered } from "@/features/launchpad/lib/raises-offered";
 import { hasFirstStep } from "@/shared/lib/first-steps";
 import { existingUserPubkey } from "@/shared/lib/identity";
 import { cn } from "@/shared/lib/cn";
+import { Chip } from "@/shared/ui/chip";
 import { PageHeader } from "@/shared/ui/PageHeader";
 
 import { QuickStartForm } from "./QuickStartForm";
 import {
+  type StartStep,
   startSteps,
   type StartStepView,
   type StartTarget,
@@ -36,22 +50,31 @@ function RowLink({
   target,
   className,
   testId,
+  describedBy,
   children,
 }: {
   target: StartTarget;
   className: string;
   testId: string;
+  /** The row's one line, read to a screen reader and not shown. */
+  describedBy?: string;
   children: ReactNode;
 }) {
   if (target.to === "/c")
     return (
-      <Link className={className} data-testid={testId} to="/c">
+      <Link
+        aria-describedby={describedBy}
+        className={className}
+        data-testid={testId}
+        to="/c"
+      >
         {children}
       </Link>
     );
   if (target.to === "/launchpad")
     return (
       <Link
+        aria-describedby={describedBy}
         className={className}
         data-testid={testId}
         search={{ start: target.start }}
@@ -62,6 +85,7 @@ function RowLink({
     );
   return (
     <Link
+      aria-describedby={describedBy}
       className={className}
       data-testid={testId}
       params={{ launchId: target.launchId }}
@@ -72,72 +96,69 @@ function RowLink({
   );
 }
 
-function RowText({
-  title,
-  line,
-  done,
-  next,
-}: {
-  title: string;
-  line: string;
-  done?: boolean;
-  next?: boolean;
-}) {
-  return (
-    <>
-      {done ? (
-        <span
-          aria-hidden
-          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground"
-        >
-          <Check className="h-3.5 w-3.5" />
-        </span>
-      ) : null}
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-base font-semibold">{title}</h3>
-          {done ? (
-            <span className="text-xs font-medium text-muted-foreground">
-              Done
-            </span>
-          ) : null}
-          {next ? (
-            <span
-              className="rounded-full bg-primary/15 px-2 py-0.5 text-xs font-semibold text-primary-ink"
-              data-testid="start-next"
-            >
-              Next
-            </span>
-          ) : null}
-        </div>
-        <p className="text-sm text-muted-foreground">{line}</p>
-      </div>
-      <ChevronRight
-        aria-hidden
-        className="h-4 w-4 shrink-0 text-muted-foreground"
-      />
-    </>
-  );
+/** Each step's icon: what the row is about, so the words can stay short. */
+const STEP_ICONS: Record<StartStep["key"], LucideIcon> = {
+  workspace: DoorOpen,
+  idea: Lightbulb,
+  raise: HandCoins,
+  run: Play,
+};
+
+/** One status per row: done, next, or a lock while a raise is not open yet. Nothing for the rest. */
+function StepStatus({ step }: { step: StartStepView }) {
+  if (step.done)
+    return (
+      <Chip data-testid={`start-done-${step.key}`} icon={Check} tone="success">
+        Done
+      </Chip>
+    );
+  if (step.next)
+    return (
+      <Chip data-testid="start-next" tone="success">
+        Next
+      </Chip>
+    );
+  if (step.key === "raise")
+    return (
+      <Chip icon={Lock} tone="neutral">
+        Opens later
+      </Chip>
+    );
+  return null;
 }
 
 function StepRow({ step }: { step: StartStepView }) {
+  const lineId = useId();
+  const Icon = STEP_ICONS[step.key];
   return (
-    <li data-testid={`start-step-${step.key}`}>
+    <li className="relative" data-testid={`start-step-${step.key}`}>
       <RowLink
         className={cn(
           ROW,
           step.next ? "border-primary/60 bg-primary/5" : "border-border/60",
         )}
+        describedBy={lineId}
         target={step.target}
         testId={`start-go-${step.key}`}
       >
-        <RowText
-          done={step.done}
-          line={step.line}
-          next={step.next}
-          title={step.title}
+        <span
+          aria-hidden
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"
+        >
+          <Icon className="h-4 w-4" />
+        </span>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <h3 className="text-base font-semibold">{step.title}</h3>
+          <StepStatus step={step} />
+        </div>
+        <ChevronRight
+          aria-hidden
+          className="h-4 w-4 shrink-0 text-muted-foreground"
         />
       </RowLink>
+      <span className="sr-only" id={lineId}>
+        {step.line}
+      </span>
     </li>
   );
 }
@@ -166,9 +187,24 @@ export function StartPage() {
         data-testid="start-go-contributor"
         to="/start/contributor"
       >
-        <RowText
-          line="Reviewers and Shares for the people who help."
-          title="Build with contributors"
+        <span
+          aria-hidden
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"
+        >
+          <Users className="h-4 w-4" />
+        </span>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <h3 className="text-base font-semibold">Build with contributors</h3>
+          <Chip icon={UserCheck} tone="neutral">
+            Reviewers
+          </Chip>
+          <Chip icon={Vote} tone="neutral">
+            Shares
+          </Chip>
+        </div>
+        <ChevronRight
+          aria-hidden
+          className="h-4 w-4 shrink-0 text-muted-foreground"
         />
       </Link>
     </li>
@@ -177,7 +213,7 @@ export function StartPage() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8">
       <PageHeader
-        description="Three answers make your project page."
+        description={<Chip>Three answers, then a page</Chip>}
         title="Start a project"
       />
       <QuickStartForm />

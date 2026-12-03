@@ -16,6 +16,7 @@
 
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
+import { LoaderCircle, Lock } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { AI_PROJECT_KINDS } from "@creaton/core/launchpad/aiProjectKinds.ts";
@@ -40,8 +41,10 @@ import { existingUserPubkey } from "@/shared/lib/identity";
 import { type FailureWords, failureWords } from "@/shared/lib/readable-error";
 
 import { Button } from "@/shared/ui/button";
+import { Chip } from "@/shared/ui/chip";
 import { FailureNote } from "@/shared/ui/failure-note";
 import { Input } from "@/shared/ui/input";
+import { MoreInfo } from "@/shared/ui/more-info";
 
 import { freshLaunchId } from "../lib/contributor-gate";
 import {
@@ -226,24 +229,14 @@ export function QuickStartForm() {
         saveStartAttempt(sessionStorage, null);
       }
     } catch (cause) {
-      setFailure(
-        failed(
-          "Your project was not started. What you wrote is still here. Try again.",
-          cause,
-        ),
-      );
+      setFailure(failed("Not started. Your words are kept.", cause));
       setBusy(false);
       return;
     }
     try {
       await publishGoal(project, quickStartGoal(draft, project.goalId));
     } catch (cause) {
-      setFailure(
-        failed(
-          "Your project was made, but its goal was not saved. Try again.",
-          cause,
-        ),
-      );
+      setFailure(failed("Made, but the goal was not saved.", cause));
       setBusy(false);
       return;
     }
@@ -328,7 +321,7 @@ export function QuickStartForm() {
           id="quick-goal"
           maxLength={GOAL_LIMITS.text}
           onChange={(event) => set("goal")(event.target.value)}
-          placeholder="A first version that ten people use."
+          placeholder="e.g. A first version for ten people"
           rows={2}
           value={draft.goal}
         />
@@ -348,7 +341,7 @@ export function QuickStartForm() {
           id="quick-how"
           maxLength={GOAL_LIMITS.how}
           onChange={(event) => set("how")(event.target.value)}
-          placeholder="Ten people sign in during the same week."
+          placeholder="e.g. Ten people sign in this week"
           rows={2}
           value={draft.how}
         />
@@ -402,14 +395,14 @@ export function QuickStartForm() {
         </summary>
         {pitchOpen ? (
           <div className="mt-2">
-            <p
-              className="text-xs text-muted-foreground"
-              data-testid="quick-pitch-preview"
-            >
-              {quickStartPitch(draft) === ""
-                ? "The line under your project's name comes from your goal."
-                : `The line under your project's name: ${quickStartPitch(draft)}`}
-            </p>
+            {quickStartPitch(draft) === "" ? null : (
+              <p
+                className="text-xs text-muted-foreground"
+                data-testid="quick-pitch-preview"
+              >
+                {quickStartPitch(draft)}
+              </p>
+            )}
             <label
               className="mt-2 block text-sm font-medium"
               htmlFor="quick-pitch"
@@ -430,12 +423,15 @@ export function QuickStartForm() {
               id="quick-pitch"
               maxLength={IDEA_PITCH_MAX}
               onChange={(event) => set("pitch")(event.target.value)}
-              placeholder="A free map of the night sky that anyone can add to."
+              placeholder="e.g. A free map of the night sky"
               value={draft.pitch}
             />
-            <p className="mt-1 text-xs text-muted-foreground">
-              Leave it empty to use the start of your goal.
-            </p>
+            <div className="mt-1">
+              <MoreInfo label="If empty">
+                The line under your project&apos;s name comes from your goal.
+                Leave it empty to use the start of your goal.
+              </MoreInfo>
+            </div>
           </div>
         ) : null}
       </details>
@@ -454,8 +450,9 @@ export function QuickStartForm() {
       ) : null}
       {notShownYet && made && !busy ? (
         <p className="text-sm" data-testid="quick-not-shown" role="status">
-          Your project and its goal are saved. The server has not shown the
-          project back yet, which can take a moment.
+          <Chip icon={LoaderCircle} tone="success">
+            Saved, loading
+          </Chip>
         </p>
       ) : null}
       {made && !busy ? (
@@ -488,8 +485,7 @@ export function QuickStartForm() {
       ) : null}
       {listsFailed ? (
         <p className="text-sm" data-testid="quick-lists-failed" role="alert">
-          Couldn't check your earlier projects, so a new one can't be started
-          yet.{" "}
+          Couldn't check your projects.{" "}
           <Button
             onClick={() => {
               void ownIds.refetch();
@@ -515,27 +511,36 @@ export function QuickStartForm() {
           disabled={busy || listsFailed || (me !== null && !listsRead)}
           type="submit"
         >
+          {me === null && !busy && !made && !failure ? (
+            <Lock aria-hidden />
+          ) : null}
           {busy
             ? "Starting…"
             : made || failure
               ? "Try again"
               : "Start the project"}
         </Button>
-        {me === null ? (
-          <span
-            className="text-xs text-muted-foreground"
-            data-testid="quick-next"
-          >
-            Next you make a name for yourself. What you typed stays here.
+        {me === null && !busy && !made && !failure ? (
+          <span className="flex flex-wrap items-center gap-2">
+            <Chip data-testid="quick-next" tone="neutral">
+              Your words stay here
+            </Chip>
+            <MoreInfo label="What happens next?">
+              Next you make a name for yourself. What you typed stays here.
+            </MoreInfo>
           </span>
         ) : null}
         {me !== null && !listsRead && !listsFailed ? (
           <span
-            className="text-xs text-muted-foreground"
+            className="inline-flex items-center"
             data-testid="quick-lists-loading"
             role="status"
           >
-            One moment. Checking your earlier projects.
+            <LoaderCircle
+              aria-hidden
+              className="h-4 w-4 animate-spin motion-reduce:animate-none"
+            />
+            <span className="sr-only">Checking your earlier projects</span>
           </span>
         ) : null}
       </div>

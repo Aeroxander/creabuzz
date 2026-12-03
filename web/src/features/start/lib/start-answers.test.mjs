@@ -51,7 +51,7 @@ test("the screens that count Start's answers say the number the form asks", () =
   const cap = word[0].toUpperCase() + word.slice(1);
   says(
     "src/features/start/ui/StartPage.tsx",
-    new RegExp(`${cap} answers make your project page`),
+    new RegExp(`<Chip>${cap} answers, then a page</Chip>`),
   );
   says(
     "src/features/feed/ui/NewcomerWelcome.tsx",

@@ -677,8 +677,16 @@ test("the Work page can be narrowed to projects about AI agents or tools, and sa
   await expect(open).toContainText("Robo Helper");
   await expect(open).toContainText("Swarm");
   await expect(open).not.toContainText("Garden Notes");
-  // The toggle has no paragraph under it; its one fact is read to a screen reader, not shown.
+  // The toggle has no paragraph under it; its one fact is read with it by a screen reader and sits behind the info
+  // button beside it.
   await expect(toggle).toHaveAccessibleDescription(
+    "An agent account can offer on any request; this only narrows the list.",
+  );
+  const agentsInfo = page.getByTestId("work-agents-info");
+  await agentsInfo.click();
+  await expect(
+    page.locator(`[id="${await agentsInfo.getAttribute("aria-controls")}"]`),
+  ).toHaveText(
     "An agent account can offer on any request; this only narrows the list.",
   );
   // It works with the size chips.

@@ -12,12 +12,14 @@
 import type { Need } from "../../launchpad/lib/project-state.ts";
 
 export interface NeedLine {
-  /** The line, as short as a row: "Check: Record the sign-up screen". */
+  /** The line, as short as a row: "Record the sign-up screen". The kind is the row's icon, the verb its button. */
   text: string;
   /** The one word on its button. */
   action: string;
   /** What it is about, for the button's spoken name; empty when the line says it all. */
   subject: string;
+  /** A kind chip, for a need whose icon alone does not say what answering does: "Yes or no". Null otherwise. */
+  tag: string | null;
 }
 
 const plural = (count: number, one: string, many: string) =>
@@ -31,40 +33,60 @@ export function needLine(need: Need, ask?: string | null): NeedLine {
   switch (need.kind) {
     case "check":
       return {
-        text: `Check: ${need.what}`,
+        text: need.what,
         action: "Check",
         subject: need.what,
+        tag: null,
       };
     case "offers": {
       const count = `${need.count} ${plural(need.count, "offer", "offers")}`;
       const words = ask?.trim() ?? "";
-      if (!words) return { text: count, action: "Reply", subject: count };
+      if (!words)
+        return { text: count, action: "Reply", subject: count, tag: null };
       return {
         text: `${count}: ${words}`,
         action: "Reply",
         subject: words,
+        tag: null,
       };
     }
     case "task-yes":
       return {
-        text: `Yes or no: ${need.what}`,
+        text: need.what,
         action: "Answer",
         subject: need.what,
+        tag: "Yes or no",
       };
     case "invitation":
-      return { text: "Join the team", action: "Answer", subject: "" };
+      return {
+        text: "Join the team",
+        action: "Answer",
+        subject: "",
+        tag: null,
+      };
     case "task-due":
       return {
         text: `${need.late ? "Late" : "Due soon"}: ${need.what}`,
         action: "Open",
         subject: need.what,
+        tag: null,
       };
     case "update-due":
-      return { text: "Update due", action: "Post", subject: "" };
+      return { text: "Update due", action: "Post", subject: "", tag: null };
     case "leave-by":
-      return { text: "Stay or leave", action: "Open", subject: "" };
+      return {
+        text: "Stay or leave",
+        action: "Open",
+        subject: "",
+        tag: null,
+      };
     case "round-claim":
-      return { text: "Backing is open", action: "Open", subject: "" };
+      return {
+        text: "Backing is open",
+        action: "Open",
+        subject: "",
+        tag: null,
+      };
   }
 }
 
@@ -74,6 +96,7 @@ export function needLabel(
   project: string,
   ask?: string | null,
 ): string {
-  const { action, subject } = needLine(need, ask);
-  return `Needs you: ${action}, ${project}${subject ? ` - ${subject}` : ""}`;
+  const { action, subject, tag } = needLine(need, ask);
+  const about = [tag, subject].filter(Boolean).join(": ");
+  return `Needs you: ${action}, ${project}${about ? ` - ${about}` : ""}`;
 }

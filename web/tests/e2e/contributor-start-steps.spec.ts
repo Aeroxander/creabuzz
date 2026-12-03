@@ -339,9 +339,12 @@ test("a server that cannot start projects says so on the first step, with the wa
   await install(page);
   await openContributorForm(page);
   const banner = page.getByTestId("contributor-gate-banner");
+  await expect(banner).toContainText("Can't start here", {
+    timeout: 20_000,
+  });
+  await banner.getByRole("button", { name: "Why?" }).click();
   await expect(banner).toContainText(
     "Contributor projects cannot be started on",
-    { timeout: 20_000 },
   );
   await expect(
     banner.getByTestId("contributor-gate-banner-leave"),

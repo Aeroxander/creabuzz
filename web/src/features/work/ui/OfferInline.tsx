@@ -5,12 +5,14 @@
  */
 
 import { Link } from "@tanstack/react-router";
+import { Globe } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
 import { withReason } from "@/features/launchpad/lib/removals";
 import { NoteBox } from "@/features/launchpad/ui/NoteBox";
 import { useHelpActions } from "@/features/launchpad/use-help-requests";
 import { Button } from "@/shared/ui/button";
+import { Chip } from "@/shared/ui/chip";
 
 import type { WorkCard } from "../lib/work-board";
 import { useWork } from "./work-context";
@@ -28,16 +30,21 @@ function OfferBox({
 }) {
   const actions = useHelpActions(card.project);
   return (
-    <div id={id}>
+    <div className="flex flex-col gap-2" id={id}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Chip icon={Globe} tone="neutral">
+          Public
+        </Chip>
+      </div>
       <NoteBox
+        hint="Your offer and your note are public: anyone can read them."
         busy={actions.offer.isPending}
         failed={
           actions.offer.isError
             ? withReason("Your offer was not sent.", actions.offer.error)
             : null
         }
-        hint="Your offer and your note are public: anyone can read them."
-        label="Add a short note (optional)"
+        label="Note (optional)"
         onCancel={onCancel}
         onSend={async (note) => {
           try {
@@ -53,7 +60,7 @@ function OfferBox({
             // Said in the box (`actions.offer.isError`), with Try again.
           }
         }}
-        placeholder="What you can do, in a sentence or two."
+        placeholder=""
         send="Send offer"
         sending="Sending…"
         testId="work-offer-box"

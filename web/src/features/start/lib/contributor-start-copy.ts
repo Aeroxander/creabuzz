@@ -53,12 +53,27 @@ export function beforeYouStart(raises: boolean): readonly string[] {
   ];
 }
 
-/** Under "How many reviewers must agree": the empty-box rule. One reviewer is enough, so no minimum is said beyond it. */
-export const QUORUM_HINT = "Leave empty for more than half of them.";
+/**
+ * The same four rules as short chips, in the same order, for the Before you start block. The award rule's whole sentence
+ * stays in `beforeYouStart` (shown behind an info button); its chip says the same fact in words anyone can read.
+ */
+export function beforeYouStartChips(raises: boolean): readonly string[] {
+  return [
+    raises ? "No token sale" : "You start with Shares",
+    "Awarded for accepted work, not approval",
+    "Can't sell until 2 votes, at least 30 days apart",
+    "Project can receive money",
+  ];
+}
 
-/** Under "How do you know them?": where it shows and what to write when there is no tie. */
-export const TIES_HINT =
-  'Shown on the project page. Write "none" if there is no tie.';
+/** The hint under "How many reviewers must agree": what an empty box means. One reviewer is enough, so no minimum is said. */
+export const QUORUM_HINT = "Leave empty for more than half.";
+
+/** The hint under "How do you know them?": what to write when there is no tie. Where the answer shows is `TIES_SHOWN`. */
+export const TIES_HINT = 'Write "none" if there is no tie.';
+
+/** Beside "How do you know them?": the answer is public, so the founder sees it before typing (no hover needed). */
+export const TIES_SHOWN = "Shown on the project page";
 
 /**
  * When nobody on this server has linked an account, so there is no one to pick by name: what to do. The page adds a button

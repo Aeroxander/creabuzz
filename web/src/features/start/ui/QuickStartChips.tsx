@@ -12,7 +12,11 @@ import {
 } from "@creaton/core/launchpad/aiProjectKinds.ts";
 
 import { START_CATEGORIES } from "@/features/launchpad/lib/categories";
+import { Sparkles } from "lucide-react";
+
 import { cn } from "@/shared/lib/cn";
+import { Chip } from "@/shared/ui/chip";
+import { MoreInfo } from "@/shared/ui/more-info";
 
 import { HOW_EXAMPLES } from "../lib/quick-start";
 
@@ -202,10 +206,15 @@ export function AiProjectPanel({
               First promises and tasks, for after you start
             </summary>
             <div className="mt-2 flex flex-col gap-2 text-sm">
-              <p className="text-xs text-muted-foreground">
-                Use these in your first weekly update and your first tasks.
-                Change any of them.
-              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <Chip icon={Sparkles} tone="neutral">
+                  Suggested
+                </Chip>
+                <MoreInfo label="Change them?">
+                  Use these in your first weekly update and your first tasks.
+                  Change any of them.
+                </MoreInfo>
+              </div>
               <ol className="list-decimal pl-5">
                 {chosen.promises.map((promise) => (
                   <li key={promise}>{promise}</li>

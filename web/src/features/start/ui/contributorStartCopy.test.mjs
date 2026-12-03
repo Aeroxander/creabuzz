@@ -161,11 +161,13 @@ test("each step has a heading and one short hint", () => {
 
 test("each hint reads alone and keeps the rule it carries", () => {
   // One reviewer is enough (D218): no hint asks for two to agree or for three people.
-  assert.match(copy.QUORUM_HINT, /Leave empty for more than half of them\./);
+  assert.match(copy.QUORUM_HINT, /more than half/i);
   assert.doesNotMatch(copy.QUORUM_HINT, /two|three|least/i);
   assert.doesNotMatch(copy.STEP_COPY.reviewers.hint, /three|two/i);
   // The ties must still be asked for, and "none" allowed.
-  assert.match(copy.TIES_HINT, /Write "none" if there is no tie/);
+  assert.match(copy.TIES_HINT, /"none"/);
+  // Where the answer shows is said visibly beside the field, not only in a placeholder that vanishes on typing.
+  assert.equal(copy.TIES_SHOWN, "Shown on the project page");
   // The steps are gone once the project exists: the success text keeps the founder's step and the next action.
   assert.match(copy.DONE_TEXT, /You accept each submission/);
   assert.match(copy.DONE_TEXT, /your reviewers check it/);
@@ -191,7 +193,12 @@ test("the steps render from the copy module, not from lines of their own", () =>
   assert.match(read("./contributor-start/StepFrame.tsx"), /STEP_COPY\[step\]/);
   assert.match(
     read("./contributor-start/ReviewStep.tsx"),
-    /beforeYouStart\(raisesOffered\(\)\)\.map/,
+    /beforeYouStartChips\(raisesOffered\(\)\)\.map/,
+  );
+  // The award rule's whole sentence is one info button away, not gone.
+  assert.match(
+    read("./contributor-start/ReviewStep.tsx"),
+    /beforeYouStart\(raisesOffered\(\)\)\[1\]/,
   );
   assert.match(
     read("./contributor-start/ReviewStep.tsx"),
@@ -201,6 +208,7 @@ test("the steps render from the copy module, not from lines of their own", () =>
   const reviewers = read("./contributor-start/ReviewersStep.tsx");
   assert.match(reviewers, /hint=\{QUORUM_HINT\}/);
   assert.match(reviewers, /hint=\{TIES_HINT\}/);
+  assert.match(reviewers, /\{TIES_SHOWN\}/);
   const sale = read("./WeeklySaleFields.tsx");
   assert.match(sale, /\{SALE_INTRO\}/);
   assert.match(sale, /hint=\{SALE_CLIFF_HINT\}/);

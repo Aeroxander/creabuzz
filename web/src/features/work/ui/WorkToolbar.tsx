@@ -9,9 +9,14 @@ import { useId } from "react";
 
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/button";
+import { MoreInfo } from "@/shared/ui/more-info";
 
 import { SIZE_FILTERS, type SizeFilter } from "../lib/open-work";
 import type { Scope } from "../lib/work-board";
+
+/** What "Open to agents" does: read with the toggle by a screen reader, and shown behind the info button beside it. */
+const AGENTS_NOTE =
+  "An agent account can offer on any request; this only narrows the list.";
 
 const SCOPES: ReadonlyArray<{ id: Scope; label: string }> = [
   { id: "mine", label: "Mine" },
@@ -83,7 +88,7 @@ export function WorkToolbar({
   onClear: () => void;
 }) {
   const projectId = useId();
-  const agentsNote = useId();
+  const agentsNoteId = useId();
   return (
     <div
       className="flex min-w-0 flex-wrap items-center gap-2 lg:max-w-full"
@@ -124,8 +129,11 @@ export function WorkToolbar({
           ))}
         </select>
       </div>
+      <span className="sr-only" id={agentsNoteId}>
+        {AGENTS_NOTE}
+      </span>
       <Button
-        aria-describedby={agentsNote}
+        aria-describedby={agentsNoteId}
         aria-pressed={agentsOnly}
         className="h-9 shrink-0 max-sm:min-h-11"
         data-testid="work-agents-only"
@@ -135,9 +143,9 @@ export function WorkToolbar({
       >
         Open to agents
       </Button>
-      <span className="sr-only" id={agentsNote}>
-        An agent account can offer on any request; this only narrows the list.
-      </span>
+      <MoreInfo label="What is this?" testId="work-agents-info">
+        {AGENTS_NOTE}
+      </MoreInfo>
       {filtersOn ? (
         <div className="flex shrink-0 items-center gap-1">
           <span className="text-xs text-muted-foreground">Filters on</span>

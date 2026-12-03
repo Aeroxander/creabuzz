@@ -95,7 +95,7 @@ test("a stranger presses Start once, signs up, and lands on the live project, ma
   const form = page.getByTestId("quick-start");
   // The form says what happens after the press, and says nothing about money or tokens.
   await expect(form.getByTestId("quick-next")).toHaveText(
-    "Next you make a name for yourself. What you typed stays here.",
+    "Your words stay here",
   );
   await expect(form).not.toContainText("Free to start");
 

@@ -1,3 +1,8 @@
+import { CircleAlert } from "lucide-react";
+
+import { Chip } from "@/shared/ui/chip";
+import { MoreInfo } from "@/shared/ui/more-info";
+
 import type { ContributorGate } from "../../lib/contributor-gate";
 import type { IdeaHandoff } from "../../lib/from-idea";
 import { LeaveSharesSetup } from "../LeaveSharesSetup";
@@ -33,9 +38,10 @@ export function GateBanner({
       data-testid="contributor-gate-banner"
       role="note"
     >
-      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-        {gate.message}
-      </span>
+      <Chip icon={CircleAlert} tone="danger">
+        Can't start here
+      </Chip>
+      <MoreInfo label="Why?">{gate.message}</MoreInfo>
       <LeaveSharesSetup
         project={project}
         testId="contributor-gate-banner-leave"

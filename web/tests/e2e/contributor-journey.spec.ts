@@ -284,7 +284,7 @@ test("a contributor project is started from the page, work is claimed the same d
   await pressNext(founder, "shares");
   // The rules before Start; the pilot build never brings sales up, not even to say there is none.
   await expect(founder.getByTestId("contributor-no-raise")).toContainText(
-    PILOT ? "You start with Shares of your own." : "No token sale.",
+    PILOT ? "You start with Shares" : "No token sale",
   );
   await expect(founder.getByTestId("contributor-gate")).toHaveCount(0, {
     timeout: 20_000,

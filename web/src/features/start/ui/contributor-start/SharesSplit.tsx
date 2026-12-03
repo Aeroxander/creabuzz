@@ -1,3 +1,5 @@
+import { MoreInfo } from "@/shared/ui/more-info";
+
 import { formatBps, formatWhole } from "../../lib/contributor-project";
 
 /**
@@ -44,13 +46,12 @@ export function SharesSplit({
         Now: you hold {formatWhole(preview.founderWhole)} of{" "}
         {formatWhole(preview.founderWhole)} Shares.
       </p>
-      <p
-        className="text-sm text-muted-foreground"
-        data-testid="contributor-preview-full"
-      >
-        If all work is awarded: you {founder}, contributors {contributors} (an
-        example).
-      </p>
+      <MoreInfo label="If all work is awarded">
+        <p data-testid="contributor-preview-full">
+          If all work is awarded: you {founder}, contributors {contributors} (an
+          example).
+        </p>
+      </MoreInfo>
     </div>
   );
 }

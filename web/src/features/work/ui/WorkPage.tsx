@@ -11,7 +11,7 @@
  */
 
 import { useIsFetching } from "@tanstack/react-query";
-import { Hammer } from "lucide-react";
+import { Hammer, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { SIGN_IN_EVENT } from "@/features/identity/lib/account-copy";
@@ -27,6 +27,8 @@ import { railHelpCandidates } from "@/features/social/lib/rail";
 import { useMediaQuery } from "@/shared/hooks/use-media-query";
 import { existingUserPubkey } from "@/shared/lib/identity";
 import { Button } from "@/shared/ui/button";
+import { Chip } from "@/shared/ui/chip";
+import { MoreInfo } from "@/shared/ui/more-info";
 
 import type { SizeFilter } from "../lib/open-work";
 import {
@@ -457,15 +459,22 @@ function WorkView({ mine }: { mine: { needs: Mine; agent: boolean } | null }) {
           />
         )}
         {partial ? (
-          <p
-            className="text-xs text-muted-foreground"
+          <div
+            className="flex flex-wrap items-center gap-2"
             data-testid="work-open-partial"
             role="status"
           >
-            <span data-testid="work-yours-partial">
+            <Chip
+              data-testid="work-yours-partial"
+              icon={TriangleAlert}
+              tone="warning"
+            >
+              Partial
+            </Chip>
+            <MoreInfo label="Why partial?">
               Some projects could not be read in full, so a card may be missing.
-            </span>
-          </p>
+            </MoreInfo>
+          </div>
         ) : null}
       </div>
     </WorkProvider>

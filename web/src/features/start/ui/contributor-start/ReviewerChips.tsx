@@ -1,7 +1,9 @@
-import { X } from "lucide-react";
+import { Link2Off, X } from "lucide-react";
 import { useMemo } from "react";
 
 import { usePeopleWithWallets } from "@/features/launchpad/use-people";
+import { Chip } from "@/shared/ui/chip";
+import { MoreInfo } from "@/shared/ui/more-info";
 import { useUserNames } from "@/features/profiles/use-profiles";
 
 import { reviewerList } from "../../lib/contributor-project";
@@ -76,45 +78,62 @@ export function ReviewerChips({
       </p>
     );
   return (
-    <ul
-      aria-label="Reviewers named"
-      className="flex flex-wrap gap-2"
-      data-testid="contributor-reviewers-picked"
-    >
-      {entries.map((entry) => {
-        const who = entry.name ?? shortAddress(entry.address);
-        return (
-          <li
-            className={`flex items-center gap-1 rounded-full py-1 pl-3 text-sm ${readOnly || !onRemove ? "pr-3" : "pr-1"} ${entry.name ? "bg-secondary" : "bg-amber-500/15 text-amber-900 dark:text-amber-100"}`}
-            data-linked={entry.name ? "yes" : "no"}
-            data-testid="contributor-reviewer-picked"
-            key={entry.address.toLowerCase()}
-            title={entry.address}
+    <>
+      {entries.some((entry) => !entry.name) ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Chip
+            data-testid="contributor-not-linked"
+            icon={Link2Off}
+            tone="warning"
           >
-            {entry.name ? (
-              <span className="font-medium">{entry.name}</span>
-            ) : (
-              <>
-                <span>Not linked to anyone here</span>
-                <span className="font-mono text-xs">
-                  {shortAddress(entry.address)}
-                </span>
-              </>
-            )}
-            {readOnly || !onRemove ? null : (
-              <button
-                aria-label={`Remove ${who}`}
-                className="flex h-6 w-6 items-center justify-center rounded-full hover:bg-foreground/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-sm:h-11 max-sm:w-11"
-                data-testid="contributor-reviewer-remove"
-                onClick={() => onRemove(entry.address)}
-                type="button"
-              >
-                <X aria-hidden className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </li>
-        );
-      })}
-    </ul>
+            Not linked
+          </Chip>
+          <MoreInfo label="What does it mean?">
+            This address has no linked account on this server, so it shows as an
+            address, not a name. It can still be named as a reviewer.
+          </MoreInfo>
+        </div>
+      ) : null}
+      <ul
+        aria-label="Reviewers named"
+        className="flex flex-wrap gap-2"
+        data-testid="contributor-reviewers-picked"
+      >
+        {entries.map((entry) => {
+          const who = entry.name ?? shortAddress(entry.address);
+          return (
+            <li
+              className={`flex items-center gap-1 rounded-full py-1 pl-3 text-sm ${readOnly || !onRemove ? "pr-3" : "pr-1"} ${entry.name ? "bg-secondary" : "bg-amber-500/15 text-amber-900 dark:text-amber-100"}`}
+              data-linked={entry.name ? "yes" : "no"}
+              data-testid="contributor-reviewer-picked"
+              key={entry.address.toLowerCase()}
+              title={entry.address}
+            >
+              {entry.name ? (
+                <span className="font-medium">{entry.name}</span>
+              ) : (
+                <>
+                  <span className="font-mono text-xs">
+                    {shortAddress(entry.address)}
+                  </span>
+                  <span className="sr-only">Not linked to anyone here</span>
+                </>
+              )}
+              {readOnly || !onRemove ? null : (
+                <button
+                  aria-label={`Remove ${who}`}
+                  className="flex h-6 w-6 items-center justify-center rounded-full hover:bg-foreground/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-sm:h-11 max-sm:w-11"
+                  data-testid="contributor-reviewer-remove"
+                  onClick={() => onRemove(entry.address)}
+                  type="button"
+                >
+                  <X aria-hidden className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </>
   );
 }

@@ -88,8 +88,13 @@ test("each task is in the lane its state says, and a card carries only the butto
     /In progress\s*1/,
   );
   // Mine: I have nothing in review or done, and the lanes say so in a word, with no instructions.
-  await expect(review).toContainText("No tasks");
-  await expect(done).toContainText("Nothing yet");
+  // An empty lane shows its count and nothing else.
+  await expect(review.getByRole("heading", { level: 2 })).toHaveText(
+    /In review\s*0/,
+  );
+  await expect(done.getByRole("heading", { level: 2 })).toHaveText(/Done\s*0/);
+  await expect(review).not.toContainText("No tasks");
+  await expect(done).not.toContainText("Nothing yet");
   await expect(page.getByTestId("work-page")).not.toContainText(
     "You haven't taken on a task yet",
   );
@@ -168,7 +173,9 @@ test("a yes moves the card to In progress and the keyboard goes with it", async 
   // The card leaves To accept and appears in In progress, the person is told once, and focus is on its title.
   await expect(doing).toContainText("Draw the logo.", { timeout: 30_000 });
   await expect(accept).not.toContainText("Draw the logo.");
-  await expect(accept).toContainText("No tasks");
+  await expect(accept.getByRole("heading", { level: 2 })).toHaveText(
+    /To accept\s*0/,
+  );
   await expect(status(page)).toHaveText("Moved to In progress");
   const title = doing.getByRole("link", {
     name: "Draw the logo.",
@@ -207,7 +214,7 @@ test("an offer is made from its card: a note, the chip, and the keyboard returne
   // Open and close with the keyboard: Enter opens it, Escape puts it away and returns to the button.
   await button.focus();
   await page.keyboard.press("Enter");
-  const note = card.getByLabel("Add a short note (optional)");
+  const note = card.getByLabel("Note (optional)");
   await expect(note).toBeFocused();
   await expect(button).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Escape");
@@ -261,10 +268,18 @@ test("a person who owes nothing and was given nothing sees five quiet lanes and 
     "/start",
   );
   await expect(page.getByTestId("work-waiting")).toHaveCount(0);
-  await expect(page.getByTestId("work-lane-accept")).toContainText("No tasks");
-  await expect(page.getByTestId("work-lane-doing")).toContainText("No tasks");
-  await expect(page.getByTestId("work-lane-review")).toContainText("No tasks");
-  await expect(page.getByTestId("work-lane-done")).toContainText("Nothing yet");
+  await expect(
+    page.getByTestId("work-lane-accept").getByRole("heading", { level: 2 }),
+  ).toHaveText(/To accept\s*0/);
+  await expect(
+    page.getByTestId("work-lane-doing").getByRole("heading", { level: 2 }),
+  ).toHaveText(/In progress\s*0/);
+  await expect(
+    page.getByTestId("work-lane-review").getByRole("heading", { level: 2 }),
+  ).toHaveText(/In review\s*0/);
+  await expect(
+    page.getByTestId("work-lane-done").getByRole("heading", { level: 2 }),
+  ).toHaveText(/Done\s*0/);
   await expect(page.getByTestId("work-yours-failed")).toHaveCount(0);
 });
 
@@ -416,13 +431,15 @@ test("a person with more projects than are read is told a card may be missing, i
     },
   );
   // The Needs you strip reads only the first few projects, so even in Mine a quiet strip may hide a need.
-  await expect(page.getByTestId("work-open-partial")).toContainText(
-    "Some projects could not be read in full, so a card may be missing.",
-  );
+  await expect(page.getByTestId("work-open-partial")).toContainText("Partial");
+  await page.getByRole("button", { name: "Why partial?" }).click();
+  await expect(
+    page.getByText(
+      "Some projects could not be read in full, so a card may be missing.",
+    ),
+  ).toBeVisible();
   await page.getByTestId("work-scope-projects").click();
-  await expect(page.getByTestId("work-open-partial")).toContainText(
-    "Some projects could not be read in full, so a card may be missing.",
-  );
+  await expect(page.getByTestId("work-open-partial")).toContainText("Partial");
 });
 
 test.describe("on a phone", () => {
@@ -462,7 +479,9 @@ test.describe("on a phone", () => {
     );
     await page.keyboard.press("End");
     await expect(tab(/^Done/)).toBeFocused();
-    await expect(page.getByRole("tabpanel")).toContainText("Nothing yet");
+    // An empty lane says nothing: its tab keeps the count.
+    await expect(tab(/^Done/)).toHaveText(/Done\s*0/);
+    await expect(page.getByRole("tabpanel")).not.toContainText("Nothing yet");
     await page.keyboard.press("ArrowRight");
     await expect(tab(/^Open/)).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("ArrowLeft");

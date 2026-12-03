@@ -1,8 +1,8 @@
 /**
  * One lane's contents: its cards, or what the lane may honestly say instead. A lane that has not been read shows
  * skeletons, one whose read failed says so with a retry, one that hit its limit says it cannot tell, and only a lane
- * that was read in full and has nothing says "No tasks". A lane the filters emptied says "Nothing matches", with the way
- * back.
+ * that was read in full and has nothing shows only its count. A lane the filters emptied says "Nothing matches", with
+ * the way back.
  */
 
 import { Link } from "@tanstack/react-router";
@@ -133,14 +133,8 @@ function Empty({ lane }: { lane: Lane }) {
         title="No open requests"
       />
     );
-  return (
-    <p
-      className="rounded-lg border border-dashed border-border p-3 text-xs text-muted-foreground"
-      data-testid="work-lane-empty"
-    >
-      {lane.id === "done" ? "Nothing yet" : "No tasks"}
-    </p>
-  );
+  // An empty lane says nothing: its count in the heading is the whole message.
+  return null;
 }
 
 export function LaneBody({

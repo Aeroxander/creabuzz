@@ -244,9 +244,8 @@ test("Start offers a contributor project as a row, then asks one thing at a time
   ).toBeVisible();
   const path = page.getByTestId("start-contributor");
   await expect(path).toContainText("Build with contributors");
-  await expect(path).toContainText(
-    "Reviewers and Shares for the people who help.",
-  );
+  await expect(path).toContainText("Reviewers");
+  await expect(path).toContainText("Shares");
   await path.getByTestId("start-go-contributor").click();
   await expect(page).toHaveURL(/\/start\/contributor$/);
 
@@ -276,6 +275,13 @@ test("Start offers a contributor project as a row, then asks one thing at a time
     await expect(page.getByTestId(later)).toHaveCount(0);
   // This build names no DAO maker for the local network: the first step already says so, with the way out beside it.
   await expect(page.getByTestId("contributor-gate-banner")).toContainText(
+    "Can't start here",
+  );
+  await page
+    .getByTestId("contributor-gate-banner")
+    .getByRole("button", { name: "Why?" })
+    .click();
+  await expect(page.getByTestId("contributor-gate-banner")).toContainText(
     "Contributor projects cannot be started on",
   );
   await expect(page.getByTestId("contributor-gate-banner-leave")).toHaveText(
@@ -301,6 +307,7 @@ test("Start offers a contributor project as a row, then asks one thing at a time
   // The short name follows the name until the founder types their own.
   await expect(page.getByTestId("contributor-symbol")).toHaveValue("DOCS");
   // The one place Shares are said to be votes.
+  await page.getByTestId("contributor-step-hint-toggle").click();
   await expect(page.getByTestId("contributor-step-hint")).toHaveText(
     "Shares are votes in the project.",
   );
@@ -337,11 +344,16 @@ test("Start offers a contributor project as a row, then asks one thing at a time
   const rules = page.getByTestId("contributor-no-raise");
   await expect(rules).toContainText("Before you start");
   await expect(rules.getByRole("listitem")).toHaveText([
-    "No token sale. You start with Shares of your own.",
-    "New Shares come only from awards: the reviewers you name check the work, then the project votes on an award. Approval alone gives no Shares.",
-    "Shares can't be sold at first. Selling opens after two project votes, at least 30 days apart.",
-    "The project can still receive money.",
+    "No token sale",
+    "Awarded for accepted work, not approval",
+    "Can't sell until 2 votes, at least 30 days apart",
+    "Project can receive money",
   ]);
+  // The award rule's whole sentence is one tap away.
+  await rules.getByRole("button", { name: "Why only awards?" }).click();
+  await expect(rules).toContainText(
+    "New Shares come only from awards: the reviewers you name check the work, then the project votes on an award. Approval alone gives no Shares.",
+  );
   // What was typed, read back with a way to change each part.
   await expect(page.getByTestId("contributor-summary-about")).toContainText(
     "Docs Commons",

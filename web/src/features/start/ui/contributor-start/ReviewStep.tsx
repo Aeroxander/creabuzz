@@ -1,7 +1,10 @@
+import { Award, Ban, Coins, Lock, Vote } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { raisesOffered } from "@/features/launchpad/lib/raises-offered";
 import { Button } from "@/shared/ui/button";
+import { Chip } from "@/shared/ui/chip";
+import { MoreInfo } from "@/shared/ui/more-info";
 
 import {
   type ContributorDraft,
@@ -11,6 +14,7 @@ import {
 import {
   BEFORE_YOU_START_TITLE,
   beforeYouStart,
+  beforeYouStartChips,
 } from "../../lib/contributor-start-copy";
 import {
   type ContributorStep,
@@ -21,6 +25,9 @@ import {
 import { SharesSplit } from "./SharesSplit";
 import { ReviewerChips, useReviewerEntries } from "./ReviewerChips";
 import { TestNotice } from "./SharesStep";
+
+/** One icon per Before you start chip, in the order `beforeYouStartChips` gives them. */
+const RULE_ICONS = [Ban, Award, Lock, Coins] as const;
 
 /** The words after which a longer answer is cut in the summary. */
 const TIES_SHOWN = 140;
@@ -186,11 +193,22 @@ export function ReviewStep({
         data-testid="contributor-no-raise"
       >
         <h3 className="text-sm font-semibold">{BEFORE_YOU_START_TITLE}</h3>
-        <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-muted-foreground">
-          {beforeYouStart(raisesOffered()).map((rule) => (
-            <li key={rule}>{rule}</li>
-          ))}
+        <ul className="flex flex-wrap items-center gap-2">
+          {beforeYouStartChips(raisesOffered()).map((rule, index) => {
+            const raises = raisesOffered();
+            const Icon = index === 0 && !raises ? Vote : RULE_ICONS[index];
+            return (
+              <li key={rule}>
+                <Chip icon={Icon} tone="neutral">
+                  {rule}
+                </Chip>
+              </li>
+            );
+          })}
         </ul>
+        <MoreInfo label="Why only awards?">
+          {beforeYouStart(raisesOffered())[1]}
+        </MoreInfo>
         <TestNotice text={testNotice} />
       </section>
 
