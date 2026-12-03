@@ -193,9 +193,7 @@ test("Add what you did is two presses and one typed line from Done: one task, on
   await how.focus();
   await page.keyboard.press("Enter");
   await expect(how).toHaveAttribute("aria-expanded", "true");
-  await expect(dialog).toContainText(
-    "A founder with nobody else on the team can check their own work",
-  );
+  await expect(dialog).toContainText("A founder alone checks their own");
   await dialog.getByLabel("What did you finish?").fill("Wrote the first page");
   await dialog.getByRole("button", { name: "Done" }).click();
   await expect(dialog).toHaveCount(0);

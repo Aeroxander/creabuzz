@@ -1,9 +1,12 @@
 import { Link } from "@tanstack/react-router";
+import { ShieldCheck } from "lucide-react";
 import { useProjectWork } from "@/features/fleet/use-project-work";
 import { useUserNames } from "@/features/profiles/use-profiles";
 import { relayWsUrl } from "@/shared/lib/relay-url";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
+import { Chip } from "@/shared/ui/chip";
+import { MoreInfo } from "@/shared/ui/more-info";
 import type { Launch } from "../models";
 import { useChallengeLock } from "../use-challenge-lock";
 import { openTasks } from "../lib/tasks";
@@ -48,6 +51,15 @@ export function ProjectDeliveryOverview({
     ...loaded.flatMap((t) => (t.assignee ? [t.assignee] : [])),
   ]);
   const host = new URL(relayWsUrl()).host;
+  // Nothing to show with no milestone and no team work (and none still loading or failed): the card is not drawn.
+  const hasWork =
+    planned.length > 0 ||
+    active.length > 0 ||
+    ownOpen > 0 ||
+    tasks.isPending ||
+    tasks.isError ||
+    Boolean(tasks.data?.incomplete);
+  if (!hasWork) return null;
   return (
     <Card className="p-4" data-testid="project-delivery-overview">
       <p className="text-xs font-semibold text-primary-ink">
@@ -114,22 +126,26 @@ export function ProjectDeliveryOverview({
           </Button>
         </p>
       ) : null}
-      {ownOpen > 0 ? (
-        <p className="mt-2 text-sm text-muted-foreground">
-          {ownOpen === 1
-            ? "One task is open under Tasks."
-            : `${ownOpen} tasks are open under Tasks.`}
-        </p>
-      ) : null}
       {/* Only once the project's own tasks have loaded: while they are read, or failed, the Tasks card says so. */}
+      {active.length > 0 ? (
+        <div
+          className="mt-2 inline-flex flex-col rounded-xl bg-secondary/60 px-4 py-2"
+          data-testid="delivery-open-tile"
+        >
+          <span className="text-xs text-muted-foreground">Open work</span>
+          <span className="text-xl font-bold tabular-nums">
+            {active.length}
+          </span>
+        </div>
+      ) : null}
       {tasks.isSuccess &&
       !tasks.data.incomplete &&
       ownTasks.tasks !== null &&
       !active.length &&
       ownOpen === 0 ? (
-        <p className="mt-2 text-sm text-muted-foreground">
-          No work is under way yet. Tasks the team adds show up here.
-        </p>
+        <Chip className="mt-2" data-testid="delivery-nothing-open">
+          Nothing open
+        </Chip>
       ) : null}
       <ul className="mt-2 divide-y divide-border">
         {prioritized.slice(0, 5).map((t) => (
@@ -177,10 +193,16 @@ export function ProjectDeliveryOverview({
       >
         Open workspace Work board
       </Link>
-      <p className="mt-2 text-xs text-muted-foreground">
-        This list comes from the team&apos;s own tasks. A finished task does not
-        pay anyone; payments and unlocks follow their own review.
-      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {/* The money rule stays visible: a finished task pays nobody. The reason is one tap away. */}
+        <Chip data-testid="delivery-no-pay" icon={ShieldCheck} tone="success">
+          Finished tasks pay nobody
+        </Chip>
+        <MoreInfo label="What this list is">
+          This list comes from the team&apos;s own tasks. Payments and unlocks
+          follow their own review.
+        </MoreInfo>
+      </div>
     </Card>
   );
 }

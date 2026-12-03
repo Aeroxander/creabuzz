@@ -155,7 +155,7 @@ test("a late update is said to everyone; the dialog starts from last week's prom
   await install(page, relay, null);
   await page.goto(PAGE);
   const card = page.getByTestId("project-update-card");
-  await expect(card.getByTestId("update-due-words")).toHaveText(
+  await expect(page.getByTestId("record-line-freshness")).toHaveText(
     "Late by 3 days",
   );
 
@@ -233,7 +233,9 @@ test("a late update is said to everyone; the dialog starts from last week's prom
   await note.getByRole("button", { name: "Done" }).click();
   await expect(note).toHaveCount(0);
   // Posted today: nothing is late any more.
-  await expect(card.getByTestId("update-due-words")).toHaveCount(0);
+  await expect(page.getByTestId("record-line-freshness")).toHaveText(
+    "Posted today",
+  );
 });
 
 test("a run of weeks shows on Your projects, and in the note and the shared words only once two promises are answered; when copying fails the words are shown instead", async ({

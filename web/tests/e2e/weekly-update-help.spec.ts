@@ -170,11 +170,12 @@ test("founder posts a weekly update asking for help; a follower offers; the foun
   // The founder: one quiet prompt, nine days after the last update.
   await page.goto(PROJECT);
   const card = page.getByTestId("project-update-card");
-  await expect(card.getByTestId("update-freshness")).toHaveText(
-    "No update in 9 days",
+  await expect(card.getByTestId("update-freshness")).toHaveText(/^Update · /);
+  await expect(page.getByTestId("record-line-freshness")).toHaveText(
+    "Late by 2 days",
   );
-  await expect(card.getByTestId("update-nudge")).toContainText(
-    "Your weekly update is due. The last one was 9 days ago.",
+  await expect(card.getByTestId("update-nudge-chip")).toHaveText(
+    "Last update 9 days ago",
   );
   await card.getByRole("button", { name: "Post this week's update" }).click();
 
@@ -230,8 +231,9 @@ test("founder posts a weekly update asking for help; a follower offers; the foun
   );
 
   // After posting: no prompt, when the next one is due, and the request as a card with nothing to offer on (they asked).
-  await expect(card.getByTestId("update-freshness")).toHaveText(
-    "Updated today",
+  await expect(card.getByTestId("update-freshness")).toHaveText(/^Update · /);
+  await expect(page.getByTestId("record-line-freshness")).toHaveText(
+    "Posted today",
   );
   await expect(card.getByTestId("update-nudge")).toHaveCount(0);
   await expect(card.getByTestId("update-next-due")).toHaveText(
@@ -552,23 +554,22 @@ test("the weekly prompt can be put away for the week, and everyone sees weeks in
   await install(page, relay, FOUNDER_KEY);
   await page.goto(PROJECT);
   const card = page.getByTestId("project-update-card");
-  await expect(card.getByTestId("update-nudge")).toContainText(
-    "Your weekly update is due. The last one was 7 days ago.",
+  await expect(card.getByTestId("update-nudge-chip")).toHaveText(
+    "Last update 7 days ago",
   );
   await card
     .getByRole("button", { name: "Not now: hide this reminder for a week" })
     .click();
   await expect(card.getByTestId("update-nudge")).toHaveCount(0);
   await page.reload();
-  await expect(card.getByTestId("update-freshness")).toHaveText(
-    "No update in 7 days",
-  );
+  await expect(card.getByTestId("update-freshness")).toHaveText(/^Update · /);
   await expect(card.getByTestId("update-nudge")).toHaveCount(0);
 
   // A visitor sees how fresh it is and the run, and no prompt.
   await openAs(page, FOLLOWER_KEY, PROJECT);
-  await expect(card.getByTestId("update-freshness")).toHaveText(
-    "No update in 7 days",
+  await expect(card.getByTestId("update-freshness")).toHaveText(/^Update · /);
+  await expect(page.getByTestId("record-line-freshness")).toHaveText(
+    "Next update today",
   );
   const inARow = card.getByTestId("updates-in-a-row");
   await expect(inARow).toHaveText("3 weekly updates in a row");
@@ -582,8 +583,9 @@ test("one update is not a run: no count is shown", async ({ page }) => {
   await install(page, relay, FOLLOWER_KEY);
   await page.goto(PROJECT);
   const card = page.getByTestId("project-update-card");
-  await expect(card.getByTestId("update-freshness")).toHaveText(
-    "Updated 2 days ago",
+  await expect(card.getByTestId("update-freshness")).toHaveText(/^Update · /);
+  await expect(page.getByTestId("record-line-freshness")).toHaveText(
+    /^Next update /,
   );
   await expect(card.getByTestId("updates-in-a-row")).toHaveCount(0);
 });
@@ -769,10 +771,9 @@ test("when the project's updates can't be read the card says so with Try again, 
   await expect(card.getByTestId("update-nudge")).toHaveCount(0);
   failing = false;
   await failed.getByRole("button", { name: "Try again" }).click();
-  await expect(card.getByTestId("update-freshness")).toHaveText(
-    "Updated 2 days ago",
-    { timeout: 30_000 },
-  );
+  await expect(card.getByTestId("update-freshness")).toHaveText(/^Update · /, {
+    timeout: 30_000,
+  });
 });
 
 test("when a read was cut at its limit, freshness, the prompt and the count in a row are not stated as fact", async ({

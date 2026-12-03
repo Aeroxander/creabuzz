@@ -314,7 +314,7 @@ test("when the goal is not saved the project is not made twice: Try again sends 
   await form.getByRole("button", { name: "Start the project" }).click();
 
   await expect(form.getByTestId("quick-failed")).toContainText(
-    "Your project was made, but its goal was not saved.",
+    "Made, but the goal was not saved.",
   );
   // What was written is still there, and the project can be opened as it is.
   await expect(form.getByLabel("What is the goal?")).toHaveValue(
@@ -424,9 +424,9 @@ test("an update's next steps are promises; the next update answers each, and eve
   );
 
   // The record: totals, and each promise with what came of it. The miss is there with its note.
-  await expect(record.getByTestId("record-promise-totals")).toHaveText(
-    "1 kept, 1 missed, 1 changed",
-  );
+  await expect(
+    record.getByTestId("record-promise-totals"),
+  ).toHaveAccessibleName("1 kept, 1 missed, 1 changed");
   const lines = record.getByTestId("record-line");
   await expect(lines).toHaveCount(4);
   await expect(lines.filter({ hasText: "Write the guide" })).toContainText(
@@ -456,9 +456,9 @@ test("an update's next steps are promises; the next update answers each, and eve
 
   // A visitor with no account reads the same record, and has no way to change it.
   await openAs(page, null, PROJECT);
-  await expect(record.getByTestId("record-promise-totals")).toHaveText(
-    "1 kept, 1 missed, 1 changed",
-  );
+  await expect(
+    record.getByTestId("record-promise-totals"),
+  ).toHaveAccessibleName("1 kept, 1 missed, 1 changed");
   await expect(
     page.getByRole("button", { name: "Post this week's update" }),
   ).toHaveCount(0);
@@ -474,9 +474,9 @@ test("a promise the next update did not answer shows as not answered and is aske
   await install(page, relay, FOUNDER_KEY);
   await page.goto(PROJECT);
   const record = page.getByTestId("project-record");
-  await expect(record.getByTestId("record-promise-totals")).toHaveText(
-    "0 kept, 0 missed, 0 changed, 1 not answered",
-  );
+  await expect(
+    record.getByTestId("record-promise-totals"),
+  ).toHaveAccessibleName("0 kept, 0 missed, 0 changed, 1 not answered");
   await expect(record.getByTestId("record-line")).toContainText("Not answered");
   await page.getByTestId("launch-post-update").click();
   await expect(
@@ -641,9 +641,7 @@ test("a goal the server refuses stays in the dialog with what was written, and T
   await page.goto(PROJECT);
   const goal = page.getByTestId("project-goal");
   // A project with no goal asks its founder for one.
-  await expect(goal.getByTestId("goal-missing")).toContainText(
-    "Your project has no goal yet.",
-  );
+  await expect(goal.getByTestId("goal-missing")).toContainText("No goal yet");
   await goal.getByRole("button", { name: "Set your goal" }).click();
   const dialog = page.getByRole("dialog", { name: "Set your goal" });
   await dialog.getByLabel("The goal").fill("Reach a hundred readers");
@@ -690,7 +688,7 @@ test("tabs show once the project uses them; the founder always has the way to se
     await expect(tabs.getByRole("tab", { name })).toHaveCount(0);
   // The visitor's own way in: a clear Follow, and what it gives.
   await expect(page.getByTestId("launch-back-idea")).toHaveText("Follow");
-  await expect(page.getByTestId("launch-follow-note")).toHaveText(
+  await expect(page.getByTestId("launch-follow-note")).toContainText(
     "Follow to get this project's updates in your Home, under Updates.",
   );
 
@@ -750,7 +748,7 @@ test("a visitor with no account reads the page, and Follow or Start asks them to
     "A first version ten people use",
   );
   await expect(page.getByTestId("latest-update")).toContainText("Week two");
-  await expect(page.getByTestId("record-promise-totals")).toHaveText(
+  await expect(page.getByTestId("record-promise-totals")).toHaveAccessibleName(
     "0 kept, 1 missed, 0 changed",
   );
   // Nothing of the founder's is offered.
@@ -913,10 +911,9 @@ test("when the project's records can't be read, the goal and the record say so w
   );
   failing = false;
   await failed.getByRole("button", { name: "Try again" }).click();
-  await expect(record.getByTestId("record-promise-totals")).toHaveText(
-    "0 kept, 1 missed, 0 changed",
-    { timeout: 30_000 },
-  );
+  await expect(
+    record.getByTestId("record-promise-totals"),
+  ).toHaveAccessibleName("0 kept, 1 missed, 0 changed", { timeout: 30_000 });
   await expect(page.getByTestId("goal-text")).toHaveText(
     "A first version ten people use",
   );
@@ -1008,9 +1005,9 @@ test("other people's records about a project cannot hide its goal or its totals,
     timeout: 30_000,
   });
   const record = page.getByTestId("project-record");
-  await expect(record.getByTestId("record-promise-totals")).toHaveText(
-    "0 kept, 1 missed, 0 changed",
-  );
+  await expect(
+    record.getByTestId("record-promise-totals"),
+  ).toHaveAccessibleName("0 kept, 1 missed, 0 changed");
   await expect(record.getByTestId("record-totals-unknown")).toHaveCount(0);
   await expect(page.getByTestId("goal-unknown")).toHaveCount(0);
 });
@@ -1107,7 +1104,7 @@ test("when the founder's own projects can't be read, nothing is started", async 
   await page.goto("/start");
   const form = page.getByTestId("quick-start");
   const failed = form.getByTestId("quick-lists-failed");
-  await expect(failed).toContainText("Couldn't check your earlier projects", {
+  await expect(failed).toContainText("Couldn't check your projects", {
     timeout: 60_000,
   });
   await expect(
@@ -1139,9 +1136,9 @@ test("a record the founder removed leaves a trace: the count of removals, and an
   await install(page, relay, VISITOR_KEY);
   await page.goto(PROJECT);
   const record = page.getByTestId("project-record");
-  await expect(record.getByTestId("record-promise-totals")).toHaveText(
-    "0 kept, 1 missed, 0 changed",
-  );
+  await expect(
+    record.getByTestId("record-promise-totals"),
+  ).toHaveAccessibleName("0 kept, 1 missed, 0 changed");
   await expect(record.getByTestId("record-removed")).toHaveCount(0);
 
   // The founder deletes the update that made the promise: the server stops serving it.
@@ -1471,9 +1468,9 @@ test("answers that disagree are both shown and the worse one is counted; a note 
   await expect(disputed).toContainText("The worse answer is counted");
   // "Write the guide" was passed over by a later weekly update; "Invite ten people" is still for the next one, and the
   // review note after it did not turn it into "not answered".
-  await expect(record.getByTestId("record-promise-totals")).toHaveText(
-    "0 kept, 1 missed, 0 changed, 1 not answered",
-  );
+  await expect(
+    record.getByTestId("record-promise-totals"),
+  ).toHaveAccessibleName("0 kept, 1 missed, 0 changed, 1 not answered");
   await expect(lines.filter({ hasText: "Invite ten people" })).toContainText(
     "For the next update",
   );

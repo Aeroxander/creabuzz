@@ -10,6 +10,7 @@
  * a read that was cut short never says "no goal".
  */
 
+import { Target } from "lucide-react";
 import { useState } from "react";
 
 import { restrictionOf } from "@/shared/lib/refusal-text";
@@ -205,12 +206,11 @@ export function ProjectGoalCard({
         className="glass rounded-2xl border p-4"
         data-testid="project-goal"
       >
-        {isFounder ? (
-          <div className="flex flex-wrap items-center gap-3">
-            <p className="min-w-0 flex-1 text-sm" data-testid="goal-missing">
-              Your project has no goal yet. Say what you are aiming for and how
-              everyone will know you got there.
-            </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <Chip data-testid="goal-missing" icon={Target}>
+            No goal yet
+          </Chip>
+          {isFounder ? (
             <Button
               data-testid="goal-set"
               onClick={() => open({ kind: "new-primary" })}
@@ -219,15 +219,8 @@ export function ProjectGoalCard({
             >
               Set your goal
             </Button>
-          </div>
-        ) : (
-          <p
-            className="text-sm text-muted-foreground"
-            data-testid="goal-missing"
-          >
-            This project has not set a goal yet.
-          </p>
-        )}
+          ) : null}
+        </div>
         {dialog}
       </section>
     );

@@ -547,9 +547,7 @@ test("a founder with nobody else on the team marks their own work as done, and e
   await form.getByRole("radio", { name: "Medium" }).check();
   await form.getByRole("button", { name: "Make the task" }).click();
   // Nothing on the card promises a checker who is not there.
-  await expect(tasks.getByTestId("tasks-alone")).toHaveText(
-    "You are the only person on this project.",
-  );
+  await expect(tasks.getByTestId("tasks-alone")).toHaveText("Just you");
   await expect(tasks.getByTestId("tasks-said")).toHaveText(
     "Task made. Press “I did it” when it is done: nobody else is on this project yet, so you check it yourself.",
   );
@@ -1196,7 +1194,7 @@ test("a handed-in file's fingerprint is called unchecked until Check this file c
   const piece = page.getByTestId("project-tasks").getByTestId("task-evidence");
   // The link's real site is said beside it, whatever the address looks like.
   await expect(piece.getByTestId("task-link-host")).toHaveText(
-    "(goes to evil.example)",
+    "Opens evil.example",
   );
   const files = piece.getByTestId("task-file");
   await expect(files).toHaveCount(2);

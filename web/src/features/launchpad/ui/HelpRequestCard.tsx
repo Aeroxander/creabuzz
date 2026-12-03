@@ -27,6 +27,7 @@ import { existingUserPubkey } from "@/shared/lib/identity";
 import { relativeTime } from "@/shared/lib/relative-time";
 import { Button } from "@/shared/ui/button";
 import { Chip } from "@/shared/ui/chip";
+import { MoreInfo } from "@/shared/ui/more-info";
 
 import { agentLabel } from "../lib/agent-label";
 import {
@@ -406,8 +407,10 @@ export function HelpRequestCard({
               >
                 {actions.found.isPending ? "Saving…" : "Mark as Help found"}
               </Button>
-              <span className="ml-2 text-xs text-muted-foreground">
-                Closes the request to new offers. You can reopen it.
+              <span className="ml-2 inline-block align-middle">
+                <MoreInfo label="What closing does">
+                  Closes the request to new offers. You can reopen it.
+                </MoreInfo>
               </span>
               {actions.found.isError ? (
                 <SendFailed onRetry={markFound} testId="help-found-failed">

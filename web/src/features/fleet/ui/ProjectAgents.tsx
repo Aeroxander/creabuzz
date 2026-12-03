@@ -10,8 +10,21 @@ import { relayWsUrl } from "@/shared/lib/relay-url";
 import { useAgentRoster } from "../use-agent-roster";
 import { useOrgChart } from "../use-org-chart";
 import { useProjectWork } from "../use-project-work";
+import { Bot, ShieldCheck, SlidersHorizontal, Plus } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
+import { Chip } from "@/shared/ui/chip";
+import { MoreInfo } from "@/shared/ui/more-info";
+
+/** One total as a tile: the number large, its word under it. */
+function Tile({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl bg-secondary/60 px-4 py-2">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="text-xl font-bold tabular-nums">{value}</p>
+    </div>
+  );
+}
 
 /** Project-scoped supervision; an agent's announcement is not evidence of spending authority. */
 export function ProjectAgents({ launch }: { launch: Launch }) {
@@ -38,6 +51,11 @@ export function ProjectAgents({ launch }: { launch: Launch }) {
   ];
   const nameOf = useUserNames(people);
   const host = new URL(relayWsUrl()).host;
+  const reading = roster.loading || org.loading || work.isPending;
+  const openTasks =
+    work.data?.tasks.filter(
+      (t) => !["done", "closed", "cancelled"].includes(t.status),
+    ).length ?? 0;
   return (
     <section
       className="space-y-3"
@@ -45,35 +63,59 @@ export function ProjectAgents({ launch }: { launch: Launch }) {
       data-testid="project-agents"
     >
       <Card className="p-4">
-        <h2 className="text-lg font-bold">People & agents</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          The people and agents working on this project, and what they are
-          doing. Only tasks the team created count as project work here. Other
-          people's updates stay on the project's board.
-        </p>
-        <div className="mt-3 flex flex-wrap gap-3">
-          <Link
-            className="text-sm underline"
-            to="/c/$host"
-            params={{ host }}
-            search={{ view: "org" }}
-          >
-            Manage roles and budgets, or pause an agent
-          </Link>
-          <Link
-            className="text-sm underline"
-            to="/c/$host"
-            params={{ host }}
-            search={{ view: "fleet" }}
-          >
-            Run or stop the helper in this tab
-          </Link>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-bold">People & agents</h2>
+          <MoreInfo label="What counts here">
+            Only tasks the team created count as project work here. Other
+            people's updates stay on the project's board.
+          </MoreInfo>
         </div>
-        <p className="mt-2 text-xs text-muted-foreground">
-          A seat or a task does not let a helper move any money. Each limit says
-          whether it is only written down or actually enforced. Usage in AI
-          helpers covers this browser's helper, not all project agents.
-        </p>
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          <Tile label="Helpers" value={reading ? "…" : String(agents.length)} />
+          <Tile label="Seats" value={reading ? "…" : String(seats.length)} />
+          <Tile
+            label="Open tasks"
+            value={work.isPending ? "…" : String(openTasks)}
+          />
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button asChild size="sm" variant="outline">
+            <Link
+              title="Manage roles and budgets, or pause an agent"
+              to="/c/$host"
+              params={{ host }}
+              search={{ view: "org" }}
+            >
+              <SlidersHorizontal aria-hidden className="h-4 w-4" />
+              Roles & budgets
+            </Link>
+          </Button>
+          <Button asChild size="sm" variant="outline">
+            <Link
+              title="Run or stop the helper in this tab"
+              to="/c/$host"
+              params={{ host }}
+              search={{ view: "fleet" }}
+            >
+              <Bot aria-hidden className="h-4 w-4" />
+              Helper
+            </Link>
+          </Button>
+          <MoreInfo label="What these buttons do">
+            <p>Roles & budgets: manage roles and budgets, or pause an agent.</p>
+            <p className="mt-1">Helper: run or stop the helper in this tab.</p>
+          </MoreInfo>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Chip icon={ShieldCheck} tone="success">
+            Helpers can't move money
+          </Chip>
+          <MoreInfo label="Limits and helpers">
+            A seat or a task does not let a helper move any money. Each limit
+            says whether it is only written down or actually enforced. Usage in
+            AI helpers covers this browser's helper, not all project agents.
+          </MoreInfo>
+        </div>
       </Card>
       {roster.loadError ||
       org.loadError ||
@@ -106,10 +148,15 @@ export function ProjectAgents({ launch }: { launch: Launch }) {
       work.isSuccess &&
       !work.data.incomplete &&
       !agents.length ? (
-        <p className="text-sm text-muted-foreground">
-          No helpers that have announced themselves are linked to this project's
-          seats or tasks yet. Open role management to give a helper a seat.
-        </p>
+        <Card className="flex flex-col items-start gap-2 p-4">
+          <p className="text-sm font-medium">No helpers linked yet</p>
+          <Button asChild size="sm" variant="outline">
+            <Link to="/c/$host" params={{ host }} search={{ view: "org" }}>
+              <Plus aria-hidden className="h-4 w-4" />
+              Add a seat
+            </Link>
+          </Button>
+        </Card>
       ) : null}
       {agents.map((agent) => {
         const roles = seats.filter((s) => s.agentSeats.includes(agent.pubkey));

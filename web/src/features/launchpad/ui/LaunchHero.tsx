@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 
 import { resolveUserName, useProfiles } from "@/features/profiles/use-profiles";
 import { Button } from "@/shared/ui/button";
+import { MoreInfo } from "@/shared/ui/more-info";
 import { UserAvatar } from "@/shared/ui/UserAvatar";
 import { ServerImage } from "@/shared/ui/ServerImage";
 import { progressPercent } from "../chain";
@@ -195,14 +196,16 @@ export function LaunchHero({
             {actions}
           </div>
           {followNote ? (
-            <p
-              className="max-w-60 text-right text-xs text-muted-foreground"
+            <div
+              className="max-w-60 text-right"
               data-testid="launch-follow-note"
             >
-              {followed
-                ? "You follow this project. Its updates show in your Home, under Updates."
-                : "Follow to get this project's updates in your Home, under Updates."}
-            </p>
+              <MoreInfo label="Where updates show">
+                {followed
+                  ? "You follow this project. Its updates show in your Home, under Updates."
+                  : "Follow to get this project's updates in your Home, under Updates."}
+              </MoreInfo>
+            </div>
           ) : null}
           {note}
         </div>

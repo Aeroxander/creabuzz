@@ -19,7 +19,6 @@ import { existingUserPubkey } from "@/shared/lib/identity";
 import { Button } from "@/shared/ui/button";
 import { Chip, type ChipTone } from "@/shared/ui/chip";
 import { EmptyState } from "@/shared/ui/empty-state";
-import { MoreInfo } from "@/shared/ui/more-info";
 
 import {
   allGoals,
@@ -39,7 +38,6 @@ import { memberRemovedLine, removedLine } from "../lib/removed-records";
 import { acceptedByOthers, doneAlone, doneAloneLine } from "../lib/task-checks";
 import {
   acceptedTasks,
-  HOW_WORK_COUNTS,
   orderTime,
   type TaskFile,
   type TaskView,
@@ -59,6 +57,16 @@ import { EvidenceLinks } from "./TaskParts";
 /** A moment in the record's one date style: "today", "3 days ago", "Nov 9". */
 const when = (seconds: number) =>
   whenWords(seconds, Math.floor(Date.now() / 1000));
+
+/** One total of the record as a tile: the number large, its word under it. Read through its group's name, not here. */
+function RecordTile({ label, value }: { label: string; value: number }) {
+  return (
+    <div aria-hidden className="rounded-xl bg-secondary/60 px-3 py-2">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="text-xl font-bold tabular-nums">{value}</p>
+    </div>
+  );
+}
 
 /** How many lines of the record show at first, and how many more each press adds. */
 const PAGE = 10;
@@ -85,8 +93,10 @@ interface Line {
   tone: ChipTone;
   label: string;
   text: string;
-  /** A second line: when it was promised, what it was before, why. */
+  /** A second line: what it was before, why. */
   detail: string;
+  /** The date column: when promised, and when answered (`Nov 12 → Nov 24`); the answer's date alone otherwise. */
+  dates?: string;
   /** Finished work: who did it and who checked it, as one line (`CheckedBy`). */
   task?: TaskView;
   /** A promise still waiting for the next update: its words, for "Do it now". */
@@ -219,12 +229,16 @@ export function ProjectRecordCard({
         label: PROMISE_STATE_LABEL[entry.state],
         text: entry.text,
         doIt: entry.state === "waiting" ? entry.text : undefined,
+        dates:
+          entry.answeredAt === null
+            ? when(entry.promisedAt)
+            : `${when(entry.promisedAt)} → ${when(entry.answeredAt)}`,
         detail: [
           entry.answeredAt === null
             ? entry.state === "waiting"
               ? "For the next update"
               : "A later update did not say"
-            : `Promised ${when(entry.promisedAt)}`,
+            : null,
           // Answers that disagree are all shown; the worse one is the one counted.
           ...(entry.conflict
             ? [
@@ -238,7 +252,9 @@ export function ProjectRecordCard({
             : entry.note
               ? [entry.note]
               : []),
-        ].join(". "),
+        ]
+          .filter((part): part is string => part !== null && part !== "")
+          .join(". "),
       })),
       ...goalRecordEntries(goals).map((entry) => ({
         key: `${entry.goalId}-${entry.at}-${entry.step}`,
@@ -285,7 +301,8 @@ export function ProjectRecordCard({
           ) ?? null)
         : null,
       removed: removedLine(record.removed, recordDay),
-      promises: promiseTotalsLine(promiseTotals(record.promises)),
+      promises: promiseTotals(record.promises),
+      promisesLine: promiseTotalsLine(promiseTotals(record.promises)),
       goals: goalTotalsLine(goalTotals(goals)),
     };
   }, [record, closed, names, work.tasks, work.complete, isFounder]);
@@ -332,13 +349,6 @@ export function ProjectRecordCard({
       <h2 className="text-sm font-bold" id="project-record-heading">
         Promises and goals
       </h2>
-      <MoreInfo label="How work counts" testId="record-how-work-counts">
-        <p data-testid="record-how-work-counts-text">{HOW_WORK_COUNTS}</p>
-        <p className="mt-1">
-          A project's team can change, and work counts as accepted by the team
-          as it is now.
-        </p>
-      </MoreInfo>
       <JustAcceptedShare launch={launch} />
       {work.failed ? (
         <p
@@ -382,16 +392,35 @@ export function ProjectRecordCard({
         </>
       ) : null}
       {record.facts.totals ? (
-        view.promises || view.goals ? (
-          <p className="mt-2 text-sm font-semibold" data-testid="record-totals">
-            {view.promises ? (
-              <span data-testid="record-promise-totals">{view.promises}</span>
+        view.promisesLine || view.goals ? (
+          <div className="mt-2 flex flex-col gap-2" data-testid="record-totals">
+            {view.promisesLine ? (
+              // Three tiles; the words of the line are the group's name, so a screen reader hears the same totals.
+              <fieldset
+                aria-label={view.promisesLine}
+                className={`grid gap-2 sm:max-w-xl ${view.promises.unanswered > 0 ? "grid-cols-4" : "grid-cols-3"}`}
+                data-testid="record-promise-totals"
+              >
+                <RecordTile label="Kept" value={view.promises.kept} />
+                <RecordTile label="Missed" value={view.promises.missed} />
+                <RecordTile label="Changed" value={view.promises.changed} />
+                {view.promises.unanswered > 0 ? (
+                  <RecordTile
+                    label="Not answered"
+                    value={view.promises.unanswered}
+                  />
+                ) : null}
+              </fieldset>
             ) : null}
-            {view.promises && view.goals ? " · " : null}
             {view.goals ? (
-              <span data-testid="record-goal-totals">{view.goals}</span>
+              <p
+                className="text-sm font-semibold"
+                data-testid="record-goal-totals"
+              >
+                {view.goals}
+              </p>
             ) : null}
-          </p>
+          </div>
         ) : null
       ) : (
         <p className="mt-2 text-sm" data-testid="record-totals-unknown">
@@ -486,8 +515,8 @@ export function ProjectRecordCard({
             >
               <Chip tone={line.tone}>{line.label}</Chip>
               <span className="min-w-0 break-words text-sm">{line.text}</span>
-              <span className="text-xs text-muted-foreground">
-                {when(line.at)}
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {line.dates ?? when(line.at)}
               </span>
               {line.task ? (
                 <CheckedBy

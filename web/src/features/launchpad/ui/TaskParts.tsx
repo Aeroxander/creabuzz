@@ -10,6 +10,7 @@ import { type ReactNode, useId, useState } from "react";
 
 import { uploadBlob } from "@/shared/lib/upload-blob";
 import { Button } from "@/shared/ui/button";
+import { Chip } from "@/shared/ui/chip";
 import { recordDate, recordDay, whenWords } from "../lib/record-date";
 
 import {
@@ -169,13 +170,13 @@ export function EvidenceLinks({
           >
             {link}
           </a>
-          <span
-            className="text-xs text-muted-foreground"
+          <Chip
+            className="ml-2 align-middle"
             data-testid="task-link-host"
+            tone="info"
           >
-            {" "}
-            (goes to {linkHost(link) ?? "an address that could not be read"})
-          </span>
+            {linkHost(link) ? `Opens ${linkHost(link)}` : "Address unreadable"}
+          </Chip>
         </li>
       ))}
       {files.map((file) => (

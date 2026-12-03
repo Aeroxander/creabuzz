@@ -15,6 +15,7 @@
  * read back; a send that fails says so beside the button that sent it, and that button is the retry.
  */
 
+import { User } from "lucide-react";
 import { useId, useState } from "react";
 
 import { useUserNames } from "@/features/profiles/use-profiles";
@@ -22,7 +23,7 @@ import { PersonSearch } from "@/features/social/ui/PersonSearch";
 import { existingUserPubkey } from "@/shared/lib/identity";
 import { type FailureWords, failureWords } from "@/shared/lib/readable-error";
 import { Button } from "@/shared/ui/button";
-import { EmptyState } from "@/shared/ui/empty-state";
+import { Chip } from "@/shared/ui/chip";
 import { FailureNote } from "@/shared/ui/failure-note";
 
 import {
@@ -398,25 +399,22 @@ export function ProjectTeamCard({
       </ul>
 
       {onlyYou ? (
-        <EmptyState
-          bare
-          action={
-            <Button
-              data-testid="team-add"
-              disabled={busy || full}
-              onClick={() => setAdding(true)}
-              size="sm"
-              type="button"
-              variant="outline"
-            >
-              Add a person
-            </Button>
-          }
-          className="mt-3"
-          line="You can run the project on your own. Add a person when you want a second pair of eyes."
-          testId="team-alone"
-          title="It is just you for now, and that is fine."
-        />
+        <div
+          className="mt-3 flex flex-wrap items-center gap-3"
+          data-testid="team-alone"
+        >
+          <Chip icon={User}>Just you</Chip>
+          <Button
+            data-testid="team-add"
+            disabled={busy || full}
+            onClick={() => setAdding(true)}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            Add a person
+          </Button>
+        </div>
       ) : null}
 
       {team.failed ? (

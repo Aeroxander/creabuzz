@@ -15,6 +15,7 @@
  * way to read again.
  */
 
+import { Bell, X } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { projectProgress } from "@/features/feed/lib/project-progress";
@@ -26,14 +27,14 @@ import { Chip } from "@/shared/ui/chip";
 
 import { whenWords } from "../lib/record-date";
 import { POST_UPDATE } from "../lib/first-week";
-import { dueOnDay, dueOnDayWords, WEEKDAY_NAMES } from "../lib/update-day";
+import { dueOnDay, WEEKDAY_NAMES } from "../lib/update-day";
 import { previousWeekly, promiseTexts } from "../lib/update-view";
 import {
+  daysSince,
   founderNudge,
-  updateDueWords,
-  freshnessLine,
   inARowLine,
   nudgeDismissed,
+  updateDueWords,
   updateFacts,
   weeksInARow,
 } from "../lib/weekly-update";
@@ -172,14 +173,20 @@ export function ProjectUpdateCard({
       )
     : null;
   const nudge = founderNudge(latest?.at ?? null, now);
-  // For everyone: when the next weekly update is due, or how late it is.
-  const dueWords = facts.freshness
-    ? updateDueWords(latest?.at ?? null, now)
-    : null;
   // Due by the founder's own update day, or because a week has passed. A founder who turned the reminder off sees none.
   const dayDue = dueOnDay(day.weekday, latest?.at ?? null, now);
   const founderDue = !day.off && (nudge.due || dayDue);
-  const nudgeText = nudge.due ? nudge.text : dueOnDayWords(day.weekday);
+  // The reminder is a chip: what is due, and how long ago the last update was (a number of days ago, never a day ahead).
+  const nudgeChip =
+    latest === null
+      ? "First update due"
+      : nudge.due
+        ? `Last update ${daysSince(latest.at, now) === 1 ? "1 day" : `${daysSince(latest.at, now)} days`} ago`
+        : `Due · ${WEEKDAY_NAMES[day.weekday]}`;
+  const nextDue =
+    latest && !nudge.due && !dayDue && daysSince(latest.at, now) === 0
+      ? updateDueWords(latest.at, now)
+      : null;
   const showNudge =
     facts.freshness &&
     isFounder &&
@@ -198,7 +205,7 @@ export function ProjectUpdateCard({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {facts.freshness ? (
           <p className="text-sm font-semibold" data-testid="update-freshness">
-            {freshnessLine(latest?.at ?? null, now)}
+            {latest ? `Update · ${whenWords(latest.at, now)}` : "Update"}
           </p>
         ) : (
           <p
@@ -214,21 +221,9 @@ export function ProjectUpdateCard({
             {inARow}
           </Chip>
         ) : null}
-        {dueWords && !(isFounder && !nudge.due) ? (
-          <Chip
-            data-testid="update-due-words"
-            tone={dueWords.late ? "warning" : "neutral"}
-          >
-            {dueWords.text}
-          </Chip>
-        ) : null}
-        {facts.freshness && isFounder && !nudge.due && !dayDue ? (
-          <p
-            className="text-xs text-muted-foreground"
-            data-testid="update-next-due"
-          >
-            {dueWords?.text ?? nudge.text}
-          </p>
+        {/* Posted today, the founder is told when the next one is due. The record line says "Posted today" instead. */}
+        {isFounder && facts.freshness && latest && nextDue ? (
+          <Chip data-testid="update-next-due">{nextDue.text}</Chip>
         ) : null}
         {read.isError ? (
           <p className="text-sm" role="status">
@@ -250,7 +245,13 @@ export function ProjectUpdateCard({
           className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
           data-testid="update-day"
         >
-          <label htmlFor="update-day-select">Your update day</label>
+          <label
+            className="flex items-center gap-1.5"
+            htmlFor="update-day-select"
+          >
+            <Bell aria-hidden className="h-3.5 w-3.5" />
+            Your update day
+          </label>
           <select
             className="h-8 rounded-md border border-black/15 bg-white px-2 text-xs text-black dark:border-white/15 dark:bg-white/5 dark:text-white"
             data-testid="update-day-select"
@@ -271,43 +272,48 @@ export function ProjectUpdateCard({
             ))}
             <option value="off">No reminder</option>
           </select>
-          <span>A reminder shows here when your update is due.</span>
         </div>
       ) : null}
 
       {showNudge ? (
-        // Under 480px the sentence has the full width and the buttons sit under it; wider, they sit beside it.
         <div
-          className="mt-3 flex flex-col gap-2 rounded-xl bg-muted/60 p-3 text-sm min-[480px]:flex-row min-[480px]:flex-wrap min-[480px]:items-center"
+          className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-muted/60 p-3 text-sm"
           data-testid="update-nudge"
         >
-          <p className="min-w-0 break-words min-[480px]:flex-1">{nudgeText}</p>
-          <Button onClick={onPostUpdate} size="sm" type="button">
+          <Chip
+            data-testid="update-nudge-chip"
+            tone={nudge.due ? "warning" : "neutral"}
+          >
+            {nudgeChip}
+          </Chip>
+          <Button
+            className="ml-auto"
+            onClick={onPostUpdate}
+            size="sm"
+            type="button"
+          >
             {POST_UPDATE}
           </Button>
           <Button
             aria-label="Not now: hide this reminder for a week"
+            className="max-sm:h-11 max-sm:w-11"
             onClick={() => {
               writeDismissed(scope, now);
               setDismissedAt(now);
             }}
-            size="sm"
+            size="icon"
+            title="Not now"
             type="button"
             variant="ghost"
           >
-            Not now
+            <X aria-hidden className="h-4 w-4" />
           </Button>
         </div>
       ) : null}
 
       {latest ? (
         <article className="mt-3" data-testid="latest-update">
-          <p className="text-xs text-muted-foreground">
-            Latest update · {whenWords(latest.at, now)}
-          </p>
-          <h3 className="mt-1 break-words text-sm font-semibold">
-            {latest.title}
-          </h3>
+          <h3 className="break-words text-sm font-semibold">{latest.title}</h3>
           {raw ? (
             <UpdateBody
               context={context}

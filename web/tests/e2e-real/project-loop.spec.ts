@@ -656,7 +656,7 @@ test("3. weekly updates: three promises, the next update answers each, the recor
   await expect(dialog).toHaveCount(0);
 
   await expect(record(page).getByTestId("record-promise-totals")).toHaveText(
-    "1 kept, 1 missed, 1 changed",
+    /Kept\s*1\s*Missed\s*1\s*Changed\s*1/,
   );
   const lines = record(page).getByTestId("record-line");
   await expect(lines.filter({ hasText: "Write the guide" })).toContainText(
@@ -722,7 +722,7 @@ test("3. weekly updates: three promises, the next update answers each, the recor
     await expect(history).toContainText(`It was: ${GOAL}`);
     await expect(
       record(reader).getByTestId("record-promise-totals"),
-    ).toHaveText("1 kept, 1 missed, 1 changed");
+    ).toHaveText(/Kept\s*1\s*Missed\s*1\s*Changed\s*1/);
     await expect(record(reader).getByTestId("record-goal-totals")).toHaveText(
       "0 goals reached, 1 missed, 0 changed",
     );
@@ -1319,7 +1319,7 @@ test("7. a project's records are still read when more than 500 newer records of 
   );
   await expect(
     record(helperPage).getByTestId("record-promise-totals"),
-  ).toHaveText("1 kept, 1 missed, 1 changed");
+  ).toHaveText(/Kept\s*1\s*Missed\s*1\s*Changed\s*1/);
   await expect(record(helperPage).getByTestId("record-work-totals")).toHaveText(
     "2 pieces of work accepted",
   );
@@ -1909,9 +1909,7 @@ test("10. the next update starts from last time's promises, Home shows it live, 
   await expect(item).toContainText("Small");
   await item.getByTestId("work-open-do").click();
   const box = item.getByTestId("work-offer-box");
-  await box
-    .getByLabel("Add a short note (optional)")
-    .fill("I have an hour on Thursday.");
+  await box.getByLabel("Note (optional)").fill("I have an hour on Thursday.");
   await box.getByRole("button", { name: "Send offer" }).click();
   await expect(item.getByTestId("work-card-offered")).toHaveText("You offered");
   // The server has it: the command line reads the request as already offered on by this helper.

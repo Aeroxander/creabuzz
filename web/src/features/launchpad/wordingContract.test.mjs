@@ -103,7 +103,7 @@ test('under an offer, work only the founder checked is "checked by the founder",
 test("how work counts is said once, in these words", () => {
   assert.equal(
     HOW_WORK_COUNTS,
-    "Work is accepted when someone on the team, other than the person who did it, checks it. A founder with nobody else on the team can check their own work: it shows as done, checked by the founder, and is counted apart.",
+    "Someone else on the team checks work, and it counts as accepted. A founder alone checks their own: it shows as done, checked by the founder, counted apart.",
   );
 });
 

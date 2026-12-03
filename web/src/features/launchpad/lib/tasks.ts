@@ -473,7 +473,7 @@ export const SELF_CHECKED_VIEWER_LABEL = "Done, checked by you";
  * someone else.
  */
 export const HOW_WORK_COUNTS =
-  "Work is accepted when someone on the team, other than the person who did it, checks it. A founder with nobody else on the team can check their own work: it shows as done, checked by the founder, and is counted apart.";
+  "Someone else on the team checks work, and it counts as accepted. A founder alone checks their own: it shows as done, checked by the founder, counted apart.";
 
 /**
  * A task's state in words. Work only the founder checked for themself is never called "accepted"; `asFounder` words

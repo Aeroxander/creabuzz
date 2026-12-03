@@ -8,12 +8,14 @@
  * again; one that was cut short says a task or a step may be missing. An empty list is shown only for a finished read.
  */
 
+import { User } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useUserNames } from "@/features/profiles/use-profiles";
 import { PersonSearch } from "@/features/social/ui/PersonSearch";
 import { existingUserPubkey } from "@/shared/lib/identity";
 import { Button } from "@/shared/ui/button";
+import { Chip } from "@/shared/ui/chip";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { MoreInfo } from "@/shared/ui/more-info";
 
@@ -241,24 +243,21 @@ export function ProjectTasksCard({ launch }: { launch: Launch }) {
       ref={section}
       tabIndex={-1}
     >
-      <h2 className="text-sm font-bold" id="project-tasks-heading">
-        Tasks
-      </h2>
-      {alone ? (
-        <p className="text-sm text-muted-foreground" data-testid="tasks-alone">
-          {aloneOnly
-            ? "You are the only person on this project."
-            : "Each task says what done means before anyone starts."}
-        </p>
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          Each task says what done means before anyone starts.
-        </p>
-      )}
-      <div className="mt-1">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h2 className="text-sm font-bold" id="project-tasks-heading">
+          Tasks
+        </h2>
+        {aloneOnly ? (
+          <Chip data-testid="tasks-alone" icon={User}>
+            Just you
+          </Chip>
+        ) : null}
         <MoreInfo label="How work counts" testId="tasks-how-counts">
-          {HOW_WORK_COUNTS} A project's team can change: steps count by who is
-          on the team now.
+          <p>{HOW_WORK_COUNTS}</p>
+          <p className="mt-1">
+            A project&apos;s team can change, and work counts as accepted by the
+            team as it is now.
+          </p>
         </MoreInfo>
       </div>
       {said ? (

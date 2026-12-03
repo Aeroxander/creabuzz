@@ -204,15 +204,17 @@ test("on the project page the founder reads 'checked by you', counted apart, wit
     page.getByTestId("project-tasks").getByTestId("task-done-means"),
   ).toHaveCount(0);
   // The old explanation is a note, closed until asked, and it opens from the keyboard.
-  const how = record.getByTestId("record-how-work-counts");
+  const how = page.getByTestId("tasks-how-counts");
   await expect(how).toHaveAttribute("aria-expanded", "false");
   await how.focus();
   await page.keyboard.press("Enter");
   await expect(how).toHaveAttribute("aria-expanded", "true");
-  const text = record.getByTestId("record-how-work-counts-text");
+  const text = page.locator(
+    `[id="${await how.getAttribute("aria-controls")}"]`,
+  );
   await expect(text).toBeVisible();
   await expect(text).toContainText("counted apart");
-  await expect(text).toContainText("other than the person who did it");
+  await expect(text).toContainText("Someone else on the team checks work");
 });
 
 test("a promise still waiting has Do it now for a founder alone, which opens the box with the promise filled in", async ({

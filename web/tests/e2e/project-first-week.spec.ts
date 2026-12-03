@@ -273,12 +273,7 @@ test("Tasks and Team are on the page from the start, the founder adds a person f
   );
   await expect(page.getByTestId("project-record")).toHaveCount(0);
   const alone = page.getByTestId("team-alone");
-  await expect(alone).toContainText(
-    "It is just you for now, and that is fine.",
-  );
-  await expect(alone).toContainText(
-    "You can run the project on your own. Add a person when you want a second pair of eyes.",
-  );
+  await expect(alone).toContainText("Just you");
   // One "Add a person" button, in the empty state.
   await expect(page.getByTestId("team-add")).toHaveCount(1);
   await page.getByTestId("team-add").click();

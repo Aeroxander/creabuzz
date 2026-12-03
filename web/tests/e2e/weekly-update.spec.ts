@@ -424,8 +424,8 @@ test("the update day: due words are neutral, the day can be changed, and one cho
   );
   await select.selectOption({ label: names[yesterday] });
   const nudge = card.getByTestId("update-nudge");
-  await expect(nudge).toContainText(
-    `Your weekly update is due. ${names[yesterday]} is your update day.`,
+  await expect(card.getByTestId("update-nudge-chip")).toHaveText(
+    `Due · ${names[yesterday]}`,
   );
   await expect(nudge).not.toContainText(/haven't|have not|late|missed/i);
   await expectAccessible(page, "the update card with the update day");
