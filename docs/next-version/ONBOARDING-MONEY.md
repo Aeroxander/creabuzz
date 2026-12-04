@@ -83,6 +83,48 @@ Meld can share one ID check across Mercuryo and Topper.
   where cards and ID checks fail. Not the default. Keep the licensed card onramp first, and add Peer behind a switch
   after counsel's view and a real-phone test. [PE1][PE2][PE3]
 
+**Reusing a check people already did (added 2026-12-04).** The owner's point: an ID upload loses people, so it works
+only when the person already verified somewhere (Coinbase, Stripe Link). The providers' own pages, re-read the same
+day, mostly agree:
+- **Coinbase account holders skip the new check.** Onramp works in every country Coinbase serves except Japan. People
+  sign in and pay from their Coinbase balance, or by card in the US and 90+ other countries (EU, UK and Canada
+  included). They verified when they opened the account. [C3]
+- **Coinbase's progressive check is US-only.** A guest with no account gives a US mobile number and an email: $500 a
+  rolling week, 15 purchases in total. After the first purchase, the last four SSN digits and a date of birth lift the
+  weekly limit "up to $2,500" (Coinbase raises it over time) and remove the purchase cap.
+  - Coinbase's FAQ also names the UK and Canada for guests, but under its old hosted guest checkout, which it said
+    would end on 30 June 2026.
+  - The headless guest flow that replaces it is documented for US numbers only.
+  - So no Coinbase guest path outside the US is documented today; worth asking Coinbase directly. [C1][C2][C4]
+- **Stripe Link reuses details, but EU buyers still upload ID once.** A returning Link user doesn't re-enter forms or
+  re-upload documents. In the US the first tier asks for name, phone, email and address, with no document. In the EU,
+  every buyer gives a photo ID and a selfie the first time, and Stripe's USDC on Base is US-only. Stripe's Sessions
+  2026 roadmap lists "KYC sharing" across businesses and a "lightweight KYC flow", with dates it calls non-binding.
+  [S1][S2][S9][S10]
+- **Sending from an exchange account is the cheapest reuse, everywhere.** Show the member's address and a QR code with
+  "Send USDC on Base". Anyone with Coinbase, Kraken, Binance, Revolut or the like can send it, already verified there,
+  with no provider contract on Creaton's side. The risk is the wrong network, so the screen names Base plainly. From
+  Coinbase, a send on Base costs little or nothing.
+- **Light tiers with no photo of an ID, re-checked:**
+  - **US:** Coinbase guest ($500 a week); MoonPay Express, basic details only (also Canada; New York excluded) [MP1]; Banxa
+    Express ($760 a week, with SSN).
+  - **EU:** Banxa Express (€500, first purchase, with a tax number). Crossmint asks for a typed ID number but no photo,
+    up to $1,000 in 12 months, with USDC on Base, in 160+ countries. Production needs a signed order form, and it
+    declined Creaton at low volume in October. Worth asking again once there is volume. [X1][X4][X5]
+  - **UK:** Transak's light tier ($10–150 a purchase) adds the FCA's questions and a 24-hour wait before a first
+    order. [T5]
+
+**So the Add funds screen offers, in this order:**
+1. "Send from an exchange" (address and QR; anywhere; no new check).
+2. "Pay with Coinbase" (sign in; anywhere Coinbase serves except Japan; no new check).
+3. Apple Pay or Google Pay (US guests, $500 a week).
+4. A card through the country's lightest licensed provider.
+
+An ID check appears only past a light tier's limit. Two facts make this less urgent than it looks:
+- **Stages 1 and 2 need no money at all,** so joining never meets an ID check.
+- **Stage 3 will check identity anyway:** a Reg CF portal must verify each investor. There the aim is one check that
+  counts for both, not none.
+
 **Why there is no EU "$1,000 without ID".**
 - **A licensed crypto seller must know its customer when the relationship starts, whatever the amount.** Stripe's
   EU rules also ask for proof of wallet control from €1,000 (the EU Travel Rule).
@@ -217,10 +259,12 @@ need a licence: MiCA (EU), FinCEN plus state money-transmitter licences or a ban
 
 1. **Join:** passkey, name, done. No money, no ID. (This is how sign-up works today.)
 2. **Take part:** post, join projects, earn Shares for work (stages 1 and 2). Still no money.
-3. **Add funds, only when someone wants to pay:** one button.
-   - US: Apple Pay, no ID, up to $500 a week.
-   - Elsewhere: the best provider for that country (Banxa Express up to €500 first, Transak Light where offered,
-     otherwise one ID check).
+3. **Add funds, only when someone wants to pay:** one button, offering first what reuses a check the person already
+   did.
+   - Anyone with an exchange account: send USDC on Base to their address (QR), or pay with Coinbase.
+   - US guests: Apple Pay, no ID, up to $500 a week.
+   - Elsewhere: the lightest licensed provider for that country (Banxa Express up to €500 first, Transak Light where
+     offered, otherwise one ID check).
    - First top-up $500 / €500 or less.
 4. **Back a project (stage 3, after counsel and a portal or exemption):** "Pay $X" runs add-funds and the purchase as
    one flow, with legal terms and limits shown, and sales blocked where they aren't allowed.
@@ -230,10 +274,13 @@ need a licence: MiCA (EU), FinCEN plus state money-transmitter licences or a ban
 - **`web/` is installable** (manifest, icons, offline service worker; `web/tests/e2e/install.spec.ts`). Still to do:
   push alerts (`app/src/features/alerts/push/`), and a test on a real iPhone over https: passkeys in standalone mode,
   Coinbase's Apple Pay frame, storage. A service worker needs https, so the plain-http phone test server can't show it.
+- **A receive screen:** the member's address, a QR code and "Send USDC on Base", next to Add funds. It needs no
+  provider. It belongs on the payment-wallet card, which stays switched off until stage 3.
 - **Merge `onramp-options` into the launch branch.** It's built for Coinbase and Mercuryo. Add Banxa and Transak as
   lanes, chosen by country.
 - **Apply now:**
-  - Coinbase Headless: ask for embedded orders, and whether an undeployed smart wallet is fine.
+  - Coinbase Headless: ask for embedded orders, whether an undeployed smart wallet is fine, and whether guest
+    checkout runs outside the US.
   - Stripe onramp: ask about the reduced-KYC preview's limits and regions, and EU support for USDC on Base.
   - Banxa: ask about Express on Base, and whether a smart wallet is fine.
   - Transak: ask about Light KYC countries, and Transak One for ERC-20 on Base.
@@ -250,6 +297,14 @@ need a licence: MiCA (EU), FinCEN plus state money-transmitter licences or a ban
 |---|---|
 | C1 | [Coinbase Headless Onramp overview](https://docs.cdp.coinbase.com/onramp/headless-onramp/overview) |
 | C2 | [Coinbase Headless limits upgrade](https://docs.cdp.coinbase.com/onramp/headless-onramp/limits-upgrade) |
+| C3 | [Coinbase Onramp payment methods](https://docs.cdp.coinbase.com/onramp/additional-resources/payment-methods) (all Coinbase countries except Japan) |
+| C4 | [Coinbase Onramp FAQ](https://docs.cdp.coinbase.com/onramp/additional-resources/faq) (hosted guest checkout ending 30 June 2026) |
+| X4 | [Crossmint onramp overview and FAQ](https://docs.crossmint.com/onramp/overview) (USDC on Base, 160+ countries, $2,000 a day) |
+| X5 | [Crossmint data requirements](https://docs.crossmint.com/identity/data-requirements) (Occasional User tier by region) |
+| S9 | [Stripe stablecoin availability](https://docs.stripe.com/stablecoins/availability) (USDC on Base: US only) |
+| S10 | [Stripe Sessions 2026 announcements](https://stripe.com/blog/everything-we-announced-at-sessions-2026) |
+| T5 | [Transak KYC levels](https://docs.transak.com/guides/transak-different-kyc-levels); [requirements by region](https://docs.transak.com/guides/requirements-by-user-region) |
+| MP1 | [MoonPay verification tiers](https://dev.moonpay.com/platform/guides/verification-tiers) |
 | B1 | [Banxa global KYC framework](https://docs.banxa.com/products/native-api/docs/compliance/global-kyc-framework) |
 | T1 | [Transak countries API](https://api.transak.com/api/v2/countries) (live; 25 countries returned) |
 | T2 | [Transak MiCA licence](https://transak.com/blog/transak-mica-license-europe) (25 Nov 2026) |
