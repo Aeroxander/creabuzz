@@ -60,6 +60,29 @@ Not checked or not usable: Guardarian's "€700 without KYC" appears only in its
 Peer (formerly ZKP2P) is peer-to-peer, not a card. thirdweb only resells Coinbase, Transak and Stripe and adds a fee.
 Meld can share one ID check across Mercuryo and Topper.
 
+**Peer (peer.xyz, formerly ZKP2P), checked 2026-12-04 on its own site, docs and terms.** The only route found with
+**no identity check at all**.
+- **How it works.** The buyer sends a stranger money in an app they already use: Venmo, Cash App, Zelle, PayPal,
+  Revolut, Wise, Monzo, Chime and a few others. A cryptographic proof of that payment releases the seller's USDC from
+  an escrow contract on Base, straight to the buyer's own wallet. P2P Labs Inc says it never holds funds. Its terms ask
+  only that you're not under sanctions.
+- **Where it falls short as Creaton's main onramp:**
+  - **It isn't a card.** The person pays an unknown individual, which is a hard ask for someone new to crypto. Payment
+    apps' own rules for personal accounts, and Venmo/PayPal reversals, sit with the people trading. Peer's own
+    merchant product holds Venmo and PayPal payouts for 14 days.
+  - **The embedded onramp needs the Peer Chrome extension on a desktop** to capture the payment proof. A phone has
+    no documented embedded path: the buyer uses Peer's own app, or a seller on "Seller Autopilot", where the
+    seller's side proves receipt.
+  - **The rate and how much can be bought depend on who is selling** at that moment.
+  - **No KYC is also the regulatory weak spot.** US guidance treats people who exchange crypto for others as money
+    transmitters; the EU and UK expect a licensed provider for exchange services. Steering members there is a
+    question for counsel.
+  - **Apple's 3.1.5 limits exchange features to licensed providers,** so a Peer lane could live only on the web, not
+    in a store app.
+- **Verdict:** a good optional second lane ("Pay with Venmo, Revolut or Wise") for people comfortable with it, or
+  where cards and ID checks fail. Not the default. Keep the licensed card onramp first, and add Peer behind a switch
+  after counsel's view and a real-phone test. [PE1][PE2][PE3]
+
 **Why there is no EU "$1,000 without ID".**
 - **A licensed crypto seller must know its customer when the relationship starts, whatever the amount.** Stripe's
   EU rules also ask for proof of wallet control from €1,000 (the EU Travel Rule).
@@ -237,6 +260,9 @@ need a licence: MiCA (EU), FinCEN plus state money-transmitter licences or a ban
 | X2 | [Crossmint: which tokens checkout supports](https://help.crossmint.com/articles/8719615099-which-tokens-are-supported-with-crossmint-checkout) |
 | X3 | [Crossmint payments overview](https://docs.crossmint.com/payments/introduction.md) (EEA/UK/Brazil from 2026-07-01) |
 | M1 | [Mercuryo KYC](https://widget.docs.mercuryo.io/guide/features/kyc) |
+| PE1 | [Peer home and FAQ](https://peer.xyz/) |
+| PE2 | [Peer onramp integration](https://docs.peer.xyz/developer/integrate-zkp2p/integrate-redirect-onramp) (desktop extension) |
+| PE3 | [Peer terms](https://peer.xyz/tos) (last modified 26 Mar 2026); [Peer Pay](https://pay.peer.xyz/) |
 | W1 | [Wert smart-contract FAQ](https://docs.wert.io/docs/smart-contract-faq) (updated 2026-08-18) |
 | S1 | [Stripe onramp KYC tiers](https://docs.stripe.com/crypto/onramp/kyc-integration-guide) |
 | S2 | [Stripe onramp EU KYC](https://docs.stripe.com/crypto/onramp/eu-kyc-integration-guide?platform=web) |
