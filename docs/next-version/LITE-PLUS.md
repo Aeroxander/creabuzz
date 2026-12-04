@@ -147,8 +147,13 @@ script tests. The web and admin bundles also build from only the files the Docke
     2 seats, 4 milestones, 8 reviewers 16.08M; 3 seats, 2 milestones, 1 reviewer 16.07M; 3 seats, 8 milestones 16.91M
     (over); the app's own limits, 16 seats, 8 milestones and 32 reviewers, 26.9M (over by 60%). A seat costs about
     0.4M, more with each milestone; the cost is inside the summoner, which is frozen with the audit scope (D137).
-    **Needs the owner's decision before the raise:** lower what the launch form offers (about 2 seats and 4 milestones
-    fit with room), or make a seat cheaper in the contracts as part of the audit. The contributor launch the MVP uses is
+    **Needs the owner's decision before the raise (not before the MVP: the image creaton.io runs is contributor-only, has no raise kit and offers no sale):** lower what the launch form offers (about 2 seats and 4 milestones
+    fit with room), or make a seat cheaper in the contracts as part of the audit. Until then the app no longer lets a
+    founder sign a launch that cannot be sent: it asks the network what the launch costs first, and one over the cap
+    (a number above 16,777,216, or a node's "gas required exceeds allowance", which is what a public Sepolia node says
+    for a 17.2M call; anvil on Osaka returns the number) stops with "Go back and name fewer team members, milestones or
+    reviewers", nothing sent. A launch the network would refuse and a node that gives no answer each stop with their
+    own words, so nothing reaches the wallet unchecked. The contributor launch the MVP uses is
     not affected: its heaviest form (8 first projects, 32 reviewers, the longest names) needs at most 9.55M, 57% of the
     cap, now held to 5% spare by `test_gas_the_largest_launch_the_app_offers_fits_one_transaction`;
   - the Majeur fork check's own test: 9 of 9.

@@ -11,6 +11,7 @@ import { KIND_LAUNCH_RECEIPT } from "@/shared/constants/kinds";
 import {
   daoLaunchKit,
   ethCall,
+  ethEstimateGas,
   ethGetLogs,
   ethTransactionReceipt,
   getRpcEndpoint,
@@ -178,6 +179,15 @@ export function useDaoLaunch(input: {
           call: walletEffects?.call ?? needWallet,
           send: walletEffects?.send ?? needWallet,
           codeAt: walletEffects?.codeAt ?? needWallet,
+          // Asked as the founder: the kit makes its addresses from the sender, so the estimate runs the real launch.
+          estimate: wallet.wallet
+            ? (call) =>
+                ethEstimateGas(getRpcEndpoint(), {
+                  from: wallet.wallet?.address ?? ZERO_ADDRESS,
+                  to: call.to,
+                  data: call.data,
+                })
+            : undefined,
         },
         kit,
         plan,

@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { TOPIC_KIT_LAUNCHED, launchSalt, planDaoLaunch } from "./daoLaunch.ts";
-import { EMPTY_DAO_LAUNCH_PROGRESS, runDaoLaunch } from "./daoLaunchFlow.ts";
+import {
+  EMPTY_DAO_LAUNCH_PROGRESS,
+  LAUNCH_GAS_CAP,
+  runDaoLaunch,
+} from "./daoLaunchFlow.ts";
 
 const WAD = 10n ** 18n;
 const KIT = "0x5555555555555555555555555555555555555555";
@@ -378,4 +382,64 @@ test("the wallet is asked for the executor's address, and no launch starts witho
     logs: [launchedLog()],
   });
   assert.equal((await runDaoLaunch(resumed.deps)).ok, true);
+});
+
+test("a launch the network says is larger than one transaction may be is not sent, and says what to change", async () => {
+  const w = world();
+  w.deps.effects.estimate = async (call) => {
+    assert.equal(call.to, KIT);
+    return LAUNCH_GAS_CAP + 1n;
+  };
+  const outcome = await runDaoLaunch(w.deps);
+  assert.equal(outcome.ok, false);
+  assert.equal(outcome.step, "send");
+  assert.equal(
+    outcome.retry,
+    "none",
+    "pressing again would ask the same: the launch itself must change",
+  );
+  assert.match(outcome.message, /nothing was sent/);
+  assert.match(outcome.message, /fewer team members, milestones or reviewers/);
+  assert.equal(w.sends, 0, "the wallet is never asked");
+  assert.equal(w.stored, null);
+});
+
+test("a node that refuses the estimate for its size gets the same words; a revert and a silent node get their own", async () => {
+  const cases = [
+    ["gas required exceeds allowance (16777216)", /fewer team members/, "none"],
+    [
+      "execution reverted: UnfairTerms(1)",
+      /would refuse this launch/,
+      "launch",
+    ],
+    [
+      "The node did not answer in time.",
+      /did not say what this launch would cost/,
+      "launch",
+    ],
+  ];
+  for (const [text, words, retry] of cases) {
+    const w = world();
+    w.deps.effects.estimate = async () => {
+      throw new Error(text);
+    };
+    const outcome = await runDaoLaunch(w.deps);
+    assert.equal(outcome.ok, false, text);
+    assert.match(outcome.message, words, text);
+    assert.doesNotMatch(
+      outcome.message,
+      /UnfairTerms|revert|allowance/,
+      "the node's own text stays out of the words",
+    );
+    assert.equal(outcome.retry, retry, text);
+    assert.equal(w.sends, 0, text);
+  }
+});
+
+test("a launch that fits is sent once, as before", async () => {
+  const w = world();
+  w.deps.effects.estimate = async () => LAUNCH_GAS_CAP;
+  const outcome = await runDaoLaunch(w.deps);
+  assert.equal(outcome.ok, true);
+  assert.equal(w.sends, 1);
 });

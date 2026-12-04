@@ -49,6 +49,11 @@ export type DaoLaunchStep = "send" | "confirm" | "link" | "publish";
 export interface DaoLaunchDeps {
   effects: Pick<AuctionEffects, "call" | "codeAt"> & {
     send(call: AuctionSendCall): Promise<AuctionTxReceiptWithLogs>;
+    /**
+     * What the network says the launch would use, asked before the wallet is. When given, a launch the network turns
+     * down, or one larger than one transaction may be, stops here and nothing is sent.
+     */
+    estimate?(call: { to: string; data: string }): Promise<bigint>;
   };
   kit: string;
   plan: DaoLaunchPlan;
@@ -99,6 +104,16 @@ export type DaoLaunchOutcome =
       retry: DaoLaunchRetry;
       progress: DaoLaunchProgress;
     };
+
+/** The most gas one transaction may use (EIP-7825). */
+export const LAUNCH_GAS_CAP = 16_777_216n;
+
+const TOO_BIG_MESSAGE =
+  "This launch is too large to send in one step, so nothing was sent. Go back and name fewer team members, milestones or reviewers.";
+const WOULD_REFUSE_MESSAGE =
+  "The network would refuse this launch as it is set up, so nothing was sent. Check the launch's details, then try again.";
+const NO_ESTIMATE_MESSAGE =
+  "The network did not say what this launch would cost, so nothing was sent. Wait a minute, then try again.";
 
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
@@ -188,6 +203,22 @@ export async function runDaoLaunch(
         `Could not prepare the launch: ${messageOf(error)}`,
         "launch",
       );
+    }
+    if (data !== null && deps.effects.estimate) {
+      let needed: bigint;
+      try {
+        needed = await deps.effects.estimate({ to: deps.kit, data });
+      } catch (error) {
+        // A node that turns a call down for its size says "exceeds allowance" or "gas limit too high" rather than
+        // "revert": that will not change on a retry, so it gets the too-large words.
+        const text = messageOf(error);
+        if (/revert/i.test(text))
+          return stop("send", WOULD_REFUSE_MESSAGE, "launch");
+        if (/exceeds|allowance|gas limit|\bcap\b/i.test(text))
+          return stop("send", TOO_BIG_MESSAGE, "none");
+        return stop("send", NO_ESTIMATE_MESSAGE, "launch");
+      }
+      if (needed > LAUNCH_GAS_CAP) return stop("send", TOO_BIG_MESSAGE, "none");
     }
     if (data !== null) {
       let receipt: Awaited<ReturnType<typeof deps.effects.send>>;
