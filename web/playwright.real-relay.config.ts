@@ -23,6 +23,9 @@ export default defineConfig({
   reporter: [["list"]],
   use: {
     baseURL: process.env.BUZZ_REAL_RELAY_URL ?? "http://localhost:3199",
+    // The built app registers a service worker (public/sw.js); these specs test the server, not the offline shell, so
+    // each page talks to the network directly, as the mocked specs do.
+    serviceWorkers: "block",
     ...devices["Desktop Chrome"],
     // The same escape hatch the other configs have: a machine whose Chromium is
     // older than the pinned build, or whose sandbox needs GPU-less headless

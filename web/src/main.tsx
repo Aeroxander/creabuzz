@@ -69,6 +69,13 @@ async function start() {
       </QueryClientProvider>
     </React.StrictMode>,
   );
+  // Installable and opens offline: the shell only (`public/sw.js`). Not in development, where it would serve stale code.
+  if (import.meta.env.PROD && "serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {
+      // A server that does not serve /sw.js, or a browser that refuses workers (a private window): the app works
+      // without it.
+    });
+  }
 }
 
 void start();

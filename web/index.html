@@ -6,7 +6,7 @@
     <title>Creaton</title>
     <meta
       name="description"
-      content="A community workspace where people and agents work in the same rooms."
+      content="Start a project, post what you did each week, and find people to build it with."
     />
     <!--
       The card a pasted link shows. A project's own address gets its title, description and image from the
@@ -17,11 +17,21 @@
     <meta property="og:title" content="Creaton" />
     <meta
       property="og:description"
-      content="A community workspace where people and agents work in the same rooms."
+      content="Start a project, post what you did each week, and find people to build it with."
     />
     <meta name="twitter:card" content="summary" />
     <link rel="icon" type="image/svg+xml" href="/src/assets/creaton-mark.svg" />
     <meta name="theme-color" content="#eefbf5" />
+    <!--
+      Installable: the manifest and icons sit under /assets/, the only prefix the relay serves as files; the worker
+      that keeps the page for offline use is /sw.js (public/sw.js), which the relay serves at the site root.
+    -->
+    <link rel="manifest" href="/assets/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/assets/icons/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Creaton" />
     <!--
       Paint the right background before the bundle loads; without this dark-mode
       users see a white flash. A separate file rather than an inline script keeps
@@ -40,7 +50,7 @@
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self' http: https: ws: wss:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self' http: https: ws: wss:; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
     />
   </head>
 

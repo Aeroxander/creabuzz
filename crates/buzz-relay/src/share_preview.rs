@@ -789,12 +789,21 @@ mod tests {
         assert!(!html.contains("<script>"), "{html}");
     }
 
-    /// The page the app really ships: its generic card is replaced, and its
-    /// document policy and entry script survive. Editing `app/index.html` so the
+    /// The pages the image really ships (the web app, the default, and the
+    /// phone app): the generic card is replaced, and the document policy, the
+    /// manifest and the entry script survive. Editing either `index.html` so the
     /// injection no longer fits fails here.
     #[test]
     fn the_real_index_takes_a_preview() {
-        let real = include_str!("../../../app/index.html");
+        for real in [
+            include_str!("../../../web/index.html"),
+            include_str!("../../../app/index.html"),
+        ] {
+            the_index_takes_a_preview(real);
+        }
+    }
+
+    fn the_index_takes_a_preview(real: &str) {
         let preview = compose("Nebula", "A weekly map.", "Publish 12 maps");
         let html = inject(
             real,
@@ -817,6 +826,7 @@ mod tests {
             "http-equiv=\"Content-Security-Policy\"",
             "src=\"/src/main.tsx\"",
             "name=\"theme-color\"",
+            "rel=\"manifest\"",
             "<div id=\"root\"></div>",
         ] {
             assert!(html.contains(kept), "lost {kept}");

@@ -16,6 +16,9 @@ export default defineConfig({
   ],
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
+    // The built app registers a service worker (public/sw.js). Requests a worker handles skip page.route, so the mocked
+    // specs run without it; install.spec.ts turns it back on to test it.
+    serviceWorkers: "block",
     screenshot: "only-on-failure",
     trace: "on-first-retry",
     video: "retain-on-failure",
@@ -195,6 +198,8 @@ export default defineConfig({
         // Home's goal box into Start, Start's short words, and the sign-up dialog's buttons and width change.
         "**/solo-start-home-goal.spec.ts",
         "**/signup-resize.spec.ts",
+        // Installable: the manifest and icons, the service worker, and the page opening offline.
+        "**/install.spec.ts",
       ],
       use: {
         ...devices["Desktop Chrome"],

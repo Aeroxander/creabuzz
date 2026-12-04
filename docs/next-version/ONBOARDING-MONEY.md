@@ -38,8 +38,8 @@ version. "Not confirmed" means no primary page said so.
      (guideline 3.1.5).
    - So: launch as a PWA. Stages 1 and 2 can go into the stores later, since nothing is sold in them. The raise
      stays on the web.
-5. **The launch app isn't a PWA yet.** `web/` has no manifest, no service worker and no push. The phone app (`app/`)
-   has all three, so they can be ported across.
+5. **The launch app is now installable (added the same day).** `web/` has a manifest, icons and a service worker that
+   keeps the page for offline use, ported from the phone app (`app/`). Push alerts are not ported yet.
 
 ## 1. Card top-ups with the least checking
 
@@ -204,8 +204,9 @@ need a licence: MiCA (EU), FinCEN plus state money-transmitter licences or a ban
 
 ## 6. To do
 
-- **Make `web/` installable.** Port `app/`'s manifest, service worker and push (`app/src/features/alerts/push/`).
-  Test on a real iPhone: passkeys in standalone mode, Coinbase's Apple Pay frame, storage.
+- **`web/` is installable** (manifest, icons, offline service worker; `web/tests/e2e/install.spec.ts`). Still to do:
+  push alerts (`app/src/features/alerts/push/`), and a test on a real iPhone over https: passkeys in standalone mode,
+  Coinbase's Apple Pay frame, storage. A service worker needs https, so the plain-http phone test server can't show it.
 - **Merge `onramp-options` into the launch branch.** It's built for Coinbase and Mercuryo. Add Banxa and Transak as
   lanes, chosen by country.
 - **Apply now:**
