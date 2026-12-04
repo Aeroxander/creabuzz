@@ -75,7 +75,30 @@ async function start() {
       // A server that does not serve /sw.js, or a browser that refuses workers (a private window): the app works
       // without it.
     });
+    // The worker keeps the built files this page already loaded, so the app opens offline after its first visit.
+    navigator.serviceWorker.addEventListener(
+      "controllerchange",
+      keepLoadedFiles,
+    );
+    keepLoadedFiles();
   }
+}
+
+/**
+ * Names the built files this page loaded to the worker that controls it, if one does. Opened from a home screen, it
+ * asks for the whole build too, so every screen opens offline.
+ */
+function keepLoadedFiles() {
+  const worker = navigator.serviceWorker.controller;
+  if (!worker) return;
+  const urls = performance
+    .getEntriesByType("resource")
+    .map((entry) => entry.name)
+    .filter((name) => name.startsWith(`${location.origin}/assets/`));
+  const whole =
+    window.matchMedia("(display-mode: standalone)").matches ||
+    (navigator as { standalone?: boolean }).standalone === true;
+  worker.postMessage({ type: "keep-files", urls, whole });
 }
 
 void start();

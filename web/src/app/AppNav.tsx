@@ -256,7 +256,7 @@ export function AppNav() {
       <TestnetStrip />
       <nav
         aria-label="Main"
-        className="bar-glass flex h-14 w-full shrink-0 items-stretch justify-around border-t border-border/60 px-1"
+        className="bar-glass flex h-[calc(3.5rem+env(safe-area-inset-bottom))] w-full shrink-0 items-stretch justify-around border-t border-border/60 px-1 pb-[env(safe-area-inset-bottom)]"
         data-testid="app-nav"
         data-layout="phone"
       >

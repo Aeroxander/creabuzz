@@ -144,7 +144,7 @@ function NotifyOffer({ me }: { me: string }) {
     return (
       <Portal>
         <div
-          className="glass fixed inset-x-3 bottom-24 z-40 mx-auto flex max-w-md flex-wrap items-center gap-2 rounded-2xl border p-3 text-sm shadow-lg md:bottom-4"
+          className="glass fixed inset-x-3 bottom-[calc(6rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-md flex-wrap items-center gap-2 rounded-2xl border p-3 text-sm shadow-lg md:bottom-4"
           data-testid="notify-offer-blocked"
           role="status"
         >
@@ -169,7 +169,7 @@ function NotifyOffer({ me }: { me: string }) {
     <Portal>
       <section
         aria-label="Turn on notifications"
-        className="glass fixed inset-x-3 bottom-24 z-40 mx-auto flex max-w-md flex-wrap items-center gap-2 rounded-2xl border p-3 text-sm shadow-lg md:bottom-4"
+        className="glass fixed inset-x-3 bottom-[calc(6rem+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-md flex-wrap items-center gap-2 rounded-2xl border p-3 text-sm shadow-lg md:bottom-4"
         data-testid="notify-offer"
       >
         <p className="min-w-0 font-semibold">Get a heads-up for news?</p>

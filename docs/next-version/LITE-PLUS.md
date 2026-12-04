@@ -54,6 +54,21 @@ script tests. The web and admin bundles also build from only the files the Docke
     on a cold server answered after the follow and counted it as seen. The test now waits for the page's own count
     first; when it fails, it says why.
   - A failing suite keeps the server log in `target/web-social-relay.log`.
+- **Installed on an iPhone (simulator, iPhone 17, iOS 26):** Safari's Add to Home Screen picks up the name, icon and
+  full-screen mode. Faults found and fixed:
+  - **Blank when opened offline.** The first page loaded its scripts before the worker took it over, so the worker
+    never kept them; the next offline open found the page but no scripts. The page now names the files it loaded to
+    the worker (those are kept first), and, opened from a home screen, asks for the whole build: scripts, styles,
+    fonts and the wiki's database engine. The build writes that list to `/assets/build-files.json` (266 files, about
+    2.2 MB compressed), so even a screen never opened online opens offline. A browser tab keeps only what it loaded.
+    Checked on the simulator twice: a fresh install, and an installed app picking up a new build. Each time, after
+    one online open, every listed file was kept, and with the server stopped Home and Projects open (Projects says
+    the server didn't answer). The install browser test now follows the same path and needs the Home page, not just
+    any content, offline. The bundle check fails when a built file is missing from the list.
+  - **Tab bar under the home indicator.** The page now reaches the screen's edges (`viewport-fit=cover`), the phone
+    tab bar keeps the home indicator's height free below it, and the side drawer and the notification prompt keep
+    clear of the edges too (those two were not seen on the simulator).
+  - Not covered by the simulator: passkeys and a real https address. Those still need a real phone.
 
 ## Next steps
 

@@ -57,6 +57,63 @@ async function keep(request, response) {
   await trim(cache);
 }
 
+/** Every built file of this build (scripts, styles, fonts, the wiki's database engine), written by the build (vite.config.ts, buildFilesPlugin). */
+const BUILD_FILES = "/assets/build-files.json";
+
+// The page that installs the worker loaded its scripts before the worker took it over, so they never passed through it.
+// Once the worker controls the page, the page names the built files it loaded and the worker keeps any it lacks;
+// otherwise the installed app, opened offline after its first visit, finds its page but not the scripts. Opened from a
+// home screen, the page also asks for the whole build, so a screen never opened online still opens offline; a browser
+// tab does not, so a passing visitor does not download every screen. A file that fails to download stays missing and
+// is asked for again on the next load.
+self.addEventListener("message", (event) => {
+  const data = event.data;
+  if (data?.type !== "keep-files" || !Array.isArray(data.urls)) return;
+  event.waitUntil(keepLoaded(data.urls, data.whole === true));
+});
+
+/** How long the worker waits for the build's list before leaving the rest for the next load. */
+const BUILD_FILES_WAIT_MS = 10_000;
+
+async function buildFiles() {
+  try {
+    const response = await fetch(BUILD_FILES, {
+      cache: "no-cache",
+      signal: AbortSignal.timeout(BUILD_FILES_WAIT_MS),
+    });
+    if (!response.ok) return [];
+    const files = await response.json();
+    return Array.isArray(files) ? files : [];
+  } catch {
+    // Offline or an older server: the next load asks again.
+    return [];
+  }
+}
+
+async function keepLoaded(loaded, whole) {
+  // The files this page loaded first: they are what the next offline open needs, so a slow list never holds them up.
+  await keepEach(loaded);
+  if (whole) await keepEach(await buildFiles());
+}
+
+async function keepEach(urls) {
+  const cache = await caches.open(CACHE);
+  for (const href of urls.slice(0, MAX_ASSETS)) {
+    if (typeof href !== "string") continue;
+    const url = new URL(href, self.location.origin);
+    if (url.origin !== self.location.origin) continue;
+    if (!url.pathname.startsWith("/assets/") || !HASHED.test(url.pathname))
+      continue;
+    const request = new Request(url.origin + url.pathname);
+    if (await cache.match(request)) continue;
+    try {
+      await keep(request, await fetch(request));
+    } catch {
+      // Offline now: the next load names the file again.
+    }
+  }
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;

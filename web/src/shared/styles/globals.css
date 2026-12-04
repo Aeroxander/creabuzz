@@ -173,6 +173,10 @@
     @apply bg-background text-foreground antialiased;
     font-family:
       "Geist Variable", Geist, "Helvetica Neue", system-ui, sans-serif;
+    /* The page reaches the screen's edges (viewport-fit=cover); a phone held sideways keeps it clear of the notch. The
+       phone tab bar keeps itself clear of the home indicator (AppNav). */
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
   }
 }
 

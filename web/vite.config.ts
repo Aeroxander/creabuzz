@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
@@ -21,6 +21,24 @@ const sqliteWasmUrlPlugin = {
   },
 };
 
+// The installed app's worker (public/sw.js) keeps every built file (scripts, styles, fonts, the wiki's database engine),
+// so a screen never opened online still opens offline. This lists them; the worker reads it at BUILD_FILES.
+const buildFilesPlugin: Plugin = {
+  name: "build-files",
+  apply: "build",
+  generateBundle(_options, bundle) {
+    const files = Object.keys(bundle)
+      .filter((name) => name.startsWith("assets/"))
+      .map((name) => `/${name}`)
+      .sort();
+    this.emitFile({
+      type: "asset",
+      fileName: "assets/build-files.json",
+      source: JSON.stringify(files),
+    });
+  },
+};
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
@@ -37,6 +55,7 @@ export default defineConfig({
     }),
     react(),
     sqliteWasmUrlPlugin,
+    buildFilesPlugin,
   ],
   resolve: {
     // The moderation dashboard is a sibling workspace package (admin-web); it must render with this app's React, not

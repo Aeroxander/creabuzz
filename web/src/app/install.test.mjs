@@ -86,6 +86,7 @@ function worker({ network }) {
     },
     keys: async () => [...store.keys()].map((url) => new Request(url)),
     delete: async (request) => store.delete(keyOf(request)),
+    match: async (request) => store.get(keyOf(request))?.clone(),
   };
   const caches = {
     open: async () => cache,
@@ -105,6 +106,7 @@ function worker({ network }) {
     fetched.push(keyOf(request));
     const answer = network(keyOf(request));
     if (answer === "offline") throw new TypeError("Failed to fetch");
+    if (answer === "hang") return new Promise(() => {});
     return basic(answer);
   };
   // In a worker, `new Request("/")` is read against the worker's own address, as here.
@@ -125,6 +127,7 @@ function worker({ network }) {
       URL,
       Request: WorkerRequest,
       Response,
+      AbortSignal,
     }),
   );
   /** Sends one request through the worker: what it answered (or null when it let the request pass) and what it waited on. */
@@ -219,4 +222,146 @@ test("built files come from the cache once kept; the manifest and icons go to th
     2,
     "an unhashed file is asked for every time, so an update reaches the installed app",
   );
+});
+
+test("the page names the files it loaded before the worker took over, and the worker keeps only built files it lacks", async () => {
+  let online = true;
+  const sw = worker({
+    network: () => (online ? new Response("file") : "offline"),
+  });
+  const message = async (data) => {
+    const waits = [];
+    sw.handlers.message({ data, waitUntil: (promise) => waits.push(promise) });
+    await Promise.all(waits);
+  };
+  await message({
+    type: "keep-files",
+    urls: [
+      `${ORIGIN}/assets/index-BX3aPc-r.js`,
+      `${ORIGIN}/assets/index-Cq9xYz12.css`,
+      `${ORIGIN}/assets/theme-boot.js`,
+      `${ORIGIN}/query`,
+      "https://other.example/assets/index-BX3aPc-r.js",
+      42,
+    ],
+  });
+  assert.deepEqual(
+    [...sw.store.keys()].sort(),
+    [
+      `${ORIGIN}/assets/index-BX3aPc-r.js`,
+      `${ORIGIN}/assets/index-Cq9xYz12.css`,
+    ],
+    "only this site's built files",
+  );
+  await message({
+    type: "keep-files",
+    urls: [`${ORIGIN}/assets/index-BX3aPc-r.js`],
+  });
+  assert.equal(
+    sw.fetched.filter((url) => url.endsWith("index-BX3aPc-r.js")).length,
+    1,
+    "a kept file is not fetched again",
+  );
+  online = false;
+  await message({
+    type: "keep-files",
+    urls: [`${ORIGIN}/assets/later-Dd4eFg56.js`],
+  });
+  assert.equal(
+    sw.store.has(`${ORIGIN}/assets/later-Dd4eFg56.js`),
+    false,
+    "offline: left for the next load to name again",
+  );
+  online = true;
+  await message({ type: "other", urls: [`${ORIGIN}/assets/x-Aa1bCc2d.js`] });
+  assert.equal(sw.store.has(`${ORIGIN}/assets/x-Aa1bCc2d.js`), false);
+});
+
+test("the built app names its loaded files to the worker when the worker takes over", () => {
+  assert.match(
+    MAIN,
+    /navigator\.serviceWorker\.addEventListener\(\s*"controllerchange",\s*keepLoadedFiles,?\s*\)/,
+  );
+  assert.match(
+    MAIN,
+    /worker\.postMessage\(\{ type: "keep-files", urls, whole \}\)/,
+  );
+  assert.match(MAIN, /display-mode: standalone/);
+});
+
+test("opened from the home screen, the page reaches the screen's edges and the tab bar stays clear of the home indicator", () => {
+  assert.match(INDEX, /name="viewport" content="[^"]*viewport-fit=cover/);
+  const nav = readFileSync(join(WEB, "src", "app", "AppNav.tsx"), "utf8");
+  assert.match(
+    nav,
+    /data-layout="phone"/,
+    "the phone tab bar is in AppNav.tsx",
+  );
+  assert.match(nav, /pb-\[env\(safe-area-inset-bottom\)\]/);
+});
+
+test("opened from a home screen, the worker keeps the whole build from the list the build writes", async () => {
+  const config = readFileSync(join(WEB, "vite.config.ts"), "utf8");
+  assert.match(config, /fileName: "assets\/build-files\.json"/);
+  assert.match(WORKER, /const BUILD_FILES = "\/assets\/build-files\.json"/);
+  let online = true;
+  const sw = worker({
+    network: (url) => {
+      if (!online) return "offline";
+      if (url.endsWith("/assets/build-files.json"))
+        return new Response(
+          JSON.stringify([
+            "/assets/index-BX3aPc-r.js",
+            "/assets/Screen-Ee5fGh78.js",
+            "/assets/index-Cq9xYz12.css",
+          ]),
+        );
+      return new Response("file");
+    },
+  });
+  const message = async (data) => {
+    const waits = [];
+    sw.handlers.message({ data, waitUntil: (promise) => waits.push(promise) });
+    await Promise.all(waits);
+  };
+  await message({ type: "keep-files", urls: [], whole: false });
+  assert.equal(sw.store.size, 0, "a browser tab keeps only what it loaded");
+  await message({
+    type: "keep-files",
+    urls: [`${ORIGIN}/assets/index-BX3aPc-r.js`],
+    whole: true,
+  });
+  assert.deepEqual(
+    [...sw.store.keys()].sort(),
+    [
+      `${ORIGIN}/assets/Screen-Ee5fGh78.js`,
+      `${ORIGIN}/assets/index-BX3aPc-r.js`,
+      `${ORIGIN}/assets/index-Cq9xYz12.css`,
+    ],
+    "a screen never opened is kept too; the list itself is not",
+  );
+  online = false;
+  await message({ type: "keep-files", urls: [], whole: true });
+  assert.equal(sw.store.size, 3, "offline: nothing lost, nothing thrown");
+});
+
+test("the page's own files are kept first: a build list that never answers does not hold them up", async () => {
+  const sw = worker({
+    network: (url) =>
+      url.endsWith("/assets/build-files.json") ? "hang" : new Response("file"),
+  });
+  sw.handlers.message({
+    data: {
+      type: "keep-files",
+      urls: [`${ORIGIN}/assets/index-BX3aPc-r.js`],
+      whole: true,
+    },
+    waitUntil: () => undefined,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(
+    sw.store.has(`${ORIGIN}/assets/index-BX3aPc-r.js`),
+    "kept while the list is still on its way",
+  );
+  assert.match(WORKER, /signal: AbortSignal\.timeout\(BUILD_FILES_WAIT_MS\)/);
 });

@@ -29,24 +29,49 @@ test("the app installs and opens offline", async ({ page, context }) => {
     expect(response.ok(), icon.src).toBe(true);
   }
 
-  // The worker installs (it keeps the shell), then controls the page from the next load on.
+  // The worker installs (it keeps the shell) and takes this first page over without a reload.
   const script = await page.evaluate(async () => {
     const registration = await navigator.serviceWorker.ready;
     return registration.active?.scriptURL ?? null;
   });
   expect(script).toMatch(/\/sw\.js$/);
-  await page.reload();
   await expect
     .poll(() =>
       page.evaluate(() => navigator.serviceWorker.controller !== null),
     )
     .toBe(true);
-  await expect(page.locator("#root")).not.toBeEmpty();
+
+  // The scripts and styles this first page loaded came before the worker, yet the worker keeps them: an app installed
+  // on a home screen is opened once, then later offline, with no second online load between.
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const files = [
+          ...document.querySelectorAll<HTMLScriptElement>("script[src]"),
+        ]
+          .map((script) => script.src)
+          .concat(
+            [
+              ...document.querySelectorAll<HTMLLinkElement>(
+                'link[rel="stylesheet"], link[rel="modulepreload"]',
+              ),
+            ].map((link) => link.href),
+          )
+          .filter((url) => new URL(url).pathname.startsWith("/assets/"));
+        const missing = [];
+        for (const url of files)
+          if (!(await caches.match(url))) missing.push(url);
+        return missing;
+      }),
+    )
+    .toEqual([]);
 
   // No network: the kept page and its files open the app.
   await context.setOffline(true);
   await page.reload();
   await expect(page).toHaveTitle(/Creaton/);
-  await expect(page.locator("#root")).not.toBeEmpty();
+  // The page itself, not its error card: a missing script shows "This page hit a problem" inside a full #root.
+  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
+  await expect(page.getByText("This page hit a problem")).toHaveCount(0);
   await context.setOffline(false);
 });

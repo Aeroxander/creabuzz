@@ -9,7 +9,7 @@
  *
  * Run after `pnpm build`.
  */
-import { readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 const BUDGET_BYTES = 1_000_000; // entry chunk, uncompressed
@@ -51,8 +51,12 @@ for (const name of entry) {
 // The relay serves only `/assets/*` from the web directory; anything else in
 // the dist root is answered with the SPA shell. A script placed there is served
 // as HTML and fails to execute in production while working under `vite preview`.
-const rootScripts = readdirSync(join(process.cwd(), "dist")).filter((name) =>
-  name.endsWith(".js"),
+// The one exception is the service worker: the relay serves `/sw.js` itself
+// (crates/buzz-relay/src/router.rs, SERVICE_WORKER_PATH), as a worker must sit
+// at the site root to control the whole site.
+const SERVED_AT_ROOT = new Set(["sw.js"]);
+const rootScripts = readdirSync(join(process.cwd(), "dist")).filter(
+  (name) => name.endsWith(".js") && !SERVED_AT_ROOT.has(name),
 );
 if (rootScripts.length > 0) {
   console.error(
@@ -73,6 +77,28 @@ if (missing.length > 0) {
 
 function MIB(bytes) {
   return `${(bytes / 1024 / 1024).toFixed(2)} MiB`;
+}
+
+// The installed app keeps every built file from this list (public/sw.js, BUILD_FILES), so a screen never opened
+// online still opens offline. A built file missing from it would fail offline only on that screen.
+const LIST = join(ASSET_DIR, "build-files.json");
+const HASHED = /-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/;
+if (!existsSync(LIST)) {
+  console.error(
+    "dist/assets/build-files.json is missing (vite.config.ts, buildFilesPlugin)",
+  );
+  failed = true;
+} else {
+  const listed = new Set(JSON.parse(readFileSync(LIST, "utf8")));
+  const missing = readdirSync(ASSET_DIR)
+    .filter((name) => HASHED.test(name))
+    .filter((name) => !listed.has(`/assets/${name}`));
+  if (missing.length > 0) {
+    console.error(
+      `Built files missing from build-files.json: ${missing.join(", ")}`,
+    );
+    failed = true;
+  }
 }
 
 if (failed) {
