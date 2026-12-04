@@ -1125,9 +1125,36 @@ test("an idea starts in one step with an open supporters room, and a supporter j
 
   // The founder is told, without opening the launch: it is in notifications.
   await page.goto("/social/notifications");
-  await expect(
-    page.getByTestId("your-launches-supporters").first(),
-  ).toContainText("new follower", { timeout: 30_000 });
+  try {
+    await expect(
+      page.getByTestId("your-launches-supporters").first(),
+    ).toContainText("new follower", { timeout: 30_000 });
+  } catch (error) {
+    // What the page could have read, so a failure here names its cause: the follower count it last marked as seen,
+    // the follow lists that name the idea, and whether the idea is among the projects a page of the list reads.
+    const coord = `37001:${fixture.people.dev}:${launchId}`;
+    const seen = await page.evaluate(() =>
+      localStorage.getItem("creaton.supporters.seen"),
+    );
+    const lists = await readAs("dev", { kinds: [10003], "#a": [coord] });
+    const records = await readAs("dev", { kinds: [37001], limit: 1000 });
+    const newestFirst = [...records].sort(
+      (a: { created_at: number }, b: { created_at: number }) =>
+        b.created_at - a.created_at,
+    );
+    const at = newestFirst.findIndex(
+      (r: { pubkey: string; tags: string[][] }) =>
+        r.pubkey === fixture.people.dev &&
+        r.tags.some((t) => t[0] === "d" && t[1] === launchId),
+    );
+    throw new Error(
+      `${(error as Error).message}\n[diagnosis] seen=${seen}; follow lists naming the idea: ${lists
+        .map((e: { pubkey: string }) => e.pubkey.slice(0, 8))
+        .join(
+          ",",
+        )}; projects stored: ${records.length}; the idea is number ${at + 1} newest first`,
+    );
+  }
   await expect(page.getByTestId("your-launches")).toContainText(name);
 
   // Opening the launch shows the count, and counts as having seen them.
