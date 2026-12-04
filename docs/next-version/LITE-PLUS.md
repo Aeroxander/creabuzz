@@ -89,6 +89,10 @@ script tests. The web and admin bundles also build from only the files the Docke
   teams, interop, threads, projects, invites, membership snapshots, room notes, departures, org graph, media). Three
   media tests named `localhost:3000` instead of the configured server and now use it. The media tests ran four at a
   time: all at once, a debug server answers some uploads with its "too many uploads at once" limit.
+- **The invite-only journey** (`scripts/web-invite-only-e2e.sh`, a real server with self-serve communities): all 12
+  pass (private communities, invites, bans, reports, board ideas to tasks, removing a message and a board post). Two
+  specs still clicked the starter-boards button, which now lives on a project's page; they make the board from the
+  sidebar instead, and the owner's open board shows the member's post under "1 new post" as designed.
 - **The image** (`docker build --target runtime-web`, 377 MB) builds from the checkout and, run against local
   Postgres, Redis and MinIO, serves the web app on the community's address: the home page, deep links such as
   `/projects`, the manifest, the service worker and the build list. Deep links need `BUZZ_WEB_SPA=full`, which the

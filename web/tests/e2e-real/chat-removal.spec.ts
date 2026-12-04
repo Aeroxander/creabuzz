@@ -94,8 +94,11 @@ test("an owner removes a member's board post; the member's open board shows it g
   await createCommunity(owner, name);
   await openPeople(owner);
   const inviteUrl = await makeInviteLink(owner);
+  // A community board, made from the sidebar (the one-click starter boards moved to a project's own page).
   await owner.goto(`/c/${host}`);
-  await owner.getByTestId("starter-boards").click();
+  await owner.getByTestId("new-board").click({ timeout: 30_000 });
+  await owner.getByLabel("Name").first().fill("supporters");
+  await owner.getByRole("button", { name: "Create board" }).click();
   await expect(owner.getByTestId("board-nav-supporters")).toBeVisible({
     timeout: 30_000,
   });
@@ -111,8 +114,8 @@ test("an owner removes a member's board post; the member's open board shows it g
     page.getByTestId("board-post-title").filter({ hasText: title });
   await expect(post(member)).toBeVisible({ timeout: 30_000 });
 
-  // The owner opens the post and removes it.
-  await owner.getByTestId("board-nav-supporters").click();
+  // The owner has had the board open since making it: the post arrives live, held under "1 new post" until shown.
+  await owner.getByTestId("board-show-new").click({ timeout: 30_000 });
   await expect(post(owner)).toBeVisible({ timeout: 30_000 });
   await post(owner).click();
   // Removing sits in the Moderate menu and asks for a reason (D98).

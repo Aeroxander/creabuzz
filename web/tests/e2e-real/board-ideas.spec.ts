@@ -13,7 +13,7 @@ import {
 /**
  * Ideas from the boards, against a REAL server (`scripts/web-invite-only-e2e.sh`).
  *
- * An owner makes a community and its two starter boards. A member posts an idea on the supporters board. The owner
+ * An owner makes a community and a supporters board. A member posts an idea on it. The owner
  * opens Work, sees it under "Ideas from the boards", and turns it into a task with a reward and the default credit
  * for whoever wrote it, then moves the task to Done. The member's own page shows it as theirs and done, and they claim
  * the credit: the server takes the contribution record, and a second claim is refused because the record is there.
@@ -37,9 +37,11 @@ test("a member's board post becomes a task, and they claim the credit once it is
   await openPeople(owner);
   const inviteUrl = await makeInviteLink(owner);
 
-  // The community's two starter boards.
+  // A community board, made from the sidebar (the one-click starter boards moved to a project's own page).
   await owner.goto(`/c/${host}`);
-  await owner.getByTestId("starter-boards").click();
+  await owner.getByTestId("new-board").click({ timeout: 30_000 });
+  await owner.getByLabel("Name").first().fill("supporters");
+  await owner.getByRole("button", { name: "Create board" }).click();
   await expect(owner.getByTestId("board-nav-supporters")).toBeVisible({
     timeout: 30_000,
   });
