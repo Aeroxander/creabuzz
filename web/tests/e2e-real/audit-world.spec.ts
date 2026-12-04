@@ -458,9 +458,11 @@ test("the screen audit's world", async ({ browser }) => {
     .getByRole("button", { name: "Post this week's update" })
     .first()
     .click();
+  // The dialog leads with the weekly prompts; this update is one open paragraph, so it is written as one note.
+  await frida.getByRole("button", { name: "Write one note instead" }).click();
+  // The title is optional and sits under the dialog's More options.
+  await frida.getByTestId("update-more-options").locator("summary").click();
   await frida.locator("#update-title").fill("Creaton is open to a first group");
-  // The dialog leads with the weekly prompts; this update is one open paragraph, so it is written freely.
-  await frida.getByRole("button", { name: "Write freely instead" }).click();
   await frida
     .locator("#update-body")
     .fill(
@@ -738,10 +740,10 @@ async function quickStart(
   await page.goto("/start");
   const form = page.getByTestId("quick-start");
   await form.getByLabel("Project name").fill(input.name);
-  await form.getByText("Edit the one-liner").click();
+  await form.getByText("More options", { exact: true }).click();
   await form.getByLabel("What is it, in one sentence?").fill(input.pitch);
-  await form.getByLabel("The goal").fill(input.goal);
-  await form.getByLabel("How we'll know").fill(input.how);
+  await form.getByLabel("What is the goal?").fill(input.goal);
+  await form.getByLabel("How will people know it worked?").fill(input.how);
   if (input.category)
     await form
       .getByTestId(
@@ -781,10 +783,14 @@ async function postUpdate(
         .getByLabel(`Short note for: ${answer.promise}`)
         .fill(answer.note);
   }
-  await dialog.getByLabel("Title").fill(update.title);
   await dialog.getByLabel("What happened this week").fill(update.happened);
   await dialog.getByLabel("What's next").fill(update.next);
+  // The title is optional and sits under the dialog's More options.
+  await dialog.getByTestId("update-more-options").locator("summary").click();
+  await dialog.getByLabel("Title (optional)").fill(update.title);
   if (update.help) {
+    // Help is behind "Ask for help".
+    await dialog.getByRole("button", { name: "Ask for help" }).click();
     await dialog.getByLabel("Help needed (optional)").fill(update.help);
     await dialog.getByRole("radio", { name: "Small" }).check();
   }

@@ -145,12 +145,15 @@ const tid = (testId: string) => `[data-testid="${testId}"]`;
 const clickVisible = (testId: string) => async (page: Page) => {
   await page.locator(`[data-testid="${testId}"]:visible`).first().click();
 };
-// Sign-up lives in the header on a wide screen; a phone's bar has only Sign in, so there it is the button under Home's
-// "Create your account to follow the ones you care about."
+// Sign-up lives in the header on a wide screen; a phone's bar has only Sign in, whose dialog offers "Create an account".
 const openSignUp = async (page: Page) => {
   const header = page.locator('[data-testid="create-identity-cta"]:visible');
-  if ((await header.count()) > 0) await header.first().click();
-  else await page.getByTestId("record-feed-create-account").click();
+  if ((await header.count()) > 0) {
+    await header.first().click();
+    return;
+  }
+  await page.locator('[data-testid="sign-in-cta"]:visible').first().click();
+  await page.getByRole("button", { name: "Create an account" }).click();
 };
 // The kinds are cards on a wide screen and one list on a phone (DecisionComposer.tsx).
 const pickKind = (kind: string) => async (page: Page) => {
@@ -196,8 +199,8 @@ const quickStartAnswers =
   async (page: Page) => {
     const form = page.getByTestId("quick-start");
     await form.getByLabel("Project name").fill(input.name);
-    await form.getByLabel("The goal").fill(input.goal);
-    await form.getByLabel("How we'll know").fill(input.how);
+    await form.getByLabel("What is the goal?").fill(input.goal);
+    await form.getByLabel("How will people know it worked?").fill(input.how);
     if (input.category)
       await form
         .getByTestId(
@@ -306,15 +309,20 @@ const LOOP_STOPS: Stop[] = L
         shows: '[role="dialog"]',
       },
       {
-        name: "j32-update-draft-from-record",
+        // The dialog's More options, opened. "Draft from the record" sits there too, but only on a server with an AI
+        // service; the audit's server has none, so the dialog rightly leaves it out.
+        name: "j32-update-more-options",
         who: "ines",
         path: loopProject("ines"),
-        open: steps(
-          roleButton("Post this week's update"),
-          click("update-draft-button"),
-        ),
-        shows: tid("update-draft"),
-        subject: "update-draft",
+        open: steps(roleButton("Post this week's update"), async (page) => {
+          await page
+            .getByTestId("update-more-options")
+            .locator("summary")
+            .click();
+          await expect(page.getByTestId("update-draft-button")).toHaveCount(0);
+        }),
+        shows: tid("update-more-options"),
+        subject: "update-more-options",
       },
       { name: "j33-portfolio-founder", who: "ines", path: "/portfolio" },
       {
@@ -328,7 +336,8 @@ const LOOP_STOPS: Stop[] = L
         name: "j35-project-new-set-up-more",
         who: "pia",
         path: `${loopProject("pia")}&started=1`,
-        open: click("set-up-more"),
+        // The rooms, the announcement and the listing choice sit under "More to set up" (35c180230).
+        open: click("more-to-set-up-toggle"),
       },
       {
         name: "j36-project-as-visitor",
@@ -406,7 +415,12 @@ const LOOP_STOPS: Stop[] = L
           const dialog = page.getByRole("dialog", {
             name: "Post this week's update",
           });
-          await dialog.getByLabel("Title").fill("Week one");
+          // The title is optional and sits under the dialog's More options.
+          await dialog
+            .getByTestId("update-more-options")
+            .locator("summary")
+            .click();
+          await dialog.getByLabel("Title (optional)").fill("Week one");
           await dialog
             .getByLabel("What happened this week")
             .fill(
@@ -1019,7 +1033,9 @@ async function openAs(
   }
   const terms = person ? await servedTermsVersion() : "";
   await page.addInitScript(
-    ([key, rpcUrl, newbie, version]) => {
+    ([key, rpcUrl, newbie, version, theme]) => {
+      // The app starts light whatever the system says; dark is a setting a person picks, saved as theirs.
+      window.localStorage.setItem("buzz.theme", theme);
       if (key && !window.localStorage.getItem("buzz.identity.nsec")) {
         window.localStorage.setItem("buzz.identity.nsec", key);
       }
@@ -1033,7 +1049,13 @@ async function openAs(
           JSON.stringify({ version, at: Date.now() }),
         );
     },
-    [person?.key ?? "", world?.anvil ?? "", who === "newbie", terms] as const,
+    [
+      person?.key ?? "",
+      world?.anvil ?? "",
+      who === "newbie",
+      terms,
+      dark ? "dark" : "light",
+    ] as const,
   );
   return page;
 }

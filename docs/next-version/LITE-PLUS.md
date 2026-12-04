@@ -84,7 +84,10 @@ script tests. The web and admin bundles also build from only the files the Docke
     box, which halves the stack every caller uses (the deepest test now needs about 1.35 MB; a debug server's event
     task about 1 MB). Release builds were never near the limit.
   - One later full run, made while a Docker build loaded the machine, failed a partition-lock timing test that came
-    with the upstream code; it passed alone five times out of five.
+    with the upstream code; it passed alone five times out of five. One suspected cause was ruled out: a failed
+    maintenance transaction does not keep its advisory lock (Postgres drops a transaction's locks when it aborts, and
+    `pg_locks` showed none), and a change built on that idea made no difference. The cause is still unknown; it has
+    only been seen under load.
 - **The server's end-to-end tests** (CI's relay list, a debug server on port 3001): all pass, 122 tests (persona,
   teams, interop, threads, projects, invites, membership snapshots, room notes, departures, org graph, media). Three
   media tests named `localhost:3000` instead of the configured server and now use it. The media tests ran four at a
@@ -101,6 +104,23 @@ script tests. The web and admin bundles also build from only the files the Docke
     names its own board. The tests open the section and expect the board;
   - starting your own community (`web-self-serve-e2e.sh`): 2 of 2; error reporting (`web-error-report-e2e.sh`): 2 of
     2; the pilot build with a stubbed server (`web-pilot-e2e.sh`): 12 of 12.
+- **The dev chain** (`scripts/dev-chain.sh`) deploys the launch and contributor kits again, as on `v6.5-full`, plus
+  the pot (step 6f, skipped on a rerun while its Launcher still has code). Up, a second idempotent run and `status`
+  all pass, and so does `scripts/dev-chain.test.mjs` (6 of 6). On it the contributor journey passes in both builds,
+  the pilot one and the default one (2 of 2 each).
+- **The screen audit** (`scripts/web-screen-audit.sh`, about 26 minutes): 143 stops passed, 1 skipped (the check
+  that only applies to the hosted build), 297 pictures, no two alike where they should differ. Stops that had gone stale now follow
+  the app as it is: the shorter update dialog (one note, title under More options, help behind "Ask for help"), Quick
+  start's three questions, a founder's "More to set up", and sign-up on a phone (Sign in, then "Create an account").
+  "Draft from the record" is only offered with an AI service, which the audit's server does not run, so that stop
+  now shows More options and checks the button is absent. The dark pictures were the light ones: the app starts
+  light whatever the system says, so the audit now picks dark as a person does, in the saved theme setting.
+- **An open server's owner is recognised by their own app.** A client learns who owns a community from its member
+  list, but a server that does not require membership never published that list for its own community: the owner
+  set by `RELAY_OWNER_PUBKEY` was recorded without one, so their app never offered "Set up community" and template
+  setup refused them. The startup pass that publishes missing lists now runs on every server; the minute-by-minute
+  repair stays with invite-only ones. creaton.io requires membership and already had the list. The audit's server
+  now has the seed's dev identity as its owner, and its community-setup stop (e07) fails without this change.
 - **The image** (`docker build --target runtime-web`, 377 MB) builds from the checkout and, run against local
   Postgres, Redis and MinIO, serves the web app on the community's address: the home page, deep links such as
   `/projects`, the manifest, the service worker and the build list. Deep links need `BUZZ_WEB_SPA=full`, which the
@@ -111,7 +131,10 @@ script tests. The web and admin bundles also build from only the files the Docke
 1. Decided 4 December 2026: `web/` is the launch client (social first, then contributor projects, then an audited
    raise), and the image serves it by default. `app/` stays buildable with `CREATON_IMAGE_TARGET=runtime-creaton`.
 2. Run the journeys that were not run (list below), then test join and leave with a passkey on a real phone.
-3. creaton.io runs this branch since 29 November 2026 (image target `runtime-web`, so it serves the old web app). The
+3. creaton.io runs this branch since 29 November 2026 (image target `runtime-web`, so it serves the old web app),
+   last deployed 4 December 2026 at 20:10 UTC from 96386a3fc: the server healthy, migrations applied, no errors in
+   its log, and the site, a deep link, the service worker, the manifest, the build list and the admin address all
+   answering. The
    moderation dashboard and self-serve communities are built but off: they need DNS records and a Cloudflare token
    (`deploy/compose/README.md`, "Admin dashboard and self-serve communities").
 4. Before a second cut, apply the rule on `lite`: features come out only after the journeys pass.
@@ -120,8 +143,8 @@ script tests. The web and admin bundles also build from only the files the Docke
 
 - `just test` as one command (its parts ran: the Postgres lane and the relay end-to-end list above).
 - The `runtime-creaton` image (the phone-first app), and the image through `deploy/compose` with TLS.
-- `app` Playwright, the shell journeys that need a chain (this branch's dev chain deploys only the pot), and the contract tests (`forge build` and `forge test` for the earlier lines
-  and the fork checks). The Sepolia scripts were not run.
+- `app` Playwright, the full-loop shell journeys (`real-loop-e2e.sh` and its kin), and the contract tests (`forge build` and `forge test` for the earlier
+  lines and the fork checks). The Sepolia scripts were not run.
 - `scripts/ci-selection.test.mjs`: it needs the pinned paths-filter action bundle (`PATHS_FILTER_ACTION`).
 
 ## Things to know

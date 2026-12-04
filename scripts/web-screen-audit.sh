@@ -127,6 +127,8 @@ step "a scratch database (${DB})"
 psql "$ADMIN_URL" -qc "create database $DB" || fail "could not create the scratch database (is Postgres running?)"
 
 step "starting the relay on :${PORT}"
+# Its owner is the seed's dev identity (seed.sql), as on the hosted server: the member list published at start names
+# them, so their app offers what an owner does (setting up the community).
 if [[ -f .env ]]; then set -a; source .env; set +a; fi
 DATABASE_URL="$DB_URL" BUZZ_AUTO_MIGRATE=true BUZZ_RELAY_PRIVATE_KEY="$(openssl rand -hex 32)" \
   BUZZ_BIND_ADDR="0.0.0.0:$PORT" RELAY_URL="ws://localhost:$PORT" BUZZ_RELAY_URL="ws://localhost:$PORT" \
@@ -134,6 +136,7 @@ DATABASE_URL="$DB_URL" BUZZ_AUTO_MIGRATE=true BUZZ_RELAY_PRIVATE_KEY="$(openssl 
   BUZZ_WEB_DIR="$WEB_DIST" BUZZ_WEB_SPA=full BUZZ_V1_ENABLED=true \
   RELAY_OPERATOR_API_ORIGIN="http://localhost:$PORT" BUZZ_SELF_SERVE_COMMUNITY_DOMAIN="localhost:$PORT" \
   BUZZ_REQUIRE_RELAY_MEMBERSHIP=false BUZZ_PUBLIC_COMMUNITY_DIRECTORY=1 \
+  RELAY_OWNER_PUBKEY=e5ebc6cdb579be112e336cc319b5989b4bb6af11786ea90dbe52b5f08d741b34 \
   BUZZ_EVM_AUTH=1 BUZZ_EVM_CHAIN_ID=31337 BUZZ_EVM_RPC_URL="$RPC" BUZZ_EVM_ENFORCE_ATTESTATION=false \
   BUZZ_RATE_LIMIT_HUMAN_MESSAGES_PER_MIN=600 BUZZ_RATE_LIMIT_HUMAN_WS_EVENTS_PER_SEC=2000 \
   BUZZ_NEW_ACCOUNT_POSTS_PER_HOUR=0 BUZZ_NEW_ACCOUNT_PROJECT_RECORDS_PER_DAY=0 \

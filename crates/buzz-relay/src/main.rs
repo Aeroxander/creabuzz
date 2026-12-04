@@ -984,8 +984,10 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     // NIP-43: reconcile the event-backed roster for every provisioned
     // community before opening the listener. `relay_members` is canonical;
     // this repairs pre-snapshot communities and any publication that failed
-    // after a membership transaction committed.
-    if config.require_relay_membership {
+    // after a membership transaction committed. The startup pass runs on every server: a client learns who owns a
+    // community from this list, so an open server's own community needs it too, or its owner (bootstrapped above
+    // without an event) is never recognised as the owner by their own app.
+    {
         let mut step = StepTimer::start(StartupStep::Nip43Reconcile);
         match buzz_relay::handlers::side_effects::reconcile_nip43_membership_snapshots_with_purpose(
             &state,
@@ -1009,7 +1011,9 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
             }
         }
         step.finish();
-
+    }
+    // The periodic repair stays with servers that require membership, where the list also decides who may connect.
+    if config.require_relay_membership {
         let reconcile_state = Arc::clone(&state);
         let interval_secs = std::env::var("BUZZ_NIP43_RECONCILE_INTERVAL_SECS")
             .ok()
