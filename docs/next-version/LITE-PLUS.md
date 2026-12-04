@@ -69,6 +69,12 @@ script tests. The web and admin bundles also build from only the files the Docke
     tab bar keeps the home indicator's height free below it, and the side drawer and the notification prompt keep
     clear of the edges too (those two were not seen on the simulator).
   - Not covered by the simulator: passkeys and a real https address. Those still need a real phone.
+- **Passkeys on a real server:** signing up with a passkey and signing in with it again after a reload
+  (`web/tests/e2e-real/passkey-sign-in.spec.ts`, Chrome's virtual authenticator standing in for Touch ID) passes on the
+  pilot build against a real server with an open community (`SPECS=… scripts/web-social-e2e.sh`). Its usual runner,
+  `web-restricted-holder-e2e.sh`, needs the chain world this branch does not deploy. In the invite-only hosted run it
+  cannot pass as written: the new account and the test's own reader are not members. A phone's own passkey (Face ID,
+  iCloud Keychain) over https is still the hand test left.
 - **The server's database tests** (CI's Postgres lane, `scripts/postgres-test-run.sh`, against local Postgres and
   Redis): all 1,231 passed after two fixes. Both failures came from the cuts, not from the server:
   - A test that a server which missed a community's closing still closes its strangers relied on a huddle-audio
