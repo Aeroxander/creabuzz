@@ -45,7 +45,7 @@ workspace; Rust library and binary tests (4,033 pass, 1,246 ignored because they
 script tests. The web and admin bundles also build from only the files the Dockerfile copies.
 
 **Since then (4 December 2026):**
-- The web smoke suite passed: 50 passed and 2 skipped, plus the install and Your launches specs.
+- The whole mocked web smoke project passed on the day's last commit: 1,010 passed, 41 skipped, none failed (32 minutes).
 - The hosted social suite (`scripts/web-social-hosted-e2e.sh`, the Stage 1 gate) passed twice of three full runs:
   24 passed, 2 skipped.
   - In the third run, "an idea starts in one step" failed once: the founder's "Your launches" note never appeared.
