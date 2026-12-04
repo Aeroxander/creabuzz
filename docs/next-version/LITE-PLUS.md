@@ -46,12 +46,14 @@ script tests. The web and admin bundles also build from only the files the Docke
 
 **Since then (4 December 2026):**
 - The whole mocked web smoke project passed on the day's last commit: 1,010 passed, 41 skipped, none failed (32 minutes).
-- The hosted social suite (`scripts/web-social-hosted-e2e.sh`, the Stage 1 gate) passed twice of three full runs:
-  24 passed, 2 skipped.
-  - In the third run, "an idea starts in one step" failed once: the founder's "Your launches" note never appeared.
-    It passes alone, and the request meter showed no refused reads.
-  - A failed check now says so on the page, and a failing suite keeps the server log in
-    `target/web-social-relay.log`, so a repeat can be traced.
+- The hosted social suite (`scripts/web-social-hosted-e2e.sh`, the Stage 1 gate) passed three runs in a row on the
+  last commit (24 passed, 2 skipped each), after two causes of earlier intermittent failures were fixed:
+  - **Sending a message:** your own copy was sent only after the recipient's was confirmed, so leaving the page in
+    between lost it from your side. Both copies now go at once, and a message reads "Sending…" until stored.
+  - **The founder's follower news:** the project page marks the follower count it shows as seen. A slow first read
+    on a cold server answered after the follow and counted it as seen. The test now waits for the page's own count
+    first; when it fails, it says why.
+  - A failing suite keeps the server log in `target/web-social-relay.log`.
 
 ## Next steps
 
