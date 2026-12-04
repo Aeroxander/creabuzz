@@ -163,14 +163,16 @@ contract SepoliaLaunchForkTest is Test {
         p.team = new address[](1);
         p.team[0] = founder;
         p.teamShares = new uint256[](1);
-        p.teamShares[0] = 600e18;
-        // 40% of the founder's Shares unlock with the first milestone, 40% with the second; 20% were never locked.
+        // 200 of 600: the sale's 400 are two thirds, the team a third (the kit refuses under 60% sold or over 35% to the
+        // team, D74 and D75).
+        p.teamShares[0] = 200e18;
+        // Half of the founder's Shares unlock with the first milestone, half with the second: all of them are locked (D75).
         p.milestoneChecks = new bytes32[](2);
         p.milestoneChecks[0] = CHECK_ONE;
         p.milestoneChecks[1] = CHECK_TWO;
         p.milestoneBps = new uint16[](2);
-        p.milestoneBps[0] = 4000;
-        p.milestoneBps[1] = 4000;
+        p.milestoneBps[0] = 5000;
+        p.milestoneBps[1] = 5000;
         // The launch names the panel that judges the milestones, with a 25 USDC bond each.
         p.reviewers = new address[](2);
         p.reviewers[0] = reviewer;
@@ -256,7 +258,7 @@ contract SepoliaLaunchForkTest is Test {
         assertApproxEqRel(shares.balanceOf(bob), 160e18, 1e9);
         assertApproxEqRel(shares.balanceOf(carol), 60e18, 1e9);
         assertLe(shares.balanceOf(alice) + shares.balanceOf(bob) + shares.balanceOf(carol), uint256(SALE));
-        assertEq(shares.totalSupply(), 1000e18);
+        assertEq(shares.totalSupply(), 600e18);
 
         // A backer is not locked in: Bob exits at the treasury's value per Share, in real USDC.
         address[] memory assets = new address[](1);
@@ -265,14 +267,16 @@ contract SepoliaLaunchForkTest is Test {
         uint256 bobShares = shares.balanceOf(bob);
         vm.prank(bob);
         dao.ragequit(assets, bobShares, 0);
-        assertApproxEqRel(IUsdc(USDC).balanceOf(bob) - before, raised * 160 / 1000, 1e12);
+        // The team's Shares are all still locked, and locked Shares take no part in exits: the treasury is shared over
+        // the 400 sold, so Bob's 160 take back what he paid.
+        assertApproxEqRel(IUsdc(USDC).balanceOf(bob) - before, raised * 160 / 400, 1e12);
     }
 
     function test_the_milestone_panel_refuses_the_team_and_asks_a_bond_in_real_usdc() public {
         _launch();
         _raise();
         MilestoneLock lock = MilestoneLock(shares.lockGuard());
-        assertEq(lock.lockedOf(founder), 480e18, "80% of the founder's 600 are held back until milestones");
+        assertEq(lock.lockedOf(founder), 200e18, "all of the founder's 200 are held back until milestones");
 
         // The panel was named in the launch, with its bond; the founder is a locked team member, so the contract also
         // refuses them on any panel the DAO makes later.
@@ -294,7 +298,8 @@ contract SepoliaLaunchForkTest is Test {
         address[] memory friendly = new address[](1);
         friendly[0] = reviewer2;
         vm.prank(address(dao));
-        TreasuryMandate later = factory.create(USDC, 0, 0, 10, 10, uint64(block.timestamp + 90 days), friendly, 1, 0, address(0));
+        TreasuryMandate later =
+            factory.create(USDC, 0, 0, 10, 10, uint64(block.timestamp + 90 days), friendly, 1, 0, address(0));
         vm.startPrank(address(dao));
         later.approveProject(bytes32("later"), manager, 0, 2, uint64(block.timestamp + 60 days), CHECK_ONE);
         mandate.approveProject(PROJECT, manager, 0, 0, uint64(block.timestamp + 60 days), CHECK_ONE);
@@ -327,17 +332,21 @@ contract SepoliaLaunchForkTest is Test {
         vm.prank(founder);
         claims.payout(claim);
 
-        // The first tranche is freed, and exactly that much: 40% of 600. The rest is still held.
+        // The first tranche is freed, and exactly that much: half of 200. The rest is still held.
         lock.unlock(founder, 0, address(mandate), claim);
         // (And a claim cannot be used twice, nor taken to the later, friendlier mandate.)
         vm.expectRevert(MilestoneLock.NotThisDaosMandate.selector);
         lock.unlock(founder, 1, address(later), claim);
-        assertEq(lock.lockedOf(founder), 240e18);
+        assertEq(lock.lockedOf(founder), 100e18);
+        // Shares cannot be sent between wallets (D77), so what is free is shown by leaving with it: the unlocked half
+        // goes, and not one Share more.
+        address[] memory usdc = new address[](1);
+        usdc[0] = USDC;
         vm.prank(founder);
-        shares.transfer(alice, 240e18 + 120e18); // the unlocked 240 and the never-locked 120
+        dao.ragequit(usdc, 100e18, 0);
         vm.prank(founder);
         vm.expectRevert(Shares.LockedShares.selector);
-        shares.transfer(alice, 1);
+        dao.ragequit(usdc, 1, 0);
 
         // A careless approval can be punished: the DAO takes the bond, and it lands in the DAO.
         uint256 treasury = IUsdc(USDC).balanceOf(address(dao));

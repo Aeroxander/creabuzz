@@ -487,6 +487,8 @@ test("a founder, a labor contributor and a capital contributor, at once", async 
   // ── The founder lets the backer into the backers room, and the backer is named, not a key ────────────
   const daoUrl = `/launchpad/${tag(launched, "d")}?author=${founder.pubkey}`;
   await founder.page.goto(daoUrl);
+  // The founder's rooms card sits in "More to set up".
+  await founder.page.getByTestId("more-to-set-up-toggle").click();
   await expect(founder.page.getByTestId("launch-chat-admit")).toContainText(
     "Cleo Capital backed this launch and is waiting to join.",
     { timeout: 30_000 },

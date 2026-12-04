@@ -131,6 +131,20 @@ script tests. The web and admin bundles also build from only the files the Docke
 - **`app/`'s browser suite** (`pnpm test:e2e`): 162 passed, 1 skipped. Two tests lagged behind deliberate copy that
   their unit tests already followed: the launch sheet names Creaton (the brand constant), and a payee in a sentence is
   the short address (`shortAddress`). They now expect those.
+- **Against a fork of Sepolia** (a local anvil on the public node, nothing public changed):
+  - the contributor journey (`web-contributor-e2e.sh --sepolia-fork`): 2 of 2. On a fork the award's transaction links
+    to Sepolia's explorer, as it would for real; the spec expected the local chain's "no link" and now checks each
+    case. The founder's largest transaction is 7.9M gas, under Sepolia's cap of 16,777,216 for one transaction;
+  - the deploy rehearsal (`sepolia-deploy.sh`, no `--broadcast`): every contract checked, the largest deploy
+    transaction 13.9M gas;
+  - the raise journey (`web-sepolia-fork-e2e.sh`): 1 of 1, after it opens "More to set up" for the founder's rooms;
+  - the launch kit's fork test (`SepoliaLaunchForkTest`): 2 of 2. It skips without a fork, so it had missed the fair
+    terms rules (D74, D75, D77) and still launched a 60% founder with a fifth never locked and sent unlocked Shares
+    between wallets. It now launches 200 to the founder against a sale of 400, all locked in two halves, shows a freed
+    half by leaving with it, and expects a backer's exit over the 400 sold (locked Shares take no part in exits).
+    **A launch uses 15.26M gas, 91% of the cap**: a launch with more team seats or milestones could not be sent.
+    Check the largest launch the app allows against the cap before the raise;
+  - the Majeur fork check's own test: 9 of 9.
 - **An open server's owner is recognised by their own app.** A client learns who owns a community from its member
   list, but a server that does not require membership never published that list for its own community: the owner
   set by `RELAY_OWNER_PUBKEY` was recorded without one, so their app never offered "Set up community" and template
@@ -159,7 +173,7 @@ script tests. The web and admin bundles also build from only the files the Docke
 
 - `just test` as one command (its parts ran: the Postgres lane and the relay end-to-end list above).
 - The `runtime-creaton` image (the phone-first app), and the image through `deploy/compose` with TLS.
-- The fork checks and the Sepolia scripts.
+- A real Sepolia deploy (`sepolia-deploy.sh --broadcast`): it needs the owner's key.
 - `scripts/ci-selection.test.mjs`: it needs the pinned paths-filter action bundle (`PATHS_FILTER_ACTION`).
 
 ## Things to know

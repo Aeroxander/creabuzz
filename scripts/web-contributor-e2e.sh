@@ -163,6 +163,7 @@ fi
 step "running the browser spec${SPEC_NOTE}"
 FIRST_BLOCK="$(cast block-number --rpc-url "$RPC")"
 env E2E_ANVIL_URL="$RPC" E2E_KIT="$CONTRIBUTOR_KIT" ${OPTIONAL_SPEC[@]+"${OPTIONAL_SPEC[@]}"} E2E_REVIEWER1="$REVIEWER1" E2E_REVIEWER2="$REVIEWER2" \
+  E2E_SEPOLIA_FORK="$([[ "$CHAIN" == "sepolia-fork" ]] && echo 1 || echo 0)" \
   E2E_CONTRIBUTOR="$CONTRIBUTOR" E2E_MANAGER="$MANAGER" E2E_FOUNDER="$FOUNDER" \
   node_modules/.bin/playwright test tests/e2e/contributor-journey.spec.ts --project=smoke --reporter=list "$@"
 

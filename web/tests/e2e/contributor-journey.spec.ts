@@ -46,6 +46,8 @@ const CREATE_FAUCET = process.env.E2E_CREATE_FAUCET ?? "";
  * screens are absent and plays every contributor step the pilot offers.
  */
 const PILOT = process.env.E2E_PILOT_BUILD === "1";
+/** Set by `scripts/web-contributor-e2e.sh --sepolia-fork`: the chain is a fork of Sepolia, with Sepolia's public pages. */
+const SEPOLIA_FORK = process.env.E2E_SEPOLIA_FORK === "1";
 const REVIEWER1 = process.env.E2E_REVIEWER1 ?? "";
 const REVIEWER2 = process.env.E2E_REVIEWER2 ?? "";
 // A third reviewer nobody acts as: a new project names at least three, two of whom decide (funding review D1).
@@ -974,8 +976,14 @@ test("a contributor project is started from the page, work is claimed the same d
   // Who approved it, by name or short account (D144), both reviewers of the two.
   await expect(story).toContainText("approved by ");
   await expect(story).toContainText(/approved by [^,]+, [^ ]+/);
-  // The local chain has no public transaction page, so the story shows no transaction id.
-  await expect(story.getByTestId("tx-link")).toHaveCount(0);
+  // A local chain has no public transaction page, so the story shows no transaction id; Sepolia has one, so a fork of it
+  // links the award's transaction there.
+  if (SEPOLIA_FORK)
+    await expect(story.getByTestId("tx-link")).toHaveAttribute(
+      "href",
+      /^https:\/\/sepolia\.etherscan\.io\/tx\/0x[0-9a-f]{64}$/,
+    );
+  else await expect(story.getByTestId("tx-link")).toHaveCount(0);
   // Evidence that is only a link is shown as the link, not quoted (D108).
   await expect(
     story.getByTestId("contribution-award-evidence"),
