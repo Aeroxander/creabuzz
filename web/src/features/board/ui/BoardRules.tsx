@@ -17,7 +17,7 @@ import { BOARD_RULES_MAX_CHARS } from "../lib/board-moderation";
 import { BoardMarkdown } from "./BoardMarkdown";
 
 /** The number of rules a board wrote as a list (`-`, `*`, `+` or `1.` items); null when the rules are plain text. */
-export function ruleCount(rules: string): number | null {
+function ruleCount(rules: string): number | null {
   const items = rules
     .split("\n")
     .filter((line) => /^\s*(?:[-*+]|\d+[.)])\s+\S/.test(line));
