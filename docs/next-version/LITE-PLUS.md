@@ -86,8 +86,11 @@ script tests. The web and admin bundles also build from only the files the Docke
   - One later full run, made while a Docker build loaded the machine, failed a partition-lock timing test that came
     with the upstream code; it passed alone five times out of five. One suspected cause was ruled out: a failed
     maintenance transaction does not keep its advisory lock (Postgres drops a transaction's locks when it aborts, and
-    `pg_locks` showed none), and a change built on that idea made no difference. The cause is still unknown; it has
-    only been seen under load.
+    `pg_locks` showed none), and a change built on that idea made no difference. It did not come back in 40 runs of
+    that test with the processor fully loaded, nor in 10 runs of all 52 partition tests at once: one failure in about
+    1,800 runs, seen only while a Docker build loaded the disk. In it the other table (`delivery_log`) was left for
+    later without an error naming it; the next scheduled maintenance tries again, and partitions are made months
+    ahead, so a server loses nothing. The cause is still unknown.
 - **The server's end-to-end tests** (CI's relay list, a debug server on port 3001): all pass, 122 tests (persona,
   teams, interop, threads, projects, invites, membership snapshots, room notes, departures, org graph, media). Three
   media tests named `localhost:3000` instead of the configured server and now use it. The media tests ran four at a
@@ -118,6 +121,10 @@ script tests. The web and admin bundles also build from only the files the Docke
 - **A project's whole loop** (`scripts/real-loop-e2e.sh`, three browsers, the `buzz` command line and a stranger
   against a real server): open server 12 of 12; invite-only 11 passed, 1 skipped; invite-only with public project reads
   11 passed, 1 skipped. The skipped one is a stranger asking to join from a project's link, which needs an open server.
+- **The pot's journeys on a real server and chain:** the holder room and seasons (`scripts/room-loop.sh`): 55 of 55
+  checks; the join-and-leave loop in the browser (`scripts/pot-full-loop.sh`, seven worlds: a project from its start to
+  a Take out, tasks and exit notes, the room, seasons, push alerts, pausing the team's spending, earlier grants): all
+  pass, 5,885 checks.
 - **An open server's owner is recognised by their own app.** A client learns who owns a community from its member
   list, but a server that does not require membership never published that list for its own community: the owner
   set by `RELAY_OWNER_PUBKEY` was recorded without one, so their app never offered "Set up community" and template
@@ -146,7 +153,7 @@ script tests. The web and admin bundles also build from only the files the Docke
 
 - `just test` as one command (its parts ran: the Postgres lane and the relay end-to-end list above).
 - The `runtime-creaton` image (the phone-first app), and the image through `deploy/compose` with TLS.
-- `app` Playwright, the other full-loop shell journeys (`room-loop.sh`, `pot-full-loop.sh`), and the contract tests (`forge build` and `forge test` for the earlier
+- `app` Playwright outside the pot journeys above, and the contract tests (`forge build` and `forge test` for the earlier
   lines and the fork checks). The Sepolia scripts were not run.
 - `scripts/ci-selection.test.mjs`: it needs the pinned paths-filter action bundle (`PATHS_FILTER_ACTION`).
 
