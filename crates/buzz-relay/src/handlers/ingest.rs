@@ -4208,7 +4208,10 @@ pub async fn ingest_event(
         "ingest_event_exited_without_trace",
     );
 
-    let result = ingest_event_inner(state, &tracer, tenant, event, auth).await;
+    // Boxed: the inner state machine is about 12 KB, and without the box every caller's future (and, in a debug
+    // build, every caller's stack frame, once per awaited call) carries a copy. Unboxed, a test body that sends
+    // dozens of events reached 769 KB of stack and overflowed the 2 MiB test thread with this path beneath it.
+    let result = Box::pin(ingest_event_inner(state, &tracer, tenant, event, auth)).await;
 
     // Fleet-wide stored counter: kind + author_type only, no community tag
     // (see the cardinality rationale on buzz_events_received_total —

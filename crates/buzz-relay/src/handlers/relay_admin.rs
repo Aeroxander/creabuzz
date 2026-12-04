@@ -1002,10 +1002,22 @@ mod postgres_tests {
         community: buzz_core::tenant::CommunityId,
         keys: &Keys,
     ) -> (uuid::Uuid, tokio_util::sync::CancellationToken) {
+        let (conn_id, control) = register_root_socket_control(state, community, keys);
+        (conn_id, control.cancellation_token())
+    }
+
+    /// [`register_root_socket`], returning the socket's one control, which a real socket also puts in the community
+    /// registry for its whole life (`run_registered_community_connection`).
+    fn register_root_socket_control(
+        state: &crate::state::AppState,
+        community: buzz_core::tenant::CommunityId,
+        keys: &Keys,
+    ) -> (uuid::Uuid, crate::state::CommunityConnectionControl) {
         let (tx, _rx) = tokio::sync::mpsc::channel(4);
         let (ctrl, _ctrl_rx) = tokio::sync::mpsc::channel(4);
         let (terminal, _terminal_rx) = tokio::sync::mpsc::channel(1);
         let cancel = tokio_util::sync::CancellationToken::new();
+        let control = crate::state::CommunityConnectionControl::new(cancel.clone());
         let conn_id = uuid::Uuid::new_v4();
         state.conn_manager.register(
             conn_id,
@@ -1013,17 +1025,17 @@ mod postgres_tests {
             ctrl,
             terminal,
             None,
-            cancel.clone(),
+            cancel,
             community,
             std::sync::Arc::new(std::sync::atomic::AtomicU8::new(0)),
             std::sync::Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             3,
-            crate::state::CommunityConnectionControl::new(cancel.clone()),
+            control.clone(),
         );
         state
             .conn_manager
             .set_authenticated_pubkey(conn_id, keys.public_key().to_bytes().to_vec());
-        (conn_id, cancel)
+        (conn_id, control)
     }
 
     /// Live sockets around a NIP-43 self-leave: the member's and their owned
@@ -1514,9 +1526,19 @@ mod postgres_tests {
         seed(&state, &tenant, &owner, "owner").await;
         seed(&state, &tenant, &member, "member").await;
 
-        let admitted_root = |keys: &Keys| {
-            let (id, cancel) = register_root_socket(&state, tenant.community(), keys);
+        // A real root socket is also in the community registry for its whole life, with the same control
+        // (`run_registered_community_connection`), and the periodic revalidation visits only the communities found
+        // there. Without this the tick never looks at this community.
+        let mut registered = Vec::new();
+        let mut admitted_root = |keys: &Keys| {
+            let (id, control) = register_root_socket_control(&state, tenant.community(), keys);
             state.conn_manager.mark_admitted(id);
+            let cancel = control.cancellation_token();
+            registered.push(
+                state
+                    .community_connections
+                    .register(id, tenant.community(), control),
+            );
             cancel
         };
         let member_socket = admitted_root(&member);

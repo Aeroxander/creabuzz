@@ -411,7 +411,7 @@ async fn test_auth_server_tag_correct() {
             Tag::parse(["t", "upload"]).unwrap(),
             Tag::parse(["x", &sha256]).unwrap(),
             Tag::parse(["expiration", &(now + 55).to_string()]).unwrap(),
-            Tag::parse(["server", "localhost:3000"]).unwrap(),
+            Tag::parse(["server", &relay_server_authority()]).unwrap(),
         ],
     );
     let resp = upload_with_auth(&client, &auth, &sha256, &jpeg).await;
@@ -675,7 +675,7 @@ async fn test_ws_valid_imeta() {
             Tag::parse(["h", &channel_id]).unwrap(),
             Tag::parse([
                 "imeta",
-                &format!("url http://localhost:3000/media/{sha256}.jpg"),
+                &format!("url {}/media/{sha256}.jpg", relay_http_url()),
                 "m image/jpeg",
                 &format!("x {sha256}"),
                 "size 347",
@@ -804,7 +804,7 @@ async fn test_ws_invalid_imeta_missing_fields() {
             Tag::parse(["h", &channel_id]).unwrap(),
             Tag::parse([
                 "imeta",
-                &format!("url http://localhost:3000/media/{sha}.jpg"),
+                &format!("url {}/media/{sha}.jpg", relay_http_url()),
             ])
             .unwrap(),
         ])
