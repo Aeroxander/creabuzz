@@ -65,19 +65,21 @@ server as well as changing its registry.
 
 The upstream image (`ghcr.io/block/buzz`) serves Buzz: it has neither the Creaton app nor Creaton's database
 migrations. A Creaton server builds its own image from this checkout, through `compose.creaton.yml`. The image carries
-the phone-first app (`app/`, built by the Dockerfile's `app-builder` stage into target `runtime-creaton`, which is also
-the default target `runtime`). To put the app on a public test network (Sepolia), follow
+the web app (`web/`, Creaton's launch client, with raises and sales hidden), built by the Dockerfile's `web-builder` stage
+into target `runtime-web`, which is also the default target `runtime`. `CREATON_IMAGE_TARGET=runtime-creaton` in `.env`
+builds the phone-first app (`app/`) instead; to put that app on a public test network (Sepolia), follow
 [docs/next-version/DEPLOY-TEST-NETWORK.md](../../docs/next-version/DEPLOY-TEST-NETWORK.md), step by step.
 
 ```bash
 cd deploy/compose
 cat .env.example .env.creaton.example > .env
 $EDITOR .env               # every CHANGE_ME; the Creaton part says what each setting does
-./run.sh build             # builds creaton-relay:local (the relay, the Creaton app inside it)
+./run.sh build             # builds creaton-relay:local (the relay, the web app inside it)
 ./run.sh start             # BUZZ_COMPOSE_CREATON=true in .env adds compose.creaton.yml to every command
 ```
 
-- The app's network settings (`VITE_CREATON_*` in `.env.creaton.example`) are read when the app is built and are public in
+- The phone app's network settings (`VITE_CREATON_*` in `.env.creaton.example`, used only with
+  `CREATON_IMAGE_TARGET=runtime-creaton`; the web app's build names any that are set as unused) are read when the app is built and are public in
   the page. With none of them the app shows no money screens, and the server's own switch (`BUZZ_INVESTING`, off unless
   `.env` says `true`) must be on as well before anyone sees one. `./run.sh build` checks them before Docker starts (a
   Launcher without its chain, a phone-account switch without its bundler, a key in an address, a `CHANGE_ME`), asks the
@@ -87,10 +89,10 @@ $EDITOR .env               # every CHANGE_ME; the Creaton part says what each se
   script wrote, and `run.sh` takes the chain id, Launcher and dollar from it; a value set by hand wins. Changing any
   `VITE_*` setting means `./run.sh build` and then `./run.sh restart`: they are read when the app is built, and `restart`
   alone keeps serving the old page.
-- The default image (`runtime-creaton`) has no admin bundle (`./run.sh reports` lists the reports passed on to the
-  owner), and `BUZZ_ADMIN_WEB_DIR` is empty in it, so a server that sets `BUZZ_ADMIN_HOST` still starts. With
-  `CREATON_IMAGE_TARGET=runtime-web` the image carries the old web app and the moderation dashboard; see "Admin dashboard
-  and self-serve communities" below for turning those on.
+- The default image (`runtime-web`) carries the web app and the moderation dashboard; see "Admin dashboard and
+  self-serve communities" below for turning those on. The phone app's image (`runtime-creaton`) has no admin bundle
+  (`./run.sh reports` lists the reports passed on to the owner), and `BUZZ_ADMIN_WEB_DIR` is empty in it, so a server that
+  sets `BUZZ_ADMIN_HOST` still starts.
 - Any `VITE_*` value still holding `CHANGE_ME` stops the build. The server's secrets may still be `CHANGE_ME` at a first
   build; `start` refuses those.
 - The server turns on read state (`BUZZ_V1_ENABLED`, unread markers) and the app's page routes (`BUZZ_WEB_SPA=full`),
@@ -403,7 +405,7 @@ curl -fsS "http://127.0.0.1:$(grep -E '^BUZZ_HTTP_PORT=' .env | cut -d= -f2-)/_l
 
 With `BUZZ_COMPOSE_TLS=true` the relay's port is not published; check `curl -fsS https://<host>/_liveness` instead.
 
-## Admin dashboard and self-serve communities (HTTPS stack, `CREATON_IMAGE_TARGET=runtime-web`)
+## Admin dashboard and self-serve communities (HTTPS stack, the default `runtime-web` image)
 
 Both are off until `.env` and `caddy.d/` say otherwise. Replace `creaton.io` with your domain.
 

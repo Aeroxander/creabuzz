@@ -30,12 +30,12 @@ community. Put back:
 
 ## Which client the image serves
 
-The default does not change. A plain `docker build .` and the `runtime-creaton` target serve the Creaton app from `app/`,
-with the admin dashboard off. To build the old client, use `--target runtime-web`: it serves `web/` and `admin-web/` (the
-dashboard stays off until `BUZZ_ADMIN_HOST` is set). The `runtime-debug` target still carries `app/`. Compose
-(`deploy/compose/compose.creaton.yml`) builds `runtime-creaton` unless `CREATON_IMAGE_TARGET=runtime-web` is set in `.env`
-(creaton.io sets it); it also passes the old web app's `VITE_*` settings, which
-that target ignores (Docker may warn about unused build arguments).
+Since 4 December 2026 the default is the web app (the owner chose `web/` as the launch client). A plain `docker build .`,
+the `runtime` target and the `runtime-web` target serve `web/` and `admin-web/` (the dashboard stays off until
+`BUZZ_ADMIN_HOST` is set). `--target runtime-creaton` serves the phone-first app from `app/`, with the admin dashboard off.
+The `runtime-debug` target still carries `app/`. Compose (`deploy/compose/compose.creaton.yml`) builds `runtime-web`
+unless `CREATON_IMAGE_TARGET=runtime-creaton` is set in `.env`; it passes both apps' `VITE_*` settings, and each target
+ignores the other's (Docker may warn about unused build arguments).
 
 ## Checked on this branch
 

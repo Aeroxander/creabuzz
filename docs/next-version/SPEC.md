@@ -36,8 +36,8 @@ The first run is planned as Pilot A: three to five founders, no chain, weekly up
 
 One Dockerfile builds two client images. Which one creaton.io runs is OPEN.
 
-- **Default target `runtime-creaton`** serves `app/`, the phone-first Creaton app. Its money screens are off unless the build names a network (section 6).
-- **Target `runtime-web`** serves `web/`, the social and project app, plus `admin-web/`. The Dockerfile itself sets `VITE_CONTRIBUTOR_ONLY=1` for this build, which hides every raise, sale and backing entry point. `docs/next-version/LITE-PLUS.md` says creaton.io sets `CREATON_IMAGE_TARGET=runtime-web` and has run it since 29 Nov 2026. That was not checked against the live site.
+- **Default target `runtime-web`** (also `runtime`, the last stage) serves `web/`, the social and project app, plus `admin-web/`. The Dockerfile itself sets `VITE_CONTRIBUTOR_ONLY=1` for this build, which hides every raise, sale and backing entry point. It became the default on 4 Dec 2026, after the launch-client decision. `docs/next-version/LITE-PLUS.md` says creaton.io has run it since 29 Nov 2026. That was not checked against the live site.
+- **Target `runtime-creaton`** (`CREATON_IMAGE_TARGET=runtime-creaton` in compose) serves `app/`, the phone-first Creaton app. Its money screens are off unless the build names a network (section 6).
 
 The launch client is `web/` (decided by the owner on 4 december 2026: social web first, then contributor projects without a raise, then an audited raise). Section 2.2 uses it. `app/` is listed separately.
 
@@ -443,7 +443,7 @@ The pot is not deployed on Sepolia or mainnet.
 2. **Invite-only or open sign-up.** `.env.creaton.example` says open; the README and the pilot runbook say invite-only.
 3. **Chain settings on creaton.io.** Whether `VITE_CONTRIBUTOR_KITS`, `VITE_CREATON_LAUNCHER` and related values are set decides whether contributor projects are on. No env with values is in the tree.
 4. **Which launch order.** Decided on 2026-12-04: the 2026-10-19 order (social, then contributor projects without a raise, then a raise after audit). The 2026-12-02 pot-first plan is marked superseded on this point.
-5. **Which client is the one client.** Decided on 2026-12-04: `web/`. Still to do: the Docker default target (`runtime-creaton`, which serves `app/`) should follow.
+5. **Which client is the one client.** Decided on 2026-12-04: `web/`. The Docker default target is now `runtime-web`, which serves it.
 6. **Whether the pot ships at all.** MVP-V6-5 and LITE-PLUS describe the pot as the line. The launch plan does not settle it.
 7. **CREATE.** The owner's 2026-12-01 decision is no pairing. NEXT-VERSION-PLAN makes CREATE the project-zero token. MVP-PLAN takes CREATE out of the invite build.
 8. **Fee model.** The sources give: 2% join fee only (MVP-PLAN); 3% raise cut, 1% pool trades and 5% exit fee (NEXT-VERSION-PLAN); 3% sale fee, 2% pot fee parked, 5% on cash-for-work (COMPETE-AND-EXITS). The code also has a backing pool buy fee of up to 5% to the DAO treasury (`contracts/src/BackingPool.sol`). Not decided by a decision row.

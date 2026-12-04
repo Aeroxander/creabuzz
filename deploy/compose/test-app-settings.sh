@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# `./run.sh build` and the Creaton app (compose.creaton.yml, target runtime-creaton). No Docker or network needed: `docker` and
-# `curl` are stand-ins that record what they were asked.
+# `./run.sh build` and the app the image serves (compose.creaton.yml). No Docker or network needed: `docker` and `curl` are
+# stand-ins that record what they were asked.
+#   - by default it builds the web app (runtime-web) and checks none of the phone app's settings, naming any that are set as
+#     unused;
+# With CREATON_IMAGE_TARGET=runtime-creaton (the phone app, app/):
 #   - with no VITE_CREATON_* setting the build goes on and says the app shows no money screens (investing off by default);
 #   - a Launcher without its chain, a malformed address, a key in an address, a phone-account switch without its bundler and a
 #     CHANGE_ME are each refused before compose is called, and the refusal names the setting;
@@ -19,7 +22,7 @@ trap 'rm -rf "${TEST_DIR}"' EXIT
 # The copy of the compose folder sits two levels under TEST_DIR, as it does in the checkout.
 COMPOSE_DIR="${TEST_DIR}/deploy/compose"
 mkdir -p "${COMPOSE_DIR}" "${TEST_DIR}/bin"
-cp "${SCRIPT_DIR}/run.sh" "${SCRIPT_DIR}/compose-env.sh" "${COMPOSE_DIR}/"
+cp "${SCRIPT_DIR}/run.sh" "${SCRIPT_DIR}/compose-env.sh" "${SCRIPT_DIR}/compose.creaton.yml" "${COMPOSE_DIR}/"
 cat >"${TEST_DIR}/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >>"${DOCKER_LOG}"
@@ -67,13 +70,30 @@ refused() {
   [[ ! -s "${DOCKER_LOG}" ]] || fail "compose was called after: $1"
   grep -q "$2" "${TEST_DIR}/out" || fail "the refusal does not say: $2"
 }
+# The phone app's .env (most of the cases below); web_env_with is the default target's.
 env_with() {
+  web_env_with "CREATON_IMAGE_TARGET=runtime-creaton" "$@"
+}
+web_env_with() {
   printf '%s\n' "BUZZ_COMPOSE_CREATON=true" "BUZZ_RELAY_PRIVATE_KEY=CHANGE_ME_generate_once" "$@" >"${COMPOSE_DIR}/.env"
 }
 
 LAUNCHER="0x$(printf '9f%.0s' {1..20})"
 DOLLAR="0x$(printf '5f%.0s' {1..20})"
 OTHER="0x$(printf 'ab%.0s' {1..20})"
+
+# 0. The default target is the web app: the phone app's settings are not checked (a malformed Launcher is not refused,
+#    the node is not asked), and the ones set are named as unused.
+web_env_with "VITE_CREATON_LAUNCHER=0x12"
+: >"${CURL_LOG}"
+build || fail "the web app's build refused a phone-app setting it does not use"
+grep -q "This build serves the web app (web/, image target runtime-web)" "${TEST_DIR}/out" || fail "the build did not say it serves the web app"
+grep -q "VITE_CREATON_LAUNCHER are the phone app's settings" "${TEST_DIR}/out" || fail "the unused phone-app setting was not named"
+grep -q "This build of the phone app" "${TEST_DIR}/out" && fail "the web app's build reported the phone app's settings"
+[[ ! -s "${CURL_LOG}" ]] || fail "the web app's build asked the chain node"
+grep -q "build relay" "${DOCKER_LOG}" || fail "the web app's build did not call compose build"
+web_env_with "VITE_CREATON_LAUNCHER=0x12" "CREATON_IMAGE_TARGET=runtime-creaton"
+refused "the phone app built with a malformed Launcher" "VITE_CREATON_LAUNCHER"
 
 # 1. Nothing set: it builds, says there are no money screens, and asks nothing of the network.
 env_with
@@ -154,12 +174,15 @@ for name in VITE_CREATON_CHAIN_ID VITE_CREATON_LAUNCHER VITE_CREATON_DOLLAR VITE
   grep -q "^ARG ${name}=\$" "${REPO_ROOT}/Dockerfile" || fail "the Dockerfile has no ARG ${name}="
   grep -q "[ ]${name}[ ;]" "${REPO_ROOT}/Dockerfile" || fail "the Dockerfile's unset-if-empty loop does not name ${name}"
 done
-target="$(sed -nE 's/^ *target: ([a-z-]+)$/\1/p' "${SCRIPT_DIR}/compose.creaton.yml")"
-[[ -n "${target}" ]] || fail "compose.creaton.yml names no default target"
+target="$(sed -nE 's/^ *target: [$][{]CREATON_IMAGE_TARGET:-([a-z-]+)[}]$/\1/p' "${SCRIPT_DIR}/compose.creaton.yml")"
+[[ "${target}" == runtime-web ]] || fail "compose.creaton.yml's default target is not runtime-web (got: ${target:-none})"
+grep -q "^FROM .* AS runtime-creaton\$" "${REPO_ROOT}/Dockerfile" || fail "the Dockerfile has no stage runtime-creaton"
 grep -q "^FROM .* AS ${target}\$" "${REPO_ROOT}/Dockerfile" || fail "the Dockerfile has no stage ${target}"
 grep -q "^FROM .* AS runtime\$" "${REPO_ROOT}/Dockerfile" || fail "the Dockerfile has no stage runtime"
-# `runtime` stays the Dockerfile's last stage: docker build with no --target (and the published image) get the Creaton app.
-[[ "$(grep '^FROM ' "${REPO_ROOT}/Dockerfile" | tail -n 1)" == *" AS runtime" ]] || fail "runtime is no longer the Dockerfile's last stage"
+# `runtime` stays the Dockerfile's last stage and is the web app: docker build with no --target (and the published image)
+# get the same app as the compose default.
+[[ "$(grep '^FROM ' "${REPO_ROOT}/Dockerfile" | tail -n 1)" == "FROM runtime-web AS runtime" ]] ||
+  fail "runtime is no longer the Dockerfile's last stage, or is not the web app"
 
 # 7. A start with no built image is refused (compose would build it itself and skip the checks above) and does not call
 #    compose up; with the image there it goes on to the usual checks.
@@ -172,6 +195,6 @@ if grep -q " up " "${DOCKER_LOG}"; then fail "compose up was called with no imag
 (cd "${COMPOSE_DIR}" && ./run.sh start) >"${TEST_DIR}/out" 2>&1 || true
 if grep -q "Build it first" "${TEST_DIR}/out"; then fail "start refused although the image is there"; fi
 
-echo "PASS: run.sh build checks the Creaton app's settings before compose is called (none set: no money screens; half-set, malformed,"
+echo "PASS: run.sh build builds the web app by default without the phone app's checks; with runtime-creaton it checks the phone app's settings before compose is called (none set: no money screens; half-set, malformed,"
 echo "      keyed and CHANGE_ME settings refused), reads the deploy script's file, asks the page's node for its network and the Launcher;"
-echo "      a start with no built image is refused; compose.creaton.yml and the Dockerfile agree on the app's settings and target"
+echo "      a start with no built image is refused; compose.creaton.yml and the Dockerfile agree on the app's settings and on runtime-web as the default"

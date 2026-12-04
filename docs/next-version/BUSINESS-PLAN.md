@@ -41,7 +41,7 @@ Correction to the brief: the figure of about 130 to 210 million dollars is not f
 
 ### 3.1 Real, and what is planned
 
-The launch client is `web/`. Decided by the owner on 4 December 2026. `docs/next-version/LITE-PLUS.md` says the Docker target `runtime-web` serves `web/` and that creaton.io has run it since 29 November 2026 (not checked against the live site). The default Docker target `runtime-creaton` still serves `app/`, and the 2 December MVP plan had picked `app/`; both are now behind the decision, and the deploy default should follow it. [docs: Dockerfile lines 342-358; deploy/compose/compose.creaton.yml:15-17; docs/next-version/MVP-PLAN.md]
+The launch client is `web/`. Decided by the owner on 4 December 2026. `docs/next-version/LITE-PLUS.md` says the Docker target `runtime-web` serves `web/` and that creaton.io has run it since 29 November 2026 (not checked against the live site). The 2 December MVP plan had picked `app/`; it is now behind the decision. The default Docker target followed the same day: `runtime-web` (and so `runtime`) serves `web/`, and `runtime-creaton` serves `app/` only when asked for. [docs: Dockerfile, last stages; deploy/compose/compose.creaton.yml, `target:`; docs/next-version/MVP-PLAN.md]
 
 | Capability | State | Where |
 |---|---|---|
@@ -292,7 +292,7 @@ Sources: docs/next-version/COMPETE-AND-EXITS.md sections 2, 3, 4 and 15; docs/ne
 Dates are approximate. The 3-month window is counted from the 2 December plan start. The MVP plan gives invites in 6 to 10 weeks, so invites fall roughly between mid-January and mid-February 2027. [docs: docs/next-version/MVP-PLAN.md section 8]
 
 **By about March 2027 (3 months)**
-- The deploy default switched to `runtime-web` to match the launch client; sign-up openness set to match the config; the fee schedule for pilots set; moderation rota defined.
+- Sign-up openness set to match the config; the fee schedule for pilots set; moderation rota defined.
 - Restore rehearsal done and recorded; uptime monitor live; the hosted social suite run, and its journeys mapped into the gate scripts.
 - A person completes passkey sign-up and a join on a real phone.
 - Creaton's own example project live with a first update.
@@ -316,7 +316,7 @@ Dates are approximate. The 3-month window is counted from the 2 December plan st
 
 ## 13. Open decisions for the founder
 
-1. **Which client is the launch client.** Decided: `web/` (decided by the owner on 4 december 2026). Left to do: make `runtime-web` the deploy default and check the live site.
+1. **Which client is the launch client.** Decided: `web/` (decided by the owner on 4 December 2026). `runtime-web` is now the deploy default. Left to do: check the live site.
 2. **Launch order.** Decided: social web first, then contributor projects without a raise, then an audited raise (4 Dec 2026). MVP-PLAN.md is marked superseded on this point.
 3. **Sign-up.** Open (example env) or invite-only (README, PILOT-RUNBOOK).
 4. **Fee schedule.** Which of the lines in section 7.2 apply to pilots and to launch, and at what rate.

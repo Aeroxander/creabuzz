@@ -26,7 +26,7 @@ journeys call was removed.
 - The relay and its Rust crates, and every migration (0001 onward: the server needs them in order).
 - `app/` (the phone-first web app, `@creaton/app`) and `packages/creaton-core`.
 - `contracts/pot`, with `contracts/lib/forge-std` and `contracts/lib/openzeppelin-contracts`.
-- `deploy/compose`, the Docker image (`runtime`, also `runtime-creaton`) and the pot journeys.
+- `deploy/compose`, the Docker image (`runtime-creaton`; at the time also `runtime`) and the pot journeys.
 
 ## The second cut (code nothing calls)
 
@@ -108,7 +108,8 @@ anyone can start a community. From `v6.5-full`:
 
 Still cut: the desktop app, the mobile app, push delivery, huddle audio, the tunnel, the inter-relay mesh and the SDK broker.
 
-The image keeps two targets. `runtime-creaton` (and `runtime`, the last stage, so a plain `docker build .`) serves the Creaton
-app from `app/`. `runtime-web` serves `web/` with the admin dashboard from `admin-web/`.
+The image keeps two targets. `runtime-creaton` serves the Creaton app from `app/`. `runtime-web` serves `web/` with the
+admin dashboard from `admin-web/`. Since 4 December 2026 `runtime` (the last stage, so a plain `docker build .`) is
+`runtime-web` (LITE-PLUS.md, "Which client the image serves").
 
 See `docs/next-version/LITE-PLUS.md` for the branch as a whole: what it is, what is still cut, which image serves which client, and what was and was not run.

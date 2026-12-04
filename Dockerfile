@@ -116,10 +116,10 @@ ENV COREPACK_INTEGRITY_KEYS=${NPM_REGISTRY:+0}
 RUN corepack enable
 
 # ─── Stage 4b: web bundle (pnpm + vite) ─────────────────────────────────────
-# The old web app (web/) and the admin bundle: what the target `runtime-web`
-# serves. Independent of the Rust layers so a CSS change
-# doesn't bust Rust cache and vice versa. The Creaton image (target
-# `runtime-creaton`, also the default target `runtime`) does not use this stage; it serves the app below.
+# The web app (web/) and the admin bundle: what the target `runtime-web`, also
+# the default target `runtime`, serves. Independent of the Rust layers so a CSS
+# change doesn't bust Rust cache and vice versa. The phone app's image (target
+# `runtime-creaton`) does not use this stage; it serves app/ instead.
 FROM node-base AS web-builder
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches/ patches/
@@ -309,8 +309,8 @@ RUN apt-get update \
     && useradd  --system --uid 1000 --gid 1000 --home-dir /var/lib/buzz \
                 --create-home --shell /usr/sbin/nologin buzz
 
-# The web bundle is copied by the final targets below (runtime-web carries the old web app and the admin bundle;
-# runtime-creaton, and so runtime, carries the Creaton app), so a target does not build a bundle it does not ship.
+# The web bundle is copied by the final targets below (runtime-web, and so runtime, carries the web app and the admin
+# bundle; runtime-creaton carries the phone app), so a target does not build a bundle it does not ship.
 #
 # The invite landing page is always served from the bundled web UI. Repository
 # browser routes require the separate BUZZ_SERVE_GIT_WEB_GUI=true opt-in. The
@@ -337,22 +337,22 @@ COPY --from=app-builder /build/app/dist                 /srv/buzz/web
 COPY --from=builder /build/target/release/buzz-relay /usr/local/bin/buzz-relay
 COPY --from=builder /build/target/release/buzz-admin /usr/local/bin/buzz-admin
 
-# The Creaton image (deploy/compose/compose.creaton.yml builds it): the stripped binaries with the Creaton app (app/) as
-# the web bundle.
+# The phone app's image: the stripped binaries with the phone-first app (app/) as the web bundle. Build it with
+# `--target runtime-creaton` (deploy/compose: CREATON_IMAGE_TARGET=runtime-creaton).
 FROM runtime-base AS runtime-creaton
 COPY --from=app-builder /build/app/dist                 /srv/buzz/web
 ENV BUZZ_ADMIN_WEB_DIR=
 COPY --from=stripped-binaries /build/target/release/buzz-relay /usr/local/bin/buzz-relay
 COPY --from=stripped-binaries /build/target/release/buzz-admin /usr/local/bin/buzz-admin
 
-# The old web app (web/) and the admin bundle (admin-web/): what the upstream image carried before the Creaton image became
-# the default. Build it with `--target runtime-web`.
+# The web app (web/), Creaton's launch client, and the admin bundle (admin-web/). deploy/compose/compose.creaton.yml
+# builds it unless CREATON_IMAGE_TARGET says otherwise.
 FROM runtime-base AS runtime-web
 COPY --from=web-builder /build/web/dist                 /srv/buzz/web
 COPY --from=web-builder /build/admin-web/dist           /srv/buzz/admin-web
 COPY --from=stripped-binaries /build/target/release/buzz-relay /usr/local/bin/buzz-relay
 COPY --from=stripped-binaries /build/target/release/buzz-admin /usr/local/bin/buzz-admin
 
-# The final/default target, so a plain `docker build .` and the release tags build the Creaton image. This stays the last
-# stage on purpose.
-FROM runtime-creaton AS runtime
+# The final/default target, so a plain `docker build .` and the release tags build the web app's image. This stays the
+# last stage on purpose.
+FROM runtime-web AS runtime

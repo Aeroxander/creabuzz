@@ -147,12 +147,37 @@ export_deployments_settings() {
 app_refused() {
   {
     echo "$1"
-    echo "Fix the Creaton app's settings in .env (docs/next-version/DEPLOY-TEST-NETWORK.md), then run ./run.sh build again."
+    echo "Fix the phone app's settings in .env (docs/next-version/DEPLOY-TEST-NETWORK.md), then run ./run.sh build again."
   } >&2
   exit 1
 }
 
-# The Creaton app's settings (VITE_CREATON_*), checked before the long build the way the image checks them again: a
+# Which app the image serves: CREATON_IMAGE_TARGET from the environment or .env, else compose.creaton.yml's default
+# (runtime-web, the web app).
+image_target() {
+  local target
+  target="$(build_setting CREATON_IMAGE_TARGET)"
+  [[ -n "$target" ]] || target="$(sed -nE 's/^ *target: [$][{]CREATON_IMAGE_TARGET:-([a-z-]+)[}]$/\1/p' compose.creaton.yml)"
+  printf '%s' "$target"
+}
+
+# The settings of the app the image serves, checked before the long build. The phone app (runtime-creaton) has its own
+# (below); the web app's are not checked here, and VITE_CREATON_* set for it are named as unused.
+check_bundle_settings() {
+  local target unused
+  target="$(image_target)"
+  if [[ "$target" == runtime-creaton ]]; then
+    check_app_settings
+    check_app_node
+    return 0
+  fi
+  echo "This build serves the web app (web/, image target ${target:-runtime-web})."
+  unused="$(grep -oE '^[[:space:]]*VITE_CREATON_[A-Z_]*=.+' .env 2>/dev/null | sed -E 's/^[[:space:]]*//; s/=.*//' | tr '\n' ' ' || true)"
+  [[ -z "$unused" ]] || echo "  Note: ${unused}are the phone app's settings; this build does not use them."
+  return 0
+}
+
+# The phone app's settings (VITE_CREATON_*), checked before the long build the way the image checks them again: a
 # launcher without its chain, a passkey switch without its bundler, an address with a key in it. Prints what the app will
 # offer.
 check_app_settings() {
@@ -185,7 +210,7 @@ check_app_settings() {
   elif [[ -n "$passkey" ]]; then
     app_refused "VITE_CREATON_PASSKEY_ACCOUNT is 1 or left out (got: $passkey)."
   fi
-  echo "This build of the Creaton app:"
+  echo "This build of the phone app (app/):"
   if [[ -n "$launcher" ]]; then
     echo "  Network: $chain, Launcher $launcher${dollar:+, dollar $dollar}"
   else
@@ -363,8 +388,7 @@ case "${1:-help}" in
     require_env_file
     require_page_settings
     export_deployments_settings
-    check_app_settings
-    check_app_node
+    check_bundle_settings
     BUZZ_SOURCE_SHA="$(git -C ../.. rev-parse --short HEAD 2>/dev/null || echo unknown)" compose build relay
     if tls_on; then compose build caddy; fi
     ;;
@@ -374,8 +398,7 @@ case "${1:-help}" in
     if creaton_on; then
       # The settings first, so a half-set one stops it before the backup and the long build.
       export_deployments_settings
-      check_app_settings
-      check_app_node
+      check_bundle_settings
       # A backup first: an upgrade can run database migrations that an older image cannot undo.
       ./backup.sh backup
       compose pull --ignore-buildable

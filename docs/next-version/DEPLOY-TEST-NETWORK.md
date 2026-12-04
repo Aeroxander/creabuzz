@@ -30,7 +30,9 @@ cat .env.example .env.creaton.example > .env       # one settings file for the s
 
 `.env` is read only by your server and by `run.sh`. It is git-ignored and is never copied into the image (`.dockerignore`).
 The lines for this guide are in the section "The Creaton app on a test network" of `.env.creaton.example`; they are commented
-out. Leave them out and the server is the social app alone, with no money screens (investing is off by default).
+out. This guide is for the phone-first app (`app/`), so also set `CREATON_IMAGE_TARGET=runtime-creaton` in `.env`: the
+image serves the web app (`web/`) by default and does not use these settings. Leave them out and the server is the social
+app alone, with no money screens (investing is off by default).
 
 ## 2. Deploy contracts/pot with your own key
 
@@ -200,8 +202,8 @@ Then:
 
 `build` refuses before Docker starts on a half-set network, a malformed address, a key in an address, a phone-account switch
 without its bundler, and any `VITE_*` value still holding `CHANGE_ME`. The image's own build checks the same again and then
-checks its output: the page, its manifest, the service worker, and the Launcher inside the code. The old web app
-(`web/`) is not built into this image; `CREATON_IMAGE_TARGET=runtime` builds it instead.
+checks its output: the page, its manifest, the service worker, and the Launcher inside the code. The web app
+(`web/`) is not built into this image; leaving `CREATON_IMAGE_TARGET` out (the default, `runtime-web`) builds it instead.
 
 ## 9. Alerts away from the app (optional)
 
