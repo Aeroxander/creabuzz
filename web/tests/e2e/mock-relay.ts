@@ -435,6 +435,8 @@ export function createMockRelay({
    */
   let closingSockets: boolean | ((filter: Filter | undefined) => boolean) =
     closeImmediately;
+  /** A test's refusal of matching reads (`refuseReads`): the reason the server's CLOSED carries, or null to serve. */
+  let readRefusal: ((filter: Filter) => string | null) | null = null;
   /** When each live-subscription socket asked for its subscription. */
   const liveSubscriptionReqs: number[] = [];
   /** Every kind the page has asked for, once per request, so a test can wait until a read has been served. */
@@ -689,6 +691,13 @@ export function createMockRelay({
             );
             return;
           }
+          const refused = filters
+            .map((f) => readRefusal?.(f) ?? null)
+            .find((reason) => reason !== null);
+          if (refused) {
+            ws.send(JSON.stringify(["CLOSED", subId, refused]));
+            return;
+          }
           const asksRevoked = filters.some((f) =>
             (f["#h"] as string[] | undefined)?.some((id) =>
               revokedChannels.has(id),
@@ -817,6 +826,13 @@ export function createMockRelay({
       [...sockets].flatMap((socket) => [
         ...(subscriptions.get(socket)?.values() ?? []),
       ]),
+    /**
+     * Refuse matching reads with a CLOSED carrying the returned reason, as the real server refuses a read; null serves
+     * it. Pass null to serve every read again.
+     */
+    refuseReads: (refusal: ((filter: Filter) => string | null) | null) => {
+      readRefusal = refusal;
+    },
     /** Start hanging up on every socket that speaks (or on matching REQs). */
     setClosingSockets: (
       value: boolean | ((filter: Filter | undefined) => boolean),

@@ -1,7 +1,8 @@
 /**
  * What happened on your launches while you were away: new supporters, and
  * backers waiting to be let into the backers room. Shown at the top of
- * notifications, and only when there is something to act on.
+ * notifications, and only when there is something to act on, or when it could
+ * not be checked (then it says so and offers a retry, rather than looking empty).
  */
 
 import { Link } from "@tanstack/react-router";
@@ -52,9 +53,9 @@ function WaitingBackers({ launch }: { launch: Launch }) {
 }
 
 export function YourLaunchesSection() {
-  const { rows, mine } = useFounderActivity();
+  const { rows, mine, failed, retry } = useFounderActivity();
   const withBackers = mine.filter((launch) => launch.record.chat.backers);
-  if (rows.length === 0 && withBackers.length === 0) return null;
+  if (rows.length === 0 && withBackers.length === 0 && !failed) return null;
   return (
     <section
       aria-label="Your launches"
@@ -64,6 +65,19 @@ export function YourLaunchesSection() {
       <h2 className="flex items-center gap-2 text-sm font-bold text-primary-ink">
         <Rocket aria-hidden className="h-4 w-4" /> Your launches
       </h2>
+      {failed ? (
+        <p className="mt-1.5 text-sm" data-testid="your-launches-failed">
+          Couldn't check your projects for new followers.{" "}
+          <button
+            className="font-semibold underline"
+            data-testid="your-launches-retry"
+            onClick={retry}
+            type="button"
+          >
+            Try again
+          </button>
+        </p>
+      ) : null}
       <ul className="mt-1.5 space-y-1 text-sm">
         {rows.map((row) => (
           <li data-testid="your-launches-supporters" key={row.coord}>

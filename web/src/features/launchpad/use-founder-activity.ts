@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { existingUserPubkey } from "@/shared/lib/identity";
 
@@ -61,9 +61,19 @@ export function useFounderActivity() {
     () => activityRows(mine, counts.data ?? new Map(), seen),
     [mine, counts.data, seen],
   );
+  // A read that failed is said, never shown as "nothing new": the founder would miss their news without knowing.
+  const failed = me !== null && (launches.isError || counts.isError);
+  const { refetch: refetchLaunches } = launches;
+  const { refetch: refetchCounts } = counts;
+  const retry = useCallback(() => {
+    void refetchLaunches();
+    void refetchCounts();
+  }, [refetchLaunches, refetchCounts]);
   return {
     rows,
     mine:
       launches.data?.filter((l) => me !== null && l.record.author === me) ?? [],
+    failed,
+    retry,
   };
 }

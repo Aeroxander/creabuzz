@@ -56,6 +56,8 @@ export default defineConfig({
         // One centred page on wide screens, the rail only from 1024 px, and Rooms always the rooms list.
         "**/shell-layout.spec.ts",
         "**/social-safety.spec.ts",
+        // A founder's new followers at the top of Notifications, and a failed check said instead of hidden.
+        "**/your-launches.spec.ts",
         // A post's page reads its thread on two sockets at most, however deep the reply.
         "**/social-thread-load.spec.ts",
         // The social audit's should-fix items (D143), one spec per area.

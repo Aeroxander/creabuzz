@@ -207,7 +207,8 @@ if [[ "${SOCIAL_FRAME_REPORT:-}" == "1" ]]; then
     || echo "[frames] report failed; the raw lines are in $FRAME_FILE" >&2
 fi
 if [[ $status -ne 0 ]]; then
-  step "relay log (last 40 lines)"
+  step "relay log (last 40 lines; the whole log is kept in target/web-social-relay.log)"
   tail -40 "$STATE/relay.log"
+  cp "$STATE/relay.log" "$REPO_ROOT/target/web-social-relay.log" 2>/dev/null || true
 fi
 exit $status
