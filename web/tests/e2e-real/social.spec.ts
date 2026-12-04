@@ -731,6 +731,10 @@ test("direct messages are end-to-end encrypted and readable by another client", 
   await expect(
     page.getByTestId("social-message").filter({ hasText: reply }),
   ).toBeVisible({ timeout: 20_000 });
+  // Shown at once; stored when "Sending…" goes (the reload below must not cut the send off).
+  await expect(page.getByTestId("social-message-sending")).toHaveCount(0, {
+    timeout: 20_000,
+  });
 
   // What the relay stored for Alice is a gift wrap from a throwaway key — it never
   // names Dev, and the text is not in it...
@@ -1055,6 +1059,12 @@ test("an idea starts in one step with an open supporters room, and a supporter j
   await page.goto(`/launchpad/${launchId}?author=${fixture.people.dev}`);
   await page.getByTestId("more-to-set-up-toggle").click();
   await expect(page.getByTestId("idea-progress")).toBeVisible();
+  // The founder's page has read the follower count before Alice follows. The page marks what it shows as seen, so a
+  // read answered only after her follow (a slow first run) would count her as already seen and leave no news.
+  await expect(page.getByTestId("launch-supporters")).toContainText(
+    "No followers yet",
+    { timeout: 30_000 },
+  );
 
   // Until ten people show up, the sale is not the next step (but can be skipped). The contributor-only build runs no
   // sales, so there these buttons are not checked.
@@ -1132,6 +1142,15 @@ test("an idea starts in one step with an open supporters room, and a supporter j
   } catch (error) {
     // What the page could have read, so a failure here names its cause: the follower count it last marked as seen,
     // the follow lists that name the idea, and whether the idea is among the projects a page of the list reads.
+    // Slow or missing: the news showing up within another 30 s means the page's reads were slow, not wrong.
+    const lateBy = await page
+      .getByTestId("your-launches-supporters")
+      .first()
+      .waitFor({ timeout: 30_000 })
+      .then(
+        () => "it appeared within another 30 s",
+        () => "it did not appear in another 30 s",
+      );
     const coord = `37001:${fixture.people.dev}:${launchId}`;
     const seen = await page.evaluate(() =>
       localStorage.getItem("creaton.supporters.seen"),
@@ -1148,7 +1167,7 @@ test("an idea starts in one step with an open supporters room, and a supporter j
         r.tags.some((t) => t[0] === "d" && t[1] === launchId),
     );
     throw new Error(
-      `${(error as Error).message}\n[diagnosis] seen=${seen}; follow lists naming the idea: ${lists
+      `${(error as Error).message}\n[diagnosis] ${lateBy}; seen=${seen}; follow lists naming the idea: ${lists
         .map((e: { pubkey: string }) => e.pubkey.slice(0, 8))
         .join(
           ",",

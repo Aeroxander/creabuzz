@@ -574,3 +574,37 @@ test("while a conversation is open, a new message shows within seconds", async (
     timeout: 8_000,
   });
 });
+
+test("a sent message says Sending… until it is stored, and your own copy is not held up by theirs", async ({
+  page,
+}) => {
+  // The server stores the copy for Alice but never confirms it: the send stays open.
+  const relay = community();
+  relay.holdAnswers(
+    (event) =>
+      event.kind === 1059 &&
+      event.tags.some((t) => t[0] === "p" && t[1] === ALICE),
+  );
+  await messageFromAlice(relay, "First", now() - 120);
+  await relay.install(page);
+  await signIn(page);
+  await page.goto(`/social/messages/${ALICE}`);
+  const thread = page.getByTestId("social-thread-messages");
+  await expect(thread).toContainText("First", { timeout: 20_000 });
+
+  const mineStored = () =>
+    relay.events.filter(
+      (e) => e.kind === 1059 && e.tags.some((t) => t[0] === "p" && t[1] === ME),
+    ).length;
+  // Alice's message is already one copy addressed to you.
+  const before = mineStored();
+  await page.getByTestId("social-message-input").fill("Hello back");
+  await page.getByTestId("social-message-send").click();
+  await expect(thread).toContainText("Hello back");
+  await expect(page.getByTestId("social-message-sending")).toHaveText(
+    "Sending…",
+  );
+  // Your own copy is sent alongside theirs, not after it: it is stored while theirs still waits for an answer.
+  await expect.poll(mineStored, { timeout: 5_000 }).toBe(before + 1);
+  await expect(page.getByTestId("social-message-sending")).toHaveCount(1);
+});

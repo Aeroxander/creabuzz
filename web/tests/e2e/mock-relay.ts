@@ -435,6 +435,8 @@ export function createMockRelay({
    */
   let closingSockets: boolean | ((filter: Filter | undefined) => boolean) =
     closeImmediately;
+  /** Set by `holdAnswers`: writes it matches are stored, but their OK is never sent (the socket stays open). */
+  let answerHeld: ((event: StoredEvent) => boolean) | null = null;
   /** A test's refusal of matching reads (`refuseReads`): the reason the server's CLOSED carries, or null to serve. */
   let readRefusal: ((filter: Filter) => string | null) | null = null;
   /** When each live-subscription socket asked for its subscription. */
@@ -604,6 +606,7 @@ export function createMockRelay({
               ws.close();
               return;
             }
+            if (answerHeld?.(event)) return;
             if (applyDeletions && event.kind === 5) {
               const doomed = new Set(
                 event.tags.filter((t) => t[0] === "e").map((t) => t[1]),
@@ -843,6 +846,13 @@ export function createMockRelay({
      * Leave matching reads unanswered, as a server that is slow to answer does (the socket stays open and nothing
      * comes back): what a page shows while one of its reads has stalled.
      */
+    /**
+     * Store matching writes but never answer them, with the socket left open: a server slow to confirm a write. The
+     * client waits for its own time limit. Pass null to answer writes again (held ones stay unanswered).
+     */
+    holdAnswers: (matching: ((event: StoredEvent) => boolean) | null) => {
+      answerHeld = matching;
+    },
     holdReads: (matching: (filter: Filter) => boolean) => {
       heldFilter = matching;
     },

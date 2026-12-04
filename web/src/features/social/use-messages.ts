@@ -65,6 +65,14 @@ const MESSAGES_ELSEWHERE_POLL_MS = 20_000;
  * screen: new messages are then read every five seconds instead of every twenty. Never while the page is hidden. Each
  * read after the first asks only for what can have arrived since the one before.
  */
+/** The id a message carries on this page until the server has stored it. */
+const PENDING_PREFIX = "pending-";
+
+/** Whether a message is still being sent (shown at once, before the server has stored it). */
+export function isSending(message: { id: string }): boolean {
+  return message.id.startsWith(PENDING_PREFIX);
+}
+
 export function useConversations({ open = false }: { open?: boolean } = {}) {
   const me = existingUserPubkey();
   return useQuery({
@@ -141,8 +149,14 @@ export function useSendMessage() {
             r.message ?? "The server did not accept this message. Try again.",
           );
       };
-      ok(await publishEvent(community, toRecipient, { signAuth: signAsUser }));
-      ok(await publishEvent(community, toSelf, { signAuth: signAsUser }));
+      // Both copies at once: your own copy waiting behind theirs could be cut off by leaving the page, and the message
+      // would then be missing from your side of the conversation.
+      const [theirs, yours] = await Promise.all([
+        publishEvent(community, toRecipient, { signAuth: signAsUser }),
+        publishEvent(community, toSelf, { signAuth: signAsUser }),
+      ]);
+      ok(theirs);
+      ok(yours);
 
       const theirRelays = dmRelays(
         await readLatest(KIND_DM_RELAY_LIST, peer).catch(() => null),
@@ -162,7 +176,7 @@ export function useSendMessage() {
     onMutate: async ({ peer, content }) => {
       if (!me) return;
       await queryClient.cancelQueries({ queryKey: messagesKey(me) });
-      const stamp = `pending-${Date.now()}`;
+      const stamp = `${PENDING_PREFIX}${Date.now()}`;
       queryClient.setQueryData<DirectMessage[]>(messagesKey(me), (old) => [
         ...(old ?? []),
         {

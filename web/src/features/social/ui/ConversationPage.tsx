@@ -18,7 +18,7 @@ import { UserAvatar } from "@/shared/ui/UserAvatar";
 
 import { parseEntity } from "../lib/entity";
 import { newestIncoming } from "../lib/messages-seen";
-import { useConversations, useSendMessage } from "../use-messages";
+import { isSending, useConversations, useSendMessage } from "../use-messages";
 import { useMessagesSeen } from "../use-messages-seen";
 import { usePeople } from "../use-people";
 import { MutePersonButton, ReportPersonButton } from "./PersonSafety";
@@ -171,9 +171,18 @@ export function ConversationPage() {
                 >
                   {m.content}
                 </div>
-                <span className="mt-0.5 px-1 text-2xs text-muted-foreground">
-                  {shortRelativeTime(m.at)}
-                </span>
+                {isSending(m) ? (
+                  <span
+                    className="mt-0.5 px-1 text-2xs text-muted-foreground"
+                    data-testid="social-message-sending"
+                  >
+                    Sending…
+                  </span>
+                ) : (
+                  <span className="mt-0.5 px-1 text-2xs text-muted-foreground">
+                    {shortRelativeTime(m.at)}
+                  </span>
+                )}
               </div>
             );
           })
