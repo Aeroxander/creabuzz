@@ -203,6 +203,76 @@ contract SepoliaLaunchForkTest is Test {
         vm.roll(startBlock);
     }
 
+    /// @dev The largest launch the app lets a founder make (packages/creaton-core daoLaunch.ts: 16 team seats, 8
+    /// milestones, 32 reviewers; the kit's own caps are the same), measured as one transaction: what the call runs, plus
+    /// the transaction's base cost and its calldata priced the dearest way (every byte non-zero, or EIP-7623's floor of 40
+    /// gas a non-zero byte, whichever is higher). Returns that total.
+    function _launchGas(uint256 seats, uint256 milestones, uint256 reviewerCount) internal returns (uint256 total) {
+        startBlock = uint64(block.number + 20);
+        endBlock = startBlock + 2;
+        claimBlock = endBlock + 3;
+        bytes32 salt = keccak256(abi.encode("largest-sepolia", seats, milestones, reviewerCount));
+        address predicted = kit.predictExecutor(founder, salt);
+
+        ForkKitParams memory p;
+        p.name = "Largest";
+        p.symbol = "BIG";
+        p.uri = "";
+        p.proposalThreshold = 10e18;
+        p.salt = salt;
+        // 16 seats sharing 200 against a sale of 400: a third to the team, the most the rules allow is 35%.
+        p.team = new address[](seats);
+        p.teamShares = new uint256[](seats);
+        p.team[0] = founder;
+        for (uint256 i; i < seats; ++i) {
+            if (i > 0) p.team[i] = makeAddr(string.concat("seat ", vm.toString(i)));
+            p.teamShares[i] = (200 / seats) * 1e18;
+        }
+        // Whole Shares, the remainder to the first seat: every tranche then divides exactly and the lock holds it all.
+        p.teamShares[0] += 200e18 - (200 / seats) * 1e18 * seats;
+        p.milestoneChecks = new bytes32[](milestones);
+        p.milestoneBps = new uint16[](milestones);
+        for (uint256 i; i < milestones; ++i) {
+            p.milestoneChecks[i] = keccak256(abi.encode("milestone", i));
+            p.milestoneBps[i] = uint16(10_000 / milestones);
+        }
+        p.milestoneBps[0] += uint16(10_000 - (10_000 / milestones) * milestones);
+        p.reviewers = new address[](reviewerCount);
+        for (uint256 i; i < reviewerCount; ++i) {
+            p.reviewers[i] = makeAddr(string.concat("reviewer ", vm.toString(i)));
+        }
+        p.reviewQuorum = 1;
+        p.reviewerBond = BOND;
+        p.bondToken = USDC;
+        p.panelCurrency = USDC;
+        p.panelExpires = uint64(block.timestamp + 730 days);
+        p.daoShares = 0;
+        p.saleSupply = SALE;
+        p.auctionConfig = _config(predicted);
+        p.auctionSalt = salt;
+        p.governanceStartBlock = claimBlock;
+
+        uint256 calldataBytes = abi.encodeCall(IForkKit.launch, (p)).length;
+        vm.prank(founder);
+        uint256 gasBefore = gasleft();
+        kit.launch(p);
+        uint256 run = gasBefore - gasleft();
+        uint256 standard = 21_000 + 16 * calldataBytes + run;
+        uint256 floor = 21_000 + 40 * calldataBytes;
+        total = standard > floor ? standard : floor;
+        emit log_named_uint(
+            string.concat(
+                vm.toString(seats),
+                " seats, ",
+                vm.toString(milestones),
+                " milestones, ",
+                vm.toString(reviewerCount),
+                " reviewers: gas as one transaction, at most"
+            ),
+            total
+        );
+    }
+
     function _bid(address bidder, uint128 amount, uint256 maxPrice, uint256 prevTick) internal returns (uint256 id) {
         deal(USDC, bidder, amount);
         vm.startPrank(bidder);
@@ -235,6 +305,19 @@ contract SepoliaLaunchForkTest is Test {
         vm.prank(carol);
         auction.claimTokens(carolBid);
         vm.roll(block.number + 1);
+    }
+
+    /// Ethereum caps one transaction at 2^24 gas (EIP-7825). Launch gas by size, for choosing what the app may offer: a
+    /// team seat costs about 0.4M and more with each milestone, so even the smallest raise is near the cap, and the app's
+    /// own limits (16 seats, 8 milestones, 32 reviewers) reach about 26.9M, which could not be sent at all. Which sizes
+    /// to offer is the owner's call (docs/next-version/LITE-PLUS.md); this keeps the numbers measured and checks that
+    /// the sizes known to fit still do.
+    function test_launch_gas_by_size() public {
+        assertLt(_launchGas(1, 2, 1), 16_777_216, "the smallest raise fits");
+        assertLt(_launchGas(2, 4, 8), 16_777_216, "two seats, four milestones and eight reviewers fit");
+        assertLt(_launchGas(3, 2, 1), 16_777_216, "three seats with two milestones fit");
+        _launchGas(3, 8, 1); // over the cap today
+        _launchGas(16, 8, 32); // what the app allows today: over the cap
     }
 
     function test_the_launch_the_sale_and_the_raise_work_on_the_real_auction_and_usdc() public {

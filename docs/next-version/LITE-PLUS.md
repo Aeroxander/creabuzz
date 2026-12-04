@@ -142,8 +142,15 @@ script tests. The web and admin bundles also build from only the files the Docke
     terms rules (D74, D75, D77) and still launched a 60% founder with a fifth never locked and sent unlocked Shares
     between wallets. It now launches 200 to the founder against a sale of 400, all locked in two halves, shows a freed
     half by leaving with it, and expects a backer's exit over the 400 sold (locked Shares take no part in exits).
-    **A launch uses 15.26M gas, 91% of the cap**: a launch with more team seats or milestones could not be sent.
-    Check the largest launch the app allows against the cap before the raise;
+    **A raise launch is near the per-transaction cap, and the app offers launches that could never be sent.** Measured
+    on the fork (`test_launch_gas_by_size`, at most, as one transaction): 1 seat, 2 milestones, 1 reviewer 15.27M (91%);
+    2 seats, 4 milestones, 8 reviewers 16.08M; 3 seats, 2 milestones, 1 reviewer 16.07M; 3 seats, 8 milestones 16.91M
+    (over); the app's own limits, 16 seats, 8 milestones and 32 reviewers, 26.9M (over by 60%). A seat costs about
+    0.4M, more with each milestone; the cost is inside the summoner, which is frozen with the audit scope (D137).
+    **Needs the owner's decision before the raise:** lower what the launch form offers (about 2 seats and 4 milestones
+    fit with room), or make a seat cheaper in the contracts as part of the audit. The contributor launch the MVP uses is
+    not affected: its heaviest form (8 first projects, 32 reviewers, the longest names) needs at most 9.55M, 57% of the
+    cap, now held to 5% spare by `test_gas_the_largest_launch_the_app_offers_fits_one_transaction`;
   - the Majeur fork check's own test: 9 of 9.
 - **An open server's owner is recognised by their own app.** A client learns who owns a community from its member
   list, but a server that does not require membership never published that list for its own community: the owner

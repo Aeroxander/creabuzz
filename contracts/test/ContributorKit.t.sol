@@ -297,6 +297,35 @@ contract ContributorKitTest is Test {
         assertEq(budget.sharesAllocated(), 400e18);
     }
 
+    /// @dev The heaviest launch the web app offers (web/src/features/start/lib/contributor-project.ts: 8 first projects,
+    /// the kit's own cap; 32 reviewers; a 60-character name and an 8-letter short name), as its own transaction. Ethereum
+    /// caps one transaction at 2**24 gas (EIP-7825); this counts what the call runs plus the transaction's base cost and
+    /// its calldata priced the dearest way (every byte non-zero, or EIP-7623's floor of 40 gas a byte, whichever is
+    /// higher), and wants 5% to spare.
+    function test_gas_the_largest_launch_the_app_offers_fits_one_transaction() public {
+        ContributorKit.Params memory p = _params("heaviest");
+        p.name = "Sixty characters of project name, the most the app allows!!!";
+        p.symbol = "LONGEST8";
+        p.projects = new ContributorKit.FirstProject[](8);
+        for (uint256 i; i < 8; ++i) {
+            p.projects[i] = _project(bytes32(i + 1), 40e18, keccak256(abi.encode("check", i)));
+        }
+        p.reviewers = new address[](32);
+        for (uint256 i; i < 32; ++i) {
+            p.reviewers[i] = address(uint160(0xA000 + i));
+        }
+        assertEq(bytes(p.name).length, 60);
+        uint256 calldataBytes = abi.encodeCall(ContributorKit.launch, (p)).length;
+        vm.prank(FOUNDER);
+        kit.launch(p);
+        uint256 run = vm.lastCallGas().gasTotalUsed;
+        uint256 standard = 21_000 + 16 * calldataBytes + run;
+        uint256 floor = 21_000 + 40 * calldataBytes;
+        uint256 total = standard > floor ? standard : floor;
+        emit log_named_uint("contributor launch, 8 first projects, 32 reviewers, longest names: at most", total);
+        assertLt(total, uint256(1 << 24) * 95 / 100);
+    }
+
     function _expectInvalid(ContributorKit.Params memory p) internal {
         vm.prank(FOUNDER);
         vm.expectRevert(ContributorKit.InvalidTerms.selector);
