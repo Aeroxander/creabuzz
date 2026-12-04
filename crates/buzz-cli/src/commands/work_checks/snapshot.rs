@@ -127,6 +127,16 @@ pub(crate) fn snapshot_artifact(artifact_dir: &Path) -> Result<Snapshot, String>
 }
 
 fn snapshot_bounded(artifact_dir: &Path, bounds: &SnapshotBounds) -> Result<Snapshot, String> {
+    snapshot_in(artifact_dir, bounds, &std::env::temp_dir())
+}
+
+/// The snapshot with its private temp root made under `temp_parent` (production: the system temp dir). A test passes a
+/// folder of its own, so what a run leaves behind is judged in that folder, not among sibling tests' snapshots.
+pub(crate) fn snapshot_in(
+    artifact_dir: &Path,
+    bounds: &SnapshotBounds,
+    temp_parent: &Path,
+) -> Result<Snapshot, String> {
     if !artifact_dir.is_dir() {
         return Err(format!("{} is not a directory", artifact_dir.display()));
     }
@@ -155,7 +165,7 @@ fn snapshot_bounded(artifact_dir: &Path, bounds: &SnapshotBounds) -> Result<Snap
         std::fs::Permissions::from_mode(0o700)
     });
     let root = builder
-        .tempdir()
+        .tempdir_in(temp_parent)
         .map_err(|e| format!("snapshot temp dir: {e}"))?;
     // The readable artifact layer (0755) with 0644 files: the container's
     // fixed non-root uid can read the approved copy after the bind, while

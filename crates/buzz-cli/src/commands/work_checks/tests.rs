@@ -281,22 +281,27 @@ fn an_escaping_symlink_refuses_the_snapshot() {
     std::fs::write(dir.path().join("ok.txt"), "hello").unwrap();
     #[cfg(unix)]
     std::os::unix::fs::symlink("/etc/passwd", dir.path().join("escape")).unwrap();
-    let err = snapshot::snapshot_artifact(dir.path()).unwrap_err();
+    // Its own temp parent: sibling tests make snapshots in the shared temp dir at the same time.
+    let parent = tempdir().unwrap();
+    let err = snapshot::snapshot_in(
+        dir.path(),
+        &snapshot::SnapshotBounds::production(),
+        parent.path(),
+    )
+    .unwrap_err();
     assert!(
         err.contains("does not resolve to a regular file inside it"),
         "{err}"
     );
-    // The snapshot never materialized anywhere under the home temp dir.
-    let leftovers = std::fs::read_dir(std::env::temp_dir())
+    let leftovers: Vec<_> = std::fs::read_dir(parent.path())
         .unwrap()
         .filter_map(|entry| entry.ok())
-        .any(|entry| {
-            entry
-                .file_name()
-                .to_string_lossy()
-                .contains("buzz-check-artifact")
-        });
-    assert!(!leftovers, "a refused snapshot must leave nothing behind");
+        .map(|entry| entry.file_name())
+        .collect();
+    assert!(
+        leftovers.is_empty(),
+        "a refused snapshot must leave nothing behind: {leftovers:?}"
+    );
 }
 
 /// A docker binary that cannot run is an unavailable sandbox: every check
