@@ -1,4 +1,5 @@
 import { type Browser, type Page, expect, test } from "@playwright/test";
+import { shortAddress } from "../../src/lib/short-address";
 import {
   decodeCall,
   decodeReturn,
@@ -404,8 +405,9 @@ test("with the box short the work is accepted now and shown as 'accepted, pay ow
   await page.getByTestId("tab-tasks").click({ timeout: 20_000 });
   const payButton = page.getByTestId("task-pay");
   await expect(payButton).toHaveText("Pay from the box", { timeout: 30_000 });
+  // The payee in words is the short form; the whole address is in the wallet's own confirmation.
   await expect(page.getByTestId("task-pay-terms")).toContainText(
-    w.who.stranger,
+    shortAddress(w.who.stranger),
   );
   const pay = new PressCounter();
   const owed = await reads.balanceOf(read, project.dollar, w.who.stranger);

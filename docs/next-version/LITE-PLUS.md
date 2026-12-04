@@ -125,6 +125,12 @@ script tests. The web and admin bundles also build from only the files the Docke
   checks; the join-and-leave loop in the browser (`scripts/pot-full-loop.sh`, seven worlds: a project from its start to
   a Take out, tasks and exit notes, the room, seasons, push alerts, pausing the team's spending, earlier grants): all
   pass, 5,885 checks.
+- **The contract tests** (as CI runs them, solc 0.8.37): `contracts/pot` 737 of 737; `contracts` (the launch and
+  contributor kits and the earlier lines) 1,117 passed, 2 skipped; the shared-core graduation artifact and the web
+  claim selectors match that build.
+- **`app/`'s browser suite** (`pnpm test:e2e`): 162 passed, 1 skipped. Two tests lagged behind deliberate copy that
+  their unit tests already followed: the launch sheet names Creaton (the brand constant), and a payee in a sentence is
+  the short address (`shortAddress`). They now expect those.
 - **An open server's owner is recognised by their own app.** A client learns who owns a community from its member
   list, but a server that does not require membership never published that list for its own community: the owner
   set by `RELAY_OWNER_PUBKEY` was recorded without one, so their app never offered "Set up community" and template
@@ -153,11 +159,15 @@ script tests. The web and admin bundles also build from only the files the Docke
 
 - `just test` as one command (its parts ran: the Postgres lane and the relay end-to-end list above).
 - The `runtime-creaton` image (the phone-first app), and the image through `deploy/compose` with TLS.
-- `app` Playwright outside the pot journeys above, and the contract tests (`forge build` and `forge test` for the earlier
-  lines and the fork checks). The Sepolia scripts were not run.
+- The fork checks and the Sepolia scripts.
 - `scripts/ci-selection.test.mjs`: it needs the pinned paths-filter action bundle (`PATHS_FILTER_ACTION`).
 
 ## Things to know
+
+- `app/`'s pot browser tests start their own fresh chain and refuse a build made for another. Build for the addresses a
+  fresh chain always gives (the dollar is the first account's first contract, the Launcher its third):
+  `CREATON_DEPLOYMENTS_FILE=<file> pnpm build`, the file holding
+  `{"chainId":31337,"launcher":"0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0","quote":"0x5FbDB2315678afecb367f032d93F642f64180aa3"}`.
 
 - Run the web journeys with Hermit active (`. ./bin/activate-hermit`). Without it a shell may find an older Node, and
   the journeys fail before any test: `node:sqlite` is missing for pnpm, or `--experimental-strip-types` is refused.
