@@ -44,10 +44,19 @@ workspace; Rust library and binary tests (4,033 pass, 1,246 ignored because they
 (2,113), `web` (3,500, 2 skipped) and `creaton-core` (1,281, 2 skipped) tests; type checks and Biome for `app`, `web`, `admin-web` and `creaton-core`; knip; the root
 script tests. The web and admin bundles also build from only the files the Dockerfile copies.
 
+**Since then (4 December 2026):**
+- The web smoke suite passed: 50 passed and 2 skipped, plus the install and Your launches specs.
+- The hosted social suite (`scripts/web-social-hosted-e2e.sh`, the Stage 1 gate) passed twice of three full runs:
+  24 passed, 2 skipped.
+  - In the third run, "an idea starts in one step" failed once: the founder's "Your launches" note never appeared.
+    It passes alone, and the request meter showed no refused reads.
+  - A failed check now says so on the page, and a failing suite keeps the server log in
+    `target/web-social-relay.log`, so a repeat can be traced.
+
 ## Next steps
 
-1. Decide what the old web app keeps. The likely shape: oversight for backers and members, and the launchpad flows. The
-   rest moves into `app/` or goes.
+1. Decided 4 December 2026: `web/` is the launch client (social first, then contributor projects, then an audited
+   raise), and the image serves it by default. `app/` stays buildable with `CREATON_IMAGE_TARGET=runtime-creaton`.
 2. Run the journeys that were not run (list below), then test join and leave with a passkey on a real phone.
 3. creaton.io runs this branch since 29 November 2026 (image target `runtime-web`, so it serves the old web app). The
    moderation dashboard and self-serve communities are built but off: they need DNS records and a Cloudflare token
@@ -64,9 +73,9 @@ script tests. The web and admin bundles also build from only the files the Docke
 
 ## Things to know
 
-- One `buzz-cli` test, `an_escaping_symlink_refuses_the_snapshot`, fails now and then when the suite runs in parallel: it
-  looks for any `buzz-check-artifact` folder in the shared temp directory while sibling tests make them. It passes alone,
-  and `buzz-cli` has no change from `lite`.
+- The `buzz-cli` test `an_escaping_symlink_refuses_the_snapshot` used to fail now and then in parallel runs: it looked
+  for any `buzz-check-artifact` folder in the shared temp directory while sibling tests made them. It now makes its
+  snapshot under a temp folder of its own (`snapshot_in`).
 - The web file-size ratchet (`just file-size-check`) compares against `origin/main`. This repository's `origin/main` is old, so
   it reports two `web/` files as new and over the limit. Set `CHECK_FILE_SIZES_BASE=v6.5-full` to compare like for like.
 - `docs/next-version/LITE.md` lists the unread markers as a gap; on this branch the `/buzz/v1` API is back.

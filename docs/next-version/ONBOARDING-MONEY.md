@@ -39,7 +39,7 @@ version. "Not confirmed" means no primary page said so.
    - So: launch as a PWA. Stages 1 and 2 can go into the stores later, since nothing is sold in them. The raise
      stays on the web.
 5. **The launch app is now installable (added the same day).** `web/` has a manifest, icons and a service worker that
-   keeps the page for offline use, ported from the phone app (`app/`). Push alerts are not ported yet.
+   keeps the page for offline use, ported from the phone app (`app/`). Push alerts wait until wallet linking is on (see To do).
 
 ## 1. Card top-ups with the least checking
 
@@ -272,8 +272,12 @@ need a licence: MiCA (EU), FinCEN plus state money-transmitter licences or a ban
 ## 6. To do
 
 - **`web/` is installable** (manifest, icons, offline service worker; `web/tests/e2e/install.spec.ts`). Still to do:
-  push alerts (`app/src/features/alerts/push/`), and a test on a real iPhone over https: passkeys in standalone mode,
-  Coinbase's Apple Pay frame, storage. A service worker needs https, so the plain-http phone test server can't show it.
+  a test on a real iPhone over https: passkeys in standalone mode, Coinbase's Apple Pay frame, storage. A service
+  worker needs https, so the plain-http phone test server can't show it.
+- **Push alerts wait for wallets.** The server's alerts (`crates/buzz-relay/src/web_push/`) cover tasks planned, taken
+  or ended on a project, sent only to accounts that proved a wallet holding its Shares. The launch app has wallet
+  linking switched off, so nobody could receive one yet. Port `app/src/features/alerts/push/` to `web/` together with
+  the payment-wallet card, not before. Alerts for replies and mentions would be new server work.
 - **A receive screen:** the member's address, a QR code and "Send USDC on Base", next to Add funds. It needs no
   provider. It belongs on the payment-wallet card, which stays switched off until stage 3.
 - **Merge `onramp-options` into the launch branch.** It's built for Coinbase and Mercuryo. Add Banxa and Transak as
