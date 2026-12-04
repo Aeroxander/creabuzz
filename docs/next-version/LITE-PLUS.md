@@ -69,6 +69,24 @@ script tests. The web and admin bundles also build from only the files the Docke
     tab bar keeps the home indicator's height free below it, and the side drawer and the notification prompt keep
     clear of the edges too (those two were not seen on the simulator).
   - Not covered by the simulator: passkeys and a real https address. Those still need a real phone.
+- **The server's database tests** (CI's Postgres lane, `scripts/postgres-test-run.sh`, against local Postgres and
+  Redis): all 1,231 passed after two fixes. Both failures came from the cuts, not from the server:
+  - A test that a server which missed a community's closing still closes its strangers relied on a huddle-audio
+    socket to make the community visible to the periodic check. Its sockets now register as real ones do, with one
+    control each, and the test fails if the check stops enforcing members-only.
+  - A board moderation test ran out of stack (2 MiB, debug build). The event ingest now keeps its inner work in a
+    box, which halves the stack every caller uses (the deepest test now needs about 1.35 MB; a debug server's event
+    task about 1 MB). Release builds were never near the limit.
+  - One later full run, made while a Docker build loaded the machine, failed a partition-lock timing test that came
+    with the upstream code; it passed alone five times out of five.
+- **The server's end-to-end tests** (CI's relay list, a debug server on port 3001): all pass, 122 tests (persona,
+  teams, interop, threads, projects, invites, membership snapshots, room notes, departures, org graph, media). Three
+  media tests named `localhost:3000` instead of the configured server and now use it. The media tests ran four at a
+  time: all at once, a debug server answers some uploads with its "too many uploads at once" limit.
+- **The image** (`docker build --target runtime-web`, 377 MB) builds from the checkout and, run against local
+  Postgres, Redis and MinIO, serves the web app on the community's address: the home page, deep links such as
+  `/projects`, the manifest, the service worker and the build list. Deep links need `BUZZ_WEB_SPA=full`, which the
+  compose file sets; a bare `docker run` without it answers 404 for them.
 
 ## Next steps
 
@@ -82,10 +100,10 @@ script tests. The web and admin bundles also build from only the files the Docke
 
 ## What was not run
 
-- Database-backed tests (1,246 Rust tests need Postgres and Redis), and `just test`.
-- Docker builds of either image. The stages and their copy paths were read and the web build was repeated outside Docker.
-- Browser suites (web smoke, `app` Playwright), the shell journeys, and the contract tests (`forge build` and `forge test`
-  for the earlier lines and the fork checks). The Sepolia scripts were not run.
+- `just test` as one command (its parts ran: the Postgres lane and the relay end-to-end list above).
+- The `runtime-creaton` image (the phone-first app), and the image through `deploy/compose` with TLS.
+- `app` Playwright, the shell journeys, and the contract tests (`forge build` and `forge test` for the earlier lines
+  and the fork checks). The Sepolia scripts were not run.
 - `scripts/ci-selection.test.mjs`: it needs the pinned paths-filter action bundle (`PATHS_FILTER_ACTION`).
 
 ## Things to know
