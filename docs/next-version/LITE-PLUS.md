@@ -19,7 +19,7 @@ community. Put back:
 
 ## What is still cut
 
-- The desktop app, the mobile app, push delivery, huddle audio, the tunnel, the inter-relay mesh and the SDK broker.
+- The desktop app, the mobile app, push delivery to devices (NIP-PL; browser push alerts stay in code, off), huddle audio, the tunnel, the inter-relay mesh and the SDK broker.
 - The 19 agent and tooling crates (`buzz-acp`, `buzz-agent`, the backends and the rest) and the `buzz-cli` commands for the
   launchpad, team, projects and org chain. The shell journeys `cli-milestone-e2e.sh` and `cli-no-raise-e2e.sh` need those
   commands, so they stayed cut too.

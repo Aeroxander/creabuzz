@@ -1,7 +1,7 @@
 # Creaton Business Plan
 
 Status: draft for the founder, early team, advisors and angel investors.
-Written 2026-12-03 from the lite-plus worktree (branch lite-plus, HEAD 3e4cc71e0).
+Written 2026-12-03 from the lite-plus worktree (branch lite-plus, HEAD 3e4cc71e0); test evidence, push alerts, the hosted suite and the ruled-out money paths brought up to date at bc1d6b504 on 2026-12-05.
 This plan is based on reading the repository and its documents. Nothing was built, run or tested for it.
 
 Conventions used throughout:
@@ -57,14 +57,14 @@ The launch client is `web/`. Decided by the owner on 4 December 2026. `docs/next
 | Light theme is the default; violet stays a setting (the owner asked for the old light gradient, 3 Dec 2026) | On | web/src/shared/theme/ThemeProvider.tsx:37 |
 | Community directory; self-serve community creation | Directory on; self-serve Built, off unless the server enables it | web/src/features/communities/use-self-serve.ts; deploy/compose/README.md |
 | Relay: NIP-29 groups, NIP-42 auth, Blossom media, git smart HTTP, `/buzz/v1` read state | On (`BUZZ_V1_ENABLED=true` in compose) | crates/buzz-relay/src/router.rs; deploy/compose/compose.creaton.yml |
-| Public project reads | On in the example env | deploy/compose/.env.creaton.example:103 |
+| Public project reads | On in the example env | deploy/compose/.env.creaton.example:106 |
 | Encrypted backups; Caddy TLS overlay | On as configuration. Restore not rehearsed | deploy/compose/backup.sh; deploy/compose/compose.caddy.yml |
 | Abuse limits (boards per person per day, new-account caps, rate limits) | On | crates/buzz-relay/src/config.rs:508-530; crates/buzz-auth/src/rate_limit.rs |
 | Raise, auction, CREATE, bounties, court, payouts, remix bonds, forecasts | Built, off (`raisesOffered()` is false in the contributor-only image; their VITE flags are empty in the image) | web/src/features/launchpad/lib/raises-offered.ts; Dockerfile:144-175 |
-| Investing (backing on projects, Home cards, positions under You) | Built, off by default. On with `VITE_INVESTING=1` and a pool factory, or with `BUZZ_INVESTING=true` on the server, which wins in both directions with no rebuild. The contributor-only image does not block it. Live server setting not checked | web/src/features/launchpad/lib/investing-offered.ts; Dockerfile:144-175; deploy/compose/.env.creaton.example:154 |
+| Investing (backing on projects, Home cards, positions under You) | Built, off by default. On with `VITE_INVESTING=1` and a pool factory, or with `BUZZ_INVESTING=true` on the server, which wins in both directions with no rebuild. The contributor-only image does not block it. Live server setting not checked | web/src/features/launchpad/lib/investing-offered.ts; Dockerfile:144-175; deploy/compose/.env.creaton.example:158 |
 | Trading (weekly market card) | Built, off by default. On with a market factory plus `VITE_TRADING_TRIAL=1`, or with the server setting. Does not depend on raises | web/src/features/launchpad/lib/trading-offered.ts; Dockerfile:199-201 |
 | Pot money in `app/` (join, take out, allowance, two-signer Pair, task queue, vesting) | Built, off (needs `VITE_CREATON_CHAIN_ID` and `VITE_CREATON_LAUNCHER`). Contracts deployed only on local chain 31337 | contracts/pot/DEPLOYMENTS.md:3; app/src/lib/pot-network.ts |
-| Passkey wallet sign-in (SIWE), client passkey account, server sponsor | Built, off | crates/buzz-evm-auth; deploy/compose/.env.creaton.example:118-144 |
+| Passkey wallet sign-in (SIWE), client passkey account, server sponsor | Built, off | crates/buzz-evm-auth; deploy/compose/.env.creaton.example:124-149 |
 | AI helpers and the founder's weekly draft | Built, off (needs LLM keys) | crates/buzz-relay/src/api/llm_gateway.rs; api/manager/mod.rs |
 | Admin dashboard at `/admin` | Built, off (only in `runtime-web`, and only with `BUZZ_ADMIN_HOST`) | web/src/app/routes/admin.tsx; crates/buzz-relay/src/router.rs:300 |
 | Browser error reporting | Built, off (web build only, needs `VITE_ERROR_REPORT_URL`). None in `app/` | web/src/shared/lib/error-report.ts; docs/error-reporting.md |
@@ -74,13 +74,14 @@ The launch client is `web/`. Decided by the owner on 4 December 2026. `docs/next
 | Paid workspace tier | Planned. No billing code | docs/next-version/COMPETE-AND-EXITS.md section 6 |
 | Agreed-quantity awards | Planned (spec only) | docs/v3-review/AWARD-MECHANICS-SPEC.md |
 | Exit via a founder-owned company that sells assets and pays holders | Planned | docs/next-version/COMPETE-AND-EXITS.md section 5 |
-| Desktop app, mobile app, push delivery, huddle audio, device pairing, most agent crates | Cut from this branch | docs/next-version/LITE-PLUS.md "What is still cut" |
+| Desktop app, mobile app, push delivery to devices (NIP-PL), huddle audio, device pairing, most agent crates | Cut from this branch | docs/next-version/LITE-PLUS.md "What is still cut" |
+| Browser push alerts (tasks planned, taken or ended on a project) | Built, off for people: sent only to accounts that proved a wallet holding the project's Shares, and the web client waits for wallet linking | crates/buzz-relay/src/web_push/; docs/next-version/LITE-PLUS.md "Since then" |
 
 Plainly: the **real** product is the social, board, project-page and work surfaces in the web build, running on a relay with open or invite-only sign-up configuration. It has no money. The **money** products exist as code (the pot, the DAO kits, the backing pool) but are off in the launch build, and the pot is deployed only on a local test chain. The **platform stake**, the paid tier and the exit mechanics are documents only.
 
 ### 3.2 Test evidence (recorded, not re-run for this plan)
 
-Recorded on the branch: Rust 4,033 passing with 1,246 ignored (the ignored tests need Postgres) and 1 flaky test (see LITE-PLUS.md "Checked on this branch"); app 2,113 tests; web 3,500 (2 skipped); creaton-core 1,281 (2 skipped). Not run on this branch: database-backed Rust tests, Docker builds, browser suites, shell journeys, and Sepolia scripts. [docs: docs/next-version/LITE-PLUS.md "Checked on this branch" and "What was not run"]
+Recorded on the branch: Rust 4,033 passing with 1,246 ignored (the ignored tests need Postgres); the database lane 1,231 passed; the server's end-to-end tests 122 passed; app 2,113 tests; web 3,574; creaton-core 1,286. Browser suites: the mocked web smoke 1,010 passed, 41 skipped; the hosted social suite three runs in a row at 24 passed, 2 skipped; `app/`'s suite 162 passed; the screen audit 143 stops passed. Journeys on a real server, the contract tests (pot 737 of 737; kits 1,117 passed, 2 skipped) and the Sepolia fork runs all passed, and the `runtime-web` image builds and serves. Not run on this branch: `just test` as one command (its parts ran), the `runtime-creaton` image, the image through compose with TLS, and a real Sepolia deploy (`sepolia-deploy.sh --broadcast`, which needs the owner's key). [docs: docs/next-version/LITE-PLUS.md "Checked on this branch" and "What was not run"]
 
 ---
 
@@ -120,7 +121,7 @@ The order is Stage 1 social, then Stage 2 contributor projects without a raise, 
 **Needs before invites:**
 - A restore rehearsal, recorded. The runbook requires it and the pilot report row is blank. [docs: docs/v3-review/PILOT-RUNBOOK.md "Before it" step 2; docs/v3-review/PILOT-REPORT.md]
 - An external uptime monitor on `/health` and `/info`. Documented; not set up. [docs: deploy/compose/README.md "Uptime check"]
-- The hosted social suite re-run and wired into the gate. Commit messages report it green at 24 passed; this was not re-run. The gate script does not include it. [docs: scripts/mvp-gate.sh; scripts/web-social-hosted-e2e.sh]
+- The hosted social suite wired into the gate. It passed three runs in a row on 4 December (24 passed, 2 skipped each) after the message-sending and follower-news fixes; `scripts/mvp-gate.sh` does not run it yet. [docs: scripts/mvp-gate.sh; scripts/web-social-hosted-e2e.sh]
 - Final terms and privacy. The drafts still have bracketed fields and carry a note that counsel has not reviewed them. [docs: docs/policies/TERMS-DRAFT.md]
 - The operator's own example project live, with a first update and a promised weekly post. [docs: docs/v3-review/PILOT-RUNBOOK.md "Before it" step 5]
 - A person using passkey sign-up on a phone. Nobody has done this. [docs: docs/next-version/TRY-IT.md "Not tried by anyone"]
@@ -183,6 +184,9 @@ No platform token is planned. [docs: docs/next-version/COMPETE-AND-EXITS.md sect
 - **A cash budget for helpers.** The owner decided there is none. The pilot cannot pay helpers in cash. Creaton expects to pay its own costs during pilots. [docs: docs/next-version/COMPETE-AND-EXITS.md section 0 item 5; docs/v3-review/BEAR-MARKET-MONEY.md] The COMPETE-AND-EXITS.md section 12 plan still budgets about $300 per project, about $18,000 in total, for helpers and reviewers [assumption; owner decides]. That conflicts with the owner's no-budget decision; see section 13.
 - **Trade fees.** Rejected in BEAR-MARKET option D. [docs: docs/v3-review/BEAR-MARKET-MONEY.md section 1]
 - **Real money before an audit.** Ruled out by the audit and counsel gates. [docs: docs/next-version/MVP-PLAN.md section 9]
+- **Card-to-token through Stripe Connect or Crossmint.** Ruled out: Stripe prohibits ICOs and restricts crowdfunding and investment services, and Crossmint refuses tokens with a financial use. The card buys USDC into the person's wallet; the app buys the tokens in the same tap. [docs: docs/next-version/ONBOARDING-MONEY.md section 2]
+- **Token sales in a store app.** Ruled out: Apple guideline 3.1.5 limits sales of securities-like tokens to approved institutions. Launch as a web app that installs on a phone; stages 1 and 2 may go to the stores later, and the raise stays on the web. [docs: docs/next-version/ONBOARDING-MONEY.md section 4]
+- **A no-ID card top-up outside the US.** Not available at a useful size: Banxa allows EUR 500 on the first purchase only, and Stripe asks every EU buyer for a photo ID. [docs: docs/next-version/ONBOARDING-MONEY.md section 1]
 
 ### 7.4 Numbers the documents give
 

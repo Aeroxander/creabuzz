@@ -1,6 +1,6 @@
 # Creaton product spec, as it is today
 
-Branch `lite-plus` (HEAD 3e4cc71e0), read on 2026-12-03. This describes what the code and docs in this worktree say. Nothing was built, run or tested to write it. Where a claim rests on a doc or a commit message rather than on code, it is marked. Source paths are in section 10, relative to `/Volumes/ExternalSSD/Applications/creabuzz-v6.5/`.
+Branch `lite-plus`, first read at 3e4cc71e0 on 2026-12-03 and brought up to date at bc1d6b504 on 2026-12-05 (the web app installs and opens offline, messages show "Sending…", the test runs of 4 December, the open server's owner fix, the raise size check). This describes what the code and docs in this worktree say. Nothing was built, run or tested to write it; test results are quoted from `docs/next-version/LITE-PLUS.md`. Where a claim rests on a doc or a commit message rather than on code, it is marked. Source paths are in section 10, relative to `/Volumes/ExternalSSD/Applications/creabuzz-v6.5/`.
 
 ## How to read the states
 
@@ -34,9 +34,9 @@ The first run is planned as Pilot A: three to five founders, no chain, weekly up
 
 ### 2.1 Which build is the launch build
 
-One Dockerfile builds two client images. Which one creaton.io runs is OPEN.
+One Dockerfile builds two client images. creaton.io runs `runtime-web`.
 
-- **Default target `runtime-web`** (also `runtime`, the last stage) serves `web/`, the social and project app, plus `admin-web/`. The Dockerfile itself sets `VITE_CONTRIBUTOR_ONLY=1` for this build, which hides every raise, sale and backing entry point. It became the default on 4 Dec 2026, after the launch-client decision. `docs/next-version/LITE-PLUS.md` says creaton.io has run it since 29 Nov 2026. That was not checked against the live site.
+- **Default target `runtime-web`** (also `runtime`, the last stage) serves `web/`, the social and project app, plus `admin-web/`. The Dockerfile itself sets `VITE_CONTRIBUTOR_ONLY=1` for this build, which hides every raise, sale and backing entry point. It became the default on 4 Dec 2026, after the launch-client decision. creaton.io has run it since 29 Nov 2026; the deploy of 4 Dec 2026 (96386a3fc) was checked on the live site: the server healthy, the site, a deep link, the service worker, the manifest and the build list answering.
 - **Target `runtime-creaton`** (`CREATON_IMAGE_TARGET=runtime-creaton` in compose) serves `app/`, the phone-first Creaton app. Its money screens are off unless the build names a network (section 6).
 
 The launch client is `web/` (decided by the owner on 4 december 2026: social web first, then contributor projects without a raise, then an audited raise). Section 2.2 uses it. `app/` is listed separately.
@@ -55,7 +55,8 @@ The launch client is `web/` (decided by the owner on 4 december 2026: social web
 | Sign-up with passkey or recovery key | BUILT-ON | `web/src/features/identity/ui/OnboardingDialog.tsx` |
 | Testnet tag on every build without mainnet | BUILT-ON | `web/src/app/TestnetTag.tsx` |
 | Terms and 18+ box at sign-up | BUILT-ON | Terms and privacy text are drafts (section 7). |
-| Open sign-up | BUILT-ON in `.env.creaton.example`; OPEN | The README says invite-only (section 7). |
+| Sign-up by invite | BUILT-ON | creaton.io requires membership: people join by invite. `.env.creaton.example` still sets open sign-up (section 7). |
+| Install on a phone's home screen; opens offline | BUILT-ON | `web/` manifest and service worker. Checked on an iPhone simulator, not on a real phone (section 8). |
 | Quick start: publish a project page with no money | BUILT-ON | `web/src/features/start/ui/QuickStartForm.tsx` |
 | Project pages, updates, promises, track record, public scorecard `/p/$slug` | BUILT-ON | `web/` |
 | Work board (five lanes) | BUILT-ON | Works on the server, with no chain needed. |
@@ -151,6 +152,7 @@ Routes are from `web/` unless noted. In the contributor-only build, `/projects` 
 
 **Messages (`/social/messages`, `/social/messages/$peer`)**
 - Direct messages using NIP-17 gift wraps. New message dialog. Signed-in only.
+- The sender's copy and the recipient's go at once. A message reads "Sending…" until the server stores it.
 
 **Rooms and communities (`/rooms`, `/c`, `/c/$host`)**
 - Rooms are chat channels. `/c` is the community directory with Start a community (BUILT-OFF unless self-serve is enabled).
@@ -391,36 +393,43 @@ The pot is not deployed on Sepolia or mainnet.
 
 ## 8. Quality
 
-**Recorded checks (not re-run for this spec)** (`docs/next-version/LITE-PLUS.md`, "Checked on this branch")
+**Recorded checks (not re-run for this spec)** (`docs/next-version/LITE-PLUS.md`, "Checked on this branch" and "Since then")
 - cargo fmt, cargo check, and clippy with warnings as errors: clean.
-- Rust tests: 4,033 pass, 1,246 ignored (they need Postgres). One flaky `buzz-cli` symlink test.
-- App: 2,113 tests. Web: 3,500 (2 skipped). creaton-core: 1,281 (2 skipped).
+- Rust tests: 4,033 pass, 1,246 ignored (they need Postgres). The flaky `buzz-cli` symlink test now uses its own temp folder.
+- The server's database tests (CI's Postgres lane): 1,231 passed. One partition-lock timing test failed once in about 1,800 runs, only while a Docker build loaded the disk; cause unknown, no data lost.
+- The server's end-to-end tests: 122 passed.
+- Unit tests: app 2,113; web 3,574; creaton-core 1,286 (5 Dec 2026).
 - Type checks, Biome and knip: clean.
+- Browser suites: the mocked web smoke project 1,010 passed, 41 skipped; the hosted social suite three runs in a row at 24 passed, 2 skipped; `app/`'s suite 162 passed, 1 skipped; the screen audit 143 stops passed, 1 skipped.
+- Journeys on a real server: invite-only 12 of 12; a project's whole loop on an open server 12 of 12 and invite-only 11 of 12 (1 skipped); self-serve communities 2 of 2; error reporting 2 of 2; the pilot build 12 of 12; the pot's room 55 of 55 checks and its full loop 5,885 checks.
+- Contracts (forge, solc 0.8.37, as CI runs it): `contracts/pot` 737 of 737; `contracts` 1,117 passed, 2 skipped.
+- Against a fork of Sepolia: the contributor journey 2 of 2, the raise journey 1 of 1, the launch kit's fork test 2 of 2, the deploy rehearsal (no `--broadcast`) clean.
+- The `runtime-web` image builds (377 MB) and serves the web app against local Postgres, Redis and MinIO.
 
 **Not run on lite-plus, per its own report**
-- Database-backed Rust tests; `just test`; Docker builds of either image; browser suites; shell journeys; contract tests (forge); Sepolia scripts.
+- `just test` as one command (its parts ran); the `runtime-creaton` image; the image through `deploy/compose` with TLS; a real Sepolia deploy (`sepolia-deploy.sh --broadcast`, needs the owner's key); `scripts/ci-selection.test.mjs`.
 
-**Test inventory (counted this session)**
-- `web/tests/e2e`: 146 mocked specs. `web/tests/e2e-real`: 19 real-server specs. 165 Playwright specs under `web/`.
+**Test inventory (counted at bc1d6b504)**
+- `web/tests/e2e`: 147 mocked specs. `web/tests/e2e-real`: 19 real-server specs. 166 Playwright specs under `web/`.
 - `app/`: 44 `*.spec.ts` files and 231 unit test files.
-- `contracts/pot/test`: 71 Solidity test files, including invariant and fuzz tests. A mutation script exists. Forge was not run.
+- `contracts/pot/test`: 71 Solidity test files, including invariant and fuzz tests. A mutation script exists.
 
 **Gates**
 - `scripts/mvp-gate.sh`: PILOT = app-real-loop-e2e, pot-full-loop. LATER = eight journeys. OUTSIDE = empty.
 - About 30 `*-e2e.sh` scripts are in no set. The web social, pilot, contributor, invite-only, passkey and work journeys are among them. The runner prints a warning for each on every run. `scripts/test-mvp-gate.sh` fails while any exists (static reading; not run).
 - Nightly and manual CI (`.github/workflows/mvp-gate.yml`) runs only one job: `just pot-full-loop`. It does not run any web suite.
-- The hosted social suite (`web/`, `HOSTED=1`) is reported as 24 passed in commit messages. It is not gated.
-- The mock Playwright smoke on the v6.5 line was 73 passed and 90 skipped. That was recorded on the v6.5 line, not confirmed for lite-plus.
-- Chain journeys on the web client are not expected to pass: `scripts/dev-chain.sh` deploys only the pot Launcher and the play dollar.
+- The hosted social suite (`scripts/web-social-hosted-e2e.sh`, the Stage 1 gate) passes but is not in `scripts/mvp-gate.sh`.
+- Chain journeys on the web client run on `scripts/dev-chain.sh`, which deploys the launch kit, the contributor kit and the pot. The contributor journey passes on it in both builds (2 of 2 each).
 
 **Known gaps**
-- No real phone test by anyone. The passkey path on a real phone is listed as "not tried" (`docs/next-version/TRY-IT.md`). Android over cable is also not tried.
+- No real phone test by anyone. The installed web app was checked on an iPhone simulator (iPhone 17, iOS 26), which cannot test passkeys or a real https address. The passkey path on a real phone is the hand test left. Android is not tried.
 - Passkeys cannot be created over plain http. The web passkey page checks for a secure context. `app/` does not. Photo upload over http was fixed by bundling SHA-256 (commit 3e4cc71e0; verified on a LAN server, not on a phone).
 - The phone passkey account path is proven only on a local chain with a software passkey and stand-ins for bundler and sponsor (`docs/next-version/PHONE-PATH-REPORT.md`).
 - The pot has no external audit or internal review beyond its tests and mutation script.
 - The pot's join and leave path has not been used by a person.
 - Moderation has no defined staffing, hours or response time.
-- The docs describe a pilot gate (`web-pilot-e2e`, `web-restricted-holder-e2e`, `web-passkey-contributor-e2e`, `web-work-e2e`) that this branch does not run.
+- The docs describe a pilot gate (`web-pilot-e2e`, `web-restricted-holder-e2e`, `web-passkey-contributor-e2e`, `web-work-e2e`). On this branch only `web-pilot-e2e` was run (12 of 12); `web-restricted-holder-e2e` needs a chain world this branch does not set up.
+- A raise launch at the form's largest sizes (16 team seats, 8 milestones, 32 reviewers) needs about 26.9M gas, over the 16,777,216 cap for one transaction. The app now asks the network first and refuses an over-cap launch before the wallet signs. The contributor launch fits (at most 9.55M). Section 10, item 21.
 - `LAUNCH-READINESS.md` is not on this branch. The copy on the v7 checkout describes a different line (Council and Launcher).
 - Error reporting: browser-only, off, and not wired into `app/`.
 
@@ -429,7 +438,7 @@ The pot is not deployed on Sepolia or mainnet.
 - Raises, auctions, backing pools, weekly sales, trading, investing (all BUILT-OFF; no audit, no deployment on mainnet).
 - The CREATE token and any pairing of projects with it (owner decision, section 10).
 - Court, payouts to holders, remix bonds, forecasts, open bounties (BUILT-OFF).
-- The desktop app, the mobile app, push delivery, huddle audio, device pairing, tunnel, mesh, SDK broker, agent harness (cut).
+- The desktop app, the mobile app, push delivery to devices (NIP-PL, kind 30350), huddle audio, device pairing, tunnel, mesh, SDK broker, agent harness (cut). Browser push alerts stay in code, off until `BUZZ_WEB_PUSH_*` is set.
 - AI helpers and the AI manager draft (BUILT-OFF until the operator sets keys).
 - Projects board, code browsing, helper budgets (BUILT-OFF in the contributor build).
 - Passkey wallet sign-in on the server (BUILT-OFF).
@@ -439,8 +448,8 @@ The pot is not deployed on Sepolia or mainnet.
 
 ## 10. Open questions
 
-1. **Which image creaton.io runs.** `runtime-web` (web client) or `runtime-creaton` (`app/`). LITE-PLUS.md says `runtime-web` since 29 Nov 2026. Not checked against the live site.
-2. **Invite-only or open sign-up.** `.env.creaton.example` says open; the README and the pilot runbook say invite-only.
+1. **Which image creaton.io runs.** Settled: `runtime-web`, checked on the live site at the 4 Dec 2026 deploy.
+2. **Invite-only or open sign-up.** creaton.io requires membership (invite-only). `.env.creaton.example` still says open, so a new server from the example starts open.
 3. **Chain settings on creaton.io.** Whether `VITE_CONTRIBUTOR_KITS`, `VITE_CREATON_LAUNCHER` and related values are set decides whether contributor projects are on. No env with values is in the tree.
 4. **Which launch order.** Decided on 2026-12-04: the 2026-10-19 order (social, then contributor projects without a raise, then a raise after audit). The 2026-12-02 pot-first plan is marked superseded on this point.
 5. **Which client is the one client.** Decided on 2026-12-04: `web/`. The Docker default target is now `runtime-web`, which serves it.
@@ -459,6 +468,7 @@ The pot is not deployed on Sepolia or mainnet.
 18. **Pilot A.** Whether the owner runs it; the yes line may still change.
 19. **Public project reads on open servers.** Resolved in the source: on an open-sign-up server `BUZZ_PUBLIC_PROJECT_READS` changes nothing (section 7).
 20. **Founder-set round prices.** Described as built on another branch; no matching code here.
+21. **Raise size limits.** The launch form offers up to 16 team seats, 8 milestones and 32 reviewers, about 26.9M gas, over the 16,777,216 cap for one transaction. Owner decision before any raise: lower what the form offers (about 2 seats and 4 milestones fit with room), or make a seat cheaper in the contracts during the audit. Not needed for steps 1 and 2.
 
 ## Sources
 
