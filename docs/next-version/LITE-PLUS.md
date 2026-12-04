@@ -115,6 +115,9 @@ script tests. The web and admin bundles also build from only the files the Docke
   "Draft from the record" is only offered with an AI service, which the audit's server does not run, so that stop
   now shows More options and checks the button is absent. The dark pictures were the light ones: the app starts
   light whatever the system says, so the audit now picks dark as a person does, in the saved theme setting.
+- **A project's whole loop** (`scripts/real-loop-e2e.sh`, three browsers, the `buzz` command line and a stranger
+  against a real server): open server 12 of 12; invite-only 11 passed, 1 skipped; invite-only with public project reads
+  11 passed, 1 skipped. The skipped one is a stranger asking to join from a project's link, which needs an open server.
 - **An open server's owner is recognised by their own app.** A client learns who owns a community from its member
   list, but a server that does not require membership never published that list for its own community: the owner
   set by `RELAY_OWNER_PUBKEY` was recorded without one, so their app never offered "Set up community" and template
@@ -143,7 +146,7 @@ script tests. The web and admin bundles also build from only the files the Docke
 
 - `just test` as one command (its parts ran: the Postgres lane and the relay end-to-end list above).
 - The `runtime-creaton` image (the phone-first app), and the image through `deploy/compose` with TLS.
-- `app` Playwright, the full-loop shell journeys (`real-loop-e2e.sh` and its kin), and the contract tests (`forge build` and `forge test` for the earlier
+- `app` Playwright, the other full-loop shell journeys (`room-loop.sh`, `pot-full-loop.sh`), and the contract tests (`forge build` and `forge test` for the earlier
   lines and the fork checks). The Sepolia scripts were not run.
 - `scripts/ci-selection.test.mjs`: it needs the pinned paths-filter action bundle (`PATHS_FILTER_ACTION`).
 
