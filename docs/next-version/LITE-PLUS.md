@@ -93,6 +93,14 @@ script tests. The web and admin bundles also build from only the files the Docke
   pass (private communities, invites, bans, reports, board ideas to tasks, removing a message and a board post). Two
   specs still clicked the starter-boards button, which now lives on a project's page; they make the board from the
   sidebar instead, and the owner's open board shows the member's post under "1 new post" as designed.
+- **The other server-backed web journeys** that need no chain, all on the day's last commit:
+  - the hosted social suite again after the server changes above: 24 passed, 2 skipped (the sale tests, which the
+    hosted build hides);
+  - the social suite on the default build (the one that offers raises): 25 passed, 1 skipped. Its two sale tests were
+    out of date: a founder's rooms card and idea steps now sit under "More to set up", and a project's record also
+    names its own board. The tests open the section and expect the board;
+  - starting your own community (`web-self-serve-e2e.sh`): 2 of 2; error reporting (`web-error-report-e2e.sh`): 2 of
+    2; the pilot build with a stubbed server (`web-pilot-e2e.sh`): 12 of 12.
 - **The image** (`docker build --target runtime-web`, 377 MB) builds from the checkout and, run against local
   Postgres, Redis and MinIO, serves the web app on the community's address: the home page, deep links such as
   `/projects`, the manifest, the service worker and the build list. Deep links need `BUZZ_WEB_SPA=full`, which the
@@ -112,11 +120,14 @@ script tests. The web and admin bundles also build from only the files the Docke
 
 - `just test` as one command (its parts ran: the Postgres lane and the relay end-to-end list above).
 - The `runtime-creaton` image (the phone-first app), and the image through `deploy/compose` with TLS.
-- `app` Playwright, the shell journeys, and the contract tests (`forge build` and `forge test` for the earlier lines
+- `app` Playwright, the shell journeys that need a chain (this branch's dev chain deploys only the pot), and the contract tests (`forge build` and `forge test` for the earlier lines
   and the fork checks). The Sepolia scripts were not run.
 - `scripts/ci-selection.test.mjs`: it needs the pinned paths-filter action bundle (`PATHS_FILTER_ACTION`).
 
 ## Things to know
+
+- Run the web journeys with Hermit active (`. ./bin/activate-hermit`). Without it a shell may find an older Node, and
+  the journeys fail before any test: `node:sqlite` is missing for pnpm, or `--experimental-strip-types` is refused.
 
 - The `buzz-cli` test `an_escaping_symlink_refuses_the_snapshot` used to fail now and then in parallel runs: it looked
   for any `buzz-check-artifact` folder in the shared temp directory while sibling tests made them. It now makes its

@@ -1217,6 +1217,8 @@ test("launch chat: the gated backers room admits a backer with one click", async
   });
 
   await page.goto(`/launchpad/${launchId}?author=${fixture.people.dev}`);
+  // The rooms card sits under "More to set up" for a founder.
+  await page.getByTestId("more-to-set-up-toggle").click({ timeout: 30_000 });
   await page.getByTestId("launch-chat-create").click();
   await expect(page.getByTestId("launch-chat-row-backers")).toBeVisible({
     timeout: 30_000,
@@ -1264,6 +1266,7 @@ test("launch chat: the gated backers room admits a backer with one click", async
     content: JSON.stringify({ budget: "1000000" }),
   });
   await page.reload();
+  await page.getByTestId("more-to-set-up-toggle").click({ timeout: 30_000 });
   await expect(page.getByTestId("launch-chat-admit")).toBeVisible({
     timeout: 30_000,
   });
@@ -1296,6 +1299,8 @@ test("preparing the sale keeps the idea's rooms and adds the gated backers room"
   await page.getByTestId("idea-name").fill(`Sale ${RUN}`);
   await page.getByTestId("idea-pitch").fill("An idea that grows up to a sale.");
   await page.getByTestId("idea-create").click();
+  // The idea's next steps sit under "More to set up" for a founder.
+  await page.getByTestId("more-to-set-up-toggle").click({ timeout: 30_000 });
   await expect(page.getByTestId("idea-progress")).toBeVisible({
     timeout: 30_000,
   });
@@ -1315,6 +1320,7 @@ test("preparing the sale keeps the idea's rooms and adds the gated backers room"
   const before = JSON.parse((await latest()).content).chat as {
     team: string;
     supporters: string;
+    board?: string;
   };
 
   // Under the supporter nudge the sale can still be prepared, deliberately.
@@ -1356,12 +1362,16 @@ test("preparing the sale keeps the idea's rooms and adds the gated backers room"
   expect(body.requiredRaised).toBeTruthy();
   expect(body.chat.team).toBe(before.team);
   expect(body.chat.supporters).toBe(before.supporters);
+  // The project's own board, when it has one, is kept too (73729afe8).
+  expect(body.chat.board).toBe(before.board);
   expect(body.chat.backers).toMatch(/^[0-9a-f-]{36}$/);
   const bound = record.tags
     .filter((t: string[]) => t[0] === "buzz-channel")
     .map((t: string[]) => t[1]);
   expect(bound.sort()).toEqual(
-    [body.chat.team, body.chat.supporters, body.chat.backers].sort(),
+    [body.chat.team, body.chat.supporters, body.chat.backers, body.chat.board]
+      .filter(Boolean)
+      .sort(),
   );
 
   // The backers room is gated: a stranger cannot see it.
