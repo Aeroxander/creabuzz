@@ -256,7 +256,7 @@ describe("what Established means, line by line, from the record's own rule", () 
     expect(rows?.[1].text).toBe(
       `At least ${rule?.minAccounts} people back it: ${rule?.minAccounts} do now.`,
     );
-    expect(rows?.[2].text).toBe("Two people run it.");
+    expect(rows?.[2].text).toBe("Two signers run it.");
   });
 
   it("a young project is told what is missing in the same words, never shamed", () => {
@@ -265,7 +265,7 @@ describe("what Established means, line by line, from the record's own rule", () 
     expect(rows?.[1].text).toMatch(
       /^Not yet: at least \d+ people need to back it, and \d+ do now\.$/,
     );
-    expect(rows?.[2].text).toBe("One person runs it. Not yet: it needs two.");
+    expect(rows?.[2].text).toBe("One signer runs it. Not yet: it needs two.");
     for (const row of rows ?? [])
       expect(row.text).not.toMatch(/fail|bad|worse/i);
   });

@@ -80,9 +80,8 @@ There are two candidates for the raise stage:
 
 **Defects found** (things that contradict the code, a decision, or the design's own words):
 
-- The pot's README says the team reaches money only through the allowance; tasks are a second way.
-- The team screen in `app/` tells a founder that either signer can spend $500 in any 7 days alone. The contract has no one-signer way to spend.
-- "Two people run it" is shown when two keys sign, and those can be one person's.
+- The pot's README said the team reaches money only through the allowance; tasks are a second way (fixed the same day).
+- "Two people run it" was shown when two keys sign, and those can be one person's (fixed the same day, P6).
 - From the 31 October review:
   - revenue waiting in the payouts module is still outside the floor (R8);
   - 1 wei of ETH still blocks funding settles (R1);
@@ -167,7 +166,7 @@ A search of `app/src` and `web/src` found none of these.
 - Copy now: the three lines above.
 - Owner decision: the default rate. 0.10% is fixed in JOIN-LEAVE-DESIGN line 407, so a change needs the owner.
 - After the pilots: a cap per payee, or payees limited to people with a record on the project.
-- Also correct `contracts/pot/README.md:15`, which says the team reaches the money "only through the daily allowance". That is the one plain defect here.
+- `contracts/pot/README.md:15` said the team reaches the money "only through the daily allowance". That was the one plain defect here; it now names both ways (fixed the same day).
 
 ### P3. Stripe revenue reaches backers only if the founder sends it, and sending it costs them
 
@@ -257,19 +256,16 @@ A search of `app/src` and `web/src` found none of these.
 - Copy and analytics: never call outside money "revenue" without its source. The pot app already says "outside money" (`BackSheet.tsx:237`). List each payment with its sender, and mark senders that are team addresses (runner, signers, agents, Team Share holders). Say that a fresh wallet cannot be linked.
 - Fixing P1 (a pool sized to the raise) also makes faking costly.
 
-### P6. The runner's page overstates the two-key runner
+### P6. The project page overstates the two-key runner
 
-**Defect (copy); fix before a raise.**
+**Defect (copy). Fixed the same day.**
 
-- `app/src/features/team/TeamTop.tsx:207-208` (and again at 282) tells a founder that either signer can "spend up to 500 dollars in any 7 days alone". The contract has no one-signer way to spend (`Pair.sol:8`), and the design removed that rule (JOIN-LEAVE-DESIGN line 424).
-- `TeamTop.tsx:216` says "the page says so" about one person with two accounts, but no project page says it.
-- `project-top-words.ts:164-165` shows "Two people run it" and "it needs two". The contract checks only that the two addresses differ (`Pair.sol:72`). A solo runner is allowed and is the default (`Treasury.sol:979-984`).
+- `app/src/features/project/project-top-words.ts:164-165` showed "Two people run it" and "One person runs it". The contract checks only that the two addresses differ (`contracts/pot/src/Pair.sol:72`), so two signers can be one person, and a solo runner is allowed and is the default (`Treasury.sol:979-984`). The rows now say "Two signers run it." and "One signer runs it. Not yet: it needs two." ("needs two" is the Established hint's rule, not the contract's.)
+- `app/src/features/team/TeamTop.tsx:216` promised that "the page says so" when a second signer is the same person with two accounts. No page says it. The sentence now reads "A second signer can be the same person on a second account."
 
-**Fix (app copy).**
-- Drop the 500-dollar sentence.
-- Say "two keys" rather than "two people".
-- Add "the team's own control, not a protection for backers", the design's words (JOIN-LEAVE-DESIGN 209-211).
-- The tests that pin these strings are `project-top-words.test.ts:259, 268`.
+**Corrected after the review.** The reviewers also flagged `TeamTop.tsx:207-208`, 282 and `PairCard.tsx:80`, which say either signer can "spend up to 500 dollars in any 7 days alone". That is wrong for `contracts/pot`, but this screen is reached only from the legacy project page (`app/src/legacy/LegacyProjectTop.tsx`), which runs on `contracts/next`. There the Pair does allow it (`contracts/next/src/Pair.sol:18-19`, `ALONE_CAP` 500 dollars, and `spend` at :76-77). The sentence is true and stays.
+
+The same caution applies to the rest of this review. `app/` has two money paths: `features/pot` and `features/tasks` call `contracts/pot`, and `features/team`, `features/market` and the `*-v1` money files call `contracts/next`. The copy findings in P1, P2 and P5 cite the pot screens (`MoneyFacts`, `LaunchSheet`, `BackSheet`, `TakeOutSheet`, `launch-terms.ts`), which are on the `contracts/pot` path.
 
 ### P7. The earlier-backers reserve, when switched on, takes most of backers' share of revenue
 

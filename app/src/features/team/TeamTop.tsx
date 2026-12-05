@@ -212,8 +212,8 @@ function OfferSeatSheet({
         </li>
         <li>The limit on backing rises from 10,000 to 50,000 dollars.</li>
         <li>
-          You stay the founder and keep your Shares. A second signer can be one
-          person with two accounts; the page says so.
+          You stay the founder and keep your Shares. A second signer can be the
+          same person on a second account.
         </li>
       </ul>
     </SendSheet>

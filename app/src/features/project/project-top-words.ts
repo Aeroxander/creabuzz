@@ -161,8 +161,8 @@ export function establishedRows(
             text: `Not yet: at least ${e.rule.minAccounts} people need to back it, and ${e.accounts} do now.`,
           };
   const run = e.twoSigners
-    ? { met: true, text: "Two people run it." }
-    : { met: false, text: "One person runs it. Not yet: it needs two." };
+    ? { met: true, text: "Two signers run it." }
+    : { met: false, text: "One signer runs it. Not yet: it needs two." };
   return [stayed, people, run];
 }
 
