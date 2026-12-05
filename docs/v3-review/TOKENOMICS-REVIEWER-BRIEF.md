@@ -35,6 +35,14 @@ The first launch is **contributor projects with no money**: people earn ownershi
 comes after an external audit and a legal read, so settings, copy and the shape of the funded model can all still change.
 **Not in scope:** securities law (a lawyer, separately), the contract audit, and the platform's own $CREATE token and court.
 
+**Update, 5 December 2026.** The owner has since set the direction for the money stage. Founders do not have to set
+milestones; projects show their growth and revenue (on chain where possible, Stripe beside it) and a pitch. Progress is a
+signal, not a gate, and backers can take their share out any day. That points the raise at the pot
+([JOIN-LEAVE-DESIGN.md](../next-version/JOIN-LEAVE-DESIGN.md), `contracts/pot`) rather than the fundraising kit this brief
+describes, whose milestone lock and auction do not fit it. A review of both against that direction, with its numbers, is
+[FUNDING-REVIEW-2026-12-05.md](FUNDING-REVIEW-2026-12-05.md); its questions are at the end of Appendix A. The sections
+below still describe the fundraising kit.
+
 ## One project's journey
 
 | Stage | What happens | What exists today | Where it is weak |
@@ -294,6 +302,19 @@ Answer any you have a view on.
 14. Anyone can stop a sale while the treasury holds another asset, which today lets anyone stop every sale. How would you
     keep the first without the second?
 15. Should a tranche have a minimum to raise (sell enough or sell nothing), as the first auction does?
+
+**The pot and revenue (added 5 December; numbers in [FUNDING-REVIEW-2026-12-05.md](FUNDING-REVIEW-2026-12-05.md))**
+16. Should the team's pool be a share of backer Shares, set as a percentage, rather than a fixed default? Today 10 million
+    Team Shares give the team 95% of revenue above what backers paid on a $5,000 raise and 29% on $250,000.
+17. With backers' attention as the only check, is an allowance of 0.10% of the pot a day the right default (31% of the
+    money in a year with no revenue), and should the task cap of 10% of the pot every 28 days stay (with the allowance,
+    82% of a pot in a year if nobody leaves)?
+18. Should founders be expected to send Stripe revenue into the pot, and what would make it worth their while? Sending
+    $24,000 in over a year costs them about $16,700 on a $50,000 project.
+19. Should a buyer who joins just before a known payment and stays a week keep a share of it, or should new Shares earn
+    arriving money only after a week?
+20. Is listing outside money by sender, with team addresses marked, enough for a revenue figure holders can trust?
+21. Is an auction still wanted now that the pot is the money model?
 
 ## Appendix B: where to look
 

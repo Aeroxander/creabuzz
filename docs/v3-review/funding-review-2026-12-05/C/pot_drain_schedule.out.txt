@@ -1,0 +1,20 @@
+Inputs: pot 250,000 dollars; unit N = 7 days; task share cap 5%; cap 10% in 28 days
+Notice for a 5% task (days): 16.5 | for a 1% task (days): 14.5
+Holders can leave for the whole notice, then the take window of one unit: a 5% task is announced at day 0,
+taken on day 17 at the earliest, and is due 14 days later.
+
+allowance 0 ppm a day (0.00% a day), two 5% tasks every 28 days, one year:
+  paid to the payee of the tasks: 184,120 dollars; drawn as allowance: 0 dollars; pot left: 26.4% of the start
+  pot left by day: d28=90.3% d91=73.5% d182=54.0% d273=35.8% d365=26.4%
+allowance 1000 ppm a day (0.10% a day), two 5% tasks every 28 days, one year:
+  paid to the payee of the tasks: 159,897 dollars; drawn as allowance: 44,377 dollars; pot left: 18.3% of the start
+  pot left by day: d28=87.8% d91=67.1% d182=45.0% d273=27.3% d365=18.3%
+allowance 2000 ppm a day (0.20% a day), two 5% tasks every 28 days, one year:
+  paid to the payee of the tasks: 140,176 dollars; drawn as allowance: 78,099 dollars; pot left: 12.7% of the start
+  pot left by day: d28=85.3% d91=61.3% d182=37.5% d273=20.8% d365=12.7%
+allowance alone at 1000 ppm a day: 30.6% of the pot leaves in a year (69.4% left)
+allowance alone at 2000 ppm a day: 51.8% of the pot leaves in a year (48.2% left)
+box cap at 1000 ppm: 0.70% of the pot (1,750 dollars at 250,000)
+box cap at 2000 ppm: 1.40% of the pot (3,500 dollars at 250,000)
+whale freeze at a 50,000-dollar pot: join about 25,510 dollars (fee 510) to hold a third of the Shares; parked for 24 hours, the team cannot draw or announce a task
+whale freeze at a 250,000-dollar pot: join about 127,551 dollars (fee 2,551) to hold a third of the Shares; parked for 24 hours, the team cannot draw or announce a task
