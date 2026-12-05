@@ -129,7 +129,7 @@ export function FundingStatusEditor({
           How do you want to fund this?
         </legend>
         <p className="mt-1 text-xs text-muted-foreground">
-          Each one turns on as its contract is ready. You can change this before
+          Each turns on when its contract is ready. You can change this before
           you go live.
         </p>
         <div className="mt-2 flex flex-col gap-1.5">

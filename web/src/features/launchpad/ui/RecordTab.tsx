@@ -202,10 +202,8 @@ export function RecordTab({
           <div className="min-w-0">
             <h2 className="text-base font-bold">Track record</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              What this project has done with its money, and how much of its
-              team's tokens have unlocked. It is read straight from the network,
-              not typed in, so anyone can check it and it cannot be edited
-              afterwards.
+              What the project has done with its money, and how much of the
+              team's tokens have unlocked. It is read from the network.
             </p>
           </div>
           <Button
@@ -305,9 +303,8 @@ export function RecordTab({
         ) : (
           <>
             <p className="mt-1 text-sm text-muted-foreground">
-              The team can vote with all of their Shares from the start, but the
-              part tied to a milestone cannot be sold or taken out until that
-              milestone is reached.{" "}
+              The team can vote with all of their Shares. Some are held back
+              until milestones are reached.{" "}
               <span data-testid="record-promise-summary">
                 {promised.reached} of {promised.milestones} milestones reached.{" "}
                 {shares(promised.held)} Shares still held back,{" "}

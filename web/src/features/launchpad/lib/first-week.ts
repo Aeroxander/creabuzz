@@ -10,8 +10,7 @@ import { updateDueWords } from "./weekly-update.ts";
 
 /** The card's heading and the one line under it: said once, to one person. */
 export const FIRST_WEEK_HEADING = "Your first week";
-export const FIRST_WEEK_LINE =
-  "Three steps. You can do all of them on your own.";
+export const FIRST_WEEK_LINE = "You can do all of these on your own.";
 
 /** The three steps, in order. None of them needs a second person, a key, an address or a hash. */
 export type FirstWeekStepId = "goal" | "work" | "post";

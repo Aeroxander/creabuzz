@@ -53,10 +53,9 @@ export function EnforcementCard({ dao }: { dao: string }) {
     <Card className="p-4" data-testid="enforcement-card">
       <h2 className="text-base font-semibold">Enforcement</h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        What this project says its rules guarantee, checked against the rules it
-        runs on right now. If those rules say otherwise, the line is shown as
-        contradicted. The published list is only a statement; this card is the
-        check.
+        Checked against the rules the project runs on now. If those rules say
+        otherwise, the line is shown as contradicted. The published list is only
+        a statement; this card is the check.
       </p>
       {doc.isLoading || state.isLoading ? (
         <p className="mt-2 text-sm text-muted-foreground" role="status">
@@ -64,8 +63,7 @@ export function EnforcementCard({ dao }: { dao: string }) {
         </p>
       ) : checked.length === 0 ? (
         <p className="mt-2 text-sm text-muted-foreground">
-          This project has not published a list of what its rules guarantee yet,
-          so there is nothing to check.
+          No guarantees published yet, so there is nothing to check.
         </p>
       ) : (
         <ul className="mt-2 flex flex-col gap-2">

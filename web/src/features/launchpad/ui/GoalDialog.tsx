@@ -106,7 +106,7 @@ export function GoalDialog({
       <p className="mt-1 text-sm text-muted-foreground">
         {existing
           ? "Everyone can see how a goal stands and what it was before."
-          : "Everyone can see it. You can change it later, and people can see what it was before."}
+          : "Everyone can see it. You can change it later."}
       </p>
       <div className="mt-3 flex flex-col gap-3">
         {target.kind === "new-shorter" ? (
@@ -216,7 +216,7 @@ export function GoalDialog({
               value={reason}
             />
             <p className="text-xs text-muted-foreground" id="goal-reason-hint">
-              One line. Everyone can read it on the project's page.
+              Everyone can read it on the project's page.
             </p>
           </div>
         ) : null}

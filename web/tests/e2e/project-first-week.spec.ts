@@ -122,16 +122,14 @@ test("a founder lands on the live project with one live line and one first-week 
   );
   const link = `http://127.0.0.1:${new URL(page.url()).port}/p/nebula-${FOUNDER.slice(0, 16)}`;
   await live.getByTestId("started-copy").click();
-  await expect(live.getByTestId("started-copy-status")).toHaveText(
-    "Copied. Paste it anywhere.",
-  );
+  await expect(live.getByTestId("started-copy-status")).toHaveText("Copied.");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(link);
 
   // The first-week card: its heading, one line, "1 of 3", the goal ticked and nothing else asking for the first update.
   const week = page.getByTestId("first-week");
   await expect(week.getByRole("heading")).toHaveText("Your first week");
   await expect(week.getByTestId("first-week-due")).toHaveText(
-    "Three steps. You can do all of them on your own.",
+    "You can do all of these on your own.",
   );
   await expect(week.getByTestId("first-week-count")).toHaveText("1 of 3");
   await expect(week.locator("li[data-done=true]")).toHaveCount(1);
@@ -174,9 +172,7 @@ test("Share is one control: copy the link, download the picture, add a weekly re
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   const menu = page.getByTestId("share-menu");
   await menu.getByTestId("share-menu-copy").click();
-  await expect(menu.getByTestId("share-menu-status")).toHaveText(
-    "Copied. Paste it anywhere.",
-  );
+  await expect(menu.getByTestId("share-menu-status")).toHaveText("Copied.");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(
     new RegExp(`/p/nebula-${FOUNDER.slice(0, 16)}$`),
   );
@@ -369,7 +365,7 @@ test("the first update ends the first week: 3 of 3, one line with the next date,
   await expect(week).toContainText("Bring someone along");
   await week.getByTestId("first-week-copy-link").click();
   await expect(week.getByTestId("first-week-copy-status")).toHaveText(
-    "Copied. Paste it anywhere.",
+    "Copied.",
   );
   await week.getByTestId("first-week-help").click();
   await expect(
@@ -453,9 +449,7 @@ test("a run of weeks without two answered promises is not stated in the note or 
     "It's on your project's record. Post again next week to keep it going.",
   );
   await note.getByTestId("share-record").click();
-  await expect(note.getByTestId("share-record-status")).toHaveText(
-    "Copied. Paste it anywhere.",
-  );
+  await expect(note.getByTestId("share-record-status")).toHaveText("Copied.");
   const words = await page.evaluate(() => navigator.clipboard.readText());
   expect(words).toContain("Nebula on Creaton");
   expect(words).not.toContain("weeks in a row");

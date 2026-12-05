@@ -98,7 +98,7 @@ export function NewHereCard({
       },
       {
         key: "take",
-        text: "Take on one small piece: say what you will deliver, for whom, and by when.",
+        text: "Take on one small piece of work.",
         action: (
           <Button
             data-testid="new-here-take"
@@ -113,7 +113,7 @@ export function NewHereCard({
       },
       {
         key: "check",
-        text: "Read the next check note: what the team expected, what happened, and what changes.",
+        text: "Read the next check note.",
         action: (
           <Button
             data-testid="new-here-check"
@@ -130,9 +130,6 @@ export function NewHereCard({
   return (
     <Card className="flex flex-col gap-2 p-4" data-testid="new-here">
       <h2 className="text-base font-bold">New here?</h2>
-      <p className="text-sm text-muted-foreground">
-        Three steps to find your way in this project.
-      </p>
       <ol className="flex flex-col gap-2">
         {steps.map((step, i) => (
           <li

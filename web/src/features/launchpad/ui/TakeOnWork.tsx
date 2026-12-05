@@ -197,8 +197,7 @@ function TakeOnWork({
                 </li>
               </ul>
               <p className="mt-1 text-muted-foreground">
-                Small and specific beats big and vague: a piece you can finish
-                in a week is a good first one.
+                Start with something you can finish in a week.
               </p>
             </details>
           ) : null}

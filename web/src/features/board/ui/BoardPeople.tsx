@@ -105,7 +105,7 @@ export function BoardPeople({
       data-testid={`${place}-people`}
     >
       <p className="text-xs text-muted-foreground">
-        Only the people below can read this {place}.
+        Only these people can read this {place}.
       </p>
       <ul
         className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs"

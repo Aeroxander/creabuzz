@@ -370,7 +370,7 @@ export function CommunityHomePage() {
 
           <p className="mt-5 text-sm leading-relaxed text-foreground/70">
             {entry?.description ||
-              "Look around this community here. Join to see its rooms, messages, repositories and AI helpers."}
+              "Join to see its rooms, messages, repositories and AI helpers."}
           </p>
 
           <div className="mt-6 flex flex-wrap gap-2">

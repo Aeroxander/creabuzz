@@ -118,8 +118,8 @@ export function AgreedCorrectionsForm({
         >
           <legend className="px-1 text-xs font-medium">Ask for changes</legend>
           <p className="text-xs text-muted-foreground" id={noteId}>
-            This asks for a corrected attempt. It is not a vote against the
-            work, and it does not count toward turning it down.
+            Asks for a corrected attempt. It is not a vote against the work, and
+            it does not count toward turning it down.
           </p>
           <label className="grid gap-1 text-xs" htmlFor={reasonId}>
             What would make it pass? The person correcting it reads this.

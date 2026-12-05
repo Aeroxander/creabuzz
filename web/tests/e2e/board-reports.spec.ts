@@ -309,9 +309,7 @@ test("a private room's owner sees who can read it and takes someone off it", asy
   // The invitation card opens the list instead of copying a link that lets nobody in.
   await page.getByTestId("channel-add-people").click();
   const people = page.getByTestId("room-people");
-  await expect(people).toContainText(
-    "Only the people below can read this room",
-  );
+  await expect(people).toContainText("Only these people can read this room");
   await expect(people.getByTestId("room-members")).toContainText("Ann");
   await expectAccessible(page, "private room people");
   await page.getByRole("button", { name: "Remove Ann from this room" }).click();

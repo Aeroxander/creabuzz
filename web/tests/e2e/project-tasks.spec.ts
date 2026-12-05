@@ -549,7 +549,7 @@ test("a founder with nobody else on the team marks their own work as done, and e
   // Nothing on the card promises a checker who is not there.
   await expect(tasks.getByTestId("tasks-alone")).toHaveText("Just you");
   await expect(tasks.getByTestId("tasks-said")).toHaveText(
-    "Task made. Press “I did it” when it is done: nobody else is on this project yet, so you check it yourself.",
+    "Task made. Nobody else is on this project yet, so you check it yourself.",
   );
   const row = tasks.getByTestId("task");
   await expect(row).toHaveAttribute("data-state", "in-progress");

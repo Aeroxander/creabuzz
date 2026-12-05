@@ -37,10 +37,9 @@ export function LaunchPanelFields({
       <div>
         <h4 className="text-sm font-semibold">Who judges your milestones</h4>
         <p className="mt-1 text-sm text-muted-foreground">
-          Your team's Shares are held back until reviewers agree a milestone was
-          reached. Name them now: backers see them before they buy, and nobody
-          can swap them for friendlier ones later, not even a vote. Choose
-          people outside your team.
+          Your team's Shares stay locked until reviewers approve a milestone.
+          Name them now: backers see them before they buy, and they can't be
+          changed later, even by a vote. Choose people outside your team.
         </p>
       </div>
       <TextAreaField
@@ -76,7 +75,7 @@ export function LaunchPanelFields({
         value={draft.quorum}
       />
       <TextField
-        hint="Optional. A bond is a deposit each reviewer puts down before judging. They lose it if the project finds they approved carelessly. Leave empty for none."
+        hint="Optional. A deposit each reviewer puts down before judging. They lose it if the project finds they approved carelessly. Leave empty for none."
         inputMode="decimal"
         label="Bond each reviewer must put down"
         onChange={(bond) => patch({ bond })}
@@ -110,8 +109,7 @@ export function LaunchPanelFields({
               />
               <p className="text-xs text-amber-700 dark:text-amber-300">
                 A bond only works if it keeps its value and nobody involved can
-                freeze it or create more of it. Check the token before you
-                launch.
+                freeze it or mint more of it. Check the token before you launch.
               </p>
             </>
           ) : null}
@@ -122,11 +120,9 @@ export function LaunchPanelFields({
         data-testid="launch-panel-continuity"
       >
         The reviewers are fixed, and the panel stays open for {PANEL_OPEN_YEARS}{" "}
-        years. If too few of them can be reached, or the panel runs out, no
-        milestone can be approved and the locked Shares stay locked; the only
-        thing the project can then do with them is give them up and destroy
-        them. Ask your reviewers first, and name more people than the number who
-        must agree.
+        years. If too few can be reached or the panel runs out, no milestone can
+        be approved; the locked Shares stay locked and can only be destroyed.
+        Name more people than the number who must agree.
       </p>
       {spare !== null && spare.spare < 1 ? (
         <p

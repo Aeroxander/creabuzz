@@ -161,8 +161,8 @@ export function DelegationCard({
     <Card className="p-4" data-testid="delegation-card">
       <h2 className="text-base font-semibold">Hand over your votes</h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        Hand your votes to someone you trust. They vote with your Shares, and
-        your Shares stay yours: you can take the votes back at any time.
+        Someone you trust votes with your Shares. Your Shares stay yours, and
+        you can take the votes back any time.
       </p>
       {current.data ? (
         <p
@@ -170,7 +170,7 @@ export function DelegationCard({
           data-testid="delegation-current"
         >
           {self ? (
-            "Your votes: your own."
+            "Your own votes."
           ) : delegateName.startsWith("0x") ? (
             <>
               Your votes: handed to{" "}
@@ -224,7 +224,7 @@ export function DelegationCard({
             </p>
           ) : null}
           <p className="mt-1 text-xs text-muted-foreground">
-            Who holds your votes is public, and you can always take them back.
+            Anyone can see who holds your votes.
           </p>
         </div>
       )}

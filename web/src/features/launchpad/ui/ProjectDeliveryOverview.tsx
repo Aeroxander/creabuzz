@@ -62,9 +62,6 @@ export function ProjectDeliveryOverview({
   if (!hasWork) return null;
   return (
     <Card className="p-4" data-testid="project-delivery-overview">
-      <p className="text-xs font-semibold text-primary-ink">
-        Building together
-      </p>
       <h2 className="mt-1 break-words text-lg font-bold">
         {milestone ?? "The next delivery"}
       </h2>

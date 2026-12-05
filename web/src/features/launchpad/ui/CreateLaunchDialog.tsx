@@ -800,7 +800,7 @@ export function CreateLaunchDialog({
       share: budgetShareValue,
       onShare: (value) => setBudget(budgetForShare(form.requiredRaised, value)),
       capNote: capLine
-        ? `${capLine} You can still publish, and the launch page shows this warning. Creating the project with a budget over this limit will not go through.`
+        ? `${capLine} You can still publish. A budget over this limit will not go through.`
         : null,
       equity,
       equityNote: project

@@ -40,7 +40,7 @@ export function capabilityHeadline(
     case "known-legacy":
       return "This work budget started before agreed rewards existed, so it keeps working the way it always has.";
     default:
-      return "Could not read this work budget's agreed rewards just now. Nothing is hidden on purpose. Try again in a minute.";
+      return "Could not read this work budget's agreed rewards just now. Try again in a minute.";
   }
 }
 

@@ -46,9 +46,8 @@ export function LockedSharesCard({
     <Card className="p-4" data-testid="locked-shares">
       <h3 className="text-sm font-semibold">Your team Shares</h3>
       <p className="mt-1 text-sm text-muted-foreground">
-        These Shares are yours and count when the project votes. The part tied
-        to a milestone cannot be sold, or given up when you leave, until that
-        milestone is reached.
+        They count when the project votes. The milestone part can&apos;t be
+        sold, or given up when you leave, until it&apos;s reached.
       </p>
       <p className="mt-2 text-sm" data-testid="locked-shares-total">
         {allClear

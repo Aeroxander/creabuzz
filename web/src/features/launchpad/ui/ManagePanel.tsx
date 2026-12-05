@@ -507,15 +507,13 @@ export function ManagePanel({
           Expert tools
         </h2>
         <p className="text-xs text-muted-foreground">
-          Most projects never need these. They are here for the people who run
-          the sale's contracts and the trust scores.
+          For the people who run the sale&apos;s contracts and trust scores.
         </p>
         <Card className="p-4" data-testid="launch-graduation">
           <h2 className="text-base font-semibold">When the sale ends</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            If the sale reaches its goal, the money goes to the project, part of
-            the supply is set aside so people can trade it, and any tokens that
-            did not sell are returned. If it falls short, every bid is refunded.
+            If it reaches its goal, the money goes to the project. If it falls
+            short, every bid is refunded.
           </p>
           <details className="mt-2 text-xs text-muted-foreground">
             <summary className="cursor-pointer select-none">

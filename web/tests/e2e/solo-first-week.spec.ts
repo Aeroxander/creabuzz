@@ -359,7 +359,7 @@ test("a founder with someone else on the project is not offered the solo box, an
   await page.goto(PROJECT);
   const card = page.getByTestId("first-week");
   await expect(card).toBeVisible({ timeout: 20_000 });
-  await expect(card).toContainText("Make a task in the Tasks card below.");
+  await expect(card).toContainText("Add a task.");
   for (const id of ["first-week-add", "first-week-plan", "add-task-solo"])
     await expect(page.getByTestId(id)).toHaveCount(0);
   // The full form is still there.
@@ -454,7 +454,7 @@ test("a teammate whose profile only says agent is a person to the server, so the
   await page.goto(PROJECT);
   const card = page.getByTestId("first-week");
   await expect(card).toBeVisible({ timeout: 20_000 });
-  await expect(card).toContainText("Make a task in the Tasks card below.");
+  await expect(card).toContainText("Add a task.");
   for (const id of ["first-week-add", "first-week-plan", "add-task-solo"])
     await expect(page.getByTestId(id)).toHaveCount(0);
 });

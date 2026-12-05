@@ -141,8 +141,8 @@ function PanelMilestones({ launch, dao, onOpenDecisions }: MilestonesTabProps) {
         <h2 className="text-base font-bold">Milestones</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           {panel
-            ? "The team votes with all of its Shares from the start, but a defined part of them stays locked: it cannot be sold or moved until named reviewers read the evidence for a milestone and approve it, and a waiting period passes in which anyone can object."
-            : "The team votes with all of its Shares from the start, but a defined part of them stays locked: it cannot be sold or moved until each milestone has been reached and judged. How they are judged is set when the project launches, and nobody can change it after."}
+            ? "The team votes with all its Shares. Part stays locked until named reviewers approve a milestone, and anyone can object first."
+            : "The team votes with all its Shares. Part stays locked until each milestone is reached and judged."}
         </p>
         {dao && !reading && !failed ? (
           <p className="mt-2 text-sm" data-testid="milestones-summary">
@@ -167,8 +167,7 @@ function PanelMilestones({ launch, dao, onOpenDecisions }: MilestonesTabProps) {
               ? reviewerAddresses.map(labelOf).join(", ")
               : "named at launch"}
             . {panel.quorum} must agree on a milestone. The reviewers are fixed
-            when the project launches: nobody can swap in friendlier ones later,
-            and if too few of them can be reached the locked Shares stay locked.
+            at launch. If too few can be reached, the locked Shares stay locked.
           </p>
         ) : null}
         {panel || launch.record.reviewerTerms ? (
@@ -185,10 +184,9 @@ function PanelMilestones({ launch, dao, onOpenDecisions }: MilestonesTabProps) {
           className="mt-2 rounded-lg bg-foreground/5 p-2 text-xs text-muted-foreground"
           data-testid="milestones-limits"
         >
-          What this does not do: it holds back the team&apos;s original Shares.
-          Holders can still vote to spend the project's money or to issue more
-          Shares or non-voting shares, and those votes do not wait for
-          milestones.{" "}
+          This doesn&apos;t hold back the team&apos;s original Shares. Holders
+          can still vote to spend the project&apos;s money or issue more Shares,
+          without waiting for milestones.{" "}
           <button className="underline" onClick={onOpenDecisions} type="button">
             See the decisions
           </button>
@@ -341,9 +339,8 @@ function MilestoneCard({
               </>
             ) : null}
             <p className="mt-2 text-xs text-muted-foreground">
-              This is the text the submission recorded. Its fingerprint matches,
-              so it is exactly what was stored. A match does not prove that what
-              it says is true.
+              Its fingerprint matches what was recorded, so it is unchanged.
+              That does not make it true.
             </p>
           </details>
         ) : entry.evidenceMissing ? (

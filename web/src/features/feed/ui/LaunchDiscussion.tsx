@@ -124,9 +124,8 @@ function ProjectBoard({ launch }: { launch: Launch }) {
         data-testid="discussion-open-board"
       >
         <p className="min-w-0 flex-1 text-sm">
-          Give people one place to talk about {record.name}: a board where
-          anyone here can post, reply and vote. You run it, so you can remove
-          posts that don&apos;t belong.
+          A board for talking about {record.name} where anyone here can post,
+          reply and vote. You can remove posts that don&apos;t belong.
         </p>
         <Button
           data-testid="discussion-open-board-button"
@@ -291,8 +290,7 @@ export function LaunchDiscussion({
             Earlier notes
           </h2>
           <p className="mb-2 text-xs text-muted-foreground">
-            Posted here before the project board. They can be read and voted on,
-            but not replied to: talk on the board above.
+            Posted before the project board. You can read and vote, not reply.
           </p>
           <ThreadList
             empty={null}

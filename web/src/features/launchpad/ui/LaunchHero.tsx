@@ -202,7 +202,7 @@ export function LaunchHero({
             >
               <MoreInfo label="Where updates show">
                 {followed
-                  ? "You follow this project. Its updates show in your Home, under Updates."
+                  ? "You're following this project. Updates show in Home."
                   : "Follow to get this project's updates in your Home, under Updates."}
               </MoreInfo>
             </div>

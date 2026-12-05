@@ -306,7 +306,7 @@ function ProgressList({
             ? onTeam
               ? "Your updates show here once you post one."
               : "No updates here yet. Follow the project to get them."
-            : "No updates here yet. Follow a project, or share what you finished, the work you made and what comes next."}
+            : "No updates yet. Follow a project, or share what you finished."}
         </p>
       ) : null}
       {project &&

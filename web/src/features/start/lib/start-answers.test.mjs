@@ -44,27 +44,19 @@ test("Start asks for three answers: the name, the goal and how we will know", ()
   assert.deepEqual(requiredAnswers(), ["name", "goal", "how"]);
 });
 
-test("the screens that count Start's answers say the number the form asks", () => {
-  const word = WORDS[requiredAnswers().length];
-  const says = (file, pattern) =>
-    assert.match(readFileSync(join(web, file), "utf8"), pattern, file);
-  const cap = word[0].toUpperCase() + word.slice(1);
-  says(
+test("no screen counts Start's answers: three fields speak for themselves", () => {
+  for (const file of [
     "src/features/start/ui/StartPage.tsx",
-    new RegExp(`<Chip>${cap} answers, then a page</Chip>`),
-  );
-  says(
     "src/features/feed/ui/NewcomerWelcome.tsx",
-    new RegExp(`<Chip>${cap} answers</Chip>`),
-  );
-  says(
     "src/features/feed/ui/HomeNextStep.tsx",
-    new RegExp(`<Chip>${cap} answers</Chip>`),
-  );
-  says(
     "src/features/portfolio/ui/YourProjects.tsx",
-    new RegExp(`with ${word} answers\\.`),
-  );
+  ]) {
+    assert.doesNotMatch(
+      readFileSync(join(web, file), "utf8"),
+      /\b(?:one|two|three|four|five|\d+) answers\b/i,
+      file,
+    );
+  }
 });
 
 test("no line about starting a project names another number of answers", () => {

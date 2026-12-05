@@ -28,9 +28,8 @@ export function AboutProjectCard({ record }: { record: LaunchRecord }) {
     <Card className="p-4 lg:col-span-2" data-testid="launch-about">
       <h2 className="text-base font-semibold">About this project</h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        In the team&apos;s own words. The team says this; the network does not
-        check it. The raise, the supply and the contracts below are read from
-        the network.
+        In the team&apos;s own words, not checked by the network. The raise,
+        supply and contracts come from the network.
       </p>
       {story ? (
         <p className="mt-2 whitespace-pre-wrap text-sm">{story}</p>

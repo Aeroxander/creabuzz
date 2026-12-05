@@ -318,7 +318,7 @@ test("the team cannot publish before the lock's earliest block, or before the mi
   // What is said instead of the button.
   assert.match(
     challengePublishBlock(0, TERMS, first(100)),
-    /opens once buyers can collect what they bought in the sale/,
+    /opens on its own once buyers can collect what they bought in the sale/,
   );
   assert.match(
     challengePublishBlock(2, TERMS, after(stages.pending)),

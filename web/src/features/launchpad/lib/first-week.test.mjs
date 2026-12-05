@@ -22,10 +22,7 @@ const NOW = Math.floor(new Date(2026, 10, 16, 12).getTime() / 1000);
 
 test("the card says its heading and one line, to one person", () => {
   assert.equal(FIRST_WEEK_HEADING, "Your first week");
-  assert.equal(
-    FIRST_WEEK_LINE,
-    "Three steps. You can do all of them on your own.",
-  );
+  assert.equal(FIRST_WEEK_LINE, "You can do all of these on your own.");
   assert.deepEqual(
     FIRST_WEEK_STEPS.map((step) => step.title),
     ["Say your goal", "Get one thing done", "Post week one"],

@@ -94,7 +94,7 @@ export function IdeaProgressCard({ launch }: { launch: Launch }) {
       <h2 className="text-sm font-bold">Next steps</h2>
       <p className="text-xs text-muted-foreground">
         {raises
-          ? "No token or price yet. Build interest first; set up the sale when you are ready."
+          ? "No token or price yet. Set up the sale when you are ready."
           : "Your project is live. Post an update each week, and do these when you are ready."}
       </p>
       <ul className="mt-2 divide-y divide-border/60">
@@ -176,9 +176,9 @@ export function IdeaProgressCard({ launch }: { launch: Launch }) {
         {sharesOffered ? (
           <Step done={false} title="Set up Shares for people who help">
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Set up the work and who reviews it. People who help get Shares,
-              which are votes in the project, when the project votes to award
-              them. It stays the same project, with its goal and updates.
+              Helpers get Shares, which are votes in the project, when the
+              project votes to award them. It stays the same project, with its
+              goal and updates.
             </p>
             <Button
               asChild

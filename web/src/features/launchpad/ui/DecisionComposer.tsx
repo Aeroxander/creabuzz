@@ -422,7 +422,7 @@ export function DecisionComposer({
       </div>
       {done ? (
         <p className="mt-2 text-sm" data-testid="decision-opened" role="status">
-          Opened “{done}” for voting. It is in the list below.
+          Opened “{done}” for voting.
         </p>
       ) : null}
       {launch ? (

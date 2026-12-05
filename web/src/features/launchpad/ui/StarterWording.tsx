@@ -50,8 +50,8 @@ export function StarterPromises({
         First promises for an AI project (optional)
       </legend>
       <p className="text-xs text-muted-foreground">
-        Pick the kind that fits and three first promises go into "What's next".
-        Change or clear them before you publish. Nothing is posted until you do.
+        Pick a kind to fill in its first promises. Change or clear them before
+        you publish. Nothing is posted until you do.
       </p>
       <div className="mt-2 flex flex-wrap gap-2">
         {kinds.map((kind) => (
@@ -117,8 +117,7 @@ export function StarterTasks({
         Starter tasks for an AI project (optional)
       </legend>
       <p className="text-xs text-muted-foreground">
-        Pick a kind, then a task. Its words and its finish line go into the form
-        for you to change.
+        Pick a kind, then a task to start from.
       </p>
       <div className="mt-2 flex flex-wrap gap-2">
         {kinds.map((option) => (

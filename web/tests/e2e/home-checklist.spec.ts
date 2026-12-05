@@ -159,7 +159,7 @@ test("someone who is not signed in is told what this is in one sentence, with tw
   const welcome = page.getByTestId("home-welcome");
   await expect(welcome).toBeVisible({ timeout: 15_000 });
   await expect(welcome.getByRole("heading")).toContainText("Real projects,");
-  await expect(welcome).toContainText("Keeps its word");
+  await expect(welcome.getByTestId("home-welcome-facts")).toHaveCount(0);
   await expect(welcome).not.toContainText("tokens");
   await expect(welcome).not.toContainText("AI helpers");
   await expect(welcome).not.toContainText(/earn/i);

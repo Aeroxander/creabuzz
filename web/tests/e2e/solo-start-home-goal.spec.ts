@@ -150,9 +150,9 @@ test("Start is three short answers: under 100 words on the screen besides the ot
   await expect(
     form.getByLabel("How will people know it worked?"),
   ).toBeVisible();
-  await expect(form.getByText("Tap one to start")).toBeVisible();
+  await expect(form.getByText("Examples", { exact: true })).toBeVisible();
   await expect(form.getByText("What kind of project?")).toBeVisible();
-  await expect(page.getByText("Three answers, then a page")).toBeVisible();
+  await expect(page.getByText(/answers, then a page/)).toHaveCount(0);
   await expect(page.getByText("Free to start")).toHaveCount(0);
   await expect(page.getByText("No money, no Shares")).toHaveCount(0);
   // Signed out, the button carries a lock and one chip says the words stay.

@@ -301,7 +301,7 @@ export function DaoOverview({
                   data-testid="dao-next-action"
                 >
                   <h4 className="text-xs font-semibold uppercase tracking-wide text-primary-ink">
-                    Your one next action
+                    Next step
                   </h4>
                   <p className="mt-1 text-sm font-medium">{lead.text}</p>
                   <p className="mt-1 text-xs text-muted-foreground">
@@ -591,9 +591,9 @@ export function DaoOverview({
               : "Set up the first work budget"}
           </h3>
           <p className="mt-1 text-sm text-muted-foreground">
-            A work budget sets aside Shares (and money, if you want) to give
-            people for accepted work. Holders vote on it, then anyone can submit
-            what they did and reviewers check it.
+            Sets aside Shares, and optionally money, for accepted work. Holders
+            vote on it, then anyone can submit what they did and reviewers check
+            it.
           </p>
           <Button
             className="mt-2"

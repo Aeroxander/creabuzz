@@ -116,7 +116,7 @@ export function ShareRecordButton({
           data-testid="share-record-status"
           role="status"
         >
-          {state === "copied" ? "Copied. Paste it anywhere." : ""}
+          {state === "copied" ? "Copied." : ""}
         </span>
       </div>
       {withImage ? (

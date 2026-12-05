@@ -83,7 +83,7 @@ export interface WizardStepMeta {
   key: WizardStep;
   label: string;
   title: string;
-  blurb: string;
+  blurb?: string;
 }
 
 export const WIZARD_STEPS: readonly WizardStepMeta[] = [
@@ -91,19 +91,16 @@ export const WIZARD_STEPS: readonly WizardStepMeta[] = [
     key: "token",
     label: "Project",
     title: "About your project",
-    blurb: "Name it, say what it is, and decide how many Shares exist.",
   },
   {
     key: "sale",
     label: "Raise",
     title: "Your raise",
-    blurb: "How the sale works, how long it runs, and what it has to reach.",
   },
   {
     key: "unlocks",
     label: "Your Shares",
     title: "Your own Shares",
-    blurb: "What the team holds, and what has to happen before it can be sold.",
   },
   {
     key: "dao",

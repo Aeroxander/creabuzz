@@ -276,7 +276,7 @@ test("one person starts a project alone with three answers and lands on its page
     "First update due",
   );
   await expect(page.getByTestId("first-week-due")).toHaveText(
-    "Three steps. You can do all of them on your own.",
+    "You can do all of these on your own.",
   );
   await expect(page.getByTestId("update-nudge")).toHaveCount(0);
   // Tasks and Team are on a founder's page from the start; Record waits for something to hold.

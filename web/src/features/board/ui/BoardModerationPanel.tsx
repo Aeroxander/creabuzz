@@ -58,8 +58,7 @@ function AppointDialog({
       <h2 className="text-lg font-bold">{title}</h2>
       <p className="mt-0.5 text-sm text-muted-foreground">
         For {MODERATOR_TERM_DAYS} days they can lock, pin and remove posts and
-        mute people on this board. It goes in the board's moderation log, and
-        you can remove them as a moderator at any time.
+        mute people on this board. It goes in the board's moderation log.
       </p>
       <div className="mt-4 flex justify-end gap-2">
         <Button onClick={onClose} size="sm" type="button" variant="ghost">
@@ -341,9 +340,7 @@ export function BoardModerationPanel({
 
       <div>
         <h3 className="text-sm font-semibold">Moderation log</h3>
-        <p className="text-xs text-muted-foreground">
-          Everything done here by moderators, owners and admins, newest first.
-        </p>
+        <p className="text-xs text-muted-foreground">Newest first.</p>
         {log.length === 0 ? (
           <p
             className="mt-2 text-xs text-muted-foreground"

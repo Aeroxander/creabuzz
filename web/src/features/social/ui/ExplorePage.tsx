@@ -98,9 +98,7 @@ function TrendingPosts() {
       <EmptyState
         testId="social-trending-empty"
         title="No post is being discussed much yet"
-      >
-        Posts that get likes, reposts and replies show up here.
-      </EmptyState>
+      />
     );
   }
   return (
@@ -208,11 +206,7 @@ function Hashtags() {
     );
   }
   if (hashtags.length === 0) {
-    return (
-      <EmptyState title="No hashtags yet">
-        Hashtags people use show up here.
-      </EmptyState>
-    );
+    return <EmptyState title="No hashtags yet" />;
   }
   return (
     <ul

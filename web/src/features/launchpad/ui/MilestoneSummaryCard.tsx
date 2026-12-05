@@ -55,7 +55,7 @@ export function MilestoneSummaryCard({
             ? "How they are judged: named reviewers read the evidence and approve each milestone, and a waiting period follows in which anyone can object."
             : kind === "unreadable"
               ? "How they are judged could not be read just now."
-              : "How they are judged is chosen when the project launches: holders can object, or named reviewers approve. It is shown here from then on."}
+              : "How they are judged: set at launch. Holders can object, or named reviewers approve."}
       </p>
       {lock
         ? (() => {
@@ -70,8 +70,8 @@ export function MilestoneSummaryCard({
                 className="mt-2 rounded-lg bg-foreground/5 p-2 text-xs text-foreground/70"
                 data-testid="launch-agreement-next"
               >
-                The one thing next: milestone {next.index + 1} —{" "}
-                {next.state.toLowerCase()}. Whose turn: {next.role}.
+                Next: milestone {next.index + 1} — {next.state.toLowerCase()}.
+                Whose turn: {next.role}.
                 {next.due !== null &&
                 next.due > lock.now &&
                 next.dateLine !== null

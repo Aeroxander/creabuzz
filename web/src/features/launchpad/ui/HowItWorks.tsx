@@ -2,9 +2,9 @@ import { Info } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 
 const STEPS = [
-  "Do open work and submit it",
-  "Reviewers check it; others can object",
-  "Agreed work pays fixed Shares; other work is voted on",
+  "Submit open work for review.",
+  "Reviewers check it, and others can object.",
+  "Agreed work pays fixed Shares. Other work is voted on.",
 ] as const;
 
 /**

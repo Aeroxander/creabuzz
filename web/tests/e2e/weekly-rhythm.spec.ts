@@ -221,9 +221,7 @@ test("a late update is said to everyone; the dialog starts from last week's prom
     /week one|weeks in a row/,
   );
   await note.getByTestId("share-record").click();
-  await expect(note.getByTestId("share-record-status")).toHaveText(
-    "Copied. Paste it anywhere.",
-  );
+  await expect(note.getByTestId("share-record-status")).toHaveText("Copied.");
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   expect(copied).toContain("Rhythm on Creaton");
   expect(copied).toContain("1 of 2 promises kept");

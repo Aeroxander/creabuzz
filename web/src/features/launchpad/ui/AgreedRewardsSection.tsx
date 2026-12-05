@@ -84,8 +84,7 @@ export function AgreedRewardsSection({
       ) : failed || !ready ? (
         <div className="mt-2" data-testid="agreed-rewards-error">
           <p className="text-sm">
-            Could not read this budget's agreed rewards just now. Nothing here
-            is left out on purpose.
+            Could not read this budget's agreed rewards just now.
           </p>
           <Button
             className="mt-2"
@@ -227,8 +226,7 @@ function MandateLane({
           data-testid="agreed-rewards-truncated"
           role="status"
         >
-          This budget has more offers than are listed here. The newest are
-          shown; older ones are not hidden on purpose.
+          This budget has more offers than are listed here. Showing the newest.
         </p>
       ) : null}
       {lane.idsTruncated ? (
@@ -237,8 +235,8 @@ function MandateLane({
           data-testid="agreed-rewards-ids-truncated"
           role="status"
         >
-          This budget has more agreements than this page reads at once. The
-          newest are shown; older ones are not hidden on purpose.
+          This budget has more agreements than this page reads at once. Showing
+          the newest.
         </p>
       ) : null}
       {lane.wordsUnreadable ? (

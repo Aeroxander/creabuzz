@@ -1,6 +1,6 @@
 /**
  * The newcomer's welcome on Home: three ways in, shown once to an account tied to no project yet (`lib/welcome.ts`).
- * "Just follow some projects" opens up to five active projects, each with Follow. Choosing a way in or "Not now"
+ * "Follow some projects" opens up to five active projects, each with Follow. Choosing a way in or "Not now"
  * puts it away for good; until then Home's usual next step waits behind it.
  */
 
@@ -15,7 +15,6 @@ import { useLaunches } from "@/features/launchpad/use-launches";
 import { useMyNeeds } from "@/features/launchpad/use-my-projects";
 import { relayWsUrl } from "@/shared/lib/relay-url";
 import { Button } from "@/shared/ui/button";
-import { Chip } from "@/shared/ui/chip";
 
 import { exampleFirst } from "../lib/example-project";
 import { markWelcomeSeen, welcomePicks, welcomeSeen } from "../lib/welcome";
@@ -176,7 +175,6 @@ export function NewcomerWelcome({
         >
           <Rocket aria-hidden className="h-5 w-5 text-primary" />
           <span className="text-sm font-bold">Start a project</span>
-          <Chip>Three answers</Chip>
         </Link>
         <Link
           className={CHOICE_CLASS}
@@ -195,7 +193,7 @@ export function NewcomerWelcome({
           type="button"
         >
           <Star aria-hidden className="h-5 w-5 text-primary" />
-          <span className="text-sm font-bold">Just follow some projects</span>
+          <span className="text-sm font-bold">Follow some projects</span>
         </button>
       </div>
       {following ? (

@@ -174,10 +174,9 @@ export function ChallengeMilestones({
           className="mt-2 rounded-lg bg-foreground/5 p-2 text-xs text-muted-foreground"
           data-testid="challenge-limits"
         >
-          What this does not do: it holds back the team&apos;s original Shares.
-          Holders can still vote to spend the project's money or to issue more
-          Shares or non-voting shares, and those votes do not wait for
-          milestones.{" "}
+          Only the team&apos;s original Shares wait for milestones. Holders can
+          still vote to spend the project&apos;s money or issue more Shares or
+          non-voting shares, and those votes do not wait for milestones.{" "}
           <button className="underline" onClick={onOpenDecisions} type="button">
             See the decisions
           </button>

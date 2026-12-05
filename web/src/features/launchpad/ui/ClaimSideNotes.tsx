@@ -54,8 +54,8 @@ export function ChallengeHelp({
     >
       {challengeKind === "freeze"
         ? sharesOnly
-          ? "Doubt it? Shareholders can freeze it: while it is frozen, no Shares can be awarded for it."
-          : "Doubt it? Shareholders can freeze it: nothing is paid while it is frozen."
+          ? "Shareholders can freeze it: while it is frozen, no Shares can be awarded for it."
+          : "Shareholders can freeze it: nothing is paid while it is frozen."
         : sharesOnly
           ? "A vote can reject it for good: nothing is awarded for it."
           : "A vote can reject it for good: the money goes back to the budget and the deposit to the contributor."}{" "}
@@ -101,7 +101,7 @@ export function AwardHelp({
         data-testid="work-award-agreed"
       >
         {awardCheck === true
-          ? "This work was agreed in advance, so its exact number of Shares comes from the agreement, not from a vote."
+          ? "Agreed in advance, so the exact number of Shares comes from the agreement, not a vote."
           : "Couldn't check whether this work was agreed in advance, so no award vote is offered here. Refresh the page to check again."}
       </p>
     );

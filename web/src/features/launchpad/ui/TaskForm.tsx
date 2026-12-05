@@ -178,8 +178,7 @@ export function TaskForm({
         Done means
       </label>
       <p className="text-xs text-muted-foreground" id={`${id}-done-hint`}>
-        What finished looks like, so anyone can check it. It cannot be changed
-        once the task is made.
+        What finished looks like. It can't be changed once the task is made.
       </p>
       <textarea
         aria-describedby={tied("done", `${id}-done-hint`)}
@@ -256,8 +255,8 @@ export function TaskForm({
         className="mt-2 text-xs text-muted-foreground"
         data-testid="task-rewards-line"
       >
-        {REWARDS_LINE} The task is a public record that names the person it is
-        for, and it is theirs only once they say yes.
+        {REWARDS_LINE} The task is public and names them. It's theirs once they
+        say yes.
       </p>
       {problem ? (
         <p

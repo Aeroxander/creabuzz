@@ -171,7 +171,7 @@ export function DaoLaunchPanel({
         id: "send",
         label: "Create the DAO and open the sale",
         detail:
-          "One step on the network. It creates the Shares, locks the team's allocation, and sends the raise to the DAO.",
+          "It creates the Shares, locks the team's allocation, and sends the raise to the DAO.",
         status: (currentIsSend
           ? "running"
           : phase(progress.launched !== null || sent, "send")) as StepStatus,
@@ -179,7 +179,7 @@ export function DaoLaunchPanel({
       {
         id: "link",
         label: "Save it to this launch",
-        detail: "Adds the DAO and the sale to this page.",
+        detail: "",
         status: (currentIsLink
           ? "running"
           : phase(progress.linked, "link")) as StepStatus,
@@ -226,9 +226,9 @@ export function DaoLaunchPanel({
       </h3>
       <p className="mt-1 text-sm text-muted-foreground">
         A DAO is a project run by its holders&apos; votes, with its money held
-        in the open. One step creates the project&apos;s DAO and opens the sale
-        of its Shares. The raise goes straight to the DAO&apos;s money, never to
-        your own account, and backers can leave with their part of it. Your team
+        in the open. It creates the project&apos;s DAO and opens the sale of its
+        Shares. The raise goes straight to the DAO&apos;s money, never to your
+        own account, and backers can leave with their part of it. Your team
         allocation is yours to vote with from the start; the part tied to a
         milestone cannot be sold or withdrawn until that milestone is reached.
       </p>

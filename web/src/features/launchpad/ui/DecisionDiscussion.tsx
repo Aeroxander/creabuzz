@@ -126,8 +126,7 @@ export function DecisionDiscussion({
         Discussion
       </h4>
       <p className="text-xs text-muted-foreground">
-        Talk it through on the community's boards. Votes on a board show what
-        people think; they are not the project's vote.
+        Board votes show what people think. They are not the project's vote.
       </p>
 
       {loading ? (

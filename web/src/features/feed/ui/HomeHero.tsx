@@ -10,7 +10,6 @@
  */
 
 import { Link, useNavigate } from "@tanstack/react-router";
-import { CalendarDays, CircleCheck, Target } from "lucide-react";
 import { useState } from "react";
 
 import { GOAL_LIMITS } from "@/features/launchpad/lib/goals";
@@ -21,7 +20,6 @@ import {
   saveGoalToDraft,
 } from "@/features/start/lib/quick-start";
 import { Button } from "@/shared/ui/button";
-import { Chip } from "@/shared/ui/chip";
 import { Input } from "@/shared/ui/input";
 
 import { useExampleProject } from "../use-example-project";
@@ -61,20 +59,6 @@ function Welcome() {
           built in the open.
         </span>
       </h2>
-      <ul
-        className="mt-3 flex flex-wrap gap-2"
-        data-testid="home-welcome-facts"
-      >
-        <li>
-          <Chip icon={Target}>What it does</Chip>
-        </li>
-        <li>
-          <Chip icon={CalendarDays}>Weekly posts</Chip>
-        </li>
-        <li>
-          <Chip icon={CircleCheck}>Keeps its word</Chip>
-        </li>
-      </ul>
       <form
         className="mt-5 flex max-w-xl flex-col gap-2"
         data-testid="home-welcome-form"

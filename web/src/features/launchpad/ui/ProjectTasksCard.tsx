@@ -77,7 +77,7 @@ function DirectTask({
                   ? "An earlier try had already gone through, so nothing new was sent. The task is below."
                   : helper === me
                     ? alone
-                      ? "Task made. Press “I did it” when it is done: nobody else is on this project yet, so you check it yourself."
+                      ? "Task made. Nobody else is on this project yet, so you check it yourself."
                       : "Task made. Someone else on the team checks it when you hand it in."
                     : `Task made. It is ${names(helper)}'s once they say yes.`,
               ),

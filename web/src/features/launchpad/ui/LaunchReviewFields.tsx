@@ -14,7 +14,7 @@ const CHOICES: { mode: ReviewMode; title: string; detail: string }[] = [
     mode: "challenge",
     title: "Holders can object (recommended)",
     detail:
-      "The team publishes evidence, holders get time to object, and with no objection anyone can complete the unlock. There are no reviewers to find or keep reachable.",
+      "The team publishes evidence and holders get time to object. With no objection, anyone can complete the unlock. No reviewers to find or keep reachable.",
   },
   {
     mode: "panel",
@@ -165,9 +165,8 @@ export function LaunchReviewFields({
                 Shorter waits, for a test on this test network
               </p>
               <p className="text-xs text-muted-foreground">
-                The same rules, with less time, so that a milestone test fits in
-                weeks. Leave a field empty for its usual wait. A launch on a
-                real network always uses the usual waits.
+                Same rules, shorter waits. Empty fields use the usual wait. A
+                launch on a real network always uses the usual waits.
               </p>
               <TextField
                 hint={`Usually ${span(CHALLENGE_DEFAULTS.window)}; 1 to 30.`}

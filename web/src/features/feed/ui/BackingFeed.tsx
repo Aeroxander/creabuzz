@@ -116,8 +116,7 @@ function BackingFeedBody({
       ) : null}
       {feed.cut ? (
         <p className="text-xs" data-testid="backing-feed-cut" role="status">
-          Backing is read for the newest projects only, so some projects'
-          backing is not shown here.
+          Only the newest projects' backing is shown here.
         </p>
       ) : null}
     </section>

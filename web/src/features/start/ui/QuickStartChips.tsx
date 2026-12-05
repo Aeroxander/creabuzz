@@ -58,7 +58,7 @@ export function HowExampleChips({
   return (
     <ChipGroup
       id="quick-how-examples"
-      label="Tap one to start"
+      label="Examples"
       testId="quick-how-examples"
     >
       {HOW_EXAMPLES.map((example) => (
@@ -175,7 +175,7 @@ export function AiProjectPanel({
           <p className="text-xs text-muted-foreground">{chosen.about}</p>
           <ChipGroup
             id="quick-ai-goals-label"
-            label="Goal ideas. Tap one, then make it yours."
+            label="Goal ideas"
             testId="quick-ai-goals"
           >
             {chosen.goalHints.map((text, index) => (
@@ -189,7 +189,7 @@ export function AiProjectPanel({
           </ChipGroup>
           <ChipGroup
             id="quick-ai-how-label"
-            label="Ways to say how people will know it worked, with a number"
+            label="Examples, each with a number"
             testId="quick-ai-hows"
           >
             {chosen.howExamples.map((text, index) => (

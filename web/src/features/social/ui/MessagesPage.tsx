@@ -152,8 +152,7 @@ export function MessagesPage() {
             </div>
           ) : shown.length === 0 ? (
             <EmptyState testId="social-messages-empty" title="No messages yet">
-              Only you and the person you write to can read your messages. Start
-              one with the pencil above.
+              Only you and the person you write to can read your messages.
             </EmptyState>
           ) : (
             shown.map((c) => {

@@ -176,9 +176,7 @@ export function SearchPage() {
       </PageBar>
       <div {...tabPanelProps("search-tabs", tab)}>
         {term.trim() === "" ? (
-          <EmptyState title="Search">
-            Find posts and people on this server.
-          </EmptyState>
+          <EmptyState title="Search" />
         ) : (
           <>
             {hashtag ? (

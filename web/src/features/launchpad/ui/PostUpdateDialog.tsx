@@ -203,7 +203,7 @@ export function PostUpdateDialog({
         {POST_UPDATE}
       </h2>
       <p className="mt-2 text-sm text-muted-foreground">
-        Everyone can read this. A few lines each week is enough.
+        Everyone can read this.
       </p>
       {/* Not a form: Enter in a box must not publish a half-written update. */}
       <div className="mt-3 flex flex-col gap-3">
@@ -211,7 +211,7 @@ export function PostUpdateDialog({
           <p className="text-sm" data-testid="update-as-team" role="status">
             {agent
               ? "This account is an agent. Its update shows with the project's news under its name. It makes no promises and answers none: those need a person."
-              : "You are posting as a member of this project's team. Your update shows with the project's news under your name. It makes no promises and answers none: those are the founder's."}
+              : "Posts under your name, with the project's news. It makes no promises and answers none: those are the founder's."}
           </p>
         ) : due === null ? (
           <p className="text-sm" data-testid="update-due-unknown" role="status">
@@ -327,8 +327,7 @@ export function PostUpdateDialog({
                   data-testid="update-next-too-many"
                   role="status"
                 >
-                  Only the first three lines become promises. Keep the week
-                  small enough to keep.
+                  Only the first three lines become promises.
                 </p>
               ) : null}
             </div>

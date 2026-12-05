@@ -28,11 +28,7 @@ export const STARTER_BOARDS: readonly StarterBoard[] = [
     visibility: "open",
     title: "Welcome, supporters",
     body: [
-      "This is the board for everyone who follows or backs this project. Anyone in the community can read it and post.",
-      "",
-      "- **Ask** anything: how it is going, what is next, how you can help.",
-      "- **Suggest** ideas. Vote up the posts you like and vote down the ones you don't, so the team can see what matters most.",
-      "- **Follow along.** The team will post updates here, and you can reply to any of them.",
+      "Anyone in the community can read it and post.",
       "",
       "A vote on this board shows interest. It does not decide anything: decisions that need a vote are made by the project's holders, and they get their own thread here.",
       "",
@@ -46,9 +42,7 @@ export const STARTER_BOARDS: readonly StarterBoard[] = [
     visibility: "private",
     title: "The founders' board",
     body: [
-      "This board is for the people making this project. Only people who are added can read it, so plan openly here.",
-      "",
-      "Use it for things that are too long or too slow for chat: the roadmap, who owns what, and what you want to settle before the next release. Chat is for the quick back-and-forth; this is where a decision gets written down and stays easy to find.",
+      "Only people who are added can read it. Use it for the roadmap, who owns what, and decisions to settle before the next release.",
       "",
       "Good first posts:",
       "",

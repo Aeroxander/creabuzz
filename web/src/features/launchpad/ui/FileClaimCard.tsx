@@ -477,7 +477,7 @@ export function FileClaimCard({
         <div>
           <h3 className="text-sm font-semibold">Submit your work</h3>
           <p className="text-sm text-muted-foreground">
-            Press Submit work on an open area above, or open the form here.
+            Pick an open work area to start.
           </p>
         </div>
         <Button
@@ -503,7 +503,7 @@ export function FileClaimCard({
         {/* A contributor project shows how work is reviewed and awarded above, as three steps. */}
         {isContributorProject(launch.record)
           ? "Submit what you finished."
-          : "Submit what you finished. The work area's manager accepts it for review, the reviewers check it, and then the project votes on an award."}
+          : "The work area's manager accepts it for review, reviewers check it, then the project votes on an award."}
         {holdsMoney
           ? " Money is paid after a waiting period, to the account you submit from."
           : ""}
@@ -742,8 +742,7 @@ export function FileClaimCard({
                 value={deposit}
               />
               <span className="text-xs text-muted-foreground">
-                A deposit shows you stand behind the work. You get it back with
-                your payment; it is lost if the reviewers object.
+                Returned with your payment. Lost if reviewers object.
               </span>
             </div>
           </div>

@@ -1260,7 +1260,7 @@ test("the sale page opens with the team's own story, kept apart from what the ne
     await expect(about).toContainText(
       "We are building a telescope for everyone.",
     );
-    await expect(about).toContainText("the network does not check it");
+    await expect(about).toContainText("not checked by the network");
     // The planned spending is money in the sale's currency, not raw units.
     await expect(page.getByTestId("launch-about-budget")).toContainText(
       "Up to 50,000 USDC a month",

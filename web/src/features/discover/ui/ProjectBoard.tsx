@@ -213,9 +213,8 @@ export function ProjectBoard({ launches }: { launches: readonly Launch[] }) {
           data-testid="project-board-cut"
           role="status"
         >
-          These scores come from the newest projects and their newest records,
-          so an older week or promise may be missing. A project's own page has
-          its whole record.
+          Scores cover the newest projects and records, so an older week or
+          promise may be missing. A project's page has its whole record.
         </p>
       ) : null}
     </section>

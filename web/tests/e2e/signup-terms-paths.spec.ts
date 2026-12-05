@@ -334,7 +334,7 @@ test("both buttons wait for both boxes, say so, and keep a 44 px reach on a phon
   await expect(passkey).toBeDisabled();
   await expect(plain).toBeDisabled();
   await expect(page.getByTestId("onboarding-tick-hint")).toHaveText(
-    "Tick both boxes to continue.",
+    "Confirm your age and agree to the terms to continue.",
   );
   // One box is not enough.
   await page.getByTestId("onboarding-policy-age").check();

@@ -347,7 +347,7 @@ export function ProjectForm({
         }
         label="Who manages it"
         onChange={setManager}
-        placeholder="Pick from the list below, or paste an account address"
+        placeholder="Choose someone, or paste an account address."
         testId="project-manager"
         value={manager}
       />

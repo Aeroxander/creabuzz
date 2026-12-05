@@ -120,8 +120,7 @@ export function ProjectFocusCard({
           className="mt-1 text-sm text-muted-foreground"
           data-testid="focus-unset"
         >
-          The founder hasn&apos;t said yet what the team is working on now. Open
-          work shows everything you can pick up.
+          The founder hasn&apos;t said yet what the team is working on now.
         </p>
       </Card>
     );
@@ -144,10 +143,8 @@ export function ProjectFocusCard({
         <div>
           <h2 className="text-base font-bold">Aim, Priorities and Not doing</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Pick at most {MAX_NOW} priorities. A team gets more done on a few
-            things at a time. For each, say what you expect to see and when you
-            will check, so the team learns whether it worked. Then say what you
-            have decided not to do, so nobody keeps working on it.
+            Pick at most {MAX_NOW} priorities. For each, say what you expect to
+            see and when you will check. Then list what you won&apos;t do.
           </p>
         </div>
         <TextField
@@ -382,13 +379,12 @@ export function ProjectFocusCard({
         </p>
       ) : founder ? (
         <p className="text-sm text-muted-foreground" data-testid="focus-no-aim">
-          Add an aim: one sentence on who the project is for and what it changes
-          for them, so every piece of work can be checked against it.
+          Add an aim, so each piece of work can be checked against it.
         </p>
       ) : null}
       {!current || current.now.length === 0 ? (
         <p className="text-sm text-muted-foreground" data-testid="focus-unset">
-          Set at most {MAX_NOW} priorities, so everyone pulls the same way.
+          Set at most {MAX_NOW} priorities.
         </p>
       ) : (
         <ol className="flex flex-col gap-2" data-testid="focus-now">

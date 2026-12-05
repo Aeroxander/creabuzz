@@ -189,8 +189,7 @@ export function DraftFromRecord({
       ) : null}
       {status.kind === "drafted" ? (
         <p className="text-sm" data-testid="update-draft-done" role="status">
-          Drafted from your record. Read it, change what is wrong, and publish
-          it when it is yours.
+          Drafted from your record. Check it before you publish.
           {status.dropped > 0
             ? ` ${status.dropped} ${status.dropped === 1 ? "line was" : "lines were"} left out because your record doesn't back ${status.dropped === 1 ? "it" : "them"}.`
             : ""}

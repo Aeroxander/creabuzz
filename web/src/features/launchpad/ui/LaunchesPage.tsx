@@ -411,8 +411,7 @@ export function LaunchesPage() {
           <span>
             <span className="block text-sm font-semibold">Try the sandbox</span>
             <span className="block text-xs text-muted-foreground">
-              Walk through a full raise, start to finish. It is only practice:
-              no real money is used.
+              Practice a full raise. No real money is used.
             </span>
           </span>
           <ArrowRight className="h-4 w-4 shrink-0" />

@@ -150,9 +150,8 @@ export function ChallengeQuestions({
         Before it goes out: argue against it
       </legend>
       <p className="text-xs text-muted-foreground">
-        A minute spent on the case against makes a better decision. Holders see
-        your answers beside the vote. Any question can be skipped, but the vote
-        then shows which ones were.
+        Holders see your answers beside the vote. Any question can be skipped,
+        but the vote then shows which ones were.
       </p>
       {CHALLENGE_QUESTIONS.map((q) => (
         <TextAreaField

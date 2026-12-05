@@ -347,7 +347,7 @@ function CheckNoteForm({
         </p>
       </div>
       <TextAreaField
-        hint="Start with them, not with the team's work. &quot;Nothing yet&quot; is an answer."
+        hint="Start with them, not the team's work. &quot;Nothing yet&quot; is an answer."
         label="What changed for the people the project is for"
         onChange={(outside) => set({ outside })}
         testId="check-note-outside"
@@ -387,7 +387,7 @@ function CheckNoteForm({
             </label>
           ) : null}
           <TextField
-            hint="Say what you observed: a result, feedback, a test or a link. Finished work alone does not show that the expected outcome happened."
+            hint="Say what you saw: a result, feedback, a test or a link. Finished work alone does not show the expected outcome happened."
             label="What you saw, in a line"
             onChange={(why) => setItem(i, { why })}
             testId={`check-note-why-${i}`}

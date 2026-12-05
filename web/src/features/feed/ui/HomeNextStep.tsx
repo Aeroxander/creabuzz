@@ -193,7 +193,6 @@ function NextStep({ me }: { me: string }) {
           data-testid="home-next-step-text"
         >
           <Chip>No project yet</Chip>
-          <Chip>Three answers</Chip>
         </p>
         <Link
           className={ACTION_CLASS}

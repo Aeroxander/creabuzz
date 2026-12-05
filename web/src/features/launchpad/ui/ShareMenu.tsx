@@ -159,7 +159,7 @@ export function ShareMenu({
             data-testid="share-menu-status"
             role="status"
           >
-            {copied === "copied" ? "Copied. Paste it anywhere." : ""}
+            {copied === "copied" ? "Copied." : ""}
           </p>
           {copied === "manual" ? (
             <input

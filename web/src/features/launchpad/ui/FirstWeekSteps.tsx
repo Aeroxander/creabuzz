@@ -221,8 +221,7 @@ export function FirstWeekSteps({
               </p>
             ) : !solo.available ? (
               <p className="text-sm text-muted-foreground">
-                Make a task in the Tasks card below. Someone else on the project
-                checks it when it is done.
+                Add a task. Someone else checks it when it's done.
               </p>
             ) : solo.pending ? (
               <div className="mt-1 flex flex-wrap items-center gap-2 sm:mt-0">
@@ -355,7 +354,7 @@ export function FirstWeekSteps({
               data-testid="first-week-copy-status"
               role="status"
             >
-              {copied ? "Copied. Paste it anywhere." : ""}
+              {copied ? "Copied." : ""}
             </span>
           </div>
         </div>

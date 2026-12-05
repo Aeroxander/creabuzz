@@ -154,8 +154,7 @@ export function TakeOnInterview({
         </Button>
       )}
       <span className="text-xs text-muted-foreground">
-        {AI_DISCLOSURE} Your answers are not posted. The AI drafts the form; you
-        read and change it before saving.
+        {AI_DISCLOSURE} Your answers are not posted.
       </span>
       {failure ? (
         <p

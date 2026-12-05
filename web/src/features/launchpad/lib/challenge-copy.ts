@@ -151,7 +151,7 @@ export function challengePublishBlock(
   gate: ChallengeGate,
 ): string | null {
   if (gate.block < terms.earliestBlock) {
-    return "Publishing opens once buyers can collect what they bought in the sale. That has not happened yet. It opens on its own, with nothing for the team to do.";
+    return "Publishing opens on its own once buyers can collect what they bought in the sale. The team has nothing to do.";
   }
   const before = gate.previous;
   if (before) {

@@ -399,8 +399,7 @@ export function CommunityDirectoryPage() {
         >
           <Chip icon={Users}>Not listed</Chip>
           <MoreInfo label="Why">
-            This server doesn't list its communities. Open your community above
-            to reach its rooms.
+            This server doesn't list its communities.
           </MoreInfo>
         </div>
       ) : otherCommunities?.length === 0 ? null : (

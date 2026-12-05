@@ -70,7 +70,7 @@ export function StartedCard({
         role="status"
       >
         {copied === "copied"
-          ? "Copied. Paste it anywhere."
+          ? "Copied."
           : copied === "manual"
             ? "Couldn't copy it for you. Select the link above and copy it."
             : ""}

@@ -155,9 +155,7 @@ export function LinkDevicePage() {
         <section data-testid="link-device-no-identity">
           <h1 className="text-base font-semibold">Create your account first</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            There is no account on this browser yet, so there is nothing to link
-            to the desktop app. Sign in or create your account, then open the
-            desktop link again.
+            Sign in or create an account here, then open the desktop link again.
           </p>
           <a className="mt-4 inline-block text-sm underline" href="/">
             Go to Creaton
@@ -286,8 +284,8 @@ export function LinkDevicePage() {
           {handoffUrl ? (
             <>
               <p className="mt-3 text-sm text-muted-foreground">
-                Nothing opened? Use this button to open the desktop app again.
-                It works only once, and only on this device.
+                Nothing opened? Open the desktop app again. The link works once,
+                on this device.
               </p>
               <a
                 className="mt-2 inline-block rounded-full bg-black px-4 py-1.5 text-sm font-medium text-white dark:bg-white dark:text-black"

@@ -518,7 +518,7 @@ test("making a task warns, never blocks, when 'Done means' has nothing to count 
     "A reviewer has nothing to count or open yet",
   );
   await expect(lint).toContainText('"well"');
-  await expect(lint).toContainText("You can make the task as it is.");
+  await expect(lint).toContainText("You can keep the task as it is.");
 
   // The AI sees the team's words and nothing else, and its answer is a proposal to edit.
   await form.getByTestId("done-means-ai").click();
@@ -528,7 +528,7 @@ test("making a task warns, never blocks, when 'Done means' has nothing to count 
   expect(asked[0]).toContain("It works well on an old phone");
   expect(asked[0]).toContain("Test sign-up on an old phone");
   await proposal
-    .getByLabel("Suggested words (edit them if you like)")
+    .getByLabel("Suggested words", { exact: true })
     .fill("A screen recording of sign-up on Android 9.");
   // Typing more in the real field makes the proposal out of date rather than leaving it standing.
   await done.fill("It works well on an old phone, always");
@@ -610,9 +610,7 @@ test("when work is accepted, the person who accepted it is offered its share pic
   await expect(share.getByTestId("share-card-download")).toBeVisible();
   // The words it shares say the work was accepted, never a price or Shares.
   await share.getByRole("button", { name: "Share this accepted work" }).click();
-  await expect(share.getByTestId("share-record-status")).toHaveText(
-    "Copied. Paste it anywhere.",
-  );
+  await expect(share.getByTestId("share-record-status")).toHaveText("Copied.");
   const words = await page.evaluate(() => navigator.clipboard.readText());
   expect(words).toContain(`Work accepted: ${WHAT}`);
   expect(words).toContain("/p/");

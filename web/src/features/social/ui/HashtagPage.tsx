@@ -55,9 +55,7 @@ export function HashtagPage() {
       ) : timeline.isLoading ? (
         <TimelineSkeleton />
       ) : rows.length === 0 ? (
-        <EmptyState title={`No posts with #${lower} yet`}>
-          Post with this hashtag and it appears here.
-        </EmptyState>
+        <EmptyState title={`No posts with #${lower} yet`} />
       ) : (
         <PostList
           hasMore={timeline.hasNextPage}

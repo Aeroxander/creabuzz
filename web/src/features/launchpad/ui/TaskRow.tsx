@@ -614,7 +614,7 @@ export function TaskRow({
                 {
                   onSuccess: done(
                     alone
-                      ? "Your work is handed in. Press “I did it” below."
+                      ? "Your work is handed in. Press “I did it” to finish."
                       : "Your work is handed in. The team is told.",
                   ),
                 },

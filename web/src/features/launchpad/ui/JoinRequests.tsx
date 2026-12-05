@@ -215,7 +215,7 @@ export function ProjectJoinRequests({ record }: { record: LaunchRecord }) {
           role="note"
         >
           {asks.hidden} more {asks.hidden === 1 ? "ask is" : "asks are"}{" "}
-          waiting. Accept or decline the ones above to see{" "}
+          waiting. Accept or decline some to see{" "}
           {asks.hidden === 1 ? "it" : "them"}.
         </p>
       ) : null}

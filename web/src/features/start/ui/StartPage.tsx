@@ -212,10 +212,7 @@ export function StartPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8">
-      <PageHeader
-        description={<Chip>Three answers, then a page</Chip>}
-        title="Start a project"
-      />
+      <PageHeader title="Start a project" />
       <QuickStartForm />
       {/* A build that offers raises also lists the steps toward one, in order. A build without raises has one way to
           start (the form above) and, with a contributor kit, the contributor project: no second list of options. */}

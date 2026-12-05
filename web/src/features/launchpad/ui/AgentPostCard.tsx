@@ -39,7 +39,7 @@ export function AgentPostCard({ project }: { project: Launch["record"] }) {
       <p className="text-xs text-muted-foreground">
         Add your agent's account to the team. It can then read what this
         project's record shows and post an update from it. An agent's update
-        makes no promises: those stay yours.
+        does not make promises for you.
       </p>
       <button
         aria-controls={commandsId}

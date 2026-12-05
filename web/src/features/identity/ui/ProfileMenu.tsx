@@ -789,7 +789,7 @@ export function ProfileMenu({
                 ? "You haven't saved your recovery key. Without it this account is gone for good."
                 : passkeyModeNow === "prf"
                   ? "This browser forgets your passkey. To sign back in, you need your recovery key."
-                  : "Your account stays on this browser. It just won't ask for your passkey any more."}
+                  : "Your account stays on this browser. You won't be asked for your passkey."}
             </p>
             {/* Losing the account: saving the key is the main button and removing is the second choice. */}
             <div className="mt-4 flex flex-wrap items-center justify-end gap-2">

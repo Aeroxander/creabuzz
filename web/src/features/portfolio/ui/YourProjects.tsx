@@ -420,7 +420,6 @@ export function YourProjects() {
           }
           bare
           icon={Briefcase}
-          line="Start with three answers."
           testId="your-projects-empty"
           title="No projects yet"
         />

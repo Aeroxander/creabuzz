@@ -265,7 +265,7 @@ export function OnboardingDialog({
               id="onboarding-tick-hint"
             >
               {policyRequirements(policy).age
-                ? "Tick both boxes to continue."
+                ? "Confirm your age and agree to the terms to continue."
                 : "Tick the box to agree to the Terms of use."}
             </p>
           ) : null}
@@ -475,7 +475,7 @@ function SignInView({
             data-testid="onboarding-signin-tick-hint"
           >
             {policyRequirements(policy).age
-              ? "Tick the boxes above to sign in."
+              ? "Confirm your age and agree to the terms to sign in."
               : "Tick the box to agree to the Terms of use, then sign in."}
           </p>
         ) : null}

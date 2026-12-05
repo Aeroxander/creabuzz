@@ -249,7 +249,7 @@ function TokenStep({ controller }: { controller: WizardController }) {
         <Field
           id="launch-supply"
           label="Total supply"
-          hint="How many exist in all. The part you put up for sale is chosen just below."
+          hint="How many exist in all."
         >
           <input
             className="h-9 w-full rounded-md border border-foreground/15 bg-transparent px-3 text-sm tabular-nums text-foreground"
@@ -318,8 +318,8 @@ function SaleStep({ controller }: { controller: WizardController }) {
           className="text-xs text-muted-foreground"
           data-testid="sale-eth-note"
         >
-          Prices and targets below are in ETH. Nothing is converted from
-          dollars, so check the price against today&apos;s ETH price.
+          Prices and targets are in ETH. Nothing is converted from dollars, so
+          check the price against today&apos;s ETH price.
         </p>
       ) : null}
       {/* Sale shape and duration are create-time plan inputs: the published

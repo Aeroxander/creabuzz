@@ -283,8 +283,7 @@ export function EvidenceBlock({
         <div className="mt-2 grid gap-2">
           {saved ? (
             <p className="text-xs" data-testid="work-evidence-saved-copy">
-              This browser kept a copy of what you submitted, and it is filled
-              in below. Press Publish the evidence.
+              Kept in this browser until you publish it.
             </p>
           ) : null}
           <label className="grid gap-1 text-xs">

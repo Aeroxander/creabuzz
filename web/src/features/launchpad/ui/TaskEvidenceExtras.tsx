@@ -127,7 +127,7 @@ function ReportedNumbers({
         )}
       </p>
       <p className="text-xs text-muted-foreground">
-        Worked out here from the helper's numbers and the words of “Done means”.
+        Worked out from the helper's numbers and the words of “Done means”.
         Nobody ran these numbers, so read the work itself too.
       </p>
     </div>

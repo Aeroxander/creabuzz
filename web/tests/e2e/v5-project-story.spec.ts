@@ -492,7 +492,7 @@ test("the front page shows one next action, the window it waits on, and reads fa
   await openDao(holder);
 
   const lead = holder.getByTestId("dao-next-action");
-  await expect(lead).toContainText("Your one next action");
+  await expect(lead).toContainText("Next step");
   await expect(lead).toContainText("The team published milestone 1.");
   await expect(lead).toContainText("Whose turn: yours — holder.");
   // The date names the window that closes. A clock closes a window; it never

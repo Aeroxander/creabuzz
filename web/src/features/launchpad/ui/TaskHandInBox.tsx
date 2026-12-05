@@ -157,7 +157,6 @@ export function TaskHandInBox({
                 id={`${id}-steps`}
                 maxLength={TASK_LIMITS.note}
                 onChange={(e) => setSteps(e.target.value)}
-                placeholder="Which steps were needed, and which could have been skipped."
                 rows={2}
                 value={steps}
               />

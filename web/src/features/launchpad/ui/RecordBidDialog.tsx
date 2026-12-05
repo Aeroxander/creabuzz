@@ -300,8 +300,8 @@ export function RecordBidDialog({
       ) : null}
       {!auction ? (
         <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-200">
-          This launch has no sale set up yet, so it cannot take bids. You can
-          fill in the details below, but nothing will be sent.
+          This launch has no sale set up yet, so it cannot take bids. Nothing
+          will be sent.
         </p>
       ) : null}
       <SenderPickerControls state={picker} testIdPrefix="bid-" />

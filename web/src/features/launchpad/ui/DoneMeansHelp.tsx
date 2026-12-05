@@ -88,7 +88,7 @@ export function DoneMeansHelp({
             </li>
           ))}
           <li className="list-none text-muted-foreground">
-            This is a hint. You can make the task as it is.
+            You can keep the task as it is.
           </li>
         </ul>
       ) : null}
@@ -107,8 +107,8 @@ export function DoneMeansHelp({
             {busy ? "Thinking…" : "Suggest sharper words with AI"}
           </Button>
           <span className="text-xs text-muted-foreground">
-            {AI_DISCLOSURE} The suggestion is shown only to you, is not posted,
-            and decides nothing.
+            {AI_DISCLOSURE} Only you see this. Nothing is posted, and it decides
+            nothing.
           </span>
           {proposal && !current ? (
             <p
@@ -162,7 +162,7 @@ function ProposalBox({
       data-testid="done-means-ai-proposal"
     >
       <label className="text-xs font-medium" htmlFor="done-means-ai-words">
-        Suggested words (edit them if you like)
+        Suggested words
       </label>
       <textarea
         className={FIELD_CLASS}

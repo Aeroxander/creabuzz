@@ -192,8 +192,8 @@ export function ChannelSidebar({
           {boards.length === 0 ? (
             <div className="px-2">
               <p className="text-xs text-muted-foreground">
-                Posts and replies that stay easy to find. A project's own boards
-                are made on its page.
+                Posts and replies that stay easy to find. A project&apos;s own
+                boards are made on its page.
               </p>
             </div>
           ) : (

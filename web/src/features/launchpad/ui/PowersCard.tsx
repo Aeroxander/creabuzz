@@ -115,7 +115,7 @@ const LOCKED = [
 const LOCKED_RULE_UNKNOWN = [
   "The team's locked Shares unlock only when a milestone is reached and judged under the rule the project sets when it launches. The lock is set once, at launch.",
   "Until then they cannot be sold, moved, or taken out by leaving the project.",
-  "How milestones are judged is fixed at launch: no vote can change it, and no vote can free the locked Shares.",
+  "How milestones are judged is fixed at launch. No vote can change it or free the locked Shares.",
 ] as const;
 
 const LOCKED_BY_OBJECTION = (c: ChallengeFacts) =>
@@ -261,8 +261,7 @@ function PowersCard({
           ) : (
             <p className="text-muted-foreground">
               Whether holders can object or named reviewers approve is chosen
-              when the project launches, and is shown here and on the Milestones
-              tab from then on.
+              when the project launches.
             </p>
           )}
         </div>
