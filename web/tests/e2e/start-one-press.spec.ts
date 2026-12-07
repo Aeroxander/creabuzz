@@ -7,8 +7,9 @@ import { createMockRelay } from "./mock-relay";
 /**
  * Start in one press, from a stranger to a live project.
  *
- * A person with no account fills in the three answers and presses Start once. The account dialog opens; when the
- * account exists the project and its goal are made with no second press, and the page opens with `?started=1` so it
+ * A person with no account fills in the three answers (being built, a name, one line), adds a first milestone and
+ * presses Start once. The account dialog opens; when the account exists the project and its milestone are made with no
+ * second press, and the page opens with `?started=1` so it
  * can welcome them. The server here is slow to load the terms, so the sign-up takes a while: the project must still be
  * made exactly once. Around that: a press that was abandoned does not start a project later, the invite-only
  * requirement is read before anything is typed, and the button says why it waits while the person's earlier projects
@@ -80,6 +81,9 @@ async function open(
   await page.goto("/start");
 }
 
+/** A milestone date well ahead of today, as the date box takes it. */
+const DUE = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+
 const projects = (relay: Relay) => relay.events.filter((e) => e.kind === 37001);
 const goals = (relay: Relay) =>
   relay.events.filter((e) => e.tags.some((t) => t[0] === "goal"));
@@ -99,15 +103,13 @@ test("a stranger presses Start once, signs up, and lands on the live project, ma
   );
   await expect(form).not.toContainText("Free to start");
 
+  await form.getByRole("radio", { name: /I'm building it/ }).click();
   await form.getByLabel("Project name").fill("Nebula");
+  await form.getByLabel(/What is it\?/).fill("A free map of the night sky");
   await form
-    .getByLabel("What is the goal?")
+    .getByLabel("What", { exact: true })
     .fill("A first version ten people use");
-  // The example chip fills how we will know, and it can be edited.
-  await form.getByTestId("quick-how-number").click();
-  await expect(form.getByLabel("How will people know it worked?")).toHaveValue(
-    "At least 10 people use it by the end of next month.",
-  );
+  await form.getByLabel("By", { exact: true }).fill(DUE);
   await form.getByTestId("quick-category-software").click();
   await expect(form.getByTestId("quick-category-software")).toHaveAttribute(
     "aria-pressed",
@@ -136,9 +138,8 @@ test("a stranger presses Start once, signs up, and lands on the live project, ma
   expect(projects(relay)).toHaveLength(1);
   expect(goals(relay)).toHaveLength(1);
   const [project] = projects(relay);
-  expect(JSON.parse(project.content).pitch).toBe(
-    "A first version ten people use",
-  );
+  expect(JSON.parse(project.content).pitch).toBe("A free map of the night sky");
+  expect(JSON.parse(project.content).phase).toBe("building");
   // The kind is the project's topic; the sale-free record carries nothing else new.
   expect(project.tags).toContainEqual(["t", "software"]);
   // Nothing was left waiting: another visit to Start does not make a project.
@@ -158,21 +159,17 @@ test("a press abandoned at the account dialog and then changed does not start a 
   await open(page, relay);
 
   const form = page.getByTestId("quick-start");
+  await form.getByRole("radio", { name: /I'm building it/ }).click();
   await form.getByLabel("Project name").fill("Comet");
-  await form
-    .getByLabel("What is the goal?")
-    .fill("Ten built telescopes in a year");
-  await form
-    .getByLabel("How will people know it worked?")
-    .fill("Ten people post a photo");
+  await form.getByLabel(/What is it\?/).fill("Ten built telescopes in a year");
   await form.getByTestId("quick-start-go").click();
   await expect(page.getByTestId("onboarding-dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("onboarding-dialog")).toBeHidden();
 
-  // They change their mind about the goal, then sign up from the header instead.
+  // They change their mind about the one line, then sign up from the header instead.
   await form
-    .getByLabel("What is the goal?")
+    .getByLabel(/What is it\?/)
     .fill("Twenty built telescopes in a year");
   await page.getByTestId("create-identity-cta").click();
   await page.getByTestId("onboarding-name").fill("Mira Okafor");
@@ -182,7 +179,7 @@ test("a press abandoned at the account dialog and then changed does not start a 
   // Signed in, the form is as they left it, and nothing was made behind their back.
   await expect(page.getByTestId("user-chip")).toBeVisible({ timeout: 20_000 });
   await expect(
-    page.getByTestId("quick-start").getByLabel("What is the goal?"),
+    page.getByTestId("quick-start").getByLabel(/What is it\?/),
   ).toHaveValue("Twenty built telescopes in a year");
   await page.waitForTimeout(1_500);
   expect(projects(relay)).toHaveLength(0);
@@ -202,8 +199,8 @@ test("invite-only: the requirement is at the top of Start for someone with no ac
   await expect(notice).toContainText("can't read or post");
   // First in the form, before the heading and every box.
   const noticeBox = await notice.boundingBox();
-  const nameBox = await page.getByTestId("quick-name").boundingBox();
-  expect(noticeBox && nameBox && noticeBox.y < nameBox.y).toBe(true);
+  const firstBox = await page.getByTestId("quick-phase").boundingBox();
+  expect(noticeBox && firstBox && noticeBox.y < firstBox.y).toBe(true);
 });
 
 test("invite-only: the sign-up dialog opened from Start keeps its own notice in view", async ({
@@ -213,11 +210,9 @@ test("invite-only: the sign-up dialog opened from Start keeps its own notice in 
   await open(page, relay, { access: "invite_only" });
 
   const form = page.getByTestId("quick-start");
+  await form.getByRole("radio", { name: /I'm building it/ }).click();
   await form.getByLabel("Project name").fill("Nebula");
-  await form
-    .getByLabel("What is the goal?")
-    .fill("A first version ten people use");
-  await form.getByTestId("quick-how-number").click();
+  await form.getByLabel(/What is it\?/).fill("A free map of the night sky");
   await form.getByTestId("quick-category-software").click();
   await form.getByTestId("quick-start-go").click();
 
@@ -281,6 +276,7 @@ test("an AI project says who answers for agent work and offers starter wording t
   await open(page, relay, { signedIn: true });
 
   const form = page.getByTestId("quick-start");
+  await form.getByRole("radio", { name: /I'm building it/ }).click();
   // Nothing about agents until the kind is chosen.
   await expect(form.getByTestId("quick-ai")).toHaveCount(0);
   await form.getByTestId("quick-category-ai-agent-or-tool").click();
@@ -288,13 +284,10 @@ test("an AI project says who answers for agent work and offers starter wording t
     "An agent can do work for your project, but a named person answers for it. Goals and promises are signed by a person.",
   );
   await form.getByTestId("quick-ai-kind-dataset-benchmark").click();
+  // A milestone idea fills the milestone box, which stays the founder's to edit.
   await form.getByTestId("quick-ai-goal-0").click();
-  await form.getByTestId("quick-ai-how-0").click();
-  await expect(form.getByLabel("What is the goal?")).toHaveValue(
+  await expect(form.getByLabel("What", { exact: true })).toHaveValue(
     "A public collection of 1,000 checked examples that anyone can download.",
-  );
-  await expect(form.getByLabel("How will people know it worked?")).toHaveValue(
-    /1,000 examples published/,
   );
   await expectAccessible(page, "Start with the AI starter wording open");
   // At phone width the chips wrap and nothing scrolls sideways.
@@ -313,6 +306,10 @@ test("an AI project says who answers for agent work and offers starter wording t
   );
 
   await form.getByLabel("Project name").fill("Open Skies Data");
+  await form
+    .getByLabel(/What is it\?/)
+    .fill("Checked examples anyone can download");
+  await form.getByLabel("By", { exact: true }).fill(DUE);
   await form.getByTestId("quick-start-go").click();
   await expect(page).toHaveURL(/\/launchpad\/open-skies-data\?.*started=1/, {
     timeout: 30_000,

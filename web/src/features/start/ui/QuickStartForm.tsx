@@ -1,13 +1,14 @@
 /**
- * Start a project with three answers: its name, the goal, and how people will know it worked.
+ * Start a project: first where it is (being built, or live), then its name and one line on what it is. A kind of
+ * project (and, for an AI project, starter wording) and a longer description are optional. A project being built may
+ * name a first milestone and its date; a live one may say its users and revenue today.
  *
  * It makes a public project page with no Shares, no money and no reviewers, so one person can finish it alone in under
- * a minute. Everything else (rooms, boards, Shares for people who help) is set up later from the project page. The
- * one-liner under the name is the goal's first 140 characters unless "More options" is opened, and a kind of
- * project (and, for an AI project, starter wording) is an optional row of chips.
+ * a minute. Everything else (rooms, boards, Shares for people who help) is set up later from the project page.
  *
- * The project is published first, then its goal (`lib/quick-start.ts`). When the goal does not go through, the form
- * says the project was made, keeps what was written, and "Try again" sends only the goal. Someone without an account
+ * The project is published first, then its milestone or its numbers when there are any (`lib/quick-start.ts`). When
+ * that second record does not go through, the form says the project was made, keeps what was written, and "Try again"
+ * sends only that record. Someone without an account
  * gets the sign-up dialog when they press the button; once the account exists the project is made, with no second
  * press, and what they typed is still here if anything goes wrong. That one press is remembered in session storage
  * (sign-up may reload the page), used up the moment it starts, and guarded by `running` so the project is never sent
@@ -26,7 +27,9 @@ import { onPasskeySessionChange } from "@/features/identity/lib/passkey-identity
 import { InviteOnlySignUpNotice } from "@/features/identity/ui/InviteOnlySignUpNotice";
 import { SignRecovery } from "@/features/identity/ui/SignRecovery";
 import { GOAL_LIMITS, newGoalId } from "@/features/launchpad/lib/goals";
+import { hasGrowth } from "@/features/launchpad/lib/growth";
 import { IDEA_PITCH_MAX, ideaToInput } from "@/features/launchpad/lib/idea";
+import { GrowthFields } from "@/features/launchpad/ui/GrowthFields";
 import { helpQueryKey } from "@/features/launchpad/use-help-requests";
 import { EMPTY_CHAT } from "@/features/launchpad/use-launch-chat";
 import {
@@ -36,7 +39,10 @@ import {
   useOwnLaunchIds,
   useRemovedLaunchIds,
 } from "@/features/launchpad/use-launches";
-import { publishGoal } from "@/features/launchpad/use-project-record";
+import {
+  publishGoal,
+  publishGrowth,
+} from "@/features/launchpad/use-project-record";
 import { existingUserPubkey } from "@/shared/lib/identity";
 import { type FailureWords, failureWords } from "@/shared/lib/readable-error";
 
@@ -45,13 +51,15 @@ import { Chip } from "@/shared/ui/chip";
 import { FailureNote } from "@/shared/ui/failure-note";
 import { Input } from "@/shared/ui/input";
 import { MoreInfo } from "@/shared/ui/more-info";
+import { cn } from "@/shared/lib/cn";
 
 import { freshLaunchId } from "../lib/contributor-gate";
 import {
+  ABOUT_MAX,
   applySuggestion,
   clearStartAfterSignUp,
   EMPTY_QUICK_START,
-  HOW_EXAMPLES,
+  hasMilestone,
   loadMadeProject,
   loadQuickStart,
   loadStartAttempt,
@@ -63,6 +71,7 @@ import {
   type QuickStartDraft,
   type QuickStartField,
   quickStartGoal,
+  quickStartNumbers,
   quickStartPitch,
   quickStartProblem,
   readableSoon,
@@ -70,19 +79,26 @@ import {
   startAfterSignUpWaiting,
   takeStartAfterSignUp,
 } from "../lib/quick-start";
-import {
-  AI_CATEGORY,
-  AiProjectPanel,
-  CategoryChips,
-  HowExampleChips,
-} from "./QuickStartChips";
+import { AI_CATEGORY, AiProjectPanel, CategoryChips } from "./QuickStartChips";
 
 /** Every suggestion a tap can put in a box, so a tap on another one replaces it instead of piling up. */
-const KNOWN_GOALS = AI_PROJECT_KINDS.flatMap((kind) => [...kind.goalHints]);
-const KNOWN_HOWS = [
-  ...HOW_EXAMPLES.map((example) => example.text),
-  ...AI_PROJECT_KINDS.flatMap((kind) => [...kind.howExamples]),
-];
+const KNOWN_MILESTONES = AI_PROJECT_KINDS.flatMap((kind) => [
+  ...kind.goalHints,
+]);
+
+/** The two answers to "Where is it today?". */
+const PHASES = [
+  {
+    value: "building",
+    title: "I'm building it",
+    line: "Show what you make each week, and what you promised next.",
+  },
+  {
+    value: "live",
+    title: "It's live",
+    line: "People use it or pay for it. Show how it grows.",
+  },
+] as const;
 
 /** What happened in this form's own words, with the server's reason kept for whoever helps. */
 function failed(text: string, cause: unknown): FailureWords {
@@ -116,7 +132,8 @@ export function QuickStartForm() {
   // Says that a press is in flight, at once and across renders: `busy` is state and a second call from an earlier
   // render still sees it false. Two calls (a press and the account being announced) must make one project.
   const running = useRef(false);
-  const [pitchOpen, setPitchOpen] = useState(() => draft.pitch !== "");
+  // The first answer's first option: where the cursor goes when that answer is missing.
+  const phaseFirst = useRef<HTMLInputElement | null>(null);
   // The passkey sign-up does not reload the page, so the form hears about the new account here.
   const [, setAccountSeen] = useState(0);
   useEffect(
@@ -139,11 +156,12 @@ export function QuickStartForm() {
     saveQuickStart(sessionStorage, draft);
   }, [draft]);
 
-  // Coming from Home with the goal already typed: the cursor goes to the one answer that is still empty. Once, on arrival.
+  // Coming from Home with "What are you making?" already typed: the cursor goes to the first answer, where it is today.
+  // Once, on arrival.
   // biome-ignore lint/correctness/useExhaustiveDependencies: arrival only; later typing must never move the cursor
   useEffect(() => {
-    if (made === null && draft.name === "" && draft.goal !== "")
-      fields.current.name?.focus();
+    if (made === null && draft.phase === "" && draft.pitch !== "")
+      phaseFirst.current?.focus();
   }, []);
 
   // Any change to the form takes back a press that was waiting for an account: the project made is what is on screen.
@@ -182,7 +200,8 @@ export function QuickStartForm() {
     setIssue(problem);
     if (problem) {
       // The keyboard goes to the answer that is missing, which names the problem as its description.
-      fields.current[problem.field]?.focus();
+      if (problem.field === "phase") phaseFirst.current?.focus();
+      else fields.current[problem.field]?.focus();
       return;
     }
     // Signed out: the account dialog. What was typed is kept for when they come back.
@@ -220,6 +239,8 @@ export function QuickStartForm() {
               name: draft.name,
               pitch: quickStartPitch(draft),
               category: draft.category,
+              phase: draft.phase === "live" ? "live" : "building",
+              longPitch: draft.about,
               chat: EMPTY_CHAT,
             }),
           );
@@ -233,10 +254,21 @@ export function QuickStartForm() {
       setBusy(false);
       return;
     }
+    // The second record, when there is one: the milestone of a project being built, or a live project's numbers.
+    const numbers = quickStartNumbers(draft);
     try {
-      await publishGoal(project, quickStartGoal(draft, project.goalId));
+      if (hasMilestone(draft))
+        await publishGoal(project, quickStartGoal(draft, project.goalId));
+      else if (hasGrowth(numbers)) await publishGrowth(project, numbers);
     } catch (cause) {
-      setFailure(failed("Made, but the goal was not saved.", cause));
+      setFailure(
+        failed(
+          hasMilestone(draft)
+            ? "Made, but the milestone was not saved."
+            : "Made, but the numbers were not saved.",
+          cause,
+        ),
+      );
       setBusy(false);
       return;
     }
@@ -286,128 +318,70 @@ export function QuickStartForm() {
       }}
     >
       {me === null ? <InviteOnlySignUpNotice where="start" /> : null}
-      <div>
-        <label className="text-sm font-medium" htmlFor="quick-name">
-          Project name
-        </label>
-        <Input
-          className="mt-1 bg-background max-sm:h-11"
-          data-testid="quick-name"
-          aria-describedby={issue?.field === "name" ? "quick-issue" : undefined}
-          aria-invalid={issue?.field === "name" || undefined}
-          ref={(el) => {
-            if (el) fields.current.name = el;
-          }}
-          disabled={made !== null}
-          id="quick-name"
-          maxLength={60}
-          onChange={(event) => set("name")(event.target.value)}
-          placeholder="Nebula"
-          value={draft.name}
-        />
-      </div>
-      <div>
-        <label className="text-sm font-medium" htmlFor="quick-goal">
-          What is the goal?
-        </label>
-        <textarea
-          className={`${AREA_CLASS} bg-background`}
-          data-testid="quick-goal"
-          aria-describedby={issue?.field === "goal" ? "quick-issue" : undefined}
-          aria-invalid={issue?.field === "goal" || undefined}
-          ref={(el) => {
-            if (el) fields.current.goal = el;
-          }}
-          id="quick-goal"
-          maxLength={GOAL_LIMITS.text}
-          onChange={(event) => set("goal")(event.target.value)}
-          placeholder="e.g. A first version for ten people"
-          rows={2}
-          value={draft.goal}
-        />
-      </div>
-      <div>
-        <label className="text-sm font-medium" htmlFor="quick-how">
-          How will people know it worked?
-        </label>
-        <textarea
-          className={`${AREA_CLASS} bg-background`}
-          data-testid="quick-how"
-          aria-describedby={issue?.field === "how" ? "quick-issue" : undefined}
-          aria-invalid={issue?.field === "how" || undefined}
-          ref={(el) => {
-            if (el) fields.current.how = el;
-          }}
-          id="quick-how"
-          maxLength={GOAL_LIMITS.how}
-          onChange={(event) => set("how")(event.target.value)}
-          placeholder="e.g. Ten people sign in this week"
-          rows={2}
-          value={draft.how}
-        />
-        <div className="mt-2">
-          <HowExampleChips
-            onPick={(text) =>
-              change((was) => ({
-                ...was,
-                how: applySuggestion(
-                  was.how,
-                  text,
-                  KNOWN_HOWS,
-                  GOAL_LIMITS.how,
-                ),
-              }))
-            }
-          />
-        </div>
-      </div>
-      <CategoryChips onChange={setCategory} value={draft.category} />
-      {draft.category === AI_CATEGORY ? (
-        <AiProjectPanel
-          kind={draft.kind}
-          onGoal={(text) =>
-            change((was) => ({
-              ...was,
-              goal: applySuggestion(
-                was.goal,
-                text,
-                KNOWN_GOALS,
-                GOAL_LIMITS.text,
-              ),
-            }))
-          }
-          onHow={(text) =>
-            change((was) => ({
-              ...was,
-              how: applySuggestion(was.how, text, KNOWN_HOWS, GOAL_LIMITS.how),
-            }))
-          }
-          onKind={set("kind")}
-        />
-      ) : null}
-      <details
-        data-testid="quick-pitch-edit"
-        onToggle={(event) => setPitchOpen(event.currentTarget.open)}
-        open={pitchOpen}
+      <fieldset
+        aria-describedby={issue?.field === "phase" ? "quick-issue" : undefined}
+        className="m-0 min-w-0 border-0 p-0"
+        data-testid="quick-phase"
+        disabled={made !== null}
       >
-        <summary className="cursor-pointer text-sm font-semibold text-muted-foreground max-sm:py-3">
-          More options
-        </summary>
-        {pitchOpen ? (
-          <div className="mt-2">
-            {quickStartPitch(draft) === "" ? null : (
-              <p
-                className="text-xs text-muted-foreground"
-                data-testid="quick-pitch-preview"
-              >
-                {quickStartPitch(draft)}
-              </p>
-            )}
+        <legend className="p-0 text-sm font-medium">Where is it today?</legend>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          {PHASES.map((option, index) => (
             <label
-              className="mt-2 block text-sm font-medium"
-              htmlFor="quick-pitch"
+              className={cn(
+                "relative flex cursor-pointer flex-col gap-1 rounded-xl border border-border bg-background p-3 has-[:checked]:border-primary has-[:checked]:bg-primary/10 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-primary",
+              )}
+              data-testid={`quick-phase-${option.value}`}
+              key={option.value}
             >
-              What is it, in one sentence?
+              <input
+                checked={draft.phase === option.value}
+                // Over the whole card, unseen: a press anywhere on it picks it, and it is as big as the card to touch.
+                className="absolute inset-0 m-0 cursor-pointer opacity-0"
+                name="quick-phase"
+                onChange={() => set("phase")(option.value)}
+                ref={index === 0 ? phaseFirst : undefined}
+                type="radio"
+                value={option.value}
+              />
+              <span className="text-sm font-semibold">{option.title}</span>
+              <span className="text-sm text-muted-foreground">
+                {option.line}
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      {draft.phase === "" ? null : (
+        <>
+          <div>
+            <label className="text-sm font-medium" htmlFor="quick-name">
+              Project name
+            </label>
+            <Input
+              className="mt-1 bg-background max-sm:h-11"
+              data-testid="quick-name"
+              aria-describedby={
+                issue?.field === "name" ? "quick-issue" : undefined
+              }
+              aria-invalid={issue?.field === "name" || undefined}
+              ref={(el) => {
+                if (el) fields.current.name = el;
+              }}
+              disabled={made !== null}
+              id="quick-name"
+              maxLength={60}
+              onChange={(event) => set("name")(event.target.value)}
+              placeholder="Nebula"
+              value={draft.name}
+            />
+          </div>
+          <div>
+            <label className="text-sm font-medium" htmlFor="quick-pitch">
+              What is it?{" "}
+              <span className="font-normal text-muted-foreground">
+                One line
+              </span>
             </label>
             <Input
               className="mt-1 bg-background max-sm:h-11"
@@ -426,15 +400,144 @@ export function QuickStartForm() {
               placeholder="e.g. A free map of the night sky"
               value={draft.pitch}
             />
-            <div className="mt-1">
-              <MoreInfo label="If empty">
-                The line under your project&apos;s name comes from your goal.
-                Leave it empty to use the start of your goal.
-              </MoreInfo>
-            </div>
           </div>
-        ) : null}
-      </details>
+          <CategoryChips onChange={setCategory} value={draft.category} />
+          {draft.category === AI_CATEGORY ? (
+            <AiProjectPanel
+              kind={draft.kind}
+              onKind={set("kind")}
+              onMilestone={
+                draft.phase === "building"
+                  ? (text) =>
+                      change((was) => ({
+                        ...was,
+                        milestone: applySuggestion(
+                          was.milestone,
+                          text,
+                          KNOWN_MILESTONES,
+                          GOAL_LIMITS.text,
+                        ),
+                      }))
+                  : undefined
+              }
+            />
+          ) : null}
+          <div>
+            <label className="text-sm font-medium" htmlFor="quick-about">
+              More about it{" "}
+              <span className="font-normal text-muted-foreground">
+                Optional
+              </span>
+            </label>
+            <textarea
+              className={`${AREA_CLASS} bg-background`}
+              data-testid="quick-about"
+              aria-describedby={
+                issue?.field === "about" ? "quick-issue" : undefined
+              }
+              aria-invalid={issue?.field === "about" || undefined}
+              ref={(el) => {
+                if (el) fields.current.about = el;
+              }}
+              disabled={made !== null}
+              id="quick-about"
+              maxLength={ABOUT_MAX}
+              onChange={(event) => set("about")(event.target.value)}
+              placeholder="Who it is for, and why now"
+              rows={3}
+              value={draft.about}
+            />
+          </div>
+          {draft.phase === "building" ? (
+            <fieldset
+              className="m-0 min-w-0 border-0 p-0"
+              data-testid="quick-milestone"
+            >
+              <legend className="p-0 text-sm font-medium">
+                First milestone{" "}
+                <span className="font-normal text-muted-foreground">
+                  Optional
+                </span>
+              </legend>
+              <div className="mt-1 grid gap-2 sm:grid-cols-[1fr_auto]">
+                <div>
+                  <label className="sr-only" htmlFor="quick-milestone-text">
+                    What
+                  </label>
+                  <Input
+                    className="bg-background max-sm:h-11"
+                    data-testid="quick-milestone-text"
+                    aria-describedby={
+                      issue?.field === "milestone" ? "quick-issue" : undefined
+                    }
+                    aria-invalid={issue?.field === "milestone" || undefined}
+                    ref={(el) => {
+                      if (el) fields.current.milestone = el;
+                    }}
+                    id="quick-milestone-text"
+                    maxLength={GOAL_LIMITS.text}
+                    onChange={(event) => set("milestone")(event.target.value)}
+                    placeholder="e.g. 10 people try it"
+                    value={draft.milestone}
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <label className="text-sm" htmlFor="quick-milestone-by">
+                    By
+                  </label>
+                  <Input
+                    className="bg-background max-sm:h-11"
+                    data-testid="quick-milestone-by"
+                    aria-describedby={
+                      issue?.field === "by" ? "quick-issue" : undefined
+                    }
+                    aria-invalid={issue?.field === "by" || undefined}
+                    ref={(el) => {
+                      if (el) fields.current.by = el;
+                    }}
+                    id="quick-milestone-by"
+                    onChange={(event) => set("by")(event.target.value)}
+                    type="date"
+                    value={draft.by}
+                  />
+                </div>
+              </div>
+            </fieldset>
+          ) : (
+            <fieldset
+              className="m-0 min-w-0 border-0 p-0"
+              data-testid="quick-numbers"
+            >
+              <legend className="p-0 text-sm font-medium">
+                Where you are today{" "}
+                <span className="font-normal text-muted-foreground">
+                  Optional
+                </span>
+              </legend>
+              <div className="mt-1">
+                <GrowthFields
+                  describedBy="quick-issue"
+                  fieldRef={(field, el) => {
+                    if (el) fields.current[field] = el;
+                  }}
+                  idPrefix="quick"
+                  invalid={
+                    issue?.field === "users" || issue?.field === "revenue"
+                      ? issue.field
+                      : null
+                  }
+                  onChange={(next) => change((was) => ({ ...was, ...next }))}
+                  value={draft}
+                />
+              </div>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Shown as reported by your team. Add new numbers in your weekly
+                update.
+              </p>
+            </fieldset>
+          )}
+        </>
+      )}
       {issue ? (
         <p
           className="text-sm text-red-700 dark:text-red-300"
@@ -465,7 +568,11 @@ export function QuickStartForm() {
           >
             Open your project
           </Link>{" "}
-          {notShownYet ? "in a moment." : "to set its goal there instead."}{" "}
+          {notShownYet
+            ? "in a moment."
+            : hasMilestone(draft)
+              ? "to set the milestone there instead."
+              : "to add the numbers there instead."}{" "}
           <Button
             className="h-auto p-0"
             onClick={() => {

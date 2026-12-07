@@ -62,6 +62,7 @@ export function recordToInput(
       ? { daoAtGraduation: record.daoAtGraduation }
       : {}),
     ...(record.listing ? { listing: record.listing } : {}),
+    ...(record.phase ? { phase: record.phase } : {}),
     // The team is tags on this record, and the server reads them to decide who may post for the project: a save
     // that dropped them would take everyone off the team without a word.
     startedAt: record.startedAt,

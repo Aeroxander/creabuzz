@@ -2,81 +2,144 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { goalEvent } from "../../launchpad/lib/goals.ts";
+import { growthTags } from "../../launchpad/lib/growth.ts";
 import { ideaToInput } from "../../launchpad/lib/idea.ts";
 import {
   applySuggestion,
+  byLine,
   clearStartAfterSignUp,
   EMPTY_QUICK_START,
-  HOW_EXAMPLES,
+  hasMilestone,
   loadMadeProject,
   loadStartAttempt,
   projectToStart,
   saveStartAttempt,
   loadQuickStart,
   quickStartGoal,
+  quickStartNumbers,
   markStartAfterSignUp,
   quickStartIssue,
   quickStartPitch,
   quickStartProblem,
   readableSoon,
-  saveGoalToDraft,
+  savePitchToDraft,
   saveMadeProject,
   saveQuickStart,
   startAfterSignUpWaiting,
   takeStartAfterSignUp,
 } from "./quick-start.ts";
 
-// The one-liner is not asked: it comes from the goal unless the founder edits it, so `pitch` is empty here.
+const TODAY = "2026-12-07";
+
 const draft = (over = {}) => ({
+  ...EMPTY_QUICK_START,
+  phase: "building",
   name: "Nebula",
-  pitch: "",
-  goal: "A first version ten people use",
-  how: "Ten people sign in during one week",
-  category: "",
-  kind: "",
+  pitch: "A free map of the night sky",
   ...over,
 });
 
-test("three answers are enough, and each missing one is named in the form's order", () => {
-  assert.equal(quickStartIssue(draft()), null);
+test("being built or live comes first, then a name and one line; nothing else is needed", () => {
+  assert.equal(quickStartProblem(draft(), TODAY), null);
+  assert.equal(quickStartProblem(draft({ phase: "live" }), TODAY), null);
+  assert.equal(
+    quickStartIssue(draft({ phase: "" })),
+    "Say whether you are building it or it is live.",
+  );
   assert.equal(
     quickStartIssue(draft({ name: "" })),
     "Give your project a name.",
   );
-  // No one-liner was written, so a goal too short to be one is a problem with the goal, not with a box nobody saw.
   assert.equal(
-    quickStartIssue(draft({ goal: "Ship it" })),
-    "Say the goal in a sentence.",
-  );
-  assert.equal(quickStartIssue(draft({ goal: "" })), "Say what the goal is.");
-  assert.equal(
-    quickStartIssue(draft({ how: " " })),
-    "Say how people will know it worked.",
+    quickStartIssue(draft({ pitch: "" })),
+    "Say what it is in a sentence.",
   );
 });
 
-test("the project made has no Shares, no money, no network and no rooms to wait for", () => {
+test("a milestone needs a date from today on, and a date alone needs a milestone", () => {
+  const milestone = { milestone: "10 people try it", by: "2026-12-20" };
+  assert.equal(quickStartProblem(draft(milestone), TODAY), null);
+  assert.equal(
+    quickStartProblem(draft({ ...milestone, by: TODAY }), TODAY),
+    null,
+  );
+  assert.equal(
+    quickStartProblem(draft({ ...milestone, by: "" }), TODAY)?.field,
+    "by",
+  );
+  assert.equal(
+    quickStartProblem(draft({ ...milestone, by: "2026-12-06" }), TODAY)
+      ?.message,
+    "Pick a date from today on.",
+  );
+  assert.equal(
+    quickStartProblem(draft({ ...milestone, by: "2026-02-30" }), TODAY)?.field,
+    "by",
+  );
+  assert.equal(
+    quickStartProblem(draft({ by: "2026-12-20" }), TODAY)?.field,
+    "milestone",
+  );
+  // A live project has no milestone box: what was typed there before switching is not checked or sent.
+  assert.equal(
+    quickStartProblem(draft({ ...milestone, by: "", phase: "live" }), TODAY),
+    null,
+  );
+  assert.equal(hasMilestone(draft({ ...milestone, phase: "live" })), false);
+});
+
+test("the milestone is the project's main goal, open, with its date as how we'll know", () => {
+  const { tags } = goalEvent(
+    quickStartGoal(
+      draft({ milestone: " 10 people try it ", by: "2026-12-20" }),
+      "g1",
+    ),
+  );
+  assert.deepEqual(tags, [
+    ["goal", "g1"],
+    ["goal-level", "primary"],
+    ["goal-text", "10 people try it"],
+    ["goal-how", "By 20 December 2026"],
+    ["goal-state", "open"],
+  ]);
+  assert.equal(byLine("not a date"), "");
+});
+
+test("a live project's numbers today are checked and become growth tags; a project being built sends none", () => {
+  const live = draft({
+    phase: "live",
+    users: "310",
+    revenue: "420",
+    currency: "EUR",
+  });
+  assert.equal(quickStartProblem(live, TODAY), null);
+  assert.deepEqual(growthTags(quickStartNumbers(live)), [
+    ["growth", "users", "310"],
+    ["growth", "revenue", "420", "EUR"],
+  ]);
+  assert.equal(
+    quickStartProblem({ ...live, users: "lots" }, TODAY)?.field,
+    "users",
+  );
+  assert.deepEqual(quickStartNumbers({ ...live, phase: "building" }), {});
+  assert.deepEqual(quickStartNumbers(draft({ phase: "live" })), {});
+});
+
+test("the project made has no Shares, no money, no network and no rooms to wait for, and says where it is", () => {
   const input = ideaToInput({
     id: "nebula",
     ...draft(),
     pitch: quickStartPitch(draft()),
+    phase: "live",
+    longPitch: "  Who it is for.  ",
     chat: { team: null, supporters: null, backers: null, board: null },
   });
   assert.equal(input.stage, "draft");
+  assert.equal(input.phase, "live");
+  assert.equal(input.longPitch, "Who it is for.");
   for (const field of ["chainId", "token", "treasury", "auction", "currency"])
     assert.equal(input[field], "", field);
   assert.deepEqual(input.channels, []);
-});
-
-test("the first goal is the project's main goal, open, as structured tags", () => {
-  const { tags } = goalEvent(quickStartGoal(draft(), "g1"));
-  assert.deepEqual(tags, [
-    ["goal", "g1"],
-    ["goal-level", "primary"],
-    ["goal-text", "A first version ten people use"],
-    ["goal-how", "Ten people sign in during one week"],
-    ["goal-state", "open"],
-  ]);
 });
 
 test("what was typed survives the visit, and is forgotten once the project is made", () => {
@@ -87,8 +150,16 @@ test("what was typed survives the visit, and is forgotten once the project is ma
     removeItem: (k) => void map.delete(k),
   };
   assert.deepEqual(loadQuickStart(store), EMPTY_QUICK_START);
-  saveQuickStart(store, draft());
-  assert.deepEqual(loadQuickStart(store), draft());
+  const typed = draft({
+    about: "Longer words",
+    milestone: "10 people try it",
+    by: "2026-12-20",
+    users: "3",
+    revenue: "4",
+    currency: "GBP",
+  });
+  saveQuickStart(store, typed);
+  assert.deepEqual(loadQuickStart(store), typed);
   saveQuickStart(store, null);
   assert.deepEqual(loadQuickStart(store), EMPTY_QUICK_START);
   // Storage that refuses, or holds something else, is an empty form.
@@ -97,33 +168,33 @@ test("what was typed survives the visit, and is forgotten once the project is ma
   assert.deepEqual(loadQuickStart(null), EMPTY_QUICK_START);
 });
 
-test("the goal typed on Home lands in Start's draft and nothing else in it changes", () => {
+test("what was typed on Home lands in Start's draft as its one line and nothing else in it changes", () => {
   const map = new Map();
   const store = {
     getItem: (k) => map.get(k) ?? null,
     setItem: (k, v) => void map.set(k, v),
     removeItem: (k) => void map.delete(k),
   };
-  saveGoalToDraft(store, "  A first version that ten people use.  ");
+  savePitchToDraft(store, "  A sign-in app  ");
   assert.deepEqual(loadQuickStart(store), {
     ...EMPTY_QUICK_START,
-    goal: "A first version that ten people use.",
+    pitch: "A sign-in app",
   });
-  // Answers already typed on Start stay; only the goal is replaced.
+  // Answers already typed on Start stay; only the one line is replaced.
   saveQuickStart(store, draft({ name: "Lantern", category: "Software" }));
-  saveGoalToDraft(store, "A page three people open");
+  savePitchToDraft(store, "A page three people open");
   assert.deepEqual(
     loadQuickStart(store),
     draft({
       name: "Lantern",
       category: "Software",
-      goal: "A page three people open",
+      pitch: "A page three people open",
     }),
   );
-  // Cut at the goal's own limit, and storage that refuses is not a crash.
-  saveGoalToDraft(store, "x".repeat(500));
-  assert.equal(loadQuickStart(store).goal.length, 200);
-  saveGoalToDraft(null, "kept nowhere");
+  // Cut at the one line's own limit, and storage that refuses is not a crash.
+  savePitchToDraft(store, "x".repeat(500));
+  assert.equal(loadQuickStart(store).pitch.length, 140);
+  savePitchToDraft(null, "kept nowhere");
 });
 
 test("a project made whose goal is still to be saved is remembered for its founder only", () => {
@@ -164,13 +235,21 @@ test("a project made whose goal is still to be saved is remembered for its found
 });
 
 test("each problem names the answer it is about, so the form can point at it", () => {
-  assert.equal(quickStartProblem(draft({ name: "" })).field, "name");
-  // An edited one-liner that is too short is pointed at in its own box, which is open because it was edited.
-  assert.equal(quickStartProblem(draft({ pitch: "Short" })).field, "pitch");
-  assert.equal(quickStartProblem(draft({ goal: "Ship it" })).field, "goal");
-  assert.equal(quickStartProblem(draft({ goal: "" })).field, "goal");
-  assert.equal(quickStartProblem(draft({ how: "" })).field, "how");
-  assert.equal(quickStartProblem(draft()), null);
+  assert.equal(quickStartProblem(draft({ phase: "" }), TODAY).field, "phase");
+  assert.equal(quickStartProblem(draft({ name: "" }), TODAY).field, "name");
+  assert.equal(
+    quickStartProblem(draft({ pitch: "Short" }), TODAY).field,
+    "pitch",
+  );
+  assert.equal(
+    quickStartProblem(draft({ about: "x".repeat(2_001) }), TODAY).field,
+    "about",
+  );
+  assert.equal(
+    quickStartProblem(draft({ phase: "live", revenue: "4.505" }), TODAY).field,
+    "revenue",
+  );
+  assert.equal(quickStartProblem(draft(), TODAY), null);
 });
 
 test("a new project is waited for a bounded number of times, and a read that fails is not yet", async () => {
@@ -276,29 +355,15 @@ test("the id a press is about to publish under is kept for its own account only"
   assert.equal(loadStartAttempt(store, "me"), null);
 });
 
-test("the one-liner is the goal's first 140 characters until the founder writes their own", () => {
-  assert.equal(quickStartPitch(draft()), "A first version ten people use");
-  const long = `${"word ".repeat(60)}end`;
-  const cut = quickStartPitch(draft({ goal: long }));
-  assert.ok(cut.length <= 140);
-  assert.equal(cut, long.trim().slice(0, 140).trim());
-  // Their own words win, trimmed, and an emptied box goes back to the goal.
+test("the one line is the founder's own words, trimmed", () => {
   assert.equal(
     quickStartPitch(draft({ pitch: "  A map of the night sky.  " })),
     "A map of the night sky.",
   );
-  assert.equal(
-    quickStartPitch(draft({ pitch: "   " })),
-    "A first version ten people use",
-  );
-  // A goal of 200 characters still makes a valid project: the one-liner is cut, not refused.
-  assert.equal(
-    quickStartIssue(draft({ goal: "g".repeat(10) + "x".repeat(190) })),
-    null,
-  );
+  assert.equal(quickStartPitch(draft({ pitch: "   " })), "");
 });
 
-test("what was typed, its category and its kind survive the visit; an old draft without them loads", () => {
+test("what was typed, its category and its kind survive the visit; an older form's draft loads with what still fits", () => {
   const map = new Map();
   const store = {
     getItem: (k) => map.get(k) ?? null,
@@ -308,38 +373,27 @@ test("what was typed, its category and its kind survive the visit; an old draft 
   const chosen = draft({ category: "AI agent or tool", kind: "ai-media" });
   saveQuickStart(store, chosen);
   assert.deepEqual(loadQuickStart(store), chosen);
-  // A draft saved before categories existed (a name, a one-liner, a goal and how; no category or kind) loads as one with none.
+  // A draft from the form that asked for a goal and how we'd know: its name and one line are kept, the rest starts empty.
   map.set(
     "creaton.start.quick",
     JSON.stringify({ name: "Old", pitch: "p", goal: "g", how: "h" }),
   );
   assert.deepEqual(loadQuickStart(store), {
+    ...EMPTY_QUICK_START,
     name: "Old",
     pitch: "p",
-    goal: "g",
-    how: "h",
-    category: "",
-    kind: "",
   });
-  // A category outside the fixed set is dropped rather than published.
+  // A category outside the fixed set, and a currency outside the three, are dropped rather than published.
   map.set(
     "creaton.start.quick",
-    JSON.stringify({ ...chosen, category: "Crypto" }),
+    JSON.stringify({ ...chosen, category: "Crypto", currency: "BTC" }),
   );
   assert.equal(loadQuickStart(store).category, "");
-});
-
-test("the three examples for how we'll know are a number by a date, a link, and a named person", () => {
-  assert.deepEqual(
-    HOW_EXAMPLES.map((example) => example.label),
-    ["A number by a date", "A link people can open", "A named person confirms"],
-  );
-  assert.match(HOW_EXAMPLES[0].text, /\d/);
-  for (const example of HOW_EXAMPLES) assert.ok(example.text.length <= 200);
+  assert.equal(loadQuickStart(store).currency, "USD");
 });
 
 test("tapping a suggestion fills an empty box, replaces another suggestion, and never throws away typed words", () => {
-  const known = HOW_EXAMPLES.map((example) => example.text);
+  const known = ["10 people try it", "A demo anyone can open"];
   const [first, second] = known;
   assert.equal(applySuggestion("", first, known, 200), first);
   assert.equal(applySuggestion("  ", first, known, 200), first);

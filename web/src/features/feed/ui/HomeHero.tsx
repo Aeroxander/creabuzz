@@ -1,7 +1,7 @@
 /**
  * The top of Home for someone who just arrived: one sentence on what this is, and a box to start in. The visitor types
- * what they are making and presses "Start a project"; Start opens with that goal filled in and the cursor in "Project
- * name". Nothing is sent until Start's own button. "Find work" is a quiet link beside it. When the server has a project
+ * what they are making and presses "Start a project"; Start opens with that as the project's one line, and the cursor on
+ * its first question (being built, or live). Nothing is sent until Start's own button. "Find work" is a quiet link beside it. When the server has a project
  * of its own, "See a record" opens its public page: the owner's listed project when this visitor can read the lists
  * (an open server), else the one the server names for itself (an invite-only server that lets anyone read a public
  * project's record). What is happening right now is the feed under it.
@@ -12,12 +12,12 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { GOAL_LIMITS } from "@/features/launchpad/lib/goals";
+import { IDEA_PITCH_MAX } from "@/features/launchpad/lib/idea";
 import { projectSharePath } from "@/features/launchpad/lib/share";
 import { existingUserPubkey } from "@/shared/lib/identity";
 import {
   loadQuickStart,
-  saveGoalToDraft,
+  savePitchToDraft,
 } from "@/features/start/lib/quick-start";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
@@ -39,7 +39,7 @@ function Welcome() {
     : named;
   const navigate = useNavigate();
   // What was already typed for Start (the visitor may have started there and come back) is the box's first value.
-  const [goal, setGoal] = useState(() => loadQuickStart(sessionStorage).goal);
+  const [goal, setGoal] = useState(() => loadQuickStart(sessionStorage).pitch);
   return (
     <section
       aria-labelledby="welcome-title"
@@ -64,8 +64,8 @@ function Welcome() {
         data-testid="home-welcome-form"
         onSubmit={(event) => {
           event.preventDefault();
-          // The goal goes into Start's own draft; nothing is sent from here.
-          saveGoalToDraft(sessionStorage, goal);
+          // The words go into Start's own draft as its one line; nothing is sent from here.
+          savePitchToDraft(sessionStorage, goal);
           void navigate({ to: "/start" });
         }}
       >
@@ -77,7 +77,7 @@ function Welcome() {
             className="h-10 bg-background max-sm:h-11 sm:flex-1"
             data-testid="home-welcome-goal"
             id="home-welcome-goal"
-            maxLength={GOAL_LIMITS.text}
+            maxLength={IDEA_PITCH_MAX}
             onChange={(event) => setGoal(event.target.value)}
             placeholder="A sign-in app"
             value={goal}

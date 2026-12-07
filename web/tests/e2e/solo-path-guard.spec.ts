@@ -75,16 +75,17 @@ for (const size of SIZES) {
     );
     await path.press(hero.getByTestId("home-welcome-start"), "Start a project");
 
-    // Start: the goal arrived, the cursor is in Project name, one example fills how it will be known.
+    // Start: what they are making arrived as the one line, the cursor is on where it is today; then a name.
     const form = page.getByTestId("quick-start");
-    await expect(form.getByLabel("What is the goal?")).toHaveValue(GOAL);
-    await expect(form.getByLabel("Project name")).toBeFocused();
+    const building = form.getByRole("radio", { name: /I'm building it/ });
+    await expect(building).toBeFocused();
     await path.read(page, "Start", form);
+    await path.press(
+      form.getByTestId("quick-phase-building"),
+      "I'm building it",
+    );
+    await expect(form.getByLabel(/What is it\?/)).toHaveValue(GOAL);
     await path.type(form.getByLabel("Project name"), NAME, "Project name");
-    await path.press(form.getByTestId("quick-how-number"), "an example");
-    await expect(
-      form.getByLabel("How will people know it worked?"),
-    ).not.toHaveValue("");
     await path.press(form.getByTestId("quick-start-go"), "Start the project");
 
     // The account: a name, the age box, the terms box, and the one button the device supports.

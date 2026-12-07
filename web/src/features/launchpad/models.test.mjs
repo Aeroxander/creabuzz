@@ -427,3 +427,40 @@ test("when a project was first published is read from its record, never later th
   assert.equal(record({ started: "soon" }).startedAt, 1_000);
   assert.equal(record({ started: -3 }).startedAt, 1_000);
 });
+
+test("a record says whether the project is being built or live; anything else reads as not said", () => {
+  assert.equal(
+    parseLaunchRecord(record(ALICE, "a", 1, { phase: "live" }))?.phase,
+    "live",
+  );
+  assert.equal(
+    parseLaunchRecord(record(ALICE, "b", 1, { phase: "building" }))?.phase,
+    "building",
+  );
+  assert.equal(
+    parseLaunchRecord(record(ALICE, "c", 1, { phase: "soon" }))?.phase,
+    null,
+  );
+  assert.equal(parseLaunchRecord(record(ALICE, "d"))?.phase, null);
+});
+
+test("an update's growth numbers are read from its tags", () => {
+  const author = "f".repeat(64);
+  const parsed = parseLaunchUpdate({
+    id: "g",
+    pubkey: author,
+    kind: 47003,
+    created_at: 1,
+    tags: [
+      ["a", `37001:${author}:docs`],
+      ["growth", "users", "310"],
+      ["growth", "revenue", "420", "EUR"],
+    ],
+    content: JSON.stringify({ title: "Numbers", body: "Users: 310" }),
+    sig: "",
+  });
+  assert.deepEqual(parsed?.growth, {
+    users: 310,
+    revenue: { amount: 420, currency: "EUR" },
+  });
+});

@@ -114,11 +114,9 @@ test("Start opens the same dialog, and it keeps its answers across a width chang
 }) => {
   const relay = await signedOut(page, "/start");
   const form = page.getByTestId("quick-start");
+  await form.getByRole("radio", { name: /I'm building it/ }).click();
   await form.getByLabel("Project name").fill("Lantern");
-  await form
-    .getByLabel("What is the goal?")
-    .fill("A first page three people read");
-  await form.getByTestId("quick-how-number").click();
+  await form.getByLabel(/What is it\?/).fill("A first page three people read");
   await form.getByTestId("quick-start-go").click();
   await expect(page.getByTestId("onboarding-dialog")).toBeVisible();
   await fillCreateDialog(page);

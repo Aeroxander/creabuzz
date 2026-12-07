@@ -41,7 +41,7 @@ const greens = (scope: ReturnType<Page["locator"]>) =>
 
 for (const size of SIZES) {
   for (const listed of [false, true]) {
-    test(`at ${size.name}, ${listed ? "on a server that lists projects" : "on an empty server"}, the goal typed on Home lands in Start, with the cursor in Project name`, async ({
+    test(`at ${size.name}, ${listed ? "on a server that lists projects" : "on an empty server"}, what is typed on Home lands in Start as its one line, with the cursor on where it is today`, async ({
       page,
     }) => {
       await page.setViewportSize(size);
@@ -70,8 +70,11 @@ for (const size of SIZES) {
 
       await expect(page).toHaveURL(/\/start$/);
       const form = page.getByTestId("quick-start");
-      await expect(form.getByLabel("What is the goal?")).toHaveValue(GOAL);
-      await expect(form.getByLabel("Project name")).toBeFocused();
+      await expect(
+        form.getByRole("radio", { name: /I'm building it/ }),
+      ).toBeFocused();
+      await form.getByTestId("quick-phase-building").click();
+      await expect(form.getByLabel(/What is it\?/)).toHaveValue(GOAL);
       // Nothing was sent: the project is made only by Start's own button.
       expect(
         relay.events.filter(
@@ -89,7 +92,7 @@ for (const size of SIZES) {
   }
 }
 
-test("Enter in the goal box does what the button does", async ({ page }) => {
+test("Enter in Home's box does what the button does", async ({ page }) => {
   await visit(page, "/", false);
   const box = page
     .getByTestId("home-welcome")
@@ -97,26 +100,33 @@ test("Enter in the goal box does what the button does", async ({ page }) => {
   await box.fill(GOAL);
   await box.press("Enter");
   await expect(page).toHaveURL(/\/start$/);
-  await expect(page.getByLabel("What is the goal?")).toHaveValue(GOAL);
-  await expect(page.getByLabel("Project name")).toBeFocused();
+  await expect(
+    page.getByRole("radio", { name: /I'm building it/ }),
+  ).toBeFocused();
+  await page.getByTestId("quick-phase-live").click();
+  await expect(page.getByLabel(/What is it\?/)).toHaveValue(GOAL);
 });
 
-test("an empty goal box still opens Start, empty, with nothing kept", async ({
+test("an empty box on Home still opens Start, empty, with nothing kept", async ({
   page,
 }) => {
   await visit(page, "/", false);
   await page.getByTestId("home-welcome-start").click();
   await expect(page).toHaveURL(/\/start$/);
-  await expect(page.getByLabel("What is the goal?")).toHaveValue("");
-  // No goal arrived, so the cursor is where the person puts it.
-  await expect(page.getByLabel("Project name")).not.toBeFocused();
+  // Nothing arrived, so the cursor is where the person puts it.
+  await expect(
+    page.getByRole("radio", { name: /I'm building it/ }),
+  ).not.toBeFocused();
+  await page.getByTestId("quick-phase-building").click();
+  await expect(page.getByLabel(/What is it\?/)).toHaveValue("");
 });
 
-test("a goal already typed on Start is the Home box's first value, and Home asks nothing signed in", async ({
+test("a line already typed on Start is the Home box's first value, and Home asks nothing signed in", async ({
   page,
 }) => {
   await visit(page, "/start", false);
-  await page.getByLabel("What is the goal?").fill("Ten built telescopes");
+  await page.getByTestId("quick-phase-building").click();
+  await page.getByLabel(/What is it\?/).fill("Ten built telescopes");
   await page.getByRole("link", { name: "Home" }).first().click();
   await expect(page.getByTestId("home-welcome-goal")).toHaveValue(
     "Ten built telescopes",
@@ -133,6 +143,8 @@ test("Start is three short answers: under 100 words on the screen besides the ot
 
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(page.getByTestId("quick-start")).toBeVisible();
+  // The first screen is one question, where it is today; the boxes come with the answer.
+  await page.getByTestId("quick-phase-building").click();
   // The other ways to start are labels with one short line each, not paragraphs, and the screen without them stays light.
   const others = page.getByRole("region", { name: "Other ways to start" });
   const otherWords = words(await others.innerText());
@@ -146,12 +158,13 @@ test("Start is three short answers: under 100 words on the screen besides the ot
   // The words the form uses, and the ones it dropped.
   const form = page.getByTestId("quick-start");
   await expect(form.getByLabel("Project name")).toBeVisible();
-  await expect(form.getByLabel("What is the goal?")).toBeVisible();
-  await expect(
-    form.getByLabel("How will people know it worked?"),
-  ).toBeVisible();
-  await expect(form.getByText("Examples", { exact: true })).toBeVisible();
+  await expect(form.getByLabel(/What is it\?/)).toBeVisible();
+  await expect(form.getByText("First milestone")).toBeVisible();
   await expect(form.getByText("What kind of project?")).toBeVisible();
+  await expect(form.getByText("What is the goal?")).toHaveCount(0);
+  await expect(form.getByText("How will people know it worked?")).toHaveCount(
+    0,
+  );
   await expect(page.getByText(/answers, then a page/)).toHaveCount(0);
   await expect(page.getByText("Free to start")).toHaveCount(0);
   await expect(page.getByText("No money, no Shares")).toHaveCount(0);
@@ -162,16 +175,6 @@ test("Start is three short answers: under 100 words on the screen besides the ot
   await expect(go).toHaveText("Start the project");
   // One filled green button in the form.
   await expect(greens(form)).toHaveCount(1);
-
-  // The one-liner is under a closed "More options", and still works.
-  const more = form.getByTestId("quick-pitch-edit");
-  await expect(more.locator("summary")).toHaveText("More options");
-  await expect(form.getByTestId("quick-pitch")).toHaveCount(0);
-  await more.locator("summary").click();
-  await form.getByTestId("quick-pitch").fill("A page three people read.");
-  await expect(form.getByTestId("quick-pitch")).toHaveValue(
-    "A page three people read.",
-  );
 
   // On a phone the button is within one scroll of the page's own scroll area.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -212,6 +215,8 @@ test("at 390 every control on Home's goal box and on Start is 44 px tall", async
 
   await page.getByTestId("home-welcome-start").click();
   await expect(page.getByTestId("quick-start")).toBeVisible();
-  // The chips, the boxes, "More options" and the button. (The rows under "Other ways to start" are outside this form.)
+  expect(await small(page.getByTestId("quick-start"))).toEqual([]);
+  await page.getByTestId("quick-phase-building").click();
+  // The answers to where it is, the chips, the boxes and the button. (The rows under "Other ways to start" are outside this form.)
   expect(await small(page.getByTestId("quick-start"))).toEqual([]);
 });

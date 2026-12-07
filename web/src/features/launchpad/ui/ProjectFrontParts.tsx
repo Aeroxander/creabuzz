@@ -17,6 +17,7 @@ import type { Launch } from "../models";
 import { useProjectUpdates } from "../use-help-requests";
 import { useProjectRecord } from "../use-project-record";
 import { useTabUses } from "../use-tab-uses";
+import { useGrowth } from "../use-growth";
 import { PostUpdateDialog } from "./PostUpdateDialog";
 
 /** Tells the page which of its shown-when-used tabs this project uses, and how many updates it has. Shows nothing. */
@@ -127,8 +128,37 @@ export function UpdateDialogWithPromises({
       onClose={onClose}
       onPublish={onPublish}
       onRetryDue={retry}
+      numbers={useNumbersAsked(project)}
       project={project}
       startAt={startAt}
+    />
+  );
+}
+
+/**
+ * What the weekly update asks of a live project's numbers: asked, in the currency last used. Null for a project being
+ * built, which has no numbers to give.
+ */
+function useNumbersAsked(project: Launch["record"]) {
+  const currency = useGrowth(project).series?.currency ?? "USD";
+  return project.phase === "live" ? { currency } : null;
+}
+
+/** A team member's update (not the founder's): no promises, and a live project's numbers like the founder's. */
+export function TeamUpdateDialog(
+  props: Omit<
+    React.ComponentProps<typeof PostUpdateDialog>,
+    "numbers" | "asFounder" | "due" | "onRetryDue"
+  > & { project: Launch["record"] },
+) {
+  const { project, ...rest } = props;
+  return (
+    <PostUpdateDialog
+      {...rest}
+      asFounder={false}
+      due={[]}
+      numbers={useNumbersAsked(project)}
+      onRetryDue={() => undefined}
     />
   );
 }

@@ -10,6 +10,7 @@
  */
 
 import type { CreateLaunchInput } from "../use-launches.ts";
+import type { ProjectPhase } from "./growth.ts";
 import {
   LAUNCH_DEFAULTS,
   suggestSymbol,
@@ -94,6 +95,10 @@ export function ideaToInput(idea: {
   pitch: string;
   image?: string;
   category?: string;
+  /** Where a project made from Start is: being built or live. */
+  phase?: ProjectPhase;
+  /** The longer description, when the founder wrote one. */
+  longPitch?: string;
   chat: LaunchChat;
 }): CreateLaunchInput {
   return {
@@ -102,6 +107,8 @@ export function ideaToInput(idea: {
     pitch: idea.pitch.trim(),
     ...(idea.image?.trim() ? { image: idea.image.trim() } : {}),
     ...(idea.category?.trim() ? { category: idea.category.trim() } : {}),
+    ...(idea.phase ? { phase: idea.phase } : {}),
+    ...(idea.longPitch?.trim() ? { longPitch: idea.longPitch.trim() } : {}),
     stage: "draft",
     chainId: "",
     currency: "",

@@ -21,7 +21,7 @@ import { ShareMenu } from "./ShareMenu";
 import { ProjectRecordLine } from "./ProjectRecordLine";
 import { SoloWinProvider } from "./SoloWinHost";
 import { StartYours } from "./StartYours";
-import { PostUpdateDialog } from "./PostUpdateDialog";
+import { ProjectGrowthCard } from "./ProjectGrowthCard";
 import { UpdatePosted } from "./UpdatePosted";
 import { JoinAskButton } from "./JoinAskButton";
 import { TeamPostUpdate } from "./ProjectTeamCard";
@@ -84,6 +84,7 @@ import { helpQueryKey } from "../use-help-requests";
 import {
   ProjectUpdatesTab,
   TabUsesProbe,
+  TeamUpdateDialog,
   UpdateDialogWithPromises,
 } from "./ProjectFrontParts";
 import { SIGN_UP_EVENT } from "@/features/identity/lib/account-copy";
@@ -670,6 +671,14 @@ export function LaunchDetailPage({
       {/* The week's news is the one strip above the tabs: a founder's first week or what is due this week. Everything
           else the page holds (goal, tasks, team, help, money) is in the Overview, so the tabs are on the first screen.
           The news is not repeated on the Updates tab. */}
+      {sandbox ? null : (
+        <ProjectGrowthCard
+          isFounder={isFounder && !viewerIsAgent}
+          launch={launch}
+          onPost={() => setUpdateOpen(true)}
+          onTeam={onTeam}
+        />
+      )}
       {news}
 
       <LaunchTabRow
@@ -884,16 +893,14 @@ export function LaunchDetailPage({
           startAt={updateStart}
         />
       ) : updateOpen ? (
-        <PostUpdateDialog
+        <TeamUpdateDialog
           agent={viewerIsAgent}
-          asFounder={false}
-          due={[]}
           failed={updateFailed}
           failedWhy={updateWhy}
           isPublishing={mirror.isPending}
           onClose={() => setUpdateOpen(false)}
           onPublish={postUpdate}
-          onRetryDue={() => undefined}
+          project={launch.record}
         />
       ) : null}
     </div>

@@ -45,6 +45,7 @@ export function sandboxRecord(now = Date.now()): LaunchRecord {
     hooks: [],
     reviewerTerms: null,
     listing: null,
+    phase: null,
     formerTeam: [],
     updateCadence: "weekly with KPIs",
     // A simulated open raise: the declaration and the sandbox's own sale agree.

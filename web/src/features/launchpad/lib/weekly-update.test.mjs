@@ -630,3 +630,36 @@ test("the first sentence stops at a full stop, not inside a version number, and 
   assert.ok(long.length <= UPDATE_LIMITS.line);
   assert.ok(long.endsWith("word…"));
 });
+
+test("a live project's update carries the week's numbers as tags and as plain words; none are written when none are given", () => {
+  const draft = {
+    title: "Week 3",
+    done: "Shipped sync",
+    next: "",
+    body: "",
+    help: "",
+    helpSize: "small",
+    helpTime: "",
+  };
+  const withNumbers = updateEvent({
+    ...draft,
+    growth: { users: 310, revenue: { amount: 420, currency: "EUR" } },
+  });
+  assert.deepEqual(
+    withNumbers.tags.filter((tag) => tag[0] === "growth"),
+    [
+      ["growth", "users", "310"],
+      ["growth", "revenue", "420", "EUR"],
+    ],
+  );
+  assert.match(
+    withNumbers.content.body,
+    /Users: 310\nRevenue last month: €420$/,
+  );
+  const without = updateEvent({ ...draft, growth: {} });
+  assert.equal(
+    without.tags.some((tag) => tag[0] === "growth"),
+    false,
+  );
+  assert.equal(without.content.body.includes("Users"), false);
+});

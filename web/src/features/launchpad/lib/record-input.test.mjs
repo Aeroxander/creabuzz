@@ -144,6 +144,11 @@ test("an override replaces the funding declaration instead of adding a second on
   assert.deepEqual(input.funding?.seeking, ["advisors"]);
 });
 
+test("building or live survives a save, and a record that never said stays silent", () => {
+  assert.equal(recordToInput(record({ phase: "live" })).phase, "live");
+  assert.equal(recordToInput(record({ phase: null })).phase, undefined);
+});
+
 test("a record that never declared funding does not grow one on save", () => {
   const input = recordToInput(record({ funding: null }));
   assert.equal(input.funding, undefined);
@@ -180,6 +185,7 @@ test("every field a launch can be created with is carried by a save", () => {
     projects: [`37015:${"d".repeat(64)}:pitch`],
     hooks: [{ address: `0x${"7".repeat(40)}`, bucket: "public" }],
     listing: "unlisted",
+    phase: "live",
     funding: { stance: "rolling", seeking: [], opensAt: null, note: null },
     vesting: { tranches: [{ multiple: 2, fraction: 1 }] },
     unlocks: { kind: "none" },

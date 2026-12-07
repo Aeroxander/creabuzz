@@ -26,6 +26,7 @@ import {
   type UpdateParts,
 } from "./lib/weekly-update.ts";
 import { isGoalRecordTags } from "./lib/goals.ts";
+import { type GrowthNumbers, parseGrowth, parsePhase } from "./lib/growth.ts";
 import { isTaskRecordTags } from "./lib/tasks.ts";
 import {
   type FormerMember,
@@ -120,6 +121,8 @@ export interface LaunchRecord {
   stage: LaunchStage;
   /** "unlisted" when the founder chose "Not listed yet" (`lib/listing.ts`); null when the project is listed. */
   listing: "unlisted" | null;
+  /** Being built or live, in the founder's word (`lib/growth.ts`); null (not said) reads as being built. */
+  phase: "building" | "live" | null;
   /**
    * The project's own word about raising, separate from `stage`: a stance a
    * founder declares (`content.funding`, plan §2) with who they want to hear
@@ -277,6 +280,8 @@ export interface LaunchUpdate {
   marks?: PromiseMark[];
   /** Set when this is a weekly update, not another record of the same kind (`isWeeklyUpdateTags`). */
   weekly?: true;
+  /** The growth numbers this record carries, when it carries any (`lib/growth.ts`). Count only from the team. */
+  growth?: GrowthNumbers;
   /**
    * Set when this update is the evidence a contributor submitted for a work claim: the claim it is for, the work budget
    * that holds it, and the exact words of the acceptance check. Reviewers read it, and it counts only when it hashes to
@@ -480,6 +485,7 @@ export function parseLaunchRecord(event: NostrEvent): LaunchRecord | null {
     reviewerTerms: str(body.reviewerTerms)?.slice(0, 2_000) ?? null,
     stage: isLaunchStage(body.stage) ? body.stage : "draft",
     listing: body.listing === "unlisted" ? "unlisted" : null,
+    phase: parsePhase(body.phase),
     funding: parseFunding(body.funding),
     currency: str(body.currency),
     floorPrice: str(body.floorPrice),
@@ -661,7 +667,9 @@ export function parseLaunchUpdate(event: NostrEvent): LaunchUpdate | null {
   const parts = partsFromTags(event.tags);
   const promises = parsePromises(event.tags);
   const marks = parseMarks(event.tags);
+  const growth = parseGrowth(event.tags);
   return {
+    ...(growth ? { growth } : {}),
     id: event.id,
     launchId: ref.launchId,
     launchKey: ref.launchKey,

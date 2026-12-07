@@ -14,6 +14,7 @@ import type { SignedNostrEvent } from "@/shared/lib/nostr-signer";
 import type { SupplyAllocation } from "./lib/allocation";
 import type { UnlockPlan } from "./lib/unlock-plans";
 import type { VestingConfig } from "./models";
+import type { ProjectPhase } from "./lib/growth";
 import { queryEvents, type NostrEvent } from "@/shared/lib/nostr-client";
 import { publishEvent } from "@/shared/lib/publish-event";
 import { relayWsUrl } from "@/shared/lib/relay-url";
@@ -679,6 +680,8 @@ export interface CreateLaunchInput {
   stage: LaunchStage;
   /** "unlisted" keeps the project out of every list of projects (`lib/listing.ts`); left out, it is listed. */
   listing?: "unlisted";
+  /** Still being built, or live (`LaunchRecord.phase`). Left out, the record says nothing and reads as being built. */
+  phase?: ProjectPhase;
   /**
    * When the project was first published (seconds). Left out for a new project, which is stamped now; every later
    * save carries the first one's, so lists that order by it never move a project for being saved again.
@@ -786,6 +789,7 @@ export function useCreateLaunch() {
         started: input.startedAt ?? Math.floor(Date.now() / 1000),
       };
       if (input.listing === "unlisted") content.listing = "unlisted";
+      if (input.phase) content.phase = input.phase;
       if (input.funding) content.funding = fundingContent(input.funding);
       if (input.longPitch) content.longPitch = input.longPitch;
       if (input.ipList && input.ipList.length > 0)

@@ -13,6 +13,12 @@
 
 import { dayKey, dueWords } from "./record-date.ts";
 import {
+  type GrowthNumbers,
+  growthBody,
+  growthTags,
+  hasGrowth,
+} from "./growth.ts";
+import {
   type MarkDraft,
   markTags,
   marksSection,
@@ -107,6 +113,8 @@ export interface UpdateDraft {
   line?: string;
   /** The founder's answers to the promises earlier updates made (`lib/promises.ts`). */
   marks?: readonly MarkDraft[];
+  /** A live project's numbers this week (`growth.ts`), when the author gave any. */
+  growth?: GrowthNumbers;
 }
 
 function clip(value: string, max: number): string {
@@ -182,6 +190,8 @@ export function updateEvent(
   }
   // Written freely: nothing above says it is a weekly update, so it says so itself.
   if (!isWeeklyUpdateTags(tags)) tags.push([TAG_KIND, "weekly"]);
+  const numbers = draft.growth && hasGrowth(draft.growth) ? draft.growth : null;
+  if (numbers) tags.push(...growthTags(numbers));
   return {
     content: {
       title: clip(draft.title, UPDATE_LIMITS.title),
@@ -190,6 +200,7 @@ export function updateEvent(
         ...(free ? [free] : []),
         ...(answered ? [answered] : []),
         ...partSections(parts),
+        ...(numbers ? [growthBody(numbers)] : []),
       ].join("\n\n"),
     },
     tags,

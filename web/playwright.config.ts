@@ -139,6 +139,8 @@ export default defineConfig({
         "**/v5-project-story.spec.ts",
         // The weekly update and the help it can ask for: post, see, offer, reply, Help found.
         "**/weekly-update-help.spec.ts",
+        // Being built or live, chosen at Start; a live project's numbers, each said to be reported by the team.
+        "**/project-growth.spec.ts",
         // The goal, the promises updates make and answer, the record, and starting a project alone.
         "**/project-goal-record.spec.ts",
         // A new project's first week: the welcome, the first-week list, no empty cards, the recovery key and the agent line.

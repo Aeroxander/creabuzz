@@ -1,13 +1,20 @@
 /**
- * Starting a project with three answers: its name, the goal, and how everyone will know it was reached.
+ * Starting a project: first where it is (still being built, or live), then its name, one line on what it is, and
+ * optionally a kind of project and a longer description.
  *
- * Nothing else is required. The one-sentence line that sits under the name on the project's page is the goal's first
- * 140 characters unless the founder edits it, and a kind of project is an optional chip (`launchpad/lib/categories.ts`). The project made is the lightest kind there is: a public page with no Shares, no money, no
- * reviewers and nothing sent to the network. Everything else has a default or is set up later from the project page.
+ * What comes after depends on that first answer, and is optional both ways:
  *
- * Two records are published, in this order: the project, then its goal. If the second does not go through the project
- * exists without a goal, which is a state the project page already handles (its founder is asked to set one); the form
- * also stays as it was and tries the goal again on its own, never the project a second time.
+ *   - Being built: a first milestone, what and by when ("10 people try it", 20 December). It is saved as the project's
+ *     main goal, so the goal card and the promise record show it and the founder marks it reached or missed later.
+ *   - Live: where it is today, users and revenue last month. They are saved as the project's first growth numbers
+ *     (`@creaton/core/project/growth.ts`), shown as reported by the team.
+ *
+ * The project made is the lightest kind there is: a public page with no Shares, no money, no reviewers and nothing
+ * sent to the network.
+ *
+ * Up to two records are published, in this order: the project, then its milestone or its numbers. If the second does
+ * not go through the project exists without it, and the form tries the second again on its own, never the project a
+ * second time.
  *
  * What is typed is kept for this visit (session storage), so signing up or a failed send does not lose it.
  *
@@ -19,43 +26,92 @@ import { startCategory } from "../../launchpad/lib/categories.ts";
 import {
   type GoalInput,
   GOAL_LIMITS,
-  goalProblem,
   newGoalId,
 } from "../../launchpad/lib/goals.ts";
+import {
+  type GrowthCurrency,
+  type GrowthNumbers,
+  growthFromDraft,
+  growthProblem,
+  isGrowthCurrency,
+} from "../../launchpad/lib/growth.ts";
+
+/** Where the project is. Empty until the founder picks. */
+type StartPhase = "" | "building" | "live";
 
 export interface QuickStartDraft {
+  phase: StartPhase;
   name: string;
-  /** The one-liner as the founder edited it. Empty means "use the goal's first words" ({@link quickStartPitch}). */
+  /** One line on what it is: the sentence under the project's name. */
   pitch: string;
-  goal: string;
-  how: string;
+  /** A longer description, optional. */
+  about: string;
   /** One of the fixed categories, or empty for none. */
   category: string;
   /** The kind of AI project whose starter wording was picked (`aiProjectKinds.ts`), or empty. Never sent anywhere. */
   kind: string;
+  /** Being built: the first milestone, optional. */
+  milestone: string;
+  /** Being built: the milestone's date, `YYYY-MM-DD`. Needed when there is a milestone. */
+  by: string;
+  /** Live: users today, as typed. Optional. */
+  users: string;
+  /** Live: revenue last month, as typed. Optional. */
+  revenue: string;
+  currency: GrowthCurrency;
 }
 
 export const EMPTY_QUICK_START: QuickStartDraft = {
+  phase: "",
   name: "",
   pitch: "",
-  goal: "",
-  how: "",
+  about: "",
   category: "",
   kind: "",
+  milestone: "",
+  by: "",
+  users: "",
+  revenue: "",
+  currency: "USD",
 };
 
-/**
- * The one-liner the project is made with: what the founder wrote, or else the goal's first 140 characters (the most a
- * one-liner holds), so the form needs no separate sentence.
- */
-export function quickStartPitch(
-  draft: Pick<QuickStartDraft, "pitch" | "goal">,
-): string {
-  const own = draft.pitch.trim();
-  return own !== "" ? own : draft.goal.trim().slice(0, IDEA_PITCH_MAX).trim();
+/** The longest a longer description may be. */
+export const ABOUT_MAX = 2_000;
+
+/** The one line the project is made with. */
+export function quickStartPitch(draft: Pick<QuickStartDraft, "pitch">): string {
+  return draft.pitch.trim();
 }
 
-/** The project's first goal, as its goal record. */
+/** Whether the founder wrote a milestone (and the project is being built). */
+export function hasMilestone(draft: QuickStartDraft): boolean {
+  return draft.phase === "building" && draft.milestone.trim() !== "";
+}
+
+const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** A `YYYY-MM-DD` date as a day at noon UTC, or null when it is not a real date. */
+function dayOf(value: string): Date | null {
+  const match = DATE_RE.exec(value);
+  if (!match) return null;
+  const date = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12),
+  );
+  return date.toISOString().slice(0, 10) === value ? date : null;
+}
+
+/** "By 20 December 2026". */
+export function byLine(value: string): string {
+  const date = dayOf(value);
+  return date
+    ? `By ${date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}`
+    : "";
+}
+
+/**
+ * The milestone as the project's main goal: the milestone in the founder's words, and its date as how everyone will
+ * know (it is reached by then, or it is not).
+ */
 export function quickStartGoal(
   draft: QuickStartDraft,
   goalId: string,
@@ -63,20 +119,42 @@ export function quickStartGoal(
   return {
     id: goalId,
     level: "primary",
-    text: draft.goal,
-    how: draft.how,
+    text: draft.milestone.trim(),
+    how: byLine(draft.by),
     state: "open",
     reason: "",
   };
 }
 
-/** The answers the form can point at when one is missing or wrong. */
-export type QuickStartField = "name" | "pitch" | "goal" | "how";
+/** A live project's numbers today, or an empty object when it has none (or the project is being built). */
+export function quickStartNumbers(draft: QuickStartDraft): GrowthNumbers {
+  return draft.phase === "live" ? growthFromDraft(draft) : {};
+}
 
-/** Why the project cannot be started yet and which answer it is about, or null when it can: the first in the form's order. */
+/** The answers the form can point at when one is missing or wrong. */
+export type QuickStartField =
+  | "phase"
+  | "name"
+  | "pitch"
+  | "about"
+  | "milestone"
+  | "by"
+  | "users"
+  | "revenue";
+
+/**
+ * Why the project cannot be started yet and which answer it is about, or null when it can: the first in the form's
+ * order. `today` is the founder's own date (`YYYY-MM-DD`): a milestone cannot be due before it.
+ */
 export function quickStartProblem(
   draft: QuickStartDraft,
+  today: string = localToday(),
 ): { field: QuickStartField; message: string } | null {
+  if (draft.phase === "")
+    return {
+      field: "phase",
+      message: "Say whether you are building it or it is live.",
+    };
   const pitch = quickStartPitch(draft);
   const project = ideaIssue({ name: draft.name, pitch });
   if (project) {
@@ -93,30 +171,36 @@ export function quickStartProblem(
             ? "Give your project a name."
             : aboutName,
       };
-    // Nobody wrote a one-liner, so a short one comes from a short goal: point at the goal, not at a box they never saw.
-    if (draft.pitch.trim() === "") {
-      return {
-        field: "goal",
-        message:
-          draft.goal.trim().length < 3
-            ? "Say what the goal is."
-            : "Say the goal in a sentence.",
-      };
-    }
     return { field: "pitch", message: project };
   }
-  const goal = goalProblem(quickStartGoal(draft, "g"));
-  if (!goal) return null;
-  // The form's third box is "How will people know it worked?", so its problems are worded with that name.
-  if (goal.field === "how")
+  if (draft.about.trim().length > ABOUT_MAX)
     return {
-      field: "how",
-      message:
-        draft.how.trim().length > GOAL_LIMITS.how
-          ? `Keep the answer to "How will people know it worked?" under ${GOAL_LIMITS.how} characters.`
-          : "Say how people will know it worked.",
+      field: "about",
+      message: `Keep the description under ${ABOUT_MAX.toLocaleString("en")} characters.`,
     };
-  return { field: "goal", message: goal.message };
+  if (draft.phase === "building") {
+    const milestone = draft.milestone.trim();
+    if (milestone === "" && draft.by === "") return null;
+    if (milestone.length < 3)
+      return { field: "milestone", message: "Say what the milestone is." };
+    if (milestone.length > GOAL_LIMITS.text)
+      return {
+        field: "milestone",
+        message: `Keep the milestone under ${GOAL_LIMITS.text} characters.`,
+      };
+    if (dayOf(draft.by) === null)
+      return { field: "by", message: "Pick the date it is due." };
+    if (draft.by < today)
+      return { field: "by", message: "Pick a date from today on." };
+    return null;
+  }
+  return growthProblem(draft);
+}
+
+/** Today in the founder's own time zone, as `YYYY-MM-DD`. */
+function localToday(now: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
 /** {@link quickStartProblem}'s words alone. */
@@ -161,7 +245,7 @@ interface DraftStore {
   removeItem(key: string): void;
 }
 
-/** What was typed earlier in this visit, or an empty form. */
+/** What was typed earlier in this visit, or an empty form. A draft kept by an older form loads with what still fits. */
 export function loadQuickStart(
   store: DraftStore | null | undefined,
 ): QuickStartDraft {
@@ -169,15 +253,20 @@ export function loadQuickStart(
     const value: unknown = JSON.parse(store?.getItem(KEY) ?? "null");
     if (!value || typeof value !== "object") return EMPTY_QUICK_START;
     const raw = value as Record<string, unknown>;
-    const text = (field: unknown) =>
-      typeof field === "string" ? field.slice(0, 300) : "";
+    const text = (field: unknown, max = 300) =>
+      typeof field === "string" ? field.slice(0, max) : "";
     return {
+      phase: raw.phase === "building" || raw.phase === "live" ? raw.phase : "",
       name: text(raw.name),
       pitch: text(raw.pitch),
-      goal: text(raw.goal),
-      how: text(raw.how),
+      about: text(raw.about, ABOUT_MAX),
       category: startCategory(raw.category),
       kind: typeof raw.kind === "string" ? raw.kind.slice(0, 40) : "",
+      milestone: text(raw.milestone),
+      by: text(raw.by, 10),
+      users: text(raw.users, 20),
+      revenue: text(raw.revenue, 20),
+      currency: isGrowthCurrency(raw.currency) ? raw.currency : "USD",
     };
   } catch {
     return EMPTY_QUICK_START;
@@ -198,20 +287,21 @@ export function saveQuickStart(
 }
 
 /**
- * Put the goal typed on Home into Start's draft, so Start opens with it filled in. Every other answer already in the
- * draft stays as it is. Nothing is sent: the project is made only when Start's own button is pressed.
+ * Put what was typed on Home ("What are you making?") into Start's draft as its one line, so Start opens with it filled
+ * in. Every other answer already in the draft stays as it is. Nothing is sent: the project is made only when Start's
+ * own button is pressed.
  */
-export function saveGoalToDraft(
+export function savePitchToDraft(
   store: DraftStore | null | undefined,
-  goal: string,
+  pitch: string,
 ): void {
-  const text = goal.trim().slice(0, GOAL_LIMITS.text);
-  saveQuickStart(store, { ...loadQuickStart(store), goal: text });
+  const text = pitch.trim().slice(0, IDEA_PITCH_MAX);
+  saveQuickStart(store, { ...loadQuickStart(store), pitch: text });
 }
 
 const MADE_KEY = "creaton.start.quick.made";
 
-/** The project this visit made whose goal is still to be saved, and the id that goal will have. */
+/** The project this visit made whose milestone or numbers are still to be saved, and the id a milestone will have. */
 export interface MadeProject {
   id: string;
   author: string;
@@ -333,32 +423,6 @@ export async function projectToStart(input: {
   }
   return { id, adopt: false };
 }
-
-/** A tap-to-fill example for "How will people know it worked?": what it is called on the chip, and the sentence it fills in. */
-interface HowExample {
-  id: string;
-  label: string;
-  text: string;
-}
-
-/** Three plain ways to say how we will know. Each is a sentence to edit, not a rule. */
-export const HOW_EXAMPLES: readonly HowExample[] = [
-  {
-    id: "number",
-    label: "A number by a date",
-    text: "At least 10 people use it by the end of next month.",
-  },
-  {
-    id: "link",
-    label: "A link people can open",
-    text: "A page anyone can open at a link, with the first version working.",
-  },
-  {
-    id: "person",
-    label: "A named person confirms",
-    text: "The person I name here confirms in writing that it is done.",
-  },
-];
 
 /**
  * What a box holds after someone taps a suggestion chip. An empty box, or one still holding another suggestion, is

@@ -20,6 +20,7 @@ import {
   type ProjectGoals,
   projectGoals,
 } from "./lib/goals";
+import { type GrowthNumbers, growthBody, growthTags } from "./lib/growth";
 import {
   type OrphanAnswer,
   orphanAnswers,
@@ -87,6 +88,24 @@ export function publishGoal(project: Project, goal: GoalInput) {
     tags: [["a", launchCoordinate(project.author, project.id)], ...tags],
     content,
     ...(createdAt === undefined ? {} : { createdAt }),
+  });
+}
+
+/** The heading of the record that holds a live project's numbers from the day it started. */
+const STARTING_NUMBERS_TITLE = "Where we started";
+
+/**
+ * Save growth numbers on their own, as one update record from the founder: a live project's numbers from the day it
+ * started (`@creaton/core/project/growth.ts`). Numbers posted later ride on the weekly update instead.
+ */
+export function publishGrowth(project: Project, numbers: GrowthNumbers) {
+  return publishMirror({
+    kind: KIND_LAUNCH_UPDATE,
+    tags: [
+      ["a", launchCoordinate(project.author, project.id)],
+      ...growthTags(numbers),
+    ],
+    content: { title: STARTING_NUMBERS_TITLE, body: growthBody(numbers) },
   });
 }
 

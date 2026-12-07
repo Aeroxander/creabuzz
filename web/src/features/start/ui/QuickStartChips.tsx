@@ -1,6 +1,6 @@
 /**
- * The tap-to-fill parts of the Start form: example ways to say how we will know, the optional "What kind of project?"
- * row, and, for an AI project, starter wording from `aiProjectKinds.ts`.
+ * The tap-to-fill parts of the Start form: the optional "What kind of project?" row and, for an AI project, starter
+ * wording from `aiProjectKinds.ts`.
  *
  * Everything here only fills editable text. Nothing is sent, and no chip is needed to start a project.
  */
@@ -17,8 +17,6 @@ import { Sparkles } from "lucide-react";
 import { cn } from "@/shared/lib/cn";
 import { Chip } from "@/shared/ui/chip";
 import { MoreInfo } from "@/shared/ui/more-info";
-
-import { HOW_EXAMPLES } from "../lib/quick-start";
 
 /** The category that brings in the AI starter wording. */
 export const AI_CATEGORY = "AI agent or tool";
@@ -46,33 +44,6 @@ function ChipGroup({
       </legend>
       <div className="mt-1 flex flex-wrap gap-2">{children}</div>
     </fieldset>
-  );
-}
-
-/** Example sentences for "How will people know it worked?": a number by a date, a link people can open, a named person confirms. */
-export function HowExampleChips({
-  onPick,
-}: {
-  onPick: (text: string) => void;
-}) {
-  return (
-    <ChipGroup
-      id="quick-how-examples"
-      label="Examples"
-      testId="quick-how-examples"
-    >
-      {HOW_EXAMPLES.map((example) => (
-        <button
-          className={CHIP_CLASS}
-          data-testid={`quick-how-${example.id}`}
-          key={example.id}
-          onClick={() => onPick(example.text)}
-          type="button"
-        >
-          {example.label}
-        </button>
-      ))}
-    </ChipGroup>
   );
 }
 
@@ -129,19 +100,18 @@ function SuggestionButton({
 }
 
 /**
- * For an AI project: who answers for agent work, then four kinds to pick from. A kind offers goal ideas and ways to say
- * how we will know (tap to fill), and lists three first promises and a few starter tasks to use later.
+ * For an AI project: who answers for agent work, then four kinds to pick from. A kind offers milestone ideas (tap to
+ * fill) for a project being built, and lists three first promises and a few starter tasks to use later.
  */
 export function AiProjectPanel({
   kind,
   onKind,
-  onGoal,
-  onHow,
+  onMilestone,
 }: {
   kind: string;
   onKind: (next: string) => void;
-  onGoal: (text: string) => void;
-  onHow: (text: string) => void;
+  /** Fills the milestone box. Left out for a live project, which has no milestone box. */
+  onMilestone?: (text: string) => void;
 }) {
   const chosen = aiProjectKind(kind);
   return (
@@ -173,34 +143,22 @@ export function AiProjectPanel({
       {chosen ? (
         <div className="flex flex-col gap-3" data-testid="quick-ai-starter">
           <p className="text-xs text-muted-foreground">{chosen.about}</p>
-          <ChipGroup
-            id="quick-ai-goals-label"
-            label="Goal ideas"
-            testId="quick-ai-goals"
-          >
-            {chosen.goalHints.map((text, index) => (
-              <SuggestionButton
-                key={text}
-                onPick={onGoal}
-                testId={`quick-ai-goal-${index}`}
-                text={text}
-              />
-            ))}
-          </ChipGroup>
-          <ChipGroup
-            id="quick-ai-how-label"
-            label="Examples, each with a number"
-            testId="quick-ai-hows"
-          >
-            {chosen.howExamples.map((text, index) => (
-              <SuggestionButton
-                key={text}
-                onPick={onHow}
-                testId={`quick-ai-how-${index}`}
-                text={text}
-              />
-            ))}
-          </ChipGroup>
+          {onMilestone ? (
+            <ChipGroup
+              id="quick-ai-goals-label"
+              label="Milestone ideas"
+              testId="quick-ai-goals"
+            >
+              {chosen.goalHints.map((text, index) => (
+                <SuggestionButton
+                  key={text}
+                  onPick={onMilestone}
+                  testId={`quick-ai-goal-${index}`}
+                  text={text}
+                />
+              ))}
+            </ChipGroup>
+          ) : null}
           <details data-testid="quick-ai-later">
             <summary className="cursor-pointer text-xs font-semibold text-muted-foreground">
               First promises and tasks, for after you start

@@ -7,19 +7,21 @@ import { fileURLToPath } from "node:url";
 import { EMPTY_QUICK_START, quickStartProblem } from "./quick-start.ts";
 
 /**
- * One number of answers everywhere. Start asks for a name, a goal and how everyone will know; the one-liner and the kind
- * are optional. The number is counted from the form's own rule (`quickStartProblem`), and every screen, test title and
- * comment in the web app that says how many answers Start takes has to say that number.
+ * One number of answers everywhere. Start asks where the project is (being built or live), its name and one line on what
+ * it is; the kind, a longer description, a milestone and numbers are optional. The number is counted from the form's
+ * own rule (`quickStartProblem`), and every screen, test title and comment in the web app that says how many answers
+ * Start takes has to say that number.
  */
 
 const WORDS = ["zero", "one", "two", "three", "four", "five", "six"];
 const web = fileURLToPath(new URL("../../../../", import.meta.url));
 
 const FILLED = {
+  ...EMPTY_QUICK_START,
+  phase: "building",
   name: "Nebula",
   pitch: "A first version ten people use",
-  goal: "A first version ten people use",
-  how: "Ten people sign in during one week",
+  about: "Who it is for",
   category: "software",
   kind: "ai-app",
 };
@@ -40,8 +42,8 @@ function filesUnder(dir) {
   });
 }
 
-test("Start asks for three answers: the name, the goal and how we will know", () => {
-  assert.deepEqual(requiredAnswers(), ["name", "goal", "how"]);
+test("Start asks for three answers: where it is, the name and one line on what it is", () => {
+  assert.deepEqual(requiredAnswers(), ["phase", "name", "pitch"]);
 });
 
 test("no screen counts Start's answers: three fields speak for themselves", () => {

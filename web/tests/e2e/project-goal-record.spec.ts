@@ -27,6 +27,17 @@ const COORD = `37001:${FOUNDER}:nebula`;
 const PROJECT = `/launchpad/nebula?author=${FOUNDER}`;
 const DAY = 86_400;
 const now = () => Math.floor(Date.now() / 1000);
+/** A milestone date well ahead of today, as the date box takes it, and how the goal card says it. */
+const DUE = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+const DUE_LINE = `By ${new Date(`${DUE}T12:00:00Z`).toLocaleDateString(
+  "en-GB",
+  {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  },
+)}`;
 
 type Relay = ReturnType<typeof createMockRelay>;
 
@@ -192,7 +203,7 @@ const tagsNamed = (e: { tags: string[][] }, name: string) =>
 const noSidewaysScroll = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
-test("one person starts a project alone with three answers and lands on its page with the goal", async ({
+test("one person starts a project alone with three answers and a milestone, and lands on its page with the goal", async ({
   page,
 }) => {
   const relay = createMockRelay({ applyDeletions: true });
@@ -211,28 +222,32 @@ test("one person starts a project alone with three answers and lands on its page
       await page.getByTestId("start-go-contributor").elementHandle(),
     ),
   ).toBeTruthy();
-  // Only three things are asked: the name, the goal and how we will know. The one-liner has a default.
-  await expect(form.locator("input, textarea, select")).toHaveCount(3);
+  // One thing is asked first: where it is today, two answers to pick from.
+  await expect(form.locator("input, textarea, select")).toHaveCount(2);
 
   // Each missing answer is named, and nothing is sent.
+  await form.getByRole("button", { name: "Start the project" }).click();
+  await expect(form.getByTestId("quick-issue")).toHaveText(
+    "Say whether you are building it or it is live.",
+  );
+  await form.getByTestId("quick-phase-building").click();
   await form.getByRole("button", { name: "Start the project" }).click();
   await expect(form.getByTestId("quick-issue")).toHaveText(
     "Give your project a name.",
   );
   await form.getByLabel("Project name").fill("Nebula");
+  await form.getByLabel(/What is it\?/).fill("A map of the night sky");
   await form
-    .getByLabel("What is the goal?")
+    .getByLabel("What", { exact: true })
     .fill("A first version ten people use");
   await form.getByRole("button", { name: "Start the project" }).click();
   await expect(form.getByTestId("quick-issue")).toHaveText(
-    "Say how people will know it worked.",
+    "Pick the date it is due.",
   );
   expect(records(relay, 37001)).toHaveLength(0);
 
-  // The last answer, then Enter in a one-line box starts it: the keyboard path, not the button.
-  await form
-    .getByLabel("How will people know it worked?")
-    .fill("Ten people sign in in a week");
+  // The date, then Enter in a one-line box starts it: the keyboard path, not the button.
+  await form.getByLabel("By", { exact: true }).fill(DUE);
   await form.getByLabel("Project name").press("Enter");
 
   await expect(page).toHaveURL(/\/launchpad\/nebula\?/);
@@ -241,7 +256,7 @@ test("one person starts a project alone with three answers and lands on its page
     "A first version ten people use",
   );
   await expect(goal.getByTestId("goal-how")).toHaveText(
-    "How we'll know: Ten people sign in in a week",
+    `How we'll know: ${DUE_LINE}`,
   );
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Nebula");
 
@@ -249,8 +264,8 @@ test("one person starts a project alone with three answers and lands on its page
   const [project] = records(relay, 37001);
   // (`started` is when it was first published: what lists order by, so saving it again never moves it.)
   expect(JSON.parse(project.content)).toEqual({
-    // No one-liner was typed: it is the goal's first words.
-    pitch: "A first version ten people use",
+    pitch: "A map of the night sky",
+    phase: "building",
     stage: "draft",
     started: expect.any(Number),
   });
@@ -263,7 +278,7 @@ test("one person starts a project alone with three answers and lands on its page
     ["goal", expect.stringMatching(/^g[a-z0-9]{10}$/)],
     ["goal-level", "primary"],
     ["goal-text", "A first version ten people use"],
-    ["goal-how", "Ten people sign in in a week"],
+    ["goal-how", DUE_LINE],
     ["goal-state", "open"],
   ]);
   // Start opened the page with `?started=1`: the welcome says it is live, and the first-week list asks for the first
@@ -290,7 +305,7 @@ test("one person starts a project alone with three answers and lands on its page
   await expect(page.getByTestId("start-steps")).toBeVisible();
 });
 
-test("when the goal is not saved the project is not made twice: Try again sends only the goal", async ({
+test("when the milestone is not saved the project is not made twice: Try again sends only the milestone", async ({
   page,
 }) => {
   let refusing = true;
@@ -300,24 +315,22 @@ test("when the goal is not saved the project is not made twice: Try again sends 
   await install(page, relay, FOUNDER_KEY);
   await page.goto("/start");
   const form = page.getByTestId("quick-start");
+  await form.getByTestId("quick-phase-building").click();
   await form.getByLabel("Project name").fill("Nebula");
-  await form.getByText("More options").click();
   await form
-    .getByLabel("What is it, in one sentence?")
+    .getByLabel(/What is it\?/)
     .fill("A map of the night sky for everyone.");
   await form
-    .getByLabel("What is the goal?")
+    .getByLabel("What", { exact: true })
     .fill("A first version ten people use");
-  await form
-    .getByLabel("How will people know it worked?")
-    .fill("Ten people sign in in a week");
+  await form.getByLabel("By", { exact: true }).fill(DUE);
   await form.getByRole("button", { name: "Start the project" }).click();
 
   await expect(form.getByTestId("quick-failed")).toContainText(
-    "Made, but the goal was not saved.",
+    "Made, but the milestone was not saved.",
   );
   // What was written is still there, and the project can be opened as it is.
-  await expect(form.getByLabel("What is the goal?")).toHaveValue(
+  await expect(form.getByLabel("What", { exact: true })).toHaveValue(
     "A first version ten people use",
   );
   await expect(form.getByTestId("quick-made")).toContainText(
@@ -766,20 +779,18 @@ test("a visitor with no account reads the page, and Follow or Start asks them to
   // Start: the form is there to read and fill; starting asks for an account and keeps what was typed.
   await page.goto("/start");
   const form = page.getByTestId("quick-start");
+  await form.getByTestId("quick-phase-building").click();
   await form.getByLabel("Project name").fill("Comet");
-  await form.getByText("More options").click();
   await form
-    .getByLabel("What is it, in one sentence?")
+    .getByLabel(/What is it\?/)
     .fill("A tiny telescope anyone can build.");
-  await form.getByLabel("What is the goal?").fill("Ten built telescopes");
-  await form
-    .getByLabel("How will people know it worked?")
-    .fill("Ten people post a photo");
+  await form.getByLabel("What", { exact: true }).fill("Ten built telescopes");
+  await form.getByLabel("By", { exact: true }).fill(DUE);
   await form.getByRole("button", { name: "Start the project" }).click();
   await expect(page.getByTestId("onboarding-dialog")).toBeVisible();
   expect(relay.events.filter((e) => e.kind === 37001)).toHaveLength(1);
   await page.reload();
-  await expect(form.getByLabel("What is the goal?")).toHaveValue(
+  await expect(form.getByLabel("What", { exact: true })).toHaveValue(
     "Ten built telescopes",
   );
 });
@@ -1061,15 +1072,15 @@ test("a new project never takes the id of an older one of the founder's that the
   await install(page, relay, FOUNDER_KEY);
   await page.goto("/start");
   const form = page.getByTestId("quick-start");
+  await form.getByTestId("quick-phase-building").click();
   await form.getByLabel("Project name").fill("Nebula");
-  await form.getByText("More options").click();
   await form
-    .getByLabel("What is it, in one sentence?")
+    .getByLabel(/What is it\?/)
     .fill("A second project with the same name.");
-  await form.getByLabel("What is the goal?").fill("Something else entirely");
   await form
-    .getByLabel("How will people know it worked?")
-    .fill("It is plain to see");
+    .getByLabel("What", { exact: true })
+    .fill("Something else entirely");
+  await form.getByLabel("By", { exact: true }).fill(DUE);
   await form.getByRole("button", { name: "Start the project" }).click();
   // A new id of its own: the older project's record is still there, unchanged.
   await expect(page).toHaveURL(/\/launchpad\/nebula-[0-9a-z]{4}\?/);
@@ -1252,7 +1263,7 @@ test("a Start whose publish landed but whose answer was lost carries on with tha
   seedProject(relay, now() - 60);
   await install(page, relay, FOUNDER_KEY);
   await page.addInitScript(
-    ([founder]) => {
+    ([founder, due]) => {
       sessionStorage.setItem(
         "creaton.start.quick.attempt",
         JSON.stringify({ id: "nebula", author: founder }),
@@ -1260,14 +1271,15 @@ test("a Start whose publish landed but whose answer was lost carries on with tha
       sessionStorage.setItem(
         "creaton.start.quick",
         JSON.stringify({
+          phase: "building",
           name: "Nebula",
           pitch: "A map of the night sky for everyone.",
-          goal: "A first version ten people use",
-          how: "Ten people sign in in a week",
+          milestone: "A first version ten people use",
+          by: due,
         }),
       );
     },
-    [FOUNDER],
+    [FOUNDER, DUE],
   );
   await page.goto("/start");
   const form = page.getByTestId("quick-start");
@@ -1565,16 +1577,24 @@ test("a problem with an answer is said beside it, and the keyboard goes to that 
   await install(page, relay, FOUNDER_KEY);
   await page.goto("/start");
   const form = page.getByTestId("quick-start");
+  await form.getByTestId("quick-phase-building").click();
   await form.getByLabel("Project name").fill("Comet");
-  await form.getByText("More options").click();
-  await form
-    .getByLabel("What is it, in one sentence?")
-    .fill("A tiny telescope anyone can build.");
+  await form.getByLabel("By", { exact: true }).fill(DUE);
   await form.getByRole("button", { name: "Start the project" }).click();
-  const goalField = form.getByLabel("What is the goal?");
-  await expect(goalField).toBeFocused();
-  await expect(goalField).toHaveAttribute("aria-invalid", "true");
-  await expect(goalField).toHaveAccessibleDescription("Say what the goal is.");
+  const pitchField = form.getByLabel(/What is it\?/);
+  await expect(pitchField).toBeFocused();
+  await expect(pitchField).toHaveAttribute("aria-invalid", "true");
+  await expect(pitchField).toHaveAccessibleDescription(
+    "Say what it is in a sentence.",
+  );
+  // A date with no milestone points at the milestone.
+  await pitchField.fill("A tiny telescope anyone can build.");
+  await form.getByRole("button", { name: "Start the project" }).click();
+  const milestoneField = form.getByLabel("What", { exact: true });
+  await expect(milestoneField).toBeFocused();
+  await expect(milestoneField).toHaveAccessibleDescription(
+    "Say what the milestone is.",
+  );
 
   await page.goto(PROJECT);
   await page.getByRole("button", { name: "Set your goal" }).click();

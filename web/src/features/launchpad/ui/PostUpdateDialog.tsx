@@ -19,6 +19,14 @@ import {
 import { POST_UPDATE } from "../lib/first-week";
 import type { AiStarterKind } from "../lib/ai-starters";
 import type { PromiseEntry } from "../lib/promises";
+import {
+  EMPTY_GROWTH,
+  type GrowthCurrency,
+  type GrowthDraft,
+  growthFromDraft,
+  growthProblem,
+} from "../lib/growth";
+import { GrowthFields } from "./GrowthFields";
 import type { Launch } from "../models";
 import { DraftFromRecord } from "./DraftFromRecord";
 import { MODAL_FOOTER_CLASS, Modal } from "./Modal";
@@ -50,6 +58,8 @@ import {
  *
  * On an AI project's first weekly update the founder may fill "What's next" with a kind's three first promises
  * (`starters`), to edit or clear: they become promises only as part of the update the founder publishes.
+ *
+ * A live project's update also asks for this week's numbers, users and revenue last month (`numbers`), both optional.
  */
 const NONE_ACCEPTED: readonly WorkLine[] = [];
 const NO_STARTERS: readonly AiStarterKind[] = [];
@@ -68,7 +78,13 @@ export function PostUpdateDialog({
   project,
   startAt,
   starters = NO_STARTERS,
+  numbers = null,
 }: {
+  /**
+   * A live project: the update asks for this week's numbers, in this currency to start with (the one last used). Null
+   * for a project being built, which has none to give.
+   */
+  numbers?: { currency: GrowthCurrency } | null;
   /** The kinds whose first promises are offered above "What's next": an AI project's first weekly update, else none. */
   starters?: readonly AiStarterKind[];
   /** Where the cursor starts: "help" opens the dialog in "Help needed" (the first-week card's "Ask for help"). */
@@ -113,6 +129,11 @@ export function PostUpdateDialog({
   const [marks, setMarks] = useState<Marks>({});
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
   const [line, setLine] = useState("");
+  const [growth, setGrowth] = useState<GrowthDraft>(() => ({
+    ...EMPTY_GROWTH,
+    currency: numbers?.currency ?? EMPTY_GROWTH.currency,
+  }));
+  const growthIssue = numbers ? growthProblem(growth) : null;
   // A draft already says the accepted work, so the lines that would add it again are not added.
   const [covered, setCovered] = useState(false);
   const offered = accepted.filter((task) => !removed.has(task.id));
@@ -167,7 +188,8 @@ export function PostUpdateDialog({
       : []),
   ]);
 
-  const publish = () =>
+  const publish = () => {
+    if (growthIssue) return;
     void onPublish({
       title: title.trim() || defaultUpdateTitle(new Date()),
       // Only the boxes on screen are sent: words left in the hidden ones are not published behind the founder's back.
@@ -184,7 +206,9 @@ export function PostUpdateDialog({
           ? [{ promiseId: promise.id, text: promise.text, ...mark }]
           : [];
       }),
+      ...(numbers ? { growth: growthFromDraft(growth) } : {}),
     });
+  };
 
   return (
     <Modal
@@ -333,6 +357,42 @@ export function PostUpdateDialog({
             </div>
           </>
         )}
+        {numbers ? (
+          <fieldset
+            className="m-0 min-w-0 border-0 p-0"
+            data-testid="update-numbers"
+          >
+            <legend className="p-0 text-sm font-medium">
+              This week&apos;s numbers{" "}
+              <span className="font-normal text-muted-foreground">
+                Optional
+              </span>
+            </legend>
+            <div className="mt-1">
+              <GrowthFields
+                describedBy="update-numbers-issue"
+                idPrefix="update"
+                invalid={growthIssue?.field ?? null}
+                onChange={setGrowth}
+                value={growth}
+              />
+            </div>
+            {growthIssue ? (
+              <p
+                className="mt-1 text-sm text-red-700 dark:text-red-300"
+                data-testid="update-numbers-issue"
+                id="update-numbers-issue"
+                role="alert"
+              >
+                {growthIssue.message}
+              </p>
+            ) : (
+              <p className="mt-1 text-xs text-muted-foreground">
+                Shown as reported by your team.
+              </p>
+            )}
+          </fieldset>
+        ) : null}
         <div className="flex flex-wrap items-center gap-x-4">
           {/* The label says what a press does next; it is not also a pressed state, which would say it twice. */}
           <Button
@@ -453,7 +513,7 @@ export function PostUpdateDialog({
             </Button>
             <Button
               className="max-sm:h-11"
-              disabled={isPublishing}
+              disabled={isPublishing || growthIssue !== null}
               onClick={publish}
               type="button"
             >
