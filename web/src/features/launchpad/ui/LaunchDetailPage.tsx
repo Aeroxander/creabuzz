@@ -510,6 +510,12 @@ export function LaunchDetailPage({
         </p>
       ) : null}
       {goalCard}
+      <ProjectGrowthCard
+        isFounder={isFounder && !viewerIsAgent}
+        launch={launch}
+        onPost={() => setUpdateOpen(true)}
+        onTeam={onTeam}
+      />
       <AgentWorkNote launch={launch} />
       {founderPerson && isAiCategory(launch.record.category) ? (
         <AgentPostCard project={launch.record} />
@@ -671,14 +677,6 @@ export function LaunchDetailPage({
       {/* The week's news is the one strip above the tabs: a founder's first week or what is due this week. Everything
           else the page holds (goal, tasks, team, help, money) is in the Overview, so the tabs are on the first screen.
           The news is not repeated on the Updates tab. */}
-      {sandbox ? null : (
-        <ProjectGrowthCard
-          isFounder={isFounder && !viewerIsAgent}
-          launch={launch}
-          onPost={() => setUpdateOpen(true)}
-          onTeam={onTeam}
-        />
-      )}
       {news}
 
       <LaunchTabRow
