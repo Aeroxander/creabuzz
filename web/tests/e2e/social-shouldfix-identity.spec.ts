@@ -263,7 +263,9 @@ test("Back returns to where the page was scrolled; a new visit starts at the top
   await page.goto("/start");
   const main = page.locator("#app-main");
   await expect(page.getByTestId("app-nav")).toBeVisible();
-  // The short form and the rows of other ways to start make a page longer than a phone.
+  // Saying where the project is opens the rest of the form.
+  await page.getByRole("radio", { name: /I'm building it/ }).click();
+  // The form and the rows of other ways to start make a page longer than a phone.
   // Wait for the page to be long enough, then leave it part way down.
   await expect
     .poll(() => main.evaluate((el) => el.scrollHeight - el.clientHeight))
