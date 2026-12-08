@@ -151,6 +151,17 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
   720, 1080 and 2160 lines); a small signed list names every segment by its hash. The player picks the size that fits
   the viewer's connection and changes as it goes, as every large video site does. Segments are files, so they are
   stored, proven and paid for by deals like any other file, and any operator or cache can serve them.
+- **The files of a stored video.** Each size is one file (its pack): a short opening part, then segments of about
+  four seconds end to end. Beside it is a small index giving each segment's length in bytes, how long it plays and
+  its hash. One small list names every size with its pack and its index, plus the sound and a poster picture. So a
+  video is one deal per size however long it is, a player asks any operator or web cache for a range of bytes and
+  checks it against the index before showing it, and it reads only the list and the index of the size it is playing.
+  Every size is cut at the same moments so the player can change size between any two segments. The rules are in
+  `packages/creaton-core/src/storage/video-list.ts`.
+- **Which sizes, and which one plays.** An upload is never made larger than it was filmed, an upright phone video
+  counts its shorter side, and a newer codec gets fewer bits (`video-ladder.ts`). The player measures the connection
+  from its last few downloads, never fetches more than the screen can show, goes up only with room to spare and
+  eight seconds loaded, and rides out a short dip when twenty seconds are loaded (`video-pick.ts`).
 - **Making the sizes** happens in the uploader's browser where it can (the browser's own video encoder), so Creaton
   pays for no encoding for most uploads. Operators re-encode only what turns out popular or what a phone could not do.
 - **Live video** is a different job: a relay network that passes fresh video along with under a second of delay (Media
@@ -171,7 +182,8 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
    tests.
 3. The software an operator runs: fetch a file, check it against the deal, take a seat, prove every period; and the
    watcher that reports misses.
-4. Stored video: segments and the signed list made in the browser, the player that changes size, uploads that open a
-   deal (section 8.2). Then live video.
+4. Stored video (section 8.2). **Built:** the rules for a video's files, the ladder of sizes and the choice of size
+   while playing, as shared code with 35 tests; 40 rules were broken on purpose and each was caught. **Next:** the
+   encoder in the browser, the player, and uploads that open a deal. Then live video.
 5. Creaton's own pot launched as project zero, so CREATE exists on the test network.
 6. A small public test with outside operators; then an audit; then counsel; only then real money.
