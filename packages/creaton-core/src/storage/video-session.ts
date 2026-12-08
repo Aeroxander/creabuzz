@@ -1,0 +1,459 @@
+// One person watching one stored video: which piece to fetch next, at which size, and from whom.
+//
+// The page that shows the video owns the screen and the browser's own video machinery. This module owns everything
+// before that: it reads the video's list and indexes, chooses a size for each segment from how the connection has
+// been doing, fetches the piece from a server, checks it, and hands it over. The page calls `step` whenever it wants
+// more loaded, and `seek` when the person jumps.
+//
+// What it guarantees:
+// - Every piece handed over has been checked against the hash the video's list leads to. A server cannot slip in a
+//   different picture.
+// - A size whose index cannot be read, does not add up, or is cut at different moments from the others is never
+//   played. The other sizes still are.
+// - After a jump, a piece that was being fetched for the old place is dropped, not handed over, and counts for
+//   nothing.
+// - The opening part of a size is handed over with the first piece of that size and again whenever the size changes.
+
+import {
+  type Cuts,
+  cutsOf,
+  initRange,
+  type Part,
+  parseSizeIndex,
+  parseVideoList,
+  type SizeIndex,
+  sameCuts,
+  segmentAtMs,
+  segmentRange,
+  type Track,
+  type VideoList,
+  type VideoSize,
+} from "./video-list.ts";
+import {
+  type Download,
+  pickSize,
+  playableSizes,
+  throughputOf,
+} from "./video-pick.ts";
+import { type FetchBytes, readPart, ServerBook } from "./video-read.ts";
+
+/** Why a video cannot be opened at all. */
+export type OpenFailure =
+  /** The list is not one this player can read. */
+  | "bad-list"
+  /** The device can play none of the sizes. */
+  | "cannot-play"
+  /** No size has an index that can be used. */
+  | "bad-index";
+
+export class VideoOpenError extends Error {
+  readonly failure: OpenFailure;
+  constructor(failure: OpenFailure) {
+    super(
+      failure === "cannot-play"
+        ? "This device cannot play this video."
+        : "This video's files cannot be read.",
+    );
+    this.name = "VideoOpenError";
+    this.failure = failure;
+  }
+}
+
+export interface SessionInput {
+  /** The list's file, as the record its uploader signed names it. */
+  list: Part;
+  /** The servers that may hold the video, in the order to prefer them. */
+  hosts: readonly string[];
+  fetchBytes: FetchBytes;
+  /** Whether this device plays a codec, as the browser answers it. */
+  canPlay: (codec: string) => boolean;
+  now?: () => number;
+  wait?: (ms: number, signal: AbortSignal) => Promise<void>;
+}
+
+/** What the page knows when it asks for more. */
+export interface View {
+  /** How much is loaded ahead of what is on screen, in milliseconds. */
+  loadedMs: number;
+  /** The player's shorter side in the screen's own pixels. */
+  viewLines: number;
+  saveData?: boolean;
+}
+
+/** One checked piece, ready to give to the browser. */
+export interface Piece {
+  /** Which segment, counted from 0. */
+  number: number;
+  startMs: number;
+  ms: number;
+  /** The opening part, given when what follows needs it: with the first piece and after a change of size. */
+  init: Uint8Array | null;
+  data: Uint8Array;
+}
+
+export interface PicturePiece extends Piece {
+  /** The size it is in: its place in the session's `sizes`. */
+  size: number;
+}
+
+interface Loaded {
+  index: SizeIndex;
+  cuts: Cuts;
+  init: Uint8Array | null;
+}
+
+/** How many of the latest downloads are kept for the measure. */
+const KEEP_DOWNLOADS = 20;
+
+export class VideoSession {
+  readonly list: VideoList;
+  /** The sizes this device can play, smallest first. */
+  readonly sizes: readonly VideoSize[];
+  /** When each segment starts: the same for every size. */
+  readonly timeline: Cuts;
+
+  private readonly book: ServerBook;
+  private readonly fetchBytes: FetchBytes;
+  private readonly now: (() => number) | undefined;
+  private readonly wait:
+    | ((ms: number, signal: AbortSignal) => Promise<void>)
+    | undefined;
+  private readonly base: SizeIndex;
+  /** By pack hash: the loaded index, or null for one that cannot be used. */
+  private readonly loaded = new Map<string, Loaded | null>();
+  private readonly unusable = new Set<number>();
+  private downloads: Download[] = [];
+  private generation = 0;
+  private stopper = new AbortController();
+  private stepping: number | null = null;
+  private soundStepping: number | null = null;
+  private next = 0;
+  private current: number | null = null;
+  private soundNext = 0;
+  private soundFromMs: number | null = null;
+  private soundStarted = false;
+
+  private constructor(
+    input: SessionInput,
+    book: ServerBook,
+    list: VideoList,
+    sizes: VideoSize[],
+    base: Loaded,
+    loaded: Map<string, Loaded | null>,
+    downloads: Download[],
+  ) {
+    this.book = book;
+    this.fetchBytes = input.fetchBytes;
+    this.now = input.now;
+    this.wait = input.wait;
+    this.list = list;
+    this.sizes = sizes;
+    this.base = base.index;
+    this.timeline = base.cuts;
+    for (const [hash, entry] of loaded) this.loaded.set(hash, entry);
+    this.downloads = downloads;
+  }
+
+  /**
+   * Open a video: read its list, keep the sizes this device can play, and read the index of the smallest usable one
+   * (which gives the moments every size is cut at). Throws `VideoOpenError` when the video cannot be played here and
+   * `VideoReadError` when the servers did not give its files.
+   */
+  static async open(input: SessionInput): Promise<VideoSession> {
+    const book = new ServerBook(input.hosts);
+    const downloads: Download[] = [];
+    const read = await readPart({
+      book,
+      file: input.list,
+      range: null,
+      expect: input.list,
+      fetchBytes: input.fetchBytes,
+      now: input.now,
+      wait: input.wait,
+    });
+    downloads.push(read.download);
+    const list = parseVideoList(jsonOf(read.data));
+    if (!list) throw new VideoOpenError("bad-list");
+    const sizes = playableSizes(list.sizes, input.canPlay);
+    if (sizes.length === 0) throw new VideoOpenError("cannot-play");
+    const loaded = new Map<string, Loaded | null>();
+    // The first size with a usable index gives the moments every size is cut at. One that is not usable is
+    // remembered as such, and set aside the first time it would be chosen.
+    for (const size of sizes) {
+      const entry = await loadIndex(
+        size,
+        list.durationMs,
+        book,
+        input,
+        undefined,
+        downloads,
+      );
+      loaded.set(size.pack.hash, entry);
+      if (entry) {
+        return new VideoSession(
+          input,
+          book,
+          list,
+          sizes,
+          entry,
+          loaded,
+          downloads,
+        );
+      }
+    }
+    throw new VideoOpenError("bad-index");
+  }
+
+  get durationMs(): number {
+    return this.list.durationMs;
+  }
+
+  /** How many segments the video has. */
+  get segmentCount(): number {
+    return this.base.segments.length;
+  }
+
+  /** True when the video has sound of its own to fetch with `stepSound`. */
+  get hasSound(): boolean {
+    return this.list.audio !== null;
+  }
+
+  /** The connection's speed as measured so far, in bits a second; null before anything was fetched. */
+  get bitsPerSecond(): number | null {
+    return throughputOf(this.downloads);
+  }
+
+  /** Jump: the next pieces are the ones playing at `ms`. A piece being fetched for the old place is dropped. */
+  seek(ms: number): void {
+    this.callOff();
+    this.next = segmentAtMs(this.timeline, ms);
+    this.soundFromMs = ms;
+  }
+
+  /** Stop: nothing more is fetched, and anything in flight is dropped. */
+  close(): void {
+    this.callOff();
+  }
+
+  private callOff(): void {
+    this.generation += 1;
+    this.stopper.abort();
+    this.stopper = new AbortController();
+    this.stepping = null;
+    this.soundStepping = null;
+  }
+
+  /**
+   * The next piece of the picture: "end" after the last segment, null when a jump or a stop made this piece
+   * unwanted while it was being fetched. One call at a time. Throws `VideoReadError` when the servers did not give
+   * the piece; calling again tries again.
+   */
+  async step(view: View): Promise<PicturePiece | "end" | null> {
+    const generation = this.generation;
+    if (this.stepping === generation) {
+      throw new Error("the picture is already being fetched");
+    }
+    this.stepping = generation;
+    const signal = this.stopper.signal;
+    try {
+      const number = this.next;
+      if (number >= this.segmentCount) return "end";
+      // A jump stops every read below, which then throws and is dropped in the catch. The check after the last read
+      // is for a jump that lands once the bytes have arrived.
+      const { place, entry } = await this.choose(view, signal);
+      const size = this.sizes[place];
+      let init: Uint8Array | null = null;
+      if (this.current !== place) {
+        init = entry.init ?? (await this.readInit(size, entry, signal));
+      }
+      const read = await readPart({
+        book: this.book,
+        file: size.pack,
+        range: segmentRange(entry.cuts, number),
+        expect: entry.index.segments[number],
+        fetchBytes: this.fetchBytes,
+        signal,
+        now: this.now,
+        wait: this.wait,
+      });
+      if (generation !== this.generation) return null;
+      this.measured(read.download);
+      this.current = place;
+      this.next = number + 1;
+      return {
+        number,
+        startMs: this.timeline.startMs[number],
+        ms: entry.index.segments[number].ms,
+        size: place,
+        init,
+        data: read.data,
+      };
+    } catch (error) {
+      // Whatever went wrong with a piece nobody wants any more is nobody's problem.
+      if (generation !== this.generation) return null;
+      throw error;
+    } finally {
+      if (this.stepping === generation) this.stepping = null;
+    }
+  }
+
+  /**
+   * The next piece of the sound, in the same way as `step`. The sound has one size and its own cuts. Returns "end"
+   * for a video with no sound of its own.
+   */
+  async stepSound(): Promise<Piece | "end" | null> {
+    const track = this.list.audio;
+    if (!track) return "end";
+    const generation = this.generation;
+    if (this.soundStepping === generation) {
+      throw new Error("the sound is already being fetched");
+    }
+    this.soundStepping = generation;
+    const signal = this.stopper.signal;
+    try {
+      const entry = await this.load(track, signal);
+      if (!entry) throw new VideoOpenError("bad-index");
+      if (this.soundFromMs !== null) {
+        this.soundNext = segmentAtMs(entry.cuts, this.soundFromMs);
+        this.soundFromMs = null;
+      }
+      const number = this.soundNext;
+      if (number >= entry.index.segments.length) return "end";
+      let init: Uint8Array | null = null;
+      if (!this.soundStarted) {
+        init = entry.init ?? (await this.readInit(track, entry, signal));
+      }
+      const read = await readPart({
+        book: this.book,
+        file: track.pack,
+        range: segmentRange(entry.cuts, number),
+        expect: entry.index.segments[number],
+        fetchBytes: this.fetchBytes,
+        signal,
+        now: this.now,
+        wait: this.wait,
+      });
+      if (generation !== this.generation) return null;
+      this.soundStarted = true;
+      this.soundNext = number + 1;
+      return {
+        number,
+        startMs: entry.cuts.startMs[number],
+        ms: entry.index.segments[number].ms,
+        init,
+        data: read.data,
+      };
+    } catch (error) {
+      if (generation !== this.generation) return null;
+      throw error;
+    } finally {
+      if (this.soundStepping === generation) this.soundStepping = null;
+    }
+  }
+
+  /** The size to fetch next, with its index loaded: a size that turns out unusable is set aside and another chosen. */
+  private async choose(
+    view: View,
+    signal: AbortSignal,
+  ): Promise<{ place: number; entry: Loaded }> {
+    // Each pass either returns or sets one more size aside, so this ends.
+    for (let pass = 0; pass <= this.sizes.length; pass++) {
+      const places = this.sizes
+        .map((_, place) => place)
+        .filter((place) => !this.unusable.has(place));
+      if (places.length === 0) break;
+      const currentAt =
+        this.current === null ? -1 : places.indexOf(this.current);
+      const picked = pickSize({
+        sizes: places.map((place) => this.sizes[place]),
+        current: currentAt === -1 ? null : currentAt,
+        bitsPerSecond: this.bitsPerSecond,
+        loadedMs: view.loadedMs,
+        viewLines: view.viewLines,
+        saveData: view.saveData,
+      });
+      const place = places[picked];
+      const entry = await this.load(this.sizes[place], signal);
+      if (entry && sameCuts(entry.index, this.base)) return { place, entry };
+      this.unusable.add(place);
+    }
+    throw new VideoOpenError("bad-index");
+  }
+
+  private async load(
+    track: Track,
+    signal: AbortSignal,
+  ): Promise<Loaded | null> {
+    const known = this.loaded.get(track.pack.hash);
+    if (known !== undefined) return known;
+    const entry = await loadIndex(
+      track,
+      this.list.durationMs,
+      this.book,
+      { fetchBytes: this.fetchBytes, now: this.now, wait: this.wait },
+      signal,
+      this.downloads,
+    );
+    this.loaded.set(track.pack.hash, entry);
+    this.downloads = this.downloads.slice(-KEEP_DOWNLOADS);
+    return entry;
+  }
+
+  private async readInit(
+    track: Track,
+    entry: Loaded,
+    signal: AbortSignal,
+  ): Promise<Uint8Array> {
+    const read = await readPart({
+      book: this.book,
+      file: track.pack,
+      range: initRange(entry.index),
+      expect: entry.index.init,
+      fetchBytes: this.fetchBytes,
+      signal,
+      now: this.now,
+      wait: this.wait,
+    });
+    entry.init = read.data;
+    return read.data;
+  }
+
+  private measured(download: Download): void {
+    this.downloads = [...this.downloads, download].slice(-KEEP_DOWNLOADS);
+  }
+}
+
+function jsonOf(data: Uint8Array): unknown {
+  try {
+    return JSON.parse(new TextDecoder().decode(data));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A track's index, read and checked; null when the file the list names is there but is not a usable index (that does
+ * not change by asking again). A failure to fetch it is thrown, since asking again may work.
+ */
+async function loadIndex(
+  track: Track,
+  durationMs: number,
+  book: ServerBook,
+  deps: Pick<SessionInput, "fetchBytes" | "now" | "wait">,
+  signal: AbortSignal | undefined,
+  downloads: Download[],
+): Promise<Loaded | null> {
+  const read = await readPart({
+    book,
+    file: track.index,
+    range: null,
+    expect: track.index,
+    fetchBytes: deps.fetchBytes,
+    signal,
+    now: deps.now,
+    wait: deps.wait,
+  });
+  downloads.push(read.download);
+  const index = parseSizeIndex(jsonOf(read.data), track, durationMs);
+  return index ? { index, cuts: cutsOf(index), init: null } : null;
+}

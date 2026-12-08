@@ -162,6 +162,10 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
   counts its shorter side, and a newer codec gets fewer bits (`video-ladder.ts`). The player measures the connection
   from its last few downloads, never fetches more than the screen can show, goes up only with room to spare and
   eight seconds loaded, and rides out a short dip when twenty seconds are loaded (`video-pick.ts`).
+- **Reading from servers nobody has to trust.** The player asks one server for a piece, checks it against its hash,
+  and asks the next if the bytes are wrong or nothing comes. A server that sent wrong bytes is not asked again for
+  the visit; one that did not answer goes to the back of the line; tries are bounded. A jump in the video drops
+  whatever was being fetched for the old place (`video-read.ts`, `video-session.ts`).
 - **Making the sizes** happens in the uploader's browser where it can (the browser's own video encoder), so Creaton
   pays for no encoding for most uploads. Operators re-encode only what turns out popular or what a phone could not do.
 - **Live video** is a different job: a relay network that passes fresh video along with under a second of delay (Media
@@ -183,7 +187,8 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
 3. The software an operator runs: fetch a file, check it against the deal, take a seat, prove every period; and the
    watcher that reports misses.
 4. Stored video (section 8.2). **Built:** the rules for a video's files, the ladder of sizes and the choice of size
-   while playing, as shared code with 35 tests; 40 rules were broken on purpose and each was caught. **Next:** the
-   encoder in the browser, the player, and uploads that open a deal. Then live video.
+   while playing, and the reading loop a player runs (choose, fetch from any server, check, hand over), as shared code with
+   65 tests; 80 rules were broken on purpose and each was caught. **Next:** the encoder in the browser, the page
+   that shows the video, and uploads that open a deal. Then live video.
 5. Creaton's own pot launched as project zero, so CREATE exists on the test network.
 6. A small public test with outside operators; then an audit; then counsel; only then real money.
