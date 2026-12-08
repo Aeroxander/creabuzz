@@ -152,6 +152,13 @@ const REFUSAL_WORDS: Record<
 export const ACCOUNT_MISMATCH_WORDS =
   "The server gave an address for your account that does not match the one this phone works out from your passkey. No address is shown and nothing was sent. Do not send money to it. Try again later, or tell whoever runs this server.";
 
+/**
+ * What a person reads when their wallet shows another account than the one a step was prepared for by the time it would
+ * go out (they changed it in the wallet meanwhile): nothing is sent from the other account.
+ */
+const ACCOUNT_CHANGED_WORDS =
+  "Your wallet now shows a different account than the one this was prepared for. Nothing was sent. Close this and open it again.";
+
 /** What a passkey account says when it is set up for another network than the project's. */
 export const PASSKEY_WRONG_NETWORK_WORDS =
   "This phone's account is set up for another network than this project's. Nothing was sent.";
@@ -188,6 +195,7 @@ export function moneyProblem(error: unknown, action: MoneyAction): string {
     if (error.reason === "no-passkey")
       return "This browser does not hold the passkey for an account here, so it cannot back from one. Sign in with your passkey on the phone where you made it, or open this page in a browser with a wallet.";
     if (error.reason === "account-mismatch") return ACCOUNT_MISMATCH_WORDS;
+    if (error.reason === "account-changed") return ACCOUNT_CHANGED_WORDS;
     if (error.reason === "not-known")
       return "This app will not send that from your passkey account: it is not one of this project's contracts. Nothing was sent.";
     const passkey = error.sender === "passkey";

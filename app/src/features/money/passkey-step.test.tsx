@@ -73,7 +73,10 @@ const fetchImpl = (async (_url: string, init: { body: string }) => {
         ? network.byHash
         : method === "eth_call"
           ? `0x${network.entryPointSequence.toString(16).padStart(64, "0")}`
-          : null;
+          : // "Never seen" and "replaced" are believed only from the network the step was sent on (31337).
+            method === "eth_chainId"
+            ? "0x7a69"
+            : null;
   return new Response(JSON.stringify({ jsonrpc: "2.0", id, result }), {
     status: 200,
     headers: { "content-type": "application/json" },
