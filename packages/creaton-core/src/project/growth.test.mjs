@@ -175,7 +175,10 @@ test("a week apart is seven calendar days, whatever the hour each number was pos
     source: "team",
   });
   // Monday 10:00 and the next Monday 09:40: twenty minutes short of seven times 24 hours, and still a week.
-  const week = weeklyGrowth([at(7, 10), { ...at(0, 9), at: 100 * DAY + 9 * 3600 + 40 * 60 }], now);
+  const week = weeklyGrowth(
+    [at(7, 10), { ...at(0, 9), at: 100 * DAY + 9 * 3600 + 40 * 60 }],
+    now,
+  );
   assert.ok(week);
   assert.ok(Math.abs(week.rate - 0.1) < 1e-9);
   // Six calendar days is not a week, even at 23:59 against 00:01.
@@ -210,7 +213,10 @@ test("a first number too small to start from does not hide a fair rate from a la
   assert.equal(grown.from.value, 40);
   assert.ok(Math.abs(grown.rate - ((150 / 40) ** (1 / 3) - 1)) < 1e-9);
   // Nothing big enough a week or more back: still no rate.
-  assert.equal(weeklyGrowth([point(28, 8), point(3, 40), point(0, 150)], now), null);
+  assert.equal(
+    weeklyGrowth([point(28, 8), point(3, 40), point(0, 150)], now),
+    null,
+  );
 });
 
 test("a rate past doubling a week is not told apart: it says more than 100% and ranks as 100%", () => {
