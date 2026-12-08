@@ -28,11 +28,20 @@ import { createMockRelay } from "./mock-relay";
  *
  * A project whose record names a pot shows what the project holds, what one Share gives if taken out now and where it
  * stands, from the record the server signed for that pot, and says it is play money. A record signed by anyone else
- * shows no figures. A record older than a day shows no figures and says since when. A project that names no pot, or a
- * server that does not offer investing, shows no card. A founder who saves the project again keeps its pot, also from
+ * shows no figures. A record older than a day shows no figures and says since when. A project that names no pot shows
+ * no card. A server that does not offer investing shows no card either, on a build that names no pot network; on one
+ * that does (`E2E_POT_BUILD=1`, below) the card is shown whatever the server says, since a holder needs the figures to
+ * leave. A founder who saves the project again keeps its pot, also from
  * a page opened before the pot was there. A project naming a pot the server knows as another project's shows no card.
  * A record that was not there is looked for again when asked. A closed door to new backing is said.
  */
+
+/**
+ * The build under test names a pot network (`VITE_CREATON_CHAIN_ID` and `VITE_CREATON_LAUNCHER`). The default build names
+ * none, so leave this unset there. A run against a pot build sets it to 1, and the one step below that depends on the
+ * build then expects the opposite: this is what binds the page's own wiring of the card's switch (`use-project-pot.ts`).
+ */
+const POT_BUILD = process.env.E2E_POT_BUILD === "1";
 
 const FOUNDER_KEY = "d1".repeat(32);
 const FOUNDER = pubkeyOf(FOUNDER_KEY);
@@ -169,7 +178,7 @@ test("with only a stranger's record, or a record older than a day, no figures ar
   await expect(card.getByTestId("project-pot-money")).toHaveCount(0);
 });
 
-test("no pot named, or a server that does not offer investing: no card; and a founder's save keeps the pot", async ({
+test("no pot named: no card; a server that does not offer investing: no card unless the build names a pot network; and a founder's save keeps the pot", async ({
   page,
 }) => {
   test.setTimeout(90_000);
@@ -178,14 +187,24 @@ test("no pot named, or a server that does not offer investing: no card; and a fo
   relay.seed(numbers(SERVER, content()));
   await quietChain(page);
   await install(page, relay, null);
-  // The server says nothing about investing: the build's own switch decides, and it is off.
-  await serverSays(page, { self: SERVER });
-  await page.goto(projectPath(FOUNDER, "harbor"));
-  await expect(page.getByRole("heading", { level: 1 })).toContainText(
-    "Harbor",
-    { timeout: 20_000 },
-  );
-  await expect(page.getByTestId("project-pot")).toHaveCount(0);
+  // The server says nothing about investing (the build's own switch decides, and it is off), then says no outright.
+  for (const said of [{ self: SERVER }, { investing: false, self: SERVER }]) {
+    await serverSays(page, said);
+    await page.goto(projectPath(FOUNDER, "harbor"));
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(
+      "Harbor",
+      { timeout: 20_000 },
+    );
+    if (POT_BUILD) {
+      // A pot network of the build's own: the figures are for reading and a holder needs them to leave, so the card is
+      // there whatever the server says about new money going in.
+      await expect(page.getByTestId("project-pot-money")).toBeVisible({
+        timeout: 20_000,
+      });
+    } else {
+      await expect(page.getByTestId("project-pot")).toHaveCount(0);
+    }
+  }
 
   // Investing offered: the founder says the project is live, which saves the record again. The pot stays.
   await serverSays(page, { investing: true, self: SERVER });

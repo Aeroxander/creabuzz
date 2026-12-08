@@ -1,19 +1,20 @@
 /**
  * A project's money as the server read it from the chain: the newest record the server signed for the pot the
  * founder's record names (`chain-key`), believed only when it is that record's own launch (`lib/pot-record.ts`).
- * Nothing is read for a project that names no pot, while investing is off, or before the server's own key is known.
+ * Nothing is read for a project that names no pot, before the server's own key is known, or on a build with neither
+ * switch on: the old one (investing) or a pot network of its own (`features/pot/lib/pot-offered.ts`).
  * These are figures to read; anything that moves money asks the chain itself.
  */
 
 import { useQuery } from "@tanstack/react-query";
 import { useRef } from "react";
 
+import { potCardShown, potSwitches } from "@/features/pot/lib/pot-offered";
 import { KIND_PROJECT_NUMBERS } from "@/shared/constants/kinds";
 import { queryEvents } from "@/shared/lib/nostr-client";
 import { relayWsUrl } from "@/shared/lib/relay-url";
 import { serverRelaySigner } from "@/shared/lib/server-settings";
 
-import { investingSwitchOn } from "./lib/investing-offered";
 import { lookAgainEvery, readAgainEvery } from "./lib/pot-refresh";
 import {
   type NumbersEvent,
@@ -33,7 +34,11 @@ export function useProjectPot(record: LaunchRecord | null | undefined) {
   const coordinate = record ? launchCoordinate(record.author, record.id) : "";
   const signer = serverRelaySigner();
   const relay = relayWsUrl();
-  const on = investingSwitchOn() && Boolean(chainKey && signer);
+  const on = potCardShown({
+    namesPot: Boolean(chainKey),
+    signerKnown: Boolean(signer),
+    ...potSwitches(),
+  });
   // When this page began waiting for this project's record: another project starts a new wait.
   const watchKey = `${chainKey ?? ""}|${coordinate}`;
   const watching = useRef({ key: watchKey, at: Date.now() });

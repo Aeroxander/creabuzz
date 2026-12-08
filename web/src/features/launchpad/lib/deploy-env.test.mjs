@@ -588,3 +588,292 @@ test("investing works in the contributor-only build, which is how the hosted ima
   });
   assert.deepEqual(problems, []);
 });
+
+// ---- the pot's network: a chain id and a Launcher, a node to read them from (features/pot/lib/pot-network.ts) -------
+
+const LAUNCHER = `0x${"C1".repeat(20)}`;
+const DOLLAR = `0x${"c2".repeat(20)}`;
+const POT = {
+  VITE_CREATON_CHAIN_ID: "11155111",
+  VITE_CREATON_LAUNCHER: LAUNCHER,
+  VITE_CREATON_DOLLAR: DOLLAR,
+  VITE_CREATON_RPC_URL: "https://pot-node.example/read-only",
+};
+const refusedFor = (env, words) => {
+  const { problems } = checkDeployEnv(env);
+  assert.ok(
+    problems.some((p) => p.includes(words)),
+    `${JSON.stringify(env)}: ${problems.join(" | ") || "no problem"}`,
+  );
+};
+
+test("the pot is off by default and the summary says so", () => {
+  const { problems, summary } = checkDeployEnv(SEPOLIA);
+  assert.deepEqual(problems, []);
+  assert.ok(
+    summary.includes("Pot (backing with play money): off"),
+    summary.join("\n"),
+  );
+});
+
+test("a whole pot network passes, beside the app's own settings or alone, and the summary names it", () => {
+  for (const env of [POT, { ...SEPOLIA, ...POT }]) {
+    const { problems, summary } = checkDeployEnv(env);
+    assert.deepEqual(problems, [], JSON.stringify(env));
+    assert.ok(
+      summary.includes(
+        `Pot (backing with play money): on (Sepolia (11155111), Launcher ${LAUNCHER.toLowerCase()}, dollar ${DOLLAR}, node pot-node.example)`,
+      ),
+      summary.join("\n"),
+    );
+  }
+});
+
+test("a pot network by halves is refused, naming the half that is missing", () => {
+  refusedFor(
+    { ...POT, VITE_CREATON_CHAIN_ID: "" },
+    "VITE_CREATON_LAUNCHER is set without VITE_CREATON_CHAIN_ID",
+  );
+  refusedFor(
+    { ...POT, VITE_CREATON_LAUNCHER: undefined },
+    "VITE_CREATON_CHAIN_ID is set without VITE_CREATON_LAUNCHER",
+  );
+  refusedFor(
+    { VITE_CREATON_DOLLAR: DOLLAR },
+    "VITE_CREATON_DOLLAR is set without VITE_CREATON_CHAIN_ID and VITE_CREATON_LAUNCHER",
+  );
+  // The summary never says "on" for a half.
+  for (const half of [
+    { ...POT, VITE_CREATON_CHAIN_ID: "" },
+    { ...POT, VITE_CREATON_LAUNCHER: "" },
+  ]) {
+    assert.ok(
+      checkDeployEnv(half).summary.includes(
+        "Pot (backing with play money): off",
+      ),
+    );
+  }
+});
+
+test("a pot setting the page could not read is refused, not built as no pot", () => {
+  refusedFor(
+    { ...POT, VITE_CREATON_CHAIN_ID: "sepolia" },
+    "VITE_CREATON_CHAIN_ID=sepolia is not a network number",
+  );
+  refusedFor(
+    { ...POT, VITE_CREATON_LAUNCHER: "0x1234" },
+    "VITE_CREATON_LAUNCHER is not an address",
+  );
+  refusedFor(
+    { ...POT, VITE_CREATON_DOLLAR: "0xnope" },
+    "VITE_CREATON_DOLLAR is not an address",
+  );
+  refusedFor(
+    { ...POT, VITE_CREATON_LAUNCHER: "CHANGE_ME_the_launcher" },
+    "VITE_CREATON_LAUNCHER still holds a CHANGE_ME placeholder",
+  );
+});
+
+test("a pot on another network than passkey accounts is refused; on the same one it passes", () => {
+  const passkeys = {
+    ...SEPOLIA,
+    VITE_ZERODEV_PROJECT_ID: ZERODEV_PROJECT,
+    VITE_ZERODEV_CHAIN_ID: "11155111",
+  };
+  assert.deepEqual(checkDeployEnv({ ...passkeys, ...POT }).problems, []);
+  // Base Sepolia stands in for "another network" here and below. It is refused as a pot network in its own right (the
+  // play dollar does not live there, see the next test), and no other network a hosted pot may be on exists to stand in;
+  // the sentence about passkey accounts is said as well.
+  refusedFor(
+    { ...passkeys, ...POT, VITE_CREATON_CHAIN_ID: "84532" },
+    "VITE_CREATON_CHAIN_ID is 84532, but passkey accounts are on network 11155111",
+  );
+  // Passkey accounts on another network than a Sepolia pot: the pot's network is fine, the accounts could not act.
+  const elsewhere = checkDeployEnv({
+    ...POT,
+    VITE_LAUNCHPAD_CHAIN_ID: "84532",
+    VITE_CHAIN_RPC_URL: "https://base-sepolia.example",
+    VITE_ZERODEV_PROJECT_ID: ZERODEV_PROJECT,
+    VITE_ZERODEV_CHAIN_ID: "84532",
+  });
+  assert.deepEqual(elsewhere.problems, [
+    "VITE_CREATON_CHAIN_ID is 11155111, but passkey accounts are on network 84532 (VITE_ZERODEV_CHAIN_ID): they could not act on a pot.",
+  ]);
+});
+
+test("a pot on a network where its money is not play money is refused: a main network, or any the play dollar is not on", () => {
+  // A real token as the dollar and a Launcher that could well be deployed there: the build is still refused.
+  const usdc = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
+  for (const chain of ["1", "8453", "10", "137", "84532"]) {
+    for (const base of [POT, { ...SEPOLIA, ...POT }]) {
+      const env = {
+        ...base,
+        VITE_CREATON_CHAIN_ID: chain,
+        VITE_CREATON_DOLLAR: usdc,
+      };
+      const { problems, summary } = checkDeployEnv(env);
+      assert.deepEqual(
+        problems.filter((p) => p.startsWith("VITE_CREATON_CHAIN_ID=")),
+        [
+          `VITE_CREATON_CHAIN_ID=${chain} is not a test network the pot's play money runs on: a hosted build offers the pot on Sepolia (11155111) only, until the contracts are audited.`,
+        ],
+        chain,
+      );
+      // A build that is stopped never prints a play-money line for the network it was stopped for.
+      assert.ok(
+        summary.includes("Pot (backing with play money): off"),
+        summary.join("\n"),
+      );
+      assert.ok(!summary.some((line) => line.includes("play money): on")));
+    }
+  }
+  // Sepolia, where the play dollar lives, still passes with nothing to say.
+  assert.deepEqual(checkDeployEnv({ ...SEPOLIA, ...POT }).problems, []);
+});
+
+test("a pot's chain id is plain digits: a form a parser reads and a person mistypes is refused", () => {
+  // Number() reads all of these: 1, 1000, 11155111 (twice) and 31337.
+  for (const typed of ["0x1", "1e3", "0xaa36a7", "11155111.0", "031337"]) {
+    const { problems, summary } = checkDeployEnv({
+      ...POT,
+      VITE_CREATON_CHAIN_ID: typed,
+    });
+    assert.deepEqual(
+      problems,
+      [`VITE_CREATON_CHAIN_ID=${typed} is not a network number.`],
+      typed,
+    );
+    assert.ok(summary.includes("Pot (backing with play money): off"), typed);
+  }
+});
+
+test("a Launcher with no node address for its network is refused", () => {
+  const noNode = { ...POT, VITE_CREATON_RPC_URL: undefined };
+  refusedFor(
+    noNode,
+    "VITE_CREATON_LAUNCHER is named but the page has no node address for Sepolia (11155111): set VITE_CREATON_RPC_URL or VITE_CHAIN_RPC_URL",
+  );
+  // The app's own node serves the pot when the app's network is the pot's.
+  const shared = checkDeployEnv({ ...SEPOLIA, ...noNode });
+  assert.deepEqual(shared.problems, []);
+  assert.ok(
+    shared.summary.some(
+      (line) =>
+        line.startsWith("Pot (backing with play money): on") &&
+        line.endsWith("node sepolia.example)"),
+    ),
+    shared.summary.join("\n"),
+  );
+  // It does not when the pot is on another network: that node's figures would be another chain's.
+  refusedFor(
+    { ...SEPOLIA, ...noNode, VITE_CREATON_CHAIN_ID: "84532" },
+    "the page has no node address for Base Sepolia (84532): set VITE_CREATON_RPC_URL (VITE_CHAIN_RPC_URL is for Sepolia)",
+  );
+});
+
+test("the pot's node must be one a visitor's browser can reach, and its network not a local one", () => {
+  refusedFor(
+    { ...POT, VITE_CREATON_RPC_URL: "http://127.0.0.1:8545" },
+    "VITE_CREATON_RPC_URL must be an https address",
+  );
+  refusedFor(
+    { ...POT, VITE_CREATON_RPC_URL: "https://localhost:8545" },
+    "VITE_CREATON_RPC_URL points at this machine",
+  );
+  refusedFor(
+    { ...POT, VITE_CREATON_CHAIN_ID: "31337" },
+    "The pot's network is a local chain (31337)",
+  );
+  // The local chain has its own sentence, and only that one.
+  assert.equal(
+    checkDeployEnv({ ...POT, VITE_CREATON_CHAIN_ID: "31337" }).problems.length,
+    1,
+  );
+});
+
+test("the pot's node address carries no key, name or password: every setting is public in the page", () => {
+  const key =
+    "VITE_CREATON_RPC_URL carries a key in its address, and every setting is public in the page: put the key in a proxy and name the proxy.";
+  for (const address of [
+    "https://node.example/v1?apikey=abc123",
+    "https://node.example/v1?network=sepolia&token=x",
+    "https://node.example/?API_KEY=abc",
+    "https://node.example/?auth=abc",
+    "https://node.example/?client_secret=abc",
+  ]) {
+    const { problems, summary } = checkDeployEnv({
+      ...POT,
+      VITE_CREATON_RPC_URL: address,
+    });
+    assert.deepEqual(problems, [key], address);
+    // A refused node is never named as the pot's.
+    assert.ok(summary.includes("Pot (backing with play money): off"), address);
+  }
+  for (const address of [
+    "https://user:secret@node.example/",
+    "https://user@node.example/",
+  ]) {
+    assert.deepEqual(
+      checkDeployEnv({ ...POT, VITE_CREATON_RPC_URL: address }).problems,
+      [
+        "VITE_CREATON_RPC_URL must be an address with no name or password in it.",
+      ],
+      address,
+    );
+  }
+  // A plain address, a path and a parameter that is no key all pass.
+  for (const address of [
+    "https://pot-node.example/read-only",
+    "https://pot-node.example/v1?network=sepolia",
+  ]) {
+    assert.deepEqual(
+      checkDeployEnv({ ...POT, VITE_CREATON_RPC_URL: address }).problems,
+      [],
+      address,
+    );
+  }
+});
+
+test("a node address the page's own reader would drop is refused, not reported as the pot's node", () => {
+  for (const address of [
+    "HTTPS://pot-node.example",
+    "https:/pot-node.example",
+    "https:pot-node.example",
+  ]) {
+    // The app's own node is named too: without the refusal the page would quietly read the pot from that one.
+    const { problems, summary } = checkDeployEnv({
+      ...SEPOLIA,
+      ...POT,
+      VITE_CREATON_RPC_URL: address,
+    });
+    assert.deepEqual(
+      problems,
+      [
+        "VITE_CREATON_RPC_URL must start with https:// in lower case: the page would not use it as written.",
+      ],
+      address,
+    );
+    assert.ok(!summary.some((line) => line.includes("node pot-node.example")));
+  }
+});
+
+test("the build check script reads the pot's settings from the environment it is given", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const run = (env) =>
+    spawnSync(
+      process.execPath,
+      [
+        "--experimental-strip-types",
+        fileURLToPath(
+          new URL("../../../../scripts/check-deploy-env.mjs", import.meta.url),
+        ),
+      ],
+      { env: { PATH: process.env.PATH, ...env }, encoding: "utf8" },
+    );
+  const ok = run(POT);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /Pot \(backing with play money\): on/);
+  const bad = run({ ...POT, VITE_CREATON_CHAIN_ID: "" });
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /VITE_CREATON_LAUNCHER is set without/);
+});

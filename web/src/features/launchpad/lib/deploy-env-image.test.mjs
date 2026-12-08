@@ -17,7 +17,15 @@ const sorted = (names) => [...new Set(names)].sort();
 
 // The Dockerfile has two web bundles, each in its own stage: the old web app (web-builder) and the new Creaton app
 // (app-builder, VITE_CREATON_* names). Each stage's arguments must be the names its own loop unsets, and nothing of the
-// other app's: a name in the wrong stage reaches no build.
+// other app's: a name in the wrong stage reaches no build. The one family both read is the pot's network, four names
+// the web app takes under the phone app's own names (`features/pot/lib/pot-network.ts`).
+const POT_NETWORK = [
+  "VITE_CREATON_CHAIN_ID",
+  "VITE_CREATON_DOLLAR",
+  "VITE_CREATON_LAUNCHER",
+  "VITE_CREATON_RPC_URL",
+];
+
 function stage(name) {
   const start = dockerfile.search(new RegExp(`^FROM .* AS ${name}\\n`, "m"));
   assert.ok(start >= 0, `the Dockerfile's ${name} stage`);
@@ -73,16 +81,18 @@ test("the image's web settings are one list in the Dockerfile and in compose", (
   const args = dockerArgs();
   assert.ok(args.length > 5, args.join(" "));
   assert.deepEqual(dockerUnsetLoop(), args);
-  // Per stage: the old app's list holds no new-app name, the new app's list holds only new-app names.
+  // Per stage: the old app's list holds the pot's network and no other new-app name, the new app's list holds only
+  // new-app names, the pot's network among them.
   const web = argsOf(stage("web-builder"));
   const app = argsOf(stage("app-builder"));
   assert.ok(web.length > 5 && app.length > 5);
   assert.deepEqual(unsetLoopOf(stage("web-builder")), web);
   assert.deepEqual(unsetLoopOf(stage("app-builder")), app);
-  assert.ok(
-    web.every((n) => !n.startsWith("VITE_CREATON_")),
-    web.join(" "),
+  assert.deepEqual(
+    web.filter((n) => n.startsWith("VITE_CREATON_")),
+    POT_NETWORK,
   );
+  for (const name of POT_NETWORK) assert.ok(app.includes(name), name);
   assert.ok(
     app.every((n) => n.startsWith("VITE_CREATON_")),
     app.join(" "),

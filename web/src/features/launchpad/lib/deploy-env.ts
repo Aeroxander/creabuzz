@@ -4,10 +4,15 @@
  * app (`Dockerfile`), and refuses a build that would offer mainnet before the audit, point a hosted page at a local
  * chain, start contributor projects the page could not read the history of or send steps for (no paid gas in the
  * contributor-only image), switch trading on by halves (a market factory without the trial switch, or the reverse), or
- * carry a CHANGE_ME placeholder into the page. It also says, in a few lines, what the
- * build will offer, since every one of these settings ends up public in the page.
+ * carry a CHANGE_ME placeholder into the page, or name a pot network by halves (a Launcher without its chain, one the
+ * page has no node for, or one passkey accounts could not act on), on a network where its money would not be play money
+ * (any but Sepolia: a main network above all), or with a node address that carries a key. It also says, in a few lines,
+ * what the build will offer, since every one of these settings ends up public in the page.
  */
 
+import { isPlayMoneyNetwork, nodeAddress } from "@creaton/core/pot/network.ts";
+
+import { potNetwork } from "../../pot/lib/pot-network.ts";
 import {
   backingPoolFactory,
   backingQuoteToken,
@@ -63,6 +68,41 @@ function hostedUrl(raw: string): { host: string } | { problem: string } {
     };
   }
   return { host: url.host };
+}
+
+/** A contract's address as a setting gives it: 0x and 40 hex digits. */
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+
+/**
+ * A node's address for the pot, which ends up public in the page like every setting: `hostedUrl`, and nothing in it that
+ * is a secret (a name and password, or a key as a parameter), and written the way the page's own reader takes it. The
+ * same rule `deploy/compose/run.sh` and the phone app's image apply to it, here so a build that does not go through
+ * run.sh is held to it too.
+ */
+function pageNodeAddress(raw: string): { host: string } | { problem: string } {
+  const checked = hostedUrl(raw);
+  if ("problem" in checked) return checked;
+  const url = new URL(raw);
+  if (url.username || url.password) {
+    return { problem: "must be an address with no name or password in it" };
+  }
+  for (const name of url.searchParams.keys()) {
+    if (/key|token|secret|auth|password/i.test(name)) {
+      return {
+        problem:
+          "carries a key in its address, and every setting is public in the page: put the key in a proxy and name the proxy",
+      };
+    }
+  }
+  // A URL parser is more forgiving than the page: "HTTPS://node" and "https:/node" parse, and the page drops both and
+  // reads the pot from another node, or from none.
+  if (nodeAddress(raw) === null) {
+    return {
+      problem:
+        "must start with https:// in lower case: the page would not use it as written",
+    };
+  }
+  return checked;
 }
 
 /** A ZeroDev project id: a UUID. Anything else (a placeholder, a URL, an API key) makes every passkey step fail. */
@@ -352,6 +392,94 @@ export function checkDeployEnv(env: DeployEnv): DeployEnvReport {
       "VITE_ZERODEV_PROJECT_ID is not a ZeroDev project id (a UUID, from the project's page in the ZeroDev dashboard).",
     );
   }
+  // The pot's network (`features/pot/lib/pot-network.ts`), under the phone app's own names. It is on only with a chain
+  // id AND a Launcher: either alone, or one the page cannot read, builds a page that quietly offers no money step, so a
+  // half setting stops the build, with the one thing to change. The settings are read as written here, not through the
+  // page's own reader: that one answers "no pot" for every setting below that is refused, and the build must say why.
+  const potChain = value(env, "VITE_CREATON_CHAIN_ID");
+  const potLauncher = value(env, "VITE_CREATON_LAUNCHER");
+  const potDollar = value(env, "VITE_CREATON_DOLLAR");
+  const potRpc = value(env, "VITE_CREATON_RPC_URL");
+  const problemsBeforePot = problems.length;
+  // Plain digits only, as `deploy/compose/run.sh` and the phone app's image ask: "0x1" and "1e3" are numbers to a
+  // parser and typing mistakes to a person.
+  const potChainId =
+    potChain &&
+    /^[1-9][0-9]*$/.test(potChain) &&
+    Number.isSafeInteger(Number(potChain))
+      ? Number(potChain)
+      : null;
+  const potLauncherOk = potLauncher !== null && ADDRESS.test(potLauncher);
+  if (potLauncher && !potChain) {
+    problems.push(
+      "VITE_CREATON_LAUNCHER is set without VITE_CREATON_CHAIN_ID: the page would not know which network the pot is on, and would offer no money step.",
+    );
+  }
+  if (potChain && !potLauncher) {
+    problems.push(
+      "VITE_CREATON_CHAIN_ID is set without VITE_CREATON_LAUNCHER: the page would have no pot to read, and would offer no money step.",
+    );
+  }
+  if (potChain && potChainId === null) {
+    problems.push(`VITE_CREATON_CHAIN_ID=${potChain} is not a network number.`);
+  }
+  if (potLauncher && !potLauncherOk) {
+    problems.push(
+      "VITE_CREATON_LAUNCHER is not an address (0x and 40 hex digits).",
+    );
+  }
+  if (potDollar && !ADDRESS.test(potDollar)) {
+    problems.push(
+      "VITE_CREATON_DOLLAR is not an address (0x and 40 hex digits).",
+    );
+  }
+  if (potDollar && !potChain && !potLauncher) {
+    problems.push(
+      "VITE_CREATON_DOLLAR is set without VITE_CREATON_CHAIN_ID and VITE_CREATON_LAUNCHER: the page would not use it.",
+    );
+  }
+  let potRpcHost: string | null = null;
+  if (potRpc) {
+    const checked = pageNodeAddress(potRpc);
+    if ("problem" in checked)
+      problems.push(`VITE_CREATON_RPC_URL ${checked.problem}.`);
+    else potRpcHost = checked.host;
+  }
+  if (potChainId !== null) {
+    if (potChainId === LOCAL_ANVIL_PRESET.chainId) {
+      problems.push(
+        `The pot's network is a local chain (${potChainId}), which a hosted page cannot reach.`,
+      );
+    } else if (!isPlayMoneyNetwork(potChainId)) {
+      // The pot's money is play money on every screen, and the play dollar lives on Sepolia only (and a local chain).
+      // Any other network, a main one above all, would be real contracts and real money under a "play money" label:
+      // the same rule VITE_ENABLE_MAINNET is refused by, for the one other setting that names a network.
+      problems.push(
+        `VITE_CREATON_CHAIN_ID=${potChainId} is not a test network the pot's play money runs on: a hosted build offers the pot on Sepolia (11155111) only, until the contracts are audited.`,
+      );
+    }
+  }
+  if (potChainId !== null && potLauncherOk) {
+    // A passkey account lives on one network (VITE_ZERODEV_CHAIN_ID): on another it could not back or take out.
+    if (project && zerodevChain && Number(zerodevChain) !== potChainId) {
+      problems.push(
+        `VITE_CREATON_CHAIN_ID is ${potChainId}, but passkey accounts are on network ${zerodevChain} (VITE_ZERODEV_CHAIN_ID): they could not act on a pot.`,
+      );
+    }
+    // The page reads the pot from its own node, or from the app's node when the app's network is the pot's. A hosted
+    // page is never left to a shared public node, and never reads one network's money from another's node.
+    if (!potRpc && !(rpc && potChainId === chainId)) {
+      problems.push(
+        `VITE_CREATON_LAUNCHER is named but the page has no node address for ${networkLabel(potChainId)} (${potChainId}): set VITE_CREATON_RPC_URL${potChainId === chainId ? " or VITE_CHAIN_RPC_URL" : ` (VITE_CHAIN_RPC_URL is for ${networkLabel(chainId)})`}.`,
+      );
+    }
+  }
+  // "On" is said only of a pot the page itself will offer (its own reader names it) and nothing above refused: a build
+  // that is stopped never prints a play-money line for a network it was stopped for.
+  const pot = problems.length === problemsBeforePot ? potNetwork(env) : null;
+  summary.push(
+    `Pot (backing with play money): ${pot ? `on (${networkLabel(pot.chainId)} (${pot.chainId}), Launcher ${pot.launcher}${pot.dollar ? `, dollar ${pot.dollar}` : ""}, node ${potRpcHost ?? (pot.chainId === chainId ? rpcHost : null) ?? "none"})` : "off"}`,
+  );
   // The contributor-only image (the Dockerfile sets VITE_CONTRIBUTOR_ONLY=1) is run with passkey accounts alone: nobody
   // is asked to bring a wallet or test gas, so without paid gas no contributor step could be sent at all.
   // Only one of the two set is said above already; this is for neither.

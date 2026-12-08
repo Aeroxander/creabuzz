@@ -6,7 +6,9 @@ import test from "node:test";
 import {
   addNetworkRequest,
   envFromDeployments,
+  isPlayMoneyNetwork,
   mustSayPlayMoney,
+  nodeAddress,
   parseDeployments,
   parsePotNetwork,
 } from "./network.ts";
@@ -64,6 +66,49 @@ test("the network is read from the environment, lower-cased, and is play money",
   assert.equal(network.dollar, FILE.quote.toLowerCase());
   assert.equal(network.rpcUrl, "https://rpc.example/x");
   assert.equal(network.playMoney, true);
+});
+
+test("the play dollar lives on the local chain and on Sepolia, and nowhere else", () => {
+  assert.equal(isPlayMoneyNetwork(31337), true);
+  assert.equal(isPlayMoneyNetwork(11155111), true);
+  // Main networks, and a test network the play dollar's own contract refuses.
+  for (const chainId of [1, 10, 137, 8453, 84532, 0, -1, Number.NaN])
+    assert.equal(isPlayMoneyNetwork(chainId), false, String(chainId));
+});
+
+test("a node's address is used only as the page can use it: http(s) as written, trimmed", () => {
+  assert.equal(
+    nodeAddress(" https://node.example/v1 "),
+    "https://node.example/v1",
+  );
+  assert.equal(nodeAddress("http://127.0.0.1:8545"), "http://127.0.0.1:8545");
+  // Forms a URL parser takes and the page does not: an upper-case scheme, one slash, none.
+  for (const dropped of [
+    "HTTPS://node.example",
+    "https:/node.example",
+    "https:node.example",
+    "ws://node.example",
+    "node.example",
+    "",
+    undefined,
+    7,
+  ])
+    assert.equal(nodeAddress(dropped), null, String(dropped));
+  // The network's own node is read the same way.
+  const env = {
+    VITE_CREATON_CHAIN_ID: "31337",
+    VITE_CREATON_LAUNCHER: FILE.launcher,
+  };
+  assert.equal(
+    parsePotNetwork({ ...env, VITE_CREATON_RPC_URL: "HTTPS://node.example" })
+      .rpcUrl,
+    null,
+  );
+  assert.equal(
+    parsePotNetwork({ ...env, VITE_CREATON_RPC_URL: " https://node.example " })
+      .rpcUrl,
+    "https://node.example",
+  );
 });
 
 test("a build that names no chain or no Launcher has no network", () => {

@@ -152,6 +152,14 @@ COPY admin-web/ admin-web/
 # one switch, off by default. With VITE_INVESTING=1 and the three addresses named for the network, the page shows backing
 # on projects, in Home's feed and under You, in this contributor-only image too, and for those places only. A build with
 # the switch and a missing address, or an address and no switch, is refused (docs/v3-review/INVESTING-SWITCH.md).
+#
+# The pot's network (VITE_CREATON_CHAIN_ID, VITE_CREATON_LAUNCHER, VITE_CREATON_DOLLAR and VITE_CREATON_RPC_URL) carries
+# the phone app's own names, so one deployment's settings build either app: the three values of
+# contracts/pot/deployments/pot-<chain>.json and a node the page reads from. Empty by default, and the page then offers
+# no money step. These four are the only VITE_CREATON_* names this stage takes; the rest are the phone app's alone. A
+# Launcher without its chain, one the page has no node for, or one on another network than passkey accounts is refused.
+# So is a pot on any network but Sepolia (its money would not be play money there), and a node address that carries a
+# key, a name or a password: this check runs for every build of this stage, with or without deploy/compose/run.sh.
 ARG VITE_LAUNCHPAD_CHAIN_ID=
 ARG VITE_CHAIN_RPC_URL=
 ARG VITE_CONTRIBUTOR_KITS=
@@ -163,6 +171,10 @@ ARG VITE_INVESTING=
 ARG VITE_BACKING_POOL_FACTORY=
 ARG VITE_CONTRIBUTOR_KIT_V3=
 ARG VITE_BACKING_QUOTE_TOKEN=
+ARG VITE_CREATON_CHAIN_ID=
+ARG VITE_CREATON_LAUNCHER=
+ARG VITE_CREATON_DOLLAR=
+ARG VITE_CREATON_RPC_URL=
 ARG VITE_WORK_BOUNTIES=
 ARG VITE_OPEN_BOUNTIES=
 ARG VITE_CREATE_TOKENS=
@@ -185,7 +197,8 @@ RUN set -eu; \
     for name in VITE_LAUNCHPAD_CHAIN_ID VITE_CHAIN_RPC_URL VITE_CONTRIBUTOR_KITS \
                 VITE_HISTORY_FROM_BLOCKS VITE_SECONDARY_MARKET_FACTORY VITE_TRADING_TRIAL \
                 VITE_TEST_QUOTE_TOKENS VITE_INVESTING VITE_BACKING_POOL_FACTORY \
-                VITE_CONTRIBUTOR_KIT_V3 VITE_BACKING_QUOTE_TOKEN VITE_WORK_BOUNTIES VITE_OPEN_BOUNTIES \
+                VITE_CONTRIBUTOR_KIT_V3 VITE_BACKING_QUOTE_TOKEN VITE_CREATON_CHAIN_ID VITE_CREATON_LAUNCHER \
+                VITE_CREATON_DOLLAR VITE_CREATON_RPC_URL VITE_WORK_BOUNTIES VITE_OPEN_BOUNTIES \
                 VITE_CREATE_TOKENS VITE_CREATE_FAUCETS VITE_COURTS VITE_PAYOUTS_FACTORIES \
                 VITE_REMIX_BONDS VITE_ZERODEV_PROJECT_ID \
                 VITE_ZERODEV_CHAIN_ID VITE_ZERODEV_API_KEY VITE_BUNDLER_URL \

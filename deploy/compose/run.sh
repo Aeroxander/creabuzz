@@ -144,10 +144,12 @@ export_deployments_settings() {
   [[ -n "$(build_setting VITE_CREATON_DOLLAR)" ]] || export VITE_CREATON_DOLLAR="$dollar"
 }
 
+# Whose settings a refusal is about: the phone app's, or the pot's network when the image serves the web app.
+REFUSED_SETTINGS="the phone app's settings"
 app_refused() {
   {
     echo "$1"
-    echo "Fix the phone app's settings in .env (docs/next-version/DEPLOY-TEST-NETWORK.md), then run ./run.sh build again."
+    echo "Fix ${REFUSED_SETTINGS} in .env (docs/next-version/DEPLOY-TEST-NETWORK.md), then run ./run.sh build again."
   } >&2
   exit 1
 }
@@ -162,9 +164,11 @@ image_target() {
 }
 
 # The settings of the app the image serves, checked before the long build. The phone app (runtime-creaton) has its own
-# (below); the web app's are not checked here, and VITE_CREATON_* set for it are named as unused.
+# (below). The web app reads four of them, the pot's network and a node for it: those are checked the same way and the
+# node is asked; the rest of VITE_CREATON_* set for it are named as unused. The web app's other settings are checked when
+# the image builds it (web/scripts/check-deploy-env.mjs).
 check_bundle_settings() {
-  local target unused
+  local target unused chain launcher dollar rpc
   target="$(image_target)"
   if [[ "$target" == runtime-creaton ]]; then
     check_app_settings
@@ -172,16 +176,68 @@ check_bundle_settings() {
     return 0
   fi
   echo "This build serves the web app (web/, image target ${target:-runtime-web})."
-  unused="$(grep -oE '^[[:space:]]*VITE_CREATON_[A-Z_]*=.+' .env 2>/dev/null | sed -E 's/^[[:space:]]*//; s/=.*//' | tr '\n' ' ' || true)"
+  REFUSED_SETTINGS="the pot's network settings"
+  check_pot_network_settings
+  chain="$(build_setting VITE_CREATON_CHAIN_ID)"
+  launcher="$(build_setting VITE_CREATON_LAUNCHER)"
+  dollar="$(build_setting VITE_CREATON_DOLLAR)"
+  rpc="$(build_setting VITE_CREATON_RPC_URL)"
+  if [[ -n "$launcher" ]]; then
+    echo "  Pot network: $chain, Launcher $launcher${dollar:+, dollar $dollar} (the page offers backing with play money)"
+    if [[ -z "$rpc" ]]; then
+      # The page may read the pot from the web app's own node, when that is on the same network: the image's check says.
+      [[ -n "$(build_setting VITE_CHAIN_RPC_URL)" ]] ||
+        app_refused "VITE_CREATON_LAUNCHER is named but the page has no node address for network $chain: set VITE_CREATON_RPC_URL."
+      echo "  Note: no VITE_CREATON_RPC_URL, so the page reads the pot from VITE_CHAIN_RPC_URL; the image's own check refuses that when the node is for another network."
+    fi
+  else
+    echo "  Pot network: none (the page offers no backing with play money)"
+  fi
+  unused="$(grep -oE '^[[:space:]]*VITE_CREATON_[A-Z_]*=.+' .env 2>/dev/null | sed -E 's/^[[:space:]]*//; s/=.*//' | grep -vxE 'VITE_CREATON_(CHAIN_ID|LAUNCHER|DOLLAR|RPC_URL)' | tr '\n' ' ' || true)"
   [[ -z "$unused" ]] || echo "  Note: ${unused}are the phone app's settings; this build does not use them."
+  [[ -z "$launcher" || -z "$rpc" ]] || check_app_node
   return 0
+}
+
+# One address that ends up public in the page: an http(s) address, with no name or password and no key in it.
+check_page_address() {
+  local value
+  value="$(build_setting "$1")"
+  [[ -n "$value" ]] || return 0
+  [[ "$value" =~ ^https?://[^[:space:]@]+$ ]] || app_refused "$1 must be an http(s) address with no name, password or space in it."
+  if grep -Eiq '[?&][^=&]*(key|token|secret|auth|password)' <<<"$value"; then
+    app_refused "$1 carries a key in its address, and every setting is public in the page: put the key in a proxy and name the proxy."
+  fi
+}
+
+# The pot's network, which both apps read under the same names: the chain id and the Launcher together, the dollar with
+# them, and a node the page reads from. A Launcher without its chain, or a malformed one, would build a page that quietly
+# offers no money step; one on a network the play dollar is not on would call real money play money.
+check_pot_network_settings() {
+  local chain launcher dollar
+  chain="$(build_setting VITE_CREATON_CHAIN_ID)"
+  launcher="$(build_setting VITE_CREATON_LAUNCHER)"
+  dollar="$(build_setting VITE_CREATON_DOLLAR)"
+  if [[ -n "$chain$launcher$dollar" ]]; then
+    [[ -n "$chain" && -n "$launcher" ]] ||
+      app_refused "VITE_CREATON_CHAIN_ID and VITE_CREATON_LAUNCHER go together (VITE_CREATON_DOLLAR with them): one without the other builds an app with no money screens."
+    [[ "$chain" =~ ^[1-9][0-9]*$ ]] || app_refused "VITE_CREATON_CHAIN_ID=$chain is not a network number."
+    # The pot's money is called play money on every screen, and the play dollar lives on two networks only: Sepolia and a
+    # local chain (contracts/pot/src/PlayDollar.sol). Any other, a main network above all, would be real contracts and
+    # real money under that label, so it is refused for both apps. (The web app's own check refuses a local chain too.)
+    [[ "$chain" == 11155111 || "$chain" == 31337 ]] ||
+      app_refused "VITE_CREATON_CHAIN_ID=$chain is not a test network the pot's play money runs on: the pot is offered on Sepolia (11155111) or a local chain (31337) only, until the contracts are audited."
+    [[ "$launcher" =~ ^0x[0-9a-fA-F]{40}$ ]] || app_refused "VITE_CREATON_LAUNCHER is not a 0x address of 40 hex digits."
+    [[ -z "$dollar" || "$dollar" =~ ^0x[0-9a-fA-F]{40}$ ]] || app_refused "VITE_CREATON_DOLLAR is not a 0x address of 40 hex digits."
+  fi
+  check_page_address VITE_CREATON_RPC_URL
 }
 
 # The phone app's settings (VITE_CREATON_*), checked before the long build the way the image checks them again: a
 # launcher without its chain, a passkey switch without its bundler, an address with a key in it. Prints what the app will
 # offer.
 check_app_settings() {
-  local chain launcher dollar rpc passkey bundler sponsor name value
+  local chain launcher dollar rpc passkey bundler sponsor
   chain="$(build_setting VITE_CREATON_CHAIN_ID)"
   launcher="$(build_setting VITE_CREATON_LAUNCHER)"
   dollar="$(build_setting VITE_CREATON_DOLLAR)"
@@ -189,21 +245,9 @@ check_app_settings() {
   passkey="$(build_setting VITE_CREATON_PASSKEY_ACCOUNT)"
   bundler="$(build_setting VITE_CREATON_BUNDLER_URL)"
   sponsor="$(build_setting VITE_CREATON_SPONSOR_URL)"
-  if [[ -n "$chain$launcher$dollar" ]]; then
-    [[ -n "$chain" && -n "$launcher" ]] ||
-      app_refused "VITE_CREATON_CHAIN_ID and VITE_CREATON_LAUNCHER go together (VITE_CREATON_DOLLAR with them): one without the other builds an app with no money screens."
-    [[ "$chain" =~ ^[1-9][0-9]*$ ]] || app_refused "VITE_CREATON_CHAIN_ID=$chain is not a network number."
-    [[ "$launcher" =~ ^0x[0-9a-fA-F]{40}$ ]] || app_refused "VITE_CREATON_LAUNCHER is not a 0x address of 40 hex digits."
-    [[ -z "$dollar" || "$dollar" =~ ^0x[0-9a-fA-F]{40}$ ]] || app_refused "VITE_CREATON_DOLLAR is not a 0x address of 40 hex digits."
-  fi
-  for name in VITE_CREATON_RPC_URL VITE_CREATON_BUNDLER_URL VITE_CREATON_SPONSOR_URL; do
-    value="$(build_setting "$name")"
-    [[ -z "$value" ]] && continue
-    [[ "$value" =~ ^https?://[^[:space:]@]+$ ]] || app_refused "$name must be an http(s) address with no name, password or space in it."
-    if grep -Eiq '[?&][^=&]*(key|token|secret|auth|password)' <<<"$value"; then
-      app_refused "$name carries a key in its address, and every setting is public in the page: put the key in a proxy and name the proxy."
-    fi
-  done
+  check_pot_network_settings
+  check_page_address VITE_CREATON_BUNDLER_URL
+  check_page_address VITE_CREATON_SPONSOR_URL
   if [[ "$passkey" == 1 ]]; then
     [[ -n "$chain" && -n "$rpc" && -n "$bundler" ]] ||
       app_refused "VITE_CREATON_PASSKEY_ACCOUNT=1 needs VITE_CREATON_CHAIN_ID, VITE_CREATON_RPC_URL and VITE_CREATON_BUNDLER_URL: without all three the phone account cannot send."
