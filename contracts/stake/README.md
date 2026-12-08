@@ -23,7 +23,7 @@ From `contracts/stake`, with the Foundry binaries on `PATH`:
 
 ```bash
 forge build --sizes
-forge test                                        # 90 tests: unit, fuzz (1,000 runs) and invariants (256 runs x 200 steps)
+forge test                                        # 91 tests: unit, fuzz (1,000 runs) and invariants (256 runs x 200 steps)
 forge test --match-path test/StakeInvariants.t.sol
 forge test --match-contract StorageNetwork        # the storage network: unit, fuzz and invariants
 ```
@@ -56,6 +56,10 @@ lost value could be evicted when any of its stake was in its wait; and a deal co
 to its root. The invariant steps were also reaching less than they claimed (takedowns never happened, proofs rarely
 did); they now prove whole deals, take files down and clear seats, and one test fails if any kind of step stops
 reaching the contract.
+
+The guards of that fix were broken one at a time too, 33 of them. 31 failed a test at once. Two did not (the CREATE a
+seat sets aside rounded down instead of up, and an eviction of stake exactly equal to what the seats set aside); one
+test now fails without either.
 
 ## What the storage network does not do
 

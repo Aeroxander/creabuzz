@@ -609,6 +609,31 @@ contract StorageNetworkTest is NetworkBase {
         assertEq(net.seatOf(b, 0).needs, 0);
     }
 
+    function test_needed_roundsUp_andStakeOfExactlyThatMuchIsNotEvicted() public {
+        _stake(op1, 1000e18); // 3,000 CREATE
+        _force(70_000e6, 100_000e6, 0, 0, 0); // 70 cents a Share
+        assertEq(t.leaveValue(), 700_000);
+        uint256 id = _open(file, 1, 10, 75e6); // a 1,500 dollar penalty: 1,666.666667 dollars with the prover's part
+        _accept(op1, id);
+        // 1,666.666667 / 0.7 = 2,380.952381428571428571428...: rounded up, never down
+        assertEq(net.seatOf(id, 0).needs, 2_380_952_381_428_571_428_572);
+        assertEq(net.needed(op1), 2_380_952_381_428_571_428_572);
+        // asking back everything above that is not the operator's doing, even once CREATE falls
+        vm.prank(op1);
+        stk.unstake(3000e18 - 2_380_952_381_428_571_428_572);
+        _force(35_000e6, 100_000e6, 0, 0, 0);
+        assertLt(net.stakeValue(op1), net.coverFor(net.committed(op1)));
+        vm.prank(watcher);
+        vm.expectRevert(StorageNetwork.NotLeaving.selector);
+        net.evict(id, 0);
+        // one unit of CREATE less is
+        vm.prank(op1);
+        stk.unstake(1);
+        vm.prank(watcher);
+        (uint256 taken,) = net.evict(id, 0);
+        assertEq(taken, 3000e18);
+    }
+
     function test_accept_aRiseInValueDoesNotLetSeatsSetAsideMoreCreateThanIsStaked() public {
         uint256 a = _open(file, 1, 10, 45e6); // a 900 dollar penalty: 1,000 CREATE at one dollar a Share
         _accept(op1, a);
