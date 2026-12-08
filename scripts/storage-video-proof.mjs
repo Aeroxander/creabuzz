@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Proof, in a real browser, that the stored-video code works end to end.
 //
-// A headless Chromium encodes twelve seconds of drawn video at two sizes with its own encoder, wraps and packs it with
+// A headless Chromium encodes twelve seconds of drawn video at two sizes, and a tone, with its own encoders, wraps and packs them with
 // the shared code (packages/creaton-core/src/storage), and then plays it back through the shared reading loop from two
 // made-up servers, one of which changes the picture in every segment it serves. The page then reports what happened,
 // and this script checks it:
@@ -9,6 +9,7 @@
 //   - the player started on the small size and went up to the large one;
 //   - the changed segments were never shown: each piece came from the honest server, and the other one was not asked
 //     again;
+//   - the sound came through the same way and was decoded;
 //   - a jump lands on the right segment.
 //
 // Run:  node scripts/storage-video-proof.mjs
@@ -42,7 +43,7 @@ const PAGE = `<!doctype html>
 // What runs in the page.
 const PAGE_SCRIPT = `
 import { buildPack, fileBytes, hashOf } from "/core/video-list.ts";
-import { cutIntoSegments, pictureInit, segmentOf, ticksOf } from "/core/video-mux.ts";
+import { cutIntoSegments, pictureInit, segmentOf, soundInit, ticksOf } from "/core/video-mux.ts";
 import { ladderFor } from "/core/video-ladder.ts";
 import { VideoSession } from "/core/video-session.ts";
 
@@ -102,6 +103,57 @@ async function encode(step) {
   return { frames, description };
 }
 
+const SOUND_RATE = 48000;
+
+async function encodeSound() {
+  const packets = [];
+  let description;
+  let failed = null;
+  const encoder = new AudioEncoder({
+    output: (chunk, meta) => {
+      const data = new Uint8Array(chunk.byteLength);
+      chunk.copyTo(data);
+      if (meta?.decoderConfig?.description) description = new Uint8Array(meta.decoderConfig.description);
+      // The length comes in millionths of a second; the track's clock is its sample rate.
+      packets.push({ data, duration: Math.round(((chunk.duration ?? 20000) * SOUND_RATE) / 1e6), key: true });
+    },
+    error: (error) => { failed = error; },
+  });
+  encoder.configure({ codec: "opus", sampleRate: SOUND_RATE, numberOfChannels: 1, bitrate: 64000 });
+  const block = SOUND_RATE / 10;
+  for (let at = 0; at < SOUND_RATE * SECONDS; at += block) {
+    const samples = new Float32Array(block);
+    for (let i = 0; i < block; i++) samples[i] = 0.2 * Math.sin((2 * Math.PI * 440 * (at + i)) / SOUND_RATE);
+    const data = new AudioData({
+      format: "f32",
+      sampleRate: SOUND_RATE,
+      numberOfFrames: block,
+      numberOfChannels: 1,
+      timestamp: (at * 1e6) / SOUND_RATE,
+      data: samples,
+    });
+    encoder.encode(data);
+    data.close();
+  }
+  await encoder.flush();
+  encoder.close();
+  if (failed) throw failed;
+  return { packets, description };
+}
+
+function packSound(encoded) {
+  const init = soundInit({ codec: "opus", channels: 1, sampleRate: SOUND_RATE, description: encoded.description });
+  let startsAt = 0;
+  const segments = cutIntoSegments(encoded.packets, SEGMENT_SECONDS * SOUND_RATE).map((frames, i) => {
+    const data = segmentOf(i + 1, startsAt, frames, "sound");
+    const ticks = ticksOf(frames);
+    startsAt += ticks;
+    return { data, ms: Math.round((ticks * 1000) / SOUND_RATE) };
+  });
+  const built = buildPack({ init, segments });
+  return { built, bytes: join([init, ...segments.map((s) => s.data)]) };
+}
+
 function pack(step, encoded) {
   const init = pictureInit({
     codec: "vp9",
@@ -127,7 +179,11 @@ async function run() {
   const support = await VideoEncoder.isConfigSupported({ codec: CODEC, width: 1280, height: 720 });
   result.encoderSupported = support.supported;
   result.playerSupported = MediaSource.isTypeSupported('video/mp4; codecs="' + CODEC + '"');
+  const soundSupport = await AudioEncoder.isConfigSupported({ codec: "opus", sampleRate: SOUND_RATE, numberOfChannels: 1 });
+  result.soundEncoderSupported = soundSupport.supported;
+  result.soundPlayerSupported = MediaSource.isTypeSupported('audio/mp4; codecs="opus"');
   if (!support.supported || !result.playerSupported) return result;
+  if (!soundSupport.supported || !result.soundPlayerSupported) return result;
 
   // The upload side: the ladder for a 1280x720 source, encoded and packed.
   const ladder = ladderFor({ width: 1280, height: 720, framesPerSecond: FPS }, "vp9");
@@ -153,7 +209,15 @@ async function run() {
     result.stages.push(step.lines + " lines: " + encoded.frames.length + " frames, " +
       made.built.index.segments.length + " segments, " + made.bytes.length + " bytes");
   }
-  const list = { version: 1, durationMs: SECONDS * 1000, sizes, audio: null, poster: null };
+  const tone = await encodeSound();
+  const sound = packSound(tone);
+  files.set(sound.built.pack.hash, sound.bytes);
+  files.set(sound.built.indexPart.hash, sound.built.indexFile);
+  result.stages.push("sound: " + tone.packets.length + " packets, " +
+    sound.built.index.segments.length + " segments, " + sound.bytes.length + " bytes, header " +
+    (tone.description ? tone.description.length + " bytes" : "none"));
+  const audio = { codec: "opus", bitsPerSecond: 64000, pack: sound.built.pack, index: sound.built.indexPart };
+  const list = { version: 1, durationMs: SECONDS * 1000, sizes, audio, poster: null };
   const listFile = fileBytes(list);
   const listPart = { hash: hashOf(listFile), bytes: listFile.length };
   files.set(listPart.hash, listFile);
@@ -182,12 +246,14 @@ async function run() {
   video.src = URL.createObjectURL(source);
   await new Promise((r) => source.addEventListener("sourceopen", r, { once: true }));
   const buffer = source.addSourceBuffer('video/mp4; codecs="' + CODEC + '"');
-  const append = (bytes) =>
+  const soundBuffer = source.addSourceBuffer('audio/mp4; codecs="opus"');
+  const appendTo = (to, bytes) =>
     new Promise((resolve, reject) => {
-      buffer.addEventListener("updateend", resolve, { once: true });
-      buffer.addEventListener("error", () => reject(new Error("the browser refused a part")), { once: true });
-      buffer.appendBuffer(bytes);
+      to.addEventListener("updateend", resolve, { once: true });
+      to.addEventListener("error", () => reject(new Error("the browser refused a part")), { once: true });
+      to.appendBuffer(bytes);
     });
+  const append = (bytes) => appendTo(buffer, bytes);
   result.pieces = [];
   // The first piece on a small player, the rest on a large one with plenty loaded.
   let view = { loadedMs: 0, viewLines: 360 };
@@ -199,6 +265,17 @@ async function run() {
     result.pieces.push({ number: piece.number, lines: session.sizes[piece.size].lines, init: piece.init !== null });
     view = { loadedMs: 30000, viewLines: 2160 };
   }
+  result.soundPieces = [];
+  for (;;) {
+    const piece = await session.stepSound();
+    if (piece === "end") break;
+    if (piece.init) await appendTo(soundBuffer, piece.init);
+    await appendTo(soundBuffer, piece.data);
+    result.soundPieces.push({ number: piece.number, init: piece.init !== null });
+  }
+  result.soundBufferedEnd = soundBuffer.buffered.length
+    ? soundBuffer.buffered.end(soundBuffer.buffered.length - 1)
+    : 0;
   source.endOfStream();
   result.asked = asked;
   result.bufferedEnd = buffer.buffered.length ? buffer.buffered.end(buffer.buffered.length - 1) : 0;
@@ -224,6 +301,7 @@ async function run() {
     tick();
   });
   result.playedTo = video.currentTime;
+  result.soundBytesDecoded = video.webkitAudioDecodedByteCount ?? null;
   result.duration = video.duration;
 
   // A jump: the next piece is the one playing there.
@@ -286,6 +364,8 @@ function check(result) {
   if (result.error) return [result.error];
   expect(result.encoderSupported, "this browser cannot encode VP9");
   expect(result.playerSupported, "this browser cannot play VP9 in MP4");
+  expect(result.soundEncoderSupported, "this browser cannot encode Opus");
+  expect(result.soundPlayerSupported, "this browser cannot play Opus in MP4");
   if (problems.length) return problems;
   const pieces = result.pieces ?? [];
   expect(pieces.length === 3, `expected 3 pieces, got ${pieces.length}`);
@@ -304,9 +384,27 @@ function check(result) {
     segmentAsks.filter((a) => a.startsWith("changer")).length === 1,
     `the server that changes segments should be asked for one and no more, was asked ${segmentAsks}`,
   );
-  // Three pieces while loading, one more after the jump.
+  const soundPieces = result.soundPieces ?? [];
   expect(
-    segmentAsks.filter((a) => a.startsWith("honest")).length === 4,
+    soundPieces.length >= 3 && soundPieces.length <= 4,
+    `expected 3 or 4 pieces of sound, got ${soundPieces.length}`,
+  );
+  expect(
+    soundPieces.every((p, i) => p.init === (i === 0)),
+    "the sound's opening part should come with its first piece only",
+  );
+  expect(
+    Math.abs(result.soundBufferedEnd - 12) < 0.3,
+    `the browser should hold 12 seconds of sound, holds ${result.soundBufferedEnd}`,
+  );
+  expect(
+    result.soundBytesDecoded === null || result.soundBytesDecoded > 0,
+    "no sound was decoded while playing",
+  );
+  // Three pieces of picture and the sound's while loading, one more after the jump.
+  expect(
+    segmentAsks.filter((a) => a.startsWith("honest")).length ===
+      4 + soundPieces.length,
     `every piece should come from the honest server, asks were ${segmentAsks}`,
   );
   expect(
@@ -357,5 +455,5 @@ if (problems.length) {
   process.exit(1);
 }
 console.log(
-  "\nProven: encoded, packed, served by a lying and an honest server, checked, played, size changed, jumped.",
+  "\nProven: picture and sound encoded, packed, served by a lying and an honest server, checked, played, size changed, jumped.",
 );

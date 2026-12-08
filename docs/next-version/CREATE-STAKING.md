@@ -191,7 +191,7 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
    the browser encoder's frames into a pack's parts (`video-mux.ts`), as shared code with 76 tests; 103 rules were
    broken on purpose and each was caught. `scripts/storage-video-proof.mjs` proves it in a real browser: Chromium
    encodes twelve seconds at two sizes, the code packs it, a lying and an honest server serve it, and it plays,
-   changes size and jumps, with the lying server caught on its first segment. **Next:** the upload screen and the
-   page that shows the video in the app, sound in the proof, and uploads that open a deal. Then live video.
+   changes size and jumps, with sound, and with the lying server caught on its first segment. **Next:** the upload screen and the
+   page that shows the video in the app, and uploads that open a deal. Then live video.
 5. Creaton's own pot launched as project zero, so CREATE exists on the test network.
 6. A small public test with outside operators; then an audit; then counsel; only then real money.
