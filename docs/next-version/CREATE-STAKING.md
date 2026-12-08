@@ -1,7 +1,8 @@
 # CREATE staking: securing Creaton's networks with Creaton's own Shares
 
-Status: a design note. The staking contract and its payout (section 9, step 1) are built in
-[`contracts/stake`](../../contracts/stake/README.md), tested, not deployed and not audited; nothing else is built. Written
+Status: a design note. The staking contract, its payout and the storage network's checking contract (section 9, steps
+1 and 2) are built in [`contracts/stake`](../../contracts/stake/README.md), tested, not deployed and not audited; the
+software operators run and the video player are not built. Written
 8 December 2026 on branch `lite-plus` from a product conversation with the owner, and revised the same day when storage
 became Creaton's own network. Test network first. Not legal or tax advice; **COUNSEL** marks a question for a lawyer.
 
@@ -114,7 +115,8 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
   result exactly, which is the kind of job WAVS is built for. Which file to check comes from a block hash, so it is
   random but the same for everyone.
 - Proving that an operator still holds a file it is not serving right now (proof of storage, not only of retrieval)
-  needs chunk challenges; that is the research piece.
+  needs chunk challenges. **Built** as section 8.1: the contract checks them itself, so this part needs no operator
+  framework. Proving that an operator serves a file quickly to whoever asks is still not solved by anyone, here included.
 - Creaton is the first customer: project pictures and files outlive our own server.
 - Starting code: Pinception (github.com/wesfloyd/pinception, an archived proof of concept for IPFS pinning on
   EigenLayer), rebuilt on Blossom, WAVS and CREATE as Creaton's storage network rather than as a separate project.
@@ -122,11 +124,54 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
 - Before the network, as cheap insurance: copy every file on our server to a second Blossom server, and measure real
   video volume and cost, so the network's prices start from numbers.
 
+### 8.1 The checking contract (built: `contracts/stake/src/StorageNetwork.sol`)
+
+- **A deal.** Someone pays dollars up front to have one file kept by a number of operators for a number of periods, at
+  a price per operator per period. The file is named by its hash (its Blossom name) and by the root of a hash tree over
+  its 1,024-byte chunks. Anyone can pay for any file: the person who uploaded it, a project, or Creaton.
+- **A seat.** An operator takes a seat on a deal. Each seat has a penalty fixed when the deal opened (a multiple of the
+  seat's price for the whole deal). An operator can only take a seat while its live stake, at what CREATE pays if taken
+  out now, covers every penalty it has promised. The network never promises more than the stake behind it.
+- **A proof.** Every period each seat shows one chunk of the file with its path in the hash tree. Which chunk is drawn
+  from a seed fixed at the first call of the period, so it cannot be known earlier. A good proof pays the operator that
+  period's price in dollars, less the part that goes to Creaton's pot as fee income.
+- **A miss.** A seat that lets a period pass is slashed its penalty; the payer gets it, whoever reported it gets the
+  prover's part, the seat is free for another operator, and the periods nobody held it are refunded. An operator that
+  asks its stake back below what its seats need is evicted the same way.
+- **A takedown.** Creaton's moderation puts a file's hash on the deny list. Its deals stop for good, nobody is paid or
+  slashed for them again, and what is left goes back to the payer. Not built: slashing an operator that keeps
+  *serving* a denied file, which needs someone to fetch it and prove they got it.
+- **What it does not do.** It does not prove the file is served, or served fast. It does not stop one rich operator
+  from taking most seats (open: a cap). Penalties are never topped up from the payout's reserve: if CREATE has lost
+  value since the seat was taken, the payer gets what the slash is worth.
+
+### 8.2 Video on the network (proposed)
+
+- **Watching a stored video** is ordinary HTTP. The video is cut into short segments at a few sizes (for example 360,
+  720, 1080 and 2160 lines); a small signed list names every segment by its hash. The player picks the size that fits
+  the viewer's connection and changes as it goes, as every large video site does. Segments are files, so they are
+  stored, proven and paid for by deals like any other file, and any operator or cache can serve them.
+- **Making the sizes** happens in the uploader's browser where it can (the browser's own video encoder), so Creaton
+  pays for no encoding for most uploads. Operators re-encode only what turns out popular or what a phone could not do.
+- **Live video** is a different job: a relay network that passes fresh video along with under a second of delay (Media
+  over QUIC, with a fallback for browsers without it). It is built after stored video, and a finished stream is saved as
+  a stored video.
+- **Who pays.** Viewers never pay per view. Whoever opened the deal holds a prepaid balance in dollars; operators are
+  paid in dollars, fees go to Creaton's pot, and what operators risk is CREATE. That is what ties the value of CREATE
+  to how much the network is used.
+
 ## 9. Build order (proposed)
 
 1. **Built:** the staking contract and its payout (`contracts/stake`): stake, unstake with a wait, weight per operator,
    slashing with the payout order of section 6. 36 unit, fuzz and invariant tests against the real pot; each guard was
    broken on purpose and a test caught it.
-2. Storage spot-check component and the contract that accepts signed results and pays or slashes.
-3. Creaton's own pot launched as project zero, so CREATE exists on the test network.
-4. A small public test with outside operators; then an audit; then counsel; only then real money.
+2. **Built:** the storage network's checking contract (section 8.1), and the hash tree a client builds for it
+   (`packages/creaton-core/src/storage/chunk-tree.ts`, pinned to the same values as the contract's test). 41 more unit,
+   fuzz and invariant tests against the real pot; 28 guards were broken on purpose, and the two no test caught got
+   tests.
+3. The software an operator runs: fetch a file, check it against the deal, take a seat, prove every period; and the
+   watcher that reports misses.
+4. Stored video: segments and the signed list made in the browser, the player that changes size, uploads that open a
+   deal (section 8.2). Then live video.
+5. Creaton's own pot launched as project zero, so CREATE exists on the test network.
+6. A small public test with outside operators; then an audit; then counsel; only then real money.

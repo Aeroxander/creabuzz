@@ -11,6 +11,12 @@ interface IPotTreasury {
 
     /// @notice Burn `n` of the caller's own Shares for their slice of the pot, paid to `to`.
     function leave(uint256 n, uint256 minCash, address to) external returns (uint256 cash);
+
+    /// @notice What one whole Share (1e18) pays if taken out now, in dollar units.
+    function leaveValue() external view returns (uint256);
+
+    /// @notice Add outside money to the pot (approve first). It arrives evenly over one time unit.
+    function addRevenue(uint256 amount) external;
 }
 
 /// @notice Where slashed CREATE goes.

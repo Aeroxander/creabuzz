@@ -1,0 +1,359 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.37;
+
+import {Test} from "forge-std/Test.sol";
+import {IERC20} from "oz5/token/ERC20/IERC20.sol";
+import {QuoteToken} from "potTest/mocks/QuoteToken.sol";
+import {TreasuryHarness} from "potTest/helpers/TreasuryHarness.sol";
+import {CreateStake} from "../../src/CreateStake.sol";
+import {SlashPayout} from "../../src/SlashPayout.sol";
+import {StorageNetwork} from "../../src/StorageNetwork.sol";
+import {ChunkTree} from "./ChunkTree.sol";
+
+/// @notice Drives the storage network from several operators, one payer and one watcher: deals open and close, seats are
+/// taken, proven (rightly and wrongly), missed, evicted and released, stake comes and goes, files are taken down, what a
+/// Share is worth moves, and time passes. Keeps ghost sums of the dollars so the invariant file can check none is made or
+/// lost, and writes down any rule a single step broke.
+contract NetworkHandler is Test {
+    StorageNetwork internal net;
+    CreateStake internal stk;
+    SlashPayout internal pay;
+    TreasuryHarness internal t;
+    QuoteToken internal usd;
+    IERC20 internal create;
+    address internal moderator;
+    address[] internal ops;
+    address internal payer = makeAddr("handler-payer");
+    address internal watcher = makeAddr("handler-watcher");
+    bytes[] internal files;
+    mapping(bytes32 name => uint256) internal fileAt;
+
+    uint256 public ghostPaidIn; // dollars payers put in
+    uint256 public ghostToOperators; // dollars paid for proofs
+    uint256 public ghostFees; // the pot's part of those payments
+    uint256 public ghostRefunded; // dollars sent back to payers
+    uint256 public ghostSwept; // dollars sent on to the pot
+    mapping(uint256 dealId => uint256) public ghostProofs; // proofs paid, per deal
+    uint64[] internal seeded;
+    mapping(uint64 period => bytes32) internal seedSeen;
+    // a rule broken inside a step, if any
+    string public violation;
+
+    constructor(StorageNetwork net_, TreasuryHarness t_, QuoteToken usd_, address moderator_, address[] memory ops_) {
+        net = net_;
+        stk = net_.stake();
+        pay = stk.payout();
+        create = stk.token();
+        t = t_;
+        usd = usd_;
+        moderator = moderator_;
+        ops = ops_;
+        // one chunk, exactly two chunks, and three and a bit
+        files.push(ChunkTree.fileOf(300, 11));
+        files.push(ChunkTree.fileOf(2048, 12));
+        files.push(ChunkTree.fileOf(3 * 1024 + 77, 13));
+        for (uint256 i; i < files.length; ++i) {
+            fileAt[sha256(files[i])] = i;
+        }
+    }
+
+    // ------------------------------------------------------------ helpers
+
+    function _op(uint256 seed) internal view returns (address) {
+        return ops[seed % ops.length];
+    }
+
+    function _dealAt(uint256 seed) internal view returns (bool any, uint256 id) {
+        uint256 n = net.dealCount();
+        if (n == 0) return (false, 0);
+        return (true, seed % n);
+    }
+
+    function _seatOf(uint256 id, address o) internal view returns (bool found, uint256 seat) {
+        uint256 n = net.dealOf(id).replicas;
+        for (uint256 i; i < n; ++i) {
+            if (net.seatOf(id, i).operator == o) return (true, i);
+        }
+    }
+
+    /// @dev Fix this period's seed and check no earlier period's seed has changed.
+    function _poke() internal {
+        bytes32 seed = net.poke();
+        uint64 p = net.periodNow();
+        if (seedSeen[p] == bytes32(0)) {
+            seedSeen[p] = seed;
+            seeded.push(p);
+        }
+        for (uint256 i; i < seeded.length; ++i) {
+            if (net.seedOf(seeded[i]) != seedSeen[seeded[i]]) violation = "a period's seed changed";
+        }
+    }
+
+    // ------------------------------------------------------------ payers
+
+    function open(uint256 fileSeed, uint256 replicas, uint256 periods, uint256 price) external {
+        bytes memory f = files[fileSeed % files.length];
+        replicas = bound(replicas, 1, 3);
+        periods = bound(periods, 1, 8);
+        price = bound(price, 1e6, 300e6);
+        uint256 total = price * periods * replicas;
+        usd.mint(payer, total);
+        vm.startPrank(payer);
+        usd.approve(address(net), total);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        net.open(sha256(f), ChunkTree.rootOf(f), uint64(f.length), uint16(replicas), uint32(periods), uint128(price));
+        vm.stopPrank();
+        ghostPaidIn += total;
+    }
+
+    function close(uint256 dealSeed) external {
+        (bool any, uint256 id) = _dealAt(dealSeed);
+        if (!any) return;
+        uint256 before = usd.balanceOf(payer);
+        vm.prank(watcher);
+        uint256 refunded = net.close(id);
+        if (usd.balanceOf(payer) - before != refunded) violation = "a close refunded other than it said";
+        StorageNetwork.Deal memory d = net.dealOf(id);
+        if (!d.closed || d.left != 0) violation = "a closed deal still holds dollars";
+        for (uint256 i; i < d.replicas; ++i) {
+            if (net.seatOf(id, i).operator != address(0)) violation = "a closed deal still has a seat taken";
+        }
+        ghostRefunded += refunded;
+    }
+
+    // ------------------------------------------------------------ operators
+
+    function accept(uint256 opSeed, uint256 dealSeed) external {
+        (bool any, uint256 id) = _dealAt(dealSeed);
+        if (!any) return;
+        address o = _op(opSeed);
+        vm.prank(o);
+        net.accept(id);
+        if (net.stakeValue(o) < net.coverFor(net.committed(o))) {
+            violation = "a seat was taken without stake to cover it";
+        }
+    }
+
+    function prove(uint256 opSeed, uint256 dealSeed) external {
+        (bool any, uint256 id) = _dealAt(dealSeed);
+        if (!any) return;
+        address o = _op(opSeed);
+        (bool found, uint256 seat) = _seatOf(id, o);
+        if (!found) return;
+        _poke();
+        (bool ready,, uint256 index) = net.challengeOf(id, seat);
+        StorageNetwork.Deal memory d = net.dealOf(id);
+        bytes memory f = files[fileAt[d.file]];
+        if (!ready) {
+            // not due (too early, a period skipped, the deal over, closed or stopped): even the chunk this period would
+            // draw must not be paid
+            index = uint256(keccak256(abi.encode(net.seedOf(net.periodNow()), id, o))) % ChunkTree.chunks(f);
+            bytes memory c = ChunkTree.chunkOf(f, index);
+            bytes32[] memory q = ChunkTree.pathOf(f, index);
+            vm.prank(o);
+            try net.prove(id, seat, c, q) {
+                violation = "a seat was paid when it was not due";
+            } catch {}
+            return;
+        }
+        bytes memory chunk = ChunkTree.chunkOf(f, index);
+        bytes32[] memory path = ChunkTree.pathOf(f, index);
+        uint256 before = usd.balanceOf(o);
+        vm.prank(o);
+        uint256 paid = net.prove(id, seat, chunk, path);
+        uint256 fee = uint256(d.price) * net.feeBps() / 10_000;
+        if (paid != d.price - fee) violation = "a proof paid other than the price less the pot's part";
+        if (usd.balanceOf(o) - before != paid) violation = "a proof paid other than it said";
+        ghostToOperators += paid;
+        ghostFees += fee;
+        ghostProofs[id] += 1;
+        // the same period cannot be paid twice
+        vm.prank(o);
+        try net.prove(id, seat, chunk, path) {
+            violation = "a period was paid twice";
+        } catch {}
+    }
+
+    /// @dev A seat that is due shows a chunk with one bit changed, or with a path that is one hash short.
+    function proveWrongly(uint256 opSeed, uint256 dealSeed, uint256 at, bool shortPath) external {
+        (bool any, uint256 id) = _dealAt(dealSeed);
+        if (!any) return;
+        address o = _op(opSeed);
+        (bool found, uint256 seat) = _seatOf(id, o);
+        if (!found) return;
+        _poke();
+        (bool ready,, uint256 index) = net.challengeOf(id, seat);
+        if (!ready) return;
+        bytes memory f = files[fileAt[net.dealOf(id).file]];
+        bytes memory chunk = ChunkTree.chunkOf(f, index);
+        bytes32[] memory path = ChunkTree.pathOf(f, index);
+        if (shortPath && path.length != 0) {
+            bytes32[] memory less = new bytes32[](path.length - 1);
+            for (uint256 i; i < less.length; ++i) {
+                less[i] = path[i];
+            }
+            path = less;
+        } else {
+            at = at % chunk.length;
+            chunk[at] = bytes1(uint8(chunk[at]) ^ 0x01);
+        }
+        vm.prank(o);
+        try net.prove(id, seat, chunk, path) {
+            violation = "a wrong proof was paid";
+        } catch {}
+    }
+
+    function release(uint256 opSeed, uint256 dealSeed) external {
+        (bool any, uint256 id) = _dealAt(dealSeed);
+        if (!any) return;
+        address o = _op(opSeed);
+        (bool found, uint256 seat) = _seatOf(id, o);
+        if (!found) return;
+        uint256 before = stk.slashableOf(o);
+        vm.prank(o);
+        net.release(id, seat);
+        if (stk.slashableOf(o) != before) violation = "a release moved stake";
+    }
+
+    function stake(uint256 opSeed, uint256 amount) external {
+        address o = _op(opSeed);
+        uint256 bal = create.balanceOf(o);
+        (uint256 active,,) = stk.operatorOf(o);
+        uint256 lo = active >= stk.minStake() ? 1 : stk.minStake() - active;
+        if (bal < lo) return;
+        amount = bound(amount, lo, bal);
+        vm.startPrank(o);
+        create.approve(address(stk), amount);
+        stk.stake(amount);
+        vm.stopPrank();
+    }
+
+    function unstake(uint256 opSeed, uint256 amount, bool all) external {
+        address o = _op(opSeed);
+        (uint256 active,,) = stk.operatorOf(o);
+        if (active == 0) return;
+        if (all) {
+            amount = active;
+        } else {
+            if (active < 2 * stk.minStake()) return;
+            amount = bound(amount, 1, active - stk.minStake());
+        }
+        vm.prank(o);
+        stk.unstake(amount);
+    }
+
+    function withdraw(uint256 opSeed) external {
+        address o = _op(opSeed);
+        vm.prank(o);
+        stk.withdraw(o);
+    }
+
+    // ------------------------------------------------------------ anyone
+
+    function miss(uint256 dealSeed, uint256 seat) external {
+        (bool any, uint256 id) = _dealAt(dealSeed);
+        if (!any) return;
+        StorageNetwork.Deal memory d = net.dealOf(id);
+        seat = seat % d.replicas;
+        StorageNetwork.Seat memory s = net.seatOf(id, seat);
+        uint256 reach = stk.slashableOf(s.operator);
+        uint256 promised = net.committed(s.operator);
+        vm.prank(watcher);
+        (uint256 taken, uint256 claimId) = net.miss(id, seat);
+        if (s.operator == address(0) || s.next >= net.periodNow()) {
+            violation = "a seat that missed nothing was slashed";
+        }
+        _afterPunish(id, seat, s.operator, d, reach, promised, taken, claimId);
+    }
+
+    function evict(uint256 dealSeed, uint256 seat) external {
+        (bool any, uint256 id) = _dealAt(dealSeed);
+        if (!any) return;
+        StorageNetwork.Deal memory d = net.dealOf(id);
+        seat = seat % d.replicas;
+        StorageNetwork.Seat memory s = net.seatOf(id, seat);
+        uint256 reach = stk.slashableOf(s.operator);
+        uint256 promised = net.committed(s.operator);
+        (, uint256 leaving,) = stk.operatorOf(s.operator);
+        bool ownDoing = leaving != 0 || stk.weightOf(s.operator) == 0;
+        bool covered = net.stakeValue(s.operator) >= net.coverFor(promised);
+        vm.prank(watcher);
+        (uint256 taken, uint256 claimId) = net.evict(id, seat);
+        if (s.operator == address(0) || !ownDoing || covered) violation = "an operator was evicted without cause";
+        _afterPunish(id, seat, s.operator, d, reach, promised, taken, claimId);
+    }
+
+    function _afterPunish(
+        uint256 id,
+        uint256 seat,
+        address o,
+        StorageNetwork.Deal memory d,
+        uint256 reach,
+        uint256 promised,
+        uint256 taken,
+        uint256 claimId
+    ) internal {
+        if (net.seatOf(id, seat).operator != address(0)) violation = "a slashed seat was not freed";
+        if (net.committed(o) != promised - d.penalty) violation = "a slashed seat's penalty is still counted";
+        if (stk.slashableOf(o) != reach - taken) violation = "a slash moved more than it took";
+        if (taken == 0) return;
+        SlashPayout.Claim memory c = pay.claimOf(claimId);
+        if (c.harmed != d.payer || c.prover != watcher) violation = "a slash named the wrong people";
+        if (c.owed > d.penalty) violation = "a payer was owed more than the penalty";
+        // what the payer is owed and the prover's part never come to more than the slash is worth right now
+        uint256 worth = taken * t.leaveValue() / 1e18;
+        if (c.owed + worth * pay.proverBps() / 10_000 > worth + 1) {
+            violation = "a slash promised more than it is worth";
+        }
+    }
+
+    function poke() external {
+        _poke();
+    }
+
+    function sweepFees() external {
+        uint256 amount = net.sweepFees();
+        ghostSwept += amount;
+    }
+
+    function payOut(uint256 idSeed) external {
+        uint256 n = pay.claimCount();
+        if (n == 0) return;
+        uint256 id = bound(idSeed, 1, n);
+        SlashPayout.Claim memory c = pay.claimOf(id);
+        if (c.paid) return;
+        (, uint256 toHarmed,) = pay.payOut(id);
+        if (toHarmed > c.owed) violation = "the payer was paid more than they were owed";
+    }
+
+    // ------------------------------------------------------------ the world
+
+    function deny(uint256 fileSeed, bool on, uint256 rarely) external {
+        if (rarely % 5 != 0) return;
+        vm.prank(moderator);
+        net.setDenied(sha256(files[fileSeed % files.length]), on);
+    }
+
+    /// @dev What a Share is worth moves between half and one and a half times what was paid in for it.
+    function moveValue(uint256 seed) external {
+        uint256 paidIn = t.paidIn();
+        uint256 pot = bound(seed, paidIn / 2, paidIn * 3 / 2);
+        t.force(pot, paidIn, 0, 0, 0);
+        uint256 need = pot + t.feesOwed();
+        uint256 bal = usd.balanceOf(address(t));
+        if (need > bal) usd.mint(address(t), need - bal);
+    }
+
+    function warp(uint256 secs) external {
+        vm.warp(block.timestamp + bound(secs, 1 hours, 3 days));
+        vm.roll(block.number + 1);
+    }
+
+    function opCount() external view returns (uint256) {
+        return ops.length;
+    }
+
+    function opAt(uint256 i) external view returns (address) {
+        return ops[i];
+    }
+}
