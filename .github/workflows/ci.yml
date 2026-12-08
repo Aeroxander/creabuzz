@@ -104,6 +104,7 @@ jobs:
               - '.github/workflows/_ci-app.yml'
             pot:
               - 'contracts/pot/**'
+              - 'contracts/stake/**'
               - 'contracts/lib/**'
               - '.gitmodules'
               - 'scripts/ensure-solc.sh'

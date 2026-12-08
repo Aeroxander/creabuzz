@@ -14,9 +14,10 @@ on:
       launchpad_contracts_result:
         value: ${{ jobs.results.outputs.launchpad_contracts_result }}
 
-# contracts/pot is the only Foundry project: the money contracts the app talks to. `forge test` runs the unit, fuzz
-# (1,000 runs) and invariant (256 runs of 200 steps) suites, which includes the contract-size test that binds the size
-# limits. contracts/pot/lib is a link to contracts/lib (forge-std and OpenZeppelin 5), so the submodules are checked out.
+# contracts/pot holds the money contracts the app talks to. `forge test` runs the unit, fuzz (1,000 runs) and invariant
+# (256 runs of 200 steps) suites, which includes the contract-size test that binds the size limits. contracts/stake (stake
+# for Creaton's networks) builds the pot's sources for its tests, so it runs in the same job. Both lib folders are links
+# to contracts/lib (forge-std and OpenZeppelin 5), so the submodules are checked out.
 env:
   # The contracts are not linted on build: their warnings are not the gate.
   FOUNDRY_LINT_LINT_ON_BUILD: "false"
@@ -48,6 +49,9 @@ jobs:
         run: forge build
       - name: forge test
         working-directory: contracts/pot
+        run: forge test
+      - name: forge test (stake)
+        working-directory: contracts/stake
         run: forge test
 
 # The launchpad's money-plane guarantees (executor binding, reserve lock, stake

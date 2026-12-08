@@ -1,7 +1,9 @@
 # CREATE staking: securing Creaton's networks with Creaton's own Shares
 
-Status: a design note, nothing built. Written 8 December 2026 on branch `lite-plus` from a product conversation with the
-owner. Test network first. Not legal or tax advice; **COUNSEL** marks a question for a lawyer.
+Status: a design note. The staking contract and its payout (section 9, step 1) are built in
+[`contracts/stake`](../../contracts/stake/README.md), tested, not deployed and not audited; nothing else is built. Written
+8 December 2026 on branch `lite-plus` from a product conversation with the owner, and revised the same day when storage
+became Creaton's own network. Test network first. Not legal or tax advice; **COUNSEL** marks a question for a lawyer.
 
 Marks: **decided** = the owner chose it. **proposed** = my recommendation; the owner may change it. **open** = not
 settled. No number below was measured or simulated.
@@ -16,6 +18,8 @@ settled. No number below was measured or simulated.
 3. **No chain of our own (decided).** Networks run on an existing EVM network. Off-chain work and its checks run on an
    operator framework (WAVS, by Layer Labs, is the candidate), and stake, rewards and slashing live in contracts.
 4. **Staking contract: our own, or Symbiotic (decided as the two options).** See section 4 for the choice.
+5. **Storage is Creaton's own network (decided).** Not a separate project on the launchpad: Creaton itself is its
+   biggest user (video in the social feed), so it runs under Creaton, and its fees go to Creaton's pot.
 
 ## 2. Why our own Shares can secure a network without an operator list
 
@@ -64,17 +68,24 @@ audited slashing, and only with depositor rewards limited to operators (a deposi
 - The legal line reads: "No dividends or revenue share, ever, unless they contribute and earn one." Running a network is
   contributing, so an operator may earn. A holder who only lends stake to an operator and earns from it is the clearest
   case of passive yield. **COUNSEL:** does a fee-paid operator reward fit the line?
-- What operators earn: the network's own Shares (each network launches as a Creaton project with its own pot), so the
-  people who run a network come to own part of it. Fees that users pay go into that network's pot, in dollars.
-- A market between a network's Shares and CREATE is possible later; it is not needed for the pilot.
+- What operators earn (proposed): dollars, from the fees for the work they did, paid by the network's own contract.
+  New CREATE cannot be printed (it is made only by joining the pot), so rewards in CREATE would have to be bought first.
+  What is left of each fee after the operators goes to Creaton's pot, since storage is Creaton's own network.
+- Fees into Creaton's pot raise every CREATE holder's take-out value. That is the funding review's revenue question,
+  now at the centre of CREATE. **COUNSEL** before real money.
+- A later network that is not Creaton's own could launch as its own project and pay operators in its own Shares, and a
+  market between its Shares and CREATE is possible then. Neither is needed for storage.
 
 ## 6. Where slashed CREATE goes
 
 Our Share token can only be burned by the Treasury during a take-out, so slashing has to move tokens somewhere.
 
-- **Proposed:** a slasher contract takes the slashed CREATE out of Creaton's pot and pays the dollars to whoever was
-  harmed (for storage, the user whose file was lost), then to whoever proved the fault, then any rest to the network's
-  pot.
+- **Built (`contracts/stake/src/SlashPayout.sol`):** slashed CREATE goes to a payout contract with a record of whom it
+  harmed, what they are owed and who proved it. Anyone pays a record out: the CREATE is taken out of Creaton's pot like
+  any take-out, the harmed are paid first up to what they are owed, then the prover a set part (10% in the tests), and
+  the rest stays as a reserve that tops up later harmed whose own slash falls short. A pay-out the pot cannot make right
+  now undoes itself and can be retried. The tests check that no other holder's slice moves beyond the pot's rounding
+  dust.
 - **Rejected:** sending slashed CREATE to a dead address. The dollars behind it would stay in Creaton's pot and raise
   every other holder's take-out value, which is close to a revenue share, and it rewards holders for operators failing.
 
@@ -89,23 +100,33 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
 - **COUNSEL:** a token that is both a project's Shares and stake earning work fees is the classic grey zone. No real
   money until a lawyer has read sections 2, 5 and 6.
 
-## 8. The first network: storage (paid Blossom mirrors)
+## 8. The first network: storage (paid Blossom mirrors), Creaton's own
 
 - Operators run Blossom servers (the file storage our server already speaks) and are paid to keep files.
+- **Who pays for free uploads (open, a product decision).** If posting a video costs the person nothing, Creaton pays
+  the operators. Creaton's own pot lets money out only through its daily allowance and announced tasks, so either the
+  storage bill fits inside the allowance, uploads have a price, or each person gets a free quota and pays above it.
+- **Taking things down (proposed: in the network's rules from day one).** Paid operators hold whatever is uploaded,
+  illegal video included. The network keeps a deny list operators must honour, a file removed by moderation is deleted
+  everywhere, and an operator that keeps serving a listed file is slashed like any other fault. This connects to the
+  existing moderation dashboard and [VISION_MODERATION.md](../../VISION_MODERATION.md).
 - A spot check fetches a file and hashes it. The hash is the same for every operator, so operators can agree on the
   result exactly, which is the kind of job WAVS is built for. Which file to check comes from a block hash, so it is
   random but the same for everyone.
 - Proving that an operator still holds a file it is not serving right now (proof of storage, not only of retrieval)
   needs chunk challenges; that is the research piece.
 - Creaton is the first customer: project pictures and files outlive our own server.
-- The candidate pilot is a relaunch of Pinception (github.com/wesfloyd/pinception, an archived proof of concept for
-  IPFS pinning on EigenLayer) as a Creaton project, rebuilt on Blossom and CREATE. **Open:** ask its author to lead or
-  advise it, or fork it with credit after checking its licence.
+- Starting code: Pinception (github.com/wesfloyd/pinception, an archived proof of concept for IPFS pinning on
+  EigenLayer), rebuilt on Blossom, WAVS and CREATE as Creaton's storage network rather than as a separate project.
+  **Open:** ask its author to take part, or fork it with credit after checking its licence.
+- Before the network, as cheap insurance: copy every file on our server to a second Blossom server, and measure real
+  video volume and cost, so the network's prices start from numbers.
 
 ## 9. Build order (proposed)
 
-1. Staking contract on the test network: stake, unstake with a wait, weight per operator, slasher with the payout order
-   of section 6. Unit, fuzz and invariant tests in the style of `contracts/pot`.
+1. **Built:** the staking contract and its payout (`contracts/stake`): stake, unstake with a wait, weight per operator,
+   slashing with the payout order of section 6. 36 unit, fuzz and invariant tests against the real pot; each guard was
+   broken on purpose and a test caught it.
 2. Storage spot-check component and the contract that accepts signed results and pays or slashes.
 3. Creaton's own pot launched as project zero, so CREATE exists on the test network.
 4. A small public test with outside operators; then an audit; then counsel; only then real money.
