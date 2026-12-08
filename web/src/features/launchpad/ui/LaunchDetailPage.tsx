@@ -1,7 +1,7 @@
 import { MEANINGFUL_EVENT } from "@/features/notifications/lib/browser-notify";
 import type { SponsorIntent } from "../lib/sponsor";
 import type { ChallengeIntent } from "../lib/challenge";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
@@ -164,9 +164,19 @@ export function LaunchDetailPage({
   const viewerIsAgent = useViewerIsAgent();
   const supporterCoord = realLaunch ? launchCoord(realLaunch.record) : null;
   const supporterCounts = useSupporters(supporterCoord ? [supporterCoord] : []);
-  const knownFollowers = useKnownFollowers(
-    supporterCoord ? [supporterCoord] : [],
+  const followedProject = useMemo(
+    () =>
+      realLaunch
+        ? [
+            {
+              coordinate: launchCoord(realLaunch.record),
+              team: teamOf(realLaunch.record),
+            },
+          ]
+        : [],
+    [realLaunch],
   );
+  const knownFollowers = useKnownFollowers(followedProject);
   // The chain head is what tells a declared stance apart from a live sale.
   const blockHeight = useChainBlockHeight();
   const auctionRead = useAuctionProgress(launch?.record).data;

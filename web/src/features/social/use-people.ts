@@ -21,16 +21,33 @@ function chunked<T>(items: readonly T[], size: number): T[][] {
   return out;
 }
 
+export interface PeopleRead {
+  profiles: Record<string, ProfileMetadata>;
+  /** True once every batch has answered (or failed): a name that is missing now will not turn up by waiting. */
+  settled: boolean;
+}
+
+/** One object for all batches. Defined once, so the result keeps its identity until a batch's answer changes. */
+function combinePeople(
+  results: readonly {
+    data?: Record<string, ProfileMetadata>;
+    isPending: boolean;
+  }[],
+): PeopleRead {
+  return {
+    profiles: Object.assign({}, ...results.map((r) => r.data ?? {})),
+    settled: results.every((r) => !r.isPending),
+  };
+}
+
 /**
  * Profiles for any number of people, fetched in batches so a long timeline
- * never leaves the later posts nameless. The query keys match `useProfiles`,
+ * never leaves the later posts nameless, and whether every batch has answered. The query keys match `useProfiles`,
  * so both share one cache.
  */
-export function usePeople(
-  pubkeys: readonly string[],
-): Record<string, ProfileMetadata> {
+export function usePeopleRead(pubkeys: readonly string[]): PeopleRead {
   const unique = useMemo(() => [...new Set(pubkeys)].sort(), [pubkeys]);
-  const results = useQueries({
+  return useQueries({
     queries: chunked(unique, PROFILE_CHUNK).map((authors) => ({
       queryKey: ["profiles", authors.join(",")],
       staleTime: 5 * 60_000,
@@ -43,11 +60,15 @@ export function usePeople(
           }),
         ),
     })),
+    combine: combinePeople,
   });
-  return useMemo(
-    () => Object.assign({}, ...results.map((r) => r.data ?? {})),
-    [results],
-  );
+}
+
+/** {@link usePeopleRead}'s profiles alone. */
+export function usePeople(
+  pubkeys: readonly string[],
+): Record<string, ProfileMetadata> {
+  return usePeopleRead(pubkeys).profiles;
 }
 
 /** Engagement for any number of notes, fetched in batches. */

@@ -108,6 +108,11 @@ test("the people behind a count are the same people, and the reader sees which o
     B,
   ]);
   assert.deepEqual(knownFollowers(people.get(coord), [ME, A], ME), [A]);
+  // Someone on the project's own team is not a follower from outside, however the key is written.
+  assert.deepEqual(
+    knownFollowers(people.get(coord), [A, B], ME, new Set([A.toUpperCase()])),
+    [B],
+  );
   assert.deepEqual(knownFollowers(people.get(coord), [], ME), []);
   // Signed out: nobody is followed, so nobody is known.
   assert.deepEqual(knownFollowers(people.get(coord), [], null), []);

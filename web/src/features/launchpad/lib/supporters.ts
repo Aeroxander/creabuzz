@@ -58,15 +58,22 @@ export function supporterCounts(
   return new Map([...people].map(([c, list]) => [c, list.length]));
 }
 
-/** The followers of a project that the reader follows too; never the reader. */
+/**
+ * The followers of a project that the reader follows too; never the reader, and never the project's own team: a
+ * team member following their own project is not someone from outside vouching for it.
+ */
 export function knownFollowers(
   followers: readonly string[],
   following: readonly string[],
   reader: string | null,
+  team: ReadonlySet<string> = new Set(),
 ): string[] {
   const mine = new Set(following.map((key) => key.toLowerCase()));
   const me = reader?.toLowerCase();
-  return followers.filter((key) => key !== me && mine.has(key));
+  const own = new Set([...team].map((key) => key.toLowerCase()));
+  return followers.filter(
+    (key) => key !== me && mine.has(key) && !own.has(key),
+  );
 }
 
 /**

@@ -384,6 +384,97 @@ test("Growing: only a live project's own numbers, fastest weekly growth first, a
   assert.equal(usersWords(null), null);
 });
 
+test("Growing: growing projects first, then no rate or steady, then shrinking; nothing ranks past doubling a week", () => {
+  const live = (id) => ({
+    ...project,
+    coordinate: `37001:${F}:${id}`,
+    live: true,
+  });
+  const users = (at, count) =>
+    up(F, at, { weekly: false, growth: { users: count } });
+  const of = (id, numbers) => projectScore(live(id), numbers, new Set(), NOW);
+  const shrinking = of("shrinking", [
+    users(NOW - 15 * DAY, 1000),
+    users(NOW - DAY, 400),
+  ]);
+  const fresh = of("fresh", [users(NOW - DAY, 5000)]);
+  const steady = of("steady", [
+    users(NOW - 15 * DAY, 9000),
+    users(NOW - DAY, 9010),
+  ]);
+  const slow = of("slow", [users(NOW - 15 * DAY, 100), users(NOW - DAY, 104)]);
+  // Two typed claims far past doubling a week: neither outranks the other by its rate, only by users.
+  const wild = of("wild", [
+    users(NOW - 8 * DAY, 10),
+    users(NOW - DAY, 9_999_999_999),
+  ]);
+  const wilder = of("wilder", [
+    users(NOW - 8 * DAY, 10),
+    users(NOW - DAY, 50_000),
+  ]);
+  assert.ok(shrinking.usersRate < 0);
+  assert.ok(wild.usersRate > wilder.usersRate && wilder.usersRate > 1);
+  assert.deepEqual(
+    boardOrder([shrinking, fresh, steady, slow, wilder, wild], "growing").map(
+      (s) => s.coordinate.split(":")[2],
+    ),
+    ["wild", "wilder", "slow", "steady", "fresh", "shrinking"],
+  );
+});
+
+test("Growing: a number older than seven weeks is not shown, and says nothing about now", () => {
+  const p = { ...project, live: true };
+  const old = up(F, NOW - 50 * DAY, { weekly: false, growth: { users: 5000 } });
+  const s = projectScore(p, [old], new Set(), NOW);
+  assert.equal(s.users, null);
+  assert.deepEqual(boardOrder([s], "growing"), []);
+  const kept = projectScore(
+    p,
+    [up(F, NOW - 48 * DAY, { weekly: false, growth: { users: 5000 } })],
+    new Set(),
+    NOW,
+  );
+  assert.equal(kept.users, 5000);
+});
+
+test("Growing: numbers come from their own read, and a read that is not whole gives numbers and no rate", () => {
+  const p = { ...project, live: true };
+  const users = (at, count) =>
+    up(F, at, { weekly: false, growth: { users: count } });
+  // The main read holds only the two newest numbers (100 -> 200); the numbers' read also holds the one from four
+  // weeks ago (500), so the project is shrinking, not doubling.
+  const main = [users(NOW - 8 * DAY, 100), users(NOW - DAY, 200)];
+  const all = [users(NOW - 29 * DAY, 500), ...main];
+  const fromMain = projectScore(p, main, new Set(), NOW);
+  assert.ok(fromMain.usersRate > 0.9);
+  const fromNumbers = projectScore(p, main, new Set(), NOW, {
+    updates: all,
+    whole: true,
+  });
+  assert.ok(fromNumbers.usersRate < 0);
+  assert.equal(fromNumbers.users, 200);
+  // The main read's own copies are not used once the numbers' read is given, even when it is empty.
+  const none = projectScore(p, main, new Set(), NOW, {
+    updates: [],
+    whole: true,
+  });
+  assert.equal(none.users, null);
+  const partial = projectScore(p, main, new Set(), NOW, {
+    updates: all,
+    whole: false,
+  });
+  assert.equal(partial.users, 200);
+  assert.equal(partial.usersRate, null);
+  // A stranger's number in the numbers' read counts for nothing.
+  const forged = projectScore(p, [], new Set(), NOW, {
+    updates: [
+      up(STRANGER, NOW - DAY, { weekly: false, growth: { users: 900 } }),
+    ],
+    whole: true,
+  });
+  assert.equal(forged.users, null);
+});
+
 test("Growing: revenue is shown in the team's currency and never ranks", () => {
   const p = { ...project, live: true };
   const s = projectScore(
