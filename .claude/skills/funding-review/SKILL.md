@@ -17,8 +17,10 @@ not replace them, the contract audit, or a lawyer.
 - **The code is the truth; the docs are claims about it.** Read every number you use from `contracts/src` (constants,
   constructor arguments, kit checks) or from the deploy scripts (`scripts/sepolia-deploy.sh` pins deployed values such as
   the rounds' `minStep`). When a doc disagrees with the code, that is a finding.
-- **Contracts are frozen until the pilots have run (D137).** Propose fixes as settings, deploy parameters, app copy,
-  simulation cases, or a contract change for after the pilots, labelled as such. Do not edit `contracts/`.
+- **Do not edit `contracts/` during a review.** Propose fixes as settings, deploy parameters, app copy, simulation cases
+  or contract changes, labelled as such. The D-numbered entries in `docs/v3-review/DECISIONS.md` are suggestions,
+  not rules (the owner made them so on 8 December 2026): cite one to explain why the code is as it is, never to rule a
+  fix out.
 - **Compute, never estimate.** Every number in a finding comes from a script in the scratchpad (or a forge test, or
   `scripts/simulate-raise.sh`). Put the script's inputs next to the result.
 - **Each finding is a scenario**: who does what, in what order, with what amounts, and who ends up with what. "Could be
@@ -38,7 +40,7 @@ not replace them, the contract audit, or a lawyer.
 | Weekly rounds | `docs/v3-review/WEEKLY-ROUNDS.md`, `contracts/src/WeeklyRounds.sol` (D131, D132) |
 | Payouts, bounties | `Payouts.sol` and `PAYOUTS.md` (D122), `WorkAreaBounty.sol`, `OpenBounty.sol` |
 | Contributor projects | `CONTRIBUTOR-KIT.md`, `ContributorKit.sol` (D65, D66, D79, D84) |
-| Every decision and why | `docs/v3-review/DECISIONS.md` |
+| Every past suggestion and why | `docs/v3-review/DECISIONS.md` |
 | Invariants already checked | `docs/v3-review/AUDIT-SCOPE.md`, `contracts/test/invariant/`, `scripts/simulate-raise.mjs` |
 | Not built or not accepted | `JOIN-CURVE.md` (funding curve, D112), `PLEDGES-STATES.md` (D123), `CONTRIBUTOR-TOKEN-TRADING.md` |
 

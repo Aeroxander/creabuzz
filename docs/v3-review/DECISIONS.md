@@ -1,10 +1,13 @@
-# Decisions taken while implementing the v3 review plan
+# Suggestions from the v3 review plan (formerly "Decisions")
 
-You said to keep going and do what I think is best. These are the answers I used for the plan's questions
-([PLAN.md §10](PLAN.md)). Each one is cheap to reverse until the code that depends on it lands; the "Reverting"
-column says what that costs.
+> **These are suggestions, not decisions (8 December 2026).** The owner turned every entry below into a suggestion:
+> Creaton is not live, and treating them as settled was blocking progress. Each one records a choice the code was built
+> on and the reasoning at the time. Follow one when it still helps; drop or change it when it does not, without needing
+> a D number or a reversal here. New choices are judged against [VISION.md](../../VISION.md) and the current design
+> notes in [docs/next-version](../next-version/). The D numbers stay only so that older docs and code comments that cite
+> them can still be looked up.
 
-| # | Question | Taken | Why | Reverting |
+| # | Question | Suggested | Why | Cost to change |
 |---|---|---|---|---|
 | D1 | Do backers vote? | **Yes: vote and exit.** Raise buyers hold the DAO's own Shares | Matches the product copy and what MetaDAO and Umia sell; "exit only" needs the copy changed instead | Medium: the token architecture (D2) is built around it |
 | D2 | Token architecture | **Note 2026-10-23:** `SPIKE-token.md` was never written; the outcome is in [PROGRESS.md](PROGRESS.md) ("Differences from the plan"): Shares carry the apptoken (ERC-20C) interface and lock guard, and no market venue is integrated. **C, DAO token is the apptoken, after a spike**; fall back to B (Loot sold) if the spike fails | One supply, one exit, programmable transfers through the same validator hooks | Spike result recorded in `SPIKE-token.md` before any wiring |

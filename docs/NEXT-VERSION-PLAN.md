@@ -123,6 +123,9 @@ platform fees go to that project's treasury: half into its floor, half spendable
 same two lines as any project, a price and a floor made of real fee income. The court, juror stakes, bonds and the
 faucet go. This does not make CREATE valuable; it makes it honest.
 
+**Changed 8 December 2026:** CREATE is also the token staked to run Creaton's networks (storage first). The court, the
+bonds and the faucet still go. See [CREATE-STAKING.md](next-version/CREATE-STAKING.md).
+
 ## 5. The contract set
 
 Today: about 15,900 lines in `contracts/src` (counted), including a 3,090-line forked DAO. After: about 1,900 lines of
@@ -292,7 +295,8 @@ sponsored fees without the global cap; later-round sales.
    payments by a 3-day vote; no change of who runs a project in the first year unless the founder is silent 28 days.
    Recommended: yes.
 4. **CREATE:** Creaton becomes project zero, CREATE is its Shares, all fees go to its treasury; court, bonds and faucet
-   are deleted. Recommended: yes.
+   are deleted. Recommended: yes. *(8 December 2026: the owner chose this, and CREATE is also staked to run networks;
+   see [CREATE-STAKING.md](next-version/CREATE-STAKING.md).)*
 5. **Clean break:** drop current Sepolia projects and contracts; open sign-up; price shown everywhere; the web app is
    only the launchpad; counsel reads the legal lines before they change. Recommended: yes.
 
