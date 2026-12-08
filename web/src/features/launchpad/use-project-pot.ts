@@ -14,6 +14,7 @@ import { relayWsUrl } from "@/shared/lib/relay-url";
 import { serverRelaySigner } from "@/shared/lib/server-settings";
 
 import { investingSwitchOn } from "./lib/investing-offered";
+import { lookAgainEvery, readAgainEvery } from "./lib/pot-refresh";
 import {
   type NumbersEvent,
   type ProjectNumbers,
@@ -22,12 +23,10 @@ import {
 } from "./lib/pot-record";
 import { type LaunchRecord, launchCoordinate } from "./models";
 
-/** How long to wait before asking again for a record that is not there yet; false once it is time to stop. */
-function lookAgainEvery(waited: number): number | false {
-  if (waited < 30_000) return 5_000;
-  if (waited < 120_000) return 15_000;
-  return false;
-}
+/** The server signed a record for this pot, and it is another project's: this project shows no money at all. */
+const ANOTHER_PROJECTS = "another-projects";
+
+type PotRead = ProjectNumbers | RemovedNumbers | typeof ANOTHER_PROJECTS | null;
 
 export function useProjectPot(record: LaunchRecord | null | undefined) {
   const chainKey = record?.chainKey ?? null;
@@ -47,11 +46,16 @@ export function useProjectPot(record: LaunchRecord | null | undefined) {
     staleTime: 20_000,
     refetchOnWindowFocus: false,
     // A pot just launched has no record until the server has read it: look again soon, then less often, then stop.
-    refetchInterval: (query) =>
-      query.state.data === null
-        ? lookAgainEvery(Date.now() - watching.current.at)
-        : false,
-    queryFn: async (): Promise<ProjectNumbers | RemovedNumbers | null> => {
+    // A record that is there is read again about as often as the server rebuilds it (only while the tab is in view).
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (data === null)
+        return lookAgainEvery(Date.now() - watching.current.at);
+      if (data && data !== ANOTHER_PROJECTS && data.removed === false)
+        return readAgainEvery(data.refreshEverySecs);
+      return false;
+    },
+    queryFn: async (): Promise<PotRead> => {
       if (!chainKey) return null;
       const events = await queryEvents(relay, {
         kinds: [KIND_PROJECT_NUMBERS],
@@ -61,22 +65,37 @@ export function useProjectPot(record: LaunchRecord | null | undefined) {
       const newest = [...events].sort(
         (a, b) => b.created_at - a.created_at || (a.id < b.id ? 1 : -1),
       );
+      let anothers = false;
       for (const event of newest) {
         const numbers = parseNumbers(event as NumbersEvent, signer, {
           coordinate,
           chainKey,
         });
         if (numbers) return numbers;
+        // The server's own record for this pot, read without asking whose it is: it names another project.
+        if (parseNumbers(event as NumbersEvent, signer)) anothers = true;
       }
-      return null;
+      return anothers ? ANOTHER_PROJECTS : null;
     },
   });
+  const another = read.data === ANOTHER_PROJECTS;
   return {
-    /** False when this project has no pot to show at all: the card draws nothing. */
-    offered: on,
+    /**
+     * False when this project has no pot to show at all: the card draws nothing. That includes a record naming a pot
+     * the server knows as another project's.
+     */
+    offered: on && !another,
     /** The record; null when the server has signed none yet; undefined while the read is out. */
-    numbers: read.data,
+    numbers: another ? null : (read.data as Exclude<PotRead, string>),
     failed: read.isError && read.data === undefined,
-    retry: () => void read.refetch(),
+    /** True while a read is out, the first one or one asked for. */
+    reading: read.isFetching,
+    /** When the record on screen was last read (reading it makes the card draw again after every read). */
+    readAt: read.dataUpdatedAt,
+    /** Ask again now, and start looking again for a record that was not there. */
+    retry: () => {
+      watching.current = { key: watchKey, at: Date.now() };
+      void read.refetch();
+    },
   };
 }

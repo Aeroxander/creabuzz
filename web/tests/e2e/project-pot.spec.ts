@@ -29,13 +29,16 @@ import { createMockRelay } from "./mock-relay";
  * A project whose record names a pot shows what the project holds, what one Share gives if taken out now and where it
  * stands, from the record the server signed for that pot, and says it is play money. A record signed by anyone else
  * shows no figures. A record older than a day shows no figures and says since when. A project that names no pot, or a
- * server that does not offer investing, shows no card. A founder who saves the project again keeps its pot.
+ * server that does not offer investing, shows no card. A founder who saves the project again keeps its pot, also from
+ * a page opened before the pot was there. A project naming a pot the server knows as another project's shows no card.
+ * A record that was not there is looked for again when asked. A closed door to new backing is said.
  */
 
 const FOUNDER_KEY = "d1".repeat(32);
 const FOUNDER = pubkeyOf(FOUNDER_KEY);
 const SERVER = pubkeyOf("d2".repeat(32));
 const STRANGER = pubkeyOf("d3".repeat(32));
+const COPYCAT = pubkeyOf("d4".repeat(32));
 const COORD = coordOf(FOUNDER, "harbor");
 
 const content = (patch?: (c: Record<string, unknown>) => void) =>
@@ -105,12 +108,14 @@ test("a project with a pot shows its money from the server's record, and only fr
   await page.goto(projectPath(FOUNDER, "harbor"));
   const card = page.getByTestId("project-pot");
   await expect(card.getByTestId("project-pot-money")).toHaveText(
-    smallDollarsText(parsed.money.pot),
+    `${smallDollarsText(parsed.money.pot)} dollars`,
     { timeout: 20_000 },
   );
   await expect(card.getByTestId("project-pot-share")).toHaveText(
-    smallDollarsText(parsed.value.leaveValue),
+    `${smallDollarsText(parsed.value.leaveValue)} dollars`,
   );
+  // The door is open: nothing is said about it.
+  await expect(card.getByTestId("project-pot-door")).toHaveCount(0);
   await expect(card.getByTestId("project-pot-state")).toHaveText("Open");
   await expect(card.getByTestId("project-pot-play")).toHaveText("Play money");
   await expect(card.getByTestId("project-pot-meaning")).toContainText(
@@ -206,4 +211,104 @@ test("no pot named, or a server that does not offer investing: no card; and a fo
     { timeout: 20_000 },
   );
   await expect(page.getByTestId("project-pot")).toHaveCount(0);
+});
+
+test("a project naming another project's pot shows no money; a closed door is said; a missing record is looked for again", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const relay = createMockRelay();
+  seedProject(relay);
+  // Someone else's project names Harbor's pot as its own.
+  relay.seed(
+    projectRecord(COPYCAT, "anchor", "Anchor", now() - 5 * DAY, {
+      content: { phase: "building" },
+      tags: [["chain-key", KEY]],
+    }),
+  );
+  // The team has closed the door to new backing.
+  relay.seed(
+    numbers(
+      SERVER,
+      content((c) => {
+        (c.door as Record<string, unknown>).switchOn = false;
+        (c.door as Record<string, unknown>).openNow = false;
+      }),
+    ),
+  );
+  await quietChain(page);
+  await install(page, relay, null);
+  await serverSays(page, { investing: true, self: SERVER });
+
+  await page.goto(projectPath(FOUNDER, "harbor"));
+  const card = page.getByTestId("project-pot");
+  await expect(card.getByTestId("project-pot-state")).toHaveText("Open", {
+    timeout: 20_000,
+  });
+  await expect(card.getByTestId("project-pot-door")).toHaveText(
+    "The team has closed the door to new backing for now.",
+  );
+
+  // The copycat's page: the server's record for that pot is Harbor's, so no card at all, not even "not read yet".
+  const asked = relay.requestsFor(39009);
+  await page.goto(projectPath(COPYCAT, "anchor"));
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(
+    "Anchor",
+    { timeout: 20_000 },
+  );
+  await expect
+    .poll(() => relay.requestsFor(39009), { timeout: 20_000 })
+    .toBeGreaterThan(asked);
+  await expect(card).toHaveCount(0);
+
+  // A project whose pot the server has not read yet: it says so, and "Look again" finds the record once it is there.
+  const fresh = createMockRelay();
+  seedProject(fresh);
+  await fresh.install(page);
+  // Installing a server answers for it again: say once more what this one offers.
+  await serverSays(page, { investing: true, self: SERVER });
+  await page.goto(projectPath(FOUNDER, "harbor"));
+  await expect(card.getByTestId("project-pot-none")).toBeVisible({
+    timeout: 20_000,
+  });
+  fresh.seed(numbers(SERVER, content()));
+  await card.getByTestId("project-pot-look-again").click();
+  await expect(card.getByTestId("project-pot-money")).toBeVisible({
+    timeout: 20_000,
+  });
+});
+
+test("a save from a page opened before the pot was there keeps the pot", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const relay = createMockRelay();
+  seedProject(relay, false);
+  await quietChain(page);
+  await install(page, relay, FOUNDER_KEY);
+  await serverSays(page, { investing: true, self: SERVER });
+  await page.goto(projectPath(FOUNDER, "harbor"));
+  await expect(page.getByTestId("go-live-button")).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(page.getByTestId("project-pot")).toHaveCount(0);
+
+  // Meanwhile the founder opens the project to backers from their phone: the server's copy now names the pot.
+  relay.seed(
+    projectRecord(FOUNDER, "harbor", "Harbor", now() - 60, {
+      content: { phase: "building" },
+      tags: [["chain-key", KEY]],
+    }),
+  );
+  relay.seed(numbers(SERVER, content()));
+
+  await page.getByTestId("go-live-button").click();
+  await expect(page.getByTestId("growth")).toBeVisible({ timeout: 20_000 });
+  await expect
+    .poll(() => newest(relay, 37001, FOUNDER)?.body.phase, { timeout: 20_000 })
+    .toBe("live");
+  expect(newest(relay, 37001, FOUNDER)?.tags).toContainEqual([
+    "chain-key",
+    KEY,
+  ]);
 });

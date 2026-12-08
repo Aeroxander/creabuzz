@@ -14,11 +14,13 @@ import {
   dayText,
   freshnessOf,
   type ProjectNumbers,
+  quietStateAt,
   type RemovedNumbers,
   timeText,
 } from "../lib/pot-record";
 import {
   allowanceWords,
+  doorShutWords,
   NOT_A_RETURN,
   smallDollarsText,
   stateWords,
@@ -46,6 +48,31 @@ function Row({
   );
 }
 
+/** Asks for the record again. It stays focusable while a read is out, so a keyboard does not lose its place. */
+function LookAgain({
+  onClick,
+  reading,
+}: {
+  onClick: () => void;
+  reading: boolean;
+}) {
+  return (
+    <Button
+      className="mt-2"
+      data-testid="project-pot-look-again"
+      aria-disabled={reading}
+      onClick={() => {
+        if (!reading) onClick();
+      }}
+      size="sm"
+      type="button"
+      variant="outline"
+    >
+      {reading ? "Looking…" : "Look again"}
+    </Button>
+  );
+}
+
 /** The record when it is a pot's numbers; null for none, or for a launch that left the network. */
 function potOf(
   numbers: ProjectNumbers | RemovedNumbers | null | undefined,
@@ -62,6 +89,11 @@ export function ProjectPotCard({ record }: { record: LaunchRecord }) {
   const stale = live ? freshnessOf(live, now).level === "stale" : false;
   const state = live && !stale ? stateWords(live, now) : null;
   const team = live && !stale ? teamPartPercent(live) : null;
+  // Said only while the project is open: a quiet or wound-down project's own sentence already says backing stopped.
+  const door =
+    live && !stale && quietStateAt(live, now) === "active"
+      ? doorShutWords(live, now)
+      : null;
   return (
     <Card className="p-4" data-testid="project-pot">
       <div className="flex flex-wrap items-center gap-2">
@@ -88,13 +120,13 @@ export function ProjectPotCard({ record }: { record: LaunchRecord }) {
           Reading the project's money…
         </p>
       ) : numbers === null ? (
-        <p
-          className="mt-2 text-sm text-muted-foreground"
-          data-testid="project-pot-none"
-        >
-          The server has not read this project's money yet. No figures are shown
-          until it has.
-        </p>
+        <div data-testid="project-pot-none">
+          <p className="mt-2 text-sm text-muted-foreground">
+            The server has not read this project's money yet. No figures are
+            shown until it has.
+          </p>
+          <LookAgain onClick={pot.retry} reading={pot.reading} />
+        </div>
       ) : !live ? (
         <p
           className="mt-2 text-sm text-muted-foreground"
@@ -103,23 +135,26 @@ export function ProjectPotCard({ record }: { record: LaunchRecord }) {
           This project's launch left the network, so it has no money to show.
         </p>
       ) : stale || !state ? (
-        <p className="mt-2 text-sm" data-testid="project-pot-stale">
-          We have not been able to refresh this project's numbers since{" "}
-          {dayText(live.builtAt)}. Money already in the project is not affected:
-          it can be taken out any time.
-        </p>
+        <div data-testid="project-pot-stale">
+          <p className="mt-2 text-sm">
+            We have not been able to refresh this project's numbers since{" "}
+            {dayText(live.builtAt)}. Money already in the project is not
+            affected: it can be taken out any time.
+          </p>
+          <LookAgain onClick={pot.retry} reading={pot.reading} />
+        </div>
       ) : (
         <>
           <dl className="mt-2 divide-y divide-border">
             <Row
               label="The project's money"
               testId="project-pot-money"
-              value={smallDollarsText(live.money.pot)}
+              value={`${smallDollarsText(live.money.pot)} dollars`}
             />
             <Row
               label="What one Share gives if taken out now"
               testId="project-pot-share"
-              value={smallDollarsText(live.value.leaveValue)}
+              value={`${smallDollarsText(live.value.leaveValue)} dollars`}
             />
             <Row
               label="Where it stands"
@@ -138,6 +173,11 @@ export function ProjectPotCard({ record }: { record: LaunchRecord }) {
           <p className="mt-2 text-sm" data-testid="project-pot-meaning">
             {state.meaning}
           </p>
+          {door !== null ? (
+            <p className="mt-2 text-sm" data-testid="project-pot-door">
+              {door}
+            </p>
+          ) : null}
           <p
             className="mt-2 text-sm text-muted-foreground"
             data-testid="project-pot-allowance"

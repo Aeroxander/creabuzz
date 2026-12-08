@@ -20,7 +20,7 @@ const allow = [
 await runCopyCheck({
   ts,
   projectRoot,
-  // The app's own screens, and the shared account, relay and record code it shows words from (moved out of web/,
+  // The app's own screens, and the shared account, relay, record and money-words code it shows words from (moved out of web/,
   // whose copy check covered it before the move).
   roots: [
     "src",
@@ -28,6 +28,7 @@ await runCopyCheck({
     "../packages/creaton-core/src/client",
     "../packages/creaton-core/src/social",
     "../packages/creaton-core/src/project",
+    "../packages/creaton-core/src/pot/record",
   ],
   allow,
   label: "App",

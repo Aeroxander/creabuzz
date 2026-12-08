@@ -36,6 +36,8 @@ import { fundingContent, type FundingStatus } from "./lib/funding";
 import { type IpRecord, ipRecordContent } from "./lib/ip-record";
 import { type BuiltOn, builtOnCoordinate, type RemixTerms } from "./lib/remix";
 import { type RevenuePledge, revenuePledgeContent } from "./lib/revenue-pledge";
+import { potLinkToWrite } from "./lib/pot-link";
+import { chainKeyFromTags } from "./lib/project-chain";
 import { carriedTags } from "./lib/record-input";
 import { supersedingTime } from "./lib/record-time";
 import { type FormerMember, type TeamMember, teamTags } from "./lib/team";
@@ -777,7 +779,6 @@ export function useCreateLaunch() {
       if (input.treasury) tags.push(["treasury", input.treasury]);
       if (input.distributor) tags.push(["distributor", input.distributor]);
       if (input.claimStake) tags.push(["claim-stake", input.claimStake]);
-      if (input.chainKey) tags.push(["chain-key", input.chainKey]);
       if (input.verifierSet) tags.push(["verifier-set", input.verifierSet]);
       for (const channel of boundChannelIds(input))
         tags.push(["buzz-channel", channel]);
@@ -860,6 +861,27 @@ export function useCreateLaunch() {
             event.tags.some((tag) => tag[0] === "d" && tag[1] === input.id),
         );
       const listedAt = Math.max(0, ...listed.map((e) => e.created_at));
+      // The link to the project's money is kept whatever this save was built from (`lib/pot-link.ts`): the server's
+      // copy is read now, so a form that does not know the link, or a page opened before it was made, cannot drop it.
+      // (`useChangeOwnRecord` has just read it and says so with `supersedes`: its input already holds the link.)
+      const onServer =
+        me === null || input.supersedes !== undefined
+          ? undefined
+          : await fetchOwnRecord(me, input.id).catch(() => undefined);
+      const chainKey = potLinkToWrite(
+        input.chainKey,
+        input.supersedes !== undefined
+          ? { signedAt: input.supersedes, chainKey: input.chainKey ?? null }
+          : onServer && {
+              signedAt: onServer.createdAt,
+              chainKey: onServer.chainKey,
+            },
+        listed.map((event) => ({
+          signedAt: event.created_at,
+          chainKey: chainKeyFromTags(event.tags),
+        })),
+      );
+      if (chainKey) tags.push(["chain-key", chainKey]);
       // A form that builds the record from scratch does not know when the project was first published: the record
       // already in the list does, and saving over it must not make the project look new.
       if (input.startedAt === undefined && listed.length > 0)
@@ -872,7 +894,7 @@ export function useCreateLaunch() {
         content,
         createdAt: supersedingTime(
           Math.floor(Date.now() / 1000),
-          Math.max(input.supersedes ?? 0, listedAt),
+          Math.max(input.supersedes ?? 0, listedAt, onServer?.createdAt ?? 0),
         ),
       });
     },
