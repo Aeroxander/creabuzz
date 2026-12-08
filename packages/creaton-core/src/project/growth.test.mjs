@@ -10,9 +10,11 @@ import {
   growthChangeLine,
   growthFromDraft,
   growthProblem,
+  growthRateLine,
   growthSeries,
   growthTags,
   parseGrowth,
+  weeklyGrowth,
 } from "./growth.ts";
 
 const FOUNDER = "f".repeat(64);
@@ -123,4 +125,50 @@ test("the change is always against the first number", () => {
     "Down from $400 on 10 Nov",
   );
   assert.equal(growthChangeLine([points[0]], String), null);
+});
+
+const point = (daysAgo, value, now = 100 * DAY) => ({
+  at: now - daysAgo * DAY,
+  value,
+  source: "team",
+});
+
+test("the weekly rate is the newest number against the oldest in about a month, per week", () => {
+  const now = 100 * DAY;
+  // 100 -> 121 over two weeks is 10% a week, compounded.
+  const two = weeklyGrowth([point(14, 100), point(0, 121)], now);
+  assert.ok(Math.abs(two.rate - 0.1) < 1e-9);
+  assert.equal(two.from.value, 100);
+  // The oldest number inside the window is the base, not the one before the newest.
+  const four = weeklyGrowth(
+    [point(60, 1), point(28, 100), point(7, 300), point(0, 146.41)],
+    now,
+  );
+  assert.equal(four.from.value, 100);
+  assert.ok(Math.abs(four.rate - 0.1) < 1e-9);
+  assert.equal(growthRateLine(four.rate), "Up 10% a week");
+});
+
+test("no weekly rate from a small base, a short gap, a stale number or a number dated ahead", () => {
+  const now = 100 * DAY;
+  assert.equal(weeklyGrowth([], now), null);
+  assert.equal(weeklyGrowth([point(0, 500)], now), null);
+  // 2 users growing to 10 is not a headline.
+  assert.equal(weeklyGrowth([point(14, 9), point(0, 500)], now), null);
+  assert.ok(weeklyGrowth([point(14, 10), point(0, 500)], now));
+  // Less than a week apart.
+  assert.equal(weeklyGrowth([point(6, 100), point(0, 500)], now), null);
+  // The only earlier number is older than the window.
+  assert.equal(weeklyGrowth([point(36, 100), point(0, 500)], now), null);
+  // The newest number is more than two weeks old.
+  assert.equal(weeklyGrowth([point(30, 100), point(15, 500)], now), null);
+  // A number dated ahead of now is ignored, so it cannot be the newest.
+  assert.equal(weeklyGrowth([point(6, 100), point(-1, 900)], now), null);
+});
+
+test("the rate line says up, down or steady in whole percents", () => {
+  assert.equal(growthRateLine(0.074), "Up 7% a week");
+  assert.equal(growthRateLine(-0.031), "Down 3% a week");
+  assert.equal(growthRateLine(0.004), "Steady");
+  assert.equal(growthRateLine(-0.004), "Steady");
 });

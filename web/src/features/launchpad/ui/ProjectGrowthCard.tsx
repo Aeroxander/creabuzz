@@ -22,8 +22,10 @@ import {
   GROWTH_LABEL,
   GROWTH_SOURCE_LABEL,
   growthChangeLine,
+  growthRateLine,
   type GrowthPoint,
   type GrowthSeries,
+  weeklyGrowth,
 } from "../lib/growth";
 import { recordToInput } from "../lib/record-input";
 import type { Launch } from "../models";
@@ -85,14 +87,20 @@ function Tile({
   points,
   format,
   testId,
+  weekly = false,
 }: {
   label: string;
   points: readonly GrowthPoint[];
   format: (value: number) => string;
   testId: string;
+  /** Also say how fast the number has been changing per week, when there are numbers enough to say it fairly. */
+  weekly?: boolean;
 }) {
   const newest = points[points.length - 1];
   const change = growthChangeLine(points, format);
+  const rate = weekly
+    ? weeklyGrowth(points, Math.floor(Date.now() / 1000))
+    : null;
   return (
     <div
       className="rounded-xl border border-border bg-background/60 p-3"
@@ -110,6 +118,11 @@ function Tile({
           <p className="text-xs text-muted-foreground">
             {change ?? `On ${day(newest.at)}`}
           </p>
+          {rate ? (
+            <p className="text-xs font-medium" data-testid={`${testId}-rate`}>
+              {growthRateLine(rate.rate)}
+            </p>
+          ) : null}
           <Sparkline points={points} />
         </>
       ) : (
@@ -251,6 +264,7 @@ export function ProjectGrowthCard({
               label={GROWTH_LABEL.users}
               points={series.users}
               testId="growth-users"
+              weekly
             />
             <Tile
               format={(value) => formatRevenue(value, series.currency ?? "USD")}

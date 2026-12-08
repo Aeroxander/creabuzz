@@ -290,3 +290,53 @@ export function growthChangeLine(
     return `Down from ${format(first.value)} on ${when}`;
   return `Same as on ${when}`;
 }
+
+/** What a weekly rate needs before it is shown, so that small or stale numbers do not make a headline. */
+export const GROWTH_RATE = {
+  /** The earlier number must be at least this: 2 users growing to 10 is not "400%". */
+  minBase: 10,
+  /** The two numbers must be at least this many days apart. */
+  minDays: 7,
+  /** The earlier number is the oldest one no more than this many days before the newest. */
+  windowDays: 35,
+  /** The newest number must be no older than this, or the rate is about the past. */
+  freshDays: 14,
+} as const;
+
+export interface WeeklyGrowth {
+  /** The average change per week between the two numbers, compounded: 0.07 is 7% a week. */
+  rate: number;
+  from: GrowthPoint;
+  to: GrowthPoint;
+}
+
+/**
+ * How fast a number has been changing per week over about the last month: the newest number against the oldest one in
+ * the window, as an average weekly rate. Null when the newest number is stale, there is no earlier number far enough
+ * back, or the earlier number is too small to make a fair percentage ({@link GROWTH_RATE}). Numbers dated after `now`
+ * are ignored.
+ */
+export function weeklyGrowth(
+  points: readonly GrowthPoint[],
+  now: number,
+): WeeklyGrowth | null {
+  const known = points.filter((p) => p.at <= now).sort((a, b) => a.at - b.at);
+  const to = known[known.length - 1];
+  if (!to || now - to.at > GROWTH_RATE.freshDays * DAY) return null;
+  const from = known.find(
+    (p) =>
+      to.at - p.at >= GROWTH_RATE.minDays * DAY &&
+      to.at - p.at <= GROWTH_RATE.windowDays * DAY,
+  );
+  if (!from || from.value < GROWTH_RATE.minBase) return null;
+  const weeks = (to.at - from.at) / (7 * DAY);
+  return { rate: (to.value / from.value) ** (1 / weeks) - 1, from, to };
+}
+
+/** "Up 7% a week", "Down 3% a week", or "Steady" when it rounds to no change. */
+export function growthRateLine(rate: number): string {
+  const percent = Math.round(rate * 100);
+  if (percent > 0) return `Up ${percent}% a week`;
+  if (percent < 0) return `Down ${-percent}% a week`;
+  return "Steady";
+}

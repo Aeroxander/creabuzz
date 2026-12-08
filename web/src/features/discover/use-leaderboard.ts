@@ -22,7 +22,10 @@ import {
   parseLaunchUpdate,
 } from "@/features/launchpad/models";
 import { oneLineOf } from "@/features/launchpad/lib/weekly-update";
-import { useSupporters } from "@/features/launchpad/use-supporters";
+import {
+  useKnownFollowers,
+  useSupporters,
+} from "@/features/launchpad/use-supporters";
 import { KIND_LAUNCH_UPDATE } from "@/shared/constants/kinds";
 import { queryEvents } from "@/shared/lib/nostr-client";
 import { relayWsUrl } from "@/shared/lib/relay-url";
@@ -49,6 +52,7 @@ export function useLeaderboard(launches: readonly Launch[]) {
           founder: launch.record.author,
           team: teamOf(launch.record),
           startedAt: launch.record.startedAt,
+          live: launch.record.phase === "live",
         }),
       ),
     [launches],
@@ -82,6 +86,7 @@ export function useLeaderboard(launches: readonly Launch[]) {
     },
   });
   const followers = useSupporters(coordinates);
+  const known = useKnownFollowers(coordinates);
   const scores = useMemo(() => {
     if (!read.data) return null;
     const now = Math.floor(Date.now() / 1000);
@@ -124,6 +129,7 @@ export function useLeaderboard(launches: readonly Launch[]) {
         line: update.weekly
           ? oneLineOf({ parts: update.parts ?? null, body: update.body })
           : "",
+        growth: update.growth ?? null,
       });
       updates.set(coordinate, list);
     }
@@ -147,6 +153,8 @@ export function useLeaderboard(launches: readonly Launch[]) {
     /** One project's score, for a card, or undefined while the read is out or when the project was not read. */
     scoreOf,
     followers: followers.data ?? null,
+    /** Per project, the line about followers the reader follows; no entry when there are none. */
+    known,
     failed: read.isError && !read.data,
     retry: () => void read.refetch(),
     /** The scores rest on the newest records only: an older week or promise may be missing from them. */

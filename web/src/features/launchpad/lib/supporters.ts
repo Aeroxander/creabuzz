@@ -13,14 +13,13 @@ interface ListEvent {
 }
 
 /**
- * Unique supporters per launch coordinate. Only each person's newest list
- * counts (the list is replaceable), and a launch's own founder does not count
- * as a supporter of it.
+ * Who follows each launch coordinate, as sorted account keys. Only each person's newest list counts (the list is
+ * replaceable), and a launch's own founder does not count as a supporter of it.
  */
-export function countSupporters(
+export function supporterPeople(
   events: readonly ListEvent[],
   coordinates: readonly string[],
-): Map<string, number> {
+): Map<string, string[]> {
   const wanted = new Set(coordinates);
   const newest = new Map<string, ListEvent>();
   for (const event of events) {
@@ -39,7 +38,56 @@ export function countSupporters(
       people.set(tag[1], set);
     }
   }
-  return new Map(coordinates.map((c) => [c, people.get(c)?.size ?? 0]));
+  return new Map(
+    coordinates.map((c) => [c, [...(people.get(c) ?? [])].sort()]),
+  );
+}
+
+/** Unique supporters per launch coordinate ({@link supporterPeople}, counted). */
+export function countSupporters(
+  events: readonly ListEvent[],
+  coordinates: readonly string[],
+): Map<string, number> {
+  return supporterCounts(supporterPeople(events, coordinates));
+}
+
+/** How many people follow each coordinate. */
+export function supporterCounts(
+  people: ReadonlyMap<string, readonly string[]>,
+): Map<string, number> {
+  return new Map([...people].map(([c, list]) => [c, list.length]));
+}
+
+/** The followers of a project that the reader follows too; never the reader. */
+export function knownFollowers(
+  followers: readonly string[],
+  following: readonly string[],
+  reader: string | null,
+): string[] {
+  const mine = new Set(following.map((key) => key.toLowerCase()));
+  const me = reader?.toLowerCase();
+  return followers.filter((key) => key !== me && mine.has(key));
+}
+
+/**
+ * "Followed by Robin Lee, who you follow": the people the reader follows who follow this project. `names` are the
+ * ones with a name to show, `known` is how many there are in all. Null when there are none.
+ */
+export function knownFollowersLine(
+  names: readonly string[],
+  known: number,
+): string | null {
+  if (known <= 0) return null;
+  const [first, second] = names;
+  if (!first)
+    return known === 1
+      ? "Followed by 1 person you follow"
+      : `Followed by ${known} people you follow`;
+  if (known === 1) return `Followed by ${first}, who you follow`;
+  if (known === 2 && second)
+    return `Followed by ${first} and ${second}, who you follow`;
+  const others = known - 1;
+  return `Followed by ${first} and ${others === 1 ? "1 other" : `${others} others`} you follow`;
 }
 
 /**

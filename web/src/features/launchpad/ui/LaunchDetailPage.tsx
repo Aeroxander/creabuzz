@@ -60,7 +60,7 @@ import { teamOf } from "../lib/help-request";
 import { NOT_LISTED_LINE, notListedYet } from "../lib/listing";
 import { useChainBlockHeight } from "@/features/feed/use-feed";
 import { markSupportersSeen } from "../use-founder-activity";
-import { useSupporters } from "../use-supporters";
+import { useKnownFollowers, useSupporters } from "../use-supporters";
 import type { LaunchAction } from "../lib/deep-link";
 import { TreasuryTab } from "./TreasuryTab";
 import { ContributorFundsTab } from "./ContributorFundsTab";
@@ -163,6 +163,9 @@ export function LaunchDetailPage({
   const viewerIsAgent = useViewerIsAgent();
   const supporterCoord = realLaunch ? launchCoord(realLaunch.record) : null;
   const supporterCounts = useSupporters(supporterCoord ? [supporterCoord] : []);
+  const knownFollowers = useKnownFollowers(
+    supporterCoord ? [supporterCoord] : [],
+  );
   // The chain head is what tells a declared stance apart from a live sale.
   const blockHeight = useChainBlockHeight();
   const auctionRead = useAuctionProgress(launch?.record).data;
@@ -607,6 +610,9 @@ export function LaunchDetailPage({
             supporterCoord
               ? (supporterCounts.data?.get(supporterCoord) ?? null)
               : null
+          }
+          knownFollowers={
+            supporterCoord ? (knownFollowers.get(supporterCoord) ?? null) : null
           }
           chips={
             contributor ? (
