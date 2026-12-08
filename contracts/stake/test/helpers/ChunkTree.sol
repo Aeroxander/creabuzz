@@ -3,7 +3,7 @@ pragma solidity 0.8.37;
 
 /// @notice The hash tree over a file's 1,024-byte chunks, as `StorageNetwork` checks it: a leaf is the hash of a zero byte
 /// and the chunk, a node is the hash of a one byte and its two children, and the leaves are padded with zeros up to the
-/// next power of two. The client library builds the same tree.
+/// next power of two. A deal keeps that root hashed with the file's length. The client library builds the same tree.
 library ChunkTree {
     uint256 internal constant CHUNK = 1024;
 
@@ -43,6 +43,12 @@ library ChunkTree {
             level = up;
         }
         return level[0];
+    }
+
+    /// @dev The root a deal keeps for this file: its length and the tree's root hashed together.
+    function dealRootOf(bytes memory file) internal pure returns (bytes32) {
+        // forge-lint: disable-next-line(unsafe-typecast)
+        return keccak256(abi.encodePacked(bytes1(0x02), uint64(file.length), rootOf(file)));
     }
 
     function pathOf(bytes memory file, uint256 index) internal pure returns (bytes32[] memory path) {

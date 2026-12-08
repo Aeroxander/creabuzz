@@ -7,7 +7,7 @@ import {SlashPayout} from "../../src/SlashPayout.sol";
 import {IPotTreasury} from "../../src/Interfaces.sol";
 
 /// @notice Creaton's own pot (the real Treasury and Share token from `contracts/pot`, through its test harness) and one
-/// network's stake on it. The pot has no allowance and no Team pool, holds 100,000 dollars paid in, and its 100,000 Shares
+/// network's stake on it, with a payout whose reserve tops up. The pot has no allowance and no Team pool, holds 100,000 dollars paid in, and its 100,000 Shares
 /// (1 dollar each) are handed out by each test, so every number is exact. Dollars are in units of 1e-6.
 abstract contract StakeBase is PotBase {
     uint64 internal constant WAIT = 21 days;
@@ -30,7 +30,7 @@ abstract contract StakeBase is PotBase {
         t.forceShares(op1, 30_000e18);
         t.forceShares(op2, 30_000e18);
         _force(100_000e6, 100_000e6, 0, 0, 0);
-        stk = new CreateStake(IPotTreasury(address(t)), slasher, WAIT, MIN, PROVER_BPS);
+        stk = new CreateStake(IPotTreasury(address(t)), slasher, WAIT, MIN, PROVER_BPS, true);
         pay = stk.payout();
     }
 

@@ -26,18 +26,18 @@ contract CreateStakeTest is StakeBase {
     function test_setup_refusesBadSettings() public {
         IPotTreasury tr = IPotTreasury(address(t));
         vm.expectRevert(CreateStake.BadSetup.selector);
-        new CreateStake(IPotTreasury(address(0)), slasher, WAIT, MIN, PROVER_BPS);
+        new CreateStake(IPotTreasury(address(0)), slasher, WAIT, MIN, PROVER_BPS, true);
         vm.expectRevert(CreateStake.BadSetup.selector);
-        new CreateStake(tr, address(0), WAIT, MIN, PROVER_BPS);
+        new CreateStake(tr, address(0), WAIT, MIN, PROVER_BPS, true);
         vm.expectRevert(CreateStake.BadSetup.selector);
-        new CreateStake(tr, slasher, 0, MIN, PROVER_BPS);
+        new CreateStake(tr, slasher, 0, MIN, PROVER_BPS, true);
         vm.expectRevert(CreateStake.BadSetup.selector);
-        new CreateStake(tr, slasher, 365 days + 1, MIN, PROVER_BPS);
+        new CreateStake(tr, slasher, 365 days + 1, MIN, PROVER_BPS, true);
         vm.expectRevert(CreateStake.BadSetup.selector);
-        new CreateStake(tr, slasher, WAIT, 0, PROVER_BPS);
+        new CreateStake(tr, slasher, WAIT, 0, PROVER_BPS, true);
         vm.expectRevert(SlashPayout.BadSetup.selector);
-        new CreateStake(tr, slasher, WAIT, MIN, 5001);
-        new CreateStake(tr, slasher, 365 days, MIN, 5000); // the limits themselves are fine
+        new CreateStake(tr, slasher, WAIT, MIN, 5001, true);
+        new CreateStake(tr, slasher, 365 days, MIN, 5000, true); // the limits themselves are fine
     }
 
     // ---- stake

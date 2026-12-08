@@ -76,7 +76,16 @@ contract CreateStake is ReentrancyGuard {
     /// @param minStake_ The least live stake an operator may have.
     /// @param proverBps The part of a slash's dollars paid to whoever proved the fault, after the harmed are paid, in
     /// basis points (at most `SlashPayout.MAX_PROVER_BPS`).
-    constructor(IPotTreasury treasury, address slasher_, uint64 wait_, uint256 minStake_, uint16 proverBps) {
+    /// @param topsUp Whether the payout's reserve tops up the harmed of a slash whose own take-out falls short
+    /// (see `SlashPayout`).
+    constructor(
+        IPotTreasury treasury,
+        address slasher_,
+        uint64 wait_,
+        uint256 minStake_,
+        uint16 proverBps,
+        bool topsUp
+    ) {
         if (address(treasury) == address(0) || slasher_ == address(0)) revert BadSetup();
         if (wait_ == 0 || wait_ > MAX_WAIT || minStake_ == 0) revert BadSetup();
         address shares = treasury.shares();
@@ -85,7 +94,7 @@ contract CreateStake is ReentrancyGuard {
         slasher = slasher_;
         wait = wait_;
         minStake = minStake_;
-        payout = new SlashPayout(treasury, proverBps);
+        payout = new SlashPayout(treasury, proverBps, topsUp);
     }
 
     /// @notice Stake `amount` more CREATE (approve first). Live stake afterwards must be at least `minStake`.

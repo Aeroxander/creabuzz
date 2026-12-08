@@ -5,8 +5,8 @@ import {NetworkBase} from "./helpers/NetworkBase.sol";
 import {NetworkHandler} from "./helpers/NetworkHandler.sol";
 import {StorageNetwork} from "../src/StorageNetwork.sol";
 
-/// @notice The rules that hold after any sequence of deals, seats, proofs (right and wrong), misses, evictions, releases,
-/// closes, takedowns, stake coming and going, a Share changing in value, and time passing: three operators, one payer and
+/// @notice The rules that hold after any sequence of deals, seats, proofs (right and wrong), misses, evictions, cleared
+/// seats, closes, takedowns, stake coming and going, a Share changing in value, and time passing: three operators, one payer and
 /// one watcher on Creaton's real pot.
 contract StorageNetworkInvariantsTest is NetworkBase {
     NetworkHandler internal h;
@@ -78,24 +78,97 @@ contract StorageNetworkInvariantsTest is NetworkBase {
         }
     }
 
-    /// @notice What an operator has promised is the sum of the penalties of the seats it holds, an operator holds at most
-    /// one seat on a deal, and no seat is held on a closed deal.
+    /// @notice A seat that is held on a deal that still runs always has a period left to prove: a finished seat never
+    /// lingers where it could be slashed or count against its operator.
+    function invariant_aHeldSeatHasSomethingLeftToProve() public view {
+        uint256 n = net.dealCount();
+        for (uint256 id; id < n; ++id) {
+            StorageNetwork.Deal memory d = net.dealOf(id);
+            for (uint256 i; i < d.replicas; ++i) {
+                StorageNetwork.Seat memory s = net.seatOf(id, i);
+                if (s.operator != address(0)) {
+                    assertLe(s.next, d.first + d.periods - 1, "a finished seat is still held");
+                }
+            }
+        }
+    }
+
+    /// @notice An operator that holds no seat needs no CREATE, and one that never asked stake back and was never slashed
+    /// has all the CREATE its seats needed.
+    function invariant_neededFollowsTheSeatsHeld() public view {
+        for (uint256 k; k < h.opCount(); ++k) {
+            address o = h.opAt(k);
+            if (net.committed(o) == 0) assertEq(net.needed(o), 0, "CREATE needed for no seat");
+            if (!h.loweredStake(o)) assertGe(stk.weightOf(o), net.needed(o), "more CREATE needed than was ever there");
+        }
+    }
+
+    /// @notice The handler's steps reach the contract: every kind of step does its work in one plain sequence. Without
+    /// this a step that quietly always reverts (a prank used up, a wait that is too long) leaves the rules above
+    /// checked on nothing.
+    function test_theHandlersStepsReachTheContract() public {
+        h.open(2, 2, 3, 20e6); // deal 0: the three-chunk file, two seats, three periods
+        h.open(0, 1, 2, 20e6); // deal 1: the one-chunk file
+        h.accept(0, 0);
+        h.accept(1, 0);
+        h.accept(0, 1);
+        for (uint256 i; i < 3; ++i) {
+            h.warp(1 days);
+            h.proveAll(1);
+        }
+        assertGe(h.proofsPaid(), 5, "proofs");
+        assertGe(h.seatsFinished(), 1, "finished seats");
+        // a third deal, taken and then left to miss
+        h.open(1, 1, 4, 20e6);
+        h.accept(0, 2);
+        h.warp(30 hours);
+        h.warp(30 hours);
+        h.miss(2, 0);
+        assertEq(h.misses(), 1, "misses");
+        h.payOut(1);
+        assertEq(h.payOuts(), 1, "pay-outs");
+        // a fourth, stopped by a takedown, cleared and closed
+        h.open(0, 1, 5, 20e6);
+        h.accept(1, 3);
+        h.deny(0, true, 0);
+        assertEq(h.takedowns(), 1, "takedowns");
+        h.release(1, 3);
+        assertEq(h.releases(), 1, "releases");
+        h.close(3);
+        assertEq(h.stoppedCloses(), 1, "closes of stopped deals");
+        // a fifth, whose operator asks its stake back
+        h.open(2, 1, 6, 250e6);
+        h.accept(0, 4);
+        h.unstake(0, 0, true);
+        h.evict(4, 0);
+        assertEq(h.evictions(), 1, "evictions");
+        assertEq(h.violation(), "");
+    }
+
+    /// @notice What an operator has promised is the sum of the penalties of the seats it holds, the CREATE set aside is the
+    /// sum over those seats, an operator holds at most one seat on a deal, and no seat is held on a closed deal.
     function invariant_promisesAreTheSeatsHeld() public view {
         uint256 n = net.dealCount();
         for (uint256 k; k < h.opCount(); ++k) {
             address o = h.opAt(k);
             uint256 promised;
+            uint256 setAside;
             for (uint256 id; id < n; ++id) {
                 StorageNetwork.Deal memory d = net.dealOf(id);
                 uint256 seats;
                 for (uint256 i; i < d.replicas; ++i) {
-                    if (net.seatOf(id, i).operator == o) ++seats;
+                    StorageNetwork.Seat memory st = net.seatOf(id, i);
+                    if (st.operator == address(0)) assertEq(st.needs, 0, "an empty seat sets CREATE aside");
+                    if (st.operator != o) continue;
+                    ++seats;
+                    setAside += st.needs;
                 }
                 assertLe(seats, 1, "two seats on one deal");
                 if (d.closed) assertEq(seats, 0, "a seat on a closed deal");
                 promised += seats * d.penalty;
             }
             assertEq(promised, net.committed(o));
+            assertEq(setAside, net.needed(o), "CREATE set aside is not the sum over the seats held");
         }
     }
 

@@ -15,7 +15,10 @@ import {IPotTreasury} from "./Interfaces.sol";
 ///  - Anyone can then pay the record out. That takes the slashed CREATE out of Creaton's pot (an ordinary take-out, so
 ///    every other holder's slice is exactly what it was) and pays, in this order: the harmed, up to what they are owed;
 ///    then the prover, `proverBps` of the take-out; and keeps the rest as a reserve.
-///  - The reserve tops up the harmed of a later slash whose own take-out falls short. First paid, first served.
+///  - A network chooses at deployment what the reserve is for. Where it tops up (`topsUp`), it makes up what the
+///    harmed of a later slash are owed when that slash's own take-out falls short: first paid, first served. Where it
+///    does not, the harmed are paid from their own slash's take-out alone, whenever it is paid out, and anyone can send
+///    what is kept to Creaton's pot (`sweepReserve`), where it lifts every Share.
 ///  - A pay-out that cannot happen (the pot pays nothing right now) undoes itself and can be tried again later; the
 ///    record stays open until it is paid.
 ///  - If tasks hold money aside when CREATE is taken out, the pot writes this contract an exit note for the rest; anyone
@@ -37,6 +40,8 @@ contract SlashPayout is ReentrancyGuard {
     IERC20 public immutable dollar;
     /// @notice The prover's part of a take-out, in basis points.
     uint16 public immutable proverBps;
+    /// @notice Whether the reserve tops up the harmed of a slash whose own take-out falls short.
+    bool public immutable topsUp;
 
     struct Claim {
         address operator; // who was slashed
@@ -53,13 +58,15 @@ contract SlashPayout is ReentrancyGuard {
         uint256 indexed id, address indexed operator, uint256 amount, address harmed, uint256 owed, address prover
     );
     event PaidOut(uint256 indexed id, uint256 cash, uint256 toHarmed, uint256 toProver, uint256 reserveAfter);
+    event ReserveSwept(uint256 amount);
 
     error BadSetup();
     error NotStake();
     error NoSuchClaim();
     error AlreadyPaid();
+    error KeepsReserve();
 
-    constructor(IPotTreasury treasury_, uint16 proverBps_) {
+    constructor(IPotTreasury treasury_, uint16 proverBps_, bool topsUp_) {
         if (address(treasury_) == address(0) || proverBps_ > MAX_PROVER_BPS) revert BadSetup();
         address shares = treasury_.shares();
         address quote = treasury_.quote();
@@ -69,6 +76,7 @@ contract SlashPayout is ReentrancyGuard {
         create = IERC20(shares);
         dollar = IERC20(quote);
         proverBps = proverBps_;
+        topsUp = topsUp_;
     }
 
     /// @notice Write down a slash whose `amount` of CREATE the stake contract has just sent. Only the stake contract.
@@ -85,8 +93,9 @@ contract SlashPayout is ReentrancyGuard {
         emit Recorded(id, operator, amount, harmed, owed, prover);
     }
 
-    /// @notice Pay claim `id` out: take its CREATE out of the pot, pay the harmed (topping up from the reserve), then the
-    /// prover, and keep the rest. Anyone. Reverts, leaving the claim open, when the pot pays nothing for it right now.
+    /// @notice Pay claim `id` out: take its CREATE out of the pot, pay the harmed (topping up from the reserve where this
+    /// payout does that), then the prover, and keep the rest. Anyone. Reverts, leaving the claim open, when the pot pays
+    /// nothing for it right now.
     function payOut(uint256 id) external nonReentrant returns (uint256 cash, uint256 toHarmed, uint256 toProver) {
         if (id == 0 || id > _claims.length) revert NoSuchClaim();
         Claim storage c = _claims[id - 1];
@@ -95,7 +104,7 @@ contract SlashPayout is ReentrancyGuard {
         uint256 before = dollar.balanceOf(address(this));
         treasury.leave(c.amount, 0, address(this));
         cash = dollar.balanceOf(address(this)) - before;
-        uint256 available = before + cash;
+        uint256 available = topsUp ? before + cash : cash;
         if (c.harmed != address(0)) {
             toHarmed = c.owed < available ? c.owed : available;
             available -= toHarmed;
@@ -107,7 +116,17 @@ contract SlashPayout is ReentrancyGuard {
         }
         if (toHarmed != 0) dollar.safeTransfer(c.harmed, toHarmed);
         if (toProver != 0) dollar.safeTransfer(c.prover, toProver);
-        emit PaidOut(id, cash, toHarmed, toProver, available);
+        emit PaidOut(id, cash, toHarmed, toProver, dollar.balanceOf(address(this)));
+    }
+
+    /// @notice Send the reserve to Creaton's pot, where it arrives as outside money and lifts every Share. Anyone. Only
+    /// on a payout that does not top up; the pot refuses less than one dollar.
+    function sweepReserve() external nonReentrant returns (uint256 amount) {
+        if (topsUp) revert KeepsReserve();
+        amount = dollar.balanceOf(address(this));
+        dollar.forceApprove(address(treasury), amount);
+        treasury.addRevenue(amount);
+        emit ReserveSwept(amount);
     }
 
     /// @notice Dollars kept for later harmed.

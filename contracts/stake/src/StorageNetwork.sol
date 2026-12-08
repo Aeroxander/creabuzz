@@ -15,31 +15,41 @@ import {IPotTreasury} from "./Interfaces.sol";
 /// `CreateStake` and is the only one that can slash it.
 ///
 /// In plain words:
-///  - A payer opens a deal: a file (its name on a Blossom server, and the root of a hash tree over its 1,024-byte
-///    chunks), how many operators should hold it, for how many periods, and the price per operator per period. The
-///    dollars for the whole deal are paid in up front and held here.
+///  - A payer opens a deal: a file (its name on a Blossom server, its length, and the root of a hash tree over its
+///    1,024-byte chunks), how many operators should hold it, for how many periods, and the price per operator per
+///    period. The dollars for the whole deal are paid in up front and held here. The deal keeps one root made from the
+///    tree's root and the length together, so an operator that builds the same root from the file it fetched knows the
+///    deal can be proven.
 ///  - An operator takes a seat on a deal. Each seat carries a penalty fixed when the deal opened (`penaltyX` times the
 ///    seat's price for the whole deal). An operator can only take a seat while its live stake, valued at what CREATE
 ///    pays if taken out now, covers the penalties of every seat it holds and the prover's part on top of each: the
-///    network never promises more than the stake behind it.
+///    network never promises more than the stake behind it. Each seat also sets aside the CREATE its penalty came
+///    to when it was taken, and an operator's seats never set aside more CREATE than its live stake.
 ///  - Every period each seat must show one chunk of the file with its path in the hash tree. Which chunk is drawn from a
 ///    seed fixed at the first call of the period, so it cannot be known before the period starts. A good proof pays the
 ///    operator that period's price, less `feeBps` that goes to Creaton's pot.
 ///  - A seat that let a period pass without a proof is missed: anyone can say so. The operator is slashed CREATE worth
 ///    the penalty (and the prover's part on top), the payer is owed the penalty from it, the caller is the prover, and
-///    the seat is free for another operator. One miss ends the seat.
-///  - An operator that asks its stake back while it still holds seats it can no longer cover is evicted from them the
-///    same way: leaving does not undo a promise. The stake's wait is longer than two periods, and whoever evicts is paid
-///    the prover's part, so there is time and a reason to do it before the stake is gone.
+///    the seat is free for another operator. One miss ends the seat. The payer is paid from that slash alone: the
+///    stake's payout never adds to it, and what a slash leaves over goes to Creaton's pot.
+///  - A seat that proves its deal's last period is done: it leaves the seat with that proof, and its stake is free.
+///  - An operator that lets its live stake drop below the CREATE its seats needed when it took them (it asked stake
+///    back, or a slash took it) and no longer covers them is evicted from them the same way: leaving does not undo a
+///    promise. Whoever evicts is paid the prover's part. An operator whose CREATE only lost value is never evicted.
 ///  - Creaton's moderation can put a file on the deny list. Its deals stop for good: no proofs, no pay, no penalties,
 ///    and what is left of the payment goes back to the payer. Taking the file off the list lets new deals open; it never
-///    restarts a stopped one, so nobody is slashed for periods they were not allowed to prove.
-///  - When a deal is over (or denied) anyone closes it: seats that never missed are released, and unspent dollars go
-///    back to the payer (periods a seat stood empty are never charged).
+///    restarts a stopped one, so nobody is slashed for periods they were not allowed to prove. Anyone can clear a seat
+///    on a stopped deal, which frees the stake behind it.
+///  - When a deal is over (or denied) anyone closes it: seats that missed their last periods are slashed, the rest are
+///    released, and unspent dollars go back to the payer (periods a seat stood empty are never charged).
 ///
-/// What this does not prove: that an operator serves the file to people who ask for it. A proof shows the operator
-/// still has the bytes. Whoever makes the first call of a period also picks the block its seed comes from, so an
-/// operator missing part of a file has some room to wait for a kinder seed unless someone else makes that call first.
+/// What this does not prove:
+///  - That an operator serves the file to people who ask for it.
+///  - That each seat keeps its own copy, or that the bytes were kept between proofs. A proof shows that the operator
+///    could produce one chunk during the period; the chunk and its path are the same whoever shows them. What stands
+///    behind a seat is its penalty.
+///  - Whoever makes the first call of a period also picks the block its seed comes from, so an operator missing part
+///    of a file has some room to wait for a kinder seed unless someone else makes that call first.
 contract StorageNetwork is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
@@ -79,7 +89,7 @@ contract StorageNetwork is ReentrancyGuard {
     struct Deal {
         address payer;
         bytes32 file; // the file's name on a Blossom server (its sha256)
-        bytes32 root; // root of the hash tree over the file's chunks
+        bytes32 root; // the file's length and the root of the hash tree over its chunks, hashed together
         uint64 size; // bytes
         uint64 first; // first period that must be proven
         uint32 periods;
@@ -94,12 +104,16 @@ contract StorageNetwork is ReentrancyGuard {
     struct Seat {
         address operator;
         uint64 next; // the next period this seat must prove
+        uint256 needs; // the CREATE this seat's penalty and the prover's part came to when the seat was taken
     }
 
     Deal[] internal _deals;
     mapping(uint256 dealId => mapping(uint256 seat => Seat)) internal _seats;
     /// @notice The penalties of every seat an operator holds, in dollars.
     mapping(address operator => uint256) public committed;
+    /// @notice The CREATE an operator's seats needed, each at what CREATE paid when that seat was taken. A change in
+    /// value never moves it, so live stake below this is the operator's own doing.
+    mapping(address operator => uint256) public needed;
     /// @notice The seed each period's chunks are drawn from; zero until the first call of that period.
     mapping(uint64 period => bytes32) public seedOf;
     /// @notice Files Creaton's moderation took down: no new deals while true.
@@ -147,7 +161,10 @@ contract StorageNetwork is ReentrancyGuard {
     error NoFreeSeat();
     error AlreadySeated();
     error NotCovered(uint256 stakeValue, uint256 needed);
+    error NotEnoughStake(uint256 stake, uint256 needed);
     error NotYourSeat();
+    error NotStopped();
+    error SeatEmpty();
     error NotDue(uint64 next, uint64 current);
     error BadProof();
     error NothingMissed();
@@ -186,7 +203,8 @@ contract StorageNetwork is ReentrancyGuard {
         feeBps = feeBps_;
         penaltyX = penaltyX_;
         proverBps = proverBps_;
-        stake = new CreateStake(treasury_, address(this), wait_, minStake_, proverBps_);
+        // the payout never tops a penalty up: a payer is paid from the slash of its own seat alone
+        stake = new CreateStake(treasury_, address(this), wait_, minStake_, proverBps_, false);
     }
 
     // ---------------------------------------------------------------- payers
@@ -194,15 +212,16 @@ contract StorageNetwork is ReentrancyGuard {
     /// @notice Open a deal and pay for all of it: `replicas` seats for `periods` periods at `price` dollars per seat per
     /// period, starting with the next period. Approve the dollars first.
     /// @param file The file's name on a Blossom server (its sha256).
-    /// @param root The root of the hash tree over the file's chunks (see `rootOf` in the tests and the client library).
-    /// @param size The file's length in bytes.
-    function open(bytes32 file, bytes32 root, uint64 size, uint16 replicas, uint32 periods, uint128 price)
+    /// @param tree The root of the hash tree over the file's chunks (see `rootOf` in the tests and the client library).
+    /// @param size The file's length in bytes. The deal keeps `rootFor(tree, size)` as its root, so the length a deal
+    /// names cannot disagree with the root an operator checks.
+    function open(bytes32 file, bytes32 tree, uint64 size, uint16 replicas, uint32 periods, uint128 price)
         external
         nonReentrant
         returns (uint256 dealId)
     {
         if (
-            size == 0 || root == bytes32(0) || replicas == 0 || replicas > MAX_REPLICAS || periods == 0
+            size == 0 || tree == bytes32(0) || replicas == 0 || replicas > MAX_REPLICAS || periods == 0
                 || periods > MAX_PERIODS || price == 0
         ) revert BadDeal();
         if (denied[file]) revert FileDenied();
@@ -216,6 +235,7 @@ contract StorageNetwork is ReentrancyGuard {
         held += total;
         dealId = _deals.length;
         uint64 first = periodNow() + 1;
+        bytes32 root = rootFor(tree, size);
         _deals.push(
             Deal({
                 payer: msg.sender,
@@ -269,9 +289,10 @@ contract StorageNetwork is ReentrancyGuard {
     // ---------------------------------------------------------------- operators
 
     /// @notice Take a free seat on a deal. The caller's live stake, at what CREATE pays if taken out now, must cover
-    /// the penalties of every seat it holds, this one included, and the prover's part on top of each. The seat must
-    /// prove from the next period on. Fetch the
-    /// file and check it against the deal's root first: a seat on a deal whose root is not the file's cannot be proven.
+    /// the penalties of every seat it holds, this one included, and the prover's part on top of each; and it must be
+    /// at least the CREATE its seats set aside when they were taken, this one included. The seat must
+    /// prove from the next period on. Fetch the file first and build its root, length included (`rootFor`, and
+    /// `fileRoot` in the client library): a seat on a deal whose root is not the file's cannot be proven.
     function accept(uint256 dealId) external nonReentrant returns (uint256 seat) {
         Deal storage d = _deal(dealId);
         if (d.closed) revert DealOver();
@@ -287,15 +308,24 @@ contract StorageNetwork is ReentrancyGuard {
         }
         if (seat == type(uint256).max) revert NoFreeSeat();
         uint256 promised = committed[msg.sender] + d.penalty;
-        uint256 value = stakeValue(msg.sender);
-        if (value < _cover(promised)) revert NotCovered(value, _cover(promised));
+        uint256 cover = _cover(promised);
+        uint256 each = treasury.leaveValue();
+        uint256 weight = stake.weightOf(msg.sender);
+        uint256 value = weight * each / SHARE;
+        if (value < cover) revert NotCovered(value, cover);
+        // what this seat's penalty and the prover's part come to in CREATE now; it stays this much whatever CREATE does
+        uint256 needs = Math.mulDiv(_cover(d.penalty), SHARE, each, Math.Rounding.Ceil);
+        uint256 inCreate = needed[msg.sender] + needs;
+        if (weight < inCreate) revert NotEnoughStake(weight, inCreate);
         committed[msg.sender] = promised;
-        _seats[dealId][seat] = Seat({operator: msg.sender, next: from});
+        needed[msg.sender] = inCreate;
+        _seats[dealId][seat] = Seat({operator: msg.sender, next: from, needs: needs});
         emit Seated(dealId, seat, msg.sender, from);
     }
 
     /// @notice Prove this period for a seat: show the chunk this period drew, with its path in the file's hash tree.
     /// Pays the seat's operator this period's price, less the pot's part. Only the seat's operator, once per period.
+    /// The proof of the deal's last period also leaves the seat: nothing is left to prove, and its stake is free.
     /// @param chunk The chunk's bytes, exactly as in the file.
     /// @param path The sibling hashes from the chunk up to the root.
     function prove(uint256 dealId, uint256 seat, bytes calldata chunk, bytes32[] calldata path)
@@ -312,7 +342,9 @@ contract StorageNetwork is ReentrancyGuard {
         if (s.next != current || current > _last(d)) revert NotDue(s.next, current);
         uint256 index = _draw(_seed(current), dealId, msg.sender, _chunks(d.size));
         if (!_holds(d, index, chunk, path)) revert BadProof();
-        s.next = current + 1;
+        bool done = current == _last(d);
+        if (done) _vacate(d, s);
+        else s.next = current + 1;
         uint256 fee = uint256(d.price) * feeBps / BPS;
         paid = d.price - fee;
         d.left -= d.price;
@@ -320,17 +352,19 @@ contract StorageNetwork is ReentrancyGuard {
         feesOwed += fee;
         dollar.safeTransfer(msg.sender, paid);
         emit Proven(dealId, seat, msg.sender, current, paid, fee);
+        if (done) emit Released(dealId, seat, msg.sender);
     }
 
-    /// @notice Leave a seat that has proven every period of its deal, to free the stake behind it before the deal is
-    /// closed. Only the seat's operator.
+    /// @notice Clear a seat on a deal that was stopped because its file was taken down, to free the stake behind it
+    /// without waiting for the deal to be closed. Nothing is taken. Anyone: the seat's promise is void.
     function release(uint256 dealId, uint256 seat) external nonReentrant {
         Deal storage d = _deal(dealId);
+        if (!_stopped(d)) revert NotStopped();
         Seat storage s = _seats[dealId][seat];
-        if (s.operator != msg.sender) revert NotYourSeat();
-        if (s.next <= _last(d)) revert DealNotOver();
+        address op = s.operator;
+        if (op == address(0)) revert SeatEmpty();
         _vacate(d, s);
-        emit Released(dealId, seat, msg.sender);
+        emit Released(dealId, seat, op);
     }
 
     // ---------------------------------------------------------------- anyone
@@ -350,9 +384,10 @@ contract StorageNetwork is ReentrancyGuard {
     }
 
     /// @notice Evict an operator from a seat when its live stake no longer covers the seats it holds and that is its own
-    /// doing: it has stake in its wait (it asked stake back, or a slash left it under the minimum), or it has no live
-    /// stake at all. Slashed like a miss. Anyone. An operator whose live stake only lost value cannot be evicted: it
-    /// just cannot take new seats.
+    /// doing: its live stake is below the CREATE those seats set aside when it took them (`needed`), because it asked
+    /// stake back or a slash took it. Slashed like a miss. Anyone. An operator whose CREATE only lost value cannot be
+    /// evicted, whatever it has in its wait: it just cannot take new seats. Seats on stopped deals still count until
+    /// they are cleared (`release`, anyone), so clear them before asking stake back.
     function evict(uint256 dealId, uint256 seat) external nonReentrant returns (uint256 taken, uint256 claimId) {
         Deal storage d = _deal(dealId);
         if (d.closed) revert DealOver();
@@ -360,8 +395,7 @@ contract StorageNetwork is ReentrancyGuard {
         Seat storage s = _seats[dealId][seat];
         address op = s.operator;
         if (op == address(0)) revert NothingMissed();
-        (, uint256 leaving,) = stake.operatorOf(op);
-        if (leaving == 0 && stake.weightOf(op) != 0) revert NotLeaving();
+        if (stake.weightOf(op) >= needed[op]) revert NotLeaving();
         if (stakeValue(op) >= _cover(committed[op])) revert StillCovered();
         (taken, claimId) = _punish(dealId, seat, d, s, true);
     }
@@ -402,6 +436,13 @@ contract StorageNetwork is ReentrancyGuard {
     /// @notice What an operator's live stake is worth in dollars if taken out now.
     function stakeValue(address operator) public view returns (uint256) {
         return stake.weightOf(operator) * treasury.leaveValue() / SHARE;
+    }
+
+    /// @notice The root a deal keeps for a file: the file's length and the root of the hash tree over its chunks, hashed
+    /// together as keccak256(0x02, length as 8 bytes, tree root). An operator builds this from the file it fetched and
+    /// compares it with the deal's.
+    function rootFor(bytes32 tree, uint64 size) public pure returns (bytes32) {
+        return keccak256(abi.encodePacked(bytes1(0x02), size, tree));
     }
 
     /// @notice Whether a deal was stopped because its file was taken down after it opened.
@@ -485,7 +526,8 @@ contract StorageNetwork is ReentrancyGuard {
     }
 
     /// @dev Whether `chunk` is chunk `index` of the deal's file. A leaf is the hash of a zero byte and the chunk; a node is
-    /// the hash of a one byte and its two children; the tree is as deep as its chunk count needs and padded with zeros.
+    /// the hash of a one byte and its two children; the tree is as deep as its chunk count needs and padded with zeros;
+    /// the deal's root is the tree's root hashed with the file's length (`rootFor`).
     function _holds(Deal storage d, uint256 index, bytes calldata chunk, bytes32[] calldata path)
         internal
         view
@@ -502,18 +544,22 @@ contract StorageNetwork is ReentrancyGuard {
                 ? keccak256(abi.encodePacked(bytes1(0x01), node, path[i]))
                 : keccak256(abi.encodePacked(bytes1(0x01), path[i], node));
         }
-        return node == d.root;
+        return rootFor(node, d.size) == d.root;
     }
 
     function _vacate(Deal storage d, Seat storage s) internal {
-        committed[s.operator] -= d.penalty;
+        address op = s.operator;
+        committed[op] -= d.penalty;
+        needed[op] -= s.needs;
+        s.needs = 0;
         s.operator = address(0);
         s.next = 0;
     }
 
     /// @dev Slash a seat's operator for its penalty (and the prover's part on top), owed to the payer, and free the seat.
-    /// When the operator's stake no longer reaches that far, the payer is owed only what this slash is worth: a penalty
-    /// is never topped up from the payout's reserve, or an operator could pay itself out of it when CREATE loses value.
+    /// When the operator's stake no longer reaches that far, the payer is owed only what this slash is worth. The stake's
+    /// payout pays a claim from its own take-out alone (it was made not to top up), so a penalty never draws on dollars
+    /// from other slashes, whenever it is paid out: an operator cannot pay itself out of them when CREATE loses value.
     function _punish(uint256 dealId, uint256 seat, Deal storage d, Seat storage s, bool evicted)
         internal
         returns (uint256 taken, uint256 claimId)

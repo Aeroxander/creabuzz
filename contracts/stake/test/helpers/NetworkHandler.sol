@@ -11,7 +11,7 @@ import {StorageNetwork} from "../../src/StorageNetwork.sol";
 import {ChunkTree} from "./ChunkTree.sol";
 
 /// @notice Drives the storage network from several operators, one payer and one watcher: deals open and close, seats are
-/// taken, proven (rightly and wrongly), missed, evicted and released, stake comes and goes, files are taken down, what a
+/// taken, proven (rightly and wrongly), missed, evicted and cleared, stake comes and goes, files are taken down, what a
 /// Share is worth moves, and time passes. Keeps ghost sums of the dollars so the invariant file can check none is made or
 /// lost, and writes down any rule a single step broke.
 contract NetworkHandler is Test {
@@ -38,6 +38,17 @@ contract NetworkHandler is Test {
     mapping(uint64 period => bytes32) internal seedSeen;
     // a rule broken inside a step, if any
     string public violation;
+    // operators that ever asked stake back or were slashed: only they can be evicted
+    mapping(address operator => bool) public loweredStake;
+    // how often each kind of step did its work, so a test can tell the steps still reach the contract
+    uint256 public proofsPaid;
+    uint256 public seatsFinished;
+    uint256 public misses;
+    uint256 public evictions;
+    uint256 public releases;
+    uint256 public takedowns;
+    uint256 public stoppedCloses;
+    uint256 public payOuts;
 
     constructor(StorageNetwork net_, TreasuryHarness t_, QuoteToken usd_, address moderator_, address[] memory ops_) {
         net = net_;
@@ -110,8 +121,19 @@ contract NetworkHandler is Test {
         (bool any, uint256 id) = _dealAt(dealSeed);
         if (!any) return;
         uint256 before = usd.balanceOf(payer);
+        bool off = net.stopped(id);
+        uint256[] memory reach = new uint256[](ops.length);
+        for (uint256 k; k < ops.length; ++k) {
+            reach[k] = stk.slashableOf(ops[k]);
+        }
         vm.prank(watcher);
         uint256 refunded = net.close(id);
+        for (uint256 k; k < ops.length; ++k) {
+            if (stk.slashableOf(ops[k]) == reach[k]) continue;
+            loweredStake[ops[k]] = true;
+            if (off) violation = "closing a stopped deal slashed a seat";
+        }
+        if (off) ++stoppedCloses;
         if (usd.balanceOf(payer) - before != refunded) violation = "a close refunded other than it said";
         StorageNetwork.Deal memory d = net.dealOf(id);
         if (!d.closed || d.left != 0) violation = "a closed deal still holds dollars";
@@ -132,6 +154,7 @@ contract NetworkHandler is Test {
         if (net.stakeValue(o) < net.coverFor(net.committed(o))) {
             violation = "a seat was taken without stake to cover it";
         }
+        if (stk.weightOf(o) < net.needed(o)) violation = "a seat was taken with less CREATE than it is said to need";
     }
 
     function prove(uint256 opSeed, uint256 dealSeed) external {
@@ -140,6 +163,26 @@ contract NetworkHandler is Test {
         address o = _op(opSeed);
         (bool found, uint256 seat) = _seatOf(id, o);
         if (!found) return;
+        _prove(id, seat, o);
+    }
+
+    /// @dev Every seat that is due this period proves, so runs of proofs, deals served to the end and finished seats
+    /// happen; `seed` leaves some seats out now and then so misses still do.
+    function proveAll(uint256 seed) external {
+        uint256 n = net.dealCount();
+        _poke();
+        for (uint256 id; id < n; ++id) {
+            uint256 seats = net.dealOf(id).replicas;
+            for (uint256 i; i < seats; ++i) {
+                (bool ready,,) = net.challengeOf(id, i);
+                if (!ready) continue;
+                if (uint256(keccak256(abi.encode(seed, id, i))) % 8 == 0) continue;
+                _prove(id, i, net.seatOf(id, i).operator);
+            }
+        }
+    }
+
+    function _prove(uint256 id, uint256 seat, address o) internal {
         _poke();
         (bool ready,, uint256 index) = net.challengeOf(id, seat);
         StorageNetwork.Deal memory d = net.dealOf(id);
@@ -167,6 +210,13 @@ contract NetworkHandler is Test {
         ghostToOperators += paid;
         ghostFees += fee;
         ghostProofs[id] += 1;
+        ++proofsPaid;
+        if (net.periodNow() == d.first + d.periods - 1) {
+            ++seatsFinished;
+            if (net.seatOf(id, seat).operator != address(0)) {
+                violation = "a seat that proved its last period is still held";
+            }
+        }
         // the same period cannot be paid twice
         vm.prank(o);
         try net.prove(id, seat, chunk, path) {
@@ -210,9 +260,16 @@ contract NetworkHandler is Test {
         (bool found, uint256 seat) = _seatOf(id, o);
         if (!found) return;
         uint256 before = stk.slashableOf(o);
-        vm.prank(o);
+        uint256 promised = net.committed(o);
+        bool off = net.stopped(id);
+        vm.prank(watcher);
         net.release(id, seat);
+        if (!off) violation = "a seat was cleared on a deal that was not stopped";
         if (stk.slashableOf(o) != before) violation = "a release moved stake";
+        if (net.committed(o) != promised - net.dealOf(id).penalty) {
+            violation = "a cleared seat's penalty is still counted";
+        }
+        ++releases;
     }
 
     function stake(uint256 opSeed, uint256 amount) external {
@@ -240,6 +297,7 @@ contract NetworkHandler is Test {
         }
         vm.prank(o);
         stk.unstake(amount);
+        loweredStake[o] = true;
     }
 
     function withdraw(uint256 opSeed) external {
@@ -263,6 +321,7 @@ contract NetworkHandler is Test {
         if (s.operator == address(0) || s.next >= net.periodNow()) {
             violation = "a seat that missed nothing was slashed";
         }
+        ++misses;
         _afterPunish(id, seat, s.operator, d, reach, promised, taken, claimId);
     }
 
@@ -274,12 +333,15 @@ contract NetworkHandler is Test {
         StorageNetwork.Seat memory s = net.seatOf(id, seat);
         uint256 reach = stk.slashableOf(s.operator);
         uint256 promised = net.committed(s.operator);
-        (, uint256 leaving,) = stk.operatorOf(s.operator);
-        bool ownDoing = leaving != 0 || stk.weightOf(s.operator) == 0;
+        bool ownDoing = stk.weightOf(s.operator) < net.needed(s.operator);
         bool covered = net.stakeValue(s.operator) >= net.coverFor(promised);
         vm.prank(watcher);
         (uint256 taken, uint256 claimId) = net.evict(id, seat);
         if (s.operator == address(0) || !ownDoing || covered) violation = "an operator was evicted without cause";
+        // however a Share's value moved: only an operator that asked stake back or was slashed can be evicted
+        if (!loweredStake[s.operator]) violation = "an operator was evicted for a fall in value";
+        if (s.next > d.first + d.periods - 1) violation = "a seat with nothing left to prove was evicted";
+        ++evictions;
         _afterPunish(id, seat, s.operator, d, reach, promised, taken, claimId);
     }
 
@@ -296,7 +358,9 @@ contract NetworkHandler is Test {
         if (net.seatOf(id, seat).operator != address(0)) violation = "a slashed seat was not freed";
         if (net.committed(o) != promised - d.penalty) violation = "a slashed seat's penalty is still counted";
         if (stk.slashableOf(o) != reach - taken) violation = "a slash moved more than it took";
+        if (net.committed(o) == 0 && net.needed(o) != 0) violation = "CREATE is still needed for no seat";
         if (taken == 0) return;
+        loweredStake[o] = true;
         SlashPayout.Claim memory c = pay.claimOf(claimId);
         if (c.harmed != d.payer || c.prover != watcher) violation = "a slash named the wrong people";
         if (c.owed > d.penalty) violation = "a payer was owed more than the penalty";
@@ -322,16 +386,28 @@ contract NetworkHandler is Test {
         uint256 id = bound(idSeed, 1, n);
         SlashPayout.Claim memory c = pay.claimOf(id);
         if (c.paid) return;
-        (, uint256 toHarmed,) = pay.payOut(id);
+        uint256 reserve = pay.reserve();
+        (uint256 cash, uint256 toHarmed, uint256 toProver) = pay.payOut(id);
         if (toHarmed > c.owed) violation = "the payer was paid more than they were owed";
+        if (toHarmed + toProver > cash || pay.reserve() < reserve) violation = "the reserve paid part of a penalty";
+        ++payOuts;
+    }
+
+    /// @dev Dollars already kept from other slashes: no penalty may draw on them.
+    function fillReserve(uint256 amount) external {
+        usd.mint(address(pay), bound(amount, 1e6, 5000e6));
     }
 
     // ------------------------------------------------------------ the world
 
     function deny(uint256 fileSeed, bool on, uint256 rarely) external {
         if (rarely % 5 != 0) return;
+        // the name first: a call to the hash would use up the prank
+        bytes32 name = sha256(files[fileSeed % files.length]);
+        bool was = net.denied(name);
         vm.prank(moderator);
-        net.setDenied(sha256(files[fileSeed % files.length]), on);
+        net.setDenied(name, on);
+        if (on && !was) ++takedowns;
     }
 
     /// @dev What a Share is worth moves between half and one and a half times what was paid in for it.
@@ -345,7 +421,8 @@ contract NetworkHandler is Test {
     }
 
     function warp(uint256 secs) external {
-        vm.warp(block.timestamp + bound(secs, 1 hours, 3 days));
+        // seldom more than one period, so a seat can prove period after period
+        vm.warp(block.timestamp + bound(secs, 1 hours, 30 hours));
         vm.roll(block.number + 1);
     }
 

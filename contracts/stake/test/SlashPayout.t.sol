@@ -152,4 +152,10 @@ contract SlashPayoutTest is StakeBase {
         assertGt(claimed, 0);
         assertEq(pay.reserve(), reserveBefore + claimed);
     }
+
+    function test_sweepReserve_notOnAPayoutThatTopsUp() public {
+        assertTrue(pay.topsUp());
+        vm.expectRevert(SlashPayout.KeepsReserve.selector);
+        pay.sweepReserve();
+    }
 }
