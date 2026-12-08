@@ -22,6 +22,7 @@ import { ProjectRecordLine } from "./ProjectRecordLine";
 import { SoloWinProvider } from "./SoloWinHost";
 import { StartYours } from "./StartYours";
 import { ProjectGrowthCard } from "./ProjectGrowthCard";
+import { ProjectPotCard } from "./ProjectPotCard";
 import { UpdatePosted } from "./UpdatePosted";
 import { JoinAskButton } from "./JoinAskButton";
 import { TeamPostUpdate } from "./ProjectTeamCard";
@@ -527,6 +528,7 @@ export function LaunchDetailPage({
       <SetUpCards isFounder={isFounder} launch={launch} />
       {/* Backing comes after the record, so the record is read first and the money second. It renders nothing unless
           the build turns investing on, and nothing for a project that cannot be backed. */}
+      <ProjectPotCard record={launch.record} />
       <BackingBlock isFounder={isFounder} launch={launch} variant="page" />
       {isFounder && idea && !founderPerson ? (
         <IdeaProgressCard launch={launch} />

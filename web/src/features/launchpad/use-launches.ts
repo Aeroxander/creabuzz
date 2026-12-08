@@ -715,6 +715,8 @@ export interface CreateLaunchInput {
   /** Tranche enforcer wiring, post-deploy (`distributor`: pre-v3 tag, kept on edits). */
   distributor?: string;
   claimStake?: string;
+  /** The project's pot on the chain (`chain-key`); carried through every save so an edit never unlinks the pot. */
+  chainKey?: string;
   verifierSet?: string;
   admission: "curated" | "community";
   channels: string[];
@@ -775,6 +777,7 @@ export function useCreateLaunch() {
       if (input.treasury) tags.push(["treasury", input.treasury]);
       if (input.distributor) tags.push(["distributor", input.distributor]);
       if (input.claimStake) tags.push(["claim-stake", input.claimStake]);
+      if (input.chainKey) tags.push(["chain-key", input.chainKey]);
       if (input.verifierSet) tags.push(["verifier-set", input.verifierSet]);
       for (const channel of boundChannelIds(input))
         tags.push(["buzz-channel", channel]);

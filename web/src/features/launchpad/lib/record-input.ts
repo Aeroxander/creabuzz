@@ -48,6 +48,7 @@ export function recordToInput(
     // Tags the deploy flows write and a later save must not erase.
     ...(record.distributor ? { distributor: record.distributor } : {}),
     ...(record.claimStake ? { claimStake: record.claimStake } : {}),
+    ...(record.chainKey ? { chainKey: record.chainKey } : {}),
     ...(record.verifierSet ? { verifierSet: record.verifierSet } : {}),
     ...(record.legalWrapper ? { legalWrapper: record.legalWrapper } : {}),
     ...(record.ipRecord ? { ipRecord: record.ipRecord } : {}),

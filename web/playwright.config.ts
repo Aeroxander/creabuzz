@@ -185,6 +185,8 @@ export default defineConfig({
         "**/project-board.spec.ts",
         // "Growing" on the scoreboard, and "Followed by …, who you follow" on a row and a project's page.
         "**/project-board-growing.spec.ts",
+        // The project's money on its page, from the server's record of its pot; nothing from anyone else's.
+        "**/project-pot.spec.ts",
         // Finding AI projects: the category chip, and the order that pairs weeks in a row with kept promises.
         "**/discover-ai-projects.spec.ts",
         // The weekly rhythm: due and late words, the pre-filled update dialog, the note after posting, sharing.

@@ -9,8 +9,8 @@ import type {
   HolderNumbers,
   ProjectNumbers,
   QuietState,
-} from "./numbers-types";
-import { readTasks } from "./numbers-read-tasks";
+} from "./numbers-types.ts";
+import { readTasks } from "./numbers-read-tasks.ts";
 import {
   address,
   addressOrNull,
@@ -28,7 +28,7 @@ import {
   time,
   timeOrNull,
   whole,
-} from "./numbers-strict";
+} from "./numbers-strict.ts";
 
 const QUIET_STATES: readonly QuietState[] = [
   "active",
@@ -38,7 +38,7 @@ const QUIET_STATES: readonly QuietState[] = [
   "wound_down",
 ];
 
-export { BYTES32, isObject, type Json, obj, time } from "./numbers-strict";
+export { BYTES32, isObject, type Json, obj, time } from "./numbers-strict.ts";
 
 const CAPS = { holders: 200, grants: 200, agents: 50 } as const;
 

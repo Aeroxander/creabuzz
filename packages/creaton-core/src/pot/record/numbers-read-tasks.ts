@@ -16,7 +16,7 @@ import type {
   ChainTaskNotes,
   ChainTasks,
   ChainTaskState,
-} from "../tasks/chain/types";
+} from "./chain-task-types.ts";
 import {
   address,
   addressOrNull,
@@ -33,7 +33,7 @@ import {
   time,
   timeOrNull,
   whole,
-} from "./numbers-strict";
+} from "./numbers-strict.ts";
 
 /** The most tasks open at once (the contract's own limit), and the most ended rows a record lists. */
 const MAX_OPEN = 8;

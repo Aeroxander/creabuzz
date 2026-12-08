@@ -57,6 +57,7 @@ function record(overrides = {}) {
     hooks: [],
     distributor: `0x${"4".repeat(40)}`,
     claimStake: `0x${"5".repeat(40)}`,
+    chainKey: `0x${"c".repeat(64)}`,
     verifierSet: `0x${"6".repeat(40)}`,
     admission: "curated",
     allocation: STANDARD_ALLOCATION,
@@ -235,4 +236,10 @@ test("the tags no form owns are written again by a save: the agent, the linked p
     "utf8",
   );
   assert.match(source, /tags\.push\(\.\.\.carriedTags\(input\)\);/);
+});
+
+test("the link to the project's pot survives a save, and a project with none does not grow one", () => {
+  // Dropping it on an edit would cut the project off from its own money on every screen that reads it.
+  assert.equal(recordToInput(record()).chainKey, `0x${"c".repeat(64)}`);
+  assert.equal("chainKey" in recordToInput(record({ chainKey: null })), false);
 });

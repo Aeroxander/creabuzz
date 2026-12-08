@@ -27,6 +27,7 @@ import {
 } from "./lib/weekly-update.ts";
 import { isGoalRecordTags } from "./lib/goals.ts";
 import { type GrowthNumbers, parseGrowth, parsePhase } from "./lib/growth.ts";
+import { chainKeyFromTags } from "./lib/project-chain.ts";
 import { isTaskRecordTags } from "./lib/tasks.ts";
 import {
   type FormerMember,
@@ -187,6 +188,11 @@ export interface LaunchRecord {
    */
   distributor: string | null;
   claimStake: string | null;
+  /**
+   * The key of the project's pot on the chain, when the record names one (`chain-key`). The pot's numbers are believed
+   * only for the record that names this key (`@creaton/core/launchpad/project-chain.ts`).
+   */
+  chainKey: string | null;
   /** The launch's VerifierSet (the attest target for verdicts). */
   verifierSet: string | null;
   admission: "curated" | "community";
@@ -514,6 +520,7 @@ export function parseLaunchRecord(event: NostrEvent): LaunchRecord | null {
     hooks: parseHookTags(event.tags),
     distributor: tagValue(event, "distributor"),
     claimStake: tagValue(event, "claim-stake"),
+    chainKey: chainKeyFromTags(event.tags),
     verifierSet: tagValue(event, "verifier-set"),
     admission:
       tagValue(event, "admission") === "community" ? "community" : "curated",
