@@ -187,8 +187,11 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
 3. The software an operator runs: fetch a file, check it against the deal, take a seat, prove every period; and the
    watcher that reports misses.
 4. Stored video (section 8.2). **Built:** the rules for a video's files, the ladder of sizes and the choice of size
-   while playing, and the reading loop a player runs (choose, fetch from any server, check, hand over), as shared code with
-   65 tests; 80 rules were broken on purpose and each was caught. **Next:** the encoder in the browser, the page
-   that shows the video, and uploads that open a deal. Then live video.
+   while playing, the reading loop a player runs (choose, fetch from any server, check, hand over) and the wrapper that turns
+   the browser encoder's frames into a pack's parts (`video-mux.ts`), as shared code with 76 tests; 103 rules were
+   broken on purpose and each was caught. `scripts/storage-video-proof.mjs` proves it in a real browser: Chromium
+   encodes twelve seconds at two sizes, the code packs it, a lying and an honest server serve it, and it plays,
+   changes size and jumps, with the lying server caught on its first segment. **Next:** the upload screen and the
+   page that shows the video in the app, sound in the proof, and uploads that open a deal. Then live video.
 5. Creaton's own pot launched as project zero, so CREATE exists on the test network.
 6. A small public test with outside operators; then an audit; then counsel; only then real money.
