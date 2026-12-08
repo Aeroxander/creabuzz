@@ -38,7 +38,7 @@ contract NetworkHandler is Test {
     mapping(uint64 period => bytes32) internal seedSeen;
     // a rule broken inside a step, if any
     string public violation;
-    // operators that ever asked stake back or were slashed: only they can be evicted
+    // operators that ever asked stake back or were left under the minimum by a slash: only they can be evicted
     mapping(address operator => bool) public loweredStake;
     // how often each kind of step did its work, so a test can tell the steps still reach the contract
     uint256 public proofsPaid;
@@ -49,6 +49,8 @@ contract NetworkHandler is Test {
     uint256 public takedowns;
     uint256 public stoppedCloses;
     uint256 public payOuts;
+    uint256 public withdrawals;
+    uint256 public reserveSweeps;
 
     constructor(StorageNetwork net_, TreasuryHarness t_, QuoteToken usd_, address moderator_, address[] memory ops_) {
         net = net_;
@@ -109,11 +111,15 @@ contract NetworkHandler is Test {
         price = bound(price, 1e6, 300e6);
         uint256 total = price * periods * replicas;
         usd.mint(payer, total);
-        vm.startPrank(payer);
+        // one prank for each call, and the name first (a call to the hash would use the prank up): a prank left on by
+        // an open that is refused would make every later step do nothing
+        bytes32 name = sha256(f);
+        bytes32 tree = ChunkTree.rootOf(f);
+        vm.prank(payer);
         usd.approve(address(net), total);
+        vm.prank(payer);
         // forge-lint: disable-next-line(unsafe-typecast)
-        net.open(sha256(f), ChunkTree.rootOf(f), uint64(f.length), uint16(replicas), uint32(periods), uint128(price));
-        vm.stopPrank();
+        net.open(name, tree, uint64(f.length), uint16(replicas), uint32(periods), uint128(price));
         ghostPaidIn += total;
     }
 
@@ -130,7 +136,7 @@ contract NetworkHandler is Test {
         uint256 refunded = net.close(id);
         for (uint256 k; k < ops.length; ++k) {
             if (stk.slashableOf(ops[k]) == reach[k]) continue;
-            loweredStake[ops[k]] = true;
+            if (stk.weightOf(ops[k]) == 0) loweredStake[ops[k]] = true;
             if (off) violation = "closing a stopped deal slashed a seat";
         }
         if (off) ++stoppedCloses;
@@ -279,10 +285,10 @@ contract NetworkHandler is Test {
         uint256 lo = active >= stk.minStake() ? 1 : stk.minStake() - active;
         if (bal < lo) return;
         amount = bound(amount, lo, bal);
-        vm.startPrank(o);
+        vm.prank(o);
         create.approve(address(stk), amount);
+        vm.prank(o);
         stk.stake(amount);
-        vm.stopPrank();
     }
 
     function unstake(uint256 opSeed, uint256 amount, bool all) external {
@@ -304,6 +310,7 @@ contract NetworkHandler is Test {
         address o = _op(opSeed);
         vm.prank(o);
         stk.withdraw(o);
+        ++withdrawals;
     }
 
     // ------------------------------------------------------------ anyone
@@ -322,7 +329,7 @@ contract NetworkHandler is Test {
             violation = "a seat that missed nothing was slashed";
         }
         ++misses;
-        _afterPunish(id, seat, s.operator, d, reach, promised, taken, claimId);
+        _afterPunish(id, seat, s, d, reach, promised, taken, claimId);
     }
 
     function evict(uint256 dealSeed, uint256 seat) external {
@@ -342,25 +349,29 @@ contract NetworkHandler is Test {
         if (!loweredStake[s.operator]) violation = "an operator was evicted for a fall in value";
         if (s.next > d.first + d.periods - 1) violation = "a seat with nothing left to prove was evicted";
         ++evictions;
-        _afterPunish(id, seat, s.operator, d, reach, promised, taken, claimId);
+        _afterPunish(id, seat, s, d, reach, promised, taken, claimId);
     }
 
     function _afterPunish(
         uint256 id,
         uint256 seat,
-        address o,
+        StorageNetwork.Seat memory s,
         StorageNetwork.Deal memory d,
         uint256 reach,
         uint256 promised,
         uint256 taken,
         uint256 claimId
     ) internal {
+        address o = s.operator;
         if (net.seatOf(id, seat).operator != address(0)) violation = "a slashed seat was not freed";
+        if (taken > s.needs) violation = "a slash took more CREATE than its seat set aside";
         if (net.committed(o) != promised - d.penalty) violation = "a slashed seat's penalty is still counted";
         if (stk.slashableOf(o) != reach - taken) violation = "a slash moved more than it took";
         if (net.committed(o) == 0 && net.needed(o) != 0) violation = "CREATE is still needed for no seat";
         if (taken == 0) return;
-        loweredStake[o] = true;
+        // a slash alone never leaves less live stake than the other seats set aside, unless it leaves the operator under
+        // the stake's minimum, which takes all its weight away
+        if (stk.weightOf(o) == 0) loweredStake[o] = true;
         SlashPayout.Claim memory c = pay.claimOf(claimId);
         if (c.harmed != d.payer || c.prover != watcher) violation = "a slash named the wrong people";
         if (c.owed > d.penalty) violation = "a payer was owed more than the penalty";
@@ -393,6 +404,17 @@ contract NetworkHandler is Test {
         ++payOuts;
     }
 
+    /// @dev What the payout keeps goes to the pot, all of it.
+    function sweepReserve() external {
+        uint256 kept = pay.reserve();
+        uint256 before = usd.balanceOf(address(t));
+        uint256 amount = pay.sweepReserve();
+        if (amount != kept || pay.reserve() != 0 || usd.balanceOf(address(t)) - before != kept) {
+            violation = "a sweep of the payout did not send the pot all it kept";
+        }
+        ++reserveSweeps;
+    }
+
     /// @dev Dollars already kept from other slashes: no penalty may draw on them.
     function fillReserve(uint256 amount) external {
         usd.mint(address(pay), bound(amount, 1e6, 5000e6));
@@ -423,6 +445,13 @@ contract NetworkHandler is Test {
     function warp(uint256 secs) external {
         // seldom more than one period, so a seat can prove period after period
         vm.warp(block.timestamp + bound(secs, 1 hours, 30 hours));
+        vm.roll(block.number + 1);
+    }
+
+    /// @dev Now and then, past the stake's wait, so stake that was asked back can be withdrawn.
+    function warpPastWait(uint256 rarely) external {
+        if (rarely % 6 != 0) return;
+        vm.warp(block.timestamp + stk.wait() + 1 hours);
         vm.roll(block.number + 1);
     }
 

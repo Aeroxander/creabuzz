@@ -14,7 +14,7 @@ so staked CREATE is a real pot Share and a slash is paid out by a real take-out.
 |---|---|
 | `src/CreateStake.sol` | One network's stake. Anyone stakes at least the minimum and becomes an operator; weight is live stake. There is no operator list and no owner. Asking stake back drops its weight at once and starts a wait; during the wait it can still be slashed, so a cheat cannot run before it is proved. Only the network's checking contract (`slasher`) slashes: live stake first, then stake in its wait, never more than both. A slash that leaves less than the minimum live puts the rest into the wait. Slashed CREATE goes to the payout, never back to the operator and never burned in place. |
 | `src/SlashPayout.sol` | Made by its stake contract at deployment. Each slash is written down with whom it harmed, what they are owed and who proved it. Anyone pays a record out: its CREATE is taken out of Creaton's pot (an ordinary take-out, so nobody else's slice moves), the harmed are paid first up to what they are owed, then the prover a set part of the take-out, and the rest stays as a reserve. A network chooses at deployment what the reserve is for: it tops up later harmed whose own slash falls short, or (the storage network) it never does, and anyone can send it on to Creaton's pot, where it lifts every Share. A pay-out the pot cannot make right now undoes itself and can be retried. An exit note written while tasks hold money aside can be claimed on the pot for the payout and joins the reserve. |
-| `src/StorageNetwork.sol` | The storage network's checker, and the only slasher of the stake it makes for itself. Someone pays dollars up front to have a file kept by a number of operators for a number of periods (a deal). The deal keeps one root made from the file's hash tree and its length, so an operator that builds the same root from the file knows the deal can be proven. An operator takes a seat only while its live stake, at what CREATE pays if taken out now, covers the penalty of every seat it holds. Each period a seat shows one chunk of the file, drawn from a seed nobody knew before the period began, with its path in the file's hash tree; a good proof pays that period's price, less the part that goes to Creaton's pot. A seat that lets a period pass is slashed its penalty for the payer, whoever reports it gets the prover's part, and the seat is free again. A seat that proves its deal's last period leaves with that proof. An operator whose live stake drops below the CREATE its seats needed when it took them (it asked stake back, or a slash took it) and no longer covers them is evicted the same way; a fall in what CREATE is worth never evicts anyone. A file Creaton's moderation takes down stops its deals for good and refunds what is left, and anyone can clear its seats. Closing a deal refunds every period nobody proved. |
+| `src/StorageNetwork.sol` | The storage network's checker, and the only slasher of the stake it makes for itself. Someone pays dollars up front to have a file kept by a number of operators for a number of periods (a deal). The deal keeps one root made from the file's hash tree and its length, so an operator that builds the same root from the file knows the deal can be proven. An operator takes a seat only while its live stake, at what CREATE pays if taken out now, covers the penalty of every seat it holds. Each period a seat shows one chunk of the file, drawn from a seed nobody knew before the period began, with its path in the file's hash tree; a good proof pays that period's price, less the part that goes to Creaton's pot. A seat that lets a period pass is slashed its penalty for the payer, whoever reports it gets the prover's part, and the seat is free again. Each seat sets aside the CREATE its penalty came to when it was taken, and a slash never takes more than that, so the CREATE behind an operator's other seats stays behind them. A seat that proves its deal's last period leaves with that proof. An operator whose live stake drops below the CREATE its seats needed when it took them (it asked stake back, or a slash left it under the stake's minimum) and no longer covers them is evicted the same way; a fall in what CREATE is worth never evicts anyone. A file Creaton's moderation takes down stops its deals for good and refunds what is left, and anyone can clear its seats. Closing a deal refunds every period nobody proved. |
 | `src/Interfaces.sol` | The part of the pot's Treasury these contracts use, and the payout's `record`. |
 
 ## Run it
@@ -23,7 +23,7 @@ From `contracts/stake`, with the Foundry binaries on `PATH`:
 
 ```bash
 forge build --sizes
-forge test                                        # 91 tests: unit, fuzz (1,000 runs) and invariants (256 runs x 200 steps)
+forge test                                        # 94 tests: unit, fuzz (1,000 runs) and invariants (256 runs x 200 steps)
 forge test --match-path test/StakeInvariants.t.sol
 forge test --match-contract StorageNetwork        # the storage network: unit, fuzz and invariants
 ```
@@ -61,6 +61,12 @@ The guards of that fix were broken one at a time too, 33 of them. 31 failed a te
 seat sets aside rounded down instead of up, and an eviction of stake exactly equal to what the seats set aside); one
 test now fails without either.
 
+A second review, of the fix, found that an operator could still take the CREATE behind a real payer's seat through a
+seat on a deal of its own once CREATE had fallen, because a slash was sized at today's value and could reach all of
+the operator's stake. A slash is now limited to what its seat set aside. The same review found the invariant steps
+could not withdraw (the wait was never reached) and that a refused step could leave the next steps doing nothing;
+both are fixed, and the test of the steps now covers withdrawals and sweeping the payout as well.
+
 ## What the storage network does not do
 
 - It does not prove the file is served, or served quickly.
@@ -73,8 +79,13 @@ test now fails without either.
   deal's file name and check that the root it builds from the file, length included, is the deal's root (`fileRoot`
   in `packages/creaton-core/src/storage/chunk-tree.ts`) before taking the seat, or it will be slashed for a proof
   nobody can make.
-- A penalty is paid from the slash of its own seat and nothing else, whenever it is paid out. If CREATE lost value
-  after a seat was taken, or between the slash and the pay-out, the payer gets what the slash is worth.
+- A penalty is paid from the slash of its own seat and nothing else, whenever it is paid out, and that slash is never
+  more than the CREATE the seat set aside when it was taken, however much more the operator has staked. If CREATE lost
+  value after a seat was taken, or between the slash and the pay-out, the payer gets what the slash is worth.
+- When tasks hold part of the pot aside, a slash pays partly in an exit note. That note's dollars come later and go
+  to Creaton's pot, also when the payer of that slash was paid short.
+- A slash that leaves an operator under the stake's minimum takes away all its weight (the rest goes into its wait),
+  and its other seats can then be evicted. An operator should keep more than the minimum beyond its largest seat.
 - An operator whose CREATE only lost value keeps its seats; it just cannot take new ones.
 - A seat on a deal that was stopped by a takedown still counts against its operator until someone clears it
   (`release`, anyone, or `close`). An operator should clear it before asking that stake back.

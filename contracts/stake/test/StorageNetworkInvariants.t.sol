@@ -94,7 +94,7 @@ contract StorageNetworkInvariantsTest is NetworkBase {
     }
 
     /// @notice An operator that holds no seat needs no CREATE, and one that never asked stake back and was never slashed
-    /// has all the CREATE its seats needed.
+    /// (nor left under the minimum by one) has all the CREATE its seats needed.
     function invariant_neededFollowsTheSeatsHeld() public view {
         for (uint256 k; k < h.opCount(); ++k) {
             address o = h.opAt(k);
@@ -140,8 +140,27 @@ contract StorageNetworkInvariantsTest is NetworkBase {
         h.open(2, 1, 6, 250e6);
         h.accept(0, 4);
         h.unstake(0, 0, true);
+        // ... waits out the wait and takes it: the seat can still be cleared, with nothing left in the wait
+        h.warpPastWait(0);
+        h.withdraw(0);
+        assertEq(h.withdrawals(), 1, "withdrawals");
+        (uint256 active, uint256 leaving,) = stk.operatorOf(op1);
+        assertEq(active + leaving, 0);
         h.evict(4, 0);
         assertEq(h.evictions(), 1, "evictions");
+        // what the payout keeps goes to the pot
+        h.fillReserve(2000e6);
+        h.sweepReserve();
+        assertEq(h.reserveSweeps(), 1, "sweeps of the payout");
+        // a step that is refused leaves nothing behind: an open for the file that was taken down, then a step that
+        // needs its own prank
+        uint256 deals = net.dealCount();
+        try h.open(0, 1, 1, 20e6) {
+            revert("an open for a denied file went through");
+        } catch {}
+        h.open(1, 1, 2, 20e6);
+        h.accept(1, deals);
+        assertEq(net.seatOf(deals, 0).operator, op2);
         assertEq(h.violation(), "");
     }
 

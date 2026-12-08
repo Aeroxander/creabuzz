@@ -129,7 +129,8 @@ contract SlashPayout is ReentrancyGuard {
         emit ReserveSwept(amount);
     }
 
-    /// @notice Dollars kept for later harmed.
+    /// @notice Dollars kept from slashes that were paid out: for later harmed where this payout tops up, for Creaton's
+    /// pot where it does not.
     function reserve() external view returns (uint256) {
         return dollar.balanceOf(address(this));
     }

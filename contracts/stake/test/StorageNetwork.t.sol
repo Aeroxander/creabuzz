@@ -631,7 +631,7 @@ contract StorageNetworkTest is NetworkBase {
         stk.unstake(1);
         vm.prank(watcher);
         (uint256 taken,) = net.evict(id, 0);
-        assertEq(taken, 3000e18);
+        assertEq(taken, 2_380_952_381_428_571_428_572); // what the seat set aside, not all 3,000
     }
 
     function test_accept_aRiseInValueDoesNotLetSeatsSetAsideMoreCreateThanIsStaked() public {
@@ -658,10 +658,10 @@ contract StorageNetworkTest is NetworkBase {
         _toPeriod(2);
         vm.prank(watcher);
         (uint256 taken, uint256 claimId) = net.miss(id, 0);
-        assertEq(taken, 2000e18); // everything op1 has
-        // 1,000 dollars less the prover's tenth: 900, not the 1,500 the deal named
+        assertEq(taken, 1_666_666_667e12); // what the seat set aside, not everything op1 has
+        // 833.33 dollars less the prover's tenth: 750, not the 1,500 the deal named
         uint256 owed = pay.claimOf(claimId).owed;
-        assertEq(owed, 900e6);
+        assertEq(owed, 749_999_999);
         (uint256 cash, uint256 toHarmed, uint256 toProver) = pay.payOut(claimId);
         assertEq(toHarmed, owed);
         assertLe(toHarmed + toProver, cash, "the reserve paid part of a penalty");
@@ -675,6 +675,97 @@ contract StorageNetworkTest is NetworkBase {
         stk.unstake(500e18); // 1,500 live is far more than the 111.11 the seat needed
         vm.expectRevert(StorageNetwork.NotLeaving.selector);
         net.evict(id, 0);
+    }
+
+    function test_miss_neverTakesTheCreateOtherSeatsSetAside_notEvenThroughADealOfTheOperatorsOwn() public {
+        // op1 stakes 10,000 CREATE, opens a deal for itself whose seat sets aside 9,000 of them, and takes a real
+        // payer's seat that sets aside the other 1,000
+        _stake(op1, 8000e18);
+        usd.mint(op1, 4050e6);
+        bytes32 name = sha256(file);
+        bytes32 tree = ChunkTree.rootOf(file);
+        vm.startPrank(op1);
+        usd.approve(address(net), 4050e6);
+        uint256 own = net.open(name, tree, uint64(file.length), 1, 10, 405e6); // an 8,100 dollar penalty
+        vm.stopPrank();
+        uint256 real = _open(file, 1, 10, 45e6); // a 900 dollar penalty
+        _accept(op1, own);
+        _accept(op1, real);
+        assertEq(net.needed(op1), 10_000e18);
+        _force(90_000e6, 100_000e6, 0, 0, 0); // CREATE falls a tenth
+        _toPeriod(1);
+        _prove(op1, real, 0, file);
+        _toPeriod(2);
+        _prove(op1, real, 0, file);
+        // it reports its own seat: at today's value the penalty would come to all 10,000 CREATE
+        vm.prank(op1);
+        (uint256 taken,) = net.miss(own, 0);
+        assertEq(taken, 9000e18);
+        // the real seat still has all it set aside behind it, and its operator cannot be evicted from it
+        assertEq(stk.weightOf(op1), 1000e18);
+        assertEq(net.needed(op1), 1000e18);
+        vm.prank(watcher);
+        vm.expectRevert(StorageNetwork.NotLeaving.selector);
+        net.evict(real, 0);
+        // and when op1 then drops the real file, the payer is paid what its own 1,000 CREATE are worth
+        _toPeriod(4);
+        vm.prank(watcher);
+        (uint256 again, uint256 claimId) = net.miss(real, 0);
+        assertEq(again, 1000e18);
+        (, uint256 toHarmed,) = pay.payOut(claimId);
+        assertEq(toHarmed, 810e6);
+        assertEq(usd.balanceOf(payer), 810e6);
+    }
+
+    function test_miss_withStakeOfExactlyWhatTheSeatsSetAside_aSmallFallCostsOneSeatNotAll() public {
+        address op3 = makeAddr("op3");
+        t.forceShares(op3, 2_222_222_225e12);
+        _force(102_222_222_225, 102_222_222_225, 0, 0, 0); // still one dollar a Share
+        _stake(op3, 2_222_222_225e12); // exactly what five 400 dollar penalties set aside
+        uint256[5] memory ids;
+        for (uint256 i; i < 5; ++i) {
+            ids[i] = _open(file, 1, 10, 20e6);
+            _accept(op3, ids[i]);
+        }
+        assertEq(net.needed(op3), 2_222_222_225e12);
+        _toPeriod(1);
+        for (uint256 i = 1; i < 5; ++i) {
+            _prove(op3, ids[i], 0, file);
+        }
+        _force(102_222_122_225, 102_222_222_225, 0, 0, 0); // a Share pays a millionth of a dollar less
+        assertEq(t.leaveValue(), 999_999);
+        _toPeriod(2);
+        vm.prank(watcher);
+        (uint256 taken,) = net.miss(ids[0], 0);
+        assertEq(taken, 444_444_445e12); // what the seat set aside, not the 444.444889 the penalty now comes to
+        for (uint256 i = 1; i < 5; ++i) {
+            vm.prank(watcher);
+            vm.expectRevert(StorageNetwork.NotLeaving.selector);
+            net.evict(ids[i], 0);
+        }
+    }
+
+    function test_evict_anOperatorASlashLeftUnderTheMinimum_fromItsOtherSeats() public {
+        address op3 = makeAddr("op3");
+        t.forceShares(op3, 1100e18);
+        _force(101_100e6, 101_100e6, 0, 0, 0); // still one dollar a Share
+        _stake(op3, 1100e18);
+        uint256 a = _deal(); // 100 dollar penalties: 111.11 CREATE each
+        uint256 b = _deal();
+        _accept(op3, a);
+        _accept(op3, b);
+        _toPeriod(1);
+        _prove(op3, b, 0, file);
+        _toPeriod(2);
+        vm.prank(watcher);
+        net.miss(a, 0);
+        // 988.89 CREATE are left, under the 1,000 minimum: all of it goes into the wait and none of it is weight
+        (uint256 active, uint256 leaving,) = stk.operatorOf(op3);
+        assertEq(active, 0);
+        assertEq(leaving, 1100e18 - 111_111_112e12);
+        vm.prank(watcher);
+        (uint256 taken,) = net.evict(b, 0);
+        assertEq(taken, 111_111_112e12);
     }
 
     function test_payOut_aPenaltyIsPaidFromItsOwnSlash_evenWhenCreateFallsBeforeItIsPaidOut() public {
@@ -704,7 +795,7 @@ contract StorageNetworkTest is NetworkBase {
         _toPeriod(2);
         vm.prank(watcher);
         (uint256 taken, uint256 claimId) = net.miss(id, 0);
-        assertEq(taken, 2000e18); // everything op1 has
+        assertEq(taken, 1_666_666_667e12); // everything the seat set aside
         vm.expectRevert();
         pay.payOut(claimId); // nothing to pay yet; the claim stays open
         _force(50_000e6, 100_000e6, 0, 0, 0);

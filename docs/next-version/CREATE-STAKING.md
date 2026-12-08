@@ -84,11 +84,17 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
 - **Built (`contracts/stake/src/SlashPayout.sol`):** slashed CREATE goes to a payout contract with a record of whom it
   harmed, what they are owed and who proved it. Anyone pays a record out: the CREATE is taken out of Creaton's pot like
   any take-out, the harmed are paid first up to what they are owed, then the prover a set part (10% in the tests), and
-  the rest stays as a reserve that tops up later harmed whose own slash falls short. A pay-out the pot cannot make right
-  now undoes itself and can be retried. The tests check that no other holder's slice moves beyond the pot's rounding
+  the rest stays as a reserve. A network chooses at deployment what the reserve is for. It can top up later harmed whose
+  own slash falls short. The storage network's does not: a payer is paid from the slash of its own seat alone, and
+  anyone can send what is left over to Creaton's pot. A pay-out the pot cannot make right now undoes itself and can be
+  retried. The tests check that no other holder's slice moves beyond the pot's rounding
   dust.
 - **Rejected:** sending slashed CREATE to a dead address. The dollars behind it would stay in Creaton's pot and raise
   every other holder's take-out value, which is close to a revenue share, and it rewards holders for operators failing.
+- **A tension to settle with counsel:** the storage network's left-over dollars do reach holders that way. They are
+  small by design (a slash is sized to the penalty and the prover's part, and the payer and the prover are paid
+  first), but not zero: CREATE can rise between a slash and its pay-out, and an exit note from a slash pays later.
+  The other choice is to leave them in the payout for good.
 
 ## 7. Things to know before building
 
@@ -132,14 +138,16 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
   deal can be proven. Anyone can pay for any file: the person who uploaded it, a project, or Creaton.
 - **A seat.** An operator takes a seat on a deal. Each seat has a penalty fixed when the deal opened (a multiple of the
   seat's price for the whole deal). An operator can only take a seat while its live stake, at what CREATE pays if taken
-  out now, covers every penalty it has promised. The network never promises more than the stake behind it.
+  out now, covers every penalty it has promised. The network never promises more than the stake behind it. Each seat
+  sets aside the CREATE its penalty came to when it was taken; a slash never takes more than that, so one seat cannot
+  be paid out of the CREATE behind another.
 - **A proof.** Every period each seat shows one chunk of the file with its path in the hash tree. Which chunk is drawn
   from a seed fixed at the first call of the period, so it cannot be known earlier. A good proof pays the operator that
   period's price in dollars, less the part that goes to Creaton's pot as fee income. The proof of a deal's last period
   also leaves the seat, so the stake behind it is free at once.
 - **A miss.** A seat that lets a period pass is slashed its penalty; the payer gets it, whoever reported it gets the
   prover's part, the seat is free for another operator, and the periods nobody held it are refunded. An operator whose
-  live stake drops below the CREATE its seats needed when it took them (it asked stake back, or a slash took it) and
+  live stake drops below the CREATE its seats needed when it took them (it asked stake back, or a slash left it under the stake's minimum) and
   no longer covers them is evicted the same way. A fall in what CREATE is worth never evicts anyone.
 - **A takedown.** Creaton's moderation puts a file's hash on the deny list. Its deals stop for good, nobody is paid or
   slashed for them again, what is left goes back to the payer, and anyone can clear their seats. Not built: slashing an operator that keeps

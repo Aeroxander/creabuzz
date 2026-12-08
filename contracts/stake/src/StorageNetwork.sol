@@ -30,12 +30,15 @@ import {IPotTreasury} from "./Interfaces.sol";
 ///    operator that period's price, less `feeBps` that goes to Creaton's pot.
 ///  - A seat that let a period pass without a proof is missed: anyone can say so. The operator is slashed CREATE worth
 ///    the penalty (and the prover's part on top), the payer is owed the penalty from it, the caller is the prover, and
-///    the seat is free for another operator. One miss ends the seat. The payer is paid from that slash alone: the
-///    stake's payout never adds to it, and what a slash leaves over goes to Creaton's pot.
+///    the seat is free for another operator. One miss ends the seat. A slash never takes more CREATE than the seat set
+///    aside, so the CREATE behind an operator's other seats stays behind them. The payer is paid from that slash
+///    alone: the stake's payout never adds to it, and what a slash leaves over goes to Creaton's pot.
 ///  - A seat that proves its deal's last period is done: it leaves the seat with that proof, and its stake is free.
 ///  - An operator that lets its live stake drop below the CREATE its seats needed when it took them (it asked stake
-///    back, or a slash took it) and no longer covers them is evicted from them the same way: leaving does not undo a
+///    back, or a slash left it under the stake's minimum) and no longer covers them is evicted from them the same way: leaving does not undo a
 ///    promise. Whoever evicts is paid the prover's part. An operator whose CREATE only lost value is never evicted.
+///    A slash that leaves an operator under the stake's minimum takes away all its weight (the rest goes into its
+///    wait), so its other seats can be evicted too: keep more than the minimum beyond the largest seat.
 ///  - Creaton's moderation can put a file on the deny list. Its deals stop for good: no proofs, no pay, no penalties,
 ///    and what is left of the payment goes back to the payer. Taking the file off the list lets new deals open; it never
 ///    restarts a stopped one, so nobody is slashed for periods they were not allowed to prove. Anyone can clear a seat
@@ -385,7 +388,7 @@ contract StorageNetwork is ReentrancyGuard {
 
     /// @notice Evict an operator from a seat when its live stake no longer covers the seats it holds and that is its own
     /// doing: its live stake is below the CREATE those seats set aside when it took them (`needed`), because it asked
-    /// stake back or a slash took it. Slashed like a miss. Anyone. An operator whose CREATE only lost value cannot be
+    /// stake back or a slash left it under the stake's minimum. Slashed like a miss. Anyone. An operator whose CREATE only lost value cannot be
     /// evicted, whatever it has in its wait: it just cannot take new seats. Seats on stopped deals still count until
     /// they are cleared (`release`, anyone), so clear them before asking stake back.
     function evict(uint256 dealId, uint256 seat) external nonReentrant returns (uint256 taken, uint256 claimId) {
@@ -557,7 +560,8 @@ contract StorageNetwork is ReentrancyGuard {
     }
 
     /// @dev Slash a seat's operator for its penalty (and the prover's part on top), owed to the payer, and free the seat.
-    /// When the operator's stake no longer reaches that far, the payer is owed only what this slash is worth. The stake's
+    /// The slash is never more than the CREATE the seat set aside when it was taken, or than the operator still has.
+    /// When that does not reach the penalty, the payer is owed only what this slash is worth. The stake's
     /// payout pays a claim from its own take-out alone (it was made not to top up), so a penalty never draws on dollars
     /// from other slashes, whenever it is paid out: an operator cannot pay itself out of them when CREATE loses value.
     function _punish(uint256 dealId, uint256 seat, Deal storage d, Seat storage s, bool evicted)
@@ -566,11 +570,15 @@ contract StorageNetwork is ReentrancyGuard {
     {
         address op = s.operator;
         uint64 missed = s.next;
+        uint256 own = s.needs;
         _vacate(d, s);
         uint256 owed = d.penalty;
         uint256 each = treasury.leaveValue();
+        // a seat answers with the CREATE it set aside and no more, so a slash never takes what the operator's other
+        // seats set aside (an operator could otherwise empty them through a seat on a deal of its own)
         uint256 reach = stake.slashableOf(op);
-        // with nothing behind a Share, everything the operator has here is taken
+        if (reach > own) reach = own;
+        // with nothing behind a Share, everything this seat can reach is taken
         uint256 amount = each == 0 ? reach : Math.mulDiv(_cover(owed), SHARE, each, Math.Rounding.Ceil);
         if (amount > reach) {
             amount = reach;
