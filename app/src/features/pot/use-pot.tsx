@@ -3,6 +3,10 @@
  * it shows, whether it is on the project's network, and a `read` for the chain. `WalletGate` stands in front of a screen
  * that needs them and says, in plain words and with the one press that fixes it, which one is missing.
  */
+import {
+  buildFits,
+  recordFitsBuild as recordFits,
+} from "@creaton/core/pot/build-fit.ts";
 import type { ReadCall } from "@creaton/core/pot/pot-reads.ts";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useState } from "react";
@@ -61,16 +65,6 @@ export function usePotWallet(chainId: number | undefined): PotWallet {
 }
 
 /**
- * Whether this build can take part in a project on `chainId`: it names a test network and the project lives on it.
- * A build that names none offers no money step; one for another network says so.
- */
-function buildFits(chainId: number): "yes" | "no-network" | "other" {
-  const network = potNetwork();
-  if (!network) return "no-network";
-  return network.chainId === chainId ? "yes" : "other";
-}
-
-/**
  * Whether a record's contracts belong to this build's network: the Launcher it names is the build's own, and so is its
  * dollar when the build names one. A record that names another Launcher or dollar (a redeploy this build does not know, or a
  * wrong record) is never sent money from: a press would go to contracts nobody here has looked at.
@@ -79,14 +73,7 @@ export function recordFitsBuild(numbers: {
   launcher: string;
   contracts: { dollar: string };
 }): boolean {
-  const network = potNetwork();
-  // A build that names no network is told so by the gate; there is nothing to compare with.
-  if (!network) return true;
-  if (numbers.launcher.toLowerCase() !== network.launcher) return false;
-  return (
-    network.dollar === null ||
-    numbers.contracts.dollar.toLowerCase() === network.dollar
-  );
+  return recordFits(potNetwork(), numbers);
 }
 
 const BUILD_WORDS = {
@@ -122,7 +109,7 @@ export function WalletGate({
   const queryClient = useQueryClient();
   const [problem, setProblem] = useState<string | null>(null);
   const [switching, setSwitching] = useState(false);
-  const fits = buildFits(chainId);
+  const fits = buildFits(potNetwork(), chainId);
   if (fits !== "yes")
     return (
       <p className="text-sm text-muted" data-testid="pot-build-words">
