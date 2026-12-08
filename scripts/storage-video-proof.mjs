@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 // Proof, in a real browser, that the stored-video code works end to end.
 //
-// A headless Chromium encodes twelve seconds of drawn video at two sizes, and a tone, with its own encoders, wraps and packs them with
-// the shared code (packages/creaton-core/src/storage), and then plays it back through the shared reading loop from two
-// made-up servers, one of which changes the picture in every segment it serves. The page then reports what happened,
-// and this script checks it:
+// A headless Chromium encodes twelve seconds of drawn video at two sizes, and a tone, with its own encoders, turns
+// them into the files to store with the shared upload code (packages/creaton-core/src/storage/video-build.ts), and
+// then plays it back through the shared reading loop from two made-up servers, one of which changes the picture in
+// every segment it serves. The page then reports what happened, and this script checks it:
+//   - the upload code gave the seven files to store, and each file's deal is the same worked out from its pieces
+//     as from the whole file;
 //   - the browser accepted and played what the wrapper wrote;
 //   - the player started on the small size and went up to the large one;
 //   - the changed segments were never shown: each piece came from the honest server, and the other one was not asked
@@ -42,23 +44,16 @@ const PAGE = `<!doctype html>
 
 // What runs in the page.
 const PAGE_SCRIPT = `
-import { buildPack, fileBytes, hashOf } from "/core/video-list.ts";
-import { cutIntoSegments, pictureInit, segmentOf, soundInit, ticksOf } from "/core/video-mux.ts";
+import { joinPieces } from "/core/file-pieces.ts";
+import { buildVideo, SegmentClock, segmentTicks, storedFileOpening } from "/core/video-build.ts";
+import { dealOpening } from "/core/deal.ts";
 import { ladderFor } from "/core/video-ladder.ts";
 import { VideoSession } from "/core/video-session.ts";
 
 const FPS = 15;
 const SECONDS = 12;
-const SEGMENT_SECONDS = 4;
 const CLOCK = FPS * 1000;
 const CODEC = "vp09.00.31.08";
-
-function join(parts) {
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
-  let at = 0;
-  for (const part of parts) { out.set(part, at); at += part.length; }
-  return out;
-}
 
 async function encode(step) {
   const frames = [];
@@ -81,6 +76,8 @@ async function encode(step) {
     framerate: FPS,
     latencyMode: "realtime",
   });
+  // The shared clock says which frames must stand alone, so every size is cut at the same moments.
+  const clock = new SegmentClock(segmentTicks(CLOCK));
   const canvas = new OffscreenCanvas(step.width, step.height);
   const pen = canvas.getContext("2d");
   for (let i = 0; i < FPS * SECONDS; i++) {
@@ -93,7 +90,7 @@ async function encode(step) {
     pen.font = Math.round(step.height / 8) + "px sans-serif";
     pen.fillText(step.height + " lines, frame " + i, 10, step.height / 6);
     const frame = new VideoFrame(canvas, { timestamp: (i * 1e6) / FPS, duration: 1e6 / FPS });
-    encoder.encode(frame, { keyFrame: i % (FPS * SEGMENT_SECONDS) === 0 });
+    encoder.encode(frame, { keyFrame: clock.next(1000) });
     frame.close();
     if (encoder.encodeQueueSize > 8) await new Promise((r) => setTimeout(r, 5));
   }
@@ -141,39 +138,6 @@ async function encodeSound() {
   return { packets, description };
 }
 
-function packSound(encoded) {
-  const init = soundInit({ codec: "opus", channels: 1, sampleRate: SOUND_RATE, description: encoded.description });
-  let startsAt = 0;
-  const segments = cutIntoSegments(encoded.packets, SEGMENT_SECONDS * SOUND_RATE).map((frames, i) => {
-    const data = segmentOf(i + 1, startsAt, frames, "sound");
-    const ticks = ticksOf(frames);
-    startsAt += ticks;
-    return { data, ms: Math.round((ticks * 1000) / SOUND_RATE) };
-  });
-  const built = buildPack({ init, segments });
-  return { built, bytes: join([init, ...segments.map((s) => s.data)]) };
-}
-
-function pack(step, encoded) {
-  const init = pictureInit({
-    codec: "vp9",
-    codecString: CODEC,
-    width: step.width,
-    height: step.height,
-    timescale: CLOCK,
-    description: encoded.description,
-  });
-  let startsAt = 0;
-  const segments = cutIntoSegments(encoded.frames, SEGMENT_SECONDS * CLOCK).map((frames, i) => {
-    const data = segmentOf(i + 1, startsAt, frames);
-    const ticks = ticksOf(frames);
-    startsAt += ticks;
-    return { data, ms: (ticks * 1000) / CLOCK };
-  });
-  const built = buildPack({ init, segments });
-  return { built, bytes: join([init, ...segments.map((s) => s.data)]) };
-}
-
 async function run() {
   const result = { stages: [] };
   const support = await VideoEncoder.isConfigSupported({ codec: CODEC, width: 1280, height: 720 });
@@ -188,39 +152,51 @@ async function run() {
   // The upload side: the ladder for a 1280x720 source, encoded and packed.
   const ladder = ladderFor({ width: 1280, height: 720, framesPerSecond: FPS }, "vp9");
   result.ladder = ladder.map((s) => s.width + "x" + s.height + " " + s.bitsPerSecond);
-  const files = new Map();
-  const sizes = [];
-  const segmentHashes = new Set();
+  const encodedSizes = [];
   for (const step of ladder) {
     const encoded = await encode(step);
-    const made = pack(step, encoded);
-    files.set(made.built.pack.hash, made.bytes);
-    files.set(made.built.indexPart.hash, made.built.indexFile);
-    sizes.push({
-      lines: step.lines,
-      width: step.width,
-      height: step.height,
+    encodedSizes.push({
+      track: {
+        codec: "vp9",
+        codecString: CODEC,
+        width: step.width,
+        height: step.height,
+        timescale: CLOCK,
+        description: encoded.description,
+      },
       framesPerSecond: step.framesPerSecond,
-      codec: CODEC,
-      bitsPerSecond: step.bitsPerSecond,
-      pack: made.built.pack,
-      index: made.built.indexPart,
+      frames: encoded.frames,
     });
-    result.stages.push(step.lines + " lines: " + encoded.frames.length + " frames, " +
-      made.built.index.segments.length + " segments, " + made.bytes.length + " bytes");
+    result.stages.push(step.lines + " lines: " + encoded.frames.length + " frames");
   }
   const tone = await encodeSound();
-  const sound = packSound(tone);
-  files.set(sound.built.pack.hash, sound.bytes);
-  files.set(sound.built.indexPart.hash, sound.built.indexFile);
-  result.stages.push("sound: " + tone.packets.length + " packets, " +
-    sound.built.index.segments.length + " segments, " + sound.bytes.length + " bytes, header " +
+  result.stages.push("sound: " + tone.packets.length + " packets, header " +
     (tone.description ? tone.description.length + " bytes" : "none"));
-  const audio = { codec: "opus", bitsPerSecond: 64000, pack: sound.built.pack, index: sound.built.indexPart };
-  const list = { version: 1, durationMs: SECONDS * 1000, sizes, audio, poster: null };
-  const listFile = fileBytes(list);
-  const listPart = { hash: hashOf(listFile), bytes: listFile.length };
-  files.set(listPart.hash, listFile);
+  // The shared upload code turns the frames into the files to store.
+  const built = buildVideo({
+    sizes: encodedSizes,
+    sound: {
+      track: { codec: "opus", channels: 1, sampleRate: SOUND_RATE, description: tone.description },
+      packets: tone.packets,
+    },
+  });
+  const files = new Map();
+  result.files = [];
+  result.dealsMatch = true;
+  for (const file of built.files) {
+    const whole = joinPieces(file.pieces);
+    files.set(file.part.hash, whole);
+    // What a deal for this file would be opened with, worked out from the pieces and from the whole file.
+    const opening = storedFileOpening(file);
+    const again = dealOpening(whole);
+    if (opening.file !== again.file || opening.tree !== again.tree || opening.size !== again.size) {
+      result.dealsMatch = false;
+    }
+    result.files.push(file.what + " " + file.track + ": " + file.part.bytes + " bytes");
+  }
+  result.listed = built.list.sizes.map((s) => s.lines + " lines, " + s.bitsPerSecond + " bits a second");
+  result.durationMs = built.list.durationMs;
+  const listPart = built.listPart;
 
   // Two servers. "changer" is honest about the small files and the opening parts, and changes every segment.
   const asked = [];
@@ -367,6 +343,18 @@ function check(result) {
   expect(result.soundEncoderSupported, "this browser cannot encode Opus");
   expect(result.soundPlayerSupported, "this browser cannot play Opus in MP4");
   if (problems.length) return problems;
+  expect(
+    (result.files ?? []).length === 7,
+    `expected 7 files to store (the list, an index and a pack for each size and for the sound), got ${result.files}`,
+  );
+  expect(
+    result.durationMs === 12_000,
+    `the list should say 12 seconds, says ${result.durationMs} ms`,
+  );
+  expect(
+    result.dealsMatch === true,
+    "a file's deal worked out from its pieces should be the one worked out from the whole file",
+  );
   const pieces = result.pieces ?? [];
   expect(pieces.length === 3, `expected 3 pieces, got ${pieces.length}`);
   expect(

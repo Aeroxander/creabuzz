@@ -182,6 +182,8 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
   whatever was being fetched for the old place (`video-read.ts`, `video-session.ts`).
 - **Making the sizes** happens in the uploader's browser where it can (the browser's own video encoder), so Creaton
   pays for no encoding for most uploads. Operators re-encode only what turns out popular or what a phone could not do.
+  A video is then a handful of files, each with its own deal: one list, and an index and a pack for every size and
+  for the sound (`video-build.ts`). The list and the indexes are a few hundred bytes each.
 - **Live video** is a different job: a relay network that passes fresh video along with under a second of delay (Media
   over QUIC, with a fallback for browsers without it). It is built after stored video, and a finished stream is saved as
   a stored video.
@@ -208,7 +210,11 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
    the browser encoder's frames into a pack's parts (`video-mux.ts`), as shared code with 76 tests; 103 rules were
    broken on purpose and each was caught. `scripts/storage-video-proof.mjs` proves it in a real browser: Chromium
    encodes twelve seconds at two sizes, the code packs it, a lying and an honest server serve it, and it plays,
-   changes size and jumps, with sound, and with the lying server caught on its first segment. **Next:** the upload screen and the
-   page that shows the video in the app, and uploads that open a deal. Then live video.
+   changes size and jumps, with sound, and with the lying server caught on its first segment. The upload side is
+   shared code too (`video-build.ts`, `file-pieces.ts`, `deal.ts`): it tells the encoders which frames to cut at so
+   every size is cut at the same moments, turns the frames into the files to store, refuses a video a player would
+   not accept, and works out what each file's deal is opened with without holding a long video in memory twice.
+   The browser proof runs through it. **Next:** the upload screen and the page that shows the video in the app,
+   sending the files to an operator and opening the deals. Then live video.
 5. Creaton's own pot launched as project zero, so CREATE exists on the test network.
 6. A small public test with outside operators; then an audit; then counsel; only then real money.
