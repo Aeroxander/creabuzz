@@ -1,11 +1,15 @@
 // The hash tree over a file's 1,024-byte chunks, exactly as the storage network's contract checks it
-// (contracts/stake/src/StorageNetwork.sol, `_holds`). A deal names a file by this tree's root; every period an operator
-// shows one chunk and its path to the root. Whoever opens a deal, and every operator before it takes a seat, builds the
-// tree from the file's bytes with this module.
+// (contracts/stake/src/StorageNetwork.sol, `_holds`). A deal is opened with this tree's root and the file's length,
+// and keeps the two hashed together as its root; every period an operator shows one chunk and its path. Whoever opens
+// a deal, and every operator before it takes a seat, builds the tree from the file's bytes with this module.
 //
 // The rule: a leaf is keccak256(0x00 ‖ chunk); a node is keccak256(0x01 ‖ left ‖ right); the leaves are padded with
 // zero hashes up to the next power of two; the last chunk may be shorter than 1,024 bytes. A file of one chunk has a
-// root equal to its only leaf and an empty path.
+// tree root equal to its only leaf and an empty path. A deal's root is keccak256(0x02 ‖ length as 8 bytes ‖ tree
+// root), so a deal that names another length has another root.
+//
+// Before taking a seat: fetch the file, check its sha256 is the deal's file name, and check `fileRoot(file)` is the
+// deal's root. Both must hold, or the seat cannot be proven and will be slashed.
 //
 // A large file never has to be in memory twice: hash it chunk by chunk with `chunkLeaf`, keep the leaves (32 bytes for
 // every 1,024 of the file), and use `rootOfLeaves` and `pathOfLeaves`. An operator keeps the leaves beside the file so
@@ -79,7 +83,7 @@ function up(level: readonly Uint8Array[]): Uint8Array[] {
   return next;
 }
 
-/** The root over a file's leaves, as 0x-prefixed hex: what a deal is opened with. */
+/** The tree root over a file's leaves, as 0x-prefixed hex: what a deal is opened with, beside the file's length. */
 export function rootOfLeaves(leaves: readonly Uint8Array[]): string {
   let level = padded(leaves);
   while (level.length > 1) level = up(level);
@@ -105,9 +109,34 @@ export function pathOfLeaves(
   return path;
 }
 
-/** The root of a file held in memory. */
+/** The tree root of a file held in memory: what a deal is opened with, beside the file's length. */
 export function chunkRoot(file: Uint8Array): string {
   return rootOfLeaves(leavesOf(file));
+}
+
+/**
+ * The root a deal keeps for a file of `size` bytes whose tree root is `tree`: the contract's `rootFor`. Throws when
+ * `tree` is not 32 bytes of hex or `size` is not a length a file can have.
+ */
+export function dealRoot(tree: string, size: number): string {
+  chunkCount(size);
+  const bare = tree.replace(/^0x/, "");
+  if (!/^[0-9a-fA-F]{64}$/.test(bare)) {
+    throw new Error("a tree root is 32 bytes of hex");
+  }
+  const input = new Uint8Array(41);
+  input[0] = 2;
+  new DataView(input.buffer).setBigUint64(1, BigInt(size));
+  input.set(hexToBytes(bare), 9);
+  return `0x${bytesToHex(keccak_256(input))}`;
+}
+
+/**
+ * The root a deal for this file must show. An operator compares it with the deal's root before it takes a seat: a
+ * deal that names another tree or another length has another root, and its seat could not be proven.
+ */
+export function fileRoot(file: Uint8Array): string {
+  return dealRoot(chunkRoot(file), file.length);
 }
 
 /** The chunk a period drew and its path, for a file held in memory. */
@@ -122,8 +151,9 @@ export function chunkProof(
 }
 
 /**
- * Whether `chunk` is chunk `index` of the file with this root and size: the contract's own check, so a proof can be
- * tried before it is sent, and a file fetched from someone else can be checked chunk by chunk.
+ * Whether `chunk` is chunk `index` of the file a deal with this root and size names: the contract's own check, so a
+ * proof can be tried before it is sent, and a file fetched from someone else can be checked chunk by chunk. `root` is
+ * the deal's root (`fileRoot`), not the tree's.
  */
 export function chunkProves(input: {
   root: string;
@@ -158,7 +188,7 @@ export function chunkProves(input: {
     hash = at % 2 === 0 ? node(hash, sibling) : node(sibling, hash);
     at = Math.floor(at / 2);
   }
-  return `0x${bytesToHex(hash)}` === root.toLowerCase();
+  return dealRoot(`0x${bytesToHex(hash)}`, size) === root.toLowerCase();
 }
 
 function word(hex: string, what: string): Uint8Array {

@@ -14,7 +14,9 @@ import {
   chunkProof,
   chunkProves,
   chunkRoot,
+  dealRoot,
   drawnChunk,
+  fileRoot,
   leavesOf,
   pathOfLeaves,
   rootOfLeaves,
@@ -38,6 +40,34 @@ test("roots match the contract's for one chunk, whole chunks, a short last chunk
   }
 });
 
+// What `StorageNetwork.rootFor` gives for the same files (pinned in the contract's test too).
+const DEAL_ROOTS = [
+  [1, "0x96a39b81216fece5a3c569cd502e1b0bf6617a52518e6a55ff71ca0efb5a0540"],
+  [1024, "0xc8cd2048e7f9c2dc805892ab6211656a918e5cd836dc09229ab771ded37fd9ca"],
+  [4096, "0xf099664ac459aa19b49dfec262428bf87738097a2c5e65f63070ea41912c37a5"],
+  [5000, "0xb05e68c9f4d7a03a572812e1f7677437157f5e338676f8b87444242d061df624"],
+];
+
+test("the root a deal keeps matches the contract's, and names the file's length", () => {
+  for (const [size, root] of DEAL_ROOTS) {
+    assert.equal(fileRoot(fileOf(size)), root, `${size} bytes`);
+    assert.equal(dealRoot(chunkRoot(fileOf(size)), size), root);
+  }
+  // four whole chunks named one byte short: the same tree, another root, so an operator's check catches it
+  const whole = fileOf(4096);
+  assert.notEqual(dealRoot(chunkRoot(whole), 4095), fileRoot(whole));
+  // a length that crosses 2^32 keeps all eight bytes
+  const tree = chunkRoot(whole);
+  assert.notEqual(dealRoot(tree, 2 ** 32 + 4096), dealRoot(tree, 4096));
+  assert.equal(
+    dealRoot(tree.toUpperCase().replace("0X", "0x"), 4096),
+    DEAL_ROOTS[2][1],
+  );
+  assert.throws(() => dealRoot(tree, 0));
+  assert.throws(() => dealRoot(tree.slice(0, 40), 4096));
+  assert.throws(() => dealRoot("0xzz", 4096));
+});
+
 test("a path matches the contract's, zero padding included", () => {
   assert.deepEqual(chunkProof(fileOf(5000), 4).path, [
     "0x0000000000000000000000000000000000000000000000000000000000000000",
@@ -55,9 +85,9 @@ test("a path matches the contract's, zero padding included", () => {
 test("every chunk of a file proves, and the leaves alone give the same root and paths", () => {
   for (const size of [1, 1023, 1024, 1025, 2048, 3149, 9 * 1024 + 5]) {
     const file = fileOf(size);
-    const root = chunkRoot(file);
+    const root = fileRoot(file);
     const leaves = leavesOf(file);
-    assert.equal(rootOfLeaves(leaves), root);
+    assert.equal(rootOfLeaves(leaves), chunkRoot(file));
     for (let index = 0; index < chunkCount(size); index++) {
       const { chunk, path } = chunkProof(file, index);
       assert.deepEqual(pathOfLeaves(leaves, index), path);
@@ -69,7 +99,7 @@ test("every chunk of a file proves, and the leaves alone give the same root and 
 test("nothing but the right chunk at the right place proves", () => {
   const size = 3149;
   const file = fileOf(size);
-  const root = chunkRoot(file);
+  const root = fileRoot(file);
   const { chunk, path } = chunkProof(file, 1);
   const good = { root, size, index: 1, chunk, path };
   assert.equal(chunkProves(good), true);
@@ -82,11 +112,23 @@ test("nothing but the right chunk at the right place proves", () => {
   assert.equal(chunkProves({ ...good, path: path.slice(0, 1) }), false);
   assert.equal(chunkProves({ ...good, path: [...path, path[0]] }), false);
   assert.equal(chunkProves({ ...good, path: ["0xzz", path[1]] }), false);
-  assert.equal(chunkProves({ ...good, size: size + 1 }), true); // the size only matters for the last chunk…
+  // another length is another root, for every chunk and not only the last
+  assert.equal(chunkProves({ ...good, size: size + 1 }), false);
   const last = chunkProof(file, 3);
+  assert.equal(chunkProves({ root, size, index: 3, ...last }), true);
+  assert.equal(chunkProves({ root, size: size + 1, index: 3, ...last }), false);
+  // the tree's own root is not a deal's root
+  assert.equal(chunkProves({ ...good, root: chunkRoot(file) }), false);
+  // the last chunk with a byte too many: the right path, the wrong length
   assert.equal(
-    chunkProves({ root, size: size + 1, index: 3, ...last }),
-    false, // …where a wrong size is a wrong length
+    chunkProves({
+      root,
+      size,
+      index: 3,
+      chunk: Uint8Array.from([...last.chunk, 0]),
+      path: last.path,
+    }),
+    false,
   );
   assert.equal(chunkProves({ ...good, size: 0 }), false);
   // an inner node of the tree cannot be passed off as a chunk: leaves and nodes are hashed differently
