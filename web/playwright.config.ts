@@ -292,6 +292,30 @@ export default defineConfig({
       },
     },
     {
+      // A project's pot, in two builds of its own (one that names the pot's network, one that does not), against a
+      // stand-in for that network and its wallet: run it with scripts/web-pot-mock-e2e.sh (E2E_POT_BUILD=1 or 0). The
+      // pot specs skip anywhere else; the Money card's spec also runs in the default smoke build.
+      name: "pot",
+      testMatch: [
+        "**/pot-gate.spec.ts",
+        "**/project-pot.spec.ts",
+        "**/pot-back.spec.ts",
+        "**/pot-play-dollars.spec.ts",
+        "**/pot-takeout.spec.ts",
+      ],
+      use: {
+        ...devices["Desktop Chrome"],
+        ...(process.env.PW_CHROMIUM_PATH
+          ? {
+              launchOptions: {
+                executablePath: process.env.PW_CHROMIUM_PATH,
+                args: ["--no-sandbox"],
+              },
+            }
+          : {}),
+      },
+    },
+    {
       // The last step of starting a contributor project on a network that can start one (signed out, no wallet), against a
       // build of its own that names a contributor kit: run it with web/scripts/start-kit-e2e.sh. Anywhere else it skips itself.
       name: "start-kit",

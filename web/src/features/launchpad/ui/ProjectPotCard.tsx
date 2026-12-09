@@ -4,8 +4,19 @@
  * server's record, said with its age; a record older than a day shows no figures.
  */
 
+import { recordFitsBuild } from "@creaton/core/pot/build-fit.ts";
 import { mustSayPlayMoney } from "@creaton/core/pot/network.ts";
 
+import {
+  backOffered,
+  holderActionsOffered,
+  potSwitches,
+} from "@/features/pot/lib/pot-offered";
+import { potNetwork } from "@/features/pot/lib/pot-network";
+import { staleWords } from "@/features/pot/lib/take-out-view";
+import { targetOf } from "@/features/pot/lib/target-of";
+import { BackBox } from "@/features/pot/ui/BackBox";
+import { YourShares } from "@/features/pot/ui/YourShares";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
 import { Chip } from "@/shared/ui/chip";
@@ -94,6 +105,29 @@ export function ProjectPotCard({ record }: { record: LaunchRecord }) {
     live && !stale && quietStateAt(live, now) === "active"
       ? doorShutWords(live, now)
       : null;
+  // Backing is offered on an open project whose door the record says is open (the door's own sentence is said above
+  // otherwise), on a build that names a pot network and a server that has not said no. The box says the rest.
+  const backing =
+    live &&
+    !stale &&
+    door === null &&
+    quietStateAt(live, now) === "active" &&
+    backOffered(potSwitches());
+  // A holder sees what they hold and takes it out whatever the door, the investing switch or the record's age: only a
+  // build with a pot network and a record that names its contracts are needed.
+  const target =
+    live && holderActionsOffered(potSwitches())
+      ? targetOf(live, potNetwork())
+      : null;
+  const dueSecs =
+    live && typeof live.tasks === "object" && live.tasks
+      ? live.tasks.limits.dueSecs
+      : null;
+  // Where the Back box's own gate is drawn it is the one that says what is missing; Your Shares waits quietly behind it.
+  const backGate = Boolean(backing && recordFitsBuild(potNetwork(), live));
+  const yours = target ? (
+    <YourShares dueSecs={dueSecs} quiet={backGate} target={target} />
+  ) : null;
   return (
     <Card className="p-4" data-testid="project-pot">
       <div className="flex flex-wrap items-center gap-2">
@@ -137,11 +171,10 @@ export function ProjectPotCard({ record }: { record: LaunchRecord }) {
       ) : stale || !state ? (
         <div data-testid="project-pot-stale">
           <p className="mt-2 text-sm">
-            We have not been able to refresh this project's numbers since{" "}
-            {dayText(live.builtAt)}. Money already in the project is not
-            affected: it can be taken out any time.
+            {staleWords(dayText(live.builtAt), target !== null)}
           </p>
           <LookAgain onClick={pot.retry} reading={pot.reading} />
+          {yours}
         </div>
       ) : (
         <>
@@ -194,6 +227,8 @@ export function ProjectPotCard({ record }: { record: LaunchRecord }) {
             </p>
           ) : null}
           <p className="mt-2 text-sm text-muted-foreground">{NOT_A_RETURN}</p>
+          {backing ? <BackBox numbers={live} /> : null}
+          {yours}
         </>
       )}
     </Card>
