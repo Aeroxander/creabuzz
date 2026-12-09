@@ -57,8 +57,9 @@ export function chainKeyFromTags(
  * The tags of a project record that names `chainKey` as its launch: any earlier `chain-key` tag is replaced, every other
  * tag is kept in order. Throws for a key that is not 32 bytes of hex, so a malformed link is never written.
  *
- * The link itself (a tag on the founder's own record, written after `Launcher.launch` lands) is the lead's proposal
- * from milestone 6 part 2 and still waits for the owner's decision.
+ * The link itself is a tag on the founder's own record, written after `Launcher.launch` lands, from the key
+ * `../pot/launch/launch-ids.ts` gives. The phone app writes it with this; the web app writes the same tag through its
+ * record save (`web/src/features/pot/use-open-to-backers.ts`).
  */
 export function withChainKey(
   tags: readonly (readonly string[])[],

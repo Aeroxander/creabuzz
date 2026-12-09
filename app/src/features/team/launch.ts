@@ -2,9 +2,9 @@
  * Putting a project on the chain from its page: where the Launcher is, the name and ticker its Shares get, and the two
  * writes it takes (the launch on the network, then the founder's own record naming it).
  *
- * The link from the record to its launch (the record's `chain-key` tag, `@creaton/core/launchpad/project-chain.ts`) is
- * the lead's proposal from milestone 6 part 2 and still waits for the owner's decision; this file writes exactly that
- * tag and nothing the decision could change elsewhere. Pure, apart from reading the build's settings.
+ * The link from the record to its launch is the record's `chain-key` tag (`@creaton/core/launchpad/project-chain.ts`);
+ * the web app is to write the same tag once it can open a project to backers. Pure, apart from reading the build's
+ * settings.
  */
 export {
   launchIdentity,
