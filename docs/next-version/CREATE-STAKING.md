@@ -83,18 +83,20 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
 
 - **Built (`contracts/stake/src/SlashPayout.sol`):** slashed CREATE goes to a payout contract with a record of whom it
   harmed, what they are owed and who proved it. Anyone pays a record out: the CREATE is taken out of Creaton's pot like
-  any take-out, the harmed are paid first up to what they are owed, then the prover a set part (10% in the tests), and
-  the rest stays as a reserve. A network chooses at deployment what the reserve is for. It can top up later harmed whose
-  own slash falls short. The storage network's does not: a payer is paid from the slash of its own seat alone, and
-  anyone can send what is left over to Creaton's pot. A pay-out the pot cannot make right now undoes itself and can be
+  any take-out, the harmed are paid up to what they are owed and the prover a set part of the take-out (10% in the
+  tests), and the rest stays as a reserve. A network chooses at deployment what the reserve is for. It can top up later
+  harmed whose own slash falls short; then the harmed are paid first and the prover from what is left. The storage
+  network's does not: the prover's part comes out of the take-out first, and the payer is owed the whole penalty and
+  paid the rest of the slash of its own seat, up to the penalty, at what CREATE pays when it is paid out. Anyone can
+  send what is left over to Creaton's pot. A pay-out the pot cannot make right now undoes itself and can be
   retried. The tests check that no other holder's slice moves beyond the pot's rounding
   dust.
 - **Rejected:** sending slashed CREATE to a dead address. The dollars behind it would stay in Creaton's pot and raise
   every other holder's take-out value, which is close to a revenue share, and it rewards holders for operators failing.
 - **A tension to settle with counsel:** the storage network's left-over dollars do reach holders that way. They are
   small by design (a slash is sized to the penalty and the prover's part, and the payer and the prover are paid
-  first), but not zero: CREATE can rise between a slash and its pay-out, and an exit note from a slash pays later.
-  The other choice is to leave them in the payout for good.
+  from it first), but not zero: CREATE can rise between a slash and its pay-out, and an exit note from a slash pays
+  later. The other choice is to leave them in the payout for good.
 
 ## 7. Things to know before building
 
@@ -134,30 +136,35 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
 
 - **A deal.** Someone pays dollars up front to have one file kept by a number of operators for a number of periods, at
   a price per operator per period. The file is named by its hash (its Blossom name) and by one root made from its
-  length and a hash tree over its 1,024-byte chunks, so an operator that builds the same root from the file knows the
-  deal can be proven. Anyone can pay for any file: the person who uploaded it, a project, or Creaton.
+  length (at most 2^40 bytes, 1 TiB) and a hash tree over its 1,024-byte chunks, so an operator that builds the same
+  root from the file knows the deal can be proven. Anyone can pay for any file: the person who uploaded it, a project, or Creaton.
 - **A seat.** An operator takes a seat on a deal. Each seat has a penalty fixed when the deal opened (a multiple of the
   seat's price for the whole deal). An operator can only take a seat while its live stake, at what CREATE pays if taken
-  out now, covers every penalty it has promised. The network never promises more than the stake behind it. Each seat
-  sets aside the CREATE its penalty came to when it was taken; a slash never takes more than that, so one seat cannot
-  be paid out of the CREATE behind another.
+  out now, covers every penalty it has promised, and is at least the CREATE its seats set aside. The network never
+  promises more than the stake behind it. Each seat sets aside the CREATE its penalty came to when it was taken; a
+  slash never takes more than that, so one seat cannot be paid out of the CREATE behind another while that CREATE is
+  there. The set-aside is real CREATE: an operator that asks back stake its seats set aside can be evicted at once,
+  while that stake is still in its wait and can be slashed, however much CREATE has risen.
 - **A proof.** Every period each seat shows one chunk of the file with its path in the hash tree. Which chunk is drawn
   from a seed fixed at the first call of the period, so it cannot be known earlier. A good proof pays the operator that
   period's price in dollars, less the part that goes to Creaton's pot as fee income. The proof of a deal's last period
   also leaves the seat, so the stake behind it is free at once.
 - **A miss.** A seat that lets a period pass is slashed its penalty; the payer gets it, whoever reported it gets the
   prover's part, the seat is free for another operator, and the periods nobody held it are refunded. An operator whose
-  live stake drops below the CREATE its seats needed when it took them (it asked stake back, or a slash left it under the stake's minimum) and
-  no longer covers them is evicted the same way. A fall in what CREATE is worth never evicts anyone.
+  live stake drops below the CREATE its seats set aside (it asked stake back, or a slash left it under the stake's
+  minimum) is evicted the same way. A change in what CREATE is worth, up or down, never evicts anyone, because what the
+  seats set aside is counted in CREATE.
 - **A takedown.** Creaton's moderation puts a file's hash on the deny list. Its deals stop for good, nobody is paid or
   slashed for them again, what is left goes back to the payer, and anyone can clear their seats. Not built: slashing an operator that keeps
   *serving* a denied file, which needs someone to fetch it and prove they got it.
 - **What it does not do.** It does not prove the file is served, or served fast. It does not prove that each seat
   keeps its own copy: a proof shows the operator could produce one chunk during the period, and what stands behind a
   seat is its penalty (open: a different encoding of the file per operator). It does not stop one rich operator from
-  taking most seats (open: a cap). A penalty is paid from the slash of its own seat alone: if CREATE has lost value
-  since the seat was taken, the payer gets what the slash is worth, and what slashes leave over goes to Creaton's
-  pot.
+  taking most seats (open: a cap). A penalty is paid from the slash of its own seat alone, at what CREATE pays when it
+  is paid out: if CREATE pays less then than at the slash or than when the seat was taken, the payer gets what the
+  slash brings less the prover's part, and what slashes leave over goes to Creaton's pot. Nothing evicts by itself: if nobody evicts an
+  operator that asked back CREATE its seats set aside before its wait is over, it can withdraw that CREATE, and the
+  first of its seats to be slashed then takes what is left.
 
 ### 8.2 Video on the network (proposed)
 
@@ -194,17 +201,46 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
 ## 9. Build order (proposed)
 
 1. **Built:** the staking contract and its payout (`contracts/stake`): stake, unstake with a wait, weight per operator,
-   slashing with the payout order of section 6. 36 unit, fuzz and invariant tests against the real pot; each guard was
+   slashing with the payout order of section 6. 37 unit, fuzz and invariant tests against the real pot; each guard was
    broken on purpose and a test caught it.
 2. **Built:** the storage network's checking contract (section 8.1), and the hash tree a client builds for it
-   (`packages/creaton-core/src/storage/chunk-tree.ts`, pinned to the same values as the contract's test). 41 more unit,
+   (`packages/creaton-core/src/storage/chunk-tree.ts`, pinned to the same values as the contract's test). 64 more unit,
    fuzz and invariant tests against the real pot; 28 guards were broken on purpose, and the two no test caught got
    tests.
    A review of the contract then found three ways to lose money (a finished seat could still be slashed, a fall in
    value could evict an operator with stake in its wait, a deal could name a length that did not belong to its root);
-   each is fixed and tested.
+   each is fixed and tested. A second review found that an operator could empty another seat's CREATE through a seat
+   on a deal of its own; a slash now takes no more than its seat set aside. A third found that after a rise in CREATE
+   an operator could still take out what its seats set aside without being evictable, and that a payer short at the
+   moment of the slash stayed short if CREATE recovered before the pay-out; an operator is now evictable whenever its
+   live stake is below what its seats set aside, and the payer is owed the whole penalty and paid at the pay-out. Each
+   fix has tests that fail without it. A fourth found that a deal could name a length of 2^60 bytes for one dollar
+   unit, which a client reading lengths as plain numbers could not read, so one such deal stopped every operator and
+   watcher reading all deals; a deal now names at most 2^40 bytes (`MAX_SIZE`), and the client lists and skips a deal
+   it cannot read.
 3. The software an operator runs: fetch a file, check its hash and its root (length included) against the deal, take
-   a seat, prove every period, clear seats on stopped deals; and the watcher that reports misses.
+   a seat, prove every period, clear seats on stopped deals; and the watcher that reports misses. **Built:** the calls
+   it and the app send and the reads they make (`network-calls.ts`, `network-reads.ts` in
+   `packages/creaton-core/src/storage`), built from the contracts' own interface, with the network's refusals read back
+   by name. A test builds the contracts fresh and fails when the package's copy of that interface differs. Also built:
+   what the operator and the watcher decide from one reading of the network (`operator-plan.ts`). An operator proves a
+   seat that is due (fixing the period's seed first when nobody has), waits, learns it missed, or clears a seat on a
+   stopped deal; it takes a free seat only when the file it fetched fits the deal, a proof pays more than its own
+   floor, and both of the contract's stake checks pass with that seat added, and otherwise says which condition
+   failed. When its live stake is below what the seats it keeps set aside (so anyone could evict them), its first
+   action is to stake the difference, at least up to the stake's minimum; and it marks a seat as thin when taking it
+   would leave live stake, less the largest seat's set-aside, under the minimum. A watcher reports misses, evicts operators whose live stake is below what their seats set aside (one seat
+   each per reading), clears seats on stopped deals, closes deals that are over or stopped and pays out slashes. Each
+   rule mirrors one of the contract's conditions and never proposes a call the contract would refuse in the state it
+   read; a reading looks at no more than 200 deals and 200 claims and says where to go on, and a deal it cannot read
+   is listed and skipped (`walkDeals`), never a reason to stop. 48 tests; 60 rules were broken on purpose and each
+   was caught. Also built: a run on a local chain (`scripts/storage-loop.sh`, with
+   `contracts/stake/script/DeployStorage.s.sol`) that deploys the real pot and the network, and drives the shared code
+   through one whole story: a payer opens a deal for each file of a small video, two operators stake, check the files,
+   take seats and prove, one asks back stake its seats set aside and its plan stakes it back before it can be
+   evicted, one stops and is reported, slashed and paid out to the payer, the other finishes, unstakes and
+   withdraws, the deals close and the payer is refunded. It checks every figure against the chain. **Next:** the
+   program an operator or a watcher runs on its own, with its own keys and a real file server.
 4. Stored video (section 8.2). **Built:** the rules for a video's files, the ladder of sizes and the choice of size
    while playing, the reading loop a player runs (choose, fetch from any server, check, hand over) and the wrapper that turns
    the browser encoder's frames into a pack's parts (`video-mux.ts`), as shared code with 76 tests; 103 rules were
