@@ -1,4 +1,7 @@
 import { Link } from "@tanstack/react-router";
+import { lazy, Suspense, useMemo } from "react";
+
+import { videoOf } from "@creaton/core/social/post-video.ts";
 
 import { resolveUserName } from "@/features/profiles/use-profiles";
 
@@ -17,6 +20,11 @@ import { cashtagLabel, cashtagPrice } from "../lib/cashtag";
 import { useCashtagOwners } from "../use-cashtags";
 import { usePeople } from "../use-people";
 import { useNotesById } from "../use-social-data";
+import { keepVideoUrl } from "../../video/lib/video-url";
+import { VideoPoster } from "../../video/ui/VideoPoster";
+
+/** The player is its own chunk: a page of posts with no video never loads it. */
+const PostVideo = lazy(() => import("../../video/ui/PostVideo"));
 
 const MAX_IMAGES = 4;
 const MAX_QUOTES = 2;
@@ -181,7 +189,11 @@ function QuoteCard({ id }: { id: string }) {
         </span>
       </div>
       <div className="mt-1 line-clamp-6">
-        <PostContent embed={false} text={row.event.content} />
+        <PostContent
+          embed={false}
+          tags={row.event.tags}
+          text={row.event.content}
+        />
       </div>
     </div>
   );
@@ -190,15 +202,23 @@ function QuoteCard({ id }: { id: string }) {
 /**
  * A post's text: links, hashtags and mentions are live, image links become
  * media, and quoted posts become cards. `nostr:` references are what other
- * Nostr clients render the same way.
+ * Nostr clients render the same way. A video the post's tags name (on this
+ * community's own server only, as pictures) plays below the text; where
+ * nothing is embedded (a quoted post) only its poster shows.
  */
 export function PostContent({
   text,
   embed = true,
+  tags,
 }: {
   text: string;
   embed?: boolean;
+  tags?: readonly string[][];
 }) {
+  const video = useMemo(
+    () => (tags ? videoOf({ tags }, keepVideoUrl) : null),
+    [tags],
+  );
   const tokens = tokenize(displayText(text));
   const images = tokens.flatMap((t) => (t.type === "image" ? [t.url] : []));
   const quotes = embed
@@ -256,6 +276,15 @@ export function PostContent({
             <PostImage key={src} src={src} />
           ))}
         </div>
+      ) : null}
+      {video ? (
+        embed ? (
+          <Suspense fallback={<VideoPoster video={video} />}>
+            <PostVideo video={video} words={displayText(text)} />
+          </Suspense>
+        ) : (
+          <VideoPoster inQuote video={video} />
+        )
       ) : null}
       {quotes.map((id) => (
         <QuoteCard id={id} key={id} />

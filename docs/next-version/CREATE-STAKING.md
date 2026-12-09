@@ -191,6 +191,46 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
   pays for no encoding for most uploads. Operators re-encode only what turns out popular or what a phone could not do.
   A video is then a handful of files, each with its own deal: one list, and an index and a pack for every size and
   for the sound (`video-build.ts`). The list and the indexes are a few hundred bytes each.
+- **Posting a video from the web app (built).** A person picks or drops a video in the post composer. The browser
+  prepares it: it plays the source once (so preparing takes at least as long as the video itself), draws every
+  frame into each size of the ladder, up to 2160 lines when the source is 4K, and encodes them and the sound with the
+  browser's own encoders. It packs them segment by segment as it goes, so a long 4K source never sits in the page's
+  memory whole (`PackWriter` and `buildList` in `video-build.ts`, the encoder plan in `video-encode-plan.ts`, and
+  `web/src/features/video/lib/encode.ts` and `sound-capture.ts`). One video uses one picture codec family: H.264,
+  which every phone plays, and VP9 where the browser has no H.264 encoder; the sound is AAC, or Opus where AAC
+  cannot be encoded. Then every file goes up to the community's own server, one at a time: the poster, each size's
+  index and pack, the sound's, and the list last. The server's answer for each must name the hash and length the
+  list gives (`web/src/features/video/lib/upload-video.ts`). Only then is the post published. It names the list, its
+  hash and the poster in one tag (`packages/creaton-core/src/social/post-video.ts`). The server takes the packs as
+  one-track video files (`crates/buzz-media/src/video_pack.rs`) and accepts a post that names a list
+  (`crates/buzz-relay/src/handlers/imeta.rs`). In a post, the poster shows at once and the video plays through the
+  shared reading loop, with every piece checked against the list before the browser gets it
+  (`web/src/features/video/lib/mse-player.ts`, `ui/PostVideo.tsx`). It starts at a size that suits the player on
+  screen and follows the measured speed. It plays by itself, muted, only when on screen and only when the person has
+  not asked for less motion, and it pauses when scrolled away. A paused video fetches nothing past its play head, a
+  muted one playing by itself keeps eight seconds loaded and one playing with sound half a minute, and one that
+  played by itself and has been off screen for ten seconds lets go of its player. It plays through the browser's
+  classic media source or, on an iPhone, the managed one (`web/src/features/video/lib/playback-source.ts`). A post
+  cannot make its viewers read a large file: before anything is fetched, the list is capped at 64 KiB, its length must
+  match the post's, each index at what a video that long needs, each opening part at 65 KiB and each segment at eight
+  times what its size's rate gives (`video-list.ts`, `video-session.ts`). A browser that cannot prepare videos may
+  post an original MP4 as it is; that file is read chunk by chunk, hashed as it arrives and never held twice, and
+  played only when it matches its hash; on a device with 4 GB of memory or less, an original over 200 MB is not read
+  (`web/src/features/video/lib/read-original.ts`). Cancel stops the work at any point, and nothing is posted. While
+  preparing, the composer asks the person to keep the page open (preparing waits while it is hidden), keeps the screen
+  on, and asks before the page is left. A failed upload keeps the prepared video: "Try again" sends only the files the
+  server has not taken, and the list still goes last. Every size ends on the same moment whatever the source's frame
+  rate (`gridEndFor` in `video-encode-plan.ts`), and a pause for the encoders cuts the sound to the sample, however
+  slowly the page starts playing again (`web/src/features/video/lib/sound-gap.ts`). Limits: ten minutes per video,
+  the server's 500 MB per file (a size whose pack would be larger is left out), and only an MP4 as an original.
+  `web/tests/e2e/video-post.spec.ts` covers posting, Cancel while preparing, the original-file path (and a changed
+  original), dropping a file, focus after each button, reduced motion, a changed byte, a missing list, scrolling away
+  (and letting go of the player), a list on another server and a quoted video; `video-recovery.spec.ts` covers a
+  second drop while busy, leaving the page, Cancel while uploading, a failed upload and Try again, a 60 fps clip with
+  an odd frame count, and sound across many pauses; both against a stand-in server.
+- **Storage deals for posted videos are not part of this.** The files of a posted video live on the community's own
+  server, as pictures do; nobody pays operators to keep them yet. Opening a deal for each of a posted video's files
+  comes next: `storedFileOpening` in `video-build.ts` already gives what each file's deal is opened with.
 - **Live video** is a different job: a relay network that passes fresh video along with under a second of delay (Media
   over QUIC, with a fallback for browsers without it). It is built after stored video, and a finished stream is saved as
   a stored video.
@@ -201,10 +241,10 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
 ## 9. Build order (proposed)
 
 1. **Built:** the staking contract and its payout (`contracts/stake`): stake, unstake with a wait, weight per operator,
-   slashing with the payout order of section 6. 37 unit, fuzz and invariant tests against the real pot; each guard was
+   slashing with the payout order of section 6. 39 unit, fuzz and invariant tests against the real pot; each guard was
    broken on purpose and a test caught it.
 2. **Built:** the storage network's checking contract (section 8.1), and the hash tree a client builds for it
-   (`packages/creaton-core/src/storage/chunk-tree.ts`, pinned to the same values as the contract's test). 64 more unit,
+   (`packages/creaton-core/src/storage/chunk-tree.ts`, pinned to the same values as the contract's test). 67 more unit,
    fuzz and invariant tests against the real pot; 28 guards were broken on purpose, and the two no test caught got
    tests.
    A review of the contract then found three ways to lose money (a finished seat could still be slashed, a fall in
@@ -229,11 +269,13 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
    floor, and both of the contract's stake checks pass with that seat added, and otherwise says which condition
    failed. When its live stake is below what the seats it keeps set aside (so anyone could evict them), its first
    action is to stake the difference, at least up to the stake's minimum; and it marks a seat as thin when taking it
-   would leave live stake, less the largest seat's set-aside, under the minimum. A watcher reports misses, evicts operators whose live stake is below what their seats set aside (one seat
+   would leave live stake, less the largest seat's set-aside, under the minimum. For a seat of its own that missed a
+   period, its plan tells it to send miss itself (or close, once the deal's last period is over) rather than wait for a
+   watcher, since the caller gets back the prover's part and the seat's stake is freed sooner. A watcher reports misses, evicts operators whose live stake is below what their seats set aside (one seat
    each per reading), clears seats on stopped deals, closes deals that are over or stopped and pays out slashes. Each
    rule mirrors one of the contract's conditions and never proposes a call the contract would refuse in the state it
    read; a reading looks at no more than 200 deals and 200 claims and says where to go on, and a deal it cannot read
-   is listed and skipped (`walkDeals`), never a reason to stop. 48 tests; 60 rules were broken on purpose and each
+   is listed and skipped (`walkDeals`), never a reason to stop. 50 tests; 61 rules were broken on purpose and each
    was caught. Also built: a run on a local chain (`scripts/storage-loop.sh`, with
    `contracts/stake/script/DeployStorage.s.sol`) that deploys the real pot and the network, and drives the shared code
    through one whole story: a payer opens a deal for each file of a small video, two operators stake, check the files,
@@ -250,7 +292,12 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
    shared code too (`video-build.ts`, `file-pieces.ts`, `deal.ts`): it tells the encoders which frames to cut at so
    every size is cut at the same moments, turns the frames into the files to store, refuses a video a player would
    not accept, and works out what each file's deal is opened with without holding a long video in memory twice.
-   The browser proof runs through it. **Next:** the upload screen and the page that shows the video in the app,
-   sending the files to an operator and opening the deals. Then live video.
+   The browser proof runs through it. **Built:** posting a video from the web app (section 8.2). The browser prepares
+   the sizes and the sound, packs them segment by segment, uploads every file to the community's own server, checks
+   that the server kept each one under the hash the list names, uploads the list last and only then publishes the
+   post. A post's video plays through the shared reading loop with every piece checked, and a browser that cannot
+   prepare videos may post an original MP4 as it is. Limits: ten minutes, the server's per-file limit, preparing takes
+   at least the video's own length, one codec family per video. **Next:** opening storage deals for a posted video's
+   files and sending them to operators (today they live only on the community's own server). Then live video.
 5. Creaton's own pot launched as project zero, so CREATE exists on the test network.
 6. A small public test with outside operators; then an audit; then counsel; only then real money.

@@ -22,6 +22,8 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 
 export const VIDEO_LIST_VERSION = 1;
+/** The media type of a video's list file, as a post names it. */
+export const VIDEO_LIST_TYPE = "application/vnd.creaton.video-list+json";
 /** How long a segment plays, as an uploader aims for it. */
 export const SEGMENT_MS = 4_000;
 /** The most sizes one video may list. */
@@ -32,6 +34,40 @@ export const MAX_SEGMENT_MS = 30_000;
 export const MAX_SEGMENTS = 21_600;
 /** How far a track's total length may be from the video's stated length. */
 export const LENGTH_SLACK_MS = 1_000;
+
+// How much a player reads, at most, before it has checked anything: a list or index names its files' lengths, and a
+// player reads each file whole up to that length. Anyone can post a list, so every stated length is capped here, before
+// any byte is fetched: a list naming a 500 MB "index" is refused, not read.
+
+/** The largest list file a player reads. A real one, with eight sizes, sound and a poster, is a few KiB. */
+export const MAX_LIST_BYTES = 64 * 1024;
+/** Room for one segment's entry in an index file (a real entry is about 110 bytes). */
+const INDEX_ENTRY_BYTES = 160;
+/** The largest opening part of a pack: the server's own cap on its two boxes (1 KiB and 64 KiB). */
+export const MAX_INIT_BYTES = 1024 + 64 * 1024;
+/** The largest single segment, whatever the size's rate. */
+export const MAX_SEGMENT_BYTES = 32 * 1024 * 1024;
+/** A segment may be this many times larger than its size's average rate says, and never needs to be under the floor. */
+const SEGMENT_RATE_SLACK = 8;
+const SEGMENT_FLOOR_BYTES = 2 * 1024 * 1024;
+
+/**
+ * The largest index file a player reads for a video of `durationMs`: room for an entry for every second of it (an
+ * uploader aims for four-second segments), at most `MAX_SEGMENTS`, and a little for the rest of the file.
+ */
+export function maxIndexBytes(durationMs: number): number {
+  const entries = Math.min(MAX_SEGMENTS, Math.ceil(durationMs / 1000) + 1);
+  return 1024 + INDEX_ENTRY_BYTES * entries;
+}
+
+/**
+ * The largest segment a track may have: `SEGMENT_RATE_SLACK` times what its average rate gives for that length (so a
+ * size cannot claim a low rate and serve one huge segment), never under 2 MiB, never over `MAX_SEGMENT_BYTES`.
+ */
+export function maxSegmentBytes(bitsPerSecond: number, ms: number): number {
+  const byRate = Math.ceil((bitsPerSecond * ms * SEGMENT_RATE_SLACK) / 8000);
+  return Math.min(MAX_SEGMENT_BYTES, Math.max(SEGMENT_FLOOR_BYTES, byRate));
+}
 
 /** A run of bytes named by its hash: 64 lowercase hex characters of SHA-256. */
 export interface Part {
@@ -147,7 +183,8 @@ function readSize(value: unknown): VideoSize | null {
 
 /**
  * A video's list as read from its file, or null when it is not to be used: a version this code does not know, a field
- * missing or out of range, no size at all, too many sizes, or the same pack named twice. The sizes come back smallest
+ * missing or out of range, no size at all, too many sizes, an index longer than `maxIndexBytes` allows, or the same
+ * pack named twice. The sizes come back smallest
  * first whatever order the file had them in. Never throws.
  */
 export function parseVideoList(value: unknown): VideoList | null {
@@ -166,6 +203,11 @@ export function parseVideoList(value: unknown): VideoList | null {
   if (value.audio !== null && value.audio !== undefined) {
     audio = readTrack(value.audio);
     if (!audio) return null;
+  }
+  // Every index is read whole: none may be longer than a video this long needs.
+  const indexCap = maxIndexBytes(durationMs);
+  for (const track of audio ? [...sizes, audio] : sizes) {
+    if (track.index.bytes > indexCap) return null;
   }
   let poster: Poster | null = null;
   if (value.poster !== null && value.poster !== undefined) {
@@ -190,7 +232,8 @@ export function parseVideoList(value: unknown): VideoList | null {
 }
 
 /**
- * A pack's index as read from its file, or null when it is not to be used. Besides each field being in range, the
+ * A pack's index as read from its file, or null when it is not to be used. Besides each field being in range (an
+ * opening part of at most `MAX_INIT_BYTES`, each segment within `maxSegmentBytes` for its track's rate), the
  * parts must add up to exactly the pack's size as the list states it (so no byte of the pack goes unchecked and no
  * range points past its end), and the segments together must play for the video's stated length, give or take a
  * second. Never throws.
@@ -203,6 +246,7 @@ export function parseSizeIndex(
   if (!isObject(value) || value.version !== VIDEO_LIST_VERSION) return null;
   const init = readPart(value.init);
   if (!init || !Array.isArray(value.segments)) return null;
+  if (init.bytes > MAX_INIT_BYTES) return null;
   if (value.segments.length < 1 || value.segments.length > MAX_SEGMENTS)
     return null;
   const segments: IndexSegment[] = [];
@@ -212,6 +256,8 @@ export function parseSizeIndex(
     const part = readPart(raw);
     const plays = isObject(raw) ? whole(raw.ms, 1, MAX_SEGMENT_MS) : null;
     if (!part || plays === null) return null;
+    // Each segment is read whole before it is checked: none may be larger than its size's rate allows.
+    if (part.bytes > maxSegmentBytes(track.bitsPerSecond, plays)) return null;
     segments.push({ ...part, ms: plays });
     bytes += part.bytes;
     ms += plays;
@@ -233,8 +279,8 @@ export function cutsOf(index: SizeIndex): Cuts {
   const startMs = [0];
   const startByte = [index.init.bytes];
   for (const segment of index.segments) {
-    startMs.push((startMs.at(-1) ?? 0) + segment.ms);
-    startByte.push((startByte.at(-1) ?? 0) + segment.bytes);
+    startMs.push(startMs[startMs.length - 1] + segment.ms);
+    startByte.push(startByte[startByte.length - 1] + segment.bytes);
   }
   return { startMs, startByte };
 }
@@ -312,20 +358,30 @@ export interface BuiltPack {
 }
 
 /**
- * The index for one encoded size, and the names of the two files to store for it. The pack's own bytes are the
- * opening part and then every segment, end to end: the caller writes them out in that order (they are not copied
- * here, so a long video is never in memory twice).
+ * Builds one pack's index as its segments arrive, so an uploader never has to hold a whole pack: give it the opening
+ * part, then each segment in order, then ask for the result. It keeps only the running hash of the pack and the index
+ * entries. `buildPack` is this, run over segments already in hand, so the two can never differ.
  */
-export function buildPack(track: EncodedTrack): BuiltPack {
-  if (track.init.length === 0) throw new Error("the opening part is empty");
-  if (track.segments.length === 0 || track.segments.length > MAX_SEGMENTS) {
-    throw new Error(`a pack has between 1 and ${MAX_SEGMENTS} segments`);
+export class PackIndexer {
+  private readonly init: Part;
+  private readonly whole = sha256.create();
+  private readonly segments: IndexSegment[] = [];
+  private bytes: number;
+  private done = false;
+
+  constructor(init: Uint8Array) {
+    if (init.length === 0) throw new Error("the opening part is empty");
+    this.init = { hash: hashOf(init), bytes: init.length };
+    this.whole.update(init);
+    this.bytes = init.length;
   }
-  const whole = sha256.create();
-  whole.update(track.init);
-  let bytes = track.init.length;
-  const segments: IndexSegment[] = [];
-  for (const segment of track.segments) {
+
+  /** Adds the next segment: its bytes, in the order they sit in the pack, and how long it plays. */
+  add(segment: { data: Uint8Array; ms: number }): void {
+    if (this.done) throw new Error("the pack is already finished");
+    if (this.segments.length >= MAX_SEGMENTS) {
+      throw new Error(`a pack has between 1 and ${MAX_SEGMENTS} segments`);
+    }
     if (segment.data.length === 0) throw new Error("a segment is empty");
     if (
       !Number.isSafeInteger(segment.ms) ||
@@ -336,24 +392,47 @@ export function buildPack(track: EncodedTrack): BuiltPack {
         `a segment plays between 1 and ${MAX_SEGMENT_MS} milliseconds`,
       );
     }
-    whole.update(segment.data);
-    bytes += segment.data.length;
-    segments.push({
+    this.whole.update(segment.data);
+    this.bytes += segment.data.length;
+    this.segments.push({
       hash: hashOf(segment.data),
       bytes: segment.data.length,
       ms: segment.ms,
     });
   }
-  const index: SizeIndex = {
-    version: 1,
-    init: { hash: hashOf(track.init), bytes: track.init.length },
-    segments,
-  };
-  const indexFile = fileBytes(index);
-  return {
-    index,
-    indexFile,
-    indexPart: { hash: hashOf(indexFile), bytes: indexFile.length },
-    pack: { hash: bytesToHex(whole.digest()), bytes },
-  };
+
+  /** The index and the names of the two files. Call once, after the last segment. */
+  finish(): BuiltPack {
+    if (this.done) throw new Error("the pack is already finished");
+    if (this.segments.length === 0) {
+      throw new Error(`a pack has between 1 and ${MAX_SEGMENTS} segments`);
+    }
+    this.done = true;
+    const index: SizeIndex = {
+      version: 1,
+      init: this.init,
+      segments: this.segments,
+    };
+    const indexFile = fileBytes(index);
+    return {
+      index,
+      indexFile,
+      indexPart: { hash: hashOf(indexFile), bytes: indexFile.length },
+      pack: { hash: bytesToHex(this.whole.digest()), bytes: this.bytes },
+    };
+  }
+}
+
+/**
+ * The index for one encoded size, and the names of the two files to store for it. The pack's own bytes are the
+ * opening part and then every segment, end to end: the caller writes them out in that order (they are not copied
+ * here, so a long video is never in memory twice).
+ */
+export function buildPack(track: EncodedTrack): BuiltPack {
+  const indexer = new PackIndexer(track.init);
+  if (track.segments.length === 0 || track.segments.length > MAX_SEGMENTS) {
+    throw new Error(`a pack has between 1 and ${MAX_SEGMENTS} segments`);
+  }
+  for (const segment of track.segments) indexer.add(segment);
+  return indexer.finish();
 }

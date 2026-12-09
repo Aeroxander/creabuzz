@@ -12,33 +12,39 @@
 //
 // It does no encoding, network or disk work, and never copies the frames' bytes more than once: a pack is handed
 // back as its pieces (see file-pieces.ts).
+//
+// Two ways in. `buildVideo` takes every frame of every size at once: simple, and right for tests and short clips. A
+// browser preparing a long video uses the parts it is built from instead: one `PackWriter` per track, fed frame by
+// frame, which hands out each segment as soon as it is closed (so the caller can keep it as a Blob and drop the
+// frames) and keeps only the open segment; then `buildList` over what the writers wrote. `buildVideo` is exactly those
+// two, so the two ways in make the same bytes.
 
 import type { DealOpening } from "./deal.ts";
 import { openingOfPieces } from "./file-pieces.ts";
 import {
-  buildPack,
-  fileBytes,
   hashOf,
   LENGTH_SLACK_MS,
   MAX_SIZES,
+  PackIndexer,
   type Part,
   type Poster,
   parseVideoList,
   SEGMENT_MS,
+  type SizeIndex,
   sameCuts,
   type Track,
   type VideoList,
   type VideoSize,
+  fileBytes,
 } from "./video-list.ts";
 import {
-  cutIntoSegments,
   type Frame,
   type PictureTrack,
   pictureInit,
   type SoundTrack,
   segmentOf,
   soundInit,
-  ticksOf,
+  startsSegment,
 } from "./video-mux.ts";
 
 /** How many ticks of a track's clock a segment aims for. */
@@ -79,12 +85,275 @@ export class SegmentClock {
     if (!Number.isSafeInteger(duration) || duration < 1) {
       throw new Error("a frame lasts a whole number of ticks");
     }
-    const starts = this.first || this.ticks >= this.target;
+    // The same rule the packs are cut by, for a frame the encoder is asked to make standalone.
+    const starts = this.first || startsSegment(true, this.ticks, this.target);
     if (starts) this.ticks = 0;
     this.first = false;
     this.ticks += duration;
     return starts;
   }
+}
+
+/** One segment as a writer closed it: its bytes, ready to store, and how long it plays. */
+export interface PackSegment {
+  data: Uint8Array;
+  ms: number;
+}
+
+/** What a writer leaves once its track is done: everything `buildList` and the upload need, without the segments. */
+export interface WrittenPack {
+  /** The opening part: the pack's first bytes. */
+  init: Uint8Array;
+  index: SizeIndex;
+  indexFile: Uint8Array;
+  indexPart: Part;
+  /** The pack's name and length: the opening part, then every segment the writer handed out, end to end. */
+  pack: Part;
+  /** How long the track plays, in milliseconds. */
+  totalMs: number;
+}
+
+/**
+ * Writes one track's pack as its frames arrive. Feed it every frame in order with `add`: when a frame starts a new
+ * segment, the one before it is closed and handed back (numbered from 1, with its start on the track's clock), and
+ * the writer forgets its frames. `finish` closes the last one and gives the pack's name and index. The pack's bytes
+ * are the opening part and then every segment handed out, in order; the caller stores them, the writer keeps none.
+ *
+ * Segments are cut by the one rule (`startsSegment`), and each segment's length in milliseconds is where it ends
+ * less where it starts, each rounded on its own, so lengths never drift over a long video and every size of a video
+ * fed from one `SegmentClock` is cut at the same moments. Sound packets all stand alone, whatever the encoder marked
+ * them as.
+ *
+ * It throws, and is then of no further use, on a first frame that needs an earlier one, a frame of no length or a
+ * length that is not a whole number of ticks, an empty frame, a segment that would play for under a millisecond or
+ * over the most a segment may, more segments than an index may hold, `add` after `finish`, and `finish` with no frame.
+ */
+export class PackWriter {
+  private readonly init: Uint8Array;
+  private readonly kind: "picture" | "sound";
+  private readonly timescale: number;
+  private readonly target: number;
+  private readonly indexer: PackIndexer;
+  private open: Frame[] = [];
+  private openTicks = 0;
+  private startsAt = 0;
+  private closed = 0;
+  private stopped: string | null = null;
+
+  constructor(options: {
+    init: Uint8Array;
+    timescale: number;
+    kind: "picture" | "sound";
+    segmentMs?: number;
+  }) {
+    this.target = segmentTicks(options.timescale, options.segmentMs);
+    this.timescale = options.timescale;
+    this.kind = options.kind;
+    this.init = options.init;
+    this.indexer = new PackIndexer(options.init);
+  }
+
+  /** How many frames the open segment holds: all the writer keeps. */
+  get heldFrames(): number {
+    return this.open.length;
+  }
+
+  /** Adds the next frame. Returns the segment this frame closed, or null when the open segment goes on. */
+  add(frame: Frame): PackSegment | null {
+    this.usable();
+    if (!Number.isSafeInteger(frame.duration) || frame.duration < 1) {
+      throw this.stop("a frame lasts a whole number of ticks");
+    }
+    if (frame.data.length === 0) throw this.stop("a frame is empty");
+    const key = this.kind === "sound" || frame.key;
+    if (this.closed === 0 && this.open.length === 0 && !key) {
+      throw this.stop("the first frame must need no earlier one");
+    }
+    const done =
+      this.open.length > 0 && startsSegment(key, this.openTicks, this.target)
+        ? this.close()
+        : null;
+    this.open.push(key === frame.key ? frame : { ...frame, key });
+    this.openTicks += frame.duration;
+    return done;
+  }
+
+  /** Closes the last segment and gives the pack's name and index. */
+  finish(): { last: PackSegment; written: WrittenPack } {
+    this.usable();
+    if (this.open.length === 0) {
+      throw this.stop("a track has at least one frame");
+    }
+    const last = this.close();
+    this.stopped = "the pack is already finished";
+    const built = this.indexer.finish();
+    return {
+      last,
+      written: { init: this.init, ...built, totalMs: this.toMs(this.startsAt) },
+    };
+  }
+
+  private toMs(ticks: number): number {
+    return Math.round((ticks * 1000) / this.timescale);
+  }
+
+  private close(): PackSegment {
+    try {
+      const data = segmentOf(
+        this.closed + 1,
+        this.startsAt,
+        this.open,
+        this.kind,
+      );
+      const endsAt = this.startsAt + this.openTicks;
+      const ms = this.toMs(endsAt) - this.toMs(this.startsAt);
+      this.indexer.add({ data, ms });
+      this.closed += 1;
+      this.startsAt = endsAt;
+      this.open = [];
+      this.openTicks = 0;
+      return { data, ms };
+    } catch (error) {
+      this.stopped = "the pack could not be written";
+      throw error;
+    }
+  }
+
+  private usable(): void {
+    if (this.stopped !== null) throw new Error(this.stopped);
+  }
+
+  private stop(reason: string): Error {
+    this.stopped = "the pack could not be written";
+    return new Error(reason);
+  }
+}
+
+/** One size of the picture once its writer is done. */
+export interface WrittenSize {
+  /** The codec as the browser names it, for example "vp09.00.31.08". */
+  codecString: string;
+  width: number;
+  height: number;
+  framesPerSecond: number;
+  written: WrittenPack;
+}
+
+/** The sound once its writer is done. */
+export interface WrittenSound {
+  /** The codec as the browser names it: "mp4a.40.2" or "opus". */
+  codecString: string;
+  written: WrittenPack;
+}
+
+/** A poster already named by its bytes. */
+export interface PosterPart extends Part {
+  /** Its media type, for example "image/jpeg". */
+  type: string;
+}
+
+export interface BuiltList {
+  list: VideoList;
+  /** The list file's bytes, to store. */
+  listFile: Uint8Array;
+  /** Its name and length: what the post names. */
+  listPart: Part;
+}
+
+/** Average bits a second over a whole pack. */
+function averageBits(bytes: number, ms: number): number {
+  return Math.max(1, Math.round((bytes * 8000) / ms));
+}
+
+function readBack(file: Uint8Array): unknown {
+  return JSON.parse(new TextDecoder().decode(file));
+}
+
+/**
+ * The list that names every written pack. Throws, with the reason, when the packs cannot make a video a player would
+ * accept: no size or too many, sizes cut at different moments, sound whose length is more than a second from the
+ * picture's, the same pack twice, an empty poster, or a list the strict reader would refuse (a poster of a kind a
+ * player does not show, a field out of range). The sizes are listed in the order the reader puts them in.
+ */
+export function buildList(input: {
+  sizes: readonly WrittenSize[];
+  sound?: WrittenSound | null;
+  poster?: PosterPart | null;
+}): BuiltList {
+  if (input.sizes.length < 1 || input.sizes.length > MAX_SIZES) {
+    throw new Error(`a video has between 1 and ${MAX_SIZES} sizes`);
+  }
+  const first = input.sizes[0].written;
+  for (const size of input.sizes) {
+    if (!sameCuts(size.written.index, first.index)) {
+      throw new Error("the sizes are not cut at the same moments");
+    }
+  }
+  const durationMs = first.totalMs;
+
+  const sizes: VideoSize[] = input.sizes.map((size) => ({
+    lines: Math.min(size.width, size.height),
+    width: size.width,
+    height: size.height,
+    framesPerSecond: size.framesPerSecond,
+    codec: size.codecString,
+    bitsPerSecond: averageBits(size.written.pack.bytes, durationMs),
+    pack: size.written.pack,
+    index: size.written.indexPart,
+  }));
+  // The order a reader puts them in, so the list reads back exactly as written.
+  sizes.sort(
+    (a, b) =>
+      a.lines - b.lines ||
+      a.bitsPerSecond - b.bitsPerSecond ||
+      (a.pack.hash < b.pack.hash ? -1 : 1),
+  );
+
+  let audio: Track | null = null;
+  if (input.sound) {
+    const sound = input.sound.written;
+    if (Math.abs(sound.totalMs - durationMs) > LENGTH_SLACK_MS) {
+      throw new Error(
+        "the sound and the picture differ in length by more than a second",
+      );
+    }
+    audio = {
+      codec: input.sound.codecString,
+      bitsPerSecond: averageBits(sound.pack.bytes, sound.totalMs),
+      pack: sound.pack,
+      index: sound.indexPart,
+    };
+  }
+
+  const packs = new Set<string>();
+  for (const track of audio ? [...sizes, audio] : sizes) {
+    if (packs.has(track.pack.hash)) {
+      throw new Error("the same pack is named twice");
+    }
+    packs.add(track.pack.hash);
+  }
+
+  let poster: Poster | null = null;
+  if (input.poster) {
+    if (input.poster.bytes < 1) throw new Error("the poster is empty");
+    poster = {
+      hash: input.poster.hash,
+      bytes: input.poster.bytes,
+      type: input.poster.type,
+    };
+  }
+
+  const list: VideoList = { version: 1, durationMs, sizes, audio, poster };
+  const listFile = fileBytes(list);
+  // Read it back the way a player will.
+  if (!parseVideoList(readBack(listFile))) {
+    throw new Error("a player would refuse this video's list");
+  }
+  return {
+    list,
+    listFile,
+    listPart: { hash: hashOf(listFile), bytes: listFile.length },
+  };
 }
 
 /** One size of the picture as its encoder gave it. */
@@ -137,40 +406,23 @@ export interface BuildInput {
   segmentMs?: number;
 }
 
-interface Packed {
-  init: Uint8Array;
-  segments: { data: Uint8Array; ms: number }[];
-  totalMs: number;
-}
-
-/**
- * Wrap a track's frames into segments. A segment's length in milliseconds is the difference between where it ends
- * and where it starts, each rounded on its own, so rounding never adds up over a long video.
- */
-function packFrames(
+/** A whole track through one writer: what it wrote, and the pack's bytes as pieces. */
+function writeTrack(
   init: Uint8Array,
   frames: readonly Frame[],
   timescale: number,
-  targetTicks: number,
   kind: "picture" | "sound",
-): Packed {
-  if (frames.length === 0) throw new Error("a track has at least one frame");
-  // Sound packets all stand alone, whatever the encoder marked them as.
-  const cuttable =
-    kind === "sound"
-      ? frames.map((frame) => (frame.key ? frame : { ...frame, key: true }))
-      : frames;
-  const toMs = (ticks: number) => Math.round((ticks * 1000) / timescale);
-  let startsAt = 0;
-  // One rule for where segments are cut, shared with `SegmentClock`: `cutIntoSegments`.
-  const segments = cutIntoSegments(cuttable, targetTicks).map((run, i) => {
-    const data = segmentOf(i + 1, startsAt, run, kind);
-    const endsAt = startsAt + ticksOf(run);
-    const ms = toMs(endsAt) - toMs(startsAt);
-    startsAt = endsAt;
-    return { data, ms };
-  });
-  return { init, segments, totalMs: toMs(startsAt) };
+  segmentMs: number | undefined,
+): { written: WrittenPack; pieces: Uint8Array[] } {
+  const writer = new PackWriter({ init, timescale, kind, segmentMs });
+  const pieces = [init];
+  for (const frame of frames) {
+    const segment = writer.add(frame);
+    if (segment) pieces.push(segment.data);
+  }
+  const { last, written } = writer.finish();
+  pieces.push(last.data);
+  return { written, pieces };
 }
 
 function soundCodecString(sound: EncodedSound): string {
@@ -178,153 +430,74 @@ function soundCodecString(sound: EncodedSound): string {
   return sound.track.codec === "opus" ? "opus" : "mp4a.40.2";
 }
 
-/** Average bits a second over a whole pack. */
-function averageBits(bytes: number, ms: number): number {
-  return Math.max(1, Math.round((bytes * 8000) / ms));
-}
-
-function readBack(file: Uint8Array): unknown {
-  return JSON.parse(new TextDecoder().decode(file));
-}
-
 /**
- * Everything to store for a video. Throws, with the reason, when the input cannot make a video a player would
- * accept: no size or too many, sizes cut at different moments, sound whose length is more than a second from the
- * picture's, the same pack twice, or a list the strict reader would refuse.
+ * Everything to store for a video, from every frame at once: each track through a `PackWriter`, then `buildList`.
+ * Throws, with the reason, when the input cannot make a video a player would accept (see `PackWriter` and
+ * `buildList`).
  */
 export function buildVideo(input: BuildInput): BuiltVideo {
-  if (input.sizes.length < 1 || input.sizes.length > MAX_SIZES) {
-    throw new Error(`a video has between 1 and ${MAX_SIZES} sizes`);
-  }
-  const segmentMs = input.segmentMs ?? SEGMENT_MS;
-
-  const pictures = input.sizes.map((size) => {
-    const packed = packFrames(
+  const pictures = input.sizes.map((size) => ({
+    size,
+    ...writeTrack(
       pictureInit(size.track),
       size.frames,
       size.track.timescale,
-      segmentTicks(size.track.timescale, segmentMs),
       "picture",
-    );
-    return { size, packed, built: buildPack(packed) };
-  });
-  const first = pictures[0];
-  for (const picture of pictures) {
-    if (!sameCuts(picture.built.index, first.built.index)) {
-      throw new Error("the sizes are not cut at the same moments");
-    }
-  }
-  const durationMs = first.packed.totalMs;
-
-  const sizes = pictures.map(({ size, packed, built }) => {
-    const entry: VideoSize = {
-      lines: Math.min(size.track.width, size.track.height),
+      input.segmentMs,
+    ),
+  }));
+  const sound = input.sound
+    ? {
+        codecString: soundCodecString(input.sound),
+        ...writeTrack(
+          soundInit(input.sound.track),
+          input.sound.packets,
+          input.sound.track.sampleRate,
+          "sound",
+          input.segmentMs,
+        ),
+      }
+    : null;
+  const poster = input.poster
+    ? {
+        type: input.poster.type,
+        hash: hashOf(input.poster.data),
+        bytes: input.poster.data.length,
+      }
+    : null;
+  const { list, listFile, listPart } = buildList({
+    sizes: pictures.map(({ size, written }) => ({
+      codecString: size.track.codecString,
       width: size.track.width,
       height: size.track.height,
       framesPerSecond: size.framesPerSecond,
-      codec: size.track.codecString,
-      bitsPerSecond: averageBits(built.pack.bytes, durationMs),
-      pack: built.pack,
-      index: built.indexPart,
-    };
-    return { entry, packed, built };
-  });
-  // The order a reader puts them in, so the list reads back exactly as written.
-  sizes.sort(
-    (a, b) =>
-      a.entry.lines - b.entry.lines ||
-      a.entry.bitsPerSecond - b.entry.bitsPerSecond ||
-      (a.entry.pack.hash < b.entry.pack.hash ? -1 : 1),
-  );
-
-  let sound: {
-    entry: Track;
-    packed: Packed;
-    built: ReturnType<typeof buildPack>;
-  } | null = null;
-  if (input.sound) {
-    const rate = input.sound.track.sampleRate;
-    const packed = packFrames(
-      soundInit(input.sound.track),
-      input.sound.packets,
-      rate,
-      segmentTicks(rate, segmentMs),
-      "sound",
-    );
-    if (Math.abs(packed.totalMs - durationMs) > LENGTH_SLACK_MS) {
-      throw new Error(
-        "the sound and the picture differ in length by more than a second",
-      );
-    }
-    const built = buildPack(packed);
-    sound = {
-      entry: {
-        codec: soundCodecString(input.sound),
-        bitsPerSecond: averageBits(built.pack.bytes, packed.totalMs),
-        pack: built.pack,
-        index: built.indexPart,
-      },
-      packed,
-      built,
-    };
-  }
-
-  const packs = new Set<string>();
-  for (const { entry } of sound ? [...sizes, sound] : sizes) {
-    if (packs.has(entry.pack.hash)) {
-      throw new Error("the same pack is named twice");
-    }
-    packs.add(entry.pack.hash);
-  }
-
-  let poster: Poster | null = null;
-  if (input.poster) {
-    if (input.poster.data.length === 0) throw new Error("the poster is empty");
-    poster = {
-      hash: hashOf(input.poster.data),
-      bytes: input.poster.data.length,
-      type: input.poster.type,
-    };
-  }
-
-  const list: VideoList = {
-    version: 1,
-    durationMs,
-    sizes: sizes.map((size) => size.entry),
-    audio: sound ? sound.entry : null,
+      written,
+    })),
+    sound,
     poster,
-  };
-  const listFile = fileBytes(list);
-  const listPart: Part = { hash: hashOf(listFile), bytes: listFile.length };
-
-  // Read everything back the way a player will.
-  const read = parseVideoList(readBack(listFile));
-  if (!read) throw new Error("a player would refuse this video's list");
+  });
 
   const files: StoredFile[] = [
     { what: "list", track: null, part: listPart, pieces: [listFile] },
   ];
   const add = (
     track: number | "sound",
-    made: { packed: Packed; built: ReturnType<typeof buildPack> },
+    made: { written: WrittenPack; pieces: Uint8Array[] },
   ) => {
     files.push(
       {
         what: "index",
         track,
-        part: made.built.indexPart,
-        pieces: [made.built.indexFile],
+        part: made.written.indexPart,
+        pieces: [made.written.indexFile],
       },
-      {
-        what: "pack",
-        track,
-        part: made.built.pack,
-        pieces: [made.packed.init, ...made.packed.segments.map((s) => s.data)],
-      },
+      { what: "pack", track, part: made.written.pack, pieces: made.pieces },
     );
   };
-  sizes.forEach((size, i) => {
-    add(i, size);
+  list.sizes.forEach((entry, i) => {
+    const made = pictures.find((p) => p.written.pack.hash === entry.pack.hash);
+    if (!made) throw new Error("a listed size has no pack");
+    add(i, made);
   });
   if (sound) add("sound", sound);
   if (input.poster && poster) {

@@ -87,7 +87,7 @@ export function ladderFor(
   const top = LADDER_LINES[LADDER_LINES.length - 1];
   const reach = Math.min(short, top);
   const lines: number[] = LADDER_LINES.filter((step) => step <= reach);
-  const below = lines.at(-1) ?? 0;
+  const below = lines[lines.length - 1] ?? 0;
   // The source's own size, when it is not a standard step and is clearly above the one below it (or below them all).
   if (reach !== below && reach >= below * OWN_STEP_MARGIN) lines.push(reach);
   return lines.map((step) => {

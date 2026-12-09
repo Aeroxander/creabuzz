@@ -85,7 +85,7 @@ function QuotedPost({ note }: { note: SignedEventLike }) {
         </p>
         {/* Four lines and an ellipsis: enough to know which post it is, with no box to scroll and no line cut in half. */}
         <div className="line-clamp-4" data-testid="social-quote-original-text">
-          <PostContent embed={false} text={note.content} />
+          <PostContent embed={false} tags={note.tags} text={note.content} />
         </div>
       </div>
     </div>

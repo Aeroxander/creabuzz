@@ -131,6 +131,9 @@ The e2e suite runs against `vite preview` on 127.0.0.1:4173 and serves the last
 **built** bundle: run `pnpm build` first, and kill whatever holds port 4173, or
 the suite tests a stale build.
 
+Posting and playing a video: `tests/e2e/video-post.spec.ts`, against a stand-in media store (`tests/helpers/media-store.ts`).
+Its two clips, and the ffmpeg commands that made them, are described in `tests/fixtures/README.md`.
+
 ## Preview limits
 
 The repository HTML preview runs without its own scripts: `srcdoc` frames

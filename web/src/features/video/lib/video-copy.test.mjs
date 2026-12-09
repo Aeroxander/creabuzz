@@ -1,0 +1,163 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { DESCRIPTOR_MISMATCH } from "../../../shared/lib/descriptor-check.ts";
+import {
+  announceStep,
+  mayPostOriginalAfter,
+  preparingWords,
+  uploadingWords,
+  VIDEO_COPY,
+  VideoStop,
+  videoFailureWords,
+} from "./video-copy.ts";
+
+/** Words for the machinery, which people never need to read. */
+const MACHINERY =
+  /\b(hash(es)?|sha-?256|codecs?|MediaSource|WebCodecs|kind|NIP|relay|imeta|Blossom|H\.?264|VP9|AAC|Opus|MIME)\b/i;
+
+test("no sentence names the machinery", () => {
+  const sentences = [
+    ...Object.values(VIDEO_COPY),
+    preparingWords(40),
+    uploadingWords(2, 12),
+    ...["cannot-prepare", "cannot-read", "too-long", "too-big"].map(
+      (code) => videoFailureWords(new VideoStop(code)).text,
+    ),
+    videoFailureWords(new Error(DESCRIPTOR_MISMATCH)).text,
+    videoFailureWords(new Error("something internal broke")).text,
+  ];
+  for (const sentence of sentences) {
+    assert.doesNotMatch(sentence, MACHINERY, sentence);
+  }
+});
+
+test("progress reads as people say it", () => {
+  assert.equal(preparingWords(40), "Preparing your video… 40%");
+  assert.equal(uploadingWords(2, 12), "Uploading… 3 of 12");
+  assert.equal(uploadingWords(0, 12), "Uploading… 1 of 12");
+  assert.equal(uploadingWords(12, 12), "Uploading… 12 of 12");
+});
+
+test("a screen reader hears each tenth, not every percent", () => {
+  assert.deepEqual(
+    [0, 1, 9, 10, 11, 19, 20, 47, 99, 100, 140, -5, Number.NaN].map(
+      announceStep,
+    ),
+    [0, 0, 0, 10, 10, 10, 20, 40, 90, 100, 100, 0, 0],
+  );
+  // Across a whole preparation, at most eleven different announcements.
+  const heard = new Set();
+  for (let p = 0; p <= 100; p++) heard.add(announceStep(p));
+  assert.equal(heard.size, 11);
+});
+
+test("each known stop has its own sentence; the server's refusals keep their words", () => {
+  assert.equal(
+    videoFailureWords(new VideoStop("too-long")).text,
+    "This video is longer than 10 minutes. Choose a shorter one.",
+  );
+  assert.equal(
+    videoFailureWords(new VideoStop("cannot-prepare"), {
+      original: { file: { type: "video/webm", size: 10 }, offered: false },
+    }).text,
+    "This browser can't prepare videos. Try another browser, or a video saved as MP4.",
+  );
+  const mismatch = videoFailureWords(new Error(DESCRIPTOR_MISMATCH));
+  assert.equal(mismatch.text, VIDEO_COPY.mismatch);
+  assert.equal(mismatch.detail, DESCRIPTOR_MISMATCH);
+  const tooFast = videoFailureWords(new Error("upload rate limit exceeded"));
+  assert.equal(
+    tooFast.text,
+    "You're uploading a bit fast. Wait a minute, then try again.",
+  );
+  assert.equal(tooFast.detail, "upload rate limit exceeded");
+  assert.equal(
+    videoFailureWords(new Error("error: database error: down")).text,
+    VIDEO_COPY.failed,
+  );
+});
+
+test("the original is offered after the browser could not prepare or read the video", () => {
+  assert.equal(mayPostOriginalAfter(new VideoStop("cannot-prepare")), true);
+  assert.equal(mayPostOriginalAfter(new VideoStop("cannot-read")), true);
+  assert.equal(mayPostOriginalAfter(new VideoStop("too-long")), false);
+  assert.equal(mayPostOriginalAfter(new Error("cannot-read")), false);
+});
+
+test("the words offer the original exactly when the button does, and otherwise say what to try", () => {
+  const mp4 = { type: "video/mp4", size: 10 };
+  const mov = { type: "video/quicktime", size: 10 };
+  for (const code of ["cannot-prepare", "cannot-read"]) {
+    const offered = videoFailureWords(new VideoStop(code), {
+      original: { file: mp4, offered: true },
+    }).text;
+    assert.match(offered, /post the original/i, offered);
+    for (const original of [
+      { file: mov, offered: false },
+      { file: mp4, offered: false },
+      null,
+    ]) {
+      const text = videoFailureWords(new VideoStop(code), { original }).text;
+      assert.doesNotMatch(text, /post the original/i, text);
+      assert.match(text, /Try another browser/, text);
+    }
+  }
+  assert.equal(
+    videoFailureWords(new VideoStop("cannot-read"), {
+      original: { file: mov, offered: false },
+    }).text,
+    "This video can't be read in this browser. Try another browser, or a video saved as MP4.",
+  );
+  assert.equal(
+    videoFailureWords(new VideoStop("cannot-prepare"), {
+      original: { file: mp4, offered: false },
+    }).text,
+    "This browser can't prepare videos. Try another browser, or a shorter video.",
+  );
+});
+
+test("a failed upload says the video is ready, not that it wasn't prepared", () => {
+  assert.equal(
+    videoFailureWords(new TypeError("Failed to fetch"), { uploading: true })
+      .text,
+    VIDEO_COPY.uploadFailed,
+  );
+  assert.equal(
+    videoFailureWords(new Error("upload failed (502)"), { uploading: true })
+      .text,
+    VIDEO_COPY.uploadFailed,
+  );
+  assert.equal(
+    videoFailureWords(new Error("upload failed (502)")).text,
+    VIDEO_COPY.failed,
+  );
+});
+
+test("what a person reads around a playing video names no machinery", async () => {
+  const { PLAY_COPY, playProblemWords, playerName } = await import(
+    "./play-copy.ts"
+  );
+  const sentences = [
+    ...Object.values(PLAY_COPY),
+    playProblemWords("cannot-play"),
+    playProblemWords("unavailable"),
+  ];
+  for (const sentence of sentences) {
+    assert.doesNotMatch(sentence, MACHINERY, sentence);
+  }
+  assert.equal(
+    playProblemWords("unavailable"),
+    "This video can't be played right now. Try again later.",
+  );
+  assert.equal(
+    playProblemWords("cannot-play"),
+    "This device can't play this video. Try it in another browser or on another device.",
+  );
+  assert.equal(playerName(""), "Video");
+  assert.equal(playerName("  \n "), "Video");
+  assert.equal(playerName("My first\nvideo"), "My first video");
+  const long = playerName("a".repeat(300));
+  assert.equal(long.length, 120);
+  assert.ok(long.endsWith("…"));
+});

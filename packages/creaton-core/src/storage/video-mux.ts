@@ -511,8 +511,21 @@ export function ticksOf(frames: readonly Frame[]): number {
 }
 
 /**
+ * The one rule for where segments are cut: a frame starts a new segment when it needs no earlier frame and the open
+ * segment has already played for `targetTicks`. `cutIntoSegments`, the uploader's `SegmentClock` and its streaming
+ * `PackWriter` (video-build.ts) all ask this, so every size of a video is cut by the same rule.
+ */
+export function startsSegment(
+  key: boolean,
+  openTicks: number,
+  targetTicks: number,
+): boolean {
+  return key && openTicks >= targetTicks;
+}
+
+/**
  * Cut a run of picture frames into segments of about `targetTicks`: a new segment starts at the first frame that
- * needs no earlier one once the target has been reached. The encoder is asked for such a frame at each target, so in
+ * needs no earlier one once the target has been reached (`startsSegment`). The encoder is asked for such a frame at each target, so in
  * practice every segment is the target's length; when it did not give one, the segment simply runs on to the next.
  */
 export function cutIntoSegments(
@@ -528,7 +541,7 @@ export function cutIntoSegments(
   let current: Frame[] = [];
   let ticks = 0;
   for (const frame of frames) {
-    if (frame.key && ticks >= targetTicks) {
+    if (current.length > 0 && startsSegment(frame.key, ticks, targetTicks)) {
       segments.push(current);
       current = [];
       ticks = 0;

@@ -91,6 +91,10 @@ export function picturesOf(
       const space = field.indexOf(" ");
       if (space > 0) fields.set(field.slice(0, space), field.slice(space + 1));
     }
+    // A tag that says it is something other than a picture (a video's list, a film) is never drawn as one.
+    const type = fields.get("m");
+    if (type !== undefined && !type.toLowerCase().startsWith("image/"))
+      continue;
     const url = fields.get("url");
     if (!url || !keep(url) || found.has(url)) continue;
     found.set(url, { url, alt: cleanAlt(fields.get("alt") ?? "") });

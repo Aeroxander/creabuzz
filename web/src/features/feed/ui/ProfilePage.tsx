@@ -17,6 +17,8 @@ import {
   resolveUserSecondaryName,
 } from "@/features/profiles/use-profiles";
 import { tokenize } from "@/features/social/lib/content";
+import { keepVideoUrl } from "@/features/video/lib/video-url";
+import { videoOf } from "@creaton/core/social/post-video.ts";
 import {
   firstError,
   firstPageError,
@@ -145,7 +147,9 @@ function AuthorPosts({
     select:
       tab === "replies"
         ? (row) => row.replyToId !== null
-        : (row) => tokenize(row.event.content).some((t) => t.type === "image"),
+        : (row) =>
+            tokenize(row.event.content).some((t) => t.type === "image") ||
+            videoOf(row.event, keepVideoUrl) !== null,
   });
   const mixed = useMixedTimeline({
     tab: "following",

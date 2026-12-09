@@ -36,9 +36,12 @@ export function withMentions(template: EventTemplate): EventTemplate {
   return { ...template, tags: [...template.tags, ...extra] };
 }
 
-/** A top-level post. */
-export function buildSocialPost(text: string): EventTemplate {
-  return withMentions(buildPost({ text }));
+/** A top-level post. With `hasMedia` (it carries a picture or a video) it may have no words. */
+export function buildSocialPost(
+  text: string,
+  options: { hasMedia?: boolean } = {},
+): EventTemplate {
+  return withMentions(buildPost({ text, hasMedia: options.hasMedia }));
 }
 
 /** A reply; `root` is the thread's first note, `parent` the one answered. */
@@ -46,6 +49,8 @@ export function buildSocialReply(input: {
   text: string;
   root: SignedEventLike;
   parent: SignedEventLike;
+  /** The reply carries a picture or a video, so it may have no words. */
+  hasMedia?: boolean;
 }): EventTemplate {
   return withMentions(buildReply(input));
 }

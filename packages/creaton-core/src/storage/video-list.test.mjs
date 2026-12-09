@@ -9,7 +9,11 @@ import {
   fileBytes,
   hashOf,
   initRange,
+  MAX_INIT_BYTES,
+  MAX_SEGMENT_BYTES,
   MAX_SEGMENTS,
+  maxIndexBytes,
+  maxSegmentBytes,
   MAX_SIZES,
   parseSizeIndex,
   parseVideoList,
@@ -387,4 +391,53 @@ test("building refuses empty parts and segments with no length", () => {
 
 test("a file's bytes are its JSON", () => {
   assert.equal(new TextDecoder().decode(fileBytes({ a: 1 })), '{"a":1}');
+});
+
+test("every file a player reads whole is capped before it is fetched: indexes, opening parts and segments", () => {
+  const { list } = example();
+  // An index may be as long as a video this long needs, and no longer, for a size and for the sound.
+  const cap = maxIndexBytes(list.durationMs);
+  assert.equal(cap, 1024 + 160 * 12);
+  const withIndex = (where, bytes) => {
+    const copy = structuredClone(list);
+    if (where === "audio") copy.audio.index.bytes = bytes;
+    else copy.sizes[0].index.bytes = bytes;
+    return parseVideoList(copy);
+  };
+  assert.ok(withIndex("size", cap));
+  assert.equal(withIndex("size", cap + 1), null);
+  assert.equal(withIndex("size", 524_288_000), null);
+  assert.ok(withIndex("audio", cap));
+  assert.equal(withIndex("audio", cap + 1), null);
+  // However long the video, never more than the most segments an index may hold.
+  assert.equal(maxIndexBytes(10 ** 12), 1024 + 160 * MAX_SEGMENTS);
+
+  // An index whose opening part, or one segment, is larger than allowed is not used.
+  const track = {
+    codec: "avc1.640028",
+    bitsPerSecond: 1_000_000,
+    pack: { hash: "a".repeat(64), bytes: 0 },
+    index: { hash: "b".repeat(64), bytes: 100 },
+  };
+  const indexOf = (initBytes, segmentBytes, ms = 4000) => {
+    const value = {
+      version: 1,
+      init: { hash: "c".repeat(64), bytes: initBytes },
+      segments: [{ hash: "d".repeat(64), bytes: segmentBytes, ms }],
+    };
+    return parseSizeIndex(
+      value,
+      { ...track, pack: { ...track.pack, bytes: initBytes + segmentBytes } },
+      ms,
+    );
+  };
+  assert.ok(indexOf(MAX_INIT_BYTES, 1000));
+  assert.equal(indexOf(MAX_INIT_BYTES + 1, 1000), null);
+  // At 1 Mbit/s, a four-second segment may be 8 times its 500,000 bytes: 4,000,000.
+  assert.equal(maxSegmentBytes(1_000_000, 4000), 4_000_000);
+  assert.ok(indexOf(1000, 4_000_000));
+  assert.equal(indexOf(1000, 4_000_001), null);
+  // A size claiming a low rate still gets the floor; one claiming a huge rate never passes the ceiling.
+  assert.equal(maxSegmentBytes(1, 4000), 2 * 1024 * 1024);
+  assert.equal(maxSegmentBytes(1_000_000_000, 30_000), MAX_SEGMENT_BYTES);
 });

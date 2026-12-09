@@ -18,6 +18,8 @@ import {
   type Cuts,
   cutsOf,
   initRange,
+  LENGTH_SLACK_MS,
+  MAX_LIST_BYTES,
   type Part,
   parseSizeIndex,
   parseVideoList,
@@ -62,6 +64,11 @@ export class VideoOpenError extends Error {
 export interface SessionInput {
   /** The list's file, as the record its uploader signed names it. */
   list: Part;
+  /**
+   * How long the record says the video plays. A list whose length is more than `LENGTH_SLACK_MS` from it is refused,
+   * so a list cannot claim a far longer video (and with it far larger indexes) than its post shows.
+   */
+  durationMs?: number;
   /** The servers that may hold the video, in the order to prefer them. */
   hosts: readonly string[];
   fetchBytes: FetchBytes;
@@ -160,6 +167,8 @@ export class VideoSession {
    * `VideoReadError` when the servers did not give its files.
    */
   static async open(input: SessionInput): Promise<VideoSession> {
+    // Nothing is fetched for a list larger than any real one: it would be read whole.
+    if (input.list.bytes > MAX_LIST_BYTES) throw new VideoOpenError("bad-list");
     const book = new ServerBook(input.hosts);
     const downloads: Download[] = [];
     const read = await readPart({
@@ -174,6 +183,12 @@ export class VideoSession {
     downloads.push(read.download);
     const list = parseVideoList(jsonOf(read.data));
     if (!list) throw new VideoOpenError("bad-list");
+    if (
+      input.durationMs !== undefined &&
+      Math.abs(list.durationMs - input.durationMs) > LENGTH_SLACK_MS
+    ) {
+      throw new VideoOpenError("bad-list");
+    }
     const sizes = playableSizes(list.sizes, input.canPlay);
     if (sizes.length === 0) throw new VideoOpenError("cannot-play");
     const loaded = new Map<string, Loaded | null>();
@@ -228,6 +243,19 @@ export class VideoSession {
     this.callOff();
     this.next = segmentAtMs(this.timeline, ms);
     this.soundFromMs = ms;
+  }
+
+  /**
+   * Start again from the beginning for a new player: anything in flight is dropped, and the next pieces (picture and
+   * sound) come with their opening parts, as a new player needs them.
+   */
+  restart(): void {
+    this.callOff();
+    this.next = 0;
+    this.current = null;
+    this.soundNext = 0;
+    this.soundFromMs = null;
+    this.soundStarted = false;
   }
 
   /** Stop: nothing more is fetched, and anything in flight is dropped. */

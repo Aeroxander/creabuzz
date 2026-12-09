@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { fileBytes } from "./video-list.ts";
+import { fileBytes, MAX_LIST_BYTES } from "./video-list.ts";
 import { VideoReadError } from "./video-read.ts";
 import { VideoOpenError, VideoSession } from "./video-session.ts";
 import { network, track, video } from "./video-testing.mjs";
@@ -416,4 +416,74 @@ test("a video with no sound of its own ends the sound at once", async () => {
   const { session } = await opened(made);
   assert.equal(session.hasSound, false);
   assert.equal(await session.stepSound(), "end");
+});
+
+test("nothing a list states is read past what a real video needs: lists, indexes, opening parts and segments", async () => {
+  // A list larger than any real one is refused before anything is fetched.
+  const made = video();
+  const net = network(made.files, { a: "good" });
+  await assert.rejects(
+    VideoSession.open({
+      list: { hash: made.listPart.hash, bytes: MAX_LIST_BYTES + 1 },
+      hosts: ["a"],
+      fetchBytes: net.fetchBytes,
+      canPlay: () => true,
+    }),
+    (error) => error.failure === "bad-list",
+  );
+  assert.deepEqual(net.state.asked, []);
+
+  // A list whose indexes are named as huge files (any blob on the server can be named): refused as a list, and no
+  // index is read at all, let alone whole.
+  const huge = video(({ list }) => {
+    for (const size of list.sizes) size.index.bytes = 524_288_000;
+  });
+  const hugeNet = network(huge.files, { a: "good" });
+  await assert.rejects(
+    VideoSession.open({
+      list: huge.listPart,
+      hosts: ["a"],
+      fetchBytes: hugeNet.fetchBytes,
+      canPlay: () => true,
+    }),
+    (error) => error.failure === "bad-list",
+  );
+  assert.deepEqual(
+    hugeNet.state.asked.map((a) => a.file),
+    [huge.listPart.hash],
+  );
+  assert.ok(hugeNet.state.asked.every((a) => a.limit <= MAX_LIST_BYTES));
+
+  // A list that says the video is far longer than its post does is refused.
+  const longer = network(made.files, { a: "good" });
+  await assert.rejects(
+    VideoSession.open({
+      list: made.listPart,
+      hosts: ["a"],
+      fetchBytes: longer.fetchBytes,
+      canPlay: () => true,
+      durationMs: 6_000,
+    }),
+    (error) => error.failure === "bad-list",
+  );
+  const { session } = await opened(made);
+  assert.ok(session);
+});
+
+test("a restart for a new player begins again at the first piece, with its opening part", async () => {
+  const made = video();
+  const { session } = await opened(made);
+  const first = await session.step(VIEW);
+  assert.ok(first.init);
+  const second = await session.step(VIEW);
+  assert.equal(second.init, null);
+  const sound = await session.stepSound();
+  assert.ok(sound.init);
+  session.restart();
+  const again = await session.step(VIEW);
+  assert.equal(again.number, 0);
+  assert.ok(again.init, "a new player gets the opening part again");
+  const soundAgain = await session.stepSound();
+  assert.equal(soundAgain.number, 0);
+  assert.ok(soundAgain.init);
 });

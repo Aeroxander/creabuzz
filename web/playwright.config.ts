@@ -208,6 +208,10 @@ export default defineConfig({
         "**/signup-resize.spec.ts",
         // Installable: the manifest and icons, the service worker, and the page opening offline.
         "**/install.spec.ts",
+        // Posting a video: prepared in the browser, every file uploaded and checked, then the post; Cancel; the original.
+        "**/video-post.spec.ts",
+        // What goes wrong while posting a video, and the way back: a drop while busy, leaving, a failed upload, holds.
+        "**/video-recovery.spec.ts",
       ],
       use: {
         ...devices["Desktop Chrome"],

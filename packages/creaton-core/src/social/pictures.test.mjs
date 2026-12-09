@@ -283,3 +283,26 @@ test("too many pictures, and a post that is too long with its pictures, are refu
     /Keep it under 2000/,
   );
 });
+
+test("an imeta that names something other than a picture is never drawn as one; one with no type still is", () => {
+  const list = `https://host.test/media/${"a".repeat(64)}`;
+  const film = `https://host.test/media/${"b".repeat(64)}.mp4`;
+  const picture = `https://host.test/media/${"c".repeat(64)}.jpg`;
+  const untyped = `https://host.test/media/${"d".repeat(64)}.png`;
+  const found = picturesOf(
+    {
+      content: "",
+      tags: [
+        ["imeta", `url ${list}`, "m application/vnd.creaton.video-list+json"],
+        ["imeta", `url ${film}`, "m video/mp4"],
+        ["imeta", `url ${picture}`, "m IMAGE/JPEG", "alt a lamp"],
+        ["imeta", `url ${untyped}`],
+      ],
+    },
+    (u) => u.startsWith("https://host.test/"),
+  );
+  assert.deepEqual(found, [
+    { url: picture, alt: "a lamp" },
+    { url: untyped, alt: "" },
+  ]);
+});

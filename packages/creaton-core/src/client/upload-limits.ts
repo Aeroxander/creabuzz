@@ -10,6 +10,14 @@
  * file into memory and hashes it before sending: without this, a file over the
  * limit costs the reader hundreds of megabytes of tab memory and a long read
  * before the relay refuses it.
+ *
+ * A stored video's files fit these too. The relay also accepts its packs: one
+ * fragmented MP4 track each, a picture size (stored as video/mp4) or the sound
+ * (stored as audio/mp4), under the video limit
+ * (`crates/buzz-media/src/video_pack.rs`). Its list and indexes are small JSON
+ * files that take the generic file path. `uploadLimitFor("audio/mp4")` gives
+ * the smaller file limit, which a sound pack stays far below (ten minutes of
+ * sound is around 10 MB).
  */
 
 export const MEBIBYTE = 1024 * 1024;

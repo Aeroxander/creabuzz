@@ -138,9 +138,10 @@ export function extractTopics(text: string): string[] {
   return [...found];
 }
 
-function cleanText(text: string): string {
+/** The words of a post, trimmed. They may be empty only when the post carries a picture or a video (`hasMedia`). */
+function cleanText(text: string, hasMedia = false): string {
   const trimmed = text.trim();
-  if (trimmed === "") throw new Error("Write something first.");
+  if (trimmed === "" && !hasMedia) throw new Error("Write something first.");
   if ([...trimmed].length > MAX_POST_CHARS) {
     throw new Error(`Keep it under ${MAX_POST_CHARS} characters.`);
   }
@@ -155,8 +156,10 @@ export function buildPost(input: {
   text: string;
   launch?: LaunchRef | null;
   room?: RoomRef | null;
+  /** The post carries a picture or a video, so it may have no words. */
+  hasMedia?: boolean;
 }): EventTemplate {
-  let content = cleanText(input.text);
+  let content = cleanText(input.text, input.hasMedia);
   const tags: string[][] = extractTopics(content).map((t) => ["t", t]);
   if (input.room) {
     tags.push(...roomTags(input.room));
@@ -186,8 +189,10 @@ export function buildReply(input: {
   parent: SignedEventLike;
   /** A reply in a holder room carries the room's project and room tags, and no other `a` tag. */
   room?: RoomRef | null;
+  /** The reply carries a picture or a video, so it may have no words. */
+  hasMedia?: boolean;
 }): EventTemplate {
-  const content = cleanText(input.text);
+  const content = cleanText(input.text, input.hasMedia);
   const tags: string[][] = [
     ["e", input.root.id, "", "root"],
     ...(input.parent.id !== input.root.id

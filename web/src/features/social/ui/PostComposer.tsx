@@ -5,10 +5,12 @@ import {
   useMemo,
   useRef,
   useState,
+  type DragEvent,
   type FormEvent,
   type KeyboardEvent,
 } from "react";
-import { ImagePlus, Megaphone } from "lucide-react";
+import { Film, ImagePlus, Megaphone } from "lucide-react";
+import { withVideo } from "@creaton/core/social/post-video.ts";
 import { toast } from "sonner";
 
 import { useCommunityAccess } from "@/features/communities/use-access";
@@ -46,6 +48,10 @@ import { usePeople } from "../use-people";
 import { useSocialPublish } from "../use-social-actions";
 import { useFollowing } from "../use-social-data";
 import { CREATE_ACCOUNT } from "@/features/identity/lib/account-copy";
+import { videoToPost, videoWorking } from "@/features/video/lib/draft-state";
+import { VIDEO_COPY } from "@/features/video/lib/video-copy";
+import { useVideoDraft } from "@/features/video/use-video-draft";
+import { VideoDraft } from "@/features/video/ui/VideoDraft";
 
 /** Grow the box to fit what is written in it. */
 function resize(el: HTMLTextAreaElement) {
@@ -112,6 +118,10 @@ export function PostComposer({
   const [uploading, setUploading] = useState(false);
   const [problem, setProblem] = useState<FailureWords | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
+  const videoInput = useRef<HTMLInputElement | null>(null);
+  const videoAddButton = useRef<HTMLButtonElement | null>(null);
+  const video = useVideoDraft();
+  const [dragging, setDragging] = useState(false);
   // Signed out, "reading needs no account" is said only where it is true: not on an invite-only server, and not
   // before the server has said which it is.
   const access = useCommunityAccess();
@@ -132,6 +142,11 @@ export function PostComposer({
   const [title, setTitle] = useState("");
   const [boardBusy, setBoardBusy] = useState(false);
   const onBoard = postTo && !quote && !replyTo && boardId !== "";
+  // A video goes with a new post or a reply; a board's Markdown and a quote take none.
+  const videoOffered = !quote && !onBoard;
+  const videoBusy = videoWorking(video.draft);
+  const attached = videoOffered ? videoToPost(video.draft) : null;
+  const busy = uploading || publish.isPending || boardBusy || videoBusy;
   const canLaunchMode =
     !quote && !replyTo && !onBoard && teamLaunches.length > 0;
   const chosenLaunch =
@@ -161,6 +176,14 @@ export function PostComposer({
     el.setSelectionRange(pos, pos);
     resize(el);
   });
+
+  // Cancel or Remove pressed in the video box: the box goes, so focus goes back to "Add a video" (enabled again).
+  const refocusVideo = useRef(false);
+  useEffect(() => {
+    if (video.draft.step !== "idle" || !refocusVideo.current) return;
+    refocusVideo.current = false;
+    (videoAddButton.current ?? ref.current)?.focus();
+  }, [video.draft.step]);
 
   const listBase = useId();
   if (!me) {
@@ -239,6 +262,8 @@ export function PostComposer({
 
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
+    // Nothing is posted while a video is still being prepared or uploaded: the post would point at missing files.
+    if (videoBusy) return;
     if (onBoard) {
       if (boardBusy) return;
       setBoardBusy(true);
@@ -272,6 +297,7 @@ export function PostComposer({
               text,
               root: replyTo.root,
               parent: replyTo.parent,
+              hasMedia: attached !== null,
             })
           : teamUpdateFor
             ? buildLaunchUpdate({
@@ -283,7 +309,8 @@ export function PostComposer({
                   text,
                   launch: { pubkey: chosenLaunch.author, id: chosenLaunch.id },
                 })
-              : buildSocialPost(text);
+              : buildSocialPost(text, { hasMedia: attached !== null });
+      if (attached) template = withVideo(template, attached);
     } catch (error) {
       // The draft's own problem (empty, too long) in the app's words.
       setProblem(
@@ -302,6 +329,7 @@ export function PostComposer({
           setMirror(false);
           setProblem(null);
           setLaunchMode(false);
+          video.remove();
           if (ref.current) ref.current.style.height = "auto";
           onPosted?.();
         },
@@ -339,13 +367,52 @@ export function PostComposer({
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") submit();
   };
 
+  // A file dropped on the composer: a video is prepared, a picture uploaded. A file dragged over it is always kept from
+  // the browser (which would otherwise open the file in place of the app, losing the text and any video being
+  // prepared); while busy, the drop is not taken, and a line says why.
+  const carriesFiles = (e: DragEvent<HTMLFormElement>) =>
+    e.dataTransfer.types.includes("Files");
+  const onDragOver = (e: DragEvent<HTMLFormElement>) => {
+    if (!carriesFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = busy ? "none" : "copy";
+    setDragging(!busy);
+  };
+  const onDragLeave = (e: DragEvent<HTMLFormElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+      setDragging(false);
+  };
+  const onDrop = (e: DragEvent<HTMLFormElement>) => {
+    setDragging(false);
+    if (!carriesFiles(e)) return;
+    e.preventDefault();
+    const file = e.dataTransfer.files[0];
+    if (!file) return;
+    if (busy) {
+      setProblem({ text: VIDEO_COPY.dropBusy, detail: null });
+      return;
+    }
+    if (file.type.startsWith("video/")) {
+      if (!videoOffered)
+        setProblem({ text: VIDEO_COPY.noVideoHere, detail: null });
+      else if (video.draft.step !== "ready") video.pick(file);
+    } else if (file.type.startsWith("image/")) void addPicture(file);
+  };
+
   const inputId = `${testId}-input`;
   const listId = `${listBase}-mentions`;
   const activeOption = Math.min(active, suggestions.length - 1);
   return (
     <form
-      className="flex gap-3 border-b border-foreground/10 px-4 pb-2 pt-3"
+      className={cn(
+        "flex gap-3 border-b border-foreground/10 px-4 pb-2 pt-3",
+        dragging && "bg-primary/5 ring-2 ring-inset ring-primary/40",
+      )}
       data-testid={testId}
+      onDragEnter={onDragOver}
+      onDragLeave={onDragLeave}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
       onSubmit={submit}
     >
       <UserAvatar
@@ -357,6 +424,14 @@ export function PostComposer({
         }
       />
       <div className="relative min-w-0 flex-1">
+        {dragging ? (
+          <p
+            className="pb-1 text-sm font-semibold text-primary-ink"
+            data-testid={`${testId}-drop-hint`}
+          >
+            {VIDEO_COPY.dropHint}
+          </p>
+        ) : null}
         {postTo && !quote && !replyTo && toBoard.boards.length > 0 ? (
           <label className="mb-1.5 flex w-fit items-center gap-1.5 text-xs font-medium text-foreground/70">
             Post to
@@ -459,6 +534,13 @@ export function PostComposer({
             ))}
           </div>
         ) : null}
+        <VideoDraft
+          controls={video}
+          onGone={() => {
+            refocusVideo.current = true;
+          }}
+          testId={testId}
+        />
         {problem ? (
           <>
             <p
@@ -491,7 +573,7 @@ export function PostComposer({
               aria-label={uploading ? "Uploading…" : "Add a picture"}
               className="flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold text-primary-ink hover:bg-primary/10 disabled:opacity-50 max-sm:min-h-11 max-sm:min-w-11 dark:hover:bg-white/10"
               data-testid={`${testId}-picture`}
-              disabled={uploading || publish.isPending || boardBusy}
+              disabled={busy}
               onClick={() => fileInput.current?.click()}
               title={uploading ? "Uploading…" : "Add a picture"}
               type="button"
@@ -499,6 +581,36 @@ export function PostComposer({
               <ImagePlus aria-hidden className="h-4 w-4" />
               {uploading ? "Uploading…" : null}
             </button>
+            {videoOffered ? (
+              <>
+                <input
+                  accept="video/*"
+                  aria-hidden
+                  className="sr-only"
+                  data-testid={`${testId}-video-file`}
+                  onChange={(e) => {
+                    const picked = e.target.files?.[0];
+                    e.target.value = "";
+                    if (picked) video.pick(picked);
+                  }}
+                  ref={videoInput}
+                  tabIndex={-1}
+                  type="file"
+                />
+                <button
+                  aria-label={VIDEO_COPY.add}
+                  className="flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold text-primary-ink hover:bg-primary/10 disabled:opacity-50 max-sm:min-h-11 max-sm:min-w-11 dark:hover:bg-white/10"
+                  data-testid={`${testId}-video-add`}
+                  disabled={busy || video.draft.step === "ready"}
+                  onClick={() => videoInput.current?.click()}
+                  ref={videoAddButton}
+                  title={VIDEO_COPY.add}
+                  type="button"
+                >
+                  <Film aria-hidden className="h-4 w-4" />
+                </button>
+              </>
+            ) : null}
             {teamUpdateFor ? (
               <span
                 className="flex items-center gap-1.5 text-xs font-semibold text-primary-ink"
@@ -574,9 +686,12 @@ export function PostComposer({
               data-testid={`${testId}-submit`}
               disabled={
                 uploading ||
+                videoBusy ||
                 (onBoard
                   ? boardBusy || title.trim() === ""
-                  : publish.isPending || text.trim() === "" || remaining < 0)
+                  : publish.isPending ||
+                    (text.trim() === "" && attached === null) ||
+                    remaining < 0)
               }
               size="sm"
               type="submit"

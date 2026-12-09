@@ -1,0 +1,284 @@
+import { useEffect, useRef, useState } from "react";
+
+import type {
+  PostVideo as PostVideoData,
+  StoredVideoRef,
+} from "@creaton/core/social/post-video.ts";
+import {
+  autoplayAllowed,
+  viewLinesOf,
+} from "@creaton/core/storage/video-play.ts";
+import {
+  VideoOpenError,
+  VideoSession,
+} from "@creaton/core/storage/video-session.ts";
+
+import { MsePlayer } from "../lib/mse-player";
+import { playsType } from "../lib/playback-source";
+import {
+  type PlayProblem,
+  playerName,
+  playProblemWords,
+} from "../lib/play-copy";
+import { serverFetchBytes } from "../lib/server-video";
+import {
+  useInView,
+  useNearScreen,
+  useReducedMotion,
+} from "../lib/use-video-view";
+import { videoHostOf } from "../lib/video-url";
+import { PlainVideo } from "./PlainVideo";
+import { PlayButton, usePosterSrc, VideoFrame, VideoNote } from "./VideoFrame";
+
+/** Whether this browser plays a picture codec through its media source (an iPhone's managed one included). */
+function canPlay(codec: string): boolean {
+  return playsType(`video/mp4; codecs="${codec}"`);
+}
+
+/**
+ * A video that played by itself and has been off screen this long lets go of its player and what it loaded; it starts
+ * again from the beginning when it is back on screen. A video the person started keeps its place.
+ */
+const RELEASE_OFF_SCREEN_MS = 10_000;
+
+function saveData(): boolean {
+  const connection = (
+    navigator as Navigator & { connection?: { saveData?: boolean } }
+  ).connection;
+  return connection?.saveData === true;
+}
+
+function problemOf(error: unknown): PlayProblem {
+  return error instanceof VideoOpenError && error.failure === "cannot-play"
+    ? "cannot-play"
+    : "unavailable";
+}
+
+/**
+ * Who asked for the video to play: nobody yet, the page (on screen, without sound), or the person (a press, with
+ * sound).
+ */
+type Intent = null | "auto" | "person";
+
+/**
+ * A stored video in a post. The poster shows at once. Near the screen the video's list is read; once most of it is
+ * on screen it plays by itself without sound, unless the person asked for less motion or paused it themselves, in
+ * which case "Play video" starts it. It pauses when scrolled away. Every piece is checked against the list before the
+ * browser gets it, and the size follows the player's size on screen and the measured speed. A video that cannot be
+ * played keeps its poster and says so in one sentence.
+ */
+function StoredVideo({ video, name }: { video: StoredVideoRef; name: string }) {
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const element = useRef<HTMLVideoElement | null>(null);
+  const near = useNearScreen(box);
+  const inView = useInView(box);
+  const reducedMotion = useReducedMotion();
+  const poster = usePosterSrc(video.posterUrl, !near);
+
+  const [intent, setIntent] = useState<Intent>(null);
+  const [session, setSession] = useState<VideoSession | null>(null);
+  const [problem, setProblem] = useState<PlayProblem | null>(null);
+  const [refused, setRefused] = useState(false);
+  const [pausedByPerson, setPausedByPerson] = useState(false);
+  const player = useRef<MsePlayer | null>(null);
+  /** A pause this component made (scrolled away), so the pause event is not taken for the person's. */
+  const ourPause = useRef(false);
+  /** The person's own press has been played once. */
+  const personPlayed = useRef(false);
+
+  const allowed = autoplayAllowed({
+    inView,
+    reducedMotion,
+    pausedByPerson,
+    failed: problem !== null,
+  });
+
+  // Read the list (and the smallest size's index) once the video is near the screen or pressed.
+  const wanted = near || intent !== null;
+  const { list, listUrl, durationMs } = video;
+  useEffect(() => {
+    if (!wanted) return;
+    let alive = true;
+    let opened: VideoSession | null = null;
+    VideoSession.open({
+      list,
+      durationMs,
+      hosts: [videoHostOf(listUrl)],
+      fetchBytes: serverFetchBytes(),
+      canPlay,
+    }).then(
+      (ready) => {
+        if (!alive) return ready.close();
+        opened = ready;
+        setSession(ready);
+      },
+      (error: unknown) => {
+        if (alive) setProblem(problemOf(error));
+      },
+    );
+    return () => {
+      alive = false;
+      opened?.close();
+      setSession(null);
+    };
+  }, [wanted, list, listUrl, durationMs]);
+
+  // Off screen for a while after playing by itself: let go of the player (the effect below stops it).
+  useEffect(() => {
+    if (inView || intent !== "auto") return;
+    const timer = setTimeout(() => setIntent(null), RELEASE_OFF_SCREEN_MS);
+    return () => clearTimeout(timer);
+  }, [inView, intent]);
+
+  // The page wants it playing: on screen and allowed.
+  useEffect(() => {
+    if (session && allowed && !refused && intent === null) setIntent("auto");
+  }, [session, allowed, refused, intent]);
+
+  // Attach the player once someone wants the video playing. Declared before the effect that plays, so in the same
+  // commit the element already has its source when `play` is called.
+  const playing = intent !== null;
+  const attached = session !== null && playing;
+  useEffect(() => {
+    const video = element.current;
+    if (!session || !playing || !video) return;
+    const attached = new MsePlayer(
+      video,
+      session,
+      () => {
+        const rect = video.getBoundingClientRect();
+        return {
+          viewLines: viewLinesOf(rect.width, rect.height, devicePixelRatio),
+          saveData: saveData(),
+        };
+      },
+      setProblem,
+    );
+    player.current = attached;
+    attached.start();
+    return () => {
+      // Let go first, so the pause `stop` makes is not taken for the person's.
+      if (player.current === attached) player.current = null;
+      attached.stop();
+    };
+  }, [session, playing]);
+
+  // Play when allowed, pause when scrolled away.
+  useEffect(() => {
+    const video = element.current;
+    if (!attached || !video || !player.current || problem) return;
+    if (!inView) {
+      if (!video.paused) {
+        ourPause.current = true;
+        video.pause();
+      }
+      return;
+    }
+    if (intent === "person" && !personPlayed.current) {
+      personPlayed.current = true;
+      video.muted = false;
+      video.play().catch(() => {});
+      return;
+    }
+    if (allowed && !refused && video.paused) {
+      if (!personPlayed.current) video.muted = true;
+      video.play().catch(() => setRefused(true));
+    }
+  }, [intent, inView, allowed, refused, problem, attached]);
+
+  // Tell a pause of the person's from one of ours, so scrolling back does not restart what they paused.
+  useEffect(() => {
+    const video = element.current;
+    if (!video) return;
+    const paused = () => {
+      if (ourPause.current) {
+        ourPause.current = false;
+        return;
+      }
+      if (!video.ended && player.current) setPausedByPerson(true);
+    };
+    const played = () => {
+      setPausedByPerson(false);
+      // The video's own play control, pressed before anything was loaded.
+      setIntent((now) => now ?? "person");
+    };
+    // Sound turned on: the person is watching it, so it keeps its player when scrolled away.
+    const heard = () => {
+      if (!video.muted && player.current) {
+        personPlayed.current = true;
+        setIntent("person");
+      }
+    };
+    video.addEventListener("pause", paused);
+    video.addEventListener("play", played);
+    video.addEventListener("volumechange", heard);
+    return () => {
+      video.removeEventListener("pause", paused);
+      video.removeEventListener("play", played);
+      video.removeEventListener("volumechange", heard);
+    };
+  }, []);
+
+  // The button the person pressed goes away: their focus moves to the player's own controls.
+  const focusPlayer = useRef(false);
+  useEffect(() => {
+    if (intent !== "person" || !focusPlayer.current) return;
+    focusPlayer.current = false;
+    element.current?.focus();
+  }, [intent]);
+
+  const press = () => {
+    focusPlayer.current = true;
+    setPausedByPerson(false);
+    setRefused(false);
+    setIntent("person");
+  };
+
+  return (
+    <VideoFrame
+      boxRef={setBox}
+      height={video.height}
+      poster={poster}
+      posterAlt=""
+      testId="post-video"
+      width={video.width}
+    >
+      {problem ? null : (
+        // biome-ignore lint/a11y/useMediaCaption: a post's video has no captions to offer yet; its words name it.
+        <video
+          aria-label={name}
+          className="absolute inset-0 h-full w-full"
+          controls={intent !== null}
+          data-testid="post-video-player"
+          playsInline
+          poster={poster}
+          preload="none"
+          ref={element}
+        />
+      )}
+      {problem ? (
+        <VideoNote testId="post-video-problem">
+          {playProblemWords(problem)}
+        </VideoNote>
+      ) : intent === null || (intent === "auto" && refused) ? (
+        <PlayButton onPress={press} />
+      ) : null}
+    </VideoFrame>
+  );
+}
+
+/** A video in a post: a stored one through the checked player, an original as it was posted. */
+export default function PostVideo({
+  video,
+  words,
+}: {
+  video: PostVideoData;
+  words: string;
+}) {
+  const name = playerName(words);
+  return video.kind === "stored" ? (
+    <StoredVideo name={name} video={video.ref} />
+  ) : (
+    <PlainVideo name={name} video={video.ref} />
+  );
+}

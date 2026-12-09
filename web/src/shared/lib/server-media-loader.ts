@@ -16,6 +16,7 @@ import {
   createMediaTokenSource,
   createServerMediaCache,
   type MediaSignerState,
+  type MediaTokenSource,
   type ServerMediaCache,
 } from "@/shared/lib/server-media";
 import { timedFetchStreamed } from "@/shared/lib/timed-fetch";
@@ -28,7 +29,17 @@ function signerState(): MediaSignerState {
   return { blocked: "signed-out" };
 }
 
+let tokens: MediaTokenSource | null = null;
 let cache: ServerMediaCache | null = null;
+
+/**
+ * The page's one source of signed read headers, shared by the picture cache and the video player, so a page signs one
+ * token per server at a time whichever of them asks.
+ */
+export function serverMediaTokens(): MediaTokenSource {
+  tokens ??= createMediaTokenSource({ sign: signAsUser, signerState });
+  return tokens;
+}
 
 /**
  * Sign-out, switching identity and switching community all reload the page,
@@ -36,7 +47,7 @@ let cache: ServerMediaCache | null = null;
  */
 export function serverMediaCache(): ServerMediaCache {
   cache ??= createServerMediaCache({
-    tokens: createMediaTokenSource({ sign: signAsUser, signerState }),
+    tokens: serverMediaTokens(),
     // A picture whose server never answers, or stalls part way through, ends like any other failed read instead of
     // loading forever: the 30 s deadline covers the picture's bytes as well as the headers.
     fetch: (url, init) =>
