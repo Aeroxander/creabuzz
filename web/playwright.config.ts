@@ -314,6 +314,12 @@ export default defineConfig({
         "**/start-one-press.spec.ts",
         // The old kit's other ways in (the launchpad's sale, an idea's sale steps, the board's contributor card).
         "**/pot-old-doors.spec.ts",
+        // Keeping a posted video stored: the price before anything is sent, one deal per file, the "Kept" line; none in plain.
+        "**/keep-stored.spec.ts",
+        // Keeping stopped part-way and finished without paying twice; a changed server copy, a lost copy, a failed read.
+        "**/keep-stored-recovery.spec.ts",
+        // The cases a review found: copies of another file, an earlier request still open, a failed read, a narrow screen.
+        "**/keep-stored-guards.spec.ts",
       ],
       use: {
         ...devices["Desktop Chrome"],

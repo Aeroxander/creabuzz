@@ -7,6 +7,8 @@ out = "out"
 cache_path = "cache"
 libs = ["lib"]
 allow_paths = ["../pot"]
+# DeployStorage.s.sol writes deployments/storage-<chainid>.json, as contracts/pot's deploy script writes its own file.
+fs_permissions = [{ access = "read-write", path = "./deployments" }]
 auto_detect_remappings = false
 solc = "0.8.37"
 evm_version = "cancun"

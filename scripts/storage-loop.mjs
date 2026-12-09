@@ -1,19 +1,29 @@
 #!/usr/bin/env node
 // The driver of scripts/storage-loop.sh: the storage network end to end on a local chain, where every decision and every
-// call comes from the shared package (packages/creaton-core/src/storage and src/pot). It sends through anvil's unlocked
-// development accounts (`eth_sendTransaction`), so it holds no key. Each call is tried first (`eth_call`), so a refusal is
-// read back by name. It prints each step with the figures read from the chain, checks them and exits 1 on the first
-// figure that is not what it should be.
+// call comes from the shared package (packages/creaton-core/src/storage and src/pot). Operators A and B and the watcher
+// are the program people run, scripts/storage-node.mjs, started as child processes with their own key files, reading
+// the files from an HTTP server inside this process; the driver reads their JSON lines and checks what they say against
+// the chain. The payer, the pot, the deploy checks and the deliberate faults are sent directly through anvil's unlocked
+// development accounts (`eth_sendTransaction`). Each call is tried first (`eth_call`), so a refusal is read back by name.
+// It prints each step with the figures read from the chain, checks them and exits 1 on the first figure that is not what
+// it should be.
 //
 //   node --experimental-strip-types scripts/storage-loop.mjs pot <state dir>   launch Creaton's own pot, back it
 //   node --experimental-strip-types scripts/storage-loop.mjs run <state dir>   the storage network's whole run
 //
 // Env: RPC (the chain), POT_DEPLOYMENT (contracts/pot's deployments file, for `pot`). `run` reads <state dir>/pot.json,
-// written by `pot`, and <state dir>/storage.json, the line contracts/stake/script/DeployStorage.s.sol printed.
+// written by `pot`, <state dir>/storage.json, the line contracts/stake/script/DeployStorage.s.sol printed, and the key
+// files <state dir>/keys/a, b and watcher (mode 600), which storage-loop.sh derives from anvil's public mnemonic.
 //
 // Accounts (anvil's public development accounts): 0 Creaton's founder, 1 the payer, 2 operator A (honest), 3 operator B
-// (stops proving), 4 the watcher.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+// (goes offline, is reported, comes back, misses again and reports itself), 4 the watcher.
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import {
@@ -36,7 +46,6 @@ import {
   asBigint,
   balanceOf,
   quoteBack,
-  quoteTakeOut,
 } from "../packages/creaton-core/src/pot/pot-reads.ts";
 import {
   CREATE_STAKE_ABI,
@@ -44,36 +53,25 @@ import {
 } from "../packages/creaton-core/src/storage/abis.generated.ts";
 import {
   chunkCount,
-  chunkProof,
-  chunkProves,
   fileRoot,
 } from "../packages/creaton-core/src/storage/chunk-tree.ts";
 import {
   dealCost,
   dealOpening,
-  fileFitsDeal,
   MAX_FILE_SIZE,
   proofPay,
   seatPenalty,
 } from "../packages/creaton-core/src/storage/deal.ts";
 import { joinPieces } from "../packages/creaton-core/src/storage/file-pieces.ts";
 import {
-  acceptCall,
-  closeCall,
   evictCall,
-  missCall,
   networkRefusal,
   openDealCalls,
-  payOutCall,
-  pokeCall,
-  proveCall,
-  stakeCalls,
   sweepFeesCall,
   unstakeCall,
   withdrawCall,
 } from "../packages/creaton-core/src/storage/network-calls.ts";
 import {
-  challengeOf,
   claimCount,
   claimOf,
   committed,
@@ -85,21 +83,28 @@ import {
   operatorOf,
   periodNow,
   seatOf,
-  seedOf,
   structReader,
-  walkDeals,
   weightOf,
 } from "../packages/creaton-core/src/storage/network-reads.ts";
 import {
-  operatorPlan,
-  watcherPlan,
-} from "../packages/creaton-core/src/storage/operator-plan.ts";
+  addressOfKey,
+  keyFromHex,
+} from "../packages/creaton-core/src/storage/node-tx.ts";
+import { watcherPlan } from "../packages/creaton-core/src/storage/operator-plan.ts";
+import { watcherSnapshot } from "../packages/creaton-core/src/storage/plan-snapshot.ts";
 import {
   buildVideo,
   SegmentClock,
   segmentTicks,
   storedFileOpening,
 } from "../packages/creaton-core/src/storage/video-build.ts";
+import {
+  carriesKey,
+  closedPort,
+  paidOutIn,
+  runNode,
+  serveFiles,
+} from "./storage-loop-nodes.mjs";
 
 const RPC = process.env.RPC ?? "";
 const [phase, stateDir] = process.argv.slice(2);
@@ -393,16 +398,9 @@ async function runPhase() {
     );
     return { what: file.what, bytes, opening };
   });
-  const fetchFile = (deal) => {
-    try {
-      return readFileSync(join(folder, deal.file.replace(/^0x/, "")));
-    } catch {
-      return null;
-    }
-  };
 
-  // -- deals: one per file, two seats, four periods, a dollar a seat a period
-  const dealTerms = { seats: 2, periods: 4, price: 1_000_000n };
+  // -- deals: one per file, two seats, five periods, a dollar a seat a period
+  const dealTerms = { seats: 2, periods: 5, price: 1_000_000n };
   const p0 = (await periodNow(read, network)) + 1;
   await moveClock(terms.genesis + p0 * terms.period + 1 - (await chainTime()));
   check(
@@ -493,369 +491,212 @@ async function runPhase() {
   const pay = proofPay(dealTerms.price, terms.feeBps);
   const fee = dealTerms.price - pay;
 
-  // -- operators stake CREATE
-  const ops = [
-    {
-      name: "operator A",
-      address: addrA,
-      fits: new Map(),
-      bytes: new Map(),
-      proofs: 0,
-      online: true,
-      restaked: 0n,
-    },
-    {
-      name: "operator B",
-      address: addrB,
-      fits: new Map(),
-      bytes: new Map(),
-      proofs: 0,
-      online: true,
-      restaked: 0n,
-    },
-  ];
-  const [A, B] = ops;
-  const staked = 5000n * 10n ** 18n;
-  step(`both operators stake ${create(staked)}`);
-  for (const op of ops) {
-    op.createBefore = await creates(op.address);
-    op.dollarsBefore = await dollars(op.address);
-    await sendAll(
-      op.address,
-      stakeCalls({ create: createToken, stake, amount: staked }),
-      "stake",
+  // -- the programs: operator A, operator B and the watcher, each scripts/storage-node.mjs with a key file of its own
+  const server = await serveFiles(folder);
+  closeServer = server.close;
+  step(
+    `the files are served over HTTP at ${server.url}/media/<sha256>; operators A and B and the watcher run scripts/storage-node.mjs, each with its own key file`,
+  );
+  const nodeOf = (name, label, address, role) => {
+    const keyFile = join(stateDir, "keys", name);
+    const keyHex = readFileSync(keyFile, "utf8").trim();
+    check(
+      `  ${label}'s key file can be read by its owner only`,
+      (statSync(keyFile).mode & 0o077).toString(8),
+      "0",
     );
     check(
-      `${op.name}'s live stake`,
+      `  ${label}'s key file holds the key of anvil's account`,
+      addressOfKey(keyFromHex(keyHex)),
+      address,
+    );
+    return {
+      name,
+      label,
+      address,
+      role,
+      keyFile,
+      keyHex,
+      dataDir: join(stateDir, `node-${name}`),
+      proofs: 0,
+      restaked: 0n,
+    };
+  };
+  const A = nodeOf("a", "operator A", addrA, "operator");
+  const B = nodeOf("b", "operator B", addrB, "operator");
+  const W = nodeOf("watcher", "the watcher", watcher, "watcher");
+  let runs = 0;
+  /** Run the program for `node` with `args`; every line it printed is shown, the exit code must be `code`. */
+  const program = async (node, args, { code = 0, quiet = true } = {}) => {
+    const result = await runNode(
+      [...args, "--rpc", RPC, "--network", network, "--json"],
+      node.keyFile,
+    );
+    runs += 1;
+    if (carriesKey(result.out + result.err, node.keyHex))
+      throw new Mismatch(`${node.label}'s program printed its key`);
+    for (const line of result.lines) {
+      if (quiet && !line.tx && (line.do === "skip" || line.do === "wait"))
+        continue;
+      const where = `${line.deal ? ` deal ${line.deal}` : ""}${line.seat != null ? ` seat ${line.seat}` : ""}`;
+      note(
+        `${node.label}: ${line.do ?? "?"}${where}: ${line.reason ?? line.text}${line.tx ? " (sent)" : ""}`,
+      );
+    }
+    if (result.code !== code)
+      throw new Mismatch(
+        `${node.label}'s program (${args[0]}) exited ${result.code}, expected ${code}: ${result.err.trim() || result.out.trim()}`,
+      );
+    return result.lines;
+  };
+  const sentBy = (lines, what) =>
+    lines.filter((l) => l.tx && (what === undefined || l.do === what));
+  /** One round of `node`'s program: --once. */
+  const round = (node, options) =>
+    program(
+      node,
+      node.role === "operator"
+        ? [
+            "--once",
+            "--role",
+            "operator",
+            "--media",
+            server.url,
+            "--data-dir",
+            node.dataDir,
+          ]
+        : ["--once", "--role", "watcher"],
+      options,
+    );
+  /** The watcher's program, once a run until a run sends nothing (a miss is paid out by the run after). */
+  let evicts = 0;
+  const watch = async () => {
+    const all = [];
+    for (let i = 0; i < 6; i += 1) {
+      const done = sentBy(await round(W));
+      if (done.length === 0) return all;
+      evicts += done.filter((l) => l.do === "evict").length;
+      all.push(...done);
+    }
+    throw new Mismatch(
+      "the watcher's program still had calls to send after six runs",
+    );
+  };
+  const watcherSnap = async () =>
+    (
+      await watcherSnapshot({
+        read,
+        network,
+        terms,
+        payout,
+        createPays: await createPays(),
+      })
+    ).snapshot;
+  /** The seats `who` holds now, with what each set aside. */
+  const seatsHeldBy = async (who) => {
+    const held = [];
+    for (const d of deals)
+      for (let seat = 0; seat < dealTerms.seats; seat += 1) {
+        const s = await seatOf(read, network, d.id, seat);
+        if (s.operator === who)
+          held.push({ deal: String(d.id), seat, next: s.next, needs: s.needs });
+      }
+    return held;
+  };
+  const seatNames = (list) =>
+    list
+      .map((s) => `${s.deal}/${s.seat}`)
+      .sort()
+      .join(",");
+  const claimsAfter = async (count) => {
+    const list = [];
+    for (
+      let id = BigInt(count) + 1n;
+      id <= BigInt(await claimCount(read, payout));
+      id += 1n
+    )
+      list.push({ id, claim: await claimOf(read, payout, id) });
+    return list;
+  };
+  const sum = (values) => values.reduce((a, b) => a + b, 0n);
+  const ZERO = `0x${"0".repeat(40)}`;
+
+  // -- operators stake CREATE with the program
+  const staked = 10_000n * 10n ** 18n;
+  step(
+    `both operators stake ${create(staked)} with the program's stake command`,
+  );
+  W.dollarsBefore = await dollars(watcher);
+  for (const op of [A, B]) {
+    op.createBefore = await creates(op.address);
+    op.dollarsBefore = await dollars(op.address);
+    const lines = await program(op, ["stake", "10000"]);
+    check(
+      `  ${op.label}'s program sent its stake`,
+      sentBy(lines, "stake").length,
+      1,
+    );
+    check(
+      `${op.label}'s live stake`,
       await weightOf(read, stake, op.address),
       staked,
     );
   }
 
-  // -- an operator's round: fetch what it has not, ask its plan, do it
-  const planDeals = async () => {
-    const walk = await walkDeals(read, network);
-    if (walk.unreadable.length > 0 || walk.next !== null)
-      throw new Mismatch(
-        `the deals were not all read: ${walk.unreadable.length} unreadable, next ${walk.next}`,
-      );
-    return walk.deals;
-  };
-  const operatorSnapshot = async (op) => {
-    const dealsNow = await planDeals();
-    for (const { id, deal } of dealsNow) {
-      if (op.fits.has(id)) continue;
-      const bytes = fetchFile(deal);
-      if (!bytes) continue;
-      op.fits.set(id, fileFitsDeal(bytes, deal));
-      op.bytes.set(id, bytes);
-    }
-    const now = await periodNow(read, network);
-    return {
-      terms,
-      now,
-      seed: await seedOf(read, network, now),
-      operator: op.address,
-      weight: await weightOf(read, stake, op.address),
-      committed: await committed(read, network, op.address),
-      needed: await needed(read, network, op.address),
-      minStake,
-      createPays: await createPays(),
-      fits: op.fits,
-      payFloor: 0n,
-      deals: dealsNow,
-    };
-  };
-  const operatorRound = async (op, { showSkips = false } = {}) => {
-    let plan = operatorPlan(await operatorSnapshot(op));
-    if (plan.actions.some((a) => a.do === "prove" && a.pokeFirst)) {
-      await send(op.address, pokeCall(network), "poke");
-      note(`${op.name} fixes this period's seed (poke)`);
-      plan = operatorPlan(await operatorSnapshot(op));
-    }
-    const done = [];
-    for (const action of plan.actions) {
-      const d = deals.find((x) => x.id === action.dealId);
-      if (action.do === "restake") {
-        await sendAll(
-          op.address,
-          stakeCalls({ create: createToken, stake, amount: action.amount }),
-          "restake",
-        );
-        op.restaked += action.amount;
-        note(`${op.name}: ${action.reason}`);
-        check(
-          `  ${op.name}'s live stake is again what its seats set aside`,
-          await weightOf(read, stake, op.address),
-          await needed(read, network, op.address),
-        );
-      } else if (action.do === "take") {
-        if (!op.online) {
-          note(
-            `${op.name} is offline: it takes no seat on deal ${action.dealId}`,
-          );
-          continue;
-        }
-        await send(op.address, acceptCall(network, action.dealId), "accept");
-        const seat = await seatOf(read, network, action.dealId, action.seat);
-        check(
-          `${op.name} holds seat ${action.seat} of deal ${action.dealId} from period ${action.from}`,
-          `${seat.operator}@${seat.next}`,
-          `${op.address}@${action.from}`,
-        );
-        check(
-          `  the CREATE it sets aside is the plan's`,
-          seat.needs,
-          action.needs,
-        );
-        note(`${action.reason}`);
-      } else if (action.do === "prove") {
-        if (!op.online) {
-          note(
-            `${op.name} is offline: it does not prove deal ${action.dealId} for period ${action.period}`,
-          );
-          continue;
-        }
-        const bytes = op.bytes.get(action.dealId);
-        const proof = chunkProof(bytes, action.chunk);
-        const challenge = await challengeOf(
-          read,
-          network,
-          action.dealId,
-          action.seat,
-        );
-        check(
-          `deal ${action.dealId}: the chunk the plan drew is the contract's`,
-          action.chunk,
-          challenge.index,
-        );
-        check(
-          `  chunk ${action.chunk} proves against the deal's root before it is sent`,
-          chunkProves({
-            root: d.deal.root,
-            size: d.deal.size,
-            index: action.chunk,
-            chunk: proof.chunk,
-            path: proof.path,
-          }),
-          true,
-        );
-        const before = await dollars(op.address);
-        await send(
-          op.address,
-          proveCall({
-            network,
-            dealId: action.dealId,
-            seat: action.seat,
-            proof,
-          }),
-          "prove",
-        );
-        check(
-          `  ${op.name} was paid the price less the pot's part`,
-          (await dollars(op.address)) - before,
-          pay,
-        );
-        op.proofs += 1;
-        d.proofs += 1;
-        done.push(`deal ${action.dealId}`);
-      } else if (action.do === "skip") {
-        if (showSkips)
-          note(
-            `${op.name} skips deal ${action.dealId} (${action.why}): ${action.reason}`,
-          );
-      } else if (action.do === "wait" || action.do === "missed") {
-        note(
-          `${op.name}, deal ${action.dealId} seat ${action.seat}: ${action.reason}`,
-        );
-      } else {
-        throw new Mismatch(
-          `${op.name}'s plan asked for ${action.do}, which this run never needs`,
-        );
-      }
-    }
-    if (done.length)
-      note(
-        `${op.name} proved period ${plan.actions.find((a) => a.do === "prove")?.period}: ${done.join(", ")}`,
-      );
-    return plan;
-  };
-
-  // -- a watcher's round: read, plan, send, until the plan is empty
-  const claimsPaid = [];
-  const watcherSnapshot = async () => {
-    const dealsNow = await planDeals();
-    const operators = new Map();
-    for (const { seats } of dealsNow)
-      for (const seat of seats) {
-        const who = seat.operator.toLowerCase();
-        if (/^0x0{40}$/.test(who) || operators.has(who)) continue;
-        operators.set(who, {
-          weight: await weightOf(read, stake, who),
-          needed: await needed(read, network, who),
-        });
-      }
-    const claims = [];
-    const count = await claimCount(read, payout);
-    for (let id = 1n; id <= BigInt(count); id += 1n)
-      claims.push({ id, claim: await claimOf(read, payout, id) });
-    return {
-      now: await periodNow(read, network),
-      deals: dealsNow,
-      operators,
-      claims,
-      createPays: await createPays(),
-    };
-  };
-  const watcherRound = async () => {
-    let sent = 0;
-    for (let round = 0; round < 6; round += 1) {
-      const plan = watcherPlan(await watcherSnapshot());
-      if (plan.actions.length === 0) return sent;
-      sent += plan.actions.length;
-      for (const action of plan.actions) {
-        if ("operator" in action && action.operator === A.address)
-          throw new Mismatch(
-            `the watcher named the honest operator: ${action.do} on deal ${action.dealId}`,
-          );
-        if (action.do === "miss") {
-          const seat = await seatOf(read, network, action.dealId, action.seat);
-          const weightBefore = await weightOf(read, stake, action.operator);
-          await send(
-            watcher,
-            missCall(network, action.dealId, action.seat),
-            "miss",
-          );
-          step(
-            `the watcher reports that deal ${action.dealId} seat ${action.seat} missed period ${action.period}`,
-          );
-          note(action.reason);
-          const claim = await claimOf(
-            read,
-            payout,
-            BigInt(await claimCount(read, payout)),
-          );
-          check(
-            "  the claim names operator B, the payer and the watcher",
-            `${claim.operator}|${claim.harmed}|${claim.prover}`,
-            `${B.address}|${payer}|${watcher}`,
-          );
-          check(
-            "  the payer is owed the seat's whole penalty",
-            claim.owed,
-            penalty,
-          );
-          check(
-            "  the slash is the CREATE the seat set aside",
-            claim.amount,
-            seat.needs,
-          );
-          check(
-            "  operator B's live stake fell by it",
-            weightBefore - (await weightOf(read, stake, action.operator)),
-            claim.amount,
-          );
-          check(
-            "  the seat is free",
-            (await seatOf(read, network, action.dealId, action.seat)).operator,
-            `0x${"0".repeat(40)}`,
-          );
-        } else if (action.do === "payOut") {
-          const claim = await claimOf(read, payout, action.claimId);
-          const { cashNow } = await quoteTakeOut(
-            read,
-            treasury,
-            payout,
-            claim.amount,
-          );
-          const before = {
-            payer: await dollars(payer),
-            watcher: await dollars(watcher),
-            reserve: await dollars(payout),
-          };
-          await send(watcher, payOutCall(payout, action.claimId), "payOut");
-          const toProver = (cashNow * BigInt(terms.proverBps)) / 10_000n;
-          step(
-            `claim ${action.claimId} is paid out: ${create(claim.amount)} taken out of the pot for ${usd(cashNow)}`,
-          );
-          const gotPayer = (await dollars(payer)) - before.payer;
-          check("  the payer received its whole penalty", gotPayer, penalty);
-          check(
-            "  the watcher received the prover's part of the take-out",
-            (await dollars(watcher)) - before.watcher,
-            toProver,
-          );
-          check(
-            "  the rest stays in the payout's reserve",
-            (await dollars(payout)) - before.reserve,
-            cashNow - penalty - toProver,
-          );
-          check(
-            "  the claim is paid",
-            (await claimOf(read, payout, action.claimId)).paid,
-            true,
-          );
-          claimsPaid.push(gotPayer);
-        } else if (action.do === "close") {
-          const d = deals.find((x) => x.id === action.dealId);
-          const left = (await dealOf(read, network, action.dealId)).left;
-          const before = await dollars(payer);
-          await send(watcher, closeCall(network, action.dealId), "close");
-          step(
-            `deal ${action.dealId} (${d.label}) is closed: ${usd(left)} goes back to the payer`,
-          );
-          check(
-            "  what is left is every period nobody proved",
-            left,
-            dealCost(dealTerms) - dealTerms.price * BigInt(d.proofs),
-          );
-          check(
-            "  the payer got it back",
-            (await dollars(payer)) - before,
-            left,
-          );
-          check(
-            "  the deal is closed",
-            (await dealOf(read, network, action.dealId)).closed,
-            true,
-          );
-        } else {
-          throw new Mismatch(
-            `the watcher's plan asked for ${action.do}, which this run never needs`,
-          );
-        }
-      }
-    }
-    throw new Mismatch("the watcher's plan was not empty after six rounds");
-  };
-
-  // -- seats: both operators fetch, check and take; both refuse the deal whose length is not its file's
+  // -- seats: both programs fetch over HTTP, check and take; both refuse the deal whose length is not its file's
   step(
-    `period ${p0}: each operator fetches the files, checks them with fileFitsDeal and takes seats its stake covers`,
+    `period ${p0}: each operator's program fetches the files over HTTP, checks them with fileFitsDeal and takes seats its stake covers`,
   );
-  for (const op of ops) {
-    const plan = await operatorRound(op, { showSkips: true });
-    const refusal = plan.actions.find((a) => a.dealId === wrong.id);
+  const distinct = [
+    ...new Set(
+      files.map((f) => f.opening.file.replace(/^0x/, "").toLowerCase()),
+    ),
+  ];
+  for (const [i, op] of [A, B].entries()) {
+    const lines = await round(op, { quiet: false });
     check(
-      `${op.name} refuses deal ${wrong.id}: its file is not the length the deal names`,
-      `${refusal?.do}|${refusal?.why}|${op.fits.get(wrong.id)}`,
-      "skip|file-does-not-fit|another-length",
+      `  ${op.label} fetched each of the ${distinct.length} files and found that it fits`,
+      lines.filter(
+        (l) => l.do === "fetch" && /the file fits the deal/.test(l.reason),
+      ).length,
+      distinct.length,
     );
     check(
-      `${op.name} took a seat on each of the other ${deals.length - 1} deals`,
-      plan.actions.filter((a) => a.do === "take").length,
+      `  the server has served each file ${i + 1} time${i ? "s" : ""}, and refused nothing`,
+      distinct.every((h) => server.served.get(h) === i + 1) &&
+        server.refused() === 0,
+      true,
+    );
+    const refusal = lines.find((l) => l.deal === String(wrong.id));
+    check(
+      `${op.label} refuses deal ${wrong.id}: its file is not the length the deal names`,
+      `${refusal?.do}|${/\(another-length\)/.test(refusal?.reason ?? "")}`,
+      "skip|true",
+    );
+    const takes = sentBy(lines, "take");
+    check(
+      `${op.label} took a seat on each of the other ${deals.length - 1} deals`,
+      takes.length,
       deals.length - 1,
     );
+    for (const t of takes) {
+      const seat = await seatOf(read, network, BigInt(t.deal), t.seat);
+      check(
+        `  it holds seat ${t.seat} of deal ${t.deal} from period ${p0 + 1}`,
+        `${seat.operator}@${seat.next}`,
+        `${op.address}@${p0 + 1}`,
+      );
+    }
     check(
-      `${op.name}'s seats' penalties`,
+      `${op.label}'s seats' penalties`,
       await committed(read, network, op.address),
       penalty * BigInt(deals.length - 1),
     );
   }
 
-  // -- operator A asks back stake its seats set aside; its plan stakes it back before anyone evicts it
+  // -- operator A asks back stake its seats set aside; its program stakes it back before anyone evicts it
   step(
-    `operator A asks back ${create(staked - minStake)}, which leaves the minimum live: under what its seats set aside`,
+    `operator A asks back ${create(staked - minStake)} (sent directly), which leaves the minimum live: under what its seats set aside`,
   );
   await send(A.address, unstakeCall(stake, staked - minStake), "unstake");
   const neededA = await needed(read, network, A.address);
@@ -865,7 +706,7 @@ async function runPhase() {
     minStake,
   );
   check("  its seats set aside more than that", neededA > minStake, true);
-  const evicting = watcherPlan(await watcherSnapshot()).actions.find(
+  const evicting = watcherPlan(await watcherSnap()).actions.find(
     (a) => a.do === "evict",
   );
   check(
@@ -881,13 +722,23 @@ async function runPhase() {
     ),
     "accepted",
   );
-  const restake = operatorPlan(await operatorSnapshot(A)).actions[0];
+  const restaked = sentBy(await round(A), "restake");
   check(
-    "  operator A's plan stakes what is missing first",
-    `${restake?.do}|${restake?.amount}`,
-    `restake|${neededA - minStake}`,
+    "  operator A's program stakes what is missing first",
+    restaked.length,
+    1,
   );
-  await operatorRound(A);
+  A.restaked = (await weightOf(read, stake, A.address)) - minStake;
+  check(
+    "  by what its seats set aside, less the minimum",
+    A.restaked,
+    neededA - minStake,
+  );
+  check(
+    "  operator A's live stake is again what its seats set aside",
+    await weightOf(read, stake, A.address),
+    await needed(read, network, A.address),
+  );
   check(
     "  evicting operator A is refused now",
     await refusedWith(
@@ -896,37 +747,211 @@ async function runPhase() {
     ),
     "NotLeaving",
   );
-  check(
-    "  the watcher's plan evicts nobody",
-    watcherPlan(await watcherSnapshot()).actions.length,
-    0,
-  );
+  check("  the watcher's program sends nothing", (await watch()).length, 0);
 
-  // -- the periods: A proves every one; B proves the first and stops; the watcher watches
+  // -- the periods: A proves every one; B proves the first, is offline, is reported, comes back, misses and reports
+  // itself
   const first = p0 + 1;
   const last = first + dealTerms.periods - 1;
+  const prove = async (op, p, seats) => {
+    const before = await dollars(op.address);
+    const proofs = sentBy(await round(op), "prove");
+    op.proofs += proofs.length;
+    for (const l of proofs)
+      deals.find((d) => String(d.id) === l.deal).proofs += 1;
+    check(
+      `  ${op.label}'s program proved period ${p} on ${seats} seats and was paid the price less the pot's part for each`,
+      `${proofs.length}|${(await dollars(op.address)) - before}`,
+      `${seats}|${pay * BigInt(seats)}`,
+    );
+  };
+  /** Pay-outs sent in `lines`, from their receipts; each must give the payer the whole penalty and the prover its part. */
+  const paidOut = async (lines) => {
+    const paid = [];
+    for (const l of lines.filter((x) => x.do === "payOut"))
+      paid.push(...(await paidOutIn(rpc, payout, l.tx)));
+    for (const p of paid)
+      check(
+        `  claim ${p.id}: ${usd(p.cash)} taken out; the payer gets the whole penalty, the prover its part`,
+        `${p.toHarmed}|${p.toProver}`,
+        `${penalty}|${(p.cash * BigInt(terms.proverBps)) / 10_000n}`,
+      );
+    return paid;
+  };
+  /** The claims recorded since `count` must be one per seat in `held`, each naming `prover`, slashing what it set aside. */
+  const claimsFor = async (count, held, prover, proverName) => {
+    const claims = await claimsAfter(count);
+    check("  one claim per seat", claims.length, held.length);
+    for (const { id, claim } of claims)
+      check(
+        `  claim ${id} names operator B, the payer and ${proverName}, and owes the payer the whole penalty`,
+        `${claim.operator}|${claim.harmed}|${claim.prover}|${claim.owed}`,
+        `${B.address}|${payer}|${prover}|${penalty}`,
+      );
+    const slashed = sum(claims.map((c) => c.claim.amount));
+    check(
+      "  the slashes are the CREATE the seats set aside",
+      slashed,
+      sum(held.map((s) => s.needs)),
+    );
+    const free = [];
+    for (const s of held)
+      free.push((await seatOf(read, network, BigInt(s.deal), s.seat)).operator);
+    check(
+      "  the seats are free",
+      free.every((who) => who === ZERO),
+      true,
+    );
+    return { claims, slashed };
+  };
+  const bSetAside = [];
+  let claimsPaid = 0;
+  let bProverPart = 0n;
   for (let p = first; p <= last; p += 1) {
     await moveClock(terms.genesis + p * terms.period + 1 - (await chainTime()));
     check(`the clock moved to period ${p}`, await periodNow(read, network), p);
     step(`period ${p}${p === last ? " (the deals' last)" : ""}`);
-    if (p === first + 1) {
-      B.online = false;
-      note("operator B stops proving from here on");
-    }
-    for (const op of ops) await operatorRound(op);
-    const sent = await watcherRound();
-    if (p === first + 1)
+    await prove(A, p, 3);
+    if (p === first) await prove(B, p, 3);
+    else if (p !== last)
+      note("operator B is offline: its program does not run");
+
+    if (p === last) {
+      // B is back before the watcher: its plan says it missed, and it sends miss for its own seats
+      const held = await seatsHeldBy(B.address);
+      bSetAside.push(...held);
       check(
-        "the watcher reports nothing while operator B's missed period still runs",
-        sent,
+        `  operator B's three seats wait for a proof of period ${p - 1}, which never came`,
+        held.map((s) => s.next).join(","),
+        `${p - 1},${p - 1},${p - 1}`,
+      );
+      const count = await claimCount(read, payout);
+      const weightBefore = await weightOf(read, stake, B.address);
+      step(
+        "operator B's program runs before the watcher: it sends miss for its own missed seats",
+      );
+      const missed = sentBy(await round(B), "missed");
+      check(
+        "  operator B's program sent a miss for each of its missed seats",
+        seatNames(missed),
+        seatNames(held),
+      );
+      check(
+        "  its plan said to send miss, not close: the deal still runs",
+        missed.every((l) => /Send miss/.test(l.reason)),
+        true,
+      );
+      const { slashed } = await claimsFor(
+        count,
+        held,
+        B.address,
+        "operator B itself",
+      );
+      check(
+        "  operator B's live stake fell by the slashes",
+        weightBefore - (await weightOf(read, stake, B.address)),
+        slashed,
+      );
+      const before = {
+        payer: await dollars(payer),
+        b: await dollars(B.address),
+        w: await dollars(watcher),
+      };
+      step("the watcher's program pays out operator B's own claims");
+      const lines = await watch();
+      check(
+        "  the watcher sent a pay-out for each claim, and no miss",
+        `${sentBy(lines, "payOut").length}|${sentBy(lines, "miss").length}`,
+        "3|0",
+      );
+      const paid = await paidOut(lines);
+      claimsPaid += paid.length;
+      bProverPart = sum(paid.map((x) => x.toProver));
+      check(
+        "  the payer received the three whole penalties",
+        (await dollars(payer)) - before.payer,
+        penalty * 3n,
+      );
+      check(
+        "  operator B received the prover's part of each take-out",
+        (await dollars(B.address)) - before.b,
+        bProverPart,
+      );
+      check(
+        "  the watcher received nothing for them",
+        (await dollars(watcher)) - before.w,
+        0n,
+      );
+      continue;
+    }
+    if (p !== first + 2) {
+      check(
+        `  the watcher's program sends nothing${p === first + 1 || p === first + 3 ? " while operator B's missed period still runs" : ""}`,
+        (await watch()).length,
         0,
       );
-    if (p === first + 2)
-      check(
-        "the watcher sent a miss and a pay-out for each of operator B's three seats",
-        sent,
-        6,
-      );
+      continue;
+    }
+    // first + 2: the watcher reports B's three misses and pays them out; then B comes back
+    const held = await seatsHeldBy(B.address);
+    bSetAside.push(...held);
+    const count = await claimCount(read, payout);
+    const weightBefore = await weightOf(read, stake, B.address);
+    const before = {
+      payer: await dollars(payer),
+      w: await dollars(watcher),
+      reserve: await dollars(payout),
+    };
+    step(
+      "the watcher's program reports each of operator B's missed seats and pays the claims out",
+    );
+    const lines = await watch();
+    check(
+      "  it reported a miss for each of operator B's seats",
+      seatNames(sentBy(lines, "miss")),
+      seatNames(held),
+    );
+    check("  and paid out each claim", sentBy(lines, "payOut").length, 3);
+    const { slashed } = await claimsFor(count, held, watcher, "the watcher");
+    check(
+      "  operator B's live stake fell by the slashes",
+      weightBefore - (await weightOf(read, stake, B.address)),
+      slashed,
+    );
+    const paid = await paidOut(lines);
+    claimsPaid += paid.length;
+    check(
+      "  the payer received the three whole penalties",
+      (await dollars(payer)) - before.payer,
+      penalty * 3n,
+    );
+    check(
+      "  the watcher received the prover's part of each take-out",
+      (await dollars(watcher)) - before.w,
+      sum(paid.map((x) => x.toProver)),
+    );
+    check(
+      "  the rest stays in the payout's reserve",
+      (await dollars(payout)) - before.reserve,
+      sum(paid.map((x) => x.cash - x.toHarmed - x.toProver)),
+    );
+    step(
+      "operator B comes back: its program takes the freed seats again, from the files it kept on disk",
+    );
+    const back = await round(B);
+    check(
+      "  it fetched nothing",
+      back.filter((l) => l.do === "fetch").length,
+      0,
+    );
+    const takes = sentBy(back, "take");
+    check("  it took the three freed seats", seatNames(takes), seatNames(held));
+    const again = await seatsHeldBy(B.address);
+    check(
+      `  it holds them from period ${p + 1}`,
+      again.map((s) => s.next).join(","),
+      `${p + 1},${p + 1},${p + 1}`,
+    );
   }
   check(
     "operator A proved every period of its three seats",
@@ -934,10 +959,19 @@ async function runPhase() {
     3 * dealTerms.periods,
   );
   check("operator B proved the first period of its three seats", B.proofs, 3);
-  check("the watcher paid out one claim per missed seat", claimsPaid.length, 3);
+  check(
+    "six claims were paid out: three the watcher reported, three operator B reported itself",
+    claimsPaid,
+    6,
+  );
   check(
     "operator A's last proofs left its seats: nothing set aside",
     `${await committed(read, network, A.address)}|${await needed(read, network, A.address)}`,
+    "0|0",
+  );
+  check(
+    "operator B holds no seat and nothing is set aside for it",
+    `${(await seatsHeldBy(B.address)).length}|${await needed(read, network, B.address)}`,
     "0|0",
   );
 
@@ -946,14 +980,39 @@ async function runPhase() {
     terms.genesis + (last + 1) * terms.period + 1 - (await chainTime()),
   );
   step(`period ${last + 1}: the deals are over`);
-  for (const op of ops) await operatorRound(op);
-  await watcherRound();
-  for (const d of deals)
+  for (const op of [A, B])
     check(
-      `deal ${d.id} is closed`,
-      (await dealOf(read, network, d.id)).closed,
-      true,
+      `  ${op.label}'s program has nothing to send`,
+      sentBy(await round(op)).length,
+      0,
     );
+  check(
+    "  operator A's program deleted the files it no longer needs",
+    readdirSync(A.dataDir).length,
+    0,
+  );
+  const lefts = new Map();
+  for (const d of deals)
+    lefts.set(d.id, (await dealOf(read, network, d.id)).left);
+  const payerBefore = await dollars(payer);
+  const closing = await watch();
+  check(
+    "the watcher's program closed every deal",
+    sentBy(closing, "close").length,
+    deals.length,
+  );
+  for (const d of deals) {
+    check(
+      `deal ${d.id} (${d.label}) is closed; what was left is every period nobody proved`,
+      `${(await dealOf(read, network, d.id)).closed}|${lefts.get(d.id)}`,
+      `true|${dealCost(dealTerms) - dealTerms.price * BigInt(d.proofs)}`,
+    );
+  }
+  check(
+    "  the payer got it all back",
+    (await dollars(payer)) - payerBefore,
+    sum([...lefts.values()]),
+  );
 
   // -- the pot's fee
   const proofs = BigInt(A.proofs + B.proofs);
@@ -975,15 +1034,19 @@ async function runPhase() {
   );
   check("the network holds no dollar any more", await dollars(network), 0n);
 
-  // -- the honest operator unstakes and withdraws after the wait
-  step("operator A asks the rest of its stake back");
+  // -- the honest operator unstakes and withdraws after the wait, with the program
+  step("operator A's program asks the rest of its stake back: unstake free");
   const live = await weightOf(read, stake, A.address);
   check(
     "  its live stake is what it staked, less what it asked back, plus what it staked again",
     live,
     minStake + A.restaked,
   );
-  await send(A.address, unstakeCall(stake, live), "unstake");
+  check(
+    "  the program sent the ask",
+    sentBy(await program(A, ["unstake", "free"]), "unstake").length,
+    1,
+  );
   const asked = await operatorOf(read, stake, A.address);
   check(
     "  all of it is in its wait",
@@ -995,11 +1058,21 @@ async function runPhase() {
     await refusedWith(A.address, withdrawCall(stake, A.address)),
     "NotFree",
   );
+  const early = await program(A, ["withdraw"], { code: 1 });
+  check(
+    "  and the program sends nothing yet, saying when it can",
+    `${sentBy(early).length}|${early.some((l) => /can be withdrawn after/.test(l.reason ?? ""))}`,
+    "0|true",
+  );
   await moveClock(asked.freeAt + 1 - (await chainTime()));
   step(
-    `${wait} seconds after asking back, the wait is over: operator A withdraws`,
+    `${wait} seconds after asking back, the wait is over: operator A's program withdraws`,
   );
-  await send(A.address, withdrawCall(stake, A.address), "withdraw");
+  check(
+    "  the program sent the withdrawal",
+    sentBy(await program(A, ["withdraw"]), "withdraw").length,
+    1,
+  );
   check(
     "  operator A has every CREATE it staked back",
     await creates(A.address),
@@ -1014,33 +1087,89 @@ async function runPhase() {
     pay * BigInt(A.proofs),
   );
   check(
-    "operator B was paid the price less the fee for each of its proofs",
+    "operator B was paid the price less the fee for each of its proofs, and the prover's part of its own three claims",
     (await dollars(B.address)) - B.dollarsBefore,
-    pay * BigInt(B.proofs),
+    pay * BigInt(B.proofs) + bProverPart,
   );
   let slashed = 0n;
-  for (let id = 1n; id <= BigInt(await claimCount(read, payout)); id += 1n)
-    slashed += (await claimOf(read, payout, id)).amount;
+  const named = new Set();
+  for (let id = 1n; id <= BigInt(await claimCount(read, payout)); id += 1n) {
+    const claim = await claimOf(read, payout, id);
+    slashed += claim.amount;
+    named.add(claim.operator);
+  }
+  check(
+    "every claim names operator B, and no seat was evicted",
+    `${[...named].join(",")}|${evicts}`,
+    `${B.address}|0`,
+  );
+  check(
+    "operator B's six seats set aside what was slashed",
+    sum(bSetAside.map((s) => s.needs)),
+    slashed,
+  );
   const left = await operatorOf(read, stake, B.address);
   check(
-    "operator B lost the CREATE its three seats set aside, and no more",
+    "operator B lost that CREATE, and no more",
     staked - left.active - left.leaving,
     slashed,
   );
   check(
-    "the payer's dollars, start to end: up by the three penalties, down by the price of every proof",
+    "the payer's dollars, start to end: up by the six penalties, down by the price of every proof",
     (await dollars(payer)) - payerStart,
-    penalty * 3n - dealTerms.price * proofs,
+    penalty * 6n - dealTerms.price * proofs,
   );
   note(
-    `operator A earned ${usd(pay * BigInt(A.proofs))}, operator B ${usd(pay * BigInt(B.proofs))}; the pot got ${usd(feesOwed)} in fees; the payer spent ${usd(dealTerms.price * proofs)} and was paid ${usd(penalty * 3n)} in penalties`,
+    `operator A earned ${usd(pay * BigInt(A.proofs))}, operator B ${usd(pay * BigInt(B.proofs) + bProverPart)} (${usd(bProverPart)} of it for reporting its own misses); the pot got ${usd(feesOwed)} in fees; the payer spent ${usd(dealTerms.price * proofs)} and was paid ${usd(penalty * 6n)} in penalties`,
   );
+
+  // -- a node that never answers: the program stops after its most failed rounds in a row
+  step(
+    "the watcher's program, in its loop, against a node that does not answer",
+  );
+  const dead = await runNode(
+    [
+      "--role",
+      "watcher",
+      "--json",
+      "--rpc",
+      `http://127.0.0.1:${await closedPort()}`,
+      "--network",
+      network,
+      "--max-failures",
+      "2",
+      "--first-backoff-ms",
+      "50",
+    ],
+    W.keyFile,
+    { timeoutMs: 30_000 },
+  );
+  runs += 1;
+  const lastLine = dead.lines.at(-1);
+  check(
+    "  its output does not carry the watcher's key",
+    carriesKey(dead.out + dead.err, W.keyHex),
+    false,
+  );
+  note(`the watcher: ${lastLine?.do}: ${lastLine?.reason ?? lastLine?.text}`);
+  check("  it stops with exit code 3", dead.code, 3);
+  check("  within a few seconds", dead.ms < 5000, true);
+  check(
+    "  its last line says it stopped after two failed rounds",
+    `${lastLine?.do}|${/after 2 failed rounds/.test(lastLine?.reason ?? "")}`,
+    "stop|true",
+  );
+  note(`no output of the ${runs} program runs carried its key`);
   console.log(`storage loop: ${steps} steps, ${checks} checks, all passed`);
 }
+
+/** Stops the file server of the run phase, once it started. */
+let closeServer = null;
 
 try {
   if (phase === "pot") await potPhase();
   else await runPhase();
+  await closeServer?.();
 } catch (error) {
   const kind =
     error instanceof Mismatch

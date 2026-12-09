@@ -23,7 +23,7 @@ From `contracts/stake`, with the Foundry binaries on `PATH`:
 
 ```bash
 forge build --sizes
-forge test                                        # 101 tests: unit, fuzz (1,000 runs) and invariants (256 runs x 200 steps)
+forge test                                        # 106 tests: unit, fuzz (1,000 runs) and invariants (256 runs x 200 steps)
 forge test --match-path test/StakeInvariants.t.sol
 forge test --match-contract StorageNetwork        # the storage network: unit, fuzz and invariants
 ```
@@ -41,21 +41,117 @@ bash scripts/storage-loop.sh       # needs anvil, cast, forge (FOUNDRY_BIN, PATH
 It deploys the play dollar and the Launcher with `contracts/pot/script/DeployPot.s.sol`, launches Creaton's own pot (its
 Shares are CREATE) and backs it, and deploys the network for that pot with `script/DeployStorage.s.sol` (a period of 60
 seconds, a wait of 150), after checking that the script refuses, and sends nothing for, a period too big for its field
-and a wait that is not longer than two periods. Then `scripts/storage-loop.mjs` plays it out: a payer builds a small
-made-up video and opens one deal per file with two seats; two operators stake CREATE, fetch the files from a local
-folder, check them with `fileFitsDeal` and take seats; both refuse a deal whose length is not its file's, and the
-network and the package both refuse a deal longer than `MAX_SIZE`; one operator asks back stake its seats set aside,
-the watcher's plan would evict it, its own plan stakes the difference back first and the eviction is then refused;
-they prove period after period while the chain's clock is moved forward; one stops proving, a watcher reports each miss, the claims
-are paid out and the payer gets its penalties; the other proves to the last period, which leaves its seats, asks its
-stake back and withdraws it after the wait; the deals are closed and the payer gets back what was not spent; the fees go
-to the pot. Each step prints the figures read from the chain and checks them (pay per proof, the pot's fee, the payer's
-penalties and refunds, the stake back in full); the first that is wrong stops the run with exit 1. It stops its own
-anvil when it ends, and writes nothing outside git-ignored folders and a temporary folder.
+and a wait that is not longer than two periods. Then `scripts/storage-loop.mjs` plays it out. Operators A and B and
+the watcher are the program people run (`scripts/storage-node.mjs`, below), started as child processes, each with a key
+file of its own (mode 600) derived from anvil's public mnemonic, and the files are served over HTTP from inside the
+driver. The payer, the pot and the deliberate faults are sent directly. A payer builds a small made-up video and opens
+one deal per file with two seats for five periods; A and B stake CREATE with the program's `stake`; each program fetches
+the files over HTTP, checks them with `fileFitsDeal`, takes a seat on each deal and refuses a deal whose length is not
+its file's (the network and the package both refuse a deal longer than `MAX_SIZE`); A asks back stake its seats set
+aside, the watcher's plan would evict it, A's program stakes the difference back first and the eviction is then
+refused. Period after period, with the chain's clock moved forward: both prove the first; B is offline for the second;
+in the third the watcher's program reports B's misses and pays the claims out to the payer, and B's program comes back
+and takes the freed seats again; B is offline for the fourth; in the last, B's program runs before the watcher and sends
+miss for its own missed seats, so it is the prover of those claims and gets the prover's part when they are paid out. A
+proves to the last period, which leaves its seats; the watcher's program closes the deals and the payer gets back what
+was not spent; the fees go to the pot; A's program asks its stake back (`unstake free`), is told to wait, and withdraws
+after the wait. Last, the watcher's program runs in its loop against a node that does not answer and must stop with
+exit code 3 within seconds. Each step prints the figures read from the chain and the programs' lines and checks them
+(pay per proof, the pot's fee, each claim's operator and prover, the payer's penalties and refunds, the stake back in
+full, and that no program printed its key); the first that is wrong stops the run with exit 1. It stops its own anvil
+when it ends, and writes nothing outside git-ignored folders and a temporary folder (kept with `KEEP_STATE=1`).
 
 `script/DeployStorage.s.sol` on its own: `TREASURY=<Creaton's pot> forge script script/DeployStorage.s.sol --rpc-url
 <url> --broadcast --private-key <key>`; the other settings and their defaults are at the top of the script. It prints
-the addresses as one line of JSON and writes no file.
+the addresses as one line of JSON and writes the same JSON to `deployments/storage-<chain id>.json` (git-ignored), which
+a web build reads with `CREATON_STORAGE_DEPLOYMENTS_FILE`.
+
+## Running an operator or a watcher
+
+`scripts/storage-node.mjs` is the program an operator or a watcher runs. Every decision and every call comes from the
+shared package (`packages/creaton-core/src/storage`): the snapshot (`plan-snapshot.ts`), the plan (`operator-plan.ts`),
+the calls (`network-calls.ts`), the file check (`fileFitsDeal` in `deal.ts`) and the proof (`chunk-tree.ts`). It signs
+its own transactions (`node-tx.ts`, EIP-1559), so it needs no Foundry and no unlocked node.
+
+- **As an operator** (`--role operator`, the default) it reads the deals, fetches the files of deals its plan would take
+  (and of deals it sits on that are missing on disk), checks each with `fileFitsDeal` and keeps only a file that fits,
+  then does what the plan says, in its order: stakes the difference first when live stake is below what its seats set
+  aside, proves every due seat (after `poke` when the period has no seed yet), sends `miss` or `close` itself for a
+  seat of its own that missed a period (it is paid the prover's part and the stake behind the seat is freed at once),
+  clears seats on stopped deals (`release`), and takes free seats. Proofs and stake come first in every round, before
+  any file is fetched, and the deals it sits on are read every round wherever the walk of the deals has got to (they
+  are found at start from the network's `Seated` logs from `--from-block` on, and remembered as it takes seats), so a
+  seat is never left unproved because the walk is elsewhere or a fetch is slow. Before a proof is sent it checks that
+  the chunk is the one the chain draws now (`challengeOf`; when it is not, the seed moved: nothing is sent and the next
+  round reads again) and that it proves against the deal's root (`chunkProves`; when it does not, nothing is sent and
+  the file is deleted, to be fetched and checked again). A take or a release the network refuses (another operator
+  was first) is skipped and read again next round; a send that fails stops the round where it is, and the next round
+  starts from the same deals. Files of deals it neither sits on nor may still take are deleted at the end of a full
+  walk of the deals.
+- **As a watcher** (`--role watcher`) it reports misses, evicts operators whose stake fell below what their seats set
+  aside, clears seats on stopped deals, closes deals that are over or stopped, and pays out slashes, in the order its
+  plan gives.
+
+Settings:
+
+| Setting | What it is |
+| --- | --- |
+| `STORAGE_NODE_KEY` or `STORAGE_NODE_KEY_FILE` | The node's key, 64 hex characters with or without 0x. A key file must be readable by its owner only (`chmod 600`); any other file is refused. The key is never printed, not even in an error. |
+| `--rpc <url>` or `STORAGE_NODE_RPC` | The chain's node. |
+| `--network <address>` | The storage network (`StorageNetwork`). Its stake, payout, pot and CREATE are read from it. |
+| `--media <url>` | The community server deals' files are read from (`GET <url>/media/<sha256>`). Operators only. |
+| `STORAGE_NODE_NOSTR_KEY` or `STORAGE_NODE_NOSTR_KEY_FILE` | A Nostr key (hex or `nsec`) that signs media reads. The community server answers only signed reads, and only to a reader allowed to read that community's media: make this key a member first. Same file rule as the key. |
+| `--data-dir <dir>` | Where fetched files are kept, named by their sha256. Operators only. |
+| `--from-block <n>` | The block the network was deployed at, where the search of its `Seated` logs starts. Default 0. |
+| `--pay-floor <dollars>` | Take a seat only when one proof pays more than this, after the pot's part. Default 0. |
+| `--no-new-seats` | Take no new seats and fetch no files for them; everything else goes on. For winding down. |
+
+Subcommands: `run` (the default), `stake <CREATE>`, `unstake <CREATE|free>` and `withdraw`. `unstake` never asks back
+more than the free stake (live stake less what the seats set aside), and says how much is free when asked for more;
+`unstake free` asks back exactly that. `withdraw` sends only once the wait is over, and otherwise says when it ends.
+
+Output is one line per action, `<time> <role> <do> deal <id> seat <n>: <the plan's reason> tx <hash>`; with `--json`,
+the same fields as one JSON object per line. A skip or a wait is printed again only when its reason changed. `--once`
+runs one round and exits.
+
+One copy runs per key and per data directory: a second copy with the same key (or an operator on the same data
+directory) stops at once with exit code 2 and says which process holds it. The lock is a file holding the process id,
+`creaton-storage-node-<address>.lock` in `STORAGE_NODE_LOCK_DIR`, else `XDG_RUNTIME_DIR`, else the system's temporary
+directory, and `.storage-node.lock` in the data directory; it is let go on exit, and one left by a process that is gone
+is taken over.
+
+Exit codes: 0 ok (also after SIGINT or SIGTERM, which let the send in flight finish); 1 an action failed (`--once`) or a
+subcommand sent nothing; 2 a setting is missing or wrong, or another copy holds the lock; 3 it stopped after `--max-failures` failed rounds in a row,
+with a last line saying so and why.
+
+Bounds: a round looks at no more than 200 deals and 200 claims and goes on from there next round; it fetches at most
+`--max-fetches` files a round (default 4), takes no file larger than `--max-file-bytes` (default 2 GiB), refuses more
+bytes than a deal names while it reads, and gives a file 15 minutes to arrive. Every call is tried first, so a refusal
+is named before anything is signed; a receipt is waited for 120 times, a second apart. A transaction that waits too
+long is signed again at the same nonce with both fees an eighth higher (every 30 tries, at most three times, never
+above twenty times its first fee), and a send after one that never got a receipt takes its nonce, priced above it,
+rather than queue behind it. Rounds run every `--every` seconds (default a third of a period, at most 300), and a
+second apart while a walk of the deals is part-way; after a failed round it waits `--first-backoff-ms` (default 2 s),
+doubled after each failure in a row up to 5 minutes, and stops after `--max-failures` (default 10).
+
+What it does not do yet: it reads a whole file into memory to check it and to prove one chunk (keeping the tree's
+leaves beside the file would make a proof read one chunk); it sends one transaction at a time, with no batching; the
+deals it sits on count toward the 200 a round reads, so an operator with more than about 199 seats does not prove them
+all in one round; it does not lengthen deals or open them (the app does that).
+
+Locally, `scripts/storage-loop.sh` runs operators and a watcher on anvil. By hand, against a chain where the network is
+deployed:
+
+```bash
+umask 077 && printf '%s' "$OPERATOR_KEY" > ~/.storage-node-key
+STORAGE_NODE_KEY_FILE=~/.storage-node-key STORAGE_NODE_NOSTR_KEY_FILE=~/.storage-node-nostr \
+  node --experimental-strip-types scripts/storage-node.mjs stake 100 --rpc http://127.0.0.1:8545 --network <network>
+STORAGE_NODE_KEY_FILE=~/.storage-node-key STORAGE_NODE_NOSTR_KEY_FILE=~/.storage-node-nostr \
+  node --experimental-strip-types scripts/storage-node.mjs --rpc http://127.0.0.1:8545 --network <network> \
+  --media http://localhost:3000 --data-dir ~/storage-node-files
+```
+
+The program's tests need no chain: `just storage-node-test`.
 
 ## Where each kind of test lives
 
@@ -152,10 +248,7 @@ when a payer is paid short gave the wrong condition; it now says what the code d
 
 ## Not built yet
 
-- The software an operator runs (fetch, check, take a seat, prove every period) and the watcher that reports misses.
-  What they decide is built as shared code (`packages/creaton-core/src/storage/operator-plan.ts`, with the calls and
-  reads beside it), and `scripts/storage-loop.sh` drives it through one scripted run on a local chain; a program
-  that runs on its own for an operator or a watcher, with its own keys and a real file server, is not.
+- An operator that serves files to viewers. `scripts/storage-node.mjs` keeps and proves them; it does not serve them.
 - Slashing an operator that keeps serving a file that was taken down.
 - A cap on any one operator's share of the network's seats or stake.
 - A different encoding of the file for each operator, which is what it takes to prove separate copies.

@@ -52,6 +52,10 @@ import { videoToPost, videoWorking } from "@/features/video/lib/draft-state";
 import { VIDEO_COPY } from "@/features/video/lib/video-copy";
 import { useVideoDraft } from "@/features/video/use-video-draft";
 import { VideoDraft } from "@/features/video/ui/VideoDraft";
+import { keepOffered } from "@/features/storage/lib/keep-view";
+import { storageNetwork } from "@/features/storage/lib/storage-network";
+import { KeepOfferCard } from "@/features/storage/ui/KeepOfferCard";
+import type { StoredVideoRef } from "@creaton/core/social/post-video.ts";
 
 /** Grow the box to fit what is written in it. */
 function resize(el: HTMLTextAreaElement) {
@@ -121,6 +125,8 @@ export function PostComposer({
   const videoInput = useRef<HTMLInputElement | null>(null);
   const videoAddButton = useRef<HTMLButtonElement | null>(null);
   const video = useVideoDraft();
+  // A stored video just posted, offered to be kept by the storage network (where this build names one).
+  const [keepOffer, setKeepOffer] = useState<StoredVideoRef | null>(null);
   const [dragging, setDragging] = useState(false);
   // Signed out, "reading needs no account" is said only where it is true: not on an invite-only server, and not
   // before the server has said which it is.
@@ -176,6 +182,11 @@ export function PostComposer({
     el.setSelectionRange(pos, pos);
     resize(el);
   });
+
+  // A new video started: the offer for the one posted before goes.
+  useEffect(() => {
+    if (video.draft.step !== "idle") setKeepOffer(null);
+  }, [video.draft.step]);
 
   // Cancel or Remove pressed in the video box: the box goes, so focus goes back to "Add a video" (enabled again).
   const refocusVideo = useRef(false);
@@ -264,6 +275,8 @@ export function PostComposer({
     event?.preventDefault();
     // Nothing is posted while a video is still being prepared or uploaded: the post would point at missing files.
     if (videoBusy) return;
+    // A new post started: the offer for the one before goes.
+    setKeepOffer(null);
     if (onBoard) {
       if (boardBusy) return;
       setBoardBusy(true);
@@ -329,6 +342,7 @@ export function PostComposer({
           setMirror(false);
           setProblem(null);
           setLaunchMode(false);
+          setKeepOffer(keepOffered(storageNetwork(), attached));
           video.remove();
           if (ref.current) ref.current.style.height = "auto";
           onPosted?.();
@@ -706,6 +720,16 @@ export function PostComposer({
             </Button>
           </span>
         </div>
+        {keepOffer ? (
+          <KeepOfferCard
+            onDismiss={() => {
+              setKeepOffer(null);
+              ref.current?.focus();
+            }}
+            testId={testId}
+            video={keepOffer}
+          />
+        ) : null}
       </div>
     </form>
   );

@@ -11,6 +11,7 @@
 
 import type { HeldSinceSource } from "@creaton/core/pot/holding/held-since.ts";
 import type { ChainLog } from "@creaton/core/pot/send/wallet-types.ts";
+import type { DealLogSource } from "@creaton/core/storage/deal-finder.ts";
 
 import {
   ethBlockNumber,
@@ -30,7 +31,7 @@ interface LogNode {
     endpoint: string,
     filter: {
       address: string;
-      topics: (string | null)[];
+      topics: (string | string[] | null)[];
       fromBlock: string;
       toBlock: string;
     },
@@ -51,20 +52,35 @@ const NODE: LogNode = {
 
 const hex = (n: number) => `0x${Math.trunc(n).toString(16)}`;
 
-/** The pot's node as a source of logs and block times. Callers leave the arguments out: the build's node and network. */
+/**
+ * The pot's node as a source of logs and block times. Callers leave the arguments out: the build's node and network. A
+ * topic may list several values, any of which matches (the storage network's deals are looked up for many files at once).
+ */
 export function potLogs(
   chainId: number | null = potNetwork()?.chainId ?? null,
   endpoint: string | null = potRpcUrl(),
   node: LogNode = NODE,
-): HeldSinceSource {
+): HeldSinceSource & DealLogSource {
   const ready = () => checkedPotNode(chainId, endpoint, node.chainId);
   const head = async () => Number(await node.head(await ready()));
   return {
     blockNumber: head,
-    async getLogs({ address, topics, from, to }) {
+    async getLogs({
+      address,
+      topics,
+      from,
+      to,
+    }: {
+      address: string;
+      topics: (string | readonly string[] | null)[];
+      from: number;
+      to: number;
+    }) {
       const logs = await node.logs(await ready(), {
         address,
-        topics,
+        topics: topics.map((topic) =>
+          typeof topic === "string" || topic === null ? topic : [...topic],
+        ),
         fromBlock: hex(from),
         toBlock: hex(to),
       });

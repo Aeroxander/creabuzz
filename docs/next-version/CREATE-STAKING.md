@@ -228,9 +228,32 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
   (and letting go of the player), a list on another server and a quoted video; `video-recovery.spec.ts` covers a
   second drop while busy, leaving the page, Cancel while uploading, a failed upload and Try again, a 60 fps clip with
   an odd frame count, and sound across many pauses; both against a stand-in server.
-- **Storage deals for posted videos are not part of this.** The files of a posted video live on the community's own
-  server, as pictures do; nobody pays operators to keep them yet. Opening a deal for each of a posted video's files
-  comes next: `storedFileOpening` in `video-build.ts` already gives what each file's deal is opened with.
+- **Keeping a posted video stored (built, on play networks only).** Right after posting a video, or later from the
+  author's button on the post, the author can have the network keep the video's files for 1, 3 or 12 months, with 2 or
+  3 copies. The price is shown in plain dollars before anything is sent, worked out from the network's own terms and
+  a play-money rate per GiB-month for each copy (`packages/creaton-core/src/storage/keep-plan.ts`); a length the
+  network cannot hold is not offered. There is one deal per file, paid in the pot's dollar through the same wallet
+  path as the pot: for each file, approve its cost, then open its deal. Before anything is sent, and again before each
+  file, the chain is read for deals that already keep the file (`deal-finder.ts`, from the network's own log of
+  opened deals, every deal it names read back from the contract): a file that already has a live deal of the right
+  length and root, from anyone, is never paid for again, so a step that failed part-way lists the deals already
+  opened and finishing pays only for the rest. A read that could not be finished sends nothing. What each deal is
+  opened with is worked out by reading the server's copy of each file back once, as a stream that keeps a running
+  hash and a few tree nodes, never the whole file (`opening-stream.ts`); it must match the hash and length the video's
+  list names, or nothing is paid. Everyone then sees a small line under the post, read from the chain only and never
+  from the post: kept until the earliest end among the files, how many copies are held now, and plainly when a copy
+  was lost. The web build names the network the way it names the pot (`VITE_CREATON_STORAGE_NETWORK`,
+  `VITE_CREATON_STORAGE_FROM_BLOCK`, an optional `VITE_CREATON_STORAGE_RATE`, or the deployments file
+  `contracts/stake/deployments/storage-<chain>.json` that `DeployStorage.s.sol` writes, through
+  `CREATON_STORAGE_DEPLOYMENTS_FILE`); it must be on the pot's chain and a play network, and with none named nothing
+  about keeping is shown. The screens and their logic are in `web/src/features/storage`;
+  `web/tests/e2e/keep-stored.spec.ts` posts a video, keeps it, sees the price, sends and sees the line, and
+  `keep-stored-recovery.spec.ts` fails a step part-way and checks that finishing does not pay twice, both against a
+  stand-in chain, and `keep-stored-guards.spec.ts` checks the cases a review found (copies of another file under the
+  same name, an earlier request still open in the wallet, a read that fails at the press, a narrow screen); the shared
+  rules (`keep-plan.ts`, `deal-finder.ts`, `opening-stream.ts`, `storage-settings.ts`) have 43 tests. A copy counts
+  as kept only when it names the file's root, pays at least the going rate and has at least the fewest copies offered. Not built: lengthening a deal, and sending the files to operators (operators fetch them from the
+  community's server). Each file costs two wallet prompts, so a video of four sizes asks about eighteen times.
 - **Live video** is a different job: a relay network that passes fresh video along with under a second of delay (Media
   over QUIC, with a fallback for browsers without it). It is built after stored video, and a finished stream is saved as
   a stored video.
@@ -245,8 +268,8 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
    broken on purpose and a test caught it.
 2. **Built:** the storage network's checking contract (section 8.1), and the hash tree a client builds for it
    (`packages/creaton-core/src/storage/chunk-tree.ts`, pinned to the same values as the contract's test). 67 more unit,
-   fuzz and invariant tests against the real pot; 28 guards were broken on purpose, and the two no test caught got
-   tests.
+   fuzz and invariant tests against the real pot (106 in `contracts/stake` with those of item 1); 28 guards were broken
+   on purpose, and the two no test caught got tests.
    A review of the contract then found three ways to lose money (a finished seat could still be slashed, a fall in
    value could evict an operator with stake in its wait, a deal could name a length that did not belong to its root);
    each is fixed and tested. A second review found that an operator could empty another seat's CREATE through a seat
@@ -276,13 +299,27 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
    rule mirrors one of the contract's conditions and never proposes a call the contract would refuse in the state it
    read; a reading looks at no more than 200 deals and 200 claims and says where to go on, and a deal it cannot read
    is listed and skipped (`walkDeals`), never a reason to stop. 50 tests; 61 rules were broken on purpose and each
-   was caught. Also built: a run on a local chain (`scripts/storage-loop.sh`, with
-   `contracts/stake/script/DeployStorage.s.sol`) that deploys the real pot and the network, and drives the shared code
-   through one whole story: a payer opens a deal for each file of a small video, two operators stake, check the files,
-   take seats and prove, one asks back stake its seats set aside and its plan stakes it back before it can be
-   evicted, one stops and is reported, slashed and paid out to the payer, the other finishes, unstakes and
-   withdraws, the deals close and the payer is refunded. It checks every figure against the chain. **Next:** the
-   program an operator or a watcher runs on its own, with its own keys and a real file server.
+   was caught. **Built:** the program an operator or a watcher runs on its own (`scripts/storage-node.mjs`, described
+   in `contracts/stake/README.md`). Every decision and call comes from the shared code, read once a round in one place
+   (`plan-snapshot.ts`). It signs its own transactions (`node-tx.ts`), so it needs no Foundry and no unlocked node; its
+   key comes from an environment variable or from a file only its owner can read, and is never printed. It reads the
+   files from the community's server (a signed read when given a Nostr key, `node-media.ts`), keeps only a file that
+   fits its deal, checks every proof before sending it, sends miss itself for a seat of its own that missed, unstakes
+   no more than the stake its seats do not set aside, and logs one line per action with the plan's reason. It is
+   bounded: files fetched per round, the largest file it takes, a deadline for each file and each receipt, and after
+   failed rounds a wait that doubles up to five minutes, then a stop with exit code 3. Proofs come first in every round
+   and the seats it sits on are read every round; a transaction that waits too long is signed again with higher fees;
+   one copy runs per key and per data directory. It has 50 tests that need no chain, and its shared parts
+   (`plan-snapshot.ts`, `node-tx.ts`, `node-media.ts`) 15 more. Also built: a run on a local
+   chain (`scripts/storage-loop.sh`, with `contracts/stake/script/DeployStorage.s.sol`) that deploys the real pot and
+   the network and tells one whole story, with operators A and B and the watcher as that program, each with its own
+   key file, reading the files from a real HTTP server: a payer opens a deal for each file of a small video, the
+   operators stake, check the files, take seats and refuse a deal whose length is wrong; A asks back stake its seats set
+   aside and its program stakes it back before it can be evicted; B goes offline and the watcher reports it, slashes
+   it and pays the payer; B comes back, takes the freed seats, misses again and this time sends miss for its own
+   seats, so it is paid the prover's part; A finishes, unstakes and withdraws; the deals close and the payer is
+   refunded; and the watcher, pointed at a node that does not answer, stops with exit code 3. It checks every figure
+   against the chain and every line the programs print, and that no program's output carries its key.
 4. Stored video (section 8.2). **Built:** the rules for a video's files, the ladder of sizes and the choice of size
    while playing, the reading loop a player runs (choose, fetch from any server, check, hand over) and the wrapper that turns
    the browser encoder's frames into a pack's parts (`video-mux.ts`), as shared code with 76 tests; 103 rules were
@@ -297,7 +334,8 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
    that the server kept each one under the hash the list names, uploads the list last and only then publishes the
    post. A post's video plays through the shared reading loop with every piece checked, and a browser that cannot
    prepare videos may post an original MP4 as it is. Limits: ten minutes, the server's per-file limit, preparing takes
-   at least the video's own length, one codec family per video. **Next:** opening storage deals for a posted video's
-   files and sending them to operators (today they live only on the community's own server). Then live video.
+   at least the video's own length, one codec family per video. **Built:** opening storage deals for a posted video's
+   files, from the web app, on play networks (section 8.2). **Next:** sending the files to operators (today operators
+   fetch them from the community's own server). Then live video.
 5. Creaton's own pot launched as project zero, so CREATE exists on the test network.
 6. A small public test with outside operators; then an audit; then counsel; only then real money.

@@ -50,7 +50,8 @@ export function chunkLeaf(chunk: Uint8Array): Uint8Array {
   return keccak_256(input);
 }
 
-function node(left: Uint8Array, right: Uint8Array): Uint8Array {
+/** The node over two children: keccak256(0x01 ‖ left ‖ right). */
+export function treeNode(left: Uint8Array, right: Uint8Array): Uint8Array {
   const input = new Uint8Array(65);
   input[0] = 1;
   input.set(left, 1);
@@ -78,7 +79,7 @@ function padded(leaves: readonly Uint8Array[]): Uint8Array[] {
 function up(level: readonly Uint8Array[]): Uint8Array[] {
   const next: Uint8Array[] = [];
   for (let i = 0; i < level.length; i += 2) {
-    next.push(node(level[i] as Uint8Array, level[i + 1] as Uint8Array));
+    next.push(treeNode(level[i] as Uint8Array, level[i + 1] as Uint8Array));
   }
   return next;
 }
@@ -185,7 +186,7 @@ export function chunkProves(input: {
       return false;
     }
     if (sibling.length !== 32) return false;
-    hash = at % 2 === 0 ? node(hash, sibling) : node(sibling, hash);
+    hash = at % 2 === 0 ? treeNode(hash, sibling) : treeNode(sibling, hash);
     at = Math.floor(at / 2);
   }
   return dealRoot(`0x${bytesToHex(hash)}`, size) === root.toLowerCase();

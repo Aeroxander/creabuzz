@@ -24,6 +24,9 @@ const LAZY_CHUNKS = [
   "LaunchDetailPage",
   // The video player (MediaSource, the checked reader): only a page with a video post loads it.
   "PostVideo",
+  // Keeping a video stored: only a build that names a storage network draws them, and only when used.
+  "KeepStoredDialog",
+  "KeptLine",
 ];
 
 let files;

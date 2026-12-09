@@ -70,6 +70,19 @@ test("logs are asked for exactly the range given, in hex, and come back in the s
   assert.equal(await source.blockNumber(), 1000);
 });
 
+test("a topic listing several values (any of which matches) is asked for as a list", async () => {
+  const n = node(31337);
+  const source = potLogs(31337, "http://logs-or.test", n.ask);
+  const files = Object.freeze(["0x01", "0x02"]);
+  await source.getLogs({
+    address: TOKEN,
+    topics: ["0xaa", null, files],
+    from: 1,
+    to: 2,
+  });
+  assert.deepEqual(n.asked.logs[0].topics, ["0xaa", null, ["0x01", "0x02"]]);
+});
+
 test("a block's time is the node's; the newest block is the head; a time the node did not give is never guessed", async () => {
   const n = node(31337);
   const source = potLogs(31337, "http://logs-b.test", n.ask);

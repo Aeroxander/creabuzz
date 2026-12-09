@@ -100,6 +100,10 @@ dev-chain-status:
 dev-chain-test:
     node --test scripts/dev-chain.test.mjs
 
+# Tests for the storage network's operator and watcher program (scripts/storage-node.mjs) — no chain needed
+storage-node-test:
+    node --experimental-strip-types --no-warnings --test scripts/storage-node-lib.test.mjs scripts/storage-node-chain.test.mjs scripts/storage-node-lock.test.mjs scripts/storage-node.test.mjs
+
 # ─── Build & Check ───────────────────────────────────────────────────────────
 
 # Build the Rust workspace
@@ -523,8 +527,8 @@ web-typecheck:
 web-build:
     cd {{web_dir}} && pnpm build
 
-# Run web unit tests (node:test; no browser, no relay)
-web-test:
+# Run web unit tests (node:test; no browser, no relay), and the storage node program's (no chain)
+web-test: storage-node-test
     cd packages/creaton-core && pnpm test
     cd {{web_dir}} && pnpm test
 

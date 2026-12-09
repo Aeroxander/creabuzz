@@ -22,9 +22,13 @@ import { usePeople } from "../use-people";
 import { useNotesById } from "../use-social-data";
 import { keepVideoUrl } from "../../video/lib/video-url";
 import { VideoPoster } from "../../video/ui/VideoPoster";
+import { keepOffered } from "../../storage/lib/keep-view";
+import { storageNetwork } from "../../storage/lib/storage-network";
 
 /** The player is its own chunk: a page of posts with no video never loads it. */
 const PostVideo = lazy(() => import("../../video/ui/PostVideo"));
+/** Whether the storage network keeps a video: its own chunk, loaded only where this build names a storage network. */
+const KeptLine = lazy(() => import("../../storage/ui/KeptLine"));
 
 const MAX_IMAGES = 4;
 const MAX_QUOTES = 2;
@@ -219,6 +223,11 @@ export function PostContent({
     () => (tags ? videoOf({ tags }, keepVideoUrl) : null),
     [tags],
   );
+  // Only under a video that plays here, and only where this build names a storage network.
+  const kept = useMemo(
+    () => (embed ? keepOffered(storageNetwork(), video) : null),
+    [embed, video],
+  );
   const tokens = tokenize(displayText(text));
   const images = tokens.flatMap((t) => (t.type === "image" ? [t.url] : []));
   const quotes = embed
@@ -279,9 +288,16 @@ export function PostContent({
       ) : null}
       {video ? (
         embed ? (
-          <Suspense fallback={<VideoPoster video={video} />}>
-            <PostVideo video={video} words={displayText(text)} />
-          </Suspense>
+          <>
+            <Suspense fallback={<VideoPoster video={video} />}>
+              <PostVideo video={video} words={displayText(text)} />
+            </Suspense>
+            {kept ? (
+              <Suspense fallback={null}>
+                <KeptLine video={kept} />
+              </Suspense>
+            ) : null}
+          </>
         ) : (
           <VideoPoster inQuote video={video} />
         )

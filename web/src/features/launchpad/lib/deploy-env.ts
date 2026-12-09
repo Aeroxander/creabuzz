@@ -13,6 +13,7 @@
 import { isPlayMoneyNetwork, nodeAddress } from "@creaton/core/pot/network.ts";
 
 import { potNetwork } from "../../pot/lib/pot-network.ts";
+import { checkStorageEnv } from "./deploy-env-storage.ts";
 import {
   backingPoolFactory,
   backingQuoteToken,
@@ -480,6 +481,10 @@ export function checkDeployEnv(env: DeployEnv): DeployEnvReport {
   summary.push(
     `Pot (backing with play money): ${pot ? `on (${networkLabel(pot.chainId)} (${pot.chainId}), Launcher ${pot.launcher}${pot.dollar ? `, dollar ${pot.dollar}` : ""}, node ${potRpcHost ?? (pot.chainId === chainId ? rpcHost : null) ?? "none"})` : "off"}`,
   );
+  // The storage network that keeps posted videos: paid in the pot's dollar, so only beside a pot network that passed.
+  const storage = checkStorageEnv(env, pot !== null);
+  problems.push(...storage.problems);
+  summary.push(storage.summary);
   // The contributor-only image (the Dockerfile sets VITE_CONTRIBUTOR_ONLY=1) is run with passkey accounts alone: nobody
   // is asked to bring a wallet or test gas, so without paid gas no contributor step could be sent at all.
   // Only one of the two set is said above already; this is for neither.

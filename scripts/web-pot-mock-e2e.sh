@@ -6,9 +6,11 @@
 #
 #   pot    a build that names the pot's network: the chain, the Launcher and the dollar of the one example record the
 #          server and the phone app test against (docs/next-version/record-v2-example.json), and a node at
-#          http://127.0.0.1:8545 that the stand-in answers. Specs run with E2E_POT_BUILD=1.
-#   plain  the same build with no pot network named: the Money card is there for reading, and nothing can be pressed.
-#          Specs run with E2E_POT_BUILD=0.
+#          http://127.0.0.1:8545 that the stand-in answers. It names a storage network on the same chain too (the
+#          address web/tests/helpers/fake-storage-chain.ts answers as STORAGE_NETWORK), at a price high enough that a
+#          short clip costs whole dollars to keep. Specs run with E2E_POT_BUILD=1.
+#   plain  the same build with no pot network named: the Money card is there for reading, and nothing can be pressed;
+#          nothing about keeping a video stored shows. Specs run with E2E_POT_BUILD=0.
 #
 # Each build goes to a folder of its own and is served on a port of its own (E2E_DIST / E2E_PORT in web/playwright.config.ts),
 # so it never replaces web/dist and never needs :4173. No chain, server or database is needed.
@@ -49,6 +51,11 @@ read -r CHAIN_ID LAUNCHER DOLLAR < <(node -e '
 ' "$EXAMPLE") || fail "could not read the example record ($EXAMPLE)"
 [[ -n "$DOLLAR" ]] || fail "the example record names no dollar"
 
+# The storage network the stand-in answers (STORAGE_NETWORK in web/tests/helpers/fake-storage-chain.ts), and its price in
+# dollars per GiB-month per copy: far above the play-money default, so the specs' price is not a rounded-up cent.
+STORAGE_NETWORK="0x57042a6e00000000000000000000000000000001"
+STORAGE_RATE="500"
+
 cd "$REPO_ROOT/web"
 build() { # build <folder> [extra env...]
   local out="$1"
@@ -62,7 +69,9 @@ if [[ "${SKIP_BUILD:-}" != "1" ]]; then
   if [[ "$ONLY" != "plain" ]]; then
     step "building the pot build (chain $CHAIN_ID, the example's Launcher and dollar)"
     build "$WORK/pot" VITE_CREATON_CHAIN_ID="$CHAIN_ID" VITE_CREATON_LAUNCHER="$LAUNCHER" \
-      VITE_CREATON_DOLLAR="$DOLLAR" VITE_CREATON_RPC_URL="http://127.0.0.1:8545"
+      VITE_CREATON_DOLLAR="$DOLLAR" VITE_CREATON_RPC_URL="http://127.0.0.1:8545" \
+      VITE_CREATON_STORAGE_NETWORK="$STORAGE_NETWORK" VITE_CREATON_STORAGE_FROM_BLOCK=1 \
+      VITE_CREATON_STORAGE_RATE="$STORAGE_RATE"
   fi
   if [[ "$ONLY" != "pot" ]]; then
     step "building the plain build (no pot network)"

@@ -21,6 +21,11 @@ import {
   TREASURY_ABI,
   VESTER_ABI,
 } from "@creaton/core/pot/abis.generated.ts";
+import {
+  CREATE_STAKE_ABI,
+  SLASH_PAYOUT_ABI,
+  STORAGE_NETWORK_ABI,
+} from "@creaton/core/storage/abis.generated.ts";
 import type { Page } from "@playwright/test";
 
 /**
@@ -55,6 +60,14 @@ const ABIS: readonly Abi[] = [
   EARLIER_GRANTS_ABI,
 ];
 
+/** Every contract's errors, the storage network's too, for a refusal by name (`revertWith("BadDeal")`). */
+const ERROR_ABIS: readonly Abi[] = [
+  ...ABIS,
+  STORAGE_NETWORK_ABI,
+  CREATE_STAKE_ABI,
+  SLASH_PAYOUT_ABI,
+];
+
 /** A view that refuses with one of the contracts' own errors (`refuse`). */
 interface Refusal {
   refuse: string;
@@ -83,7 +96,7 @@ export function refuse(name: string): Refusal {
 
 /** The revert `data` of the contracts' own error `name`, with no arguments. */
 function errorData(name: string): string {
-  for (const abi of ABIS) {
+  for (const abi of ERROR_ABIS) {
     const item = abi.find((i) => i.type === "error" && i.name === name);
     if (item) return selectorOf(signatureOf(item));
   }
@@ -140,11 +153,15 @@ export interface FakePotChain {
   walletChain: () => number;
   /**
    * The node's logs, answered to `eth_getLogs` by address, topics and block range (empty by default). The node's newest
-   * block is `HEAD_BLOCK`, its time is now, and each block before it is 12 seconds earlier.
+   * block is `head` (`HEAD_BLOCK` by default), its time is now, and each block before it is 12 seconds earlier.
    */
   logs: NodeLog[];
   /** While true, the node refuses every `eth_getLogs`, as a node that does not keep old logs does. */
   logsDown: boolean;
+  /** The node's newest block (`HEAD_BLOCK` unless the spec moves it). */
+  head: number;
+  /** The most blocks one `eth_getLogs` may span; a wider ask is refused, as many nodes refuse it (null: any). */
+  logsRange: number | null;
   /** How many times the node was asked for logs. */
   logAsks: number;
 }
@@ -196,8 +213,8 @@ export async function installFakePotChain(
     wallet: WalletOptions | null;
     chainId?: number;
     answers?: Record<string, Answer>;
-    /** The Launcher's address: reads sent to it use its ABI first. */
-    launcher?: string;
+    /** Contracts whose reads are decoded with their own ABI first (the Launcher's, the storage network's). */
+    prefer?: readonly { address: string; abi: Abi }[];
   },
 ): Promise<FakePotChain> {
   const nodeChain = options.chainId ?? 31337;
@@ -250,6 +267,8 @@ export async function installFakePotChain(
     logs: [],
     logsDown: false,
     logAsks: 0,
+    head: HEAD_BLOCK,
+    logsRange: null,
   };
   const emit = (event: string, value: unknown) =>
     page.evaluate(
@@ -284,10 +303,8 @@ export async function installFakePotChain(
         return { error: { code: 3, message: "execution reverted" } };
       return { result: encodeParameters(["bool"], [answer[0]]) };
     }
-    const order =
-      options.launcher && to === options.launcher.toLowerCase()
-        ? [LAUNCHER_ABI, ...ABIS]
-        : ABIS;
+    const own = options.prefer?.find((p) => p.address.toLowerCase() === to);
+    const order = own ? [own.abi, ...ABIS] : ABIS;
     for (const abi of order) {
       const decoded = decodeCall(abi, tx.data);
       if (!decoded) continue;
@@ -313,15 +330,15 @@ export async function installFakePotChain(
   /** What the node answers (the page's reads of the pot's network). */
   function node(method: string, params: unknown[]): Reply {
     if (method === "eth_chainId") return { result: hex(nodeChain) };
-    if (method === "eth_blockNumber") return { result: hex(HEAD_BLOCK) };
+    if (method === "eth_blockNumber") return { result: hex(chain.head) };
     if (method === "eth_getBlockByNumber") {
       const tag = String(params[0]);
-      const block = tag === "latest" ? HEAD_BLOCK : Number.parseInt(tag, 16);
+      const block = tag === "latest" ? chain.head : Number.parseInt(tag, 16);
       return {
         result: {
           number: hex(block),
           timestamp: hex(
-            Math.floor(Date.now() / 1000) - (HEAD_BLOCK - block) * 12,
+            Math.floor(Date.now() / 1000) - (chain.head - block) * 12,
           ),
         },
       };
@@ -330,7 +347,15 @@ export async function installFakePotChain(
       chain.logAsks += 1;
       if (chain.logsDown)
         return { error: { code: -32000, message: "header not found" } };
-      return { result: logsFor(params[0] as LogFilter) };
+      const filter = params[0] as LogFilter;
+      if (chain.logsRange !== null && spanOf(filter) > chain.logsRange)
+        return {
+          error: {
+            code: -32005,
+            message: "query returned more than 10000 results",
+          },
+        };
+      return { result: logsFor(filter) };
     }
     if (method === "eth_call")
       return call(params[0] as { to: string; data: string; from?: string });
@@ -349,12 +374,22 @@ export async function installFakePotChain(
     return { error: { code: -32601, message: `${method} is not answered` } };
   }
 
+  /** The blocks a filter spans. */
+  function spanOf(filter: LogFilter): number {
+    const from = Number.parseInt(filter.fromBlock ?? "0x0", 16);
+    const to =
+      filter.toBlock === undefined || filter.toBlock === "latest"
+        ? chain.head
+        : Number.parseInt(filter.toBlock, 16);
+    return to - from + 1;
+  }
+
   /** The node's logs that match a filter: the address, each topic (null is any, a list is any of it) and the range. */
   function logsFor(filter: LogFilter) {
     const from = Number.parseInt(filter.fromBlock ?? "0x0", 16);
     const to =
       filter.toBlock === undefined || filter.toBlock === "latest"
-        ? HEAD_BLOCK
+        ? chain.head
         : Number.parseInt(filter.toBlock, 16);
     return chain.logs
       .filter(

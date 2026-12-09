@@ -37,6 +37,14 @@ import {
   type Step4Action,
 } from "./pot-copy-step4.ts";
 import { WalletStepError } from "../send/wallet-types.ts";
+import { STORAGE_NETWORK_ABI } from "../../storage/abis.generated.ts";
+import {
+  KEEP_FALLBACK,
+  STORAGE_ACTION_WORDS,
+  STORAGE_ERRORS,
+  STORAGE_EXTENSIONS,
+  type StorageAction,
+} from "./pot-copy-storage.ts";
 
 /** What a person was doing when a step stopped; some refusals read better said for one of them. */
 export type PotAction =
@@ -59,7 +67,8 @@ export type PotAction =
   | "wind-down"
   | "pair"
   | Step4Action
-  | TaskAction;
+  | TaskAction
+  | StorageAction;
 
 const ABIS: readonly Abi[] = [
   TREASURY_ABI,
@@ -71,6 +80,8 @@ const ABIS: readonly Abi[] = [
   PLAY_DOLLAR_ABI,
   HOLDER_PAUSE_ABI,
   EARLIER_GRANTS_ABI,
+  // The storage network's last: a selector it shares with a pot contract is read as the pot's.
+  STORAGE_NETWORK_ABI,
 ];
 
 type ErrorItem<T> = T extends { type: "error"; name: infer N } ? N : never;
@@ -85,6 +96,15 @@ export type PotErrorName =
   | ErrorItem<(typeof PLAY_DOLLAR_ABI)[number]>
   | ErrorItem<(typeof HOLDER_PAUSE_ABI)[number]>
   | ErrorItem<(typeof EARLIER_GRANTS_ABI)[number]>;
+
+/** The name of every custom error of the storage network that no pot contract has (those of a pot contract are above). */
+export type StorageErrorName = Exclude<
+  ErrorItem<(typeof STORAGE_NETWORK_ABI)[number]>,
+  PotErrorName
+>;
+
+/** Every refusal that has words: the pot's and the storage network's. */
+export type MoneyErrorName = PotErrorName | StorageErrorName;
 
 type Words = { any: Text } & Partial<Record<PotAction, Text>>;
 
@@ -385,9 +405,13 @@ const EARLIER_WORDS: Record<
 };
 
 /** Every error's sentences: the earlier ones with what they say for a task step, and the task book's own. */
-const ERROR_WORDS: Record<PotErrorName, Words> = (() => {
-  const merged: Record<string, Words> = { ...EARLIER_WORDS };
-  for (const extensions of [TASK_EXTENSIONS, STEP4_EXTENSIONS])
+const ERROR_WORDS: Record<MoneyErrorName, Words> = (() => {
+  const merged: Record<string, Words> = { ...EARLIER_WORDS, ...STEP4_ERRORS };
+  for (const extensions of [
+    TASK_EXTENSIONS,
+    STEP4_EXTENSIONS,
+    STORAGE_EXTENSIONS,
+  ])
     for (const [name, more] of Object.entries(extensions)) {
       const earlier = merged[name];
       if (earlier) merged[name] = { ...earlier, ...more };
@@ -395,12 +419,21 @@ const ERROR_WORDS: Record<PotErrorName, Words> = (() => {
   return {
     ...merged,
     ...NEW_TASK_ERRORS,
-    ...STEP4_ERRORS,
-  } as Record<PotErrorName, Words>;
+    ...STORAGE_ERRORS,
+  } as Record<MoneyErrorName, Words>;
 })();
 
-/** The names the sentences above are keyed by (the test walks them against the ABIs). */
-export const POT_ERROR_NAMES = Object.keys(ERROR_WORDS) as PotErrorName[];
+/** The storage network's own refusals that have words (the test walks them against its ABI). */
+export const STORAGE_ERROR_NAMES = Object.keys(
+  STORAGE_ERRORS,
+) as StorageErrorName[];
+
+/** The pot's refusals that have words (the test walks them against the pot's ABIs). */
+export const POT_ERROR_NAMES = Object.keys(ERROR_WORDS).filter(
+  (name) => !(name in STORAGE_ERRORS),
+) as PotErrorName[];
+
+const ALL_ERROR_NAMES = Object.keys(ERROR_WORDS) as MoneyErrorName[];
 
 const ACTION_WORDS: Record<PotAction, string> = {
   back: "Your backing",
@@ -423,11 +456,13 @@ const ACTION_WORDS: Record<PotAction, string> = {
   pair: "The call",
   ...TASK_ACTION_WORDS,
   ...STEP4_ACTION_WORDS,
+  ...STORAGE_ACTION_WORDS,
 };
 
 /** What `potProblem` says when it knows nothing more about an action; the test tells it from a sentence made for an error. */
 export function potFallback(action: PotAction): string {
   if (action === "park") return PARK_FALLBACK;
+  if (action === "keep") return KEEP_FALLBACK;
   return `${ACTION_WORDS[action]} did not go through. Nothing changed. Try again.`;
 }
 
@@ -445,7 +480,7 @@ function textsOf(error: unknown, depth = 0): string[] {
 /** The contract refusal inside an error: its name and arguments, or null when the error is not one of ours. */
 export function potRefusalOf(
   error: unknown,
-): { name: PotErrorName; args: readonly DecodedValue[] } | null {
+): { name: MoneyErrorName; args: readonly DecodedValue[] } | null {
   const texts = textsOf(error);
   // A node's message can carry the selector alone ("custom error 0x7a537613: ...") beside the full revert data. The longest
   // blob goes first, so the arguments (a date, an amount) are read from the data and not lost to the bare selector.
@@ -457,11 +492,11 @@ export function potRefusalOf(
   for (const blob of blobs) {
     const found = decodeRevert(ABIS, blob);
     if (found && found.name in ERROR_WORDS)
-      return { name: found.name as PotErrorName, args: found.args };
+      return { name: found.name as MoneyErrorName, args: found.args };
   }
   // The node's own words ("execution reverted: DoorShut()"): the name alone, as a whole word.
   for (const text of texts)
-    for (const name of POT_ERROR_NAMES)
+    for (const name of ALL_ERROR_NAMES)
       if (new RegExp(`\\b${name}\\b`).test(text)) return { name, args: [] };
   return null;
 }

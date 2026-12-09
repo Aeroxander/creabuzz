@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { type Browser, expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
   parseSizeIndex,
   parseVideoList,
@@ -18,11 +18,13 @@ import {
   ME_NSEC,
   myPosts,
   ORIGIN,
+  listOf,
   ORIGINAL,
   open,
   type Prepared,
   pickVideo,
   players,
+  prepareVideoPost,
 } from "./video-page";
 
 /**
@@ -178,6 +180,18 @@ test("a picked video is prepared, every file is uploaded and checked, and the po
   await expect(shown.getByRole("button", { name: "Play video" })).toHaveCount(
     0,
   );
+  // This build names no storage network: nothing about keeping the video stored shows, and none of it is loaded.
+  await expect(page.locator('[data-testid$="-keep-offer"]')).toHaveCount(0);
+  await expect(page.getByTestId("social-keep-stored")).toHaveCount(0);
+  await expect(page.getByTestId("kept-line")).toHaveCount(0);
+  expect(
+    await page.evaluate(() =>
+      performance
+        .getEntriesByType("resource")
+        .map((entry) => entry.name)
+        .filter((name) => /KeepStoredDialog|KeptLine/.test(name)),
+    ),
+  ).toEqual([]);
 
   // What it read, in order: the poster and the list, then an index, then ranges of the 360 size's pack.
   const reads = store.reads.slice(readsBeforePost);
@@ -351,43 +365,6 @@ test("a video dropped on the composer starts preparing", async ({ page }) => {
   await composer.getByRole("button", { name: "Cancel the video" }).click();
   await expect(composer.getByTestId("social-composer-video")).toHaveCount(0);
 });
-
-/** Prepares and posts one video through the composer, as test A does, and keeps the post and every file. */
-async function prepareVideoPost(browser: Browser): Promise<Prepared> {
-  const context = await browser.newContext({
-    baseURL: ORIGIN,
-    serviceWorkers: "block",
-  });
-  try {
-    const page = await context.newPage();
-    const { relay, store, composer } = await open(page);
-    await composer
-      .getByTestId("social-composer-input")
-      .fill("A video to watch");
-    await pickVideo(page, CLIP);
-    await expect(composer.getByRole("status")).toHaveText(
-      "Your video is ready.",
-      { timeout: 150_000 },
-    );
-    await composer.getByTestId("social-composer-submit").click();
-    await expect.poll(() => myPosts(relay).length).toBe(1);
-    return { event: myPosts(relay)[0], files: [...store.files.values()] };
-  } finally {
-    await context.close();
-  }
-}
-
-/** The list a prepared post names, read back from its files. */
-function listOf(prepared: Prepared) {
-  const field = prepared.event.tags
-    .find((tag) => tag[0] === "imeta")
-    ?.find((value) => value.startsWith("x "));
-  const hash = field?.slice(2) ?? "";
-  const file = prepared.files.find((f) => f.hash === hash);
-  const list = parseVideoList(JSON.parse(file?.body.toString("utf8") ?? ""));
-  if (!list) throw new Error("the prepared post's list does not read");
-  return { hash, list };
-}
 
 test.describe("a posted video in the timeline", () => {
   test.describe.configure({ mode: "default" });

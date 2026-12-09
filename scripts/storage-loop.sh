@@ -5,21 +5,31 @@
 # It starts anvil on a free port, deploys the money contracts with their own deploy script (contracts/pot/script/
 # DeployPot.s.sol: the play dollar and the Launcher), launches Creaton's own pot (its Shares are CREATE) and backs it,
 # checks that contracts/stake/script/DeployStorage.s.sol refuses settings that do not fit (and sends nothing), deploys
-# the storage network for that pot with it (a period of 60 seconds, a wait of 150), then runs scripts/storage-loop.mjs:
-#   a payer builds a small made-up video and opens one deal per file with two seats; two operators stake CREATE, fetch
-#   the files from a local folder, check them with fileFitsDeal and take seats; both refuse a deal whose length is not
-#   its file's, and a deal longer than MAX_SIZE is refused by the network and never built by the package; operator A
-#   asks back stake its seats set aside, the watcher's plan would evict it, its own plan stakes the difference back
-#   first and the eviction is refused; they prove period after period (the chain's clock moved with evm_increaseTime and evm_mine); operator B
-#   stops proving, the watcher reports each miss, the claims are paid out and the payer receives its penalties; operator
-#   A proves to the last period, which leaves its seats, asks its stake back and withdraws it after the wait; the deals
-#   are closed and the payer gets back what was not spent; the network sends the pot its fees.
+# the storage network for that pot with it (a period of 60 seconds, a wait of 150), then runs scripts/storage-loop.mjs.
+# Operators A and B and the watcher are the program people run (scripts/storage-node.mjs), each with a key file of its
+# own (mode 600) derived here from anvil's public mnemonic, reading the files from an HTTP server inside the driver:
+#   a payer builds a small made-up video and opens one deal per file with two seats for five periods (sent directly);
+#   A and B stake CREATE with the program's stake command; each program fetches the files over HTTP, checks them with
+#   fileFitsDeal, takes a seat on each deal and refuses the one deal whose length is not its file's (a deal longer than
+#   MAX_SIZE is refused by the network and never built by the package); A asks back stake its seats set aside (sent
+#   directly), the watcher's plan would evict it, A's program stakes the difference back first and the eviction is
+#   refused. Then period after period (the chain's clock moved with evm_increaseTime and evm_mine): both prove the
+#   first; B is offline for the second; in the third the watcher's program reports B's three misses and pays them out
+#   to the payer, and B's program comes back and takes the freed seats again; B is offline for the fourth; in the last,
+#   B's program runs before the watcher, finds its own seats missed and sends miss for them itself (it is the prover
+#   of those claims and gets the prover's part when the watcher pays them out). A proves to the last period, which
+#   leaves its seats; the watcher closes the deals and the payer gets back what was not spent; the network sends the
+#   pot its fees; A's program asks its stake back (unstake free) and withdraws it after the wait. Last, the watcher's
+#   program runs in its loop against a node that does not answer and must stop with exit code 3 within seconds.
+# No program's output may carry its key.
 # Each step prints the figures read from the chain and checks them; the first that is wrong stops the run with exit 1.
 #
 # Needs: anvil, cast, forge (FOUNDRY_BIN, PATH, or ~/.foundry/bin), node 22 or later (type stripping), jq, python3.
-# Uses anvil's public development accounts only: the deploy key is derived from the public mnemonic at run time, and
-# the driver sends through anvil's unlocked accounts. Writes contracts/pot/deployments/pot-31337.json and the two
-# projects' broadcast/ folders (all git-ignored) and a temporary folder, removed at the end. Stops anvil when it ends.
+# Uses anvil's public development accounts only: the deploy key and the programs' keys are derived from the public
+# mnemonic at run time, and the driver sends the rest through anvil's unlocked accounts. Writes
+# contracts/pot/deployments/pot-31337.json, contracts/stake/deployments/storage-31337.json and the two projects'
+# broadcast/ folders (all git-ignored), and a temporary folder (the files, the key files and the programs' folders),
+# removed at the end. Stops anvil when it ends.
 #
 # Env: FOUNDRY_BIN (a folder with anvil, cast, forge), PORT (default: a free port), KEEP_STATE=1 (keep the temporary
 #      folder and print where it is).
@@ -99,5 +109,12 @@ grep -o '{"[a-zA-Z]*":.*}' "$STATE/deploy-storage.log" | tail -1 >"$STATE/storag
 jq -e '.network and .stake and .payout' "$STATE/storage.json" >/dev/null \
   || { cat "$STATE/deploy-storage.log" >&2; fail "the storage deploy script printed no addresses"; }
 echo "deployed the storage network: $(jq -c . "$STATE/storage.json")"
+
+# the programs' keys: anvil's accounts 2 (operator A), 3 (operator B) and 4 (the watcher), each in a file only its owner
+# can read; never printed
+mkdir -m 700 "$STATE/keys"
+for pair in a:2 b:3 watcher:4; do
+  (umask 077 && cast wallet private-key --mnemonic "$MNEMONIC" --mnemonic-index "${pair#*:}" >"$STATE/keys/${pair%%:*}")
+done
 
 "${DRIVER[@]}" run "$STATE"

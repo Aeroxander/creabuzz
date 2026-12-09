@@ -1,5 +1,11 @@
 import { fileURLToPath } from "node:url";
-import { expect, type Locator, type Page } from "@playwright/test";
+import {
+  type Browser,
+  expect,
+  type Locator,
+  type Page,
+} from "@playwright/test";
+import { parseVideoList } from "@creaton/core/storage/video-list.ts";
 import { finalizeEvent, getPublicKey } from "nostr-tools/pure";
 
 import { createMediaStore, type StoredMedia } from "../helpers/media-store";
@@ -190,6 +196,8 @@ export async function open(
     fillers?: number;
     /** The encoders report a deep queue for 150 ms of every 400, so preparing pauses for them again and again. */
     forceHolds?: boolean;
+    /** The spec answers the network's node itself (a stand-in chain installed before this). */
+    ownNode?: boolean;
   } = {},
 ) {
   const relay = createMockRelay();
@@ -213,13 +221,14 @@ export async function open(
       );
     }
   }
-  await page.route("http://127.0.0.1:8545/**", (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x10" }),
-    }),
-  );
+  if (!options.ownNode)
+    await page.route("http://127.0.0.1:8545/**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x10" }),
+      }),
+    );
   await relay.install(page);
   await page.route("**/api/join-policy", (route) =>
     route.fulfill({
@@ -270,3 +279,40 @@ export async function pickVideo(page: Page, path: string) {
 
 export const myPosts = (relay: ReturnType<typeof createMockRelay>) =>
   relay.events.filter((e) => e.kind === 1 && e.pubkey === ME);
+
+/** Prepares and posts one video through the composer, and keeps the post and every file, to seed later pages with. */
+export async function prepareVideoPost(browser: Browser): Promise<Prepared> {
+  const context = await browser.newContext({
+    baseURL: ORIGIN,
+    serviceWorkers: "block",
+  });
+  try {
+    const page = await context.newPage();
+    const { relay, store, composer } = await open(page);
+    await composer
+      .getByTestId("social-composer-input")
+      .fill("A video to watch");
+    await pickVideo(page, CLIP);
+    await expect(composer.getByRole("status")).toHaveText(
+      "Your video is ready.",
+      { timeout: 150_000 },
+    );
+    await composer.getByTestId("social-composer-submit").click();
+    await expect.poll(() => myPosts(relay).length).toBe(1);
+    return { event: myPosts(relay)[0], files: [...store.files.values()] };
+  } finally {
+    await context.close();
+  }
+}
+
+/** The list a video post names (its hash and length), read back from the files it uploaded. */
+export function listOf(prepared: Prepared) {
+  const field = prepared.event.tags
+    .find((tag) => tag[0] === "imeta")
+    ?.find((value) => value.startsWith("x "));
+  const hash = field?.slice(2) ?? "";
+  const file = prepared.files.find((f) => f.hash === hash);
+  const list = parseVideoList(JSON.parse(file?.body.toString("utf8") ?? ""));
+  if (!list) throw new Error("the post's list does not read");
+  return { hash, bytes: file?.body.length ?? 0, list };
+}

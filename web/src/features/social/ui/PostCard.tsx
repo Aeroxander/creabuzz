@@ -1,5 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
+  Archive,
   Ban,
   Bookmark,
   Bot,
@@ -13,7 +14,7 @@ import {
   ShieldX,
   Trash2,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode, type Ref } from "react";
 import { toast } from "sonner";
 
 import type { ProfileMetadata } from "@/features/profiles/lib/index-profiles";
@@ -41,6 +42,12 @@ import { PostVotes } from "./PostVotes";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import { MoreInfo } from "@/shared/ui/more-info";
 import { QuoteDialog } from "./QuoteDialog";
+import { videoOf } from "@creaton/core/social/post-video.ts";
+import { keepVideoUrl } from "@/features/video/lib/video-url";
+import { KEEP_ACTION_LABEL } from "@/features/storage/lib/keep-copy";
+import { keepOffered } from "@/features/storage/lib/keep-view";
+import { storageNetwork } from "@/features/storage/lib/storage-network";
+import { KeepStoredButton } from "@/features/storage/ui/KeepStoredButton";
 
 function compact(n: number): string {
   return n === 0
@@ -76,8 +83,10 @@ function ActionButton({
   disabled = false,
   onClick,
   testId,
+  ref,
   children,
 }: {
+  ref?: Ref<HTMLButtonElement>;
   label: string;
   count?: number;
   tone: Tone;
@@ -101,14 +110,18 @@ function ActionButton({
       data-testid={testId}
       disabled={disabled}
       onClick={onClick}
+      ref={ref}
       type="button"
     >
       <span className="-m-2 flex h-9 w-9 items-center justify-center rounded-full transition-colors [&_svg]:h-[1.125rem] [&_svg]:w-[1.125rem]">
         {children}
       </span>
-      <span className="min-w-4 tabular-nums">
-        {count ? compact(count) : ""}
-      </span>
+      {/* Only a button that counts keeps room for its number: the others stay narrow, so a phone's row fits. */}
+      {count === undefined ? null : (
+        <span className="min-w-4 tabular-nums">
+          {count ? compact(count) : ""}
+        </span>
+      )}
     </button>
   );
 }
@@ -187,6 +200,17 @@ export function PostCard({
   };
 
   const isMine = me !== null && note.pubkey === me;
+  // The author may keep their post's stored video kept by the storage network, where this build names one.
+  const keepVideo = useMemo(
+    () =>
+      isMine
+        ? keepOffered(
+            storageNetwork(),
+            videoOf({ tags: note.tags }, keepVideoUrl),
+          )
+        : null,
+    [isMine, note.tags],
+  );
   const remove = () => {
     setConfirmDelete(false);
     // Hidden at once; put back if the relay refuses.
@@ -452,6 +476,21 @@ export function PostCard({
               >
                 <Ban aria-hidden />
               </ActionButton>
+            ) : null}
+            {keepVideo ? (
+              <KeepStoredButton video={keepVideo}>
+                {(open, ref) => (
+                  <ActionButton
+                    label={KEEP_ACTION_LABEL}
+                    onClick={open}
+                    ref={ref}
+                    testId="social-keep-stored"
+                    tone="share"
+                  >
+                    <Archive aria-hidden />
+                  </ActionButton>
+                )}
+              </KeepStoredButton>
             ) : null}
             {isMine ? (
               <ActionButton

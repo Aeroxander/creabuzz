@@ -19,8 +19,10 @@ import {
   VESTER_ABI,
 } from "../abis.generated.ts";
 import { WalletStepError } from "../send/wallet-types.ts";
+import { STORAGE_NETWORK_ABI } from "../../storage/abis.generated.ts";
 import {
   POT_ERROR_NAMES,
+  STORAGE_ERROR_NAMES,
   potFallback,
   potProblem,
   potReadProblem,
@@ -39,6 +41,8 @@ const ABIS = [
   HOLDER_PAUSE_ABI,
   EARLIER_GRANTS_ABI,
 ];
+// Keeping a video stored opens storage deals, whose refusals are read with the pot's.
+const STORAGE_ABIS = [STORAGE_NETWORK_ABI];
 
 /** The steps a backer or a founder takes on web and the phone app; each must name what happened for every refusal. */
 const ACTIONS = [
@@ -48,6 +52,7 @@ const ACTIONS = [
   "launch",
   "draw",
   "check-in",
+  "keep",
 ];
 
 /**
@@ -56,10 +61,11 @@ const ACTIONS = [
  */
 const FALLS_BACK_ON_PURPOSE = new Set([]);
 
-/** Every custom error in the nine ABIs, as the generated file has them. */
-const ERRORS = ABIS.flatMap((abi) =>
-  abi.filter((item) => item.type === "error"),
-);
+/** Every custom error in the nine pot ABIs and the storage network's, as the generated files have them. */
+const errorsOf = (abis) =>
+  abis.flatMap((abi) => abi.filter((item) => item.type === "error"));
+const POT_ERRORS = errorsOf(ABIS);
+const ERRORS = errorsOf([...ABIS, ...STORAGE_ABIS]);
 
 /** Revert data for an error, its arguments filled with a small number or an account. */
 function revertData(item) {
@@ -82,9 +88,18 @@ const refused = (data) =>
   });
 
 test("the ABIs have errors, and each error name has words (and no words lack an error)", () => {
-  assert.ok(ERRORS.length > 50, `only ${ERRORS.length} errors in the ABIs`);
-  const names = [...new Set(ERRORS.map((e) => e.name))].sort();
+  assert.ok(
+    POT_ERRORS.length > 50,
+    `only ${POT_ERRORS.length} errors in the ABIs`,
+  );
+  const names = [...new Set(POT_ERRORS.map((e) => e.name))].sort();
   assert.deepEqual(names, [...POT_ERROR_NAMES].sort());
+  // The storage network's own errors (those no pot contract has) have words of their own.
+  const storage = [...new Set(errorsOf(STORAGE_ABIS).map((e) => e.name))]
+    .filter((name) => !names.includes(name))
+    .sort();
+  assert.ok(storage.length > 10, `only ${storage.length} storage errors`);
+  assert.deepEqual(storage, [...STORAGE_ERROR_NAMES].sort());
 });
 
 test("every error, for every action, says something plain and specific, not the fallback line", () => {
@@ -228,4 +243,50 @@ test("a read that failed never says a step did not go through: only a contract's
     potProblem(wound, "take-out"),
   );
   assert.match(potReadProblem(wound, "take-out"), /wound down/);
+});
+
+/** The data for the storage network's error `name`. */
+function storageDataOf(name) {
+  const item = errorsOf(STORAGE_ABIS).find((e) => e.name === name);
+  if (!item) throw new Error(`${name} is gone from the storage network's ABI`);
+  return revertData(item);
+}
+
+test("keeping a video stored: the payer's refusals say what happened, and that nothing more was paid", () => {
+  assert.equal(
+    potProblem(refused(storageDataOf("FileDenied")), "keep"),
+    "This file was taken down, so it cannot be kept. Nothing more was paid.",
+  );
+  assert.match(
+    potProblem(refused(storageDataOf("BadDeal")), "keep"),
+    /did not take these terms.*Nothing more was paid/,
+  );
+  assert.match(
+    potProblem(refused(storageDataOf("TokenMisbehaved")), "keep"),
+    /different amount than asked, so the file was not kept\. Nothing more was paid/,
+  );
+  // the same refusal while backing a project keeps the pot's own words
+  assert.equal(
+    potProblem(refused(storageDataOf("TokenMisbehaved")), "back"),
+    "The dollar moved a different amount than asked, so nothing changed.",
+  );
+  assert.equal(
+    potProblem(new Error("execution reverted: FileDenied()"), "keep"),
+    "This file was taken down, so it cannot be kept. Nothing more was paid.",
+  );
+  assert.equal(
+    potRefusalOf(refused(storageDataOf("NoFreeSeat")))?.name,
+    "NoFreeSeat",
+  );
+});
+
+test("keeping says its own plain line when it knows nothing more, and a no in the wallet sent nothing", () => {
+  const fallback =
+    "Keeping the video stored did not go through. Nothing more was paid. Try again.";
+  assert.equal(potFallback("keep"), fallback);
+  assert.equal(potProblem(new Error("socket hang up"), "keep"), fallback);
+  assert.equal(
+    potProblem(new WalletStepError("failed", 0, { code: 4001 }), "keep"),
+    "You said no in your wallet. Nothing was sent.",
+  );
 });

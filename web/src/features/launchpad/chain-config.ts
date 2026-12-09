@@ -199,6 +199,15 @@ export interface ChainEnv {
   VITE_CREATON_DOLLAR?: string;
   /** A node the page reads the pot's network from. Public in the page, so a read-only one with a request limit. */
   VITE_CREATON_RPC_URL?: string;
+  /**
+   * The storage network that keeps posted videos (`features/storage/lib/storage-network.ts`), on the pot's chain and paid
+   * in the pot's dollar. With no pot network named it is not used; with none named, nothing about keeping is shown.
+   */
+  VITE_CREATON_STORAGE_NETWORK?: string;
+  /** The block the storage network was deployed at: no deal's log is older. */
+  VITE_CREATON_STORAGE_FROM_BLOCK?: string;
+  /** What keeping costs, in dollars per GiB per month per copy ("0.05"); play money, so a test price. */
+  VITE_CREATON_STORAGE_RATE?: string;
 }
 
 /** This build's settings (absent outside Vite, as in unit tests). */

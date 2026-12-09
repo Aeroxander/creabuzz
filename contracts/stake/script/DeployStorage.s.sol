@@ -8,10 +8,13 @@ import {IPotTreasury} from "../src/Interfaces.sol";
 
 /// @notice Deploys the storage network for Creaton's own pot: `StorageNetwork`, which makes its own `CreateStake`, which
 /// makes its own `SlashPayout`. It holds no key and reads none: the operator supplies the sender on the command line
-/// (`--private-key`, `--account` or `--ledger`) and, through the environment, the choices below. It writes no file: it
-/// prints the addresses and the terms as one line of JSON (the keys `network`, `stake`, `payout`, `create`, `dollar`,
-/// `treasury`, `moderator` and the settings below). When the network's periods began (`genesis`) is read from the chain:
-/// it is the time of the block the deployment lands in, which this script's own run cannot know.
+/// (`--private-key`, `--account` or `--ledger`) and, through the environment, the choices below. It prints the addresses
+/// and the terms as one line of JSON (the keys `network`, `stake`, `payout`, `create`, `dollar`, `treasury`,
+/// `moderator`, `chainId`, `block` and the settings below) and writes the same JSON to
+/// `deployments/storage-<chainid>.json`, which an app build reads with `CREATON_STORAGE_DEPLOYMENTS_FILE`. `block` is the
+/// chain's block when the script ran: the deployment lands after it, so it is a lower bound for the network's logs. When
+/// the network's periods began (`genesis`) is read from the chain: it is the time of the block the deployment lands in,
+/// which this script's own run cannot know.
 ///
 /// Environment:
 ///   TREASURY     Creaton's own pot (a Treasury of `contracts/pot`): its Shares are CREATE, its dollar pays for deals.
@@ -62,6 +65,7 @@ contract DeployStorage is Script {
         vm.serializeAddress(key, "treasury", treasury);
         vm.serializeAddress(key, "moderator", moderator);
         vm.serializeUint(key, "chainId", block.chainid);
+        vm.serializeUint(key, "block", block.number);
         vm.serializeUint(key, "period", period);
         vm.serializeUint(key, "wait", wait);
         vm.serializeUint(key, "feeBps", feeBps);
@@ -69,5 +73,7 @@ contract DeployStorage is Script {
         vm.serializeUint(key, "proverBps", proverBps);
         string memory out = vm.serializeUint(key, "minStake", minStake);
         console2.log(out);
+        vm.createDir("deployments", true);
+        vm.writeJson(out, string.concat("deployments/storage-", vm.toString(block.chainid), ".json"));
     }
 }

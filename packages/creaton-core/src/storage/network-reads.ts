@@ -322,6 +322,19 @@ export interface DealWalk {
 /** The most deals one `walkDeals` call reads by default: the most one plan looks at (`MAX_PLAN_DEALS`). */
 export const WALK_DEALS = 200;
 
+/** One deal with what a plan needs of it (`dealOf`, `seatOf` for each seat, `stopped`), as `walkDeals` reads each. */
+export async function planDealOf(
+  read: ReadCall,
+  network: string,
+  id: bigint,
+): Promise<PlanDeal> {
+  const deal = await dealOf(read, network, id);
+  const seats: Seat[] = [];
+  for (let seat = 0; seat < deal.replicas; seat += 1)
+    seats.push(await seatOf(read, network, id, seat));
+  return { id, deal, stopped: await stopped(read, network, id), seats };
+}
+
 /**
  * Read deals `from`, `from + 1`, ... with their seats, at most `max` of them, for a plan. A deal whose answer does not
  * fit (`UnreadableAnswer`, for example a length past the safe range) is listed in `unreadable` and skipped, so one such
@@ -339,16 +352,7 @@ export async function walkDeals(
   const unreadable: { id: bigint; reason: string }[] = [];
   for (let id = from; id < end; id += 1n) {
     try {
-      const deal = await dealOf(read, network, id);
-      const seats: Seat[] = [];
-      for (let seat = 0; seat < deal.replicas; seat += 1)
-        seats.push(await seatOf(read, network, id, seat));
-      deals.push({
-        id,
-        deal,
-        stopped: await stopped(read, network, id),
-        seats,
-      });
+      deals.push(await planDealOf(read, network, id));
     } catch (error) {
       if (!(error instanceof UnreadableAnswer)) throw error;
       unreadable.push({ id, reason: error.message });

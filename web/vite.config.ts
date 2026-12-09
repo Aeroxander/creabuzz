@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import { deploymentsEnv } from "@creaton/core/pot/deployments-env.ts";
+import { storageDeploymentsEnv } from "@creaton/core/storage/storage-settings.ts";
 
 // The pot's network may come from the file the deploy script wrote (contracts/pot/deployments/pot-<chain>.json):
 // `CREATON_DEPLOYMENTS_FILE=<path>` fills in VITE_CREATON_CHAIN_ID, _LAUNCHER and _DOLLAR where nothing else names them
@@ -14,6 +15,21 @@ if (deploymentsFile)
     deploymentsEnv(
       deploymentsFile,
       readFileSync(deploymentsFile, "utf8"),
+      process.env,
+    ),
+  ))
+    process.env[name] = value;
+
+// The storage network the same way (contracts/stake/deployments/storage-<chain>.json, written by DeployStorage):
+// `CREATON_STORAGE_DEPLOYMENTS_FILE=<path>` fills in VITE_CREATON_STORAGE_NETWORK and _FROM_BLOCK. Read after the pot's
+// file, so the chain it must be on (VITE_CREATON_CHAIN_ID) is known. A file that is named and is not one, or is for
+// another chain than the pot's, stops the build.
+const storageDeploymentsFile = process.env.CREATON_STORAGE_DEPLOYMENTS_FILE;
+if (storageDeploymentsFile)
+  for (const [name, value] of Object.entries(
+    storageDeploymentsEnv(
+      storageDeploymentsFile,
+      readFileSync(storageDeploymentsFile, "utf8"),
       process.env,
     ),
   ))

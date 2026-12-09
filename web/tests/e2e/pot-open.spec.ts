@@ -92,7 +92,7 @@ async function launcherChain(
   const keys = new Set(launched);
   const chain = await installFakePotChain(page, {
     wallet: { account, connected: true },
-    launcher: LAUNCHER,
+    prefer: [{ address: LAUNCHER, abi: LAUNCHER_ABI }],
     answers: {
       settingsHash: [HASH],
       platform: [address("d0"), address("d1"), 200n, 604_800n, 50_000_000n],

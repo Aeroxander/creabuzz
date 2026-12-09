@@ -36,6 +36,14 @@ class FetchRefused extends Error {
   }
 }
 
+/** Thrown when a server sends more bytes than the file or part can have: its copy is not the one asked for. */
+export class FetchTooLong extends FetchRefused {
+  constructor() {
+    super("the server sent more than the part can have");
+    this.name = "FetchTooLong";
+  }
+}
+
 const CONTENT_RANGE = /^bytes (\d+)-(\d+)\/(?:\d+|\*)$/;
 
 function stopped(signal: AbortSignal): Error {
@@ -70,7 +78,7 @@ async function readBody(
       if (done) return got;
       if (got + value.length > room) {
         cancel();
-        throw new FetchRefused("the server sent more than the part can have");
+        throw new FetchTooLong();
       }
       into(value);
       got += value.length;
