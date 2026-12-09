@@ -416,16 +416,34 @@ test("a record with both: the old cards for reading, no old actions, and only th
 
 test("a project with no money keeps its Treasury tab, and nothing else of the old kit, while its community's DAO may hold it", () => {
   const record = recordOf();
-  for (const community of ["bound", "unknown"]) {
+  for (const community of ["bound", "failed"]) {
     const page = pageFor(record, { potBuild: true, community });
     assert.ok(page.tabs.includes("treasury"), community);
     assert.equal(page.old.actions, false);
     assert.equal(page.settings, "settings");
   }
-  assert.equal(
-    pageFor(record, { potBuild: true, community: "none" }).tabs.includes(
-      "treasury",
-    ),
-    false,
-  );
+  // Known to be none, or still being read: no tab, so it never shows for a moment and then goes.
+  for (const community of ["none", "loading"])
+    assert.equal(
+      pageFor(record, { potBuild: true, community }).tabs.includes("treasury"),
+      false,
+      community,
+    );
+});
+
+test("a pot project in a community bound to a DAO keeps the Treasury tab, the way out of that DAO, and no old kit", () => {
+  const record = recordOf({ tags: [["chain-key", CHAIN_KEY]] });
+  for (const community of ["bound", "failed"]) {
+    const page = pageFor(record, { potBuild: true, community });
+    assert.ok(page.tabs.includes("treasury"), community);
+    assert.equal(page.old.readable, false);
+    assert.equal(page.old.actions, false);
+    assert.equal(page.settings, "settings");
+  }
+  for (const community of ["none", "loading"])
+    assert.equal(
+      pageFor(record, { potBuild: true, community }).tabs.includes("treasury"),
+      false,
+      community,
+    );
 });

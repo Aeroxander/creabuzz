@@ -10,33 +10,31 @@
  */
 
 import { X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 
 import { OPEN_HEADING_ID } from "@/features/pot/lib/open-state";
 import { Button } from "@/shared/ui/button";
 
+import { focusLost } from "@/features/pot/lib/read-failure";
+
 import { projectSharePath } from "../lib/share";
-import type { startedSteps } from "../lib/started-steps";
+import {
+  openCardWait,
+  startedSaid,
+  startedStatus,
+  type startedSteps,
+} from "../lib/started-steps";
 import type { Launch } from "../models";
 
 /**
  * How long "Let people back this" waits for the card to be drawn: its code loads on its own (the page starts loading it
  * as soon as the card is offered), which on a slow connection can take some seconds. Bounded, so a card that never
- * comes stops the wait.
+ * comes stops the wait, and that is said.
  */
 const CARD_WAIT_MS = 15_000;
 
-/** Bring the Open to backers card into view and put the keyboard on its heading, once the card is drawn. */
-function goToOpenCard(until = performance.now() + CARD_WAIT_MS) {
-  const heading = document.getElementById(OPEN_HEADING_ID);
-  if (heading) {
-    heading.scrollIntoView({ block: "start" });
-    heading.focus({ preventScroll: true });
-    return;
-  }
-  if (performance.now() < until)
-    requestAnimationFrame(() => goToOpenCard(until));
-}
+/** After the wait gave up, how often the line still looks for the card, to take back "has not loaded yet" once it comes. */
+const LATE_LOOK_MS = 1_000;
 
 export function StartedCard({
   project,
@@ -48,15 +46,68 @@ export function StartedCard({
   steps: ReturnType<typeof startedSteps>;
   onDismiss: () => void;
 }) {
-  const [copied, setCopied] = useState<"idle" | "copied" | "manual">("idle");
+  // The copy could not be made for the person: the link is shown to copy by hand, and stays.
+  const [manual, setManual] = useState(false);
+  // The one status line says the newest of what happened (`startedSaid`).
+  const [said, say] = useReducer(startedSaid, "none");
+  const presses = useRef(0);
+  // After the wait gave up, a slow look for the card, so "has not loaded yet" goes once it is drawn.
+  const late = useRef<number | null>(null);
+  const stopLate = () => {
+    if (late.current !== null) window.clearInterval(late.current);
+    late.current = null;
+  };
+  useEffect(
+    () => () => {
+      if (late.current !== null) window.clearInterval(late.current);
+    },
+    [],
+  );
+  /**
+   * Bring the Open to backers card into view and put the keyboard on its heading, once the card is drawn. A person who
+   * moved on meanwhile keeps their place; a newer press takes over.
+   */
+  const goToOpenCard = (press: HTMLElement) => {
+    presses.current += 1;
+    const mine = presses.current;
+    const until = performance.now() + CARD_WAIT_MS;
+    stopLate();
+    say("press");
+    const look = () => {
+      const heading = document.getElementById(OPEN_HEADING_ID);
+      const active = document.activeElement;
+      const next = openCardWait({
+        drawn: heading !== null,
+        focusHere: active === press || focusLost(active, document.body),
+        newest: mine === presses.current,
+        now: performance.now(),
+        until,
+      });
+      if (next === "go" && heading) {
+        heading.scrollIntoView({ block: "start" });
+        heading.focus({ preventScroll: true });
+      } else if (next === "wait") requestAnimationFrame(look);
+      else if (next === "give-up") {
+        say("gave-up");
+        // Only the sentence is taken back when the card comes: the keyboard stays where the person is.
+        late.current = window.setInterval(() => {
+          if (!document.getElementById(OPEN_HEADING_ID)) return;
+          stopLate();
+          say("card-came");
+        }, LATE_LOOK_MS);
+      }
+    };
+    look();
+  };
   const path = projectSharePath(project);
   const link = `${window.location.origin}${path}`;
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(link);
-      setCopied("copied");
+      say("copied");
     } catch {
-      setCopied("manual");
+      setManual(true);
+      say("copy-failed");
     }
   };
   return (
@@ -84,7 +135,7 @@ export function StartedCard({
       {steps.includes("open-to-backers") ? (
         <Button
           data-testid="started-open-to-backers"
-          onClick={() => goToOpenCard()}
+          onClick={(event) => goToOpenCard(event.currentTarget)}
           size="sm"
           type="button"
         >
@@ -107,13 +158,9 @@ export function StartedCard({
         data-testid="started-copy-status"
         role="status"
       >
-        {copied === "copied"
-          ? "Copied."
-          : copied === "manual"
-            ? "Couldn't copy it for you. Select the link above and copy it."
-            : ""}
+        {startedStatus(said)}
       </p>
-      {copied === "manual" ? (
+      {manual ? (
         <input
           aria-label="Your project's link"
           className="h-9 w-full rounded-lg border bg-background px-2 text-sm"

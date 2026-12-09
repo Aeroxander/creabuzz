@@ -75,6 +75,41 @@ export const EMPTY_QUICK_START: QuickStartDraft = {
   currency: "USD",
 };
 
+/**
+ * The form started from a Projects-board project (D84): its name and its sentence go into the boxes that are still
+ * empty. What the person already typed (or kept from before a reload) is never replaced.
+ */
+export function fillFromBoard(
+  draft: QuickStartDraft,
+  board: { name: string; pitch: string },
+): QuickStartDraft {
+  const name = draft.name.trim() === "" ? board.name.trim() : draft.name;
+  const pitch = draft.pitch.trim() === "" ? board.pitch.trim() : draft.pitch;
+  return name === draft.name && pitch === draft.pitch
+    ? draft
+    : { ...draft, name, pitch };
+}
+
+/** Said when the Projects board could not be read, so a board project could not be filled in. */
+export const BOARD_UNREAD =
+  "The Projects board could not be read just now, so this project was not filled in. Nothing changed. Try again.";
+
+/**
+ * Which id a press on Start makes the project under, when a Projects-board project may be named: "board" (its own id, so
+ * the board links to it), "fresh" (none was named, or it is known to be gone or someone else's), or "hold" (it is still
+ * read, or its read failed: a fresh id now would make a second project beside the board's, so nothing is made yet).
+ */
+export function boardIdChoice(input: {
+  named: boolean;
+  isLoading: boolean;
+  readFailed: boolean;
+  filled: boolean;
+}): "board" | "fresh" | "hold" {
+  if (!input.named) return "fresh";
+  if (input.isLoading || input.readFailed) return "hold";
+  return input.filled ? "board" : "fresh";
+}
+
 /** The longest a longer description may be. */
 export const ABOUT_MAX = 2_000;
 

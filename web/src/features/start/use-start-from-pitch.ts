@@ -10,6 +10,7 @@ import { useProject } from "@/features/projects/use-projects";
 import { existingUserPubkey } from "@/shared/lib/identity";
 
 import { draftFromPitch, type PitchStart } from "./lib/from-pitch";
+import { BOARD_UNREAD } from "./lib/quick-start";
 
 export function useStartFromPitch(
   projectId: string | undefined,
@@ -18,8 +19,10 @@ export function useStartFromPitch(
   /** Null when no board project was named, or it is not loaded yet. */
   start: PitchStart | null;
   isLoading: boolean;
-  /** Why it cannot be used: not found, or the reader is not its founder. */
+  /** Why it cannot be used: not found, the reader is not its founder, or the board could not be read. */
   problem: string | null;
+  /** Set when the board could not be read: asks again. The problem stays on screen while it does. */
+  retry?: () => void;
 } {
   const found = useProject(projectId ?? "", author);
   const project = projectId ? found.project : null;
@@ -61,6 +64,14 @@ export function useStartFromPitch(
   // Wait for the role holders' names too, so the form is filled once, with them.
   if (found.isLoading || (holders.length > 0 && profileQuery.isLoading))
     return { start: null, isLoading: true, problem: null };
+  // A read that failed is not "gone": the project may well be there.
+  if (!project && found.error)
+    return {
+      start: null,
+      isLoading: false,
+      problem: BOARD_UNREAD,
+      retry: found.refetch,
+    };
   if (!project)
     return {
       start: null,

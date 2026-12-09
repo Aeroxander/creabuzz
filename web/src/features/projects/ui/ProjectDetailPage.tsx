@@ -262,6 +262,63 @@ function RequestRow({
 }
 
 /**
+ * The board's way to a project on a build that opens projects with a pot: the founder starts it from Start with this
+ * project's name, sentence and id (so the board finds it), then opens it to backers from its page. Once it is made, the
+ * card leads to its page.
+ */
+function PotBridge({
+  className,
+  isFounder,
+  launch,
+  project,
+  projectId,
+}: {
+  className: string;
+  isFounder: boolean;
+  launch: { record: { author: string } } | undefined;
+  project: ProjectState;
+  projectId: string;
+}) {
+  if (!launch && !isFounder) return null;
+  return (
+    <Card className="flex flex-col gap-3 p-4" data-testid="pot-bridge">
+      <div>
+        <h2 className="text-base font-semibold">
+          {launch ? "This project has its page" : "Start it as a project"}
+        </h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {launch
+            ? "Its page has its updates and, once it is open to backers, its money."
+            : "Make its page from this project's name and sentence, then open it to backers from there."}
+        </p>
+      </div>
+      {launch ? (
+        <Link
+          className={className}
+          data-testid="pot-bridge-link"
+          params={{ launchId: projectId }}
+          search={{ action: undefined, author: launch.record.author }}
+          to="/launchpad/$launchId"
+        >
+          Open its page
+          <ArrowRight className="h-4 w-4" aria-hidden />
+        </Link>
+      ) : (
+        <Link
+          className={className}
+          data-testid="start-pot-project"
+          search={{ project: projectId, author: project.founder }}
+          to="/start"
+        >
+          Start it
+          <ArrowRight className="h-4 w-4" aria-hidden />
+        </Link>
+      )}
+    </Card>
+  );
+}
+
+/**
  * From the board to a project people can work on (D84): the founder starts it as a contributor project, where each role
  * becomes a project in its first work budget and the person in it earns that stake as their work is accepted. Nothing
  * is handed out up front, so a stake on this board stays a promise until the work behind it is done.
@@ -283,9 +340,18 @@ function LaunchpadBridge({
   );
   const linkClass =
     "inline-flex w-fit items-center gap-1 rounded-md bg-black px-3 py-1.5 text-sm font-medium text-white hover:opacity-90 dark:bg-white dark:text-black";
-  // A build that names a pot network starts no contributor project (`startOffers`): the card would promise a start its
-  // press cannot make. A project already running keeps its way to its work.
-  if (!launch && !startOffers().contributorStart) return null;
+  // A build that names a pot network starts no contributor project (`startOffers`): its founder starts it from Start,
+  // which keeps the board project's name, sentence and id, and opens it to backers from its page.
+  if (!startOffers().contributorStart)
+    return (
+      <PotBridge
+        className={linkClass}
+        isFounder={isFounder}
+        launch={launch}
+        project={project}
+        projectId={projectId}
+      />
+    );
   return (
     <Card className="flex flex-col gap-3 p-4" data-testid="dao-bridge">
       <div>

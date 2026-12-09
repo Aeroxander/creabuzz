@@ -44,6 +44,16 @@ export const LINKED = "Your project is open to backers.";
 export const LINKED_ELSEWHERE =
   "This project's page is already tied to an earlier opening, so the one you just made was not tied to it. Nothing on the page changed.";
 
+/**
+ * On the Money card, for the founder: this browser remembers another opening of the project, from `account`, that the
+ * page is not tied to. What it is, that nothing more is needed, and the one thing to do.
+ */
+export function otherOpeningWords(account: string): string {
+  return `This browser remembers another opening of this project, from wallet account ${shortAccount(account)}. This page is tied to the one shown here, so backers cannot find the other one, and it cannot be tied here instead. Nothing more is needed: you can forget it.`;
+}
+
+export const FORGET_OTHER_LABEL = "Forget the other opening";
+
 /** Before tying a remembered open, the network was asked whether it has it, and could not be asked. */
 export const NOTE_CHECK_FAILED =
   "We could not ask the network whether your open is still there, so the page was not tied. Nothing changed. Press Finish linking to try again.";

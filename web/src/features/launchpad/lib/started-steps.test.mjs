@@ -6,7 +6,16 @@ import test from "node:test";
 import { backOffered, potSwitches } from "../../pot/lib/pot-offered.ts";
 import { buildLaunches } from "../models.ts";
 import { projectMoney } from "./money-kit.ts";
-import { openCardOnPage, startedSteps } from "./started-steps.ts";
+import {
+  COPIED,
+  COPY_MANUAL,
+  OPEN_CARD_SLOW,
+  openCardOnPage,
+  openCardWait,
+  startedSaid,
+  startedStatus,
+  startedSteps,
+} from "./started-steps.ts";
 
 const ALICE = "a".repeat(64);
 const POT_BUILD = {
@@ -103,7 +112,7 @@ test("a project that already has money, of either kit, has no step", () => {
 });
 
 test("a DAO the whole community is bound to is not the project's: the step stays, read or not", () => {
-  for (const community of ["bound", "unknown", "none"])
+  for (const community of ["bound", "loading", "failed", "none"])
     assert.deepEqual(startedSteps(page({ community })), ["open-to-backers"]);
 });
 
@@ -123,4 +132,47 @@ test("the step is offered exactly when the page draws the Open to backers card",
   ];
   for (const input of cases)
     assert.equal(startedSteps(input).length > 0, openCardOnPage(input));
+});
+
+test("Let people back this waits for the card, never takes the keyboard from someone who moved on, and says when it gave up", () => {
+  const at = {
+    drawn: false,
+    focusHere: true,
+    newest: true,
+    now: 10,
+    until: 100,
+  };
+  assert.equal(openCardWait(at), "wait");
+  assert.equal(openCardWait({ ...at, drawn: true }), "go");
+  // The person went on to something else meanwhile: their place is kept, even once the card is drawn.
+  assert.equal(openCardWait({ ...at, drawn: true, focusHere: false }), "stop");
+  // A newer press took over this wait.
+  assert.equal(openCardWait({ ...at, drawn: true, newest: false }), "stop");
+  // Out of time: said, never a press that does nothing without a word.
+  assert.equal(openCardWait({ ...at, now: 100 }), "give-up");
+  assert.equal(openCardWait({ ...at, now: 100, drawn: true }), "go");
+  assert.match(OPEN_CARD_SLOW, /again in a moment\.$/);
+});
+
+test("the line's one status says the newest thing: a copy after the slow card is said, and the slow sentence goes when the card comes", () => {
+  const after = (events) => events.reduce(startedSaid, "none");
+  assert.equal(startedStatus(after([])), "");
+  assert.equal(startedStatus(after(["press", "gave-up"])), OPEN_CARD_SLOW);
+  // Copy after the wait gave up: "Copied." (or how to copy by hand) is said, not the older sentence.
+  assert.equal(startedStatus(after(["press", "gave-up", "copied"])), COPIED);
+  assert.equal(
+    startedStatus(after(["press", "gave-up", "copy-failed"])),
+    COPY_MANUAL,
+  );
+  // The card came after the wait gave up: the sentence that it has not loaded is taken back.
+  assert.equal(startedStatus(after(["press", "gave-up", "card-came"])), "");
+  // A new press takes it back too, but never a copy's word.
+  assert.equal(startedStatus(after(["press", "gave-up", "press"])), "");
+  assert.equal(startedStatus(after(["copied", "press"])), COPIED);
+  assert.equal(startedStatus(after(["copied", "card-came"])), COPIED);
+  // The slow card after a copy: the newest is said.
+  assert.equal(
+    startedStatus(after(["copied", "press", "gave-up"])),
+    OPEN_CARD_SLOW,
+  );
 });

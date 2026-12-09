@@ -6,6 +6,7 @@
  * investing switch or the project's state.
  */
 
+import { trackNotes } from "@creaton/core/pot/claims/take-out-notes.ts";
 import { rememberStep } from "@creaton/core/pot/holding/own-history.ts";
 import type { MoneyTarget } from "@creaton/core/pot/holding/target.ts";
 import {
@@ -13,13 +14,26 @@ import {
   type Portion,
   readTakeOut,
 } from "@creaton/core/pot/holding/takeout-read.ts";
-import { useQuery } from "@tanstack/react-query";
-import { type RefObject, useId, useRef, useState } from "react";
+import { WHERE_TO_CLAIM } from "@creaton/core/pot/record/pot-words.ts";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import {
+  type RefObject,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { Button } from "@/shared/ui/button";
 
+import { CLAIMS_HEADING_ID, claimsQueryKey } from "../lib/claims-view";
+import { potLogs } from "../lib/pot-logs";
 import { potRead } from "../lib/pot-read";
 import {
+  type ClaimsAt,
+  OPEN_TO_CLAIM,
   PORTIONS,
   TAKE_OUT_CONFIRM_BARE,
   TAKE_OUT_LOOK,
@@ -42,6 +56,8 @@ export function TakeOutDialog({
   onClose,
   returnFocus,
   dueSecs,
+  claimsAt,
+  project,
 }: {
   target: MoneyTarget;
   ready: PotReady;
@@ -50,7 +66,12 @@ export function TakeOutDialog({
   returnFocus: RefObject<HTMLElement | null>;
   /** The record's limit on how long a task's money can stay set aside; null when it has none. */
   dueSecs: number | null;
+  /** "here": the card has the "Money you can claim" list, and "Where you claim it" goes to it. "project": a link to `project`'s page. */
+  claimsAt: ClaimsAt;
+  /** The project, for the link to its page when `claimsAt` is "project". */
+  project?: { id: string; author: string };
 }) {
+  const claimsHere = claimsAt === "here";
   const [portion, setPortion] = useState<Portion>("all");
   // The person chose a part in this opening: the choice stays on screen while that part is read.
   const [chosen, setChosen] = useState(false);
@@ -77,12 +98,32 @@ export function TakeOutDialog({
       readTakeOut(potRead(), target, "backer", portion, ready.address),
   });
   const retry = useReadRetry(reading, key);
-  const view = takeOutView({ read: reading.data, error: retry.error, dueSecs });
+  const view = takeOutView({
+    read: reading.data,
+    error: retry.error,
+    dueSecs,
+    claimsAt,
+  });
   const confirm = useRef<HTMLButtonElement>(null);
   // Try again found the figures: its button is gone, so focus goes to the press they made (when there is one to make).
   useFocusAfterRetry(view.kind === "failed", retry, () => pressable(confirm));
   const ok = view.kind === "ready" ? view : null;
   const showPortions = takeOutPortionsShown(view, chosen);
+
+  const queryClient = useQueryClient();
+  // "Where you claim it" closes the dialog and gives focus to the list's heading instead of what opened it.
+  const [toClaims, setToClaims] = useState(false);
+  useEffect(() => {
+    if (open) setToClaims(false);
+  }, [open]);
+  const claimsHeading = useMemo(
+    () => ({
+      get current(): HTMLElement | null {
+        return document.getElementById(CLAIMS_HEADING_ID);
+      },
+    }),
+    [],
+  );
 
   // Closing forgets the part, so the next opening starts from "All of it".
   const close = () => {
@@ -114,7 +155,20 @@ export function TakeOutDialog({
           landedDetail,
           at: Math.floor(Date.now() / 1000),
         });
-        if (step) rememberStep(ready.address, step);
+        if (!step) return;
+        rememberStep(ready.address, step);
+        // A take out that left money owed for a task: which tasks, best effort, in the background, read from the pot's own
+        // node; the list then asks again. It never gates, delays or fails the take out.
+        if (ok?.note)
+          void trackNotes(
+            { address: ready.address, read: potRead(), wallet: potLogs() },
+            target.treasury,
+            txHash,
+          ).then(() =>
+            queryClient.invalidateQueries({
+              queryKey: claimsQueryKey(target.treasury, ready.address),
+            }),
+          );
       }}
       open={open}
       pot={target.key}
@@ -125,7 +179,7 @@ export function TakeOutDialog({
           ? takeOutRecheck(potRead(), target, ready.address, ok.held)
           : undefined
       }
-      returnFocus={returnFocus}
+      returnFocus={toClaims ? claimsHeading : returnFocus}
       testId="takeout-dialog"
       title="Take out"
       wallet={ready.wallet}
@@ -219,9 +273,35 @@ export function TakeOutDialog({
               </p>
             ) : null}
             {view.note ? (
-              <p className="text-sm" data-testid="takeout-note">
-                {view.note}
-              </p>
+              <div className="flex flex-col items-start gap-1">
+                <p className="text-sm" data-testid="takeout-note">
+                  {view.note}
+                </p>
+                {claimsHere ? (
+                  <Button
+                    data-testid="takeout-where-to-claim"
+                    onClick={() => {
+                      setToClaims(true);
+                      close();
+                    }}
+                    size="sm"
+                    type="button"
+                    variant="ghost"
+                  >
+                    {WHERE_TO_CLAIM}
+                  </Button>
+                ) : claimsAt === "project" && project ? (
+                  <Link
+                    className="text-sm font-semibold underline"
+                    data-testid="takeout-open-project"
+                    params={{ launchId: project.id }}
+                    search={{ action: undefined, author: project.author }}
+                    to="/launchpad/$launchId"
+                  >
+                    {OPEN_TO_CLAIM}
+                  </Link>
+                ) : null}
+              </div>
             ) : null}
             <details className="text-sm">
               <summary className="cursor-pointer font-semibold">

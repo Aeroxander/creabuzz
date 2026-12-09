@@ -357,6 +357,18 @@ export function ContributorStartPage() {
           {fromBoard.problem}
         </p>
       ) : null}
+      {fromBoard.retry ? (
+        <Button
+          className="self-start"
+          data-testid="contributor-from-board-retry"
+          onClick={fromBoard.retry}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          Try again
+        </Button>
+      ) : null}
 
       {job ? (
         <RunCard fromIdea={fromIdea} onAnother={startAnother} start={start} />

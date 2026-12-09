@@ -34,3 +34,61 @@ type StartedStep = "open-to-backers";
 export function startedSteps(input: OpenCardInputs): StartedStep[] {
   return openCardOnPage(input) ? ["open-to-backers"] : [];
 }
+
+/**
+ * One look, while "Let people back this" waits for the Open to backers card (its code loads on its own and can be slow):
+ * `go` once the card's heading is drawn, `stop` when the person moved on meanwhile (focus is somewhere other than the
+ * press or the page) or a newer press took over, `give-up` once the wait ran out (said, so the press never does nothing
+ * without a word), else `wait`.
+ */
+export function openCardWait(input: {
+  /** The card's heading is on the page. */
+  drawn: boolean;
+  /** Focus is still on the press, or fell to the page. */
+  focusHere: boolean;
+  /** This wait is the newest press's. */
+  newest: boolean;
+  now: number;
+  until: number;
+}): "go" | "stop" | "give-up" | "wait" {
+  if (!input.newest || !input.focusHere) return "stop";
+  if (input.drawn) return "go";
+  return input.now < input.until ? "wait" : "give-up";
+}
+
+/** Said when the wait for the card ran out. */
+export const OPEN_CARD_SLOW =
+  "The part of the page to open it to backers has not loaded yet. Press Let people back this again in a moment.";
+
+/** What the started line's one status says: the newest of what happened, never an older sentence over a newer one. */
+export type StartedSaid = "none" | "slow" | "copied" | "manual";
+
+/** What happened on the line: a "Let people back this" press, its wait gave up, the card came after all, a copy. */
+export type StartedEvent =
+  | "press"
+  | "gave-up"
+  | "card-came"
+  | "copied"
+  | "copy-failed";
+
+/** The status after `event`: a copy is said over the slow card; a new press, or the card arriving, takes "slow" away. */
+export function startedSaid(
+  was: StartedSaid,
+  event: StartedEvent,
+): StartedSaid {
+  if (event === "copied") return "copied";
+  if (event === "copy-failed") return "manual";
+  if (event === "gave-up") return "slow";
+  return was === "slow" ? "none" : was;
+}
+
+export const COPIED = "Copied.";
+export const COPY_MANUAL =
+  "Couldn't copy it for you. Select the link above and copy it.";
+
+/** The status line's words. */
+export function startedStatus(said: StartedSaid): string {
+  if (said === "slow") return OPEN_CARD_SLOW;
+  if (said === "copied") return COPIED;
+  return said === "manual" ? COPY_MANUAL : "";
+}

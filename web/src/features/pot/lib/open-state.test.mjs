@@ -16,6 +16,7 @@ import {
   linkChange,
   linkHolds,
   linkOutcome,
+  noteBeside,
   openAction,
   openCardShown,
   openOffer,
@@ -23,7 +24,9 @@ import {
 import {
   afterOpenWords,
   fingerprintWords,
+  FORGET_OTHER_LABEL,
   openTitle,
+  otherOpeningWords,
   pauseWords,
   runnerWords,
 } from "./open-words.ts";
@@ -258,4 +261,22 @@ test("the dialog's own words: the title, the account that runs it, what never ch
     fingerprintWords(OFFER.settingsHash),
     /^Settings fingerprint 0x2222/,
   );
+});
+
+test("a note beside a page that names a pot: the same key is tied (forgotten quietly), another key is another opening", () => {
+  const note = { key: KEY, account: ACCOUNT };
+  assert.equal(noteBeside(null, KEY), "none");
+  // No pot named yet: the Open to backers card holds the note, not the Money card.
+  assert.equal(noteBeside(note, null), "none");
+  assert.equal(noteBeside(note, KEY), "tied");
+  assert.equal(noteBeside(note, KEY.toUpperCase().replace("0X", "0x")), "tied");
+  // Finish linking found the page tied to an earlier opening: the note is the only memory of this one, said to the
+  // founder with the one thing to do.
+  assert.equal(noteBeside(note, OTHER_KEY), "other");
+  const words = otherOpeningWords(ACCOUNT);
+  assert.match(words, /another opening of this project/);
+  assert.match(words, /0xabab…abab/);
+  assert.match(words, /cannot be tied here instead/);
+  assert.match(words, /Nothing more is needed: you can forget it\.$/);
+  assert.equal(FORGET_OTHER_LABEL, "Forget the other opening");
 });

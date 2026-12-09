@@ -99,6 +99,19 @@ export function linkHolds(
   return own.chainKey?.toLowerCase() === key.toLowerCase();
 }
 
+/**
+ * What this browser's note is beside a page that names a pot (the Open to backers card is gone): none, `tied` (the page
+ * names the note's own key: the note is no longer needed) or `other` (another opening of this project, made from this
+ * browser, that the page is not tied to and never will be from here: a link is never replaced).
+ */
+export function noteBeside(
+  note: OpenNote | null,
+  chainKey: string | null,
+): "none" | "tied" | "other" {
+  if (note === null || !chainKey) return "none";
+  return linkHolds({ chainKey }, note.key) ? "tied" : "other";
+}
+
 /** The name a launch is remembered under while it is out: one per network, Launcher and project. */
 export function openAction(
   chainId: number,

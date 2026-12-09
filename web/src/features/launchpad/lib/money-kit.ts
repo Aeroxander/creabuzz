@@ -77,46 +77,71 @@ interface OldKitOnPage {
   actions: boolean;
   /**
    * The Treasury (or Funds) tab, which holds a holder's way out of a DAO: wherever the old cards are readable, and on a
-   * project with no money yet whose community is bound to a DAO, or while that is not known (the community's bindings
-   * are still being read, or the read failed). Hiding it on a guess would hide the only way out.
+   * pot project or a project with no money yet whose community is bound to a DAO, or whose community's bindings could not be read (hiding
+   * it on a guess would hide the only way out; the tab says the read failed, with Try again). While they are still being
+   * read it is not drawn, so it never shows for a moment and then goes.
    */
   treasury: boolean;
 }
 
 /**
- * What the page knows of the community's own DAO (`useOrgMoney`): not known yet (still read, or the read failed), read
- * and bound to one, or read and bound to none.
+ * What the page knows of the community's own DAO (`useOrgMoney`): still being read, the read failed, or read and bound
+ * to one, or to none.
  */
-export type CommunityDao = "unknown" | "bound" | "none";
+export type CommunityDao = "loading" | "failed" | "bound" | "none";
 
-/** What the community's DAO bindings say, from `useOrgMoney`'s data: undefined while it is read or after it failed. */
+/**
+ * What the community's DAO bindings say. `bindings` is `useOrgMoney`'s data (undefined until a read answered); `failed`
+ * is whether its failure is on screen (`useReadRetry`: kept while Try again runs). Bindings already read win over a
+ * later read that failed.
+ */
 export function communityDaoOf(
   bindings: readonly unknown[] | undefined,
+  failed: boolean,
 ): CommunityDao {
-  if (bindings === undefined) return "unknown";
-  return bindings.length > 0 ? "bound" : "none";
+  if (bindings !== undefined) return bindings.length > 0 ? "bound" : "none";
+  return failed ? "failed" : "loading";
 }
 
 /**
+ * What the panel to leave a DAO says when the page knows of no DAO for the project: the community's bindings are still
+ * read ("reading"), could not be read ("failed": the way out may be there, so that is said, with Try again), or were read
+ * and name none for it ("none": there is nothing to leave yet).
+ */
+export function leaveWithoutDao(
+  community: CommunityDao,
+): "reading" | "failed" | "none" {
+  if (community === "loading") return "reading";
+  return community === "failed" ? "failed" : "none";
+}
+
+/** Said in the panel to leave a DAO while the community's bindings could not be read. */
+export const LEAVE_UNREAD =
+  "We couldn't read which shared money this community is tied to, so your way to leave with your part may be missing here. Nothing changed. Try again.";
+
+/**
  * The old kit on a project's page. A project with no money yet is a pot project to be: on a build that names a pot
- * network it gets none of the old kit (only the Treasury tab while its community may be bound to a DAO), and elsewhere
- * (no pot to open) it keeps the old sale's set-up as before.
+ * network it gets none of the old kit (only the Treasury tab when its community is bound to a DAO, or that could not be
+ * read; not while it is still read), and elsewhere (no pot to open) it keeps the old sale's set-up as before. A pot project
+ * keeps the Treasury tab on the same terms, so a member of the community's DAO can still leave it.
  */
 export function oldKitOnPage(
   money: MoneyKit,
   potBuild: boolean,
   community: CommunityDao,
 ): OldKitOnPage {
+  // The community's DAO is left from the Treasury tab whatever kit the project is on.
+  const communityExit = community === "bound" || community === "failed";
   if (money.kit === "old")
     return { readable: true, actions: true, treasury: true };
   if (money.kit === "pot")
     return {
       readable: money.oldReadable,
       actions: false,
-      treasury: money.oldReadable,
+      treasury: money.oldReadable || communityExit,
     };
   return potBuild
-    ? { readable: false, actions: false, treasury: community !== "none" }
+    ? { readable: false, actions: false, treasury: communityExit }
     : { readable: true, actions: true, treasury: true };
 }
 

@@ -106,7 +106,8 @@ export function useOpenToBackers(
       const outcome = linkOutcome(before, key);
       if (outcome === "elsewhere") {
         // The record names another pot: nothing was tied, and a link is never replaced from here. The note is kept, the
-        // only memory of this open. Said where it stays in view: the card gives way once the page reads the record.
+        // only memory of this open: once the page reads the record this card gives way to the Money card, which tells
+        // the founder of it (`OtherOpening`) and lets them forget it.
         setProblem(LINKED_ELSEWHERE);
         toast.error(LINKED_ELSEWHERE);
         return;

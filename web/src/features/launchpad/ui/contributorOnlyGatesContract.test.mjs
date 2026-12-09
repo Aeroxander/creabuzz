@@ -109,7 +109,11 @@ test("the pitch board promises no percentage seats and no raise without raises",
     /raisesOffered\(\) \? `\$\{role\.label\} · \$\{role\.pct\}%` : role\.label/,
   );
   const board = source("../../projects/ui/BoardPage.tsx");
-  assert.match(board, /to="\/start\/contributor"/);
+  // Its Start a project leads to the contributor page, or to Start on a build that opens projects with a pot.
+  assert.match(
+    board,
+    /to=\{startOffers\(\)\.contributorStart \? "\/start\/contributor" : "\/start"\}/,
+  );
   assert.match(board, /\{raises \? \(\s*<PitchDialog/);
 });
 

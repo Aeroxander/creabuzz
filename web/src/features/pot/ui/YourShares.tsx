@@ -38,10 +38,12 @@ function Holding({
   target,
   ready,
   dueSecs,
+  claimsHere,
 }: {
   target: MoneyTarget;
   ready: PotReady;
   dueSecs: number | null;
+  claimsHere: boolean;
 }) {
   const [open, setOpen] = useState(false);
   // Whatever stands in Take out's place: the button, or the sentence that replaces it once nothing is held. The dialog
@@ -229,6 +231,7 @@ function Holding({
         </section>
       ) : null}
       <TakeOutDialog
+        claimsAt={claimsHere ? "here" : "app"}
         dueSecs={dueSecs}
         onClose={() => setOpen(false)}
         open={open}
@@ -263,15 +266,23 @@ function Section({ children }: { children: ReactNode }) {
 export function YourShares({
   target,
   dueSecs,
+  claimsHere,
   quiet = false,
 }: {
   target: MoneyTarget;
   /** The record's limit on how long a task's money can stay set aside; null when it has none. */
   dueSecs: number | null;
+  /** The card has the "Money you can claim" list: Take out's "Where you claim it" goes to it. */
+  claimsHere: boolean;
   quiet?: boolean;
 }) {
   const holding = (ready: PotReady) => (
-    <Holding dueSecs={dueSecs} ready={ready} target={target} />
+    <Holding
+      claimsHere={claimsHere}
+      dueSecs={dueSecs}
+      ready={ready}
+      target={target}
+    />
   );
   return quiet ? (
     <PotGate chainId={target.chainId} quiet what="see your Shares">

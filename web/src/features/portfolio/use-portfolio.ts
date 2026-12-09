@@ -143,6 +143,16 @@ function useBidOwners(walletAddress: string | null) {
   };
 }
 
+/**
+ * Whether the backing section asks for a wallet with its own Connect card: it does while no wallet or passkey account is
+ * known (and may while that is still worked out). A list that leaves the asking to it must ask itself otherwise.
+ */
+export function useBackingAsksWallet(): boolean {
+  const wallet = useConnectedWallet();
+  const { owners, ready } = useBidOwners(wallet.address);
+  return !ready || owners.length === 0;
+}
+
 export function useBacking() {
   const launches = useLaunches();
   const wallet = useConnectedWallet();
