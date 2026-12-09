@@ -5,9 +5,9 @@ import {NetworkBase} from "./helpers/NetworkBase.sol";
 import {NetworkHandler} from "./helpers/NetworkHandler.sol";
 import {StorageNetwork} from "../src/StorageNetwork.sol";
 
-/// @notice The rules that hold after any sequence of deals, seats, proofs (right and wrong), misses, evictions, cleared
-/// seats, closes, takedowns, stake coming and going, a Share changing in value, and time passing: three operators, one payer and
-/// one watcher on Creaton's real pot.
+/// @notice The rules that hold after any sequence of deals (some an operator's own), seats, proofs (right and wrong),
+/// misses, evictions, cleared seats, closes, takedowns, stake coming and going, a Share changing in value, and time
+/// passing: three operators, one payer and one watcher on Creaton's real pot.
 contract StorageNetworkInvariantsTest is NetworkBase {
     NetworkHandler internal h;
     address internal op3 = makeAddr("op3");
@@ -93,8 +93,9 @@ contract StorageNetworkInvariantsTest is NetworkBase {
         }
     }
 
-    /// @notice An operator that holds no seat needs no CREATE, and one that never asked stake back and was never slashed
-    /// (nor left under the minimum by one) has all the CREATE its seats needed.
+    /// @notice An operator that holds no seat needs no CREATE, and an operator whose live stake is below the CREATE its
+    /// seats set aside got there itself: it asked stake back, or a slash left it under the minimum. A slash alone (the
+    /// limit to what its seat set aside) and a change in what CREATE is worth never put it there.
     function invariant_neededFollowsTheSeatsHeld() public view {
         for (uint256 k; k < h.opCount(); ++k) {
             address o = h.opAt(k);
@@ -112,33 +113,59 @@ contract StorageNetworkInvariantsTest is NetworkBase {
         h.accept(0, 0);
         h.accept(1, 0);
         h.accept(0, 1);
-        for (uint256 i; i < 3; ++i) {
+        h.stake(2, 100e18);
+        assertEq(h.stakes(), 1, "stakes");
+        h.warp(1 days);
+        h.poke();
+        assertEq(h.pokes(), 1, "pokes");
+        h.proveWrongly(0, 0, 5, false);
+        h.proveWrongly(1, 0, 0, true);
+        assertEq(h.wrongProofsRefused(), 2, "wrong proofs refused");
+        h.prove(1, 0);
+        assertEq(h.singleProofs(), 1, "single proofs");
+        h.proveAll(1);
+        for (uint256 i; i < 2; ++i) {
             h.warp(1 days);
             h.proveAll(1);
         }
         assertGe(h.proofsPaid(), 5, "proofs");
         assertGe(h.seatsFinished(), 1, "finished seats");
-        // a third deal, taken and then left to miss
+        h.sweepFees();
+        assertEq(h.feeSweeps(), 1, "fee sweeps");
+        // a deal an operator opens for itself, and takes
+        h.openOwn(1, 0, 2, 20e6);
+        assertEq(h.ownSeats(), 1, "seats on an operator's own deal");
+        // a third deal, taken and then left to miss after a Share has fallen to half a dollar: the slash is held to
+        // what the seat set aside
         h.open(1, 1, 4, 20e6);
-        h.accept(0, 2);
+        h.accept(0, 3);
         h.warp(30 hours);
         h.warp(30 hours);
-        h.miss(2, 0);
+        h.moveValue(t.paidIn() / 2);
+        assertEq(h.valueFalls(), 1, "falls in value");
+        h.miss(3, 0);
         assertEq(h.misses(), 1, "misses");
+        assertEq(h.limitBites(), 1, "slashes held to what their seat set aside");
         h.payOut(1);
         assertEq(h.payOuts(), 1, "pay-outs");
+        h.moveValue(t.paidIn());
+        assertEq(h.valueRises(), 1, "rises in value");
+        // the operator's own deal ran out without a proof: closing it slashes the seat
+        h.warp(30 hours);
+        h.close(2);
+        assertEq(h.closeSlashes(), 1, "closes that slashed a seat");
         // a fourth, stopped by a takedown, cleared and closed
         h.open(0, 1, 5, 20e6);
-        h.accept(1, 3);
+        h.accept(1, 4);
         h.deny(0, true, 0);
         assertEq(h.takedowns(), 1, "takedowns");
-        h.release(1, 3);
+        h.release(1, 4);
         assertEq(h.releases(), 1, "releases");
-        h.close(3);
+        h.close(4);
         assertEq(h.stoppedCloses(), 1, "closes of stopped deals");
         // a fifth, whose operator asks its stake back
         h.open(2, 1, 6, 250e6);
-        h.accept(0, 4);
+        h.accept(0, 5);
         h.unstake(0, 0, true);
         // ... waits out the wait and takes it: the seat can still be cleared, with nothing left in the wait
         h.warpPastWait(0);
@@ -146,18 +173,21 @@ contract StorageNetworkInvariantsTest is NetworkBase {
         assertEq(h.withdrawals(), 1, "withdrawals");
         (uint256 active, uint256 leaving,) = stk.operatorOf(op1);
         assertEq(active + leaving, 0);
-        h.evict(4, 0);
+        h.evict(5, 0);
         assertEq(h.evictions(), 1, "evictions");
         // what the payout keeps goes to the pot
         h.fillReserve(2000e6);
         h.sweepReserve();
         assertEq(h.reserveSweeps(), 1, "sweeps of the payout");
-        // a step that is refused leaves nothing behind: an open for the file that was taken down, then a step that
-        // needs its own prank
+        // a step that is refused leaves nothing behind: an open for the file that was taken down, then at once a step
+        // that needs its own prank
         uint256 deals = net.dealCount();
         try h.open(0, 1, 1, 20e6) {
             revert("an open for a denied file went through");
         } catch {}
+        h.unstake(2, 0, true);
+        (active,,) = stk.operatorOf(op3);
+        assertEq(active, 0, "the step after a refused open did nothing");
         h.open(1, 1, 2, 20e6);
         h.accept(1, deals);
         assertEq(net.seatOf(deals, 0).operator, op2);

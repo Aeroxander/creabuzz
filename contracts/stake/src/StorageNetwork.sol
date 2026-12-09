@@ -15,16 +15,19 @@ import {IPotTreasury} from "./Interfaces.sol";
 /// `CreateStake` and is the only one that can slash it.
 ///
 /// In plain words:
-///  - A payer opens a deal: a file (its name on a Blossom server, its length, and the root of a hash tree over its
-///    1,024-byte chunks), how many operators should hold it, for how many periods, and the price per operator per
-///    period. The dollars for the whole deal are paid in up front and held here. The deal keeps one root made from the
-///    tree's root and the length together, so an operator that builds the same root from the file it fetched knows the
-///    deal can be proven.
+///  - A payer opens a deal: a file (its name on a Blossom server, its length of at most `MAX_SIZE` bytes, and the root
+///    of a hash tree over its 1,024-byte chunks), how many operators should hold it, for how many periods, and the
+///    price per operator per period. The dollars for the whole deal are paid in up front and held here. The deal keeps
+///    one root made from the tree's root and the length together, so an operator that builds the same root from the
+///    file it fetched knows the deal can be proven.
 ///  - An operator takes a seat on a deal. Each seat carries a penalty fixed when the deal opened (`penaltyX` times the
 ///    seat's price for the whole deal). An operator can only take a seat while its live stake, valued at what CREATE
 ///    pays if taken out now, covers the penalties of every seat it holds and the prover's part on top of each: the
 ///    network never promises more than the stake behind it. Each seat also sets aside the CREATE its penalty came
-///    to when it was taken, and an operator's seats never set aside more CREATE than its live stake.
+///    to when it was taken, and a seat is only taken while live stake is at least what all the operator's seats set
+///    aside, this one included. The set-aside is real CREATE: an operator that asks back stake its seats set aside can
+///    be evicted at once, while what it asked back is still in its wait and can still be slashed, however much CREATE
+///    is worth.
 ///  - Every period each seat must show one chunk of the file with its path in the hash tree. Which chunk is drawn from a
 ///    seed fixed at the first call of the period, so it cannot be known before the period starts. A good proof pays the
 ///    operator that period's price, less `feeBps` that goes to Creaton's pot.
@@ -32,11 +35,13 @@ import {IPotTreasury} from "./Interfaces.sol";
 ///    the penalty (and the prover's part on top), the payer is owed the penalty from it, the caller is the prover, and
 ///    the seat is free for another operator. One miss ends the seat. A slash never takes more CREATE than the seat set
 ///    aside, so the CREATE behind an operator's other seats stays behind them. The payer is paid from that slash
-///    alone: the stake's payout never adds to it, and what a slash leaves over goes to Creaton's pot.
+///    alone, at what CREATE pays when the slash is paid out: up to the penalty, from what the slash brings less the
+///    prover's part. The stake's payout never adds to it, and what a slash leaves over goes to Creaton's pot.
 ///  - A seat that proves its deal's last period is done: it leaves the seat with that proof, and its stake is free.
 ///  - An operator that lets its live stake drop below the CREATE its seats needed when it took them (it asked stake
-///    back, or a slash left it under the stake's minimum) and no longer covers them is evicted from them the same way: leaving does not undo a
-///    promise. Whoever evicts is paid the prover's part. An operator whose CREATE only lost value is never evicted.
+///    back, or a slash left it under the stake's minimum) is evicted from them the same way: leaving does not undo a
+///    promise. Whoever evicts is paid the prover's part. A change in what CREATE is worth never evicts anyone, up or
+///    down, because what the seats needed is counted in CREATE.
 ///    A slash that leaves an operator under the stake's minimum takes away all its weight (the rest goes into its
 ///    wait), so its other seats can be evicted too: keep more than the minimum beyond the largest seat.
 ///  - Creaton's moderation can put a file on the deny list. Its deals stop for good: no proofs, no pay, no penalties,
@@ -53,11 +58,16 @@ import {IPotTreasury} from "./Interfaces.sol";
 ///    behind a seat is its penalty.
 ///  - Whoever makes the first call of a period also picks the block its seed comes from, so an operator missing part
 ///    of a file has some room to wait for a kinder seed unless someone else makes that call first.
+///  - That someone evicts in time. An operator that asks back CREATE its seats set aside and is not evicted before the
+///    stake's wait is over can withdraw it, and then its seats have less behind them than they set aside.
 contract StorageNetwork is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
     /// @notice Bytes in one chunk of a file (the last chunk may be shorter).
     uint256 public constant CHUNK = 1024;
+    /// @notice The longest file a deal may name: 2^40 bytes (1 TiB). Far longer than any file Creaton stores, and short
+    /// enough that a length and a chunk index are exact as plain numbers in a client (below 2^53).
+    uint64 public constant MAX_SIZE = 1 << 40;
     /// @notice The most seats one deal may have.
     uint16 public constant MAX_REPLICAS = 8;
     /// @notice The most periods one deal may run.
@@ -172,7 +182,6 @@ contract StorageNetwork is ReentrancyGuard {
     error BadProof();
     error NothingMissed();
     error NotLeaving();
-    error StillCovered();
     error TokenMisbehaved();
 
     /// @param treasury_ Creaton's own pot.
@@ -180,7 +189,8 @@ contract StorageNetwork is ReentrancyGuard {
     /// @param period_ Seconds per period.
     /// @param feeBps_ The pot's part of operator pay.
     /// @param penaltyX_ Penalty multiple, at least one.
-    /// @param wait_ The stake's wait; it must be longer than two periods, so a seat left by unstaking can be evicted in time.
+    /// @param wait_ The stake's wait; it must be longer than two periods, so a seat left by unstaking can be evicted
+    /// in time.
     /// @param minStake_ The stake's minimum.
     /// @param proverBps_ The prover's part of a slash.
     constructor(
@@ -216,16 +226,16 @@ contract StorageNetwork is ReentrancyGuard {
     /// period, starting with the next period. Approve the dollars first.
     /// @param file The file's name on a Blossom server (its sha256).
     /// @param tree The root of the hash tree over the file's chunks (see `rootOf` in the tests and the client library).
-    /// @param size The file's length in bytes. The deal keeps `rootFor(tree, size)` as its root, so the length a deal
-    /// names cannot disagree with the root an operator checks.
+    /// @param size The file's length in bytes, from one to `MAX_SIZE`. The deal keeps `rootFor(tree, size)` as its root,
+    /// so the length a deal names cannot disagree with the root an operator checks.
     function open(bytes32 file, bytes32 tree, uint64 size, uint16 replicas, uint32 periods, uint128 price)
         external
         nonReentrant
         returns (uint256 dealId)
     {
         if (
-            size == 0 || tree == bytes32(0) || replicas == 0 || replicas > MAX_REPLICAS || periods == 0
-                || periods > MAX_PERIODS || price == 0
+            size == 0 || size > MAX_SIZE || tree == bytes32(0) || replicas == 0 || replicas > MAX_REPLICAS
+                || periods == 0 || periods > MAX_PERIODS || price == 0
         ) revert BadDeal();
         if (denied[file]) revert FileDenied();
         uint256 perSeat = uint256(price) * periods;
@@ -373,8 +383,9 @@ contract StorageNetwork is ReentrancyGuard {
     // ---------------------------------------------------------------- anyone
 
     /// @notice Say that a seat let a period pass without a proof. The seat's operator is slashed CREATE worth the
-    /// seat's penalty and the prover's part, the payer is owed the penalty, the caller is the prover, and the seat is
-    /// free again. Anyone, once the missed period is over.
+    /// seat's penalty and the prover's part at what CREATE pays now, but never more than the seat set aside; the payer
+    /// is owed the penalty, the caller is the prover, and the seat is free again. Anyone, once the missed period is
+    /// over.
     function miss(uint256 dealId, uint256 seat) external nonReentrant returns (uint256 taken, uint256 claimId) {
         Deal storage d = _deal(dealId);
         if (d.closed) revert DealOver();
@@ -386,11 +397,12 @@ contract StorageNetwork is ReentrancyGuard {
         (taken, claimId) = _punish(dealId, seat, d, s, false);
     }
 
-    /// @notice Evict an operator from a seat when its live stake no longer covers the seats it holds and that is its own
-    /// doing: its live stake is below the CREATE those seats set aside when it took them (`needed`), because it asked
-    /// stake back or a slash left it under the stake's minimum. Slashed like a miss. Anyone. An operator whose CREATE only lost value cannot be
-    /// evicted, whatever it has in its wait: it just cannot take new seats. Seats on stopped deals still count until
-    /// they are cleared (`release`, anyone), so clear them before asking stake back.
+    /// @notice Evict an operator from a seat when its live stake is below the CREATE its seats set aside when it took
+    /// them (`needed`), because it asked stake back or a slash left it under the stake's minimum. Slashed like a miss,
+    /// and the slash still reaches stake that is in its wait. Anyone. What CREATE is worth plays no part: an operator
+    /// whose CREATE only lost value cannot be evicted (it just cannot take new seats), and one whose CREATE rose cannot
+    /// ask back what its seats set aside without being evictable. Seats on stopped deals still count until they are
+    /// cleared (`release`, anyone), so clear them before asking stake back.
     function evict(uint256 dealId, uint256 seat) external nonReentrant returns (uint256 taken, uint256 claimId) {
         Deal storage d = _deal(dealId);
         if (d.closed) revert DealOver();
@@ -399,7 +411,6 @@ contract StorageNetwork is ReentrancyGuard {
         address op = s.operator;
         if (op == address(0)) revert NothingMissed();
         if (stake.weightOf(op) >= needed[op]) revert NotLeaving();
-        if (stakeValue(op) >= _cover(committed[op])) revert StillCovered();
         (taken, claimId) = _punish(dealId, seat, d, s, true);
     }
 
@@ -561,9 +572,9 @@ contract StorageNetwork is ReentrancyGuard {
 
     /// @dev Slash a seat's operator for its penalty (and the prover's part on top), owed to the payer, and free the seat.
     /// The slash is never more than the CREATE the seat set aside when it was taken, or than the operator still has.
-    /// When that does not reach the penalty, the payer is owed only what this slash is worth. The stake's
-    /// payout pays a claim from its own take-out alone (it was made not to top up), so a penalty never draws on dollars
-    /// from other slashes, whenever it is paid out: an operator cannot pay itself out of them when CREATE loses value.
+    /// The payer is owed the whole penalty whatever the slash comes to; the stake's payout pays it from this slash's
+    /// own take-out less the prover's part (it was made not to top up), so a penalty never draws on dollars from other
+    /// slashes, whenever it is paid out: an operator cannot pay itself out of them when CREATE loses value.
     function _punish(uint256 dealId, uint256 seat, Deal storage d, Seat storage s, bool evicted)
         internal
         returns (uint256 taken, uint256 claimId)
@@ -572,20 +583,16 @@ contract StorageNetwork is ReentrancyGuard {
         uint64 missed = s.next;
         uint256 own = s.needs;
         _vacate(d, s);
-        uint256 owed = d.penalty;
         uint256 each = treasury.leaveValue();
         // a seat answers with the CREATE it set aside and no more, so a slash never takes what the operator's other
         // seats set aside (an operator could otherwise empty them through a seat on a deal of its own)
         uint256 reach = stake.slashableOf(op);
         if (reach > own) reach = own;
         // with nothing behind a Share, everything this seat can reach is taken
-        uint256 amount = each == 0 ? reach : Math.mulDiv(_cover(owed), SHARE, each, Math.Rounding.Ceil);
-        if (amount > reach) {
-            amount = reach;
-            uint256 worth = Math.mulDiv(Math.mulDiv(reach, each, SHARE), BPS - proverBps, BPS);
-            if (worth < owed) owed = worth;
-        }
-        (taken, claimId) = stake.slash(op, amount, d.payer, owed, msg.sender);
+        uint256 amount = each == 0 ? reach : Math.mulDiv(_cover(d.penalty), SHARE, each, Math.Rounding.Ceil);
+        if (amount > reach) amount = reach;
+        // the payer is owed the whole penalty: what the slash pays is settled at the pay-out, at what CREATE pays then
+        (taken, claimId) = stake.slash(op, amount, d.payer, d.penalty, msg.sender);
         if (evicted) emit Evicted(dealId, seat, op, taken, claimId);
         else emit Missed(dealId, seat, op, missed, taken, claimId);
     }

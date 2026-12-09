@@ -74,8 +74,9 @@ contract CreateStake is ReentrancyGuard {
     /// @param slasher_ The network's checking contract.
     /// @param wait_ Seconds stake stays slashable after it is asked back; longer than it takes to prove a cheat.
     /// @param minStake_ The least live stake an operator may have.
-    /// @param proverBps The part of a slash's dollars paid to whoever proved the fault, after the harmed are paid, in
-    /// basis points (at most `SlashPayout.MAX_PROVER_BPS`).
+    /// @param proverBps The part of a slash's dollars paid to whoever proved the fault, in basis points (at most
+    /// `SlashPayout.MAX_PROVER_BPS`): after the harmed are paid where the payout tops up, set aside before them where
+    /// it does not.
     /// @param topsUp Whether the payout's reserve tops up the harmed of a slash whose own take-out falls short
     /// (see `SlashPayout`).
     constructor(

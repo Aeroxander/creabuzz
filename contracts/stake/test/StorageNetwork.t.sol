@@ -4,6 +4,7 @@ pragma solidity 0.8.37;
 import {NetworkBase} from "./helpers/NetworkBase.sol";
 import {ChunkTree} from "./helpers/ChunkTree.sol";
 import {StorageNetwork} from "../src/StorageNetwork.sol";
+import {SlashPayout} from "../src/SlashPayout.sol";
 import {IPotTreasury} from "../src/Interfaces.sol";
 
 /// @notice The storage network on Creaton's real pot: deals, seats, proofs, misses, evictions, the deny list and refunds.
@@ -49,7 +50,17 @@ contract StorageNetworkTest is NetworkBase {
     }
 
     function test_open_takesTheWholePaymentAndStartsNextPeriod() public {
-        uint256 id = _deal();
+        bytes32 name = sha256(file);
+        bytes32 tree = ChunkTree.rootOf(file);
+        bytes32 root = ChunkTree.dealRootOf(file);
+        usd.mint(payer, 100e6);
+        vm.startPrank(payer);
+        usd.approve(address(net), 100e6);
+        // the event carries the root the deal keeps (the tree's root and the length together), not the bare tree's
+        vm.expectEmit(true, true, true, true, address(net));
+        emit StorageNetwork.Opened(0, payer, name, root, uint64(file.length), 1, 5, 2, PRICE, 100e6);
+        uint256 id = net.open(name, tree, uint64(file.length), 2, 5, PRICE);
+        vm.stopPrank();
         StorageNetwork.Deal memory d = net.dealOf(id);
         assertEq(d.payer, payer);
         assertEq(d.file, sha256(file));
@@ -81,6 +92,32 @@ contract StorageNetworkTest is NetworkBase {
         vm.expectRevert(StorageNetwork.BadDeal.selector);
         net.open(name, root, 100, 2, 5, 0);
         vm.stopPrank();
+    }
+
+    function test_open_aFileOfAtMostMaxSize_soNoClientReadsALengthOrChunkPastAPlainNumber() public {
+        assertEq(net.MAX_SIZE(), 1 << 40);
+        bytes32 name = sha256(file);
+        bytes32 tree = ChunkTree.rootOf(file);
+        usd.mint(payer, 2);
+        vm.startPrank(payer);
+        usd.approve(address(net), 2);
+        // a length past the cap is refused, even for one dollar unit: it would cost nothing to open, and a client
+        // reading it as a plain number would stop
+        vm.expectRevert(StorageNetwork.BadDeal.selector);
+        net.open(name, tree, uint64(1) << 60, 1, 1, 1);
+        uint64 cap = net.MAX_SIZE();
+        vm.expectRevert(StorageNetwork.BadDeal.selector);
+        net.open(name, tree, cap + 1, 1, 1, 1);
+        uint256 id = net.open(name, tree, cap, 1, 1, 1);
+        vm.stopPrank();
+        assertEq(net.dealOf(id).size, 1 << 40);
+        // its chunk count, and so any chunk drawn from it, stays below 2^30
+        _accept(op1, id);
+        _toPeriod(1);
+        net.poke();
+        (bool ready,, uint256 index) = net.challengeOf(id, 0);
+        assertTrue(ready);
+        assertLt(index, 1 << 30);
     }
 
     // ------------------------------------------------------------ the hash tree
@@ -457,6 +494,9 @@ contract StorageNetworkTest is NetworkBase {
         net.miss(id, 0);
 
         _toPeriod(2);
+        // a miss says Missed, with the period that was missed
+        vm.expectEmit(true, true, true, true, address(net));
+        emit StorageNetwork.Missed(id, 0, op1, 1, 111_111_112e12, 1);
         vm.prank(watcher);
         (uint256 taken, uint256 claimId) = net.miss(id, 0);
         // 111.11 CREATE at one dollar a Share: 100 dollars for the payer once the prover has had its tenth
@@ -522,6 +562,9 @@ contract StorageNetworkTest is NetworkBase {
         net.evict(id, 0);
         vm.prank(op1);
         stk.unstake(1000e18); // 1,000 live, 1,000 in its wait: no longer covers 1,500
+        // an eviction says Evicted
+        vm.expectEmit(true, true, true, true, address(net));
+        emit StorageNetwork.Evicted(id, 0, op1, 1_666_666_667e12, 1);
         vm.prank(watcher);
         (uint256 taken,) = net.evict(id, 0);
         // 1,666.67 CREATE: all 1,000 live and the rest from the wait
@@ -574,18 +617,125 @@ contract StorageNetworkTest is NetworkBase {
         assertEq(net.seatOf(id, 0).operator, address(0));
     }
 
-    function test_evict_notWhileWhatIsLeftStillCoversBecauseCreateRose_butOnceItFallsBack() public {
+    function test_evict_anOperatorThatAskedBackWhatItsSeatSetAside_evenWhileWhatIsLeftIsWorthMore() public {
         uint256 id = _open(file, 1, 10, 75e6); // a 1,500 dollar penalty: 1,666.67 CREATE at one dollar a Share
         _accept(op1, id);
         _force(200_000e6, 100_000e6, 0, 0, 0); // a Share now pays two dollars
         vm.prank(op1);
-        stk.unstake(1000e18); // 1,000 CREATE live: fewer than the seat needed, but worth 2,000 dollars
-        vm.expectRevert(StorageNetwork.StillCovered.selector);
-        net.evict(id, 0);
-        _force(100_000e6, 100_000e6, 0, 0, 0); // back to one dollar: the stake it asked back is what is missing
+        stk.unstake(1000e18); // 1,000 CREATE live: fewer than the seat set aside, though worth 2,000 dollars
+        assertGt(net.stakeValue(op1), net.coverFor(net.committed(op1)));
+        // evictable at once, while what it asked back is still in its wait: if CREATE fell back after the wait, that
+        // CREATE would be gone and the payer paid short
         vm.prank(watcher);
-        (uint256 taken,) = net.evict(id, 0);
-        assertEq(taken, 1_666_666_667e12);
+        (uint256 taken, uint256 claimId) = net.evict(id, 0);
+        // what the penalty and the prover's part come to at two dollars a Share, not all the seat set aside
+        assertEq(taken, 833_333_333_500_000_000_000);
+        (, uint256 toHarmed,) = pay.payOut(claimId);
+        assertEq(toHarmed, 1500e6);
+    }
+
+    function test_evict_aRiseThenAnAskBack_theRealPayerIsPaidInFull_evenThroughADealOfTheOperatorsOwn() public {
+        // op1 stakes 10,000 CREATE, opens a deal for itself whose seat sets aside 9,000 of them (an 8,100 dollar
+        // penalty), and takes a real payer's seat that sets aside the other 1,000 (a 900 dollar penalty)
+        _stake(op1, 8000e18);
+        usd.mint(op1, 4050e6);
+        bytes32 name = sha256(file);
+        bytes32 tree = ChunkTree.rootOf(file);
+        vm.startPrank(op1);
+        usd.approve(address(net), 4050e6);
+        uint256 own = net.open(name, tree, uint64(file.length), 1, 10, 405e6);
+        vm.stopPrank();
+        uint256 real = _open(file, 1, 10, 45e6);
+        _accept(op1, own);
+        _accept(op1, real);
+        assertEq(net.needed(op1), 10_000e18);
+        // a Share rises to 1.25 dollars and op1 asks back 2,000: the 8,000 left are worth exactly what its seats
+        // promise in dollars, but 2,000 short of what they set aside
+        _force(125_000e6, 100_000e6, 0, 0, 0);
+        vm.prank(op1);
+        stk.unstake(2000e18);
+        assertEq(net.stakeValue(op1), net.coverFor(net.committed(op1)));
+        uint256 snap = vm.snapshotState();
+
+        // a watcher evicts the real seat at once: its payer is paid the whole penalty
+        vm.prank(watcher);
+        (uint256 taken, uint256 claimId) = net.evict(real, 0);
+        assertEq(taken, 800e18);
+        (, uint256 toHarmed,) = pay.payOut(claimId);
+        assertEq(toHarmed, 900e6);
+
+        // or CREATE falls part of the way back during the wait and op1 empties its own seat first: what it asked back
+        // is still in its wait, so the real seat still has its CREATE behind it
+        vm.revertToState(snap);
+        _force(112_500e6, 100_000e6, 0, 0, 0);
+        _toPeriod(5);
+        vm.prank(op1);
+        (uint256 ownTaken,) = net.evict(own, 0);
+        assertEq(ownTaken, 8000e18);
+        vm.prank(watcher);
+        (taken, claimId) = net.evict(real, 0);
+        assertEq(taken, 888_888_888_888_888_888_889);
+        (, toHarmed,) = pay.payOut(claimId);
+        assertEq(toHarmed, 900e6);
+        assertEq(usd.balanceOf(payer), 900e6);
+    }
+
+    function test_miss_afterARise_aMissLeavesTheOtherSeatsCovered_andAnyAskBackMakesThemEvictable() public {
+        // two 10,000 dollar penalties, and stake of exactly what they set aside at one dollar a Share
+        _stake(op1, 20_222_222_224e12);
+        uint256 a = _open(file, 1, 40, 125e6);
+        uint256 b = _open(file, 1, 40, 125e6);
+        _accept(op1, a);
+        _accept(op1, b);
+        assertEq(stk.weightOf(op1), net.needed(op1));
+        _force(200_000e6, 100_000e6, 0, 0, 0); // two dollars a Share
+        uint256 snap = vm.snapshotState();
+        // asking back even one unit of CREATE makes its seats evictable, though what is left is worth twice the cover
+        vm.prank(op1);
+        stk.unstake(1);
+        vm.prank(watcher);
+        net.evict(b, 0);
+        vm.revertToState(snap);
+        // a miss takes what the penalty comes to now, and the other seat keeps what it set aside
+        _toPeriod(1);
+        _prove(op1, b, 0, file);
+        _toPeriod(2);
+        vm.prank(watcher);
+        (uint256 taken,) = net.miss(a, 0);
+        assertEq(taken, 5_555_555_556e12);
+        assertGe(stk.weightOf(op1), net.needed(op1));
+        vm.prank(watcher);
+        vm.expectRevert(StorageNetwork.NotLeaving.selector);
+        net.evict(b, 0);
+    }
+
+    function test_miss_afterARise_takesWhatThePenaltyComesToNow_notAllTheSeatSetAside() public {
+        uint256 id = _open(file, 1, 10, 75e6); // a 1,500 dollar penalty: 1,666.666667 CREATE at one dollar
+        _accept(op1, id);
+        assertEq(net.seatOf(id, 0).needs, 1_666_666_667e12);
+        _force(200_000e6, 100_000e6, 0, 0, 0); // two dollars a Share
+        _toPeriod(2);
+        vm.prank(watcher);
+        (uint256 taken, uint256 claimId) = net.miss(id, 0);
+        assertEq(taken, 833_333_333_500_000_000_000);
+        assertEq(stk.weightOf(op1), 2000e18 - 833_333_333_500_000_000_000);
+        (uint256 cash, uint256 toHarmed, uint256 toProver) = pay.payOut(claimId);
+        assertEq(toHarmed, 1500e6);
+        assertEq(toProver, cash / 10);
+    }
+
+    function test_evict_notOnAStoppedDeal_evenWhenItsOperatorAskedAllItsStakeBack() public {
+        uint256 id = _open(file, 1, 10, 75e6); // a 1,500 dollar penalty
+        _accept(op1, id);
+        bytes32 name = sha256(file); // first: a call to the hash would use up the prank
+        vm.prank(moderator);
+        net.setDenied(name, true);
+        vm.prank(op1);
+        stk.unstake(2000e18);
+        vm.prank(watcher);
+        vm.expectRevert(StorageNetwork.FileDenied.selector);
+        net.evict(id, 0);
+        assertEq(stk.slashableOf(op1), 2000e18);
     }
 
     function test_needed_isTheCreateEachSeatCameToWhenItWasTaken() public {
@@ -649,7 +799,7 @@ contract StorageNetworkTest is NetworkBase {
         net.accept(c);
     }
 
-    function test_miss_whenTheStakeFallsShort_thePayerIsOwedWhatTheSlashIsWorth_neverTheReserve() public {
+    function test_miss_whenTheSlashFallsShort_thePayerGetsWhatItBringsLessTheProversPart_neverTheReserve() public {
         uint256 id = _open(file, 1, 10, 75e6); // a 1,500 dollar penalty
         _accept(op1, id);
         // dollars already kept for people harmed elsewhere
@@ -659,13 +809,65 @@ contract StorageNetworkTest is NetworkBase {
         vm.prank(watcher);
         (uint256 taken, uint256 claimId) = net.miss(id, 0);
         assertEq(taken, 1_666_666_667e12); // what the seat set aside, not everything op1 has
-        // 833.33 dollars less the prover's tenth: 750, not the 1,500 the deal named
-        uint256 owed = pay.claimOf(claimId).owed;
-        assertEq(owed, 749_999_999);
+        // the payer is owed the whole penalty; what the slash pays is settled at the pay-out
+        assertEq(pay.claimOf(claimId).owed, 1500e6);
+        // paid out at once: 833.33 dollars, the prover's tenth, and the payer the rest: 750, not 1,500
+        vm.expectEmit(true, true, true, true, address(pay));
+        emit SlashPayout.PaidOut(claimId, 833_333_333, 750_000_000, 83_333_333, 5000e6);
         (uint256 cash, uint256 toHarmed, uint256 toProver) = pay.payOut(claimId);
-        assertEq(toHarmed, owed);
-        assertLe(toHarmed + toProver, cash, "the reserve paid part of a penalty");
-        assertGe(pay.reserve(), 5000e6);
+        assertEq(cash, 833_333_333);
+        assertEq(toProver, 83_333_333);
+        assertEq(toHarmed, 750_000_000);
+        assertEq(pay.reserve(), 5000e6, "the reserve paid part of a penalty, or kept part of this slash");
+    }
+
+    function test_payOut_aPayerShortAtTheSlashIsPaidInFull_whenCreateRecoversBeforeThePayOut() public {
+        uint256 id = _open(file, 1, 10, 75e6); // a 1,500 dollar penalty: 1,666.67 CREATE at one dollar a Share
+        _accept(op1, id);
+        _force(50_000e6, 100_000e6, 0, 0, 0); // half a dollar a Share at the slash
+        _toPeriod(2);
+        vm.prank(watcher);
+        (uint256 taken, uint256 claimId) = net.miss(id, 0);
+        assertEq(taken, 1_666_666_667e12);
+        _force(100_000e6, 100_000e6, 0, 0, 0); // one dollar again before anyone pays it out
+        (uint256 cash, uint256 toHarmed, uint256 toProver) = pay.payOut(claimId);
+        assertEq(cash, 1_666_666_667);
+        assertEq(toHarmed, 1500e6);
+        assertEq(toProver, 166_666_666);
+        assertEq(pay.reserve(), 1); // no more than rounding is left for the pot
+    }
+
+    function test_payOut_aPayerIsShortWhenCreatePaysLessAtThePayOutThanAtTheSlash_evenAboveWhenTheSeatWasTaken()
+        public
+    {
+        uint256 id = _open(file, 1, 10, 75e6); // a 1,500 dollar penalty: 1,666.67 CREATE at one dollar a Share
+        _accept(op1, id);
+        _force(200_000e6, 100_000e6, 0, 0, 0); // two dollars a Share at the slash
+        _toPeriod(2);
+        vm.prank(watcher);
+        (uint256 taken, uint256 claimId) = net.miss(id, 0);
+        // the slash is sized at the slash: 1,666.67 dollars of cover at two dollars a Share
+        assertEq(taken, 833_333_333_500_000_000_000);
+        _force(150_000e6, 100_000e6, 0, 0, 0); // a dollar and a half when it is paid out, still above the seat's dollar
+        (uint256 cash, uint256 toHarmed, uint256 toProver) = pay.payOut(claimId);
+        assertEq(cash, 1_249_999_999); // 1,250 dollars, less the pot's rounding
+        assertEq(toProver, cash / 10);
+        // what the slash brings less the prover's part: about 375 dollars short of the penalty
+        assertEq(toHarmed, cash - toProver);
+        assertEq(toHarmed, 1_125_000_000);
+    }
+
+    function test_payOut_aPayerIsPaidInFullWhenCreatePaysAsMuchAtThePayOutAsAtTheSlash() public {
+        uint256 id = _open(file, 1, 10, 75e6); // a 1,500 dollar penalty
+        _accept(op1, id);
+        _force(200_000e6, 100_000e6, 0, 0, 0); // two dollars a Share at the slash and at the pay-out
+        _toPeriod(2);
+        vm.prank(watcher);
+        (, uint256 claimId) = net.miss(id, 0);
+        (uint256 cash, uint256 toHarmed, uint256 toProver) = pay.payOut(claimId);
+        assertEq(cash, 1_666_666_666);
+        assertEq(toProver, 166_666_666);
+        assertEq(toHarmed, 1500e6);
     }
 
     function test_evict_notWhileLiveStakeIsWhatTheSeatsNeeded() public {
@@ -780,9 +982,10 @@ contract StorageNetworkTest is NetworkBase {
         // nobody pays the claim out, and a Share falls to 90 cents
         _force(90_000e6, 100_000e6, 0, 0, 0);
         (uint256 cash, uint256 toHarmed, uint256 toProver) = pay.payOut(claimId);
-        assertApproxEqAbs(cash, 1500e6, 1);
-        assertEq(toHarmed + toProver, cash, "a short slash goes to the payer and the prover in full");
-        assertLe(toHarmed, 1500e6);
+        assertEq(cash, 1500e6);
+        // the prover keeps its tenth and the payer gets the rest
+        assertEq(toProver, 150e6);
+        assertEq(toHarmed, 1350e6);
         assertEq(pay.reserve(), 5000e6, "the reserve paid part of a penalty");
         assertEq(usd.balanceOf(payer), toHarmed);
     }
@@ -801,9 +1004,9 @@ contract StorageNetworkTest is NetworkBase {
         _force(50_000e6, 100_000e6, 0, 0, 0);
         usd.mint(address(t), 50_000e6);
         (uint256 cash, uint256 toHarmed, uint256 toProver) = pay.payOut(claimId);
-        assertLt(cash, 1500e6);
-        assertEq(toHarmed, cash);
-        assertEq(toProver, 0);
+        assertEq(cash, 833_333_333);
+        assertEq(toProver, cash / 10);
+        assertEq(toHarmed, cash - cash / 10);
         assertEq(pay.reserve(), 5000e6, "the reserve paid part of a penalty");
     }
 
@@ -821,10 +1024,30 @@ contract StorageNetworkTest is NetworkBase {
         assertGt(kept, 1e6);
         assertEq(pay.reserve(), kept);
         uint256 before = usd.balanceOf(address(t));
+        uint256 arriving = t.arriving();
+        uint256 value = t.leaveValue();
+        vm.expectEmit(true, true, true, true, address(pay));
+        emit SlashPayout.ReserveSwept(kept);
         vm.prank(stranger);
         assertEq(pay.sweepReserve(), kept);
         assertEq(pay.reserve(), 0);
         assertEq(usd.balanceOf(address(t)) - before, kept);
+        // counted by the pot as outside money, which lifts every Share once it has arrived
+        assertEq(t.arriving() - arriving, kept, "the dollars reached the pot but were not counted");
+        vm.warp(block.timestamp + UNIT + 1);
+        assertGt(t.leaveValue(), value);
+    }
+
+    function test_payOut_onTheNetworksPayout_saysWhatItKeeps() public {
+        uint256 id = _open(file, 1, 10, 75e6); // a 1,500 dollar penalty
+        _accept(op1, id);
+        usd.mint(address(pay), 5000e6); // dollars already kept: the event names all the payout holds afterwards
+        _toPeriod(2);
+        vm.prank(watcher);
+        (, uint256 claimId) = net.miss(id, 0);
+        vm.expectEmit(true, true, true, true, address(pay));
+        emit SlashPayout.PaidOut(claimId, 1_666_666_667, 1500e6, 166_666_666, 5000e6 + 1);
+        pay.payOut(claimId);
     }
 
     // ------------------------------------------------------------ the deny list
@@ -923,6 +1146,17 @@ contract StorageNetworkTest is NetworkBase {
         net.close(id);
         assertEq(stk.weightOf(op1), 2000e18 - 111_111_112e12);
         assertEq(net.committed(op1), 0);
+    }
+
+    function test_close_takesNoMoreThanTheSeatSetAside() public {
+        uint256 id = _open(file, 1, 2, 375e6); // a 1,500 dollar penalty: 1,666.666667 CREATE at one dollar a Share
+        _accept(op1, id);
+        _force(50_000e6, 100_000e6, 0, 0, 0); // half a dollar a Share: the penalty now comes to 3,333.33 CREATE
+        _toPeriod(3); // the deal ran periods one and two; nothing was proven
+        vm.prank(watcher);
+        net.close(id);
+        assertEq(stk.slashableOf(op1), 2000e18 - 1_666_666_667e12);
+        assertEq(pay.claimOf(1).owed, 1500e6);
     }
 
     function test_release_anyoneClearsASeatOnAStoppedDeal_andItsStakeIsFree() public {

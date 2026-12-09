@@ -13,12 +13,14 @@ import {IPotTreasury} from "./Interfaces.sol";
 /// In plain words:
 ///  - A slash arrives as CREATE with a record: whom it harmed, how many dollars they are owed, who proved it.
 ///  - Anyone can then pay the record out. That takes the slashed CREATE out of Creaton's pot (an ordinary take-out, so
-///    every other holder's slice is exactly what it was) and pays, in this order: the harmed, up to what they are owed;
-///    then the prover, `proverBps` of the take-out; and keeps the rest as a reserve.
-///  - A network chooses at deployment what the reserve is for. Where it tops up (`topsUp`), it makes up what the
-///    harmed of a later slash are owed when that slash's own take-out falls short: first paid, first served. Where it
-///    does not, the harmed are paid from their own slash's take-out alone, whenever it is paid out, and anyone can send
-///    what is kept to Creaton's pot (`sweepReserve`), where it lifts every Share.
+///    every other holder's slice is exactly what it was) and pays the harmed, up to what they are owed, and the
+///    prover, `proverBps` of the take-out, and keeps the rest as a reserve.
+///  - A network chooses at deployment what the reserve is for. Where it tops up (`topsUp`), the harmed are paid first,
+///    from the take-out and the reserve together, and the reserve makes up what the harmed of a later slash are owed
+///    when that slash's own take-out falls short: first paid, first served; the prover is paid from what is left. Where
+///    it does not, the prover's part of the take-out is set aside first and the harmed are paid from the rest of their
+///    own slash's take-out alone, whenever it is paid out, at what CREATE pays then; anyone can send what is kept to
+///    Creaton's pot (`sweepReserve`), where it lifts every Share.
 ///  - A pay-out that cannot happen (the pot pays nothing right now) undoes itself and can be tried again later; the
 ///    record stays open until it is paid.
 ///  - If tasks hold money aside when CREATE is taken out, the pot writes this contract an exit note for the rest; anyone
@@ -93,9 +95,11 @@ contract SlashPayout is ReentrancyGuard {
         emit Recorded(id, operator, amount, harmed, owed, prover);
     }
 
-    /// @notice Pay claim `id` out: take its CREATE out of the pot, pay the harmed (topping up from the reserve where this
-    /// payout does that), then the prover, and keep the rest. Anyone. Reverts, leaving the claim open, when the pot pays
-    /// nothing for it right now.
+    /// @notice Pay claim `id` out: take its CREATE out of the pot, pay the harmed and the prover, and keep the rest.
+    /// Where this payout tops up, the harmed come first and may be paid from the reserve too, and the prover gets its
+    /// part of what is left. Where it does not, the prover gets its part of the take-out in full and the harmed get the
+    /// rest, up to what they are owed. Anyone. Reverts, leaving the claim open, when the pot pays nothing for it right
+    /// now.
     function payOut(uint256 id) external nonReentrant returns (uint256 cash, uint256 toHarmed, uint256 toProver) {
         if (id == 0 || id > _claims.length) revert NoSuchClaim();
         Claim storage c = _claims[id - 1];
@@ -105,12 +109,14 @@ contract SlashPayout is ReentrancyGuard {
         treasury.leave(c.amount, 0, address(this));
         cash = dollar.balanceOf(address(this)) - before;
         uint256 available = topsUp ? before + cash : cash;
+        uint256 cut = c.prover == address(0) ? 0 : cash * proverBps / BPS;
         if (c.harmed != address(0)) {
-            toHarmed = c.owed < available ? c.owed : available;
+            // where the reserve does not top up, the harmed are paid from this take-out less the prover's part
+            uint256 room = topsUp ? available : available - cut;
+            toHarmed = c.owed < room ? c.owed : room;
             available -= toHarmed;
         }
         if (c.prover != address(0)) {
-            uint256 cut = cash * proverBps / BPS;
             toProver = cut < available ? cut : available;
             available -= toProver;
         }
