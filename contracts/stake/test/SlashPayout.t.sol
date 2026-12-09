@@ -2,6 +2,8 @@
 pragma solidity 0.8.37;
 
 import {StakeBase} from "./helpers/StakeBase.sol";
+import {CreateStake} from "../src/CreateStake.sol";
+import {IPotTreasury} from "../src/Interfaces.sol";
 import {SlashPayout} from "../src/SlashPayout.sol";
 import {Treasury} from "pot/Treasury.sol";
 
@@ -151,6 +153,49 @@ contract SlashPayoutTest is StakeBase {
         uint256 claimed = t.claimNote(serial, address(pay)); // anyone can claim it for the payout
         assertGt(claimed, 0);
         assertEq(pay.reserve(), reserveBefore + claimed);
+    }
+
+    // ---- a payout that does not top up (the storage network's): the harmed are paid from this take-out alone
+
+    /// @dev A second stake on the same pot, made not to top up, with op1's CREATE in it.
+    function _noTopUp() internal returns (CreateStake noTop, SlashPayout noTopPay) {
+        noTop = new CreateStake(IPotTreasury(address(t)), slasher, WAIT, MIN, PROVER_BPS, false);
+        noTopPay = noTop.payout();
+        vm.startPrank(op1);
+        shares.approve(address(noTop), 5000e18);
+        noTop.stake(5000e18);
+        vm.stopPrank();
+    }
+
+    function test_payOut_noTopUp_withNoProverTheHarmedGetAllTheyAreOwedUpToTheTakeOut() public {
+        (CreateStake noTop, SlashPayout noTopPay) = _noTopUp();
+        assertFalse(noTopPay.topsUp());
+        vm.prank(slasher);
+        (, uint256 id) = noTop.slash(op1, 1000e18, user, 5000e6, address(0));
+        uint256 userBefore = usd.balanceOf(user);
+        vm.prank(stranger); // anyone
+        (uint256 cash, uint256 toHarmed, uint256 toProver) = noTopPay.payOut(id);
+        assertEq(cash, 1000e6, "an ordinary take-out at one dollar a Share");
+        assertEq(toHarmed, 1000e6, "min(owed, cash): with no prover, no prover's part is held back");
+        assertEq(toProver, 0, "nobody proved it");
+        assertEq(usd.balanceOf(user) - userBefore, 1000e6);
+        assertEq(noTopPay.reserve(), 0, "nothing left in the reserve");
+    }
+
+    function test_payOut_noTopUp_withNoProverWhatIsLeftAfterTheHarmedGoesToTheReserve() public {
+        (CreateStake noTop, SlashPayout noTopPay) = _noTopUp();
+        vm.prank(slasher);
+        (, uint256 id) = noTop.slash(op1, 1000e18, user, 300e6, address(0));
+        uint256 userBefore = usd.balanceOf(user);
+        vm.prank(stranger); // anyone
+        (uint256 cash, uint256 toHarmed, uint256 toProver) = noTopPay.payOut(id);
+        assertEq(cash, 1000e6);
+        assertEq(toHarmed, 300e6, "all they are owed");
+        assertEq(toProver, 0, "nobody proved it");
+        assertEq(usd.balanceOf(user) - userBefore, 300e6);
+        assertEq(noTopPay.reserve(), 700e6, "the rest is kept for Creaton's pot");
+        assertEq(noTopPay.sweepReserve(), 700e6, "a payout that does not top up may send its reserve to the pot");
+        assertEq(noTopPay.reserve(), 0);
     }
 
     function test_sweepReserve_notOnAPayoutThatTopsUp() public {

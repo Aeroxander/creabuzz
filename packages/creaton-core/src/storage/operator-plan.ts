@@ -133,12 +133,20 @@ export type OperatorAction =
       reason: string;
     }
   | {
-      /** The seat let a period pass: it can no longer prove it and will be slashed. */
+      /**
+       * The seat let a period pass: it can no longer prove it and will be slashed. The operator sends the call that
+       * slashes it itself: whoever sends it is paid the prover's part, and the seat's stake is freed at once.
+       */
       do: "missed";
       dealId: bigint;
       seat: number;
       /** The period it missed. */
       period: number;
+      /**
+       * The call to send: `miss` while the deal still runs, `close` once its last period is over (`miss` is then
+       * refused for the last period, and `close` slashes the missed seat and settles the rest of the deal in one call).
+       */
+      send: "miss" | "close";
       reason: string;
     }
   | {
@@ -260,13 +268,28 @@ function seatAction(
       next: held.next,
       reason: `Nothing to prove now: the seat's next proof is due in period ${held.next}.`,
     };
-  // prove refuses a period that is over (NotDue); miss or close slashes the seat for it
+  // prove refuses a period that is over (NotDue); miss or close slashes the seat for it, and pays its caller the
+  // prover's part (_punish passes msg.sender as the prover), so the operator sends it itself rather than wait for a
+  // watcher.
+  // close: !d.closed (DealOver), and periodNow() > _last(d) (else DealNotOver); it punishes a seat with s.next <= _last
+  if (snap.now > last)
+    return {
+      do: "missed",
+      dealId: id,
+      seat,
+      period: held.next,
+      send: "close",
+      reason: `The deal's last period (${last}) is over and period ${held.next} was missed. Send close yourself: it slashes the missed seat, you get back the prover's part, and the stake behind the seat is freed now.`,
+    };
+  // miss: !d.closed (DealOver), !_stopped(d) (FileDenied), s.next < periodNow() && s.next <= _last(d) (else
+  // NothingMissed); held.next < snap.now <= last here
   return {
     do: "missed",
     dealId: id,
     seat,
     period: held.next,
-    reason: `Period ${held.next} passed without a proof. It can no longer be proven: anyone can report the miss, and the seat will be slashed its penalty and cleared.`,
+    send: "miss",
+    reason: `Period ${held.next} passed without a proof and can no longer be proven. Send miss for it yourself: you get back the prover's part of the slash, and the stake behind the seat is freed now instead of when a watcher reports it.`,
   };
 }
 
@@ -428,7 +451,8 @@ function restakeAction(
 
 /**
  * What an operator does now: first, stake more when live stake is below what its seats set aside (anyone could evict
- * them); then for each seat it holds, prove, wait, release or know it missed; for each deal it does not sit on, take a
+ * them); then for each seat it holds, prove, wait, release, or send miss or close itself for a period it missed (the
+ * caller is paid the prover's part); for each deal it does not sit on, take a
  * seat or skip it, with which condition failed. Seats it takes in this plan count against its stake for the next
  * deal, as they will once the network has them.
  */

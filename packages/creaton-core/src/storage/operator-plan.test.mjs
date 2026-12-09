@@ -186,7 +186,10 @@ test("missed (prove: NotDue while s.next < current; miss slashes it) says it wil
   const action = only(operatorPlan(snap));
   assert.equal(action.do, "missed");
   assert.equal(action.period, 12);
-  assert.match(action.reason, /slashed/);
+  assert.equal(action.send, "miss");
+  assert.match(action.reason, /slash/);
+  assert.match(action.reason, /Send miss for it yourself/);
+  assert.match(action.reason, /you get back the prover's part/);
 });
 
 test("missed (prove: current > _last) in the period after the deal's last", () => {
@@ -197,6 +200,35 @@ test("missed (prove: current > _last) in the period after the deal's last", () =
   const action = only(operatorPlan(snap));
   assert.equal(action.do, "missed");
   assert.equal(action.period, 14);
+  assert.equal(action.send, "close");
+  assert.match(action.reason, /Send close yourself/);
+  assert.match(action.reason, /you get back the prover's part/);
+});
+
+test("missed sends close (close: periodNow() > _last, else DealNotOver) at now = last + 1 with next = last", () => {
+  // last is 14; miss would be refused for period 14 only while it is still current, close is accepted from 15
+  const snap = operatorSnap({
+    now: 15,
+    deals: [planDeal(0n, {}, [seat(ME, 14, NEEDS), FREE])],
+  });
+  const action = only(operatorPlan(snap));
+  assert.deepEqual(
+    { do: action.do, period: action.period, send: action.send },
+    { do: "missed", period: 14, send: "close" },
+  );
+});
+
+test("missed sends miss (miss: s.next < periodNow() && s.next <= _last; close: DealNotOver) at now = last", () => {
+  // now is the deal's last period (14): close is still refused, miss is accepted for period 13
+  const snap = operatorSnap({
+    now: 14,
+    deals: [planDeal(0n, {}, [seat(ME, 13, NEEDS), FREE])],
+  });
+  const action = only(operatorPlan(snap));
+  assert.deepEqual(
+    { do: action.do, period: action.period, send: action.send },
+    { do: "missed", period: 13, send: "miss" },
+  );
 });
 
 test("release (release: _stopped) for a seat on a stopped deal, even one that is due", () => {
