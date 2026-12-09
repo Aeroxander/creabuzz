@@ -93,14 +93,18 @@ test("the passkey fee line is not hard-wired to the test network", () => {
 });
 
 test("the founder and overview screens describe what to check, not the ledger", () => {
-  for (const file of ["./ManagePanel.tsx", "./OverviewTab.tsx"]) {
+  for (const file of [
+    "./ManagePanel.tsx",
+    "./MilestoneVerdicts.tsx",
+    "./OverviewTab.tsx",
+  ]) {
     const text = source(file);
     assert.doesNotMatch(text, /(block)?chain\s+is\s+the\s+ledger/i, file);
     assert.doesNotMatch(text, /mirrors\s+the\s+claim/, file);
     assert.doesNotMatch(text, /through your RPC endpoint/, file);
     assert.doesNotMatch(text, /Claim mirror recorded/, file);
   }
-  assert.match(source("./ManagePanel.tsx"), /the network is right/);
+  assert.match(source("./MilestoneVerdicts.tsx"), /the network is right/);
 });
 
 test("the graduation split shows the reserve as a percentage, not a contract field", () => {

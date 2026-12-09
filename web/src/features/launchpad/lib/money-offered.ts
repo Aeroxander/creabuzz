@@ -1,15 +1,17 @@
 /**
  * Whether this build has anything to do with money or Shares at all, and when a project is offered Shares.
  *
- * A server whose build offers no sales, keeps investing off and names no contributor kit cannot make Shares, hold them
- * or pay anyone. Cards that only make sense with one of those (the Shares someone holds, a payment wallet, a score
- * beside a record that says nobody is scored) stay off its pages. A build with any one of the three shows them as
- * before. Legal text is not gated by this.
+ * A server whose build offers no sales, keeps investing off, names no contributor kit and names no pot network cannot
+ * make Shares, hold them or pay anyone. Cards that only make sense with one of those (the Shares someone holds, a
+ * payment wallet, a score beside a record that says nobody is scored) stay off its pages. A build with any one of the
+ * four shows them. A pot network counts on its own: on such a build every founder can open a project to backers.
+ * Legal text is not gated by this.
  *
  * Alias-free on purpose: `money-offered.test.mjs` drives it under `node --test`.
  */
 
 import { type ChainEnv, namesAnyAddress, viteEnv } from "../chain-config.ts";
+import { potNetwork } from "../../pot/lib/pot-network.ts";
 import { investingOffered } from "./investing-offered.ts";
 import { raisesOffered } from "./raises-offered.ts";
 
@@ -23,10 +25,13 @@ export function contributorKitNamed(
   );
 }
 
-/** False only for a build with no sales, investing off and no contributor kit: a server with no money on it. */
+/** False only for a build with no sales, investing off, no contributor kit and no pot network: a server with no money on it. */
 export function moneyOffered(env: ChainEnv | undefined = viteEnv()): boolean {
   return (
-    raisesOffered(env) || investingOffered(env) || contributorKitNamed(env)
+    raisesOffered(env) ||
+    investingOffered(env) ||
+    contributorKitNamed(env) ||
+    potNetwork(env) !== null
   );
 }
 

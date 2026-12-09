@@ -6,6 +6,7 @@
  * investing switch or the project's state.
  */
 
+import { rememberStep } from "@creaton/core/pot/holding/own-history.ts";
 import type { MoneyTarget } from "@creaton/core/pot/holding/target.ts";
 import {
   PORTION_WORDS,
@@ -13,7 +14,7 @@ import {
   readTakeOut,
 } from "@creaton/core/pot/holding/takeout-read.ts";
 import { useQuery } from "@tanstack/react-query";
-import { type RefObject, useId, useState } from "react";
+import { type RefObject, useId, useRef, useState } from "react";
 
 import { Button } from "@/shared/ui/button";
 
@@ -29,6 +30,8 @@ import {
   takeOutRecheck,
   takeOutView,
 } from "../lib/take-out-view";
+import { stepToRemember } from "../lib/your-shares-view";
+import { pressable, useFocusAfterRetry, useReadRetry } from "../use-read-retry";
 import { PotDialog } from "./PotDialog";
 import type { PotReady } from "./PotGate";
 
@@ -52,17 +55,18 @@ export function TakeOutDialog({
   // The person chose a part in this opening: the choice stays on screen while that part is read.
   const [chosen, setChosen] = useState(false);
   const name = useId();
+  // `open` is in the key: closing moves the dialog off the open read, which then has no one watching it and is dropped
+  // (gcTime 0). Every opening starts with no figures and no press until its own read arrives.
+  const key = [
+    "pot",
+    "take-out",
+    target.treasury,
+    portion,
+    ready.address,
+    open,
+  ];
   const reading = useQuery({
-    // `open` is in the key: closing moves the dialog off the open read, which then has no one watching it and is dropped
-    // (gcTime 0). Every opening starts with no figures and no press until its own read arrives.
-    queryKey: [
-      "pot",
-      "take-out",
-      target.treasury,
-      portion,
-      ready.address,
-      open,
-    ],
+    queryKey: key,
     enabled: open,
     // What taking out gives is read afresh every time the dialog opens, and never kept for the next one.
     staleTime: 0,
@@ -72,11 +76,11 @@ export function TakeOutDialog({
     queryFn: () =>
       readTakeOut(potRead(), target, "backer", portion, ready.address),
   });
-  const view = takeOutView({
-    read: reading.data,
-    error: reading.isError ? reading.error : null,
-    dueSecs,
-  });
+  const retry = useReadRetry(reading, key);
+  const view = takeOutView({ read: reading.data, error: retry.error, dueSecs });
+  const confirm = useRef<HTMLButtonElement>(null);
+  // Try again found the figures: its button is gone, so focus goes to the press they made (when there is one to make).
+  useFocusAfterRetry(view.kind === "failed", retry, () => pressable(confirm));
   const ok = view.kind === "ready" ? view : null;
   const showPortions = takeOutPortionsShown(view, chosen);
 
@@ -93,6 +97,7 @@ export function TakeOutDialog({
       action={takeOutAction(target.chainId, target.treasury)}
       calls={ok ? ok.calls : null}
       chainId={target.chainId}
+      confirmRef={confirm}
       confirmLabel={ok ? ok.confirm : TAKE_OUT_CONFIRM_BARE}
       description="Taking your Shares out of this project"
       detail={ok?.detail}
@@ -100,7 +105,19 @@ export function TakeOutDialog({
       landed={takeOutLandedBy(potRead(), target)}
       lookLabel={TAKE_OUT_LOOK}
       onClose={close}
+      onLanded={(txHash, landedDetail) => {
+        const step = stepToRemember({
+          kind: "take-out",
+          project: target.key,
+          shown: ok,
+          txHash,
+          landedDetail,
+          at: Math.floor(Date.now() / 1000),
+        });
+        if (step) rememberStep(ready.address, step);
+      }}
       open={open}
+      pot={target.key}
       playMoney={target.playMoney}
       problemAction="take-out"
       recheck={
@@ -159,7 +176,7 @@ export function TakeOutDialog({
             <p className="text-sm">{view.text}</p>
             <Button
               className="self-start"
-              onClick={() => void reading.refetch()}
+              onClick={retry.retry}
               size="sm"
               type="button"
               variant="outline"

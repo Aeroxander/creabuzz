@@ -5,15 +5,18 @@
  */
 
 import { readBack } from "@creaton/core/pot/back-read.ts";
+import { rememberStep } from "@creaton/core/pot/holding/own-history.ts";
 import type { ProjectNumbers } from "@creaton/core/pot/record/numbers.ts";
 import { useQuery } from "@tanstack/react-query";
-import type { RefObject } from "react";
+import { type RefObject, useRef } from "react";
 
 import { Button } from "@/shared/ui/button";
 
 import { backAction, backLanded, backView } from "../lib/back-view";
 import { BACKED, backLabel, LOOK_LABEL } from "../lib/back-words";
 import { potRead } from "../lib/pot-read";
+import { stepToRemember } from "../lib/your-shares-view";
+import { pressable, useFocusAfterRetry, useReadRetry } from "../use-read-retry";
 import { PotDialog } from "./PotDialog";
 import type { PotReady } from "./PotGate";
 
@@ -36,14 +39,15 @@ export function BackDialog({
 }) {
   const { treasury, shares } = numbers.contracts;
   const open = amount !== null;
+  const key = [
+    "pot",
+    "back",
+    treasury,
+    amount?.toString() ?? "",
+    ready.address,
+  ];
   const reading = useQuery({
-    queryKey: [
-      "pot",
-      "back",
-      treasury,
-      amount?.toString() ?? "",
-      ready.address,
-    ],
+    queryKey: key,
     enabled: open,
     // A quote is read afresh every time the dialog opens, and never kept for the next one.
     staleTime: 0,
@@ -52,16 +56,20 @@ export function BackDialog({
     refetchOnWindowFocus: false,
     queryFn: () => readBack(potRead(), numbers, amount ?? 0n, ready.address),
   });
+  const retry = useReadRetry(reading, key);
   const view =
     amount === null
       ? null
       : backView({
           amount,
           read: reading.data,
-          error: reading.isError ? reading.error : null,
+          error: retry.error,
           recordFeeBps: numbers.feeBps,
           playDollars,
         });
+  const confirm = useRef<HTMLButtonElement>(null);
+  // Try again found the price: its button is gone, so focus goes to the press it made (when there is one to make).
+  useFocusAfterRetry(view?.kind === "failed", retry, () => pressable(confirm));
 
   return (
     <PotDialog
@@ -69,6 +77,7 @@ export function BackDialog({
       action={backAction(numbers.chainId, treasury)}
       calls={view?.kind === "ready" ? view.calls : null}
       chainId={numbers.chainId}
+      confirmRef={confirm}
       confirmLabel={amount === null ? "Back" : backLabel(amount)}
       description="Backing this project"
       detail={view?.kind === "ready" ? view.detail : undefined}
@@ -76,7 +85,19 @@ export function BackDialog({
       landed={backLanded(potRead(), shares)}
       lookLabel={LOOK_LABEL}
       onClose={onClose}
+      onLanded={(txHash, landedDetail) => {
+        const step = stepToRemember({
+          kind: "back",
+          project: numbers.key,
+          shown: view?.kind === "ready" ? view : null,
+          txHash,
+          landedDetail,
+          at: Math.floor(Date.now() / 1000),
+        });
+        if (step) rememberStep(ready.address, step);
+      }}
       open={open}
+      pot={numbers.key}
       playMoney={numbers.playMoney}
       problemAction="back"
       returnFocus={returnFocus}
@@ -98,7 +119,7 @@ export function BackDialog({
             <p className="text-sm">{view.text}</p>
             <Button
               className="self-start"
-              onClick={() => void reading.refetch()}
+              onClick={retry.retry}
               size="sm"
               type="button"
               variant="outline"

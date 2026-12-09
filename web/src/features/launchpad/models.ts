@@ -29,6 +29,7 @@ import { isGoalRecordTags } from "./lib/goals.ts";
 import { type GrowthNumbers, parseGrowth, parsePhase } from "./lib/growth.ts";
 import { chainKeyFromTags } from "./lib/project-chain.ts";
 import { isTaskRecordTags } from "./lib/tasks.ts";
+import { parseVesting, type VestingConfig } from "./lib/vesting-model.ts";
 import {
   type FormerMember,
   isTeamAnswerTags,
@@ -60,6 +61,7 @@ import {
 
 export { launchRemovals, removedLaunchIds } from "./lib/launch-removals.ts";
 export { type ScoreRoot, parseScoreRoot } from "./lib/score-root-model.ts";
+export { parseVesting, type VestingConfig } from "./lib/vesting-model.ts";
 
 export type LaunchStage =
   | "draft"
@@ -961,46 +963,4 @@ export function hasFounderCommitments(record: LaunchRecord): boolean {
     Boolean(record.budget) &&
     Boolean(record.updateCadence)
   );
-}
-
-interface VestingTranche {
-  /** Unlocks when the token price reaches this multiple of the floor. */
-  multiple: number;
-  /** Tranche size in percent of the unlocked pool (sums to 100). */
-  percent: number;
-}
-
-export interface VestingConfig {
-  /** Blocks before the first tranche can unlock. */
-  cliffBlocks: number;
-  /** Price-multiple tranches, ascending. */
-  tranches: VestingTranche[];
-  /** TWAP window used to observe the price (blocks). */
-  twapWindow: number | null;
-}
-
-export function parseVesting(value: unknown): VestingConfig | null {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-  const v = value as Record<string, unknown>;
-  if (typeof v.cliffBlocks !== "number" || !Array.isArray(v.tranches)) {
-    return null;
-  }
-  const tranches: VestingTranche[] = [];
-  for (const raw of v.tranches) {
-    if (raw === null || typeof raw !== "object" || Array.isArray(raw))
-      return null;
-    const t = raw as Record<string, unknown>;
-    if (typeof t.multiple !== "number" || typeof t.percent !== "number") {
-      return null;
-    }
-    tranches.push({ multiple: t.multiple, percent: t.percent });
-  }
-  if (tranches.length === 0) return null;
-  return {
-    cliffBlocks: v.cliffBlocks,
-    tranches,
-    twapWindow: typeof v.twapWindow === "number" ? v.twapWindow : null,
-  };
 }

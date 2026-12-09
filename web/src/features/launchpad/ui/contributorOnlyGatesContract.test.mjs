@@ -39,10 +39,11 @@ test("the launch page offers no sale button and opens no bid without raises", ()
   const page = source("./LaunchDetailPage.tsx");
   assert.match(
     page,
-    /mainAction === null \|\| !raisesOffered\(\) \? null : \(/,
+    /const saleButton =\s+mainAction !== null &&\s+raisesOffered\(\) &&/,
   );
+  assert.match(page, /saleButton === null \? null : \(/);
   assert.match(page, /if \(raisesOffered\(\)\) setBidOpen\(true\);/);
-  assert.match(page, /\{bidOpen && raisesOffered\(\) \? \(/);
+  assert.match(page, /\{bidOpen && raisesOffered\(\) && oldKit\.actions \? \(/);
 });
 
 test("the raise sandbox leads elsewhere without raises", () => {

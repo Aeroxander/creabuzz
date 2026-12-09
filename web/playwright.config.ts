@@ -306,6 +306,14 @@ export default defineConfig({
         "**/pot-back.spec.ts",
         "**/pot-play-dollars.spec.ts",
         "**/pot-takeout.spec.ts",
+        "**/pot-your-shares.spec.ts",
+        "**/pot-open.spec.ts",
+        // The old kit steps aside on a pot project's page, and stays whole on an old one.
+        "**/pot-project-page.spec.ts",
+        // Start in one press, in both pot builds: "Let people back this" after Start only where a pot can be opened.
+        "**/start-one-press.spec.ts",
+        // The old kit's other ways in (the launchpad's sale, an idea's sale steps, the board's contributor card).
+        "**/pot-old-doors.spec.ts",
       ],
       use: {
         ...devices["Desktop Chrome"],

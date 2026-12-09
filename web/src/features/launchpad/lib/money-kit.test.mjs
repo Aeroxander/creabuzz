@@ -4,7 +4,13 @@ import test from "node:test";
 import { buildLaunches } from "../models.ts";
 import { isContributorProject } from "./funding.ts";
 import { isIdea } from "./idea.ts";
-import { moneyKitOf } from "./money-kit.ts";
+import {
+  communityDaoOf,
+  moneyKitOf,
+  oldKitOnPage,
+  oldStepsOut,
+  projectMoney,
+} from "./money-kit.ts";
 import { resolveDaoBinding } from "./org-money.ts";
 
 const ALICE = "a".repeat(64);
@@ -116,7 +122,7 @@ test("each old-kit part on the record puts the project on the old kit by itself"
   );
 });
 
-test("a DAO known only from a receipt or the project's organisation puts it on the old kit", () => {
+test("a DAO known only from the project's own receipt puts it on the old kit", () => {
   const record = recordOf();
   const binding = resolveDaoBinding({
     receipts: [
@@ -160,5 +166,139 @@ test("a project with both is on the pot, and its old-kit cards stay readable", (
   assert.deepEqual(
     moneyKitOf(recordOf({ tags: [["chain-key", CHAIN_KEY]] }), true),
     both,
+  );
+});
+
+const SUMMON = [
+  { table: "summon", payload: { dao: DAO }, tx: "0xabc", createdAt: 5 },
+];
+const ORG_ROOT = {
+  rootEventId: "e".repeat(64),
+  dao: DAO,
+  chain: "31337",
+  boundAt: 1,
+};
+
+test("the page's money: a DAO the whole community is bound to is no project's own", () => {
+  const blank = recordOf();
+  // The page's own call: the record and the project's receipts. The community's bound root is not among them.
+  for (const community of ["bound", "unknown", "none"]) {
+    const { money, old } = projectMoney({
+      record: blank,
+      receipts: [],
+      community,
+      potBuild: true,
+    });
+    assert.deepEqual(money, NONE, community);
+    assert.equal(old.actions, false, community);
+    assert.equal(old.readable, false, community);
+  }
+  // Where the community's bound root used to be counted, every project came out on the old kit: never again.
+  assert.equal(
+    resolveDaoBinding({ receipts: [], orgBindings: [ORG_ROOT] })?.source,
+    "org-root",
+  );
+  // The project's own receipt does put it on the old kit.
+  assert.deepEqual(
+    projectMoney({
+      record: blank,
+      receipts: SUMMON,
+      community: "none",
+      potBuild: true,
+    }).money,
+    OLD,
+  );
+});
+
+test("the Treasury tab of a project with no money stays while its community's DAO is bound, or not known yet", () => {
+  // Not read yet, or the read failed, is not known; a read with no binding is none.
+  assert.equal(communityDaoOf(undefined), "unknown");
+  assert.equal(communityDaoOf([]), "none");
+  assert.equal(communityDaoOf([ORG_ROOT]), "bound");
+  const none = moneyKitOf(recordOf(), false);
+  // Bound: the community's DAO can be left from the tab. Not known (still read, or the read failed): kept, never hidden
+  // on a guess. Known to be none: no tab.
+  assert.deepEqual(oldKitOnPage(none, true, "bound"), {
+    readable: false,
+    actions: false,
+    treasury: true,
+  });
+  assert.deepEqual(oldKitOnPage(none, true, "unknown"), {
+    readable: false,
+    actions: false,
+    treasury: true,
+  });
+  assert.deepEqual(oldKitOnPage(none, true, "none"), {
+    readable: false,
+    actions: false,
+    treasury: false,
+  });
+  // No pot network: the page is as it always was, whatever is known.
+  for (const community of ["bound", "unknown", "none"])
+    assert.deepEqual(oldKitOnPage(none, false, community), {
+      readable: true,
+      actions: true,
+      treasury: true,
+    });
+  // A kit decided by the record does not wait on the community's DAO.
+  for (const community of ["bound", "unknown", "none"]) {
+    assert.deepEqual(oldKitOnPage(OLD, true, community), {
+      readable: true,
+      actions: true,
+      treasury: true,
+    });
+    assert.deepEqual(
+      oldKitOnPage({ kit: "pot", oldReadable: false }, true, community),
+      { readable: false, actions: false, treasury: false },
+    );
+  }
+});
+
+test("a pot project that ran an old sale still ends it and settles its milestones; nothing else of the old kit is offered", () => {
+  const both = recordOf({
+    tags: [
+      ["chain-key", CHAIN_KEY],
+      ["auction", ADDRESS("a1")],
+      ["claim-stake", ADDRESS("a3")],
+    ],
+  });
+  const page = projectMoney({
+    record: both,
+    receipts: [],
+    community: "none",
+    potBuild: true,
+  });
+  assert.equal(page.old.actions, false);
+  assert.deepEqual(oldStepsOut(page.old, both), {
+    graduation: true,
+    milestones: true,
+  });
+  // A pot project with no old sale has nothing to end.
+  const pot = recordOf({ tags: [["chain-key", CHAIN_KEY]] });
+  assert.deepEqual(
+    oldStepsOut(
+      projectMoney({
+        record: pot,
+        receipts: [],
+        community: "none",
+        potBuild: true,
+      }).old,
+      pot,
+    ),
+    { graduation: false, milestones: false },
+  );
+  // On the old kit the sale's own settings hold these steps: they are not drawn a second time.
+  const old = recordOf({ tags: [["auction", ADDRESS("a1")]] });
+  assert.deepEqual(
+    oldStepsOut(
+      projectMoney({
+        record: old,
+        receipts: [],
+        community: "none",
+        potBuild: true,
+      }).old,
+      old,
+    ),
+    { graduation: false, milestones: false },
   );
 });

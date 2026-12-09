@@ -10,6 +10,7 @@ import { numbersV2Content } from "../../../app/tests/helpers/numbers-v2-fixture"
 import { expectAccessible } from "../helpers/a11y";
 import {
   type FakePotChain,
+  failReads,
   installFakePotChain,
   NODE_URL,
 } from "../helpers/fake-pot-chain";
@@ -430,5 +431,59 @@ test.describe("taking Shares out from a project's page", () => {
     await page.keyboard.press("Space");
     await expect(dialog).toHaveCount(0);
     expect(sends(chain)).toBe(1);
+  });
+
+  test("what you hold could not be read: by keyboard, Try again keeps its place while it reads, then Take out takes it", async ({
+    page,
+  }) => {
+    await potChain(page);
+    const trouble = await failReads(
+      page,
+      (name, to) => name === "balanceOf" && to === SHARES,
+    );
+    const yours = await openProject(page);
+    const failed = yours.getByTestId("holding-read-failed");
+    await expect(failed).toContainText("Try again in a moment.");
+    const retry = failed.getByRole("button", { name: "Try again" });
+    await retry.focus();
+
+    // While Try again's read is out, the failure and its button stay, with focus on it.
+    trouble.hold();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => trouble.waiting).toBeGreaterThan(0);
+    await expect(yours.getByTestId("holding-reading")).toHaveCount(0);
+    await expect(retry).toBeFocused();
+    // The node answers the read that is out: Try again is gone, and focus moves to what took its place.
+    trouble.down = false;
+    trouble.release();
+    await expect(failed).toHaveCount(0);
+    await expect(
+      yours.getByRole("button", { name: "Take out", exact: true }),
+    ).toBeFocused();
+  });
+
+  test("what taking out gives could not be read: by keyboard, Try again keeps its place while it reads, then the press takes it", async ({
+    page,
+  }) => {
+    await potChain(page);
+    const yours = await openProject(page);
+    const trouble = await failReads(page, (name) => name === "quoteTakeOut");
+    const dialog = await openTakeOut(page, yours);
+    const failed = dialog.getByTestId("takeout-read-failed");
+    await expect(failed).toContainText("Try again in a moment.");
+    const retry = failed.getByRole("button", { name: "Try again" });
+    await retry.focus();
+
+    trouble.hold();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => trouble.waiting).toBeGreaterThan(0);
+    await expect(dialog.getByTestId("takeout-reading")).toHaveCount(0);
+    await expect(retry).toBeFocused();
+    // The node answers the read that is out: Try again is gone, and focus moves to what took its place.
+    trouble.down = false;
+    trouble.release();
+    await expect(failed).toHaveCount(0);
+    await expect(dialog.getByTestId("takeout-cash")).toBeVisible();
+    await expect(dialog.getByTestId("pot-dialog-confirm")).toBeFocused();
   });
 });

@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
  * The project page's legal line is never hidden or reworded: "Buyers acquire ownership only...", said beside the bid
  * button on a raise. The page was reworked around the first-week card and a shorter header, so this pins both halves of
  * it: the exact words, and that the page hands them to the header only where Shares are sold (a sale on the record, or
- * a raise the project is in), never for a project that is not raising or is contributor-only. The source is the seam, as in `contributorOnlyGatesContract.test.mjs`: the mocked browser
+ * a raise the project is in, on the old kit), never for a project that is not raising, is contributor-only or whose money
+ * is its pot. The source is the seam, as in `contributorOnlyGatesContract.test.mjs`: the mocked browser
  * suite does not seed a sale.
  */
 
@@ -26,7 +27,7 @@ test("the page passes the ownership line to the header only where Shares are sol
   const page = flat(source("./LaunchDetailPage.tsx"));
   assert.match(
     page,
-    /const sellsShares = raisesOffered\(\) && !contributor && !idea && \(/,
+    /const sellsShares = oldKit\.actions && raisesOffered\(\) && !contributor && !idea && \(/,
   );
   assert.match(
     page,

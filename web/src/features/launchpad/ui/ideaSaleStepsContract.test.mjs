@@ -23,7 +23,7 @@ function between(text, start, end) {
 
 test("an idea's sale steps show only where the build offers raises", () => {
   const card = source("./IdeaProgressCard.tsx");
-  assert.match(card, /const raises = raisesOffered\(\);/);
+  assert.match(card, /const raises = startOffers\(\)\.saleStart;/);
   // Everything that prepares a sale sits in the `raises ?` branch, before its `) : null}`.
   const saleBranch = between(card, "{raises ? (", ") : null}");
   for (const testId of ["idea-prepare-sale", "idea-prepare-anyway"]) {
@@ -67,10 +67,16 @@ test("an idea says nothing about a sale or money: it is a project in the open, a
 test("the launchpad's sale buttons stay behind the same setting", () => {
   const page = source("./LaunchesPage.tsx");
   assert.match(page, /const raises = raisesOffered\(\);/);
+  // A sale is started here only where the build starts them: raises offered and no pot network named.
+  assert.match(page, /const saleStart = startOffers\(\)\.saleStart;/);
   assert.match(
     page,
-    /useState\(start === "sale" && raises\)/,
+    /useState\(start === "sale" && saleStart\)/,
     "?start=sale opens nothing without raises",
   );
-  assert.match(page, /\{createOpen && raises \? \(/);
+  assert.match(page, /\{createOpen && saleStart \? \(/);
+  assert.match(
+    page,
+    /\{saleStart \? \(\s*<Button\s+onClick=\{\(\) => setCreateOpen\(true\)\}/,
+  );
 });

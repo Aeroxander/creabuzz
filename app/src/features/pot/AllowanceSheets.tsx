@@ -15,6 +15,7 @@ import {
   type AllowanceState,
   readAllowanceState,
 } from "@creaton/core/pot/pot-state.ts";
+import { parseRate } from "@creaton/core/pot/launch/rate-text.ts";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "../../ui/button";
@@ -193,13 +194,6 @@ function DrawSheet({ numbers, ready, sheet, onClose }: Props) {
       )}
     </PotSheet>
   );
-}
-
-/** A percent a day typed by a person, as parts per million: "0.10" is 1000. Null when it is not a rate. */
-export function parseRate(text: string): number | null {
-  const m = /^(\d{1,3})(?:\.(\d{0,4}))?$/.exec(text.trim().replace(/%$/, ""));
-  if (!m) return null;
-  return Number(m[1]) * 10_000 + Number((m[2] ?? "").padEnd(4, "0") || "0");
 }
 
 function RateSheet({ numbers, ready, sheet, onClose }: Props) {

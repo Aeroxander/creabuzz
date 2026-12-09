@@ -36,6 +36,17 @@ test("any one of sales, investing or a contributor kit brings the money cards ba
   );
 });
 
+test("a pot network on its own is money on the server: every founder can open a project to backers", () => {
+  const pot = {
+    ...PILOT,
+    VITE_CREATON_CHAIN_ID: "31337",
+    VITE_CREATON_LAUNCHER: `0x${"9f".repeat(20)}`,
+  };
+  assert.equal(moneyOffered(pot), true);
+  // A network the play dollar cannot live on is not a pot network, so it brings nothing back.
+  assert.equal(moneyOffered({ ...pot, VITE_CREATON_CHAIN_ID: "1" }), false);
+});
+
 test("a contributor kit is named by the plain kit, or by the pooled one only where investing is on", () => {
   assert.equal(contributorKitNamed({}), false);
   assert.equal(contributorKitNamed({ VITE_CONTRIBUTOR_KITS: KIT }), true);

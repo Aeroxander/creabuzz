@@ -2,7 +2,8 @@
  * One money step from a dialog on web: the press (`lib/pot-press.ts`, which re-reads the account, runs the optional
  * check and sends through the shared sender that never sends a step twice), one at a time, with whether it is running
  * and whether an earlier send of the same step is still out in this browser. The page's figures are read again once a
- * step landed.
+ * step landed, and the step is left for the project's Money card (`landedStepKey`), which asks for the server's record
+ * again until one counts it.
  */
 
 import type { PendingSend } from "@creaton/core/pot/send/pending-sends.ts";
@@ -10,6 +11,11 @@ import { pendingSend, sendKey } from "@creaton/core/pot/send/pending-sends.ts";
 import type { MoneyWallet } from "@creaton/core/pot/send/wallet-types.ts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
+
+import {
+  type LandedStep,
+  leaveStep,
+} from "@/features/launchpad/lib/pot-refresh";
 
 import {
   type PressInput,
@@ -26,12 +32,15 @@ export function usePotSend({
   wallet,
   account,
   action,
+  pot,
 }: {
   wallet: MoneyWallet;
   /** The account the dialog's numbers were read for. */
   account: string;
   /** The step's name: one runs at a time under it, and a call that is out is remembered under it. */
   action: string;
+  /** The project's pot (the key of the server's record), whose Money card waits for a record that counts the step. */
+  pot?: string;
 }) {
   const latch = useMemo(pressLatch, []);
   const queryClient = useQueryClient();
@@ -47,6 +56,16 @@ export function usePotSend({
       try {
         const outcome = await pressPot({ ...input, wallet, account, action });
         if (outcome.ok) {
+          if (pot !== undefined)
+            void leaveStep(
+              {
+                get: (key) => queryClient.getQueryData<LandedStep>(key),
+                set: (key, step) => queryClient.setQueryData(key, step),
+              },
+              pot,
+              () => wallet.blockNumber(),
+              Date.now(),
+            );
           // The record, the holding and every pot read on the page are asked again.
           void queryClient.invalidateQueries({
             queryKey: ["launchpad", "pot"],

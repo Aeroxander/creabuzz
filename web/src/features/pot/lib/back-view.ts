@@ -74,6 +74,8 @@ export type BackView =
       calls: readonly MoneyCall[] | null;
       /** Kept with a call that is out: the amount and the Shares held before, so a later look can tell it landed. */
       detail: string;
+      /** What this browser's list keeps once it landed: the dollars paid and the Shares the quote gives. */
+      step: { dollars: bigint; shares: bigint };
     };
 
 /** The dialog's answer for `amount`, from the read (`undefined` while it is out) or the error it failed with. */
@@ -141,6 +143,7 @@ export function backView({
     ],
     calls: short ? null : plan.calls,
     detail: `${amount}:${read.sharesBefore}`.slice(0, 80),
+    step: { dollars: amount, shares: plan.quote.shares },
   };
 }
 

@@ -495,6 +495,24 @@ export function forgetEndpointChainIds(): void {
 }
 
 /**
+ * One `eth_getLogs` ask, exactly the range given: no history start applied and no pages. A node that says the range is
+ * too wide rejects, and the caller decides how to read in pieces (`ethGetLogs` pages; the pot's held-since read halves).
+ */
+export async function ethGetLogsOnce(
+  endpoint: string,
+  filter: {
+    address: string;
+    topics: (string | string[] | null)[];
+    fromBlock: string;
+    toBlock: string;
+  },
+): Promise<RpcLog[]> {
+  const result = await rpc(endpoint, "eth_getLogs", [filter]);
+  if (!Array.isArray(result)) throw new Error("bad eth_getLogs return");
+  return result as RpcLog[];
+}
+
+/**
  * `eth_getLogs` (address + topic filtered). Starts at the block the build names as the start of this chain's history
  * (`VITE_HISTORY_FROM_BLOCKS`) whenever the filter asks for earlier, so a read never covers blocks no contract here could
  * have written in. When the node says even that is too wide (a real node usually caps the block range of one request) it
@@ -512,11 +530,7 @@ export async function ethGetLogs(
   },
   env: ChainEnv | undefined = viteEnv(),
 ): Promise<RpcLog[]> {
-  const read = async (query: typeof filter): Promise<RpcLog[]> => {
-    const result = await rpc(endpoint, "eth_getLogs", [query]);
-    if (!Array.isArray(result)) throw new Error("bad eth_getLogs return");
-    return result as RpcLog[];
-  };
+  const read = (query: typeof filter) => ethGetLogsOnce(endpoint, query);
   // Only a build that names a history start costs the chain id question (asked once per endpoint).
   const floor = env?.VITE_HISTORY_FROM_BLOCKS?.trim()
     ? historyFromBlock((await chainIdOf(endpoint)).toString(), env)

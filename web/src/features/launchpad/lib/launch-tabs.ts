@@ -85,10 +85,14 @@ export function tabAlias(tab: LaunchTab, kind: PageKind): LaunchTab {
 /**
  * The founder's settings: a contributor project and an idea get the small edit-or-remove panel, in every build. An
  * idea has no sale yet, so the sale's own manage panel (with its fields for people who run sales by hand) is never
- * an idea's; only a project with a sale gets it.
+ * an idea's; only a project with a sale gets it, and only while the page offers the old kit's actions
+ * (`oldKitOnPage(...).actions`): a pot project's founder gets the small panel too.
  */
-export function founderSettings(kind: PageKind): "settings" | "sale" {
-  return kind === "contributor" || kind === "idea" ? "settings" : "sale";
+export function founderSettings(
+  kind: PageKind,
+  oldActions: boolean,
+): "settings" | "sale" {
+  return kind === "raise" && oldActions ? "sale" : "settings";
 }
 
 /** Whether an idea's overview lists the older team surfaces (community work board, helpers). */
@@ -193,6 +197,11 @@ export function pageTabs(input: {
   auction: boolean;
   /** A simulated project has no discussion or boards on the server. */
   sandbox: boolean;
+  /**
+   * The page draws the old kit's cards (`oldKitOnPage(...).readable`): only then is there a Treasury (or Funds) tab. A
+   * pot project, or one with no money on a build that opens projects with a pot, has its money on the Money card.
+   */
+  oldMoney: boolean;
   updatesLabel: string;
 }): Array<{ id: LaunchTab; label: string; founderOnly?: boolean }> {
   const { workDao, contributor, sandbox } = input;
@@ -212,7 +221,9 @@ export function pageTabs(input: {
     ...(workDao && !contributor ? [contributions] : []),
     { id: "agents", label: "People & agents" },
     ...(workDao ? [{ id: "record" as const, label: "Track record" }] : []),
-    { id: "treasury", label: contributor ? "Funds" : "Treasury" },
+    ...(input.oldMoney
+      ? [{ id: "treasury" as const, label: contributor ? "Funds" : "Treasury" }]
+      : []),
     // Onchain bids only exist when the launch has an auction linked.
     ...(input.auction ? [{ id: "mybids" as const, label: "My bids" }] : []),
     ...(sandbox ? [] : [{ id: "discussion" as const, label: "Discussion" }]),

@@ -1,11 +1,13 @@
 /**
  * The project's money on its page: what the project holds, what one Share gives if taken out now, where the project
  * stands and what the team may take a day. Shown only for a project whose record names a pot. The figures are the
- * server's record, said with its age; a record older than a day shows no figures.
+ * server's record, said with its age; a record older than a day shows no figures. After a step of the person's own the
+ * figures move once the server's record counts it; when it has not after a few minutes, that is said, with Check again.
  */
 
 import { recordFitsBuild } from "@creaton/core/pot/build-fit.ts";
 import { mustSayPlayMoney } from "@creaton/core/pot/network.ts";
+import { useEffect, useRef } from "react";
 
 import {
   backOffered,
@@ -13,6 +15,7 @@ import {
   potSwitches,
 } from "@/features/pot/lib/pot-offered";
 import { potNetwork } from "@/features/pot/lib/pot-network";
+import { focusLost } from "@/features/pot/lib/read-failure";
 import { staleWords } from "@/features/pot/lib/take-out-view";
 import { targetOf } from "@/features/pot/lib/target-of";
 import { BackBox } from "@/features/pot/ui/BackBox";
@@ -63,14 +66,20 @@ function Row({
 function LookAgain({
   onClick,
   reading,
+  label = "Look again",
+  busy = "Looking…",
+  testId = "project-pot-look-again",
 }: {
   onClick: () => void;
   reading: boolean;
+  label?: string;
+  busy?: string;
+  testId?: string;
 }) {
   return (
     <Button
       className="mt-2"
-      data-testid="project-pot-look-again"
+      data-testid={testId}
       aria-disabled={reading}
       onClick={() => {
         if (!reading) onClick();
@@ -79,10 +88,13 @@ function LookAgain({
       type="button"
       variant="outline"
     >
-      {reading ? "Looking…" : "Look again"}
+      {reading ? busy : label}
     </Button>
   );
 }
+
+/** The id of the card's heading: where focus goes when the card takes the place of the one that opened the pot. */
+export const MONEY_HEADING_ID = "project-money-heading";
 
 /** The record when it is a pot's numbers; null for none, or for a launch that left the network. */
 function potOf(
@@ -93,6 +105,16 @@ function potOf(
 
 export function ProjectPotCard({ record }: { record: LaunchRecord }) {
   const pot = useProjectPot(record);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Check again found a record that counts the step: its button is gone, so focus goes to the card's heading.
+  const unread = pot.stepUnread;
+  const wasUnread = useRef(unread);
+  useEffect(() => {
+    const was = wasUnread.current;
+    wasUnread.current = unread;
+    if (was && !unread && focusLost(document.activeElement, document.body))
+      heading.current?.focus();
+  }, [unread]);
   if (!pot.offered) return null;
   const { numbers } = pot;
   const now = Math.floor(Date.now() / 1000);
@@ -131,7 +153,14 @@ export function ProjectPotCard({ record }: { record: LaunchRecord }) {
   return (
     <Card className="p-4" data-testid="project-pot">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-base font-semibold">Money</h2>
+        <h2
+          className="text-base font-semibold outline-none"
+          id={MONEY_HEADING_ID}
+          ref={heading}
+          tabIndex={-1}
+        >
+          Money
+        </h2>
         {live && mustSayPlayMoney(live.playMoney) ? (
           <Chip data-testid="project-pot-play" tone="neutral">
             Play money
@@ -195,6 +224,21 @@ export function ProjectPotCard({ record }: { record: LaunchRecord }) {
               value={state.label}
             />
           </dl>
+          {pot.stepUnread ? (
+            <div data-testid="project-pot-step-unread">
+              <p className="mt-2 text-sm" role="status">
+                The server has not read your last step yet, so these figures are
+                from before it.
+              </p>
+              <LookAgain
+                busy="Checking…"
+                label="Check again"
+                onClick={pot.retry}
+                reading={pot.reading}
+                testId="project-pot-check-again"
+              />
+            </div>
+          ) : null}
           {freshnessOf(live, now).level === "as-of" ? (
             <p
               className="mt-2 text-sm text-muted-foreground"

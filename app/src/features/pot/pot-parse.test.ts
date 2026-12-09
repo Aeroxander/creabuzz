@@ -2,9 +2,9 @@
 // `Proposed` log. Anything that is not exactly one of them is nothing, never a guess.
 import { encodeParameters } from "@creaton/core/launchpad/evmAbi.ts";
 import { topicOf } from "@creaton/core/launchpad/work.ts";
+import { parseRate } from "@creaton/core/pot/launch/rate-text.ts";
 import { describe, expect, it } from "vitest";
 import { S } from "../../../tests/helpers/pot-harness";
-import { parseRate } from "./AllowanceSheets";
 import { parseShares } from "./GrantSheet";
 import { proposalOf } from "./use-pair-waiting";
 

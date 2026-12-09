@@ -6,7 +6,8 @@
  * Shares for people who help is offered from the project's first piece of accepted work, and only where the build names
  * a contributor kit (`lib/money-offered.ts`): Shares thank people whose work was accepted, so there is nobody to thank
  * on a project's first day. Until then a build with a kit says when the step opens, so the way to it is never a
- * surprise. A build that offers raises (`raisesOffered`) also offers to prepare a sale.
+ * surprise. A build that starts old sales (`startOffers().saleStart`: raises offered, no pot network named) also offers
+ * to prepare a sale.
  */
 
 import { Link } from "@tanstack/react-router";
@@ -21,14 +22,10 @@ import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
 
 import { handOffIdea } from "@/features/start/lib/from-idea";
+import { startOffers } from "@/features/start/lib/start-offers";
 
 import { gateProgress } from "../lib/idea";
-import {
-  contributorKitNamed,
-  sharesAcceptedWork,
-  sharesSetupOffered,
-} from "../lib/money-offered";
-import { raisesOffered } from "../lib/raises-offered";
+import { sharesAcceptedWork, sharesSetupOffered } from "../lib/money-offered";
 import { recordToInput } from "../lib/record-input";
 import type { Launch } from "../models";
 import { ensureRooms, setupNotice } from "../use-launch-chat";
@@ -41,7 +38,9 @@ import { ProgressStep as Step } from "./ProgressStep";
 export function IdeaProgressCard({ launch }: { launch: Launch }) {
   const { record } = launch;
   const coord = launchCoord(record);
-  const raises = raisesOffered();
+  // The sale's steps (and the supporters gathered for them) only where a build starts old sales: one that offers raises
+  // and names no pot network (`startOffers`).
+  const raises = startOffers().saleStart;
   // The supporter count only gates a sale: a build with no raises does not read it.
   const supporters = useSupporters(raises ? [coord] : []);
   const count = supporters.data?.get(coord) ?? null;
@@ -56,7 +55,8 @@ export function IdeaProgressCard({ launch }: { launch: Launch }) {
   // Shares wait for the first piece of work someone else accepted, and for a build that can set them up. Work a
   // founder did alone and checked themself does not count: Shares are for people who help.
   const work = useProjectTasks(record);
-  const kitNamed = contributorKitNamed();
+  // The contributor page sets Shares up with the old kit: a build that names a pot network offers neither (`startOffers`).
+  const kitNamed = startOffers().contributorShares;
   const sharesOffered = sharesSetupOffered({
     kitNamed,
     acceptedWork: work.tasks === null ? null : sharesAcceptedWork(work.tasks),

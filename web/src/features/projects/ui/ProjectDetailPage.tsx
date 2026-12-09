@@ -22,6 +22,7 @@ import { AlertTriangle, ArrowLeft, ArrowRight, Check, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { useLaunches } from "@/features/launchpad/use-launches";
+import { startOffers } from "@/features/start/lib/start-offers";
 import { SignRecovery } from "@/features/identity/ui/SignRecovery";
 import { useUserNames } from "@/features/profiles/use-profiles";
 import { existingUserPubkey, userPubkey } from "@/shared/lib/identity";
@@ -282,6 +283,9 @@ function LaunchpadBridge({
   );
   const linkClass =
     "inline-flex w-fit items-center gap-1 rounded-md bg-black px-3 py-1.5 text-sm font-medium text-white hover:opacity-90 dark:bg-white dark:text-black";
+  // A build that names a pot network starts no contributor project (`startOffers`): the card would promise a start its
+  // press cannot make. A project already running keeps its way to its work.
+  if (!launch && !startOffers().contributorStart) return null;
   return (
     <Card className="flex flex-col gap-3 p-4" data-testid="dao-bridge">
       <div>

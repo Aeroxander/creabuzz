@@ -1,20 +1,37 @@
 /**
  * Your Shares in a project, on its Money card: what you hold (in your wallet and parked), what taking all of it out would
- * give now, your Team Shares, and a Take out button while you hold any. Read from the chain alone, not the server's record,
- * so it stands whatever the door, the investing switch or the project's state; a record too old to show figures still
- * carries the contracts, so Take out stays here too. What it says is decided by `lib/take-out-view.ts`.
+ * give now, what you paid in from this browser, your play dollars and Team Shares, how long you have held them, a Take out
+ * button while you hold any, and this browser's own list of your Backs and Take outs. Read from the chain alone (the list
+ * and what was paid in excepted: they are this browser's memory), not the server's record, so it stands whatever the door,
+ * the investing switch or the project's state; a record too old to show figures still carries the contracts, so Take out
+ * stays here too. What it says is decided by `lib/take-out-view.ts` and `lib/your-shares-view.ts`; a line that cannot be
+ * read is left out and never takes Take out away.
  */
 
+import { readHeldSince } from "@creaton/core/pot/holding/held-since.ts";
 import { readHolding } from "@creaton/core/pot/holding/holding-read.ts";
+import {
+  ownSteps,
+  paidInFromHere,
+} from "@creaton/core/pot/holding/own-history.ts";
 import type { MoneyTarget } from "@creaton/core/pot/holding/target.ts";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@/shared/ui/button";
 
+import { potLogs } from "../lib/pot-logs";
 import { potRead } from "../lib/pot-read";
 import { HOLD_NONE, holdingView, TEAM_WORDS } from "../lib/take-out-view";
+import {
+  HISTORY_KEPT,
+  HISTORY_TITLE,
+  heldSinceLine,
+  historyLines,
+  holdingExtras,
+} from "../lib/your-shares-view";
 import { PotGate, type PotReady } from "./PotGate";
+import { useFocusAfterRetry, useReadRetry } from "../use-read-retry";
 import { TakeOutDialog } from "./TakeOutDialog";
 
 function Holding({
@@ -31,16 +48,43 @@ function Holding({
   // gives focus back to it, so a take-out of everything that is read before the dialog finished closing lands on the
   // sentence, not on nothing.
   const place = useRef<HTMLElement | null>(null);
+  const key = ["pot", "holding", target.treasury, ready.address];
   const reading = useQuery({
-    queryKey: ["pot", "holding", target.treasury, ready.address],
+    queryKey: key,
     staleTime: 10_000,
     retry: false,
     queryFn: () => readHolding(potRead(), target, ready.address),
   });
-  const view = holdingView({
-    read: reading.data,
-    error: reading.isError ? reading.error : null,
+  const retry = useReadRetry(reading, key);
+  const view = holdingView({ read: reading.data, error: retry.error });
+  const holds = reading.data?.shares ?? 0n;
+  const gate = reading.data?.gate ?? null;
+  // How long the Shares have been held, from the account's own transfers on the pot's node. A line only: it is read on
+  // its own, never retried in a loop, and a read that cannot be finished leaves the line out and Take out where it is.
+  const heldSince = useQuery({
+    queryKey: [
+      "pot",
+      "held-since",
+      target.treasury,
+      ready.address.toLowerCase(),
+      holds.toString(),
+      gate ?? "",
+    ],
+    enabled: holds > 0n,
+    staleTime: 60_000,
+    retry: false,
+    refetchOnWindowFocus: false,
+    queryFn: () =>
+      readHeldSince(potLogs(), potRead(), {
+        account: ready.address,
+        shares: target.shares,
+        treasury: target.treasury,
+        pause: gate,
+      }),
   });
+  const historyId = useId();
+  // Try again found what is held: its button is gone, so focus goes to Take out (or the sentence in its place).
+  useFocusAfterRetry(view.kind === "failed", retry, () => place.current);
   const offered = view.kind === "held" && view.takeOut;
   const before = useRef(offered);
   // Read after the dialog closed: the button focus went back to is gone, so focus goes to the sentence in its place.
@@ -68,7 +112,7 @@ function Holding({
         <p className="text-sm">{view.text}</p>
         <Button
           className="self-start"
-          onClick={() => void reading.refetch()}
+          onClick={retry.retry}
           size="sm"
           type="button"
           variant="outline"
@@ -77,6 +121,14 @@ function Holding({
         </Button>
       </div>
     );
+  // This browser's own memory of its Backs and Take outs, read again on every draw (a landed step writes it first).
+  const extras = holdingExtras({
+    read: reading.data,
+    paidIn: paidInFromHere(ready.address, target.key),
+    playMoney: target.playMoney,
+  });
+  const since = heldSinceLine(heldSince.data, holds);
+  const history = historyLines(ownSteps(ready.address, target.key));
   return (
     <div className="flex flex-col gap-2">
       <dl className="divide-y divide-border">
@@ -99,6 +151,20 @@ function Holding({
             </dd>
           </div>
         ) : null}
+        {extras.map((line) => (
+          <div
+            className="flex items-baseline justify-between gap-3 py-1.5"
+            key={line.key}
+          >
+            <dt className="text-sm text-muted-foreground">{line.label}</dt>
+            <dd
+              className="text-right text-sm"
+              data-testid={`holding-${line.key}`}
+            >
+              {line.value}
+            </dd>
+          </div>
+        ))}
         {view.team !== null ? (
           <div className="flex items-baseline justify-between gap-3 py-1.5">
             <dt className="text-sm text-muted-foreground">
@@ -110,6 +176,11 @@ function Holding({
           </div>
         ) : null}
       </dl>
+      {since !== null ? (
+        <p className="text-sm" data-testid="holding-held-since">
+          {since}
+        </p>
+      ) : null}
       {view.team !== null ? (
         <p
           className="text-sm text-muted-foreground"
@@ -142,6 +213,21 @@ function Holding({
           {HOLD_NONE}
         </p>
       )}
+      {history.length > 0 ? (
+        <section aria-labelledby={historyId} data-testid="history">
+          <h4 className="text-sm font-semibold" id={historyId}>
+            {HISTORY_TITLE}
+          </h4>
+          <ul className="mt-1 flex flex-col gap-1 text-sm">
+            {history.map((line) => (
+              <li data-testid="history-step" key={line.key}>
+                {line.text}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-sm text-muted-foreground">{HISTORY_KEPT}</p>
+        </section>
+      ) : null}
       <TakeOutDialog
         dueSecs={dueSecs}
         onClose={() => setOpen(false)}
