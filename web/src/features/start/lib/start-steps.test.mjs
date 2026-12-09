@@ -140,3 +140,34 @@ test("a build without raises words the idea row without backing", () => {
   const idea = startSteps(none, false).find((s) => s.key === "idea");
   assert.equal(idea?.line, "See who wants to help.");
 });
+
+test("a build that opens projects with a pot leaves out the old sale's steps, and still marks the next one", () => {
+  const steps = startSteps(none, true, false);
+  assert.deepEqual(
+    steps.map((s) => s.key),
+    ["workspace", "idea"],
+  );
+  assert.equal(steps.find((s) => s.next)?.key, "workspace");
+  // A sale published before the pot came still ticks the idea step; nothing points at a raise.
+  const afterSale = startSteps(
+    { madeProject: true, hasIdea: false, hasSale: true },
+    true,
+    false,
+  );
+  assert.deepEqual(
+    afterSale.map((s) => [s.key, s.done]),
+    [
+      ["workspace", true],
+      ["idea", true],
+    ],
+  );
+  assert.equal(
+    afterSale.some((s) => s.next),
+    false,
+  );
+  // Without raises it was the idea step alone already.
+  assert.deepEqual(
+    startSteps(none, false, false).map((s) => s.key),
+    ["idea"],
+  );
+});

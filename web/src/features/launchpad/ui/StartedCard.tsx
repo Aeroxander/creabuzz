@@ -3,21 +3,49 @@
  * project's short link and "Copy". It can be put away; the page then drops `?started=1`, so a reload does not bring it
  * back. The weekly reminder and the picture are under "Share" in the header, and when the first update is due is on the
  * record line: nothing here repeats them.
+ *
+ * When the page offers opening the project to backers (`lib/started-steps.ts`), the line also has "Let people back
+ * this", which takes the keyboard and the view to that card's heading. It opens nothing itself: the card's own press is
+ * the one way to its dialog.
  */
 
 import { X } from "lucide-react";
 import { useState } from "react";
 
+import { OPEN_HEADING_ID } from "@/features/pot/lib/open-state";
 import { Button } from "@/shared/ui/button";
 
 import { projectSharePath } from "../lib/share";
+import type { startedSteps } from "../lib/started-steps";
 import type { Launch } from "../models";
+
+/**
+ * How long "Let people back this" waits for the card to be drawn: its code loads on its own (the page starts loading it
+ * as soon as the card is offered), which on a slow connection can take some seconds. Bounded, so a card that never
+ * comes stops the wait.
+ */
+const CARD_WAIT_MS = 15_000;
+
+/** Bring the Open to backers card into view and put the keyboard on its heading, once the card is drawn. */
+function goToOpenCard(until = performance.now() + CARD_WAIT_MS) {
+  const heading = document.getElementById(OPEN_HEADING_ID);
+  if (heading) {
+    heading.scrollIntoView({ block: "start" });
+    heading.focus({ preventScroll: true });
+    return;
+  }
+  if (performance.now() < until)
+    requestAnimationFrame(() => goToOpenCard(until));
+}
 
 export function StartedCard({
   project,
+  steps,
   onDismiss,
 }: {
   project: Launch["record"];
+  /** The next steps the page offers (`startedSteps`). */
+  steps: ReturnType<typeof startedSteps>;
   onDismiss: () => void;
 }) {
   const [copied, setCopied] = useState<"idle" | "copied" | "manual">("idle");
@@ -53,6 +81,16 @@ export function StartedCard({
       >
         Copy
       </Button>
+      {steps.includes("open-to-backers") ? (
+        <Button
+          data-testid="started-open-to-backers"
+          onClick={() => goToOpenCard()}
+          size="sm"
+          type="button"
+        >
+          Let people back this
+        </Button>
+      ) : null}
       <Button
         aria-label="Close this line"
         data-testid="started-dismiss"

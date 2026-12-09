@@ -8,6 +8,7 @@ import { numbersV2Content } from "../../../app/tests/helpers/numbers-v2-fixture"
 import { expectAccessible } from "../helpers/a11y";
 import {
   type FakePotChain,
+  failReads,
   installFakePotChain,
 } from "../helpers/fake-pot-chain";
 import {
@@ -303,6 +304,92 @@ test.describe("backing a project from its page", () => {
     ).toBeVisible();
     expect(chain.sent.length).toBeGreaterThan(0);
     expect(chain.sent.every((tx) => tx.from === OTHER)).toBe(true);
+  });
+
+  test("the wallet stops sharing its account by the time of the press: the dialog stays, says so, and connects again by keyboard", async ({
+    page,
+  }) => {
+    const chain = await potChain(page);
+    const box = await openProject(page);
+    const dialog = await review(page, box, "25");
+    await expect(dialog.getByTestId("back-pay")).toBeVisible();
+    // Disconnected in the wallet, before the page has heard of it.
+    await chain.disconnect(false);
+    const confirm = dialog.getByTestId("pot-dialog-confirm");
+    await confirm.focus();
+    await page.keyboard.press("Enter");
+
+    // The page asked the wallet again and it shows no account: the dialog stays, says so, and focus is on the way back.
+    const held = dialog.getByTestId("pot-dialog-held");
+    await expect(held).toContainText(
+      "Your wallet is no longer connected to this page, so nothing can be sent from it. Connect it again to go on, or close this.",
+    );
+    const connect = held.getByRole("button", { name: "Connect your wallet" });
+    await expect(connect).toBeFocused();
+    await expect(confirm).toBeDisabled();
+    await expect(dialog.getByTestId("pot-dialog-problem")).toHaveCount(0);
+    expect(chain.sent).toEqual([]);
+    await expectAccessible(page, "Back dialog with the wallet disconnected");
+
+    // Connected again from the dialog: the press is back, with focus on it, and it goes through.
+    await page.keyboard.press("Enter");
+    await expect(held).toHaveCount(0);
+    await expect(confirm).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(
+      page.getByText("Backed. Your new Shares show on this page."),
+    ).toBeVisible();
+    expect(chain.sent.length).toBeGreaterThan(0);
+    expect(chain.sent.every((tx) => tx.from === BACKER)).toBe(true);
+  });
+
+  test("the wallet disconnected while the dialog is open: closing it puts focus on the box's Connect your wallet", async ({
+    page,
+  }) => {
+    const chain = await potChain(page);
+    const box = await openProject(page);
+    const dialog = await review(page, box, "25");
+    await expect(dialog.getByTestId("back-pay")).toBeVisible();
+    await chain.disconnect();
+    await expect(
+      dialog.getByRole("button", { name: "Connect your wallet" }),
+    ).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(box.getByTestId("pot-gate")).toContainText(
+      "Connect your wallet to back this project.",
+    );
+    await expect(
+      box.getByRole("button", { name: "Connect your wallet" }),
+    ).toBeFocused();
+  });
+
+  test("the price could not be read: by keyboard, Try again keeps its place while it reads, then the press backs", async ({
+    page,
+  }) => {
+    await potChain(page);
+    const trouble = await failReads(page, (name) => name === "feeFor");
+    const box = await openProject(page);
+    const dialog = await review(page, box, "25");
+    const failed = dialog.getByTestId("back-read-failed");
+    await expect(failed).toContainText("Try again in a moment.");
+    const retry = failed.getByRole("button", { name: "Try again" });
+    await retry.focus();
+
+    // While Try again's read is out, the failure and its button stay, with focus on it.
+    trouble.hold();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => trouble.waiting).toBeGreaterThan(0);
+    await expect(dialog.getByTestId("back-reading")).toHaveCount(0);
+    await expect(retry).toBeFocused();
+    // The node answers the read that is out: Try again is gone, and focus moves to what took its place.
+    trouble.down = false;
+    trouble.release();
+    await expect(failed).toHaveCount(0);
+    await expect(dialog.getByTestId("back-pay")).toBeVisible();
+    await expect(
+      dialog.getByRole("button", { name: "Back with 25 dollars" }),
+    ).toBeFocused();
   });
 
   test("a send that has not landed is looked up after a reload, not sent again", async ({

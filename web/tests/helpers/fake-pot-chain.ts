@@ -1,12 +1,14 @@
 import {
   type AbiValue,
   encodeParameters,
+  selectorOf,
 } from "@creaton/core/launchpad/evmAbi.ts";
 import {
   type Abi,
   abiTypeOf,
   decodeCall,
   functionOf,
+  signatureOf,
 } from "@creaton/core/pot/abi-codec.ts";
 import {
   EARLIER_GRANTS_ABI,
@@ -32,7 +34,9 @@ import type { Page } from "@playwright/test";
  * spec can change account or network as a person would in their wallet, and the page hears it.
  *
  * Ways it can go wrong on purpose: the person says no to the next send (`rejectNextSend`), a sent call never lands
- * (`neverLands`), a sent call reverts with a contract refusal (`revertWith`), and a wallet that does not know the network.
+ * (`neverLands`), a sent call reverts with a contract refusal (`revertWith` once, `refuseSend` by the contract's rule),
+ * a view refuses with a contract error and its data (`refuse`), a node that gives no logs (`logsDown`), and a wallet
+ * that does not know the network.
  */
 
 /** The node the pot build reads from (`scripts/web-pot-mock-e2e.sh` builds with it). */
@@ -51,17 +55,45 @@ const ABIS: readonly Abi[] = [
   EARLIER_GRANTS_ABI,
 ];
 
+/** A view that refuses with one of the contracts' own errors (`refuse`). */
+interface Refusal {
+  refuse: string;
+}
+
 /**
- * The values a view returns, or a function of the call's arguments and the contract it was sent to. `REVERTS` is a
- * contract that has no such function: the node answers "execution reverted", as a real one does.
+ * The values a view returns, or a function of the call's arguments and the contract it was sent to (which may refuse,
+ * `refuse(name)`). `REVERTS` is a contract that has no such function: the node answers "execution reverted", as a real
+ * one does.
  */
 type Answer =
   | AbiValue[]
-  | ((args: readonly unknown[], to: string) => AbiValue[])
+  | ((args: readonly unknown[], to: string) => AbiValue[] | Refusal)
   | typeof REVERTS;
 
 /** The answer of a contract that has no such function. */
 export const REVERTS = "reverts";
+
+/**
+ * A view's refusal with the contract's own error `name` (no arguments), answered as a node answers it: "execution
+ * reverted" with the error's selector as the revert `data` (the Launcher's `projectByKey` refuses an unknown key so).
+ */
+export function refuse(name: string): Refusal {
+  return { refuse: name };
+}
+
+/** The revert `data` of the contracts' own error `name`, with no arguments. */
+function errorData(name: string): string {
+  for (const abi of ABIS) {
+    const item = abi.find((i) => i.type === "error" && i.name === name);
+    if (item) return selectorOf(signatureOf(item));
+  }
+  throw new Error(`no contract has an error named ${name}`);
+}
+
+/** A node's answer to a call that reverted with the contracts' own error `name`. */
+const refused = (name: string, message = "execution reverted"): Reply => ({
+  error: { code: 3, message, data: errorData(name) },
+});
 
 /** A call the wallet sent. */
 export interface SentTx {
@@ -93,13 +125,41 @@ export interface FakePotChain {
   landWaiting: () => void;
   /** Called after each sent call lands, to change the answers the way the chain would. */
   onSend: ((tx: SentTx) => void) | null;
+  /**
+   * Asked of each sent call before it lands: the contract error it reverts with (`ProjectExists`), as the contract
+   * itself would refuse it, or null to let it land.
+   */
+  refuseSend: ((tx: SentTx) => string | null) | null;
   /** Move the wallet to another network, as a person does in the wallet: the page is told. */
   setWalletChain: (chainId: number) => Promise<void>;
   /** Show another account in the wallet: the page is told, unless `tell` is false (it has not heard yet). */
   setAccount: (account: string, tell?: boolean) => Promise<void>;
+  /** The wallet stops sharing its account with the page: the page is told, unless `tell` is false (it has not heard yet). */
+  disconnect: (tell?: boolean) => Promise<void>;
   /** The network the wallet is on now. */
   walletChain: () => number;
+  /**
+   * The node's logs, answered to `eth_getLogs` by address, topics and block range (empty by default). The node's newest
+   * block is `HEAD_BLOCK`, its time is now, and each block before it is 12 seconds earlier.
+   */
+  logs: NodeLog[];
+  /** While true, the node refuses every `eth_getLogs`, as a node that does not keep old logs does. */
+  logsDown: boolean;
+  /** How many times the node was asked for logs. */
+  logAsks: number;
 }
+
+/** A log the node holds. */
+export interface NodeLog {
+  address: string;
+  topics: string[];
+  data: string;
+  /** The block it is in. */
+  block: number;
+}
+
+/** The node's newest block. */
+export const HEAD_BLOCK = 1000;
 
 interface WalletOptions {
   account: string;
@@ -113,9 +173,16 @@ interface WalletOptions {
   refuseConnect?: boolean;
 }
 
+interface LogFilter {
+  address?: string;
+  topics?: (string | string[] | null)[];
+  fromBlock?: string;
+  toBlock?: string;
+}
+
 type Reply =
   | { result: unknown; emit?: [string, unknown] }
-  | { error: { code: number; message: string } };
+  | { error: { code: number; message: string; data?: string } };
 
 const hex = (n: number) => `0x${n.toString(16)}`;
 
@@ -159,6 +226,7 @@ export async function installFakePotChain(
       state.revert = name;
     },
     onSend: null,
+    refuseSend: null,
     landWaiting: () => {
       for (const sent of chain.sent)
         if (state.receipts.get(sent.hash) === null) {
@@ -174,7 +242,14 @@ export async function installFakePotChain(
       state.account = account.toLowerCase();
       if (tell) await emit("accountsChanged", [state.account]);
     },
+    disconnect: async (tell = true) => {
+      state.connected = false;
+      if (tell) await emit("accountsChanged", []);
+    },
     walletChain: () => state.chain,
+    logs: [],
+    logsDown: false,
+    logAsks: 0,
   };
   const emit = (event: string, value: unknown) =>
     page.evaluate(
@@ -192,13 +267,10 @@ export async function installFakePotChain(
     const reverted = chain.sent.find(
       (s) => s.data === tx.data && state.refusals.has(s.hash),
     );
-    if (tx.from && reverted)
-      return {
-        error: {
-          code: 3,
-          message: `execution reverted: ${state.refusals.get(reverted.hash)}()`,
-        },
-      };
+    if (tx.from && reverted) {
+      const name = state.refusals.get(reverted.hash) ?? "";
+      return refused(name, `execution reverted: ${name}()`);
+    }
     // supportsInterface(bytes4): the shared encoder has no bytes4, so it is answered here by hand (as the core stand-in
     // does). Without an answer it is refused, which a dollar's check reads as "no".
     if (tx.data.startsWith("0x01ffc9a7")) {
@@ -229,6 +301,7 @@ export async function installFakePotChain(
         return { error: { code: 3, message: "execution reverted" } };
       const values =
         typeof answer === "function" ? answer(decoded.args, to) : answer;
+      if (!Array.isArray(values)) return refused(values.refuse);
       const fn = functionOf(abi, decoded.name, decoded.args.length);
       return {
         result: encodeParameters((fn.outputs ?? []).map(abiTypeOf), values),
@@ -240,12 +313,25 @@ export async function installFakePotChain(
   /** What the node answers (the page's reads of the pot's network). */
   function node(method: string, params: unknown[]): Reply {
     if (method === "eth_chainId") return { result: hex(nodeChain) };
-    if (method === "eth_blockNumber") return { result: "0x3e8" };
-    if (method === "eth_getBlockByNumber")
+    if (method === "eth_blockNumber") return { result: hex(HEAD_BLOCK) };
+    if (method === "eth_getBlockByNumber") {
+      const tag = String(params[0]);
+      const block = tag === "latest" ? HEAD_BLOCK : Number.parseInt(tag, 16);
       return {
-        result: { timestamp: hex(Math.floor(Date.now() / 1000)) },
+        result: {
+          number: hex(block),
+          timestamp: hex(
+            Math.floor(Date.now() / 1000) - (HEAD_BLOCK - block) * 12,
+          ),
+        },
       };
-    if (method === "eth_getLogs") return { result: [] };
+    }
+    if (method === "eth_getLogs") {
+      chain.logAsks += 1;
+      if (chain.logsDown)
+        return { error: { code: -32000, message: "header not found" } };
+      return { result: logsFor(params[0] as LogFilter) };
+    }
     if (method === "eth_call")
       return call(params[0] as { to: string; data: string; from?: string });
     if (method === "eth_getTransactionReceipt") {
@@ -261,6 +347,37 @@ export async function installFakePotChain(
     if (method === "eth_getTransactionCount")
       return { result: hex(chain.sent.length) };
     return { error: { code: -32601, message: `${method} is not answered` } };
+  }
+
+  /** The node's logs that match a filter: the address, each topic (null is any, a list is any of it) and the range. */
+  function logsFor(filter: LogFilter) {
+    const from = Number.parseInt(filter.fromBlock ?? "0x0", 16);
+    const to =
+      filter.toBlock === undefined || filter.toBlock === "latest"
+        ? HEAD_BLOCK
+        : Number.parseInt(filter.toBlock, 16);
+    return chain.logs
+      .filter(
+        (log) =>
+          log.block >= from &&
+          log.block <= to &&
+          log.address.toLowerCase() === filter.address?.toLowerCase() &&
+          (filter.topics ?? []).every((want, i) => {
+            const got = log.topics[i]?.toLowerCase();
+            if (want === null) return true;
+            return Array.isArray(want)
+              ? want.some((w) => w.toLowerCase() === got)
+              : want.toLowerCase() === got;
+          }),
+      )
+      .map((log, i) => ({
+        address: log.address,
+        topics: log.topics,
+        data: log.data,
+        blockNumber: hex(log.block),
+        transactionHash: `0x${(log.block * 1000 + i).toString(16).padStart(64, "0")}`,
+        logIndex: hex(i),
+      }));
   }
 
   /** What the wallet answers; anything that is not the wallet's own is asked of the node, as a wallet does. */
@@ -326,9 +443,11 @@ export async function installFakePotChain(
         hash,
       };
       chain.sent.push(sent);
+      // Once, by hand (`revertWith`), or by the contract's own rule (`refuseSend`).
+      const refusal = state.revert ?? chain.refuseSend?.(sent) ?? null;
       if (chain.neverLands) state.receipts.set(hash, null);
-      else if (state.revert) {
-        state.refusals.set(hash, state.revert);
+      else if (refusal) {
+        state.refusals.set(hash, refusal);
         state.revert = null;
         state.receipts.set(hash, "0x0");
       } else {
@@ -370,7 +489,7 @@ export async function installFakePotChain(
             params: unknown[],
           ) => Promise<
             | { result: unknown; emit?: [string, unknown] }
-            | { error: { code: number; message: string } }
+            | { error: { code: number; message: string; data?: string } }
           >;
         }
       ).__potWallet;
@@ -409,4 +528,82 @@ export async function installFakePotChain(
     });
   }
   return chain;
+}
+
+/** A node that does not answer some reads for a moment, as the spec says. */
+export interface FailingReads {
+  /** While true, the reads picked fail as a node that did not answer does ("header not found"); a held read checks again. */
+  down: boolean;
+  /** From now on each failing read waits until `release()` before it fails: the spec sees the page while it is out. */
+  hold: () => void;
+  release: () => void;
+  /** How many failing reads are waiting now. */
+  waiting: number;
+}
+
+/** The function a read calls, by the first ABI that knows it; undefined for one none can decode (`supportsInterface`). */
+function nameOf(data: string): string | undefined {
+  for (const abi of ABIS) {
+    try {
+      const decoded = decodeCall(abi, data);
+      if (decoded) return decoded.name;
+    } catch {
+      // An argument type the shared decoder does not know (bytes4): not a read a spec picks.
+    }
+  }
+  return undefined;
+}
+
+/** Make the node fail the reads `pick` chooses (by function name and the contract asked), until `down` is set false. */
+export async function failReads(
+  page: Page,
+  pick: (name: string, to: string) => boolean,
+): Promise<FailingReads> {
+  let gate: Promise<void> | null = null;
+  let open = () => {};
+  const trouble: FailingReads = {
+    down: true,
+    waiting: 0,
+    hold: () => {
+      gate = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+    },
+    release: () => {
+      gate = null;
+      open();
+    },
+  };
+  await page.route(`${NODE_URL}/**`, async (route) => {
+    const body = JSON.parse(route.request().postData() ?? "{}") as {
+      id?: number;
+      method?: string;
+      params?: { data?: string; to?: string }[];
+    };
+    const tx = body.params?.[0];
+    const name =
+      body.method === "eth_call" && typeof tx?.data === "string"
+        ? nameOf(tx.data)
+        : undefined;
+    if (!trouble.down || !name || !pick(name, tx?.to?.toLowerCase() ?? ""))
+      return route.fallback();
+    const waitFor = gate;
+    if (waitFor) {
+      trouble.waiting += 1;
+      await waitFor;
+      trouble.waiting -= 1;
+      // The node came back while the read waited: it answers.
+      if (!trouble.down) return route.fallback();
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: body.id ?? 1,
+        error: { code: -32000, message: "header not found" },
+      }),
+    });
+  });
+  return trouble;
 }

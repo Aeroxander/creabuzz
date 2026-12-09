@@ -1,7 +1,15 @@
 import { MEANINGFUL_EVENT } from "@/features/notifications/lib/browser-notify";
 import type { SponsorIntent } from "../lib/sponsor";
 import type { ChallengeIntent } from "../lib/challenge";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
@@ -110,8 +118,25 @@ import { DaoOverview } from "./DaoOverview";
 import { BackingBlock } from "./BackingBlock";
 import { TradingCard } from "./TradingCard";
 import { MyBidsPanel } from "./MyBidsPanel";
+import { GraduationPanel } from "./GraduationPanel";
+import { MilestoneVerdicts } from "./MilestoneVerdicts";
 import { resolveDaoBinding } from "../lib/org-money";
 import { useOrgMoney } from "../use-launches";
+import {
+  communityDaoOf,
+  oldStepsOut,
+  projectMoney,
+  saleButtonShown,
+} from "../lib/money-kit";
+import { backOffered, potSwitches } from "@/features/pot/lib/pot-offered";
+import { openCardOnPage, startedSteps } from "../lib/started-steps";
+
+// Opening a project to backers reads and writes the network; only a founder whose project can be opened needs that code.
+const OpenToBackersCard = lazy(() =>
+  import("@/features/pot/ui/OpenToBackersCard").then((m) => ({
+    default: m.OpenToBackersCard,
+  })),
+);
 
 type Tab = LaunchTab;
 
@@ -404,11 +429,30 @@ export function LaunchDetailPage({
     orgBindings: orgMoney.data?.bindings ?? [],
   });
   const idea = isIdea(launch.record);
+  // Which money kit the project is on, and so what of the old kit (sale, backing, treasury) the page draws: all of it for
+  // an old-kit project, its cards for reading on a pot project that also has old-kit parts, none on any other pot
+  // project, and none for a project with no money on a build that opens projects with a pot (bar the Treasury tab while
+  // the community's own DAO may be left from it). A DAO the whole community is bound to is no project's money.
+  const { money, old: oldKit } = projectMoney({
+    record: launch.record,
+    receipts: launch.receipts,
+    community: communityDaoOf(orgMoney.data?.bindings),
+    potBuild: potSwitches().potNetworkNamed,
+  });
+  const stepsOut = oldStepsOut(oldKit, launch.record);
+  // The sale's main button, where the page draws it for this project.
+  const saleButton =
+    mainAction !== null &&
+    raisesOffered() &&
+    saleButtonShown(mainAction.kind, oldKit)
+      ? mainAction
+      : null;
   // A DAO made with no sale: its Shares are only ever earned for work, so who earned them leads, and no sale copy shows.
   const contributor = isContributorProject(launch.record);
   // Buyers are told they get ownership only where Shares are sold: a sale on the record, or a raise the project says it
   // is in. A project that is not raising, and a contributor project, say nothing about buying.
   const sellsShares =
+    oldKit.actions &&
     raisesOffered() &&
     !contributor &&
     !idea &&
@@ -440,6 +484,7 @@ export function LaunchDetailPage({
     milestones: launch.record.unlocks?.mode === "milestones",
     auction: Boolean(launch.record.auction),
     sandbox: Boolean(sandbox),
+    oldMoney: oldKit.treasury,
     // Counted as the tab lists them, from this project's own records; no number while those are not read.
     // A read that was cut short found "at least" that many, so no number is stated.
     updatesLabel: sandbox
@@ -465,6 +510,12 @@ export function LaunchDetailPage({
   const hasWorkTab = visibleTabs.some((t) => t.id === "work");
   // The founder as a person: an agent account sets no goals and promises nothing, so it is not walked through a first week.
   const founderPerson = isFounder && !viewerIsAgent && !sandbox;
+  // Whether the founder is offered opening the project to backers: the card, and the step under a just-started project.
+  const openCardInputs = {
+    isFounder: isFounder && !viewerIsAgent,
+    kit: money.kit,
+    backOffered: backOffered(potSwitches()),
+  };
   const dismissWelcome = () => {
     setWelcome(false);
     // The address drops `?started=1`, so a reload or a shared copy of it is the plain page.
@@ -511,7 +562,11 @@ export function LaunchDetailPage({
   const overviewCards = sandbox ? null : (
     <div className="flex flex-col gap-6" data-testid="project-overview-cards">
       {founderPerson && welcome ? (
-        <StartedCard onDismiss={dismissWelcome} project={launch.record} />
+        <StartedCard
+          onDismiss={dismissWelcome}
+          project={launch.record}
+          steps={startedSteps(openCardInputs)}
+        />
       ) : null}
       {/* The listing choice itself is under "More to set up"; that the project is not listed is said here, always. */}
       {founderPerson && notListedYet(launch.record) ? (
@@ -538,12 +593,19 @@ export function LaunchDetailPage({
       <SetUpCards isFounder={isFounder} launch={launch} />
       {/* Backing comes after the record, so the record is read first and the money second. It renders nothing unless
           the build turns investing on, and nothing for a project that cannot be backed. */}
+      {openCardOnPage(openCardInputs) ? (
+        <Suspense fallback={null}>
+          <OpenToBackersCard record={launch.record} />
+        </Suspense>
+      ) : null}
       <ProjectPotCard record={launch.record} />
-      <BackingBlock isFounder={isFounder} launch={launch} variant="page" />
+      {oldKit.readable ? (
+        <BackingBlock isFounder={isFounder} launch={launch} variant="page" />
+      ) : null}
       {isFounder && idea && !founderPerson ? (
         <IdeaProgressCard launch={launch} />
       ) : null}
-      {isFounder && !idea && isSetupStage(stage) ? (
+      {isFounder && !idea && oldKit.actions && isSetupStage(stage) ? (
         <SaleProgressCard
           launch={launch}
           onOpenManage={() => setTab("manage")}
@@ -569,9 +631,9 @@ export function LaunchDetailPage({
                     supportersRoom={launch.record.chat.supporters}
                   />
                 )
-              ) : mainAction === null || !raisesOffered() ? null : (
+              ) : saleButton === null ? null : (
                 <SaleActionButton
-                  action={mainAction}
+                  action={saleButton}
                   onBid={() => setBidOpen(true)}
                   onOpenBids={(what) => {
                     setMybidsAutoAction(what);
@@ -594,7 +656,7 @@ export function LaunchDetailPage({
               {isFounder || sandbox || onTeam ? null : (
                 <JoinAskButton
                   project={launch.record}
-                  quiet={idea || (mainAction !== null && raisesOffered())}
+                  quiet={idea || saleButton !== null}
                 />
               )}
               {sandbox ? null : (
@@ -706,7 +768,9 @@ export function LaunchDetailPage({
 
       {shown === "overview" ? overviewCards : null}
 
-      {shown === "overview" && idea ? (
+      {/* A project with none of the old kit to read (an idea, or a project whose money is the pot's or not there yet) has
+          no sale terms to list: its overview is what it is, in the founder's words. */}
+      {shown === "overview" && (idea || !oldKit.readable) ? (
         <>
           <IdeaOverview onTeam={onTeam} record={launch.record} />
           {ideaShowsTeamSurfaces(raises) ? (
@@ -719,7 +783,7 @@ export function LaunchDetailPage({
           <ProjectProgressFeed project={launch} compact />
         </>
       ) : null}
-      {shown === "overview" && !idea ? (
+      {shown === "overview" && !idea && oldKit.readable ? (
         workDao && stage === "graduated" ? (
           <DaoOverview
             dao={workDao}
@@ -863,13 +927,18 @@ export function LaunchDetailPage({
       ) : null}
       {shown === "manage" &&
       isFounder &&
-      founderSettings(kind) === "settings" ? (
-        <ContributorSettings
-          idea={idea}
-          isDeleting={remove.isPending}
-          launch={launch}
-          onDelete={removeFromDirectory}
-        />
+      founderSettings(kind, oldKit.actions) === "settings" ? (
+        <>
+          <ContributorSettings
+            idea={idea}
+            isDeleting={remove.isPending}
+            launch={launch}
+            onDelete={removeFromDirectory}
+          />
+          {/* A pot project that ran an old sale: the steps that take that sale's money out stay with its founder. */}
+          {stepsOut.graduation ? <GraduationPanel launch={launch} /> : null}
+          {stepsOut.milestones ? <MilestoneVerdicts launch={launch} /> : null}
+        </>
       ) : shown === "manage" && isFounder ? (
         <ManagePanel
           launchId={launch.record.id}
@@ -888,7 +957,7 @@ export function LaunchDetailPage({
         </MoreToSetUp>
       ) : null}
 
-      {bidOpen && raisesOffered() ? (
+      {bidOpen && raisesOffered() && oldKit.actions ? (
         <RecordBidDialog
           isPublishing={mirror.isPending}
           launchName={launch.record.name}

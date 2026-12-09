@@ -7,6 +7,9 @@
  *
  * Where the build offers no raises (the contributor-only hosted image, the stage 1 build), nothing about raising is
  * listed: the form is the one way to start, plus the contributor project where a kit exists.
+ *
+ * Where the build names a pot network (`lib/start-offers.ts`), nothing of the old kit is listed: no contributor project
+ * and no old sale steps. A project made with the form is opened to backers from its own page.
  */
 
 import { Link } from "@tanstack/react-router";
@@ -35,6 +38,7 @@ import { Chip } from "@/shared/ui/chip";
 import { PageHeader } from "@/shared/ui/PageHeader";
 
 import { QuickStartForm } from "./QuickStartForm";
+import { startOffers } from "../lib/start-offers";
 import {
   type StartStep,
   startSteps,
@@ -170,6 +174,7 @@ export function StartPage() {
     (launch) => me !== null && launch.record.author === me,
   );
   const raises = raisesOffered();
+  const offers = startOffers();
   const steps = startSteps(
     {
       madeProject: hasFirstStep(localStorage, "project"),
@@ -177,10 +182,11 @@ export function StartPage() {
       hasSale: mine.some((launch) => !isIdea(launch.record)),
     },
     raises,
+    offers.oldSale,
   );
-  // The contributor project is the one other way to start, as it has always been: it stays listed on every build, so the
-  // contributor flow is reachable from here (a build with no contributor kit reports that on the project itself).
-  const contributorRow = (
+  // The contributor project is the one other way to start on a build with no pot network: listed there whatever the kit,
+  // so the contributor flow is reachable from here (a build with no contributor kit reports that on the project itself).
+  const contributorRow = offers.contributorStart ? (
     <li data-testid="start-contributor">
       <Link
         className={cn(ROW, "border-border/60")}
@@ -208,7 +214,7 @@ export function StartPage() {
         />
       </Link>
     </li>
-  );
+  ) : null;
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8">
@@ -227,7 +233,9 @@ export function StartPage() {
           >
             Other ways to start
           </h2>
-          <ul className="flex flex-col gap-2">{contributorRow}</ul>
+          {contributorRow ? (
+            <ul className="flex flex-col gap-2">{contributorRow}</ul>
+          ) : null}
           {/* These are steps in an order, and the next one is marked. */}
           <ul className="flex flex-col gap-2" data-testid="start-steps">
             {steps.map((step) => (
@@ -235,11 +243,11 @@ export function StartPage() {
             ))}
           </ul>
         </section>
-      ) : (
+      ) : contributorRow ? (
         <ul className="flex flex-col gap-2" data-testid="start-other">
           {contributorRow}
         </ul>
-      )}
+      ) : null}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { getPublicKey } from "nostr-tools/pure";
 
 import { expectAccessible } from "../helpers/a11y";
+import { installFakePotChain } from "../helpers/fake-pot-chain";
 import { createMockRelay } from "./mock-relay";
 
 /**
@@ -318,4 +319,147 @@ test("an AI project says who answers for agent work and offers starter wording t
   // The kind is a plain topic; the starter wording is text the founder owns, so nothing new is stored for it.
   expect(project.tags).toContainEqual(["t", "ai agent or tool"]);
   expect(JSON.stringify(project)).not.toContain("dataset-benchmark");
+});
+
+test.describe("on a build that can put money into a pot", () => {
+  // Needs the builds of `scripts/web-pot-mock-e2e.sh`: the pot build (`E2E_POT_BUILD=1`) offers the step, the plain
+  // build (`E2E_POT_BUILD=0`) does not. In the default smoke build it skips.
+  test.skip(
+    process.env.E2E_POT_BUILD === undefined,
+    "needs scripts/web-pot-mock-e2e.sh",
+  );
+  const POT_BUILD = process.env.E2E_POT_BUILD === "1";
+
+  test("Start lands on the project, and Let people back this takes the keyboard to the Open to backers card", async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    const relay = createMockRelay();
+    // A wallet the person has not connected to this page yet: the card asks for it, and nothing is read or sent.
+    const chain = await installFakePotChain(page, {
+      wallet: { account: `0x${"7a".repeat(20)}`, connected: false },
+    });
+    await relay.install(page);
+    await page.addInitScript((key) => {
+      localStorage.setItem("buzz.identity.nsec", key);
+      localStorage.setItem("buzz.identity.backedUp", "1");
+    }, KEY);
+    await page.goto("/start");
+
+    // Start asks nothing about money.
+    const form = page.getByTestId("quick-start");
+    await form.getByRole("radio", { name: /I'm building it/ }).click();
+    await form.getByLabel("Project name").fill("Lantern");
+    await form.getByLabel(/What is it\?/).fill("Street lights that run on sun");
+    await form
+      .getByLabel("What", { exact: true })
+      .fill("Ten lights on one street");
+    await form.getByLabel("By", { exact: true }).fill(DUE);
+    await expect(form).not.toContainText(/backers|wallet|network/i);
+    await form.getByTestId("quick-start-go").click();
+    await expect(page).toHaveURL(/\/launchpad\/lantern\?.*started=1/, {
+      timeout: 30_000,
+    });
+
+    // The project was made with no network named: the old kit's `chain` tag is not written.
+    const [project] = projects(relay);
+    expect(project.tags.some((tag) => tag[0] === "chain")).toBe(false);
+    expect(project.tags.some((tag) => tag[0] === "chain-key")).toBe(false);
+
+    const line = page.getByTestId("started-card");
+    await expect(line).toBeVisible({ timeout: 20_000 });
+    const step = line.getByRole("button", { name: "Let people back this" });
+    if (!POT_BUILD) {
+      // No pot network named: no step, and no card for it to lead to.
+      await expect(page.getByTestId("project-goal")).toBeVisible();
+      await expect(step).toHaveCount(0);
+      await expect(page.getByTestId("open-to-backers")).toHaveCount(0);
+      return;
+    }
+    const card = page.getByTestId("open-to-backers");
+    await expect(step).toBeVisible({ timeout: 20_000 });
+    await expect(card).toBeVisible();
+    await expectAccessible(page, "a just-started project with its next step");
+
+    // By keyboard alone: Enter on the step puts the keyboard on the card's heading, in view. It opens no dialog.
+    await step.focus();
+    await page.keyboard.press("Enter");
+    const heading = card.getByRole("heading", {
+      name: "Open Lantern to backers",
+    });
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // The card's own press is the next stop: here, connecting the wallet.
+    await page.keyboard.press("Tab");
+    await expect(
+      card.getByRole("button", { name: /Connect your wallet/ }),
+    ).toBeFocused();
+
+    // Space does the same, and so does a pointer.
+    await step.focus();
+    await page.keyboard.press("Space");
+    await expect(heading).toBeFocused();
+    await step.click();
+    await expect(heading).toBeFocused();
+    expect(chain.sent).toHaveLength(0);
+  });
+});
+
+test.describe("Start on a build that opens new projects with a pot", () => {
+  // Needs the builds of `scripts/web-pot-mock-e2e.sh`: the pot build (`E2E_POT_BUILD=1`) offers nothing of the old kit
+  // on Start, the plain build (`E2E_POT_BUILD=0`) offers what it always did. In the default smoke build it skips (Start's
+  // own spec, `project-goal-record.spec.ts`, checks that build).
+  test.skip(
+    process.env.E2E_POT_BUILD === undefined,
+    "needs scripts/web-pot-mock-e2e.sh",
+  );
+  const POT_BUILD = process.env.E2E_POT_BUILD === "1";
+
+  test("Start lists no old-kit way to start, and the old contributor page's address leads to Start", async ({
+    page,
+  }) => {
+    const relay = createMockRelay();
+    await open(page, relay, { signedIn: true });
+    await page.goto("/start");
+    const form = page.getByTestId("quick-start");
+    await expect(form).toBeVisible({ timeout: 20_000 });
+    // The other ways are listed on both builds: the place to work and the idea.
+    await expect(page.getByTestId("start-step-idea")).toBeVisible();
+    const contributor = page.getByTestId("start-go-contributor");
+    if (!POT_BUILD) {
+      // No pot network named: Start is as it always was, the old sale's steps and the contributor project included.
+      await expect(contributor).toBeVisible();
+      await expect(page.getByTestId("start-step-raise")).toBeVisible();
+      await expect(page.getByTestId("start-step-run")).toBeVisible();
+      await page.goto("/start/contributor");
+      await expect(page).toHaveURL(/\/start\/contributor$/);
+      await expect(page.getByTestId("contributor-form")).toBeVisible({
+        timeout: 20_000,
+      });
+      return;
+    }
+    await expect(contributor).toHaveCount(0);
+    await expect(page.getByTestId("start-contributor")).toHaveCount(0);
+    await expect(page.getByTestId("start-step-raise")).toHaveCount(0);
+    await expect(page.getByTestId("start-step-run")).toHaveCount(0);
+    await expect(
+      page.getByRole("link", { name: /Build with contributors|Raise money/ }),
+    ).toHaveCount(0);
+    await expectAccessible(page, "Start on a pot build");
+
+    // By keyboard alone, the rows after the form are the place to work and the idea, and nothing else.
+    const rows = page.getByTestId("start-steps").getByRole("link");
+    await expect(rows).toHaveCount(2);
+    await rows.first().focus();
+    await expect(page.getByTestId("start-go-workspace")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("start-go-idea")).toBeFocused();
+
+    // An old link, or the address typed by hand, lands on Start, with the step in its address dropped.
+    await page.goto("/start/contributor?step=shares");
+    await expect(page).toHaveURL(/\/start$/);
+    await expect(page.getByTestId("quick-start")).toBeVisible();
+    await expect(page.getByTestId("contributor-form")).toHaveCount(0);
+  });
 });

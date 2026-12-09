@@ -162,6 +162,8 @@ export type TakeOutView =
       detail: string;
       /** What was held when the dialog read it: the press sends nothing if it is no longer this. */
       held: bigint;
+      /** What this browser's list keeps once it landed: the quoted cash and the Shares taken out. */
+      step: { dollars: bigint; shares: bigint };
       confirm: string;
     };
 
@@ -231,6 +233,7 @@ export function takeOutView({
     calls: read.calls,
     detail: takeOutDetail(read),
     held: read.held,
+    step: { dollars: read.cash, shares: read.shares },
     confirm: takeOutConfirm("backer", read.shares),
   };
 }

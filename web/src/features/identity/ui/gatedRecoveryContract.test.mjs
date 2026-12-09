@@ -24,7 +24,7 @@ function read(relativePath) {
 const INLINE_SURFACES = [
   ["src/features/launchpad/ui/CreateLaunchDialog.tsx", "create a launch"],
   ["src/features/launchpad/ui/RecordBidDialog.tsx", "record a bid"],
-  ["src/features/launchpad/ui/ManagePanel.tsx", "record a claim/verdict"],
+  ["src/features/launchpad/ui/MilestoneVerdicts.tsx", "record a claim/verdict"],
   ["src/features/projects/ui/JoinDialog.tsx", "join a role"],
   ["src/features/projects/ui/PitchDialog.tsx", "pitch a project"],
   [

@@ -107,3 +107,42 @@ export function potGate(input: PotGateInput): PotGateState {
     };
   return { kind: "ready" };
 }
+
+/** What a dialog says when the wallet changed under it, by what is missing now; any other state says its own sentence. */
+const HELD_WORDS: Partial<
+  Record<Exclude<PotGateState["kind"], "ready">, string>
+> = {
+  connect:
+    "Your wallet is no longer connected to this page, so nothing can be sent from it. Connect it again to go on, or close this.",
+  "wrong-network":
+    "Your wallet moved to another network, so nothing can be sent from it. Switch it back to this project's test network to go on, or close this.",
+};
+
+/** What a dialog left open says when the gate in front of it is no longer ready, and the one press that fixes it. */
+export interface GateHeld {
+  sentence: string;
+  button: GateButton | null;
+}
+
+/**
+ * Whether a gate that stopped being ready keeps what it drew: only while a dialog opened under it is still open, so the
+ * dialog (and what the person was reading in it) is not taken from under them, and only when it was ready before. The
+ * dialog then says what changed, with the press that fixes it; once it closes, the gate says what is missing as usual.
+ */
+export function gateHeld({
+  state,
+  dialogsOpen,
+  wasReady,
+}: {
+  state: PotGateState;
+  /** How many dialogs opened under this gate are open now. */
+  dialogsOpen: number;
+  /** The gate was ready before, so there is an account the dialog was opened for. */
+  wasReady: boolean;
+}): GateHeld | null {
+  if (state.kind === "ready" || dialogsOpen === 0 || !wasReady) return null;
+  return {
+    sentence: HELD_WORDS[state.kind] ?? state.sentence,
+    button: state.button,
+  };
+}

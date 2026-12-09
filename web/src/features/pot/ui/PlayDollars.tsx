@@ -22,6 +22,7 @@ import {
   takeLabel,
 } from "../lib/play-dollars";
 import { potRead } from "../lib/pot-read";
+import { useReadRetry } from "../use-read-retry";
 import type { PotReady } from "./PotGate";
 import { PotDialog } from "./PotDialog";
 
@@ -37,26 +38,25 @@ export function usePlayDollars(
   address: string,
 ): PlayDollarsState {
   const dollar = numbers.contracts.dollar;
+  const key = ["pot", "play-dollars", dollar, address];
   const reading = useQuery({
-    queryKey: ["pot", "play-dollars", dollar, address],
+    queryKey: key,
     enabled: numbers.playMoney,
     retry: false,
     refetchOnWindowFocus: false,
     queryFn: () => readPlayDollars(potRead(), dollar, address),
   });
-  // A read asked again after it failed has neither an answer nor an error while it runs: the failure stays on screen until
-  // the new answer arrives, so the Try again the person pressed (and their focus on it) is not taken away mid-read.
-  const lastError = useRef<unknown>(null);
-  if (reading.isError) lastError.current = reading.error;
-  else if (!reading.isFetching) lastError.current = null;
+  // The failure stays on screen while Try again runs, so the button the person pressed (and their focus on it) is not
+  // taken away mid-read.
+  const { error, retry } = useReadRetry(reading, key);
   return {
     view: playDollarsView({
       playMoney: numbers.playMoney,
       dollar,
       read: reading.data,
-      error: lastError.current,
+      error,
     }),
-    retry: () => void reading.refetch(),
+    retry,
   };
 }
 

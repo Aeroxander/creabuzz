@@ -59,6 +59,7 @@ import { listedHere } from "../lib/contributor-only";
 import { notListedYet } from "../lib/listing";
 import { MoreProjects } from "./MoreProjects";
 import { raisesOffered } from "../lib/raises-offered";
+import { startOffers } from "@/features/start/lib/start-offers";
 import { useSupporters } from "../use-supporters";
 import { ProgressBar } from "./widgets";
 import { cn } from "@/shared/lib/cn";
@@ -138,7 +139,10 @@ export function LaunchesPage() {
   // reload does not open it again.
   const { start } = useSearch({ from: "/launchpad" });
   const navigate = useNavigate();
-  const [createOpen, setCreateOpen] = useState(start === "sale" && raises);
+  // An old sale is started here only where the build starts them: a build that names a pot network opens projects to
+  // backers from their own page instead, so neither the button nor `?start=sale` opens the sale's dialog there.
+  const saleStart = startOffers().saleStart;
+  const [createOpen, setCreateOpen] = useState(start === "sale" && saleStart);
   const [ideaOpen, setIdeaOpen] = useState(start === "idea");
   useEffect(() => {
     if (start) void navigate({ to: "/launchpad", search: {}, replace: true });
@@ -266,7 +270,7 @@ export function LaunchesPage() {
         }
         action={
           <div className="flex items-center gap-2">
-            {raises ? (
+            {saleStart ? (
               <Button
                 onClick={() => setCreateOpen(true)}
                 size="sm"
@@ -548,7 +552,7 @@ export function LaunchesPage() {
       {isLoading || error ? null : <MoreProjects launches={paged} />}
 
       {ideaOpen ? <StartIdeaDialog onClose={() => setIdeaOpen(false)} /> : null}
-      {createOpen && raises ? (
+      {createOpen && saleStart ? (
         <CreateLaunchDialog
           isCreating={create.isPending}
           onCreate={handleCreate}

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { BUILD_WORDS, potGate } from "./pot-gate.ts";
+import { BUILD_WORDS, gateHeld, potGate } from "./pot-gate.ts";
 
 const NETWORK = {
   chainId: 31337,
@@ -111,5 +111,59 @@ test("the order is the phone app's: the build first, then the wallet, the accoun
       address: ACCOUNT,
     }).kind,
     "wrong-network",
+  );
+});
+
+test("a dialog open when the wallet stops sharing its account stays, says so, and offers to connect again", () => {
+  assert.deepEqual(
+    gateHeld({
+      state: ready({ address: null, onChain: undefined }),
+      dialogsOpen: 1,
+      wasReady: true,
+    }),
+    {
+      sentence:
+        "Your wallet is no longer connected to this page, so nothing can be sent from it. Connect it again to go on, or close this.",
+      button: {
+        action: "connect",
+        label: "Connect your wallet",
+        busyLabel: "Waiting for your wallet…",
+      },
+    },
+  );
+});
+
+test("a dialog open when the wallet moves network stays, and offers to switch back", () => {
+  const held = gateHeld({
+    state: ready({ onChain: false }),
+    dialogsOpen: 2,
+    wasReady: true,
+  });
+  assert.equal(
+    held?.sentence,
+    "Your wallet moved to another network, so nothing can be sent from it. Switch it back to this project's test network to go on, or close this.",
+  );
+  assert.equal(held?.button?.action, "switch");
+  // Not known yet: its own sentence, and nothing to press.
+  assert.deepEqual(
+    gateHeld({
+      state: ready({ onChain: undefined }),
+      dialogsOpen: 1,
+      wasReady: true,
+    }),
+    { sentence: "Checking your wallet's network…", button: null },
+  );
+});
+
+test("nothing is held while ready, with no dialog open, or before the gate was ever ready", () => {
+  const lost = ready({ address: null });
+  assert.equal(
+    gateHeld({ state: ready(), dialogsOpen: 1, wasReady: true }),
+    null,
+  );
+  assert.equal(gateHeld({ state: lost, dialogsOpen: 0, wasReady: true }), null);
+  assert.equal(
+    gateHeld({ state: lost, dialogsOpen: 1, wasReady: false }),
+    null,
   );
 });

@@ -39,6 +39,30 @@ const NODE: NodeAsk = { call: ethCall, chainId: ethChainId };
 const checked = new Map<string, Promise<void>>();
 
 /**
+ * The node `endpoint` once it said it is on the pot's network `chainId`: asked once per node and network, kept once it
+ * said yes, and asked again after a failure. Rejects with `PotReadError` when there is no node or it is on another network.
+ * Every read of the pot goes through it: the calls (`potRead`) and the logs (`pot-logs.ts`).
+ */
+export function checkedPotNode(
+  chainId: number | null,
+  endpoint: string | null,
+  askChainId: NodeAsk["chainId"] = NODE.chainId,
+): Promise<string> {
+  if (!endpoint || chainId === null)
+    return Promise.reject(new PotReadError("no-node"));
+  const key = `${endpoint}|${chainId}`;
+  const known = checked.get(key);
+  if (known) return known.then(() => endpoint);
+  const asked = askChainId(endpoint).then((id) => {
+    if (id !== BigInt(chainId)) throw new PotReadError("other-network");
+  });
+  checked.set(key, asked);
+  // A check that failed is forgotten, so the next read asks again rather than repeat a moment's failure for ever.
+  asked.catch(() => checked.delete(key));
+  return asked.then(() => endpoint);
+}
+
+/**
  * A read for the pot's network `chainId` through `endpoint`. Callers leave the three last arguments out: the build's node
  * and network, and the real node.
  */
@@ -47,23 +71,6 @@ export function potRead(
   endpoint: string | null = potRpcUrl(),
   node: NodeAsk = NODE,
 ): ReadCall {
-  const check = (): Promise<void> => {
-    if (!endpoint || chainId === null)
-      return Promise.reject(new PotReadError("no-node"));
-    const key = `${endpoint}|${chainId}`;
-    const known = checked.get(key);
-    if (known) return known;
-    const asked = node.chainId(endpoint).then((id) => {
-      if (id !== BigInt(chainId)) throw new PotReadError("other-network");
-    });
-    checked.set(key, asked);
-    // A check that failed is forgotten, so the next read asks again rather than repeat a moment's failure for ever.
-    asked.catch(() => checked.delete(key));
-    return asked;
-  };
-  return async (to, data) => {
-    await check();
-    // Checked above: `endpoint` is a string here.
-    return node.call(endpoint as string, to, data);
-  };
+  return async (to, data) =>
+    node.call(await checkedPotNode(chainId, endpoint, node.chainId), to, data);
 }

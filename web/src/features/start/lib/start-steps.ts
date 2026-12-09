@@ -10,6 +10,9 @@
  * would open a sale that cannot be launched) and the place-to-work step (the pilot server makes no new communities, and
  * its helpers are not set up). What is left is an option beside the contributor project, not a numbered next step.
  *
+ * A build that names a pot network (`start-offers.ts`) leaves out the old sale's steps: a new project is opened to
+ * backers from its own page, straight after Start, never through the old sale.
+ *
  * Alias-free for `node --test`.
  */
 
@@ -78,6 +81,9 @@ const LEFT_OUT_WITHOUT_RAISES: ReadonlySet<StartStepKey> = new Set([
   "run",
 ]);
 
+/** The old sale's steps, which a build that opens projects with a pot leaves out. */
+const OLD_SALE_STEPS: ReadonlySet<StartStepKey> = new Set(["raise", "run"]);
+
 /** The words a build without raises uses instead: nothing about backing. */
 const WITHOUT_RAISES: Partial<Record<StartStepKey, Pick<StartStep, "line">>> = {
   idea: { line: "See who wants to help." },
@@ -86,11 +92,13 @@ const WITHOUT_RAISES: Partial<Record<StartStepKey, Pick<StartStep, "line">>> = {
 /**
  * Each step with whether it is done, and which one is next. `raises` is whether this build offers raises; without them
  * only the idea step is left, it does not talk about backing, and it is an option rather than a next step (the
- * contributor project above it is the way to start), so nothing is marked next.
+ * contributor project above it is the way to start), so nothing is marked next. `oldSale` false (a pot build) leaves
+ * out "Raise money" and "Run it together".
  */
 export function startSteps(
   progress: StartProgress,
   raises: boolean,
+  oldSale = true,
 ): StartStepView[] {
   const done: Record<StartStepKey, boolean> = {
     workspace: progress.madeProject,
@@ -100,7 +108,9 @@ export function startSteps(
   };
   let nextFound = false;
   return START_STEPS.filter(
-    (step) => raises || !LEFT_OUT_WITHOUT_RAISES.has(step.key),
+    (step) =>
+      (raises || !LEFT_OUT_WITHOUT_RAISES.has(step.key)) &&
+      (oldSale || !OLD_SALE_STEPS.has(step.key)),
   ).map((step) => {
     const isDone = done[step.key];
     // "Run it together" is what happens after a raise, never a task to tick off.

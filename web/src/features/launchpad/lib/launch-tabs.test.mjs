@@ -13,6 +13,11 @@ import {
   updatesLabel,
   updatesUse,
 } from "./launch-tabs.ts";
+import { buildLaunches } from "../models.ts";
+import { isContributorProject } from "./funding.ts";
+import { isIdea } from "./idea.ts";
+import { projectMoney, saleButtonShown } from "./money-kit.ts";
+import { resolveDaoBinding } from "./org-money.ts";
 
 test("an idea in a build without raises has no helpers tab, and keeps the rest", () => {
   const without = allowedTabs("idea", false);
@@ -59,9 +64,11 @@ test("a link to the old proposals tab opens the decisions, for every kind of pag
 
 test("an idea's founder gets the small settings in every build, never the sale's manage panel", () => {
   // An idea has no sale: the panel with fields for people who run sales by hand is never shown for one.
-  assert.equal(founderSettings("idea"), "settings");
-  assert.equal(founderSettings("contributor"), "settings");
-  assert.equal(founderSettings("raise"), "sale");
+  for (const oldActions of [true, false]) {
+    assert.equal(founderSettings("idea", oldActions), "settings");
+    assert.equal(founderSettings("contributor", oldActions), "settings");
+  }
+  assert.equal(founderSettings("raise", true), "sale");
 });
 
 test("an idea's overview leaves out the community work board where raises are not offered", () => {
@@ -174,6 +181,7 @@ test("the page's tabs: a project with no DAO lists no decisions, work or record,
     milestones: false,
     auction: false,
     sandbox: false,
+    oldMoney: true,
     updatesLabel: "Updates",
   };
   const ids = (input) => pageTabs(input).map((tab) => tab.id);
@@ -214,5 +222,210 @@ test("the page's tabs: a project with no DAO lists no decisions, work or record,
     pageTabs({ ...base, contributor: true }).find((t) => t.id === "treasury")
       .label,
     "Funds",
+  );
+});
+
+// The old kit steps aside on a project whose money is its pot, and on one with no money where a pot can be opened.
+
+const FOUNDER = "a".repeat(64);
+const DAO = `0x${"da".repeat(20)}`;
+const AUCTION = `0x${"a1".repeat(20)}`;
+const CHAIN_KEY = `0x${"c4".repeat(32)}`;
+const DAO_PLAN = {
+  mode: "dao",
+  name: "Nebula Shares",
+  symbol: "NEB",
+  supply: "1000000",
+};
+
+/** A project record as the page holds it, past its first draft unless it says otherwise. */
+function recordOf({ tags = [], content = {} } = {}) {
+  const [launch] = buildLaunches([
+    {
+      id: "e1",
+      pubkey: FOUNDER,
+      created_at: 100,
+      kind: 37001,
+      tags: [["d", "nebula"], ["name", "Nebula"], ...tags],
+      content: JSON.stringify({ pitch: "pitch", stage: "live", ...content }),
+      sig: "sig",
+    },
+  ]);
+  return launch.record;
+}
+
+/** What the page decides for a record, as `LaunchDetailPage` asks it: its kind, its tabs and the founder's settings. */
+function pageFor(record, { potBuild, receipts = [], community = "none" }) {
+  const binding = resolveDaoBinding({ receipts, orgBindings: [] });
+  const { old } = projectMoney({ record, receipts, community, potBuild });
+  const contributor = isContributorProject(record);
+  const kind = isIdea(record) ? "idea" : contributor ? "contributor" : "raise";
+  const workDao =
+    (record.tokenPlan?.mode === "dao" && record.treasury) || binding?.dao;
+  const tabs = pageTabs({
+    workDao: Boolean(workDao),
+    contributor,
+    milestones: false,
+    auction: Boolean(record.auction),
+    sandbox: false,
+    oldMoney: old.treasury,
+    updatesLabel: "Updates",
+  });
+  const allowed = allowedTabs(kind, true);
+  return {
+    old,
+    kind,
+    tabs: tabs
+      .filter((tab) => !allowed || allowed.has(tab.id))
+      .map((tab) => tab.id),
+    settings: founderSettings(kind, old.actions),
+  };
+}
+
+const SUMMON = [
+  { table: "summon", payload: { dao: DAO }, tx: "0xabc", createdAt: 5 },
+];
+
+test("a pot project past its draft has no Treasury tab, no old kit, and its founder gets the small settings", () => {
+  for (const potBuild of [true, false]) {
+    const page = pageFor(recordOf({ tags: [["chain-key", CHAIN_KEY]] }), {
+      potBuild,
+    });
+    assert.equal(page.kind, "raise");
+    assert.deepEqual(page.old, {
+      readable: false,
+      actions: false,
+      treasury: false,
+    });
+    assert.equal(page.tabs.includes("treasury"), false, `potBuild=${potBuild}`);
+    assert.equal(page.settings, "settings");
+  }
+});
+
+test("a project with no money has no Treasury tab where a pot can be opened, and keeps the old set-up elsewhere", () => {
+  const record = recordOf({ content: { floorPrice: "1000" } });
+  const pot = pageFor(record, { potBuild: true });
+  assert.deepEqual(pot.old, {
+    readable: false,
+    actions: false,
+    treasury: false,
+  });
+  assert.equal(pot.tabs.includes("treasury"), false);
+  assert.equal(pot.settings, "settings");
+  // A build that names no pot network has nothing new to open it with: the page is as it was.
+  const plain = pageFor(record, { potBuild: false });
+  assert.deepEqual(plain.old, {
+    readable: true,
+    actions: true,
+    treasury: true,
+  });
+  assert.equal(plain.tabs.includes("treasury"), true);
+  assert.equal(plain.settings, "sale");
+});
+
+test("an old raise and an old contributor project keep their tabs as today, in every build", () => {
+  for (const potBuild of [true, false]) {
+    const raise = pageFor(recordOf({ tags: [["auction", AUCTION]] }), {
+      potBuild,
+    });
+    assert.deepEqual(raise.old, {
+      readable: true,
+      actions: true,
+      treasury: true,
+    });
+    assert.deepEqual(raise.tabs, [
+      "overview",
+      "agents",
+      "treasury",
+      "mybids",
+      "discussion",
+      "boards",
+      "updates",
+      "manage",
+    ]);
+    assert.equal(raise.settings, "sale");
+    const contributor = pageFor(
+      recordOf({
+        tags: [["treasury", DAO]],
+        content: {
+          funding: { stance: "not-raising", path: "contributors" },
+          tokenPlan: DAO_PLAN,
+        },
+      }),
+      { potBuild },
+    );
+    assert.equal(contributor.kind, "contributor");
+    assert.ok(contributor.tabs.includes("treasury"));
+    assert.equal(contributor.settings, "settings");
+  }
+});
+
+test("a holder's way out stays: every project with a DAO to leave has its Treasury tab, a pot project too", () => {
+  for (const potBuild of [true, false]) {
+    // A DAO known only from a receipt, with or without a pot named beside it.
+    for (const tags of [[], [["chain-key", CHAIN_KEY]]]) {
+      const page = pageFor(recordOf({ tags }), { potBuild, receipts: SUMMON });
+      assert.equal(page.old.readable, true, `${tags.length} ${potBuild}`);
+      assert.ok(page.tabs.includes("treasury"));
+    }
+  }
+});
+
+test("a record with both: the old cards for reading, no old actions, and only the sale buttons that lead out", () => {
+  const page = pageFor(
+    recordOf({
+      tags: [
+        ["chain-key", CHAIN_KEY],
+        ["auction", AUCTION],
+      ],
+    }),
+    { potBuild: true },
+  );
+  assert.deepEqual(page.old, {
+    readable: true,
+    actions: false,
+    treasury: true,
+  });
+  assert.ok(page.tabs.includes("treasury"));
+  assert.ok(page.tabs.includes("mybids"));
+  assert.equal(page.settings, "settings");
+  assert.equal(saleButtonShown("bid", page.old), false);
+  assert.equal(saleButtonShown("closed", page.old), false);
+  assert.equal(saleButtonShown("claim", page.old), true);
+  assert.equal(saleButtonShown("refund", page.old), true);
+  // On the old kit every button is drawn; with nothing of it to read, none is.
+  for (const action of ["bid", "closed", "claim", "refund"]) {
+    assert.equal(
+      saleButtonShown(action, {
+        readable: true,
+        actions: true,
+        treasury: true,
+      }),
+      true,
+    );
+    assert.equal(
+      saleButtonShown(action, {
+        readable: false,
+        actions: false,
+        treasury: false,
+      }),
+      false,
+    );
+  }
+});
+
+test("a project with no money keeps its Treasury tab, and nothing else of the old kit, while its community's DAO may hold it", () => {
+  const record = recordOf();
+  for (const community of ["bound", "unknown"]) {
+    const page = pageFor(record, { potBuild: true, community });
+    assert.ok(page.tabs.includes("treasury"), community);
+    assert.equal(page.old.actions, false);
+    assert.equal(page.settings, "settings");
+  }
+  assert.equal(
+    pageFor(record, { potBuild: true, community: "none" }).tabs.includes(
+      "treasury",
+    ),
+    false,
   );
 });

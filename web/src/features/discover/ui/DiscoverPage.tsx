@@ -22,6 +22,7 @@ import { Lightbulb, Plus, Search } from "lucide-react";
 import { useChainBlockHeight } from "@/features/feed/use-feed";
 import { investingOffered } from "@/features/launchpad/lib/investing-offered";
 import { raisesOffered } from "@/features/launchpad/lib/raises-offered";
+import { startOffers } from "@/features/start/lib/start-offers";
 import { MoreProjects } from "@/features/launchpad/ui/MoreProjects";
 import { StartIdeaDialog } from "@/features/launchpad/ui/StartIdeaDialog";
 import { useLaunches } from "@/features/launchpad/use-launches";
@@ -59,11 +60,14 @@ import {
 } from "./DiscoverCards";
 import { countOf } from "@/shared/lib/count-of";
 
-/** The contributor-only build's one way to start something: a contributor project. */
+/** The contributor-only build's one way to start something: a contributor project, or Start's form where a pot network is named. */
 function StartProjectButton({ variant }: { variant?: "outline" }) {
   return (
     <Button asChild className="max-sm:h-11" size="sm" variant={variant}>
-      <Link data-testid="discover-start-project" to="/start/contributor">
+      <Link
+        data-testid="discover-start-project"
+        to={startOffers().contributorStart ? "/start/contributor" : "/start"}
+      >
         <Plus className="mr-1 h-4 w-4" aria-hidden /> Start a project
       </Link>
     </Button>

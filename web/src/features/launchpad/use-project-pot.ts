@@ -3,7 +3,9 @@
  * founder's record names (`chain-key`), believed only when it is that record's own launch (`lib/pot-record.ts`).
  * Nothing is read for a project that names no pot, before the server's own key is known, or on a build with neither
  * switch on: the old one (investing) or a pot network of its own (`features/pot/lib/pot-offered.ts`).
- * These are figures to read; anything that moves money asks the chain itself.
+ * These are figures to read; anything that moves money asks the chain itself. After a step of the person's own landed
+ * (`features/pot/use-pot-send.ts` leaves it under `landedStepKey`), the record is asked for again every few seconds
+ * until one counts the step, for a few minutes at most (`lib/pot-refresh.ts`).
  */
 
 import { useQuery } from "@tanstack/react-query";
@@ -15,7 +17,13 @@ import { queryEvents } from "@/shared/lib/nostr-client";
 import { relayWsUrl } from "@/shared/lib/relay-url";
 import { serverRelaySigner } from "@/shared/lib/server-settings";
 
-import { lookAgainEvery, readAgainEvery } from "./lib/pot-refresh";
+import {
+  type LandedStep,
+  landedStepKey,
+  lookAgainEvery,
+  readAgainEvery,
+  stepWait,
+} from "./lib/pot-refresh";
 import {
   type NumbersEvent,
   type ProjectNumbers,
@@ -44,6 +52,15 @@ export function useProjectPot(record: LaunchRecord | null | undefined) {
   const watching = useRef({ key: watchKey, at: Date.now() });
   if (watching.current.key !== watchKey)
     watching.current = { key: watchKey, at: Date.now() };
+  // A step of the person's own that landed on this pot, left by the dialog that sent it; never read from anywhere else.
+  const landed = useQuery<LandedStep | null>({
+    queryKey: landedStepKey(chainKey ?? ""),
+    queryFn: () => null,
+    enabled: false,
+    staleTime: Number.POSITIVE_INFINITY,
+  }).data;
+  const step = useRef(landed);
+  step.current = landed;
   const read = useQuery({
     // The coordinate is part of the key: two records naming one pot are checked each on its own.
     queryKey: ["launchpad", "pot", relay, chainKey, coordinate, signer],
@@ -52,13 +69,16 @@ export function useProjectPot(record: LaunchRecord | null | undefined) {
     refetchOnWindowFocus: false,
     // A pot just launched has no record until the server has read it: look again soon, then less often, then stop.
     // A record that is there is read again about as often as the server rebuilds it (only while the tab is in view).
+    // After a step of the person's own: every few seconds until a record counts it, for a few minutes at most.
     refetchInterval: (query) => {
       const data = query.state.data;
+      if (data === undefined || data === ANOTHER_PROJECTS || data?.removed)
+        return false;
+      const wait = stepWait(step.current, data?.asOf ?? null, Date.now());
+      if (wait.kind === "waiting") return wait.every;
       if (data === null)
         return lookAgainEvery(Date.now() - watching.current.at);
-      if (data && data !== ANOTHER_PROJECTS && data.removed === false)
-        return readAgainEvery(data.refreshEverySecs);
-      return false;
+      return readAgainEvery(data.refreshEverySecs);
     },
     queryFn: async (): Promise<PotRead> => {
       if (!chainKey) return null;
@@ -84,6 +104,10 @@ export function useProjectPot(record: LaunchRecord | null | undefined) {
     },
   });
   const another = read.data === ANOTHER_PROJECTS;
+  const live =
+    read.data && read.data !== ANOTHER_PROJECTS && read.data.removed === false
+      ? read.data
+      : null;
   return {
     /**
      * False when this project has no pot to show at all: the card draws nothing. That includes a record naming a pot
@@ -97,6 +121,12 @@ export function useProjectPot(record: LaunchRecord | null | undefined) {
     reading: read.isFetching,
     /** When the record on screen was last read (reading it makes the card draw again after every read). */
     readAt: read.dataUpdatedAt,
+    /**
+     * True when a step of the person's own landed, the wait for a record that counts it is over, and the record on screen
+     * still does not: its figures are from before the step.
+     */
+    stepUnread:
+      live !== null && stepWait(landed, live.asOf, Date.now()).kind === "ended",
     /** Ask again now, and start looking again for a record that was not there. */
     retry: () => {
       watching.current = { key: watchKey, at: Date.now() };
