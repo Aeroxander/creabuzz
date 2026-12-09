@@ -536,6 +536,10 @@ web-bundle-budget:
 web-e2e-smoke:
     cd {{web_dir}} && pnpm test:e2e:smoke
 
+# Run the web pot specs (Back, Take out, play dollars) against their own builds and a stand-in chain
+web-pot-e2e:
+    scripts/web-pot-mock-e2e.sh
+
 # ─── Creaton app (app/, the new phone-first app) ────────────────────────────
 
 app_dir := "app"

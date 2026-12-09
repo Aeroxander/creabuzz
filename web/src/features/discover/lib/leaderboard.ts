@@ -23,9 +23,27 @@
  * - a project with no real update is not in that list at all; "New" and "Moving now" still show it.
  * No price, raise or amount is read anywhere here.
  *
+ * "Growing" is the one list about numbers, and they are the team's own: users and last month's revenue as a live
+ * project reported them in its updates over the last seven weeks (an older number is not shown: it says nothing about
+ * now). It ranks by how fast users have been growing per week (`weeklyGrowth`: a fair base, a recent number, about a
+ * month's window; nothing counts for more than doubling a week), then by users. Projects that are growing come first,
+ * then those with no rate to give, then those that are shrinking. Revenue is shown and never ranked, since projects
+ * report it in different currencies. A project that is still being built is not in that list. The numbers come from
+ * a read of their own ({@link BoardNumbers}), so the other records a busy board holds cannot push an earlier number
+ * out and change a rate; when even that read could not hold everything, no rate is given at all.
+ *
  * Pure and alias-free: `leaderboard.test.mjs` drives it under `node --test`.
  */
 
+import {
+  type GrowthCurrency,
+  type GrowthNumbers,
+  formatUsers,
+  GROWTH_RATE_READ_DAYS,
+  growthSeries,
+  rankedGrowthRate,
+  weeklyGrowth,
+} from "../../launchpad/lib/growth.ts";
 import {
   promiseRecord,
   promiseTotals,
@@ -46,6 +64,8 @@ export interface BoardUpdate extends RecordUpdate {
   asks?: boolean;
   /** The stored "In one line" of a weekly update (`oneLineOf`), or "". */
   line?: string;
+  /** The users and revenue the update reports, if any. */
+  growth?: GrowthNumbers | null;
 }
 
 /**
@@ -68,6 +88,8 @@ export interface BoardProject {
   team: ReadonlySet<string>;
   /** When the project was first published. */
   startedAt: number;
+  /** The founder said the project is live. Only a live project's numbers are shown. */
+  live?: boolean;
 }
 
 export interface ProjectScore {
@@ -96,14 +118,31 @@ export interface ProjectScore {
   /** On how many of the last seven days the team posted. */
   days: number;
   startedAt: number;
+  /** A live project's newest users number as its team reported it, or null. */
+  users: number | null;
+  /** How fast users have been growing per week (0.07 is 7%), or null when there is no fair rate to give. */
+  usersRate: number | null;
+  /** A live project's newest "revenue last month", or null. */
+  revenue: { amount: number; currency: GrowthCurrency } | null;
 }
 
-/** One project's score from its team's updates and the ids of the requests its team marked as found. */
+/** The records that carry a project's numbers, from the read made for numbers alone. */
+export interface BoardNumbers {
+  updates: readonly BoardUpdate[];
+  /** False when that read could not hold everything: an earlier number may be missing, so no rate is given. */
+  whole: boolean;
+}
+
+/**
+ * One project's score from its team's updates and the ids of the requests its team marked as found. `numbers` is
+ * where the users and revenue come from; left out, they come from `updates` (taken as whole).
+ */
 export function projectScore(
   project: BoardProject,
   updates: readonly BoardUpdate[],
   found: ReadonlySet<string>,
   now: number,
+  numbers?: BoardNumbers,
 ): ProjectScore {
   const counted = updates.filter(
     (u) =>
@@ -138,8 +177,27 @@ export function projectScore(
       .filter((u) => u.createdAt > now - 7 * DAY)
       .map((u) => Math.floor((now - u.createdAt) / DAY)),
   );
+  // The team's own numbers, none dated ahead of now or before the project, and none too old to say anything about now.
+  const reported = (numbers?.updates ?? updates).filter(
+    (u) =>
+      u.createdAt <= now &&
+      u.createdAt >= project.startedAt &&
+      u.createdAt >= now - GROWTH_RATE_READ_DAYS * DAY,
+  );
+  const series = project.live ? growthSeries(reported, project.team) : null;
+  const users = series?.users[series.users.length - 1];
+  const revenue = series?.revenue[series.revenue.length - 1];
   return {
     coordinate: project.coordinate,
+    users: users?.value ?? null,
+    usersRate:
+      series && (numbers?.whole ?? true)
+        ? (weeklyGrowth(series.users, now)?.rate ?? null)
+        : null,
+    revenue:
+      revenue && series?.currency
+        ? { amount: revenue.value, currency: series.currency }
+        : null,
     streak,
     kept: totals.kept,
     answered: totals.kept + totals.missed + totals.changed,
@@ -155,11 +213,18 @@ export function projectScore(
   };
 }
 
-export type BoardTab = "reliable" | "moving" | "new" | "kept" | "help";
+export type BoardTab =
+  | "reliable"
+  | "growing"
+  | "moving"
+  | "new"
+  | "kept"
+  | "help";
 
 /** The tabs in the order they show; the first is the one the page opens on. */
 export const BOARD_TABS: readonly { id: BoardTab; label: string }[] = [
   { id: "reliable", label: "Most reliable" },
+  { id: "growing", label: "Growing" },
   { id: "moving", label: "Moving now" },
   { id: "new", label: "New" },
   { id: "kept", label: "Most kept promises" },
@@ -170,6 +235,9 @@ export const BOARD_TABS: readonly { id: BoardTab; label: string }[] = [
  * The projects a tab lists, in its order. Ties always end on the coordinate, so the order never flickers.
  * - Most reliable: has a real update; longest run of weeks that is paired with the record, then most kept, then fewer
  *   misses, then the newest real update. Never a price or an amount.
+ * - Growing: a live project with a recent users number. Growing projects first, fastest first (nothing faster than
+ *   doubling a week is told apart); then projects with no rate to give or holding steady; then shrinking ones, the
+ *   least first. Within each, most users.
  * - Moving now: posted this week, most days first, then the longer streak.
  * - New: first published most recently (saving a record again moves nothing).
  * - Most kept promises: at least one kept, most kept first, then the fewer misses.
@@ -193,6 +261,19 @@ export function boardOrder(
             b.lastRealAt - a.lastRealAt ||
             tie(a, b),
         );
+    case "growing": {
+      // A rate that rounds to "Steady" is no change: it sits with the projects that have no rate to give.
+      const rate = (s: ProjectScore) =>
+        s.usersRate === null || Math.round(s.usersRate * 100) === 0
+          ? 0
+          : rankedGrowthRate(s.usersRate);
+      return scores
+        .filter((s) => s.users !== null)
+        .sort(
+          (a, b) =>
+            rate(b) - rate(a) || (b.users ?? 0) - (a.users ?? 0) || tie(a, b),
+        );
+    }
     case "moving":
       return scores
         .filter((s) => s.days > 0)
@@ -225,4 +306,10 @@ export function streakWords(streak: number): string | null {
 export function keptWords(score: Pick<ProjectScore, "kept" | "answered">) {
   if (score.answered === 0) return null;
   return `${score.kept} of ${score.answered} ${score.answered === 1 ? "promise" : "promises"} kept`;
+}
+
+/** "310 users" / "1 user", or null when the project gave no number. */
+export function usersWords(users: number | null): string | null {
+  if (users === null) return null;
+  return users === 1 ? "1 user" : `${formatUsers(users)} users`;
 }

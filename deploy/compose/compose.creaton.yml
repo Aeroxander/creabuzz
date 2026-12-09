@@ -18,9 +18,11 @@ services:
       target: ${CREATON_IMAGE_TARGET:-runtime-web}
       args:
         BUZZ_SOURCE_SHA: ${BUZZ_SOURCE_SHA:-unknown}
-        # The phone app's settings, read only by the Dockerfile's app-builder stage (target `runtime-creaton`;
+        # The phone app's settings, read by the Dockerfile's app-builder stage (target `runtime-creaton`;
         # docs/next-version/DEPLOY-TEST-NETWORK.md). The first three are the values of
         # contracts/pot/deployments/pot-<chain>.json; run.sh fills them from CREATON_DEPLOYMENTS_FILE when .env names it.
+        # The first four (the pot's network and a node for it) are read by the web app's stage too: with them the web
+        # app offers backing with play money. The rest are the phone app's alone.
         VITE_CREATON_CHAIN_ID: ${VITE_CREATON_CHAIN_ID:-}
         VITE_CREATON_LAUNCHER: ${VITE_CREATON_LAUNCHER:-}
         VITE_CREATON_DOLLAR: ${VITE_CREATON_DOLLAR:-}
@@ -31,7 +33,7 @@ services:
         VITE_CREATON_EARLIER_CONTRACT: ${VITE_CREATON_EARLIER_CONTRACT:-}
         VITE_CREATON_EARLIER_TEXT_HASH: ${VITE_CREATON_EARLIER_TEXT_HASH:-}
         VITE_CREATON_EARLIER_TEXT_URL: ${VITE_CREATON_EARLIER_TEXT_URL:-}
-        # The web app's settings: read only by the Dockerfile's web-builder stage (target `runtime-web`, the default).
+        # The web app's other settings: read only by the Dockerfile's web-builder stage (target `runtime-web`, the default).
         VITE_LAUNCHPAD_CHAIN_ID: ${VITE_LAUNCHPAD_CHAIN_ID:-}
         VITE_CHAIN_RPC_URL: ${VITE_CHAIN_RPC_URL:-}
         VITE_CONTRIBUTOR_KITS: ${VITE_CONTRIBUTOR_KITS:-}

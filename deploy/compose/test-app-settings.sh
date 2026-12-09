@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # `./run.sh build` and the app the image serves (compose.creaton.yml). No Docker or network needed: `docker` and `curl` are
 # stand-ins that record what they were asked.
-#   - by default it builds the web app (runtime-web) and checks none of the phone app's settings, naming any that are set as
-#     unused;
+#   - by default it builds the web app (runtime-web). The web app reads the pot's network (chain id, Launcher, dollar and
+#     the page's node) under the phone app's names, so those four are checked as the phone app's are and the node is asked;
+#     the phone app's other settings are not checked, and the ones set are named as unused;
 # With CREATON_IMAGE_TARGET=runtime-creaton (the phone app, app/):
 #   - with no VITE_CREATON_* setting the build goes on and says the app shows no money screens (investing off by default);
 #   - a Launcher without its chain, a malformed address, a key in an address, a phone-account switch without its bundler and a
@@ -82,18 +83,59 @@ LAUNCHER="0x$(printf '9f%.0s' {1..20})"
 DOLLAR="0x$(printf '5f%.0s' {1..20})"
 OTHER="0x$(printf 'ab%.0s' {1..20})"
 
-# 0. The default target is the web app: the phone app's settings are not checked (a malformed Launcher is not refused,
-#    the node is not asked), and the ones set are named as unused.
-web_env_with "VITE_CREATON_LAUNCHER=0x12"
+# 0. The default target is the web app. The phone app's own settings are not checked (a phone-account switch that is not
+#    1 is not refused, the node is not asked), and the ones set are named as unused.
+web_env_with "VITE_CREATON_PASSKEY_ACCOUNT=yes" "VITE_CREATON_BUNDLER_URL=https://bundler.example/v1?apikey=abc"
 : >"${CURL_LOG}"
 build || fail "the web app's build refused a phone-app setting it does not use"
 grep -q "This build serves the web app (web/, image target runtime-web)" "${TEST_DIR}/out" || fail "the build did not say it serves the web app"
-grep -q "VITE_CREATON_LAUNCHER are the phone app's settings" "${TEST_DIR}/out" || fail "the unused phone-app setting was not named"
+grep -q "VITE_CREATON_PASSKEY_ACCOUNT VITE_CREATON_BUNDLER_URL are the phone app's settings" "${TEST_DIR}/out" || fail "the unused phone-app settings were not named"
+grep -q "Pot network: none" "${TEST_DIR}/out" || fail "the web app's build did not say it has no pot network"
 grep -q "This build of the phone app" "${TEST_DIR}/out" && fail "the web app's build reported the phone app's settings"
-[[ ! -s "${CURL_LOG}" ]] || fail "the web app's build asked the chain node"
+[[ ! -s "${CURL_LOG}" ]] || fail "the web app's build asked the chain node with no pot network named"
 grep -q "build relay" "${DOCKER_LOG}" || fail "the web app's build did not call compose build"
-web_env_with "VITE_CREATON_LAUNCHER=0x12" "CREATON_IMAGE_TARGET=runtime-creaton"
-refused "the phone app built with a malformed Launcher" "VITE_CREATON_LAUNCHER"
+web_env_with "VITE_CREATON_PASSKEY_ACCOUNT=yes" "CREATON_IMAGE_TARGET=runtime-creaton"
+refused "the phone app built with a phone-account switch that is not 1" "VITE_CREATON_PASSKEY_ACCOUNT"
+
+# 0b. The web app reads the pot's network under the same names: half-set and malformed ones are refused before compose is
+#     called, a whole one is reported (not named as unused) and its node is asked, and a Launcher with no node is refused.
+web_env_with "VITE_CREATON_LAUNCHER=${LAUNCHER}"
+refused "the web app built with a Launcher and no chain" "VITE_CREATON_CHAIN_ID and VITE_CREATON_LAUNCHER go together"
+grep -q "Fix the pot's network settings in .env" "${TEST_DIR}/out" || fail "the web app's refusal does not say which settings to fix"
+web_env_with "VITE_CREATON_CHAIN_ID=11155111"
+refused "the web app built with a chain and no Launcher" "VITE_CREATON_CHAIN_ID and VITE_CREATON_LAUNCHER go together"
+web_env_with "VITE_CREATON_CHAIN_ID=11155111" "VITE_CREATON_LAUNCHER=0x12"
+refused "the web app built with a malformed Launcher" "VITE_CREATON_LAUNCHER is not a 0x address"
+# A main network, or any other the play dollar is not on: refused before compose is called, for both apps, even with a real
+# token named as the dollar and a node that answers.
+for chain in 1 8453 84532; do
+  web_env_with "VITE_CREATON_CHAIN_ID=${chain}" "VITE_CREATON_LAUNCHER=${LAUNCHER}" "VITE_CREATON_DOLLAR=${DOLLAR}" "VITE_CREATON_RPC_URL=https://node.example"
+  refused "the web app built with its pot on network ${chain}" "VITE_CREATON_CHAIN_ID=${chain} is not a test network the pot's play money runs on"
+  web_env_with "VITE_CREATON_CHAIN_ID=${chain}" "VITE_CREATON_LAUNCHER=${LAUNCHER}" "VITE_CREATON_RPC_URL=https://node.example" "CREATON_IMAGE_TARGET=runtime-creaton"
+  refused "the phone app built with its pot on network ${chain}" "VITE_CREATON_CHAIN_ID=${chain} is not a test network the pot's play money runs on"
+done
+web_env_with "VITE_CREATON_CHAIN_ID=11155111" "VITE_CREATON_LAUNCHER=${LAUNCHER}" "VITE_CREATON_RPC_URL=https://node.example/v1?apikey=abc"
+refused "the web app built with a key in the pot's node address" "VITE_CREATON_RPC_URL carries a key in its address"
+web_env_with "VITE_CREATON_CHAIN_ID=11155111" "VITE_CREATON_LAUNCHER=${LAUNCHER}"
+refused "the web app built with a Launcher and no node address" "the page has no node address for network 11155111"
+web_env_with "VITE_CREATON_CHAIN_ID=11155111" "VITE_CREATON_LAUNCHER=${LAUNCHER}" "VITE_CREATON_DOLLAR=${DOLLAR}" \
+  "VITE_CREATON_RPC_URL=https://node.example" "VITE_CREATON_SPONSOR_URL=https://sponsor.example/sponsor"
+: >"${CURL_LOG}"
+NODE_CHAIN=0xaa36a7 build || fail "the web app's build refused a whole pot network"
+grep -q "Pot network: 11155111, Launcher ${LAUNCHER}, dollar ${DOLLAR}" "${TEST_DIR}/out" || fail "the web app's build did not report the pot's network"
+grep -q "\"eth_getCode\",\"params\":\[\"${LAUNCHER}\"" "${CURL_LOG}" || fail "the web app's build did not ask the node for the Launcher's code"
+grep -q "VITE_CREATON_SPONSOR_URL are the phone app's settings" "${TEST_DIR}/out" || fail "the phone app's sponsor address was not named as unused"
+grep -Eq "VITE_CREATON_(CHAIN_ID|LAUNCHER|DOLLAR|RPC_URL) .*are the phone app's settings" "${TEST_DIR}/out" && fail "a pot network setting the web app reads was named as unused"
+grep -q "build relay" "${DOCKER_LOG}" || fail "the web app's build with a pot network did not call compose build"
+refused "the web app built with a node on another network" "is on network 31337, but the build is for network 11155111"
+NODE_CHAIN=0xaa36a7 NODE_CODE=0x refused "the web app built with nothing at the Launcher" "Nothing is deployed at the Launcher"
+# The web app's own node may serve the pot (the image's check decides whether it is the same network): the build goes on
+# and says so, without asking a node it was not given for the pot.
+web_env_with "VITE_CREATON_CHAIN_ID=11155111" "VITE_CREATON_LAUNCHER=${LAUNCHER}" "VITE_CHAIN_RPC_URL=https://app-node.example"
+: >"${CURL_LOG}"
+build || fail "the web app's build refused a pot network read from the web app's own node"
+grep -q "the page reads the pot from VITE_CHAIN_RPC_URL" "${TEST_DIR}/out" || fail "the build did not say which node the pot is read from"
+[[ ! -s "${CURL_LOG}" ]] || fail "a node was asked although the pot has none of its own"
 
 # 1. Nothing set: it builds, says there are no money screens, and asks nothing of the network.
 env_with
@@ -195,6 +237,7 @@ if grep -q " up " "${DOCKER_LOG}"; then fail "compose up was called with no imag
 (cd "${COMPOSE_DIR}" && ./run.sh start) >"${TEST_DIR}/out" 2>&1 || true
 if grep -q "Build it first" "${TEST_DIR}/out"; then fail "start refused although the image is there"; fi
 
-echo "PASS: run.sh build builds the web app by default without the phone app's checks; with runtime-creaton it checks the phone app's settings before compose is called (none set: no money screens; half-set, malformed,"
+echo "PASS: run.sh build builds the web app by default, checking the pot's network (half-set, malformed, keyed, no node, a network the play dollar is not on: refused; a whole one reported and its node asked) and none of the phone app's other settings;"
+echo "      with runtime-creaton it checks the phone app's settings before compose is called (none set: no money screens; half-set, malformed,"
 echo "      keyed and CHANGE_ME settings refused), reads the deploy script's file, asks the page's node for its network and the Launcher;"
 echo "      a start with no built image is refused; compose.creaton.yml and the Dockerfile agree on the app's settings and on runtime-web as the default"

@@ -81,6 +81,13 @@ describe("money copy", () => {
     expect(
       moneyProblem(new WalletStepError("failed", 0, { code: 4001 }), "refund"),
     ).toBe("You said no in your wallet. Nothing was sent.");
+    // The wallet showed another account by the time the step would go out: said as that, not as "try again".
+    for (const action of ["back", "take-out", "refund"] as const)
+      expect(
+        moneyProblem(new WalletStepError("account-changed", 0), action),
+      ).toBe(
+        "Your wallet now shows a different account than the one this was prepared for. Nothing was sent. Close this and open it again.",
+      );
     expect(moneyProblem(new WalletStepError("pending", 1), "back")).toMatch(
       /not landed yet/,
     );

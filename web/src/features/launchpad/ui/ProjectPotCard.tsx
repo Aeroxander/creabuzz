@@ -1,0 +1,236 @@
+/**
+ * The project's money on its page: what the project holds, what one Share gives if taken out now, where the project
+ * stands and what the team may take a day. Shown only for a project whose record names a pot. The figures are the
+ * server's record, said with its age; a record older than a day shows no figures.
+ */
+
+import { recordFitsBuild } from "@creaton/core/pot/build-fit.ts";
+import { mustSayPlayMoney } from "@creaton/core/pot/network.ts";
+
+import {
+  backOffered,
+  holderActionsOffered,
+  potSwitches,
+} from "@/features/pot/lib/pot-offered";
+import { potNetwork } from "@/features/pot/lib/pot-network";
+import { staleWords } from "@/features/pot/lib/take-out-view";
+import { targetOf } from "@/features/pot/lib/target-of";
+import { BackBox } from "@/features/pot/ui/BackBox";
+import { YourShares } from "@/features/pot/ui/YourShares";
+import { Button } from "@/shared/ui/button";
+import { Card } from "@/shared/ui/card";
+import { Chip } from "@/shared/ui/chip";
+
+import {
+  dayText,
+  freshnessOf,
+  type ProjectNumbers,
+  quietStateAt,
+  type RemovedNumbers,
+  timeText,
+} from "../lib/pot-record";
+import {
+  allowanceWords,
+  doorShutWords,
+  NOT_A_RETURN,
+  smallDollarsText,
+  stateWords,
+  teamPartPercent,
+} from "../lib/pot-words";
+import type { LaunchRecord } from "../models";
+import { useProjectPot } from "../use-project-pot";
+
+function Row({
+  label,
+  value,
+  testId,
+}: {
+  label: string;
+  value: string;
+  testId: string;
+}) {
+  return (
+    <div className="flex items-baseline justify-between gap-3 py-1.5">
+      <dt className="text-sm text-muted-foreground">{label}</dt>
+      <dd className="text-right text-sm font-semibold" data-testid={testId}>
+        {value}
+      </dd>
+    </div>
+  );
+}
+
+/** Asks for the record again. It stays focusable while a read is out, so a keyboard does not lose its place. */
+function LookAgain({
+  onClick,
+  reading,
+}: {
+  onClick: () => void;
+  reading: boolean;
+}) {
+  return (
+    <Button
+      className="mt-2"
+      data-testid="project-pot-look-again"
+      aria-disabled={reading}
+      onClick={() => {
+        if (!reading) onClick();
+      }}
+      size="sm"
+      type="button"
+      variant="outline"
+    >
+      {reading ? "Looking…" : "Look again"}
+    </Button>
+  );
+}
+
+/** The record when it is a pot's numbers; null for none, or for a launch that left the network. */
+function potOf(
+  numbers: ProjectNumbers | RemovedNumbers | null | undefined,
+): ProjectNumbers | null {
+  return numbers && numbers.removed === false ? numbers : null;
+}
+
+export function ProjectPotCard({ record }: { record: LaunchRecord }) {
+  const pot = useProjectPot(record);
+  if (!pot.offered) return null;
+  const { numbers } = pot;
+  const now = Math.floor(Date.now() / 1000);
+  const live = potOf(numbers);
+  const stale = live ? freshnessOf(live, now).level === "stale" : false;
+  const state = live && !stale ? stateWords(live, now) : null;
+  const team = live && !stale ? teamPartPercent(live) : null;
+  // Said only while the project is open: a quiet or wound-down project's own sentence already says backing stopped.
+  const door =
+    live && !stale && quietStateAt(live, now) === "active"
+      ? doorShutWords(live, now)
+      : null;
+  // Backing is offered on an open project whose door the record says is open (the door's own sentence is said above
+  // otherwise), on a build that names a pot network and a server that has not said no. The box says the rest.
+  const backing =
+    live &&
+    !stale &&
+    door === null &&
+    quietStateAt(live, now) === "active" &&
+    backOffered(potSwitches());
+  // A holder sees what they hold and takes it out whatever the door, the investing switch or the record's age: only a
+  // build with a pot network and a record that names its contracts are needed.
+  const target =
+    live && holderActionsOffered(potSwitches())
+      ? targetOf(live, potNetwork())
+      : null;
+  const dueSecs =
+    live && typeof live.tasks === "object" && live.tasks
+      ? live.tasks.limits.dueSecs
+      : null;
+  // Where the Back box's own gate is drawn it is the one that says what is missing; Your Shares waits quietly behind it.
+  const backGate = Boolean(backing && recordFitsBuild(potNetwork(), live));
+  const yours = target ? (
+    <YourShares dueSecs={dueSecs} quiet={backGate} target={target} />
+  ) : null;
+  return (
+    <Card className="p-4" data-testid="project-pot">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-base font-semibold">Money</h2>
+        {live && mustSayPlayMoney(live.playMoney) ? (
+          <Chip data-testid="project-pot-play" tone="neutral">
+            Play money
+          </Chip>
+        ) : null}
+      </div>
+      {pot.failed ? (
+        <p
+          className="mt-2 text-sm"
+          data-testid="project-pot-failed"
+          role="alert"
+        >
+          Couldn't read the project's money.{" "}
+          <Button onClick={pot.retry} size="sm" type="button" variant="outline">
+            Try again
+          </Button>
+        </p>
+      ) : numbers === undefined ? (
+        <p className="mt-2 text-sm text-muted-foreground" role="status">
+          Reading the project's money…
+        </p>
+      ) : numbers === null ? (
+        <div data-testid="project-pot-none">
+          <p className="mt-2 text-sm text-muted-foreground">
+            The server has not read this project's money yet. No figures are
+            shown until it has.
+          </p>
+          <LookAgain onClick={pot.retry} reading={pot.reading} />
+        </div>
+      ) : !live ? (
+        <p
+          className="mt-2 text-sm text-muted-foreground"
+          data-testid="project-pot-removed"
+        >
+          This project's launch left the network, so it has no money to show.
+        </p>
+      ) : stale || !state ? (
+        <div data-testid="project-pot-stale">
+          <p className="mt-2 text-sm">
+            {staleWords(dayText(live.builtAt), target !== null)}
+          </p>
+          <LookAgain onClick={pot.retry} reading={pot.reading} />
+          {yours}
+        </div>
+      ) : (
+        <>
+          <dl className="mt-2 divide-y divide-border">
+            <Row
+              label="The project's money"
+              testId="project-pot-money"
+              value={`${smallDollarsText(live.money.pot)} dollars`}
+            />
+            <Row
+              label="What one Share gives if taken out now"
+              testId="project-pot-share"
+              value={`${smallDollarsText(live.value.leaveValue)} dollars`}
+            />
+            <Row
+              label="Where it stands"
+              testId="project-pot-state"
+              value={state.label}
+            />
+          </dl>
+          {freshnessOf(live, now).level === "as-of" ? (
+            <p
+              className="mt-2 text-sm text-muted-foreground"
+              data-testid="project-pot-as-of"
+            >
+              Numbers as of {timeText(live.asOf.time)}
+            </p>
+          ) : null}
+          <p className="mt-2 text-sm" data-testid="project-pot-meaning">
+            {state.meaning}
+          </p>
+          {door !== null ? (
+            <p className="mt-2 text-sm" data-testid="project-pot-door">
+              {door}
+            </p>
+          ) : null}
+          <p
+            className="mt-2 text-sm text-muted-foreground"
+            data-testid="project-pot-allowance"
+          >
+            {allowanceWords(live)}
+          </p>
+          {team !== null ? (
+            <p
+              className="mt-2 text-sm text-muted-foreground"
+              data-testid="project-pot-team"
+            >
+              The team's side gets {team}% of anything above what backers put
+              in. Backers are paid back what they put in first.
+            </p>
+          ) : null}
+          <p className="mt-2 text-sm text-muted-foreground">{NOT_A_RETURN}</p>
+          {backing ? <BackBox numbers={live} /> : null}
+          {yours}
+        </>
+      )}
+    </Card>
+  );
+}

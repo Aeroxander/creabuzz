@@ -1,7 +1,23 @@
 import { defineConfig, type Plugin } from "vite";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
+import { deploymentsEnv } from "@creaton/core/pot/deployments-env.ts";
+
+// The pot's network may come from the file the deploy script wrote (contracts/pot/deployments/pot-<chain>.json):
+// `CREATON_DEPLOYMENTS_FILE=<path>` fills in VITE_CREATON_CHAIN_ID, _LAUNCHER and _DOLLAR where nothing else names them
+// (the phone app's build reads the same file the same way). A file that is named and is not one stops the build.
+const deploymentsFile = process.env.CREATON_DEPLOYMENTS_FILE;
+if (deploymentsFile)
+  for (const [name, value] of Object.entries(
+    deploymentsEnv(
+      deploymentsFile,
+      readFileSync(deploymentsFile, "utf8"),
+      process.env,
+    ),
+  ))
+    process.env[name] = value;
 
 const sqliteWasmUrlPlugin = {
   // op-sqlite web imports the sqlite wasm without ?url; rolldown's wasm

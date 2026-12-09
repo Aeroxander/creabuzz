@@ -183,6 +183,10 @@ export default defineConfig({
         "**/agent-account.spec.ts",
         // Projects as a scoreboard: streaks, kept promises, open requests; nothing a founder can inflate by re-saving.
         "**/project-board.spec.ts",
+        // "Growing" on the scoreboard, and "Followed by …, who you follow" on a row and a project's page.
+        "**/project-board-growing.spec.ts",
+        // The project's money on its page, from the server's record of its pot; nothing from anyone else's.
+        "**/project-pot.spec.ts",
         // Finding AI projects: the category chip, and the order that pairs weeks in a row with kept promises.
         "**/discover-ai-projects.spec.ts",
         // The weekly rhythm: due and late words, the pre-filled update dialog, the note after posting, sharing.
@@ -274,6 +278,30 @@ export default defineConfig({
         "**/investing.spec.ts",
         "**/investing-shots.spec.ts",
         "**/backing-chain.spec.ts",
+      ],
+      use: {
+        ...devices["Desktop Chrome"],
+        ...(process.env.PW_CHROMIUM_PATH
+          ? {
+              launchOptions: {
+                executablePath: process.env.PW_CHROMIUM_PATH,
+                args: ["--no-sandbox"],
+              },
+            }
+          : {}),
+      },
+    },
+    {
+      // A project's pot, in two builds of its own (one that names the pot's network, one that does not), against a
+      // stand-in for that network and its wallet: run it with scripts/web-pot-mock-e2e.sh (E2E_POT_BUILD=1 or 0). The
+      // pot specs skip anywhere else; the Money card's spec also runs in the default smoke build.
+      name: "pot",
+      testMatch: [
+        "**/pot-gate.spec.ts",
+        "**/project-pot.spec.ts",
+        "**/pot-back.spec.ts",
+        "**/pot-play-dollars.spec.ts",
+        "**/pot-takeout.spec.ts",
       ],
       use: {
         ...devices["Desktop Chrome"],

@@ -93,6 +93,7 @@ export function sandboxRecord(now = Date.now()): LaunchRecord {
     treasury: null,
     distributor: null,
     claimStake: null,
+    chainKey: null,
     verifierSet: null,
     admission: "curated",
     allocation: {

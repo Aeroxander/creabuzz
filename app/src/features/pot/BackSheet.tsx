@@ -13,7 +13,12 @@ import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import type { ProjectNumbers } from "../money/numbers";
 import { potProblem } from "../money/pot-copy";
-import { type BackRead, readBack } from "./back-read";
+import {
+  type BackRead,
+  feePercentWords,
+  percentWords,
+  readBack,
+} from "./back-read";
 import { plannedBackLine } from "./back-tasks";
 import {
   LINK_CHOICE,
@@ -36,12 +41,6 @@ import {
   sharesWords,
   smallDollarsText,
 } from "./pot-words";
-
-/** What a typed amount's fee is as a percent: "2%". */
-function percentWords(bps: number): string {
-  const percent = bps / 100;
-  return `${Number.isInteger(percent) ? percent : percent.toFixed(2)}%`;
-}
 
 function Line({
   label,
@@ -115,11 +114,6 @@ export function BackSheet({
   const short = good !== null && good.dollars < (amount ?? 0n);
   const calls = good && !short ? good.plan.calls : null;
   const guard = good?.plan.minShares ?? 0n;
-  // The fee as the chain charged it on this amount (the record's percent is hours old), to the nearest hundredth of a percent.
-  const feeBps =
-    good && amount !== null && amount > 0n
-      ? Number(((good.fee * 20_000n) / amount + 1n) / 2n)
-      : numbers.feeBps;
   const detail =
     good && amount !== null
       ? `${amount}:${good.sharesBefore}`.slice(0, 80)
@@ -160,7 +154,8 @@ export function BackSheet({
           <Line
             label="Fee to the platform, part of that"
             testId="back-fee"
-            value={`${exactDollarsText(good.fee)} dollars (${percentWords(feeBps)})`}
+            // The fee as the chain charged it on this amount (the record's percent is hours old).
+            value={`${exactDollarsText(good.fee)} dollars (${feePercentWords(good.fee, amount, numbers.feeBps)})`}
           />
           <Line
             label="You get"

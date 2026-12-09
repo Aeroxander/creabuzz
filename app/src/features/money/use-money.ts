@@ -5,36 +5,34 @@
 import { serverRelaySigner } from "@creaton/core/client/server-settings.ts";
 import { KIND_PROJECT_NUMBERS } from "@creaton/core/kinds.ts";
 import { chainKeyFromTags } from "@creaton/core/launchpad/project-chain.ts";
+import {
+  type MoneySendInput,
+  type SendResult,
+  sendStep,
+} from "@creaton/core/pot/send/send-step.ts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef } from "react";
 import { read } from "../../lib/relay";
 import { investingOn } from "../../lib/server";
 import type { Project } from "../project/project-record";
-import type { MoneyCall } from "./calls";
 import {
   type NumbersEvent,
   type ProjectNumbers,
   parseNumbers,
   type RemovedNumbers,
 } from "./numbers";
-import {
-  forgetPending,
-  type PendingSend,
-  pendingSend,
-  rememberPending,
-  sendKey,
-} from "./pending-sends";
+import { pendingSend, sendKey } from "./pending-sends";
 import { rememberSendTargets } from "./send-targets";
 import { senderWords, useSender } from "./sender";
 import {
   type MoneyWallet,
   type SenderKind,
-  type SentCall,
   isAccountMismatch,
-  senderCapabilities,
   senderKind,
   WalletStepError,
 } from "./wallet";
+
+export type { MoneySendInput };
 
 export const moneyKeys = {
   all: ["money"] as const,
@@ -248,31 +246,6 @@ export function useConnectWallet() {
   });
 }
 
-export interface MoneySendInput {
-  chainId: number;
-  /** The calls, built at press time (after the wallet is on the right network) so it can read what it needs first. */
-  build: (wallet: MoneyWallet) => Promise<MoneyCall[]> | MoneyCall[];
-  /** What this press is for when the action alone does not say (a Back's amount), kept with a call still waiting. */
-  detail?: string;
-  /**
-   * Whether the step's last call took effect after all, read from the contract. Asked when that call's hash is gone
-   * but its nonce was used (the wallet sped it up or cancelled it): true sends nothing again. Without it such a step
-   * is never sent again on a guess; the person is told to look in the wallet.
-   */
-  confirm?: (
-    wallet: MoneyWallet,
-    from: string,
-    earlier: PendingSend,
-  ) => Promise<boolean>;
-}
-
-type SendResult = {
-  txHash: string;
-  status: "confirmed";
-  /** The `detail` of what landed: an earlier press's, when it was that press's call that was found. */
-  detail?: string;
-};
-
 /**
  * Send money calls through the wallet, then read the numbers again (the server signs new ones once the chain moved).
  *
@@ -338,114 +311,4 @@ export function useMoneySend(action: string) {
      */
     waiting: address ? pendingSend(sendKey(action, address)) : null,
   };
-}
-
-async function sendStep(
-  wallet: MoneyWallet,
-  action: string,
-  input: MoneySendInput,
-): Promise<SendResult> {
-  // The account sending now names the step: another account's waiting call is never taken for this one's.
-  const from = await wallet.getAddress();
-  const key = sendKey(action, from);
-  let skip = 0;
-  const earlier = pendingSend(key);
-  if (earlier) {
-    const stillPending = (cause?: unknown) =>
-      new WalletStepError("pending", earlier.index, cause, earlier.hash);
-    await wallet.ensureChain(earlier.chainId);
-    let outcome: Awaited<ReturnType<MoneyWallet["outcomeOf"]>>;
-    try {
-      outcome = await wallet.outcomeOf(earlier);
-    } catch (error) {
-      throw stillPending(error);
-    }
-    if (outcome === "waiting") throw stillPending();
-    const last = earlier.index + 1 >= earlier.total;
-    if (outcome === "replaced" && last) {
-      // Its place was taken: it may have landed under another hash. Never sent again on a guess.
-      if (!input.confirm) {
-        forgetPending(key);
-        throw new WalletStepError("replaced", earlier.index);
-      }
-      let found: boolean;
-      try {
-        found = await input.confirm(wallet, from, earlier);
-      } catch (error) {
-        throw stillPending(error);
-      }
-      if (found) {
-        forgetPending(key);
-        return {
-          txHash: earlier.hash,
-          status: "confirmed",
-          detail: earlier.detail,
-        };
-      }
-    }
-    // Landed, reverted, dropped, or (an earlier call of the step) replaced: the later calls never went out.
-    forgetPending(key);
-    if (outcome === "landed") {
-      if (last)
-        return {
-          txHash: earlier.hash,
-          status: "confirmed",
-          detail: earlier.detail,
-        };
-      // The calls up to it landed; send the rest, unless they were for something else (an approval of another amount).
-      if (earlier.detail === input.detail) skip = earlier.index + 1;
-    }
-  }
-  // On the project's network before anything is read for the calls: a read on another network answers nothing.
-  await wallet.ensureChain(input.chainId);
-  const calls = await input.build(wallet);
-  // A sender that sends the whole step as one operation has no "calls that landed first": what is waiting is the whole
-  // step, so it is remembered as the last of its calls, and a later look at it never sends the later calls alone.
-  const atomic = senderCapabilities(wallet).atomicBatch;
-  const remember = (
-    hash: string,
-    index: number,
-    sent?: Omit<SentCall, "hash">,
-  ) =>
-    rememberPending(key, {
-      hash,
-      index: atomic ? calls.length - 1 : index,
-      total: calls.length,
-      chainId: input.chainId,
-      at: Math.floor(Date.now() / 1000),
-      from: sent?.from ?? from,
-      nonce: sent?.nonce ?? null,
-      ...(input.detail === undefined ? {} : { detail: input.detail }),
-    });
-  let recorded = false;
-  try {
-    const result = await wallet.sendCalls(calls.slice(skip), input.chainId, {
-      // Written the moment the operation is signed: a tab closed or a page reloaded while it is out forgets nothing.
-      onSent: (sent) => {
-        remember(sent.hash, skip, sent);
-        recorded = true;
-      },
-    });
-    if (recorded) forgetPending(key);
-    return { ...result, detail: input.detail };
-  } catch (error) {
-    if (!(error instanceof WalletStepError)) {
-      // An unexpected failure after it went out leaves the record: its outcome is looked up on the next press.
-      throw error;
-    }
-    if (recorded && error.reason !== "pending") forgetPending(key);
-    const shifted =
-      skip === 0
-        ? error
-        : new WalletStepError(
-            error.reason,
-            error.landed + skip,
-            error.cause,
-            error.hash,
-            error.sent,
-          );
-    if (shifted.reason === "pending" && shifted.hash)
-      remember(shifted.hash, shifted.landed, shifted.sent);
-    throw shifted;
-  }
 }

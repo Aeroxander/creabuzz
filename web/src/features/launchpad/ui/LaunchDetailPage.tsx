@@ -1,7 +1,7 @@
 import { MEANINGFUL_EVENT } from "@/features/notifications/lib/browser-notify";
 import type { SponsorIntent } from "../lib/sponsor";
 import type { ChallengeIntent } from "../lib/challenge";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
@@ -22,6 +22,7 @@ import { ProjectRecordLine } from "./ProjectRecordLine";
 import { SoloWinProvider } from "./SoloWinHost";
 import { StartYours } from "./StartYours";
 import { ProjectGrowthCard } from "./ProjectGrowthCard";
+import { ProjectPotCard } from "./ProjectPotCard";
 import { UpdatePosted } from "./UpdatePosted";
 import { JoinAskButton } from "./JoinAskButton";
 import { TeamPostUpdate } from "./ProjectTeamCard";
@@ -60,7 +61,7 @@ import { teamOf } from "../lib/help-request";
 import { NOT_LISTED_LINE, notListedYet } from "../lib/listing";
 import { useChainBlockHeight } from "@/features/feed/use-feed";
 import { markSupportersSeen } from "../use-founder-activity";
-import { useSupporters } from "../use-supporters";
+import { useKnownFollowers, useSupporters } from "../use-supporters";
 import type { LaunchAction } from "../lib/deep-link";
 import { TreasuryTab } from "./TreasuryTab";
 import { ContributorFundsTab } from "./ContributorFundsTab";
@@ -163,6 +164,19 @@ export function LaunchDetailPage({
   const viewerIsAgent = useViewerIsAgent();
   const supporterCoord = realLaunch ? launchCoord(realLaunch.record) : null;
   const supporterCounts = useSupporters(supporterCoord ? [supporterCoord] : []);
+  const followedProject = useMemo(
+    () =>
+      realLaunch
+        ? [
+            {
+              coordinate: launchCoord(realLaunch.record),
+              team: teamOf(realLaunch.record),
+            },
+          ]
+        : [],
+    [realLaunch],
+  );
+  const knownFollowers = useKnownFollowers(followedProject);
   // The chain head is what tells a declared stance apart from a live sale.
   const blockHeight = useChainBlockHeight();
   const auctionRead = useAuctionProgress(launch?.record).data;
@@ -524,6 +538,7 @@ export function LaunchDetailPage({
       <SetUpCards isFounder={isFounder} launch={launch} />
       {/* Backing comes after the record, so the record is read first and the money second. It renders nothing unless
           the build turns investing on, and nothing for a project that cannot be backed. */}
+      <ProjectPotCard record={launch.record} />
       <BackingBlock isFounder={isFounder} launch={launch} variant="page" />
       {isFounder && idea && !founderPerson ? (
         <IdeaProgressCard launch={launch} />
@@ -607,6 +622,9 @@ export function LaunchDetailPage({
             supporterCoord
               ? (supporterCounts.data?.get(supporterCoord) ?? null)
               : null
+          }
+          knownFollowers={
+            supporterCoord ? (knownFollowers.get(supporterCoord) ?? null) : null
           }
           chips={
             contributor ? (

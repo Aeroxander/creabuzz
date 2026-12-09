@@ -21,8 +21,8 @@ import {
   timeOrNull,
   whole,
   bytes32,
-} from "./numbers-strict";
-import type { EarlierGrantsNumbers, PauseNumbers } from "./numbers-types";
+} from "./numbers-strict.ts";
+import type { EarlierGrantsNumbers, PauseNumbers } from "./numbers-types.ts";
 
 /** The line may be one this-many-th of the backers' Shares: the server signs nothing outside 2 to 100. */
 const DIVISOR_MIN = 2;

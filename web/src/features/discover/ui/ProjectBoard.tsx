@@ -5,11 +5,13 @@
  */
 
 import { Link } from "@tanstack/react-router";
-import { CircleCheck, Flame } from "lucide-react";
+import { CircleCheck, Flame, TrendingUp } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { ProjectMark } from "@/features/feed/ui/MovingNow";
+import { formatRevenue, growthRateLine } from "@/features/launchpad/lib/growth";
 import { type Launch, launchCoordinate } from "@/features/launchpad/models";
+import { useKnownFollowers } from "@/features/launchpad/use-supporters";
 import { Button } from "@/shared/ui/button";
 import { Chip } from "@/shared/ui/chip";
 import { MoreInfo } from "@/shared/ui/more-info";
@@ -20,6 +22,7 @@ import {
   boardOrder,
   keptWords,
   streakWords,
+  usersWords,
 } from "../lib/leaderboard";
 import { useLeaderboard } from "../use-leaderboard";
 
@@ -28,6 +31,7 @@ const ROWS = 10;
 
 const EMPTY: Record<BoardTab, string> = {
   reliable: "Nothing ranked yet.",
+  growing: "No live project has shared its numbers yet.",
   moving: "Nothing posted this week yet.",
   new: "No projects yet.",
   kept: "No promises kept yet.",
@@ -36,6 +40,8 @@ const EMPTY: Record<BoardTab, string> = {
 
 export function ProjectBoard({ launches }: { launches: readonly Launch[] }) {
   const board = useLeaderboard(launches);
+  // Per project, the line about followers the reader follows; no entry when there are none.
+  const knownFollowers = useKnownFollowers(board.projects);
   const [tab, setTab] = useState<BoardTab>(BOARD_TABS[0].id);
   const [shown, setShown] = useState(ROWS);
   const byCoordinate = useMemo(
@@ -105,6 +111,37 @@ export function ProjectBoard({ launches }: { launches: readonly Launch[] }) {
           </div>
         </div>
       ) : null}
+      {tab === "growing" ? (
+        <div
+          className="flex flex-wrap items-center gap-2"
+          data-testid="project-board-note"
+        >
+          <Chip icon={TrendingUp}>Reported by the team</Chip>
+          <div className="basis-full">
+            <MoreInfo
+              label="How growth is worked out"
+              testId="project-board-growth"
+            >
+              Live projects that shared a users number in the last seven weeks,
+              fastest growing first. The weekly rate compares the newest number
+              with the oldest one from the five weeks before it, and needs at
+              least ten users to start from. Nobody checks these numbers; each
+              team reports its own.
+            </MoreInfo>
+          </div>
+          {board.numbers === "partial" ? (
+            <p
+              className="basis-full text-xs text-muted-foreground"
+              data-testid="project-board-numbers-partial"
+              role="status"
+            >
+              Not every number could be read just now, so no growth rates are
+              shown and some numbers may be missing. A project's page has its
+              whole record.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {board.failed ? (
         <p className="text-sm" data-testid="project-board-failed" role="alert">
           Couldn't load the scores.{" "}
@@ -134,7 +171,21 @@ export function ProjectBoard({ launches }: { launches: readonly Launch[] }) {
             const record = byCoordinate.get(score.coordinate);
             if (!record) return null;
             const followers = board.followers?.get(score.coordinate);
+            const known = knownFollowers.get(score.coordinate);
+            const numbers =
+              tab === "growing"
+                ? [
+                    usersWords(score.users),
+                    score.usersRate === null
+                      ? null
+                      : growthRateLine(score.usersRate),
+                    score.revenue
+                      ? `${formatRevenue(score.revenue.amount, score.revenue.currency)} revenue last month`
+                      : null,
+                  ]
+                : [];
             const facts = [
+              ...numbers,
               streakWords(score.streak),
               keptWords(score),
               score.openHelp === 0
@@ -188,6 +239,14 @@ export function ProjectBoard({ launches }: { launches: readonly Launch[] }) {
                         ? facts.map((fact) => <span key={fact}>{fact}</span>)
                         : "No updates yet"}
                     </span>
+                    {known ? (
+                      <span
+                        className="mt-0.5 block text-xs text-muted-foreground"
+                        data-testid="project-board-known"
+                      >
+                        {known}
+                      </span>
+                    ) : null}
                   </span>
                 </Link>
               </li>

@@ -3,14 +3,26 @@
  * behind (outside money still arriving is not paid yet) and what is kept; the guard on the cash comes from that same
  * quote. It is open to anyone who holds Shares whatever the door, the allowance or the project's state is.
  */
-import { balanceOf } from "@creaton/core/pot/pot-reads.ts";
+import {
+  TAKE_OUT_READ_FAILED,
+  TAKE_OUT_TEAM_WORDS,
+  takeOutArriving,
+  takeOutConfirm,
+  takeOutDone,
+  takeOutGuard,
+  takeOutRefusal,
+  takeOutWord,
+} from "@creaton/core/pot/holding/take-out-words.ts";
+import {
+  takeOutDetail,
+  takeOutLanded,
+} from "@creaton/core/pot/holding/take-out-landed.ts";
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
-import { potProblem } from "../money/pot-copy";
+import { potReadProblem } from "../money/pot-copy";
 import { useSenderWords } from "../money/use-money";
-import { readParked } from "../pause/parked-read";
 import {
   holdingWithParked,
   TAKE_OUT_TWICE,
@@ -111,8 +123,8 @@ export function TakeOutSheet({
   });
   const data: TakeOutRead | undefined = reading.data;
   const good = data?.ok ? data : null;
-  const word = team ? "Team Shares" : "Shares";
-  const detail = good ? `${good.shares}:${good.held}`.slice(0, 80) : undefined;
+  const word = takeOutWord(kind);
+  const detail = good ? takeOutDetail(good) : undefined;
 
   // Once something was seen to be held, the choice stays on the sheet even while a new part is read (focus stays on it).
   const sawHeld = useRef(false);
@@ -162,9 +174,7 @@ export function TakeOutSheet({
     body = (
       <div className="flex flex-col gap-3" data-testid="takeout-read-failed">
         <p className="text-sm">
-          What taking out gives could not be read from the network, so nothing
-          can be sent now. Nothing was taken.{" "}
-          {potProblem(reading.error, "take-out")}
+          {TAKE_OUT_READ_FAILED} {potReadProblem(reading.error, "take-out")}
         </p>
         <Button onClick={() => void reading.refetch()} variant="secondary">
           Try again
@@ -176,13 +186,7 @@ export function TakeOutSheet({
       <>
         {data.why === "none" ? null : portions}
         <p className="text-sm" data-testid={`takeout-${data.why}`}>
-          {data.why === "none"
-            ? `You hold no ${word} in this project, so there is nothing to take out.`
-            : data.why === "tiny"
-              ? "That part is too small to take out. Choose a bigger part."
-              : team
-                ? "Team Shares pay only what the project's money holds above what backers put in, and that is nothing now. Nothing was taken."
-                : "Taking these out would give nothing right now, so nothing was taken."}
+          {takeOutRefusal(data.why, kind)}
         </p>
       </>
     );
@@ -226,15 +230,12 @@ export function TakeOutSheet({
         ) : null}
         {team ? (
           <p className="text-sm text-muted" data-testid="takeout-team-words">
-            Team Shares pay only the project's money above what backers put in.
-            This figure is an estimate, and it can be nothing.
+            {TAKE_OUT_TEAM_WORDS}
           </p>
         ) : null}
         {good.arrivingLeftBehind > 0n ? (
           <p className="text-sm" data-testid="takeout-arriving">
-            {smallDollarsText(good.arrivingLeftBehind)} dollars of outside money
-            is still arriving. It is not paid out now: taking out now leaves it
-            for the people who stay.
+            {takeOutArriving(good.arrivingLeftBehind)}
           </p>
         ) : null}
         {good.note > 0n ? (
@@ -267,9 +268,7 @@ export function TakeOutSheet({
             Details
           </summary>
           <p className="mt-1 text-muted" data-testid="takeout-guard">
-            If what you are paid would be less than{" "}
-            {smallDollarsText(good.minCash)} dollars when this lands, nothing is
-            taken. There is no fee for taking out.
+            {takeOutGuard(good.minCash)}
           </p>
         </details>
       </>
@@ -282,28 +281,20 @@ export function TakeOutSheet({
       action={`${team ? "take-out-team" : "take-out"}:${target.chainId}:${target.treasury}`}
       calls={good ? good.calls : null}
       chainId={target.chainId}
-      confirmLabel={
-        good ? `Take out ${sharesWords(good.shares)} ${word}` : "Take out"
-      }
+      confirmLabel={takeOutConfirm(kind, good ? good.shares : null)}
       description={`Taking out of ${projectName}`}
       detail={detail}
-      done={(own) => `Taken out. The money is in ${own}.`}
-      landed={async (wallet, from, earlier) => {
+      done={takeOutDone}
+      landed={(wallet, from, earlier) =>
         // A call replaced in the wallet may have landed under another hash: fewer Shares held now say so.
-        const [shares, before] = (earlier.detail ?? "").split(":");
-        if (!shares || !before || !/^\d+$/.test(before)) return false;
-        const readNow = (to: string, data: string) => wallet.readCall(to, data);
-        // What is parked is still held: the Shares now are the wallet's and the pause's.
-        const inWallet = await balanceOf(
-          readNow,
-          team ? target.team : target.shares,
+        takeOutLanded(
+          (to: string, data: string) => wallet.readCall(to, data),
+          target,
+          kind,
           from,
-        );
-        const parked = team
-          ? 0n
-          : (await readParked(readNow, target, from)).parked;
-        return inWallet + parked < BigInt(before);
-      }}
+          earlier.detail,
+        )
+      }
       lookLabel="Look for your take-out"
       onLanded={(txHash, landed) => {
         // An earlier press that was looked up is not this amount: it is not written down as if it were.

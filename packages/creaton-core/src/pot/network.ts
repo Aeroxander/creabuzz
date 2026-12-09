@@ -15,6 +15,14 @@ const TEST_NETWORKS: Readonly<Record<number, string>> = {
   11155111: "Sepolia test network",
 };
 
+/**
+ * Whether the play dollar can live on chain `chainId`: the only networks a pot's money is play money on. A build check
+ * that lets a pot be named asks this, so a main network (or any other the play dollar refuses) is never called play money.
+ */
+export function isPlayMoneyNetwork(chainId: number): boolean {
+  return TEST_NETWORKS[chainId] !== undefined;
+}
+
 /** What the app knows about the network it is built for. */
 export interface PotNetwork {
   chainId: number;
@@ -38,6 +46,17 @@ const chainIdOf = (value: unknown): number | null => {
 };
 
 /**
+ * A node's address as the page uses it: trimmed, and only when it starts with `http://` or `https://` as written (lower
+ * case). Null for anything else, which the page then reads as "no node named". A build check asks this too, so it never
+ * approves an address the page would quietly drop.
+ */
+export function nodeAddress(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return /^https?:\/\//.test(trimmed) ? trimmed : null;
+}
+
+/**
  * The network from a build's environment (`VITE_CREATON_CHAIN_ID`, `VITE_CREATON_LAUNCHER`, and optionally
  * `VITE_CREATON_DOLLAR` and `VITE_CREATON_RPC_URL`). Null when the chain or the Launcher is missing or malformed: a
  * build that does not name them offers no money step.
@@ -48,16 +67,12 @@ export function parsePotNetwork(
   const chainId = chainIdOf(env.VITE_CREATON_CHAIN_ID);
   const launcher = address(env.VITE_CREATON_LAUNCHER);
   if (chainId === null || launcher === null) return null;
-  const rpc = env.VITE_CREATON_RPC_URL;
   return {
     chainId,
     name: TEST_NETWORKS[chainId] ?? "Test network",
     launcher,
     dollar: address(env.VITE_CREATON_DOLLAR),
-    rpcUrl:
-      typeof rpc === "string" && /^https?:\/\//.test(rpc.trim())
-        ? rpc.trim()
-        : null,
+    rpcUrl: nodeAddress(env.VITE_CREATON_RPC_URL),
     // Step 1 is play money everywhere; a real-money build is a later, separate switch.
     playMoney: true,
   };

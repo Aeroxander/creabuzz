@@ -290,3 +290,73 @@ export function growthChangeLine(
     return `Down from ${format(first.value)} on ${when}`;
   return `Same as on ${when}`;
 }
+
+/** What a weekly rate needs before it is shown, so that small or stale numbers do not make a headline. */
+export const GROWTH_RATE = {
+  /** The earlier number must be at least this: 2 users growing to 10 is not "400%". */
+  minBase: 10,
+  /** The two numbers must be at least this many calendar days apart (a week, whatever the hour each was posted). */
+  minDays: 7,
+  /** The earlier number is the oldest one no more than this many days before the newest. */
+  windowDays: 35,
+  /** The newest number must be no older than this, or the rate is about the past. */
+  freshDays: 14,
+  /**
+   * The fastest rate that is told apart: past it, the line says "more than" and lists order by users. Doubling every
+   * week is already more than any real project keeps up, and a typed number can claim anything.
+   */
+  maxRate: 1,
+} as const;
+
+/** How many days back a reader must look to have every number a weekly rate can use. */
+export const GROWTH_RATE_READ_DAYS =
+  GROWTH_RATE.windowDays + GROWTH_RATE.freshDays;
+
+export interface WeeklyGrowth {
+  /** The average change per week between the two numbers, compounded: 0.07 is 7% a week. */
+  rate: number;
+  from: GrowthPoint;
+  to: GrowthPoint;
+}
+
+/**
+ * How fast a number has been changing per week over about the last month: the newest number against the oldest one in
+ * the window that is big enough to make a fair percentage, as an average weekly rate. Null when the newest number is
+ * stale or there is no such earlier number ({@link GROWTH_RATE}). Days are calendar days (UTC), the same days
+ * `growthSeries` keeps one number for, so two weekly updates posted at different hours are still a week apart. Numbers
+ * dated after `now` are ignored.
+ */
+export function weeklyGrowth(
+  points: readonly GrowthPoint[],
+  now: number,
+): WeeklyGrowth | null {
+  const known = points.filter((p) => p.at <= now).sort((a, b) => a.at - b.at);
+  const to = known[known.length - 1];
+  if (!to || now - to.at > GROWTH_RATE.freshDays * DAY) return null;
+  const daysBefore = (p: GrowthPoint) =>
+    Math.floor(to.at / DAY) - Math.floor(p.at / DAY);
+  const from = known.find(
+    (p) =>
+      daysBefore(p) >= GROWTH_RATE.minDays &&
+      daysBefore(p) <= GROWTH_RATE.windowDays &&
+      p.value >= GROWTH_RATE.minBase,
+  );
+  if (!from) return null;
+  const weeks = daysBefore(from) / 7;
+  return { rate: (to.value / from.value) ** (1 / weeks) - 1, from, to };
+}
+
+/** A rate as lists order by it: nothing counts for more than {@link GROWTH_RATE}.maxRate. */
+export function rankedGrowthRate(rate: number): number {
+  return Math.min(rate, GROWTH_RATE.maxRate);
+}
+
+/** "Up 7% a week", "Down 3% a week", "Steady" when it rounds to no change, or "Up more than 100% a week". */
+export function growthRateLine(rate: number): string {
+  if (rate > GROWTH_RATE.maxRate)
+    return `Up more than ${Math.round(GROWTH_RATE.maxRate * 100)}% a week`;
+  const percent = Math.round(rate * 100);
+  if (percent > 0) return `Up ${percent}% a week`;
+  if (percent < 0) return `Down ${-percent}% a week`;
+  return "Steady";
+}

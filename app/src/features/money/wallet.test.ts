@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { backCalls } from "@creaton/core/pot/pot-calls.ts";
 import type { MoneyCall } from "./calls";
 import type { PotNetwork } from "@creaton/core/pot/network.ts";
@@ -65,8 +65,8 @@ describe("the injected wallet", () => {
       status: "confirmed",
     });
     expect(sent).toEqual([
-      { from: FROM, to: "0x01", data: "0xaa", value: "0x0" },
-      { from: FROM, to: "0x02", data: "0xbb", value: "0x0" },
+      { from: FROM, to: "0x01", data: "0xaa", value: "0x0", chainId: "0x7a69" },
+      { from: FROM, to: "0x02", data: "0xbb", value: "0x0", chainId: "0x7a69" },
     ]);
   });
 
@@ -202,6 +202,37 @@ describe("the injected wallet", () => {
       expect(names(asked).indexOf("wallet_addEthereumChain")).toBeLessThan(
         names(asked).indexOf("eth_sendTransaction"),
       );
+    });
+
+    it("with no network given, offers the one this build names in its settings", async () => {
+      vi.stubEnv("VITE_CREATON_CHAIN_ID", "31337");
+      vi.stubEnv("VITE_CREATON_LAUNCHER", known.launcher);
+      vi.stubEnv("VITE_CREATON_RPC_URL", "http://192.168.1.77:8545");
+      try {
+        const { p, asked } = walletThatKnowsNothing({ code: 4902 });
+        await injectedWallet(p, { pollMs: 0 }).ensureChain(31337);
+        const add = asked.find((a) => a.method === "wallet_addEthereumChain");
+        expect(add?.params).toEqual([
+          {
+            chainId: "0x7a69",
+            chainName: "Local test network",
+            rpcUrls: ["http://192.168.1.77:8545"],
+            nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+          },
+        ]);
+        // A build that names no network has none to offer: the wallet is on the wrong one, and is not asked to add any.
+        vi.unstubAllEnvs();
+        vi.stubEnv("VITE_CREATON_CHAIN_ID", "");
+        vi.stubEnv("VITE_CREATON_LAUNCHER", "");
+        const none = walletThatKnowsNothing({ code: 4902 });
+        const error = await injectedWallet(none.p, { pollMs: 0 })
+          .ensureChain(31337)
+          .catch((e: unknown) => e);
+        expect((error as WalletStepError).reason).toBe("wrong-network");
+        expect(names(none.asked)).not.toContain("wallet_addEthereumChain");
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
 
     it("knows the unknown-network answer inside what a wallet app wraps it in", async () => {

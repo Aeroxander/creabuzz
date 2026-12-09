@@ -187,6 +187,18 @@ export interface ChainEnv {
    * history for being too wide; a chain with no entry is then read from block 0, which a long chain cannot finish.
    */
   VITE_HISTORY_FROM_BLOCKS?: string;
+  /**
+   * The pot's network (`features/pot/lib/pot-network.ts`): the chain a project's pot lives on, by id. The phone app's own
+   * name for it, so one deployment's settings build both. With `VITE_CREATON_LAUNCHER` it switches the pot's money
+   * actions on; one without the other is refused at build time (`lib/deploy-env.ts`).
+   */
+  VITE_CREATON_CHAIN_ID?: string;
+  /** The Launcher every pot on that network was opened through. Never guessed: people pay into what it made. */
+  VITE_CREATON_LAUNCHER?: string;
+  /** The play dollar on that network, when the build names it (a project's own record carries it too). */
+  VITE_CREATON_DOLLAR?: string;
+  /** A node the page reads the pot's network from. Public in the page, so a read-only one with a request limit. */
+  VITE_CREATON_RPC_URL?: string;
 }
 
 /** This build's settings (absent outside Vite, as in unit tests). */

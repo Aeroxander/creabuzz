@@ -20,14 +20,18 @@ const allow = [
 await runCopyCheck({
   ts,
   projectRoot,
-  // The app's own screens, and the shared account, relay and record code it shows words from (moved out of web/,
-  // whose copy check covered it before the move).
+  // The app's own screens, and the shared account, relay, record, holding and money-words code it shows words from (moved
+  // out of web/ and app/src, whose copy checks covered it before the move). `pot/words` holds every refusal and wallet
+  // sentence the money screens of both apps show; this one root covers it for web too.
   roots: [
     "src",
     "../packages/creaton-core/src/account",
     "../packages/creaton-core/src/client",
     "../packages/creaton-core/src/social",
     "../packages/creaton-core/src/project",
+    "../packages/creaton-core/src/pot/record",
+    "../packages/creaton-core/src/pot/holding",
+    "../packages/creaton-core/src/pot/words",
   ],
   allow,
   label: "App",

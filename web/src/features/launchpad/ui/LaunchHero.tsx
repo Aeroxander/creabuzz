@@ -38,6 +38,7 @@ export function LaunchHero({
   chips,
   idea = false,
   supporters = null,
+  knownFollowers = null,
   followNote = false,
   belowName,
 }: {
@@ -61,6 +62,8 @@ export function LaunchHero({
   idea?: boolean;
   /** People following this launch; null while unknown. */
   supporters?: number | null;
+  /** "Followed by Robin Lee, who you follow", when someone the reader follows follows this project. */
+  knownFollowers?: string | null;
 }) {
   const { data: profiles } = useProfiles([record.author]);
   const founder = profiles?.[record.author];
@@ -168,6 +171,14 @@ export function LaunchHero({
               </>
             ) : null}
           </p>
+          {knownFollowers ? (
+            <p
+              className="mt-1 text-sm text-muted-foreground"
+              data-testid="launch-known-followers"
+            >
+              {knownFollowers}
+            </p>
+          ) : null}
           {belowName ? <div className="mt-3">{belowName}</div> : null}
           <p className="mt-3 max-w-2xl text-base">
             {record.pitch || "No pitch yet."}
