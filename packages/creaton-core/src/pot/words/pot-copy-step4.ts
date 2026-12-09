@@ -4,7 +4,7 @@
  * keys its table by every error name of every ABI, so it does not compile until each has words. Each sentence says what
  * happened and what to do next, and shows no name, code or hex.
  */
-import type { Text } from "./pot-copy-tasks";
+import type { Text } from "./pot-copy-tasks.ts";
 
 /** What a person was doing when a step 4 press stopped. */
 export type Step4Action = "park" | "take-back" | "start-day" | "earlier-claim";
