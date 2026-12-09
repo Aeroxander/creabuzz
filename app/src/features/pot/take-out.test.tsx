@@ -180,9 +180,12 @@ describe("the Take out sheet", () => {
     );
     show();
     fireEvent.click(await screen.findByTestId("holding-take-out"));
-    expect(
-      (await screen.findByTestId("takeout-read-failed")).textContent,
-    ).toMatch(/Nothing was taken/);
+    const failed = (await screen.findByTestId("takeout-read-failed"))
+      .textContent;
+    expect(failed).toMatch(/Nothing was taken/);
+    // A read is not a step: nothing was pressed, so it never says a step did not go through.
+    expect(failed).not.toMatch(/did not go through/);
+    expect(failed).toMatch(/Try again in a moment\./);
   });
 
   it("Escape closes it and nothing is sent", async () => {

@@ -3,16 +3,14 @@
  * what you paid in from this browser, a Take out button while you hold any, and the history of your own Backs and
  * Take outs. Reachable whatever the door, the allowance or the project's state is: it stands on the chain alone.
  */
-import { quoteParkedTakeOut } from "@creaton/core/pot/pot-plans.ts";
-import { balanceOf } from "@creaton/core/pot/pot-reads.ts";
+import { readHolding as readHoldingOnChain } from "@creaton/core/pot/holding/holding-read.ts";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { dayText } from "../money/numbers";
-import { potProblem } from "../money/pot-copy";
+import { potReadProblem } from "../money/pot-copy";
 import { rememberSendTargets } from "../money/send-targets";
-import { readParked } from "../pause/parked-read";
 import { PauseControls, type PauseInfo } from "../pause/PauseControls";
 import { FaucetCard } from "./FaucetCard";
 import { heldLine } from "./held-since";
@@ -29,10 +27,9 @@ import { useHeldSince } from "./use-held-since";
 import { type Ready, WalletGate } from "./use-pot";
 
 /**
- * What an account holds in a project, with what taking all of it out would give now. Only the Shares balance is needed to
- * offer Take out: the Team Shares, the play dollars and the quote are extras, so one that cannot be read comes back as null
- * and never removes the way out. The contracts are remembered as send targets here (every Take out goes through this read,
- * whether the numbers came from the server's record or from the Launcher), so a passkey account can send to them.
+ * What the ready account holds in a project (the shared read, `readHolding` in core), with the contracts remembered as send
+ * targets here (every Take out goes through this read, whether the numbers came from the server's record or from the
+ * Launcher), so a passkey account can send to them.
  */
 export async function readHolding(ready: Ready, target: MoneyTarget) {
   rememberSendTargets([
@@ -42,27 +39,9 @@ export async function readHolding(ready: Ready, target: MoneyTarget) {
     target.vester,
     target.dollar,
   ]);
-  const wallet = await balanceOf(ready.read, target.shares, ready.address);
-  // What is parked in the project's pause is still the person's: it counts in what they hold, and Take out takes it back.
-  const { gate, parked } = await readParked(ready.read, target, ready.address);
-  rememberSendTargets([gate]);
-  const shares = wallet + parked;
-  const [teamShares, dollars, quote] = await Promise.all([
-    balanceOf(ready.read, target.team, ready.address).catch(() => null),
-    target.dollar
-      ? balanceOf(ready.read, target.dollar, ready.address).catch(() => null)
-      : Promise.resolve(null),
-    shares > 0n
-      ? quoteParkedTakeOut(ready.read, {
-          treasury: target.treasury,
-          pause: gate,
-          holder: ready.address,
-          walletShares: wallet,
-          parkedShares: parked,
-        }).catch(() => null)
-      : Promise.resolve(null),
-  ]);
-  return { shares, wallet, parked, gate, teamShares, dollars, quote };
+  const holding = await readHoldingOnChain(ready.read, target, ready.address);
+  rememberSendTargets([holding.gate]);
+  return holding;
 }
 
 /** Your Shares behind the sender's gate: connect, switch network, then the holding. */
@@ -141,7 +120,7 @@ export function Holding({
       <div className="flex flex-col gap-2" data-testid="holding-read-failed">
         <p className="text-sm">
           What you hold could not be read from the network. Your money is not
-          affected. {potProblem(reading.error, "take-out")}
+          affected. {potReadProblem(reading.error, "take-out")}
         </p>
         <Button onClick={() => void reading.refetch()} variant="secondary">
           Try again

@@ -207,15 +207,13 @@ export function parkSummary(input: {
   return `You park ${sharesWords(input.n)} Shares. After this, ${x} of backers' Shares are parked. At ${lineWords(input.divisor)}, the team's allowance and new task plans pause ${waitWords(input.dayLength)} later.`;
 }
 
-// --- Take out with parked Shares -----------------------------------------------------------------------------------------------
+// --- Take out with parked Shares (shared with web in `@creaton/core/pot/holding/take-out-words.ts`) ---------------------------
 
-export function holdingWithParked(total: bigint, parked: bigint): string {
-  return `${sharesWords(total)} Shares (${sharesWords(parked)} parked)`;
-}
-
-export const TAKE_OUT_UNPARKS =
-  "Taking out takes your parked Shares back first, in the same press.";
-export const TAKE_OUT_TWICE = "Your wallet is asked twice.";
+export {
+  holdingWithParked,
+  TAKE_OUT_TWICE,
+  TAKE_OUT_UNPARKS,
+} from "@creaton/core/pot/holding/take-out-words.ts";
 
 // --- What the team sees --------------------------------------------------------------------------------------------------------
 
