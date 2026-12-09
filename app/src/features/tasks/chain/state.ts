@@ -25,27 +25,17 @@ import {
 } from "./words";
 import { shortAddress } from "../../../lib/short-address";
 
+import {
+  claimableNow,
+  isPastEnd,
+  type Phase,
+  phaseOf,
+} from "@creaton/core/pot/claims/task-phase.ts";
+
 export { doorFor, shareFor } from "./door";
 export { durationWords, noticeWords } from "./duration";
-
-/**
- * Where a task is, by the dates and the network's state (5.4):
- * a plan in its notice, open to be taken, missed (nobody took it in time), taken and working, taken and overdue (ran out,
- * not yet returned), or ended in one of five ways. `wound-down` is an ended row whose `resolvedAt` equals the record's
- * wind-down time: the sweep, not a decision about the task.
- */
-export type Phase =
-  | "notice" // announced, now < noticeEnd
-  | "open" // announced, noticeEnd <= now < expiresAt
-  | "missed" // announced, now >= expiresAt (nobody took it in time; it lapses)
-  | "working" // taken, now < deadline
-  | "overdue" // taken, now >= deadline (ran out, not yet returned)
-  | "paid"
-  | "sent-back"
-  | "ran-out"
-  | "withdrawn"
-  | "lapsed"
-  | "wound-down"; // ended by the project's wind-down sweep
+// Moved to `@creaton/core/pot/claims/task-phase.ts` so the web app shares them; re-exported so the old imports compile.
+export { claimableNow, isPastEnd, type Phase, phaseOf };
 
 /** Whether a network task ties to the team's task record, and the first reason it does not (in this order). */
 export type Tie =
@@ -101,44 +91,6 @@ export function chainRowOf(
 }
 
 // --- The phase and its words (5.4) --------------------------------------------------------------------------------
-
-/**
- * The phase of `task` at `now` (seconds): every state the app names, from the row and the clock. A taken task whose
- * deadline has passed is `overdue` here even though the network keeps it `taken` until someone settles; an announced one
- * whose time is up is `missed`. `windDownAt` is the record's wind-down time: an ended row that came to its end at that
- * second was swept by the wind-down, not decided on.
- */
-export function phaseOf(
-  task: ChainTaskNow & { resolvedAt?: number | null },
-  now: number,
-  windDownAt: number | null = null,
-): Phase {
-  switch (task.state) {
-    case "announced":
-      return now < task.noticeEnd
-        ? "notice"
-        : now < task.expiresAt
-          ? "open"
-          : "missed";
-    case "taken":
-      return now < (task.deadline ?? task.expiresAt) ? "working" : "overdue";
-    case "paid":
-      return "paid";
-    case "rejected":
-      return "sent-back";
-    case "returned":
-    case "cancelled": {
-      const swept =
-        windDownAt !== null &&
-        task.resolvedAt !== null &&
-        task.resolvedAt === windDownAt;
-      if (swept) return "wound-down";
-      return task.state === "returned" ? "ran-out" : "withdrawn";
-    }
-    case "lapsed":
-      return "lapsed";
-  }
-}
 
 /** What stateWords may be told besides the row and the clock. */
 export interface StateOptions {
@@ -235,16 +187,6 @@ export function nextDateOf(task: ChainTask, now: number): number | null {
 
 // --- Open until someone settles: what counts as open and what can be pressed (1.6, 5.6, 5.7, 5.9) ----------------
 
-/**
- * A task is open in the book until a call settles it, even after its time is up (the contract settles first in every call).
- * True for a row that is announced or taken and whose end has passed: the app counts it as ended wherever it matters.
- */
-export function isPastEnd(task: ChainTaskNow, now: number): boolean {
-  if (task.state === "announced") return now >= task.expiresAt;
-  if (task.state === "taken") return now >= (task.deadline ?? task.expiresAt);
-  return false;
-}
-
 /** How many of `rows` count against the limit on open tasks at `now`: open on the network and not past their end. */
 export function openCountAt(
   rows: readonly ChainTaskNow[],
@@ -270,25 +212,6 @@ export function canSendBack(task: ChainTaskNow, now: number): boolean {
 /** "Return the money" is offered on a taken task past its deadline that nobody has settled. */
 export function canReturn(task: ChainTaskNow, now: number): boolean {
   return task.state === "taken" && now >= (task.deadline ?? task.expiresAt);
-}
-
-/**
- * What a note of `face` pays on `task` at `now`: nothing while the task is running (or when it was paid in full or nothing
- * came back); `face x returned / setAside` once it ended (the contract's own rounding, down); the whole `face` for a taken
- * task past its deadline that nobody settled, because a claim settles first and returns all of it. A sheet checks this
- * against the chain's `claimableNote` when it opens.
- */
-export function claimableNow(
-  task: ChainTaskNow,
-  face: bigint,
-  now: number,
-): bigint {
-  if (face === 0n || task.state === "announced") return 0n;
-  if (task.state === "taken")
-    return now >= (task.deadline ?? task.expiresAt) ? face : 0n;
-  // Ended: nothing came back (paid in full), or the task never held money.
-  if (task.setAside === 0n || task.returned === 0n) return 0n;
-  return (face * task.returned) / task.setAside;
 }
 
 // --- The tie between a network task and the team's task record (3.1, 4.4) ---------------------------------------

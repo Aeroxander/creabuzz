@@ -12,13 +12,26 @@ import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "../../ui/toast";
-import { dayText, type ProjectNumbers, timeText } from "../money/numbers";
+import {
+  drawableNow,
+  drawOffered,
+  raiseDue,
+} from "@creaton/core/pot/runner/allowance-plan.ts";
+import {
+  ALLOWANCE_CLOSED_WORDS,
+  ALLOWANCE_UNREAD_WORDS,
+  CHECKED_IN_WORDS,
+  checkInWords,
+  PAIR_RUN_WORDS,
+  pendingRateWords,
+} from "@creaton/core/pot/runner/runner-words.ts";
+import type { ProjectNumbers } from "../money/numbers";
 import { potProblem } from "../money/pot-copy";
-import { checkInFor, mayCheckIn, runnerRole } from "../money/runner";
+import { checkInFor, mayCheckIn, NO_RECORD, runnerRole } from "../money/runner";
 import { useMoneySend } from "../money/use-money";
 import { checkInAction } from "../week/use-week";
 import { AllowanceSheets, useAllowanceState } from "./AllowanceSheets";
-import { boxNow, rateWords, smallDollarsText, whenWords } from "./pot-words";
+import { rateWords, smallDollarsText } from "./pot-words";
 import { type Ready, WalletGate } from "./use-pot";
 
 type Sheet = "draw" | "rate" | "door" | "apply";
@@ -42,17 +55,6 @@ function Row({
   );
 }
 
-/** What happens if the weekly check-in lapses (or has), with the date. */
-function lapseWords(lapseAt: number | null, now: number): string {
-  if (lapseAt === null) return "";
-  return lapseAt > now
-    ? `If the team does not check in again by ${timeText(lapseAt)}, the box stops filling, new backing stops and Team Shares stop unlocking until it does.`
-    : `The check-in is overdue (it was due ${timeText(lapseAt)}): the box has stopped filling, new backing is stopped and Team Shares have stopped unlocking until the team checks in.`;
-}
-
-/** What a check-in carries when there is no weekly update to point at: 32 zero bytes. */
-const NO_RECORD = `0x${"0".repeat(64)}`;
-
 /**
  * The weekly check-in's block: when the last one was, what a lapse does, and the press that keeps the project running.
  * The press lives beside the runner's other presses on purpose: after a hand-over the new runner did not start the
@@ -61,14 +63,12 @@ const NO_RECORD = `0x${"0".repeat(64)}`;
  */
 function CheckInBlock({
   a,
-  lapseAt,
   numbers,
   now,
   ready,
   wound,
 }: {
-  a: { lastCheckIn: number };
-  lapseAt: number | null;
+  a: { lastCheckIn: number; activeEnd: number };
   numbers: ProjectNumbers;
   now: number;
   ready: Ready;
@@ -84,9 +84,12 @@ function CheckInBlock({
     <div data-testid="allowance-checkin">
       <h3 className="text-sm font-semibold">The weekly check-in</h3>
       <p className="mt-1 text-sm text-muted">
-        {wound
-          ? "This project has wound down, so there is nothing to check in."
-          : `The last check-in was on ${a.lastCheckIn > 0 ? dayText(a.lastCheckIn) : "no day yet"}. ${lapseWords(lapseAt, now)} Backers can always take their money out.`}
+        {checkInWords({
+          lastCheckIn: a.lastCheckIn,
+          activeEnd: a.activeEnd,
+          now,
+          wound,
+        })}
       </p>
       {wound ? null : (
         <>
@@ -114,10 +117,7 @@ function CheckInBlock({
                         void queryClient.invalidateQueries({
                           queryKey: ["pot"],
                         });
-                        toast(
-                          "Checked in. The allowance keeps running.",
-                          "done",
-                        );
+                        toast(CHECKED_IN_WORDS, "done");
                       },
                       onError: (error) =>
                         setProblem(potProblem(error, "check-in")),
@@ -163,25 +163,21 @@ function Inner({
   if (state.isError)
     return (
       <div className="flex flex-col gap-2" data-testid="allowance-read-failed">
-        <p className="text-sm">
-          The allowance could not be read from the network. Nothing changed.
-        </p>
+        <p className="text-sm">{ALLOWANCE_UNREAD_WORDS}</p>
         <Button onClick={() => void state.refetch()} variant="secondary">
           Try again
         </Button>
       </div>
     );
   const a = state.data;
-  const box = boxNow(numbers, a.box, a.boxCap);
+  const box = drawableNow(numbers, a);
   const wound = numbers.windDown !== null;
-  const due = a.pending !== null && a.pending.applicableAt <= now;
-  const lapseAt = a.activeEnd > 0 ? a.activeEnd : null;
+  const due = raiseDue(a, now);
   return (
     <div className="flex flex-col gap-3">
       {role.kind === "signer" ? (
         <p className="text-sm text-muted" data-testid="allowance-pair">
-          This project is run by two. Each step below asks the other signer, and
-          happens when they confirm it.
+          {PAIR_RUN_WORDS}
         </p>
       ) : null}
       <dl className="divide-y divide-white/10">
@@ -208,24 +204,18 @@ function Inner({
       </dl>
       {a.pending ? (
         <p className="text-sm" data-testid="allowance-pending">
-          A higher rate of {rateWords(a.pending.ratePpm)} a day was announced.{" "}
-          {due
-            ? "The wait is over: you can apply it."
-            : `You can apply it from ${whenWords(a.pending.applicableAt)}.`}
+          {pendingRateWords(a.pending, due)}
         </p>
       ) : null}
       <CheckInBlock
         a={a}
-        lapseAt={lapseAt}
         numbers={numbers}
         now={now}
         ready={ready}
         wound={wound}
       />
       {wound ? (
-        <p className="text-sm text-muted">
-          The allowance is closed: the box went back to the project's money.
-        </p>
+        <p className="text-sm text-muted">{ALLOWANCE_CLOSED_WORDS}</p>
       ) : (
         <div className="flex flex-col gap-2">
           <TeamPauseLine id={pauseId} pause={pause} />
@@ -233,7 +223,7 @@ function Inner({
             aria-describedby={paused ? pauseId : undefined}
             block
             data-testid="allowance-draw"
-            disabled={box === 0n || paused}
+            disabled={!drawOffered(numbers, a, paused)}
             onClick={() => setSheet("draw")}
           >
             Draw from the box

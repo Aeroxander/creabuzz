@@ -19,34 +19,21 @@ import {
 import { dollarsPhrase, percentOfBps } from "../../money/pot-copy-tasks";
 import { exactDollarsText } from "../../pot/pot-words";
 import { TASK_PROBLEM } from "../tasks-copy";
-import type { Phase, Tie } from "./state";
+import type { Tie } from "./state";
+import {
+  changedWhileLooking,
+  phaseWord,
+  quotedWhat,
+  WORDS_MAX,
+} from "@creaton/core/pot/claims/task-words.ts";
+import type { Phase } from "@creaton/core/pot/claims/task-phase.ts";
 import type { ChainTask } from "./types";
 
 // --- Amounts and the team's own words -----------------------------------------------------------------------------
 
 export { dollarsPhrase, percentOfBps };
-
-/** The longest a task's own words are shown in a sentence about it. */
-export const WORDS_MAX = 80;
-
-/** Control and format characters (direction marks, zero-width marks and the like), which a sentence about a task never carries. */
-const CONTROLS = /[\p{Cc}\p{Cf}]/gu;
-
-/**
- * A task's own words inside a sentence: “…”, whitespace made plain, quotes and direction marks taken out, cut at
- * `WORDS_MAX` characters. Always a plain text node. With no words (the plan does not tie to a record here) it is "a task".
- */
-export function quotedWhat(words: string | null | undefined): string {
-  const plain = (words ?? "")
-    .replace(CONTROLS, " ")
-    .replace(/["“”]/g, "'")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (plain === "") return "a task";
-  const cut =
-    plain.length > WORDS_MAX ? `${plain.slice(0, WORDS_MAX - 1)}…` : plain;
-  return `“${cut}”`;
-}
+// Moved to `@creaton/core/pot/claims/task-words.ts` so the web app shares them; re-exported so the old imports compile.
+export { changedWhileLooking, phaseWord, quotedWhat, WORDS_MAX };
 
 // --- A record that is missing, unreadable or old (1.6) -------------------------------------------------------------
 
@@ -95,30 +82,6 @@ export function ageNoteOf(numbers: ProjectNumbers, now: number): string | null {
 }
 
 // --- Where a task is, in a few words (for a sentence about a task that moved) -----------------------------------
-
-const PHASE_WORD: Record<Phase, string> = {
-  notice: "planned, and not open to be taken yet",
-  open: "planned, and it can be taken",
-  missed: "lapsed, because nobody took it in time",
-  working: "taken",
-  overdue: "past its deadline",
-  paid: "already paid",
-  "sent-back": "sent back",
-  "ran-out": "ran out",
-  withdrawn: "withdrawn",
-  lapsed: "lapsed",
-  "wound-down": "closed when the project wound down",
-};
-
-/** A phase in a few plain words, for "it is now {…}". */
-export function phaseWord(phase: Phase): string {
-  return PHASE_WORD[phase];
-}
-
-/** After the press was read again: the task is not what the sheet showed. */
-export function changedWhileLooking(phase: Phase): string {
-  return `This task changed while you were looking: it is now ${phaseWord(phase)}. Nothing was sent. Close this and open it again.`;
-}
 
 /** A sheet that needs a task holding money, shown one that is not. */
 export function notHoldingMoney(phase: Phase): string {

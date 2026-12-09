@@ -39,6 +39,7 @@ const allowance = {
   lastCheckIn: [BigInt(numbers.builtAt - 86_400)],
   activeEnd: [BigInt(numbers.builtAt + 86_400)],
   MAX_RATE_PPM: [2_000n],
+  lastSettle: [0n],
   idsOf: [[]],
 };
 

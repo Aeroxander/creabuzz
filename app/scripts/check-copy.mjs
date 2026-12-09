@@ -22,7 +22,8 @@ await runCopyCheck({
   projectRoot,
   // The app's own screens, and the shared account, relay, record, holding and money-words code it shows words from (moved
   // out of web/ and app/src, whose copy checks covered it before the move). `pot/words` holds every refusal and wallet
-  // sentence the money screens of both apps show; this one root covers it for web too.
+  // sentence the money screens of both apps show, `pot/runner` the sentences of the screens that run a project's money, and
+  // `pot/claims` those of "Money you can claim"; these roots cover them for web too.
   roots: [
     "src",
     "../packages/creaton-core/src/account",
@@ -32,6 +33,8 @@ await runCopyCheck({
     "../packages/creaton-core/src/pot/record",
     "../packages/creaton-core/src/pot/holding",
     "../packages/creaton-core/src/pot/words",
+    "../packages/creaton-core/src/pot/runner",
+    "../packages/creaton-core/src/pot/claims",
   ],
   allow,
   label: "App",

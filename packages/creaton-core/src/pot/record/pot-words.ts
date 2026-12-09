@@ -177,15 +177,23 @@ export function whenWords(seconds: number): string {
  * first, so it can then hold more), and the server's record works it forward to its own time. The larger of the two is what
  * the screens say. When the Treasury's own cap on the box is known (`onChainCap`, read with the box), the figure is never more
  * than that: money set aside for a task lowers the cap before the box's own figure catches up, and a sheet must not offer more
- * than the Money tab says the box holds at most. The chain decides when a draw is sent.
+ * than the Money tab says the box holds at most. When the Treasury's last settle is known (`lastSettle`, read with the box) and
+ * is after the record's time, the record is ignored: every draw settles first, so the record still shows what was drawn. The
+ * chain decides when a draw is sent.
  */
 export function boxNow(
   numbers: ProjectNumbers,
   onChain: bigint,
   onChainCap?: bigint,
+  lastSettle?: number,
 ): bigint {
-  const larger =
-    onChain > numbers.allowance.box ? onChain : numbers.allowance.box;
+  // A record made before the Treasury's last settle is about a box from before that step (a draw that emptied it): only
+  // the chain's figure counts then.
+  const record =
+    lastSettle !== undefined && lastSettle > numbers.asOf.time
+      ? 0n
+      : numbers.allowance.box;
+  const larger = onChain > record ? onChain : record;
   return onChainCap !== undefined && larger > onChainCap ? onChainCap : larger;
 }
 

@@ -4,31 +4,39 @@
  * numbers it read from the chain when it opened, and the call it sends is made from exactly what is on the sheet. With a
  * Pair as runner each is a proposal the other signer confirms.
  */
-import {
-  applyRateCall,
-  drawCall,
-  proposeRateCall,
-  setDoorCall,
-  setRateCall,
-} from "@creaton/core/pot/pot-calls.ts";
+import { setDoorCall } from "@creaton/core/pot/pot-calls.ts";
 import {
   type AllowanceState,
   readAllowanceState,
 } from "@creaton/core/pot/pot-state.ts";
-import { parseRate } from "@creaton/core/pot/launch/rate-text.ts";
+import {
+  applyPlan,
+  drawPlan,
+  drawRecheck,
+  ratePlan,
+} from "@creaton/core/pot/runner/allowance-plan.ts";
+import {
+  ALLOWANCE_UNREAD_SEND_WORDS,
+  doorWords,
+  drawBoxWords,
+  drawTermsWords,
+  NO_RAISE_WORDS,
+  raiseReadyWords,
+  raiseWaitingWords,
+  rateNowWords,
+  rateTermsWords,
+} from "@creaton/core/pot/runner/runner-words.ts";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { Field } from "../../ui/field";
-import { parseDollarAmount } from "../money/calls";
-import { dollarsPhrase } from "../money/pot-copy-tasks";
-import { dayText, type ProjectNumbers, timeText } from "../money/numbers";
+import type { ProjectNumbers } from "../money/numbers";
 import { TeamPauseLine } from "../pause/TeamPauseLine";
 import { useTeamPause } from "../pause/use-team-pause";
 import { PotSheet } from "./PotSheet";
 import { PAIR_WORDS, doneWords, runnerSend } from "./runner-calls";
-import { boxNow, rateWords, smallDollarsText } from "./pot-words";
+import { rateWords, smallDollarsText } from "./pot-words";
 import type { Ready } from "./use-pot";
 
 /** The allowance as the chain has it now, read when a sheet opens. */
@@ -58,15 +66,10 @@ interface Props {
   now: number;
 }
 
-const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
-
 function Failed({ retry }: { retry: () => void }) {
   return (
     <div className="flex flex-col gap-2" data-testid="allowance-read-failed">
-      <p className="text-sm">
-        The allowance could not be read from the network, so nothing can be sent
-        now. Nothing changed.
-      </p>
+      <p className="text-sm">{ALLOWANCE_UNREAD_SEND_WORDS}</p>
       <Button onClick={retry} variant="secondary">
         Try again
       </Button>
@@ -81,54 +84,25 @@ function DrawSheet({ numbers, ready, sheet, onClose }: Props) {
   const [to, setTo] = useState("");
   const [text, setText] = useState("");
   const state = useAllowanceState(numbers, ready, open);
-  const parsed = parseDollarAmount(text, 1n);
-  const target = to.trim().toLowerCase();
-  const box = state.data
-    ? boxNow(numbers, state.data.box, state.data.boxCap)
-    : 0n;
-  const toProblem =
-    to.trim() === ""
-      ? null
-      : !ADDRESS.test(to.trim())
-        ? "That is not an account address. It starts with 0x and has 42 characters."
-        : null;
-  const amountProblem =
-    text.trim() === ""
-      ? null
-      : !parsed.ok
-        ? "Write a number of dollars, like 25 or 25.50."
-        : state.data && parsed.raw > box
-          ? `The box holds about ${smallDollarsText(box)} dollars now. Draw that or less.`
-          : null;
-  const ok =
-    ADDRESS.test(target) &&
-    parsed.ok &&
-    state.data !== undefined &&
-    parsed.raw <= box &&
-    parsed.raw > 0n;
-  const send =
-    ok && parsed.ok
-      ? runnerSend(
-          numbers,
-          ready.address,
-          drawCall({
-            treasury: numbers.contracts.treasury,
-            to: target,
-            amount: parsed.raw,
-          }),
-        )
-      : null;
+  const plan = drawPlan({
+    numbers,
+    me: ready.address,
+    state: state.data,
+    to,
+    amount: text,
+    paused,
+  });
+  const { box, send, target } = plan;
+  const amount = send ? plan.amount : null;
   return (
     <PotSheet
       account={ready.address}
       action={`draw:${numbers.chainId}:${numbers.contracts.treasury}`}
-      blocked={!send || paused}
+      blocked={plan.blocked}
       calls={send?.calls ?? null}
       chainId={numbers.chainId}
       confirmLabel={
-        send && parsed.ok
-          ? `Draw ${smallDollarsText(parsed.raw)} dollars`
-          : "Draw"
+        amount !== null ? `Draw ${smallDollarsText(amount)} dollars` : "Draw"
       }
       description="Take money from the allowance box"
       done={doneWords(
@@ -146,6 +120,15 @@ function DrawSheet({ numbers, ready, sheet, onClose }: Props) {
       open={open}
       playMoney={numbers.playMoney}
       problemAction="draw"
+      recheck={async () =>
+        amount === null
+          ? null
+          : drawRecheck(
+              numbers,
+              amount,
+              await readAllowanceState(ready.read, numbers.contracts.treasury),
+            )
+      }
       testId="draw-sheet"
       title="Draw from the allowance box"
     >
@@ -157,8 +140,7 @@ function DrawSheet({ numbers, ready, sheet, onClose }: Props) {
         <>
           <TeamPauseLine pause={pause} />
           <p className="text-sm" data-testid="draw-box">
-            The box holds about {smallDollarsText(box)} dollars now. You can
-            draw up to that, to an account of your choice.
+            {drawBoxWords(box)}
           </p>
           <Field
             autoComplete="off"
@@ -167,7 +149,7 @@ function DrawSheet({ numbers, ready, sheet, onClose }: Props) {
             label="Draw to which account?"
             onChange={(e) => setTo(e.target.value)}
             placeholder="0x…"
-            problem={toProblem}
+            problem={plan.toProblem}
             value={to}
           />
           <Field
@@ -177,14 +159,12 @@ function DrawSheet({ numbers, ready, sheet, onClose }: Props) {
             label="How many dollars?"
             onChange={(e) => setText(e.target.value)}
             placeholder="For example: 25"
-            problem={amountProblem}
+            problem={plan.amountProblem}
             value={text}
           />
-          {send && parsed.ok ? (
+          {amount !== null ? (
             <p className="text-sm" data-testid="draw-terms">
-              {dollarsPhrase(parsed.raw)}{" "}
-              {smallDollarsText(parsed.raw) === "1" ? "goes" : "go"} from the
-              box to {target}.
+              {drawTermsWords(amount, target)}
             </p>
           ) : null}
           {send?.through === "pair" ? (
@@ -200,27 +180,12 @@ function RateSheet({ numbers, ready, sheet, onClose }: Props) {
   const open = sheet === "rate";
   const [text, setText] = useState("");
   const state = useAllowanceState(numbers, ready, open);
-  const ppm = parseRate(text);
-  const max = state.data?.maxRatePpm ?? numbers.limits.maxRatePpm;
-  const current = state.data?.ratePpm ?? numbers.allowance.ratePpm;
-  const raise = ppm !== null && ppm > current;
-  const problem =
-    text.trim() === ""
-      ? null
-      : ppm === null
-        ? "Write a rate like 0.10 for a tenth of a percent a day."
-        : ppm > max
-          ? `The most allowed is ${rateWords(max)} a day.`
-          : ppm === current
-            ? "That is the rate now."
-            : null;
-  const inner =
-    ppm !== null && ppm <= max && ppm !== current
-      ? raise
-        ? proposeRateCall(numbers.contracts.treasury, ppm)
-        : setRateCall(numbers.contracts.treasury, ppm)
-      : null;
-  const send = inner ? runnerSend(numbers, ready.address, inner) : null;
+  const { ppm, max, current, raise, problem, send } = ratePlan({
+    numbers,
+    me: ready.address,
+    state: state.data,
+    text,
+  });
   return (
     <PotSheet
       account={ready.address}
@@ -262,8 +227,7 @@ function RateSheet({ numbers, ready, sheet, onClose }: Props) {
       ) : (
         <>
           <p className="text-sm" data-testid="rate-now">
-            The allowance is {rateWords(current)} of the project's money a day
-            now. The most allowed is {rateWords(max)}.
+            {rateNowWords(current, max)}
           </p>
           <Field
             autoComplete="off"
@@ -278,9 +242,7 @@ function RateSheet({ numbers, ready, sheet, onClose }: Props) {
           />
           {ppm !== null && !problem ? (
             <p className="text-sm" data-testid="rate-terms">
-              {raise
-                ? `A higher rate is announced first, so everyone can see it. It can be applied ${weekWords(numbers)} after you announce it.`
-                : "A lower rate takes effect at once."}
+              {rateTermsWords(raise, numbers.unit)}
             </p>
           ) : null}
           {send?.through === "pair" ? (
@@ -292,24 +254,15 @@ function RateSheet({ numbers, ready, sheet, onClose }: Props) {
   );
 }
 
-/** The wait before a raise: one time unit, in days. */
-function weekWords(numbers: ProjectNumbers): string {
-  const days = Math.round(numbers.unit / 86_400);
-  return days >= 1 ? `${days} ${days === 1 ? "day" : "days"}` : "a short while";
-}
-
 function ApplySheet({ numbers, ready, sheet, onClose, now }: Props) {
   const open = sheet === "apply";
   const state = useAllowanceState(numbers, ready, open);
-  const pending = state.data?.pending ?? null;
-  const due = pending !== null && pending.applicableAt <= now;
-  const send = due
-    ? runnerSend(
-        numbers,
-        ready.address,
-        applyRateCall(numbers.contracts.treasury),
-      )
-    : null;
+  const { pending, due, send } = applyPlan({
+    numbers,
+    me: ready.address,
+    state: state.data,
+    now,
+  });
   return (
     <PotSheet
       account={ready.address}
@@ -341,17 +294,15 @@ function ApplySheet({ numbers, ready, sheet, onClose, now }: Props) {
         <Failed retry={() => void state.refetch()} />
       ) : pending === null ? (
         <p className="text-sm" data-testid="apply-none">
-          No higher allowance is announced now.
+          {NO_RAISE_WORDS}
         </p>
       ) : due ? (
         <p className="text-sm" data-testid="apply-ready">
-          The wait is over. Applying sets the allowance to{" "}
-          {rateWords(pending.ratePpm)} of the project's money a day.
+          {raiseReadyWords(pending.ratePpm)}
         </p>
       ) : (
         <p className="text-sm" data-testid="apply-wait">
-          {rateWords(pending.ratePpm)} a day was announced. It can be applied
-          from {timeText(pending.applicableAt)}.
+          {raiseWaitingWords(pending.ratePpm, pending.applicableAt)}
         </p>
       )}
     </PotSheet>
@@ -393,9 +344,7 @@ function DoorSheet({ numbers, ready, sheet, onClose }: Props) {
       }
     >
       <p className="text-sm" data-testid="door-words">
-        {shutting
-          ? "While the door is closed nobody can back this project. People who hold Shares can still take their money out."
-          : `Opening it lets anyone back this project again, as long as the team keeps checking in${numbers.clock.activeUntil ? ` (the next check-in is due by ${dayText(numbers.clock.activeUntil)})` : ""}.`}
+        {doorWords(shutting, numbers.clock.activeUntil)}
       </p>
       {send?.through === "pair" ? (
         <p className="text-sm text-muted">{PAIR_WORDS}</p>

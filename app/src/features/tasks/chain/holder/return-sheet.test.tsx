@@ -244,7 +244,7 @@ describe("the Return sheet", () => {
     wrap(<ReturnOffer {...props(task)} />);
     await openSheet();
     expect((await screen.findByTestId("return-blocked")).textContent).toBe(
-      "The money of this task is not waiting to be returned: it is ran out. Nothing changed.",
+      "The money of this task is not waiting to be returned: it is ended past its deadline, with nothing paid. Nothing changed.",
     );
     expect(confirm().disabled).toBe(true);
   });
@@ -256,7 +256,7 @@ describe("the Return sheet", () => {
     chainSays({ state: "returned", returned: takenRowOf(numbers).setAside });
     fireEvent.click(confirm());
     expect((await screen.findByTestId("sheet-problem")).textContent).toMatch(
-      /changed while you were looking: it is now ran out/,
+      /changed while you were looking: it is now ended past its deadline, with nothing paid/,
     );
     expect(chain.sent).toEqual([]);
   });
