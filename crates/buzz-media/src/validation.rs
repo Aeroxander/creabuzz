@@ -6,6 +6,12 @@ use std::path::Path;
 use crate::config::MediaConfig;
 use crate::error::MediaError;
 
+/// A stored video's packs (one-track fragmented MP4) have their own validator; see
+/// `video_pack.rs` for what a pack is and why it is accepted.
+pub use crate::video_pack::{
+    is_fragmented_single_track, validate_video_pack, PackKind, PackMeta, MAX_PACK_TOP_LEVEL_BOXES,
+};
+
 /// Accepted MIME types for the image upload path.
 ///
 /// `video/mp4` is intentionally excluded — video uploads use a separate pipeline
@@ -1597,6 +1603,35 @@ mod tests {
         assert!(
             matches!(validate_file_content(proprietary_major, &config), Err(MediaError::DisallowedContentType(m)) if m == "application/iso-bmff")
         );
+    }
+
+    /// A stored video's list and indexes are small JSON files with no magic bytes: they take
+    /// the generic path and are stored as an opaque download, which a signed fetch still
+    /// reads. Its packs are ISO-BMFF and can never take that path.
+    #[test]
+    fn test_stored_video_list_takes_the_generic_file_path() {
+        let config = test_config();
+        let list: &[u8] = include_bytes!("../tests/fixtures/stored-list.json");
+        assert!(list.starts_with(b"{\"version\":1,"));
+        assert!(!looks_like_iso_bmff(list));
+        assert_eq!(
+            validate_file_content(list, &config).unwrap(),
+            ("application/octet-stream".to_string(), "bin".to_string())
+        );
+        assert!(!serve_inline("application/octet-stream"));
+
+        let packs: [&[u8]; 3] = [
+            include_bytes!("../tests/fixtures/stored-pack-vp9.mp4"),
+            include_bytes!("../tests/fixtures/stored-pack-avc.mp4"),
+            include_bytes!("../tests/fixtures/stored-pack-opus.m4a"),
+        ];
+        for pack in packs {
+            assert!(looks_like_mp4_iso_bmff(pack));
+            assert!(matches!(
+                validate_file_content(pack, &config),
+                Err(MediaError::DisallowedContentType(_))
+            ));
+        }
     }
 
     #[test]

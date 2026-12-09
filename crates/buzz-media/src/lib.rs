@@ -12,6 +12,7 @@ pub mod types;
 pub mod upload;
 pub mod upload_record;
 pub mod validation;
+mod video_pack;
 
 pub use bucket_index::{
     classify_key, fold_bucket_listing, is_tenant_owned_key, sweep_bucket_taxonomy, tenant_prefixes,
@@ -30,4 +31,7 @@ pub use upload_record::{
     parse_port, parse_public_ip, upload_record_key, UploadAttribution, UploadNetworkInfo,
     UploadRecord, UPLOAD_RECORD_VERSION,
 };
-pub use validation::{looks_like_iso_bmff, serve_inline, validate_video_file, VideoMeta};
+pub use validation::{
+    is_fragmented_single_track, looks_like_iso_bmff, serve_inline, validate_video_file,
+    validate_video_pack, PackKind, PackMeta, VideoMeta,
+};

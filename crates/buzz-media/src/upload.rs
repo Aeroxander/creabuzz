@@ -13,8 +13,8 @@ use crate::thumbnail::generate_image_metadata_sync;
 use crate::types::BlobDescriptor;
 use crate::upload_record::{record_upload_event, UploadAttribution, UploadEventFacts};
 use crate::validation::{
-    looks_like_mp4_iso_bmff, mime_to_ext, validate_content, validate_file_content,
-    validate_video_file,
+    is_fragmented_single_track, looks_like_mp4_iso_bmff, mime_to_ext, validate_content,
+    validate_file_content, validate_video_file, validate_video_pack, PackKind,
 };
 
 /// Shared buffered-upload pipeline for the image and generic-file paths.
@@ -284,7 +284,9 @@ pub async fn process_file_upload(
 /// 1. Streams the request body to a [`tempfile::NamedTempFile`] while computing
 ///    SHA-256 incrementally — the full body is never in RAM simultaneously.
 /// 2. Verifies the Blossom auth event `x` tag against the computed hash.
-/// 3. Runs full MP4 validation (codec, duration, resolution, moov placement).
+/// 3. Runs full MP4 validation (codec, duration, resolution, moov placement), or the
+///    stored-video pack validation for a one-track fragmented MP4 (see
+///    [`validate_streamed_video`]).
 /// 4. Stores the blob via [`MediaStorage::put_file`] (streaming read from disk).
 /// 5. Writes a sidecar with `duration_secs` (no thumbnail — desktop handles that).
 ///
@@ -399,7 +401,6 @@ pub async fn process_video_upload(
     if !looks_like_mp4_iso_bmff(&first_bytes) {
         return Err(MediaError::UnsupportedContainer);
     }
-    let mime = "video/mp4".to_string();
 
     // --- 3. Verify Blossom auth: x tag must match computed SHA-256 ---
     let auth = auth_event.clone();
@@ -418,12 +419,13 @@ pub async fn process_video_upload(
     // --- 4. Full MP4 validation on the temp file ---
     let tmp_path_clone = tmp_path.clone();
     let cfg = config.clone();
-    let video_meta =
-        tokio::task::spawn_blocking(move || validate_video_file(&tmp_path_clone, &cfg))
+    let checked =
+        tokio::task::spawn_blocking(move || validate_streamed_video(&tmp_path_clone, &cfg))
             .await
             .map_err(|_| MediaError::Internal)??;
 
-    let ext = "mp4";
+    let mime = checked.mime.to_string();
+    let ext = checked.ext;
     let key = format!("{sha256_hex}.{ext}");
     let meta_key = MediaStorage::ctx_sidecar_key(ctx, &sha256_hex);
 
@@ -469,14 +471,14 @@ pub async fn process_video_upload(
 
     // --- 7. Build metadata (no thumbnail for video — desktop handles that) ---
     let meta = BlobMeta {
-        dim: format!("{}x{}", video_meta.width, video_meta.height),
+        dim: checked.dim,
         blurhash: String::new(),
         thumb_url: String::new(),
         ext: ext.to_string(),
         mime_type: mime.clone(),
         size: file_size,
         uploaded_at,
-        duration_secs: Some(video_meta.duration_secs),
+        duration_secs: checked.duration_secs,
     };
 
     // Record before publishing the sidecar serve gate. See the buffered path.
@@ -507,6 +509,56 @@ pub async fn process_video_upload(
         Some(&meta),
         uploaded_at,
     ))
+}
+
+/// What the streaming path stores for an upload that passed validation.
+#[derive(Debug, Clone, PartialEq)]
+struct CheckedVideo {
+    mime: &'static str,
+    ext: &'static str,
+    /// `"{width}x{height}"`, or empty for sound.
+    dim: String,
+    duration_secs: Option<f64>,
+}
+
+/// Step 4 of [`process_video_upload`]: pick the validator for the file on disk and say how
+/// to store it.
+///
+/// A file in fragmented form (its `moov` holds an `mvex`) is a stored video's pack and gets
+/// [`validate_video_pack`]: a picture pack is stored as `video/mp4` (`.mp4`), the sound pack
+/// as `audio/mp4` (`.m4a`), both with no duration. Packs carry no duration to check, so the
+/// 600 s cap of ordinary videos does not apply to them: the web app refuses longer sources
+/// before encoding (`MAX_VIDEO_MS`, packages/creaton-core/src/storage/video-encode-plan.ts),
+/// and `max_video_bytes` with the pack's segment bound caps the rest. Every other file takes
+/// the ordinary [`validate_video_file`] path exactly as before.
+fn validate_streamed_video(
+    path: &std::path::Path,
+    config: &MediaConfig,
+) -> Result<CheckedVideo, MediaError> {
+    if is_fragmented_single_track(path)? {
+        let pack = validate_video_pack(path, config)?;
+        return Ok(match pack.kind {
+            PackKind::Picture { width, height } => CheckedVideo {
+                mime: "video/mp4",
+                ext: "mp4",
+                dim: format!("{width}x{height}"),
+                duration_secs: None,
+            },
+            PackKind::Sound => CheckedVideo {
+                mime: "audio/mp4",
+                ext: "m4a",
+                dim: String::new(),
+                duration_secs: None,
+            },
+        });
+    }
+    let video = validate_video_file(path, config)?;
+    Ok(CheckedVideo {
+        mime: "video/mp4",
+        ext: "mp4",
+        dim: format!("{}x{}", video.width, video.height),
+        duration_secs: Some(video.duration_secs),
+    })
 }
 
 /// Generate thumbnail and metadata without publishing the sidecar serve gate.
@@ -682,6 +734,90 @@ mod tests {
             json.get("duration").is_none(),
             "duration should be absent for images"
         );
+    }
+
+    fn checked_on_disk(bytes: &[u8]) -> Result<CheckedVideo, MediaError> {
+        use std::io::Write;
+        let mut file = tempfile::NamedTempFile::new().map_err(|e| MediaError::Io(e.to_string()))?;
+        file.write_all(bytes)
+            .map_err(|e| MediaError::Io(e.to_string()))?;
+        validate_streamed_video(file.path(), &test_config())
+    }
+
+    #[test]
+    fn streamed_video_routes_stored_video_packs_to_the_pack_validator() {
+        let vp9 = include_bytes!("../tests/fixtures/stored-pack-vp9.mp4");
+        let avc = include_bytes!("../tests/fixtures/stored-pack-avc.mp4");
+        let opus = include_bytes!("../tests/fixtures/stored-pack-opus.m4a");
+        let picture = CheckedVideo {
+            mime: "video/mp4",
+            ext: "mp4",
+            dim: "640x360".to_string(),
+            duration_secs: None,
+        };
+        assert_eq!(checked_on_disk(vp9).unwrap(), picture);
+        assert_eq!(checked_on_disk(avc).unwrap(), picture);
+        assert_eq!(
+            checked_on_disk(opus).unwrap(),
+            CheckedVideo {
+                mime: "audio/mp4",
+                ext: "m4a",
+                dim: String::new(),
+                duration_secs: None,
+            }
+        );
+    }
+
+    #[test]
+    fn streamed_video_keeps_the_ordinary_path_for_ordinary_videos() {
+        let ordinary = crate::validation::minimal_valid_mp4();
+        assert_eq!(
+            checked_on_disk(&ordinary).unwrap(),
+            CheckedVideo {
+                mime: "video/mp4",
+                ext: "mp4",
+                dim: "320x240".to_string(),
+                duration_secs: Some(1.0),
+            }
+        );
+        // A broken ordinary file is refused with the ordinary validator's own error.
+        let broken = &ordinary[..ordinary.len() - 1];
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), broken).unwrap();
+        let ordinary_error = validate_video_file(file.path(), &test_config()).unwrap_err();
+        let routed_error = checked_on_disk(broken).unwrap_err();
+        assert_eq!(format!("{routed_error:?}"), format!("{ordinary_error:?}"));
+    }
+
+    #[test]
+    fn stored_video_pack_descriptor_and_inline_serving() {
+        let config = test_config();
+        let sha = "c".repeat(64);
+        for (mime, ext, dim) in [("video/mp4", "mp4", "640x360"), ("audio/mp4", "m4a", "")] {
+            let meta = BlobMeta {
+                dim: dim.to_string(),
+                blurhash: String::new(),
+                thumb_url: String::new(),
+                ext: ext.to_string(),
+                mime_type: mime.to_string(),
+                size: 1176,
+                uploaded_at: 1_700_000_000,
+                duration_secs: None,
+            };
+            let descriptor =
+                build_descriptor(&config, &sha, ext, mime, 1176, Some(&meta), 1_700_000_000);
+            assert_eq!(
+                descriptor.url,
+                format!("https://media.example.com/{sha}.{ext}")
+            );
+            assert_eq!(descriptor.mime_type, mime);
+            assert_eq!(descriptor.dim.is_some(), !dim.is_empty());
+            assert_eq!(descriptor.duration, None);
+        }
+        // A picture pack plays inline like any video; the sound pack is served as a download,
+        // which a player's signed fetch reads all the same.
+        assert!(crate::validation::serve_inline("video/mp4"));
+        assert!(!crate::validation::serve_inline("audio/mp4"));
     }
 
     #[test]

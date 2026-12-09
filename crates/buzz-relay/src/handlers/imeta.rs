@@ -3,6 +3,50 @@
 use buzz_core::tenant::TenantContext;
 use buzz_media::validation::mime_to_ext;
 
+/// The type a post names for a stored video's list (`VIDEO_LIST_TYPE` in
+/// `packages/creaton-core/src/storage/video-list.ts`). The list is a JSON file
+/// with no magic bytes, so the upload path stores it as
+/// `application/octet-stream`; a post may still name it by this type, and only
+/// for a blob stored that way (`claimed_mime_matches`).
+const VIDEO_LIST_MIME: &str = "application/vnd.creaton.video-list+json";
+
+/// Whether an imeta tag's `m` agrees with the MIME the server stored for the
+/// blob: equal, or a stored video's list naming a blob kept as octet-stream.
+fn claimed_mime_matches(claimed: &str, stored: &str) -> bool {
+    claimed == stored || (claimed == VIDEO_LIST_MIME && stored == "application/octet-stream")
+}
+
+/// Step 3 of `verify_imeta_blobs`: the type, size and duration an imeta tag
+/// claims must agree with what the server stored for the blob (a stored
+/// video's list may name its octet-stream blob by the list type).
+fn check_claims_against_sidecar(
+    m_value: &str,
+    size_value: u64,
+    duration_value: f64,
+    sidecar: &buzz_media::BlobMeta,
+) -> Result<(), String> {
+    if !m_value.is_empty() && !claimed_mime_matches(m_value, &sidecar.mime_type) {
+        return Err(format!(
+            "imeta m ({m_value}) does not match stored MIME ({})",
+            sidecar.mime_type
+        ));
+    }
+    if size_value > 0 && sidecar.size != size_value {
+        return Err(format!(
+            "imeta size ({size_value}) does not match stored size ({})",
+            sidecar.size
+        ));
+    }
+    if let Some(stored_dur) = sidecar.duration_secs {
+        if duration_value > 0.0 && (duration_value - stored_dur).abs() > 0.1 {
+            return Err(format!(
+                "imeta duration ({duration_value}) does not match stored duration ({stored_dur})"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Validate imeta tags for correctness and safety.
 ///
 /// Shared between REST (send_message) and WebSocket (handle_event) paths.
@@ -162,8 +206,9 @@ pub fn validate_imeta_tags(tags: &[Vec<String>], media_base_url: &str) -> Result
             return Err("imeta tag must include url, m, x, and size".into());
         }
 
-        // Video-only NIP-71 fields must not appear on image blobs.
-        let is_video = m_value == "video/mp4";
+        // Video-only NIP-71 fields must not appear on image blobs. A stored
+        // video's list names the whole video, so it carries them too.
+        let is_video = m_value == "video/mp4" || m_value == VIDEO_LIST_MIME;
         if !is_video {
             for key in &["duration", "bitrate", "image"] {
                 if seen_keys.contains(*key) {
@@ -255,25 +300,7 @@ pub async fn verify_imeta_blobs(
         }
 
         // 3. Cross-check claimed metadata against sidecar.
-        if !m_value.is_empty() && sidecar.mime_type != m_value {
-            return Err(format!(
-                "imeta m ({m_value}) does not match stored MIME ({})",
-                sidecar.mime_type
-            ));
-        }
-        if size_value > 0 && sidecar.size != size_value {
-            return Err(format!(
-                "imeta size ({size_value}) does not match stored size ({})",
-                sidecar.size
-            ));
-        }
-        if let Some(stored_dur) = sidecar.duration_secs {
-            if duration_value > 0.0 && (duration_value - stored_dur).abs() > 0.1 {
-                return Err(format!(
-                    "imeta duration ({duration_value}) does not match stored duration ({stored_dur})"
-                ));
-            }
-        }
+        check_claims_against_sidecar(&m_value, size_value, duration_value, &sidecar)?;
 
         // 4. If thumb is claimed, HEAD the thumbnail object too.
         if !thumb_value.is_empty() {
@@ -600,6 +627,115 @@ mod tests {
             "filename notes.txt".into(),
         ];
         assert!(validate_imeta_tags(&[tag], BASE).is_ok());
+    }
+
+    #[test]
+    fn test_imeta_stored_video_list_with_duration_and_poster_passes() {
+        let poster = "c".repeat(64);
+        let tag = vec![
+            "imeta".into(),
+            format!("url /media/{HASH}.bin"),
+            format!("m {VIDEO_LIST_MIME}"),
+            format!("x {HASH}"),
+            "size 900".into(),
+            "dim 1280x720".into(),
+            "duration 6.000".into(),
+            format!("image /media/{poster}.jpg"),
+        ];
+        assert!(validate_imeta_tags(&[tag], BASE).is_ok());
+    }
+
+    #[test]
+    fn test_imeta_duration_still_refused_on_other_files() {
+        let tag = vec![
+            "imeta".into(),
+            format!("url /media/{HASH}.bin"),
+            "m application/octet-stream".into(),
+            format!("x {HASH}"),
+            "size 900".into(),
+            "duration 6.000".into(),
+        ];
+        let err = validate_imeta_tags(&[tag], BASE).unwrap_err();
+        assert!(err.contains("only valid for video"), "{err}");
+    }
+
+    /// The type the upload path really stores a stored video's list under,
+    /// from the committed list fixture through the server's own validator.
+    fn stored_list_sidecar() -> buzz_media::BlobMeta {
+        let list: &[u8] = include_bytes!("../../../buzz-media/tests/fixtures/stored-list.json");
+        let config = buzz_media::MediaConfig {
+            s3_endpoint: String::new(),
+            s3_access_key: String::new(),
+            s3_secret_key: String::new(),
+            s3_bucket: String::new(),
+            s3_region: "us-east-1".to_string(),
+            s3_addressing_style: buzz_media::S3AddressingStyle::Path,
+            max_image_bytes: 50 * 1024 * 1024,
+            max_gif_bytes: 10 * 1024 * 1024,
+            max_video_bytes: 524_288_000,
+            max_file_bytes: 104_857_600,
+            public_base_url: String::new(),
+            upload_records_enabled: false,
+            upload_ip_header: None,
+            upload_port_header: None,
+        };
+        let (mime_type, ext) = buzz_media::validation::validate_file_content(list, &config)
+            .expect("the list fixture is accepted by the upload path");
+        buzz_media::BlobMeta {
+            mime_type,
+            ext,
+            size: list.len() as u64,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn test_post_naming_a_stored_video_list_passes_the_blob_check() {
+        let sidecar = stored_list_sidecar();
+        // Exactly what a post's imeta tag claims for the list (storedVideoTag).
+        assert_eq!(
+            check_claims_against_sidecar(VIDEO_LIST_MIME, sidecar.size, 6.0, &sidecar),
+            Ok(())
+        );
+        // A wrong size is still refused.
+        let err = check_claims_against_sidecar(VIDEO_LIST_MIME, sidecar.size + 1, 6.0, &sidecar)
+            .unwrap_err();
+        assert!(err.contains("does not match stored size"), "{err}");
+    }
+
+    #[test]
+    fn test_list_type_over_another_blob_is_refused_by_the_blob_check() {
+        let jpeg = buzz_media::BlobMeta {
+            mime_type: "image/jpeg".into(),
+            ext: "jpg".into(),
+            size: 900,
+            ..Default::default()
+        };
+        let err = check_claims_against_sidecar(VIDEO_LIST_MIME, 900, 0.0, &jpeg).unwrap_err();
+        assert!(err.contains("does not match stored MIME"), "{err}");
+        let octet = stored_list_sidecar();
+        let err = check_claims_against_sidecar("image/jpeg", octet.size, 0.0, &octet).unwrap_err();
+        assert!(err.contains("does not match stored MIME"), "{err}");
+    }
+
+    #[test]
+    fn test_claimed_mime_matches_only_list_over_octet_stream() {
+        assert!(claimed_mime_matches("image/jpeg", "image/jpeg"));
+        assert!(claimed_mime_matches(
+            VIDEO_LIST_MIME,
+            "application/octet-stream"
+        ));
+        // The list's type never covers a blob the server recognised as something else.
+        assert!(!claimed_mime_matches(VIDEO_LIST_MIME, "image/jpeg"));
+        assert!(!claimed_mime_matches(VIDEO_LIST_MIME, "video/mp4"));
+        assert!(!claimed_mime_matches(
+            "image/jpeg",
+            "application/octet-stream"
+        ));
+        assert!(!claimed_mime_matches(
+            "application/octet-stream",
+            "image/jpeg"
+        ));
     }
 
     #[test]
