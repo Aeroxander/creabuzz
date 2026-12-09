@@ -2,6 +2,10 @@
   "root": false,
   "extends": "//",
   "files": {
-    "includes": ["**", "!src/pot/abis.generated.ts"]
+    "includes": [
+      "**",
+      "!src/pot/abis.generated.ts",
+      "!src/storage/abis.generated.ts"
+    ]
   }
 }

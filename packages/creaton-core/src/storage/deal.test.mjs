@@ -75,6 +75,15 @@ test("a deal's cost, a proof's pay and a seat's penalty match the contract's", (
   const terms = { seats: 2, periods: 5, price: 10_000_000n };
   assert.equal(dealCost(terms), 100_000_000n);
   assert.equal(seatPenalty(terms, 2), 100_000_000n);
+  // the multiple is penaltyX, not the number of seats: the contract's 1,500 dollar penalty, and one of twenty times
+  assert.equal(
+    seatPenalty({ seats: 1, periods: 10, price: 75_000_000n }, 2),
+    1_500_000_000n,
+  );
+  assert.equal(
+    seatPenalty({ seats: 8, periods: 10, price: 75_000_000n }, 20),
+    15_000_000_000n,
+  );
   // a tenth of a proof's pay goes to the pot
   assert.equal(proofPay(10_000_000n, 1000), 9_000_000n);
   assert.equal(proofPay(3n, 1000), 3n); // the pot's part rounds down

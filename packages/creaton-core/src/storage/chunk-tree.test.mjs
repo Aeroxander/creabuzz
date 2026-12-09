@@ -131,6 +131,32 @@ test("nothing but the right chunk at the right place proves", () => {
     false,
   );
   assert.equal(chunkProves({ ...good, size: 0 }), false);
+  // an index past the last chunk, with the chunk and path of index 1: index 5 takes the same turns up a tree of four
+  // leaves as index 1, so only the bound on the index refuses it
+  assert.equal(chunkProves({ ...good, index: 5 }), false);
+  // a deal that names 4,095 bytes over the tree of a 4,096-byte file: the full last chunk hashes up to the tree, and
+  // only its length refuses it, as the contract refuses it (`test_prove_theLastChunkMustHaveTheLengthTheDealNamed`)
+  const full = fileOf(4096);
+  const lying = chunkProof(full, 3);
+  assert.equal(lying.chunk.length, CHUNK_BYTES);
+  assert.equal(
+    chunkProves({
+      root: dealRoot(chunkRoot(full), 4095),
+      size: 4095,
+      index: 3,
+      ...lying,
+    }),
+    false,
+  );
+  assert.equal(
+    chunkProves({
+      root: dealRoot(chunkRoot(full), 4096),
+      size: 4096,
+      index: 3,
+      ...lying,
+    }),
+    true,
+  );
   // an inner node of the tree cannot be passed off as a chunk: leaves and nodes are hashed differently
   assert.equal(chunkLeaf(fileOf(64)).length, 32);
   assert.notEqual(

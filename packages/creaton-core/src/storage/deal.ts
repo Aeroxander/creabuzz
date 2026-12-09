@@ -11,6 +11,8 @@ import { chunkRoot, fileRoot } from "./chunk-tree.ts";
 export const MAX_SEATS = 8;
 /** The most periods one deal may run (`MAX_PERIODS`). */
 export const MAX_PERIODS = 1040;
+/** The longest file a deal may name, in bytes (`MAX_SIZE`): 2^40, 1 TiB. Every length and chunk index fits a number. */
+export const MAX_FILE_SIZE = 2 ** 40;
 
 const BPS = 10_000n;
 const SHARE = 10n ** 18n;
