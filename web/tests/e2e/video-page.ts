@@ -198,11 +198,14 @@ export async function open(
     forceHolds?: boolean;
     /** The spec answers the network's node itself (a stand-in chain installed before this). */
     ownNode?: boolean;
+    /** Files the store holds from the start (for posts the spec made up rather than prepared). */
+    files?: StoredMedia[];
   } = {},
 ) {
   const relay = createMockRelay();
   const store = createMediaStore(ORIGIN);
   for (const event of options.extra ?? []) relay.seed(event);
+  for (const file of options.files ?? []) store.files.set(file.hash, file);
   if (options.seed) {
     relay.seed(options.seed.event);
     for (const file of options.seed.files) store.files.set(file.hash, file);

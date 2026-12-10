@@ -197,32 +197,132 @@ export async function dealLandedFrom(
   );
 }
 
+/** A stored video as the line under a post reads it: where its list sits in the post, and the list itself, already checked. */
+export interface KeptVideo {
+  listPart: Part;
+  list: VideoList;
+}
+
+/** What the line says about one video: a status (null: none of it is kept, or the look could not be finished), or why it failed. */
+export type KeptResult =
+  | { ok: true; status: KeepStatus | null }
+  | { ok: false; error: unknown };
+
+/** The most files one chain read looks for at once: past it a video's files are read in more than one look. */
+export const KEPT_FILES_PER_READ = 64;
+
+/**
+ * Splits `videos` into groups for one chain read each: at most `KEPT_FILES_PER_READ` distinct files per group (a video
+ * with more is alone in its group), and no file named with two different lengths in one group (a post may name any
+ * length for a hash; a look sifts logs on one length per file, so the second claim is read in a look of its own).
+ */
+function groupsOf(videos: readonly KeptVideo[]): number[][] {
+  const groups: { at: number[]; lengths: Map<string, number> }[] = [];
+  videos.forEach((video, at) => {
+    const files = videoFiles(video.listPart, video.list);
+    const placed = groups.find(({ lengths }) => {
+      let added = 0;
+      for (const f of files) {
+        const known = lengths.get(f.hash);
+        if (known === undefined) added += 1;
+        else if (known !== f.bytes) return false;
+      }
+      return lengths.size === 0 || lengths.size + added <= KEPT_FILES_PER_READ;
+    });
+    const group = placed ?? { at: [], lengths: new Map<string, number>() };
+    if (!placed) groups.push(group);
+    group.at.push(at);
+    for (const f of files) group.lengths.set(f.hash, f.bytes);
+  });
+  return groups.map((g) => g.at);
+}
+
+/** One group of videos: one look at the network's terms, one at its deals for every file, one at the copies lost. */
+async function keptGroup(
+  input: KeepSource & { videos: readonly KeptVideo[] },
+): Promise<(KeepStatus | null)[]> {
+  const { read, settings } = input;
+  const filesOf = input.videos.map((v) => videoFiles(v.listPart, v.list));
+  const unique = new Map<string, Part>();
+  for (const files of filesOf) for (const f of files) unique.set(f.hash, f);
+  const [terms, now] = await Promise.all([
+    networkTerms(read, settings.network),
+    periodNow(read, settings.network),
+  ]);
+  const found = await findDeals({
+    logs: input.logs,
+    read,
+    network: settings.network,
+    files: [...unique.keys()],
+    fromBlock: settings.fromBlock,
+    want: wantsOf([...unique.values()], terms.period, settings.rate),
+    periodNow: now,
+  });
+  if (!found.logsComplete) return input.videos.map(() => null);
+  const ids = [...found.deals.values()].flat().map((d) => d.id);
+  const { lost, complete } = await lostDeals({
+    logs: input.logs,
+    network: settings.network,
+    dealIds: ids,
+    fromBlock: settings.fromBlock,
+  });
+  if (!complete) return input.videos.map(() => null);
+  return input.videos.map((_, at) => {
+    const files = filesOf[at] as Part[];
+    // A file with more deals than are read may have one unseen: nothing is claimed for the video it belongs to, and the
+    // videos beside it are not held back by it.
+    if (files.some((f) => found.tooMany.has(f.hash.toLowerCase()))) return null;
+    return keepStatus({
+      files,
+      deals: found.deals,
+      periodNow: now,
+      terms,
+      rate: settings.rate,
+      lost,
+    });
+  });
+}
+
+/**
+ * What the line under each of `videos` says about it being kept, read together: the network's terms once, its deals for
+ * every file of every video in one look at the logs (as many looks as the file bound needs), and the copies lost in
+ * another. A video's result is null when none of it is kept, and null too when a look could not be finished (nothing is
+ * claimed from half a read). A failed read is a failure for the videos of its group only.
+ */
+export async function readKeptLines(
+  input: KeepSource & { videos: readonly KeptVideo[] },
+): Promise<KeptResult[]> {
+  const results: KeptResult[] = input.videos.map(() => ({
+    ok: true,
+    status: null,
+  }));
+  for (const group of groupsOf(input.videos)) {
+    try {
+      const statuses = await keptGroup({
+        ...input,
+        videos: group.map((at) => input.videos[at] as KeptVideo),
+      });
+      group.forEach((at, i) => {
+        results[at] = { ok: true, status: statuses[i] ?? null };
+      });
+    } catch (error) {
+      for (const at of group) results[at] = { ok: false, error };
+    }
+  }
+  return results;
+}
+
 /**
  * What the line under a post says about its video being kept: null when none of it is kept, and null too when a look
  * could not be finished (nothing is claimed from half a read). A failed read throws.
  */
 export async function readKeptLine(
-  input: KeepSource & { listPart: Part; list: VideoList },
+  input: KeepSource & KeptVideo,
 ): Promise<KeepStatus | null> {
-  const files = videoFiles(input.listPart, input.list);
-  const state = await readKeepState({ ...input, files });
-  if (!state.complete) return null;
-  const ids = [...state.deals.values()].flat().map((found) => found.id);
-  const { lost, complete } = await lostDeals({
-    logs: input.logs,
-    network: input.settings.network,
-    dealIds: ids,
-    fromBlock: input.settings.fromBlock,
-  });
-  if (!complete) return null;
-  return keepStatus({
-    files,
-    deals: state.deals,
-    periodNow: state.periodNow,
-    terms: state.terms,
-    rate: input.settings.rate,
-    lost,
-  });
+  const [result] = await readKeptLines({ ...input, videos: [input] });
+  if (!result) throw new Error("The look at the video returned nothing.");
+  if (!result.ok) throw result.error;
+  return result.status;
 }
 
 /** A video's list, read from `host` and checked against the hash and length the post names; throws when it is not one. */

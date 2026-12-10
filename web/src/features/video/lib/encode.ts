@@ -34,6 +34,7 @@ import {
 } from "@creaton/core/storage/video-encode-plan.ts";
 import { pictureInit } from "@creaton/core/storage/video-mux.ts";
 import { blobOf, setupBytes } from "./bytes";
+import { cleanPoster } from "./poster-bytes";
 import { type CapturedSound, SoundCapture } from "./sound-capture";
 import type { OpenSource } from "./source";
 import type { SoundChoice } from "./support";
@@ -417,7 +418,9 @@ function drawPoster(
   const pen = canvas.getContext("2d");
   if (!pen) return Promise.resolve(null);
   pen.drawImage(video, 0, 0, width, height);
+  // The browser's encoder writes a colour profile into the picture, which the server refuses: rebuild it without.
   return canvas
     .convertToBlob({ type: "image/jpeg", quality: 0.85 })
+    .then(cleanPoster)
     .catch(() => null);
 }

@@ -264,11 +264,16 @@ export function technicalLines(input: {
   return lines;
 }
 
-/** The line under a post: nothing while it loads, on a failed read (even with an older answer kept), or when none is kept. */
+/**
+ * The line under a post: what it says, or that the read failed (drawn as a sentence with Try again, even with an older
+ * answer kept, and never as "Kept"), or nothing at all while it loads, when none of the video is kept, or when the look
+ * could not be finished.
+ */
 export function keptLineView(read: {
-  isError: boolean;
+  failed: boolean;
   data: KeepStatus | null | undefined;
-}): string | null {
-  if (read.isError || !read.data) return null;
-  return keptLineText(read.data);
+}): { kind: "failed" } | { kind: "kept"; text: string } | null {
+  if (read.failed) return { kind: "failed" };
+  if (!read.data) return null;
+  return { kind: "kept", text: keptLineText(read.data) };
 }

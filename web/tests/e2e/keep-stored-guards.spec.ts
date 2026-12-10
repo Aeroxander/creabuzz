@@ -180,6 +180,8 @@ test.describe("keeping a posted video stored, at its edges", () => {
       "confirm in your wallet",
       { timeout: 30_000 },
     );
+    // The status shows before the wallet's request reaches the stand-in: take the baseline once it has (the approval).
+    await expect.poll(() => chain.sent.length).toBe(1);
     const sentAtClose = chain.sent.length;
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);

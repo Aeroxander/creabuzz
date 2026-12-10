@@ -327,6 +327,8 @@ export default defineConfig({
         "**/keep-stored-recovery.spec.ts",
         // The cases a review found: copies of another file, an earlier request still open, a failed read, a narrow screen.
         "**/keep-stored-guards.spec.ts",
+        // The "Kept" line under a page of posts: read together and a little before it is seen, a failed read honest with Try again.
+        "**/keep-stored-feed.spec.ts",
         // Your Shares across projects on the portfolio page, each row read from the chain, with Take out on it.
         "**/pot-portfolio.spec.ts",
         // The agent wallet on a founder's page, against a stand-in for its contracts that checks every signature (the pot build
@@ -351,6 +353,9 @@ export default defineConfig({
         "**/pot-passkey.spec.ts",
         // The same steps on a real local chain and the real server: run only by scripts/web-pot-e2e.sh (E2E_POT_CHAIN=1).
         "**/pot-chain.spec.ts",
+        // A posted video kept stored on a real local chain, the real server and two real operators: run only by
+        // scripts/web-keep-e2e.sh (E2E_KEEP_CHAIN=1).
+        "**/keep-stored-chain.spec.ts",
       ],
       use: {
         ...devices["Desktop Chrome"],

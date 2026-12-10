@@ -2,7 +2,8 @@
  * A stand-in for the community server's media store, for specs that upload and read files.
  *
  * Uploads (`PUT …/upload`): the body's sha256 must equal both the X-SHA-256 header and the `x` tag of the signed
- * upload permission in the Authorization header, as the real server requires. An upload that breaks this is refused
+ * upload permission in the Authorization header, as the real server requires, and a JPEG or PNG must carry no hidden
+ * detail (a colour profile, a location, a comment), as the real server requires. An upload that breaks this is refused
  * and recorded in `failures`, which a spec asserts is empty. A good one is kept by its hash and answered with the
  * server's descriptor.
  *
@@ -14,6 +15,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { assertMetadataFree } from "@creaton/core/social/picture-bytes.ts";
 import type { Page, Route } from "@playwright/test";
 
 export interface StoredMedia {
@@ -85,6 +87,25 @@ export function createMediaStore(origin: string) {
         `upload of ${body.length} bytes hashing to ${hash} named ${named} and was authorized for ${authorized}`,
       );
       return route.fulfill({ status: 400, json: { error: "hash mismatch" } });
+    }
+    // The real server takes a picture only when nothing is hidden in it (no colour profile, location or comment): the same
+    // rule, so a picture the page sends as the browser's encoder made it fails here as it would there.
+    const pictureType = headers["content-type"];
+    if (pictureType === "image/jpeg" || pictureType === "image/png") {
+      try {
+        assertMetadataFree(body, pictureType);
+      } catch {
+        failures.push(
+          `a ${pictureType} of ${body.length} bytes (${hash}) carries a hidden detail, which the server refuses`,
+        );
+        return route.fulfill({
+          status: 422,
+          json: {
+            error:
+              "media contains metadata or a non-canonical metadata channel",
+          },
+        });
+      }
     }
     if (uploadDelayMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, uploadDelayMs));

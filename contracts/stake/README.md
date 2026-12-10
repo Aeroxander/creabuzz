@@ -79,9 +79,18 @@ its own transactions (`node-tx.ts`, EIP-1559), so it needs no Foundry and no unl
   aside, proves every due seat (after `poke` when the period has no seed yet), sends `miss` or `close` itself for a
   seat of its own that missed a period (it is paid the prover's part and the stake behind the seat is freed at once),
   clears seats on stopped deals (`release`), and takes free seats. Proofs and stake come first in every round, before
-  any file is fetched, and the deals it sits on are read every round wherever the walk of the deals has got to (they
-  are found at start from the network's `Seated` logs from `--from-block` on, and remembered as it takes seats), so a
-  seat is never left unproved because the walk is elsewhere or a fetch is slow. Before a proof is sent it checks that
+  any file is fetched, and the deals it sits on are read every `--every` seconds wherever the walk of the deals has got
+  to (they are found at start from the network's `Seated` logs from `--from-block` on, and remembered as it takes
+  seats), so a seat is never left unproved because the walk is elsewhere or a fetch is slow. While a walk has pages left
+  the rounds come a second apart, but those rounds read only the walk's own page: the deals it sits on are read again
+  once `--every` has passed since they were last read, or at once after a failed round, so the work of a walk round
+  does not grow with the seats held and a proof is never later than it would be with no walk. Just after a start the
+  logs also name every closed deal it ever sat on, so the deals are read newest first: the live seats are mostly the
+  newest deals, and their proofs go out before the pages of dead deals are read. A plan looks at no more than 200 deals,
+  so the seats are read and planned in pages of at most 199 (the last page carries the walk, or the walk gets a page of
+  its own when the seats leave it too little room), and every page's proofs are sent before anything else is, so an
+  operator with 250 or 2,500 seats proves each of them in its period; a plan is never given more seats than it may
+  carry, and refuses them if it is. Before a proof is sent it checks that
   the chunk is the one the chain draws now (`challengeOf`; when it is not, the seed moved: nothing is sent and the next
   round reads again) and that it proves against the deal's root (`chunkProves`; when it does not, nothing is sent and
   the file is deleted, to be fetched and checked again). A take or a release the network refuses (another operator
@@ -124,10 +133,12 @@ Exit codes: 0 ok (also after SIGINT or SIGTERM, which let the send in flight fin
 subcommand sent nothing; 2 a setting is missing or wrong, or another copy holds the lock; 3 it stopped after `--max-failures` failed rounds in a row,
 with a last line saying so and why.
 
-Bounds: a round looks at no more than 200 deals and 200 claims and goes on from there next round; it fetches at most
+Bounds: a plan looks at no more than 200 deals and 200 claims and goes on from there next round (an operator's round
+makes as many plans as its seats need, 199 seats to a page, each read and sent in turn: the work grows with the seats,
+a page at a time, never in one read); it fetches at most
 `--max-fetches` files a round (default 4), takes no file larger than `--max-file-bytes` (default 2 GiB), refuses more
 bytes than a deal names while it reads, and gives a file 15 minutes to arrive. Every call is tried first, so a refusal
-is named before anything is signed; a receipt is waited for 120 times, a second apart. A transaction that waits too
+is named before anything is signed; a receipt is waited for 120 times, a second apart (the first checks sooner, 50 ms and doubling, so a fast chain does not cost a second a call). A transaction that waits too
 long is signed again at the same nonce with both fees an eighth higher (every 30 tries, at most three times, never
 above twenty times its first fee), and a send after one that never got a receipt takes its nonce, priced above it,
 rather than queue behind it. Rounds run every `--every` seconds (default a third of a period, at most 300), and a
@@ -136,10 +147,13 @@ doubled after each failure in a row up to 5 minutes, and stops after `--max-fail
 
 What it does not do yet: it reads a whole file into memory to check it and to prove one chunk (keeping the tree's
 leaves beside the file would make a proof read one chunk); it sends one transaction at a time, with no batching; the
-deals it sits on count toward the 200 a round reads, so an operator with more than about 199 seats does not prove them
-all in one round; it does not lengthen deals or open them (the app does that).
+seats of one operator are sent one transaction after another, each waiting for its receipt, so a very large number of
+seats on a chain with slow blocks needs a period longer than that many blocks; its restake is judged one page at a time
+(seats on pages not read yet count as kept, which errs on the side of more stake); it does not lengthen deals or open them (the app does that).
 
-Locally, `scripts/storage-loop.sh` runs operators and a watcher on anvil. By hand, against a chain where the network is
+Locally, `scripts/storage-loop.sh` runs operators and a watcher on anvil, and then one operator with 250 seats
+(`scripts/storage-loop-many.mjs`, on a second network with a period of an hour): its program, in its loop, takes the 250
+seats over several rounds, and a fresh run of it proves all 250 in each of two periods, the second of which frees them. `scripts/web-keep-e2e.sh` runs two operators' programs against the real server beside the web app (a posted video is kept stored and both operators take seats; `--serve` leaves it running for a person: `docs/next-version/TRY-IT.md`, part 9). By hand, against a chain where the network is
 deployed:
 
 ```bash

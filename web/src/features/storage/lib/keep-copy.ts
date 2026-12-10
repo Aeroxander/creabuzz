@@ -172,6 +172,12 @@ export function keptLineText(status: KeepStatus): string {
   return `Kept by the storage network until ${until}: ${status.held} of ${status.wanted} copies held so far.`;
 }
 
+/** The line under a post when reading whether the video is kept failed (with a Try again beside it). */
+export const KEPT_LINE_FAILED =
+  "Couldn't check whether the storage network keeps this video.";
+/** The same line while Try again reads again. */
+export const KEPT_LINE_AGAIN = "Checking again…";
+
 export const KEEP_GATE_WHAT = "keep this video stored";
 export const KEEP_ACTION_LABEL = "Keep video stored";
 export const KEEP_OFFER =

@@ -275,24 +275,31 @@ test("the dialog always says the money is play money", () => {
 
 const KEPT = { kind: "kept", until: MARCH_9, held: 2, wanted: 2, lost: false };
 
-test("the line under a post draws nothing on a failed read, even with an older answer kept", () => {
-  assert.equal(keptLineView({ isError: true, data: KEPT }), null);
-  assert.equal(keptLineView({ isError: true, data: undefined }), null);
+test("the line under a post says it could not check on a failed read, even with an older answer kept, never Kept", () => {
+  assert.deepEqual(keptLineView({ failed: true, data: KEPT }), {
+    kind: "failed",
+  });
+  assert.deepEqual(keptLineView({ failed: true, data: undefined }), {
+    kind: "failed",
+  });
 });
 
 test("the line under a post draws nothing while loading or when none is kept", () => {
-  assert.equal(keptLineView({ isError: false, data: undefined }), null);
-  assert.equal(keptLineView({ isError: false, data: null }), null);
+  assert.equal(keptLineView({ failed: false, data: undefined }), null);
+  assert.equal(keptLineView({ failed: false, data: null }), null);
 });
 
 test("the line under a post says until when, from the chain's answer", () => {
-  assert.equal(
-    keptLineView({ isError: false, data: KEPT }),
-    "Kept by the storage network until 9 March 2027: 2 copies held now.",
-  );
-  assert.equal(
-    keptLineView({ isError: false, data: { ...KEPT, held: 1, lost: true } }),
-    "Kept by the storage network until 9 March 2027, but a copy was lost: 1 of 2 held now.",
+  assert.deepEqual(keptLineView({ failed: false, data: KEPT }), {
+    kind: "kept",
+    text: "Kept by the storage network until 9 March 2027: 2 copies held now.",
+  });
+  assert.deepEqual(
+    keptLineView({ failed: false, data: { ...KEPT, held: 1, lost: true } }),
+    {
+      kind: "kept",
+      text: "Kept by the storage network until 9 March 2027, but a copy was lost: 1 of 2 held now.",
+    },
   );
 });
 

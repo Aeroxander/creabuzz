@@ -10,11 +10,28 @@ const NEAR_MARGIN = "400px";
 /** On screen: at least this share of the player is visible. */
 const IN_VIEW_SHARE = 0.5;
 
+/** The nearest ancestor of `element` that scrolls up and down by itself, or null when the page itself scrolls. */
+function scrollerOf(element: Element): Element | null {
+  for (let up = element.parentElement; up; up = up.parentElement) {
+    const { overflowY } = getComputedStyle(up);
+    if (overflowY === "auto" || overflowY === "scroll") return up;
+  }
+  return null;
+}
+
 /**
- * True once `element` has come within a margin of the screen; stays true. True at once where the browser cannot
- * tell.
+ * True once `element` has come within `margin` (a CSS margin; by default `NEAR_MARGIN`) of the screen; stays true. True
+ * at once where the browser cannot tell.
+ *
+ * A margin reaches past the edge of the page, not past the edge of a box the page scrolls inside: an element below the
+ * fold of such a box is clipped by it, however large the margin. With `inScroller`, the margin is measured from the
+ * edges of the nearest scrolling ancestor instead, so the app's own feed (which scrolls inside the page) reaches ahead too.
  */
-export function useNearScreen(element: Element | null): boolean {
+export function useNearScreen(
+  element: Element | null,
+  options: { margin?: string; inScroller?: boolean } = {},
+): boolean {
+  const { margin = NEAR_MARGIN, inScroller = false } = options;
   const [near, setNear] = useState(
     () => typeof IntersectionObserver === "undefined",
   );
@@ -24,11 +41,14 @@ export function useNearScreen(element: Element | null): boolean {
       (seen) => {
         if (seen.some((entry) => entry.isIntersecting)) setNear(true);
       },
-      { rootMargin: NEAR_MARGIN },
+      {
+        rootMargin: margin,
+        ...(inScroller ? { root: scrollerOf(element) } : {}),
+      },
     );
     observer.observe(element);
     return () => observer.disconnect();
-  }, [near, element]);
+  }, [near, element, margin, inScroller]);
   return near;
 }
 

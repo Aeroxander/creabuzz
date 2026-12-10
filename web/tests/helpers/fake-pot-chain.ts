@@ -169,6 +169,10 @@ export interface FakePotChain {
   logs: NodeLog[];
   /** While true, the node refuses every `eth_getLogs`, as a node that does not keep old logs does. */
   logsDown: boolean;
+  /** How many `eth_getLogs` reached the node, counting those held (`logAsks` counts the answered). */
+  logArrivals: number;
+  /** While set, the node holds every `eth_getLogs` until this promise settles (a slow node: a read stays in flight). */
+  holdLogs: Promise<void> | null;
   /** The node's newest block (`HEAD_BLOCK` unless the spec moves it). */
   head: number;
   /** The most blocks one `eth_getLogs` may span; a wider ask is refused, as many nodes refuse it (null: any). */
@@ -297,6 +301,8 @@ export async function installFakePotChain(
     walletChain: () => state.chain,
     logs: [],
     logsDown: false,
+    holdLogs: null,
+    logArrivals: 0,
     logAsks: 0,
     head: HEAD_BLOCK,
     logsRange: null,
@@ -567,6 +573,10 @@ export async function installFakePotChain(
       method: string;
       params?: unknown[];
     };
+    if (body.method === "eth_getLogs") {
+      chain.logArrivals += 1;
+      if (chain.holdLogs) await chain.holdLogs.catch(() => undefined);
+    }
     const reply = node(body.method, body.params ?? []);
     await route.fulfill({
       status: 200,
