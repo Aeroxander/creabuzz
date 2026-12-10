@@ -6,7 +6,12 @@ import test from "node:test";
 import { nsecEncode } from "nostr-tools/nip19";
 import { getPublicKey, verifyEvent } from "nostr-tools/pure";
 
-import { nodeMediaTokens, nostrKeyFromText } from "./node-media.ts";
+import {
+  nodeMediaTokens,
+  nostrEventIsSigned,
+  nostrKeyFromText,
+  signNostrEvent,
+} from "./node-media.ts";
 
 const HEX = "7f".repeat(32);
 
@@ -59,4 +64,21 @@ test("a bad Nostr key's error never carries it", () => {
     assert.ok(!message.includes(HEX.slice(0, 12)));
     assert.ok(!message.includes(nsec.slice(5, 20)));
   }
+});
+
+test("an event counts as signed only when whole: a changed part, a missing signature or a non-event is not", () => {
+  const key = nostrKeyFromText(HEX);
+  const made = signNostrEvent(
+    { kind: 10063, tags: [["t", "x"]], content: "" },
+    key,
+  );
+  // as it arrives over the wire: plain JSON, with none of the library's own marks from signing
+  const event = () => JSON.parse(JSON.stringify(made));
+  assert.equal(nostrEventIsSigned(event()), true);
+  assert.equal(nostrEventIsSigned({ ...event(), content: "changed" }), false);
+  assert.equal(nostrEventIsSigned({ ...event(), tags: [["t", "y"]] }), false);
+  assert.equal(nostrEventIsSigned({ ...event(), sig: "00".repeat(64) }), false);
+  assert.equal(nostrEventIsSigned({ ...event(), sig: undefined }), false);
+  assert.equal(nostrEventIsSigned(null), false);
+  assert.equal(nostrEventIsSigned("event"), false);
 });

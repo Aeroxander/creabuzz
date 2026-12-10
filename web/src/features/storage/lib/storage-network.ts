@@ -12,6 +12,7 @@
 import type { PotNetwork } from "@creaton/core/pot/network.ts";
 import type { ReadCall } from "@creaton/core/pot/pot-reads.ts";
 import type { DealLogSource } from "@creaton/core/storage/deal-finder.ts";
+import type { UrlRules } from "@creaton/core/storage/receive-announcement.ts";
 import {
   parseStorageNetwork,
   type StorageNetworkSettings,
@@ -44,4 +45,13 @@ export function storageRead(): ReadCall {
 /** The storage network's logs: the pot's checked node. */
 export function storageLogs(): DealLogSource {
   return potLogs();
+}
+
+/**
+ * What a page accepts as the address of a server that takes files directly: https and a real name, never a number or
+ * somewhere local. A build made to run on one machine (`VITE_CREATON_STORAGE_RECEIVE_LOCAL=1`, for trying it out) also
+ * accepts this machine's own address.
+ */
+export function receiveRules(env: ChainEnv | undefined = viteEnv()): UrlRules {
+  return { allowLoopback: env?.VITE_CREATON_STORAGE_RECEIVE_LOCAL === "1" };
 }

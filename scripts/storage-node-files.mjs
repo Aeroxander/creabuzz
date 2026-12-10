@@ -36,6 +36,26 @@ export async function onDisk(dataDir, hash) {
   }
 }
 
+/** The bytes the data directory holds in files and half-fetched files (the names `pruneFiles` deals with). */
+export async function keptBytes(dataDir) {
+  let names;
+  try {
+    names = await readdir(dataDir);
+  } catch {
+    return 0;
+  }
+  let total = 0;
+  for (const name of names) {
+    if (!NAME.test(name)) continue;
+    try {
+      total += (await stat(join(dataDir, name))).size;
+    } catch {
+      // gone since the listing: it holds nothing now
+    }
+  }
+  return total;
+}
+
 /**
  * Fetch deal `deal`'s file. Gives `{ok: true, fit}` once the file was checked (`fit` is what fileFitsDeal said; only a
  * file that fits is kept), or `{ok: false, final, reason}`: `final` when fetching again cannot help (the file is too big

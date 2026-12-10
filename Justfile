@@ -102,7 +102,7 @@ dev-chain-test:
 
 # Tests for the storage network's operator and watcher program (scripts/storage-node.mjs) — no chain needed
 storage-node-test:
-    node --experimental-strip-types --no-warnings --test scripts/storage-node-lib.test.mjs scripts/storage-node-chain.test.mjs scripts/storage-node-lock.test.mjs scripts/storage-node.test.mjs
+    node --experimental-strip-types --no-warnings --test scripts/storage-node-lib.test.mjs scripts/storage-node-chain.test.mjs scripts/storage-node-lock.test.mjs scripts/storage-node.test.mjs scripts/storage-node-receive.test.mjs scripts/storage-node-announce.test.mjs scripts/storage-loop-community.test.mjs
 
 # Tests for the agent wallet's agent program (scripts/pq-agent.mjs) — no chain needed; the two that check the real pinned
 # code skip, and say so, when contracts/pq/out-pin has not been built (node scripts/pq-pins-check.mjs --build-to contracts/pq/out-pin)

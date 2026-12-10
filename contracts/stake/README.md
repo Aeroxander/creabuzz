@@ -145,6 +145,18 @@ rather than queue behind it. Rounds run every `--every` seconds (default a third
 second apart while a walk of the deals is part-way; after a failed round it waits `--first-backoff-ms` (default 2 s),
 doubled after each failure in a row up to 5 minutes, and stops after `--max-failures` (default 10).
 
+Receiving files (optional, `docs/next-version/STORAGE-DELIVERY.md`): with `--receive-listen <port|host:port>` an operator also
+accepts `PUT /deals/<deal>/<sha256>` with the file as the body, so an uploader can hand it a file without the community
+server in the middle. It keeps a file only when the deal exists on chain and is live, names that file and length, and has a
+seat free or held by this node (with `--no-new-seats`, held only); the whole file is hashed and checked against the deal's
+root before it is named like a fetched file, and anything else is deleted. Bounds: `--receive-concurrency` files at once
+(default 2), `--receive-bytes-per-minute` (default 1 GiB, and the largest file), `--receive-timeout` seconds a file may
+take (default 900), `--receive-disk-bytes` (default 8 GiB the data directory may hold); a stalled or crawling sender is
+cut off early; no login. `--receive-url <https address>` (with the Nostr key) publishes a signed, expiring
+announcement of that address to the community server, renewed before it ends (`--announce-lifetime`, default a day), so
+uploaders find the node; a failed publish is said once and tried again later, and never stops the rounds. Fetching from the
+community server stays the fallback. Put the listener behind a reverse proxy for https.
+
 What it does not do yet: it reads a whole file into memory to check it and to prove one chunk (keeping the tree's
 leaves beside the file would make a proof read one chunk); it sends one transaction at a time, with no batching; the
 seats of one operator are sent one transaction after another, each waiting for its receipt, so a very large number of

@@ -39,6 +39,7 @@ import {
   monthsLabel,
 } from "../lib/keep-copy";
 import { storageNetwork } from "../lib/storage-network";
+import { deliveryLine } from "../lib/keep-send-copy";
 import { keepStandingLines, progressText } from "../lib/keep-view";
 import { useKeepStored } from "../use-keep-stored";
 import { KeepPress, KeepPrice, KeepResult } from "./KeepParts";
@@ -73,9 +74,13 @@ function KeepDialog({
     keep.stop();
     onClose();
   };
-  const running = keep.phase === "reading" || keep.phase === "sending";
+  const running =
+    keep.phase === "reading" ||
+    keep.phase === "sending" ||
+    keep.delivery?.kind === "sending";
   const status =
     progressText(keep.phase, keep.progress) ??
+    deliveryLine(keep.delivery) ??
     (keep.settling ? KEEP_EARLIER_OPEN : keep.loading ? KEEP_LOADING : "");
   return (
     <AlertDialog

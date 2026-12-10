@@ -23,9 +23,12 @@ import {
   stakeCommand,
   unstakeCommand,
   USAGE,
+  formatLine,
   withdrawCommand,
 } from "./storage-node-lib.mjs";
+import { announceLoop } from "./storage-node-announce.mjs";
 import { LockHeld, lockPaths, takeLocks } from "./storage-node-lock.mjs";
+import { startReceiver } from "./storage-node-receive.mjs";
 
 let config;
 try {
@@ -55,9 +58,11 @@ process.on("exit", () => release());
 
 let stopping = false;
 let wake = null;
+const stopHooks = new Set();
 const stop = () => {
   stopping = true;
   wake?.();
+  for (const hook of stopHooks) hook();
 };
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
@@ -86,6 +91,58 @@ const ctx = {
   state: newState(),
 };
 
+/** One line of the receiver's or the announcer's, in the node's own format. */
+const report = (entry) =>
+  console.log(
+    formatLine(
+      { time: new Date().toISOString(), role: config.role, ...entry },
+      config.json,
+    ),
+  );
+
+// The receiver and the announcement are extras of a running operator: a failure to start them stops the node (the
+// operator asked for them), but once running neither can stop the rounds.
+let receiver = null;
+let announced = null;
+if (config.receive && config.command === "run") {
+  try {
+    receiver = await startReceiver({
+      config,
+      read: ctx.read,
+      now: ctx.now,
+      report,
+    });
+  } catch (error) {
+    console.error(
+      `storage-node: cannot receive files at ${config.receive.host}:${config.receive.port}: ${error?.message ?? error}`,
+    );
+    process.exit(2);
+  }
+  report({
+    do: "receive",
+    reason: `accepting files at ${config.receive.host}:${receiver.port}, at most ${config.receive.maxBytes} bytes each`,
+  });
+  if (config.receive.announceUrl)
+    announced = announceLoop({
+      config,
+      rpc,
+      fetch: globalThis.fetch,
+      now: ctx.now,
+      report,
+      stopping: ctx.stopping,
+      sleep: (ms) =>
+        new Promise((resolve) => {
+          const timer = setTimeout(done, ms);
+          function done() {
+            clearTimeout(timer);
+            stopHooks.delete(done);
+            resolve();
+          }
+          stopHooks.add(done);
+        }),
+    });
+}
+
 let code;
 try {
   code =
@@ -102,4 +159,8 @@ try {
   );
   code = 1;
 }
+receiver?.server.close();
+receiver?.server.closeAllConnections();
+stop();
+await announced;
 process.exit(code);

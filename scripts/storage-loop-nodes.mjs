@@ -59,15 +59,20 @@ export async function closedPort() {
 
 /**
  * Run the program once: `node --experimental-strip-types --no-warnings scripts/storage-node.mjs <args>`, with its key
- * from `keyFile` (STORAGE_NODE_KEY_FILE; any STORAGE_NODE_KEY of the driver's own environment is not passed on). Gives
- * `{code, out, err, lines, ms}`: `lines` are stdout's lines parsed as JSON (a line that is not JSON is kept as
+ * from `keyFile` (STORAGE_NODE_KEY_FILE; any STORAGE_NODE_KEY of the driver's own environment is not passed on, nor is a
+ * Nostr key unless `env` names its file). Gives `{code, out, err, lines, ms}`: `lines` are stdout's lines parsed as JSON (a line that is not JSON is kept as
  * `{text}`). Killed, and rejected, after `timeoutMs`.
  */
-export function runNode(args, keyFile, { timeoutMs = 120_000 } = {}) {
-  const env = { ...process.env, STORAGE_NODE_KEY_FILE: keyFile };
+export function runNode(
+  args,
+  keyFile,
+  { timeoutMs = 120_000, env: more = {} } = {},
+) {
+  const env = { ...process.env, STORAGE_NODE_KEY_FILE: keyFile, ...more };
   delete env.STORAGE_NODE_KEY;
   delete env.STORAGE_NODE_NOSTR_KEY;
-  delete env.STORAGE_NODE_NOSTR_KEY_FILE;
+  if (!("STORAGE_NODE_NOSTR_KEY_FILE" in more))
+    delete env.STORAGE_NODE_NOSTR_KEY_FILE;
   const started = Date.now();
   return new Promise((resolve, reject) => {
     const child = spawn(
@@ -123,11 +128,17 @@ export function runNode(args, keyFile, { timeoutMs = 120_000 } = {}) {
  * printed so far: it is sent SIGTERM and must exit with 0 after the send in flight. Gives `{code, out, err, lines}`.
  * Rejected, and killed, when it exits on its own first or `done` is not true within `timeoutMs`.
  */
-export function watchNode(args, keyFile, done, { timeoutMs = 300_000 } = {}) {
-  const env = { ...process.env, STORAGE_NODE_KEY_FILE: keyFile };
+export function watchNode(
+  args,
+  keyFile,
+  done,
+  { timeoutMs = 300_000, env: more = {} } = {},
+) {
+  const env = { ...process.env, STORAGE_NODE_KEY_FILE: keyFile, ...more };
   delete env.STORAGE_NODE_KEY;
   delete env.STORAGE_NODE_NOSTR_KEY;
-  delete env.STORAGE_NODE_NOSTR_KEY_FILE;
+  if (!("STORAGE_NODE_NOSTR_KEY_FILE" in more))
+    delete env.STORAGE_NODE_NOSTR_KEY_FILE;
   return new Promise((resolve, reject) => {
     const child = spawn(
       process.execPath,

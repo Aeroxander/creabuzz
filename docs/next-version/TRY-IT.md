@@ -501,3 +501,48 @@ Seen by an agent on 10 December 2026: the automatic run passed in about 45 secon
 start). That machine could not run MinIO (no Docker, no download), so the server's media store was **a small S3 stand-in written
 for that run and not kept**: the server, the chain, the contracts and the operators were the real ones. Run it against MinIO
 before relying on it. **Steps 1 to 7 by a person, with a wallet extension: not tried by anyone yet.**
+
+## 10. Sending a file straight to a storage operator (a local chain, no browser)
+
+Part 9 has operators that fetch a video's files from the server. This part is the other road
+(`docs/next-version/STORAGE-DELIVERY.md`): the uploader hands the file to an operator **that cannot reach any server holding it**,
+and that operator takes the place and proves. It needs only the tools of the storage loop (`anvil`, `cast`, `forge`, `jq`,
+`python3`, node 22 or later); no server, no wallet, no browser.
+
+```
+. ./bin/activate-hermit
+ONLY=push scripts/storage-loop.sh          # about 30 seconds; without ONLY it runs the whole loop first (about two minutes)
+```
+
+What you should see, step by step (each line starts with `ok`; the first wrong figure stops the run with `MISMATCH`):
+
+1. Two operators, D and E, stake. A payer opens one deal of two copies for a file of 1.5 MB.
+2. D's program runs with a receiver and says where it listens. "Accepted D's announcement": it posted a signed, expiring note to
+   the community's server (a stand-in that checks the signed request and the record as the real one does, and that holds no file).
+3. Three hostile pushes to D (a deal that does not exist, bytes that are not the file, a body with no length) are answered 404,
+   400 and 411, and D's folder holds nothing afterwards, not even half a file.
+4. The uploader's side (the shared code the web app uses) reads the announcements, checks D's stake on the chain, and sends the
+   file. It says **"Sent to 1 of 2 servers; the rest will fetch it themselves."** A second operator that announced but has no stake
+   is never sent to.
+5. D's program takes the seat for the file it was sent, and D's folder holds the file byte for byte. E, which receives nothing,
+   fetches the other copy from a file server and takes the other seat.
+6. In each of two periods D (from the pushed bytes: no server it knows has the file) and E prove; the last proof frees the seats; no
+   claim is made. The last line is `storage loop (push to an operator): 9 steps, 49 checks, all passed`.
+
+To run the same steps against a **real community server** (the Rust relay) instead of the stand-in, start the relay with a
+Postgres, a Redis and a community for `127.0.0.1:<its port>` (see part 7 for what it needs; the media store is not needed for this,
+set `BUZZ_GIT_CONFORMANCE_PROBE=false`), then:
+
+```
+ONLY=push COMMUNITY_URL=http://127.0.0.1:<its port> scripts/storage-loop.sh
+```
+
+The run then posts and reads the announcements through the relay's own `/events` and `/query` (with the signed requests the real
+tools send), and says "the page finds N announcements that count on the real server" (records of earlier runs stay there until they
+expire).
+
+Seen by an agent on 10 December 2026: `ONLY=push scripts/storage-loop.sh` passed with 49 checks, and the same run against the relay
+built from this checkout (an open community, Postgres 16 and Redis, schema from `pgschema`) passed with 46 (the stand-in's own counts
+are not read there). **Not tried by anyone:** the browser's own push to an operator on a real address (the browser spec uses stand-ins
+for the operators), an operator behind an https address, and a community that is not open (a member list), where an operator's Nostr
+key would have to be allowed to post.

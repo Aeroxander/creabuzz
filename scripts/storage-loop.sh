@@ -25,8 +25,19 @@
 # 250 deals of one seat (more than the 199 seats one plan carries), operator C's program, in its loop, takes them all, and
 # one round of a fresh run of it (--once) proves all 250 in each of two periods, the second of which frees the seats; no
 # proof is missed and no claim is made. The run is about a minute and a half in all.
+# Then scripts/storage-loop-push.mjs, on a third storage network (a period of an hour): a file is sent straight to an operator
+# that cannot reach any server that has it (docs/next-version/STORAGE-DELIVERY.md). Operator D runs with a receiver and
+# announces where to a stand-in for the community's server (scripts/storage-loop-community.mjs: it checks the signed
+# request and the record as the real one does, and has no files); three hostile pushes to D leave nothing on disk; the driver,
+# as the uploader's page, reads the announcement, checks D's stake on the chain, chooses and pushes with the shared code
+# (core's choice and push plan); D keeps the file, takes the seat, and proves it in two periods from the pushed bytes, while
+# operator E fetches the other seat's file from a file server of the driver's: "Sent to 1 of 2 servers; the rest will
+# fetch it themselves."
 # No program's output may carry its key.
 # Each step prints the figures read from the chain and checks them; the first that is wrong stops the run with exit 1.
+#
+# Not run here: the real community server (Rust relay, Postgres, Redis) in the middle of it; see STORAGE-DELIVERY.md,
+# section 4, for what that leaves open.
 #
 # Needs: anvil, cast, forge (FOUNDRY_BIN, PATH, or ~/.foundry/bin), node 22 or later (type stripping), jq, python3.
 # Uses anvil's public development accounts only: the deploy key and the programs' keys are derived from the public
@@ -36,7 +47,7 @@
 # removed at the end. Stops anvil when it ends.
 #
 # Env: FOUNDRY_BIN (a folder with anvil, cast, forge), PORT (default: a free port), KEEP_STATE=1 (keep the temporary
-#      folder and print where it is).
+#      folder and print where it is), ONLY=push (skip the first two runs; only the file sent to an operator, about a minute).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -115,23 +126,36 @@ jq -e '.network and .stake and .payout' "$STATE/storage.json" >/dev/null \
 echo "deployed the storage network: $(jq -c . "$STATE/storage.json")"
 
 # the programs' keys: anvil's accounts 2 (operator A), 3 (operator B), 4 (the watcher) and 5 (operator C, who holds
-# 250 seats), each in a file only its owner
-# can read; never printed
+# 250 seats), 7 (operator D, which receives files) and 8 (operator E), each in a file only its owner can read; never
+# printed
 mkdir -m 700 "$STATE/keys"
-for pair in a:2 b:3 watcher:4 c:5; do
+for pair in a:2 b:3 watcher:4 c:5 d:7 e:8; do
   (umask 077 && cast wallet private-key --mnemonic "$MNEMONIC" --mnemonic-index "${pair#*:}" >"$STATE/keys/${pair%%:*}")
 done
 
-"${DRIVER[@]}" run "$STATE"
+if [[ "${ONLY:-}" != "push" ]]; then
+  "${DRIVER[@]}" run "$STATE"
 
-# one operator with more seats than a plan may look at (199): 250 deals, all taken and proven in two periods. A second
-# storage network for the same pot, with a period of an hour: opening and taking 250 deals takes longer than a period
-# of 60 seconds, and the clock of this run only moves when the driver moves it.
-(cd "$STAKE" && TREASURY="$TREASURY" PERIOD=3600 WAIT=8000 forge script script/DeployStorage.s.sol --rpc-url "$RPC" \
+  # one operator with more seats than a plan may look at (199): 250 deals, all taken and proven in two periods. A second
+  # storage network for the same pot, with a period of an hour: opening and taking 250 deals takes longer than a period
+  # of 60 seconds, and the clock of this run only moves when the driver moves it.
+  (cd "$STAKE" && TREASURY="$TREASURY" PERIOD=3600 WAIT=8000 forge script script/DeployStorage.s.sol --rpc-url "$RPC" \
   --broadcast --private-key "$K_DEPLOYER" >"$STATE/deploy-storage-many.log" 2>&1) \
   || { tail -20 "$STATE/deploy-storage-many.log" >&2; fail "the second storage network's deploy script failed"; }
-grep -o '{"[a-zA-Z]*":.*}' "$STATE/deploy-storage-many.log" | tail -1 >"$STATE/storage-many.json"
-jq -e '.network and .stake and .payout' "$STATE/storage-many.json" >/dev/null \
+  grep -o '{"[a-zA-Z]*":.*}' "$STATE/deploy-storage-many.log" | tail -1 >"$STATE/storage-many.json"
+  jq -e '.network and .stake and .payout' "$STATE/storage-many.json" >/dev/null \
   || { cat "$STATE/deploy-storage-many.log" >&2; fail "the second deploy printed no addresses"; }
-MANY=(node --experimental-strip-types --no-warnings "$REPO_ROOT/scripts/storage-loop-many.mjs")
-"${MANY[@]}" "$STATE"
+  MANY=(node --experimental-strip-types --no-warnings "$REPO_ROOT/scripts/storage-loop-many.mjs")
+  "${MANY[@]}" "$STATE"
+fi
+
+# a third storage network, with a period of an hour, for the operator that is sent its file: it holds no server that has
+# the file, and takes its seat, and proves, from what the uploader's page pushed
+(cd "$STAKE" && TREASURY="$TREASURY" PERIOD=3600 WAIT=8000 forge script script/DeployStorage.s.sol --rpc-url "$RPC" \
+  --broadcast --private-key "$K_DEPLOYER" >"$STATE/deploy-storage-push.log" 2>&1) \
+  || { tail -20 "$STATE/deploy-storage-push.log" >&2; fail "the third storage network's deploy script failed"; }
+grep -o '{"[a-zA-Z]*":.*}' "$STATE/deploy-storage-push.log" | tail -1 >"$STATE/storage-push.json"
+jq -e '.network and .stake and .payout' "$STATE/storage-push.json" >/dev/null \
+  || { cat "$STATE/deploy-storage-push.log" >&2; fail "the third deploy printed no addresses"; }
+PUSH=(node --experimental-strip-types --no-warnings "$REPO_ROOT/scripts/storage-loop-push.mjs")
+"${PUSH[@]}" "$STATE"

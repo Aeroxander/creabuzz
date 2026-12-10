@@ -5,7 +5,7 @@
  * media. The Nostr key stays in the program; errors never carry it.
  */
 import { decode } from "nostr-tools/nip19";
-import { finalizeEvent, getPublicKey } from "nostr-tools/pure";
+import { finalizeEvent, getPublicKey, verifyEvent } from "nostr-tools/pure";
 import {
   createMediaTokenSource,
   type MediaTokenSource,
@@ -38,6 +38,37 @@ export function nostrKeyFromText(text: string): Uint8Array {
     throw new Error("The Nostr key is not a valid secret key.");
   }
   return key;
+}
+
+/** An event of the given kind, tags and content signed by `secretKey` now (or at `createdAt`): what a node publishes. */
+export function signNostrEvent(
+  template: {
+    kind: number;
+    tags: string[][];
+    content: string;
+    created_at?: number;
+  },
+  secretKey: Uint8Array,
+) {
+  return finalizeEvent(
+    {
+      ...template,
+      created_at: template.created_at ?? Math.floor(Date.now() / 1000),
+    },
+    secretKey,
+  );
+}
+
+/**
+ * Whether `event` is a whole, correctly signed Nostr event (its id is the hash of its parts and its signature is its
+ * pubkey's). What a community server does with every record it is sent; the local run's stand-in server uses it too.
+ */
+export function nostrEventIsSigned(event: unknown): boolean {
+  try {
+    return verifyEvent(event as Parameters<typeof verifyEvent>[0]);
+  } catch {
+    return false;
+  }
 }
 
 /** Signed reads by `secretKey`: `header(host)` gives the `Authorization` value for reads on the server at `host`. */

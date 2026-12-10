@@ -4,7 +4,10 @@ import {
 } from "@creaton/core/launchpad/evmAbi.ts";
 import { decodeCall } from "@creaton/core/pot/abi-codec.ts";
 import { PLAY_DOLLAR_ABI } from "@creaton/core/pot/abis.generated.ts";
-import { STORAGE_NETWORK_ABI } from "@creaton/core/storage/abis.generated.ts";
+import {
+  CREATE_STAKE_ABI,
+  STORAGE_NETWORK_ABI,
+} from "@creaton/core/storage/abis.generated.ts";
 import { dealRoot } from "@creaton/core/storage/chunk-tree.ts";
 import {
   MISSED_TOPIC,
@@ -34,6 +37,8 @@ import {
 
 /** The storage network the pot build names (`scripts/web-pot-mock-e2e.sh`). */
 export const STORAGE_NETWORK = "0x57042a6e00000000000000000000000000000001";
+/** The network's stake contract, as the stand-in names it. */
+export const STAKE = "0x57042a6e00000000000000000000000000000002";
 /** $500 per GiB-month per copy, in dollar units: the pot build's `VITE_CREATON_STORAGE_RATE` (web-pot-mock-e2e.sh). */
 export const BUILD_RATE = 500_000_000n;
 /** The dollar the pot build names (the example record's), which the network's deals are paid in. */
@@ -82,6 +87,8 @@ export interface FakeStorageChain extends FakePotChain {
   };
   /** Every deal, by id. */
   deals: FakeDeal[];
+  /** Operators (lowercase addresses) the stake contract shows with live stake; none to begin with. */
+  staked: Set<string>;
   /** The period the network is in now. */
   periodNow: () => number;
   /** The wallet's dollars now. */
@@ -148,7 +155,10 @@ export async function installFakeStorageChain(
   const deals: FakeDeal[] = [];
   const pot = await installFakePotChain(page, {
     wallet: options.wallet,
-    prefer: [{ address: network, abi: STORAGE_NETWORK_ABI }],
+    prefer: [
+      { address: network, abi: STORAGE_NETWORK_ABI },
+      { address: STAKE, abi: CREATE_STAKE_ABI },
+    ],
   });
   if (options.head !== undefined) pot.head = options.head;
 
@@ -163,7 +173,7 @@ export async function installFakeStorageChain(
     feeBps: () => [BigInt(terms.feeBps)],
     penaltyX: () => [BigInt(terms.penaltyX)],
     proverBps: () => [BigInt(terms.proverBps)],
-    stake: () => ["0x57042a6e00000000000000000000000000000002"],
+    stake: () => [STAKE],
     dollar: () => [dollar],
     treasury: () => ["0x75537828f2ce51be7289709686a69cbfdbb714f1"],
     moderator: () => ["0x57042a6e00000000000000000000000000000003"],
@@ -209,6 +219,13 @@ export async function installFakeStorageChain(
       state.allowance.get(String(args[0]).toLowerCase()) ?? 0n,
     ],
   };
+  const staked = new Set<string>();
+  const stakeAnswers: Record<string, (args: readonly unknown[]) => AbiValue[]> =
+    {
+      weightOf: (args) => [
+        staked.has(String(args[0]).toLowerCase()) ? 10n ** 18n : 0n,
+      ],
+    };
   /** `name` asked of `address` is answered by `mine`; asked of any other contract, as the pot's table answers it. */
   const answerAt = (
     name: string,
@@ -228,6 +245,8 @@ export async function installFakeStorageChain(
     answerAt(name, network, mine);
   for (const [name, mine] of Object.entries(dollarAnswers))
     answerAt(name, dollar, mine);
+  for (const [name, mine] of Object.entries(stakeAnswers))
+    answerAt(name, STAKE, mine);
 
   /** A new deal, as `open` makes it, with its log. */
   function openDeal(
@@ -324,6 +343,7 @@ export async function installFakeStorageChain(
     dollar,
     terms,
     deals,
+    staked,
     whenLanded: null,
     periodNow: () => state.periodNow,
     balance: () => state.balance,

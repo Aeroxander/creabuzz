@@ -5,6 +5,11 @@ import {
   keyFromHex,
 } from "../packages/creaton-core/src/storage/node-tx.ts";
 import { nostrKeyFromText } from "../packages/creaton-core/src/storage/node-media.ts";
+import {
+  checkReceiveUrl,
+  DEFAULT_ANNOUNCE_LIFETIME,
+  MAX_ANNOUNCE_LIFETIME,
+} from "../packages/creaton-core/src/storage/receive-announcement.ts";
 
 /** A setting that is missing or wrong: the program says so and exits 2. */
 export class ConfigError extends Error {}
@@ -24,6 +29,16 @@ export const USAGE = `usage: storage-node.mjs [run | stake <CREATE> | unstake <C
   --max-failures <n>      stop after this many failed rounds in a row (default 10)
   --first-backoff-ms <n>  the wait after a first failed round, doubled after each (default 2000)
   --no-new-seats          take no new seats (winding down); everything else goes on
+  --receive-listen <addr> accept files sent straight to this node: <port> or <host:port> (default host 127.0.0.1)
+                          for a deal that exists with a seat for this node; without it, files are only fetched
+  --receive-url <url>     the public https address people reach --receive-listen at; announced to the community
+                          server (needs the Nostr key) so uploaders can find this node
+  --receive-concurrency <n>      files received at once, at most (default 2)
+  --receive-bytes-per-minute <n> bytes received per minute, at most (default 1 GiB); also the largest file
+  --receive-timeout <seconds>    the longest one file may take to arrive (default 900)
+  --receive-disk-bytes <n>       the most the data directory may hold when a file is accepted (default 8 GiB)
+  --announce-lifetime <seconds>  how long one announcement lasts, renewed before it ends (default 86400, at most 604800)
+  --receive-allow-local   allow a http://localhost address to be announced (trying it out on one machine)
   --once                  one round, then exit
   --json                  one JSON object per line
 
@@ -43,8 +58,21 @@ const VALUE_FLAGS = new Set([
   "max-failures",
   "first-backoff-ms",
   "from-block",
+  "receive-listen",
+  "receive-url",
+  "receive-concurrency",
+  "receive-bytes-per-minute",
+  "receive-timeout",
+  "receive-disk-bytes",
+  "announce-lifetime",
 ]);
-const BOOLEAN_FLAGS = new Set(["once", "json", "no-new-seats", "help"]);
+const BOOLEAN_FLAGS = new Set([
+  "once",
+  "json",
+  "no-new-seats",
+  "receive-allow-local",
+  "help",
+]);
 
 /** Decimal text with at most `places` decimals as whole units, or null when it is not one. */
 export function unitsOf(text, places) {
@@ -115,6 +143,85 @@ function url(text, what) {
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:")
     throw new ConfigError(`${what} must start with http:// or https://.`);
   return text.replace(/\/+$/, "");
+}
+
+/** `--receive-listen`: a port, or host:port, as `{host, port}`; port 0 lets the system choose (for trying it out). */
+function listenAddress(text) {
+  const match = /^(?:([A-Za-z0-9.\-_[\]:]+?):)?(\d{1,5})$/.exec(text);
+  const port = match ? Number(match[2]) : NaN;
+  if (!match || port > 65535)
+    throw new ConfigError(
+      "--receive-listen is a port, or host:port, for example 127.0.0.1:8787.",
+    );
+  return { host: match[1] ?? "127.0.0.1", port };
+}
+
+/**
+ * The settings of the receiver, or null when the node only fetches. `maxBytes` is the largest file it takes in one push:
+ * the node's largest file, and never more than it may receive in a minute.
+ */
+function receiveSettings(flags, { operatorRun, nostrKey, maxFileBytes }) {
+  const asked = [
+    "receive-url",
+    "receive-concurrency",
+    "receive-bytes-per-minute",
+    "receive-timeout",
+    "receive-disk-bytes",
+    "announce-lifetime",
+    "receive-allow-local",
+  ].filter((name) => flags[name] !== undefined);
+  if (flags["receive-listen"] === undefined) {
+    if (asked.length > 0)
+      throw new ConfigError(
+        `--${asked[0]} goes with --receive-listen, which says where to accept files.`,
+      );
+    return null;
+  }
+  if (!operatorRun)
+    throw new ConfigError("--receive-listen is for a running operator.");
+  if (flags.once === true)
+    throw new ConfigError(
+      "--receive-listen needs a node that keeps running: not with --once.",
+    );
+  const listen = listenAddress(flags["receive-listen"]);
+  const allowLocal = flags["receive-allow-local"] === true;
+  let announceUrl = null;
+  if (flags["receive-url"] !== undefined) {
+    announceUrl = url(flags["receive-url"], "--receive-url");
+    if (!nostrKey)
+      throw new ConfigError(
+        "--receive-url announces this node to the community server, which needs the Nostr key: STORAGE_NODE_NOSTR_KEY or STORAGE_NODE_NOSTR_KEY_FILE.",
+      );
+    if (!allowLocal) {
+      const found = checkReceiveUrl(announceUrl);
+      if (!found.ok)
+        throw new ConfigError(
+          `--receive-url cannot be announced: ${found.reason}.`,
+        );
+    }
+  }
+  const lifetime = count(
+    flags,
+    "announce-lifetime",
+    DEFAULT_ANNOUNCE_LIFETIME,
+    60,
+  );
+  if (lifetime > MAX_ANNOUNCE_LIFETIME)
+    throw new ConfigError(
+      `--announce-lifetime is at most ${MAX_ANNOUNCE_LIFETIME} seconds.`,
+    );
+  const bytesPerMinute = count(flags, "receive-bytes-per-minute", 1024 ** 3, 1);
+  return {
+    ...listen,
+    announceUrl,
+    allowLocal,
+    concurrency: count(flags, "receive-concurrency", 2),
+    bytesPerMinute,
+    diskBytes: count(flags, "receive-disk-bytes", 8 * 1024 ** 3, 1),
+    timeoutMs: 1000 * count(flags, "receive-timeout", 900),
+    lifetime,
+    maxBytes: Math.min(maxFileBytes, bytesPerMinute),
+  };
 }
 
 /**
@@ -255,6 +362,11 @@ export function loadConfig(argv, env, fs) {
     json: flags.json === true,
     noNewSeats: flags["no-new-seats"] === true,
     address: addressOfKey(key),
+    receive: receiveSettings(flags, {
+      operatorRun,
+      nostrKey,
+      maxFileBytes: count(flags, "max-file-bytes", 2 * 1024 ** 3),
+    }),
   };
   // not enumerable: a config that is printed or turned into JSON by mistake shows no key
   Object.defineProperty(config, "key", { value: key, enumerable: false });

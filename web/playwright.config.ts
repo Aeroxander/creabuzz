@@ -327,6 +327,8 @@ export default defineConfig({
         "**/keep-stored-recovery.spec.ts",
         // The cases a review found: copies of another file, an earlier request still open, a failed read, a narrow screen.
         "**/keep-stored-guards.spec.ts",
+        // After keeping, each file goes straight to the servers that announced they take it; the keep is never held up by it.
+        "**/keep-stored-send.spec.ts",
         // The "Kept" line under a page of posts: read together and a little before it is seen, a failed read honest with Try again.
         "**/keep-stored-feed.spec.ts",
         // Your Shares across projects on the portfolio page, each row read from the chain, with Take out on it.

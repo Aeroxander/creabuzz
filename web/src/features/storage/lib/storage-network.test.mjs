@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { potNetwork } from "../../pot/lib/pot-network.ts";
-import { storageNetwork } from "./storage-network.ts";
+import { receiveRules, storageNetwork } from "./storage-network.ts";
 
 const LAUNCHER = `0x${"C1".repeat(20)}`;
 const NETWORK = `0x${"5A".repeat(20)}`;
@@ -61,5 +61,18 @@ test("a whole setting on the pot's chain gives the network, its first block and 
   assert.equal(
     storageNetwork({ ...STORAGE, VITE_CREATON_CHAIN_ID: "31337" })?.chainId,
     31337,
+  );
+});
+
+test("this machine's own address is a place to send files only for a build made to run on one machine", () => {
+  assert.deepEqual(receiveRules(undefined), { allowLoopback: false });
+  assert.deepEqual(receiveRules(STORAGE), { allowLoopback: false });
+  assert.deepEqual(
+    receiveRules({ ...STORAGE, VITE_CREATON_STORAGE_RECEIVE_LOCAL: "yes" }),
+    { allowLoopback: false },
+  );
+  assert.deepEqual(
+    receiveRules({ ...STORAGE, VITE_CREATON_STORAGE_RECEIVE_LOCAL: "1" }),
+    { allowLoopback: true },
   );
 });

@@ -264,8 +264,10 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
   store, the pot's and the storage network's own contracts, and two operators' programs that fetch the files, check them and
   take seats (`web/tests/e2e/keep-stored-chain.spec.ts`); with `--serve` it leaves that world running for a person
   (TRY-IT.md, part 9). A copy counts
-  as kept only when it names the file's root, pays at least the going rate and has at least the fewest copies offered. Not built: lengthening a deal, and sending the files to operators (operators fetch them from the
-  community's server). Each file costs two wallet prompts, so a video of four sizes asks about eighteen times.
+  as kept only when it names the file's root, pays at least the going rate and has at least the fewest copies offered. Sending the files to operators is built ([STORAGE-DELIVERY.md](STORAGE-DELIVERY.md)): an operator started with a receive address accepts a
+  hash-checked push of a file only for a deal that exists, fits and has a seat for it, announces where in a signed note that expires, and the keep
+  dialog sends each file to the announced operators with stake; fetching from the community's server stays the fallback. Not built: lengthening a deal.
+  Each file costs two wallet prompts, so a video of four sizes asks about eighteen times.
 - **Keeping a file as pieces instead of whole copies (proposed, prototype only).** For large files, an optional mode
   cuts a file into k plain pieces plus m spare pieces (a Reed-Solomon code), one deal with one copy each, so any k of
   the k + m rebuild it. In the model, 10 + 5 pieces cost 1.5 times the file and, if lost pieces are rebuilt within days
@@ -356,7 +358,11 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
    post. A post's video plays through the shared reading loop with every piece checked, and a browser that cannot
    prepare videos may post an original MP4 as it is. Limits: ten minutes, the server's per-file limit, preparing takes
    at least the video's own length, one codec family per video. **Built:** opening storage deals for a posted video's
-   files, from the web app, on play networks (section 8.2). **Next:** sending the files to operators (today operators
-   fetch them from the community's own server). Then live video.
+   files, from the web app, on play networks (section 8.2). **Built:** sending a kept video's files straight to operators, so the community's
+   server is not the only place copies come from ([STORAGE-DELIVERY.md](STORAGE-DELIVERY.md)): the signed announcement, the choice of
+   operators and the push plan with retries (shared code), the operator's receiver and its announcement (`scripts/storage-node*.mjs`), the
+   keep dialog's push in the web app, and a local run in which an operator that cannot reach any server holding the file is sent it, takes the
+   seat and proves (`scripts/storage-loop.sh`, TRY-IT.md part 10). **Next:** the same from a browser to an operator on a real https address,
+   and in a community that is not open; and the phone app. Then live video.
 5. Creaton's own pot launched as project zero, so CREATE exists on the test network.
 6. A small public test with outside operators; then an audit; then counsel; only then real money.

@@ -16,6 +16,7 @@ import {
   serverFetchStream,
 } from "@/features/video/lib/server-video";
 import { videoHostOf } from "@/features/video/lib/video-url";
+import { queryEventsHttp } from "@/shared/lib/http-query";
 import type { StoredVideoRef } from "@creaton/core/social/post-video.ts";
 import { dealRoot } from "@creaton/core/storage/chunk-tree.ts";
 import type { DealOpening } from "@creaton/core/storage/deal.ts";
@@ -30,6 +31,14 @@ import type { StorageNetworkSettings } from "@creaton/core/storage/storage-setti
 import type { Part } from "@creaton/core/storage/video-list.ts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { deliverKept } from "./lib/keep-deliver";
+import { stakedOperators } from "./lib/keep-receivers";
+import {
+  type DeliveryView,
+  deliveryText,
+  SEND_LOOKUP_FAILED,
+} from "./lib/keep-send-copy";
 
 import {
   INCOMPLETE_READ,
@@ -52,7 +61,7 @@ import {
   keepStillNeeded,
   runKeep,
 } from "./lib/keep-run";
-import { storageLogs, storageRead } from "./lib/storage-network";
+import { receiveRules, storageLogs, storageRead } from "./lib/storage-network";
 
 /** Where the dialog is: choosing a length and copies, reading the files back, sending, finished, or stopped part-way. */
 export type KeepPhase = "choosing" | "reading" | "sending" | "done" | "stopped";
@@ -166,11 +175,18 @@ export function useKeepStored({
   const [left, setLeft] = useState<Part[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
 
+  // Sending the opened files straight to servers: after the keep, never part of it, and stopped with the dialog.
+  const [delivery, setDelivery] = useState<DeliveryView>(null);
+  const delivering = useRef<AbortController | null>(null);
+
   const latch = useMemo(pressLatch, []);
   // A run called off while it was going, still waiting on the wallet's answer to the call it had out.
   const [settling, setSettling] = useState(false);
   const running = useRef<AbortController | null>(null);
   const stop = useCallback(() => {
+    delivering.current?.abort();
+    delivering.current = null;
+    setDelivery(null);
     // The latch stays held until the call out in the wallet is answered: say so until then.
     if (running.current) setSettling(true);
     running.current?.abort();
@@ -183,6 +199,65 @@ export function useKeepStored({
   }, []);
   // Leaving the page stops every read and the run between files.
   useEffect(() => stop, [stop]);
+
+  /**
+   * Send the files this run opened to the servers that take files directly, and say what came of it. The keep is already
+   * done and paid: a failure here is a sentence, never a failed keep, and the servers not reached fetch the files as before.
+   */
+  const deliver = async (
+    parts: readonly Part[],
+    rootsNow: ReadonlyMap<string, string>,
+    who: string,
+  ) => {
+    const controller = new AbortController();
+    delivering.current = controller;
+    const { signal } = controller;
+    // nothing is said until a file is really on its way (`onStep`): the look-up for servers may find none
+    try {
+      const sent = await deliverKept({
+        files: parts,
+        roots: rootsNow,
+        account: who,
+        host,
+        network: settings.network,
+        chain: settings.chainId,
+        rules: receiveRules(),
+        query: (filters, options) =>
+          queryEventsHttp(
+            filters as Parameters<typeof queryEventsHttp>[0],
+            options,
+          ),
+        readDeals: async () => {
+          const read = await readKeepState({
+            ...source,
+            files: parts,
+            roots: rootsNow,
+          });
+          return {
+            deals: read.deals,
+            periodNow: read.periodNow,
+            stake: read.terms.stake,
+          };
+        },
+        staked: (operators, stake) =>
+          stakedOperators({ read: source.read, stake, operators, signal }),
+        stream: serverFetchStream(),
+        fetch: (url, init) => fetch(url, init),
+        now: () => Math.floor(Date.now() / 1000),
+        signal,
+        onStep: (index, total) =>
+          setDelivery({ kind: "sending", index, total }),
+      });
+      if (signal.aborted) return;
+      const text = deliveryText(sent);
+      setDelivery(text ? { kind: "text", text } : null);
+    } catch {
+      if (signal.aborted) return;
+      setDelivery({ kind: "text", text: SEND_LOOKUP_FAILED });
+    } finally {
+      if (delivering.current === controller) delivering.current = null;
+    }
+  };
 
   /** One run: from the choice (fresh lists) or finishing what an earlier run left (the lists carry on). */
   const go = (finishing: boolean) =>
@@ -297,6 +372,7 @@ export function useKeepStored({
         setLeft(run.left);
         setProblem(run.problem);
         setPhase(run.left.length === 0 ? "done" : "stopped");
+        if (run.opened.length > 0) void deliver(run.opened, rootsNow, account);
       } catch (error) {
         if (signal.aborted) return;
         setProblem(
@@ -354,6 +430,8 @@ export function useKeepStored({
     alreadyKept,
     left,
     problem,
+    /** Where sending the opened files straight to servers is, or what it came to; null when there is nothing to say. */
+    delivery,
     /** Keep the files at the price shown. */
     start: () => go(false),
     /** Keep what a stopped run left, read afresh: what was opened meanwhile is not paid for again. */
