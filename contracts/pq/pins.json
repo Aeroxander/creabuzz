@@ -1,0 +1,129 @@
+{
+  "version": "grift.world/pq-account/v2",
+  "note": "Code the PQ account tools accept. Runtime hashes are keccak256 of the deployed code with the immutable slots zeroed. Built with solc 0.8.30, via-IR, 1000000 runs, cancun.",
+  "f1600CodeHash": "0x4afb4435879cdf8e50474c7aab2bc3a679caed432550ad6dba64f509309a817b",
+  "implementation": {
+    "maskedCodeHash": "0x912116fde3263ad8653d0028e400211e2981c7e00fe2bdfe2197edc09f16a62e",
+    "bytes": 15070,
+    "immutables": [
+      [
+        627,
+        32
+      ],
+      [
+        9277,
+        32
+      ],
+      [
+        9522,
+        32
+      ],
+      [
+        10509,
+        32
+      ],
+      [
+        11383,
+        32
+      ],
+      [
+        13794,
+        32
+      ],
+      [
+        14723,
+        32
+      ]
+    ]
+  },
+  "factory": {
+    "maskedCodeHash": "0x5381a6a01e2a3d755619167ff6c8a615d7a70c7a2f9b1a3ec4dbc76f87de83e7",
+    "bytes": 1605,
+    "immutables": [
+      [
+        169,
+        32
+      ],
+      [
+        298,
+        32
+      ],
+      [
+        1222,
+        32
+      ],
+      [
+        1455,
+        32
+      ]
+    ]
+  },
+  "verifier": {
+    "maskedCodeHash": "0x32a5b266b2775f452841f6bab7e3c4212af79518f7c81aa9ba2291fa569d9973",
+    "bytes": 21638,
+    "immutables": [
+      [
+        144,
+        32
+      ],
+      [
+        666,
+        32
+      ],
+      [
+        1411,
+        32
+      ],
+      [
+        1913,
+        32
+      ],
+      [
+        13602,
+        32
+      ],
+      [
+        13731,
+        32
+      ],
+      [
+        13869,
+        32
+      ],
+      [
+        14151,
+        32
+      ]
+    ]
+  },
+  "registry": {
+    "maskedCodeHash": "0x7da25fbe9448d78daec8261301d46572f3493600f8773d59c68d9fd9d4fd7581",
+    "bytes": 6240,
+    "immutables": [
+      [
+        425,
+        32
+      ],
+      [
+        960,
+        32
+      ],
+      [
+        1635,
+        32
+      ],
+      [
+        3114,
+        32
+      ],
+      [
+        3221,
+        32
+      ],
+      [
+        3857,
+        32
+      ]
+    ]
+  }
+}

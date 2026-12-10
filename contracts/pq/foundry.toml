@@ -1,0 +1,97 @@
+# Creaton's copy of GRIFT's post-quantum account contracts (docs/next-version/PQ-AGENT-WALLET.md). Unaudited, testnet-only.
+# A separate Foundry project beside contracts/pot and contracts/stake (see README.md and THIRD-PARTY.md).
+#
+# Two builds:
+#  - "pin" (FOUNDRY_PROFILE=pin) builds the five GRIFT contracts and the ZKNOX verifier with exactly the settings and the
+#    source names that GRIFT's own build used (solc 0.8.30, via IR, 1,000,000 runs, cancun, IPFS metadata hash,
+#    these three remappings). The metadata hash at the end of every contract depends on those names, so they must
+#    not change: scripts/pq-pins-check.mjs compares the result with pins.json. Build it with
+#    `FOUNDRY_PROFILE=pin forge build --skip test --skip script src vendor/ethdilithium/src/ZKNOX_dilithium65.sol`
+#    (it needs no forge-std; the verifier is named because no contract of GRIFT's imports it), or by
+#    `node scripts/pq-pins-check.mjs --build-to contracts/pq/out-pin`.
+#  - default builds the same files for the tests and the deploy script; the deploy script only ever deploys
+#    the code of the "pin" build (out-pin).
+[profile.default]
+src = "src"
+test = "test"
+script = "script"
+out = "out"
+cache_path = "cache"
+libs = ["lib"]
+allow_paths = ["../pot"]
+auto_detect_remappings = false
+auto_detect_solc = true
+evm_version = "cancun"
+optimizer = true
+optimizer_runs = 1000000
+via_ir = true
+# the tests sign through test/helpers/sign.mjs (node); the deploy script needs no ffi
+ffi = true
+fs_permissions = [
+    { access = "read", path = "./vendor" },
+    { access = "read", path = "./out" },
+    { access = "read", path = "./out-pin" },
+    { access = "read", path = "./pins.json" },
+    { access = "read", path = "./test" },
+    { access = "read-write", path = "./deployments" },
+]
+remappings = [
+    "forge-std/=lib/forge-std/src/",
+    "oz5/=lib/openzeppelin-contracts/contracts/",
+    "pot/=../pot/src/",
+    "InterfaceVerifier/=vendor/ethdilithium/InterfaceVerifier/",
+    "ethdilithium/=vendor/ethdilithium/src/",
+]
+
+# GRIFT's contracts and the ZKNOX files are built with 0.8.30, the compiler of their published build; the one file
+# that wraps the pot's PlayDollar (which pins 0.8.37) is built with the compiler it names.
+[[profile.default.compilation_restrictions]]
+paths = "src/**"
+version = "=0.8.30"
+
+[[profile.default.compilation_restrictions]]
+paths = "vendor/**"
+version = "=0.8.30"
+
+[[profile.default.compilation_restrictions]]
+paths = "script/**"
+version = "=0.8.30"
+
+[[profile.default.compilation_restrictions]]
+paths = "test/*.t.sol"
+version = "=0.8.30"
+
+[[profile.default.compilation_restrictions]]
+paths = "test/PqBase.sol"
+version = "=0.8.30"
+
+[profile.pin]
+src = "src"
+test = "test"
+script = "script"
+out = "out-pin"
+cache_path = "cache-pin"
+libs = []
+auto_detect_remappings = false
+auto_detect_solc = false
+solc = "0.8.30"
+evm_version = "cancun"
+optimizer = true
+optimizer_runs = 1000000
+via_ir = true
+bytecode_hash = "ipfs"
+remappings = [
+    "InterfaceVerifier/=vendor/ethdilithium/InterfaceVerifier/",
+    "ethdilithium/=vendor/ethdilithium/src/",
+    "forge-std/=../citycommits/lib/forge-std/src/",
+]
+
+[lint]
+# the contracts are not linted on build: GRIFT's files are kept byte for byte, so their warnings are not the gate
+lint_on_build = false
+
+[fmt]
+line_length = 120
+tab_width = 4
+quote_style = "double"
+number_underscore = "thousands"
