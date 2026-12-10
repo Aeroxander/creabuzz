@@ -158,6 +158,9 @@ COPY admin-web/ admin-web/
 # contracts/pot/deployments/pot-<chain>.json and a node the page reads from. Empty by default, and the page then offers
 # no money step. These four are the only VITE_CREATON_* names this stage takes; the rest are the phone app's alone. A
 # Launcher without its chain, one the page has no node for, or one on another network than passkey accounts is refused.
+# The storage network that keeps posted videos (VITE_CREATON_STORAGE_NETWORK, _FROM_BLOCK and an optional _RATE, as in
+# contracts/stake/deployments/storage-<chain>.json) is offered only beside the pot: web/scripts/check-deploy-env.mjs refuses a
+# half-named one, or one with no pot network, so a build never quietly offers nothing.
 # So is a pot on any network but Sepolia (its money would not be play money there), and a node address that carries a
 # key, a name or a password: this check runs for every build of this stage, with or without deploy/compose/run.sh.
 ARG VITE_LAUNCHPAD_CHAIN_ID=
@@ -175,6 +178,9 @@ ARG VITE_CREATON_CHAIN_ID=
 ARG VITE_CREATON_LAUNCHER=
 ARG VITE_CREATON_DOLLAR=
 ARG VITE_CREATON_RPC_URL=
+ARG VITE_CREATON_STORAGE_NETWORK=
+ARG VITE_CREATON_STORAGE_FROM_BLOCK=
+ARG VITE_CREATON_STORAGE_RATE=
 ARG VITE_WORK_BOUNTIES=
 ARG VITE_OPEN_BOUNTIES=
 ARG VITE_CREATE_TOKENS=
@@ -198,7 +204,8 @@ RUN set -eu; \
                 VITE_HISTORY_FROM_BLOCKS VITE_SECONDARY_MARKET_FACTORY VITE_TRADING_TRIAL \
                 VITE_TEST_QUOTE_TOKENS VITE_INVESTING VITE_BACKING_POOL_FACTORY \
                 VITE_CONTRIBUTOR_KIT_V3 VITE_BACKING_QUOTE_TOKEN VITE_CREATON_CHAIN_ID VITE_CREATON_LAUNCHER \
-                VITE_CREATON_DOLLAR VITE_CREATON_RPC_URL VITE_WORK_BOUNTIES VITE_OPEN_BOUNTIES \
+                VITE_CREATON_DOLLAR VITE_CREATON_RPC_URL VITE_CREATON_STORAGE_NETWORK \
+                VITE_CREATON_STORAGE_FROM_BLOCK VITE_CREATON_STORAGE_RATE VITE_WORK_BOUNTIES VITE_OPEN_BOUNTIES \
                 VITE_CREATE_TOKENS VITE_CREATE_FAUCETS VITE_COURTS VITE_PAYOUTS_FACTORIES \
                 VITE_REMIX_BONDS VITE_ZERODEV_PROJECT_ID \
                 VITE_ZERODEV_CHAIN_ID VITE_ZERODEV_API_KEY VITE_BUNDLER_URL \

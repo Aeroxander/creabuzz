@@ -203,3 +203,21 @@ test("fees never pass the cap: bumping stops there", async () => {
   await assert.rejects(sending, SendFailed);
   assert.ok(node.sent.every((t) => t.max <= 230n));
 });
+
+test("a first send whose fee is already above the cap is not signed at all", async () => {
+  const node = poolNode({ baseFee: 100n });
+  const send = makeSender({
+    rpc: node.rpc,
+    key: KEY,
+    from: ME,
+    receiptTries: 3,
+    maxFeeCap: 150n,
+    sleep: async () => {},
+  });
+  // 2 x 100 + 1 = 201 is what the chain asks now
+  await assert.rejects(
+    send(CALL, "prove deal 0"),
+    (e) => e instanceof SendFailed && /above this node's cap/.test(e.message),
+  );
+  assert.equal(node.sent.length, 0, "nothing was signed or sent");
+});

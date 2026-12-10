@@ -88,13 +88,13 @@ function chain({ deals = {}, now = 12, balances = {} } = {}) {
           struct({
             payer: PAYER,
             file: `0x${d.part.hash}`,
-            root: `0x${"11".repeat(32)}`,
+            root: d.root ?? `0x${"11".repeat(32)}`,
             size: BigInt(d.part.bytes),
             first: 10n,
             periods: BigInt(d.periods ?? 30),
             replicas: BigInt(d.replicas ?? 2),
             seen: 0n,
-            price: 3n,
+            price: d.price ?? 3n,
             penalty: 180n,
             left: 180n,
             closed: false,
@@ -132,7 +132,7 @@ function logs(
         word(BigInt(PAYER)),
         `0x${d.part.hash}`,
       ],
-      data: "0x",
+      data: d.data ?? "0x",
       blockNumber: `0x${block.toString(16)}`,
     });
   for (const [id, kind] of Object.entries(lost))
@@ -162,6 +162,13 @@ function logs(
     },
   };
 }
+
+/** What the network writes in an `Opened` log besides what it indexes: the root, the length, the window, the price. */
+const opened = ({ root, size, price }) =>
+  encodeParameters(
+    ["bytes32", "uint64", "uint64", "uint32", "uint16", "uint128", "uint128"],
+    [root, BigInt(size), 10n, 30n, 2n, price, 180n],
+  );
 
 const KEPT = {
   0: { part: LIST },
@@ -452,4 +459,72 @@ test("an earlier send landed when this payer has a live deal for the file; anoth
     });
   assert.equal(await ask(PAYER.toUpperCase().replace("0X", "0x")), true);
   assert.equal(await ask(OP), false);
+});
+
+test("deals that cannot keep the file, told by their own logs, never hide the deal that does (nor make the look incomplete)", async () => {
+  const other = `0x${"22".repeat(32)}`;
+  const real = {
+    part: PACK,
+    root: ROOT,
+    price: 3n,
+    data: opened({ root: ROOT, size: PACK.bytes, price: 3n }),
+  };
+  // nine newer deals for the same file and length: one of another root, and (with no roots known) ones paying a seat
+  // nothing near what keeping costs. Read back, any of them would count; sifted on their logs, none is read.
+  const deals = { 2: real };
+  for (let id = 10; id < 19; id += 1)
+    deals[id] = {
+      part: PACK,
+      root: other,
+      price: 3n,
+      data: opened({ root: other, size: PACK.bytes, price: 3n }),
+    };
+  const ask = (extra = {}) =>
+    fileStillNeeded({
+      read: chain({ deals }).read,
+      logs: logs(deals),
+      settings: SETTINGS,
+      terms: TERMS,
+      part: PACK,
+      ...extra,
+    });
+  assert.equal(await ask({ root: ROOT }), false, "the real deal is found");
+  const state = await readKeepState({
+    read: chain({ deals }).read,
+    logs: logs(deals),
+    settings: SETTINGS,
+    files: [PACK],
+    roots: new Map([[PACK.hash, ROOT]]),
+  });
+  assert.equal(state.complete, true);
+  assert.deepEqual(
+    state.deals.get(PACK.hash).map((d) => d.id),
+    [2n],
+  );
+  // cheap ones, with no roots known: priced below what this build's rate says keeping the file costs
+  const dear = { ...SETTINGS, rate: 10n ** 15n };
+  const cheap = {
+    2: {
+      part: PACK,
+      price: 10n ** 12n,
+      data: opened({ root: ROOT, size: PACK.bytes, price: 10n ** 12n }),
+    },
+  };
+  for (let id = 10; id < 19; id += 1)
+    cheap[id] = {
+      part: PACK,
+      price: 1n,
+      data: opened({ root: ROOT, size: PACK.bytes, price: 1n }),
+    };
+  const priced = await readKeepState({
+    read: chain({ deals: cheap }).read,
+    logs: logs(cheap),
+    settings: dear,
+    files: [PACK],
+  });
+  assert.equal(priced.complete, true);
+  assert.deepEqual(
+    priced.deals.get(PACK.hash).map((d) => d.id),
+    [2n],
+  );
 });

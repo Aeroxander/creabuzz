@@ -1109,6 +1109,77 @@ test("a watcher's call another sent first is said and the round goes on", async 
   assert.match(lines.join("\n"), /not sent: miss 0 was refused: NothingMissed/);
 });
 
+test("a proof the chain refuses before signing is said, and the other due proofs still go", async () => {
+  const { dataDir, deals } = manyWorld(5, { due: [0, 1, 2] });
+  const { ctx, sent } = context(operatorConfig(dataDir), fakeNode(deals).read);
+  const send = ctx.sendCall;
+  ctx.sendCall = async (call, what) => {
+    const c = decodeCall(STORAGE_NETWORK_ABI, call.data);
+    if (c?.name === "prove" && c.args[0] === 0n)
+      throw new Refused(`${what} was refused: NotDue`);
+    return send(call, what);
+  };
+  const result = await operatorRound(ctx);
+  assert.deepEqual(provedDeals(sent), [1n, 2n]);
+  assert.equal(
+    result.failed,
+    1,
+    "the refused proof is still said to have failed",
+  );
+});
+
+test("a watcher's round that failed after signing plans the same page again; one that went through moves on", async () => {
+  const other = "0x90f79bf6eb2c4f870365e785982e1f101e93b906";
+  const bytes = madeUp(2000, 12);
+  const none = [
+    [ZERO, 0n, 0n],
+    [ZERO, 0n, 0n],
+  ];
+  // 250 deals (more than one page): deal 0 has another operator's seat that missed its period, the rest are closed
+  const deals = Array.from({ length: 250 }, (_, i) =>
+    i === 0
+      ? {
+          deal: dealFor(bytes),
+          seats: [
+            [other, 10n, 7n],
+            [ZERO, 0n, 0n],
+          ],
+        }
+      : { deal: dealFor(bytes, { closed: true }), seats: none },
+  );
+  const config = loadConfig(
+    [
+      "--rpc",
+      "http://x.test",
+      "--network",
+      NETWORK,
+      "--role",
+      "watcher",
+      "--once",
+    ],
+    { STORAGE_NODE_KEY: KEY },
+    fs,
+  );
+  const failing = context(config, fakeNode(deals).read);
+  failing.ctx.sendCall = async (_call, what) => {
+    throw new SendFailed(
+      `${what}: no receipt after 120 tries; it may still land.`,
+    );
+  };
+  const failed = await watcherRound(failing.ctx);
+  assert.equal(failed.failed, 1);
+  assert.equal(
+    failing.ctx.state.dealCursor,
+    0n,
+    "the page that failed is planned again",
+  );
+  const fine = context(config, fakeNode(deals).read);
+  const went = await watcherRound(fine.ctx);
+  assert.equal(went.failed, 0);
+  assert.deepEqual(sentNames(fine.sent), ["miss"]);
+  assert.equal(fine.ctx.state.dealCursor, BigInt(MAX_PLAN_DEALS));
+});
+
 test("while a walk has pages left the next round comes soon, not after a full wait", () => {
   const base = {
     everyMs: 300_000,

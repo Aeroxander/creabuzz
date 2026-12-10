@@ -188,7 +188,8 @@ test.describe("keeping a posted video stored, at its edges", () => {
       "Your wallet still has an earlier request from this video open. Answer it or turn it down in your wallet, then press Keep again.",
     );
     await expect(press).toHaveAttribute("aria-disabled", "true");
-    await press.click();
+    // A press kept focusable but busy: the click is allowed to reach it, and it sends nothing.
+    await press.click({ force: true });
     await page.waitForTimeout(1_000);
     expect(chain.sent).toHaveLength(sentAtClose);
     // The wallet's call lands: the earlier run ends, and the dialog can be used again, read afresh.
@@ -207,12 +208,21 @@ test.describe("keeping a posted video stored, at its edges", () => {
     const keep = page.getByTestId("social-keep-stored");
     await expect(keep).toBeVisible({ timeout: 20_000 });
     const row = keep.locator("xpath=..");
-    const fits = await row.evaluate((el) => el.scrollWidth <= el.clientWidth);
-    expect(fits, "the row is no wider than its box").toBe(true);
-    for (const button of await row.getByRole("button").all()) {
+    const rowBox = await row.boundingBox();
+    expect(rowBox).not.toBeNull();
+    // Each button's own box (the larger tap area around its icon may reach past it) is inside the row, and the row is
+    // inside the screen: the last button, Delete, is not pushed off the edge.
+    const buttons = await row.getByRole("button").all();
+    expect(buttons.length).toBeGreaterThan(5);
+    for (const button of buttons) {
       const box = await button.boundingBox();
       expect(box).not.toBeNull();
-      if (box) expect(box.x + box.width).toBeLessThanOrEqual(360);
+      if (box && rowBox) {
+        expect(box.x + box.width).toBeLessThanOrEqual(
+          rowBox.x + rowBox.width + 1,
+        );
+        expect(box.x + box.width).toBeLessThanOrEqual(360);
+      }
     }
   });
 });

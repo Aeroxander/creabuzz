@@ -26,6 +26,13 @@ const POT_NETWORK = [
   "VITE_CREATON_RPC_URL",
 ];
 
+// The storage network that keeps posted videos (`features/storage/lib/storage-network.ts`): only the web app reads it.
+const STORAGE_NETWORK = [
+  "VITE_CREATON_STORAGE_FROM_BLOCK",
+  "VITE_CREATON_STORAGE_NETWORK",
+  "VITE_CREATON_STORAGE_RATE",
+];
+
 function stage(name) {
   const start = dockerfile.search(new RegExp(`^FROM .* AS ${name}\\n`, "m"));
   assert.ok(start >= 0, `the Dockerfile's ${name} stage`);
@@ -90,8 +97,9 @@ test("the image's web settings are one list in the Dockerfile and in compose", (
   assert.deepEqual(unsetLoopOf(stage("app-builder")), app);
   assert.deepEqual(
     web.filter((n) => n.startsWith("VITE_CREATON_")),
-    POT_NETWORK,
+    sorted([...POT_NETWORK, ...STORAGE_NETWORK]),
   );
+  for (const name of STORAGE_NETWORK) assert.ok(!app.includes(name), name);
   for (const name of POT_NETWORK) assert.ok(app.includes(name), name);
   assert.ok(
     app.every((n) => n.startsWith("VITE_CREATON_")),
