@@ -13,6 +13,9 @@
 // - After a jump, a piece that was being fetched for the old place is dropped, not handed over, and counts for
 //   nothing.
 // - The opening part of a size is handed over with the first piece of that size and again whenever the size changes.
+// - A private video (list version 2) is opened only with a key the video's own list accepts, and a segment is
+//   unscrambled only AFTER it matched the list's hash, so changed bytes are refused before any key touches them. A
+//   public video takes exactly the path it always took: no desk is asked and nothing is unscrambled.
 
 import {
   type Cuts,
@@ -38,6 +41,14 @@ import {
   throughputOf,
 } from "./video-pick.ts";
 import { type FetchBytes, readPart, ServerBook } from "./video-read.ts";
+import { type KeyDesk, type KeyRefusal, refusalMessage } from "./key-desk.ts";
+import { SealError } from "./video-seal.ts";
+import {
+  openVideoKey,
+  previewUnsealerFor,
+  type Unsealer,
+  unsealerFor,
+} from "./video-unseal.ts";
 
 /** Why a video cannot be opened at all. */
 export type OpenFailure =
@@ -46,18 +57,27 @@ export type OpenFailure =
   /** The device can play none of the sizes. */
   | "cannot-play"
   /** No size has an index that can be used. */
-  | "bad-index";
+  | "bad-index"
+  /** A private video, and no key for it: no key desk was given, or it refused (`refusal` says why). */
+  | "locked"
+  /** A segment matched the list's hash but is not a segment of this video once unscrambled. Asking again does not help. */
+  | "bad-segment";
 
 export class VideoOpenError extends Error {
   readonly failure: OpenFailure;
-  constructor(failure: OpenFailure) {
+  /** For `locked`: why the key desk did not give the key. The message is already in plain words. */
+  readonly refusal: KeyRefusal | null;
+  constructor(failure: OpenFailure, refusal: KeyRefusal | null = null) {
     super(
       failure === "cannot-play"
         ? "This device cannot play this video."
-        : "This video's files cannot be read.",
+        : failure === "locked" && refusal
+          ? refusalMessage(refusal)
+          : "This video's files cannot be read.",
     );
     this.name = "VideoOpenError";
     this.failure = failure;
+    this.refusal = refusal;
   }
 }
 
@@ -74,6 +94,19 @@ export interface SessionInput {
   fetchBytes: FetchBytes;
   /** Whether this device plays a codec, as the browser answers it. */
   canPlay: (codec: string) => boolean;
+  /**
+   * Where to ask for the key of a private video. Not asked for a public one. Without it (or when it gives no key) a
+   * private video with no free opening is refused (`locked`, "not-held"); one with a free opening opens for that
+   * opening only (see `previewOnly`).
+   */
+  desk?: KeyDesk;
+  /**
+   * Stops the wait for the desk's answer. Used for nothing else. The wait also ends by itself after a deadline, for a
+   * desk that never answers and never looks at this.
+   */
+  signal?: AbortSignal;
+  /** Tests only: the clock of that deadline. It is not `wait`, which times the retries of file reads. */
+  deskWait?: (ms: number, signal: AbortSignal) => Promise<void>;
   now?: () => number;
   wait?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
@@ -109,6 +142,12 @@ interface Loaded {
   init: Uint8Array | null;
 }
 
+/** What a session with no key may read: the free opening segments of each track, and why there is no key. */
+interface Preview {
+  segments: number;
+  because: KeyRefusal;
+}
+
 /** How many of the latest downloads are kept for the measure. */
 const KEEP_DOWNLOADS = 20;
 
@@ -126,6 +165,10 @@ export class VideoSession {
     | ((ms: number, signal: AbortSignal) => Promise<void>)
     | undefined;
   private readonly base: SizeIndex;
+  /** Unscrambles the segments of a private video; null for a public one. */
+  private readonly unsealer: Unsealer | null;
+  /** Set when the video is private and this session holds no key: only the free opening segments can be read. */
+  private readonly preview: Preview | null;
   /** By pack hash: the loaded index, or null for one that cannot be used. */
   private readonly loaded = new Map<string, Loaded | null>();
   private readonly unusable = new Set<number>();
@@ -148,7 +191,11 @@ export class VideoSession {
     base: Loaded,
     loaded: Map<string, Loaded | null>,
     downloads: Download[],
+    unsealer: Unsealer | null,
+    preview: Preview | null,
   ) {
+    this.unsealer = unsealer;
+    this.preview = preview;
     this.book = book;
     this.fetchBytes = input.fetchBytes;
     this.now = input.now;
@@ -191,6 +238,34 @@ export class VideoSession {
     }
     const sizes = playableSizes(list.sizes, input.canPlay);
     if (sizes.length === 0) throw new VideoOpenError("cannot-play");
+    // A private video's segments are scrambled. The key comes before any index or segment is fetched, so a person
+    // without it costs the servers nothing, and a key the list does not accept never reaches a segment.
+    let unsealer: Unsealer | null = null;
+    let preview: Preview | null = null;
+    if (list.access) {
+      let refusal: KeyRefusal | null = null;
+      if (!input.desk) {
+        refusal = "not-held";
+      } else {
+        const opened = await openVideoKey(
+          input.desk,
+          list.access,
+          input.signal,
+          input.deskWait,
+        );
+        if (opened.ok) unsealer = unsealerFor(list.access, opened.videoKey);
+        else refusal = opened.reason;
+      }
+      if (refusal !== null) {
+        // Without a key a video with a free opening still opens, for that opening only. One without, or a person who
+        // stopped the wait, gets the refusal now.
+        if (refusal === "stopped" || list.access.clearSegments === 0) {
+          throw new VideoOpenError("locked", refusal);
+        }
+        unsealer = previewUnsealerFor(list.access);
+        preview = { segments: list.access.clearSegments, because: refusal };
+      }
+    }
     const loaded = new Map<string, Loaded | null>();
     // The first size with a usable index gives the moments every size is cut at. One that is not usable is
     // remembered as such, and set aside the first time it would be chosen.
@@ -213,6 +288,8 @@ export class VideoSession {
           entry,
           loaded,
           downloads,
+          unsealer,
+          preview,
         );
       }
     }
@@ -221,6 +298,14 @@ export class VideoSession {
 
   get durationMs(): number {
     return this.list.durationMs;
+  }
+
+  /**
+   * True when the video is private and no key was given: the free opening can be read, and `step` and `stepSound`
+   * throw `VideoOpenError("locked")` (with the desk's reason) at the first segment past it, before fetching it.
+   */
+  get previewOnly(): boolean {
+    return this.preview !== null;
   }
 
   /** How many segments the video has. */
@@ -286,6 +371,7 @@ export class VideoSession {
     try {
       const number = this.next;
       if (number >= this.segmentCount) return "end";
+      this.keepToPreview(number);
       // A jump stops every read below, which then throws and is dropped in the catch. The check after the last read
       // is for a jump that lands once the bytes have arrived.
       const { place, entry } = await this.choose(view, signal);
@@ -304,6 +390,7 @@ export class VideoSession {
         now: this.now,
         wait: this.wait,
       });
+      const data = await this.unscrambled(size, number, read.data);
       if (generation !== this.generation) return null;
       this.measured(read.download);
       this.current = place;
@@ -314,7 +401,7 @@ export class VideoSession {
         ms: entry.index.segments[number].ms,
         size: place,
         init,
-        data: read.data,
+        data,
       };
     } catch (error) {
       // Whatever went wrong with a piece nobody wants any more is nobody's problem.
@@ -347,6 +434,7 @@ export class VideoSession {
       }
       const number = this.soundNext;
       if (number >= entry.index.segments.length) return "end";
+      this.keepToPreview(number);
       let init: Uint8Array | null = null;
       if (!this.soundStarted) {
         init = entry.init ?? (await this.readInit(track, entry, signal));
@@ -361,6 +449,7 @@ export class VideoSession {
         now: this.now,
         wait: this.wait,
       });
+      const data = await this.unscrambled(track, number, read.data);
       if (generation !== this.generation) return null;
       this.soundStarted = true;
       this.soundNext = number + 1;
@@ -369,13 +458,20 @@ export class VideoSession {
         startMs: entry.cuts.startMs[number],
         ms: entry.index.segments[number].ms,
         init,
-        data: read.data,
+        data,
       };
     } catch (error) {
       if (generation !== this.generation) return null;
       throw error;
     } finally {
       if (this.soundStepping === generation) this.soundStepping = null;
+    }
+  }
+
+  /** With no key, a segment past the free opening is refused before it is fetched. `number` counts from 0. */
+  private keepToPreview(number: number): void {
+    if (this.preview && number >= this.preview.segments) {
+      throw new VideoOpenError("locked", this.preview.because);
     }
   }
 
@@ -444,6 +540,25 @@ export class VideoSession {
     });
     entry.init = read.data;
     return read.data;
+  }
+
+  /**
+   * A segment `readPart` has already checked against the list's hash, unscrambled when the video is private (and
+   * unchanged, the very same bytes, when it is public). Segments count from 1 once scrambled, from 0 here. A segment
+   * that cannot be unscrambled after matching its hash is the uploader's fault, not a server's: not tried again.
+   */
+  private async unscrambled(
+    track: Track,
+    number: number,
+    checked: Uint8Array,
+  ): Promise<Uint8Array> {
+    if (!this.unsealer) return checked;
+    try {
+      return await this.unsealer.unseal(track.pack.hash, number + 1, checked);
+    } catch (error) {
+      if (error instanceof SealError) throw new VideoOpenError("bad-segment");
+      throw error;
+    }
   }
 
   private measured(download: Download): void {

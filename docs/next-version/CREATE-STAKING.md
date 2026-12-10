@@ -191,6 +191,7 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
   pays for no encoding for most uploads. Operators re-encode only what turns out popular or what a phone could not do.
   A video is then a handful of files, each with its own deal: one list, and an index and a pack for every size and
   for the sound (`video-build.ts`). The list and the indexes are a few hundred bytes each.
+- **Private video (core and player built).** Sealing a video's segments, the key desk socket, list version 2 and the player's unseal step are in `packages/creaton-core/src/storage` (the web app and screens are not wired); the rest is still design: [STORAGE-PRIVATE-AND-PAY.md](STORAGE-PRIVATE-AND-PAY.md) section 8.
 - **Posting a video from the web app (built).** A person picks or drops a video in the post composer. The browser
   prepares it: it plays the source once (so preparing takes at least as long as the video itself), draws every
   frame into each size of the ladder, up to 2160 lines when the source is 4K, and encodes them and the sound with the

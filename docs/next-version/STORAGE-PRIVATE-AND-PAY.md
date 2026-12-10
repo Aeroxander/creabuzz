@@ -1,8 +1,11 @@
 # Private video and pay-as-you-watch: a design note for the owner
 
-Status: **design only. Nothing in this note is built.** No contract, screen or product code has been changed for it. The
-files touched are this note, `scripts/storage-pay-model.mjs` (the numbers, and a check run of the key-splitting scheme)
-and one pointer line in [CREATE-STAKING.md](CREATE-STAKING.md) section 8.2. Written to be read by a product owner:
+Status: **design, with steps 1 and 2 of the build order built in shared code (end of section 8).** No contract, screen or product app code has been changed for it. The
+files touched are this note, `scripts/storage-pay-model.mjs` (the numbers, and a check run of the key-splitting scheme),
+one pointer line in [CREATE-STAKING.md](CREATE-STAKING.md) section 8.2, the shared code under
+`packages/creaton-core/src/storage` (new sealing, key desk, key box and player files, and small edits to
+`video-build.ts`, `video-list.ts` and `video-session.ts`) and the two browser proofs `scripts/storage-video-proof.mjs`
+and `scripts/storage-sealed-video-proof.mjs` (with `scripts/storage-proof-shared.mjs`). Written to be read by a product owner:
 section 1 is the whole story, section 7 is what you must decide, and the rest is the reasoning behind them.
 
 It replaces an earlier draft that recommended one key keeper. **You decided the other way: keys are released by staked
@@ -102,7 +105,9 @@ Because the scrambled file is still just a file with a hash, the storage network
 
 ### What is not built (honest list, full version in section 5)
 
-Sealing, any desk, the key box, the split-key code, the operators' key job, the key network's contract, the
+What is built is listed at the end of section 8 (sealing, the key desk socket with the hand desk, the key box's file and
+reading side, the "earlier months" file and the locked backup, list version 2, and the player's unseal step). Not
+built: the desk program, the plan record, deriving period keys from the account, a signature on the key box, the split-key code, the operators' key job, the key network's contract, the
 subscription contract, the channel contract, any screen, and any change to the Rust server. The wallet in use today has
 no session-key module and needs none for this design. The agent wallet cannot subscribe or open a channel. **Not
 checked:** whether the chain Creaton picks has the point-addition and point-multiplication functions this design needs
@@ -1088,7 +1093,7 @@ keys for subscriptions, and the metered desk can be Creaton's or the creator's. 
 
 ## 5. What this changes: operators, contracts, code
 
-Honest list. **Nothing here is built.**
+Honest list. **Only the parts listed at the end of section 8 are built; everything else here is not.**
 
 ### 5.1 Operators and the storage network
 
@@ -1174,8 +1179,8 @@ Honest list. **Nothing here is built.**
 
 ### 5.4 Shared code (`packages/creaton-core`)
 
-New: sealing and opening, the **key desk socket** and the hand and box desks, the key box and the "earlier months" file,
-the **key-splitting scheme** (split, commitments, sealing a piece, release, combining, the proofs), the plan record,
+New (sealing and opening, the **key desk socket** with the hand desk, the box desk's reading side, the key box file and
+the "earlier months" file are built, see the end of section 8; the rest of this list is not): the **key-splitting scheme** (split, commitments, sealing a piece, release, combining, the proofs), the plan record,
 the voucher format, the reading key, and **the key operators' own announcement** (its own format and version, section
 3.6). Changed: the list's rules (`video-list.ts`), where a segment is made (`video-build.ts`), and the player's step
 (`video-session.ts`). **Not changed: the storage announcement** (`receive-announcement.ts`). Its format has exactly nine
@@ -1559,6 +1564,54 @@ items are not scheduled.
 What blocks what, in one line each. **Everything** waits on step 1's format. The operator network waits on step 7's code,
 on a chain that has the point functions (7.17), and on a pool of operators; **real stake and slashing wait on step 9**;
 **real money waits on the reviews, a chain choice and 7.16**.
+
+**Built (steps 1 and 2).** Step 1, the core without a chain, is in `packages/creaton-core/src/storage`: `seal-lock.ts` (the
+one lock: AES-256-GCM through WebCrypto, a fresh random nonce each time, what a record is for in its associated data),
+`video-seal.ts` (a segment's `mdat` payload scrambled with AES-256 in counter mode, the counter block as section 2.3
+fixes it, and the segment's own number checked), `video-sealing.ts` (a new video key and id per encode, one slot per
+track, a segment sealed once and in order, the access block at the end), `video-access.ts` and `video-list.ts` (list
+`version: 2` with the `access` block; version 1 lists read exactly as before; version 2 is read strictly and refused
+whole on anything unknown), `video-unseal.ts` (ask a desk, open the video's key with its own tag, unscramble a segment
+the reading loop has already checked), `key-desk.ts` (the socket, plain-words refusals, the hand desk),
+`key-box.ts` (the box file and its reading side, with the writing side the reading side needs to be tested) and
+`key-archive.ts` (the "earlier months" file and the locked backup). The `PackWriter` takes a sealer and is then fed with
+`addSealed`, so hashes, indexes and deals are over the stored bytes and operators change nothing (a test pins the pack
+hash, chunk-tree root and deal opening against the stored bytes). What differs from the text above, on purpose:
+(a) **no 32-second step keys and nothing metered**, by your instruction: the list carries one key per video, and the
+access block's `scope` field, whose only value today is `"period"`, is **reserved** so that a later design can say what
+a key opens; a list with any other value is refused; (b) the video key's lock is bound to the plan, the period and the
+video id (the note said only that it carries its own tag), and the vault, the box records and the backup are each bound
+to what they are for; (c) the box's one-off key and each record's lock key come from one Diffie-Hellman and HKDF, so
+a record's nonce is derived, which is safe only because each lock key is used once; (d) the one lock keeps its memory of recent nonces for the whole module, not per lock, because every caller makes a new
+lock for each record; a stuck random source therefore stops the second lock under any key (tests go through `sealBackup`,
+`sealVault` and `Sealing.finish`). The tests break each guard on purpose and see a test fail (the review round added the shared nonce memory, the desk deadline, the keyless preview, the segment size cap and the box desk's damaged-record and stop answers). Not built in step 1: the desk program, the plan record, deriving
+period keys from the account, a signature on the box, and reading one bucket of a box instead of the whole file.
+
+Step 2, the player, is in `video-session.ts` (and `video-unseal.ts`, from step 1). `SessionInput` takes an optional
+`desk` (a key desk) and `signal`. A version 1 list takes exactly the path it always took: no desk is asked and the
+bytes are handed over as `readPart` returned them. A version 2 list makes `VideoSession.open` ask the desk once, before
+any index or segment is fetched, and open the video's key with its own tag; no desk, a refusal, a throw or a key that
+does not open this video ends in `VideoOpenError("locked")` with the refusal and a message in plain words (`key-desk.ts`).
+The wait for the desk is bounded: the person's stop ends it (`stopped`) and so does a 20-second deadline
+(`not-answering`), even for a desk that never looks at the signal.
+In `step` and `stepSound` the `unseal` step sits **after** `readPart`, which has already checked the segment against the
+list's hash, so a changed byte is refused by the hash and the server that sent it is not asked again, before any key
+touches it. The segment's number counts from 0 in the loop and from 1 in the sealed segment, so the loop passes its
+number plus one; a segment that matches its hash but is not the segment it should be (an uploader who stored them out
+of order) ends in `VideoOpenError("bad-segment")` and is not asked for again from another server, since no server lied.
+The free preview (`clearSegments`) is handed over as stored, and **it needs no key**: when a video has a free opening and
+there is no desk or the desk gives no key (not paid up, not answering, a key that does not open it), `open` still succeeds,
+`previewOnly` is true, and the first `clearSegments` segments of the picture and of the sound play. `step` and
+`stepSound` then throw `VideoOpenError("locked")` (with the desk's reason) at the first scrambled segment **before
+fetching it**, and the keyless unscrambler refuses it a second time (`past-preview`). A person who stopped the wait gets
+no preview, and a video with no free opening is still refused at the door. The web player is not wired to this yet: it
+must treat that error as "show the preview's end and Subscribe to watch", not as a failure. Tests: `video-session-sealed.test.mjs` (17; the guards
+broken on purpose, each failed a test) and the browser proof `scripts/storage-sealed-video-proof.mjs` (Chromium: a
+sealed video, a server that changes a segment, a wrong key, a refusing desk and no desk, then the right key playing
+both sizes, the sound and a jump, every piece equal to the clear twin's; with the hash check turned off the browser's own
+decoder fails, so the proof does not pass for the wrong reason). The relay's own pack check
+(`validate_video_pack`) was run on the sealed packs and accepts them exactly as it accepts the clear ones. Not done in
+step 2: a real upload and post through the relay and the web composer (the web app is not touched), and any screen.
 
 ---
 

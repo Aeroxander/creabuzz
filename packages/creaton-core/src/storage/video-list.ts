@@ -20,6 +20,11 @@
 
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
+import {
+  type Access,
+  parseAccess,
+  SEALED_LIST_VERSION,
+} from "./video-access.ts";
 
 export const VIDEO_LIST_VERSION = 1;
 /** The media type of a video's list file, as a post names it. */
@@ -113,12 +118,15 @@ export interface Poster extends Part {
 }
 
 export interface VideoList {
-  version: 1;
+  /** 1 for a public video; 2 for a private one, whose segments are scrambled (`access` is then present). */
+  version: 1 | 2;
   durationMs: number;
   /** Smallest first. */
   sizes: VideoSize[];
   audio: Track | null;
   poster: Poster | null;
+  /** How to ask for the key and open the segments. Present exactly when `version` is 2. */
+  access?: Access;
 }
 
 const HASH = /^[0-9a-f]{64}$/;
@@ -186,9 +194,18 @@ function readSize(value: unknown): VideoSize | null {
  * missing or out of range, no size at all, too many sizes, an index longer than `maxIndexBytes` allows, or the same
  * pack named twice. The sizes come back smallest
  * first whatever order the file had them in. Never throws.
+ *
+ * Version 1 is a public video. Version 2 is a private one: its list also carries an `access` block (video-access.ts),
+ * and is refused whole when that block is missing, has anything unknown in it, or does not match the packs. A version
+ * 1 list ignores an `access` field, as it ignores any field it does not know: only version 2 makes a video private,
+ * and a version 2 list always says so.
  */
 export function parseVideoList(value: unknown): VideoList | null {
-  if (!isObject(value) || value.version !== VIDEO_LIST_VERSION) return null;
+  if (!isObject(value)) return null;
+  const version = value.version;
+  if (version !== VIDEO_LIST_VERSION && version !== SEALED_LIST_VERSION) {
+    return null;
+  }
   const durationMs = whole(value.durationMs, 1, MAX_DURATION_MS);
   if (durationMs === null) return null;
   if (!Array.isArray(value.sizes)) return null;
@@ -228,7 +245,12 @@ export function parseVideoList(value: unknown): VideoList | null {
       a.bitsPerSecond - b.bitsPerSecond ||
       (a.pack.hash < b.pack.hash ? -1 : 1),
   );
-  return { version: 1, durationMs, sizes, audio, poster };
+  if (version === VIDEO_LIST_VERSION) {
+    return { version: 1, durationMs, sizes, audio, poster };
+  }
+  const access = parseAccess(value.access, packs);
+  if (!access) return null;
+  return { version: 2, durationMs, sizes, audio, poster, access };
 }
 
 /**

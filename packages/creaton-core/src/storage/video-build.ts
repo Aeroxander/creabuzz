@@ -21,6 +21,8 @@
 
 import type { DealOpening } from "./deal.ts";
 import { openingOfPieces } from "./file-pieces.ts";
+import type { Access } from "./video-access.ts";
+import type { TrackSealer } from "./video-sealing.ts";
 import {
   hashOf,
   LENGTH_SLACK_MS,
@@ -124,6 +126,11 @@ export interface WrittenPack {
  * fed from one `SegmentClock` is cut at the same moments. Sound packets all stand alone, whatever the encoder marked
  * them as.
  *
+ * A private video's writer is given a `sealer` (video-sealing.ts). It then scrambles each segment as it closes it, before
+ * the segment is hashed and indexed, so the pack, its index and the list's hashes are all over the stored bytes. Sealing
+ * is asynchronous, so such a writer is fed with `addSealed` and `finishSealed` (one call at a time; each is awaited
+ * before the next) and refuses `add` and `finish`. A writer with no sealer works the same either way.
+ *
  * It throws, and is then of no further use, on a first frame that needs an earlier one, a frame of no length or a
  * length that is not a whole number of ticks, an empty frame, a segment that would play for under a millisecond or
  * over the most a segment may, more segments than an index may hold, `add` after `finish`, and `finish` with no frame.
@@ -139,13 +146,17 @@ export class PackWriter {
   private startsAt = 0;
   private closed = 0;
   private stopped: string | null = null;
+  private readonly sealer: TrackSealer | null;
+  private busy = false;
 
   constructor(options: {
     init: Uint8Array;
     timescale: number;
     kind: "picture" | "sound";
     segmentMs?: number;
+    sealer?: TrackSealer;
   }) {
+    this.sealer = options.sealer ?? null;
     this.target = segmentTicks(options.timescale, options.segmentMs);
     this.timescale = options.timescale;
     this.kind = options.kind;
@@ -161,6 +172,63 @@ export class PackWriter {
   /** Adds the next frame. Returns the segment this frame closed, or null when the open segment goes on. */
   add(frame: Frame): PackSegment | null {
     this.usable();
+    if (this.sealer) throw this.stop("this track is sealed: use addSealed");
+    const key = this.admit(frame);
+    const done =
+      this.open.length > 0 && startsSegment(key, this.openTicks, this.target)
+        ? this.commit(this.cut())
+        : null;
+    this.push(frame, key);
+    return done;
+  }
+
+  /** `add` for a track with a sealer: the segment it returns is the scrambled one, as it is to be stored. */
+  async addSealed(frame: Frame): Promise<PackSegment | null> {
+    this.begin();
+    try {
+      const key = this.admit(frame);
+      const done =
+        this.open.length > 0 && startsSegment(key, this.openTicks, this.target)
+          ? await this.closeSealed()
+          : null;
+      this.push(frame, key);
+      return done;
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** Closes the last segment and gives the pack's name and index. */
+  finish(): { last: PackSegment; written: WrittenPack } {
+    this.usable();
+    if (this.sealer) throw this.stop("this track is sealed: use finishSealed");
+    if (this.open.length === 0) {
+      throw this.stop("a track has at least one frame");
+    }
+    return this.finished(this.commit(this.cut()));
+  }
+
+  /** `finish` for a track with a sealer. */
+  async finishSealed(): Promise<{ last: PackSegment; written: WrittenPack }> {
+    this.begin();
+    try {
+      if (this.open.length === 0) {
+        throw this.stop("a track has at least one frame");
+      }
+      return this.finished(await this.closeSealed());
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private begin(): void {
+    this.usable();
+    if (this.busy) throw this.stop("the track is already being written");
+    this.busy = true;
+  }
+
+  /** Checks a frame and says whether it can start a segment; nothing is changed. */
+  private admit(frame: Frame): boolean {
     if (!Number.isSafeInteger(frame.duration) || frame.duration < 1) {
       throw this.stop("a frame lasts a whole number of ticks");
     }
@@ -169,22 +237,18 @@ export class PackWriter {
     if (this.closed === 0 && this.open.length === 0 && !key) {
       throw this.stop("the first frame must need no earlier one");
     }
-    const done =
-      this.open.length > 0 && startsSegment(key, this.openTicks, this.target)
-        ? this.close()
-        : null;
-    this.open.push(key === frame.key ? frame : { ...frame, key });
-    this.openTicks += frame.duration;
-    return done;
+    return key;
   }
 
-  /** Closes the last segment and gives the pack's name and index. */
-  finish(): { last: PackSegment; written: WrittenPack } {
-    this.usable();
-    if (this.open.length === 0) {
-      throw this.stop("a track has at least one frame");
-    }
-    const last = this.close();
+  private push(frame: Frame, key: boolean): void {
+    this.open.push(key === frame.key ? frame : { ...frame, key });
+    this.openTicks += frame.duration;
+  }
+
+  private finished(last: PackSegment): {
+    last: PackSegment;
+    written: WrittenPack;
+  } {
     this.stopped = "the pack is already finished";
     const built = this.indexer.finish();
     return {
@@ -197,7 +261,8 @@ export class PackWriter {
     return Math.round((ticks * 1000) / this.timescale);
   }
 
-  private close(): PackSegment {
+  /** The open segment as bytes, and how long it plays; nothing else changes yet. */
+  private cut(): { data: Uint8Array; ms: number; endsAt: number } {
     try {
       const data = segmentOf(
         this.closed + 1,
@@ -206,13 +271,39 @@ export class PackWriter {
         this.kind,
       );
       const endsAt = this.startsAt + this.openTicks;
-      const ms = this.toMs(endsAt) - this.toMs(this.startsAt);
-      this.indexer.add({ data, ms });
-      this.closed += 1;
-      this.startsAt = endsAt;
-      this.open = [];
-      this.openTicks = 0;
-      return { data, ms };
+      return { data, ms: this.toMs(endsAt) - this.toMs(this.startsAt), endsAt };
+    } catch (error) {
+      this.stopped = "the pack could not be written";
+      throw error;
+    }
+  }
+
+  /** Records a cut segment as the next one of the pack and forgets its frames. */
+  private commit(cut: {
+    data: Uint8Array;
+    ms: number;
+    endsAt: number;
+  }): PackSegment {
+    try {
+      this.indexer.add({ data: cut.data, ms: cut.ms });
+    } catch (error) {
+      this.stopped = "the pack could not be written";
+      throw error;
+    }
+    this.closed += 1;
+    this.startsAt = cut.endsAt;
+    this.open = [];
+    this.openTicks = 0;
+    return { data: cut.data, ms: cut.ms };
+  }
+
+  private async closeSealed(): Promise<PackSegment> {
+    const sealer = this.sealer;
+    if (!sealer) throw this.stop("this track has no sealer");
+    const cut = this.cut();
+    try {
+      const data = await sealer.seal(cut.data, this.closed + 1);
+      return this.commit({ ...cut, data });
     } catch (error) {
       this.stopped = "the pack could not be written";
       throw error;
@@ -273,12 +364,14 @@ function readBack(file: Uint8Array): unknown {
  * The list that names every written pack. Throws, with the reason, when the packs cannot make a video a player would
  * accept: no size or too many, sizes cut at different moments, sound whose length is more than a second from the
  * picture's, the same pack twice, an empty poster, or a list the strict reader would refuse (a poster of a kind a
- * player does not show, a field out of range). The sizes are listed in the order the reader puts them in.
+ * player does not show, a field out of range, an access block that is not for exactly these packs). The sizes are listed in the order the reader puts them in.
  */
 export function buildList(input: {
   sizes: readonly WrittenSize[];
   sound?: WrittenSound | null;
   poster?: PosterPart | null;
+  /** For a private video: the access block `Sealing.finish` gave. The list is then version 2. */
+  access?: Access | null;
 }): BuiltList {
   if (input.sizes.length < 1 || input.sizes.length > MAX_SIZES) {
     throw new Error(`a video has between 1 and ${MAX_SIZES} sizes`);
@@ -343,7 +436,9 @@ export function buildList(input: {
     };
   }
 
-  const list: VideoList = { version: 1, durationMs, sizes, audio, poster };
+  const list: VideoList = input.access
+    ? { version: 2, durationMs, sizes, audio, poster, access: input.access }
+    : { version: 1, durationMs, sizes, audio, poster };
   const listFile = fileBytes(list);
   // Read it back the way a player will.
   if (!parseVideoList(readBack(listFile))) {
@@ -425,7 +520,8 @@ function writeTrack(
   return { written, pieces };
 }
 
-function soundCodecString(sound: EncodedSound): string {
+/** The codec string a list names for a sound track. */
+export function soundCodecString(sound: EncodedSound): string {
   if (sound.codecString !== undefined) return sound.codecString;
   return sound.track.codec === "opus" ? "opus" : "mp4a.40.2";
 }
@@ -477,13 +573,44 @@ export function buildVideo(input: BuildInput): BuiltVideo {
     poster,
   });
 
+  return {
+    list,
+    listPart,
+    files: storedFiles({
+      list,
+      listFile,
+      listPart,
+      pictures,
+      sound,
+      poster: input.poster ?? null,
+    }),
+  };
+}
+
+/** A written track and its pack's bytes as pieces. */
+export interface MadeTrack {
+  written: WrittenPack;
+  pieces: Uint8Array[];
+}
+
+/**
+ * Every file to store for a built list: the list first, then each size's index and pack in the list's order, the
+ * sound's, and the poster. Shared by `buildVideo` and `buildSealedVideo`, so a private video's files are laid out
+ * exactly as a public one's.
+ */
+export function storedFiles(input: {
+  list: VideoList;
+  listFile: Uint8Array;
+  listPart: Part;
+  pictures: readonly MadeTrack[];
+  sound: MadeTrack | null;
+  poster: PosterFile | null;
+}): StoredFile[] {
+  const { list, listFile, listPart, pictures, sound, poster } = input;
   const files: StoredFile[] = [
     { what: "list", track: null, part: listPart, pieces: [listFile] },
   ];
-  const add = (
-    track: number | "sound",
-    made: { written: WrittenPack; pieces: Uint8Array[] },
-  ) => {
+  const add = (track: number | "sound", made: MadeTrack) => {
     files.push(
       {
         what: "index",
@@ -500,15 +627,15 @@ export function buildVideo(input: BuildInput): BuiltVideo {
     add(i, made);
   });
   if (sound) add("sound", sound);
-  if (input.poster && poster) {
+  if (poster) {
     files.push({
       what: "poster",
       track: null,
-      part: { hash: poster.hash, bytes: poster.bytes },
-      pieces: [input.poster.data],
+      part: { hash: hashOf(poster.data), bytes: poster.data.length },
+      pieces: [poster.data],
     });
   }
-  return { list, listPart, files };
+  return files;
 }
 
 /** What to open a deal with for one of a video's files. */
