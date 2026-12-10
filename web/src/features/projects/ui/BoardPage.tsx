@@ -13,6 +13,7 @@ import { ArrowRight, LayoutGrid, Plus } from "lucide-react";
 import { useState } from "react";
 
 import { raisesOffered } from "@/features/launchpad/lib/raises-offered";
+import { startOffers } from "@/features/start/lib/start-offers";
 import { useUserNames } from "@/features/profiles/use-profiles";
 import { existingUserPubkey } from "@/shared/lib/identity";
 import { relayWsUrl } from "@/shared/lib/relay-url";
@@ -74,7 +75,11 @@ export function BoardPage() {
   const raises = raisesOffered();
   const startProject = (
     <Button asChild size="sm">
-      <Link data-testid="board-start-project" to="/start/contributor">
+      <Link
+        data-testid="board-start-project"
+        // A build that names a pot network starts projects from Start, and opens them to backers from their page.
+        to={startOffers().contributorStart ? "/start/contributor" : "/start"}
+      >
         <Plus className="mr-1 h-4 w-4" aria-hidden /> Start a project
       </Link>
     </Button>

@@ -55,6 +55,7 @@ const answers = {
   activeEnd: [BigInt(NOW + 11 * 86_400)],
   MAX_RATE_PPM: [2_000n],
   unit: [BigInt(numbers.unit)],
+  lastSettle: [0n],
   idsOf: [[]],
 };
 

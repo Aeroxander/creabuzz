@@ -12,7 +12,7 @@
  * and no old sale steps. A project made with the form is opened to backers from its own page.
  */
 
-import { Link } from "@tanstack/react-router";
+import { Link, useSearch } from "@tanstack/react-router";
 import {
   Check,
   ChevronRight,
@@ -169,6 +169,8 @@ function StepRow({ step }: { step: StartStepView }) {
 
 export function StartPage() {
   const me = existingUserPubkey();
+  // A Projects-board project its founder is starting here (`?project=&author=`): the form starts from it.
+  const search = useSearch({ from: "/start" });
   const launches = useLaunches();
   const mine = (launches.data ?? []).filter(
     (launch) => me !== null && launch.record.author === me,
@@ -219,7 +221,13 @@ export function StartPage() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8">
       <PageHeader title="Start a project" />
-      <QuickStartForm />
+      <QuickStartForm
+        board={
+          search.project
+            ? { project: search.project, author: search.author }
+            : undefined
+        }
+      />
       {/* A build that offers raises also lists the steps toward one, in order. A build without raises has one way to
           start (the form above) and, with a contributor kit, the contributor project: no second list of options. */}
       {raises ? (

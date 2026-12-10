@@ -421,5 +421,111 @@ test.describe("the old kit on a project's page", () => {
       await expect(page.getByTestId("open-to-backers")).toBeVisible();
       await expect(page.getByTestId("launch-sale-price")).toHaveCount(0);
     }
+    // The tab says why the way out may be missing, never "nothing to leave", and Try again finds it.
+    await tab(page, "Treasury").click();
+    const panel = page.getByTestId("ragequit-panel");
+    await expect(panel.getByTestId("ragequit-community-failed")).toHaveText(
+      "We couldn't read which shared money this community is tied to, so your way to leave with your part may be missing here. Nothing changed. Try again.",
+    );
+    await expect(panel).not.toContainText("no shared money to leave yet");
+    relay.refuseReads(null);
+    seedOrgRoot(relay);
+    const again = panel.getByRole("button", { name: "Try again" });
+    await again.focus();
+    await page.keyboard.press("Enter");
+    await expect(panel).toContainText("Project address", { timeout: 20_000 });
+    await expect(panel.getByTestId("ragequit-community-failed")).toHaveCount(0);
+    // Its button is gone with the failure: the keyboard is on the panel's heading, not thrown to the page.
+    await expect(
+      panel.getByRole("heading", { name: "Leave and take your share" }),
+    ).toBeFocused();
+  });
+
+  test("while the community's DAO is read, a project with no money shows no Treasury tab that then goes", async ({
+    page,
+  }) => {
+    test.skip(!POT_BUILD, "a build with no pot network always has the tab");
+    const relay = createMockRelay();
+    seedProject(relay, {});
+    // The community's money read (its bindings, budgets and spends) is held until the step below.
+    relay.holdReads(
+      (filter) =>
+        Boolean(filter.kinds?.includes(37012)) &&
+        Boolean(filter.kinds?.includes(37014)),
+    );
+    await open(page, relay, FOUNDER_KEY);
+    await page.goto(projectPath(FOUNDER, "harbor"));
+    await pageReady(page);
+    await expect(page.getByTestId("open-to-backers")).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(tab(page, "Treasury")).toHaveCount(0);
+    // It answers: the community is bound to a DAO, so the tab with its way out comes, once.
+    seedOrgRoot(relay);
+    relay.releaseReads();
+    await expect(tab(page, "Treasury")).toBeVisible({ timeout: 20_000 });
+  });
+
+  test("Try again that finds the community bound to no DAO keeps the tab the person is on, and their focus", async ({
+    page,
+  }) => {
+    test.skip(!POT_BUILD, "a build with no pot network always has the tab");
+    const relay = createMockRelay();
+    seedProject(relay, {});
+    let refused = 0;
+    relay.refuseReads((filter) => {
+      if (!filter.kinds?.includes(37010)) return null;
+      refused += 1;
+      return "error: try again later";
+    });
+    await open(page, relay, FOUNDER_KEY);
+    await page.goto(projectPath(FOUNDER, "harbor"));
+    await pageReady(page);
+    await expect.poll(() => refused, { timeout: 20_000 }).toBeGreaterThan(1);
+    await tab(page, "Treasury").click();
+    const panel = page.getByTestId("ragequit-panel");
+    await expect(panel.getByTestId("ragequit-community-failed")).toBeVisible();
+    // The read answers now, and the community is bound to no DAO.
+    relay.refuseReads(null);
+    const again = panel.getByRole("button", { name: "Try again" });
+    await again.focus();
+    await page.keyboard.press("Enter");
+    await expect(panel.getByTestId("ragequit-nothing")).toHaveText(
+      "This project has no shared money to leave yet.",
+      { timeout: 20_000 },
+    );
+    // The tab stays while the person is on it, and the keyboard is on the panel's heading, not thrown to the page.
+    await expect(tab(page, "Treasury")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(
+      panel.getByRole("heading", { name: "Leave and take your share" }),
+    ).toBeFocused();
+    // Once they leave it, it is gone: there is nothing to leave.
+    await tab(page, "Overview").click();
+    await expect(tab(page, "Treasury")).toHaveCount(0);
+  });
+
+  test("a pot project in a community bound to a DAO keeps the Treasury tab, the way out of that DAO", async ({
+    page,
+  }) => {
+    const relay = createMockRelay();
+    seedProject(relay, { tags: [["chain-key", KEY]] });
+    seedNumbers(relay);
+    seedOrgRoot(relay);
+    await open(page, relay);
+    await page.goto(projectPath(FOUNDER, "harbor"));
+    await pageReady(page);
+    await expect(page.getByTestId("project-pot")).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page.getByTestId("launch-sale-price")).toHaveCount(0);
+    await expect(tab(page, "Treasury")).toBeVisible({ timeout: 20_000 });
+    await tab(page, "Treasury").click();
+    await expect(page.getByTestId("ragequit-panel")).toContainText(
+      "Project address",
+      { timeout: 20_000 },
+    );
   });
 });

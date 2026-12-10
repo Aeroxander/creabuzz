@@ -173,6 +173,8 @@ export interface NodeLog {
   data: string;
   /** The block it is in. */
   block: number;
+  /** The transaction it came from (default: one made up from the block, which no sent call has). */
+  tx?: string;
 }
 
 /** The node's newest block. */
@@ -410,7 +412,9 @@ export async function installFakePotChain(
         topics: log.topics,
         data: log.data,
         blockNumber: hex(log.block),
-        transactionHash: `0x${(log.block * 1000 + i).toString(16).padStart(64, "0")}`,
+        transactionHash:
+          log.tx ??
+          `0x${(log.block * 1000 + i).toString(16).padStart(64, "0")}`,
         logIndex: hex(i),
       }));
   }

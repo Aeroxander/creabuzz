@@ -55,6 +55,11 @@ export interface AllowanceState {
   activeEnd: number;
   /** The most the rate can be set to, in parts per million. */
   maxRatePpm: number;
+  /**
+   * When the Treasury last settled the box (unix seconds). Every draw, check-in and join settles first, so a server record
+   * older than this describes a box from before that step and must not stand in for the chain's figure.
+   */
+  lastSettle: number;
 }
 
 /** The allowance box, rate, announced raise and check-in clock at the chain's latest block. */
@@ -72,6 +77,7 @@ export async function readAllowanceState(
     activeEnd,
     max,
     unit,
+    lastSettle,
   ] = await Promise.all(
     [
       "box",
@@ -83,6 +89,7 @@ export async function readAllowanceState(
       "activeEnd",
       "MAX_RATE_PPM",
       "unit",
+      "lastSettle",
     ].map((name) => one(read, TREASURY_ABI, treasury, name)),
   );
   const pendingTime = asNumber(pendingAt);
@@ -101,6 +108,7 @@ export async function readAllowanceState(
     lastCheckIn: asNumber(lastCheckIn),
     activeEnd: asNumber(activeEnd),
     maxRatePpm: asNumber(max),
+    lastSettle: asNumber(lastSettle),
   };
 }
 

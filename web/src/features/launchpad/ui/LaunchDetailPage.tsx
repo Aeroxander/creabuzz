@@ -121,13 +121,8 @@ import { MyBidsPanel } from "./MyBidsPanel";
 import { GraduationPanel } from "./GraduationPanel";
 import { MilestoneVerdicts } from "./MilestoneVerdicts";
 import { resolveDaoBinding } from "../lib/org-money";
-import { useOrgMoney } from "../use-launches";
-import {
-  communityDaoOf,
-  oldStepsOut,
-  projectMoney,
-  saleButtonShown,
-} from "../lib/money-kit";
+import { useCommunityDao } from "../use-community-dao";
+import { oldStepsOut, projectMoney, saleButtonShown } from "../lib/money-kit";
 import { backOffered, potSwitches } from "@/features/pot/lib/pot-offered";
 import { openCardOnPage, startedSteps } from "../lib/started-steps";
 
@@ -187,6 +182,7 @@ export function LaunchDetailPage({
     : realLaunch;
   const isFounder = useIsFounder(launch);
   const viewerIsAgent = useViewerIsAgent();
+  const actsAsFounder = isFounder && !viewerIsAgent;
   const supporterCoord = realLaunch ? launchCoord(realLaunch.record) : null;
   const supporterCounts = useSupporters(supporterCoord ? [supporterCoord] : []);
   const followedProject = useMemo(
@@ -221,6 +217,8 @@ export function LaunchDetailPage({
     initialTab ?? (initialDecision ? "decisions" : "overview"),
   );
   const [bidOpen, setBidOpen] = useState(false);
+  /** A Treasury tab the person is on stays until they leave it, so a Try again that finds no DAO does not pull it away. */
+  const [treasuryKept, setTreasuryKept] = useState(false);
   const [updateOpen, setUpdateOpenRaw] = useState(false);
   const [updatePosted, setUpdatePosted] = useState(false);
   const [updateFailed, setUpdateFailed] = useState(false);
@@ -283,7 +281,7 @@ export function LaunchDetailPage({
     setLocalTab(next === "manage" && !isFounder ? "overview" : next);
   }, [initialTab, initialDecision, isFounder]);
   // Read before any early return: hooks keep their order. It resolves which DAO, if any, this launch belongs to.
-  const orgMoney = useOrgMoney();
+  const { orgMoney, community } = useCommunityDao();
   // Consume the deep link once: `bid` opens the bid dialog (sender picker);
   // `exit`/`claim` land on the My-bids section and expand the matching bid's
   // action there.
@@ -387,9 +385,7 @@ export function LaunchDetailPage({
 
   const postUpdate = async (draft: UpdateDraft) => {
     // A team member's update makes no promises: the server takes those from the founder alone.
-    const { content, tags } = updateEvent(draft, {
-      promises: isFounder && !viewerIsAgent,
-    });
+    const { content, tags } = updateEvent(draft, { promises: actsAsFounder });
     setUpdateFailed(false);
     try {
       await mirror.mutateAsync({
@@ -436,7 +432,7 @@ export function LaunchDetailPage({
   const { money, old: oldKit } = projectMoney({
     record: launch.record,
     receipts: launch.receipts,
-    community: communityDaoOf(orgMoney.data?.bindings),
+    community,
     potBuild: potSwitches().potNetworkNamed,
   });
   const stepsOut = oldStepsOut(oldKit, launch.record);
@@ -476,6 +472,10 @@ export function LaunchDetailPage({
     launch.record.tokenPlan?.mode === "dao"
       ? (launch.record.treasury as string)
       : (daoBinding?.dao ?? null);
+  const kind: PageKind = idea ? "idea" : contributor ? "contributor" : "raise";
+  const onTreasury = tabAlias(tab, kind) === "treasury";
+  if (onTreasury && oldKit.treasury && !treasuryKept) setTreasuryKept(true);
+  else if (!onTreasury && treasuryKept) setTreasuryKept(false);
   // What people come back for goes first. A DAO is run from Decisions and Work, so those lead; a raise that has not
   // become a DAO leads with its money and its bids.
   const tabs = pageTabs({
@@ -484,7 +484,7 @@ export function LaunchDetailPage({
     milestones: launch.record.unlocks?.mode === "milestones",
     auction: Boolean(launch.record.auction),
     sandbox: Boolean(sandbox),
-    oldMoney: oldKit.treasury,
+    oldMoney: oldKit.treasury || (onTreasury && treasuryKept),
     // Counted as the tab lists them, from this project's own records; no number while those are not read.
     // A read that was cut short found "at least" that many, so no number is stated.
     updatesLabel: sandbox
@@ -492,7 +492,6 @@ export function LaunchDetailPage({
       : updatesLabel(tabState.updates, tabState.updatesComplete),
   });
   const raises = raisesOffered();
-  const kind: PageKind = idea ? "idea" : contributor ? "contributor" : "raise";
   const allowed = allowedTabs(kind, raises);
   const visibleTabs = (
     allowed ? tabs.filter((t) => allowed.has(t.id)) : tabs
@@ -509,10 +508,10 @@ export function LaunchDetailPage({
 
   const hasWorkTab = visibleTabs.some((t) => t.id === "work");
   // The founder as a person: an agent account sets no goals and promises nothing, so it is not walked through a first week.
-  const founderPerson = isFounder && !viewerIsAgent && !sandbox;
+  const founderPerson = actsAsFounder && !sandbox;
   // Whether the founder is offered opening the project to backers: the card, and the step under a just-started project.
   const openCardInputs = {
-    isFounder: isFounder && !viewerIsAgent,
+    isFounder: actsAsFounder,
     kit: money.kit,
     backOffered: backOffered(potSwitches()),
   };
@@ -539,7 +538,7 @@ export function LaunchDetailPage({
   const me = existingUserPubkey();
   const onTeam = me !== null && teamOf(launch.record).has(me);
   const goalCard = sandbox ? null : (
-    <ProjectGoalCard isFounder={isFounder && !viewerIsAgent} launch={launch} />
+    <ProjectGoalCard isFounder={actsAsFounder} launch={launch} />
   );
   const news = sandbox ? null : (
     <ProjectNews
@@ -580,7 +579,7 @@ export function LaunchDetailPage({
       ) : null}
       {goalCard}
       <ProjectGrowthCard
-        isFounder={isFounder && !viewerIsAgent}
+        isFounder={actsAsFounder}
         launch={launch}
         onPost={() => setUpdateOpen(true)}
         onTeam={onTeam}
@@ -598,7 +597,7 @@ export function LaunchDetailPage({
           <OpenToBackersCard record={launch.record} />
         </Suspense>
       ) : null}
-      <ProjectPotCard record={launch.record} />
+      <ProjectPotCard isFounder={actsAsFounder} record={launch.record} />
       {oldKit.readable ? (
         <BackingBlock isFounder={isFounder} launch={launch} variant="page" />
       ) : null}
@@ -967,7 +966,7 @@ export function LaunchDetailPage({
           onPublish={recordBid}
         />
       ) : null}
-      {updateOpen && isFounder && !viewerIsAgent ? (
+      {updateOpen && actsAsFounder ? (
         <UpdateDialogWithPromises
           failed={updateFailed}
           failedWhy={updateWhy}

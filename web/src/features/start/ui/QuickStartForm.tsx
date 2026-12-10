@@ -54,11 +54,14 @@ import { MoreInfo } from "@/shared/ui/more-info";
 import { cn } from "@/shared/lib/cn";
 
 import { freshLaunchId } from "../lib/contributor-gate";
+import { useStartFromPitch } from "../use-start-from-pitch";
 import {
   ABOUT_MAX,
   applySuggestion,
+  boardIdChoice,
   clearStartAfterSignUp,
   EMPTY_QUICK_START,
+  fillFromBoard,
   hasMilestone,
   loadMadeProject,
   loadQuickStart,
@@ -109,7 +112,12 @@ function failed(text: string, cause: unknown): FailureWords {
 const AREA_CLASS =
   "mt-1 w-full rounded-lg border border-input bg-transparent px-3 py-1.5 text-sm";
 
-export function QuickStartForm() {
+export function QuickStartForm({
+  board,
+}: {
+  /** A Projects-board project its founder is starting here: its id and the founder who posted it. */
+  board?: { project: string; author?: string };
+} = {}) {
   const me = existingUserPubkey();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -121,6 +129,31 @@ export function QuickStartForm() {
   const [draft, setDraft] = useState<QuickStartDraft>(() =>
     loadQuickStart(sessionStorage),
   );
+  // A Projects-board project (D84), read for its founder only: its name and sentence fill the boxes still empty, once,
+  // and the project takes the board project's id, so the board links to it.
+  const fromBoard = useStartFromPitch(board?.project, board?.author);
+  const boardStart = fromBoard.start;
+  // Which id the project is made under: the board's, a fresh one, or none yet while the board project is still read
+  // (or could not be read), so a press never makes a second project beside the board's.
+  const boardChoice = boardIdChoice({
+    named: board !== undefined,
+    isLoading: fromBoard.isLoading,
+    readFailed: fromBoard.retry !== undefined,
+    filled: boardStart !== null,
+  });
+  const boardRetried = useRef(false);
+  // Try again found the board: its button is gone with the problem, so the keyboard goes to the name.
+  useEffect(() => {
+    if (fromBoard.retry || !boardRetried.current) return;
+    boardRetried.current = false;
+    if (document.activeElement === document.body) fields.current.name?.focus();
+  }, [fromBoard.retry]);
+  const filled = useRef(false);
+  useEffect(() => {
+    if (!boardStart || filled.current) return;
+    filled.current = true;
+    setDraft((was) => fillFromBoard(was, boardStart.draft));
+  }, [boardStart]);
   const [issue, setIssue] =
     useState<ReturnType<typeof quickStartProblem>>(null);
   // Both saved, but the server has not shown the project back yet: said, with the link, instead of opening a page
@@ -210,7 +243,7 @@ export function QuickStartForm() {
       window.dispatchEvent(new Event(SIGN_UP_EVENT));
       return;
     }
-    if (!listsRead) return;
+    if (!listsRead || boardChoice === "hold") return;
     setBusy(true);
     setFailure(null);
     let project = made;
@@ -225,6 +258,7 @@ export function QuickStartForm() {
           fresh: (taken) =>
             freshLaunchId({
               name: draft.name,
+              fromBoard: boardChoice === "board" ? board?.project : undefined,
               mine: [...taken],
               removed: removed.data ?? [],
             }),
@@ -318,6 +352,37 @@ export function QuickStartForm() {
       }}
     >
       {me === null ? <InviteOnlySignUpNotice where="start" /> : null}
+      {fromBoard.problem && fromBoard.retry ? (
+        <div className="flex flex-col items-start gap-2">
+          <p className="text-sm" data-testid="quick-board-problem" role="alert">
+            {fromBoard.problem}
+          </p>
+          <Button
+            data-testid="quick-board-retry"
+            onClick={() => {
+              boardRetried.current = true;
+              fromBoard.retry?.();
+            }}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            Try again
+          </Button>
+        </div>
+      ) : fromBoard.problem ? (
+        <p className="text-sm" data-testid="quick-board-problem" role="alert">
+          {fromBoard.problem} You can still start a project of your own here.
+        </p>
+      ) : fromBoard.isLoading ? (
+        <p
+          className="text-sm text-muted-foreground"
+          data-testid="quick-board-reading"
+          role="status"
+        >
+          Reading your project from the Projects board…
+        </p>
+      ) : null}
       <fieldset
         aria-describedby={issue?.field === "phase" ? "quick-issue" : undefined}
         className="m-0 min-w-0 border-0 p-0"
@@ -615,7 +680,12 @@ export function QuickStartForm() {
         <Button
           className="max-sm:h-11"
           data-testid="quick-start-go"
-          disabled={busy || listsFailed || (me !== null && !listsRead)}
+          disabled={
+            busy ||
+            listsFailed ||
+            (me !== null && !listsRead) ||
+            boardChoice === "hold"
+          }
           type="submit"
         >
           {me === null && !busy && !made && !failure ? (

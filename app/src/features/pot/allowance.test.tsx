@@ -4,7 +4,13 @@
 import { applyServerSettings } from "@creaton/core/client/server-settings.ts";
 import { decodeCall } from "@creaton/core/pot/abi-codec.ts";
 import { PAIR_ABI, TREASURY_ABI } from "@creaton/core/pot/abis.generated.ts";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SERVER, wrap } from "../../../tests/helpers/money-harness";
@@ -52,6 +58,7 @@ const allowance = (over: Record<string, unknown> = {}) => ({
   activeEnd: [BigInt(NOW + 11 * 86_400)],
   MAX_RATE_PPM: [2_000n],
   unit: [BigInt(numbers.unit)],
+  lastSettle: [0n],
   ...over,
 });
 
@@ -281,6 +288,60 @@ describe("draw to an address", () => {
     ).not.toBeNull();
     expect(chain.sent).toEqual([]);
   });
+  it("reads the box again right before sending: a draw the box no longer holds is not sent, and says how much it holds now", async () => {
+    await open();
+    fireEvent.change(screen.getByLabelText("Draw to which account?"), {
+      target: { value: TO },
+    });
+    fireEvent.change(screen.getByLabelText("How many dollars?"), {
+      target: { value: "500" },
+    });
+    // Between opening and the press, money was set aside for a task: the box now holds at most 200 dollars.
+    chain.answers.boxCap = [200n * D];
+    fireEvent.click(screen.getByTestId("sheet-confirm"));
+    expect((await screen.findByTestId("sheet-problem")).textContent).toBe(
+      "The box holds about 200 dollars now, less than this draw. Nothing was sent. Draw that or less.",
+    );
+    expect(chain.sent).toEqual([]);
+  });
+  it("a draw whose answer was lost is looked up on the next press, not checked against the box it emptied", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await open();
+      chain.holdReceipts = true;
+      fireEvent.change(screen.getByLabelText("Draw to which account?"), {
+        target: { value: TO },
+      });
+      fireEvent.change(screen.getByLabelText("How many dollars?"), {
+        target: { value: "500" },
+      });
+      fireEvent.click(screen.getByTestId("sheet-confirm"));
+      await waitFor(() => expect(chain.sent.length).toBe(1));
+      // The wallet's wait runs out with no receipt: the draw is remembered as waiting.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200_000);
+      });
+      await screen.findByTestId("sheet-problem");
+      await waitFor(() =>
+        expect(screen.getByTestId("sheet-confirm").textContent).toMatch(
+          /Look for your draw/,
+        ),
+      );
+      // Then it lands: the box holds about 20 dollars now, less than the 500 still typed.
+      chain.holdReceipts = false;
+      chain.answers.box = [20n * D];
+      chain.answers.boxCap = [20n * D];
+      fireEvent.click(screen.getByTestId("sheet-confirm"));
+      await waitFor(() =>
+        expect(screen.queryByTestId("draw-sheet")).toBeNull(),
+      );
+      expect(screen.queryByText(/less than this draw/)).toBeNull();
+      // It was looked up, not sent a second time.
+      expect(chain.sent.length).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20_000);
   it("something that is not an account address says what an address looks like", async () => {
     await open();
     fireEvent.change(screen.getByLabelText("Draw to which account?"), {

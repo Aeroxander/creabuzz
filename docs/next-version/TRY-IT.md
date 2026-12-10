@@ -343,3 +343,52 @@ proved by `scripts/pot-full-loop.sh pot-push.spec`, which uses a local stand-in 
 - **The script stopped or the chain restarted:** everything in that world is gone; start again from part 2 (browser profiles keep
   their old account: use fresh ones).
 - **Anything else:** the server's last lines are in the script's window; copy them with the step and what the screen said.
+
+## 7. The web app on the same world (a laptop browser with a wallet extension)
+
+The web app backs and takes out through the same contracts and the same server as the phone app. Start a world with the web app
+built for it:
+
+```
+. ./bin/activate-hermit
+scripts/web-pot-e2e.sh --serve
+```
+
+It needs everything in part 1, and runs `scripts/pot-full-loop.sh --serve` itself on this computer (`SERVE_HOST=localhost`), so
+**do not start part 2 as well**. After about three minutes it prints "READY", the web app's address on Lantern's page
+(`http://127.0.0.1:4191/launchpad/lantern?author=…`; `WEB_POT_PORT` picks another port), the chain's address and the phone app's
+link to the same project. **Leave the window open**; Ctrl-C stops everything.
+
+In the wallet extension add the network it prints (`Local test network`, the chain address, chain id 31337, ETH) and import one of
+anvil's accounts, **2, 3, 6, 8 or 9** (the key is printed by the command in part 2, "The wallet"). Leave 0, 1, 4, 5, 7 and **10**
+alone: the automatic run uses 10. Each account can take play dollars once.
+
+1. Open the printed web address. **Working:** the Money card with "Play money", "The project's money" about "49 dollars" (the demo's
+   first backer's 50, less the 2% fee), "What one Share gives if taken out now", "Where it stands" "Open" and "This can go up or
+   down. It is not a return." A browser with no wallet extension says, under "Back this project", "Open this page in a browser with
+   a wallet to back this project." With the extension but not connected the Back box says "Connect your wallet to back this
+   project." and has the press "Connect your wallet"; press it and the wallet asks for the account once. If the wallet is on another
+   network the box says "Your wallet is on another network. Switch it to this project's test network to back this project." with
+   "Switch network".
+2. **Working:** "You hold 0.00 play dollars." and "Get 1,000 play dollars". Press it; the dialog "Get play dollars" says "You get
+   1,000 play dollars, once for this account. Play dollars are for trying the app: they have no value outside it." Press "Take 1,000
+   play dollars". The wallet asks once. Then "You have your play dollars.", "You hold 1,000 play dollars." and "This account already
+   took its play dollars. Each account can take them once."
+3. Type 25 in "How many dollars?" and press "Back" (or Enter). **Working:** the dialog "Back this project" with "25 dollars", the
+   fee, the Shares you get (2,450 Shares on a fresh world), "This can go up or down. It is not a return." and the play-money line
+   once. Escape closes it and puts you back on "Back"; open it again and press "Back with 25 dollars". The wallet asks once. Then
+   "Backed. Your new Shares show on this page." and under "Your Shares" the same number of Shares the dialog said.
+4. Wait up to a minute without reloading. **Working:** "The project's money" goes up by 25 dollars less the fee (from about 49 to
+   about 73.49): the server has read the block and signed a new record. Until then the card may say "The server has not read your
+   last step yet, so these figures are from before it." with "Check again".
+5. Under "Your Shares" press "Take out", choose "Half". **Working:** the dialog "Take out" shows the Shares you take out, what you
+   get in dollars (about 12.24 for half of 2,450 Shares) and what you keep; "Details" says the least you would be paid ("If what you
+   are paid would be less than … dollars when this lands, nothing is taken. There is no fee for taking out."). Press "Take out …
+   Shares". The wallet asks once. Then "Taken out. The money is in your wallet."; "Your Shares" shows the other half, and the
+   wallet's play dollars went up by what the dialog showed.
+6. Wait up to a minute without reloading. **Working:** "The project's money" goes down by what you took out.
+7. Open the phone app's printed link in another browser (or the phone, part 2): it shows the same project and the same figures.
+
+The automatic version of steps 1 to 6 is `scripts/web-pot-e2e.sh` with no argument (it signs with account 10 and checks every figure
+against the chain itself): run by an agent on 9 December 2026, where it saw the figures above. Step 1's no-wallet sentence and the
+figures were seen in a browser against `--serve`. **Steps 1 to 7 by a person, with a wallet extension: not tried by anyone yet.**

@@ -152,6 +152,12 @@ test("leave a demo project for a person to try", async () => {
     JSON.stringify({
       link: `/p/${id}-${pub.slice(0, 16)}`,
       key: project.key,
+      // The web app's page for the project needs the founder's whole key, and its real-chain run reads the contracts.
+      id,
+      founder: pub,
+      treasury: project.treasury,
+      shares: project.shares,
+      dollar: project.dollar,
       ...(earlier ? { earlierLinks: earlier.links } : {}),
     }),
   );

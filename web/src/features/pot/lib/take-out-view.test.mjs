@@ -14,8 +14,10 @@ import { fakeChain } from "@creaton/core/pot/fake-chain.mjs";
 
 import {
   CLAIM_ELSEWHERE,
+  CLAIM_ON_PROJECT,
   HELD_CHANGED,
   HOLD_NONE,
+  OPEN_TO_CLAIM,
   holdingView,
   PORTIONS,
   staleWords,
@@ -83,11 +85,17 @@ const names = (calls) =>
         .name,
   );
 
-const takeOut = async (node, portion = "all", dueSecs = null) =>
+const takeOut = async (
+  node,
+  portion = "all",
+  dueSecs = null,
+  claimsAt = "app",
+) =>
   takeOutView({
     read: await readTakeOut(node.read, TARGET, "backer", portion, ME),
     error: null,
     dueSecs,
+    claimsAt,
   });
 
 test("the parts on offer, and the step's name", () => {
@@ -171,13 +179,19 @@ test("Take out: none, tiny, nothing and a failed read are said, with the part ch
     read: undefined,
     error: new Error("down"),
     dueSecs: null,
+    claimsAt: "here",
   });
   assert.equal(failed.kind, "failed");
   assert.match(failed.text, /^What taking out gives could not be read/);
   assert.doesNotMatch(failed.text, /did not go through/);
   assert.match(failed.text, /Nothing was taken\. Try again in a moment\.$/);
   assert.equal(
-    takeOutView({ read: undefined, error: null, dueSecs: null }).kind,
+    takeOutView({
+      read: undefined,
+      error: null,
+      dueSecs: null,
+      claimsAt: "here",
+    }).kind,
     "reading",
   );
 });
@@ -226,6 +240,18 @@ test("two-call words only when parked Shares are needed", async () => {
 });
 
 test("money owed for a task: said with and without the record's limit, then where it is claimed", async () => {
+  // Where this page has the list, the dialog's "Where you claim it" goes to it: no other place is named.
+  const here = await takeOut(
+    chain({ wallet: 10n * SHARE, note: 3_000_000n }),
+    "all",
+    null,
+    "here",
+  );
+  assert.equal(
+    here.note,
+    "Part of the project's money is set aside for a task. You get 20 dollars now, and up to 3 dollars more if the task is not paid in full.",
+  );
+  // Without the list (the server's record lists no tasks), the phone app is named.
   const node = chain({ wallet: 10n * SHARE, note: 3_000_000n });
   const without = await takeOut(node);
   assert.equal(
@@ -239,6 +265,14 @@ test("money owed for a task: said with and without the record's limit, then wher
   );
   assert.ok(within.note.endsWith(CLAIM_ELSEWHERE));
   assert.match(CLAIM_ELSEWHERE, /Creaton phone app/);
+  // Away from the project (the portfolio), where its record lists the tasks: its page has the list, not the phone app.
+  const away = await takeOut(node, "all", null, "project");
+  assert.equal(
+    away.note,
+    `Part of the project's money is set aside for a task. You get 20 dollars now, and up to 3 dollars more if the task is not paid in full. ${CLAIM_ON_PROJECT}`,
+  );
+  assert.doesNotMatch(away.note, /phone app/);
+  assert.notEqual(OPEN_TO_CLAIM, "Where you claim it");
 });
 
 test("the check before sending: nothing changed goes on; Shares moved (wallet or parked) stops with the sentence", async () => {

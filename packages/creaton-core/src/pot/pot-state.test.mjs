@@ -22,6 +22,7 @@ test("the allowance state reads the box, the rate, an announced raise and the cl
     activeEnd: [1_800_500_000n],
     MAX_RATE_PPM: [2000n],
     unit: [1680n],
+    lastSettle: [1_799_500_000n],
   });
   const got = await state.readAllowanceState(read, TREASURY);
   assert.equal(got.box, 700n);
@@ -36,6 +37,7 @@ test("the allowance state reads the box, the rate, an announced raise and the cl
   assert.equal(got.lastCheckIn, 1_799_000_000);
   assert.equal(got.activeEnd, 1_800_500_000);
   assert.equal(got.maxRatePpm, 2000);
+  assert.equal(got.lastSettle, 1_799_500_000);
 });
 
 test("the allowance box reads alone, and a short answer throws", async () => {
@@ -65,6 +67,7 @@ test("no announced raise reads as none", async () => {
     activeEnd: [2n],
     MAX_RATE_PPM: [2000n],
     unit: [1680n],
+    lastSettle: [1n],
   });
   assert.equal((await state.readAllowanceState(read, TREASURY)).pending, null);
 });

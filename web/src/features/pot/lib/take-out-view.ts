@@ -70,8 +70,24 @@ export const HOLD_NONE = "You hold no Shares in this project.";
 /** Said under the Team Shares count: what they pay, and that web cannot take them out yet. */
 export const TEAM_WORDS = `Team Shares pay only the project's money above what backers put in, so they can be worth nothing. To take them out, use the ${APP_NAME} phone app.`;
 
-/** After the sentence about money set aside for a task: where what is owed is claimed (web has no claims list yet). */
+/**
+ * After the sentence about money set aside for a task, where the server's record does not list the project's tasks (so no
+ * page has the "Money you can claim" list): where what is owed is claimed. Where the list is, "Where you claim it" goes to it.
+ */
 export const CLAIM_ELSEWHERE = `What you are owed is claimed in the ${APP_NAME} phone app.`;
+
+/** The same, on a page away from the project (the portfolio) whose record lists the tasks: its page has the list. */
+export const CLAIM_ON_PROJECT =
+  "What you are owed is claimed on the project's page.";
+
+/** The link under that sentence, to the project's page. Not the project's name: the row's own link has that. */
+export const OPEN_TO_CLAIM = "Open the project's page to claim";
+
+/**
+ * Where what a take-out leaves owed is claimed: on this page's "Money you can claim" list ("here"), on the project's page
+ * (a page away from it, where the record lists the tasks), or in the phone app (the record lists no tasks).
+ */
+export type ClaimsAt = "here" | "project" | "app";
 
 /** The Money card's sentence for a record too old to show figures; "below" only when this page offers Take out. */
 export function staleWords(day: string, holderActions: boolean): string {
@@ -154,7 +170,7 @@ export type TakeOutView =
       /** Said when parked Shares are taken back first: two calls, two wallet prompts. */
       unparks: string | null;
       arriving: string | null;
-      /** Said when taking out now leaves money owed for a task, with where it is claimed. */
+      /** Said when taking out now leaves money owed for a task (with where it is claimed when this page has no list). */
       note: string | null;
       guard: string;
       calls: readonly MoneyCall[];
@@ -167,16 +183,25 @@ export type TakeOutView =
       confirm: string;
     };
 
+/** The task sentence, then where to claim when that is not on this page. */
+function claimNote(words: string, claimsAt: ClaimsAt): string {
+  if (claimsAt === "here") return words;
+  return `${words} ${claimsAt === "project" ? CLAIM_ON_PROJECT : CLAIM_ELSEWHERE}`;
+}
+
 export function takeOutView({
   read,
   error,
   dueSecs,
+  claimsAt,
 }: {
   read: TakeOutRead | undefined;
   /** What the read failed with; null when it did not fail. */
   error: unknown;
   /** The record's limit on how long a task's money can stay set aside; null when the record has none. */
   dueSecs: number | null;
+  /** Where what is owed is claimed (`ClaimsAt`). */
+  claimsAt: ClaimsAt;
 }): TakeOutView {
   if (error !== null && error !== undefined)
     return {
@@ -227,7 +252,10 @@ export function takeOutView({
         : null,
     note:
       read.note > 0n
-        ? `${takeOutTaskWords({ cash: read.cash, note: read.note, dueSecs })} ${CLAIM_ELSEWHERE}`
+        ? claimNote(
+            takeOutTaskWords({ cash: read.cash, note: read.note, dueSecs }),
+            claimsAt,
+          )
         : null,
     guard: takeOutGuard(read.minCash),
     calls: read.calls,

@@ -3,6 +3,7 @@
  * stands and what the team may take a day. Shown only for a project whose record names a pot. The figures are the
  * server's record, said with its age; a record older than a day shows no figures. After a step of the person's own the
  * figures move once the server's record counts it; when it has not after a few minutes, that is said, with Check again.
+ * The account that runs the project also checks in and draws the daily allowance here ("Run the money").
  */
 
 import { recordFitsBuild } from "@creaton/core/pot/build-fit.ts";
@@ -19,6 +20,9 @@ import { focusLost } from "@/features/pot/lib/read-failure";
 import { staleWords } from "@/features/pot/lib/take-out-view";
 import { targetOf } from "@/features/pot/lib/target-of";
 import { BackBox } from "@/features/pot/ui/BackBox";
+import { ClaimsList } from "@/features/pot/ui/ClaimsList";
+import { OtherOpening } from "@/features/pot/ui/OtherOpening";
+import { RunnerBlock } from "@/features/pot/ui/RunnerBlock";
 import { YourShares } from "@/features/pot/ui/YourShares";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
@@ -103,7 +107,17 @@ function potOf(
   return numbers && numbers.removed === false ? numbers : null;
 }
 
-export function ProjectPotCard({ record }: { record: LaunchRecord }) {
+export function ProjectPotCard({
+  record,
+  isFounder = false,
+}: {
+  record: LaunchRecord;
+  /**
+   * The founder (a person) is looking: told of another opening this browser remembers that the page is not tied to, and
+   * which account runs the money when the wallet shows another.
+   */
+  isFounder?: boolean;
+}) {
   const pot = useProjectPot(record);
   const heading = useRef<HTMLHeadingElement>(null);
   // Check again found a record that counts the step: its button is gone, so focus goes to the card's heading.
@@ -141,15 +155,40 @@ export function ProjectPotCard({ record }: { record: LaunchRecord }) {
     live && holderActionsOffered(potSwitches())
       ? targetOf(live, potNetwork())
       : null;
-  const dueSecs =
-    live && typeof live.tasks === "object" && live.tasks
-      ? live.tasks.limits.dueSecs
-      : null;
+  const queue =
+    live && typeof live.tasks === "object" && live.tasks ? live.tasks : null;
+  const dueSecs = queue ? queue.limits.dueSecs : null;
+  // Money a person who took out is owed from a task, with a look back for it: wherever Your Shares is, on a record that
+  // lists the project's tasks (where the look back starts and stops).
+  const claims =
+    live && target && queue ? (
+      <ClaimsList
+        asOf={live.asOf.time}
+        queue={queue}
+        target={target}
+        windDownAt={live.windDown?.at ?? null}
+      />
+    ) : null;
   // Where the Back box's own gate is drawn it is the one that says what is missing; Your Shares waits quietly behind it.
   const backGate = Boolean(backing && recordFitsBuild(potNetwork(), live));
   const yours = target ? (
-    <YourShares dueSecs={dueSecs} quiet={backGate} target={target} />
+    <YourShares
+      claimsHere={claims !== null}
+      dueSecs={dueSecs}
+      quiet={backGate}
+      target={target}
+    />
   ) : null;
+  // The account that runs the project checks in and draws here, whatever the record's age; a record whose contracts this
+  // build does not know offers nothing to send.
+  const runner =
+    live && target && recordFitsBuild(potNetwork(), live) ? (
+      <RunnerBlock
+        heading={() => heading.current}
+        isFounder={isFounder}
+        numbers={live}
+      />
+    ) : null;
   return (
     <Card className="p-4" data-testid="project-pot">
       <div className="flex flex-wrap items-center gap-2">
@@ -167,6 +206,9 @@ export function ProjectPotCard({ record }: { record: LaunchRecord }) {
           </Chip>
         ) : null}
       </div>
+      {isFounder ? (
+        <OtherOpening heading={() => heading.current} record={record} />
+      ) : null}
       {pot.failed ? (
         <p
           className="mt-2 text-sm"
@@ -204,6 +246,8 @@ export function ProjectPotCard({ record }: { record: LaunchRecord }) {
           </p>
           <LookAgain onClick={pot.retry} reading={pot.reading} />
           {yours}
+          {claims}
+          {runner}
         </div>
       ) : (
         <>
@@ -273,6 +317,8 @@ export function ProjectPotCard({ record }: { record: LaunchRecord }) {
           <p className="mt-2 text-sm text-muted-foreground">{NOT_A_RETURN}</p>
           {backing ? <BackBox numbers={live} /> : null}
           {yours}
+          {claims}
+          {runner}
         </>
       )}
     </Card>

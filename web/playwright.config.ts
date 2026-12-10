@@ -308,6 +308,10 @@ export default defineConfig({
         "**/pot-takeout.spec.ts",
         "**/pot-your-shares.spec.ts",
         "**/pot-open.spec.ts",
+        // The account that runs a project checks in and draws the allowance.
+        "**/pot-runner.spec.ts",
+        // Money a person who took out is owed from a task: found by looking back, and claimed.
+        "**/pot-claims.spec.ts",
         // The old kit steps aside on a pot project's page, and stays whole on an old one.
         "**/pot-project-page.spec.ts",
         // Start in one press, in both pot builds: "Let people back this" after Start only where a pot can be opened.
@@ -320,6 +324,10 @@ export default defineConfig({
         "**/keep-stored-recovery.spec.ts",
         // The cases a review found: copies of another file, an earlier request still open, a failed read, a narrow screen.
         "**/keep-stored-guards.spec.ts",
+        // Your Shares across projects on the portfolio page, each row read from the chain, with Take out on it.
+        "**/pot-portfolio.spec.ts",
+        // The same steps on a real local chain and the real server: run only by scripts/web-pot-e2e.sh (E2E_POT_CHAIN=1).
+        "**/pot-chain.spec.ts",
       ],
       use: {
         ...devices["Desktop Chrome"],

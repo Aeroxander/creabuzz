@@ -206,6 +206,7 @@ test("a landed Take out is kept with the quoted cash and the Shares given up", a
     read: await readTakeOut(chain().read, TARGET, "backer", "half", ME),
     error: null,
     dueSecs: null,
+    claimsAt: "here",
   });
   assert.equal(view.kind, "ready");
   const kept = stepToRemember({

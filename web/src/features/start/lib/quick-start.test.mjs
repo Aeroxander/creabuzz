@@ -5,10 +5,13 @@ import { goalEvent } from "../../launchpad/lib/goals.ts";
 import { growthTags } from "../../launchpad/lib/growth.ts";
 import { ideaToInput } from "../../launchpad/lib/idea.ts";
 import {
+  BOARD_UNREAD,
+  boardIdChoice,
   applySuggestion,
   byLine,
   clearStartAfterSignUp,
   EMPTY_QUICK_START,
+  fillFromBoard,
   hasMilestone,
   loadMadeProject,
   loadStartAttempt,
@@ -28,6 +31,7 @@ import {
   startAfterSignUpWaiting,
   takeStartAfterSignUp,
 } from "./quick-start.ts";
+import { freshLaunchId } from "./contributor-gate.ts";
 
 const TODAY = "2026-12-07";
 
@@ -450,4 +454,99 @@ test("a press waiting for an account is used up once, goes stale, and is taken b
   markStartAfterSignUp(refusing);
   assert.equal(takeStartAfterSignUp(refusing), false);
   assert.equal(takeStartAfterSignUp(null), false);
+});
+
+test("started from a Projects-board project: its name and sentence fill the empty boxes, and it keeps its id", async () => {
+  const board = { name: " Nebula ", pitch: " A social app for stargazers. " };
+  const filled = fillFromBoard(EMPTY_QUICK_START, board);
+  assert.equal(filled.name, "Nebula");
+  assert.equal(filled.pitch, "A social app for stargazers.");
+  assert.equal(filled.phase, "");
+  // What the person typed (or kept from before a reload) is never replaced; a draft with nothing to fill is the same one.
+  const typed = { ...EMPTY_QUICK_START, name: "Starlight" };
+  assert.deepEqual(fillFromBoard(typed, board), {
+    ...typed,
+    pitch: "A social app for stargazers.",
+  });
+  const full = { ...EMPTY_QUICK_START, name: "Starlight", pitch: "Mine." };
+  assert.equal(fillFromBoard(full, board), full);
+  // The press publishes under the board project's id, so the board finds it; an id the person used is never reused.
+  const plan = await projectToStart({
+    attempt: null,
+    hasOwn: async () => false,
+    fresh: (taken) =>
+      freshLaunchId({
+        name: "Nebula",
+        fromBoard: "nebula",
+        mine: [...taken],
+        removed: [],
+      }),
+    mine: [],
+  });
+  assert.deepEqual(plan, { id: "nebula", adopt: false });
+  assert.notEqual(
+    freshLaunchId({
+      name: "Nebula",
+      fromBoard: "nebula",
+      mine: ["nebula"],
+      removed: [],
+    }),
+    "nebula",
+  );
+});
+
+test("a Projects-board project still read, or whose read failed, holds the press: no fresh id beside the board's", () => {
+  // Nothing named: a fresh id, whatever else is so.
+  assert.equal(
+    boardIdChoice({
+      named: false,
+      isLoading: true,
+      readFailed: true,
+      filled: false,
+    }),
+    "fresh",
+  );
+  // Named and still read, or the read failed: nothing is made yet.
+  assert.equal(
+    boardIdChoice({
+      named: true,
+      isLoading: true,
+      readFailed: false,
+      filled: false,
+    }),
+    "hold",
+  );
+  assert.equal(
+    boardIdChoice({
+      named: true,
+      isLoading: false,
+      readFailed: true,
+      filled: false,
+    }),
+    "hold",
+  );
+  // Read and filled in: the board's own id.
+  assert.equal(
+    boardIdChoice({
+      named: true,
+      isLoading: false,
+      readFailed: false,
+      filled: true,
+    }),
+    "board",
+  );
+  // Read and known to be gone, or someone else's: a project of the person's own, under a fresh id.
+  assert.equal(
+    boardIdChoice({
+      named: true,
+      isLoading: false,
+      readFailed: false,
+      filled: false,
+    }),
+    "fresh",
+  );
+  // The failure says what happened and what to do next, and never that the project is gone.
+  assert.match(BOARD_UNREAD, /could not be read/);
+  assert.match(BOARD_UNREAD, /Try again\.$/);
+  assert.doesNotMatch(BOARD_UNREAD, /any more/);
 });

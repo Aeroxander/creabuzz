@@ -16,7 +16,7 @@ import { OwnershipLine } from "../money/OwnershipLine";
 import { type PotAction, potProblem } from "../money/pot-copy";
 import { type MoneySendInput, useMoneySend } from "../money/use-money";
 import { type MoneyWallet, senderKind } from "../money/wallet";
-import type { PendingSend } from "../money/pending-sends";
+import { type PendingSend, pendingSend, sendKey } from "../money/pending-sends";
 import {
   PLAY_MONEY_WORDS,
   TAKE_OUT_BANNER,
@@ -65,7 +65,8 @@ export interface PotSheetProps {
   /**
    * Run once more right before the send, after the account check: it reads what the sheet's numbers stand on again and
    * says, in a sentence, if that moved (then nothing is sent and the sentence is shown); null means go on. A read that
-   * fails stops the press too, with words: a step is never sent on numbers that could not be checked.
+   * fails stops the press too, with words: a step is never sent on numbers that could not be checked. It is not run while
+   * an earlier call of the step is waiting: that call is looked up first.
    */
   recheck?: () => Promise<string | null>;
   children: ReactNode;
@@ -98,7 +99,12 @@ export function PotSheet(props: PotSheetProps) {
           : "Your wallet now shows a different account than the one these numbers were read for. Nothing was sent. Close this and open it again.",
       );
     }
-    if (props.recheck) {
+    // A step of this account that went out earlier and has not been found yet is looked up first, never checked
+    // against numbers read now: it may have landed and moved them (a draw empties the box it was checked against).
+    if (
+      props.recheck &&
+      pendingSend(sendKey(props.action, props.account)) === null
+    ) {
       let moved: string | null;
       try {
         moved = await props.recheck();

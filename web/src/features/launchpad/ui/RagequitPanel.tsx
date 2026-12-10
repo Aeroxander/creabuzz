@@ -67,6 +67,9 @@ import {
 import { formatShares } from "../lib/shares-format";
 import type { DaoBinding } from "../lib/org-money";
 import { usePublishMirror } from "../use-launches";
+import { useCommunityDao } from "../use-community-dao";
+import { LEAVE_UNREAD, leaveWithoutDao } from "../lib/money-kit";
+import { useFocusAfterRetry } from "@/features/pot/use-read-retry";
 import { ACCOUNT_MONEY_QUERY } from "../use-account-money";
 import { usePickedSend } from "../use-picked-send";
 import { Modal } from "./Modal";
@@ -134,6 +137,12 @@ export function RagequitPanel({
   const picker = useSenderPicker({ followActingAccount });
   const { address: walletAccount } = useConnectedWallet();
   const [dialogOpen, setDialogOpen] = useState(false);
+  // With no DAO known for the project, whether the community's bindings were read: a failed read may hide the way out.
+  const { community, retry } = useCommunityDao();
+  const unbound = daoBinding ? null : leaveWithoutDao(community);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Try again found the answer: its button is gone, so focus goes to the panel's heading.
+  useFocusAfterRetry(unbound === "failed", retry, () => heading.current);
 
   // The exit runs from whichever account the picker is on: the injected
   // wallet or the passkey's smart account (tokens settle there).
@@ -214,13 +223,46 @@ export function RagequitPanel({
         className="rounded-2xl border border-foreground/10 p-4"
         data-testid="ragequit-panel"
       >
-        <h3 className="text-base font-semibold text-foreground">
+        <h3
+          className="text-base font-semibold text-foreground outline-none"
+          ref={heading}
+          tabIndex={-1}
+        >
           Leave and take your share
         </h3>
-        <p className="mt-2 text-sm text-muted-foreground">
-          This project has no shared money to leave yet. This opens once the
-          sale ends and the project is set up.
-        </p>
+        {unbound === "failed" ? (
+          <div className="mt-2 flex flex-col items-start gap-2">
+            <p
+              className="text-sm"
+              data-testid="ragequit-community-failed"
+              role="alert"
+            >
+              {LEAVE_UNREAD}
+            </p>
+            <Button
+              data-testid="ragequit-community-retry"
+              onClick={retry.retry}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              Try again
+            </Button>
+          </div>
+        ) : unbound === "reading" ? (
+          <p className="mt-2 text-sm text-muted-foreground" role="status">
+            Looking for this project&apos;s shared money…
+          </p>
+        ) : (
+          <p
+            className="mt-2 text-sm text-muted-foreground"
+            data-testid="ragequit-nothing"
+          >
+            {record.auction
+              ? "This project has no shared money to leave yet. This opens once the sale ends and the project is set up."
+              : "This project has no shared money to leave yet."}
+          </p>
+        )}
       </section>
     );
   }
@@ -230,7 +272,11 @@ export function RagequitPanel({
       className="rounded-2xl border border-foreground/10 p-4"
       data-testid="ragequit-panel"
     >
-      <h3 className="text-base font-semibold text-foreground">
+      <h3
+        className="text-base font-semibold text-foreground outline-none"
+        ref={heading}
+        tabIndex={-1}
+      >
         Leave and take your share
       </h3>
       <p className="mt-1 text-sm text-muted-foreground">

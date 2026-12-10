@@ -6,6 +6,8 @@ import { isContributorProject } from "./funding.ts";
 import { isIdea } from "./idea.ts";
 import {
   communityDaoOf,
+  LEAVE_UNREAD,
+  leaveWithoutDao,
   moneyKitOf,
   oldKitOnPage,
   oldStepsOut,
@@ -182,7 +184,7 @@ const ORG_ROOT = {
 test("the page's money: a DAO the whole community is bound to is no project's own", () => {
   const blank = recordOf();
   // The page's own call: the record and the project's receipts. The community's bound root is not among them.
-  for (const community of ["bound", "unknown", "none"]) {
+  for (const community of ["bound", "loading", "failed", "none"]) {
     const { money, old } = projectMoney({
       record: blank,
       receipts: [],
@@ -210,23 +212,31 @@ test("the page's money: a DAO the whole community is bound to is no project's ow
   );
 });
 
-test("the Treasury tab of a project with no money stays while its community's DAO is bound, or not known yet", () => {
-  // Not read yet, or the read failed, is not known; a read with no binding is none.
-  assert.equal(communityDaoOf(undefined), "unknown");
-  assert.equal(communityDaoOf([]), "none");
-  assert.equal(communityDaoOf([ORG_ROOT]), "bound");
+test("the Treasury tab of a project with no money: drawn once its community's DAO is known bound, or could not be read; never while it is read", () => {
+  // Nothing read yet is "loading", a failed read "failed"; bindings already read win over a later failure.
+  assert.equal(communityDaoOf(undefined, false), "loading");
+  assert.equal(communityDaoOf(undefined, true), "failed");
+  assert.equal(communityDaoOf([], false), "none");
+  assert.equal(communityDaoOf([], true), "none");
+  assert.equal(communityDaoOf([ORG_ROOT], false), "bound");
+  assert.equal(communityDaoOf([ORG_ROOT], true), "bound");
   const none = moneyKitOf(recordOf(), false);
-  // Bound: the community's DAO can be left from the tab. Not known (still read, or the read failed): kept, never hidden
-  // on a guess. Known to be none: no tab.
+  // Bound: the community's DAO can be left from the tab. Failed: kept, never hidden on a guess (the tab says so, with
+  // Try again). Still read: not drawn, so it never shows for a moment and then goes. Known to be none: no tab.
   assert.deepEqual(oldKitOnPage(none, true, "bound"), {
     readable: false,
     actions: false,
     treasury: true,
   });
-  assert.deepEqual(oldKitOnPage(none, true, "unknown"), {
+  assert.deepEqual(oldKitOnPage(none, true, "failed"), {
     readable: false,
     actions: false,
     treasury: true,
+  });
+  assert.deepEqual(oldKitOnPage(none, true, "loading"), {
+    readable: false,
+    actions: false,
+    treasury: false,
   });
   assert.deepEqual(oldKitOnPage(none, true, "none"), {
     readable: false,
@@ -234,24 +244,49 @@ test("the Treasury tab of a project with no money stays while its community's DA
     treasury: false,
   });
   // No pot network: the page is as it always was, whatever is known.
-  for (const community of ["bound", "unknown", "none"])
+  for (const community of ["bound", "loading", "failed", "none"])
     assert.deepEqual(oldKitOnPage(none, false, community), {
       readable: true,
       actions: true,
       treasury: true,
     });
-  // A kit decided by the record does not wait on the community's DAO.
-  for (const community of ["bound", "unknown", "none"]) {
+  // A kit decided by the record, or by the project's own receipts, does not wait on the community's DAO.
+  for (const community of ["bound", "loading", "failed", "none"]) {
     assert.deepEqual(oldKitOnPage(OLD, true, community), {
       readable: true,
       actions: true,
       treasury: true,
     });
     assert.deepEqual(
+      projectMoney({
+        record: recordOf(),
+        receipts: SUMMON,
+        community,
+        potBuild: true,
+      }).old.treasury,
+      true,
+      community,
+    );
+    // A pot project keeps the way out of its community's DAO, as a project with no money does.
+    assert.deepEqual(
       oldKitOnPage({ kit: "pot", oldReadable: false }, true, community),
-      { readable: false, actions: false, treasury: false },
+      {
+        readable: false,
+        actions: false,
+        treasury: community === "bound" || community === "failed",
+      },
     );
   }
+});
+
+test("the panel to leave, with no DAO known for the project: reading, could not be read, or nothing to leave", () => {
+  assert.equal(leaveWithoutDao("loading"), "reading");
+  assert.equal(leaveWithoutDao("failed"), "failed");
+  assert.equal(leaveWithoutDao("none"), "none");
+  assert.equal(leaveWithoutDao("bound"), "none");
+  // The failure says what happened and what to do next.
+  assert.match(LEAVE_UNREAD, /couldn't read/);
+  assert.match(LEAVE_UNREAD, /Try again\.$/);
 });
 
 test("a pot project that ran an old sale still ends it and settles its milestones; nothing else of the old kit is offered", () => {

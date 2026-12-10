@@ -406,6 +406,83 @@ test.describe("on a build that can put money into a pot", () => {
   });
 });
 
+test.describe("Let people back this when the card is slow to load", () => {
+  test.skip(
+    process.env.E2E_POT_BUILD !== "1",
+    "needs the pot build of scripts/web-pot-mock-e2e.sh",
+  );
+  test.setTimeout(90_000);
+
+  /** Start a project with the card's code held back until `release` is called; returns the started line. */
+  async function startWithCardHeld(page: Page) {
+    let release = () => {};
+    const released = new Promise<void>((done) => {
+      release = done;
+    });
+    await page.route("**/OpenToBackersCard-*.js", async (route) => {
+      await released;
+      await route.continue();
+    });
+    const relay = createMockRelay();
+    await installFakePotChain(page, {
+      wallet: { account: `0x${"7a".repeat(20)}`, connected: false },
+    });
+    await relay.install(page);
+    await page.addInitScript((key) => {
+      localStorage.setItem("buzz.identity.nsec", key);
+      localStorage.setItem("buzz.identity.backedUp", "1");
+    }, KEY);
+    await page.goto("/start");
+    const form = page.getByTestId("quick-start");
+    await form.getByRole("radio", { name: /I'm building it/ }).click();
+    await form.getByLabel("Project name").fill("Lantern");
+    await form.getByLabel(/What is it\?/).fill("Street lights that run on sun");
+    await form
+      .getByLabel("What", { exact: true })
+      .fill("Ten lights on one street");
+    await form.getByLabel("By", { exact: true }).fill(DUE);
+    await form.getByTestId("quick-start-go").click();
+    await expect(page).toHaveURL(/\/launchpad\/lantern\?.*started=1/, {
+      timeout: 30_000,
+    });
+    const line = page.getByTestId("started-card");
+    await line
+      .getByRole("button", { name: "Let people back this" })
+      .click({ timeout: 20_000 });
+    const status = line.getByTestId("started-copy-status");
+    await expect(status).toHaveText(
+      "The part of the page to open it to backers has not loaded yet. Press Let people back this again in a moment.",
+      { timeout: 30_000 },
+    );
+    return { line, status, release };
+  }
+
+  test("Copy after the wait gave up says what the copy did, not the older sentence", async ({
+    page,
+  }) => {
+    const { line, status, release } = await startWithCardHeld(page);
+    await line.getByRole("button", { name: "Copy link" }).click();
+    await expect(status).toHaveText(
+      /^(Copied\.|Couldn't copy it for you\. Select the link above and copy it\.)$/,
+    );
+    release();
+  });
+
+  test("the card that comes after the wait gave up takes the sentence back, and leaves the keyboard where it is", async ({
+    page,
+  }) => {
+    const { line, status, release } = await startWithCardHeld(page);
+    const copy = line.getByRole("button", { name: "Copy link" });
+    await copy.focus();
+    release();
+    await expect(page.getByTestId("open-to-backers")).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(status).toHaveText("", { timeout: 5_000 });
+    await expect(copy).toBeFocused();
+  });
+});
+
 test.describe("Start on a build that opens new projects with a pot", () => {
   // Needs the builds of `scripts/web-pot-mock-e2e.sh`: the pot build (`E2E_POT_BUILD=1`) offers nothing of the old kit
   // on Start, the plain build (`E2E_POT_BUILD=0`) offers what it always did. In the default smoke build it skips (Start's

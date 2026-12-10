@@ -8,7 +8,8 @@ import type { Page } from "@playwright/test";
  * auction spec, removed in D150): `eth_requestAccounts` and
  * `eth_accounts` answer with the chosen account, everything else is proxied
  * to the node — so a `rejectFirstSend` run behaves like a user who pressed
- * Reject once and then let the flow finish.
+ * Reject once and then let the flow finish. The hashes of the transactions it
+ * sent are kept in the page (`sentByAnvilWallet`).
  */
 export async function installAnvilWallet(
   page: Page,
@@ -64,6 +65,11 @@ export async function installAnvilWallet(
             if (body.error) {
               throw { code: body.error.code, message: body.error.message };
             }
+            // Every transaction the page sent, by hash, for a spec that reads them back from the node.
+            if (method === "eth_sendTransaction") {
+              const page = window as unknown as { __anvilSent?: string[] };
+              page.__anvilSent = [...(page.__anvilSent ?? []), body.result];
+            }
             return body.result;
           },
           on() {},
@@ -89,5 +95,12 @@ export async function pointChainAt(page: Page, rpcUrl: string): Promise<void> {
   await page.addInitScript(
     ({ url }) => window.localStorage.setItem("buzz.launchpad.rpc", url),
     { url: rpcUrl },
+  );
+}
+
+/** The hashes of the transactions the page sent through `installAnvilWallet`, in order. */
+export async function sentByAnvilWallet(page: Page): Promise<string[]> {
+  return page.evaluate(
+    () => (window as unknown as { __anvilSent?: string[] }).__anvilSent ?? [],
   );
 }

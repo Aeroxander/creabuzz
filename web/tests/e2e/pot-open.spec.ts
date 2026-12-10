@@ -529,6 +529,37 @@ test.describe("opening a project to backers from its page", () => {
       page.getByText("Your project is open to backers."),
     ).toHaveCount(0);
     expect(linkOf(relay)).toBe(OTHER_KEY);
+
+    // The card gives way to the Money card, which tells the founder of the opening this browser still remembers, and
+    // what to do: nothing is needed, and it can be forgotten.
+    const money = page.getByTestId("project-pot");
+    const other = money.getByTestId("project-pot-other-opening");
+    await expect(other).toHaveText(
+      /^This browser remembers another opening of this project, from wallet account 0x7099…79c8\. This page is tied to the one shown here, so backers cannot find the other one, and it cannot be tied here instead\. Nothing more is needed: you can forget it\./,
+      { timeout: 20_000 },
+    );
+    await expect(card).toHaveCount(0);
+    // Still said after a reload: the note is kept until the founder forgets it.
+    await page.reload();
+    await expect(other).toBeVisible({ timeout: 20_000 });
+    const forget = other.getByRole("button", {
+      name: "Forget the other opening",
+    });
+    await forget.focus();
+    await page.keyboard.press("Enter");
+    await expect(other).toHaveCount(0);
+    await expect(money.getByRole("heading", { name: "Money" })).toBeFocused();
+    expect(
+      await page.evaluate(() =>
+        Object.keys(localStorage).filter((k) =>
+          k.startsWith("creaton.pot.open"),
+        ),
+      ),
+    ).toEqual([]);
+    await page.reload();
+    await expect(money).toBeVisible({ timeout: 20_000 });
+    await expect(other).toHaveCount(0);
+    expect(linkOf(relay)).toBe(OTHER_KEY);
   });
 
   test("the record was tied to an opening from elsewhere while deciding: the press sends nothing", async ({
@@ -582,5 +613,49 @@ test.describe("opening a project to backers from its page", () => {
       page.getByRole("heading", { name: "Open Harbor to backers" }),
     ).toBeFocused({ timeout: 20_000 });
     expect(held).toBeGreaterThan(0);
+  });
+
+  test("Let people back this leaves the keyboard where the person moved it while the card's code was loading", async ({
+    page,
+  }) => {
+    await launcherChain(page);
+    const relay = createMockRelay();
+    relay.seed(
+      projectRecord(FOUNDER, "harbor", "Harbor", now() - 3_000, {
+        content: { phase: "building" },
+      }),
+    );
+    await install(page, relay, FOUNDER_KEY);
+    let release: () => void = () => undefined;
+    const arrived = new Promise<void>((r) => {
+      release = r;
+    });
+    await page.route("**/assets/OpenToBackersCard-*.js", async (route) => {
+      await arrived;
+      await route.continue();
+    });
+    await page.goto(`${projectPath(FOUNDER, "harbor")}&started=1`);
+    const step = page.getByRole("button", { name: "Let people back this" });
+    await expect(step).toBeVisible({ timeout: 20_000 });
+    await step.focus();
+    await page.keyboard.press("Enter");
+    // The person goes on to the line's next control before the card arrives.
+    await page.keyboard.press("Tab");
+    const close = page.getByRole("button", { name: "Close this line" });
+    await expect(close).toBeFocused();
+    release();
+    const heading = page.getByRole("heading", {
+      name: "Open Harbor to backers",
+    });
+    await expect(heading).toBeVisible({ timeout: 20_000 });
+    // A few frames for the wait to look again now that the card is drawn.
+    await page.evaluate(
+      () =>
+        new Promise((r) =>
+          requestAnimationFrame(() => requestAnimationFrame(r)),
+        ),
+    );
+    await expect(close).toBeFocused();
+    await expect(heading).not.toBeFocused();
   });
 });

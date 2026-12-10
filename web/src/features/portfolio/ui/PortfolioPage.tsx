@@ -3,6 +3,8 @@
  * its last update, how its promises stand, its open requests for help and what needs you now (`YourProjects`). No
  * price, amount or return is on that part. What you backed and the Shares you hold stay below it, as they were.
  *
+ * Your Shares in projects' pots follow, each row read from the chain with Take out on it (`features/pot/ui/YourSharesList`).
+ *
  * Below the record:
  *
  * Two kinds of stake, side by side: money you put into raises (read from the
@@ -53,6 +55,10 @@ import { Card } from "@/shared/ui/card";
 import { Chip } from "@/shared/ui/chip";
 import { MoreInfo } from "@/shared/ui/more-info";
 import { WaitingOnYou } from "@/features/feed/ui/WaitingOnYou";
+import {
+  YourSharesList,
+  yourSharesListShown,
+} from "@/features/pot/ui/YourSharesList";
 import { PageHeader, SectionHeader } from "@/shared/ui/PageHeader";
 import { errorMessage, QueryError } from "@/shared/ui/query-error";
 
@@ -64,6 +70,7 @@ import {
   MAX_BIDS_PER_OWNER,
   MAX_RAISES_CHECKED,
   useBacking,
+  useBackingAsksWallet,
   useHoldings,
   useWorkStanding,
 } from "../use-portfolio";
@@ -543,9 +550,14 @@ function useRaisesHere(): boolean {
 
 export function PortfolioPage() {
   const raises = useRaisesHere();
+  // Where raises are shown, the backing card's Connect stands in for the list's only while that card shows it: with a
+  // passkey account, or a wallet on another network, it shows none, and the list must ask (or say switch) itself.
+  const backingAsksWallet = useBackingAsksWallet();
   const holdings = useHoldings();
   const holdsShares = (holdings.data?.held.length ?? 0) > 0;
   const money = moneyOffered();
+  // Your Shares asks for the wallet above: the old holdings card does not ask a second time.
+  const potList = yourSharesListShown();
   return (
     <div
       className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-4 py-8"
@@ -563,6 +575,9 @@ export function PortfolioPage() {
       <YourProjects />
       {/* What you hold in a project's backing, when the build offers it: after the record, never before it. */}
       <ProjectsYouBack />
+      {/* Shares held in a project's pot, read from the chain, with Take out on each, wherever the build names a pot network.
+          Where raises are shown and their card asks for the wallet, this list waits for it quietly; elsewhere it asks. */}
+      <YourSharesList walletAskedElsewhere={raises && backingAsksWallet} />
       {raises ? (
         <>
           <WorkSection holdsShares={holdsShares} />
@@ -577,7 +592,7 @@ export function PortfolioPage() {
           {/* Where the build can make no Shares (no sales, no investing, no contributor kit) there is nothing to hold
               and no wallet to ask for; someone who does hold Shares still sees them. */}
           {money || holdsShares ? (
-            <HoldingsSection holdings={holdings} />
+            <HoldingsSection holdings={holdings} walletShownAbove={potList} />
           ) : null}
           <WorkSection holdsShares={holdsShares} onlyWithPoints />
         </>
