@@ -71,10 +71,11 @@ test("Home's next step reads nothing for investing unless the switch is on: the 
   const off = positions.slice(positions.indexOf("function usePositionsOff"));
   const body = off.slice(off.indexOf("{\n") + 2, off.indexOf("\n}\n"));
   assert.doesNotMatch(body, /\buse[A-Z]\w*\(/);
-  // The feed and the portfolio sections are components that return nothing before they read anything.
+  // The feed and the portfolio sections are components that return nothing before they read anything. The feed also
+  // stays away with no old pool in view (`old-pool-shown.ts`, which is off whenever investing is).
   assert.match(
     source("../../feed/ui/BackingFeed.tsx"),
-    /if \(!investingOffered\(\)\) return null;\n {2}return <BackingFeedBody/,
+    /if \(!oldPoolShown\(props\.scope\?\.projects \?\? \[\]\)\) return null;\n {2}return <BackingFeedBody/,
   );
   assert.match(
     source("../../portfolio/ui/ProjectsYouBack.tsx"),

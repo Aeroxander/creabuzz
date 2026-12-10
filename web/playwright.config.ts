@@ -277,6 +277,8 @@ export default defineConfig({
       testMatch: [
         "**/investing.spec.ts",
         "**/investing-shots.spec.ts",
+        // The old pool's groups only where a project in view has one.
+        "**/investing-old-pool.spec.ts",
         "**/backing-chain.spec.ts",
       ],
       use: {
@@ -316,6 +318,12 @@ export default defineConfig({
         "**/pot-old-doors.spec.ts",
         // Your Shares across projects on the portfolio page, each row read from the chain, with Take out on it.
         "**/pot-portfolio.spec.ts",
+        // Money on project rows from the server's signed records, and the scoreboard's "Most backed".
+        "**/pot-board.spec.ts",
+        // What people you follow back (Home, project rows, the project's page), and Back from a row.
+        "**/pot-social.spec.ts",
+        // "Backs" on a profile, the offer to show a Back there, and hiding them.
+        "**/pot-profile.spec.ts",
         // The same steps on a real local chain and the real server: run only by scripts/web-pot-e2e.sh (E2E_POT_CHAIN=1).
         "**/pot-chain.spec.ts",
       ],

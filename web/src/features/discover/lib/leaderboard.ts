@@ -1,7 +1,8 @@
 /**
  * The Projects page as a scoreboard: for each listed project, how many weeks in a row it has posted, how many of
  * its answered promises it kept, how many requests for help are open, and how active it was this week. The score is
- * promises kept and work in the open, never a price.
+ * promises kept and work in the open, never a price. "Most backed" is the one list ordered by money, and it is not a
+ * price either: see below.
  *
  * What counts, and what cannot earn a point:
  * - only records signed by the project's own people (the founder, and the team on the founder's record) count; the
@@ -32,6 +33,12 @@
  * a read of their own ({@link BoardNumbers}), so the other records a busy board holds cannot push an earlier number
  * out and change a rate; when even that read could not hold everything, no rate is given at all.
  *
+ * "Most backed" is about people putting money in, read only from the records the server signed for each project's pot
+ * (never from what a team says): the most different backers first, then the most money they hold, so one big backer
+ * never outranks many small ones (`backersOrder`). The project's own people (its founder, whoever runs it, its team and
+ * its helpers) are not counted as backers, so a founder cannot climb by backing their own project. A project with no
+ * pot, or whose record is older than a day, is left out of that list rather than ranked last with zero.
+ *
  * Pure and alias-free: `leaderboard.test.mjs` drives it under `node --test`.
  */
 
@@ -50,6 +57,11 @@ import {
   type RecordUpdate,
 } from "../../launchpad/lib/promises.ts";
 import { weeksInARow } from "../../launchpad/lib/weekly-update.ts";
+import {
+  freshnessOf,
+  type ProjectNumbers,
+} from "@creaton/core/pot/record/numbers.ts";
+import { backersOrder } from "@creaton/core/pot/social/backs.ts";
 
 const DAY = 86_400;
 
@@ -216,20 +228,37 @@ export function projectScore(
 export type BoardTab =
   | "reliable"
   | "growing"
+  | "backed"
   | "moving"
   | "new"
   | "kept"
   | "help";
 
-/** The tabs in the order they show; the first is the one the page opens on. */
-export const BOARD_TABS: readonly { id: BoardTab; label: string }[] = [
+const TABS: readonly { id: BoardTab; label: string }[] = [
   { id: "reliable", label: "Most reliable" },
   { id: "growing", label: "Growing" },
+  { id: "backed", label: "Most backed" },
   { id: "moving", label: "Moving now" },
   { id: "new", label: "New" },
   { id: "kept", label: "Most kept promises" },
   { id: "help", label: "Looking for help" },
 ];
+
+/**
+ * The tabs in the order they show; the first is the one the page opens on. "Most backed" is there only where projects'
+ * money is shown and some listed project has a pot (`backed`): elsewhere it could only ever be empty.
+ */
+export function boardTabs(
+  backed: boolean,
+): readonly { id: BoardTab; label: string }[] {
+  return backed ? TABS : TABS.filter((t) => t.id !== "backed");
+}
+
+/** The pot records "Most backed" reads: each project's newest record the server signed, by coordinate, and the time now. */
+export interface BoardPots {
+  records: ReadonlyMap<string, ProjectNumbers>;
+  now: number;
+}
 
 /**
  * The projects a tab lists, in its order. Ties always end on the coordinate, so the order never flickers.
@@ -238,6 +267,8 @@ export const BOARD_TABS: readonly { id: BoardTab; label: string }[] = [
  * - Growing: a live project with a recent users number. Growing projects first, fastest first (nothing faster than
  *   doubling a week is told apart); then projects with no rate to give or holding steady; then shrinking ones, the
  *   least first. Within each, most users.
+ * - Most backed: a project whose pot has a record the server signed in the last day (`pots`); the most different backers
+ *   first, then the most money they hold (`backersOrder`). With no `pots` it lists nothing.
  * - Moving now: posted this week, most days first, then the longer streak.
  * - New: first published most recently (saving a record again moves nothing).
  * - Most kept promises: at least one kept, most kept first, then the fewer misses.
@@ -246,6 +277,7 @@ export const BOARD_TABS: readonly { id: BoardTab; label: string }[] = [
 export function boardOrder(
   scores: readonly ProjectScore[],
   tab: BoardTab,
+  pots?: BoardPots,
 ): ProjectScore[] {
   const tie = (a: ProjectScore, b: ProjectScore) =>
     a.coordinate < b.coordinate ? -1 : a.coordinate > b.coordinate ? 1 : 0;
@@ -273,6 +305,23 @@ export function boardOrder(
           (a, b) =>
             rate(b) - rate(a) || (b.users ?? 0) - (a.users ?? 0) || tie(a, b),
         );
+    }
+    case "backed": {
+      if (!pots) return [];
+      // Each pot's record names one project: the coordinate is found again from the record's key.
+      const byKey = new Map<string, ProjectScore>();
+      const records: ProjectNumbers[] = [];
+      for (const s of scores) {
+        const record = pots.records.get(s.coordinate);
+        if (!record || freshnessOf(record, pots.now).level === "stale")
+          continue;
+        byKey.set(record.key, s);
+        records.push(record);
+      }
+      return backersOrder(records).flatMap((standing) => {
+        const score = byKey.get(standing.record.key);
+        return score ? [score] : [];
+      });
     }
     case "moving":
       return scores

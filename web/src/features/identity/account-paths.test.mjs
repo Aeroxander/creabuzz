@@ -84,6 +84,10 @@ const NOT_SIGN_UP = {
     calls: 1,
     why: "binds an agent to the signed-in owner; a failure leaves the event unsigned by the owner",
   },
+  "features/pot/use-show-backs.ts": {
+    calls: 1,
+    why: "links the wallet a signed-in person backed with to their account, so their profile lists their backs; it refuses with no account",
+  },
   "shared/lib/identity.ts": {
     calls: 3,
     why: "the key store itself: signing mints a key when none exists, so every screen that signs must first require an account (known gap, see LAWYER-FEEDBACK-RESPONSE.md follow-up 9)",

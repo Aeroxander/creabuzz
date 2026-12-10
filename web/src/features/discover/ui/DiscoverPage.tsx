@@ -26,6 +26,15 @@ import { startOffers } from "@/features/start/lib/start-offers";
 import { MoreProjects } from "@/features/launchpad/ui/MoreProjects";
 import { StartIdeaDialog } from "@/features/launchpad/ui/StartIdeaDialog";
 import { useLaunches } from "@/features/launchpad/use-launches";
+import { launchCoordinate } from "@/features/launchpad/models";
+import { listMoney } from "@/features/pot/lib/money-facts-view";
+import {
+  MoneyFactsLine,
+  ListMoneyNote,
+} from "@/features/pot/ui/MoneyFactsLine";
+import { RowBacking } from "@/features/pot/ui/FollowedBacks";
+import { useFollowedBacks } from "@/features/pot/use-followed-backs";
+import { useMoneyFacts } from "@/features/pot/use-money-facts";
 import { PitchDialog } from "@/features/projects/ui/PitchDialog";
 import { SignRecovery } from "@/features/identity/ui/SignRecovery";
 import { useUserNames } from "@/features/profiles/use-profiles";
@@ -144,6 +153,20 @@ export function DiscoverPage() {
   const launches = launchesForFilter(allLaunches, filter, raises);
   // The same read the scoreboard makes (one query), so a card can carry its project's one line and promises kept.
   const board = useLeaderboard(allLaunches);
+  // The same read of the projects' pots the scoreboard makes (one query), for the money line on each card.
+  const money = useMoneyFacts(allLaunches);
+  // The people you follow who back each card's project, from the same records.
+  const followed = useFollowedBacks(money.records, {
+    read: money.read,
+    cut: money.cut,
+  });
+  const cardMoney = money.records
+    ? listMoney(
+        money.records,
+        launches.map((l) => launchCoordinate(l.record.author, l.record.id)),
+        Math.floor(Date.now() / 1000),
+      )
+    : null;
   const projects = snapshot?.projects ?? [];
   const founders = [
     ...daos.map((card) => card.founder),
@@ -368,22 +391,46 @@ export function DiscoverPage() {
                       title="No projects yet"
                     />
                   ) : (
-                    <ul
-                      className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3"
-                      data-testid="discover-launch-list"
-                    >
-                      {launches.map((launch) => (
-                        <DiscoverLaunchCard
-                          compact={compact}
-                          key={`${launch.record.author}:${launch.record.id}`}
-                          launch={launch}
-                          raises={raises}
-                          summary={
-                            <ProjectRecordLine score={board.scoreOf(launch)} />
-                          }
-                        />
-                      ))}
-                    </ul>
+                    <>
+                      <ListMoneyNote money={cardMoney} />
+                      <ul
+                        className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3"
+                        data-testid="discover-launch-list"
+                      >
+                        {launches.map((launch) => (
+                          <DiscoverLaunchCard
+                            compact={compact}
+                            key={`${launch.record.author}:${launch.record.id}`}
+                            launch={launch}
+                            raises={raises}
+                            summary={
+                              <>
+                                <ProjectRecordLine
+                                  score={board.scoreOf(launch)}
+                                />
+                                <MoneyFactsLine
+                                  line={cardMoney?.lines.get(
+                                    launchCoordinate(
+                                      launch.record.author,
+                                      launch.record.id,
+                                    ),
+                                  )}
+                                />
+                                <RowBacking
+                                  coordinate={launchCoordinate(
+                                    launch.record.author,
+                                    launch.record.id,
+                                  )}
+                                  followed={followed.lines}
+                                  name={launch.record.name}
+                                  records={money.records}
+                                />
+                              </>
+                            }
+                          />
+                        ))}
+                      </ul>
+                    </>
                   )}
                   <MoreProjects launches={paged} />
                 </section>

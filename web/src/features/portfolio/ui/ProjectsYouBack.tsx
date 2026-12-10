@@ -4,9 +4,10 @@
  * position is made of: units, what selling them now pays, and the part of their money held for the project. It leads with
  * nothing that moved, and the page above it, the record, comes first.
  *
- * It renders nothing at all when the build has investing off. The pools asked are those of the projects they follow, help
- * or started and the newest listed ones, bounded: a bound that cut the list is said, a read that failed is said with a
- * retry, and neither is ever shown as "you back nothing".
+ * It renders nothing at all when the build has investing off, or when no project in view has an old pool
+ * (`old-pool-shown.ts`); it sits below Your Shares, the pot's group. The pools asked are those of the projects they
+ * follow, help or started and the newest listed ones, bounded: a bound that cut the list is said, a read that failed is
+ * said with a retry, and neither is ever shown as "you back nothing".
  */
 
 import { Link } from "@tanstack/react-router";

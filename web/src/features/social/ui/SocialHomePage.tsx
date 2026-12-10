@@ -13,6 +13,7 @@ import { HomeNextStep } from "@/features/feed/ui/HomeNextStep";
 import { NewcomerWelcome } from "@/features/feed/ui/NewcomerWelcome";
 import { HomeYours } from "@/features/feed/ui/HomeYours";
 import { RecordFeed } from "@/features/feed/ui/RecordFeed";
+import { FollowedBacks } from "@/features/pot/ui/FollowedBacks";
 import { KIND_CONTACT_LIST, KIND_TEXT_NOTE } from "@/shared/constants/kinds";
 import { existingUserPubkey } from "@/shared/lib/identity";
 import { communityHostName, relayWsUrl } from "@/shared/lib/relay-url";
@@ -195,6 +196,8 @@ export function SocialHomePage() {
             </NewcomerWelcome>
           ) : null}
           {me ? <HomeYours me={me} /> : null}
+          {/* What the people you follow back now; renders nothing when none of them back a listed project. */}
+          {me ? <FollowedBacks /> : null}
           <HomeHero />
           {tab === "updates" ? <MovingNow /> : null}
         </div>

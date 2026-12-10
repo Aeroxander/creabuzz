@@ -74,21 +74,26 @@ export async function publishPendingWalletProof(pubkey: string): Promise<void> {
 
 /** Withdraw the public payment address without removing community membership. */
 export async function removePublicWallet(wallet: PaymentWallet): Promise<void> {
-  if (existingUserPubkey() !== wallet.event.pubkey)
+  await withdrawWalletLink(wallet.event);
+}
+
+/**
+ * Withdraw a wallet link of the signed-in account: a newer record of the same wallet with `revoked: true`. It needs
+ * only the account's own key (no wallet approval), and is kept in this browser until the server takes it.
+ */
+export async function withdrawWalletLink(event: Event): Promise<void> {
+  if (existingUserPubkey() !== event.pubkey)
     throw new Error("Sign in to the account that linked this wallet.");
   const signed = await signAsUser({
     kind: KIND_EVM_BINDING,
-    created_at: Math.max(
-      Math.floor(Date.now() / 1000),
-      wallet.event.created_at + 1,
-    ),
-    tags: wallet.event.tags,
+    created_at: Math.max(Math.floor(Date.now() / 1000), event.created_at + 1),
+    tags: event.tags,
     content: JSON.stringify({
-      ...JSON.parse(wallet.event.content),
+      ...JSON.parse(event.content),
       revoked: true,
     }),
   });
-  if (signed.pubkey !== wallet.event.pubkey)
+  if (signed.pubkey !== event.pubkey)
     throw new Error("You switched accounts. Try again.");
   savePendingWalletProof(signed);
   await publishPendingWalletProof(signed.pubkey);

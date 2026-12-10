@@ -158,7 +158,15 @@ async function getAccount(): Promise<string> {
 }
 
 export async function signInWithWallet(
-  options: { publicProof?: boolean; newerThan?: number } = {},
+  options: {
+    publicProof?: boolean;
+    newerThan?: number;
+    /**
+     * Link only this account: when the wallet now shows another, nothing is signed and the error's `code` is
+     * "other-account".
+     */
+    account?: string;
+  } = {},
 ): Promise<{
   address: string;
   pubkey: string;
@@ -167,6 +175,11 @@ export async function signInWithWallet(
   const relay = relayWsUrl();
   const registrationUrl = `${relayHttpBaseUrl()}/auth/siwe/register`;
   const address = await getAccount();
+  if (options.account && address !== options.account.toLowerCase())
+    throw Object.assign(
+      new Error("The wallet shows another account than the one asked for."),
+      { code: "other-account" },
+    );
   const challenge = await getChallenge();
   if (options.publicProof) {
     const chain = challenge.chainId ?? 1;

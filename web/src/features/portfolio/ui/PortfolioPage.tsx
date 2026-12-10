@@ -3,7 +3,8 @@
  * its last update, how its promises stand, its open requests for help and what needs you now (`YourProjects`). No
  * price, amount or return is on that part. What you backed and the Shares you hold stay below it, as they were.
  *
- * Your Shares in projects' pots follow, each row read from the chain with Take out on it (`features/pot/ui/YourSharesList`).
+ * Your Shares in projects' pots follow, each row read from the chain with Take out on it (`features/pot/ui/YourSharesList`),
+ * and only then what you hold in an old pool ("Projects you back"), which shows only where a project in view has one.
  *
  * Below the record:
  *
@@ -573,11 +574,11 @@ export function PortfolioPage() {
       />
       {/* The record comes first: the projects you started, help and follow. No price, amount or return is on it. */}
       <YourProjects />
-      {/* What you hold in a project's backing, when the build offers it: after the record, never before it. */}
-      <ProjectsYouBack />
       {/* Shares held in a project's pot, read from the chain, with Take out on each, wherever the build names a pot network.
           Where raises are shown and their card asks for the wallet, this list waits for it quietly; elsewhere it asks. */}
       <YourSharesList walletAskedElsewhere={raises && backingAsksWallet} />
+      {/* What you hold in an old pool, when the build offers it and a project in view has one: after the pot's group. */}
+      <ProjectsYouBack />
       {raises ? (
         <>
           <WorkSection holdsShares={holdsShares} />

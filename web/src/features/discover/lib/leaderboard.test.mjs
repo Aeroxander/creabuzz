@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+
+import { parseNumbers } from "@creaton/core/pot/record/numbers.ts";
 
 import {
   boardOrder,
+  boardTabs,
   isRealUpdate,
   keptWords,
   projectScore,
@@ -495,4 +499,139 @@ test("Growing: revenue is shown in the team's currency and never ranks", () => {
     revenue: { amount: 9e9, currency: "USD" },
   };
   assert.equal(boardOrder([rich, s], "growing")[0].coordinate, s.coordinate);
+});
+
+// --- Most backed -------------------------------------------------------------------------------------------------
+
+const EXAMPLE = JSON.parse(
+  readFileSync(
+    new URL(
+      "../../../../../docs/next-version/record-v2-example.json",
+      import.meta.url,
+    ),
+    "utf8",
+  ),
+);
+const SERVER = "e2".repeat(32);
+const RECORD_NOW = EXAMPLE.builtAt + 60;
+const OUTSIDER = (i) => `0x${(0xa000 + i).toString(16).padStart(40, "0")}`;
+
+/** A project's pot record, read by the production parser: the example under its own key, with these backers' Shares. */
+const potRecord = (name, backerShares, patch = () => {}) => {
+  const content = structuredClone(EXAMPLE);
+  content.key = `0x${name.charCodeAt(0).toString(16).padStart(64, "0")}`;
+  content.holders = backerShares.map((shares, i) => ({
+    account: OUTSIDER(i),
+    shares: shares.toString(),
+    teamShares: "0",
+  }));
+  content.holderCount = backerShares.length;
+  content.truncated = false;
+  content.shares.backers = backerShares
+    .reduce((sum, s) => sum + s, 0n)
+    .toString();
+  patch(content);
+  const parsed = parseNumbers(
+    {
+      id: "0".repeat(64),
+      pubkey: SERVER,
+      kind: 39009,
+      created_at: 1_000,
+      tags: [["d", content.key]],
+      content: JSON.stringify(content),
+    },
+    SERVER,
+  );
+  assert.ok(parsed && !parsed.removed, "the example parses");
+  return parsed;
+};
+
+const blank = (coordinate) => ({
+  coordinate,
+  streak: 0,
+  kept: 0,
+  answered: 0,
+  missed: 0,
+  unanswered: 0,
+  rankStreak: 0,
+  lastRealAt: 0,
+  line: "",
+  openHelp: 0,
+  askedAt: 0,
+  days: 0,
+  startedAt: 0,
+  users: null,
+  usersRate: null,
+  revenue: null,
+});
+
+const SHARE = 10n ** 18n;
+
+test("Most backed: different backers first, then money; a project with no pot is left out, not ranked last", () => {
+  const records = new Map([
+    // Five small backers.
+    [
+      "many",
+      potRecord(
+        "m",
+        [1n, 1n, 1n, 1n, 1n].map((x) => x * SHARE),
+      ),
+    ],
+    // One very big backer: never above many small ones.
+    ["whale", potRecord("w", [1_000_000n * SHARE])],
+    // Two backers holding more than the next two.
+    ["twoBig", potRecord("t", [500n * SHARE, 500n * SHARE])],
+    ["twoSmall", potRecord("s", [2n * SHARE, 2n * SHARE])],
+  ]);
+  const scores = ["none", "whale", "twoSmall", "many", "twoBig"].map(blank);
+  const ids = boardOrder(scores, "backed", { records, now: RECORD_NOW }).map(
+    (s) => s.coordinate,
+  );
+  assert.deepEqual(ids, ["many", "twoBig", "twoSmall", "whale"]);
+  // Without the pots read, the tab lists nothing rather than a guess.
+  assert.deepEqual(boardOrder(scores, "backed"), []);
+});
+
+test("Most backed leaves out a record older than a day, and does not count the project's own people", () => {
+  const founder = EXAMPLE.founder;
+  const records = new Map([
+    // The founder holds three backer Shares of their own: they are not a backer.
+    [
+      "own",
+      potRecord("o", [SHARE, SHARE], (c) => {
+        c.holders.push({
+          account: founder,
+          shares: (3n * SHARE).toString(),
+          teamShares: "0",
+        });
+        c.holderCount += 1;
+        c.shares.backers = (5n * SHARE).toString();
+      }),
+    ],
+    ["three", potRecord("h", [SHARE, SHARE, SHARE])],
+    ["old", potRecord("d", [SHARE, SHARE, SHARE, SHARE])],
+  ]);
+  const scores = ["own", "three", "old"].map(blank);
+  const later = RECORD_NOW;
+  // "old" is the only one built two days before the others.
+  const old = records.get("old");
+  records.set("old", { ...old, builtAt: old.builtAt - 2 * DAY });
+  assert.deepEqual(
+    boardOrder(scores, "backed", { records, now: later }).map(
+      (s) => s.coordinate,
+    ),
+    ["three", "own"],
+  );
+});
+
+test("the Most backed tab is offered only where projects' money is shown", () => {
+  assert.deepEqual(
+    boardTabs(true).map((t) => t.id),
+    ["reliable", "growing", "backed", "moving", "new", "kept", "help"],
+  );
+  assert.equal(
+    boardTabs(false).some((t) => t.id === "backed"),
+    false,
+  );
+  assert.equal(boardTabs(false)[0].id, "reliable");
 });

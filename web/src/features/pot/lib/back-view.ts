@@ -33,6 +33,7 @@ import {
   guardWords,
   LOOK_LABEL,
   NO_SHARES,
+  NO_SHARES_AWAY,
   rateLine,
   READ_FAILED,
   shortWords,
@@ -85,6 +86,7 @@ export function backView({
   error,
   recordFeeBps,
   playDollars = null,
+  away = false,
 }: {
   amount: bigint;
   read: BackRead | undefined;
@@ -94,6 +96,8 @@ export function backView({
   recordFeeBps: number;
   /** What the account could still take as play dollars on this page; null when it cannot. Said when it holds too few. */
   playDollars?: bigint | null;
+  /** Opened from a row, where there is no amount box: what to do next points to the project's page. */
+  away?: boolean;
 }): BackView {
   if (error !== null && error !== undefined)
     return {
@@ -104,7 +108,7 @@ export function backView({
   if (!read.ok)
     return read.why === "door-shut"
       ? { kind: "door-shut", text: DOOR_SHUT_NOW }
-      : { kind: "no-shares", text: NO_SHARES };
+      : { kind: "no-shares", text: away ? NO_SHARES_AWAY : NO_SHARES };
   const { plan } = read;
   const short = read.dollars < amount;
   return {
@@ -133,7 +137,7 @@ export function backView({
       },
     ],
     notReturn: NOT_A_RETURN,
-    short: short ? shortWords(read.dollars, amount, playDollars) : null,
+    short: short ? shortWords(read.dollars, amount, playDollars, away) : null,
     details: [
       { key: "rate", text: rateLine(read.ratePpm) },
       { key: "locked", text: backLockedWords(plan.quote.locked) },

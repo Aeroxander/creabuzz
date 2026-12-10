@@ -12,6 +12,12 @@
  * `pot-offered.test.mjs` drives it under `node --test`.
  */
 
+import {
+  freshnessOf,
+  type ProjectNumbers,
+} from "@creaton/core/pot/record/numbers.ts";
+import { doorShutWords } from "@creaton/core/pot/record/pot-words.ts";
+
 import { type ChainEnv, viteEnv } from "../../launchpad/chain-config.ts";
 import { investingSwitchOn } from "../../launchpad/lib/investing-offered.ts";
 import { serverInvesting } from "../../../shared/lib/server-settings.ts";
@@ -90,4 +96,16 @@ export function holderActionsOffered({
   potNetworkNamed: boolean;
 }): boolean {
   return potNetworkNamed;
+}
+
+/**
+ * Whether the record says the project takes new backing at `now` (unix seconds): it is less than a day old, the project
+ * is open (not quiet or wound down) and its door is open. The Money card offers its Back box, and a row its Back button,
+ * only then; a record that cannot say so offers neither.
+ */
+export function backingOpen(numbers: ProjectNumbers, now: number): boolean {
+  return (
+    freshnessOf(numbers, now).level !== "stale" &&
+    doorShutWords(numbers, now) === null
+  );
 }
