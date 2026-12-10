@@ -27,7 +27,7 @@ import {
 export class UnreadableAnswer extends Error {}
 
 /** A uint that must fit a safe integer; a larger answer is an error, never a rounded number. */
-function asSafeInt(value: unknown, what: string): number {
+export function asSafeInt(value: unknown, what: string): number {
   if (
     typeof value !== "bigint" ||
     value < 0n ||
@@ -37,19 +37,19 @@ function asSafeInt(value: unknown, what: string): number {
   return Number(value);
 }
 
-function asAddress(value: unknown): string {
+export function asAddress(value: unknown): string {
   if (typeof value !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(value))
     throw new UnreadableAnswer("An address was expected.");
   return value.toLowerCase();
 }
 
-function asHash(value: unknown): string {
+export function asHash(value: unknown): string {
   if (typeof value !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(value))
     throw new UnreadableAnswer("A 32-byte hash was expected.");
   return value.toLowerCase();
 }
 
-function asBool(value: unknown): boolean {
+export function asBool(value: unknown): boolean {
   if (typeof value !== "boolean")
     throw new UnreadableAnswer("A yes or no was expected.");
   return value;

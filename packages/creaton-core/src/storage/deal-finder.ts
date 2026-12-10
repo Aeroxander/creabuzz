@@ -127,20 +127,26 @@ function couldKeep(
 const word = (value: bigint | string): string =>
   `0x${(typeof value === "bigint" ? value.toString(16) : value.replace(/^0x/, "")).padStart(64, "0").toLowerCase()}`;
 
-/** Logs from `fromBlock` to the latest block: all at once, or in pages back from the latest block when that is refused. */
-async function logsSince(input: {
+/**
+ * Logs from `fromBlock` to the latest block: all at once, or in pages back from the latest block when that is refused.
+ * `behind` is the sentence for a node whose latest block is before `fromBlock`. Shared with the agent wallet's look
+ * (`../pq/pq-logs.ts`).
+ */
+export async function logsSince(input: {
   logs: DealLogSource;
   address: string;
   topics: (string | readonly string[] | null)[];
   fromBlock: number;
   page: number;
   maxPages: number;
+  behind?: string;
 }): Promise<{ logs: NoteLog[]; complete: boolean }> {
   const { logs: source, address, topics, fromBlock } = input;
   const head = await source.blockNumber();
   if (head < fromBlock)
     throw new Error(
-      "The network's node is behind the storage network's first block.",
+      input.behind ??
+        "The network's node is behind the storage network's first block.",
     );
   try {
     return {
