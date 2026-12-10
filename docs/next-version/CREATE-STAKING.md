@@ -266,6 +266,12 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
   (TRY-IT.md, part 9). A copy counts
   as kept only when it names the file's root, pays at least the going rate and has at least the fewest copies offered. Not built: lengthening a deal, and sending the files to operators (operators fetch them from the
   community's server). Each file costs two wallet prompts, so a video of four sizes asks about eighteen times.
+- **Keeping a file as pieces instead of whole copies (proposed, prototype only).** For large files, an optional mode
+  cuts a file into k plain pieces plus m spare pieces (a Reed-Solomon code), one deal with one copy each, so any k of
+  the k + m rebuild it. In the model, 10 + 5 pieces cost 1.5 times the file and, if lost pieces are rebuilt within days
+  and operators fail independently, lose a file far less often than 3 copies at 3 times; without prompt, paid repair
+  (not built) or when failures are shared, they are worse than copies. Playback and the chunk proofs do not change. Design, numbers and open questions:
+  [STORAGE-ERASURE.md](STORAGE-ERASURE.md); code in `packages/creaton-core/src/storage/erasure/`, not wired in.
 - **Live video** is a different job: a relay network that passes fresh video along with under a second of delay (Media
   over QUIC, with a fallback for browsers without it). It is built after stored video, and a finished stream is saved as
   a stored video.
