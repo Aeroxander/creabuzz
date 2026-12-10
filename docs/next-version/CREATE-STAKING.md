@@ -277,9 +277,11 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
 - **Live video** is a different job: a relay network that passes fresh video along with under a second of delay (Media
   over QUIC, with a fallback for browsers without it). It is built after stored video, and a finished stream is saved as
   a stored video.
-- **Who pays.** Viewers never pay per view. Whoever opened the deal holds a prepaid balance in dollars; operators are
+- **Who pays.** Viewers never pay per view of public video (private and pay-as-you-watch posts are an opt-in exception,
+  below). Whoever opened the deal holds a prepaid balance in dollars; operators are
   paid in dollars, fees go to Creaton's pot, and what operators risk is CREATE. That is what ties the value of CREATE
   to how much the network is used.
+- **Private and paid video (design only).** Public video stays free to watch. Private posts, subscriptions and pay-as-you-watch are opt-in per post, sealed, and a payment buys keys, not files, so the deals for a video's files do not change. Each month's key is split among a random group of staked operators (possibly these same storage operators, in a second job with its own stake) who release it only to people the chain shows paid: [STORAGE-PRIVATE-AND-PAY.md](STORAGE-PRIVATE-AND-PAY.md).
 
 ## 9. Build order (proposed)
 
