@@ -86,7 +86,14 @@ $EDITOR .env               # every CHANGE_ME; the Creaton part says what each se
   page's node (`VITE_CREATON_RPC_URL`) which network it is on and whether the Launcher has code (15 seconds at most each),
   and prints what the app will offer. The image's own build checks the same settings again, then checks its output (the page,
   its manifest, the service worker, and the Launcher inside the code). `CREATON_DEPLOYMENTS_FILE` names the file the deploy
-  script wrote, and `run.sh` takes the chain id, Launcher and dollar from it; a value set by hand wins. Changing any
+  script wrote, and `run.sh` takes the chain id, Launcher and dollar from it; a value set by hand wins. The web app's "Keep it stored"
+  step (keeping a posted video stored on the storage network) is filled in the same way:
+  `CREATON_STORAGE_DEPLOYMENTS_FILE=../../contracts/stake/deployments/storage-<chain id>.json` gives
+  `VITE_CREATON_STORAGE_NETWORK` and `VITE_CREATON_STORAGE_FROM_BLOCK` (a value set by hand wins; `VITE_CREATON_STORAGE_RATE`
+  is its own optional setting, dollars per GiB a month per copy). With no file and no setting the page says nothing about
+  keeping a video stored. `./run.sh build` refuses a file for another network than the pot's, a storage network with no pot
+  beside it, a missing first block, a malformed address, block or rate, and a page node that holds nothing at the storage
+  network; the phone app does not use these. Changing any
   `VITE_*` setting means `./run.sh build` and then `./run.sh restart`: they are read when the app is built, and `restart`
   alone keeps serving the old page.
 - The default image (`runtime-web`) carries the web app and the moderation dashboard; see "Admin dashboard and

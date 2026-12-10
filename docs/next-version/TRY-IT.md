@@ -440,3 +440,64 @@ Run by an agent in this repository, with these results (each is a command you ca
    (the plain and the no-network builds show no "Agent wallet" at all).
 
 When a person has done a full run on a phone or a laptop against a real test network, say so here, with the date and what they saw.
+
+## 9. Keeping a video stored (the web app, a wallet extension and two storage operators)
+
+Post a video from the web app and pay the storage network to keep it, on a local test chain with play dollars. Two storage
+operators run on your computer: they fetch the video's files from the server, check them and take their places, as the program in
+`contracts/stake/README.md` does for anyone. Start the world:
+
+```
+. ./bin/activate-hermit
+scripts/web-keep-e2e.sh --serve
+```
+
+It needs everything in part 7, plus the storage contracts built (`forge build` in `contracts/stake`), a server built from **this**
+checkout (`cargo build -p buzz-relay`: a server from before the stored-video files were added refuses the video's files, and the
+page then says the server did not take the file), and the server's **media store**: the server keeps a video's files in MinIO on
+`localhost:9000`, which `docker compose up -d minio minio-init` starts. The script stops at once, saying so, if it is not
+answering. It runs `scripts/pot-full-loop.sh --serve` itself, so **do not start part 2 or part 7 as well**. It then launches
+Creaton's own pot, deploys the storage network for it, has two operators stake and start, and builds the web app for all of that
+(reading the storage network from the deploy script's file, as a hosted build does). After about three minutes it prints "READY",
+the web app's address (`WEB_KEEP_PORT` picks another port than 4192) and the two operators' logs. **Leave the window open**; Ctrl-C
+stops everything, the operators included.
+
+What is real here, and what is not: the chain, the contracts, the server, the files and what the operators do with them are the
+real thing, on a test chain. The money is play money; the period is a day, so the operators take their places at once but the
+first proof is due a day later (the chain's clock is not moved, and nobody reports an operator that misses a proof: no watcher
+runs); and the price is set high (50 play dollars for a gigabyte kept a month, per copy) so a short clip costs a few cents.
+
+Add the network the script prints to the wallet extension and import anvil's account **6, 8 or 9** (part 7 says how). Leave 0, 1,
+4, 5, 7, 10, 11 and 12 alone.
+
+1. Open the web app's address. Sign up with a recovery key ("Use a recovery key instead") and accept the terms if they are asked.
+   **Working:** the feed, with "Add a video" in the box at the top. Nothing about keeping shows yet.
+2. Open Lantern's page on this web app once (part 7, step 1), connect the wallet and press "Get 1,000 play dollars" (part 7, step
+   2). Each account can take play dollars once. Go back to the feed.
+3. Write a few words, press "Add a video" and choose a short video file from your computer (a clip of a few seconds is enough).
+   **Working:** the box says what it is doing while it prepares the video ("Preparing your video…", then "Uploading… 1 of N"), then
+   "Your video is ready." This is done in your browser and takes about as long as the clip plays. Press "Post".
+4. **Working:** the post shows in the feed with its video, and the box offers "Keep it stored". Press it. The dialog "Keep this
+   video stored" shows "How long" (1 month, 3 months, 12 months) and "Copies" (2 or 3), the price in play dollars with the date it
+   stays kept until, "This video is N files." and how many times the wallet will ask ("twice for each file"). Nothing has been sent.
+5. Choose 1 month and 2 copies and press "Keep stored for $…". **Working:** a line says which file it is on ("Keeping file 1 of N:
+   confirm in your wallet"); confirm each prompt in the wallet (two for each file). Then "Kept by the storage network until …" and
+   "N files paid for now." The wallet's play dollars went down by the price shown.
+6. Close the dialog. **Working:** within about ten seconds the line under the post says "Kept by the storage network until …: 2
+   copies held now." (Before that it may say "Paid to be kept by the storage network until …; no copy is held yet."; reload the page
+   to read it again.) The two operators' logs, whose paths the script printed, show a line for each file they fetched and for each
+   place they took.
+7. Press the author's button "Keep video stored" under the post. **Working:** "Every file of this video is already kept, until …
+   at least. There is nothing to pay." and a press that is greyed out. Nothing is sent to the wallet.
+
+The automatic version is `scripts/web-keep-e2e.sh` with no argument. It signs with account 10, adds the short test clip in
+`web/tests/fixtures`, posts it, keeps it for a month with two copies, and checks the chain itself: one deal per file, each for two
+copies, each opened by that account, the play dollars that left the wallet equal to what the deals hold and (to the cent the
+dialog rounds up to) the price the dialog showed, no leftover permission for the network to take more, two different operators
+on every deal, and then the line under the post and the author's button (steps 3 to 7, apart from the dialog's wording). It is
+not part of CI, because it needs the server's media store.
+
+Seen by an agent on 10 December 2026: the automatic run passed in about 45 seconds (after a world that took about two minutes to
+start). That machine could not run MinIO (no Docker, no download), so the server's media store was **a small S3 stand-in written
+for that run and not kept**: the server, the chain, the contracts and the operators were the real ones. Run it against MinIO
+before relying on it. **Steps 1 to 7 by a person, with a wallet extension: not tried by anyone yet.**

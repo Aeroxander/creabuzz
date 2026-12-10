@@ -27,12 +27,19 @@ cp "${SCRIPT_DIR}/run.sh" "${SCRIPT_DIR}/compose-env.sh" "${SCRIPT_DIR}/compose.
 cat >"${TEST_DIR}/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >>"${DOCKER_LOG}"
+# What the build would be handed for the storage network: compose reads the shell run.sh exports into first, then .env.
+setting() {
+  local value="${!1:-}"
+  [[ -n "$value" ]] || value="$(sed -nE "s/^$1=//p" .env 2>/dev/null | head -n 1)"
+  printf '%s' "$value"
+}
+echo "network=$(setting VITE_CREATON_STORAGE_NETWORK) from=$(setting VITE_CREATON_STORAGE_FROM_BLOCK) rate=$(setting VITE_CREATON_STORAGE_RATE)" >>"${DOCKER_ENV_LOG}"
 # IMAGE_MISSING=1: the image was never built.
 [[ "$1 $2" == "image inspect" && "${IMAGE_MISSING:-}" == "1" ]] && exit 1
 exit 0
 STUB
 # The page's node: NODE_CHAIN is its network (hex), NODE_CODE the code it holds at the Launcher ("0x" is none), NODE_DOWN=1
-# does not answer at all.
+# does not answer at all, NODE_NO_CODE_AT an address it holds nothing at.
 cat >"${TEST_DIR}/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 data=""
@@ -47,12 +54,17 @@ if [[ "${NODE_DOWN:-}" == "1" ]]; then
 fi
 case "$data" in
   *eth_chainId*) echo "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"${NODE_CHAIN}\"}" ;;
-  *eth_getCode*) echo "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":\"${NODE_CODE:-0x6080}\"}" ;;
+  *eth_getCode*)
+    code="${NODE_CODE:-0x6080}"
+    [[ -n "${NODE_NO_CODE_AT:-}" && "$data" == *"${NODE_NO_CODE_AT}"* ]] && code=0x
+    echo "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":\"${code}\"}"
+    ;;
 esac
 STUB
 chmod +x "${TEST_DIR}/bin/docker" "${TEST_DIR}/bin/curl"
 export DOCKER_LOG="${TEST_DIR}/docker.log"
 export CURL_LOG="${TEST_DIR}/curl.log"
+export DOCKER_ENV_LOG="${TEST_DIR}/docker-env.log"
 : >"${CURL_LOG}"
 export PATH="${TEST_DIR}/bin:${PATH}"
 export NODE_CHAIN=0x7a69
@@ -64,6 +76,7 @@ fail() {
 }
 build() {
   : >"${DOCKER_LOG}"
+  : >"${DOCKER_ENV_LOG}"
   (cd "${COMPOSE_DIR}" && ./run.sh build) >"${TEST_DIR}/out" 2>&1
 }
 refused() {
@@ -208,9 +221,81 @@ build || fail "build refused a whole phone-account setting"
 grep -q "bundler https://bundler.example, fees asked at https://sponsor.example/sponsor" "${TEST_DIR}/out" ||
   fail "the build did not report the bundler and the sponsor"
 
+# 8. The storage network (what keeps a posted video stored) on the web app's build.
+STORAGE="0x$(printf 'c3%.0s' {1..20})"
+STORAGE_FILE="${COMPOSE_DIR}/deployments/storage-31337.json"
+cat >"${STORAGE_FILE}" <<JSON
+{
+  "block": 10,
+  "chainId": 31337,
+  "dollar": "${DOLLAR}",
+  "feeBps": 1000,
+  "network": "${STORAGE}",
+  "stake": "${OTHER}"
+}
+JSON
+POT=("CREATON_DEPLOYMENTS_FILE=deployments/pot-31337.json" "VITE_CREATON_RPC_URL=https://node.example")
+POT_STORAGE=("${POT[@]}" "CREATON_STORAGE_DEPLOYMENTS_FILE=deployments/storage-31337.json")
+# 8a. With no file and no setting nothing is handed to the build and the page says nothing about keeping a video stored.
+web_env_with "${POT[@]}"
+build || fail "the web app's build refused a pot network with no storage network"
+grep -q "Keeping videos stored: none" "${TEST_DIR}/out" || fail "the build did not say it offers no keeping"
+grep -q "network= from= rate=" "${DOCKER_ENV_LOG}" || fail "the build was handed a storage setting nothing named"
+grep -q "eth_getCode.*${STORAGE}" "${CURL_LOG}" && fail "the node was asked about a storage network nothing named"
+# 8b. The file fills in the network and the first block it can be read from, and the node is asked for its code.
+web_env_with "${POT_STORAGE[@]}"
+: >"${CURL_LOG}"
+build || fail "the web app's build refused a .env that names the storage deployments file"
+grep -q "network=${STORAGE} from=10 rate=" "${DOCKER_ENV_LOG}" || fail "the file's network and block were not handed to the build"
+grep -q "Keeping videos stored (play money): on (network ${STORAGE}, from block 10, the page's usual rate per GiB a month per copy)" "${TEST_DIR}/out" ||
+  fail "the build did not report the storage network"
+grep -q "\"eth_getCode\",\"params\":\[\"${STORAGE}\"" "${CURL_LOG}" || fail "the node was not asked for the storage network's code"
+grep -q "The chain node holds the storage network" "${TEST_DIR}/out" || fail "the build did not say the node holds the storage network"
+grep -Eq "VITE_CREATON_STORAGE_[A-Z_]* .*are the phone app's settings" "${TEST_DIR}/out" && fail "a storage setting the web app reads was named as unused"
+# 8c. A value set by hand wins over the file; the rate is its own setting and is reported.
+web_env_with "${POT_STORAGE[@]}" "VITE_CREATON_STORAGE_NETWORK=${OTHER}" "VITE_CREATON_STORAGE_FROM_BLOCK=77" "VITE_CREATON_STORAGE_RATE=0.05"
+build || fail "the web app's build refused a hand-set storage network beside the file"
+grep -q "network=${OTHER} from=77 rate=" "${DOCKER_ENV_LOG}" || fail "a storage setting made by hand did not win over the file"
+grep -q "from block 77, \$0.05 per GiB a month per copy" "${TEST_DIR}/out" || fail "the build did not report the rate"
+grep -q "are the phone app's settings" "${TEST_DIR}/out" && fail "a storage setting the web app reads was named as unused"
+# 8d. A file that is missing, is not one, or is for another network than the pot's stops the build before compose is called.
+web_env_with "${POT[@]}" "CREATON_STORAGE_DEPLOYMENTS_FILE=deployments/nowhere.json"
+refused "a storage deployments file that is not there was built" "CREATON_STORAGE_DEPLOYMENTS_FILE=deployments/nowhere.json: no such file"
+web_env_with "${POT[@]}" "CREATON_STORAGE_DEPLOYMENTS_FILE=deployments/other.json"
+refused "a file that is not a storage deployments file was built" "is not a storage deployments file"
+sed 's/"chainId": 31337/"chainId": 11155111/' "${STORAGE_FILE}" >"${COMPOSE_DIR}/deployments/storage-11155111.json"
+web_env_with "${POT[@]}" "CREATON_STORAGE_DEPLOYMENTS_FILE=deployments/storage-11155111.json"
+refused "a storage network on another network than the pot was built" "is for network 11155111, but the pot is on network 31337"
+# 8e. Half-set and malformed settings are refused, naming the one thing to change.
+web_env_with "${POT[@]}" "VITE_CREATON_STORAGE_FROM_BLOCK=10"
+refused "a first block with no storage network was built" "VITE_CREATON_STORAGE_FROM_BLOCK is set without VITE_CREATON_STORAGE_NETWORK"
+grep -q "Fix the storage network's settings in .env" "${TEST_DIR}/out" || fail "the refusal does not say which settings to fix"
+web_env_with "${POT[@]}" "VITE_CREATON_STORAGE_RATE=0.05"
+refused "a rate with no storage network was built" "VITE_CREATON_STORAGE_RATE is set without VITE_CREATON_STORAGE_NETWORK"
+web_env_with "${POT[@]}" "VITE_CREATON_STORAGE_NETWORK=${STORAGE}"
+refused "a storage network with no first block was built" "named without VITE_CREATON_STORAGE_FROM_BLOCK"
+web_env_with "${POT[@]}" "VITE_CREATON_STORAGE_NETWORK=0x1234" "VITE_CREATON_STORAGE_FROM_BLOCK=10"
+refused "a short storage network was built" "VITE_CREATON_STORAGE_NETWORK is not an address"
+web_env_with "${POT[@]}" "VITE_CREATON_STORAGE_NETWORK=${STORAGE}" "VITE_CREATON_STORAGE_FROM_BLOCK=ten"
+refused "a first block that is not a number was built" "VITE_CREATON_STORAGE_FROM_BLOCK=ten is not a block number"
+for rate in 0 0.000 cheap 1.2.3 -1; do
+  web_env_with "${POT[@]}" "VITE_CREATON_STORAGE_NETWORK=${STORAGE}" "VITE_CREATON_STORAGE_FROM_BLOCK=10" "VITE_CREATON_STORAGE_RATE=${rate}"
+  refused "a rate of ${rate} was built" "VITE_CREATON_STORAGE_RATE=${rate} is not a dollar amount above nothing"
+done
+web_env_with "VITE_CREATON_STORAGE_NETWORK=${STORAGE}" "VITE_CREATON_STORAGE_FROM_BLOCK=10"
+refused "a storage network with no pot network was built" "the pot's network is not on"
+# 8f. The page's node must hold the storage network, not only the Launcher.
+web_env_with "${POT_STORAGE[@]}"
+NODE_NO_CODE_AT="${STORAGE}" refused "a node with nothing at the storage network was built" "Nothing is deployed at the storage network ${STORAGE}"
+# 8g. The phone app does not keep videos stored: it says so and builds.
+web_env_with "${POT_STORAGE[@]}" "CREATON_IMAGE_TARGET=runtime-creaton"
+build || fail "the phone app's build refused a storage network it does not use"
+grep -q "the phone app does not use it" "${TEST_DIR}/out" || fail "the phone app's build did not say the storage network is not used"
+
 # 6. The compose file names every setting the Dockerfile's app stage takes, builds a target the Dockerfile has, and the
 #    app stage and the server's list agree (an argument missing from either is dropped silently).
 for name in VITE_CREATON_CHAIN_ID VITE_CREATON_LAUNCHER VITE_CREATON_DOLLAR VITE_CREATON_RPC_URL \
+            VITE_CREATON_STORAGE_NETWORK VITE_CREATON_STORAGE_FROM_BLOCK VITE_CREATON_STORAGE_RATE \
             VITE_CREATON_PASSKEY_ACCOUNT VITE_CREATON_BUNDLER_URL VITE_CREATON_SPONSOR_URL; do
   grep -q "^        ${name}: \${${name}:-}\$" "${SCRIPT_DIR}/compose.creaton.yml" || fail "compose.creaton.yml has no build argument line for ${name}"
   grep -q "^ARG ${name}=\$" "${REPO_ROOT}/Dockerfile" || fail "the Dockerfile has no ARG ${name}="
@@ -240,4 +325,5 @@ if grep -q "Build it first" "${TEST_DIR}/out"; then fail "start refused although
 echo "PASS: run.sh build builds the web app by default, checking the pot's network (half-set, malformed, keyed, no node, a network the play dollar is not on: refused; a whole one reported and its node asked) and none of the phone app's other settings;"
 echo "      with runtime-creaton it checks the phone app's settings before compose is called (none set: no money screens; half-set, malformed,"
 echo "      keyed and CHANGE_ME settings refused), reads the deploy script's file, asks the page's node for its network and the Launcher;"
+echo "      the storage network (the file named by CREATON_STORAGE_DEPLOYMENTS_FILE fills in its address and first block, a hand-set value wins, a file for another network or half-set and malformed settings are refused, the node is asked for its code, none named: nothing about keeping is offered);"
 echo "      a start with no built image is refused; compose.creaton.yml and the Dockerfile agree on the app's settings and on runtime-web as the default"

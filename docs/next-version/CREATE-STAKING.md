@@ -242,16 +242,28 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
   hash and a few tree nodes, never the whole file (`opening-stream.ts`); it must match the hash and length the video's
   list names, or nothing is paid. Everyone then sees a small line under the post, read from the chain only and never
   from the post: kept until the earliest end among the files, how many copies are held now, and plainly when a copy
-  was lost. The web build names the network the way it names the pot (`VITE_CREATON_STORAGE_NETWORK`,
+  was lost. The line is read a screen and a half before its post scrolls into view, measured from the edges of the box the feed
+  scrolls in. The posts of one feed page ask together and are answered in batches of at most twelve videos: the lists are
+  read from their servers four at a time, then the network's terms are read once, its logs once for every file of every
+  video in the batch and once for the lost copies, so a page costs a few reads, not a few per post (`kept-batch.ts`,
+  `readKeptLines` in `keep-reads.ts`). A video is judged only on its own files: one with more deals than are read, or a
+  file another post names with a different length, never changes what its neighbours say. A read that failed says so with
+  Try again and never says Kept, and a read that could not be finished says nothing. Nothing is kept between batches
+  beyond the page's own cache of answers (five minutes). The web build names the network the way it names the pot (`VITE_CREATON_STORAGE_NETWORK`,
   `VITE_CREATON_STORAGE_FROM_BLOCK`, an optional `VITE_CREATON_STORAGE_RATE`, or the deployments file
   `contracts/stake/deployments/storage-<chain>.json` that `DeployStorage.s.sol` writes, through
   `CREATON_STORAGE_DEPLOYMENTS_FILE`); it must be on the pot's chain and a play network, and with none named nothing
-  about keeping is shown. The screens and their logic are in `web/src/features/storage`;
+  about keeping is shown. `deploy/compose/run.sh` fills the same two settings from that file (`CREATON_STORAGE_DEPLOYMENTS_FILE` in `.env`) before the image is built, refuses a half-named or mismatched one and a page node that holds nothing at the network (`deploy/compose/test-app-settings.sh`). The screens and their logic are in `web/src/features/storage`;
   `web/tests/e2e/keep-stored.spec.ts` posts a video, keeps it, sees the price, sends and sees the line, and
+  `keep-stored-feed.spec.ts` checks the line under a page of made-up posts (read together, read ahead, a failed read with Try again), and
   `keep-stored-recovery.spec.ts` fails a step part-way and checks that finishing does not pay twice, both against a
   stand-in chain, and `keep-stored-guards.spec.ts` checks the cases a review found (copies of another file under the
   same name, an earlier request still open in the wallet, a read that fails at the press, a narrow screen); the shared
-  rules (`keep-plan.ts`, `deal-finder.ts`, `opening-stream.ts`, `storage-settings.ts`) have 43 tests. A copy counts
+  rules (`keep-plan.ts`, `deal-finder.ts`, `opening-stream.ts`, `storage-settings.ts`) have 43 tests.
+  `scripts/web-keep-e2e.sh` runs the same journey with nothing stood in for: a real local chain, the real server and its media
+  store, the pot's and the storage network's own contracts, and two operators' programs that fetch the files, check them and
+  take seats (`web/tests/e2e/keep-stored-chain.spec.ts`); with `--serve` it leaves that world running for a person
+  (TRY-IT.md, part 9). A copy counts
   as kept only when it names the file's root, pays at least the going rate and has at least the fewest copies offered. Not built: lengthening a deal, and sending the files to operators (operators fetch them from the
   community's server). Each file costs two wallet prompts, so a video of four sizes asks about eighteen times.
 - **Live video** is a different job: a relay network that passes fresh video along with under a second of delay (Media
@@ -308,7 +320,10 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
    no more than the stake its seats do not set aside, and logs one line per action with the plan's reason. It is
    bounded: files fetched per round, the largest file it takes, a deadline for each file and each receipt, and after
    failed rounds a wait that doubles up to five minutes, then a stop with exit code 3. Proofs come first in every round
-   and the seats it sits on are read every round; a transaction that waits too long is signed again with higher fees;
+   and the seats it sits on are read every round, in pages of at most 199 because a plan looks at no more than 200
+   deals: an operator with 250 seats (or 2,500) proves every one in its period, each page's proofs sent before any miss,
+   release or take, and a plan refuses more seats than it may carry rather than leave one out (the local run
+   `scripts/storage-loop.sh` ends with one operator that takes and proves 250 seats); a transaction that waits too long is signed again with higher fees;
    one copy runs per key and per data directory. It has 50 tests that need no chain, and its shared parts
    (`plan-snapshot.ts`, `node-tx.ts`, `node-media.ts`) 15 more. Also built: a run on a local
    chain (`scripts/storage-loop.sh`, with `contracts/stake/script/DeployStorage.s.sol`) that deploys the real pot and

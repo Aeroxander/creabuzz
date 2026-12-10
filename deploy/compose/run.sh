@@ -125,6 +125,11 @@ require_page_settings() {
 # the shell and .env name nothing: a value set by hand wins, as it does for the app's own build. A file that is named but
 # is not one stops here, loudly: an app built with no network shows no money at all.
 export_deployments_settings() {
+  export_pot_deployments_settings
+  export_storage_deployments_settings
+}
+
+export_pot_deployments_settings() {
   local file chain launcher dollar
   file="$(build_setting CREATON_DEPLOYMENTS_FILE)"
   [[ -n "$file" ]] || return 0
@@ -142,6 +147,36 @@ export_deployments_settings() {
   [[ -n "$(build_setting VITE_CREATON_CHAIN_ID)" ]] || export VITE_CREATON_CHAIN_ID="$chain"
   [[ -n "$(build_setting VITE_CREATON_LAUNCHER)" ]] || export VITE_CREATON_LAUNCHER="$launcher"
   [[ -n "$(build_setting VITE_CREATON_DOLLAR)" ]] || export VITE_CREATON_DOLLAR="$dollar"
+}
+
+# The storage network (what keeps a posted video stored) from the file its deploy script wrote
+# (contracts/stake/deployments/storage-<chain>.json), named by CREATON_STORAGE_DEPLOYMENTS_FILE in .env (a path from this
+# folder). It fills in VITE_CREATON_STORAGE_NETWORK and _FROM_BLOCK where nothing else names them; the rate stays a setting
+# of its own (VITE_CREATON_STORAGE_RATE). With no file named and no setting, the page says nothing about keeping a video
+# stored. A file that is named and is not one, or is for another chain than the pot's, stops here: a storage network on
+# another chain could not be paid in the pot's dollar.
+export_storage_deployments_settings() {
+  local file chain network block pot_chain
+  file="$(build_setting CREATON_STORAGE_DEPLOYMENTS_FILE)"
+  [[ -n "$file" ]] || return 0
+  [[ -f "$file" ]] || {
+    echo "CREATON_STORAGE_DEPLOYMENTS_FILE=$file: no such file (paths are from deploy/compose)." >&2
+    exit 1
+  }
+  chain="$(grep -oE '"chainId"[[:space:]]*:[[:space:]]*"?[0-9]+' "$file" | grep -oE '[0-9]+$' | head -n 1 || true)"
+  network="$(grep -oE '"network"[[:space:]]*:[[:space:]]*"0x[0-9a-fA-F]{40}"' "$file" | grep -oE '0x[0-9a-fA-F]{40}' | head -n 1 || true)"
+  block="$(grep -oE '"block"[[:space:]]*:[[:space:]]*"?[0-9]+' "$file" | grep -oE '[0-9]+$' | head -n 1 || true)"
+  if [[ -z "$chain" || -z "$network" || -z "$block" ]]; then
+    echo "CREATON_STORAGE_DEPLOYMENTS_FILE=$file is not a storage deployments file: it needs a chainId, a network and a block (the file contracts/stake/script/DeployStorage.s.sol writes)." >&2
+    exit 1
+  fi
+  pot_chain="$(build_setting VITE_CREATON_CHAIN_ID)"
+  if [[ -n "$pot_chain" && "$pot_chain" != "$chain" ]]; then
+    echo "CREATON_STORAGE_DEPLOYMENTS_FILE=$file is for network $chain, but the pot is on network $pot_chain: the storage network must be on the pot's network." >&2
+    exit 1
+  fi
+  [[ -n "$(build_setting VITE_CREATON_STORAGE_NETWORK)" ]] || export VITE_CREATON_STORAGE_NETWORK="$network"
+  [[ -n "$(build_setting VITE_CREATON_STORAGE_FROM_BLOCK)" ]] || export VITE_CREATON_STORAGE_FROM_BLOCK="$block"
 }
 
 # Whose settings a refusal is about: the phone app's, or the pot's network when the image serves the web app.
@@ -168,7 +203,7 @@ image_target() {
 # node is asked; the rest of VITE_CREATON_* set for it are named as unused. The web app's other settings are checked when
 # the image builds it (web/scripts/check-deploy-env.mjs).
 check_bundle_settings() {
-  local target unused chain launcher dollar rpc
+  local target unused chain launcher dollar rpc storage
   target="$(image_target)"
   if [[ "$target" == runtime-creaton ]]; then
     check_app_settings
@@ -178,10 +213,14 @@ check_bundle_settings() {
   echo "This build serves the web app (web/, image target ${target:-runtime-web})."
   REFUSED_SETTINGS="the pot's network settings"
   check_pot_network_settings
+  REFUSED_SETTINGS="the storage network's settings"
+  check_storage_settings
+  REFUSED_SETTINGS="the pot's network settings"
   chain="$(build_setting VITE_CREATON_CHAIN_ID)"
   launcher="$(build_setting VITE_CREATON_LAUNCHER)"
   dollar="$(build_setting VITE_CREATON_DOLLAR)"
   rpc="$(build_setting VITE_CREATON_RPC_URL)"
+  storage="$(build_setting VITE_CREATON_STORAGE_NETWORK)"
   if [[ -n "$launcher" ]]; then
     echo "  Pot network: $chain, Launcher $launcher${dollar:+, dollar $dollar} (the page offers backing with play money)"
     if [[ -z "$rpc" ]]; then
@@ -193,10 +232,64 @@ check_bundle_settings() {
   else
     echo "  Pot network: none (the page offers no backing with play money)"
   fi
-  unused="$(grep -oE '^[[:space:]]*VITE_CREATON_[A-Z_]*=.+' .env 2>/dev/null | sed -E 's/^[[:space:]]*//; s/=.*//' | grep -vxE 'VITE_CREATON_(CHAIN_ID|LAUNCHER|DOLLAR|RPC_URL)' | tr '\n' ' ' || true)"
+  if [[ -n "$storage" ]]; then
+    echo "  Keeping videos stored (play money): on (network $storage, from block $(build_setting VITE_CREATON_STORAGE_FROM_BLOCK), $(storage_rate_text) per GiB a month per copy)"
+  else
+    echo "  Keeping videos stored: none (the page says nothing about keeping a video stored)"
+  fi
+  unused="$(grep -oE '^[[:space:]]*VITE_CREATON_[A-Z_]*=.+' .env 2>/dev/null | sed -E 's/^[[:space:]]*//; s/=.*//' | grep -vxE 'VITE_CREATON_(CHAIN_ID|LAUNCHER|DOLLAR|RPC_URL|STORAGE_NETWORK|STORAGE_FROM_BLOCK|STORAGE_RATE)' | tr '\n' ' ' || true)"
   [[ -z "$unused" ]] || echo "  Note: ${unused}are the phone app's settings; this build does not use them."
   [[ -z "$launcher" || -z "$rpc" ]] || check_app_node
+  [[ -z "$storage" || -z "$rpc" ]] || check_storage_node "$storage"
   return 0
+}
+
+# The rate the build will use, as the page words it: the setting, or the page's own default when none is named.
+storage_rate_text() {
+  local rate
+  rate="$(build_setting VITE_CREATON_STORAGE_RATE)"
+  if [[ -n "$rate" ]]; then printf '$%s' "${rate#\$}"; else printf "the page's usual rate"; fi
+}
+
+# The page's node must hold the storage network too: a deployments file from another network, or a node that is behind, would
+# build a page that shows every video as not kept. Runs after check_app_node, which has already shown the node answers for the
+# build's network.
+check_storage_node() {
+  local rpc answer code
+  rpc="$(build_setting VITE_CREATON_RPC_URL)"
+  answer="$(node_call "$rpc" "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"eth_getCode\",\"params\":[\"$1\",\"latest\"]}")" ||
+    app_refused "VITE_CREATON_RPC_URL: no answer within 15 seconds to a request for the storage network's code (curl says why above)."
+  code="$(sed -nE 's/.*"result"[[:space:]]*:[[:space:]]*"(0x[0-9a-fA-F]*)".*/\1/p' <<<"$answer")"
+  [[ -n "$code" ]] || app_refused "VITE_CREATON_RPC_URL did not answer a request for the storage network's code. It answered: ${answer:0:300}"
+  [[ "$code" != 0x && "$code" != 0x0 ]] ||
+    app_refused "Nothing is deployed at the storage network $1 on network $(build_setting VITE_CREATON_CHAIN_ID), as that node sees it: wrong address, wrong network or a node that is behind."
+  echo "The chain node holds the storage network."
+}
+
+# The storage network's settings, the way web/src/features/launchpad/lib/deploy-env-storage.ts checks them again in the
+# image: the page would offer nothing for a half-named or malformed one, so each is refused here, before the long build,
+# naming the one thing to change. Deals are paid in the pot's dollar, so a network needs the pot beside it.
+check_storage_settings() {
+  local network from rate launcher
+  network="$(build_setting VITE_CREATON_STORAGE_NETWORK)"
+  from="$(build_setting VITE_CREATON_STORAGE_FROM_BLOCK)"
+  rate="$(build_setting VITE_CREATON_STORAGE_RATE)"
+  launcher="$(build_setting VITE_CREATON_LAUNCHER)"
+  if [[ -z "$network" ]]; then
+    [[ -z "$from" ]] || app_refused "VITE_CREATON_STORAGE_FROM_BLOCK is set without VITE_CREATON_STORAGE_NETWORK: the page would not use it."
+    [[ -z "$rate" ]] || app_refused "VITE_CREATON_STORAGE_RATE is set without VITE_CREATON_STORAGE_NETWORK: the page would not use it."
+    return 0
+  fi
+  [[ "$network" =~ ^0x[0-9a-fA-F]{40}$ ]] || app_refused "VITE_CREATON_STORAGE_NETWORK is not an address (0x and 40 hex digits)."
+  [[ -n "$launcher" ]] ||
+    app_refused "VITE_CREATON_STORAGE_NETWORK is named but the pot's network is not on: keeping a video is paid in the pot's dollar, so the page would not offer it."
+  [[ -n "$from" ]] ||
+    app_refused "VITE_CREATON_STORAGE_NETWORK is named without VITE_CREATON_STORAGE_FROM_BLOCK: a real node refuses deals read from block 0, so no video would show as kept."
+  [[ "$from" =~ ^[0-9]+$ ]] || app_refused "VITE_CREATON_STORAGE_FROM_BLOCK=$from is not a block number."
+  if [[ -n "$rate" ]]; then
+    [[ "$rate" =~ ^\$?[0-9][0-9,]*(\.[0-9]{0,6})?$ && "$rate" =~ [1-9] ]] ||
+      app_refused "VITE_CREATON_STORAGE_RATE=$rate is not a dollar amount above nothing (dollars per GiB a month per copy, like 0.05)."
+  fi
 }
 
 # One address that ends up public in the page: an http(s) address, with no name or password and no key in it.
@@ -267,6 +360,7 @@ check_app_settings() {
     echo "  Phone accounts: off (people send from a wallet in their browser)"
   fi
   [[ -n "$launcher" && -z "$rpc" ]] && echo "  Note: no VITE_CREATON_RPC_URL, so the page cannot read the chain itself."
+  [[ -z "$(build_setting VITE_CREATON_STORAGE_NETWORK)" ]] || echo "  Note: the storage network is named, but keeping a video stored is the web app's; the phone app does not use it."
   return 0
 }
 
