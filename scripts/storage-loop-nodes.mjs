@@ -118,6 +118,72 @@ export function runNode(args, keyFile, { timeoutMs = 120_000 } = {}) {
   });
 }
 
+/**
+ * Run the program as people do, in its loop (no --once), and stop it once `done(lines)` is true for the lines it has
+ * printed so far: it is sent SIGTERM and must exit with 0 after the send in flight. Gives `{code, out, err, lines}`.
+ * Rejected, and killed, when it exits on its own first or `done` is not true within `timeoutMs`.
+ */
+export function watchNode(args, keyFile, done, { timeoutMs = 300_000 } = {}) {
+  const env = { ...process.env, STORAGE_NODE_KEY_FILE: keyFile };
+  delete env.STORAGE_NODE_KEY;
+  delete env.STORAGE_NODE_NOSTR_KEY;
+  delete env.STORAGE_NODE_NOSTR_KEY_FILE;
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      process.execPath,
+      ["--experimental-strip-types", "--no-warnings", PROGRAM, ...args],
+      { env, stdio: ["ignore", "pipe", "pipe"] },
+    );
+    let out = "";
+    let err = "";
+    let stopped = false;
+    const lines = [];
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(
+        new Error(
+          `the condition was not met within ${timeoutMs} ms; the program's last output:\n${out.slice(-1500)}\n${err.slice(-1500)}`,
+        ),
+      );
+    }, timeoutMs);
+    child.stdout.on("data", (chunk) => {
+      out += chunk;
+      const complete = out.split("\n");
+      complete.pop();
+      lines.length = 0;
+      for (const line of complete) {
+        if (!line.trim()) continue;
+        try {
+          lines.push(JSON.parse(line));
+        } catch {
+          lines.push({ text: line });
+        }
+      }
+      if (!stopped && done(lines)) {
+        stopped = true;
+        child.kill("SIGTERM");
+      }
+    });
+    child.stderr.on("data", (chunk) => {
+      err += chunk;
+    });
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on("exit", (code, signal) => {
+      clearTimeout(timer);
+      if (!stopped)
+        reject(
+          new Error(
+            `the program exited (${code ?? signal}) before the condition was met:\n${out.slice(-1500)}\n${err.slice(-1500)}`,
+          ),
+        );
+      else resolve({ code: code ?? signal, out, err, lines });
+    });
+  });
+}
+
 /** Whether `text` carries the key (64 hex characters, with or without 0x, any case), or a long part of it. */
 export function carriesKey(text, keyHex) {
   const bare = keyHex.trim().replace(/^0x/i, "").toLowerCase();

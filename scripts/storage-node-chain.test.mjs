@@ -161,6 +161,43 @@ test("a send that never got a receipt is replaced by the next send at its nonce,
   assert.equal(node.mined[0].hash, hash);
 });
 
+test("the first checks for a receipt come soon and double, then settle at the sender's own interval, within the tries given", async () => {
+  const node = poolNode({ baseFee: 100n });
+  const waited = [];
+  let hidden = 4; // the node shows the receipt only after four checks
+  const sender = (rpc, receiptTries) =>
+    makeSender({
+      rpc,
+      key: KEY,
+      from: ME,
+      receiptTries,
+      receiptEveryMs: 300,
+      maxBumps: 0,
+      sleep: async (ms) => {
+        waited.push(ms);
+      },
+    });
+  const late = sender(
+    async (method, params) =>
+      method === "eth_getTransactionReceipt" && hidden-- > 0
+        ? null
+        : node.rpc(method, params),
+    8,
+  );
+  await late(CALL, "prove deal 0");
+  assert.deepEqual(waited, [50, 100, 200, 300]);
+  // a receipt that never comes: exactly the tries it was given, none waited longer than the interval
+  waited.length = 0;
+  const never = sender(
+    async (method, params) =>
+      method === "eth_getTransactionReceipt" ? null : node.rpc(method, params),
+    8,
+  );
+  await assert.rejects(never(CALL, "prove deal 1"), SendFailed);
+  assert.equal(waited.length, 8);
+  assert.ok(waited.every((ms) => ms <= 300));
+});
+
 test("a send that falls behind the base fee is signed again at the same nonce with higher fees, and lands", async () => {
   const node = poolNode({ baseFee: 100n });
   const send = makeSender({

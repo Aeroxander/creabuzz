@@ -39,6 +39,7 @@ import {
 } from "../packages/creaton-core/src/storage/operator-plan.ts";
 import {
   createPaysOf,
+  operatorSlices,
   operatorSnapshot,
   watcherSnapshot,
 } from "../packages/creaton-core/src/storage/plan-snapshot.ts";
@@ -134,6 +135,9 @@ export function newState() {
     held: new Set(),
     /** Whether `held` was filled from the network's Seated logs yet. */
     heldSeeded: false,
+    /** When the held pages were last read (ms), and whether a failure means they must be read again at once. */
+    heldReadAt: null,
+    heldDirty: false,
     /** The last skip or wait line of each deal and seat. */
     lastLines: new Map(),
     /** Read once: the network's terms, its stake's CREATE token and payout. */
@@ -378,67 +382,62 @@ async function prove(ctx, snapshot, action) {
 }
 
 /**
- * One operator round: read the snapshot (every deal this node sits on, and a page of the walk over all deals), fetch
- * any missing file of a seat it holds, and send every due proof first (poking first when a due period has no seed yet),
- * then the restake. Only then are files fetched for new seats, and the rest of the plan sent: takes, releases, and its
- * own misses. A call the chain refuses before anything is signed (`Refused`: another node took the seat first, a watcher
- * sent the miss first) is logged and the round goes on; any other failure stops the round and the walk stays on its page,
- * so the next round plans it again. Gives `{failed, lastFailure, sent, walking}`: `walking` while the walk has pages left.
+ * Read one snapshot of a round: the deals of `slice` (the held pages, and the walk's page when it has one), from `from`.
+ * The seats found in it are noted, and the deals that cannot be read are said.
  */
-export async function operatorRound(ctx) {
+async function readSlice(ctx, slice, from) {
   const { state, config, read } = ctx;
-  const log = logger(ctx);
   const me = config.address;
-  const terms = await basics(ctx);
-  const from = state.dealCursor;
-  if (from === 0n) state.keep = new Set();
-  await seedHeld(ctx);
-  const snap = () =>
-    createPaysOf(read, terms.treasury).then((createPays) =>
-      operatorSnapshot({
-        read,
-        network: config.network,
-        terms,
-        operator: me,
-        fits: new Map(state.fits),
-        payFloor: config.payFloor,
-        createPays,
-        from,
-        held: state.held,
-      }),
-    );
-  let read1 = await snap();
-  noteHeld(state, read1.snapshot, me);
-  for (const u of read1.unreadable)
+  const terms = state.terms;
+  const got = await operatorSnapshot({
+    read,
+    network: config.network,
+    terms,
+    operator: me,
+    fits: new Map(state.fits),
+    payFloor: config.payFloor,
+    createPays: await createPaysOf(read, terms.treasury),
+    from,
+    held: slice.held,
+    walk: slice.walk,
+  });
+  noteHeld(state, got.snapshot, me);
+  for (const u of got.unreadable)
     quietLine(ctx, {
       do: "skip",
       deal: u.id,
       reason: `the deal cannot be read: ${u.reason}`,
     });
-  const round = { fetches: 0 };
-  await prepareSeated(ctx, read1.snapshot, round);
-  let snapshot = { ...read1.snapshot, fits: new Map(state.fits) };
+  return got;
+}
+
+/** The tally of a round: failures, sends, and whether it must stop (a failure after which nothing more is safe to send). */
+function newTally() {
+  return { failed: 0, lastFailure: null, sent: 0, stopped: false };
+}
+
+function noteFailure(ctx, tally, entry, reason) {
+  tally.failed += 1;
+  tally.lastFailure = reason;
+  logger(ctx)({ ...entry, reason: `failed: ${reason}` });
+}
+
+/**
+ * Send what one snapshot owes before anything else: the poke a due period needs, every due proof, and the restake. Gives
+ * the snapshot and its plan (read again after a poke); on a failure that stops the round, `tally.stopped` is set.
+ */
+async function sendDue(ctx, slice, from, round, tally) {
+  const { state, config } = ctx;
+  const log = logger(ctx);
+  let got = await readSlice(ctx, slice, from);
+  await prepareSeated(ctx, got.snapshot, round);
+  let snapshot = { ...got.snapshot, fits: new Map(state.fits) };
   let plan = operatorPlan(snapshot);
-  let failed = 0;
-  let lastFailure = null;
-  let sent = 0;
-  let stopped = false;
-  const fail = (entry, reason) => {
-    failed += 1;
-    lastFailure = reason;
-    log({ ...entry, reason: `failed: ${reason}` });
-  };
-  const result = () => ({
-    failed,
-    lastFailure,
-    sent,
-    walking: !stopped && read1.next !== null,
-  });
 
   if (plan.actions.some((a) => a.do === "prove" && a.pokeFirst)) {
     try {
       const tx = await ctx.sendCall(pokeCall(config.network), "poke");
-      sent += 1;
+      tally.sent += 1;
       log({
         do: "poke",
         reason:
@@ -448,27 +447,28 @@ export async function operatorRound(ctx) {
     } catch (error) {
       // refused: someone fixed the seed first, which is all a poke is for; read again and go on
       if (!(error instanceof Refused)) {
-        fail({ do: "poke" }, failureText(error));
-        stopped = true;
-        return result();
+        noteFailure(ctx, tally, { do: "poke" }, failureText(error));
+        tally.stopped = true;
+        return { got, snapshot, plan };
       }
       log({ do: "poke", reason: `not sent: ${failureText(error)}` });
     }
-    read1 = await snap();
-    noteHeld(state, read1.snapshot, me);
-    snapshot = { ...read1.snapshot, fits: new Map(state.fits) };
+    got = await readSlice(ctx, slice, from);
+    snapshot = { ...got.snapshot, fits: new Map(state.fits) };
     plan = operatorPlan(snapshot);
   }
 
-  // 1. Every due proof first, then the restake: nothing else in the round (a lost race for a seat, a slow file) can
-  // hold a proof back.
   for (const action of plan.actions) {
     if (action.do !== "prove" && action.do !== "restake") continue;
     if (ctx.stopping?.()) break;
     const entry = { do: action.do, deal: action.dealId, seat: action.seat };
     try {
       if (action.do === "restake") {
-        const have = await balanceOf(read, state.createToken, me);
+        const have = await balanceOf(
+          ctx.read,
+          state.createToken,
+          config.address,
+        );
         if (have < action.amount) {
           log({
             do: "restake",
@@ -480,36 +480,42 @@ export async function operatorRound(ctx) {
           ctx.sendCall,
           stakeCalls({
             create: state.createToken,
-            stake: terms.stake,
+            stake: state.terms.stake,
             amount: action.amount,
           }),
           "restake",
         );
-        sent += 1;
+        tally.sent += 1;
         log({ do: "restake", reason: action.reason, tx });
         continue;
       }
       const done = await prove(ctx, snapshot, action);
       if (!done.sent) {
-        fail(entry, done.failure);
+        noteFailure(ctx, tally, entry, done.failure);
         continue;
       }
-      sent += 1;
+      tally.sent += 1;
       log({ ...entry, reason: action.reason, tx: done.tx });
     } catch (error) {
-      fail(entry, failureText(error));
+      noteFailure(ctx, tally, entry, failureText(error));
       // refused before signing: nothing went out, the other proofs still go; anything else stops the round
       if (error instanceof Refused) continue;
-      stopped = true;
+      tally.stopped = true;
       break;
     }
   }
-  if (stopped || ctx.stopping?.()) return result();
+  return { got, snapshot, plan };
+}
 
-  // 2. Files for seats worth taking, then the rest of the plan with them: takes, releases and its own misses.
-  await prepareWanted(ctx, snapshot, round);
-  snapshot = { ...snapshot, fits: new Map(state.fits) };
-  for (const action of operatorPlan(snapshot).actions) {
+/**
+ * Send the rest of a plan, in its order: takes, releases and the node's own misses; a skip or a wait is only said. A call
+ * the chain refuses before anything is signed (`Refused`: another node took the seat first, a watcher sent the miss
+ * first) is logged and the rest goes on; any other failure sets `tally.stopped`.
+ */
+async function sendRest(ctx, actions, tally) {
+  const { state, config } = ctx;
+  const log = logger(ctx);
+  for (const action of actions) {
     if (action.do === "prove" || action.do === "restake") continue;
     if (ctx.stopping?.()) break;
     const entry = { do: action.do, deal: action.dealId, seat: action.seat };
@@ -535,7 +541,7 @@ export async function operatorRound(ctx) {
             : missCall(config.network, action.dealId, action.seat);
     try {
       const tx = await ctx.sendCall(call, `${action.do} deal ${action.dealId}`);
-      sent += 1;
+      tally.sent += 1;
       if (action.do === "take") state.held.add(action.dealId);
       log({ ...entry, reason: action.reason, tx });
     } catch (error) {
@@ -548,21 +554,118 @@ export async function operatorRound(ctx) {
         });
         continue;
       }
-      fail(entry, failureText(error));
-      stopped = true;
+      noteFailure(ctx, tally, entry, failureText(error));
+      tally.stopped = true;
       break;
     }
   }
+}
 
-  if (!stopped) state.dealCursor = read1.next ?? 0n;
+/**
+ * One operator round. A plan looks at no more than `MAX_PLAN_DEALS` deals, so the deals the node sits on are read in as
+ * many snapshots as they need (`operatorSlices`: pages of at most `MAX_HELD_PER_PLAN`, the last with a page of the walk
+ * over all deals). First, for every snapshot in turn, read fresh: fetch any missing file of a seat it holds, send every
+ * due proof (poking first when a due period has no seed yet), then the restake. Only when every proof of every snapshot
+ * is sent: its releases and its own misses, then, for the snapshot with the walk (read again when there were several,
+ * because the sends before it moved the stake it is judged on), files for new seats, and the takes. So no number of seats
+ * holds a proof back, and a take is never planned on figures an earlier send changed. A call the chain refuses before
+ * anything is signed (`Refused`: another node took the seat first, a watcher sent the miss first) is logged and the round
+ * goes on; any other failure stops the round and the walk stays on its page, so the next round plans it again. Each
+ * snapshot's restake is judged on its own deals: seats on pages not read yet count as kept, the safe side (the stake it
+ * asks for covers seats a later page may still release). While a walk is on, the held pages are read
+ * once per --every (and at once after a failed round), not at every pause of the walk: a walk round then reads its own
+ * page only, so its cost does not grow with the seats held, and a held proof is never later than --every. Gives
+ * `{failed, lastFailure, sent, walking}`: `walking` while the walk has pages left.
+ */
+export async function operatorRound(ctx) {
+  const { state, config } = ctx;
+  const from = state.dealCursor;
+  await basics(ctx);
+  if (from === 0n) state.keep = new Set();
+  await seedHeld(ctx);
+  // While a walk is on (past the first page or not) the held seats are read once per --every, not at every pause of the walk: a
+  // proof is never later than it is without a walk, and the cost of a walk round no longer grows with the seats held.
+  const readHeld =
+    state.held.size === 0 ||
+    state.heldReadAt === null ||
+    state.heldDirty ||
+    ctx.now() - state.heldReadAt >= 1000 * everySeconds(config, state.terms);
+  const slices = readHeld
+    ? operatorSlices(state.held)
+    : [{ held: [], walk: true }];
+  if (readHeld) {
+    state.heldReadAt = ctx.now();
+    // set until the round ends well: a round that throws reads the held pages again
+    state.heldDirty = true;
+  }
+  const round = { fetches: 0 };
+  const tally = newTally();
+  let next = from;
+  const result = () => ({
+    failed: tally.failed,
+    lastFailure: tally.lastFailure,
+    sent: tally.sent,
+    walking: !tally.stopped && next !== null,
+  });
+  // after a failure the held pages are read again next round, whatever the clock says
+  const finish = () => {
+    state.heldDirty = tally.failed > 0 || tally.stopped;
+    return result();
+  };
+
+  // 1. Every due proof of every snapshot first, then each one's restake: nothing else in the round (a lost race for a
+  // seat, a slow file, a miss) can hold a proof back, however many seats the node holds.
+  const owed = []; // each snapshot's releases and misses: all a snapshot without the walk has left to send
+  let walkSnapshot = null;
+  for (const slice of slices) {
+    const due = await sendDue(ctx, slice, from, round, tally);
+    if (slice.walk) {
+      walkSnapshot = due.snapshot;
+      next = due.got.next;
+    }
+    if (!slice.walk) {
+      for (const a of due.plan.actions)
+        if (a.do === "wait")
+          quietLine(ctx, {
+            do: "wait",
+            deal: a.dealId,
+            seat: a.seat,
+            reason: a.reason,
+          });
+      owed.push(
+        due.plan.actions.filter((a) => a.do === "release" || a.do === "missed"),
+      );
+    }
+    if (tally.stopped || ctx.stopping?.()) return finish();
+  }
+
+  // 2. The releases and misses of the pages without the walk, then the walk's own: files for seats worth taking, and the
+  // rest of its plan with them.
+  for (const actions of owed) {
+    await sendRest(ctx, actions, tally);
+    if (tally.stopped || ctx.stopping?.()) return finish();
+  }
+  let snapshot = walkSnapshot;
+  if (slices.length > 1) {
+    const slice = slices[slices.length - 1];
+    const got = await readSlice(ctx, slice, from);
+    snapshot = got.snapshot;
+    next = got.next;
+  }
+  snapshot = { ...snapshot, fits: new Map(state.fits) };
+  await prepareWanted(ctx, snapshot, round);
+  snapshot = { ...snapshot, fits: new Map(state.fits) };
+  await sendRest(ctx, operatorPlan(snapshot).actions, tally);
+
+  if (!tally.stopped) state.dealCursor = next ?? 0n;
   // the walk reached the last deal: every file the node sits on or may still take is in `keep`
-  if (read1.next === null && !failed && !stopped)
+  if (next === null && !tally.failed && !tally.stopped)
     for (const name of await pruneFiles(config.dataDir, state.keep))
-      log({
+      logger(ctx)({
         do: "delete",
         reason: `file ${name.slice(0, 12)}… is no longer needed: no seat on it, none to take`,
       });
-  return result();
+  return finish();
 }
 
 // --- Watcher --------------------------------------------------------------------------------------------------------

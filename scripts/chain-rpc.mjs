@@ -74,6 +74,9 @@ export function jsonRpc(
   };
 }
 
+/** How long the first wait for a receipt is; it doubles for each check after, up to the sender's `receiptEveryMs`. */
+const FIRST_CHECK_MS = 50;
+
 /** A fee raised enough that a node takes the transaction in place of one at `fee`: an eighth more, and one. */
 const bumped = (fee) => fee + fee / 8n + 1n;
 const larger = (a, b) => (a > b ? a : b);
@@ -90,7 +93,7 @@ function refused(what, error, refusalName) {
  * The node's sender: `sendCall(call, what)` tries the call (`eth_call`, a refusal throws `Refused` with its name), then
  * reads the chain id (once), the nonce, the fees (the node's priority fee, plus twice the latest base fee) and the gas
  * (`eth_estimateGas`, with a fifth more), signs with `key`, sends, and waits for the receipt at most `receiptTries` times,
- * `receiptEveryMs` apart. A receipt with status 0, or none, throws `SendFailed`. Returns the transaction's hash.
+ * `receiptEveryMs` apart (the first few checks sooner: 50 ms, doubling). A receipt with status 0, or none, throws `SendFailed`. Returns the transaction's hash.
  *
  * A transaction never stalls every later one behind its nonce. While a receipt is awaited, every `bumpEvery` tries (at
  * most `maxBumps` times) the same nonce is signed again with both fees an eighth higher, so a base fee that rose past it
@@ -209,7 +212,11 @@ export function makeSender({
           }
         }
       }
-      await sleep(receiptEveryMs);
+      // the first checks come soon: a fast chain has mined it by then, and a node that sends many calls one after another
+      // does not wait a whole `receiptEveryMs` for each (250 proofs a period would be four minutes of waiting)
+      await sleep(
+        Math.min(receiptEveryMs, FIRST_CHECK_MS * 2 ** Math.min(i, 5)),
+      );
     }
     throw new SendFailed(
       `${what}: no receipt for tx ${hashes.at(-1)} after ${receiptTries} tries; it may still land, read again.`,

@@ -12,6 +12,7 @@ import {
   STORAGE_NETWORK_ABI,
 } from "./abis.generated.ts";
 import {
+  MAX_HELD_PER_PLAN,
   MAX_PLAN_CLAIMS,
   MAX_PLAN_DEALS,
   operatorPlan,
@@ -19,6 +20,7 @@ import {
 } from "./operator-plan.ts";
 import {
   createPaysOf,
+  operatorSlices,
   operatorSnapshot,
   watcherSnapshot,
 } from "./plan-snapshot.ts";
@@ -207,6 +209,89 @@ test("the deals the operator sits on are read every time, first, wherever the wa
     "a plan still looks at no more than its bound",
   );
   assert.equal(got.next, BigInt(MAX_PLAN_DEALS - 2));
+});
+
+const range = (n, from = 0) =>
+  Array.from({ length: n }, (_, i) => BigInt(from + i));
+
+test("the held deals are split into snapshots of at most the held bound, sorted, without repeats, none dropped", () => {
+  assert.deepEqual(operatorSlices([]), [{ held: [], walk: true }]);
+  assert.deepEqual(operatorSlices([9n, 2n, 9n]), [
+    { held: [9n, 2n], walk: true },
+  ]);
+  // 199 is the most one snapshot holds with room for one walked deal; 200 would not fit
+  const edge = operatorSlices(range(MAX_HELD_PER_PLAN));
+  assert.equal(edge.length, 2, "a full page leaves the walk no room: its own");
+  assert.deepEqual(edge[1], { held: [], walk: true });
+  assert.equal(edge[0].held.length, MAX_HELD_PER_PLAN);
+  assert.equal(edge[0].walk, false);
+  // 250 seats: a full page, and the other 51 with the walk
+  const many = operatorSlices(range(250).reverse());
+  assert.deepEqual(
+    many.map((s) => [s.held.length, s.walk]),
+    [
+      [199, false],
+      [51, true],
+    ],
+  );
+  // newest first: the first page holds the newest 199 deals, so the live seats of a node starting again come first
+  assert.deepEqual(
+    many.flatMap((s) => s.held),
+    range(250).reverse(),
+  );
+  assert.equal(many[0].held[0], 249n);
+  assert.equal(many[1].held.at(-1), 0n);
+  // 300 seats: the last page of 101 is more than half a plan: the walk gets its own snapshot
+  const half = operatorSlices(range(300));
+  assert.deepEqual(
+    half.map((s) => [s.held.length, s.walk]),
+    [
+      [199, false],
+      [101, false],
+      [0, true],
+    ],
+  );
+  // every snapshot, with its walk, fits what a plan looks at
+  for (const n of [1, 99, 100, 101, 198, 199, 200, 398, 399, 1000])
+    for (const s of operatorSlices(range(n))) {
+      assert.ok(s.held.length <= MAX_HELD_PER_PLAN);
+      assert.ok(!s.walk || MAX_PLAN_DEALS - s.held.length >= 100);
+    }
+});
+
+test("a snapshot refuses more held deals than a plan may carry, and with walk false reads no page of the walk", async () => {
+  const { read, seen } = world({ deals: 600 });
+  const input = {
+    read,
+    network: NETWORK,
+    terms: TERMS,
+    operator: ME,
+    fits: new Map(),
+    payFloor: 0n,
+    createPays: 1n,
+  };
+  await assert.rejects(
+    operatorSnapshot({ ...input, held: range(MAX_HELD_PER_PLAN + 1) }),
+    /at most 199 held deals, not 200: read them in pages/,
+  );
+  assert.equal(seen.length, 0, "nothing was read before the refusal");
+  const held = range(MAX_HELD_PER_PLAN, 300);
+  const got = await operatorSnapshot({
+    ...input,
+    from: 40n,
+    held,
+    walk: false,
+  });
+  assert.deepEqual(
+    got.snapshot.deals.map((d) => d.id),
+    held,
+  );
+  assert.equal(got.next, 40n, "the walk is where it was");
+  assert.equal(
+    seen.some((s) => s.name === "dealCount"),
+    false,
+    "no page of the walk was read",
+  );
 });
 
 test("a watcher's snapshot has every seated operator's figures and claims from a cursor", async () => {

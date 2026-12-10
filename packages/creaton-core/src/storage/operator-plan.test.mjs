@@ -7,6 +7,7 @@ import test from "node:test";
 import { drawnChunk } from "./chunk-tree.ts";
 import { createForSeat } from "./deal.ts";
 import {
+  MAX_HELD_PER_PLAN,
   MAX_PLAN_CLAIMS,
   MAX_PLAN_DEALS,
   operatorPlan,
@@ -565,6 +566,57 @@ test("an operator's plan looks at no more than MAX_PLAN_DEALS deals and says whe
       .cutShort,
     null,
   );
+});
+
+// a seat of ours due now (period 9) on deal `id`, the deal's first period 9
+const dueSeat = (id) =>
+  planDeal(id, { first: 9, periods: 5 }, [seat(ME, 9, NEEDS), FREE]);
+
+test("a plan never leaves out a deal the operator sits on: they are looked at before the others, wherever they are", () => {
+  // 250 deals with nothing to take (closed); ours is the very last, far past the plan's bound
+  const deals = Array.from({ length: 250 }, (_, i) =>
+    planDeal(BigInt(i), { closed: true }),
+  );
+  deals[249] = dueSeat(249n);
+  const plan = operatorPlan(operatorSnap({ deals, needed: NEEDS }));
+  assert.ok(
+    plan.actions.some((a) => a.do === "prove" && a.dealId === 249n),
+    "the seat far past the bound is proven",
+  );
+  // the others fill the rest of the bound, in their order, and the plan says where it left off
+  assert.equal(plan.cutShort.nextDeal, BigInt(MAX_PLAN_DEALS - 1));
+  assert.equal(plan.actions.length, MAX_PLAN_DEALS);
+});
+
+test("a plan with more held deals than it may look at is refused, not cut: the caller pages the seats", () => {
+  const held = (n) => Array.from({ length: n }, (_, i) => dueSeat(BigInt(i)));
+  // exactly the bound is looked at whole
+  const whole = operatorPlan(
+    operatorSnap({ deals: held(MAX_PLAN_DEALS), needed: NEEDS }),
+  );
+  assert.equal(
+    whole.actions.filter((a) => a.do === "prove").length,
+    MAX_PLAN_DEALS,
+  );
+  assert.throws(
+    () => operatorPlan(operatorSnap({ deals: held(MAX_PLAN_DEALS + 1) })),
+    /holds seats on 201 deals, more than one plan looks at \(200\): plan them in pages/,
+  );
+});
+
+test("an operator with 250 seats is proven on every one by plans of at most the bound, in pages", () => {
+  const all = Array.from({ length: 250 }, (_, i) => dueSeat(BigInt(i)));
+  const proved = new Set();
+  for (let at = 0; at < all.length; at += MAX_HELD_PER_PLAN) {
+    const page = all.slice(at, at + MAX_HELD_PER_PLAN);
+    const plan = operatorPlan(
+      operatorSnap({ deals: page, needed: 250n * NEEDS, weight: 1000n * E18 }),
+    );
+    assert.ok(plan.actions.length <= MAX_PLAN_DEALS);
+    for (const a of plan.actions) if (a.do === "prove") proved.add(a.dealId);
+  }
+  assert.equal(proved.size, 250);
+  assert.equal(MAX_HELD_PER_PLAN, MAX_PLAN_DEALS - 1);
 });
 
 test("a snapshot whose seats do not match the deal's seat count is refused", () => {

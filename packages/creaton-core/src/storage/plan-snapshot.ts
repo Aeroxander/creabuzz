@@ -28,6 +28,7 @@ import {
   weightOf,
 } from "./network-reads.ts";
 import {
+  MAX_HELD_PER_PLAN,
   MAX_PLAN_CLAIMS,
   MAX_PLAN_DEALS,
   type OperatorFigures,
@@ -49,10 +50,42 @@ export async function createPaysOf(
 /** Deals a snapshot left out because their answer did not fit, with why. */
 export type Unreadable = { id: bigint; reason: string }[];
 
+/** What one operator snapshot reads: the deals the operator sits on that it names, and whether the walk reads a page. */
+export interface SnapshotSlice {
+  /** The deals the operator sits on to read, at most `MAX_HELD_PER_PLAN`. */
+  held: readonly bigint[];
+  /** Whether the walk over all deals reads a page in this snapshot, in the room the held deals leave. */
+  walk: boolean;
+}
+
+/** The least room a walk page keeps in a snapshot: a walk of fewer deals than this gets a snapshot of its own. */
+const MIN_WALK_ROOM = MAX_PLAN_DEALS / 2;
+
+/**
+ * How an operator reads the deals it sits on, in snapshots a plan can take: the ids without repeats, newest first, in
+ * pages of at most `MAX_HELD_PER_PLAN`, so no seat is ever left out of a plan. Newest first because a node starting again
+ * knows only the ids its logs name, closed deals included, and the seats still live are mostly the newest deals: the pages
+ * that matter are read, and proven from, before the pages of dead deals. The last page also carries the walk over all
+ * deals when it leaves the walk room for at least half a plan's deals; otherwise the walk gets a snapshot of its own,
+ * so a walk is never cut down to a few deals a round. An operator with no seat gets one snapshot, of the walk.
+ * Send every snapshot's proofs before anything else; only the snapshot with the walk can take a seat.
+ */
+export function operatorSlices(held: Iterable<bigint>): SnapshotSlice[] {
+  const ids = [...new Set(held)].sort((a, b) => (a > b ? -1 : a < b ? 1 : 0));
+  const slices: SnapshotSlice[] = [];
+  for (let i = 0; i < ids.length; i += MAX_HELD_PER_PLAN)
+    slices.push({ held: ids.slice(i, i + MAX_HELD_PER_PLAN), walk: false });
+  const last = slices[slices.length - 1];
+  if (last && MAX_PLAN_DEALS - last.held.length >= MIN_WALK_ROOM)
+    last.walk = true;
+  else slices.push({ held: [], walk: true });
+  return slices;
+}
+
 /** An operator's snapshot, and where the next one starts. */
 export interface OperatorSnapshotRead {
   snapshot: OperatorSnapshot;
-  /** The deal to start the next walk from; null when this walk reached the last deal. */
+  /** The deal to start the next walk from; null when this walk reached the last deal. `from` when no walk was read. */
   next: bigint | null;
   unreadable: Unreadable;
 }
@@ -65,6 +98,8 @@ export interface OperatorSnapshotRead {
  * `held` names the deals the operator sits on: they are read every time, wherever the walk is, and come first, so a
  * seat far from the walk's page is still proven every period (the walk only finds deals to take). The walk reads fewer
  * deals to leave them room, so a plan still looks at no more than `MAX_PLAN_DEALS`, and moves on by at least one.
+ * `held` may name at most `MAX_HELD_PER_PLAN` deals (none beyond what a plan may carry is ever dropped: more is refused;
+ * split them with `operatorSlices`). With `walk: false` no page of the walk is read at all.
  */
 export async function operatorSnapshot(input: {
   read: ReadCall;
@@ -76,18 +111,27 @@ export async function operatorSnapshot(input: {
   createPays: bigint;
   from?: bigint;
   held?: Iterable<bigint>;
+  walk?: boolean;
 }): Promise<OperatorSnapshotRead> {
   const { read, network, terms } = input;
   const operator = input.operator.toLowerCase();
   const held = [...new Set(input.held ?? [])].sort((a, b) =>
     a < b ? -1 : a > b ? 1 : 0,
   );
-  const walk = await walkDeals(
-    read,
-    network,
-    input.from ?? 0n,
-    Math.max(1, MAX_PLAN_DEALS - held.length),
-  );
+  if (held.length > MAX_HELD_PER_PLAN)
+    throw new Error(
+      `A snapshot carries at most ${MAX_HELD_PER_PLAN} held deals, not ${held.length}: read them in pages (operatorSlices).`,
+    );
+  const from = input.from ?? 0n;
+  const walk =
+    input.walk === false
+      ? { deals: [], unreadable: [], next: from }
+      : await walkDeals(
+          read,
+          network,
+          from,
+          Math.max(1, MAX_PLAN_DEALS - held.length),
+        );
   const walked = new Set(walk.deals.map((d) => d.id));
   const heldDeals: PlanDeal[] = [];
   const unreadable = [...walk.unreadable];

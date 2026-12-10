@@ -37,7 +37,10 @@ import {
   fileRoot,
 } from "../packages/creaton-core/src/storage/chunk-tree.ts";
 import { SEATED_TOPIC } from "../packages/creaton-core/src/storage/deal-finder.ts";
-import { MAX_PLAN_DEALS } from "../packages/creaton-core/src/storage/operator-plan.ts";
+import {
+  MAX_HELD_PER_PLAN,
+  MAX_PLAN_DEALS,
+} from "../packages/creaton-core/src/storage/operator-plan.ts";
 import {
   ConfigError,
   fetchFile,
@@ -958,6 +961,9 @@ function manyWorld(count, { due = [], free = [] } = {}) {
   return { dataDir, bytes, deals };
 }
 
+/** A third of the test network's 3,600 second period: how long the node waits between rounds. */
+const EVERY_MS = 1200 * 1000;
+
 const provedDeals = (sent) =>
   sent
     .map(({ call }) => decodeCall(STORAGE_NETWORK_ABI, call.data))
@@ -992,12 +998,300 @@ test("a seat once seen is proven every round, wherever the walk is", async () =>
   const { dataDir, deals } = manyWorld(800, { due: [700] });
   const { ctx, sent } = context(operatorConfig(dataDir), fakeNode(deals).read);
   const perRound = [];
+  let clock = Date.UTC(2026, 11, 9, 10, 0, 0);
+  ctx.now = () => clock;
   for (let round = 0; round < 8; round += 1) {
+    clock += EVERY_MS; // a round a third of a period after the last: the held seats are read every round
     const before = sent.length;
     await operatorRound(ctx);
     perRound.push(provedDeals(sent.slice(before)).length);
   }
   assert.deepEqual(perRound, [0, 0, 0, 1, 1, 1, 1, 1]);
+});
+
+/** The network's logs as they show `ids` as deals this node took a seat on. */
+function seatedLogs(ids) {
+  return async (method) => {
+    if (method === "eth_blockNumber") return "0x10";
+    if (method === "eth_getLogs")
+      return ids.map((id) => ({
+        address: NETWORK,
+        topics: [
+          SEATED_TOPIC,
+          `0x${id.toString(16).padStart(64, "0")}`,
+          `0x${ME.slice(2).padStart(64, "0")}`,
+        ],
+        data: "0x",
+        blockNumber: "0x5",
+      }));
+    throw new Error(method);
+  };
+}
+
+const range = (n) => Array.from({ length: n }, (_, i) => i);
+
+/** Make the stand-in chain follow the sends: a proof moves a seat to the next period, a miss clears it, a take fills it. */
+function followSends(ctx, deals) {
+  const send = ctx.sendCall;
+  ctx.sendCall = async (call, what) => {
+    const tx = await send(call, what);
+    const decoded = decodeCall(STORAGE_NETWORK_ABI, call.data);
+    if (decoded?.name === "prove") {
+      const [id, seat] = decoded.args;
+      deals[Number(id)].seats[Number(seat)][1] = BigInt(NOW + 1);
+    } else if (decoded?.name === "miss") {
+      const [id, seat] = decoded.args;
+      deals[Number(id)].seats[Number(seat)] = [ZERO, 0n, 0n];
+    } else if (decoded?.name === "accept") {
+      const seats = deals[Number(decoded.args[0])].seats;
+      seats[seats.findIndex((x) => x[0] === ZERO)] = [ME, BigInt(NOW + 1), 7n];
+    }
+    return tx;
+  };
+}
+
+test("an operator with 250 seats proves every one in its first round, in snapshots of at most the plan's bound", async () => {
+  const { dataDir, deals } = manyWorld(600, { due: range(250) });
+  const node = fakeNode(deals);
+  const { ctx, sent } = context(operatorConfig(dataDir), node.read);
+  ctx.rpc = seatedLogs(range(250).map(BigInt));
+  followSends(ctx, deals);
+  const result = await operatorRound(ctx);
+  assert.equal(result.failed, 0);
+  const proved = provedDeals(sent);
+  assert.equal(proved.length, 250, "one proof per seat, none left out");
+  assert.deepEqual(
+    [...new Set(proved)].sort((a, b) => Number(a - b)),
+    range(250).map(BigInt),
+  );
+  // 199 seats in the first snapshot, 51 with the walk in the second: no read of more than the bound at a time
+  assert.ok(MAX_HELD_PER_PLAN < 250 && MAX_PLAN_DEALS < 250);
+  assert.equal(sentNames(sent).filter((n) => n !== "prove").length, 0);
+  assert.equal(result.walking, true, "the walk still has deals to look at");
+});
+
+test("seats in many pages: every proof of every page goes before any miss or take, and a miss in page one never holds one in page two back", async () => {
+  // 400 seats: deals 0..9 let a period pass (ours to report with miss), the other 390 are due now
+  const { dataDir, deals } = manyWorld(450, { due: range(400) });
+  for (let i = 0; i < 10; i += 1) deals[i].seats[0] = [ME, 5n, 7n];
+  const { ctx, sent } = context(operatorConfig(dataDir), fakeNode(deals).read);
+  ctx.rpc = seatedLogs(range(400).map(BigInt));
+  followSends(ctx, deals);
+  const result = await operatorRound(ctx);
+  assert.equal(result.failed, 0);
+  assert.equal(provedDeals(sent).length, 390);
+  const names = sentNames(sent);
+  const firstMiss = names.indexOf("miss");
+  assert.equal(names.filter((n) => n === "miss").length, 10);
+  assert.ok(firstMiss >= 390, "all 390 proofs are sent before the first miss");
+  assert.ok(names.slice(0, 390).every((n) => n === "prove"));
+});
+
+test("a miss on a held page the walk does not reach is sent once, after every proof", async () => {
+  // 400 seats on two held pages; deal 250 let a period pass: it is on page two, far from the walk's first deals
+  const { dataDir, deals } = manyWorld(450, { due: range(400) });
+  deals[250].seats[0] = [ME, 5n, 7n];
+  const { ctx, sent } = context(operatorConfig(dataDir), fakeNode(deals).read);
+  ctx.rpc = seatedLogs(range(400).map(BigInt));
+  followSends(ctx, deals);
+  const result = await operatorRound(ctx);
+  assert.equal(result.failed, 0);
+  const names = sentNames(sent);
+  assert.equal(names.filter((n) => n === "miss").length, 1);
+  assert.equal(provedDeals(sent).length, 399);
+  assert.ok(names.indexOf("miss") >= 399, "the miss follows every proof");
+});
+
+test("a release on a held page the walk does not reach is sent once, after every proof", async () => {
+  const { dataDir, deals } = manyWorld(450, { due: range(400) });
+  deals[250].stopped = true;
+  const { ctx, sent } = context(operatorConfig(dataDir), fakeNode(deals).read);
+  ctx.rpc = seatedLogs(range(400).map(BigInt));
+  followSends(ctx, deals);
+  const result = await operatorRound(ctx);
+  assert.equal(result.failed, 0);
+  const names = sentNames(sent);
+  assert.equal(names.filter((n) => n === "release").length, 1);
+  assert.equal(provedDeals(sent).length, 399);
+  assert.ok(names.indexOf("release") >= 399, "the release follows every proof");
+});
+
+test("a failure on the first page ends the round: the later pages send nothing and the walk stays put", async () => {
+  const { dataDir, deals } = manyWorld(450, { due: range(400) });
+  const { ctx, sent } = context(operatorConfig(dataDir), fakeNode(deals).read);
+  ctx.rpc = seatedLogs(range(400).map(BigInt));
+  ctx.sendCall = async (call, what) => {
+    sent.push({ call, what });
+    throw new SendFailed(`${what}: no receipt after 120 tries.`);
+  };
+  const result = await operatorRound(ctx);
+  assert.equal(result.failed, 1);
+  assert.equal(sent.length, 1, "only the first send of the first page");
+  // newest first: the first page holds the newest 199 held deals
+  assert.ok(provedDeals(sent)[0] >= 201n);
+  assert.equal(result.walking, false);
+  assert.equal(ctx.state.dealCursor, 0n);
+});
+
+test("after a restart the newest deals are read and proven first: the dead old ones the logs also name do not hold a live proof back", async () => {
+  // 3,000 closed seats the logs still name, then 10 live ones due now (ids 3000..3009)
+  const live = range(3010).slice(3000);
+  const { dataDir, deals } = manyWorld(3010, { due: live });
+  const node = fakeNode(deals);
+  const { ctx, sent } = context(operatorConfig(dataDir), node.read);
+  ctx.rpc = seatedLogs(range(3010).map(BigInt));
+  const send = ctx.sendCall;
+  let readsBeforeFirstProof = null;
+  ctx.sendCall = async (call, what) => {
+    if (
+      readsBeforeFirstProof === null &&
+      decodeCall(STORAGE_NETWORK_ABI, call.data)?.name === "prove"
+    )
+      readsBeforeFirstProof = node.seen.length;
+    return send(call, what);
+  };
+  followSends(ctx, deals);
+  const result = await operatorRound(ctx);
+  assert.equal(result.failed, 0);
+  assert.equal(provedDeals(sent).length, 10);
+  // about one page of reads (a few calls a deal), not the whole history of closed deals
+  assert.ok(
+    readsBeforeFirstProof < 1500,
+    `${readsBeforeFirstProof} reads before the first proof`,
+  );
+});
+
+/** Every deal id a read asked for since `mark`, from the stand-in node's calls. */
+function dealsRead(reads, mark) {
+  return reads
+    .slice(mark)
+    .filter((c) => c.name === "dealOf")
+    .map((c) => Number(c.args[0]));
+}
+
+/** `fakeNode`, with every call it answers kept (name and arguments). */
+function watchedNode(deals) {
+  const node = fakeNode(deals);
+  const reads = [];
+  return {
+    reads,
+    read: (to, data) => {
+      const call = decodeCall(STORAGE_NETWORK_ABI, data);
+      if (call) reads.push(call);
+      return node.read(to, data);
+    },
+  };
+}
+
+/** 450 deals, seats 0..249 ours and already proven for this period; the walk reads about 200 deals a round. */
+function walkingWorld() {
+  const { dataDir, deals } = manyWorld(450, { due: range(250) });
+  for (let i = 0; i < 250; i += 1)
+    deals[i].seats[0] = [ME, BigInt(NOW + 1), 7n];
+  const node = watchedNode(deals);
+  const { ctx, sent } = context(operatorConfig(dataDir), node.read);
+  ctx.rpc = seatedLogs(range(250).map(BigInt));
+  let clock = Date.UTC(2026, 11, 9, 10, 0, 0);
+  ctx.now = () => clock;
+  return {
+    deals,
+    node,
+    ctx,
+    sent,
+    advance: (ms) => {
+      clock += ms;
+    },
+  };
+}
+
+test("while a walk has pages left the held seats are not read again at every pause, only the walk's own page", async () => {
+  const { ctx, node } = walkingWorld();
+  const first = await operatorRound(ctx);
+  assert.equal(first.walking, true);
+  const cursor = Number(ctx.state.dealCursor);
+  assert.ok(cursor > 0 && cursor < 250);
+  // the first round read every held page (deal 0 is among them)
+  assert.ok(dealsRead(node.reads, 0).includes(0));
+  const mark = node.reads.length;
+  const second = await operatorRound(ctx);
+  assert.equal(second.failed, 0);
+  const read = dealsRead(node.reads, mark);
+  assert.ok(read.length > 0 && read.length <= MAX_PLAN_DEALS);
+  assert.ok(
+    read.every((id) => id >= cursor),
+    "only the walk's page: none of the held seats before it is read again",
+  );
+});
+
+test("a held seat that falls due while the walk is on is proven within --every, not later", async () => {
+  const { ctx, deals, sent, advance } = walkingWorld();
+  await operatorRound(ctx);
+  deals[5].seats[0] = [ME, BigInt(NOW), 7n]; // due now
+  await operatorRound(ctx);
+  assert.deepEqual(provedDeals(sent), [], "within --every: not read yet");
+  advance(EVERY_MS);
+  await operatorRound(ctx);
+  assert.deepEqual(provedDeals(sent), [5n]);
+});
+
+test("a round that failed reads the held pages again at once, whatever the clock says", async () => {
+  const { ctx, deals, sent, node } = walkingWorld();
+  await operatorRound(ctx);
+  // a free deal (300) the walk's next page finds: its take fails after signing
+  deals[300].deal.closed = false;
+  ctx.state.fits.set(300n, "fits");
+  const send = ctx.sendCall;
+  ctx.sendCall = async (call, what) => {
+    if (decodeCall(STORAGE_NETWORK_ABI, call.data)?.name === "accept")
+      throw new SendFailed(`${what} was mined but failed (tx 0x1).`);
+    return send(call, what);
+  };
+  const failed = await operatorRound(ctx);
+  assert.equal(failed.failed, 1);
+  ctx.sendCall = send;
+  deals[5].seats[0] = [ME, BigInt(NOW), 7n];
+  const mark = node.reads.length;
+  await operatorRound(ctx);
+  assert.ok(dealsRead(node.reads, mark).includes(5), "deal 5 was read again");
+  assert.deepEqual(provedDeals(sent), [5n]);
+});
+
+test("the walk keeps room when the seats fill the pages: its own snapshot, so takes are not starved", async () => {
+  // 398 seats (deals 1..398) fill two pages exactly; deal 0 is free and fits
+  const { dataDir, deals } = manyWorld(450, {
+    due: range(399).slice(1),
+    free: [0],
+  });
+  const node = fakeNode(deals);
+  const { ctx, sent } = context(operatorConfig(dataDir), node.read);
+  ctx.state.fits.set(0n, "fits");
+  ctx.rpc = seatedLogs(range(399).slice(1).map(BigInt));
+  followSends(ctx, deals);
+  const result = await operatorRound(ctx);
+  assert.equal(result.failed, 0);
+  assert.equal(provedDeals(sent).length, 398);
+  assert.ok(sentNames(sent).includes("accept"), "the free seat was taken");
+  // the walk read a whole page of its own (not the one deal a full page leaves room for)
+  assert.equal(ctx.state.dealCursor, BigInt(MAX_PLAN_DEALS));
+});
+
+test("the take after several snapshots is judged on figures read again, not on those from before the misses", async () => {
+  const { dataDir, deals } = manyWorld(450, { due: range(250), free: [300] });
+  for (let i = 0; i < 5; i += 1) deals[i].seats[0] = [ME, 5n, 7n];
+  let weightReads = 0;
+  const node = fakeNode(deals, {
+    weightOf: () => {
+      weightReads += 1;
+      return [900n * E18];
+    },
+  });
+  const { ctx } = context(operatorConfig(dataDir), node.read);
+  ctx.state.fits.set(300n, "fits");
+  ctx.rpc = seatedLogs(range(250).map(BigInt));
+  followSends(ctx, deals);
+  await operatorRound(ctx);
+  // two snapshots to prove from, one more for the walk's takes once the misses are sent
+  assert.equal(weightReads, 3);
 });
 
 test("a lost race for a free seat is not a failure, and the due proofs of the page all go", async () => {

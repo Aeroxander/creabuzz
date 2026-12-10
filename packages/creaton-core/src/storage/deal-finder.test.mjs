@@ -254,6 +254,30 @@ test("at most eight deals per file, the newest, and a look that left some unread
   assert.equal(complete, false, "four deals were not read: never 'none'");
 });
 
+test("two files in one look: only the file with more deals than are read is short", async () => {
+  const logs = [opened(100n, B, 100)];
+  const files = { 100: B };
+  for (let i = 1; i <= 12; i++) {
+    logs.push(opened(BigInt(i), A, i));
+    files[i] = A;
+  }
+  const { read } = chain(files);
+  const found = await findDeals({
+    logs: logNode(logs).source,
+    read,
+    network: NETWORK,
+    files: [A, B],
+    fromBlock: 0,
+  });
+  assert.equal(found.complete, false);
+  assert.equal(found.logsComplete, true);
+  assert.deepEqual([...found.tooMany], [A], "the neighbour is not short");
+  assert.deepEqual(
+    found.deals.get(B).map((d) => d.id),
+    [100n],
+  );
+});
+
 test("eight newer decoys of another root, length, price or end do not hide a file's live deal", async () => {
   const real = openedData({ size: 5000n, price: 3n });
   const decoys = [
@@ -439,6 +463,8 @@ test("no files asks nothing; a name that is not 32 bytes of hex throws", async (
     {
       deals: new Map(),
       complete: true,
+      logsComplete: true,
+      tooMany: new Set(),
     },
   );
   assert.equal(node.asked.length, 0);

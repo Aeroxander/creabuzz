@@ -13,7 +13,10 @@
  * the contract rounds them (`deal.ts`). Addresses are compared without regard to case.
  *
  * The work is bounded: a plan looks at no more than `MAX_PLAN_DEALS` deals (and a watcher's plan at no more than
- * `MAX_PLAN_CLAIMS` claims) and says when it left some for a later call.
+ * `MAX_PLAN_CLAIMS` claims) and says when it left some for a later call. An operator's plan never leaves out a deal it
+ * holds a seat on: those are looked at first, and a snapshot with more of them than one plan may look at is refused
+ * (`MAX_HELD_PER_PLAN`), so an operator with many seats plans them in pages (`operatorSlices` in `plan-snapshot.ts`)
+ * and every seat is still proven, missed or released in its period.
  */
 import { createForSeat, type DealFit, proofPay, stakeCover } from "./deal.ts";
 import { drawnChunk } from "./chunk-tree.ts";
@@ -31,6 +34,11 @@ export type { PlanDeal } from "./network-reads.ts";
 export const MAX_PLAN_DEALS = 200;
 /** The most claims one watcher's plan looks at; the rest are left for a later call (`cutShort`). */
 export const MAX_PLAN_CLAIMS = 200;
+/**
+ * The most deals an operator holds a seat on that one plan may carry: one less than the plan's bound, so the walk over
+ * the other deals always has room for at least one. More seats are planned in pages (`operatorSlices`).
+ */
+export const MAX_HELD_PER_PLAN = MAX_PLAN_DEALS - 1;
 
 const SHARE = 10n ** 18n;
 const ZERO_ADDRESS = `0x${"0".repeat(40)}`;
@@ -211,6 +219,31 @@ function cutDeals(deals: readonly PlanDeal[]): {
     looked: deals.slice(0, MAX_PLAN_DEALS),
     nextDeal: deals[MAX_PLAN_DEALS]?.id ?? null,
   };
+}
+
+/**
+ * The deals an operator's plan looks at: every deal it holds a seat on, then the others in the order given, at most
+ * `MAX_PLAN_DEALS` in all. A seat is never left out, because a seat that is not looked at is a proof not sent: more
+ * held deals than a plan may look at is refused, and the caller pages them.
+ */
+function cutOperatorDeals(
+  deals: readonly PlanDeal[],
+  operator: string,
+): { looked: readonly PlanDeal[]; nextDeal: bigint | null } {
+  const mine = (d: PlanDeal) => d.seats.some((s) => same(s.operator, operator));
+  const held = deals.filter(mine).length;
+  if (held > MAX_PLAN_DEALS)
+    throw new Error(
+      `The operator holds seats on ${held} deals, more than one plan looks at (${MAX_PLAN_DEALS}): plan them in pages.`,
+    );
+  let room = MAX_PLAN_DEALS - held;
+  let nextDeal: bigint | null = null;
+  const looked: PlanDeal[] = [];
+  for (const d of deals) {
+    if (mine(d) || room-- > 0) looked.push(d);
+    else nextDeal ??= d.id;
+  }
+  return { looked, nextDeal };
 }
 
 /** What an operator does with a seat it holds. */
@@ -455,10 +488,15 @@ function restakeAction(
  * caller is paid the prover's part); for each deal it does not sit on, take a
  * seat or skip it, with which condition failed. Seats it takes in this plan count against its stake for the next
  * deal, as they will once the network has them.
+ *
+ * A plan is one page of an operator's seats (`MAX_HELD_PER_PLAN` at most, `operatorSlices`). Seats the plan was not
+ * given still count in `needed`, so the stake figures stay on the safe side: what they set aside counts as kept (never
+ * as freed) and as a possible largest seat, so a restake can ask for more than the seats on this page alone need, and a
+ * take is never planned on stake another page's seats set aside.
  */
 export function operatorPlan(snap: OperatorSnapshot): OperatorPlan {
   checkedDeals(snap.deals);
-  const { looked, nextDeal } = cutDeals(snap.deals);
+  const { looked, nextDeal } = cutOperatorDeals(snap.deals, snap.operator);
   const stake = stakeSoFar(snap, looked);
   const restake = restakeAction(
     snap,

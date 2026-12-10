@@ -21,6 +21,10 @@
 #   leaves its seats; the watcher closes the deals and the payer gets back what was not spent; the network sends the
 #   pot its fees; A's program asks its stake back (unstake free) and withdraws it after the wait. Last, the watcher's
 #   program runs in its loop against a node that does not answer and must stop with exit code 3 within seconds.
+# Then scripts/storage-loop-many.mjs, on a second storage network for the same pot with a period of an hour: a payer opens
+# 250 deals of one seat (more than the 199 seats one plan carries), operator C's program, in its loop, takes them all, and
+# one round of a fresh run of it (--once) proves all 250 in each of two periods, the second of which frees the seats; no
+# proof is missed and no claim is made. The run is about a minute and a half in all.
 # No program's output may carry its key.
 # Each step prints the figures read from the chain and checks them; the first that is wrong stops the run with exit 1.
 #
@@ -110,11 +114,24 @@ jq -e '.network and .stake and .payout' "$STATE/storage.json" >/dev/null \
   || { cat "$STATE/deploy-storage.log" >&2; fail "the storage deploy script printed no addresses"; }
 echo "deployed the storage network: $(jq -c . "$STATE/storage.json")"
 
-# the programs' keys: anvil's accounts 2 (operator A), 3 (operator B) and 4 (the watcher), each in a file only its owner
+# the programs' keys: anvil's accounts 2 (operator A), 3 (operator B), 4 (the watcher) and 5 (operator C, who holds
+# 250 seats), each in a file only its owner
 # can read; never printed
 mkdir -m 700 "$STATE/keys"
-for pair in a:2 b:3 watcher:4; do
+for pair in a:2 b:3 watcher:4 c:5; do
   (umask 077 && cast wallet private-key --mnemonic "$MNEMONIC" --mnemonic-index "${pair#*:}" >"$STATE/keys/${pair%%:*}")
 done
 
 "${DRIVER[@]}" run "$STATE"
+
+# one operator with more seats than a plan may look at (199): 250 deals, all taken and proven in two periods. A second
+# storage network for the same pot, with a period of an hour: opening and taking 250 deals takes longer than a period
+# of 60 seconds, and the clock of this run only moves when the driver moves it.
+(cd "$STAKE" && TREASURY="$TREASURY" PERIOD=3600 WAIT=8000 forge script script/DeployStorage.s.sol --rpc-url "$RPC" \
+  --broadcast --private-key "$K_DEPLOYER" >"$STATE/deploy-storage-many.log" 2>&1) \
+  || { tail -20 "$STATE/deploy-storage-many.log" >&2; fail "the second storage network's deploy script failed"; }
+grep -o '{"[a-zA-Z]*":.*}' "$STATE/deploy-storage-many.log" | tail -1 >"$STATE/storage-many.json"
+jq -e '.network and .stake and .payout' "$STATE/storage-many.json" >/dev/null \
+  || { cat "$STATE/deploy-storage-many.log" >&2; fail "the second deploy printed no addresses"; }
+MANY=(node --experimental-strip-types --no-warnings "$REPO_ROOT/scripts/storage-loop-many.mjs")
+"${MANY[@]}" "$STATE"

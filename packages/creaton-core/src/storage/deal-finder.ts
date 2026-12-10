@@ -184,6 +184,17 @@ const isLog = (
   log.topics.length === count &&
   topics.includes((log.topics[0] ?? "").toLowerCase());
 
+/** What `findDeals` found. */
+export interface FoundDeals {
+  deals: Map<string, FoundDeal[]>;
+  /** False when a file may have a deal that was not read (see `logsComplete` and `tooMany`). */
+  complete: boolean;
+  /** False when the look ran out of pages before `fromBlock`: any file may have a deal unseen. */
+  logsComplete: boolean;
+  /** The files (as `files` names them, lower case, no 0x) that had more deals left than were read: only these are short. */
+  tooMany: ReadonlySet<string>;
+}
+
 /**
  * The deals opened for `files` (sha256 hex, without 0x), each read back from the network with its seats and whether it
  * was stopped, newest first and at most `DEALS_PER_FILE` per file. `want` (by file, as `files` names it) and `periodNow`
@@ -202,7 +213,7 @@ export async function findDeals(input: {
   periodNow?: number;
   page?: number;
   maxPages?: number;
-}): Promise<{ deals: Map<string, FoundDeal[]>; complete: boolean }> {
+}): Promise<FoundDeals> {
   const network = input.network.toLowerCase();
   const files = [
     ...new Set(input.files.map((f) => f.replace(/^0x/, "").toLowerCase())),
@@ -211,7 +222,9 @@ export async function findDeals(input: {
     if (!/^[0-9a-f]{64}$/.test(file))
       throw new Error("A file's name is 64 hex characters.");
   const deals = new Map<string, FoundDeal[]>();
-  if (files.length === 0) return { deals, complete: true };
+  const tooMany = new Set<string>();
+  if (files.length === 0)
+    return { deals, complete: true, logsComplete: true, tooMany };
   const wanted = new Map(files.map((file) => [word(file), file]));
   const wantOf = new Map(
     [...(input.want ?? [])].map(([file, want]) => [
@@ -228,7 +241,6 @@ export async function findDeals(input: {
     maxPages: input.maxPages ?? DEAL_LOG_MAX_PAGES,
   });
   const idsOf = new Map<string, Set<bigint>>();
-  let complete = looked.complete;
   for (const log of looked.logs) {
     if (!isLog(log, network, [OPENED_TOPIC], 4)) continue;
     const file = wanted.get((log.topics[3] ?? "").toLowerCase());
@@ -240,7 +252,7 @@ export async function findDeals(input: {
   }
   for (const [file, ids] of idsOf) {
     // more deals that could keep the file than are read: never "not kept" on the ones left unread
-    if (ids.size > DEALS_PER_FILE) complete = false;
+    if (ids.size > DEALS_PER_FILE) tooMany.add(file);
     const newest = [...ids]
       .sort((a, b) => (a < b ? 1 : a > b ? -1 : 0))
       .slice(0, DEALS_PER_FILE);
@@ -264,7 +276,12 @@ export async function findDeals(input: {
     }
     if (kept.length > 0) deals.set(file, kept);
   }
-  return { deals, complete };
+  return {
+    deals,
+    complete: looked.complete && tooMany.size === 0,
+    logsComplete: looked.complete,
+    tooMany,
+  };
 }
 
 /**
