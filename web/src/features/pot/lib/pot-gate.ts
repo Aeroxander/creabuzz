@@ -4,7 +4,9 @@
  * (`app/src/features/pot/use-pot.tsx`, `WalletGate`): this build's network, a wallet in this browser, an account it shares,
  * the wallet's network, and while that is not known yet, nothing to press.
  *
- * Until web has passkey accounts for the pot, the sender is the wallet in this browser only.
+ * When the person's passkey account is the sender (web's acting-account choice, `use-pot-wallet.ts`), the wallet steps are
+ * not in front of it: its own are, in the phone app's order (`PasskeyGate`): its network, finding its account, and an
+ * account the network gives another address for.
  *
  * Pure and alias-free on purpose: `pot-gate.test.mjs` drives it under `node --test`, and `ui/PotGate.tsx` only draws its
  * answer.
@@ -27,11 +29,30 @@ export interface PotGateInput {
   onChain: boolean | undefined;
   /** What the press is for, said after "to": "back this project". */
   what: string;
+  /**
+   * Where the passkey account stands when it is the sender; left out for the browser wallet. "other-network": it lives on
+   * another network than the project; "reading": its address is being worked out; "unreadable": it could not be;
+   * "mismatch": the network gives another address for it than its passkey makes; "ok": `address` is its address.
+   */
+  passkey?: PasskeyRead;
+  /**
+   * While the passkey account is the sender: a wallet is in this browser too, so the person can send from it instead (the
+   * pot's sender line offers that press, `ui/PotGate.tsx`). A sentence then never asks for a browser with a wallet.
+   */
+  walletToo?: boolean;
 }
+
+/** Where a passkey account stands (see `PotGateInput.passkey`). */
+export type PasskeyRead =
+  | "other-network"
+  | "reading"
+  | "unreadable"
+  | "mismatch"
+  | "ok";
 
 /** The press a gate offers: its words, and its words while the wallet has not answered. */
 interface GateButton {
-  action: "connect" | "switch";
+  action: "connect" | "switch" | "retry";
   label: string;
   busyLabel: string;
 }
@@ -46,12 +67,18 @@ export type PotGateState =
         | "no-wallet"
         | "connect"
         | "wrong-network"
-        | "checking";
+        | "checking"
+        | "account-other-network"
+        | "account-reading"
+        | "account-unreadable"
+        | "account-mismatch";
       sentence: string;
       button: GateButton | null;
     };
 
 const WAITING = "Waiting for your wallet…";
+
+const FINDING = "Finding your account…";
 
 /** The sentence for a build that cannot take part in this project's money, by why. */
 export const BUILD_WORDS = {
@@ -76,6 +103,7 @@ export function potGate(input: PotGateInput): PotGateState {
       sentence: BUILD_WORDS["other-network"],
       button: null,
     };
+  if (input.passkey !== undefined) return passkeyGate(input.passkey, input);
   if (!input.walletPresent)
     return {
       kind: "no-wallet",
@@ -105,6 +133,32 @@ export function potGate(input: PotGateInput): PotGateState {
       sentence: "Checking your wallet's network…",
       button: null,
     };
+  return { kind: "ready" };
+}
+
+/** The passkey account's own steps in front of a press (the wallet's do not apply to it). */
+function passkeyGate(read: PasskeyRead, input: PotGateInput): PotGateState {
+  const walletToo = input.walletToo === true;
+  if (read === "other-network")
+    return {
+      kind: "account-other-network",
+      sentence: `Your passkey account is on a different network than this project, so nothing can be sent from it. ${walletToo ? "Use your browser wallet instead" : "Open this page in a browser with a wallet"} to ${input.what}.`,
+      button: null,
+    };
+  if (read === "mismatch")
+    return {
+      kind: "account-mismatch",
+      sentence: `The network gave a different address for your account than the one your passkey makes, so nothing is sent from it. ${walletToo ? "Use your browser wallet instead, or try again later." : "Try again later, or open this page in a browser with a wallet."}`,
+      button: null,
+    };
+  if (read === "unreadable" || (read === "ok" && !input.address))
+    return {
+      kind: "account-unreadable",
+      sentence: `Your account could not be found just now, so nothing can be sent from it. ${walletToo ? "Try again in a moment, or use your browser wallet instead." : "Try again in a moment."}`,
+      button: { action: "retry", label: "Try again", busyLabel: FINDING },
+    };
+  if (read === "reading")
+    return { kind: "account-reading", sentence: FINDING, button: null };
   return { kind: "ready" };
 }
 

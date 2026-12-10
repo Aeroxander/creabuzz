@@ -149,6 +149,18 @@ export interface FakePotChain {
   logsDown: boolean;
   /** How many times the node was asked for logs. */
   logAsks: number;
+  /**
+   * Asked first of every node request: an answer to give instead of the table's, or undefined to go on. A stand-in for
+   * something else on the same node (a passkey account's contracts) answers here.
+   */
+  nodeHook: ((method: string, params: unknown[]) => Reply | undefined) | null;
+  /**
+   * Land one call as the chain would, as if `from` sent it: listed in `sent`, refused by `refuseSend` or `revertWith`, held
+   * by `neverLands`, else landed (`onSend`). Returns its hash. A passkey account's operation lands its calls through this.
+   */
+  take: (tx: Omit<SentTx, "hash">) => string;
+  /** A taken call's receipt status: "0x1" landed, "0x0" reverted, null still waiting, undefined unknown. */
+  statusOf: (hash: string) => string | null | undefined;
 }
 
 /** A log the node holds. */
@@ -189,7 +201,7 @@ interface LogFilter {
   toBlock?: string;
 }
 
-type Reply =
+export type Reply =
   | { result: unknown; emit?: [string, unknown] }
   | { error: { code: number; message: string; data?: string } };
 
@@ -259,7 +271,28 @@ export async function installFakePotChain(
     logs: [],
     logsDown: false,
     logAsks: 0,
+    nodeHook: null,
+    take: (tx) => take(tx),
+    statusOf: (hash) => state.receipts.get(hash),
   };
+
+  function take(tx: Omit<SentTx, "hash">): string {
+    const hash = `0x${(chain.sent.length + 1).toString(16).padStart(64, "0")}`;
+    const sent: SentTx = { ...tx, hash };
+    chain.sent.push(sent);
+    // Once, by hand (`revertWith`), or by the contract's own rule (`refuseSend`).
+    const refusal = state.revert ?? chain.refuseSend?.(sent) ?? null;
+    if (chain.neverLands) state.receipts.set(hash, null);
+    else if (refusal) {
+      state.refusals.set(hash, refusal);
+      state.revert = null;
+      state.receipts.set(hash, "0x0");
+    } else {
+      state.receipts.set(hash, "0x1");
+      chain.onSend?.(sent);
+    }
+    return hash;
+  }
   const emit = (event: string, value: unknown) =>
     page.evaluate(
       ([e, v]) =>
@@ -321,6 +354,8 @@ export async function installFakePotChain(
 
   /** What the node answers (the page's reads of the pot's network). */
   function node(method: string, params: unknown[]): Reply {
+    const hooked = chain.nodeHook?.(method, params);
+    if (hooked) return hooked;
     if (method === "eth_chainId") return { result: hex(nodeChain) };
     if (method === "eth_blockNumber") return { result: hex(HEAD_BLOCK) };
     if (method === "eth_getBlockByNumber") {
@@ -466,28 +501,15 @@ export async function installFakePotChain(
         return {
           error: { code: -32000, message: "The call names another network." },
         };
-      const hash = `0x${(chain.sent.length + 1).toString(16).padStart(64, "0")}`;
-      const sent: SentTx = {
-        from: tx.from.toLowerCase(),
-        to: tx.to.toLowerCase(),
-        data: tx.data,
-        value: tx.value ?? "0x0",
-        chainId: tx.chainId ?? null,
-        hash,
+      return {
+        result: take({
+          from: tx.from.toLowerCase(),
+          to: tx.to.toLowerCase(),
+          data: tx.data,
+          value: tx.value ?? "0x0",
+          chainId: tx.chainId ?? null,
+        }),
       };
-      chain.sent.push(sent);
-      // Once, by hand (`revertWith`), or by the contract's own rule (`refuseSend`).
-      const refusal = state.revert ?? chain.refuseSend?.(sent) ?? null;
-      if (chain.neverLands) state.receipts.set(hash, null);
-      else if (refusal) {
-        state.refusals.set(hash, refusal);
-        state.revert = null;
-        state.receipts.set(hash, "0x0");
-      } else {
-        state.receipts.set(hash, "0x1");
-        chain.onSend?.(sent);
-      }
-      return { result: hash };
     }
     return node(method, params);
   }

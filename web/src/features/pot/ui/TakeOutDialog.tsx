@@ -15,6 +15,7 @@ import {
   readTakeOut,
 } from "@creaton/core/pot/holding/takeout-read.ts";
 import { WHERE_TO_CLAIM } from "@creaton/core/pot/record/pot-words.ts";
+import { senderKind } from "@creaton/core/pot/send/wallet-types.ts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -37,7 +38,7 @@ import {
   PORTIONS,
   TAKE_OUT_CONFIRM_BARE,
   TAKE_OUT_LOOK,
-  TAKEN_OUT,
+  takenOut,
   takeOutAction,
   takeOutLandedBy,
   takeOutPortionsShown,
@@ -103,6 +104,7 @@ export function TakeOutDialog({
     error: retry.error,
     dueSecs,
     claimsAt,
+    sender: senderKind(ready.wallet),
   });
   const confirm = useRef<HTMLButtonElement>(null);
   // Try again found the figures: its button is gone, so focus goes to the press they made (when there is one to make).
@@ -142,7 +144,7 @@ export function TakeOutDialog({
       confirmLabel={ok ? ok.confirm : TAKE_OUT_CONFIRM_BARE}
       description="Taking your Shares out of this project"
       detail={ok?.detail}
-      done={TAKEN_OUT}
+      done={takenOut}
       landed={takeOutLandedBy(potRead(), target)}
       lookLabel={TAKE_OUT_LOOK}
       onClose={close}

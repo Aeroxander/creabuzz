@@ -6,6 +6,8 @@ import {
   doneNote,
   EARLIER_WAITING,
   pressLabel,
+  senderLine,
+  senderWords,
   standingLines,
   WALLET_WORDS,
 } from "./pot-dialog-words.ts";
@@ -85,4 +87,42 @@ test("the note once it landed is the step's own, or says an earlier press landed
     }),
     "Your earlier backing landed.",
   );
+});
+
+test("a passkey account: say yes with your passkey, its waiting label, and the money is in your account", () => {
+  assert.equal(
+    dialogDescription("Back Harbor with dollars", "passkey"),
+    "Back Harbor with dollars. Nothing is sent until you press the button below and say yes with your passkey.",
+  );
+  assert.equal(
+    pressLabel({
+      busy: true,
+      earlierOut: false,
+      confirmLabel: "Back",
+      lookLabel: "Look",
+      sender: "passkey",
+    }),
+    "Waiting for your passkey…",
+  );
+  assert.equal(
+    doneNote({
+      landedDetail: "a",
+      detail: "a",
+      done: (own) => `Taken out. The money is in ${own}.`,
+      sender: "passkey",
+    }),
+    "Taken out. The money is in your account.",
+  );
+  assert.equal(senderWords("passkey").own, "your account");
+  assert.equal(senderWords().own, "your wallet");
+});
+
+test("a passkey account's dialog says the passkey is asked once and the fee is paid; a wallet's says nothing more", () => {
+  assert.equal(
+    senderLine("passkey", 2),
+    "Your passkey is asked once, for both steps. The network fee is paid for you.",
+  );
+  assert.equal(senderLine("passkey", 1), "The network fee is paid for you.");
+  assert.match(senderLine("passkey", 3) ?? "", /asked once, for all the steps/);
+  assert.equal(senderLine("wallet", 2), null);
 });

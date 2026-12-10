@@ -1,7 +1,8 @@
 /**
  * Stands in front of a money press on a project's page: when the person cannot send yet it says, in one sentence, what is
  * missing, with the one press that fixes it when there is one; when they can, it draws its children with the sender and
- * the account. What it says is decided by `lib/pot-gate.ts`; this only draws it.
+ * the account. What it says is decided by `lib/pot-gate.ts`; this only draws it. When this browser has both a wallet and a
+ * passkey account, the gate that speaks also says which one acts, with the press to the other (`lib/pot-sender.ts`).
  */
 
 import type { MoneyWallet } from "@creaton/core/pot/send/wallet-types.ts";
@@ -18,13 +19,16 @@ import {
 
 import { Button } from "@/shared/ui/button";
 
+import { passkeyChainId } from "@/features/launchpad/lib/acting-account";
+
 import { gateHeld, potGate } from "../lib/pot-gate";
 import { potNetwork } from "../lib/pot-network";
+import { senderSwitch } from "../lib/pot-sender";
 import { usePotWallet } from "../use-pot-wallet";
 
 /** What the gate hands its children once the person can send. */
 export interface PotReady {
-  /** The account the wallet shares with this page: the numbers are read for it and the step is sent from it. */
+  /** The account that acts (the wallet's, or the passkey account): the numbers are read for it and the step is sent from it. */
   address: string;
   wallet: MoneyWallet;
 }
@@ -86,6 +90,9 @@ export function PotGate({
     address: pot.address,
     onChain: pot.onChain,
     what,
+    ...(pot.passkey === undefined
+      ? {}
+      : { passkey: pot.passkey, walletToo: pot.walletPresent }),
   });
   const readyAddress = state.kind === "ready" ? pot.address : null;
   if (readyAddress)
@@ -97,14 +104,22 @@ export function PotGate({
   });
   const button = state.kind === "ready" ? null : state.button;
   const mutation =
-    button?.action === "switch" ? pot.switchNetwork : pot.connect;
+    button?.action === "switch"
+      ? pot.switchNetwork
+      : button?.action === "retry"
+        ? pot.retry
+        : pot.connect;
   const busy = mutation.isPending;
   const press = () => {
     // Kept focusable while the wallet has not answered, so a keyboard does not lose its place; a second press does nothing.
     if (busy) return;
     setProblem(null);
     mutation.mutate(undefined, {
-      onError: (error) => setProblem(moneyProblem(error, "connect")),
+      // A Try again that found nothing says so in the gate's own sentence, which stays: no second sentence.
+      onError: (error) =>
+        setProblem(
+          button?.action === "retry" ? null : moneyProblem(error, "connect"),
+        ),
     });
   };
 
@@ -124,68 +139,98 @@ export function PotGate({
       (gatePress.current ?? gateSentence.current)?.focus();
   }, [shown]);
 
+  // Which account acts, with the press to the other when this browser has both: said by the gate that speaks (never a
+  // quiet one, so the press has one owner), first in every state, so the press keeps its place when the gate changes.
+  const choice = quiet ? null : senderSwitch(pot.sender, passkeyChainId());
+  const switcher = choice ? (
+    <p
+      className="mt-3 text-sm text-muted-foreground"
+      data-sender={pot.sender.kind ?? ""}
+      data-testid="pot-sender"
+    >
+      {choice.line}{" "}
+      <button
+        className="underline"
+        data-testid="pot-sender-switch"
+        onClick={() => pot.chooseSender(choice.to)}
+        type="button"
+      >
+        {choice.label}
+      </button>
+    </p>
+  ) : null;
+
   if (readyAddress)
     return (
-      <GateLink.Provider value={{ hold, held: null }}>
-        {children({ address: readyAddress, wallet: pot.wallet })}
-      </GateLink.Provider>
+      <>
+        {switcher}
+        <GateLink.Provider value={{ hold, held: null }}>
+          {children({ address: readyAddress, wallet: pot.wallet })}
+        </GateLink.Provider>
+      </>
     );
   if (held && last.current)
     return (
-      <GateLink.Provider
-        value={{
-          hold,
-          held: {
-            sentence: held.sentence,
-            label: held.button
-              ? busy
-                ? held.button.busyLabel
-                : held.button.label
-              : null,
-            busy,
-            problem,
-            press,
-          },
-        }}
-      >
-        {children(last.current)}
-      </GateLink.Provider>
+      <>
+        {switcher}
+        <GateLink.Provider
+          value={{
+            hold,
+            held: {
+              sentence: held.sentence,
+              label: held.button
+                ? busy
+                  ? held.button.busyLabel
+                  : held.button.label
+                : null,
+              busy,
+              problem,
+              press,
+            },
+          }}
+        >
+          {children(last.current)}
+        </GateLink.Provider>
+      </>
     );
-  if (state.kind === "ready" || quiet) return null;
+  if (state.kind === "ready" || quiet) return switcher;
 
   return (
-    <div
-      className="mt-3 flex flex-col gap-2"
-      data-state={state.kind}
-      data-testid="pot-gate"
-    >
-      <p
-        className="text-sm text-muted-foreground"
-        ref={gateSentence}
-        role="status"
-        tabIndex={-1}
+    <>
+      {switcher}
+      <div
+        className="mt-3 flex flex-col gap-2"
+        data-state={state.kind}
+        data-testid="pot-gate"
       >
-        {state.sentence}
-      </p>
-      {problem ? (
-        <p className="text-sm text-destructive" role="alert">
-          {problem}
-        </p>
-      ) : null}
-      {button ? (
-        <Button
-          aria-disabled={busy}
-          className="self-start"
-          data-testid="pot-gate-button"
-          onClick={press}
-          ref={gatePress}
-          size="sm"
-          type="button"
-          variant="outline"
+        <p
+          className="text-sm text-muted-foreground"
+          ref={gateSentence}
+          role="status"
+          tabIndex={-1}
         >
-          {busy ? button.busyLabel : button.label}
-        </Button>
-      ) : null}
-    </div>
+          {state.sentence}
+        </p>
+        {problem ? (
+          <p className="text-sm text-destructive" role="alert">
+            {problem}
+          </p>
+        ) : null}
+        {button ? (
+          <Button
+            aria-disabled={busy}
+            className="self-start"
+            data-testid="pot-gate-button"
+            onClick={press}
+            ref={gatePress}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {busy ? button.busyLabel : button.label}
+          </Button>
+        ) : null}
+      </div>
+    </>
   );
 }

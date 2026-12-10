@@ -10,6 +10,11 @@ import {
 } from "@creaton/core/launchpad/project-chain.ts";
 
 import {
+  CHECK_MORE,
+  CHECKING_MORE,
+  checkMore,
+  combineAsks,
+  coverageView,
   failedWords,
   HOLD_NO_SHARES,
   heldListOf,
@@ -17,6 +22,7 @@ import {
   KEYS_PER_ASK,
   LIST_UNSURE,
   listNote,
+  MORE_PROJECTS_FAILED,
   MOST_PROJECTS,
   RECORDS_FAILED,
   recordsFilter,
@@ -275,4 +281,95 @@ test("while the server's project list is still read, nothing is said: an empty l
     projectsRead: true,
   });
   assert.equal(listNote(none), HOLD_NO_SHARES);
+});
+
+test("checking more: the next 200 projects a press, keys already read keep their requests, and no project is ever left unsaid", () => {
+  const many = Array.from({ length: 450 }, (_, i) => project(`q${i}`));
+  const first = recordsToAsk(many);
+  assert.equal(first.named, 450);
+  assert.equal(first.projects.length, 200);
+  // A press checks the next 200 of the projects already read.
+  const press = checkMore({ limit: 200, checked: 200, named: 450 });
+  assert.deepEqual(press, { limit: 400, readMoreProjects: false });
+  const second = recordsToAsk(many, press.limit);
+  assert.equal(second.projects.length, 400);
+  assert.equal(second.cut, true);
+  // The first requests are the same keys, so their records are not asked for again.
+  assert.deepEqual(second.asks.slice(0, 4), first.asks);
+  assert.equal(second.asks.length, 8);
+  // Every project read was checked: the press reads the server's next projects and checks them too.
+  const all = recordsToAsk(many, 1_000);
+  assert.equal(all.cut, false);
+  assert.deepEqual(checkMore({ limit: 600, checked: 450, named: 450 }), {
+    limit: 650,
+    readMoreProjects: true,
+  });
+
+  // What the list says: how many of how many, that the server has more, that it is checking, or that the next read failed.
+  const c = {
+    checked: 200,
+    named: 450,
+    moreOnServer: false,
+    checking: false,
+    moreFailed: false,
+  };
+  assert.deepEqual(coverageView(c), {
+    words: "Checked 200 of 450 projects for your Shares.",
+    press: true,
+  });
+  assert.deepEqual(coverageView({ ...c, checked: 450, moreOnServer: true }), {
+    words: "Checked 450 projects for your Shares. The server lists more.",
+    press: true,
+  });
+  assert.deepEqual(coverageView({ ...c, checking: true }), {
+    words: CHECKING_MORE,
+    press: true,
+  });
+  assert.deepEqual(coverageView({ ...c, checked: 450, moreFailed: true }), {
+    words: MORE_PROJECTS_FAILED,
+    press: true,
+  });
+  assert.match(MORE_PROJECTS_FAILED, new RegExp(CHECK_MORE));
+  // Every project checked and nothing more on the server: nothing to say, no press.
+  assert.deepEqual(coverageView({ ...c, checked: 450 }), {
+    words: null,
+    press: false,
+  });
+
+  // A list cut by the bound is never certain, so "none" is never said from it.
+  const held = (plan) =>
+    heldProjects({
+      projects: plan.projects,
+      read: read([]),
+      signer: SERVER,
+      account: STRANGER,
+      chainId: 31337,
+      listCut: plan.cut,
+    });
+  assert.equal(held(first).certain, false);
+  assert.notEqual(listNote(held(first)), HOLD_NO_SHARES);
+  assert.equal(held(all).certain, true);
+});
+
+test("the requests read as one only once each has answered; a failed or full one is kept apart", () => {
+  const asks = [["k1", "k2"], ["k3"]];
+  const ev = (key) => ({ tags: [["d", key]] });
+  assert.equal(
+    combineAsks(asks, [
+      { state: "answered", events: [ev("k1")] },
+      { state: "pending" },
+    ]),
+    undefined,
+  );
+  assert.equal(
+    combineAsks(asks, [{ state: "answered", events: [] }]),
+    undefined,
+  );
+  assert.deepEqual(
+    combineAsks(asks, [
+      { state: "failed" },
+      { state: "answered", events: [ev("k3"), ev("k3")] },
+    ]),
+    { events: [ev("k3"), ev("k3")], failed: ["k1", "k2"], unsure: ["k3"] },
+  );
 });

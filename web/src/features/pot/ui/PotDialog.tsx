@@ -7,7 +7,10 @@
  */
 
 import type { MoneyCall } from "@creaton/core/pot/send/amount.ts";
-import type { MoneyWallet } from "@creaton/core/pot/send/wallet-types.ts";
+import {
+  type MoneyWallet,
+  senderKind,
+} from "@creaton/core/pot/send/wallet-types.ts";
 import type { PotAction } from "@creaton/core/pot/words/pot-copy.ts";
 import {
   type ReactNode,
@@ -34,6 +37,7 @@ import {
   doneNote,
   EARLIER_WAITING,
   pressLabel,
+  senderLine,
   standingLines,
 } from "../lib/pot-dialog-words";
 import type { PotPress } from "../use-pot-send";
@@ -74,8 +78,8 @@ export interface PotDialogProps {
   confirmRef?: RefObject<HTMLButtonElement | null>;
   /** What a press says while an earlier send of the step is out: it looks that one up instead of sending. */
   lookLabel: string;
-  /** The note once the step landed. */
-  done: string;
+  /** The note once the step landed; a function of where the money is ("your wallet" or "your account") when it says. */
+  done: string | ((own: string) => string);
   /** The note when what landed was an earlier press of the step, with what was chosen then (a general one otherwise). */
   doneEarlier?: string;
   /** Told when a press stopped, with the sentence it stopped with: what the dialog stands on may have moved. */
@@ -89,6 +93,9 @@ export interface PotDialogProps {
 
 export function PotDialog(props: PotDialogProps) {
   const { open, onClose, calls } = props;
+  // Which sender acts: its words say where the person says yes, and where their money is.
+  const sender = senderKind(props.wallet);
+  const line = senderLine(sender, calls?.length ?? 0);
   const send = usePotSend({
     wallet: props.wallet,
     account: props.account,
@@ -148,6 +155,7 @@ export function PotDialog(props: PotDialogProps) {
         landedDetail: outcome.result.detail,
         detail: props.detail,
         done: props.done,
+        sender,
         ...(props.doneEarlier === undefined
           ? {}
           : { doneEarlier: props.doneEarlier }),
@@ -182,7 +190,7 @@ export function PotDialog(props: PotDialogProps) {
         <AlertDialogHeader>
           <AlertDialogTitle>{props.title}</AlertDialogTitle>
           <AlertDialogDescription>
-            {dialogDescription(props.description)}
+            {dialogDescription(props.description, sender)}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {/* What is shown is what is signed: nothing in it can be changed while the press runs. */}
@@ -192,13 +200,18 @@ export function PotDialog(props: PotDialogProps) {
         >
           {props.children}
         </fieldset>
-        {standingLines(props.playMoney).map((line) => (
+        {line ? (
+          <p className="text-sm" data-testid="pot-dialog-sender">
+            {line}
+          </p>
+        ) : null}
+        {standingLines(props.playMoney).map((standing) => (
           <p
             className="text-sm text-muted-foreground"
-            data-testid={`pot-dialog-${line.key}`}
-            key={line.key}
+            data-testid={`pot-dialog-${standing.key}`}
+            key={standing.key}
           >
-            {line.text}
+            {standing.text}
           </p>
         ))}
         {earlierOther ? (
@@ -260,6 +273,7 @@ export function PotDialog(props: PotDialogProps) {
               earlierOut: send.earlier !== null,
               confirmLabel: props.confirmLabel,
               lookLabel: props.lookLabel,
+              sender,
             })}
           </Button>
         </AlertDialogFooter>

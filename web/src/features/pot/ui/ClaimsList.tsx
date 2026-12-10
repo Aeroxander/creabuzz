@@ -7,7 +7,11 @@
  * is decided by `lib/claims-view.ts`; this only draws it.
  */
 
-import { ownNoteSerials } from "@creaton/core/pot/holding/own-history.ts";
+import {
+  notesUnsure,
+  ownNoteSerials,
+  settleNotes,
+} from "@creaton/core/pot/holding/own-history.ts";
 import type { MoneyTarget } from "@creaton/core/pot/holding/target.ts";
 import {
   type ClaimsReader,
@@ -99,6 +103,7 @@ function Claims({
     error: retry.error,
     candidates: candidates.length,
     cut: queue.truncated || queue.cut.notesRowsDropped > 0,
+    unsure: notesUnsure(ready.address, target.key),
     clock,
     windDownAt,
   });
@@ -144,6 +149,9 @@ function Claims({
     setLooking(true);
     const next = await lookBack(potLogs(), queue, ready.address, look);
     if (run !== lookRun.current) return;
+    // Back to the start of the project's tasks: every Take out before the look began is covered by what it found.
+    if (next.status === "all" && next.from !== null)
+      settleNotes(ready.address, target.key, next.from);
     setLook(next);
     setLooking(false);
   };
@@ -237,6 +245,11 @@ function Claims({
           ))}
         </ul>
       )}
+      {view.kind === "list" && view.more ? (
+        <p className="text-sm" data-testid="claims-more">
+          {view.more}
+        </p>
+      ) : null}
       <div className="flex flex-col items-start gap-1">
         <Button
           // Kept focusable while it looks, so a keyboard does not lose its place; a second press does nothing.

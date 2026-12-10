@@ -9,7 +9,6 @@
  */
 
 import { readHeldSince } from "@creaton/core/pot/holding/held-since.ts";
-import { readHolding } from "@creaton/core/pot/holding/holding-read.ts";
 import {
   ownSteps,
   paidInFromHere,
@@ -20,6 +19,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@/shared/ui/button";
 
+import { readHeld } from "../lib/passkey-pot-wallet";
 import { potLogs } from "../lib/pot-logs";
 import { potRead } from "../lib/pot-read";
 import { HOLD_NONE, holdingView, TEAM_WORDS } from "../lib/take-out-view";
@@ -55,7 +55,7 @@ function Holding({
     queryKey: key,
     staleTime: 10_000,
     retry: false,
-    queryFn: () => readHolding(potRead(), target, ready.address),
+    queryFn: () => readHeld(potRead(), target, ready.address),
   });
   const retry = useReadRetry(reading, key);
   const view = holdingView({ read: reading.data, error: retry.error });

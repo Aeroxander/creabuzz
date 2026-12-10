@@ -6,7 +6,8 @@
 #
 #   pot    a build that names the pot's network: the chain, the Launcher and the dollar of the one example record the
 #          server and the phone app test against (docs/next-version/record-v2-example.json), and a node at
-#          http://127.0.0.1:8545 that the stand-in answers. Specs run with E2E_POT_BUILD=1.
+#          http://127.0.0.1:8545 that the stand-in answers, and the site's passkey accounts on the same network (a stand-in
+#          fee service project; the passkey spec answers its bundler). Specs run with E2E_POT_BUILD=1.
 #   plain  the same build with no pot network named: the Money card is there for reading, and nothing can be pressed.
 #          Specs run with E2E_POT_BUILD=0.
 #
@@ -62,7 +63,8 @@ if [[ "${SKIP_BUILD:-}" != "1" ]]; then
   if [[ "$ONLY" != "plain" ]]; then
     step "building the pot build (chain $CHAIN_ID, the example's Launcher and dollar)"
     build "$WORK/pot" VITE_CREATON_CHAIN_ID="$CHAIN_ID" VITE_CREATON_LAUNCHER="$LAUNCHER" \
-      VITE_CREATON_DOLLAR="$DOLLAR" VITE_CREATON_RPC_URL="http://127.0.0.1:8545"
+      VITE_CREATON_DOLLAR="$DOLLAR" VITE_CREATON_RPC_URL="http://127.0.0.1:8545" \
+      VITE_ZERODEV_PROJECT_ID="e2e-pot" VITE_ZERODEV_CHAIN_ID="$CHAIN_ID"
   fi
   if [[ "$ONLY" != "pot" ]]; then
     step "building the plain build (no pot network)"

@@ -167,3 +167,102 @@ test("nothing is held while ready, with no dialog open, or before the gate was e
     null,
   );
 });
+
+// The passkey account as the sender: its own four states stand in front of the press, and the wallet's never do.
+
+test("a passkey account on another network than the project: a sentence that says so, and no press", () => {
+  assert.deepEqual(
+    ready({ passkey: "other-network", address: null, walletPresent: false }),
+    {
+      kind: "account-other-network",
+      sentence:
+        "Your passkey account is on a different network than this project, so nothing can be sent from it. Open this page in a browser with a wallet to back this project.",
+      button: null,
+    },
+  );
+});
+
+test("a passkey account whose address is being worked out: a sentence, and nothing to press yet", () => {
+  assert.deepEqual(ready({ passkey: "reading", address: null }), {
+    kind: "account-reading",
+    sentence: "Finding your account…",
+    button: null,
+  });
+});
+
+test("a passkey account whose address could not be worked out: Try again", () => {
+  const expected = {
+    kind: "account-unreadable",
+    sentence:
+      "Your account could not be found just now, so nothing can be sent from it. Try again in a moment.",
+    button: {
+      action: "retry",
+      label: "Try again",
+      busyLabel: "Finding your account…",
+    },
+  };
+  assert.deepEqual(ready({ passkey: "unreadable", address: null }), expected);
+  // "ok" with no address is never ready: nothing is sent from an account the page does not know.
+  assert.deepEqual(ready({ passkey: "ok", address: null }), expected);
+});
+
+test("a passkey account the network gives another address for: nothing is sent, and no press", () => {
+  const state = ready({ passkey: "mismatch", address: null });
+  assert.equal(state.kind, "account-mismatch");
+  assert.equal(state.button, null);
+  assert.equal(
+    state.sentence,
+    "The network gave a different address for your account than the one your passkey makes, so nothing is sent from it. Try again later, or open this page in a browser with a wallet.",
+  );
+});
+
+test("a wallet in the browser too: no sentence asks for a browser with a wallet, each points to the wallet instead", () => {
+  const too = (passkey) =>
+    ready({ passkey, address: null, walletToo: true }).sentence;
+  for (const passkey of ["other-network", "mismatch", "unreadable"]) {
+    assert.doesNotMatch(too(passkey), /browser with a wallet/);
+    assert.match(too(passkey), /[Uu]se your browser wallet instead/);
+  }
+  assert.equal(
+    too("mismatch"),
+    "The network gave a different address for your account than the one your passkey makes, so nothing is sent from it. Use your browser wallet instead, or try again later.",
+  );
+  assert.equal(
+    too("other-network"),
+    "Your passkey account is on a different network than this project, so nothing can be sent from it. Use your browser wallet instead to back this project.",
+  );
+  // Try again stays the gate's one press; the switch to the wallet is the sender line's, so no label has two owners.
+  const unreadable = ready({
+    passkey: "unreadable",
+    address: null,
+    walletToo: true,
+  });
+  assert.equal(unreadable.button?.label, "Try again");
+  assert.equal(
+    unreadable.sentence,
+    "Your account could not be found just now, so nothing can be sent from it. Try again in a moment, or use your browser wallet instead.",
+  );
+  assert.equal(
+    ready({ passkey: "mismatch", address: null, walletToo: true }).button,
+    null,
+  );
+});
+
+test("a passkey account with its address is ready, whatever a wallet in the browser says", () => {
+  assert.deepEqual(
+    ready({ passkey: "ok", walletPresent: false, onChain: false }),
+    { kind: "ready" },
+  );
+  // The build still comes first: a passkey account sends nothing on a build with no pot network.
+  assert.equal(ready({ passkey: "ok", network: null }).kind, "no-network");
+});
+
+test("a dialog open when the passkey account can no longer be found stays, and says so with Try again", () => {
+  const held = gateHeld({
+    state: ready({ passkey: "unreadable", address: null }),
+    dialogsOpen: 1,
+    wasReady: true,
+  });
+  assert.equal(held?.button?.label, "Try again");
+  assert.match(held?.sentence ?? "", /could not be found just now/);
+});
