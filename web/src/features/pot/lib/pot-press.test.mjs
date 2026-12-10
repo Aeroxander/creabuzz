@@ -9,7 +9,12 @@ import {
 import { WalletStepError } from "@creaton/core/pot/send/wallet-types.ts";
 
 import { RECHECK_FAILED } from "./pot-dialog-words.ts";
-import { pressLatch, pressPot } from "./pot-press.ts";
+import {
+  pressLatch,
+  pressPot,
+  pressSource,
+  progressWords,
+} from "./pot-press.ts";
 
 // This browser's storage, stood in for: the shared sender remembers a call that is out in it.
 const stored = new Map();
@@ -241,4 +246,177 @@ test("one press at a time: a press while another runs is ignored", async () => {
     }),
   );
   assert.equal(await latch.run(async () => "fourth"), "fourth");
+});
+
+// --- A step whose calls are made at press time -----------------------------------------------------------------------
+
+/** Like `press`, with `build` in the place of the calls. */
+const pressBuilt = (wallet, build, extra = {}) =>
+  pressPot({
+    wallet,
+    account: BACKER,
+    action: `pq-step:31337:${TREASURY}`,
+    problemAction: "agent",
+    chainId: 31337,
+    build,
+    ...extra,
+  });
+
+test("a built step is made after the account is confirmed and the network is on, and what it makes is what is sent", async () => {
+  stored.clear();
+  const order = [];
+  const { wallet, seen } = fakeWallet();
+  const base = wallet.ensureChain;
+  wallet.ensureChain = async (...args) => {
+    order.push("ensureChain");
+    return base(...args);
+  };
+  const outcome = await pressBuilt(wallet, async (w) => {
+    order.push("build");
+    assert.equal(w, wallet);
+    return { calls: CALLS, detail: "left:b+c" };
+  });
+  assert.equal(outcome.ok, true);
+  assert.equal(outcome.detail, "left:b+c");
+  assert.equal(outcome.result.detail, "left:b+c");
+  assert.deepEqual(seen.sent, CALLS);
+  assert.deepEqual(seen.from, [BACKER]);
+  // the network is switched on before the build reads anything
+  assert.deepEqual(order.slice(0, 2), ["ensureChain", "build"]);
+});
+
+test("a built step is never made for another account, and never while the account check stops it", async () => {
+  stored.clear();
+  let built = 0;
+  const { wallet, seen } = fakeWallet({ shows: OTHER });
+  const outcome = await pressBuilt(wallet, async () => {
+    built += 1;
+    return { calls: CALLS };
+  });
+  assert.deepEqual(outcome, {
+    ok: false,
+    problem: ACCOUNT_CHANGED,
+    accountChanged: true,
+  });
+  assert.equal(built, 0);
+  assert.equal(seen.from.length, 0);
+});
+
+test("a build that stops the press says why, and nothing is sent", async () => {
+  stored.clear();
+  const { wallet, seen } = fakeWallet();
+  const outcome = await pressBuilt(wallet, async () => ({
+    stop: "Unlock your passkey so this browser can confirm this.",
+  }));
+  assert.deepEqual(outcome, {
+    ok: false,
+    problem: "Unlock your passkey so this browser can confirm this.",
+  });
+  assert.equal(seen.from.length, 0);
+  // a build that gives no calls sends nothing either
+  const none = await pressBuilt(wallet, async () => ({ calls: [] }));
+  assert.equal(none.ok, false);
+  assert.equal(seen.from.length, 0);
+});
+
+test("a build that fails says it in the shared words, or in the step's own when it has them", async () => {
+  stored.clear();
+  const { wallet, seen } = fakeWallet();
+  const boom = async () => {
+    throw new Error("node down");
+  };
+  const plain = await pressBuilt(wallet, boom);
+  assert.equal(plain.ok, false);
+  assert.notEqual(plain.problem, "own words");
+  const own = await pressBuilt(wallet, boom, {
+    explain: (error) => (error instanceof Error ? "own words" : null),
+  });
+  assert.deepEqual(own, { ok: false, problem: "own words" });
+  assert.equal(seen.from.length, 0);
+});
+
+test("calls and a build are exclusive: given both, or neither, nothing is sent and nothing is built", async () => {
+  stored.clear();
+  let built = 0;
+  const build = async () => {
+    built += 1;
+    return { calls: CALLS };
+  };
+  const { wallet, seen } = fakeWallet();
+  const both = await pressPot({
+    wallet,
+    account: BACKER,
+    action: "pq-step:both",
+    problemAction: "agent",
+    chainId: 31337,
+    calls: CALLS,
+    build,
+  });
+  assert.equal(both.ok, false);
+  const neither = await pressPot({
+    wallet,
+    account: BACKER,
+    action: "pq-step:neither",
+    problemAction: "agent",
+    chainId: 31337,
+  });
+  assert.equal(neither.ok, false);
+  assert.equal(built, 0);
+  assert.equal(seen.from.length, 0);
+  // the dialog asks the same question before it draws its press
+  assert.equal(pressSource({ calls: CALLS, build }), null);
+  assert.equal(pressSource({ calls: [], build: null }), null);
+  assert.equal(pressSource({}), null);
+  assert.equal(pressSource({ calls: null, build }).kind, "build");
+  assert.equal(pressSource({ calls: CALLS, build: null }).kind, "calls");
+});
+
+test("a built step says which of its calls is going, and stops saying it when it ends", async () => {
+  stored.clear();
+  const said = [];
+  const { wallet } = fakeWallet();
+  // a sender that sends call by call, as the browser's wallet does: each call is out before the next goes
+  wallet.sendCalls = async (calls, _chainId, options) => {
+    for (const [i] of calls.entries())
+      options?.onSent?.(
+        { hash: `0x${String(i + 1).repeat(64)}`, from: BACKER, nonce: i },
+        i,
+      );
+    return { txHash: `0x${"3".repeat(64)}`, status: "confirmed" };
+  };
+  const outcome = await pressBuilt(
+    wallet,
+    async () => ({
+      calls: [...CALLS, { to: TREASURY, data: "0xcc", value: "0x0" }],
+      steps: [
+        "Saving your key",
+        "Saving the recovery key",
+        "Making the wallet",
+      ],
+    }),
+    { progress: (words) => said.push(words) },
+  );
+  assert.equal(outcome.ok, true);
+  assert.deepEqual(said, [
+    "Saving your key (1 of 3)",
+    "Saving the recovery key (2 of 3)",
+    "Making the wallet (3 of 3)",
+    "Finishing up",
+    null,
+  ]);
+  assert.equal(progressWords(undefined, 0, 1), "Sending");
+});
+
+test("a built step that is stopped, or fails, still ends its progress", async () => {
+  stored.clear();
+  const said = [];
+  await pressBuilt(fakeWallet().wallet, async () => ({ stop: "no" }), {
+    progress: (words) => said.push(words),
+  });
+  await pressBuilt(
+    fakeWallet({ fail: new WalletStepError("wrong-network", 0) }).wallet,
+    async () => ({ calls: CALLS }),
+    { progress: (words) => said.push(words) },
+  );
+  assert.equal(said.at(-1), null);
 });

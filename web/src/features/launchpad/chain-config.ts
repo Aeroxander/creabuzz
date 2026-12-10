@@ -208,6 +208,15 @@ export interface ChainEnv {
   VITE_CREATON_STORAGE_FROM_BLOCK?: string;
   /** What keeping costs, in dollars per GiB per month per copy ("0.05"); play money, so a test price. */
   VITE_CREATON_STORAGE_RATE?: string;
+  /**
+   * The agent wallet's factory (`features/pq/lib/pq-network.ts`): on the pot's chain, holding the pot's dollar. With no pot
+   * network named it is not used; with none named, nothing about an agent wallet is shown. Test networks only.
+   */
+  VITE_CREATON_PQ_FACTORY?: string;
+  /** The block the agent wallet's factory was deployed at: no wallet's log is older. */
+  VITE_CREATON_PQ_FROM_BLOCK?: string;
+  /** The chain a deployments file named (written by the build from `CREATON_PQ_DEPLOYMENTS_FILE`); must be the pot's. */
+  VITE_CREATON_PQ_CHAIN_ID?: string;
 }
 
 /** This build's settings (absent outside Vite, as in unit tests). */

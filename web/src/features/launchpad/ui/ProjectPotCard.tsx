@@ -24,6 +24,7 @@ import { ClaimsList } from "@/features/pot/ui/ClaimsList";
 import { OtherOpening } from "@/features/pot/ui/OtherOpening";
 import { RunnerBlock } from "@/features/pot/ui/RunnerBlock";
 import { YourShares } from "@/features/pot/ui/YourShares";
+import { AgentWalletMount } from "@/features/pq/ui/AgentWalletMount";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
 import { Chip } from "@/shared/ui/chip";
@@ -189,6 +190,12 @@ export function ProjectPotCard({
         numbers={live}
       />
     ) : null;
+  // The agent wallet sits under "Run the money": its own mount decides who is offered what, and loads its code only for the
+  // account that runs the project alone, on a build that names an agent wallet network.
+  const agentWallet =
+    live && target && recordFitsBuild(potNetwork(), live) ? (
+      <AgentWalletMount numbers={live} />
+    ) : null;
   return (
     <Card className="p-4" data-testid="project-pot">
       <div className="flex flex-wrap items-center gap-2">
@@ -248,6 +255,7 @@ export function ProjectPotCard({
           {yours}
           {claims}
           {runner}
+          {agentWallet}
         </div>
       ) : (
         <>
@@ -319,6 +327,7 @@ export function ProjectPotCard({
           {yours}
           {claims}
           {runner}
+          {agentWallet}
         </>
       )}
     </Card>

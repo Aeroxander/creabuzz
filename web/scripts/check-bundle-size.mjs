@@ -27,6 +27,9 @@ const LAZY_CHUNKS = [
   // Keeping a video stored: only a build that names a storage network draws them, and only when used.
   "KeepStoredDialog",
   "KeptLine",
+  // The agent wallet's card (post-quantum signing, the whole card): only the account that runs a project alone, on a build
+  // that names an agent wallet network, ever asks for it.
+  "AgentWalletCard",
 ];
 
 let files;

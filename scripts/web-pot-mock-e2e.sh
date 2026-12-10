@@ -4,30 +4,40 @@
 # stand-in for the pot's network (web/tests/helpers/fake-pot-chain.ts: its node and the wallet in the page) and a stubbed
 # server.
 #
-#   pot    a build that names the pot's network: the chain, the Launcher and the dollar of the one example record the
-#          server and the phone app test against (docs/next-version/record-v2-example.json), and a node at
-#          http://127.0.0.1:8545 that the stand-in answers. It names a storage network on the same chain too (the
-#          address web/tests/helpers/fake-storage-chain.ts answers as STORAGE_NETWORK), at a price high enough that a
-#          short clip costs whole dollars to keep. Specs run with E2E_POT_BUILD=1.
-#   plain  the same build with no pot network named: the Money card is there for reading, and nothing can be pressed;
-#          nothing about keeping a video stored shows. Specs run with E2E_POT_BUILD=0.
+#   pot     a build that names the pot's network: the chain, the Launcher and the dollar of the one example record the
+#           server and the phone app test against (docs/next-version/record-v2-example.json), and a node at
+#           http://127.0.0.1:8545 that the stand-in answers. It names a storage network on the same chain too (the
+#           address web/tests/helpers/fake-storage-chain.ts answers as STORAGE_NETWORK), at a price high enough that a
+#           short clip costs whole dollars to keep, and an agent wallet network (the factory the stand-in in
+#           web/tests/helpers/fake-pq-chain.ts answers as PQ_FACTORY). The agent wallet's stand-in holds a marker where the
+#           contracts' code would be, so this copy of the page is built with the stand-in's own check of that code in place
+#           of the real one (CREATON_E2E_PQ_STAND_IN_CHECKER=1, web/vite.config.ts): no other build has it, and the real check
+#           is shown to refuse the marker by web/tests/helpers/fake-pq-chain.test.mjs. Specs run with E2E_POT_BUILD=1
+#           E2E_PQ_BUILD=1.
+#   potnopq the pot build with no agent wallet network named: nothing about an agent wallet is drawn or loaded. Only the
+#           specs that need it run (pq-nothing, and the runner's own, which must hold without it). E2E_POT_BUILD=1
+#           E2E_PQ_BUILD=0.
+#   plain   the same build with no pot network named: the Money card is there for reading, and nothing can be pressed;
+#           nothing about keeping a video stored or an agent wallet shows. Specs run with E2E_POT_BUILD=0 E2E_PQ_BUILD=0.
 #
 # Each build goes to a folder of its own and is served on a port of its own (E2E_DIST / E2E_PORT in web/playwright.config.ts),
 # so it never replaces web/dist and never needs :4173. No chain, server or database is needed.
 #
 # Usage:  scripts/web-pot-mock-e2e.sh [playwright args, e.g. -g "Switch network"]
-# Env:    POT_PORT (default 4189), POT_PLAIN_PORT (default 4190), PW_CHROMIUM_PATH (a Chromium to use),
-#         POT_WORK (a folder to keep the two builds in, and reuse with SKIP_BUILD=1; default: a temp folder removed
-#         afterwards), ONLY=pot|plain (run one of the two builds), SPEC (one spec file instead of the pot project's list)
+# Env:    POT_PORT (default 4189), POT_PLAIN_PORT (default 4190), POT_NOPQ_PORT (default 4191), PW_CHROMIUM_PATH (a
+#         Chromium to use), POT_WORK (a folder to keep the three builds in, and reuse with SKIP_BUILD=1; default: a temp
+#         folder removed afterwards), ONLY=pot|potnopq|plain (run one of the three builds), SPEC (one spec file instead of
+#         the build's own list)
 
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 POT_PORT="${POT_PORT:-4189}"
 PLAIN_PORT="${POT_PLAIN_PORT:-4190}"
+NOPQ_PORT="${POT_NOPQ_PORT:-4191}"
 step() { printf '\033[36m==> %s\033[0m\n' "$*"; }
 fail() { printf '\033[31mFAIL: %s\033[0m\n' "$*" >&2; exit 1; }
 
-for port in "$POT_PORT" "$PLAIN_PORT"; do
+for port in "$POT_PORT" "$PLAIN_PORT" "$NOPQ_PORT"; do
   if lsof -ti "tcp:$port" -sTCP:LISTEN >/dev/null 2>&1; then
     fail "port $port is already serving something: it would be tested instead of this build (lsof -ti tcp:$port)"
   fi
@@ -56,6 +66,15 @@ read -r CHAIN_ID LAUNCHER DOLLAR < <(node -e '
 STORAGE_NETWORK="0x57042a6e00000000000000000000000000000001"
 STORAGE_RATE="500"
 
+# The agent wallet's factory the stand-in answers (PQ_FACTORY in web/tests/helpers/fake-pq-chain.ts), read from that file so
+# the build and the stand-in can never differ.
+PQ_FACTORY="$(node -e '
+  const t = require("fs").readFileSync(process.argv[1], "utf8");
+  const m = /export const PQ_FACTORY = "(0x[0-9a-f]{40})"/.exec(t);
+  if (m) console.log(m[1]);
+' "$REPO_ROOT/web/tests/helpers/fake-pq-chain.ts")"
+[[ -n "$PQ_FACTORY" ]] || fail "could not read PQ_FACTORY from web/tests/helpers/fake-pq-chain.ts"
+
 cd "$REPO_ROOT/web"
 build() { # build <folder> [extra env...]
   local out="$1"
@@ -65,35 +84,49 @@ build() { # build <folder> [extra env...]
 }
 
 ONLY="${ONLY:-}"
+[[ -z "$ONLY" || "$ONLY" == "pot" || "$ONLY" == "potnopq" || "$ONLY" == "plain" ]] || fail "ONLY is pot, potnopq or plain"
+wants() { [[ -z "$ONLY" || "$ONLY" == "$1" ]]; }
+
+POT_ENV=(VITE_CREATON_CHAIN_ID="$CHAIN_ID" VITE_CREATON_LAUNCHER="$LAUNCHER"
+  VITE_CREATON_DOLLAR="$DOLLAR" VITE_CREATON_RPC_URL="http://127.0.0.1:8545"
+  VITE_CREATON_STORAGE_NETWORK="$STORAGE_NETWORK" VITE_CREATON_STORAGE_FROM_BLOCK=1
+  VITE_CREATON_STORAGE_RATE="$STORAGE_RATE")
+
 if [[ "${SKIP_BUILD:-}" != "1" ]]; then
-  if [[ "$ONLY" != "plain" ]]; then
-    step "building the pot build (chain $CHAIN_ID, the example's Launcher and dollar)"
-    build "$WORK/pot" VITE_CREATON_CHAIN_ID="$CHAIN_ID" VITE_CREATON_LAUNCHER="$LAUNCHER" \
-      VITE_CREATON_DOLLAR="$DOLLAR" VITE_CREATON_RPC_URL="http://127.0.0.1:8545" \
-      VITE_CREATON_STORAGE_NETWORK="$STORAGE_NETWORK" VITE_CREATON_STORAGE_FROM_BLOCK=1 \
-      VITE_CREATON_STORAGE_RATE="$STORAGE_RATE"
+  if wants pot; then
+    step "building the pot build (chain $CHAIN_ID, the example's Launcher and dollar, an agent wallet network)"
+    build "$WORK/pot" "${POT_ENV[@]}" VITE_CREATON_PQ_FACTORY="$PQ_FACTORY" VITE_CREATON_PQ_FROM_BLOCK=1 \
+      CREATON_E2E_PQ_STAND_IN_CHECKER=1
   fi
-  if [[ "$ONLY" != "pot" ]]; then
+  if wants potnopq; then
+    step "building the pot build with no agent wallet network"
+    build "$WORK/potnopq" "${POT_ENV[@]}"
+  fi
+  if wants plain; then
     step "building the plain build (no pot network)"
     build "$WORK/plain"
   fi
 fi
 
-run() { # run <folder> <port> <E2E_POT_BUILD> [playwright args...]
-  local dist="$1" port="$2" flag="$3"
-  shift 3
+run() { # run <folder> <port> <E2E_POT_BUILD> <E2E_PQ_BUILD> <specs...> -- [playwright args...]
+  local dist="$1" port="$2" pot="$3" pq="$4"
+  shift 4
   [[ -f "$dist/index.html" ]] || fail "no build in $dist"
-  E2E_POT_BUILD="$flag" E2E_DIST="$dist" E2E_PORT="$port" \
-    node_modules/.bin/playwright test ${SPEC:+"$SPEC"} --project=pot --reporter=list "$@"
+  E2E_POT_BUILD="$pot" E2E_PQ_BUILD="$pq" E2E_DIST="$dist" E2E_PORT="$port" \
+    node_modules/.bin/playwright test "$@" --project=pot --reporter=list
 }
 
 status=0
-if [[ "$ONLY" != "plain" ]]; then
+if wants pot; then
   step "running the pot specs against the pot build on :$POT_PORT"
-  run "$WORK/pot" "$POT_PORT" 1 "$@" || status=$?
+  run "$WORK/pot" "$POT_PORT" 1 1 ${SPEC:+"$SPEC"} "$@" || status=$?
 fi
-if [[ "$ONLY" != "pot" ]]; then
+if wants potnopq; then
+  step "running the specs that need no agent wallet network against the pot build without one on :$NOPQ_PORT"
+  run "$WORK/potnopq" "$NOPQ_PORT" 1 0 ${SPEC:-pq-nothing pot-runner} "$@" || status=$?
+fi
+if wants plain; then
   step "running the pot specs against the plain build on :$PLAIN_PORT"
-  run "$WORK/plain" "$PLAIN_PORT" 0 "$@" || status=$?
+  run "$WORK/plain" "$PLAIN_PORT" 0 0 ${SPEC:+"$SPEC"} "$@" || status=$?
 fi
 exit "$status"

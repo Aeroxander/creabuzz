@@ -108,9 +108,13 @@ jobs:
             pot:
               - 'contracts/pot/**'
               - 'contracts/stake/**'
+              - 'contracts/pq/**'
               - 'contracts/lib/**'
               - '.gitmodules'
               - 'scripts/ensure-solc.sh'
+              - 'scripts/pq-*'
+              - 'scripts/chain-rpc.mjs'
+              - 'packages/creaton-core/src/pq/**'
               - 'scripts/pot-*.sh'
               - 'scripts/chain-loop-pot-check.py'
               - 'scripts/pot-app-abi.mjs'
@@ -367,7 +371,8 @@ jobs:
         env:
           SELECTION_RESULT: ${{ needs.changes.result }}
           RESULT: ${{ needs.contracts-domain.outputs.contracts_result }}
-        run: test "$SELECTION_RESULT" = success && test "$RESULT" = success
+          PQ_RESULT: ${{ needs.contracts-domain.outputs.pq_contracts_result }}
+        run: test "$SELECTION_RESULT" = success && test "$RESULT" = success && test "$PQ_RESULT" = success
 
   web:
     name: Web

@@ -94,9 +94,9 @@ export function refuse(name: string): Refusal {
   return { refuse: name };
 }
 
-/** The revert `data` of the contracts' own error `name`, with no arguments. */
-function errorData(name: string): string {
-  for (const abi of ERROR_ABIS) {
+/** The revert `data` of the contracts' own error `name`, with no arguments (`more`: the ABIs a sibling stand-in added). */
+function errorData(name: string, more: readonly Abi[]): string {
+  for (const abi of [...ERROR_ABIS, ...more]) {
     const item = abi.find((i) => i.type === "error" && i.name === name);
     if (item) return selectorOf(signatureOf(item));
   }
@@ -104,8 +104,12 @@ function errorData(name: string): string {
 }
 
 /** A node's answer to a call that reverted with the contracts' own error `name`. */
-const refused = (name: string, message = "execution reverted"): Reply => ({
-  error: { code: 3, message, data: errorData(name) },
+const refusedBy = (
+  name: string,
+  more: readonly Abi[],
+  message = "execution reverted",
+): Reply => ({
+  error: { code: 3, message, data: errorData(name, more) },
 });
 
 /** A call the wallet sent. */
@@ -128,6 +132,11 @@ export interface FakePotChain {
   asked: string[];
   /** The answers by function name; a spec changes them between steps. */
   answers: Record<string, Answer>;
+  /**
+   * More contracts' ABIs, which a sibling stand-in adds (the agent wallet's): a read is decoded with the pot's own ABIs
+   * first and with these after them, and a refusal by one of their errors can be named (`revertWith`, `refuseSend`).
+   */
+  abis: Abi[];
   /** The person says no to the next send in their wallet (once). */
   rejectNextSend: () => void;
   /** While true, sent calls never land (no receipt). */
@@ -237,6 +246,7 @@ export async function installFakePotChain(
     reads: [],
     asked: [],
     answers: options.answers ?? {},
+    abis: [],
     rejectNextSend: () => {
       state.reject = true;
     },
@@ -290,7 +300,7 @@ export async function installFakePotChain(
     );
     if (tx.from && reverted) {
       const name = state.refusals.get(reverted.hash) ?? "";
-      return refused(name, `execution reverted: ${name}()`);
+      return refusedBy(name, chain.abis, `execution reverted: ${name}()`);
     }
     // supportsInterface(bytes4): the shared encoder has no bytes4, so it is answered here by hand (as the core stand-in
     // does). Without an answer it is refused, which a dollar's check reads as "no".
@@ -306,7 +316,9 @@ export async function installFakePotChain(
       return { result: encodeParameters(["bool"], [answer[0]]) };
     }
     const own = options.prefer?.find((p) => p.address.toLowerCase() === to);
-    const order = own ? [own.abi, ...ABIS] : ABIS;
+    const order = own
+      ? [own.abi, ...ABIS, ...chain.abis]
+      : [...ABIS, ...chain.abis];
     for (const abi of order) {
       const decoded = decodeCall(abi, tx.data);
       if (!decoded) continue;
@@ -320,7 +332,7 @@ export async function installFakePotChain(
         return { error: { code: 3, message: "execution reverted" } };
       const values =
         typeof answer === "function" ? answer(decoded.args, to) : answer;
-      if (!Array.isArray(values)) return refused(values.refuse);
+      if (!Array.isArray(values)) return refusedBy(values.refuse, chain.abis);
       const fn = functionOf(abi, decoded.name, decoded.args.length);
       return {
         result: encodeParameters((fn.outputs ?? []).map(abiTypeOf), values),

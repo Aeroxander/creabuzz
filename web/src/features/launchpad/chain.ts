@@ -357,6 +357,16 @@ export async function ethGetBalance(
   );
 }
 
+/** `eth_getCode` — the code deployed at an address, as `0x` hex (`0x` when there is none). */
+export async function ethGetCode(
+  endpoint: string,
+  address: string,
+): Promise<string> {
+  const result = await rpc(endpoint, "eth_getCode", [address, "latest"]);
+  if (typeof result !== "string") throw new Error("bad eth_getCode return");
+  return result;
+}
+
 /** How many block lookups are in flight at once: a public node refuses a burst of a couple of hundred. */
 export const BLOCK_LOOKUP_CONCURRENCY = 8;
 

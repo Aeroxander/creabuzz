@@ -38,6 +38,7 @@ import {
 } from "../lib/pot-dialog-words";
 import type { PotPress } from "../use-pot-send";
 import { usePotSend } from "../use-pot-send";
+import { type PressBuild, pressSource } from "../lib/pot-press";
 import { focusLost } from "../lib/read-failure";
 import { pressable } from "../use-read-retry";
 import { usePotGateLink } from "./PotGate";
@@ -63,8 +64,15 @@ export interface PotDialogProps {
   pot?: string;
   chainId: number;
   problemAction: PotAction;
-  /** The calls the dialog's numbers made; null while they are being read or must not be sent: the press is off. */
-  calls: readonly MoneyCall[] | null;
+  /**
+   * The calls the dialog's numbers made; null while they are being read or must not be sent: the press is off. Left out
+   * for a step that makes its calls at press time (`build`): the two are exclusive, and a dialog given both sends nothing.
+   */
+  calls?: readonly MoneyCall[] | null;
+  /** Makes the calls at press time, for a step whose calls go stale (a signed message): see `lib/pot-press.ts`. */
+  build?: PressBuild | null;
+  /** A sentence for a step's own failure that the shared words do not know, or null for the shared words. */
+  explain?: (error: unknown) => string | null;
   detail?: string;
   landed?: PotPress["landed"];
   /** Read again right before sending: a sentence stops the press (nothing is sent), null lets it go on. */
@@ -88,7 +96,8 @@ export interface PotDialogProps {
 }
 
 export function PotDialog(props: PotDialogProps) {
-  const { open, onClose, calls } = props;
+  const { open, onClose } = props;
+  const source = pressSource({ calls: props.calls, build: props.build });
   const send = usePotSend({
     wallet: props.wallet,
     account: props.account,
@@ -96,6 +105,8 @@ export function PotDialog(props: PotDialogProps) {
     ...(props.pot === undefined ? {} : { pot: props.pot }),
   });
   const [problem, setProblem] = useState<string | null>(null);
+  // What a step made at press time is doing now ("Saving your key (1 of 3)").
+  const [progress, setProgress] = useState<string | null>(null);
   // The gate in front of the dialog keeps it while it is open: a wallet that stops sharing its account, or moves network,
   // then has the dialog say so with the press that fixes it, instead of taking the dialog away.
   const gate = usePotGateLink();
@@ -104,7 +115,7 @@ export function PotDialog(props: PotDialogProps) {
     if (open && hold) return hold();
   }, [open, hold]);
   const held = gate?.held ?? null;
-  const off = !calls || calls.length === 0 || held !== null;
+  const off = source === null || held !== null;
   const ownConfirm = useRef<HTMLButtonElement>(null);
   const confirm = props.confirmRef ?? ownConfirm;
   const heldPress = useRef<HTMLButtonElement>(null);
@@ -125,12 +136,15 @@ export function PotDialog(props: PotDialogProps) {
   }, [isHeld, confirm]);
 
   const press = async () => {
-    if (off || send.busy) return;
+    if (source === null || held !== null || send.busy) return;
     setProblem(null);
     const outcome = await send.press({
       problemAction: props.problemAction,
       chainId: props.chainId,
-      calls,
+      ...(source.kind === "calls"
+        ? { calls: source.calls }
+        : { build: source.build, progress: setProgress }),
+      ...(props.explain ? { explain: props.explain } : {}),
       ...(props.detail === undefined ? {} : { detail: props.detail }),
       ...(props.landed ? { landed: props.landed } : {}),
       ...(props.recheck ? { recheck: props.recheck } : {}),
@@ -146,7 +160,7 @@ export function PotDialog(props: PotDialogProps) {
     toast.success(
       doneNote({
         landedDetail: outcome.result.detail,
-        detail: props.detail,
+        detail: outcome.detail,
         done: props.done,
         ...(props.doneEarlier === undefined
           ? {}
@@ -158,7 +172,9 @@ export function PotDialog(props: PotDialogProps) {
 
   // A step sent earlier and not found yet may be for something else than what is on this dialog: say so.
   const earlierOther =
-    send.earlier !== null && send.earlier.detail !== props.detail;
+    source?.kind === "calls" &&
+    send.earlier !== null &&
+    send.earlier.detail !== props.detail;
   return (
     <AlertDialog
       onOpenChange={(next) => {
@@ -201,6 +217,16 @@ export function PotDialog(props: PotDialogProps) {
             {line.text}
           </p>
         ))}
+        {send.busy && progress ? (
+          <p
+            aria-live="polite"
+            className="text-sm"
+            data-testid="pot-dialog-progress"
+            role="status"
+          >
+            {progress}
+          </p>
+        ) : null}
         {earlierOther ? (
           <p className="text-sm" data-testid="pot-dialog-earlier">
             {EARLIER_WAITING}

@@ -104,6 +104,11 @@ dev-chain-test:
 storage-node-test:
     node --experimental-strip-types --no-warnings --test scripts/storage-node-lib.test.mjs scripts/storage-node-chain.test.mjs scripts/storage-node-lock.test.mjs scripts/storage-node.test.mjs
 
+# Tests for the agent wallet's agent program (scripts/pq-agent.mjs) — no chain needed; the two that check the real pinned
+# code skip, and say so, when contracts/pq/out-pin has not been built (node scripts/pq-pins-check.mjs --build-to contracts/pq/out-pin)
+pq-agent-test:
+    node --experimental-strip-types --no-warnings --test scripts/pq-agent.test.mjs scripts/pq-agent-state.test.mjs scripts/pq-agent-spawn.test.mjs
+
 # ─── Build & Check ───────────────────────────────────────────────────────────
 
 # Build the Rust workspace
@@ -528,7 +533,7 @@ web-build:
     cd {{web_dir}} && pnpm build
 
 # Run web unit tests (node:test; no browser, no relay), and the storage node program's (no chain)
-web-test: storage-node-test
+web-test: storage-node-test pq-agent-test
     cd packages/creaton-core && pnpm test
     cd {{web_dir}} && pnpm test
 
@@ -589,6 +594,16 @@ pot-app-loop:
 # The whole loop with `cast` only (anvil, forge, cast, jq); needs pot-build
 pot-chain-loop:
     ./scripts/pot-chain-loop.sh
+
+# The agent wallet's whole money path on anvil with the real pot and agent-wallet contracts (unaudited, test networks only);
+# needs Foundry, solc 0.8.30 and jq. Builds contracts/pq/out-pin itself.
+pq-loop:
+    ./scripts/pq-loop.sh
+
+# The agent wallet's contracts: GRIFT's code hashes against pins.json, then their Foundry tests (needs Foundry and solc 0.8.30)
+pq-test:
+    node scripts/pq-pins-check.mjs --build-to contracts/pq/out-pin
+    cd contracts/pq && forge test
 
 # The full loop (relay, Postgres, Redis, anvil, a browser; needs a built relay and buzz, about half an hour): CI runs it nightly
 pot-full-loop *ARGS:

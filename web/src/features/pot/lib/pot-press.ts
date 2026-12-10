@@ -13,6 +13,11 @@
  * 4. The step goes through the shared sender (`sendStep`), which never sends a step twice: the calls sent are copies of
  *    the calls the dialog showed, never built again at press time.
  *
+ * A step whose calls carry something that goes stale (a signed message has a nonce and a deadline) is given as `build`
+ * instead of `calls`: after the account and the network are confirmed, it reads what it needs, signs, and gives the calls
+ * (or the sentence to stop with), and those are what go out. `calls` and `build` are exclusive: a press given both sends
+ * nothing, since there would be two answers to what is sent.
+ *
  * Every stop is a sentence from the shared words (`potProblem`), never a code.
  *
  * Alias-free on purpose: `pot-press.test.mjs` drives it under `node --test`.
@@ -47,11 +52,49 @@ import { RECHECK_FAILED } from "./pot-dialog-words.ts";
  * and opening the dialog (what the sentence says to do) would read for the old account and stop the same way.
  */
 export type PressOutcome =
-  | { ok: true; result: SendResult }
+  | {
+      ok: true;
+      result: SendResult;
+      /** What this press itself was for (`result.detail` is that of what landed: an earlier press's, when it was found). */
+      detail: string | undefined;
+    }
   | { ok: false; problem: string; accountChanged?: true };
 
-/** What a press needs. */
-export interface PressInput {
+/** What a build made at press time: the calls, what they are for, and how to tell they took effect. */
+interface PressMade {
+  calls: readonly MoneyCall[];
+  /** What the calls are for: names what is left of the step, so a call that landed is never sent again by place. */
+  detail?: string;
+  /** Whether the step's last call took effect after all, read from the chain. */
+  landed?: PressBase["landed"];
+  /** A few plain words for each call, in order ("Saving your key"): said while the calls go out. */
+  steps?: readonly string[];
+}
+
+/** A build that stops the press with a sentence has sent nothing. */
+export type PressBuilt = PressMade | { stop: string };
+
+/** Makes the calls at press time, once the account and the network are confirmed. */
+export type PressBuild = (wallet: MoneyWallet) => Promise<PressBuilt>;
+
+/** Where a dialog's calls come from: shown ahead of time, or made at press time; neither or both is nothing to send. */
+export function pressSource(input: {
+  calls?: readonly MoneyCall[] | null | undefined;
+  build?: PressBuild | null | undefined;
+}):
+  | { kind: "calls"; calls: readonly MoneyCall[] }
+  | { kind: "build"; build: PressBuild }
+  | null {
+  const calls = input.calls && input.calls.length > 0 ? input.calls : null;
+  const build = input.build ?? null;
+  if ((calls === null) === (build === null)) return null;
+  return calls !== null
+    ? { kind: "calls", calls }
+    : { kind: "build", build: build as PressBuild };
+}
+
+/** What a press needs (apart from the calls: see `PressSource`). */
+interface PressBase {
   wallet: MoneyWallet;
   /** The account the dialog's numbers were read for. */
   account: string;
@@ -60,8 +103,6 @@ export interface PressInput {
   /** What the person was doing, for the words of a stop. */
   problemAction: PotAction;
   chainId: number;
-  /** The calls the dialog showed. */
-  calls: readonly MoneyCall[];
   /** What this press is for when the action alone does not say, kept with a call still waiting. */
   detail?: string;
   /** Whether a call sent earlier took effect after all, read from the chain. */
@@ -74,12 +115,62 @@ export interface PressInput {
   recheck?: () => Promise<string | null>;
   /** The sender; a test stands in for it. */
   send?: typeof sendStep;
+  /** Told what is happening while the calls of a built step go out ("Saving your key (1 of 3)"), null when it is over. */
+  progress?: (words: string | null) => void;
+  /** A sentence for a step's own failure (a refusal the shared words do not know), or null to use the shared words. */
+  explain?: (error: unknown) => string | null;
+}
+
+/** The calls of a press: the dialog showed them (`calls`), or they are made at press time (`build`). Not both. */
+export type PressInput = PressBase &
+  (
+    | { calls: readonly MoneyCall[]; build?: undefined }
+    | { build: PressBuild; calls?: undefined }
+  );
+
+/**
+ * `wallet` as it is, but telling `report` when each call of a send is out, so a step can say which of its calls is going
+ * now. Everything else is the wallet's own.
+ */
+function watched(
+  wallet: MoneyWallet,
+  report: (index: number, sending: number) => void,
+): MoneyWallet {
+  return new Proxy(wallet, {
+    get(target, name) {
+      const value = Reflect.get(target, name, target);
+      if (name !== "sendCalls")
+        return typeof value === "function" ? value.bind(target) : value;
+      return (...args: Parameters<MoneyWallet["sendCalls"]>) => {
+        const [calls, chainId, options] = args;
+        return target.sendCalls(calls, chainId, {
+          ...options,
+          onSent: (sent, index = 0) => {
+            options?.onSent?.(sent, index);
+            report(index, calls.length);
+          },
+        });
+      };
+    },
+  });
+}
+
+/** The words for call `index` of `total`: its own, then where it is among the calls. */
+export function progressWords(
+  steps: readonly string[] | undefined,
+  index: number,
+  total: number,
+): string {
+  const own = steps?.[index];
+  if (total <= 1) return own ?? "Sending";
+  return `${own ?? "Sending"} (${index + 1} of ${total})`;
 }
 
 /** Run one press of a money dialog (see the file's comment for its order). */
 export async function pressPot(input: PressInput): Promise<PressOutcome> {
   const { wallet } = input;
-  if (input.calls.length === 0)
+  const source = pressSource(input);
+  if (source === null)
     return { ok: false, problem: potProblem(null, input.problemAction) };
   let shown: string | null;
   try {
@@ -106,27 +197,65 @@ export async function pressPot(input: PressInput): Promise<PressOutcome> {
     }
     if (moved) return { ok: false, problem: moved };
   }
-  const step: MoneySendInput = {
-    chainId: input.chainId,
-    // What the dialog showed is what is sent: copies, so nothing that changes the shown calls later changes what goes out.
-    build: () => input.calls.map((call) => ({ ...call })),
-    ...(input.detail === undefined ? {} : { detail: input.detail }),
-    ...(input.landed ? { confirm: input.landed } : {}),
-  };
+  const send = input.send ?? sendStep;
+  let sender = wallet;
   try {
+    let made: PressMade;
+    if (source.kind === "calls") {
+      made = {
+        // What the dialog showed is what is sent: copies, so nothing that changes the shown calls later changes what goes out.
+        calls: source.calls.map((call) => ({ ...call })),
+        ...(input.detail === undefined ? {} : { detail: input.detail }),
+        ...(input.landed ? { landed: input.landed } : {}),
+      };
+    } else {
+      // On the project's network before anything is read for the calls: a read on another network answers nothing.
+      await wallet.ensureChain(input.chainId);
+      const built = await source.build(wallet);
+      if ("stop" in built) return { ok: false, problem: built.stop };
+      if (built.calls.length === 0)
+        return { ok: false, problem: potProblem(null, input.problemAction) };
+      made = {
+        ...built,
+        calls: built.calls.map((call) => ({ ...call })),
+      };
+      const { progress } = input;
+      if (progress) {
+        const total = made.calls.length;
+        const { steps } = made;
+        progress(progressWords(steps, 0, total));
+        sender = watched(wallet, (index, sending) => {
+          const done = index + (total - sending) + 1;
+          progress(
+            done < total ? progressWords(steps, done, total) : "Finishing up",
+          );
+        });
+      }
+    }
+    const landed = made.landed;
+    const step: MoneySendInput = {
+      chainId: input.chainId,
+      build: () => made.calls.map((call) => ({ ...call })),
+      ...(made.detail === undefined ? {} : { detail: made.detail }),
+      ...(landed ? { confirm: landed } : {}),
+    };
     return {
       ok: true,
-      result: await (input.send ?? sendStep)(wallet, input.action, step),
+      result: await send(sender, input.action, step),
+      detail: made.detail,
     };
   } catch (error) {
     // Which sender stopped, so the words say "your wallet" or "your account" rightly.
     if (error instanceof WalletStepError) error.sender = senderKind(wallet);
-    const problem = potProblem(error, input.problemAction);
+    const problem =
+      input.explain?.(error) ?? potProblem(error, input.problemAction);
     // The sender's own guard can find the account changed too (between this check and the call).
     return error instanceof WalletStepError &&
       error.reason === "account-changed"
       ? { ok: false, problem, accountChanged: true }
       : { ok: false, problem };
+  } finally {
+    input.progress?.(null);
   }
 }
 

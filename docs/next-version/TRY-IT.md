@@ -392,3 +392,51 @@ alone: the automatic run uses 10. Each account can take play dollars once.
 The automatic version of steps 1 to 6 is `scripts/web-pot-e2e.sh` with no argument (it signs with account 10 and checks every figure
 against the chain itself): run by an agent on 9 December 2026, where it saw the figures above. Step 1's no-wallet sentence and the
 figures were seen in a browser against `--serve`. **Steps 1 to 7 by a person, with a wallet extension: not tried by anyone yet.**
+
+## 8. The agent wallet (test networks only, not audited)
+
+A founder gives an AI agent a wallet that can pay only inside a grant: who it may pay, the most for one payment, the most in all,
+and until when. What it is, who holds which key and what it does not claim is in `docs/next-version/PQ-AGENT-WALLET.md`; setting up
+the agent's side is `docs/next-version/PQ-AGENT-SETUP.md`. It is for a project **you run alone** and only on a test network.
+
+### What an agent tried
+
+Run by an agent in this repository, with these results (each is a command you can run again):
+
+- **The money path on real contracts, with no page:** `bash scripts/pq-loop.sh`. It starts its own local chain, deploys the pot and
+  the wallet's contracts, makes a wallet, funds it from the project's allowance, gives a grant, pays under it with the agent's
+  program, is refused where it should be, takes grants back, takes money out and recovers the wallet. It ends with
+  "N checks passed, 0 failed". The agent's run passed.
+- **The page, in a browser, against a stand-in for the contracts:** `bash scripts/web-pot-mock-e2e.sh` (three builds of the web app,
+  one after another; `ONLY=pot` runs the one with the card). The stand-in checks the signature of every call the page sends, so a
+  page that signs the wrong thing fails. It covers making the wallet, moving money in, giving a grant, the list of grants and
+  payments, taking back, recovery, a step that stops part-way, and who sees nothing. The agent's run passed.
+- **The cryptography and the contracts:** `cd contracts/pq && forge test`, and the core tests in `packages/creaton-core`.
+
+### What nobody has tried yet
+
+- **The page against the real contracts.** No script starts a world with the wallet's contracts and a web app built for them: the
+  loop uses the real contracts but no page, and the browser specs use a page but a stand-in. **Not tried by anyone yet.**
+- **The page by a person**, with a real wallet extension and a real sign-in (including a passkey that is locked, and a recovery file
+  you save and choose yourself). **Not tried by anyone yet.**
+- **An agent that pays through its own program**, set up from `PQ-AGENT-SETUP.md` by a person other than its author. **Not tried by
+  anyone yet.**
+
+### What you can check yourself now
+
+1. Run `bash scripts/pq-loop.sh` (it needs Foundry, node 22 or newer, jq, python3 and solc 0.8.30; the first line says what is
+   missing). **Working:** it prints `N checks passed, 0 failed` after about half a minute and prints no key.
+2. Watch the page work against the stand-in: `export PW_CHROMIUM_PATH=<a Chromium>` and
+   `ONLY=pot SPEC=tests/e2e/pq-grant.spec.ts bash scripts/web-pot-mock-e2e.sh --headed`. **Working:** a browser opens on a
+   founder's project page. Under "Run the money" there is **Agent wallet**, first saying "Test only. The agent wallet is not
+   audited and works only on test networks with play money." Then you see "Create the agent wallet", "Move money in" and "Give an
+   agent a grant". Nothing on the card says "quantum-safe" or shows a hash; the technical words are under "Technical details"
+   (closed). The test ends green and the browser closes.
+3. Read the card's limits as a person would: **Working:** the card says what the grant allows in dollars and dates ("You are about to
+   sign: Up to $20 in all, at most $5 each time, only to these 2 addresses, until the end of …"), says the most you can give right
+   now ("Most you can give right now: $40"), and refuses a grant above it with "You can give an agent at most $… right now. Give
+   less, or draw more of the allowance first." Nothing is sent when it refuses.
+4. Run `bash scripts/web-pot-mock-e2e.sh` with no argument. **Working:** three runs, each ending in passed with no failures
+   (the plain and the no-network builds show no "Agent wallet" at all).
+
+When a person has done a full run on a phone or a laptop against a real test network, say so here, with the date and what they saw.

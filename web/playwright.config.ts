@@ -296,9 +296,10 @@ export default defineConfig({
       },
     },
     {
-      // A project's pot, in two builds of its own (one that names the pot's network, one that does not), against a
-      // stand-in for that network and its wallet: run it with scripts/web-pot-mock-e2e.sh (E2E_POT_BUILD=1 or 0). The
-      // pot specs skip anywhere else; the Money card's spec also runs in the default smoke build.
+      // A project's pot, in three builds of its own (the pot with the agent wallet's network, E2E_POT_BUILD=1 and
+      // E2E_PQ_BUILD=1; the pot with none, 1 and 0; and one with no pot at all, 0 and 0), against a stand-in for that
+      // network and its wallet: run it with scripts/web-pot-mock-e2e.sh. The pot specs skip anywhere else; the Money card's
+      // spec also runs in the default smoke build.
       name: "pot",
       testMatch: [
         "**/pot-gate.spec.ts",
@@ -326,6 +327,18 @@ export default defineConfig({
         "**/keep-stored-guards.spec.ts",
         // Your Shares across projects on the portfolio page, each row read from the chain, with Take out on it.
         "**/pot-portfolio.spec.ts",
+        // The agent wallet on a founder's page, against a stand-in for its contracts that checks every signature (the pot build
+        // names the network, E2E_PQ_BUILD=1); pq-nothing also runs in the pot build with none and in the plain build.
+        "**/pq-nothing.spec.ts",
+        "**/pq-create.spec.ts",
+        "**/pq-partway.spec.ts",
+        "**/pq-fund.spec.ts",
+        "**/pq-grant.spec.ts",
+        "**/pq-payments.spec.ts",
+        "**/pq-revoke.spec.ts",
+        "**/pq-recovery.spec.ts",
+        // What a review found: an address with other code, a refusal in the wallet's own words, a private key file, the address.
+        "**/pq-checks.spec.ts",
         // The same steps on a real local chain and the real server: run only by scripts/web-pot-e2e.sh (E2E_POT_CHAIN=1).
         "**/pot-chain.spec.ts",
       ],

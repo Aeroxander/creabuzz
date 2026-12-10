@@ -26,7 +26,13 @@ import {
 import { rereadWallet } from "./use-pot-wallet";
 
 /** What a dialog hands the press besides the sender, the account and the step's name. */
-export type PotPress = Omit<PressInput, "wallet" | "account" | "action">;
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
+  ? Omit<T, K>
+  : never;
+export type PotPress = DistributiveOmit<
+  PressInput,
+  "wallet" | "account" | "action"
+>;
 
 export function usePotSend({
   wallet,

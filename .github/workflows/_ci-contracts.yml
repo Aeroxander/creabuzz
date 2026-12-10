@@ -11,6 +11,8 @@ on:
     outputs:
       contracts_result:
         value: ${{ jobs.results.outputs.contracts_result }}
+      pq_contracts_result:
+        value: ${{ jobs.results.outputs.pq_contracts_result }}
       launchpad_contracts_result:
         value: ${{ jobs.results.outputs.launchpad_contracts_result }}
 
@@ -53,6 +55,57 @@ jobs:
       - name: forge test (stake)
         working-directory: contracts/stake
         run: forge test
+
+  # contracts/pq holds Creaton's copy of GRIFT's post-quantum account contracts (unaudited, test networks only). This job
+  # is the only place a changed copied contract or a changed verifier fails a build: it builds them with GRIFT's exact
+  # settings (solc 0.8.30), compares the code hashes with contracts/pq/pins.json, and runs the Foundry tests (which need
+  # that build, in contracts/pq/out-pin). The two core tests that need the build run here with the build required, so a
+  # missing Foundry fails them instead of skipping them (the app job has no Foundry, so there they skip and say so).
+  forge-pq:
+    name: Forge (agent wallet contracts)
+    if: github.event_name == 'push' || inputs.pot
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          submodules: recursive
+      - uses: cashapp/activate-hermit@cea9af7913204a965fd488637a8d1811bba2e616 # v1
+      - name: Install Foundry
+        run: |
+          curl -sSfL https://github.com/foundry-rs/foundry/releases/download/stable/foundry_stable_linux_amd64.tar.gz | tar xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Install the pinned solc
+        # GRIFT's contracts are built with solc 0.8.30 (the pot's own tests use 0.8.37, installed by the job above).
+        run: |
+          scripts/ensure-solc.sh 0.8.30
+          scripts/ensure-solc.sh 0.8.37
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - name: Restore pnpm store cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: pnpm-${{ runner.os }}-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+      - name: Install dependencies
+        # the pin check and the tests sign with the core package's ML-DSA code
+        run: pnpm install --frozen-lockfile
+      - name: Code hashes match the pins
+        # builds the pin profile into contracts/pq/out-pin (the deploy script and its tests read it) and compares each
+        # contract's code hash with contracts/pq/pins.json; fails when a copied or vendored file changed
+        run: node scripts/pq-pins-check.mjs --build-to contracts/pq/out-pin
+      - name: forge test (agent wallet)
+        working-directory: contracts/pq
+        run: forge test
+      - name: Pins and ABIs in the shared package (build required)
+        working-directory: packages/creaton-core
+        env:
+          REQUIRE_CONTRACT_ARTIFACTS: "1"
+        run: node --experimental-strip-types --no-warnings --test src/pq/pins-fresh.test.mjs src/pq/abi-fresh.test.mjs
 
 # The launchpad's money-plane guarantees (executor binding, reserve lock, stake
 # slashing, allowance enforcement, real-CCA lifecycle) live in the earlier
@@ -138,12 +191,13 @@ jobs:
   results:
     name: Results
     if: ${{ always() }}
-    needs: [forge, forge-launchpad]
+    needs: [forge, forge-pq, forge-launchpad]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     outputs:
       contracts_result: ${{ needs.forge.result }}
+      pq_contracts_result: ${{ needs.forge-pq.result }}
       launchpad_contracts_result: ${{ needs.forge-launchpad.result }}
     steps:
       - run: echo "Captured contracts job results"

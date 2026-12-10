@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import { deploymentsEnv } from "@creaton/core/pot/deployments-env.ts";
 import { storageDeploymentsEnv } from "@creaton/core/storage/storage-settings.ts";
+import { pqDeploymentsEnv } from "@creaton/core/pq/pq-network.ts";
 
 // The pot's network may come from the file the deploy script wrote (contracts/pot/deployments/pot-<chain>.json):
 // `CREATON_DEPLOYMENTS_FILE=<path>` fills in VITE_CREATON_CHAIN_ID, _LAUNCHER and _DOLLAR where nothing else names them
@@ -30,6 +31,21 @@ if (storageDeploymentsFile)
     storageDeploymentsEnv(
       storageDeploymentsFile,
       readFileSync(storageDeploymentsFile, "utf8"),
+      process.env,
+    ),
+  ))
+    process.env[name] = value;
+
+// The agent wallet's network the same way (contracts/pq/deployments/pq-<chain>.json, written by DeployPq):
+// `CREATON_PQ_DEPLOYMENTS_FILE=<path>` fills in VITE_CREATON_PQ_FACTORY, _FROM_BLOCK and _CHAIN_ID where nothing else names
+// them. Read after the pot's file. A file that is named and cannot be read, is not one, or is for another chain than the
+// pot's stops the build; without the setting nothing about an agent wallet is built into the page.
+const pqDeploymentsFile = process.env.CREATON_PQ_DEPLOYMENTS_FILE;
+if (pqDeploymentsFile)
+  for (const [name, value] of Object.entries(
+    pqDeploymentsEnv(
+      pqDeploymentsFile,
+      readFileSync(pqDeploymentsFile, "utf8"),
       process.env,
     ),
   ))
@@ -71,9 +87,31 @@ const buildFilesPlugin: Plugin = {
   },
 };
 
+// The browser specs' copy of the page cannot hold the agent wallet's real contract code, so in that copy only the one file
+// that names the check of a network's contracts (src/features/pq/lib/pin-checker.ts) is swapped for the stand-in's own
+// (tests/helpers/pq-stand-in-checker.ts), which is the real check run against the stand-in's code. It is asked for by
+// scripts/web-pot-mock-e2e.sh alone; with it unset, nothing here is added and the page holds no other way to check.
+const pqStandInCheckerPlugin: Plugin = {
+  name: "pq-stand-in-checker",
+  enforce: "pre",
+  resolveId(source, importer) {
+    if (
+      source === "./pin-checker.ts" &&
+      importer?.split("?")[0].endsWith("/src/features/pq/lib/pq-pins.ts")
+    )
+      return fileURLToPath(
+        new URL("./tests/helpers/pq-stand-in-checker.ts", import.meta.url),
+      );
+    return null;
+  },
+};
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
+    ...(process.env.CREATON_E2E_PQ_STAND_IN_CHECKER === "1"
+      ? [pqStandInCheckerPlugin]
+      : []),
     tanstackRouter({
       target: "react",
       routesDirectory: "./src/app/routes",
