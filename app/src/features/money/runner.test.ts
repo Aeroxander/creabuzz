@@ -1,6 +1,8 @@
 import { decodeCall } from "@creaton/core/pot/abi-codec.ts";
 import { PAIR_ABI, TREASURY_ABI } from "@creaton/core/pot/abis.generated.ts";
 import { drawCall } from "@creaton/core/pot/pot-calls.ts";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   BACKER_EVM,
@@ -9,7 +11,13 @@ import {
 } from "../../../tests/helpers/numbers-v2-fixture";
 import { parsedExample } from "../../../tests/helpers/numbers-v2-parse";
 import type { ProjectNumbers } from "./numbers";
-import { asRunner, checkInFor, mayCheckIn, runnerRole } from "./runner";
+import {
+  asRunner,
+  checkInFor,
+  mayCheckIn,
+  NO_RECORD,
+  runnerRole,
+} from "./runner";
 
 const PAIR = `0x${"9".repeat(40)}`;
 const HASH = `0x${"ab".repeat(32)}`;
@@ -86,5 +94,32 @@ describe("who sends what for a project", () => {
     });
     expect(asRunner(parsedExample(), STRANGER_EVM, inner)).toBeNull();
     expect(asRunner(pairRun(), STRANGER_EVM, inner)).toBeNull();
+  });
+});
+
+/** Every source file (not a test) under `dir`. */
+function sourcesUnder(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...sourcesUnder(path));
+    else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name))
+      out.push(path);
+  }
+  return out;
+}
+
+describe("the check-in with no weekly update to point at", () => {
+  it("carries 32 zero bytes, from the one shared constant: no screen of either app keeps its own copy", () => {
+    expect(NO_RECORD).toBe(`0x${"0".repeat(64)}`);
+    // Vitest runs from the app's own folder; the web app sits beside it.
+    const root = join(process.cwd(), "../");
+    const copies = [join(root, "app/src"), join(root, "web/src")]
+      .flatMap(sourcesUnder)
+      .filter((file) =>
+        /\b(?:const|let|var)\s+NO_RECORD\b/.test(readFileSync(file, "utf8")),
+      )
+      .map((file) => file.slice(root.length));
+    expect(copies).toEqual([]);
   });
 });

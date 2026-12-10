@@ -13,7 +13,11 @@ import { useId, useState } from "react";
 import { Button } from "../../../../ui/button";
 import { Card } from "../../../../ui/card";
 import type { ProjectNumbers } from "../../../money/numbers";
-import { ownNoteSerials } from "../../../pot/own-history";
+import {
+  notesUnsure,
+  ownNoteSerials,
+  settleNotes,
+} from "../../../pot/own-history";
 import { PLAY_MONEY_WORDS } from "../../../pot/pot-words";
 import { type Ready, WalletGate } from "../../../pot/use-pot";
 import type { Project } from "../../../project/project-record";
@@ -24,12 +28,12 @@ import { ClaimSheet } from "./ClaimSheet";
 import {
   CLAIMS_HEADING,
   CLAIMS_NEVER_EXPIRE,
-  CLAIMS_NONE,
-  CLAIMS_NONE_CUT,
   CLAIMS_READ_FAILED,
   claimHeadline,
   claimLine,
   claimPress,
+  claimsMoreWords,
+  claimsNoneWords,
   LOOK_FIRST,
   LOOK_FURTHER,
   LOOK_REFUSED,
@@ -55,6 +59,8 @@ interface Look {
   status: "none" | "running" | "partial" | "all" | "refused";
   /** The date of the lowest block covered, when the network could say it. */
   at: number | null;
+  /** When (this device's clock, unix seconds) the look read the newest block it starts from. */
+  from: number | null;
 }
 
 const NO_LOOK: Look = {
@@ -63,6 +69,7 @@ const NO_LOOK: Look = {
   done: false,
   status: "none",
   at: null,
+  from: null,
 };
 
 /** How many claims the You page shows at first (the Money tab shows them all). */
@@ -168,6 +175,10 @@ function NotesSection({
     setLooking(true);
     setLook((l) => ({ ...l, status: "running" }));
     const book = queue.book;
+    const from =
+      look.reached === null || look.done
+        ? Math.floor(Date.now() / 1000)
+        : look.from;
     const next = (scan: {
       serials: bigint[];
       reachedBlock: number;
@@ -176,6 +187,7 @@ function NotesSection({
       found: [...new Set([...look.found, ...scan.serials])],
       reached: scan.reachedBlock,
       done: scan.done,
+      from,
     });
     let result: Look;
     try {
@@ -204,6 +216,9 @@ function NotesSection({
         result.at = null;
       }
     }
+    // Back to the start of the project's tasks: every Take out before the look began is covered by what it found.
+    if (result.status === "all" && result.from !== null)
+      settleNotes(ready.address, projectKey, result.from);
     setLook(result);
     setLooking(false);
   }
@@ -227,6 +242,8 @@ function NotesSection({
   // On the Money tab the heading is "Money you can claim" and takes focus when a sheet sends a person here; on You, where a
   // group heading says it, each project's own name heads its part.
   const headingId = anchor ? CLAIMS_HEADING_ID : titleId;
+  const unsure = notesUnsure(ready.address, projectKey);
+  const more = claimsMoreWords(cut, unsure);
   return (
     <section
       aria-labelledby={headingId}
@@ -260,21 +277,29 @@ function NotesSection({
         </div>
       ) : notes.length === 0 ? (
         <p className="text-sm" data-testid="notes-none">
-          {cut ? CLAIMS_NONE_CUT : CLAIMS_NONE}
+          {claimsNoneWords(cut, unsure)}
         </p>
       ) : (
-        <ul className="flex flex-col gap-3" data-testid="notes-list">
-          {notes.map((note) => (
-            <NoteRow
-              key={note.serial.toString()}
-              now={now}
-              note={note}
-              onClaim={() => setClaiming(note.serial)}
-              windDownAt={numbers.windDown?.at ?? null}
-              what={wordsOf(note.task.what)}
-            />
-          ))}
-        </ul>
+        <>
+          <ul className="flex flex-col gap-3" data-testid="notes-list">
+            {notes.map((note) => (
+              <NoteRow
+                key={note.serial.toString()}
+                now={now}
+                note={note}
+                onClaim={() => setClaiming(note.serial)}
+                windDownAt={numbers.windDown?.at ?? null}
+                what={wordsOf(note.task.what)}
+              />
+            ))}
+          </ul>
+          {/* A list known to be short says so under its rows, so it is never read as the whole list. */}
+          {more ? (
+            <p className="text-sm" data-testid="notes-more">
+              {more}
+            </p>
+          ) : null}
+        </>
       )}
       {candidates.length > shown ? (
         <Button
