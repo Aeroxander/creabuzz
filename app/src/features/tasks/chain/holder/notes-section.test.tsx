@@ -36,6 +36,7 @@ import {
   ownNoteSerials,
   rememberNotes,
   rememberStep,
+  setNotesUnsure,
 } from "../../../pot/own-history";
 import type { Project } from "../../../project/project-record";
 import type { ProjectTask } from "../../task-record";
@@ -43,7 +44,7 @@ import type { ChainTask } from "../types";
 import { dollarsPhrase } from "../words";
 import { goToClaims } from "./claims-anchor";
 import { NotesCard } from "./NotesSection";
-import { LOOK_FIRST } from "./notes-words";
+import { CLAIMS_MORE_CUT, CLAIMS_MORE_UNSURE, LOOK_FIRST } from "./notes-words";
 
 let records: ProjectTask[] = [];
 
@@ -235,6 +236,41 @@ describe("the list", () => {
     show();
     expect((await screen.findByTestId("notes-none")).textContent).toMatch(
       /the server's list is cut, so an older one may be missing\. Press “Look for money I can claim” to find it\.$/,
+    );
+  });
+
+  it("says under its rows that one may be missing when the server's list is cut, and nothing more when it is whole", async () => {
+    notesScene({
+      patch: (content) => {
+        (content.tasks as { truncated: boolean }).truncated = true;
+      },
+    });
+    show();
+    await screen.findByTestId("notes-row");
+    expect(screen.getByTestId("notes-more").textContent).toBe(CLAIMS_MORE_CUT);
+    cleanup();
+    notesScene();
+    show();
+    await screen.findByTestId("notes-row");
+    expect(screen.queryByTestId("notes-more")).toBeNull();
+  });
+
+  it("says under its rows that a take-out made here left money owed that was not found", async () => {
+    notesScene();
+    const tx = `0x${"cd".repeat(32)}`;
+    rememberStep(CLAIMANT, {
+      kind: "take-out",
+      project: numbers.key,
+      at: 1,
+      dollars: "1",
+      shares: "1",
+      txHash: tx,
+    });
+    setNotesUnsure(CLAIMANT, tx, true);
+    show();
+    await screen.findByTestId("notes-row");
+    expect(screen.getByTestId("notes-more").textContent).toBe(
+      CLAIMS_MORE_UNSURE,
     );
   });
 

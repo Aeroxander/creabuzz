@@ -24,15 +24,15 @@ import type {
 import {
   CLAIM_READ_FAILED,
   CLAIM_TO_YOU,
-  CLAIMS_NONE,
-  CLAIMS_NONE_CUT,
   CLAIMS_READ_FAILED,
   claimedWords,
   claimEndedWords,
   claimHeadline,
   claimLine,
   claimOverdueWords,
+  claimsNoneWords,
   claimPress,
+  claimsMoreWords,
   claimTitle,
   claimTitleOf,
   LOOK_FIRST,
@@ -56,8 +56,6 @@ import {
 import { timeText } from "@creaton/core/pot/record/numbers.ts";
 import { dollarsPhrase } from "@creaton/core/pot/words/pot-copy-tasks.ts";
 import type { MoneyCall } from "@creaton/core/pot/send/amount.ts";
-
-import { WALLET_WORDS } from "./pot-dialog-words.ts";
 
 // --- The list ------------------------------------------------------------------------------------------------------
 
@@ -91,7 +89,12 @@ export type ClaimsListView =
   | { kind: "reading" }
   | { kind: "failed"; text: string }
   | { kind: "none"; text: string }
-  | { kind: "list"; rows: ClaimRow[] };
+  | {
+      kind: "list";
+      rows: ClaimRow[];
+      /** Said under the rows when the list is known to be short (`cut` or `unsure`), or null. */
+      more: string | null;
+    };
 
 /** How a row names its task on this page: by when it was taken. */
 export function takenLabel(takenAt: number): string {
@@ -101,12 +104,15 @@ export function takenLabel(takenAt: number): string {
 /**
  * The list from the read. With no candidates at all nothing is read (there is nothing to ask the network about), and it
  * says what an empty read would say. `cut`: the server's list of tasks was cut, so an older claim may be missing from it.
+ * `unsure`: a Take out from this browser left money owed that could not be found after it landed, and no look back has
+ * covered it since; "nothing to claim" is then never said, and a list with rows says one is missing under them.
  */
 export function claimsListView({
   read,
   error,
   candidates,
   cut,
+  unsure = false,
   clock,
   windDownAt,
 }: {
@@ -115,14 +121,12 @@ export function claimsListView({
   error: unknown;
   candidates: number;
   cut: boolean;
+  unsure?: boolean;
   /** This page's clock (never behind the record's); the network's own is used when it is later. */
   clock: number;
   windDownAt: number | null;
 }): ClaimsListView {
-  const none = {
-    kind: "none",
-    text: cut ? CLAIMS_NONE_CUT : CLAIMS_NONE,
-  } as const;
+  const none = { kind: "none", text: claimsNoneWords(cut, unsure) } as const;
   if (candidates === 0) return none;
   if (error !== null && error !== undefined)
     return { kind: "failed", text: CLAIMS_READ_FAILED };
@@ -131,6 +135,7 @@ export function claimsListView({
   const now = Math.max(read.time, clock);
   return {
     kind: "list",
+    more: claimsMoreWords(cut, unsure),
     rows: read.notes.map((note) => {
       const phase = phaseOf(note.task, now, windDownAt);
       // A task that ran out and nobody settled pays the whole claim (`claimableNow`'s own rule): a claim settles it first.
@@ -169,6 +174,11 @@ export interface Look {
   status: "none" | "partial" | "all" | "refused";
   /** The date of the lowest block covered, when the network could say it. */
   at: number | null;
+  /**
+   * When (this page's clock, unix seconds) the look read the newest block it starts from: a look that reached the start
+   * covers every Take out that landed before then (`settleNotes`), and none after.
+   */
+  from: number | null;
 }
 
 export const NO_LOOK: Look = {
@@ -177,6 +187,7 @@ export const NO_LOOK: Look = {
   done: false,
   status: "none",
   at: null,
+  from: null,
 };
 
 /**
@@ -189,7 +200,11 @@ export async function lookBack(
   queue: { book: string; bookBlock: number },
   account: string,
   look: Look,
+  /** This page's clock now (unix seconds). */
+  now: number = Math.floor(Date.now() / 1000),
 ): Promise<Look> {
+  const fresh = look.reached === null || look.done;
+  const from = fresh ? now : look.from;
   const next = (scan: {
     serials: bigint[];
     reachedBlock: number;
@@ -198,6 +213,7 @@ export async function lookBack(
     found: [...new Set([...look.found, ...scan.serials])],
     reached: scan.reachedBlock,
     done: scan.done,
+    from,
   });
   let result: Look;
   try {
@@ -252,8 +268,8 @@ export function claimAction(
   return `claim-note:${chainId}:${treasury}:${serial}:${account.toLowerCase()}`;
 }
 
-/** The note once the claim landed (web sends from a browser wallet). */
-export const CLAIMED = claimedWords(WALLET_WORDS.own);
+/** The note once the claim landed, by where the money is now ("your wallet" or "your account"). */
+export const claimed = (own: string): string => claimedWords(own);
 
 /** One line of the dialog's figures. */
 interface ClaimLine {

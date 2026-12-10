@@ -67,13 +67,20 @@ export interface ActingAccountState extends ConnectedWalletState {
 
 const KIND_EVENT = "buzz:acting-account";
 
-function subscribeKind(onChange: () => void): () => void {
+/** Hear a change of which account acts, made here or in another tab (the pot's sender follows it: `use-pot-wallet.ts`). */
+export function subscribeKind(onChange: () => void): () => void {
   window.addEventListener(KIND_EVENT, onChange);
   window.addEventListener("storage", onChange);
   return () => {
     window.removeEventListener(KIND_EVENT, onChange);
     window.removeEventListener("storage", onChange);
   };
+}
+
+/** Make `kind` the account that acts in this browser, for every component on the page and in other tabs. */
+export function setActingKind(kind: ActingKind): void {
+  saveActingKind(kind);
+  window.dispatchEvent(new Event(KIND_EVENT));
 }
 
 /** The site's passkey account set-up: the network its fees are covered on, and that network's node. */
@@ -181,11 +188,6 @@ export function useActingAccount(): ActingAccountState {
     wallet: injected.hasProvider,
   });
 
-  const setKind = useCallback((next: ActingKind) => {
-    saveActingKind(next);
-    window.dispatchEvent(new Event(KIND_EVENT));
-  }, []);
-
   const sendCalls = useCallback(
     async (calls: SenderCall[], chainId: number): Promise<string> => {
       if (kind === "passkey" && network && network.chainId !== chainId) {
@@ -217,10 +219,10 @@ export function useActingAccount(): ActingAccountState {
       });
       // The account that acted stays the one that acts here, so a passkey set up later, or a wallet added, does not
       // quietly move this person to an account that holds none of what they did.
-      if (loadActingKind() === null) setKind(kind);
+      if (loadActingKind() === null) setActingKind(kind);
       return txHash;
     },
-    [kind, sender, network, injected.wallet, setKind],
+    [kind, sender, network, injected.wallet],
   );
 
   const available = { wallet: injected.hasProvider, passkey: passkeyReady };
@@ -240,7 +242,7 @@ export function useActingAccount(): ActingAccountState {
       kind,
       available,
       passkeyOffered,
-      setKind,
+      setKind: setActingKind,
       sponsored: sender,
       passkeyKeys: passkeyAddress.data ? (source?.keys ?? null) : null,
       sendCalls,
@@ -251,7 +253,7 @@ export function useActingAccount(): ActingAccountState {
     kind,
     available,
     passkeyOffered,
-    setKind,
+    setKind: setActingKind,
     sponsored: sender,
     passkeyKeys: passkeyAddress.data ? (source?.keys ?? null) : null,
     sendCalls,

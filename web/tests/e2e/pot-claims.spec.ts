@@ -114,6 +114,8 @@ const MINTED = topicOf(signatureOf(mintedEvent));
  */
 async function potChain(page: Page, { logOfTx = false } = {}) {
   const held = { shares: 10n * SHARE };
+  /** What a landed take-out does, changed by a spec between take-outs: whether the Shares go, and the log names it. */
+  const takes = { logOfTx, keepShares: false };
   const owed = new Map<bigint, bigint>();
   const chain = await installFakePotChain(page, {
     wallet: { account: HOLDER, connected: true },
@@ -144,7 +146,7 @@ async function potChain(page: Page, { logOfTx = false } = {}) {
   chain.onSend = (tx) => {
     const call = decodeCall(TREASURY_ABI, tx.data);
     if (call?.name === "leave") {
-      held.shares -= call.args[0] as bigint;
+      if (!takes.keepShares) held.shares -= call.args[0] as bigint;
       owed.set(SERIAL, 3n * DOLLAR);
       chain.logs.push({
         address: BOOK,
@@ -152,12 +154,12 @@ async function potChain(page: Page, { logOfTx = false } = {}) {
         data: "0x",
         block: 990,
         // The log names the take-out's own transaction only when the spec asks: then the page finds it on its own.
-        ...(logOfTx ? { tx: tx.hash } : {}),
+        ...(takes.logOfTx ? { tx: tx.hash } : {}),
       });
     }
     if (call?.name === "claimNote") owed.set(call.args[0] as bigint, 0n);
   };
-  return { chain, held, owed };
+  return { chain, held, owed, takes };
 }
 
 /** A project whose record names a pot and lists its tasks; returns the claims list. */
@@ -233,6 +235,13 @@ test.describe("money you can claim, on a project's page", () => {
       page.getByText("Taken out. The money is in your wallet."),
     ).toBeVisible();
     await expect(dialog).toHaveCount(0);
+    // The take-out's own records did not name it, so what it left owed was not found: the list never says "nothing" and
+    // points to the look back instead.
+    await expect(claims.getByTestId("claims-none")).toHaveText(
+      "Nothing is listed for you yet, but a take-out made here left money owed that was not found. Press “Look for money I can claim” to find it.",
+    );
+    // A look counts for the take-outs that landed before it began, by the second: start it in a later second.
+    await page.waitForTimeout(1_100);
 
     // The look back finds the claim the take-out wrote; every figure is read from the network.
     const look = claims.getByRole("button", {
@@ -317,6 +326,32 @@ test.describe("money you can claim, on a project's page", () => {
     );
     // Nobody looked back: the list was read again once the take-out's own records were.
     await expect(claims.getByTestId("claims-look-words")).toHaveText("");
+  });
+
+  test("a second take-out whose claim was not found: the list under the first one says one is missing", async ({
+    page,
+  }) => {
+    const { takes } = await potChain(page, { logOfTx: true });
+    takes.keepShares = true;
+    const claims = await openProject(page);
+    let dialog = await takeOutAll(page);
+    await dialog.getByRole("button", { name: "Take out 10 Shares" }).click();
+    await expect(dialog).toHaveCount(0);
+    const row = claims.getByTestId("claims-row");
+    await expect(row).toHaveCount(1);
+    // The first take-out's claim was found: the list is whole, nothing is said under it.
+    await expect(claims.getByTestId("claims-more")).toHaveCount(0);
+
+    // The second take-out's records do not name it: its claim is not found, and the list says so under its one row.
+    takes.logOfTx = false;
+    dialog = await takeOutAll(page);
+    await dialog.getByRole("button", { name: "Take out 10 Shares" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(claims.getByTestId("claims-more")).toHaveText(
+      "A take-out made here left money owed that is not listed yet. Press “Look for money I can claim” to find it.",
+      { timeout: 20_000 },
+    );
+    await expect(row).toHaveCount(1);
   });
 
   test("the wallet shows another account by the time of the claim: nothing is sent, and the dialog says what to do", async ({

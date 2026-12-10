@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { readHolding } from "@creaton/core/pot/holding/holding-read.ts";
+import { TAKE_OUT_UNPARKS } from "@creaton/core/pot/holding/take-out-words.ts";
 import { readTakeOut } from "@creaton/core/pot/holding/takeout-read.ts";
 import { decodeCall } from "@creaton/core/pot/abi-codec.ts";
 import {
@@ -22,7 +23,7 @@ import {
   PORTIONS,
   staleWords,
   TAKE_OUT_CONFIRM_BARE,
-  TAKEN_OUT,
+  takenOut,
   takeOutAction,
   takeOutLandedBy,
   takeOutPortionsShown,
@@ -90,12 +91,14 @@ const takeOut = async (
   portion = "all",
   dueSecs = null,
   claimsAt = "app",
+  sender = "wallet",
 ) =>
   takeOutView({
     read: await readTakeOut(node.read, TARGET, "backer", portion, ME),
     error: null,
     dueSecs,
     claimsAt,
+    sender,
   });
 
 test("the parts on offer, and the step's name", () => {
@@ -180,6 +183,7 @@ test("Take out: none, tiny, nothing and a failed read are said, with the part ch
     error: new Error("down"),
     dueSecs: null,
     claimsAt: "here",
+    sender: "wallet",
   });
   assert.equal(failed.kind, "failed");
   assert.match(failed.text, /^What taking out gives could not be read/);
@@ -191,6 +195,7 @@ test("Take out: none, tiny, nothing and a failed read are said, with the part ch
       error: null,
       dueSecs: null,
       claimsAt: "here",
+      sender: "wallet",
     }).kind,
     "reading",
   );
@@ -216,7 +221,14 @@ test("Take out all: the lines, one leave call, the guard, and the press's words"
   assert.equal(view.held, 10n * SHARE);
   assert.equal(view.detail, `${10n * SHARE}:${10n * SHARE}`);
   assert.equal(TAKE_OUT_CONFIRM_BARE, "Take out");
-  assert.equal(TAKEN_OUT, "Taken out. The money is in your wallet.");
+  assert.equal(
+    takenOut("your wallet"),
+    "Taken out. The money is in your wallet.",
+  );
+  assert.equal(
+    takenOut("your account"),
+    "Taken out. The money is in your account.",
+  );
 });
 
 test("two-call words only when parked Shares are needed", async () => {
@@ -237,6 +249,17 @@ test("two-call words only when parked Shares are needed", async () => {
     all.unparks,
     "Taking out takes your parked Shares back first, in the same press. Your wallet is asked twice.",
   );
+  // A passkey account is asked once for both calls (the dialog's sender line says so): never a wallet asked twice.
+  const passkey = await takeOut(
+    chain({ wallet: 10n * SHARE, parked: 10n * SHARE }),
+    "all",
+    null,
+    "app",
+    "passkey",
+  );
+  assert.deepEqual(names(passkey.calls), ["unpark", "leave"]);
+  assert.equal(passkey.unparks, TAKE_OUT_UNPARKS);
+  assert.doesNotMatch(passkey.unparks, /wallet/i);
 });
 
 test("money owed for a task: said with and without the record's limit, then where it is claimed", async () => {

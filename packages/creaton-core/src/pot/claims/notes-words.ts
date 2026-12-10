@@ -22,6 +22,25 @@ export const CLAIMS_NEVER_EXPIRE = `Money you are owed from a task never runs ou
 /** Nothing is listed; the server's list is whole, or it is cut. */
 export const CLAIMS_NONE = "Nothing is waiting for you to claim.";
 export const CLAIMS_NONE_CUT = `Nothing is listed for you, but the server's list is cut, so an older one may be missing. Press “${LOOK_FIRST}” to find it.`;
+/** Nothing is listed, but a Take out from this browser left money owed that could not be found after it landed. */
+export const CLAIMS_NONE_UNSURE = `Nothing is listed for you yet, but a take-out made here left money owed that was not found. Press “${LOOK_FIRST}” to find it.`;
+
+/** What an empty list says: plain "nothing" only when neither the server's list nor this browser's own steps are unsure. */
+export function claimsNoneWords(cut: boolean, unsure: boolean): string {
+  if (unsure) return CLAIMS_NONE_UNSURE;
+  return cut ? CLAIMS_NONE_CUT : CLAIMS_NONE;
+}
+
+/** Under a list that has rows, when a Take out made here left money owed that is not among them yet. */
+export const CLAIMS_MORE_UNSURE = `A take-out made here left money owed that is not listed yet. Press “${LOOK_FIRST}” to find it.`;
+/** Under a list that has rows, when the server's list of tasks is cut. */
+export const CLAIMS_MORE_CUT = `The server's list is cut, so an older one may be missing. Press “${LOOK_FIRST}” to find it.`;
+
+/** What is said under a list that has rows, so a list known to be short is never read as whole; null when it is whole. */
+export function claimsMoreWords(cut: boolean, unsure: boolean): string | null {
+  if (unsure) return CLAIMS_MORE_UNSURE;
+  return cut ? CLAIMS_MORE_CUT : null;
+}
 
 export const CLAIMS_READ_FAILED =
   "What you can claim could not be read from the network just now. Your money is not affected. Try again in a moment.";

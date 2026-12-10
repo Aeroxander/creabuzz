@@ -14,6 +14,8 @@
 #           of the real one (CREATON_E2E_PQ_STAND_IN_CHECKER=1, web/vite.config.ts): no other build has it, and the real check
 #           is shown to refuse the marker by web/tests/helpers/fake-pq-chain.test.mjs. Specs run with E2E_POT_BUILD=1
 #           E2E_PQ_BUILD=1.
+#           The site's passkey accounts are named on the same network too (a stand-in fee service project; the passkey spec
+#           answers its bundler).
 #   potnopq the pot build with no agent wallet network named: nothing about an agent wallet is drawn or loaded. Only the
 #           specs that need it run (pq-nothing, and the runner's own, which must hold without it). E2E_POT_BUILD=1
 #           E2E_PQ_BUILD=0.
@@ -90,7 +92,8 @@ wants() { [[ -z "$ONLY" || "$ONLY" == "$1" ]]; }
 POT_ENV=(VITE_CREATON_CHAIN_ID="$CHAIN_ID" VITE_CREATON_LAUNCHER="$LAUNCHER"
   VITE_CREATON_DOLLAR="$DOLLAR" VITE_CREATON_RPC_URL="http://127.0.0.1:8545"
   VITE_CREATON_STORAGE_NETWORK="$STORAGE_NETWORK" VITE_CREATON_STORAGE_FROM_BLOCK=1
-  VITE_CREATON_STORAGE_RATE="$STORAGE_RATE")
+  VITE_CREATON_STORAGE_RATE="$STORAGE_RATE"
+  VITE_ZERODEV_PROJECT_ID="e2e-pot" VITE_ZERODEV_CHAIN_ID="$CHAIN_ID")
 
 if [[ "${SKIP_BUILD:-}" != "1" ]]; then
   if wants pot; then

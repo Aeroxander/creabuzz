@@ -19,6 +19,12 @@ export interface OwnStep {
    * best effort, never needed for the Take out, and each one is read from the network again before it is shown.
    */
   notes?: string[];
+  /**
+   * Set when this Take out left money owed but its claims could not be found after it landed (the look stopped at its
+   * bound, or the network could not be asked): the list must not say "nothing to claim" until a look back has covered
+   * every block of the project's tasks (`settleNotes`).
+   */
+  notesUnsure?: true;
 }
 
 /** The most serials one step remembers (a take-out spreads over at most the open tasks). */
@@ -48,9 +54,19 @@ const isStep = (v: unknown): v is OwnStep => {
     (s.notes === undefined ||
       (Array.isArray(s.notes) &&
         s.notes.length <= MAX_NOTES &&
-        s.notes.every((n) => typeof n === "string" && /^\d{1,15}$/.test(n))))
+        s.notes.every((n) => typeof n === "string" && /^\d{1,15}$/.test(n)))) &&
+    (s.notesUnsure === undefined || s.notesUnsure === true)
   );
 };
+
+function writeAll(all: Record<string, OwnStep[]>): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
+  } catch {
+    // Storage is off: this page still remembers it.
+    memory = all;
+  }
+}
 
 function readAll(): Record<string, OwnStep[]> {
   try {
@@ -82,12 +98,7 @@ export function rememberStep(account: string, step: OwnStep): void {
   mine.push(step);
   mine.sort((a, b) => b.at - a.at);
   all[key] = mine.slice(0, MAX_STEPS);
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
-  } catch {
-    // Storage is off: this page still remembers it.
-    memory = all;
-  }
+  writeAll(all);
 }
 
 /** What this account paid in on a project from this browser, in dollar units: Backs less nothing (take-outs are listed apart). */
@@ -118,12 +129,9 @@ export function rememberNotes(
       0,
       MAX_NOTES,
     );
+    delete step.notesUnsure;
     all[key] = mine;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
-    } catch {
-      memory = all;
-    }
+    writeAll(all);
   } catch {
     // The claims are found by the look-back all the same.
   }
@@ -142,4 +150,62 @@ export function tookOutHere(account: string, project: string): boolean {
   return ownSteps(account, project).some(
     (s) => s.kind === "take-out" || s.kind === "take-out-team",
   );
+}
+
+/**
+ * Keeps the Take out `txHash` as one whose claims are not found yet (`unsure`), so the list does not say "nothing to claim"
+ * while one may be missing, or drops that once nothing can be missing. A step that is not there, one whose claims are
+ * already kept, or storage that cannot be used, is left as it is. Never throws.
+ */
+export function setNotesUnsure(
+  account: string,
+  txHash: string,
+  unsure: boolean,
+): void {
+  try {
+    const all = readAll();
+    const key = account.toLowerCase();
+    const mine = all[key] ?? [];
+    const step = mine.find((s) => s.txHash === txHash);
+    if (!step || step.notes?.length) return;
+    if (unsure) step.notesUnsure = true;
+    else delete step.notesUnsure;
+    all[key] = mine;
+    writeAll(all);
+  } catch {
+    // The list then trusts the server's list alone, as before; the look back finds the claims.
+  }
+}
+
+/** Whether a Take out of this account in this project left claims this browser could not find: "none" must not be said. */
+export function notesUnsure(account: string, project: string): boolean {
+  return ownSteps(account, project).some((s) => s.notesUnsure === true);
+}
+
+/**
+ * A look back that started at `lookFrom` (unix seconds, when it read the newest block) covered every block of the
+ * project's tasks: what it found is the whole answer for every Take out that landed before then, so those are no longer
+ * unsure. A Take out that landed after the look started was not covered and stays unsure. Never throws.
+ */
+export function settleNotes(
+  account: string,
+  project: string,
+  lookFrom: number,
+): void {
+  try {
+    const all = readAll();
+    const key = account.toLowerCase();
+    const mine = all[key] ?? [];
+    let changed = false;
+    for (const step of mine)
+      if (step.project === project && step.notesUnsure && step.at < lookFrom) {
+        delete step.notesUnsure;
+        changed = true;
+      }
+    if (!changed) return;
+    all[key] = mine;
+    writeAll(all);
+  } catch {
+    // Said again next time; nothing is lost.
+  }
 }

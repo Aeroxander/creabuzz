@@ -8,9 +8,11 @@
  * until one counts the step, for a few minutes at most (`lib/pot-refresh.ts`).
  */
 
+import { rememberSendTargets } from "@creaton/core/pot/send/send-targets.ts";
 import { useQuery } from "@tanstack/react-query";
 import { useRef } from "react";
 
+import { recordTargets } from "@/features/pot/lib/passkey-pot-wallet";
 import { potCardShown, potSwitches } from "@/features/pot/lib/pot-offered";
 import { KIND_PROJECT_NUMBERS } from "@/shared/constants/kinds";
 import { queryEvents } from "@/shared/lib/nostr-client";
@@ -96,7 +98,11 @@ export function useProjectPot(record: LaunchRecord | null | undefined) {
           coordinate,
           chainKey,
         });
-        if (numbers) return numbers;
+        if (numbers) {
+          // The contracts this project's record names: a passkey account may send its steps to them.
+          if (!numbers.removed) rememberSendTargets(recordTargets(numbers));
+          return numbers;
+        }
         // The server's own record for this pot, read without asking whose it is: it names another project.
         if (parseNumbers(event as NumbersEvent, signer)) anothers = true;
       }

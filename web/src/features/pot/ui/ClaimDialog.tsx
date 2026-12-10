@@ -18,7 +18,7 @@ import { type RefObject, useRef } from "react";
 import { Button } from "@/shared/ui/button";
 
 import {
-  CLAIMED,
+  claimed,
   claimAction,
   claimDialogView,
   claimLandedBy,
@@ -104,7 +104,7 @@ export function ClaimDialog({
       confirmRef={confirm}
       description="Claiming what you are owed from a task"
       detail={ok?.detail}
-      done={CLAIMED}
+      done={claimed}
       {...(data
         ? {
             landed: claimLandedBy(potRead(), data.book, serial),

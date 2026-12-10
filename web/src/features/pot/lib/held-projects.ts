@@ -18,7 +18,7 @@ import {
   parseNumbers,
 } from "@creaton/core/pot/record/numbers.ts";
 
-/** The most projects whose records are asked for, newest first. */
+/** The most projects whose records are asked for at first, newest first; each "Check more projects" asks this many more. */
 export const MOST_PROJECTS = 200;
 
 /** The most records asked for in one request. */
@@ -35,20 +35,64 @@ export interface PotProject {
   chainKey: string | null;
 }
 
-/** The records to ask for: the projects that name a pot, at most `MOST_PROJECTS`, their keys in requests of `KEYS_PER_ASK`. */
-export function recordsToAsk(projects: readonly PotProject[]): {
+/**
+ * The records to ask for: the projects that name a pot, the newest `limit` of them (`MOST_PROJECTS` unless the person asked
+ * for more), their keys in requests of `KEYS_PER_ASK`. The requests keep their keys as the limit grows, so the records
+ * already read are not asked for again.
+ */
+export function recordsToAsk(
+  projects: readonly PotProject[],
+  limit: number = MOST_PROJECTS,
+): {
   projects: PotProject[];
   asks: string[][];
   /** Projects that name a pot were left out by the bound. */
   cut: boolean;
+  /** How many listed projects name a pot. */
+  named: number;
 } {
   const named = projects.filter((p) => p.chainKey);
-  const kept = named.slice(0, MOST_PROJECTS);
+  const kept = named.slice(0, Math.max(0, limit));
   const keys = [...new Set(kept.map((p) => p.chainKey as string))];
   const asks: string[][] = [];
   for (let i = 0; i < keys.length; i += KEYS_PER_ASK)
     asks.push(keys.slice(i, i + KEYS_PER_ASK));
-  return { projects: kept, asks, cut: named.length > kept.length };
+  return {
+    projects: kept,
+    asks,
+    cut: named.length > kept.length,
+    named: named.length,
+  };
+}
+
+/** One request's state: still out, failed, or answered with these records. */
+export type AskAnswer =
+  | { state: "pending" }
+  | { state: "failed" }
+  | { state: "answered"; events: readonly NumbersEvent[] };
+
+/**
+ * The requests' answers as one read, or undefined while any is still out (a request not answered yet is never read as
+ * "no record"). A request that failed, or came back full, is kept apart by its keys.
+ */
+export function combineAsks(
+  asks: readonly (readonly string[])[],
+  answers: readonly AskAnswer[],
+): RecordsRead | undefined {
+  if (answers.length !== asks.length) return undefined;
+  const events: NumbersEvent[] = [];
+  const failed: string[] = [];
+  const unsure: string[] = [];
+  for (const [i, answer] of answers.entries()) {
+    const keys = asks[i];
+    if (answer.state === "pending") return undefined;
+    if (answer.state === "failed") failed.push(...keys);
+    else {
+      events.push(...answer.events);
+      if (!recordsWhole(keys, answer.events.length)) unsure.push(...keys);
+    }
+  }
+  return { events, failed, unsure };
 }
 
 /**
@@ -208,4 +252,74 @@ export const RECORDS_FAILED =
 export function listNote(list: HeldList): string | null {
   if (!list.certain) return LIST_UNSURE;
   return list.held.length === 0 ? HOLD_NO_SHARES : null;
+}
+
+// --- Checking more projects -------------------------------------------------------------------------------------------
+
+/** The press that checks the next projects (or reads more of the server's list first). */
+export const CHECK_MORE = "Check more projects";
+
+/** Said while the next projects are checked. */
+export const CHECKING_MORE = "Checking more projects…";
+
+/** Said when the server's next projects could not be read. */
+export const MORE_PROJECTS_FAILED =
+  "More projects could not be read from the server just now. Your money is not affected. Press “Check more projects” to try again.";
+
+/** How far the list got: how many projects were checked, of how many the page has read so far. */
+export interface Coverage {
+  /** Projects whose records were asked for. */
+  checked: number;
+  /** Projects read from the server's list that name a pot. */
+  named: number;
+  /** The server lists more projects than the page has read. */
+  moreOnServer: boolean;
+  /** A "Check more projects" press is still being answered. */
+  checking: boolean;
+  /** The server's next projects could not be read. */
+  moreFailed: boolean;
+}
+
+/**
+ * What the list says about how far it got, and whether it offers "Check more projects". Every project read is either
+ * checked or counted as not checked yet: a list that stopped short says so in numbers, never "none".
+ */
+export function coverageView(c: Coverage): {
+  words: string | null;
+  press: boolean;
+} {
+  if (c.checking) return { words: CHECKING_MORE, press: true };
+  if (c.moreFailed) return { words: MORE_PROJECTS_FAILED, press: true };
+  if (c.checked < c.named)
+    return {
+      words: `Checked ${c.checked} of ${c.named} projects for your Shares.`,
+      press: true,
+    };
+  if (c.moreOnServer)
+    return {
+      words: `Checked ${c.checked} projects for your Shares. The server lists more.`,
+      press: true,
+    };
+  return { words: null, press: false };
+}
+
+/**
+ * What one "Check more projects" press does: check the next `MOST_PROJECTS` projects already read, or, when every one
+ * read was checked, read the server's next page of projects and check those.
+ */
+export function checkMore({
+  limit,
+  checked,
+  named,
+}: {
+  limit: number;
+  checked: number;
+  named: number;
+}): { limit: number; readMoreProjects: boolean } {
+  if (checked < named)
+    return { limit: limit + MOST_PROJECTS, readMoreProjects: false };
+  return {
+    limit: Math.max(limit, named + MOST_PROJECTS),
+    readMoreProjects: true,
+  };
 }

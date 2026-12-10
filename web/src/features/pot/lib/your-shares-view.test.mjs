@@ -207,6 +207,7 @@ test("a landed Take out is kept with the quoted cash and the Shares given up", a
     error: null,
     dueSecs: null,
     claimsAt: "here",
+    sender: "wallet",
   });
   assert.equal(view.kind, "ready");
   const kept = stepToRemember({

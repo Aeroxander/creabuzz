@@ -7,13 +7,28 @@ import { topicOf } from "../../launchpad/work.ts";
 import { signatureOf } from "../abi-codec.ts";
 import { TASK_BOOK_ABI } from "../abis.generated.ts";
 import { fakeChain } from "../fake-chain.mjs";
-import { ownNoteSerials, rememberStep } from "../holding/own-history.ts";
+import {
+  notesUnsure,
+  ownNoteSerials,
+  rememberStep,
+  settleNotes,
+} from "../holding/own-history.ts";
 import { NOTE_SCAN_MAX_PAGES, scanNotes } from "../pot-reads.ts";
 import { claimFigure, readClaim } from "./claim-read.ts";
 import { MOST_CANDIDATES, noteCandidates, readNotes } from "./notes-read.ts";
-import { CLAIM_BLOCK, claimHeadline } from "./notes-words.ts";
+import {
+  CLAIM_BLOCK,
+  CLAIMS_NONE,
+  CLAIMS_NONE_CUT,
+  CLAIMS_MORE_CUT,
+  CLAIMS_MORE_UNSURE,
+  CLAIMS_NONE_UNSURE,
+  claimHeadline,
+  claimsMoreWords,
+  claimsNoneWords,
+} from "./notes-words.ts";
 import { claimableNow, phaseOf } from "./task-phase.ts";
-import { trackNotes } from "./take-out-notes.ts";
+import { TRACK_MAX_PIECES, TRACK_PIECE, trackNotes } from "./take-out-notes.ts";
 
 const TREASURY = `0x${"7e".repeat(20)}`;
 const BOOK = `0x${"b0".repeat(20)}`;
@@ -217,6 +232,145 @@ test("the serials a landed Take out wrote are that transaction's only, and the h
     OTHER_TX,
   );
   assert.deepEqual(ownNoteSerials(ME, "harbor"), [4n, 5n]);
+});
+
+test("a Take out that landed long before the look is still found, a piece at a time, and the look stops there", async () => {
+  const minted = topicOf(
+    signatureOf(
+      TASK_BOOK_ABI.find((i) => i.type === "event" && i.name === "NoteMinted"),
+    ),
+  );
+  const TX = `0x${"3".repeat(64)}`;
+  const word = (hex) => `0x${hex.replace(/^0x/, "").padStart(64, "0")}`;
+  const LANDED = 6_000; // 4,000 blocks before the newest: eight pieces back
+  const asked = [];
+  const wallet = {
+    blockNumber: async () => 10_000,
+    getLogs: async (filter) => {
+      asked.push(filter);
+      if (filter.from > LANDED || filter.to < LANDED) return [];
+      return [
+        {
+          address: BOOK,
+          topics: [minted, word("9"), word(ME.slice(2))],
+          data: "0x",
+          blockNumber: `0x${LANDED.toString(16)}`,
+          transactionHash: TX,
+        },
+      ];
+    },
+  };
+  rememberStep(ME, {
+    kind: "take-out",
+    project: "quay",
+    at: NOW,
+    dollars: "1",
+    shares: "1",
+    txHash: TX,
+  });
+  const found = await trackNotes(
+    { address: ME, read: fakeChain({ tasks: [BOOK] }).read, wallet },
+    TREASURY,
+    TX,
+  );
+  assert.deepEqual(found, { serials: [9n], complete: true });
+  assert.deepEqual(ownNoteSerials(ME, "quay"), [9n]);
+  assert.equal(notesUnsure(ME, "quay"), false);
+  // Newest piece first, each one `TRACK_PIECE` blocks, no gap and no overlap, and none after the piece that held it.
+  assert.equal(asked.length, Math.ceil((10_000 - LANDED + 1) / TRACK_PIECE));
+  for (const [i, f] of asked.entries()) {
+    assert.equal(f.to, 10_000 - i * TRACK_PIECE);
+    assert.equal(f.from, f.to - TRACK_PIECE + 1);
+  }
+});
+
+test("a look that stops at its bound, or cannot ask, is never taken as whole: the list says one may be missing", async () => {
+  const TX = `0x${"4".repeat(64)}`;
+  let asks = 0;
+  const silent = {
+    blockNumber: async () => 50_000_000,
+    getLogs: async () => {
+      asks += 1;
+      return [];
+    },
+  };
+  rememberStep(ME, {
+    kind: "take-out",
+    project: "dock",
+    at: NOW,
+    dollars: "1",
+    shares: "1",
+    txHash: TX,
+  });
+  const read = fakeChain({ tasks: [BOOK] }).read;
+  const cut = await trackNotes(
+    { address: ME, read, wallet: silent },
+    TREASURY,
+    TX,
+  );
+  assert.deepEqual(cut, { serials: [], complete: false });
+  assert.equal(asks, TRACK_MAX_PIECES);
+  assert.equal(notesUnsure(ME, "dock"), true);
+  assert.equal(
+    claimsNoneWords(false, notesUnsure(ME, "dock")),
+    CLAIMS_NONE_UNSURE,
+  );
+  assert.match(CLAIMS_NONE_UNSURE, /Look for money I can claim/);
+  // A list that has rows is never read as whole while one is unsure: a line under it says so.
+  assert.equal(
+    claimsMoreWords(false, notesUnsure(ME, "dock")),
+    CLAIMS_MORE_UNSURE,
+  );
+  assert.match(CLAIMS_MORE_UNSURE, /Look for money I can claim/);
+  assert.equal(claimsMoreWords(true, false), CLAIMS_MORE_CUT);
+  assert.equal(claimsMoreWords(false, false), null);
+
+  // A look back that began before the Take out landed does not settle it; one that began after, and reached the start, does.
+  settleNotes(ME, "dock", NOW);
+  assert.equal(notesUnsure(ME, "dock"), true);
+  settleNotes(ME, "dock", NOW + 1);
+  assert.equal(notesUnsure(ME, "dock"), false);
+  assert.equal(claimsNoneWords(false, false), CLAIMS_NONE);
+  assert.equal(claimsNoneWords(true, false), CLAIMS_NONE_CUT);
+
+  // The network could not be asked at all: unsure too, never thrown.
+  const TX2 = `0x${"5".repeat(64)}`;
+  rememberStep(ME, {
+    kind: "take-out",
+    project: "pier",
+    at: NOW,
+    dollars: "1",
+    shares: "1",
+    txHash: TX2,
+  });
+  const down = {
+    blockNumber: async () => {
+      throw new Error("node down");
+    },
+    getLogs: async () => [],
+  };
+  assert.deepEqual(
+    await trackNotes({ address: ME, read, wallet: down }, TREASURY, TX2),
+    { serials: [], complete: false },
+  );
+  assert.equal(notesUnsure(ME, "pier"), true);
+
+  // A project with no place for tasks owes nothing: not unsure.
+  const TX3 = `0x${"6".repeat(64)}`;
+  rememberStep(ME, {
+    kind: "take-out",
+    project: "mole",
+    at: NOW,
+    dollars: "1",
+    shares: "1",
+    txHash: TX3,
+  });
+  await trackNotes(
+    { address: ME, read: fakeChain({ tasks: [ZERO] }).read, wallet: silent },
+    TREASURY,
+    TX3,
+  );
+  assert.equal(notesUnsure(ME, "mole"), false);
 });
 
 test("every look is bounded: the candidates, the reads at once, and the pages one press reads", async () => {

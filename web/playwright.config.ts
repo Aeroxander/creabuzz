@@ -347,6 +347,8 @@ export default defineConfig({
         "**/pot-social.spec.ts",
         // "Backs" on a profile, the offer to show a Back there, and hiding them.
         "**/pot-profile.spec.ts",
+        // Back and Take out with a passkey account: one prompt, the fee paid, and a step that timed out looked up.
+        "**/pot-passkey.spec.ts",
         // The same steps on a real local chain and the real server: run only by scripts/web-pot-e2e.sh (E2E_POT_CHAIN=1).
         "**/pot-chain.spec.ts",
       ],

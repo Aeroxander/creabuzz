@@ -10,6 +10,9 @@ import {
   paidInFromHere,
   rememberNotes,
   rememberStep,
+  notesUnsure,
+  setNotesUnsure,
+  settleNotes,
   tookOutHere,
 } from "./own-history.ts";
 
@@ -81,6 +84,35 @@ describe("an account's own steps", () => {
     assert.equal(kept.length, 200);
     assert.equal(kept[0].at, 1_800_000_205);
     assert.equal(kept.at(-1).at, 1_800_000_006);
+  });
+
+  it("a Take out whose claims were not found stays unsure until found, or until a later look covered it, per project", () => {
+    const out = step(5, { kind: "take-out" });
+    rememberStep(A, out);
+    rememberStep(A, step(6, { kind: "take-out", project: "0xother" }));
+    setNotesUnsure(A, out.txHash, true);
+    assert.equal(notesUnsure(A, "0xkey"), true);
+    assert.equal(notesUnsure(A, "0xother"), false);
+    assert.equal(notesUnsure(B, "0xkey"), false);
+    // Found later: kept, and no longer unsure.
+    rememberNotes(A, out.txHash, [3n]);
+    assert.equal(notesUnsure(A, "0xkey"), false);
+    // A step whose claims are kept is never made unsure again.
+    setNotesUnsure(A, out.txHash, true);
+    assert.equal(notesUnsure(A, "0xkey"), false);
+    // A look that began before the step landed leaves it; one that began after settles it.
+    rememberStep(A, step(7, { kind: "take-out" }));
+    setNotesUnsure(A, step(7).txHash, true);
+    settleNotes(A, "0xkey", step(7).at);
+    assert.equal(notesUnsure(A, "0xkey"), true);
+    settleNotes(A, "0xkey", step(7).at + 1);
+    assert.equal(notesUnsure(A, "0xkey"), false);
+    // A stored flag that is not `true` is nonsense: the whole step is not believed.
+    localStorage.setItem(
+      "creaton.pot.history",
+      JSON.stringify({ [A]: [{ ...step(8), notesUnsure: "yes" }] }),
+    );
+    assert.deepEqual(ownSteps(A), []);
   });
 
   it("storage that holds nonsense is ignored, not believed", () => {

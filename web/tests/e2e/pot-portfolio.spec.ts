@@ -422,6 +422,94 @@ test.describe("Your Shares across projects on the portfolio page", () => {
     );
     await expect(list.getByTestId("your-shares-row")).toHaveCount(0);
   });
+
+  test("more projects than one look checks: it says how many of how many, and Check more projects finds the rest, by keyboard", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await potChain(page);
+    // 305 projects with a pot, more than one page of the server's list (300): the harbor is the newest and the mill the
+    // oldest, both list the backer; none between them does.
+    const relay = createMockRelay();
+    const seed = (id: string, name: string, numbers: Content, age: number) => {
+      relay.seed(
+        projectRecord(FOUNDER, id, name, now() - 3_000 - age, {
+          content: { phase: "building" },
+          tags: [["chain-key", numbers.key]],
+        }),
+      );
+      relay.seed(
+        event(39009, SERVER, numbers, [["d", numbers.key]], now() - 60),
+      );
+    };
+    seed("harbor", "Harbor", content("harbor"), 0);
+    for (let i = 1; i <= 303; i += 1)
+      seed(
+        `field${i}`,
+        `Field ${i}`,
+        content(`field${i}`, (c) => {
+          c.holders = c.holders.filter((h) => h.account !== BACKER);
+        }),
+        i,
+      );
+    seed(
+      "mill",
+      "Mill",
+      content("mill", (c) => {
+        c.contracts.treasury = MILL.treasury;
+        c.contracts.shares = MILL.shares;
+      }),
+      304,
+    );
+    await install(page, relay, null);
+    await page.route("**/info", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/nostr+json",
+        body: JSON.stringify({
+          name: "Mock server",
+          investing: true,
+          self: SERVER,
+        }),
+      }),
+    );
+    await page.goto("/portfolio");
+    const list = page.getByTestId("your-shares-list");
+    const coverage = list.getByTestId("your-shares-coverage");
+    // The first look checks the newest 200 of the 300 projects read: it says so, and never "none".
+    await expect(coverage).toContainText(
+      "Checked 200 of 300 projects for your Shares.",
+      { timeout: 30_000 },
+    );
+    await expect(list.getByTestId("your-shares-row")).toHaveCount(1);
+    await expect(rowOf(list, "Harbor")).toHaveCount(1);
+    await expect(list.getByText(/You hold no Shares/)).toHaveCount(0);
+
+    const more = coverage.getByRole("button", { name: "Check more projects" });
+    await more.focus();
+    await page.keyboard.press("Enter");
+    // Every project read is checked; the server has more, and the press stays where focus is.
+    await expect(coverage).toContainText(
+      "Checked 300 projects for your Shares. The server lists more.",
+      { timeout: 30_000 },
+    );
+    await expect(more).toBeFocused();
+    await expect(rowOf(list, "Mill")).toHaveCount(0);
+
+    await page.keyboard.press(" ");
+    // The server's next projects are read and checked: the mill is found, and with nothing left to check the press is gone
+    // and focus goes to the section's heading.
+    await expect(rowOf(list, "Mill")).toHaveCount(1, { timeout: 30_000 });
+    await expect(list.getByTestId("your-shares-row")).toHaveCount(2);
+    await expect(more).toHaveCount(0);
+    await expect(coverage).toHaveText("");
+    await expect(
+      list.getByRole("heading", { name: "Your Shares" }),
+    ).toBeFocused();
+    await expect(
+      rowOf(list, "Mill").getByTestId("your-shares-held"),
+    ).toHaveText("4 Shares");
+  });
 });
 
 test.describe("Your Shares across projects on a build with no pot network", () => {

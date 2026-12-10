@@ -12,8 +12,11 @@ import {
 import { readClaim } from "@creaton/core/pot/claims/claim-read.ts";
 import { readNotes } from "@creaton/core/pot/claims/notes-read.ts";
 import {
+  CLAIMS_MORE_CUT,
+  CLAIMS_MORE_UNSURE,
   CLAIMS_NONE,
   CLAIMS_NONE_CUT,
+  CLAIMS_NONE_UNSURE,
   CLAIMS_READ_FAILED,
   LOOK_FIRST,
   LOOK_FURTHER,
@@ -25,7 +28,7 @@ import {
 import { fakeChain } from "@creaton/core/pot/fake-chain.mjs";
 
 import {
-  CLAIMED,
+  claimed,
   claimAction,
   claimDialogView,
   claimLandedBy,
@@ -117,6 +120,12 @@ test("the list: nothing to ask, a cut list, a failed read, and one row for each 
     claimsListView({ ...base, candidates: 0, cut: true }).text,
     CLAIMS_NONE_CUT,
   );
+  // A Take out from here left money owed that was not found after it landed: never "nothing", whatever the server's list.
+  for (const cut of [false, true])
+    assert.equal(
+      claimsListView({ ...base, candidates: 0, cut, unsure: true }).text,
+      CLAIMS_NONE_UNSURE,
+    );
   assert.equal(
     claimsListView({ ...base, candidates: 2, cut: false }).kind,
     "reading",
@@ -176,6 +185,17 @@ test("the list: nothing to ask, a cut list, a failed read, and one row for each 
   for (const row of view.rows)
     assert.match(row.headline, /^The task taken on /);
   assert.equal(view.rows[3].line, "You can claim 0.80 dollars now.");
+  // A whole list says nothing under its rows; a list known to be short says so under them, so it is never read as whole.
+  assert.equal(view.more, null);
+  assert.equal(
+    claimsListView({ ...base, read, candidates: 5, cut: false, unsure: true })
+      .more,
+    CLAIMS_MORE_UNSURE,
+  );
+  assert.equal(
+    claimsListView({ ...base, read, candidates: 5, cut: true }).more,
+    CLAIMS_MORE_CUT,
+  );
   // A read that holds nothing for the account says none.
   const empty = await readNotes(reader(node({}).read), TREASURY, [1n], NOW);
   assert.equal(
@@ -218,9 +238,11 @@ test("the look back: found, nothing found, part of the way and on from there, an
   assert.equal(lookLabel(NO_LOOK, false), LOOK_FIRST);
   assert.equal(lookLabel(NO_LOOK, true), LOOKING);
 
-  const all = await lookBack(source(1_000), queue, ME, NO_LOOK);
+  const all = await lookBack(source(1_000), queue, ME, NO_LOOK, NOW);
   assert.deepEqual(all.found, [7n]);
   assert.equal(all.status, "all");
+  // When it read the newest block: a look that reached the start covers every Take out before then.
+  assert.equal(all.from, NOW);
   assert.equal(lookWords(all), LOOKED_ALL_FOUND);
   const none = await lookBack(
     source(1_000),
@@ -246,8 +268,10 @@ test("the look back: found, nothing found, part of the way and on from there, an
       return [];
     },
   };
-  await lookBack(watched, queue, ME, part);
+  const on = await lookBack(watched, queue, ME, part, NOW + 600);
   assert.equal(from, part.reached - 1);
+  // Going on from where the last press stopped keeps when the look began, not when this press was made.
+  assert.equal(on.from, part.from);
 
   // A node that refuses even a small range: could not look, and what an earlier press found is kept.
   const refused = await lookBack(source(1_000, true), queue, ME, all);
@@ -328,7 +352,11 @@ test("the Claim dialog: the figures, the one call to the connected account, and 
   });
   assert.equal(failed.kind, "failed");
   assert.match(failed.text, /could not be read from the network/);
-  assert.equal(CLAIMED, "Claimed. The money is in your wallet.");
+  assert.equal(claimed("your wallet"), "Claimed. The money is in your wallet.");
+  assert.equal(
+    claimed("your account"),
+    "Claimed. The money is in your account.",
+  );
 });
 
 test("the check before sending, the look for an earlier claim, and the step's names", async () => {

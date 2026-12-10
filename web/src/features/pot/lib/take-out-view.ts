@@ -42,9 +42,8 @@ import {
 } from "@creaton/core/pot/record/pot-words.ts";
 import type { MoneyCall } from "@creaton/core/pot/send/amount.ts";
 import type { PendingSend } from "@creaton/core/pot/send/pending-sends.ts";
+import type { SenderKind } from "@creaton/core/pot/send/wallet-types.ts";
 import { potReadProblem } from "@creaton/core/pot/words/pot-copy.ts";
-
-import { WALLET_WORDS } from "./pot-dialog-words.ts";
 
 /** The parts a person can take out, in the order they are offered. */
 export const PORTIONS: readonly Portion[] = ["all", "half", "quarter"];
@@ -57,8 +56,8 @@ export function takeOutAction(chainId: number, treasury: string): string {
 /** The press while an earlier Take out is still out: it looks that one up instead of sending. */
 export const TAKE_OUT_LOOK = "Look for your take-out";
 
-/** The note once the Take out landed (web sends from a browser wallet). */
-export const TAKEN_OUT = takeOutDone(WALLET_WORDS.own);
+/** The note once the Take out landed, by where the money is now ("your wallet" or "your account"). */
+export const takenOut = (own: string): string => takeOutDone(own);
 
 /** Said when what is held changed between the dialog's read and the press. */
 export const HELD_CHANGED =
@@ -194,6 +193,7 @@ export function takeOutView({
   error,
   dueSecs,
   claimsAt,
+  sender,
 }: {
   read: TakeOutRead | undefined;
   /** What the read failed with; null when it did not fail. */
@@ -202,6 +202,8 @@ export function takeOutView({
   dueSecs: number | null;
   /** Where what is owed is claimed (`ClaimsAt`). */
   claimsAt: ClaimsAt;
+  /** What sends the step: a browser wallet asks once for each call, a passkey account once for all of them. */
+  sender: SenderKind;
 }): TakeOutView {
   if (error !== null && error !== undefined)
     return {
@@ -243,9 +245,13 @@ export function takeOutView({
         value: `${sharesWords(read.held - read.shares)} Shares`,
       },
     ],
-    // Web sends from a browser wallet, which asks once for each call.
+    // A browser wallet asks once for each call; a passkey account once for both, which the dialog's sender line says.
     unparks:
-      read.calls.length > 1 ? `${TAKE_OUT_UNPARKS} ${TAKE_OUT_TWICE}` : null,
+      read.calls.length > 1
+        ? sender === "wallet"
+          ? `${TAKE_OUT_UNPARKS} ${TAKE_OUT_TWICE}`
+          : TAKE_OUT_UNPARKS
+        : null,
     arriving:
       read.arrivingLeftBehind > 0n
         ? takeOutArriving(read.arrivingLeftBehind)

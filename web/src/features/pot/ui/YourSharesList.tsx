@@ -9,7 +9,6 @@
  * the investing switch says: a holder always sees the way out.
  */
 
-import { readHolding } from "@creaton/core/pot/holding/holding-read.ts";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { PiggyBank } from "lucide-react";
@@ -30,14 +29,20 @@ import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
 
 import {
+  CHECK_MORE,
+  checkMore,
+  coverageView,
   failedWords,
+  type HeldList,
   type HeldProject,
   heldListOf,
   listNote,
+  MOST_PROJECTS,
   type PotProject,
   RECORDS_FAILED,
 } from "../lib/held-projects";
 import { holderActionsOffered, potSwitches } from "../lib/pot-offered";
+import { readHeld } from "../lib/passkey-pot-wallet";
 import { potNetwork } from "../lib/pot-network";
 import { potRead } from "../lib/pot-read";
 import { focusLost } from "../lib/read-failure";
@@ -63,7 +68,7 @@ function Row({ held, ready }: { held: HeldProject; ready: PotReady }) {
     retry: false,
     queryFn: () =>
       target
-        ? readHolding(potRead(), target, ready.address)
+        ? readHeld(potRead(), target, ready.address)
         : Promise.reject(new Error("no target")),
   });
   const retry = useReadRetry(reading, key);
@@ -227,10 +232,12 @@ function Held({
       })),
     [launches.data],
   );
+  // How many of the projects that name a pot are checked: "Check more projects" raises it, a bounded step at a time.
+  const [limit, setLimit] = useState(MOST_PROJECTS);
   // The records are asked for once the project list has answered: an empty list not yet read is not "none".
   const projectsRead = launches.data !== undefined;
-  const records = usePotRecords(projects, signer, projectsRead);
-  const list = heldListOf({
+  const records = usePotRecords(projects, signer, projectsRead, limit);
+  const fresh = heldListOf({
     projectsRead,
     projects: records.projects,
     read: records.read,
@@ -239,20 +246,48 @@ function Held({
     chainId,
     listCut: records.cut || launches.cut || launches.hasMore,
   });
+  // While more projects are checked, the rows already found for this account stay, and the list says it is checking.
+  const last = useRef<{ account: string; list: HeldList } | null>(null);
+  if (fresh) last.current = { account: ready.address, list: fresh };
+  const kept =
+    last.current?.account === ready.address ? last.current.list : null;
+  const list = fresh ?? kept;
+  const coverage = coverageView({
+    checked: records.projects.length,
+    named: records.named,
+    moreOnServer: launches.hasMore,
+    checking: (fresh === null && kept !== null) || launches.loadingMore,
+    moreFailed: launches.moreError !== null,
+  });
+  const pressed = useRef(false);
+  const pressMore = () => {
+    if (fresh === null || launches.loadingMore) return;
+    pressed.current = true;
+    const next = checkMore({
+      limit,
+      checked: records.projects.length,
+      named: records.named,
+    });
+    setLimit(next.limit);
+    if (next.readMoreProjects && launches.hasMore) launches.loadMore();
+  };
   const listFailed = launches.data === undefined && launches.isError;
   const failed = list ? list.failed.length > 0 : false;
-  // Try again found the records: its button is gone, so focus goes to the section's heading.
+  // Try again found the records, or every project is checked: its button is gone, so focus goes to the section's heading.
   const anyFailed = listFailed || failed;
   const wasFailed = useRef(anyFailed);
-  const pressed = useRef(false);
+  const wasPress = useRef(coverage.press);
   useEffect(() => {
     const was = wasFailed.current;
+    const hadPress = wasPress.current;
     wasFailed.current = anyFailed;
-    if (was && !anyFailed && pressed.current) {
+    wasPress.current = coverage.press;
+    const gone = (was && !anyFailed) || (hadPress && !coverage.press);
+    if (gone && pressed.current) {
       pressed.current = false;
       if (focusLost(document.activeElement, document.body)) heading()?.focus();
     }
-  }, [anyFailed, heading]);
+  }, [anyFailed, coverage.press, heading]);
 
   if (listFailed)
     return (
@@ -278,7 +313,8 @@ function Held({
         Looking for the projects you hold Shares in…
       </p>
     );
-  const note = listNote(list);
+  // A list that stopped short says how far it got; otherwise "none" only when certain, or where to look.
+  const note = coverage.words === null ? listNote(list) : null;
   return (
     <>
       {list.held.length > 0 ? (
@@ -314,6 +350,19 @@ function Held({
           {note}
         </p>
       ) : null}
+      <div
+        className="flex flex-wrap items-center gap-2"
+        data-testid="your-shares-coverage"
+      >
+        <p aria-live="polite" className="text-sm">
+          {coverage.words}
+        </p>
+        {coverage.press ? (
+          <Button onClick={pressMore} size="sm" type="button" variant="outline">
+            {CHECK_MORE}
+          </Button>
+        ) : null}
+      </div>
       {list.held.length > 0 ? (
         <p className="text-sm text-muted-foreground">{NOT_A_RETURN}</p>
       ) : null}
