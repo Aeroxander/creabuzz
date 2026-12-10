@@ -8,9 +8,10 @@
 
 import { recordFitsBuild } from "@creaton/core/pot/build-fit.ts";
 import { mustSayPlayMoney } from "@creaton/core/pot/network.ts";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import {
+  backingOpen,
   backOffered,
   holderActionsOffered,
   potSwitches,
@@ -20,11 +21,13 @@ import { focusLost } from "@/features/pot/lib/read-failure";
 import { staleWords } from "@/features/pot/lib/take-out-view";
 import { targetOf } from "@/features/pot/lib/target-of";
 import { BackBox } from "@/features/pot/ui/BackBox";
+import { BackedByLine } from "@/features/pot/ui/FollowedBacks";
 import { ClaimsList } from "@/features/pot/ui/ClaimsList";
 import { OtherOpening } from "@/features/pot/ui/OtherOpening";
 import { RunnerBlock } from "@/features/pot/ui/RunnerBlock";
 import { YourShares } from "@/features/pot/ui/YourShares";
 import { AgentWalletMount } from "@/features/pq/ui/AgentWalletMount";
+import { useFollowedBacks } from "@/features/pot/use-followed-backs";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
 import { Chip } from "@/shared/ui/chip";
@@ -45,7 +48,7 @@ import {
   stateWords,
   teamPartPercent,
 } from "../lib/pot-words";
-import type { LaunchRecord } from "../models";
+import { type LaunchRecord, launchCoordinate } from "../models";
 import { useProjectPot } from "../use-project-pot";
 
 function Row({
@@ -130,6 +133,14 @@ export function ProjectPotCard({
     if (was && !unread && focusLost(document.activeElement, document.body))
       heading.current?.focus();
   }, [unread]);
+  // "Backed by Jo, who you follow", from this project's own record.
+  const coordinate = launchCoordinate(record.author, record.id);
+  const ownRecord = potOf(pot.numbers);
+  const ownRecords = useMemo(
+    () => (ownRecord ? new Map([[coordinate, ownRecord]]) : null),
+    [ownRecord, coordinate],
+  );
+  const followed = useFollowedBacks(ownRecords);
   if (!pot.offered) return null;
   const { numbers } = pot;
   const now = Math.floor(Date.now() / 1000);
@@ -144,12 +155,8 @@ export function ProjectPotCard({
       : null;
   // Backing is offered on an open project whose door the record says is open (the door's own sentence is said above
   // otherwise), on a build that names a pot network and a server that has not said no. The box says the rest.
-  const backing =
-    live &&
-    !stale &&
-    door === null &&
-    quietStateAt(live, now) === "active" &&
-    backOffered(potSwitches());
+  // The same rule a row's Back button follows (`backingOpen`), so the page and a row never disagree.
+  const backing = live && backingOpen(live, now) && backOffered(potSwitches());
   // A holder sees what they hold and takes it out whatever the door, the investing switch or the record's age: only a
   // build with a pot network and a record that names its contracts are needed.
   const target =
@@ -291,6 +298,10 @@ export function ProjectPotCard({
               />
             </div>
           ) : null}
+          <BackedByLine
+            className="mt-2 block text-sm"
+            line={followed.lines.get(coordinate)?.backedBy}
+          />
           {freshnessOf(live, now).level === "as-of" ? (
             <p
               className="mt-2 text-sm text-muted-foreground"

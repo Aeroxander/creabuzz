@@ -28,6 +28,8 @@ import {
 } from "@creaton/core/storage/abis.generated.ts";
 import type { Page } from "@playwright/test";
 
+import { personalSign, signTypedData, type TypedData } from "./key-wallet";
+
 /**
  * A stand-in for the pot's network in the web specs: the node the build reads the pot from (`VITE_CREATON_RPC_URL`,
  * served here at `NODE_URL`) and the wallet in the page (`window.ethereum`), both answered from one table the spec holds.
@@ -199,6 +201,11 @@ interface WalletOptions {
   knows?: number[];
   /** The person says no when asked to connect. */
   refuseConnect?: boolean;
+  /**
+   * The account's private key (hex), for a spec where the wallet signs messages and typed data (a wallet link). The
+   * account must be this key's address. Without it the wallet refuses to sign.
+   */
+  privateKey?: string;
 }
 
 interface LogFilter {
@@ -446,6 +453,28 @@ export async function installFakePotChain(
       };
     }
     if (method === "eth_chainId") return { result: hex(state.chain) };
+    if (method === "personal_sign" || method === "eth_signTypedData_v4") {
+      if (!wallet?.privateKey)
+        return { error: { code: 4001, message: "User rejected the request." } };
+      const key = Uint8Array.from(Buffer.from(wallet.privateKey, "hex"));
+      if (method === "personal_sign") {
+        const [first, second] = params as string[];
+        const isAddress = (v: string) => /^0x[0-9a-f]{40}$/i.test(v);
+        return {
+          result: personalSign(
+            key,
+            isAddress(first) && !isAddress(second) ? second : first,
+          ),
+        };
+      }
+      const raw = params[1];
+      return {
+        result: signTypedData(
+          key,
+          (typeof raw === "string" ? JSON.parse(raw) : raw) as TypedData,
+        ),
+      };
+    }
     if (method === "wallet_switchEthereumChain") {
       const target = Number.parseInt(
         (params[0] as { chainId: string }).chainId,

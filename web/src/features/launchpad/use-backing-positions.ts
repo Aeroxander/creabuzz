@@ -4,7 +4,8 @@
  * projects the person follows, helps or started, and the newest listed ones, at most `POSITION_PROJECTS` of them, each
  * confirmed by a kit's launch event. A bound that cut the list is said, never read as "you back nothing else".
  *
- * Off with the switch: nothing is read and nothing is returned.
+ * Off with the switch, or with no project in view on the old kit's pools (`lib/old-pool-shown.ts`): nothing is read and
+ * nothing is returned.
  */
 
 import { useQueries, useQueryClient } from "@tanstack/react-query";
@@ -14,6 +15,7 @@ import { effectiveStage, launchCoordinate, type LaunchRecord } from "./models";
 import { backingTarget } from "./lib/backing-target";
 import { investingOffered } from "./lib/investing-offered";
 import { listedProject } from "./lib/listing";
+import { oldPoolProjects } from "./lib/old-pool-shown";
 import { raisesOffered } from "./lib/raises-offered";
 import {
   type Position,
@@ -73,9 +75,8 @@ function usePositionsOn(): Positions {
     for (const launch of launches.data ?? [])
       if (listedProject(launch.record, effectiveStage(launch), raises))
         add(launch.record);
-    return out.flatMap((record) =>
-      backingTarget(record).kind === "target" ? [record] : [],
-    );
+    // Only projects with an old pool to read: with none in view, nothing is asked and nothing is drawn.
+    return oldPoolProjects(out);
   }, [on, mine.data, launches.data]);
   const asked = candidates.slice(0, POSITION_PROJECTS);
   const results = useQueries({
@@ -119,7 +120,8 @@ function usePositionsOn(): Positions {
     loading: on && wallet !== null && results.some((r) => r.isLoading),
     failed: results.filter((r) => r.isError).length,
     cut: candidates.length > POSITION_PROJECTS,
-    noAccount: on && wallet === null,
+    // "Sign in" only where an old pool could hold something: a person whose projects are all pot projects is not asked.
+    noAccount: on && wallet === null && candidates.length > 0,
     retry: () => {
       for (const r of results) if (r.isError) void r.refetch();
     },

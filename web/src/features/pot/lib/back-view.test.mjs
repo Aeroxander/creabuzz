@@ -21,6 +21,7 @@ import {
 } from "./back-view.ts";
 import {
   BACKED,
+  BACKED_AWAY,
   LOOK_LABEL,
   signatureWords,
   WRONG_CONTRACTS,
@@ -149,6 +150,41 @@ test("too few dollars while the account can still take its play dollars: the sen
   );
 });
 
+test("opened from a row, where there is no amount box: what to do next points to the project's page", async () => {
+  const { read } = chain({}, { dollars: 10_000_000n });
+  const got = await readBack(read, NUMBERS, 25_000_000n, ME);
+  const view = backView({
+    amount: 25_000_000n,
+    read: got,
+    error: null,
+    recordFeeBps: 200,
+    playDollars: 1_000_000_000n,
+    away: true,
+  });
+  assert.equal(view.kind, "ready");
+  assert.equal(view.calls, null);
+  assert.equal(
+    view.short,
+    "You hold 10 play dollars, which is less than the 25 this needs. Nothing was taken. Close this and back with less from the project's page.",
+  );
+  const none = await readBack(
+    chain({ quoteBack: [0n, 0n, 0n, 0n] }).read,
+    NUMBERS,
+    25_000_000n,
+    ME,
+  );
+  const tooSmall = backView({
+    amount: 25_000_000n,
+    read: none,
+    error: null,
+    recordFeeBps: 200,
+    away: true,
+  });
+  assert.equal(tooSmall.kind, "no-shares");
+  assert.match(tooSmall.text, /back with more from the project's page\.$/);
+  assert.match(BACKED_AWAY, /show on the project's page/);
+});
+
 test("ready: the four lines, the not-a-return line and the details, from the read", async () => {
   const { view, got } = await viewOf(25_000_000n);
   assert.equal(view.kind, "ready");
@@ -261,6 +297,6 @@ test("an earlier Back replaced in the wallet counts as landed only when the acco
 });
 
 test("the sentences people read carry no codes", () => {
-  for (const text of [WRONG_CONTRACTS, BACKED])
+  for (const text of [WRONG_CONTRACTS, BACKED, BACKED_AWAY])
     assert.doesNotMatch(text, /0x|revert|error|Launcher/i);
 });

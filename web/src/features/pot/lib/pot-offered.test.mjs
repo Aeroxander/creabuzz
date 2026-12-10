@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import { parseNumbers } from "@creaton/core/pot/record/numbers.ts";
+
 import {
+  backingOpen,
   backOffered,
   holderActionsOffered,
   potCardShown,
@@ -102,4 +106,65 @@ test("a holder's actions are on whatever the switch says, and so is the card the
       assert.equal(potCardShown(now), true, `${server} ${build}`);
     }
   }
+});
+
+// The one example record the server and the phone app test against, read by the production parser.
+const EXAMPLE = JSON.parse(
+  readFileSync(
+    new URL(
+      "../../../../../docs/next-version/record-v2-example.json",
+      import.meta.url,
+    ),
+    "utf8",
+  ),
+);
+const numbersOf = (patch = () => {}) => {
+  const content = structuredClone(EXAMPLE);
+  patch(content);
+  return parseNumbers(
+    {
+      id: "1".padStart(64, "0"),
+      pubkey: "e2".repeat(32),
+      kind: 39009,
+      created_at: 1_000,
+      tags: [["d", content.key]],
+      content: JSON.stringify(content),
+    },
+    "e2".repeat(32),
+  );
+};
+
+test("backing is open on a record less than a day old, an open project and an open door; shut on anything else", () => {
+  const now = EXAMPLE.builtAt + 60;
+  assert.equal(backingOpen(numbersOf(), now), true);
+  // Older than a day: nothing it says is offered.
+  assert.equal(backingOpen(numbersOf(), EXAMPLE.builtAt + 2 * 86_400), false);
+  assert.equal(
+    backingOpen(
+      numbersOf((c) => {
+        c.door.openNow = false;
+      }),
+      now,
+    ),
+    false,
+  );
+  assert.equal(
+    backingOpen(
+      numbersOf((c) => {
+        c.door.switchOn = false;
+      }),
+      now,
+    ),
+    false,
+  );
+  // The team has not checked in: the project is quiet, and backing waits.
+  assert.equal(
+    backingOpen(
+      numbersOf((c) => {
+        c.quiet.quietFrom = now - 10;
+      }),
+      now,
+    ),
+    false,
+  );
 });

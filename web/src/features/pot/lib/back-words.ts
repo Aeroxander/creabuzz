@@ -51,6 +51,10 @@ export const DOOR_SHUT_NOW =
 export const NO_SHARES =
   "That amount is too small to buy any Shares at the price now. Nothing was taken. Close this and enter more.";
 
+/** Said when the amount buys no Shares, in a dialog opened from a row (no amount box there). */
+export const NO_SHARES_AWAY =
+  "That amount is too small to buy any Shares at the price now. Nothing was taken. Close this and back with more from the project's page.";
+
 /**
  * Said when the account holds fewer play dollars than the amount. `playDollars` is what the account could still take on
  * this page (the Get play dollars press on the box), or null when it has taken them or cannot: then it is not mentioned.
@@ -59,9 +63,12 @@ export function shortWords(
   held: bigint,
   amount: bigint,
   playDollars: bigint | null = null,
+  /** The dialog was opened from a row, where there is no amount box: the project's page has one. */
+  away = false,
 ): string {
-  const next =
-    playDollars === null
+  const next = away
+    ? "Close this and back with less from the project's page."
+    : playDollars === null
       ? "Close this and enter less."
       : `Close this and enter less, or get your ${smallDollarsText(playDollars)} play dollars first.`;
   return `You hold ${smallDollarsText(held)} play dollars, which is less than the ${exactDollarsText(amount)} this needs. Nothing was taken. ${next}`;
@@ -99,3 +106,7 @@ export const LOOK_LABEL = "Look for your backing";
 
 /** The note once the Back landed. */
 export const BACKED = "Backed. Your new Shares show on this page.";
+
+/** The note once a Back made from a row (Home, a list of projects) landed. */
+export const BACKED_AWAY =
+  "Backed. Your new Shares show on the project's page.";

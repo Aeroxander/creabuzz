@@ -96,7 +96,7 @@ export interface HeldList {
 }
 
 /** The newest record of `project` the server signed, when it is that project's own and still on the network. */
-function recordOf(
+export function recordOf(
   project: PotProject,
   events: readonly NumbersEvent[],
   signer: string,

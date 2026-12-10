@@ -1,14 +1,15 @@
 /**
  * Backing in Home's feed: a quiet group of one-line cards below the project records. They are the only place in the app
  * that may show a price line (and only on the card for a day's buys); they sit under updates and promises, in small muted
- * type, with nothing to press but the link to the project. Nothing renders when the build has investing off.
+ * type, with nothing to press but the link to the project. Nothing renders, and the chain is asked nothing, when the
+ * build has investing off or no project in view has an old pool (`old-pool-shown.ts`): the pot's own groups stand alone.
  */
 
 import { Link } from "@tanstack/react-router";
 import { Coins } from "lucide-react";
 import { useState } from "react";
 
-import { investingOffered } from "@/features/launchpad/lib/investing-offered";
+import { oldPoolShown } from "@/features/launchpad/lib/old-pool-shown";
 import type { LaunchRecord } from "@/features/launchpad/models";
 import { relativeTime } from "@/shared/lib/relative-time";
 import { Button } from "@/shared/ui/button";
@@ -24,7 +25,7 @@ export function BackingFeed(props: {
   scope: FeedScope | null;
   byCoordinate: ReadonlyMap<string, LaunchRecord>;
 }) {
-  if (!investingOffered()) return null;
+  if (!oldPoolShown(props.scope?.projects ?? [])) return null;
   return <BackingFeedBody {...props} />;
 }
 

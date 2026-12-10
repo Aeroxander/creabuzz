@@ -77,6 +77,7 @@ import { AccountAgentBadge } from "@/features/launchpad/ui/AccountAgentBadge";
 import { moneyOffered } from "@/features/launchpad/lib/money-offered";
 import { raisesOffered } from "@/features/launchpad/lib/raises-offered";
 import { PersonTrackRecord } from "@/features/launchpad/ui/PersonTrackRecord";
+import { ProfileBacks } from "@/features/pot/ui/ProfileBacks";
 
 type Tab = ProfileTab;
 
@@ -567,6 +568,8 @@ export function ProfilePage({ pubkey }: { pubkey: string }) {
           </div>
         ) : null}
         <ForecastRecordLine pubkey={pubkey} />
+        {/* The projects their linked wallet backs; on your own profile, whether yours show. */}
+        <ProfileBacks isSelf={isSelf} key={pubkey} pubkey={pubkey} />
       </div>
 
       <div className="sticky top-12 z-10 border-b border-border/60 bg-background/45 backdrop-blur-xl">
