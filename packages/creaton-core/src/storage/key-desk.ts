@@ -29,6 +29,8 @@ export interface KeyRequest {
 export type KeyRefusal =
   /** The person has not paid for this period. */
   | "not-paid-up"
+  /** The person has paid, but the chain has not settled far enough for the servers to see it yet. */
+  | "confirming"
   /** The key for this period has not been made available yet. */
   | "not-ready"
   /** The desk could not be reached or did not answer. */
@@ -55,6 +57,7 @@ export interface KeyDesk {
 const MESSAGES: Record<KeyRefusal, string> = {
   "not-paid-up":
     "This video is for people who have paid. Subscribe to watch it, or renew if your time has run out.",
+  confirming: "Your backing is not confirmed yet; try again in a few minutes.",
   "not-ready":
     "The key for this video is not ready yet. Try again in a few minutes.",
   "not-answering":
@@ -136,6 +139,7 @@ export function firstDeskWithKey(desks: readonly KeyDesk[]): KeyDesk {
   const weight: Record<KeyRefusal, number> = {
     stopped: 7,
     "not-paid-up": 6,
+    confirming: 6,
     "not-ready": 5,
     "too-few-keepers": 4,
     "bad-answer": 3,

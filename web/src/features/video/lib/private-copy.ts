@@ -27,6 +27,8 @@ export const PRIVATE_COPY = {
   /** The check for a key did not finish. */
   notAnswering:
     "We couldn't check whether you can watch this video. Check your connection, then try again.",
+  /** The person backs the creator, but the chain has not settled far enough for the servers to see it. */
+  confirming: "Your backing is not confirmed yet. Try again in a few minutes.",
   notReady:
     "This video isn't ready to be watched yet. Try again in a few minutes.",
   tryAgain: "Try again",
@@ -66,6 +68,8 @@ export function lockedWords(
     case "not-answering":
     case "too-few-keepers":
       return { text: PRIVATE_COPY.notAnswering, retry: true };
+    case "confirming":
+      return { text: PRIVATE_COPY.confirming, retry: true };
     case "not-ready":
       return { text: PRIVATE_COPY.notReady, retry: true };
     case "bad-answer":

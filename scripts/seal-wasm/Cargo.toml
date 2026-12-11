@@ -1,0 +1,27 @@
+# Bench-only crate: the Rust sealed-key code (crates/buzz-sealed) compiled to WebAssembly, so scripts/seal-bench-*.mjs can
+# time it against the pure JavaScript route. Not part of the workspace, not shipped. Build and run: scripts/seal-bench-wasm.sh
+[package]
+name = "seal-wasm-bench"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Bench-only WebAssembly build of buzz-sealed (see docs/next-version/SEAL-SPIKE.md)"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+buzz-sealed = { path = "../../crates/buzz-sealed" }
+# The same revision buzz-sealed pins: only for the byte-array traits of the curve points.
+fastcrypto = { git = "https://github.com/MystenLabs/fastcrypto", rev = "55d035a5d2db5d203b57f7c68f7a311471041463", features = ["aes"] }
+wasm-bindgen = "=0.2.130"
+# `rand` reads the browser's random source through this; without the feature a wasm32 build does not compile.
+getrandom = { version = "0.2", features = ["js"] }
+
+[workspace]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

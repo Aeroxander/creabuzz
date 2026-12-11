@@ -68,6 +68,7 @@ export function backersLockWords(
     case "not-answering":
     case "too-few-keepers":
     case "not-ready":
+    case "confirming":
     case "bad-answer":
       return lockedWords(reason);
     default:

@@ -1,0 +1,37 @@
+[package]
+name = "creabuzz-key-server"
+description = "Seal-style key server that releases a plan period's key only after the access contract says the person backs the plan"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "creabuzz-key-server"
+path = "src/main.rs"
+
+[dependencies]
+buzz-sealed = { path = "../buzz-sealed" }
+buzz-evm-auth = { path = "../buzz-evm-auth", features = ["rpc"] }
+axum.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+hex.workspace = true
+sha3.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
+rand = "0.8.5"
+reqwest.workspace = true
+nostr.workspace = true
+
+[dev-dependencies]
+async-trait = "0.1"
+base64.workspace = true
+k256.workspace = true
+nostr.workspace = true
+tower = { workspace = true }
+http-body-util = "0.1"

@@ -35,6 +35,7 @@ export const KEY_RETRY_BASE_MS = 1_000;
 const RETRYABLE: readonly KeyRefusal[] = [
   "not-answering",
   "not-ready",
+  "confirming",
   "too-few-keepers",
 ];
 

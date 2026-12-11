@@ -516,6 +516,7 @@ test("the words for a person who cannot open a live are calm, offer Try again on
     "not-answering",
     "too-few-keepers",
     "not-ready",
+    "confirming",
     "bad-answer",
   ]) {
     assert.equal(backersLockWords(reason, false).retry, true);

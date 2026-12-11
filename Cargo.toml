@@ -22,6 +22,8 @@ members = [
     "crates/buzz-datastore-tracing",
     "crates/buzz-evm-auth",
     "crates/buzz-evm-allowance",
+    "crates/buzz-sealed",
+    "crates/creabuzz-key-server",
 ]
 resolver = "2"
 

@@ -14,6 +14,7 @@ const MACHINERY =
 
 const REASONS = [
   "not-paid-up",
+  "confirming",
   "not-ready",
   "not-answering",
   "too-few-keepers",
@@ -43,11 +44,20 @@ test("a person who has not been let in reads one calm sentence, not an error; a 
     );
     assert.equal(words.retry, false);
   }
-  for (const reason of ["not-answering", "too-few-keepers", "not-ready"]) {
+  for (const reason of [
+    "not-answering",
+    "too-few-keepers",
+    "not-ready",
+    "confirming",
+  ]) {
     const words = lockedWords(reason);
     assert.equal(words.retry, true, reason);
     assert.match(words.text, /try again/i);
   }
+  // Someone who has just backed is not told they have not paid, nor that the video is private.
+  const waiting = lockedWords("confirming").text;
+  assert.match(waiting, /not confirmed yet/);
+  assert.doesNotMatch(waiting, /private|paid/i);
   // A kept key that does not open the video: asking again asks the creator's list for a new one.
   const wrong = lockedWords("bad-answer");
   assert.equal(wrong.retry, true);

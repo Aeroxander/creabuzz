@@ -1,0 +1,28 @@
+[package]
+name = "buzz-sealed"
+description = "Backer-gated content encryption for Creaton, built on a vendored copy of Mysten Labs' Seal crypto"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# Pinned to the revision Seal v0.6.17 builds against (MystenLabs/seal@0bd97cd).
+# Bump together with the vendored sources in src/seal/.
+fastcrypto = { git = "https://github.com/MystenLabs/fastcrypto", rev = "55d035a5d2db5d203b57f7c68f7a311471041463", features = ["aes"] }
+fastcrypto-threshold = { git = "https://github.com/MystenLabs/fastcrypto", rev = "55d035a5d2db5d203b57f7c68f7a311471041463" }
+# fastcrypto's RNG traits come from rand 0.8; the workspace's rand 0.10 is not compatible.
+rand = "0.8.5"
+bcs = "0.2.1"
+serde.workspace = true
+serde_with = "3"
+hex.workspace = true
+itertools = "0.14"
+typenum = "1.20.1"
+sha3.workspace = true
+base64.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -37,6 +37,27 @@ pub trait JsonRpc: Send + Sync {
     /// `eth_call` — execute a call against `to` with `data` and return the
     /// raw return data.
     async fn eth_call(&self, to: &EvmAddress, data: &[u8]) -> Result<Vec<u8>, EvmAuthError>;
+    /// `eth_call` at a block tag (`latest`, `safe`, `finalized`, `earliest`,
+    /// `pending`) or a `0x` hex block number. Transports that cannot select a
+    /// block fall back to [`JsonRpc::eth_call`], which reads `latest`.
+    async fn eth_call_at(
+        &self,
+        to: &EvmAddress,
+        data: &[u8],
+        _block: &str,
+    ) -> Result<Vec<u8>, EvmAuthError> {
+        self.eth_call(to, data).await
+    }
+}
+
+/// True for a block selector `eth_call` accepts: a named tag or a `0x` hex number.
+fn is_block_selector(block: &str) -> bool {
+    matches!(
+        block,
+        "latest" | "safe" | "finalized" | "earliest" | "pending"
+    ) || block
+        .strip_prefix("0x")
+        .is_some_and(|n| !n.is_empty() && n.len() <= 16 && n.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 /// An error and everything under it ("error sending request" alone says nothing about why).
@@ -96,7 +117,10 @@ impl HttpJsonRpc {
             .timeout(RPC_REQUEST_TIMEOUT)
             .send()
             .await
-            .map_err(|e| EvmAuthError::Rpc(format!("transport: {}", error_chain(&e))))?;
+            // A hosted node's key often sits in its URL, and reqwest prints the URL in its errors.
+            .map_err(|e| {
+                EvmAuthError::Rpc(format!("transport: {}", error_chain(&e.without_url())))
+            })?;
         let mut resp = resp;
         if resp
             .content_length()
@@ -109,7 +133,7 @@ impl HttpJsonRpc {
         while let Some(chunk) = resp
             .chunk()
             .await
-            .map_err(|e| EvmAuthError::Rpc(format!("bad response: {e}")))?
+            .map_err(|e| EvmAuthError::Rpc(format!("bad response: {}", e.without_url())))?
         {
             if raw.len() + chunk.len() > RPC_MAX_RESPONSE_BYTES {
                 return Err(EvmAuthError::Rpc("response too large".into()));
@@ -141,12 +165,24 @@ impl JsonRpc for HttpJsonRpc {
     }
 
     async fn eth_call(&self, to: &EvmAddress, data: &[u8]) -> Result<Vec<u8>, EvmAuthError> {
+        self.eth_call_at(to, data, "latest").await
+    }
+
+    async fn eth_call_at(
+        &self,
+        to: &EvmAddress,
+        data: &[u8],
+        block: &str,
+    ) -> Result<Vec<u8>, EvmAuthError> {
+        if !is_block_selector(block) {
+            return Err(EvmAuthError::Rpc(format!("bad block selector {block:?}")));
+        }
         let tx = json!({
             "to": to.to_hex(),
             "data": format!("0x{}", hex::encode(data)),
         });
         let hex = self
-            .call("eth_call", json!([tx, "latest"]))
+            .call("eth_call", json!([tx, block]))
             .await?
             .as_str()
             .ok_or_else(|| EvmAuthError::Rpc("eth_call returned non-string".into()))?
@@ -462,5 +498,106 @@ mod tests {
         word[31] = 2;
         assert!(parse_bool_return(&word).is_err());
         assert!(parse_bool_return(&[0u8; 33]).is_err());
+    }
+    /// Serves one JSON-RPC answer on a local port and hands back the request body it saw.
+    async fn one_shot_node(result: &str) -> (String, tokio::task::JoinHandle<String>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let reply = format!(r#"{{"jsonrpc":"2.0","id":1,"result":"{result}"}}"#);
+        let handle = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut seen = Vec::new();
+            let mut buf = [0u8; 4096];
+            let body = loop {
+                let n = socket.read(&mut buf).await.unwrap();
+                seen.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&seen).to_string();
+                if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                    let want = head
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap())
+                        })
+                        .unwrap_or(0);
+                    if body.len() >= want {
+                        break body.to_string();
+                    }
+                }
+            };
+            let response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
+                reply.len()
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
+            body
+        });
+        (url, handle)
+    }
+
+    #[tokio::test]
+    async fn eth_call_at_sends_the_block_tag() {
+        let (url, seen) = one_shot_node("0x01").await;
+        let rpc = HttpJsonRpc::new(&url);
+        let out = rpc.eth_call_at(&addr(), &[0xaa], "safe").await.unwrap();
+        assert_eq!(out, vec![1]);
+        let body: Value = serde_json::from_str(&seen.await.unwrap()).unwrap();
+        assert_eq!(body["method"], "eth_call");
+        assert_eq!(body["params"][1], "safe");
+        assert_eq!(body["params"][0]["data"], "0xaa");
+    }
+
+    #[tokio::test]
+    async fn eth_call_still_reads_latest() {
+        let (url, seen) = one_shot_node("0x").await;
+        let rpc = HttpJsonRpc::new(&url);
+        rpc.eth_call(&addr(), &[1]).await.unwrap();
+        let body: Value = serde_json::from_str(&seen.await.unwrap()).unwrap();
+        assert_eq!(body["params"][1], "latest");
+    }
+
+    #[tokio::test]
+    async fn eth_call_at_refuses_a_bad_block_selector() {
+        // No node is listening: a refusal must happen before any request is made.
+        let rpc = HttpJsonRpc::new("http://127.0.0.1:1");
+        for bad in [
+            "",
+            "tip",
+            "0x",
+            "12",
+            "0xzz",
+            "latest\"]",
+            "0x11111111111111111",
+        ] {
+            let err = rpc.eth_call_at(&addr(), &[], bad).await.unwrap_err();
+            assert!(
+                err.to_string().contains("bad block selector"),
+                "{bad}: {err}"
+            );
+        }
+        assert!(is_block_selector("0x1f"));
+        assert!(is_block_selector("finalized"));
+    }
+
+    #[tokio::test]
+    async fn a_transport_error_does_not_name_the_node_address() {
+        // Nothing listens on port 1; the key in the path stands for a hosted node's API key.
+        let rpc = HttpJsonRpc::new("http://127.0.0.1:1/v2/SECRETKEY");
+        let err = rpc.eth_call_at(&addr(), &[], "safe").await.unwrap_err();
+        let text = err.to_string();
+        assert!(text.contains("transport"), "{text}");
+        assert!(
+            !text.contains("SECRETKEY") && !text.contains("127.0.0.1"),
+            "{text}"
+        );
+    }
+
+    #[tokio::test]
+    async fn default_eth_call_at_falls_back_to_eth_call() {
+        let rpc = MockRpc::new(vec![], vec![vec![7]]);
+        let out = rpc.eth_call_at(&addr(), &[], "safe").await.unwrap();
+        assert_eq!(out, vec![7]);
     }
 }
