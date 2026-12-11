@@ -129,6 +129,41 @@ struct Chain {
     access: HashMap<([u8; 32], [u8; 20]), bool>,
     receipts: HashMap<String, bool>,
     sent: usize,
+    bond: [u8; 20],
+    registry: Vec<RegEntry>,
+}
+
+/// One `OperatorBond` entry; every entry is active.
+#[derive(Clone)]
+struct RegEntry {
+    address: [u8; 20],
+    service_id: [u8; 32],
+    url: String,
+    mpk: Vec<u8>,
+}
+
+fn abi_padded(b: &[u8]) -> Vec<u8> {
+    let mut v = b.to_vec();
+    v.resize(b.len().div_ceil(32) * 32, 0);
+    v
+}
+
+/// `getOperator` return encoding, as solc produces it.
+fn encode_operator(e: &RegEntry) -> Vec<u8> {
+    let url_off = 6 * 32;
+    let mpk_off = url_off + 32 + abi_padded(e.url.as_bytes()).len();
+    let mut out = w_uint(0x20).to_vec();
+    out.extend_from_slice(&e.service_id);
+    out.extend_from_slice(&w_uint(url_off as u128));
+    out.extend_from_slice(&w_uint(mpk_off as u128));
+    out.extend_from_slice(&w_uint(1_000_000_000));
+    out.extend_from_slice(&w_uint(0));
+    out.extend_from_slice(&w_uint(0));
+    out.extend_from_slice(&w_uint(e.url.len() as u128));
+    out.extend_from_slice(&abi_padded(e.url.as_bytes()));
+    out.extend_from_slice(&w_uint(e.mpk.len() as u128));
+    out.extend_from_slice(&abi_padded(&e.mpk));
+    out
 }
 
 fn word_addr(w: &[u8]) -> [u8; 20] {
@@ -179,6 +214,39 @@ impl Chain {
             }
             if sel == selector("token()") {
                 return Ok(ret_words(&[w_addr(&self.token)]));
+            }
+        }
+        if to == self.bond && to != [0u8; 20] {
+            if sel == selector("activeOperators()") {
+                let mut words = vec![w_uint(0x20), w_uint(self.registry.len() as u128)];
+                words.extend(self.registry.iter().map(|e| w_addr(&e.address)));
+                return Ok(ret_words(&words));
+            }
+            if sel == selector("getOperator(address)") {
+                let who = word_addr(&args[..32]);
+                let entry = self.registry.iter().find(|e| e.address == who);
+                return Ok(match entry {
+                    Some(e) => format!("0x{}", hex::encode(encode_operator(e))),
+                    None => format!(
+                        "0x{}",
+                        hex::encode(encode_operator(&RegEntry {
+                            address: who,
+                            service_id: [0; 32],
+                            url: String::new(),
+                            mpk: vec![],
+                        }))
+                    ),
+                });
+            }
+            if sel == selector("operatorOf(bytes32)") {
+                let id: [u8; 32] = args[..32].try_into().map_err(|_| "id")?;
+                let who = self
+                    .registry
+                    .iter()
+                    .find(|e| e.service_id == id)
+                    .map(|e| e.address)
+                    .unwrap_or([0; 20]);
+                return Ok(ret_words(&[w_addr(&who)]));
             }
         }
         if to == self.token {
@@ -615,4 +683,113 @@ async fn header_bound_to_a_different_paywall_is_refused() {
         check_post(&post),
         Err(ClientError::InvalidPost(_))
     ));
+}
+
+/// Operators come from an `OperatorBond` registry: the creator seals to the
+/// active operators that serve the key they registered, and the buyer finds
+/// the post's servers by service id.
+#[tokio::test]
+async fn registry_picks_servers_for_publish_and_unlock() {
+    let creator_key = key(0x41);
+    let buyer_key = key(0x42);
+    let creator = EvmAddress::from_verifying_key(creator_key.verifying_key());
+    let buyer = EvmAddress::from_verifying_key(buyer_key.verifying_key());
+    let paywall_addr = addr(0xaa);
+    let bond_addr = addr(0xbd);
+    let chain: SharedChain = Arc::new(Mutex::new(Chain {
+        paywall: *paywall_addr.as_bytes(),
+        token: *addr(0xcc).as_bytes(),
+        fee_recipient: *addr(0xfe).as_bytes(),
+        fee_bps: 0,
+        bond: *bond_addr.as_bytes(),
+        ..Chain::default()
+    }));
+    chain
+        .lock()
+        .expect("lock")
+        .balances
+        .insert(*buyer.as_bytes(), 1_000);
+    let (rpc_addr, _rpc) = serve(
+        Router::new()
+            .route("/", post(rpc_handler))
+            .with_state(chain.clone()),
+    )
+    .await;
+    let rpc_url = format!("http://{rpc_addr}");
+
+    // Four servers; the fourth registered someone else's key.
+    let mut handles = Vec::new();
+    for seed in [1u8, 2, 3, 4] {
+        let (url, handle) = start_key_server(&rpc_url, seed, paywall_addr).await;
+        handles.push(handle);
+        let registered_seed = if seed == 4 { 9 } else { seed };
+        let pk = ibe::public_key_from_master_key(&ibe::derive_master_key(
+            &[registered_seed; ibe::SEED_LENGTH],
+            0,
+        ));
+        chain.lock().expect("lock").registry.push(RegEntry {
+            address: *addr(0x10 + seed).as_bytes(),
+            service_id: [seed; 32],
+            url,
+            mpk: buzz_sealed::evm::g2_to_eip2537(&pk).expect("mpk").to_vec(),
+        });
+    }
+
+    let mut rpc = EvmRpc::new(&rpc_url);
+    rpc.poll_interval = Duration::from_millis(10);
+    let registry = crate::Registry::new(rpc.clone(), bond_addr);
+    let http = http_client().expect("http");
+    let (servers, skipped) = registry.active_key_servers(&http).await.expect("registry");
+    assert_eq!(servers.len(), 3);
+    assert_eq!(skipped.len(), 1);
+    assert!(skipped[0].contains("different key"), "{skipped:?}");
+
+    let salt = [0x77u8; 32];
+    let prepared = prepare_post(
+        PostInput {
+            creator,
+            salt,
+            chain_id: CHAIN,
+            paywall: paywall_addr,
+            servers: servers.clone(),
+            threshold: 2,
+            price: 100,
+            token_symbol: "USDC".into(),
+            mime: None,
+            thumb: None,
+        },
+        b"sealed to the registry",
+    )
+    .expect("seal");
+    let paywall = Paywall::new(rpc, CHAIN, paywall_addr);
+    paywall
+        .list(&creator_key, &salt, 100, &creator)
+        .await
+        .expect("list");
+    paywall
+        .buy(&buyer_key, &prepared.content_id, 100)
+        .await
+        .expect("buy");
+
+    let tags = prepared.tags("https://blossom.example/blob");
+    let event = nostr::EventBuilder::new(nostr::Kind::Custom(KIND_SEALED_CONTENT as u16), "")
+        .tags(tags.into_iter().map(|t| nostr::Tag::parse(t).expect("tag")))
+        .sign_with_keys(&nostr::Keys::generate())
+        .expect("sign");
+    let post = parse_sealed_content(&event).expect("valid event");
+    let checked = check_post(&post).expect("checked");
+
+    // An unknown id in the header is reported, the rest still unlock.
+    let mut ids = checked.service_ids.clone();
+    ids.push(ObjectID::new([0xee; 32]));
+    let (found, missing) = registry.key_servers_for(&http, &ids).await.expect("lookup");
+    assert_eq!(found.len(), 3);
+    assert_eq!(missing.len(), 1);
+    let (keys, _) = fetch_keys(&http, &checked, &found, &buyer, now(), |m| {
+        sign_personal(&buyer_key, m)
+    })
+    .await
+    .expect("keys");
+    let opened = open_post(&post, &checked, &prepared.ciphertext, keys, &found).expect("open");
+    assert_eq!(opened, b"sealed to the registry");
 }

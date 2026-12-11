@@ -48,6 +48,17 @@ pub fn g1_to_eip2537(point: &G1Element) -> Result<[u8; G1_LENGTH], SealedError> 
     Ok(out)
 }
 
+/// Converts a compressed (48-byte, zcash encoding) G1 point, such as a user
+/// secret key copied out of a key server response, to EIP-2537.
+pub fn g1_compressed_to_eip2537(compressed: &[u8]) -> Result<[u8; G1_LENGTH], SealedError> {
+    let bytes: [u8; 48] = compressed
+        .try_into()
+        .map_err(|_| SealedError::InvalidInput("compressed G1 point must be 48 bytes".into()))?;
+    let point = G1Element::from_byte_array(&bytes)
+        .map_err(|e| SealedError::InvalidInput(format!("G1 point: {e}")))?;
+    g1_to_eip2537(&point)
+}
+
 /// Encodes a G2 point (an operator's master public key) for EIP-2537 precompiles.
 pub fn g2_to_eip2537(point: &G2Element) -> Result<[u8; G2_LENGTH], SealedError> {
     let mut out = [0u8; G2_LENGTH];

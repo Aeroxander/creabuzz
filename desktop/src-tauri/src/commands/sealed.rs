@@ -27,14 +27,14 @@ use buzz_core_pkg::kind::KIND_SEALED_CONTENT;
 use buzz_core_pkg::sealed_content::{parse_sealed_content, SealedContent};
 use buzz_sealed_client_pkg::evm::EvmRpc;
 use buzz_sealed_client_pkg::keys::{
-    fetch_keys, http_client, load_key_servers, load_reachable_key_servers,
+    fetch_keys, http_client, load_key_servers, load_reachable_key_servers, KeyServer,
 };
 use buzz_sealed_client_pkg::paywall::{
     approve_calldata, balance_of_calldata, buy_calldata, decode_uint, list_calldata,
 };
 use buzz_sealed_client_pkg::{
     check_post, content_id_for, open_post, prepare_post, sign_personal, CheckedPost, ClientError,
-    EvmAddress, Paywall, PostInput,
+    EvmAddress, Paywall, PostInput, Registry,
 };
 use k256::ecdsa::SigningKey;
 use nostr::{EventBuilder, Kind, Tag};
@@ -44,7 +44,7 @@ use tauri::{Manager, State};
 use crate::app_state::AppState;
 use crate::commands::media::upload_sealed_blob;
 use crate::commands::media_download::{fetch_blob_bytes, validate_download_url};
-use crate::commands::sealed_config::{OperatorEntry, PaymentMode, SealedConfig};
+use crate::commands::sealed_config::{host_of, OperatorEntry, PaymentMode, SealedConfig};
 use crate::commands::siwe::owner_signing_key;
 use crate::relay::{query_relay, relay_api_base_url_with_override, submit_event};
 
@@ -74,8 +74,11 @@ fn configured() -> Result<(SealedConfig, EvmAddress), String> {
         .paywall
         .as_deref()
         .ok_or("paid posts are not set up in this build (BUZZ_SEALED_PAYWALL)")?;
-    if config.operators.is_empty() {
-        return Err("paid posts are not set up in this build (BUZZ_SEALED_OPERATORS)".into());
+    if config.operators.is_empty() && config.bond.is_none() {
+        return Err(
+            "paid posts are not set up in this build (BUZZ_SEALED_OPERATORS or BUZZ_SEALED_BOND)"
+                .into(),
+        );
     }
     let paywall = EvmAddress::parse(paywall).map_err(|e| format!("BUZZ_SEALED_PAYWALL: {e}"))?;
     Ok((config, paywall))
@@ -188,12 +191,79 @@ fn post_info(
     }
 }
 
+/// The operator registry, when key servers come from one instead of a fixed list.
+fn registry(config: &SealedConfig) -> Result<Option<Registry>, String> {
+    if !config.operators.is_empty() {
+        return Ok(None);
+    }
+    config
+        .bond
+        .as_deref()
+        .map(|b| {
+            EvmAddress::parse(b)
+                .map(|a| Registry::new(EvmRpc::new(&config.rpc_url), a))
+                .map_err(|e| format!("BUZZ_SEALED_BOND: {e}"))
+        })
+        .transpose()
+}
+
+/// Key servers to seal a new post to: the configured list (all must answer),
+/// or the registry's active operators that serve the key they registered.
+async fn servers_for_publish(
+    config: &SealedConfig,
+    http: &reqwest::Client,
+) -> Result<Vec<KeyServer>, String> {
+    match registry(config)? {
+        Some(r) => {
+            let (servers, skipped) = r.active_key_servers(http).await.map_err(err)?;
+            for s in &skipped {
+                tracing::warn!("sealed: skipping operator: {s}");
+            }
+            Ok(servers)
+        }
+        None => load_key_servers(http, &config.operator_urls())
+            .await
+            .map_err(err),
+    }
+}
+
+/// Key servers that can unlock `checked`: whichever configured servers
+/// answer, or the post's own servers looked up in the registry.
+async fn servers_for_post(
+    config: &SealedConfig,
+    http: &reqwest::Client,
+    checked: &CheckedPost,
+) -> Result<Vec<KeyServer>, String> {
+    Ok(match registry(config)? {
+        Some(r) => {
+            r.key_servers_for(http, &checked.service_ids)
+                .await
+                .map_err(err)?
+                .0
+        }
+        None => {
+            load_reachable_key_servers(http, &config.operator_urls())
+                .await
+                .0
+        }
+    })
+}
+
 /// Names for the key servers this app is configured with, by service id.
 /// Servers that do not answer are left out; their posts show id prefixes.
 async fn known_operator_ids(config: &SealedConfig) -> Vec<(String, String)> {
     let Ok(http) = http_client() else {
         return Vec::new();
     };
+    if let Ok(Some(r)) = registry(config) {
+        return match r.active_key_servers(&http).await {
+            Ok((servers, _)) => servers
+                .into_iter()
+                .map(|s| (s.id.to_string(), host_of(&s.url)))
+                .collect(),
+            Err(_) => Vec::new(),
+        };
+    }
     let (servers, _) = load_reachable_key_servers(&http, &config.operator_urls()).await;
     servers
         .into_iter()
@@ -638,7 +708,7 @@ pub async fn sealed_unlock(
     let key = owner_signing_key()?;
     let buyer = account_of(&key);
     let http = http_client().map_err(err)?;
-    let (servers, _down) = load_reachable_key_servers(&http, &config.operator_urls()).await;
+    let servers = servers_for_post(&config, &http, &checked).await?;
     let (keys, report) = fetch_keys(&http, &checked, &servers, &buyer, now_unix(), |m| {
         sign_personal(&key, m)
     })
@@ -726,9 +796,7 @@ pub async fn sealed_publish(
     let key = owner_signing_key()?;
     let creator = account_of(&key);
     let http = http_client().map_err(err)?;
-    let servers = load_key_servers(&http, &config.operator_urls())
-        .await
-        .map_err(err)?;
+    let servers = servers_for_publish(&config, &http).await?;
     let mut salt = [0u8; 32];
     getrandom::getrandom(&mut salt).map_err(|e| format!("failed to gather entropy: {e}"))?;
     let prepared = prepare_post(

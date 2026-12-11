@@ -7,6 +7,9 @@
 //! - `status` reads a post's listing and whether an address has access.
 //! - `unlock` collects key shares (signing the request with your EVM key),
 //!   then downloads and decrypts the blob.
+//! - `operators` lists an `OperatorBond` registry; `report` slashes an
+//!   operator that released a key before anyone paid. With `--bond`,
+//!   `publish` and `unlock` take their key servers from the registry.
 //!
 //! The work itself lives in `buzz-sealed-client`, shared with the desktop app.
 
@@ -22,7 +25,7 @@ use buzz_sealed_client::keys::{
 use buzz_sealed_client::post::SEALED_BLOB_MIME;
 use buzz_sealed_client::{
     check_post, open_post, parse_bytes32, prepare_post, sign_personal, ClientError, Paywall,
-    PostInput,
+    PostInput, Registry,
 };
 use k256::ecdsa::SigningKey;
 use nostr::{EventBuilder, Kind, Tag};
@@ -45,6 +48,7 @@ pub async fn dispatch(cmd: SealedCmd, client: &BuzzClient) -> Result<(), CliErro
             chain_id,
             paywall,
             operators,
+            bond,
             threshold,
             evm_private_key,
             rpc_url,
@@ -63,6 +67,7 @@ pub async fn dispatch(cmd: SealedCmd, client: &BuzzClient) -> Result<(), CliErro
                     chain_id,
                     paywall,
                     operators,
+                    bond,
                     threshold,
                     evm_private_key,
                     rpc_url,
@@ -173,10 +178,90 @@ pub async fn dispatch(cmd: SealedCmd, client: &BuzzClient) -> Result<(), CliErro
         SealedCmd::Unlock {
             event,
             operators,
+            bond,
+            rpc_url,
             evm_private_key,
             out,
-        } => unlock(client, &event, &operators, &evm_private_key, &out).await,
+        } => {
+            let source = ServerSource::new(operators, bond.as_deref(), rpc_url.as_deref())?;
+            unlock(client, &event, &source, &evm_private_key, &out).await
+        }
+        SealedCmd::Operators { bond, rpc_url } => list_operators(&bond, &rpc_url).await,
+        SealedCmd::Report {
+            bond,
+            operator,
+            content_id,
+            key,
+            chain_id,
+            rpc_url,
+            evm_private_key,
+        } => {
+            let signer = signing_key(&evm_private_key)?;
+            let registry = registry(&rpc_url, &bond)?;
+            let operator = parse_address(&operator, "--operator")?;
+            let content_id = parse_bytes32(&content_id)
+                .ok_or_else(|| usage("--content-id must be 32 bytes hex"))?;
+            let key_bytes = hex::decode(key.trim().trim_start_matches("0x"))
+                .map_err(|_| usage("--key must be hex"))?;
+            let usk = buzz_sealed_client::g1_compressed_to_eip2537(&key_bytes)
+                .map_err(|e| usage(format!("--key: {e}")))?;
+            let tx = registry
+                .slash_early_release(&signer, chain_id, &operator, &content_id, &usk)
+                .await
+                .map_err(client_err)?;
+            print_json(&serde_json::json!({ "tx": tx, "operator": operator.to_hex() }))
+        }
     }
+}
+
+/// Where key server URLs come from: a fixed list, or an `OperatorBond` registry.
+enum ServerSource {
+    Urls(Vec<String>),
+    Registry(Registry),
+}
+
+impl ServerSource {
+    fn new(urls: Vec<String>, bond: Option<&str>, rpc_url: Option<&str>) -> Result<Self, CliError> {
+        if !urls.is_empty() {
+            return Ok(Self::Urls(urls));
+        }
+        match (bond, rpc_url) {
+            (Some(b), Some(r)) => Ok(Self::Registry(registry(r, b)?)),
+            (Some(_), None) => Err(usage("--bond needs --rpc-url")),
+            _ => Err(usage("give --operators or --bond")),
+        }
+    }
+}
+
+fn registry(rpc_url: &str, bond: &str) -> Result<Registry, CliError> {
+    Ok(Registry::new(
+        EvmRpc::new(rpc_url),
+        parse_address(bond, "--bond")?,
+    ))
+}
+
+async fn list_operators(bond: &str, rpc_url: &str) -> Result<(), CliError> {
+    let registry = registry(rpc_url, bond)?;
+    let http = http_client().map_err(client_err)?;
+    let active = registry.active_operators().await.map_err(client_err)?;
+    let mut out = Vec::new();
+    for address in &active {
+        let op = registry.operator(address).await.map_err(client_err)?;
+        let server = buzz_sealed_client::keys::load_key_server(&http, &op.url).await;
+        let status = match server {
+            Ok(s) if s.id == op.service_id && s.public_key == op.public_key => "ok".to_string(),
+            Ok(_) => "serves a different key than it registered".to_string(),
+            Err(e) => e.to_string(),
+        };
+        out.push(serde_json::json!({
+            "address": op.address.to_hex(),
+            "service_id": op.service_id.to_string(),
+            "url": op.url,
+            "stake": op.stake.to_string(),
+            "server": status,
+        }));
+    }
+    print_json(&serde_json::json!({ "bond": bond, "active": out }))
 }
 
 struct PublishArgs {
@@ -191,6 +276,7 @@ struct PublishArgs {
     chain_id: u64,
     paywall: String,
     operators: Vec<String>,
+    bond: Option<String>,
     threshold: u8,
     evm_private_key: Option<String>,
     rpc_url: Option<String>,
@@ -280,9 +366,23 @@ async fn publish(client: &BuzzClient, args: PublishArgs) -> Result<(), CliError>
     let mime = infer::get(&plaintext).map(|t| t.mime_type().to_string());
 
     let http = http_client().map_err(client_err)?;
-    let servers = load_key_servers(&http, &args.operators)
-        .await
-        .map_err(client_err)?;
+    let servers = match ServerSource::new(
+        args.operators.clone(),
+        args.bond.as_deref(),
+        args.rpc_url.as_deref(),
+    )? {
+        ServerSource::Urls(urls) => load_key_servers(&http, &urls).await.map_err(client_err)?,
+        ServerSource::Registry(registry) => {
+            let (servers, skipped) = registry
+                .active_key_servers(&http)
+                .await
+                .map_err(client_err)?;
+            for s in &skipped {
+                eprintln!("skipping operator: {s}");
+            }
+            servers
+        }
+    };
     let prepared = prepare_post(
         PostInput {
             creator,
@@ -424,7 +524,7 @@ async fn buy(
 async fn unlock(
     client: &BuzzClient,
     event_id: &str,
-    operator_urls: &[String],
+    source: &ServerSource,
     evm_private_key: &str,
     out: &str,
 ) -> Result<(), CliError> {
@@ -434,7 +534,13 @@ async fn unlock(
     let buyer = EvmAddress::from_verifying_key(key.verifying_key());
 
     let http = http_client().map_err(client_err)?;
-    let (servers, _unreachable) = load_reachable_key_servers(&http, operator_urls).await;
+    let (servers, _unreachable) = match source {
+        ServerSource::Urls(urls) => load_reachable_key_servers(&http, urls).await,
+        ServerSource::Registry(registry) => registry
+            .key_servers_for(&http, &checked.service_ids)
+            .await
+            .map_err(client_err)?,
+    };
     let (keys, _report) = fetch_keys(&http, &checked, &servers, &buyer, now_unix(), |m| {
         sign_personal(&key, m)
     })

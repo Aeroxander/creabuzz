@@ -5,6 +5,7 @@
 //! | `BUZZ_SEALED_CHAIN_ID` | chain the paywall lives on | `84532` (Base Sepolia) |
 //! | `BUZZ_SEALED_PAYWALL` | `CreabuzzPaywall` address | unset: paid posts off |
 //! | `BUZZ_SEALED_OPERATORS` | key server URLs, comma-separated | unset: paid posts off |
+//! | `BUZZ_SEALED_BOND` | `OperatorBond` registry, used when `BUZZ_SEALED_OPERATORS` is unset | unset |
 //! | `BUZZ_SEALED_OPERATOR_NAMES` | display names, comma-separated, same order | URL hosts |
 //! | `BUZZ_SEALED_RPC_URL` | JSON-RPC for paywall reads | public Base / Base Sepolia RPC |
 //! | `BUZZ_SEALED_PAYMENT` | `kernel` (one sponsored user operation) or `eoa` (two plain transactions) | `kernel` |
@@ -39,6 +40,8 @@ pub struct SealedConfig {
     pub paywall: Option<String>,
     /// Key servers.
     pub operators: Vec<OperatorEntry>,
+    /// `OperatorBond` registry address, used when `operators` is empty.
+    pub bond: Option<String>,
     /// JSON-RPC URL for the paywall chain.
     pub rpc_url: String,
     /// Purchase path.
@@ -54,7 +57,7 @@ fn default_rpc(chain_id: u64) -> String {
     }
 }
 
-fn host_of(url: &str) -> String {
+pub(crate) fn host_of(url: &str) -> String {
     url::Url::parse(url)
         .ok()
         .and_then(|u| u.host_str().map(str::to_string))
@@ -98,6 +101,9 @@ impl SealedConfig {
                     .unwrap_or_else(|| host_of(url)),
             })
             .collect();
+        let bond = get("BUZZ_SEALED_BOND")
+            .map(|v| v.trim().to_ascii_lowercase())
+            .filter(|v| !v.is_empty());
         let rpc_url = get("BUZZ_SEALED_RPC_URL")
             .filter(|v| !v.trim().is_empty())
             .unwrap_or_else(|| default_rpc(chain_id));
@@ -112,6 +118,7 @@ impl SealedConfig {
             chain_id,
             paywall,
             operators,
+            bond,
             rpc_url,
             payment,
             threshold,
@@ -120,7 +127,7 @@ impl SealedConfig {
 
     /// Whether paid posts can be bought and published.
     pub fn is_configured(&self) -> bool {
-        self.paywall.is_some() && !self.operators.is_empty()
+        self.paywall.is_some() && (!self.operators.is_empty() || self.bond.is_some())
     }
 
     /// Key server URLs.
@@ -150,6 +157,26 @@ mod tests {
         assert_eq!(c.rpc_url, "https://sepolia.base.org");
         assert_eq!(c.payment, PaymentMode::Kernel);
         assert_eq!(c.threshold, 2);
+    }
+
+    #[test]
+    fn registry_alone_is_enough() {
+        let c = cfg(&[
+            (
+                "BUZZ_SEALED_PAYWALL",
+                "0xAA00000000000000000000000000000000000000",
+            ),
+            (
+                "BUZZ_SEALED_BOND",
+                " 0xBD00000000000000000000000000000000000000 ",
+            ),
+        ]);
+        assert!(c.is_configured());
+        assert!(c.operators.is_empty());
+        assert_eq!(
+            c.bond.as_deref(),
+            Some("0xbd00000000000000000000000000000000000000")
+        );
     }
 
     #[test]

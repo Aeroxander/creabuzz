@@ -4,6 +4,7 @@
 //! - [`post`]: seal a file into a kind-30201 post, and open one.
 //! - [`keys`]: discover key servers and collect key shares.
 //! - [`paywall`]: list, buy and check access on `CreabuzzPaywall`.
+//! - [`registry`]: the `OperatorBond` operator registry and its fraud proof.
 //! - [`evm`]: the RLP, transaction signing and JSON-RPC underneath.
 //!
 //! Nothing here talks to the relay or Blossom: callers sign and publish
@@ -13,14 +14,17 @@ pub mod evm;
 pub mod keys;
 pub mod paywall;
 pub mod post;
+pub mod registry;
 
 use buzz_evm_auth::personal_sign_digest;
 use k256::ecdsa::SigningKey;
 
 pub use buzz_evm_auth::EvmAddress;
+pub use buzz_sealed::evm::g1_compressed_to_eip2537;
 pub use keys::{KeyFetchReport, KeyServer};
 pub use paywall::{Listing, Paywall, Purchase};
 pub use post::{check_post, open_post, prepare_post, CheckedPost, PostInput, PreparedPost};
+pub use registry::{RegisteredOperator, Registry};
 
 /// Errors from sealed-post client operations.
 #[derive(Debug, thiserror::Error)]

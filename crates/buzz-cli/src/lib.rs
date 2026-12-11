@@ -1716,6 +1716,9 @@ the command prints the `buzz sealed list` call to make."
         /// Key server base URLs, comma-separated
         #[arg(long, env = "BUZZ_SEALED_OPERATORS", value_delimiter = ',')]
         operators: Vec<String>,
+        /// OperatorBond registry: seal to its active operators when --operators is empty
+        #[arg(long, env = "BUZZ_SEALED_BOND")]
+        bond: Option<String>,
         /// How many key servers must agree to unlock
         #[arg(long, default_value_t = 2)]
         threshold: u8,
@@ -1800,12 +1803,53 @@ the command prints the `buzz sealed list` call to make."
         /// Key server base URLs, comma-separated
         #[arg(long, env = "BUZZ_SEALED_OPERATORS", value_delimiter = ',')]
         operators: Vec<String>,
+        /// OperatorBond registry: find the post's key servers there when --operators is empty
+        #[arg(long, env = "BUZZ_SEALED_BOND")]
+        bond: Option<String>,
+        /// JSON-RPC URL for the registry (with --bond)
+        #[arg(long, env = "BUZZ_SEALED_RPC_URL")]
+        rpc_url: Option<String>,
         /// EVM private key (hex) of the account that bought the post
         #[arg(long, env = "BUZZ_EVM_PRIVATE_KEY", hide_env_values = true)]
         evm_private_key: String,
         /// Where to write the decrypted file
         #[arg(long)]
         out: String,
+    },
+    /// List the operators in an OperatorBond registry and whether their servers check out
+    Operators {
+        /// OperatorBond address
+        #[arg(long, env = "BUZZ_SEALED_BOND")]
+        bond: String,
+        #[arg(long, env = "BUZZ_SEALED_RPC_URL")]
+        rpc_url: String,
+    },
+    /// Slash an operator that released a post key before anyone paid for the post
+    #[command(
+        after_help = "--key is the operator's user secret key for the post: 48 bytes hex, \
+compressed (as Seal encodes it). The contract checks it against the operator's registered \
+public key and that the post's accessCount is 0. Half the stake goes to the sender."
+    )]
+    Report {
+        /// OperatorBond address
+        #[arg(long, env = "BUZZ_SEALED_BOND")]
+        bond: String,
+        /// Operator account address
+        #[arg(long)]
+        operator: String,
+        /// Content id (32 bytes hex) of the post the key unlocks
+        #[arg(long)]
+        content_id: String,
+        /// The released key, compressed G1, hex
+        #[arg(long)]
+        key: String,
+        #[arg(long, env = "BUZZ_SEALED_CHAIN_ID")]
+        chain_id: u64,
+        #[arg(long, env = "BUZZ_SEALED_RPC_URL")]
+        rpc_url: String,
+        /// EVM private key (hex) of the reporter, who receives the reward
+        #[arg(long, env = "BUZZ_EVM_PRIVATE_KEY", hide_env_values = true)]
+        evm_private_key: String,
     },
 }
 
@@ -2369,7 +2413,16 @@ mod tests {
         );
         assert_eq!(
             names(&cmd, "sealed"),
-            vec!["buy", "grant", "list", "publish", "status", "unlock"]
+            vec![
+                "buy",
+                "grant",
+                "list",
+                "operators",
+                "publish",
+                "report",
+                "status",
+                "unlock"
+            ]
         );
         let repos = cmd
             .get_subcommands()
