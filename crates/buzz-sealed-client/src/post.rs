@@ -86,6 +86,12 @@ impl PreparedPost {
         if let Some(t) = &self.input.thumb {
             tags.push(vec!["thumb".into(), t.clone()]);
         }
+        // Hints for clients without an operator list (phones).
+        for s in &self.input.servers {
+            if s.url.starts_with("https://") || s.url.starts_with("http://") {
+                tags.push(vec!["ks".into(), s.url.clone()]);
+            }
+        }
         tags
     }
 

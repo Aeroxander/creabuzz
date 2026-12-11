@@ -15,6 +15,9 @@
 //!
 //! - `GET /v1/service` — [`ServiceInfo`]: id, master public key, proof of possession.
 //! - `POST /v1/fetch_key` — [`FetchKeyRequest`] → [`FetchKeyResponse`].
+//! - `POST /v1/fetch_share` — [`ShareRequest`] → [`ShareResponse`]: the server
+//!   opens its own share of one post's key, for clients without a pairing
+//!   library (see `buzz_sealed::share`).
 //! - `GET /health` — liveness.
 //!
 //! Abuse limits ([`Limits`]): requests are rate limited per client IP before
@@ -38,6 +41,7 @@ use buzz_sealed::protocol::{
     answer_request, service_info, FetchKeyRequest, FetchKeyResponse, ServiceInfo,
     REQUEST_MAX_SKEW_SECS,
 };
+use buzz_sealed::share::{open_share, ShareRequest, ShareResponse};
 use buzz_sealed::{paywall_namespace, MasterKey, ObjectID, CONTENT_ID_LENGTH};
 use serde::Serialize;
 use sha3::{Digest, Keccak256};
@@ -147,6 +151,11 @@ pub fn router(state: AppState) -> Router {
             post(handle_fetch_key)
                 .layer(middleware::from_fn_with_state(state.clone(), limit_by_ip)),
         )
+        .route(
+            "/v1/fetch_share",
+            post(handle_fetch_share)
+                .layer(middleware::from_fn_with_state(state.clone(), limit_by_ip)),
+        )
         .layer(axum::extract::DefaultBodyLimit::max(MAX_BODY_BYTES))
         .with_state(state)
 }
@@ -246,40 +255,66 @@ async fn handle_fetch_key(
     result.map(Json)
 }
 
-/// Checks and answers one request. `now` is unix seconds.
-pub async fn fetch_key(
-    state: &AppState,
-    req: &FetchKeyRequest,
-    now: u64,
-) -> Result<FetchKeyResponse, KeyServerError> {
-    let config = &state.config;
+async fn handle_fetch_share(
+    State(state): State<AppState>,
+    Json(req): Json<ShareRequest>,
+) -> Result<Json<ShareResponse>, KeyServerError> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let result = fetch_share(&state, &req, now).await;
+    match &result {
+        Ok(_) => info!(buyer = %req.buyer, "share served"),
+        Err(e) => warn!(buyer = %req.buyer, error = %e, "share request refused"),
+    }
+    result.map(Json)
+}
 
-    if req.chain_id != config.chain_id {
+/// A request that passed every check: right chain and paywall, fresh, signed
+/// by the buyer, within the buyer's rate limit, and paid for.
+struct Authorized {
+    paywall: EvmAddress,
+}
+
+struct AccessCheck<'a> {
+    chain_id: u64,
+    paywall: &'a str,
+    buyer: &'a str,
+    content_ids: &'a [[u8; CONTENT_ID_LENGTH]],
+    issued_at: u64,
+    message: String,
+    signature: &'a str,
+}
+
+async fn authorize(
+    state: &AppState,
+    check: AccessCheck<'_>,
+    now: u64,
+) -> Result<Authorized, KeyServerError> {
+    let config = &state.config;
+    if check.chain_id != config.chain_id {
         return Err(KeyServerError::BadRequest(format!(
             "chain {} not served",
-            req.chain_id
+            check.chain_id
         )));
     }
-    let paywall = EvmAddress::parse(&req.paywall)
+    let paywall = EvmAddress::parse(check.paywall)
         .map_err(|_| KeyServerError::BadRequest("paywall address".into()))?;
     if !config.paywalls.contains(&paywall) {
         return Err(KeyServerError::BadRequest("paywall not served".into()));
     }
-    let buyer = EvmAddress::parse(&req.buyer)
+    let buyer = EvmAddress::parse(check.buyer)
         .map_err(|_| KeyServerError::BadRequest("buyer address".into()))?;
-    let content_ids = req
-        .parsed_content_ids()
-        .map_err(|e| KeyServerError::BadRequest(e.to_string()))?;
 
-    if now.abs_diff(req.issued_at) > REQUEST_MAX_SKEW_SECS {
+    if now.abs_diff(check.issued_at) > REQUEST_MAX_SKEW_SECS {
         return Err(KeyServerError::Unauthorized(
             "issued_at outside allowed window".into(),
         ));
     }
-    let message = req.signing_message();
     let signed = state
         .verifier
-        .verify_personal_sign(&buyer, message.as_bytes(), &req.signature)
+        .verify_personal_sign(&buyer, check.message.as_bytes(), check.signature)
         .await
         .map_err(|e| KeyServerError::Unauthorized(format!("signature: {e}")))?;
     if !signed {
@@ -295,7 +330,7 @@ pub async fn fetch_key(
     }
 
     let mut denied = Vec::new();
-    for cid in &content_ids {
+    for cid in check.content_ids {
         if state
             .access_cache
             .contains(paywall.as_bytes(), buyer.as_bytes(), cid)
@@ -319,16 +354,95 @@ pub async fn fetch_key(
     if !denied.is_empty() {
         return Err(KeyServerError::NoAccess(denied));
     }
+    Ok(Authorized { paywall })
+}
 
-    let namespace = paywall_namespace(config.chain_id, paywall.as_bytes());
+/// Checks and answers one key request. `now` is unix seconds.
+pub async fn fetch_key(
+    state: &AppState,
+    req: &FetchKeyRequest,
+    now: u64,
+) -> Result<FetchKeyResponse, KeyServerError> {
+    let content_ids = req
+        .parsed_content_ids()
+        .map_err(|e| KeyServerError::BadRequest(e.to_string()))?;
+    let ok = authorize(
+        state,
+        AccessCheck {
+            chain_id: req.chain_id,
+            paywall: &req.paywall,
+            buyer: &req.buyer,
+            content_ids: &content_ids,
+            issued_at: req.issued_at,
+            message: req.signing_message(),
+            signature: &req.signature,
+        },
+        now,
+    )
+    .await?;
+    let namespace = paywall_namespace(state.config.chain_id, ok.paywall.as_bytes());
     answer_request(
         &state.master_key,
-        config.service_id,
+        state.config.service_id,
         &namespace,
         &content_ids,
         &req.enc_key,
     )
     .map_err(|e| KeyServerError::BadRequest(e.to_string()))
+}
+
+/// Checks one share request and returns this server's share of the post's
+/// key, encrypted to the buyer's reply key. `now` is unix seconds.
+pub async fn fetch_share(
+    state: &AppState,
+    req: &ShareRequest,
+    now: u64,
+) -> Result<ShareResponse, KeyServerError> {
+    let content_id = req
+        .parsed_content_id()
+        .map_err(|e| KeyServerError::BadRequest(e.to_string()))?;
+    if req.header.len() > buzz_sealed::MAX_HEADER_B64_LEN {
+        return Err(KeyServerError::BadRequest("header too large".into()));
+    }
+    let reply_key = nostr::PublicKey::from_hex(&req.reply_key)
+        .map_err(|_| KeyServerError::BadRequest("reply_key".into()))?;
+    let ok = authorize(
+        state,
+        AccessCheck {
+            chain_id: req.chain_id,
+            paywall: &req.paywall,
+            buyer: &req.buyer,
+            content_ids: std::slice::from_ref(&content_id),
+            issued_at: req.issued_at,
+            message: req.signing_message(),
+            signature: &req.signature,
+        },
+        now,
+    )
+    .await?;
+    let namespace = paywall_namespace(state.config.chain_id, ok.paywall.as_bytes());
+    let (index, share) = open_share(
+        &state.master_key,
+        state.config.service_id,
+        &namespace,
+        &content_id,
+        &req.header,
+    )
+    .map_err(|e| KeyServerError::BadRequest(e.to_string()))?;
+    let ephemeral = nostr::Keys::generate();
+    let encrypted = nostr::nips::nip44::encrypt(
+        ephemeral.secret_key(),
+        &reply_key,
+        hex::encode(share),
+        nostr::nips::nip44::Version::V2,
+    )
+    .map_err(|e| KeyServerError::BadRequest(format!("encrypt share: {e}")))?;
+    Ok(ShareResponse {
+        service_id: state.config.service_id,
+        index,
+        ephemeral_key: ephemeral.public_key().to_hex(),
+        share: encrypted,
+    })
 }
 
 /// ABI-encodes `hasAccess(address,bytes32)`.

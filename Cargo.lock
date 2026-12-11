@@ -1638,6 +1638,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum",
+ "base64 0.22.1",
  "buzz-core",
  "buzz-evm-auth",
  "buzz-sealed",
@@ -2321,6 +2322,7 @@ dependencies = [
  "hex",
  "http-body-util",
  "k256",
+ "nostr",
  "rand 0.8.6",
  "reqwest 0.13.4",
  "serde",

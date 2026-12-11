@@ -24,6 +24,11 @@
 //! | `m` | MIME type of the plaintext | no |
 //! | `size` | plaintext size in bytes | no |
 //! | `thumb` | public preview image URL | no |
+//! | `ks` | key server base URL (repeatable, at most [`MAX_KEY_SERVER_HINTS`]) | no |
+//!
+//! `ks` tags are hints for clients that have no configured operator list
+//! (phones). They grant nothing: a server only helps if it holds one of the
+//! keys named in the Seal header and the buyer paid.
 //!
 //! The `d` tag equals the paywall `contentId`, so each post is one
 //! addressable event per creator and the relay keeps only its latest version.
@@ -34,6 +39,9 @@ use nostr::Event;
 /// Upper bound on the base64 `seal` header. A header holds 1 G2 nonce plus
 /// one 32-byte share per key server, so even 255 servers stay far below this.
 pub const MAX_SEAL_HEADER_LEN: usize = 16 * 1024;
+
+/// Most `ks` key server hints accepted on one event.
+pub const MAX_KEY_SERVER_HINTS: usize = 32;
 
 /// Errors from [`parse_sealed_content`].
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -86,6 +94,8 @@ pub struct SealedContent {
     pub size: Option<u64>,
     /// Public preview image URL, when given.
     pub thumb: Option<String>,
+    /// Key server URLs from `ks` tags, in event order.
+    pub key_servers: Vec<String>,
 }
 
 fn single<'a>(
@@ -246,6 +256,28 @@ pub fn parse_sealed_content(event: &Event) -> Result<SealedContent, SealedConten
         }
     };
 
+    let mut key_servers = Vec::new();
+    for tag in event.tags.iter() {
+        let values = tag.as_slice();
+        if values.first().map(String::as_str) != Some("ks") {
+            continue;
+        }
+        let u = first(&values[1..], "ks")?;
+        if !is_http_url(u) {
+            return Err(SealedContentError::InvalidTag {
+                tag: "ks",
+                reason: "must be an http(s) URL",
+            });
+        }
+        if key_servers.len() == MAX_KEY_SERVER_HINTS {
+            return Err(SealedContentError::InvalidTag {
+                tag: "ks",
+                reason: "too many key server hints",
+            });
+        }
+        key_servers.push(u.to_string());
+    }
+
     Ok(SealedContent {
         content_id: content_id.to_string(),
         chain_id,
@@ -257,6 +289,7 @@ pub fn parse_sealed_content(event: &Event) -> Result<SealedContent, SealedConten
         mime,
         size,
         thumb,
+        key_servers,
     })
 }
 
@@ -304,6 +337,24 @@ mod tests {
         assert_eq!(parsed.content_id, CID);
         assert_eq!(parsed.price, Some((5_000_000, "USDC".into())));
         assert_eq!(parsed.size, Some(1024));
+    }
+
+    #[test]
+    fn key_server_hints() {
+        let mut tags = valid_tags();
+        tags.push(vec!["ks", "https://keys-a.example"]);
+        tags.push(vec!["ks", "http://127.0.0.1:2024"]);
+        let parsed = parse_sealed_content(&event(tags.clone())).expect("valid");
+        assert_eq!(
+            parsed.key_servers,
+            vec!["https://keys-a.example", "http://127.0.0.1:2024"]
+        );
+        tags.push(vec!["ks", "ftp://nope"]);
+        assert!(parse_sealed_content(&event(tags)).is_err());
+        assert!(parse_sealed_content(&event(valid_tags()))
+            .expect("valid")
+            .key_servers
+            .is_empty());
     }
 
     #[test]

@@ -32,6 +32,7 @@
 pub mod evm;
 pub mod protocol;
 pub mod seal;
+pub mod share;
 
 use std::collections::HashMap;
 
@@ -189,6 +190,9 @@ pub fn content_id(header: &EncryptedObject) -> Result<[u8; CONTENT_ID_LENGTH], S
         .try_into()
         .map_err(|_| SealedError::InvalidHeader("content id must be 32 bytes".into()))
 }
+
+/// Largest base64 header accepted, matching `buzz_core::sealed_content`.
+pub const MAX_HEADER_B64_LEN: usize = 16 * 1024;
 
 /// Encodes a header as base64 (standard alphabet) of its BCS bytes, the form
 /// used in the kind-30201 `seal` tag.

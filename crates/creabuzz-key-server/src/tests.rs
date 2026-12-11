@@ -338,3 +338,71 @@ async fn ip_limit_returns_429_before_any_work() {
     assert_eq!(statuses[1], StatusCode::TOO_MANY_REQUESTS);
     assert!(rpc.blocks_seen.lock().expect("lock").is_empty());
 }
+
+fn share_request(
+    buyer: &Buyer,
+    cid: [u8; 32],
+    header: &str,
+    reply: &nostr::Keys,
+) -> buzz_sealed::share::ShareRequest {
+    let mut req = buzz_sealed::share::ShareRequest {
+        chain_id: CHAIN,
+        paywall: PAYWALL.into(),
+        buyer: buyer.address.to_hex(),
+        content_id: hex::encode(cid),
+        header: header.into(),
+        reply_key: reply.public_key().to_hex(),
+        issued_at: NOW,
+        signature: String::new(),
+    };
+    req.signature = buyer.sign(&req.signing_message());
+    req
+}
+
+#[tokio::test]
+async fn share_requests_unlock_without_pairing() {
+    use buzz_sealed::seal::dem::Aes256Gcm;
+    use buzz_sealed::share::key_from_shares;
+
+    let buyer = Buyer::new(7);
+    let cid = [5u8; 32];
+    let servers: Vec<_> = (0..3).map(|_| server(&[(&buyer, cid)]).0).collect();
+    let ops: Vec<Operator> = servers
+        .iter()
+        .map(|s| Operator {
+            id: s.info.service_id,
+            public_key: verify_service_info(&s.info).expect("pop"),
+        })
+        .collect();
+    let sealed = seal_content(namespace(), cid, &ops, 2, b"on a phone").expect("seal");
+    let header = buzz_sealed::header_to_base64(&sealed.header).expect("b64");
+
+    let reply = nostr::Keys::generate();
+    let req = share_request(&buyer, cid, &header, &reply);
+    let mut shares = Vec::new();
+    for s in &servers[1..] {
+        let resp = fetch_share(s, &req, NOW).await.expect("share");
+        let eph = nostr::PublicKey::from_hex(&resp.ephemeral_key).expect("eph");
+        let plain =
+            nostr::nips::nip44::decrypt(reply.secret_key(), &eph, &resp.share).expect("nip44");
+        let bytes: [u8; 32] = hex::decode(plain).expect("hex").try_into().expect("32");
+        shares.push((resp.index, bytes));
+    }
+    let key = key_from_shares(&sealed.header, &shares).expect("key");
+    let plain = Aes256Gcm::decrypt(&sealed.ciphertext, &cid, &key).expect("decrypt");
+    assert_eq!(plain, b"on a phone");
+
+    // Unpaid post, and a request whose reply key was swapped after signing.
+    let other = Buyer::new(8);
+    let req = share_request(&other, cid, &header, &reply);
+    assert!(matches!(
+        fetch_share(&servers[0], &req, NOW).await,
+        Err(KeyServerError::NoAccess(_))
+    ));
+    let mut req = share_request(&buyer, cid, &header, &reply);
+    req.reply_key = nostr::Keys::generate().public_key().to_hex();
+    assert!(matches!(
+        fetch_share(&servers[0], &req, NOW).await,
+        Err(KeyServerError::Unauthorized(_))
+    ));
+}
