@@ -29,7 +29,10 @@ fn vectors() -> Vec<(&'static str, String)> {
     let neg_g2 = -G2Element::generator();
     vec![
         ("MPK", hex::encode(g2_to_eip2537(&pk).expect("pk"))),
-        ("OTHER_MPK", hex::encode(g2_to_eip2537(&other_pk).expect("pk"))),
+        (
+            "OTHER_MPK",
+            hex::encode(g2_to_eip2537(&other_pk).expect("pk")),
+        ),
         ("USK", hex::encode(g1_to_eip2537(&usk).expect("usk"))),
         (
             "USK_OTHER_POST",
