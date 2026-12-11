@@ -6,12 +6,30 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import { subscribeChannel } from "@/features/channels/subscribe-channel";
+import { makeNip98AuthHeader } from "@/shared/lib/nip98";
+import { relayHttpBaseUrl, relayWsUrl } from "@/shared/lib/relay-url";
+import { serverRelaySigner } from "@/shared/lib/server-settings";
 import { Button } from "@/shared/ui/button";
 
 import { LiveCreator, type LiveStartOptions } from "../lib/live-creator";
-import { LIVE_COPY, secondsText, stateWords } from "../lib/live-copy";
-import { browserParts } from "../lib/live-parts";
-import { LiveWatcher, type LiveWatchView } from "../lib/live-view";
+import {
+  endedWords,
+  LIVE_COPY,
+  secondsText,
+  stateWords,
+} from "../lib/live-copy";
+import {
+  browserParts,
+  canGoLiveOnServer,
+  serverParts,
+} from "../lib/live-parts";
+import {
+  LiveWatcher,
+  type LiveWatchServer,
+  type LiveWatchView,
+  watchBlocker,
+} from "../lib/live-view";
 
 const DEFAULT_HELPER = "http://127.0.0.1:8787";
 
@@ -50,6 +68,8 @@ function useWakeLock(on: boolean): void {
 interface WatchLink {
   session: string;
   key: string;
+  /** "server" is this server's own live route (no helpers); "helper" is the stand-in of the first slice. */
+  via: "helper" | "server";
   helpers: string[];
 }
 
@@ -61,19 +81,20 @@ function readLink(search: string): WatchLink | null {
     .split(",")
     .map((h) => h.trim())
     .filter(Boolean);
-  if (!session || !key || helpers.length === 0) return null;
+  const via = params.get("via") === "server" ? "server" : "helper";
+  if (!session || !key || (via === "helper" && helpers.length === 0)) {
+    return null;
+  }
   if (!/^[a-z0-9-]{8,64}$/.test(session) || !/^[0-9a-f]{64}$/.test(key))
     return null;
   if (!helpers.every((h) => /^https?:\/\/[^\s/]+$/.test(h))) return null;
-  return { session, key, helpers };
+  return { session, key, via, helpers: via === "server" ? [] : helpers };
 }
 
 function linkFor(link: WatchLink): string {
-  const params = new URLSearchParams({
-    watch: link.session,
-    key: link.key,
-    helper: link.helpers.join(","),
-  });
+  const params = new URLSearchParams({ watch: link.session, key: link.key });
+  if (link.via === "server") params.set("via", "server");
+  else params.set("helper", link.helpers.join(","));
   return `${window.location.origin}/live-test?${params}`;
 }
 
@@ -81,9 +102,16 @@ const field =
   "rounded-md border border-border bg-background px-2 py-1.5 text-sm";
 
 function Creator({ onLink }: { onLink: (link: WatchLink | null) => void }) {
-  const creator = useMemo(() => new LiveCreator(browserParts), []);
-  const state = useSyncExternalStore(creator.subscribe, creator.snapshot);
   const [helper, setHelper] = useState(DEFAULT_HELPER);
+  const canServer = useMemo(() => canGoLiveOnServer(), []);
+  const [transport, setTransport] =
+    useState<NonNullable<LiveStartOptions["transport"]>>("helper");
+  const server = useMemo(() => serverParts(relayHttpBaseUrl()), []);
+  const creator = useMemo(
+    () => new LiveCreator({ ...browserParts, server }),
+    [server],
+  );
+  const state = useSyncExternalStore(creator.subscribe, creator.snapshot);
   const [source, setSource] = useState<LiveStartOptions["source"]>("clock");
   const [pieceMs, setPieceMs] = useState<LiveStartOptions["pieceMs"]>(1000);
   const [lines, setLines] = useState<LiveStartOptions["lines"]>(720);
@@ -104,9 +132,14 @@ function Creator({ onLink }: { onLink: (link: WatchLink | null) => void }) {
   const link = useMemo(
     () =>
       state.session && state.key
-        ? { session: state.session, key: state.key, helpers }
+        ? {
+            session: state.session,
+            key: state.key,
+            via: transport,
+            helpers: transport === "server" ? [] : helpers,
+          }
         : null,
-    [state.session, state.key, helpers],
+    [state.session, state.key, helpers, transport],
   );
   // The link stays through the end, so a viewer opened in this window goes on to say "The live has ended".
   const offered =
@@ -122,18 +155,45 @@ function Creator({ onLink }: { onLink: (link: WatchLink | null) => void }) {
       </h2>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-sm sm:col-span-2">
-          {LIVE_COPY.helperLabel}
-          <input
+          {LIVE_COPY.transportLabel}
+          <select
             className={field}
-            value={helper}
+            value={transport}
             disabled={running}
-            onChange={(e) => setHelper(e.target.value)}
-            data-testid="live-helper"
-          />
-          <span className="text-xs text-muted-foreground">
-            {LIVE_COPY.helperHint}
-          </span>
+            onChange={(e) => setTransport(e.target.value as typeof transport)}
+            data-testid="live-transport"
+          >
+            <option value="helper">{LIVE_COPY.transportHelper}</option>
+            <option value="server" disabled={!canServer}>
+              {LIVE_COPY.transportServer}
+            </option>
+          </select>
+          {transport === "server" ? (
+            <span className="text-xs text-muted-foreground">
+              {LIVE_COPY.serverNote}
+            </span>
+          ) : null}
+          {canServer ? null : (
+            <span className="text-xs text-muted-foreground">
+              {LIVE_COPY.serverNeedsKey}
+            </span>
+          )}
         </label>
+        {transport === "helper" ? (
+          <label className="flex flex-col gap-1 text-sm sm:col-span-2">
+            {LIVE_COPY.helperLabel}
+            <input
+              className={field}
+              value={helper}
+              disabled={running}
+              onChange={(e) => setHelper(e.target.value)}
+              data-testid="live-helper"
+            />
+            <span className="text-xs text-muted-foreground">
+              {LIVE_COPY.helperHint}
+            </span>
+          </label>
+        ) : null}
         <label className="flex flex-col gap-1 text-sm">
           {LIVE_COPY.sourceLabel}
           <select
@@ -191,7 +251,13 @@ function Creator({ onLink }: { onLink: (link: WatchLink | null) => void }) {
           <Button
             type="button"
             onClick={() =>
-              void creator.start({ helpers, source, pieceMs, lines })
+              void creator.start({
+                transport,
+                helpers: transport === "server" ? [] : helpers,
+                source,
+                pieceMs,
+                lines,
+              })
             }
             data-testid="live-go"
           >
@@ -267,11 +333,32 @@ function Watch({ link }: { link: WatchLink }) {
   const watcher = useRef<LiveWatcher | null>(null);
   const [view, setView] = useState<LiveWatchView | null>(null);
   const helperList = link.helpers.join(",");
+  const via = link.via;
+  // Watching on the server signs every read with the account's own key: a page that does not hold it (a browser
+  // extension signs only when asked) cannot, and a page the server has not told its signing key cannot check its notes.
+  const holdsKey = useMemo(() => canGoLiveOnServer(), []);
+  const relayKey = via === "server" ? serverRelaySigner() : null;
+  const blocked = watchBlocker(via, holdsKey, relayKey);
   useEffect(() => {
     const element = video.current;
-    if (!element) return;
+    if (!element || blocked) return;
+    const server: LiveWatchServer | undefined =
+      via === "server" && relayKey
+        ? {
+            base: relayHttpBaseUrl(),
+            wsUrl: relayWsUrl(),
+            relayKey,
+            authorize: (url, method) => makeNip98AuthHeader(url, method),
+            subscribe: (wsUrl, filter, callbacks) =>
+              subscribeChannel(wsUrl, filter, {
+                onEvent: callbacks.onEvent,
+                onStatus: callbacks.onStatus,
+              }),
+          }
+        : undefined;
     const next = new LiveWatcher({
-      helpers: helperList.split(","),
+      helpers: helperList ? helperList.split(",") : [],
+      ...(server ? { server } : {}),
       session: link.session,
       key: link.key,
       video: element,
@@ -287,9 +374,30 @@ function Watch({ link }: { link: WatchLink }) {
       next.stop();
       watcher.current = null;
     };
-  }, [link.session, link.key, helperList]);
+  }, [link.session, link.key, helperList, via, relayKey, blocked]);
 
   const status = view?.status ?? "waiting";
+  const words = view?.refused
+    ? LIVE_COPY.onlyMembers
+    : view?.missing
+      ? LIVE_COPY.notHere
+      : status === "ended"
+        ? endedWords(view?.endedBy ?? null)
+        : stateWords(status);
+  if (blocked) {
+    return (
+      <section className="space-y-3" aria-labelledby="live-watch-heading">
+        <h2 id="live-watch-heading" className="text-lg font-semibold">
+          {LIVE_COPY.watchHeading}
+        </h2>
+        <p role="alert" className="text-sm" data-testid="live-blocked">
+          {blocked === "key"
+            ? LIVE_COPY.watchNeedsKey
+            : LIVE_COPY.serverNotReady}
+        </p>
+      </section>
+    );
+  }
   return (
     <section className="space-y-3" aria-labelledby="live-watch-heading">
       <h2 id="live-watch-heading" className="text-lg font-semibold">
@@ -308,9 +416,12 @@ function Watch({ link }: { link: WatchLink }) {
         aria-live="polite"
         className="text-sm font-medium"
         data-testid="live-state"
-        data-status={status}
+        data-status={
+          view?.refused ? "refused" : view?.missing ? "missing" : status
+        }
+        data-ended-by={view?.endedBy ?? ""}
       >
-        {stateWords(status)}
+        {words}
       </p>
       {view &&
       view.status !== "ended" &&
@@ -327,14 +438,16 @@ function Watch({ link }: { link: WatchLink }) {
         >
           {LIVE_COPY.backToLive}
         </Button>
-        <a
-          className="text-sm underline"
-          href={`${link.helpers[0]}/`}
-          target="_blank"
-          rel="noreferrer"
-        >
-          {LIVE_COPY.helperControls}
-        </a>
+        {link.via === "helper" ? (
+          <a
+            className="text-sm underline"
+            href={`${link.helpers[0]}/`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {LIVE_COPY.helperControls}
+          </a>
+        ) : null}
       </div>
       <dl
         className="grid max-w-2xl grid-cols-2 gap-x-4 gap-y-1 text-sm"

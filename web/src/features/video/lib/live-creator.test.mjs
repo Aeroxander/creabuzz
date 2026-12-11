@@ -75,14 +75,20 @@ function made(options = {}) {
       };
     },
     pause: async () => {},
+    server: options.server,
+    pending: options.pending,
     fetch: async (url, init) => {
       log.requests.push({
         url: String(url),
         method: init.method,
         body: init.body,
+        keepalive: init.keepalive,
       });
       await options.hold?.(String(url), init);
-      return new Response("", {
+      if (options.throwWhen?.(String(url), init)) {
+        throw new TypeError("the network did not answer");
+      }
+      return new Response(options.answerBody?.(String(url), init) ?? "", {
         status: options.answer?.(String(url), init) ?? 200,
       });
     },
@@ -380,4 +386,422 @@ test("a creator that was let go of and is used again (a page that mounts twice) 
   await creator.start(OPTIONS);
   assert.equal(creator.snapshot().phase, "live");
   assert.equal(log.encoders, 1);
+});
+
+// ── going live on the server ───────────────────────────────────────────────────────────────────────────────────────
+
+const SERVER_OPTIONS = { ...OPTIONS, transport: "server", helpers: [] };
+
+/** The page's server parts, made up: the permission is a fixed four strings, requests carry a recognisable header. */
+function serverParts(extra = {}) {
+  const permissions = [];
+  return {
+    parts: {
+      base: "http://relay",
+      permission: (key, now, seconds) => {
+        permissions.push({ key, now, seconds });
+        return [
+          "auth",
+          "a".repeat(64),
+          `created_at>${now - 30}&created_at<${now + seconds}`,
+          "b".repeat(128),
+        ];
+      },
+      authorize: async (url, method, body) =>
+        `Nostr account ${method} ${url} ${body === undefined ? "" : "with-body"}`,
+      ...extra,
+    },
+    permissions,
+  };
+}
+
+const accepted = (url) =>
+  url === "http://relay/api/live"
+    ? JSON.stringify({ expiresAt: Math.floor(Date.now() / 1000) + 3600 })
+    : "";
+
+test("on the server a live starts with one account-signed request that carries the permission, then sends signed parts to the server's own addresses", async (t) => {
+  const { parts, permissions } = serverParts();
+  const { creator, log, encoder } = made({
+    server: parts,
+    answerBody: accepted,
+  });
+  t.after(() => creator.dispose());
+  await creator.start(SERVER_OPTIONS);
+  assert.equal(creator.snapshot().phase, "live");
+  assert.equal(permissions.length, 1, "the account signs the permission once");
+  assert.equal(permissions[0].key, creator.snapshot().key);
+  const start = log.requests[0];
+  assert.equal(start.url, "http://relay/api/live");
+  const body = JSON.parse(start.body);
+  assert.deepEqual(Object.keys(body).sort(), [
+    "auth",
+    "bps",
+    "key",
+    "pieceMs",
+    "session",
+  ]);
+  assert.equal(body.session, creator.snapshot().session);
+  assert.equal(body.key, creator.snapshot().key);
+  assert.equal(body.auth[0], "auth");
+  encoder.input.onInit(init);
+  await settle();
+  encoder.input.onPiece(piece(1));
+  await settle();
+  const urls = log.requests.map((r) => `${r.method} ${r.url}`);
+  assert.ok(
+    urls.some((u) =>
+      u.startsWith(`PUT http://relay/api/live-up/${body.session}/piece/`),
+    ),
+  );
+  assert.ok(
+    urls.includes(`POST http://relay/api/live-up/${body.session}/head`),
+  );
+  assert.ok(
+    urls.every((u) => !u.includes("/live/")),
+    "nothing goes to a helper",
+  );
+});
+
+test("a live the server ends while it runs (a moderator) stops the creator in the server's own words, and nothing more is sent", async (t) => {
+  const { parts } = serverParts();
+  let over = false;
+  const { creator, log, encoder } = made({
+    server: parts,
+    answerBody: accepted,
+    answer: (url) => (over && url.includes("/api/live-up/") ? 410 : 200),
+  });
+  t.after(() => creator.dispose());
+  await creator.start(SERVER_OPTIONS);
+  encoder.input.onInit(init);
+  await settle();
+  over = true;
+  encoder.input.onPiece(piece(1));
+  await settle();
+  const state = creator.snapshot();
+  assert.equal(state.phase, "failed");
+  assert.equal(state.message, liveFailureWords("serverEnded"));
+  const before = log.requests.filter((r) =>
+    r.url.includes("/api/live-up/"),
+  ).length;
+  encoder.input.onPiece(piece(2));
+  await settle();
+  assert.equal(
+    log.requests.filter((r) => r.url.includes("/api/live-up/")).length,
+    before,
+  );
+});
+
+test("a live that failed on this page is ended on the server too, so it does not sit there until the quiet cutoff", async (t) => {
+  const { parts } = serverParts();
+  const { creator, log, encoder } = made({
+    server: parts,
+    answerBody: accepted,
+  });
+  t.after(() => creator.dispose());
+  await creator.start(SERVER_OPTIONS);
+  const { session } = creator.snapshot();
+  encoder.input.onFail(new PictureLost());
+  await settle();
+  assert.equal(creator.snapshot().phase, "failed");
+  assert.ok(
+    log.requests.some(
+      (r) =>
+        r.url === `http://relay/api/live/${session}/end` && r.method === "POST",
+    ),
+  );
+});
+
+test("the permission is renewed with the same key before it runs out, and a renewal that keeps failing ends the live", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+  const { parts, permissions } = serverParts();
+  let failing = false;
+  const { creator, log, encoder } = made({
+    server: parts,
+    answerBody: accepted,
+    answer: (url) => (failing && url === "http://relay/api/live" ? 503 : 200),
+  });
+  t.after(() => creator.dispose());
+  await creator.start(SERVER_OPTIONS);
+  encoder.input.onInit(init);
+  const key = creator.snapshot().key;
+  // Fifty-one minutes in: inside the last ten minutes of the hour the permission was given for.
+  const minutes = async (n) => {
+    for (let i = 0; i < n; i++) {
+      t.mock.timers.tick(60 * 1000);
+      await settle();
+    }
+  };
+  await minutes(51);
+  assert.equal(permissions.length >= 2, true, "signed again");
+  assert.ok(
+    permissions.every((p) => p.key === key),
+    "the same key: the viewers' link stays good",
+  );
+  assert.ok(
+    log.requests.filter((r) => r.url === "http://relay/api/live").length >= 2,
+  );
+  assert.equal(creator.snapshot().phase, "live");
+  failing = true;
+  const asked = permissions.length;
+  // The renewed permission runs out an hour after the renewal: ten minutes before, each minute's try fails.
+  await minutes(55);
+  assert.equal(creator.snapshot().phase, "failed");
+  assert.equal(creator.snapshot().message, liveFailureWords("serverEnded"));
+  assert.ok(permissions.length > asked);
+});
+
+test("a refusal to start says what happened in plain words, and starts nothing", async (t) => {
+  for (const [status, words] of [
+    [403, "notAllowed"],
+    [409, "alreadyLive"],
+    [429, "serverBusy"],
+    [404, "noLiveOnServer"],
+    [400, "permissionRefused"],
+  ]) {
+    const { parts } = serverParts();
+    const { creator, encoder } = made({ server: parts, answer: () => status });
+    t.after(() => creator.dispose());
+    await creator.start(SERVER_OPTIONS);
+    assert.equal(creator.snapshot().phase, "failed");
+    assert.equal(
+      creator.snapshot().message,
+      liveFailureWords(words),
+      String(status),
+    );
+    assert.equal(encoder.input, null);
+  }
+});
+
+test("a page that does not hold the account's key cannot go live on the server", async (t) => {
+  const { parts } = serverParts({ permission: () => null });
+  const { creator, log } = made({ server: parts });
+  t.after(() => creator.dispose());
+  await creator.start(SERVER_OPTIONS);
+  assert.equal(creator.snapshot().message, liveFailureWords("noServerKey"));
+  assert.equal(log.requests.length, 0, "nothing is sent");
+  const none = made({});
+  t.after(() => none.creator.dispose());
+  await none.creator.start(SERVER_OPTIONS);
+  assert.equal(
+    none.creator.snapshot().message,
+    liveFailureWords("noServerKey"),
+  );
+});
+
+// ── what the server's failures say, and a live that cannot be ended is remembered ──────────────────────────────────
+
+test("what goes wrong with the server is told as the server's, never as a helper's", async (t) => {
+  // The pieces asked for so far: the first is the opening part, so a later one is a piece of the live.
+  let pieceRequests = 0;
+  const cases = [
+    // The server does not answer the start.
+    {
+      name: "start unreachable",
+      options: { throwWhen: (url) => url === "http://relay/api/live" },
+      before: async () => {},
+      words: "serverUnreachable",
+    },
+    // The server refuses the opening part.
+    {
+      name: "opening part refused",
+      options: {
+        answer: (url) => (url.includes("/api/live-up/") ? 403 : 200),
+        answerBody: accepted,
+      },
+      before: async ({ encoder }) => {
+        encoder.input.onInit(init);
+        await settle();
+      },
+      words: "serverRefused",
+    },
+    // The server refuses a piece after the opening part went out.
+    {
+      name: "piece refused",
+      options: {
+        answer: (url) =>
+          url.includes("/piece/") && ++pieceRequests > 1 ? 403 : 200,
+        answerBody: accepted,
+      },
+      before: async ({ encoder }) => {
+        encoder.input.onInit(init);
+        await settle();
+        encoder.input.onPiece(piece(1));
+        await settle();
+      },
+      words: "serverRefused",
+    },
+    // The server stops answering while the live runs, after the opening part went out.
+    {
+      name: "piece unreachable",
+      options: {
+        throwWhen: (url) => url.includes("/piece/") && ++pieceRequests > 1,
+        answerBody: accepted,
+      },
+      before: async ({ encoder }) => {
+        encoder.input.onInit(init);
+        await settle();
+        encoder.input.onPiece(piece(1));
+        await settle();
+      },
+      words: "serverUnreachable",
+    },
+    // The server stops answering at the opening part.
+    {
+      name: "opening part unreachable",
+      options: {
+        throwWhen: (url) => url.includes("/api/live-up/"),
+        answerBody: accepted,
+      },
+      before: async ({ encoder }) => {
+        encoder.input.onInit(init);
+        await settle();
+      },
+      words: "serverUnreachable",
+    },
+  ];
+  for (const { name, options, before, words } of cases) {
+    pieceRequests = 0;
+    const { parts } = serverParts();
+    const made_ = made({ server: parts, ...options });
+    t.after(() => made_.creator.dispose());
+    await made_.creator.start(SERVER_OPTIONS);
+    await before(made_);
+    await settle();
+    const state = made_.creator.snapshot();
+    assert.equal(state.phase, "failed", name);
+    assert.equal(state.message, liveFailureWords(words), name);
+    assert.doesNotMatch(state.message, /helper/i, name);
+  }
+});
+
+test("the permission is signed for a window that fits any limit of an hour, backdate included", async (t) => {
+  const { parts, permissions } = serverParts();
+  const { creator } = made({ server: parts, answerBody: accepted });
+  t.after(() => creator.dispose());
+  await creator.start(SERVER_OPTIONS);
+  // The signer backdates a permission by 30 seconds: the whole window must stay inside an hour.
+  assert.ok(
+    permissions[0].seconds + 30 <= 3600,
+    String(permissions[0].seconds),
+  );
+});
+
+/** A list kept in memory, as the browser keeps the lives not yet confirmed ended. */
+function memory() {
+  const store = { list: [], saves: 0 };
+  return {
+    store,
+    pending: {
+      load: () => store.list.map((e) => ({ ...e })),
+      save: (list) => {
+        store.saves += 1;
+        store.list = list.map((e) => ({ ...e }));
+      },
+    },
+  };
+}
+
+test("the request that ends a live goes out with keepalive, so a closing page still sends it", async (t) => {
+  const { parts } = serverParts();
+  const { creator, log } = made({ server: parts, answerBody: accepted });
+  t.after(() => creator.dispose());
+  await creator.start(SERVER_OPTIONS);
+  creator.dispose();
+  await settle();
+  const end = log.requests.find((r) => r.url.endsWith("/end"));
+  assert.ok(end, "the end was sent when the page went");
+  assert.equal(end.keepalive, true);
+});
+
+test("an end that was answered is forgotten, one that was not is asked for again and remembered", async (t) => {
+  const { parts } = serverParts();
+  const { store, pending } = memory();
+  const done = made({ server: parts, answerBody: accepted, pending });
+  t.after(() => done.creator.dispose());
+  await done.creator.start(SERVER_OPTIONS);
+  assert.equal(store.list.length, 1, "remembered from the start");
+  done.encoder.input.onFail(new PictureLost());
+  await settle();
+  assert.deepEqual(store.list, [], "the server answered: nothing to remember");
+
+  // Now a live whose end never gets through.
+  const lost = made({
+    server: parts,
+    answerBody: accepted,
+    pending,
+    throwWhen: (url) => url.endsWith("/end"),
+  });
+  t.after(() => lost.creator.dispose());
+  await lost.creator.start(SERVER_OPTIONS);
+  const { session } = lost.creator.snapshot();
+  lost.encoder.input.onFail(new PictureLost());
+  await settle();
+  const asked = lost.log.requests.filter((r) => r.url.endsWith("/end"));
+  assert.equal(asked.length, 3, "asked a few times, not for ever");
+  assert.deepEqual(store.list, [{ base: "http://relay", session }]);
+});
+
+test("the next start ends a live that could not be ended before it asks to start another", async (t) => {
+  const { parts } = serverParts();
+  const { store, pending } = memory();
+  store.list = [
+    { base: "http://relay", session: "live-0000000000aa" },
+    { base: "http://other", session: "live-0000000000bb" },
+  ];
+  const { creator, log } = made({
+    server: parts,
+    answerBody: accepted,
+    pending,
+  });
+  t.after(() => creator.dispose());
+  await creator.start(SERVER_OPTIONS);
+  assert.equal(creator.snapshot().phase, "live");
+  const order = log.requests.map((r) => `${r.method} ${r.url}`);
+  assert.deepEqual(order.slice(0, 2), [
+    "POST http://relay/api/live/live-0000000000aa/end",
+    "POST http://relay/api/live",
+  ]);
+  assert.deepEqual(
+    store.list.map((e) => e.session),
+    ["live-0000000000bb", creator.snapshot().session],
+    "the one for another server is left alone, the ended one is gone, the new one is remembered",
+  );
+});
+
+test("a start whose answer was lost asks for the live's end, and one the server refused does not", async (t) => {
+  const { parts } = serverParts();
+  const lostAnswer = memory();
+  const a = made({
+    server: parts,
+    pending: lostAnswer.pending,
+    throwWhen: (url) => url === "http://relay/api/live",
+  });
+  t.after(() => a.creator.dispose());
+  await a.creator.start(SERVER_OPTIONS);
+  await settle();
+  const { session } = a.creator.snapshot();
+  assert.ok(
+    a.log.requests.some(
+      (r) => r.url === `http://relay/api/live/${session}/end`,
+    ),
+    "the server may have started it",
+  );
+  assert.deepEqual(
+    lostAnswer.store.list,
+    [],
+    "and once the server answered it, it is forgotten",
+  );
+
+  const refused = memory();
+  const b = made({
+    server: parts,
+    pending: refused.pending,
+    answer: () => 403,
+  });
+  t.after(() => b.creator.dispose());
+  await b.creator.start(SERVER_OPTIONS);
+  await settle();
+  assert.deepEqual(refused.store.list, [], "nothing was made, nothing to end");
+  assert.equal(b.log.requests.filter((r) => r.url.endsWith("/end")).length, 0);
 });

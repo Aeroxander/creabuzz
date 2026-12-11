@@ -19,16 +19,17 @@
 // a piece the earlier head already named. A head that skips a number is refused. A viewer that just (re)connected has
 // no head to follow: its first head is a fresh start (`fresh`), which may jump ahead but never back.
 //
-// The kind number below is a stand-in used by the first slice only (a test helper carries the heads). Nothing registers
-// it with the relay; the real kind and the way a head reaches viewers are decided in the step that builds the route
-// (docs/next-version/LIVE-VIDEO.md, 3.3 and 3.4).
+// The kind number is the relay's (`KIND_LIVE_HEAD`, registered in the generated kind table). A head never goes through
+// the ordinary event route: the creator's page posts it to the live route, which publishes it to viewers
+// (docs/next-version/LIVE-VIDEO.md, 3.15).
 
 import { finalizeEvent, verifyEvent } from "nostr-tools/pure";
 
+import { KIND_LIVE_HEAD } from "../kinds.generated.ts";
 import { MAX_INIT_BYTES, MAX_SEGMENTS, type Part } from "./video-list.ts";
 
-/** A stand-in kind number for the first slice; not registered anywhere. */
-export const LIVE_HEAD_KIND = 24401;
+/** The head's event kind: the relay's registered number, ephemeral, never stored. */
+export const LIVE_HEAD_KIND = KIND_LIVE_HEAD;
 export const LIVE_HEAD_VERSION = 1;
 /** The most a head's text may be, in characters. About 1.5 KB is normal for eight pieces and one track. */
 export const MAX_HEAD_BYTES = 16 * 1024;

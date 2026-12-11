@@ -201,7 +201,7 @@ creator's normal connection. Three ways out, in order of preference:
    write on this community and the delegation to be known to the relay; more moving parts.
 3. Teach the relay to accept a head from a delegated key. A change to a core rule; avoid.
 
-Slice 1 avoids the question (its stand-in server carries heads itself). Slice 2 must settle it first.
+Slice 1 avoids the question (its stand-in server carries heads itself). Slice 2 must settle it first (settled in 3.15).
 
 ### 3.5 The live route (Rust, new, small, `crates/buzz-relay/src/api/live.rs`)
 
@@ -424,6 +424,154 @@ QUIC or WebRTC) can be added later for creators who want under a second, carryin
 A plain broadcast server (WebRTC with a forwarding server) is also the right tool for a future "on stage with guests"
 mode. Neither is planned here.
 
+### 3.15 Decisions taken for step 2
+
+Settled by reading the relay and by running a prebuilt relay (the `buzz-relay` binary from the main checkout, built 9 December;
+`handlers/event.rs`, `router.rs` and `handlers/req.rs` have not changed since) against a scratch Postgres and Redis, with
+`BUZZ_GIT_CONFORMANCE_PROBE=false` and fake S3 settings so it would start. Nothing was changed in the repository except this
+section. **Not tried:** any of the new route (it does not exist), a membership-required community, more than one pod.
+
+**1. How a head signed by the throwaway key gets through.** Confirmed by running it: on the socket, an event signed by another
+key than the connection's is refused ("event pubkey does not match authenticated identity"); the same refusal holds on
+`POST /events`. Also run: an ordinary member's event of an unlisted ephemeral kind (24401, 24400) is accepted on the socket and
+reaches a subscriber whose filter names the kind and `#d` (a different `d`, or a kind not asked for, is not delivered); a 600 KiB
+event is dropped by the frame limit with no answer; `POST /events` answers "unknown event kind" for 24401 and for 30316 (the
+ingest scope table in `handlers/ingest.rs` has no row for them), so heads can never be stored by accident. So: **option 1 of 3.4,
+with one change.** Heads do not go to `/events`. The creator's page posts each head, signed by the session key, to the live
+route; the route checks it, keeps the newest, and publishes it to viewers through the pub/sub and local fan-out the socket path
+already uses (`state.pubsub.publish_event` and `fan_out_event_to_local_subscribers`, the code at the end of
+`handle_ephemeral_event`). Options 2 and 3 are out: the session key is not a member (a members-only community refuses its
+login), and option 3 changes a core rule. One correction to 3.5: a NIP-98 token is per request (a minute of clock slack, a
+nonce, remembered in Redis for two minutes), so there is no "one token for the session"; the page signs every request with the
+session key, which is cheap and local.
+
+**2. Viewer read path: the relay socket plus a snapshot, not a server-sent stream, not polling.**
+- Heads reach viewers over the socket they already have: `REQ {kinds:[24401,24400], "#d":[session]}`. Reasons: the login
+  (membership, ban, community boundary) is the existing one; a browser `EventSource` cannot send the signed `Authorization`
+  header, so a stream route would need a second way to log in; other pods get heads through Redis for free; no new open
+  connection per viewer to bound; the stand-in's server-sent route was never going to be the real one.
+- Ephemeral heads are never stored, so a viewer who joins or loses the socket reads `GET /api/live/{session}`, which returns the
+  newest head and the live's state. A viewer subscribes first and reads the snapshot second (the overlap rule 2 asks for), then
+  applies heads by sequence number, which the step-1 session already does (`fresh` start, `skipped`, `old`).
+- Polling alone is refused: one signed request and a membership read a second per viewer. The snapshot carries an `ETag` (the
+  head's id) and answers 304, so it is also the slow fallback (not faster than every 2 seconds) when the socket is down.
+- Cost note: a head is matched against every subscription to kind 24401 in that community (an index by community and kind), so
+  with the head carrying no `h` tag the work grows with all viewers of all lives. Fine for the first server. Step 3 can add the
+  chat channel's `h` tag to the signed head (the strict parser in `live-head.ts` allows one tag today) and the same fan-out
+  becomes per channel with the channel's access rules.
+
+**3. Delegation: the repository's existing owner attestation, no new format.** `buzz_sdk::nip_oa` (the agent "auth" tag) is
+exactly "an account key authorises another key for a time", and the web already writes and checks it
+(`web/src/features/launchpad/lib/agent-launchpad.ts`, `agent-label.ts`; same Schnorr preimage). Fields:
+
+```
+["auth", "<account pubkey hex>", "created_at>T0&created_at<T1", "<128 hex, Schnorr by the account key>"]
+signed message = SHA-256("nostr:agent-auth:" + <session pubkey hex> + ":" + "created_at>T0&created_at<T1")
+```
+
+The relay accepts it only if: the account is the person who signed the start request; the conditions are exactly those two
+clauses (a `kind=` clause is not evaluated by the relay, so it is refused rather than trusted); T1 minus T0 is at most 7200 s
+(`BUZZ_LIVE_KEY_MAX_SECS`) and T0 is not in the future by more than 60 s; the key is not the account and not in use by another
+live. It lives in the in-memory live registry, not in a database row and not in an event, so no migration. Viewers get the same
+four strings in the snapshot and can check them (the check exists in `agent-label.ts`); heads must be signed by that key within
+the window. Renewal (every two hours, one more tap): the same start route again, same session and account, replaces key and
+window, never extends the live's own end. Limits this implies: the registry is per server process, so a restart or a second pod
+loses live sessions (the creator's page gets a plain "this live is gone" and ends), and the viewer must be told the live's
+account by the link or post, not only by the snapshot, before step 4 relies on it.
+
+**4. Kinds: no new stored kind in step 2.** 30316 is not needed (no stored session record until the feed and replay need one;
+liveness comes from the snapshot). Two numbers are reserved so nobody reuses them: **24401 live head** (the head's own signed
+kind, as in step 1) and **24400 live ended** (signed by the relay's own key, so a moderator's End reaches viewers at once; viewers
+accept it only from the relay key shown as `self` in the server's info document). Both are ephemeral (range check
+`is_ephemeral`), neither gets a row in the ingest scope table (so `/events` keeps refusing them), and both are added to
+`crates/buzz-core/src/kind.rs` and `ALL_KINDS`, then `just regen-kinds`. Checked: no constant in `kind.rs`, in the generated
+TypeScript table or in the web sources uses 24400, 24401 or 30316 (the other hits are in `live-head.ts`). Not checked: other
+Nostr clients' use of these numbers in the wider registry (no network search was done). One guard to add: a member can today
+publish a fake 24401 or 24400 over the socket (viewers would drop it after checking the signature, but each costs a check).
+`handle_ephemeral_event` should refuse both kinds from sockets ("live notes go through the live route"), about ten lines and one
+test.
+
+**5. Moderation.** Existing levers: community owner and admin can ban or time out a person (`handlers/moderation_commands.rs`);
+`enforce_write_restriction` blocks their writes, but only on paths that call it. The live route calls it for the account at start
+and again at most every 5 seconds per live (a failed check refuses, like the rest of the relay), so a ban or timeout stops a
+live within seconds. The minimal "end this" is **`POST /api/live/{session}/end`**: allowed for the creator, or for anyone passing
+`authorize_moderation_action` with a new `ModerationAction::EndLive` (owner and admin only; the existing decision table already
+denies everyone else for an unlisted action; add one table test). It marks the live ended with who ended it, publishes the
+relay-signed 24400, and from then on every upload and head for it is answered 410. No audit-log row in step 2 (the audit actions
+live in `buzz-audit`); a log line and a counter `buzz_live_ended_total{by}` instead. Who may go live: an off-by-default switch
+`BUZZ_LIVE_ENABLED` (routes answer 404 when off, like the sponsor route) and `BUZZ_LIVE_CREATORS=admins|members`, default
+`admins`; "team and holders above a floor" (decision 4) needs chain data and is not step 2.
+
+**6. Routes, auth and caps.** Two prefixes, both under `/api/` (already server-owned in full single-page mode, so a mistyped call
+never gets the app's page, and no clash with a future `/live/...` page).
+
+| Route | Who, how | Caps |
+|---|---|---|
+| `POST /api/live` start or renew | account, NIP-98 with payload tag, normal admission, member, not restricted | body 4 KiB; one live per account (409); pod cap 8 lives (429); length cap 4 h; declared bits per second at most 6 Mbit/s (`BUZZ_LIVE_MAX_BPS`) |
+| `GET /api/live/{session}` snapshot | any member, NIP-98 | shared admission limit (300 a minute); `ETag` and 304 |
+| `GET /api/live/{session}/piece/{hash}` | any member, NIP-98 | per-account bucket 20 a second (burst 60), at most 64 reads in flight per live (429 "full") |
+| `POST /api/live/{session}/end` | creator or moderator | body 256 bytes; idempotent |
+| `PUT /api/live-up/{session}/piece/{hash}` | the session key, NIP-98 whose payload tag equals the hash in the path and the SHA-256 of the body | body 4 MiB (`MAX_LIVE_PART_BYTES`); 4 in flight per live; bytes per second 1.5 times the declared rate (burst two pieces); 8 requests a second per live |
+| `POST /api/live-up/{session}/head` | the session key, NIP-98 with payload tag | body 16 KiB; head must be signed by that same key, `d` equal the session, `created_at` inside the delegation, sequence one more than the last and `previous` the last id, its newest piece's parts already held with the right sizes (a head cannot name bytes the server lacks), and 410 after end |
+
+Session routes check, in this order and before reading any body: community from the Host header, NIP-98 against that host's URL,
+registered live for (community, session) else 404, signer equals the registered key, request time inside the window, replay
+guard, then the body, bounded. They never ask whether the session key is a member. A session id is only unique inside its
+community: the registry key is (community, session), and a test must show community B cannot reach A's session.
+
+**7. Storage.** In memory only in step 2. Per live: a ring of the newest 180 pieces (at most 90 seconds of two tracks; never
+fewer than the head's window of 8) and at most 32 MiB, the oldest dropped first, never one the newest head names; opening parts
+kept for the whole live; the newest head and its event text. Per pod: 8 lives and 256 MiB (`BUZZ_LIVE_MAX_LIVES`,
+`BUZZ_LIVE_MAX_BYTES`). A sweeper task every 5 seconds (started next to the other background tasks in `main.rs`) ends a live
+past its length cap, past its key window with no renewal, or with no head for 120 seconds, and forgets an ended live after 10
+minutes. **The append log with a 24-hour TTL is moved to step 5**, where its reader (recovery and server-built replay) exists: a
+log with no reader now would have no test that fails without it. Sizing for that step, from the model: 2.5 Mbit/s is about 1.1
+GB an hour, so one 4-hour live is about 4.5 GB; the log needs its own per-pod disk cap.
+
+**8. Where it mounts and what to touch.**
+- `crates/buzz-relay/src/api/live.rs` new: pure registry and rules in one part (no I/O, clock passed in, so tests are plain),
+  handlers in another; keep each under the file-size gate. `api/mod.rs`: `pub mod live;`.
+- `router.rs`: a `live_router` built like `media_router` (its own `RequestBodyLimitLayer`, `.with_state`), merged only when the
+  switch is on (the way `sponsor_router` is); add `"/api/live-up/"` to `NIP_FI_EXEMPT_PREFIXES` with a comment (session-key
+  requests carry no account assertion; the delegation, checked at start under normal NIP-FI admission, is their authority).
+- `state.rs`: one field, the registry. `config.rs`: a `LiveConfig` read from the `BUZZ_LIVE_*` variables, `None` when off.
+  `main.rs`: spawn the sweeper. `handlers/event.rs`: the socket refusal of 24400 and 24401. `handlers/moderation_authz.rs`:
+  `EndLive`. `buzz-core/src/kind.rs` plus the regenerated `packages/creaton-core/src/kinds.generated.ts`.
+- Web: `live-head.ts` imports the kind from the generated table; `live-send.ts` signs each request with the session key
+  (`finalizeEvent` kind 27235 with `u`, `method`, `nonce`, `payload`) and uses the new paths; `live-view.ts` and
+  `live-stream.ts` take heads from a relay subscription and the snapshot (the `HeadStream` reopen policy becomes "resubscribe,
+  then read the snapshot"); a delegation builder next to `signHead`; `web/tests/e2e/live-watch.spec.ts`. The stand-in stays for
+  step-1 tests.
+- Layers a request meets, outermost first (read, not run): CORS, trace, metrics, the NIP-FI assertion guard (off by default),
+  then the sub-router's body limit and the handler. There is no global rate limit and no compression layer (so nothing buffers
+  a stream). axum's default 2 MiB body limit applies to `Bytes` and `Json` extractors, so piece uploads must take the raw body
+  and read it with their own cap.
+
+**9. What to test, and how each guard is proved.** Rust unit tests on the pure part (`cargo test -p buzz-relay --lib live`),
+each guard broken once to see its test fail: delegation (wrong signer, key equal to account, three clauses, `kind=` clause,
+window over 7200 s, expired, key in use); head chain (skipped sequence, wrong `previous`, other session, other key, newest piece
+not held, after end); ring (count cap, byte cap, never evicting a named piece); budgets (bytes, requests, in flight, one live per
+account, pod cap); sweeper transitions with a passed-in clock. Handler tests with the shared test state (needs Postgres and
+Redis, marked ignored like the others): payload tag not equal to the path hash is 401; body not equal to the hash is 400; unknown
+live is 404 before any body is read; two hosts with the same session id stay apart; a non-member is refused on the account routes
+and not on the session routes; End by an admin works, by a member is 403, a ban stops uploads within the check period; a socket
+subscriber receives the head and the ended note; a member's 24401 over the socket is refused. Node: the head and delegation
+builders against the Rust rules with one shared fixture (a signed delegation and head in a JSON file read by both sides, so
+neither side can drift alone). Then the Playwright spec against the real-relay config, and the three-window run in 4 (step 2).
+
+**10. Risks.**
+- Every viewer read is a signed request. The web helper supports a durable local identity; a browser-extension identity would
+  prompt on every piece, so such viewers need a local identity (or step 6's open reads). To be measured on a phone.
+- The delegation is a raw Schnorr signature by the account key, which the web has only when the key is held locally (the
+  launchpad does the same); an extension-held key cannot sign it, so "Go live" must be hidden there.
+- State is in one process: restart, deploy or a second pod ends lives (heads would still cross pods; pieces would not). Needs
+  one pod or routing by session until step 6. Which the deployment is was not checked.
+- Redis is on the request path (replay guard, fails closed): a Redis outage stops uploads; the sender's bounded retry applies.
+- Client clocks: requests outside a minute of server time are refused; the creator page should say so in plain words.
+- No `h` tag on heads in step 2, so fan-out cost grows with all viewers in the community (above).
+- A viewer of a renewed live must re-read the snapshot for the new key when a head fails its signature check, once.
+- Prebuilt binary evidence is from a 9 December build; re-run the same two probes against the step-2 build before relying on it.
+
 ---
 
 ## 4. Build order
@@ -479,15 +627,93 @@ faster carrier, a security review of the new route, anything metered.
   answers 413 to what is too big and refuses a limit that is not a number.
 - **Decision point at the end of week 2:** continue, change piece length, or stop.
 
-**Step 2. Real server route, kinds, session key, moderation lever (about 2 to 2.5 weeks).**
-- New kinds and `just regen-kinds`; `api/live.rs` with budgets, TTL log and the end-live lever; the delegation and the
-  head path chosen in section 3.4; relay tests including per-community scoping; Playwright spec
+**Step 2. Real server route, kinds, session key, moderation lever (about 2 to 2.5 weeks).** *Built on 11 December 2026
+(by an agent, on the `pin` branch, not committed). Follows section 3.15.*
+- **What was planned:** new kinds and `just regen-kinds`; `api/live.rs` with budgets, a log and the end-live lever; the
+  delegation and the head path chosen in section 3.4; relay tests including per-community scoping; Playwright spec
   `web/tests/e2e/live-watch.spec.ts` against the real-relay config.
-- First task, before the rest: settle how a head reaches viewers (section 3.4) and whether the relay passes an
-  ephemeral kind that is not in its kind list from an ordinary member (the code dispatches by range, but nobody ran it).
+- **What was built.**
+  - *Relay* (`crates/buzz-relay/src/api/live.rs` and `api/live/`): the creator's pieces and heads go in with `PUT
+    /api/live-up/{session}/piece/{hash}` and `POST /api/live-up/{session}/head`, signed per request by the live's own key;
+    the account starts a live with `POST /api/live` (the delegation, signed once by the account, rides in the body),
+    reads with `GET /api/live/{session}` (state, the newest head, an ETag) and `GET /api/live/{session}/piece/{hash}`, and
+    ends one with `POST /api/live/{session}/end` (the creator, or a moderator or admin). A body must hash to the name it
+    claims and be one moof+mdat or an opening part (checked in this crate, not by editing `buzz-media`). Limits: a piece
+    size cap, a bytes-per-second budget, a request rate, uploads and reads in flight, a length cap, one live per account
+    and per key, and a per-pod count and byte cap (section 3.15 has the numbers). Everything is keyed by the community
+    of the host the request came to.
+  - *Heads reach viewers* over the relay's own socket: a head is published through the same fan-out as other ephemeral
+    events, as kind 24401, and the relay's own "ended" note is kind 24400 signed by the relay key. A viewer asks the socket
+    for those two kinds with the live's name, and reads the state once as a safety net. A member cannot publish either
+    kind over the socket (it answers that live notes go through the live route), so only the route can make one. The two
+    kinds are in `buzz-core/src/kind.rs` and the generated list.
+  - *The end-live lever:* `ModerationAction::EndLive`, owner or admin only. A moderator's End, or a restriction, also
+    withdraws reads (410); a creator's End, a limit or a quiet end keeps reads until the live is forgotten (10 minutes).
+  - *Web and core:* `transport` option "This server" on the test page next to the stand-in helper (the test page is still
+    in no menu); `live-delegation.ts` (the account signs the key's permission once, with a window of an hour that the page
+    renews every minute with the same key before it runs out), `live-auth.ts` (per-request signing), `live-ended.ts` (reads
+    the relay's note) and `LiveSession.noteEnded`. All words are in `live-copy.ts`.
+- **Moved to step 5, on purpose:** the on-disk append log. This step keeps only a memory ring of the last minute or so
+  (180 parts, never dropping a part the newest head names) and forgets an ended live after 10 minutes. A restart of the relay
+  ends every live in progress. Nothing here can rebuild a replay.
+- **Where it differs from the plan:** a viewer does not use the stand-in's `HeadStream` against the server; it uses the
+  socket subscription already in the app plus a snapshot read (on open, again after a moment, and every 3 seconds while no
+  head has come). The fragment check lives in the relay crate. The Rust handler tests that would need Postgres are not
+  written; the route-level behaviour is proven by the script below against a real relay instead.
+- **Tests:** 61 Rust tests in the crate's `live::` modules, none needing a database (the registry, the delegation, the
+  fragment and head parsers, the body reader, and one that feeds the page's real delegation, opening parts, pieces and heads
+  from `packages/creaton-core/src/storage/live-fixture.json` through the relay's own code). 21 new node tests in core (storage) and
+  12 new in the video feature (sender, creator, copy). **Every new guard was broken once and a test failed**: 29 relay-crate guards (one live per
+  account and per key, the pod cap, the key's window on a request and on a head, the request, upload, byte and read limits, the
+  hash that must match a name, the ring never dropping a part a head names, a moderator's End withdrawing reads, the quiet
+  cutoff, the opening-part rules, the head's signer and its chain, the delegation checks, the socket refusing live kinds, the
+  body cap and the body deadline, and the End lever's owner-or-admin-only table row) each failed a Rust test, and 3 route-level
+  guards (the signed body hash must be the piece's name, only the creator or a moderator may End, an account route needs
+  membership) each failed `scripts/storage-live-relay-proof.mjs` against a rebuilt relay; 19 page-side guards (the delegation,
+  the relay's end note, the request signature, the server end in the session, the sender's 410 and 429, the permission renewal and its
+  bound, the plain words for "already live") each failed a node test. Breaking guards found 4 that no test covered, and tests
+  were added for them (the opening-part count, an opening part that is the wrong kind of track, the exact shape of an
+  opening part, the body deadline's length), and one page-side guard that was dead code (the session handed nothing over
+  after a withdrawal, already done by clearing what it held) and was removed.
+- **Two-window proof, run against a real local relay (`scripts/storage-live-relay-proof.mjs`, 47 checks at first, 52 after the review fixes below, all passed):** with a
+  closed community of five accounts (creator, another account, a member, a moderator, an outsider): a member goes live; a
+  second live from the same account is refused (409; in the page: "You are already live..."); a person who is not a member is
+  refused to start, read the state or read a piece; a permission signed by another account is refused; bytes that do not hash
+  to their name, a request whose signed body hash is not the name, the account's own key where only the live's key may
+  upload, an unsigned upload, a body that is no part, an unknown live and a 5 MiB body are each refused with the right code;
+  a head naming a piece the server does not hold (409) and a skipped number (409) are refused, a repeat is answered; the same
+  name under another community's host is no live; a head published over the socket is refused; bytes faster than the
+  declared rate are held back (429); an ordinary member cannot End (403); a moderator can (200), twice without harm; the
+  relay's own signed note reaches the socket and is read by the page's reader; after the End pieces, heads and reads are all
+  410; and the account can start a fresh live. In two browser windows the creator goes live, the member's second window
+  plays, a non-member's window receives no piece, and a moderator's End stops the viewer, who says "A moderator ended this
+  live.", with the picture paused and the creator's page saying the server ended it.
+- **Measured (a container, a headless Chromium, 1 second pieces, the test picture at 1280 wide, Postgres and Redis on the
+  same machine; one run):** over 5 runs the clock in the picture read 2.07 to 2.42 s late (median of about 21
+  readings per run; 2.00 to 2.20 s behind the newest piece); the creator's page made 12 uploads, and a piece went from closed to
+  uploaded in 25 to 28 ms (median) and to its head being accepted in 41 to 47 ms (median; 53 to 189 ms at the 95th); **a
+  moderator's End stopped the viewer in 35 to 54 ms** (the budget was 8 s). One further run, started right after a rebuild,
+  stopped at its 13th check with a thrown error whose text was not kept; the 5 runs after it passed all 47, and the cause is not known. **Not measured:** more than one viewer per live, a different network,
+  a phone, a camera, sound, the relay under real load, two relay processes (the live registry is per process; a second pod
+  would not know of a live that started on the first, which is a step 6 matter) and an account whose clock is far off (the
+  per-request signature allows 60 seconds).
+- **Review fixes after the first run:** an ended live's bytes are given up under pressure and an account keeps at most 4 ended lives
+  (the pod caps entries at 4 times its live count); a final head whose relay note could not be published is answered 200 with the
+  note left owed, and sent again later; every head re-checks that the creator is still a member (and, under the admins setting, still
+  an owner or admin), ending the live as a restriction when not; the page keeps a record of an end it could not send and sends it before
+  the next start, with a retry limit; watching on the server needs the key too, stops asking for snapshots once the live is over, and tells
+  a non-member so; the permission window is 50 minutes so any limit of an hour or more fits. Each has a test that fails when the guard
+  is broken (21 relay guards and about 47 page guards were broken once; the few that survived were duplicated defences, where either guard alone is covered by the other).
+  The role check under the admins setting is covered by unit tests only; the proof runs the relay in members mode.
+- **Open:** an identity held in a browser extension or a locked passkey cannot go live on the server yet (the page needs the
+  account's secret to sign the permission once; the option says so); the viewer's snapshot "ended" state is not signed (the
+  socket note is); no audit row is written for an End; the viewer-side server mode is covered by the proof only, not a node test.
+- **First task, done:** a head reaches viewers over the socket (section 3.15), and an ordinary member's ephemeral kind in
+  that range is refused on the socket, so the route is the only way in.
 - **Two-browser test:** a local relay, two members signed in; A goes live, B watches. Close A's tab and watch B show "may
   have stopped" then "stopped". A moderator in a third window presses End; B stops within seconds and the server refuses
-  further pieces. Try to start a second live from the same account and be refused.
+  further pieces. Try to start a second live from the same account and be refused. (The proof runs the End and the
+  second-live legs; the "close A's tab" leg is the same as step 1's quiet-live path and is not repeated against the server.)
 
 **Step 3. Chat beside the video, and real phones (about 1 to 1.5 weeks).**
 - Chat in the live's channel with the stream-time tag; a viewer holds a message until the playhead reaches it. Then the

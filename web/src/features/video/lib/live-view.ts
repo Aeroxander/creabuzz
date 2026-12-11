@@ -24,12 +24,17 @@ import {
   type LiveStatus,
   type Trouble,
 } from "@creaton/core/storage/live-session.ts";
+import {
+  KIND_LIVE_ENDED,
+  KIND_LIVE_HEAD,
+} from "@creaton/core/kinds.generated.ts";
 import type { LiveHead } from "@creaton/core/storage/live-head.ts";
+import { parseEnded } from "@creaton/core/storage/live-ended.ts";
 import type { FetchBytes } from "@creaton/core/storage/video-read.ts";
-import { joined, readBody } from "./fetch-bytes";
-import { lateByMs, readClock } from "./clock-code";
-import { HeadStream } from "./live-stream";
-import { type PlaybackSource, playbackSource } from "./playback-source";
+import { joined, readBody } from "./fetch-bytes.ts";
+import { lateByMs, readClock } from "./clock-code.ts";
+import { HeadStream } from "./live-stream.ts";
+import { type PlaybackSource, playbackSource } from "./playback-source.ts";
 
 /** Loaded time more than this behind the play head is removed, in seconds. */
 const KEEP_BEHIND_SEC = 10;
@@ -42,9 +47,60 @@ const CLOCK_READ_MS = 500;
 /** How many of the last clock readings are kept for the page and the proof. */
 const READINGS = 40;
 
+/**
+ * Watching through this server's live route instead of the stand-in helpers: heads come over the server's socket (with a
+ * snapshot to catch up from), pieces are read from the server with the viewer's own signed requests, and the server's
+ * own note says when a moderator or a limit ended the live.
+ */
+export interface LiveWatchServer {
+  /** The server's address, `http://host:port`, no slash at the end. */
+  base: string;
+  /** The server's socket address (`ws://host:port`). */
+  wsUrl: string;
+  /** The key the server signs its own notes with: only a note signed by it ends a live. */
+  relayKey: string;
+  /** An `Authorization` header value for one request of the viewer's account. */
+  authorize(url: string, method: string): Promise<string>;
+  /** Opens a socket subscription; returns the way to close it. */
+  subscribe(
+    wsUrl: string,
+    filter: { kinds: number[]; "#d": string[] },
+    callbacks: {
+      onEvent: (event: unknown) => void;
+      onStatus: (status: string, reason?: string) => void;
+    },
+  ): () => void;
+}
+
+/**
+ * Why a link to a live on the server cannot be watched from this page, or null when it can. Every read on the server is
+ * signed with the account's own key, so a page that does not hold it (a browser extension signs only when asked, once
+ * per request) cannot; and a page the server has not told its signing key cannot check the server's notes.
+ */
+export function watchBlocker(
+  via: "helper" | "server",
+  holdsKey: boolean,
+  relayKey: string | null,
+): "key" | "server" | null {
+  if (via !== "server") return null;
+  if (!holdsKey) return "key";
+  return relayKey ? null : "server";
+}
+
+/** How long without a head before the snapshot is asked for (the socket may have missed one); also its first spacing. */
+const SNAPSHOT_QUIET_MS = 3_000;
+/**
+ * Each snapshot that brings nothing new doubles the wait before the next, up to this. A head sets it back. So a live that
+ * has gone quiet, or a server that does not answer, is asked about a few times a minute, never once every few seconds.
+ */
+const SNAPSHOT_MAX_GAP_MS = 30_000;
+/** The snapshot is asked for again shortly after a socket opens, in case the subscription was not yet in place. */
+const SNAPSHOT_AFTER_OPEN_MS = [300, 1_500];
+
 export interface LiveWatchInput {
-  /** The helper servers' addresses, the first carrying the heads. */
+  /** The helper servers' addresses, the first carrying the heads. Ignored with `server`. */
   helpers: readonly string[];
+  server?: LiveWatchServer;
   session: string;
   /** The live's key: heads signed by any other are refused. */
   key: string;
@@ -69,13 +125,32 @@ export interface LiveWatchView {
   newestAtJoin: number | null;
   playing: boolean;
   head: LiveHead | null;
+  /** Who ended the live, in the server's word ("moderator", "creator", ...), when the server said; else null. */
+  endedBy: string | null;
+  /** True when the server refused this viewer for good (not a member, or removed). */
+  refused: boolean;
+  /** True when the server says it has no such live (a link to another server, or a live long since forgotten). */
+  missing: boolean;
 }
 
-function liveFetchBytes(send: typeof fetch, session: string): FetchBytes {
+function liveFetchBytes(
+  send: typeof fetch,
+  session: string,
+  server?: LiveWatchServer,
+): FetchBytes {
   return async ({ host, file, limit, signal }) => {
-    const response = await send(`${host}/live/${session}/piece/${file.hash}`, {
-      signal,
-    });
+    const url = server
+      ? `${server.base}/api/live/${session}/piece/${file.hash}`
+      : `${host}/live/${session}/piece/${file.hash}`;
+    const response = await send(
+      url,
+      server
+        ? {
+            signal,
+            headers: { authorization: await server.authorize(url, "GET") },
+          }
+        : { signal },
+    );
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
       throw new Error(`the helper answered ${response.status}`);
@@ -137,8 +212,30 @@ export class LiveWatcher {
   private lateSec: number | null = null;
   private readings: number[] = [];
   private readonly probe: OffscreenCanvas;
+  private closeSocket: (() => void) | null = null;
+  private snapshotTimer: ReturnType<typeof setInterval> | null = null;
+  private snapshotting = false;
+  private etag: string | null = null;
+  private lastHeadAtMs = 0;
+  private endedBy: string | null = null;
+  private refusedBySocket = false;
+  private refusedBySnapshot = false;
+  private missing = false;
+  /** A socket has opened: only after that is the snapshot asked for on the quiet timer. */
+  private socketOpened = false;
+  /** The live is over for this viewer, or the server turned them away: the snapshot is not asked for again. */
+  private over = false;
+  private snapshotGapMs = SNAPSHOT_QUIET_MS;
+  private lastSnapshotAtMs = 0;
+  private openTimers: ReturnType<typeof setTimeout>[] = [];
 
   constructor(input: LiveWatchInput) {
+    // Heads must come from somewhere: a watch with neither this server nor a helper would build addresses from nothing.
+    if (!input.server && input.helpers.length === 0) {
+      throw new Error(
+        "A live can only be watched through a server or a helper.",
+      );
+    }
     this.input = input;
     this.playback = playbackSource();
     this.probe = new OffscreenCanvas(1, 1);
@@ -146,8 +243,8 @@ export class LiveWatcher {
     this.live = new LiveSession({
       session: input.session,
       key: input.key,
-      hosts: input.helpers,
-      fetchBytes: liveFetchBytes(send, input.session),
+      hosts: input.server ? [input.server.base] : input.helpers,
+      fetchBytes: liveFetchBytes(send, input.session, input.server),
       onChange: () => {
         this.feed();
         input.onChange();
@@ -181,6 +278,9 @@ export class LiveWatcher {
     this.stopped = true;
     this.live.close();
     this.heads?.stop();
+    this.closeSocket?.();
+    this.closeSocket = null;
+    this.stopSnapshots();
     if (this.clockTimer) clearInterval(this.clockTimer);
     const { video } = this.input;
     video.pause();
@@ -218,11 +318,182 @@ export class LiveWatcher {
       newestAtJoin: this.newestAtJoin,
       playing: !video.paused && !video.ended && video.readyState > 2,
       head: this.live.current,
+      endedBy: this.endedBy,
+      refused: this.refusedBySocket || this.refusedBySnapshot,
+      missing: this.missing,
     };
+  }
+
+  /** True once the live is over for this viewer by any word (a note, a snapshot, the creator's own last head) or the server turned them away. */
+  private finished(): boolean {
+    return this.over || this.live.status() === "ended";
+  }
+
+  /** No more snapshots: the timer and the ones waiting to be asked after a socket opened are called off. */
+  private stopSnapshots(): void {
+    this.over = true;
+    if (this.snapshotTimer) clearInterval(this.snapshotTimer);
+    this.snapshotTimer = null;
+    for (const timer of this.openTimers) clearTimeout(timer);
+    this.openTimers = [];
+  }
+
+  /** The server turned this viewer away (or does not have the live): nothing more is asked of it, and the page says so. */
+  private giveUp(why: "refused" | "missing"): void {
+    if (why === "refused") this.refusedBySnapshot = true;
+    else this.missing = true;
+    this.stopSnapshots();
+    this.live.close();
+    this.input.onChange();
+  }
+
+  /** Heads and the server's end note over the server's socket, with a snapshot to catch up from and to repair a miss. */
+  private openServerHeads(server: LiveWatchServer): void {
+    const { session } = this.input;
+    const send = this.input.fetch ?? ((url, init) => fetch(url, init));
+    this.closeSocket = server.subscribe(
+      server.wsUrl,
+      { kinds: [KIND_LIVE_HEAD, KIND_LIVE_ENDED], "#d": [session] },
+      {
+        onEvent: (event) => this.onServerEvent(event, server),
+        onStatus: (status) => {
+          if (status === "refused") {
+            this.refusedBySocket = true;
+            this.stopSnapshots();
+            this.live.close();
+            this.input.onChange();
+          } else if (status === "open" && !this.finished()) {
+            this.socketOpened = true;
+            // A new socket may have missed heads: the next one starts afresh, and the snapshot fills the gap once the
+            // subscription is surely in place (the snapshot is asked for after it, never before).
+            this.live.beginStream();
+            for (const wait of SNAPSHOT_AFTER_OPEN_MS) {
+              this.openTimers.push(
+                setTimeout(() => void this.readSnapshot(server, send), wait),
+              );
+            }
+          }
+        },
+      },
+    );
+    this.snapshotTimer = setInterval(() => {
+      // A live that ended (by a note, a snapshot or its own last head) is not asked about again.
+      if (this.finished()) {
+        this.stopSnapshots();
+        return;
+      }
+      const now = Date.now();
+      if (
+        this.socketOpened &&
+        now - this.lastHeadAtMs >= SNAPSHOT_QUIET_MS &&
+        now - this.lastSnapshotAtMs >= this.snapshotGapMs
+      ) {
+        void this.readSnapshot(server, send);
+      }
+    }, SNAPSHOT_QUIET_MS);
+  }
+
+  private onServerEvent(raw: unknown, server: LiveWatchServer): void {
+    if (this.stopped || typeof raw !== "object" || raw === null) return;
+    const kind = (raw as { kind?: unknown }).kind;
+    const text = JSON.stringify(raw);
+    if (kind === KIND_LIVE_HEAD) {
+      this.takeHead(text);
+    } else if (kind === KIND_LIVE_ENDED) {
+      const ended = parseEnded(text, server.relayKey, this.input.session);
+      if (ended) this.takeEnded(ended.by, ended.withdrawn);
+    }
+  }
+
+  /** The newest head and the state, from the server: once after a socket opens and whenever the heads go quiet. */
+  private async readSnapshot(
+    server: LiveWatchServer,
+    send: typeof fetch,
+  ): Promise<void> {
+    if (this.stopped || this.finished() || this.snapshotting) return;
+    this.snapshotting = true;
+    this.lastSnapshotAtMs = Date.now();
+    const headBefore = this.lastHeadAtMs;
+    try {
+      const url = `${server.base}/api/live/${this.input.session}`;
+      const headers: Record<string, string> = {
+        authorization: await server.authorize(url, "GET"),
+      };
+      if (this.etag) headers["if-none-match"] = this.etag;
+      const response = await send(url, {
+        headers,
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (this.over) {
+        await response.body?.cancel().catch(() => {});
+        return;
+      }
+      if (response.status === 304) return;
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
+        if (response.status === 410) {
+          // The server has taken the live away.
+          this.takeEnded(null, true);
+        } else if (response.status === 403) {
+          // Not a member of this community (or removed): that is not the live ending.
+          this.giveUp("refused");
+        } else if (response.status === 404) {
+          // A live this viewer was watching that the server has since forgotten is over; one it never had is missing.
+          if (this.live.current) this.takeEnded(null, false);
+          else this.giveUp("missing");
+        }
+        return;
+      }
+      this.etag = response.headers.get("etag");
+      const answer = (await response.json()) as {
+        state?: unknown;
+        endedBy?: unknown;
+        head?: unknown;
+      };
+      if (answer.head) this.takeHead(JSON.stringify(answer.head));
+      if (answer.state === "ended") {
+        const by = typeof answer.endedBy === "string" ? answer.endedBy : null;
+        // The snapshot is the server's word, unsigned: it can end the live for this viewer, never keep one going.
+        if (by !== "creator") {
+          this.takeEnded(by, by === "moderator" || by === "restricted");
+        }
+      }
+    } catch {
+      // The next spell asks again, a little later each time.
+    } finally {
+      this.snapshotting = false;
+      // A snapshot that brought no new head waits twice as long before the next.
+      this.snapshotGapMs =
+        this.lastHeadAtMs === headBefore
+          ? Math.min(this.snapshotGapMs * 2, SNAPSHOT_MAX_GAP_MS)
+          : SNAPSHOT_QUIET_MS;
+    }
+  }
+
+  private takeHead(text: string): void {
+    this.lastHeadAtMs = Date.now();
+    this.snapshotGapMs = SNAPSHOT_QUIET_MS;
+    this.live.applyHead(text);
+    const held = this.live.current;
+    if (held && this.newestAtJoin === null) {
+      this.newestAtJoin = held.pieces[held.pieces.length - 1].n;
+    }
+  }
+
+  private takeEnded(by: string | null, withdrawn: boolean): void {
+    this.endedBy = by;
+    this.stopSnapshots();
+    this.live.noteEnded(withdrawn);
+    if (withdrawn) this.input.video.pause();
+    this.input.onChange();
   }
 
   private openHeads(): void {
     if (this.stopped) return;
+    if (this.input.server) {
+      this.openServerHeads(this.input.server);
+      return;
+    }
     const stream = new HeadStream({
       url: `${this.input.helpers[0]}/live/${this.input.session}/heads`,
       onOpen: () => this.live.beginStream(),

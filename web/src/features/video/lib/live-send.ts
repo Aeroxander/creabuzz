@@ -23,6 +23,7 @@ import {
   MIN_PIECE_MS,
   signHead,
 } from "@creaton/core/storage/live-head.ts";
+import { signRequest } from "@creaton/core/storage/live-auth.ts";
 import type { LivePiece } from "./live-encode";
 
 /** Pieces waiting to be sent, besides the one being sent. A live whose uplink falls behind by more ends. */
@@ -34,7 +35,7 @@ const ATTEMPTS = 3;
 const PAUSE_MS = 250;
 
 /** What went wrong, in the page's own words (`live-copy.ts` turns each into a sentence). */
-export type SendFailure = "behind" | "refused" | "unreachable";
+export type SendFailure = "behind" | "refused" | "unreachable" | "ended";
 
 /** What one piece's trip looked like, for the numbers the first slice measures. */
 export interface SendTiming {
@@ -55,6 +56,11 @@ export interface LiveSendInput {
   /** The track as the encoder reported it, without its opening part (known at `begin`). */
   track: Omit<LiveTrack, "init">;
   pieceMs: number;
+  /**
+   * When set, the pieces and heads go to the relay's live route at this address (`http://host:port`, no slash at the
+   * end) instead of the helpers: one server, every request signed by the live's own key. `helpers` is then ignored.
+   */
+  relay?: { base: string };
   onFail: (reason: SendFailure) => void;
   onChange: () => void;
   fetch?: typeof fetch;
@@ -112,7 +118,19 @@ export class LiveSender {
   /** Sends the opening part everywhere. Resolves when every helper holds it; throws after the last try. */
   async begin(init: Uint8Array): Promise<void> {
     const part = { hash: hashOf(init), bytes: init.length };
-    await this.putEverywhere(part.hash, init);
+    try {
+      await this.putEverywhere(part.hash, init);
+    } catch (error) {
+      // A live the server ended is said so in its own words, not as "a helper that could not be reached".
+      if (
+        !this.cancel.signal.aborted &&
+        error instanceof Refused &&
+        error.reason === "ended"
+      ) {
+        this.fail("ended");
+      }
+      throw error;
+    }
     this.opening = part;
   }
 
@@ -148,7 +166,7 @@ export class LiveSender {
       await this.postHead(true);
     } catch (error) {
       if (!this.cancel.signal.aborted) {
-        this.fail(error instanceof Refused ? "refused" : "unreachable");
+        this.fail(failureOf(error));
       }
       return "failed";
     }
@@ -198,7 +216,7 @@ export class LiveSender {
         if (this.timings.length > 60) this.timings.shift();
       } catch (error) {
         if (!this.cancel.signal.aborted) {
-          this.fail(error instanceof Refused ? "refused" : "unreachable");
+          this.fail(failureOf(error));
         }
         return;
       }
@@ -215,7 +233,15 @@ export class LiveSender {
   }
 
   private async putEverywhere(hash: string, data: Uint8Array): Promise<void> {
-    const { helpers, session } = this.input;
+    const { helpers, session, relay } = this.input;
+    if (relay) {
+      await this.request(
+        `${relay.base}/api/live-up/${session}/piece/${hash}`,
+        { method: "PUT", body: data as Uint8Array<ArrayBuffer> },
+        hash,
+      );
+      return;
+    }
     await Promise.all(
       helpers.map((helper) =>
         this.request(`${helper}/live/${session}/piece/${hash}`, {
@@ -242,13 +268,17 @@ export class LiveSender {
       content,
       Math.floor(Date.now() / 1000),
     );
+    const { relay, session, helpers } = this.input;
     await this.request(
-      `${this.input.helpers[0]}/live/${this.input.session}/head`,
+      relay
+        ? `${relay.base}/api/live-up/${session}/head`
+        : `${helpers[0]}/live/${session}/head`,
       {
         method: "POST",
         body: text,
         headers: { "content-type": "application/json" },
       },
+      relay ? hashOf(new TextEncoder().encode(text)) : undefined,
     );
     // Only now is the head sent: the next one names it. A head that failed is sent again as it was.
     this.seq = content.seq;
@@ -256,14 +286,35 @@ export class LiveSender {
     this.sentHeads += 1;
   }
 
-  /** One request: a deadline, a few tries, and an answer that says yes. */
-  private async request(url: string, init: RequestInit): Promise<void> {
+  /**
+   * One request: a deadline, a few tries, and an answer that says yes. With `payloadHash` (the relay route) every try
+   * is signed afresh by the live's own key: the relay refuses an authorization it has seen before.
+   */
+  private async request(
+    url: string,
+    init: RequestInit,
+    payloadHash?: string,
+  ): Promise<void> {
     let last: unknown = null;
     for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
       if (this.cancel.signal.aborted) throw new Error("called off");
       try {
+        const headers: Record<string, string> = {
+          ...(init.headers as Record<string, string> | undefined),
+        };
+        if (payloadHash !== undefined) {
+          headers.authorization = signRequest(
+            this.input.secret,
+            url,
+            String(init.method),
+            payloadHash,
+            Math.floor(Date.now() / 1000),
+            crypto.randomUUID(),
+          );
+        }
         const response = await this.send(url, {
           ...init,
+          headers,
           signal: AbortSignal.any([
             this.cancel.signal,
             AbortSignal.timeout(REQUEST_MS),
@@ -271,9 +322,19 @@ export class LiveSender {
         });
         await response.body?.cancel().catch(() => {});
         if (response.ok) return;
+        // The server's own route speaks for itself: 410 says the live was ended (a moderator, a limit, a lost
+        // permission: nothing more is accepted) and 429 says it is busy (asked again after a pause). A stand-in helper
+        // has neither word, so for it every 4xx is a plain refusal, at once.
+        const onServer = this.input.relay !== undefined;
+        if (onServer && response.status === 410) throw new Refused("ended");
         // A refusal (too big, wrong hash, full) is not helped by trying again.
-        if (response.status >= 400 && response.status < 500)
-          throw new Refused();
+        if (
+          response.status >= 400 &&
+          response.status < 500 &&
+          !(onServer && response.status === 429)
+        ) {
+          throw new Refused("refused");
+        }
         last = new Error(`the helper answered ${response.status}`);
       } catch (error) {
         if (error instanceof Refused) throw error;
@@ -286,8 +347,20 @@ export class LiveSender {
 }
 
 class Refused extends Error {
-  constructor() {
+  readonly reason: "refused" | "ended";
+
+  constructor(reason: "refused" | "ended" = "refused") {
     super("the helper refused");
     this.name = "Refused";
+    this.reason = reason;
   }
+}
+
+function failureOf(error: unknown): SendFailure {
+  return error instanceof Refused ? error.reason : "unreachable";
+}
+
+/** Whether a failure of `begin` was the other side saying no (not a network that did not answer). */
+export function wasRefused(error: unknown): boolean {
+  return error instanceof Refused;
 }

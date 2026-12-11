@@ -11,6 +11,8 @@ pub mod evm_auth;
 pub mod gifs;
 pub mod git;
 pub mod invites;
+/// Live video: pieces, heads and the end-live lever, off unless `BUZZ_LIVE_ENABLED`.
+pub mod live;
 pub mod llm_gateway;
 /// The AI manager: drafts for a project's founder, through the honesty envelope.
 pub mod manager;

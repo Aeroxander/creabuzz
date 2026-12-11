@@ -590,6 +590,10 @@ pub struct Config {
     /// `BUZZ_SPONSOR_UPSTREAM_URL`) means the path does not exist.
     pub sponsor: Option<crate::api::sponsor::SponsorConfig>,
 
+    /// Live video (`BUZZ_LIVE_*`, docs/next-version/LIVE-VIDEO.md step 2). Unset (no `BUZZ_LIVE_ENABLED=true`) means the
+    /// `/api/live` and `/api/live-up` paths do not exist.
+    pub live: Option<crate::api::live::config::LiveConfig>,
+
     /// Relay-owned KLIPY integration. Unset means GIF search is not advertised
     /// and its proxy routes return 404.
     pub klipy: Option<KlipyConfig>,
@@ -1206,6 +1210,8 @@ impl Config {
                     .to_owned(),
             ));
         }
+        let live =
+            crate::api::live::config::LiveConfig::from_env().map_err(ConfigError::InvalidValue)?;
         let klipy = std::env::var("BUZZ_KLIPY_API_KEY")
             .ok()
             .map(|value| value.trim().to_string())
@@ -1874,6 +1880,7 @@ impl Config {
             chain_reader,
             web_push,
             sponsor,
+            live,
             klipy,
             media,
             media_max_concurrent_uploads,

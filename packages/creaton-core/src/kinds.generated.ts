@@ -481,6 +481,17 @@ export const KIND_WIKI_SYNC = 20003;
 /// Ephemeral: owner-scoped encrypted agent observer telemetry and control frame.
 export const KIND_AGENT_OBSERVER_FRAME = 24200;
 
+/// Ephemeral: a live video's "live ended" note, signed by the relay's own key. Published only by the live route
+/// (`api/live.rs`) when a live ends by a moderator, by its creator or by a limit; never accepted from a socket and never
+/// stored. A `d` tag names the live. Viewers accept it only from the relay key shown as `self` in the server's information
+/// document (docs/next-version/LIVE-VIDEO.md, 3.15).
+export const KIND_LIVE_ENDED = 24400;
+
+/// Ephemeral: a live video's head, signed by the live's own throwaway session key (not the account key). Published only
+/// by the live route after it checked the head against the delegation; never accepted from a socket and never stored. A
+/// `d` tag names the live (docs/next-version/LIVE-VIDEO.md, 3.3 and 3.15).
+export const KIND_LIVE_HEAD = 24401;
+
 /// Ephemeral: huddle emoji reaction burst. Channel-scoped to the ephemeral
 /// huddle channel with an `h` tag; never stored in the timeline.
 export const KIND_HUDDLE_REACTION = 24810;

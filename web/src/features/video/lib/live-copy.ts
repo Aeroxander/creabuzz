@@ -13,6 +13,13 @@ export const LIVE_COPY = {
   goLiveHeading: "Go live (test)",
   goLive: "Go live (test)",
   end: "End the live",
+  transportLabel: "Where to send it",
+  transportHelper: "A helper on this computer",
+  transportServer: "This server",
+  serverNote:
+    "Goes live through this server: only members can watch, and a moderator can end it.",
+  serverNeedsKey:
+    "Going live on the server needs the secret key kept in this browser. It cannot be done with a browser extension.",
   helperLabel: "Helper address",
   helperHint:
     "Where the stand-in helper runs. Give two addresses, separated by a comma, to let watchers fall back to a second one.",
@@ -49,17 +56,28 @@ export const LIVE_COPY = {
   stateMayStop: "Live may have stopped.",
   stateStopped: "This live has stopped.",
   stateEnded: "The live has ended.",
+  stateEndedByModerator: "A moderator ended this live.",
+  stateEndedByLimit: "This live reached its limit and ended.",
   stateTrouble: "This live can't be read from the helper right now.",
   stateNoPlayer: "This browser can't play a live.",
   paused: "The picture is paused. Press play, or Back to live.",
   technical: "Technical details",
   cannotWatch: "This link is not one this page can watch.",
+  watchNeedsKey:
+    "Watching a live on the server needs the secret key kept in this browser. It cannot be done with a browser extension.",
+  serverNotReady:
+    "This server cannot show this live yet. Open the link on the server it came from, or reload this page and try again.",
+  onlyMembers: "Only members of this community can watch this live.",
+  notHere:
+    "This server does not have this live. Check that the link is the whole link you were given.",
 } as const;
 
 const FAILURE_WORDS = {
   behind:
     "Your connection can't keep up with the live, so it ended. Try a smaller size, or a better connection.",
   refused: "The helper refused the video, so the live ended.",
+  serverEnded:
+    "The server ended this live (a moderator ended it, it reached its limit, or your permission to post ran out). Start a new live to go on.",
   unreachable:
     "The helper didn't answer, so the live ended. Check it is running, then try again.",
   stalled: `${APP_NAME} was not in front, so the live ended. Keep this page open while you are live.`,
@@ -72,7 +90,22 @@ const FAILURE_WORDS = {
     "The picture could not be read. Allow the camera, or choose the test picture.",
   helper:
     "The helper could not be reached. Check its address and that it is running.",
+  serverUnreachable:
+    "This server didn't answer, so the live ended. Check your connection, then start a new live.",
+  serverRefused:
+    "This server refused the video, so the live ended. Try a smaller size, then start a new live.",
+  permissionRefused:
+    "The server did not accept your permission to post. Check that this computer's clock is right, then try again.",
   other: "The live could not start. Try again.",
+  notAllowed:
+    "You are not allowed to go live on this server. Ask an admin to let you.",
+  alreadyLive:
+    "You are already live. End that live before you start another. If you just closed a live, wait a couple of minutes and try again.",
+  serverBusy:
+    "This server has as many lives running as it can hold right now. Try again in a little while.",
+  noLiveOnServer: "This server does not have live video turned on.",
+  noServerKey:
+    "Going live on the server needs the secret key kept in this browser.",
 } as const;
 
 export type LiveFailureWords = keyof typeof FAILURE_WORDS;
@@ -80,6 +113,41 @@ export type LiveFailureWords = keyof typeof FAILURE_WORDS;
 /** What to tell the creator when their live could not start or had to end. */
 export function liveFailureWords(failure: LiveFailureWords): string {
   return FAILURE_WORDS[failure];
+}
+
+/** The words for a server's answer to starting a live, from its status; anything unexpected is the general one. */
+export function startRefusalWords(status: number): LiveFailureWords {
+  switch (status) {
+    case 401:
+    case 403:
+      return "notAllowed";
+    case 400:
+      return "permissionRefused";
+    case 404:
+      return "noLiveOnServer";
+    case 409:
+      return "alreadyLive";
+    case 429:
+    case 503:
+      return "serverBusy";
+    default:
+      return "other";
+  }
+}
+
+/** One line for an ended live, from who ended it (the server's own word); the plain "ended" when it is not known. */
+export function endedWords(by: string | null): string {
+  switch (by) {
+    case "moderator":
+    case "restricted":
+      return LIVE_COPY.stateEndedByModerator;
+    case "length":
+    case "key_window":
+    case "quiet":
+      return LIVE_COPY.stateEndedByLimit;
+    default:
+      return LIVE_COPY.stateEnded;
+  }
 }
 
 /** One line for the viewer's state, from the session's status. */

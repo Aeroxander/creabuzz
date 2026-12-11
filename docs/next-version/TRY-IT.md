@@ -765,3 +765,75 @@ What this is not, and what nobody has tried:
   tried**. Seen by an agent on 11 December 2026: the proof passed, and its two broken-guard runs failed as required. **Not tried by
   anyone:** it by a person in two real windows, or with a real camera. A live ends by itself, cleanly, a few seconds before the most a note can name
   (6 hours of 1 second pieces); that is tested by driving the piece count, not by waiting six hours.
+
+## 15. Going live on the server, and ending it as a moderator (the web app and a local server, no chain, no wallet)
+
+Part 14 went live through a stand-in. This is the same live through **the real server** (the Rust relay): the account signs
+once that the live's own key may post for it, the server checks every piece and every note, and a moderator can end the live.
+Still a test page (`/live-test`, in no menu, shown in a dev build or one built with `VITE_LIVE_TEST=1`), and nothing is metered or charged.
+`LIVE-VIDEO.md` step 2 has what was built; `BUZZ_LIVE_ENABLED` is off by default, so a server you did not start with it has no live routes.
+
+You need Postgres and Redis (the local server's normal needs, see `CONTRIBUTING.md`) and a closed community with at least three
+people in it: one who goes live, one who watches, one who is a moderator or admin (they are added to the community's members; the
+proof script below does it with SQL, a real community does it in the app).
+
+```
+. ./bin/activate-hermit
+cp .env.example .env                     # then set, in .env:  BUZZ_LIVE_ENABLED=true   BUZZ_LIVE_CREATORS=members
+just setup && just relay                 # the server on http://localhost:3000, and it also serves the web app (BUZZ_WEB_DIR=./web/dist)
+cd web && VITE_LIVE_TEST=1 pnpm build   # so the server has an app that includes the test page; or use pnpm dev and point it at the server
+```
+
+What working looks like, step by step:
+
+1. Sign in as the creator in one window and open `/live-test`. The **Where to send it** box has **A helper on this computer** and
+   **This server**. Pick **This server**. (If your key is held by a browser extension or a locked passkey, the choice is greyed out with a
+   note: this first slice needs the page to hold the key so it can sign the permission once; watching on the server needs it too, because every read is signed.) Press **Go live (test)**. It says
+   "You are live" and shows a **Link for watchers** that ends with `via=server`.
+2. Open that link as a member in a second window (a second browser profile, signed in as someone else). After about 2 seconds
+   (1 second pieces) the picture plays; **Seconds late by the clock in the picture** reads about 2.1. Open it as a person who is **not** a member: no piece arrives and the
+   page says "Only members of this community can watch this live.".
+3. **A second live from the same account:** in a third window signed in as the creator, press **Go live (test)** with **This server**.
+   It says "You are already live. End that live before you start another. If you just closed a live, wait a couple of minutes and try again." and nothing starts.
+   (A live whose page was closed without ending it is ended by the next start from the same browser; from another browser it ends by itself after about two minutes without a note.)
+4. **A moderator ends it.** In a fourth window, signed in as the moderator (or the community's owner), end the live. The app's
+   moderation screen for it is not built yet; the proof script presses the same lever with a signed `POST /api/live/{session}/end`
+   (try it with `curl` and a signed header the same way). The watcher's window stops within a second or two, the picture is paused, and
+   the state reads **A moderator ended this live.**; the creator's page says "The server ended this live (a moderator ended it, it reached its limit, or your
+   permission to post ran out). Start a new live to go on." and stops sending. An ordinary member pressing End gets 403.
+5. After the End, a piece sent to that live is refused (410), and so is a read of one. The creator **can start a new live** afterwards.
+6. **Leaving it alone:** a live ends by itself at its length cap, when the permission window runs out and cannot be renewed, or when no
+   head arrives for two minutes; the viewer then says why in plain words. The page checks every minute and signs a new permission during the last
+   ten minutes of each 50-minute permission, so a network log shows no renewal for the first forty minutes of a live, then one a minute until it goes through.
+7. **Taking the creator out of the community** while they are live ends the live within about five seconds of their next piece or head, with
+   the server's own note ("restricted"). The same goes for demoting them below admin when the server lets only admins go live
+   (`BUZZ_LIVE_CREATORS=admins`).
+
+The same, by itself, with a real local server and two headless browsers (needs Postgres, Redis, Playwright and Chromium; the proof starts
+the server from `target/debug/buzz-relay` and seeds its own community):
+
+```
+cargo build -p buzz-relay && (cd web && VITE_LIVE_TEST=1 pnpm exec vite build --outDir /tmp/live-dist --emptyOutDir)
+NODE_PATH=/opt/node-tools/node_modules:$PWD/node_modules PLAYWRIGHT_CHROMIUM=/path/to/chromium \
+  LIVE_PROOF_DATABASE_URL=postgres://USER@127.0.0.1:5432/DB LIVE_PROOF_REDIS_URL=redis://127.0.0.1:6379 WEB_DIST=/tmp/live-dist \
+  node scripts/storage-live-relay-proof.mjs          # LIVE_PROOF_ONLY=refusals skips the browsers
+```
+
+It prints 52 checks: the server's refusals (not a member, a permission signed by someone else, a body that does not hash to its name, a
+signature that does not name the body, the account's own key where the live's key is needed, an unsigned upload, a body that is no part, an
+unknown live, an over-size body, a head naming an unheld piece, a skipped note number, another community's address, a note published on
+the socket, a rate that is too fast, an ordinary member's End, and a creator who is removed from the community while live being ended on their next note), then the moderator's End and what follows, then two windows: the creator
+goes live, a member plays, a non-member receives nothing, a second live is refused in plain words, a moderator's End stops the viewer, and the
+creator's page says the server ended it. The Rust rules have tests that need no database: `cargo test -p buzz-relay --lib live::`; the node rules
+are `live-delegation`, `live-auth`, `live-ended`, `live-fixture` and `live-session` tests under `packages/creaton-core/src/storage`.
+
+What this is not, and what nobody has tried:
+
+- **Memory only.** Pieces live in the server's memory (the last minute or so; 8 lives, 256 MiB, 32 MiB a live per process; an ended live keeps its bytes for up to 10 minutes but gives them up at once when a live that is running needs room). The on-disk log is step 5
+  of `LIVE-VIDEO.md`; restarting the server ends every live in progress, and nothing can build a replay yet. A second server process does not know
+  of a live that began on the first.
+- **No audit row for an End, no moderation screen, no chat, no sound, no backers-only live.** An extension-held or passkey-locked account key cannot go live
+  on the server yet.
+- Seen by an agent on 11 December 2026 in a container with headless Chromium: all 52 checks passed in 3 of 3 runs after the review fixes, and 47 of the earlier checks passed in 5 of 6 runs before them; the one earlier failing run stopped at its 13th check and its log was not kept, so its cause is not known (the viewer was about 2.1 to 2.4 seconds late with 1 second pieces; a
+  moderator's End stopped it in 35 to 54 ms; the creator made 12 uploads; a piece went from closed to its note accepted in about 41 ms). **Not tried by anyone:** it by a person in two real
+  windows, a phone, a camera, more than one viewer, a slow or lossy network, a clock that is minutes wrong, and the server under load.

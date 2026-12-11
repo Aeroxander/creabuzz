@@ -10,7 +10,7 @@ import {
   parseHead,
 } from "@creaton/core/storage/live-head.ts";
 import { hashOf } from "@creaton/core/storage/video-list.ts";
-import { LiveSender, MAX_BACKLOG } from "./live-send.ts";
+import { LiveSender, MAX_BACKLOG, wasRefused } from "./live-send.ts";
 
 const SESSION = "live-0123456789ab";
 const settle = async () => {
@@ -403,4 +403,168 @@ test("ending a live that already failed sends nothing more and says it failed", 
   const asked = requests.length;
   assert.equal(await sender.finish(), "failed");
   assert.equal(requests.length, asked, "no closing note after a failure");
+});
+
+// ── the server's own route: one address, every request signed by the live's own key ───────────────────────────────
+
+const readAuth = (init) =>
+  JSON.parse(atob(String(init.headers.authorization).replace(/^Nostr /, "")));
+
+/** A sender that goes to `http://relay` and records the requests with their signed authorization. */
+function sendingToServer(answer = () => 200) {
+  const secret = generateSecretKey();
+  const requests = [];
+  const failures = [];
+  const sender = new LiveSender({
+    helpers: [],
+    relay: { base: "http://relay" },
+    session: SESSION,
+    secret,
+    track: {
+      kind: "picture",
+      codec: "vp09.00.31.08",
+      width: 1280,
+      height: 720,
+      bitsPerSecond: 2_500_000,
+    },
+    pieceMs: 1000,
+    onFail: (reason) => failures.push(reason),
+    onChange: () => {},
+    pause: async () => {},
+    fetch: async (url, init) => {
+      requests.push({ url: String(url), init });
+      return new Response("", {
+        status: answer(String(url), init, requests.length),
+      });
+    },
+  });
+  return { sender, requests, failures, key: getPublicKey(secret) };
+}
+
+test("on the server's route a part and a head go to its own addresses, each signed by the live's key with the body's hash", async () => {
+  const { sender, requests, key } = sendingToServer();
+  const init = new Uint8Array(300).fill(5);
+  await sender.begin(init);
+  sender.push(piece(1));
+  assert.equal(await sender.finish(), "sent");
+  assert.deepEqual(
+    requests.map((r) => `${r.init.method} ${r.url}`),
+    [
+      `PUT http://relay/api/live-up/${SESSION}/piece/${hashOf(init)}`,
+      `PUT http://relay/api/live-up/${SESSION}/piece/${hashOf(piece(1).data)}`,
+      `POST http://relay/api/live-up/${SESSION}/head`,
+      `POST http://relay/api/live-up/${SESSION}/head`,
+    ],
+  );
+  for (const r of requests) {
+    const auth = readAuth(r.init);
+    assert.equal(auth.pubkey, key, "signed by the live's own key");
+    assert.equal(auth.kind, 27235);
+    const tag = (name) => auth.tags.find((t) => t[0] === name)?.[1];
+    assert.equal(tag("u"), r.url);
+    assert.equal(tag("method"), r.init.method);
+    const body =
+      typeof r.init.body === "string"
+        ? new TextEncoder().encode(r.init.body)
+        : r.init.body;
+    assert.equal(tag("payload"), hashOf(body), "the body's own hash");
+  }
+});
+
+test("every try is signed afresh, so a repeated request is never a replay", async () => {
+  const { sender, requests } = sendingToServer((_u, _i, n) =>
+    n < 3 ? 503 : 200,
+  );
+  await sender.begin(new Uint8Array(300).fill(5));
+  const ids = requests.map((r) => readAuth(r.init).id);
+  assert.equal(requests.length, 3);
+  assert.equal(new Set(ids).size, 3);
+});
+
+test("a server that says the live is over (410) ends the live at once, in its own words, without asking again", async () => {
+  const { sender, requests, failures } = sendingToServer(() => 410);
+  await assert.rejects(sender.begin(new Uint8Array(300).fill(5)));
+  assert.deepEqual(failures, ["ended"]);
+  assert.equal(requests.length, 1);
+});
+
+test("a refusal (403) is not asked again, and a busy answer (429) is", async () => {
+  const refused = sendingToServer((url) => (url.endsWith("/head") ? 403 : 200));
+  await refused.sender.begin(new Uint8Array(300).fill(5));
+  refused.sender.push(piece(1));
+  await settle();
+  assert.deepEqual(refused.failures, ["refused"]);
+  assert.equal(
+    refused.requests.filter((r) => r.url.endsWith("/head")).length,
+    1,
+  );
+  const busy = sendingToServer((_u, _i, n) => (n === 1 ? 429 : 200));
+  await busy.sender.begin(new Uint8Array(300).fill(5));
+  assert.equal(busy.requests.length, 2);
+  assert.deepEqual(busy.failures, []);
+});
+
+// ── the stand-in helper keeps its first-slice words: no "busy, ask again" and no "the server ended it" ──────────────
+
+test("a stand-in helper's 429 is a refusal at once, not asked again", async () => {
+  const { sender, requests, failures } = sending(() => 429, {
+    helpers: ["http://h1"],
+  });
+  await assert.rejects(sender.begin(new Uint8Array(300).fill(5)), (error) =>
+    wasRefused(error),
+  );
+  assert.equal(requests.length, 1, "asked once");
+  assert.deepEqual(failures, [], "begin reports by throwing");
+  const later = sending((url) => (url.endsWith("/head") ? 429 : 200), {
+    helpers: ["http://h1"],
+  });
+  await later.sender.begin(new Uint8Array(300).fill(5));
+  later.sender.push(piece(1));
+  await settle();
+  assert.deepEqual(later.failures, ["refused"]);
+  assert.equal(later.requests.filter((r) => r.url.endsWith("/head")).length, 1);
+});
+
+test("a stand-in helper's 410 is a refusal, not 'the server ended the live'", async () => {
+  const { sender, failures } = sending(() => 410, { helpers: ["http://h1"] });
+  await assert.rejects(sender.begin(new Uint8Array(300).fill(5)));
+  assert.deepEqual(failures, [], "the opening part is reported by the creator");
+  const later = sending((url) => (url.endsWith("/head") ? 410 : 200), {
+    helpers: ["http://h1"],
+  });
+  await later.sender.begin(new Uint8Array(300).fill(5));
+  later.sender.push(piece(1));
+  await settle();
+  assert.deepEqual(later.failures, ["refused"]);
+});
+
+// ── the server ends a live that is already running: the next piece or head is answered 410 ───────────────────────
+
+test("a 410 to a piece after the opening part went out ends the live as ended, and nothing more is sent", async () => {
+  // The first request is the opening part (answered); the next piece is the one the server refuses.
+  const { sender, requests, failures } = sendingToServer((url, _init, n) =>
+    url.includes("/piece/") && n > 1 ? 410 : 200,
+  );
+  await sender.begin(new Uint8Array(300).fill(5));
+  sender.push(piece(1));
+  await settle();
+  assert.deepEqual(failures, ["ended"]);
+  const asked = requests.length;
+  sender.push(piece(2));
+  await settle();
+  assert.equal(requests.length, asked, "nothing more after the end");
+});
+
+test("a 410 to a head ends the live as ended, not as refused", async () => {
+  const { sender, requests, failures } = sendingToServer((url) =>
+    url.endsWith("/head") ? 410 : 200,
+  );
+  await sender.begin(new Uint8Array(300).fill(5));
+  sender.push(piece(1));
+  await settle();
+  assert.deepEqual(failures, ["ended"]);
+  const asked = requests.length;
+  sender.push(piece(2));
+  await settle();
+  assert.equal(requests.length, asked);
 });

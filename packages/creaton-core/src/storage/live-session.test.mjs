@@ -660,3 +660,97 @@ test("a fault in the page's own part is not hidden: the live is in trouble with 
   assert.equal(session.status(), "trouble");
   assert.equal(session.trouble.kind, "not-served");
 });
+
+test("the server's note that the live is over ends it at once, without waiting for the quiet clocks", async () => {
+  const live = new MadeUpLive();
+  const { session } = watch(live);
+  session.applyHead(live.next());
+  await settle();
+  assert.equal(session.status(), "live");
+  session.noteEnded(false);
+  assert.equal(session.status(), "ended");
+  assert.deepEqual(session.serverEnded, { withdrawn: false });
+  // A creator's end keeps what was fetched: the pieces already held are still handed over.
+  assert.ok(takeAll(session).length >= 1);
+});
+
+test("a withdrawn live hands nothing more over and fetches nothing more", async () => {
+  const live = new MadeUpLive();
+  const { session, net } = watch(live);
+  session.applyHead(live.next());
+  await settle();
+  const before = net.asked.length;
+  session.noteEnded(true);
+  assert.equal(session.status(), "ended");
+  assert.equal(
+    session.take(),
+    null,
+    "nothing is handed over after a withdrawal",
+  );
+  session.applyHead(live.next());
+  await settle();
+  assert.equal(session.take(), null);
+  assert.equal(net.asked.length, before, "no read starts after it");
+});
+
+test("a withdrawal after a plain end is still a withdrawal, and the other way round it is not undone", () => {
+  const live = new MadeUpLive();
+  const { session } = watch(live);
+  session.applyHead(live.next());
+  session.noteEnded(false);
+  session.noteEnded(true);
+  assert.deepEqual(session.serverEnded, { withdrawn: true });
+  session.noteEnded(false);
+  assert.deepEqual(session.serverEnded, { withdrawn: true });
+});
+
+test("a live withdrawn while a piece is being read calls that read off", async () => {
+  const live = new MadeUpLive();
+  const net = madeUpNetwork(live);
+  const pieceHash = (() => {
+    live.closePiece();
+    return live.pieces[0].parts[0].hash;
+  })();
+  const signals = new Map();
+  const session = new LiveSession({
+    session: live.session,
+    key: live.key,
+    hosts: ["a"],
+    fetchBytes: (input) => {
+      signals.set(input.file.hash, input.signal);
+      return net.fetchBytes(input);
+    },
+    now: madeUpClock().now,
+    wait: noWait,
+  });
+  net.manual = true;
+  session.applyHead(live.head());
+  await settle();
+  // The opening part first, then the piece: let the first through so the piece is being read.
+  net.release();
+  await settle();
+  const reading = signals.get(pieceHash);
+  assert.ok(reading, "the piece is being read");
+  assert.equal(reading.aborted, false);
+  session.noteEnded(true);
+  assert.equal(reading.aborted, true, "the read running was called off");
+  net.release();
+  await settle();
+  assert.equal(session.take(), null, "the late bytes are not handed over");
+});
+
+test("an end noted after the viewer closed changes nothing and calls nobody", async () => {
+  const live = new MadeUpLive();
+  let changes = 0;
+  const { session } = watch(live, undefined, {
+    onChange: () => (changes += 1),
+  });
+  session.applyHead(live.next());
+  await settle();
+  session.close();
+  const after = changes;
+  session.noteEnded(true);
+  session.noteEnded(false);
+  assert.equal(changes, after, "the torn-down page is not told");
+  assert.equal(session.serverEnded, null);
+});

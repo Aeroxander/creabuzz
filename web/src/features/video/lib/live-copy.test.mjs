@@ -4,9 +4,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  endedWords,
   LIVE_COPY,
   liveFailureWords,
   secondsText,
+  startRefusalWords,
   stateWords,
 } from "./live-copy.ts";
 
@@ -40,6 +42,15 @@ test("no sentence names the machinery", () => {
       "pictureLost",
       "helper",
       "other",
+      "serverEnded",
+      "notAllowed",
+      "alreadyLive",
+      "serverBusy",
+      "noLiveOnServer",
+      "noServerKey",
+      "serverUnreachable",
+      "serverRefused",
+      "permissionRefused",
     ].map(liveFailureWords),
   ].join(" ");
   for (const word of [
@@ -66,6 +77,15 @@ test("a failure says what happened and what to do next", () => {
     "pictureLost",
     "helper",
     "other",
+    "serverEnded",
+    "notAllowed",
+    "alreadyLive",
+    "serverBusy",
+    "noLiveOnServer",
+    "noServerKey",
+    "serverUnreachable",
+    "serverRefused",
+    "permissionRefused",
   ]) {
     assert.match(liveFailureWords(key), /\.$/);
   }
@@ -81,4 +101,57 @@ test("the product is named from the brand constant", () => {
 test("seconds are shown with one decimal, and a dash before there is a number", () => {
   assert.equal(secondsText(null), "–");
   assert.equal(secondsText(4.26), "4.3 s");
+});
+
+test("a server's refusal to start a live has its own sentence for each case", () => {
+  const words = [400, 401, 403, 404, 409, 429, 503].map((status) =>
+    startRefusalWords(status),
+  );
+  assert.deepEqual(words, [
+    "permissionRefused",
+    "notAllowed",
+    "notAllowed",
+    "noLiveOnServer",
+    "alreadyLive",
+    "serverBusy",
+    "serverBusy",
+  ]);
+  assert.equal(startRefusalWords(500), "other");
+});
+
+test("an ended live says who ended it", () => {
+  assert.equal(endedWords("moderator"), LIVE_COPY.stateEndedByModerator);
+  assert.equal(endedWords("restricted"), LIVE_COPY.stateEndedByModerator);
+  assert.equal(endedWords("length"), LIVE_COPY.stateEndedByLimit);
+  assert.equal(endedWords("quiet"), LIVE_COPY.stateEndedByLimit);
+  assert.equal(endedWords("creator"), LIVE_COPY.stateEnded);
+  assert.equal(endedWords(null), LIVE_COPY.stateEnded);
+});
+
+test("what goes wrong on the server never sends the person to a helper that is not there", () => {
+  const server = [
+    "serverUnreachable",
+    "serverRefused",
+    "permissionRefused",
+    "serverEnded",
+    "notAllowed",
+    "alreadyLive",
+    "serverBusy",
+    "noLiveOnServer",
+    "noServerKey",
+  ].map(liveFailureWords);
+  const watching = [
+    LIVE_COPY.watchNeedsKey,
+    LIVE_COPY.serverNotReady,
+    LIVE_COPY.onlyMembers,
+    LIVE_COPY.notHere,
+    LIVE_COPY.serverNote,
+  ];
+  for (const sentence of [...server, ...watching]) {
+    assert.doesNotMatch(sentence, /helper|address/i, sentence);
+  }
+  // And each says what to do next.
+  assert.match(liveFailureWords("serverUnreachable"), /connection/);
+  assert.match(liveFailureWords("permissionRefused"), /clock/);
+  assert.match(liveFailureWords("alreadyLive"), /wait a couple of minutes/);
 });

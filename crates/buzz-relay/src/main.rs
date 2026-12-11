@@ -1239,6 +1239,21 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         info!("Admin action recovery worker started");
     }
 
+    // Live video sweeper (docs/next-version/LIVE-VIDEO.md, 3.15 item 7): every 5 seconds end lives that ran past their
+    // length or their permission or went quiet, publish the "live ended" notes still owed (a bounded number of tries each),
+    // and forget lives that ended long ago. Only when live is switched on.
+    if state.live.is_some() {
+        let live_state = Arc::clone(&state);
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(std::time::Duration::from_secs(5));
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tick.tick().await;
+                buzz_relay::api::live::sweep_once(&live_state).await;
+            }
+        });
+    }
+
     // NIP-ER reminder scheduler — polls for due reminders and publishes them
     // to Redis pub/sub for cross-pod fan-out. Each pod's existing
     // subscribe_local consumer picks them up and applies the author-only gate.

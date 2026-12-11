@@ -19,6 +19,7 @@ import {
   type LiveFailureWords,
   LIVE_COPY,
   liveFailureWords,
+  startRefusalWords,
 } from "./live-copy.ts";
 import { PictureLost } from "./live-pace.ts";
 import {
@@ -26,6 +27,7 @@ import {
   MAX_BACKLOG,
   type SendFailure,
   type SendTiming,
+  wasRefused,
 } from "./live-send.ts";
 import type { LiveSource } from "./live-source";
 import { liveStep } from "./live-step.ts";
@@ -53,6 +55,8 @@ export interface LiveCreatorState {
 }
 
 export interface LiveStartOptions {
+  /** "helper" (the default) is the stand-in of the first slice; "server" goes through this server's live route. */
+  transport?: "helper" | "server";
   helpers: readonly string[];
   source: "clock" | "camera";
   pieceMs: 1000 | 2000;
@@ -68,6 +72,50 @@ export interface LiveEncoderHandle {
   abort(): void;
 }
 
+/**
+ * What going live on the server needs from the page. The account signs twice at most per hour: the permission for the
+ * live's own key (once, and again to renew it) and the requests that start and end the live; every piece and head after
+ * that is signed by the live's own key.
+ */
+export interface ServerParts {
+  /** The server's address, `http://host:port`, no slash at the end. */
+  base: string;
+  /** The account's permission for `key`, signed with the account's secret key; null when this page does not hold it. */
+  permission(key: string, nowSeconds: number, seconds: number): string[] | null;
+  /** An `Authorization` header value for one request of the account's. */
+  authorize(url: string, method: string, body?: string): Promise<string>;
+}
+
+/**
+ * How long a permission lasts, and how long before its end the page renews it. The window is the permission's length
+ * plus the 30 seconds it is backdated, and a server refuses a window longer than its own limit: fifty minutes fits every
+ * limit of an hour or more, which is what an operator rounds to.
+ */
+const PERMISSION_SECS = 3_000;
+const RENEW_BEFORE_SECS = 600;
+/** A live's end is asked for this many times (a pause between) before the page gives up until the next time. */
+const END_ATTEMPTS = 3;
+const END_PAUSE_MS = 1_000;
+/** The most lives remembered as not yet confirmed ended: the oldest is dropped past it. */
+const MAX_PENDING_ENDS = 8;
+/** Renewals that fail one after another before the live ends (each is tried a minute after the last). */
+const MAX_RENEWAL_FAILURES = 5;
+
+/** A live this page started on a server and has not seen ended: remembered until the server says it is over. */
+export interface PendingEnd {
+  base: string;
+  session: string;
+}
+
+/**
+ * Where the lives still to be ended are remembered, so an end request that was lost (a closed tab, a dropped
+ * connection) is sent again by the next start. `load` returns what is kept, `save` replaces it.
+ */
+export interface PendingEnds {
+  load(): PendingEnd[];
+  save(list: PendingEnd[]): void;
+}
+
 /** The parts of a live that need a browser. `live-parts.ts` has the real ones. */
 export interface LiveParts {
   /** False in a browser that cannot encode video at all. */
@@ -78,6 +126,10 @@ export interface LiveParts {
   ): Promise<LiveSource>;
   chooseFamily(source: LiveSource, lines: number): Promise<PictureFamily>;
   startEncoder(input: LiveEncodeInput): LiveEncoderHandle;
+  /** Going live on the server; absent where the page cannot (and the stand-in helper is the only way). */
+  server?: ServerParts;
+  /** The lives not yet confirmed ended; absent where nothing can be kept (a lost end is then left to the server's cutoff). */
+  pending?: PendingEnds;
   /** The network and the wait between tries of the sender; tests pass their own. */
   fetch?: typeof fetch;
   pause?: (ms: number) => Promise<void>;
@@ -107,6 +159,19 @@ export class LiveCreator {
   private opened = false;
   /** Pieces closed before the opening part was out: sent when it is, never dropped. */
   private waiting: LivePiece[] = [];
+  /** The server's live this page started, with the live's key: used to renew the permission and to end it. */
+  private onServer: {
+    server: ServerParts;
+    session: string;
+    secret: Uint8Array;
+    key: string;
+    bps: number;
+    pieceMs: number;
+    expiresAt: number;
+    failures: number;
+    renewing: boolean;
+  } | null = null;
+  private renewal: ReturnType<typeof setInterval> | null = null;
 
   constructor(parts: LiveParts) {
     this.parts = parts;
@@ -174,8 +239,32 @@ export class LiveCreator {
         return;
       }
       const step = liveStep(source, family, options.lines);
+      const server =
+        options.transport === "server" ? this.parts.server : undefined;
+      if (options.transport === "server") {
+        if (!server) throw new StartRefused("noServerKey");
+        // A live this page began earlier and could not confirm ended would answer this start with "already live".
+        await this.settlePendingEnds(server);
+        if (this.gone(open)) {
+          source.close();
+          return;
+        }
+        await this.startOnServer(server, {
+          session,
+          secret,
+          key,
+          bps: step.bitsPerSecond,
+          pieceMs: options.pieceMs,
+        });
+        if (this.gone(open)) {
+          source.close();
+          this.endOnServer();
+          return;
+        }
+      }
       const sender = new LiveSender({
         helpers: options.helpers,
+        ...(server ? { relay: { base: server.base } } : {}),
         session,
         secret,
         track: {
@@ -186,7 +275,8 @@ export class LiveCreator {
           bitsPerSecond: step.bitsPerSecond,
         },
         pieceMs: options.pieceMs,
-        onFail: (reason) => this.endedBadly(sendWords(reason)),
+        onFail: (reason) =>
+          this.endedBadly(sendWords(reason, server !== undefined)),
         onChange: () => this.pull(),
         ...(this.parts.fetch ? { fetch: this.parts.fetch } : {}),
         ...(this.parts.pause ? { pause: this.parts.pause } : {}),
@@ -220,9 +310,197 @@ export class LiveCreator {
       });
     } catch (error) {
       source?.close();
+      this.endOnServer();
       if (this.gone(open)) return;
       this.endedBadly(startWords(error));
     }
+  }
+
+  /**
+   * Tells the server a live begins, with the permission the account signs once for this live's key. A refusal ends the
+   * start in the words of its status. The permission is renewed on a timer while the live runs.
+   */
+  private async startOnServer(
+    server: ServerParts,
+    live: {
+      session: string;
+      secret: Uint8Array;
+      key: string;
+      bps: number;
+      pieceMs: number;
+    },
+  ): Promise<void> {
+    const now = Math.floor(Date.now() / 1000);
+    const auth = server.permission(live.key, now, PERMISSION_SECS);
+    if (!auth) throw new StartRefused("noServerKey");
+    // Remembered before the server hears of it: an answer lost on the way back must not leave a live nobody can end.
+    this.remember(server.base, live.session);
+    let expiresAt: number;
+    try {
+      expiresAt = await this.postStart(server, live, auth);
+    } catch (error) {
+      if (error instanceof StartRefused && refusedForGood(error.words)) {
+        // The server said no: no live was made, so there is nothing to end.
+        this.forget(server.base, live.session);
+      } else {
+        // The server may have started it and the answer got lost: its end is asked for like any other.
+        void this.sendEnd(server, live.session, END_ATTEMPTS);
+      }
+      throw error;
+    }
+    this.onServer = {
+      server,
+      ...live,
+      expiresAt,
+      failures: 0,
+      renewing: false,
+    };
+    this.renewal = setInterval(() => void this.renew(), 60_000);
+  }
+
+  /** `POST /api/live`: starts or renews. Returns when the permission ends (seconds). */
+  private async postStart(
+    server: ServerParts,
+    live: { session: string; key: string; bps: number; pieceMs: number },
+    auth: string[],
+  ): Promise<number> {
+    const url = `${server.base}/api/live`;
+    const body = JSON.stringify({
+      session: live.session,
+      key: live.key,
+      auth,
+      bps: live.bps,
+      pieceMs: live.pieceMs,
+    });
+    const send = this.parts.fetch ?? ((u, i) => fetch(u, i));
+    let response: Response;
+    try {
+      response = await send(url, {
+        method: "POST",
+        headers: {
+          authorization: await server.authorize(url, "POST", body),
+          "content-type": "application/json",
+        },
+        body,
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch {
+      throw new StartRefused("serverUnreachable");
+    }
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      throw new StartRefused(startRefusalWords(response.status));
+    }
+    const answer = (await response.json().catch(() => null)) as {
+      expiresAt?: unknown;
+    } | null;
+    if (!answer || typeof answer.expiresAt !== "number") {
+      throw new StartRefused("other");
+    }
+    return answer.expiresAt;
+  }
+
+  /** Signs the permission again, shortly before it ends, with the same key: viewers' link stays good. */
+  private async renew(): Promise<void> {
+    const live = this.onServer;
+    if (!live || live.renewing || this.phase() !== "live") return;
+    const now = Math.floor(Date.now() / 1000);
+    if (live.expiresAt - now > RENEW_BEFORE_SECS) return;
+    live.renewing = true;
+    try {
+      const auth = live.server.permission(live.key, now, PERMISSION_SECS);
+      if (!auth) throw new Error("no key");
+      live.expiresAt = await this.postStart(live.server, live, auth);
+      live.failures = 0;
+    } catch {
+      live.failures += 1;
+      // A permission that cannot be renewed ends the live in plain words, before its pieces start being refused.
+      if (live.failures >= MAX_RENEWAL_FAILURES) this.endedBadly("serverEnded");
+    } finally {
+      live.renewing = false;
+    }
+  }
+
+  /**
+   * Tells the server this live is over (a live that failed, was given up, or whose page is going away). The request goes
+   * out with `keepalive`, so a closing page still sends it; it is tried a few times; and the live stays remembered until
+   * the server answers, so the next start sends it again if every try failed.
+   */
+  private endOnServer(): void {
+    const live = this.onServer;
+    this.onServer = null;
+    if (this.renewal) clearInterval(this.renewal);
+    this.renewal = null;
+    if (!live) return;
+    void this.sendEnd(live.server, live.session, END_ATTEMPTS);
+  }
+
+  /**
+   * One live's end, asked for up to `attempts` times. True once the server has answered for good: it ended the live, it
+   * said the live is not there, or it refused in a way asking again cannot change. Only then is the live forgotten.
+   */
+  private async sendEnd(
+    server: ServerParts,
+    session: string,
+    attempts: number,
+  ): Promise<boolean> {
+    const url = `${server.base}/api/live/${session}/end`;
+    const send = this.parts.fetch ?? ((u, i) => fetch(u, i));
+    const pause =
+      this.parts.pause ??
+      ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      try {
+        const authorization = await server.authorize(url, "POST", "");
+        const response = await send(url, {
+          method: "POST",
+          headers: { authorization },
+          body: "",
+          keepalive: true,
+          signal: AbortSignal.timeout(5_000),
+        });
+        await response.body?.cancel().catch(() => {});
+        const retryable = response.status === 429 || response.status >= 500;
+        if (!retryable) {
+          this.forget(server.base, session);
+          return true;
+        }
+      } catch {
+        // The network did not answer: try again below.
+      }
+      if (attempt + 1 < attempts) await pause(END_PAUSE_MS * (attempt + 1));
+    }
+    return false;
+  }
+
+  /** Sends the end of every live this page began on `server` and could not confirm ended; stops at the first that cannot be reached. */
+  private async settlePendingEnds(server: ServerParts): Promise<void> {
+    const waiting = (this.parts.pending?.load() ?? []).filter(
+      (entry) => entry.base === server.base,
+    );
+    for (const entry of waiting) {
+      if (!(await this.sendEnd(server, entry.session, 1))) return;
+    }
+  }
+
+  private remember(base: string, session: string): void {
+    const pending = this.parts.pending;
+    if (!pending) return;
+    const kept = pending
+      .load()
+      .filter((entry) => entry.base !== base || entry.session !== session);
+    kept.push({ base, session });
+    pending.save(kept.slice(-MAX_PENDING_ENDS));
+  }
+
+  private forget(base: string, session: string): void {
+    const pending = this.parts.pending;
+    if (!pending) return;
+    const list = pending.load();
+    const kept = list.filter(
+      (entry) => entry.base !== base || entry.session !== session,
+    );
+    if (kept.length !== list.length) pending.save(kept);
   }
 
   /** The opening part goes to the helpers first; the pieces closed meanwhile wait for it (the first closes a second later). */
@@ -233,8 +511,14 @@ export class LiveCreator {
         for (const piece of this.waiting.splice(0)) sender.push(piece);
         return true;
       },
-      () => {
-        this.endedBadly("helper");
+      (error) => {
+        this.endedBadly(
+          this.onServer
+            ? wasRefused(error)
+              ? "serverRefused"
+              : "serverUnreachable"
+            : "helper",
+        );
         return false;
       },
     );
@@ -283,6 +567,7 @@ export class LiveCreator {
   }
 
   private closeAll(): void {
+    this.endOnServer();
     if (this.refresh) clearInterval(this.refresh);
     this.refresh = null;
     this.sourceOpen?.abort();
@@ -301,12 +586,33 @@ export class LiveCreator {
   }
 }
 
-function sendWords(reason: SendFailure): LiveFailureWords {
-  return reason === "behind"
-    ? "behind"
-    : reason === "refused"
-      ? "refused"
-      : "unreachable";
+/** A start the server or the page refused, in the words to show. */
+class StartRefused extends Error {
+  readonly words: LiveFailureWords;
+
+  constructor(words: LiveFailureWords) {
+    super(words);
+    this.name = "StartRefused";
+    this.words = words;
+  }
+}
+
+function sendWords(reason: SendFailure, onServer: boolean): LiveFailureWords {
+  switch (reason) {
+    case "behind":
+      return "behind";
+    case "ended":
+      return "serverEnded";
+    case "refused":
+      return onServer ? "serverRefused" : "refused";
+    case "unreachable":
+      return onServer ? "serverUnreachable" : "unreachable";
+  }
+}
+
+/** Whether a refused start means the server made no live (so there is nothing to end). */
+function refusedForGood(words: LiveFailureWords): boolean {
+  return words !== "serverUnreachable" && words !== "other";
 }
 
 function encoderWords(error: unknown): LiveFailureWords {
@@ -318,6 +624,7 @@ function encoderWords(error: unknown): LiveFailureWords {
 }
 
 function startWords(error: unknown): LiveFailureWords {
+  if (error instanceof StartRefused) return error.words;
   if (error instanceof VideoStop) {
     return error.code === "cannot-prepare" ? "noEncoder" : "noPicture";
   }

@@ -44,6 +44,9 @@ pub enum ModerationAction {
     ResolveReport,
     /// Read the moderation queue and audit log.
     ViewQueue,
+    /// End someone else's live video now (community owner/admin only: the decision table gives a channel role nothing
+    /// for an action it does not list). The live route's End uses this.
+    EndLive,
 }
 
 /// What the action is aimed at (already tenant-resolved by the caller).
@@ -349,7 +352,7 @@ mod tests {
 
     /// Every community-wide action a community owner can take. Channel-local
     /// actions (DeleteMessage/Kick) are included — the owner holds them too.
-    const ALL_ACTIONS: [ModerationAction; 8] = [
+    const ALL_ACTIONS: [ModerationAction; 9] = [
         ModerationAction::DeleteMessage,
         ModerationAction::Kick,
         ModerationAction::Ban,
@@ -358,6 +361,7 @@ mod tests {
         ModerationAction::Untimeout,
         ModerationAction::ResolveReport,
         ModerationAction::ViewQueue,
+        ModerationAction::EndLive,
     ];
 
     fn ok(r: anyhow::Result<ModerationAuthority>) -> ModerationAuthority {
@@ -446,6 +450,7 @@ mod tests {
             ModerationAction::Kick,
             ModerationAction::ResolveReport,
             ModerationAction::ViewQueue,
+            ModerationAction::EndLive,
         ] {
             assert_eq!(
                 ok(decide_authority(Some("admin"), Some("admin"), None, action)),
@@ -465,8 +470,9 @@ mod tests {
                     "channel {role} must be authorized for {action:?}"
                 );
             }
-            // No community authority: channel role does NOT grant community actions.
+            // No community authority: channel role does NOT grant community actions (ending a live is one).
             for action in [
+                ModerationAction::EndLive,
                 ModerationAction::Ban,
                 ModerationAction::Timeout,
                 ModerationAction::Unban,

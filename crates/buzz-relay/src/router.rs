@@ -118,6 +118,11 @@ const NIP_FI_EXEMPT_PREFIXES: &[&str] = &[
     "/api/invites/claim",
     // Pre-membership policy gate — no NIP-98 principal yet
     "/api/invites/accept-policy",
+    // A live video's own key (`PUT .../piece/{hash}`, `POST .../head`): a throwaway key made in the creator's page, so its
+    // requests carry no account assertion. Its authority is the delegation the account signed at go-live, which is checked
+    // under normal NIP-FI admission when the live starts (`POST /api/live`, which is NOT exempt) and again on every
+    // request by the live registry (`api/live.rs`). Mounted only when `BUZZ_LIVE_ENABLED`.
+    "/api/live-up/",
     // Public policy documents — exact path + subtree
     "/api/join-policy",
     // Webhook trigger — secret-header auth; subtree for /hooks/{id}
@@ -458,7 +463,16 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             .route(api::sponsor::PATH, post(api::sponsor::sponsor))
             .with_state(state.clone())
     });
-    for optional in [accessory_router, sponsor_router].into_iter().flatten() {
+    // The live video routes exist only when the operator turned live on (`BUZZ_LIVE_ENABLED`); each carries its own body bound.
+    let live_router = state
+        .config
+        .live
+        .is_some()
+        .then(|| api::live::router(state.clone()));
+    for optional in [accessory_router, sponsor_router, live_router]
+        .into_iter()
+        .flatten()
+    {
         merged = merged.merge(optional);
     }
 
@@ -3552,6 +3566,10 @@ mod tests {
         assert!(is_exempt("/api/join-policy/terms"));
         assert!(is_exempt("/api/join-policy/privacy"));
 
+        // A live video's own key signs the piece and head uploads; nothing else of the live route is exempt
+        assert!(is_exempt("/api/live-up/abc/head"));
+        assert!(is_exempt("/api/live-up/abc/piece/deadbeef"));
+
         // Webhook (prefix)
         assert!(is_exempt("/hooks/abc123"));
         assert!(!is_exempt("/hooksnot"), "/hooksnot must not match /hooks/");
@@ -3612,6 +3630,17 @@ mod tests {
             !is_exempt("/api/invites"),
             "POST /api/invites (mint) must be protected"
         );
+        for live in [
+            "/api/live",
+            "/api/live/abc",
+            "/api/live/abc/end",
+            "/api/live/abc/piece/deadbeef",
+        ] {
+            assert!(
+                !is_exempt(live),
+                "{live} is an account's request and must be protected"
+            );
+        }
         assert!(!is_exempt("/upload"), "PUT /upload must be protected");
         assert!(
             !is_exempt("/media/upload"),
@@ -3620,6 +3649,45 @@ mod tests {
         assert!(
             !is_exempt("/media/deadbeef.bin"),
             "GET /media/{{sha}} must be protected"
+        );
+    }
+
+    /// The live video routes exist only when the operator turned live on: with it off `PUT .../head` is a path nobody
+    /// serves (404), with it on the same request reaches the route, which allows other methods only (405).
+    #[tokio::test]
+    async fn the_live_routes_are_mounted_only_when_live_is_on() {
+        let status = |state: Arc<AppState>, path: &'static str| async move {
+            let mut request = Request::put(path)
+                .header(axum::http::header::HOST, "relay.example")
+                .body(Body::empty())
+                .expect("request");
+            // A request from this machine: the router's fallback for a path nobody serves turns others away with 403.
+            request.extensions_mut().insert(axum::extract::ConnectInfo(
+                std::net::SocketAddr::from(([127, 0, 0, 1], 4000)),
+            ));
+            build_router(state)
+                .oneshot(request)
+                .await
+                .expect("response")
+                .status()
+        };
+        let off = state_with(|config| config.live = None).await;
+        let on = state_with(|config| {
+            config.live = Some(crate::api::live::config::LiveConfig::default());
+        })
+        .await;
+        // Only the session-key path can be asked about: an account path is turned away by the identity guard (403)
+        // before routing, whether or not it is mounted.
+        let path = "/api/live-up/live-test-0001/head";
+        assert_eq!(
+            status(off, path).await,
+            axum::http::StatusCode::NOT_FOUND,
+            "{path} with live off"
+        );
+        assert_eq!(
+            status(on, path).await,
+            axum::http::StatusCode::METHOD_NOT_ALLOWED,
+            "{path} with live on"
         );
     }
 

@@ -206,6 +206,8 @@ export class LiveSession {
   private readonly life = new AbortController();
   private closed = false;
   private troubled: Trouble | null = null;
+  /** The server said the live is over (a relay-signed note): who ended it, and whether the pieces were taken away. */
+  private serverEnd: { withdrawn: boolean } | null = null;
   private lastRefusal: HeadRefusal | null = null;
   private readonly tally: LiveCounts = {
     received: 0,
@@ -234,6 +236,31 @@ export class LiveSession {
   beginStream(): void {
     this.fresh = true;
     this.resync = false;
+  }
+
+  /**
+   * The server's own note that the live is over (the relay signs it; the page has checked that, see live-ended.ts).
+   * `withdrawn` is true when the pieces were taken away too (a moderator or a restriction ended it): nothing more is
+   * fetched or handed over, and the reads running are called off. Otherwise the pieces already held are still handed
+   * over, and the status reads "ended" at once, without waiting for the quiet clocks. Safe to call twice.
+   */
+  noteEnded(withdrawn: boolean): void {
+    if (this.closed) return;
+    const was = this.serverEnd;
+    if (was && (was.withdrawn || !withdrawn)) return;
+    this.serverEnd = { withdrawn };
+    if (withdrawn) {
+      this.generation += 1;
+      this.generationAbort.abort();
+      this.generationAbort = new AbortController();
+      this.ready.clear();
+    }
+    this.onChange();
+  }
+
+  /** What the server said about the end, or null when it said nothing. */
+  get serverEnded(): { withdrawn: boolean } | null {
+    return this.serverEnd;
   }
 
   /** True after a head was refused for skipping a number: the page should reconnect its stream (with a pause). */
@@ -315,7 +342,7 @@ export class LiveSession {
   /** Starts as many reads as the bounds allow. */
   private pump(): void {
     const head = this.head;
-    if (this.closed || this.troubled || !head) return;
+    if (this.closed || this.troubled || !head || this.serverEnd) return;
     const newest = newestOf(head).n;
     while (this.busy < this.options.maxInFlight) {
       if (this.init === null) {
@@ -487,6 +514,7 @@ export class LiveSession {
   /** How the live is doing, from the head clock alone. */
   status(): LiveStatus {
     if (this.troubled) return "trouble";
+    if (this.serverEnd) return "ended";
     if (!this.head) {
       // No head has come: counted from the start, so a link to a live that never speaks does not wait for ever.
       const quiet = this.now() - this.startedAt;

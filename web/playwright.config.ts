@@ -258,6 +258,16 @@ export default defineConfig({
       },
     },
     {
+      // The live-video test page (/live-test) and its option to go live on the server, against a stubbed server. The page is in
+      // a build made with VITE_LIVE_TEST=1 only, so this has its own build folder and port: E2E_LIVE_TEST=1 E2E_PORT=4290
+      // E2E_DIST=<that folder> pnpm exec playwright test --project=live-video. Anywhere else the spec skips itself.
+      name: "live-video",
+      testMatch: ["**/live-watch.spec.ts"],
+      use: {
+        ...devices["Desktop Chrome"],
+      },
+    },
+    {
       // The pilot build (VITE_CONTRIBUTOR_ONLY=1) against a stubbed server, from a build folder and port of its own: run it
       // with scripts/web-pilot-e2e.sh. Anywhere else it skips itself, since the default build offers what it checks is gone.
       name: "pilot",

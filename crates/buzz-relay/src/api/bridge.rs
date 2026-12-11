@@ -267,6 +267,23 @@ pub(crate) fn verify_nip98_exempt_operator(
     )
 }
 
+/// NIP-FI-exempt NIP-98 verifier for a live video's session key (`/api/live-up/...`).
+///
+/// A live's throwaway key is not a member and carries no federated-identity assertion: its authority is the delegation the
+/// account signed at go-live, which the live registry checks (`api/live`). The request is still a full NIP-98 request
+/// (signature, a minute of clock slack, `u` and `method` for this host, a payload tag): the body is not read yet, so the
+/// payload tag is compared with the body by the caller after the cheap checks. [FI-TRACE-AUTHORITY-EXEMPT]
+pub(crate) fn verify_nip98_exempt_live_session(
+    headers: &HeaderMap,
+    method: &str,
+    url: &str,
+) -> BridgeAuthResult {
+    verify_bridge_auth_with_options(
+        headers, method, url, None, true, // no X-Pubkey dev fallback
+        true, // a payload tag is required: the caller binds it to the body
+    )
+}
+
 /// Check NIP-98 replay and record the event ID atomically.
 ///
 /// The correctness boundary is the shared, community-scoped Redis seen-set on

@@ -942,6 +942,11 @@ pub async fn handle_event(event: Event, conn: Arc<ConnectionState>, state: Arc<A
     }
 }
 
+/// The two kinds only the live route may publish.
+pub(crate) fn is_live_note_kind(kind: u32) -> bool {
+    kind == buzz_core::kind::KIND_LIVE_HEAD || kind == buzz_core::kind::KIND_LIVE_ENDED
+}
+
 /// Handle ephemeral events (kind 20000–29999) — WS-only, never stored.
 ///
 /// Rejections are typed with the ingest taxonomy: [`IngestError::Rejected`]
@@ -961,6 +966,14 @@ async fn handle_ephemeral_event(
     conn: Arc<ConnectionState>,
     state: Arc<AppState>,
 ) -> Result<(), IngestError> {
+    // A live video's head (24401) and its "ended" note (24400) are carried by the live route only (`api/live.rs`), which
+    // checks a head against the live's delegation first. From a socket they would be fakes a viewer must check one by
+    // one, so they are refused here.
+    if is_live_note_kind(event_kind_u32(&event)) {
+        return Err(IngestError::Rejected(
+            "invalid: live notes go through the live route".to_string(),
+        ));
+    }
     let event_clone = event.clone();
     let event_id = event.id.to_hex();
     let verify_result = tokio::task::spawn_blocking(move || verify_event(&event_clone)).await;
@@ -2845,6 +2858,15 @@ mod tests {
             state: &AppState,
             sub_id: &str,
         ) -> (Uuid, mpsc::Receiver<axum::extract::ws::Message>) {
+            register_sub(state, sub_id, wiki_filter())
+        }
+
+        /// Register a live subscriber with this filter on the global topic.
+        fn register_sub(
+            state: &AppState,
+            sub_id: &str,
+            filter: Filter,
+        ) -> (Uuid, mpsc::Receiver<axum::extract::ws::Message>) {
             let conn_id = Uuid::new_v4();
             let (tx, rx) = mpsc::channel(16);
             let (ctrl_tx, _ctrl_rx) = mpsc::channel(8);
@@ -2864,7 +2886,7 @@ mod tests {
             );
             state
                 .sub_registry
-                .register(conn_id, sub_id.to_string(), vec![wiki_filter()], None);
+                .register(conn_id, sub_id.to_string(), vec![filter], None);
             (conn_id, rx)
         }
 
@@ -2973,6 +2995,39 @@ mod tests {
             assert!(
                 msg.contains("exceeds"),
                 "rejection names the size cap: {msg}"
+            );
+        }
+
+        /// A live's head (24401) and its "ended" note (24400) are carried by the live route alone: a member's socket may
+        /// not publish either, signed or not, and nothing reaches a viewer who is listening for them. Removing the guard
+        /// at the top of `handle_ephemeral_event` must make this fail.
+        #[tokio::test]
+        async fn live_notes_cannot_be_published_over_the_socket() {
+            use buzz_core::kind::{KIND_LIVE_ENDED, KIND_LIVE_HEAD};
+            let state = test_state().await;
+            let author = Keys::generate();
+            let viewer_filter = Filter::new()
+                .kind(Kind::Custom(KIND_LIVE_HEAD as u16))
+                .kind(Kind::Custom(KIND_LIVE_ENDED as u16));
+            let (_conn_id, mut rx) = register_sub(&state, "live", viewer_filter);
+            for kind in [KIND_LIVE_HEAD, KIND_LIVE_ENDED] {
+                let event = EventBuilder::new(Kind::Custom(kind as u16), "{}")
+                    .tags([Tag::parse(["d", "live-test-0001"]).expect("d tag")])
+                    .sign_with_keys(&author)
+                    .expect("sign");
+                let err = dispatch(&state, event, &author)
+                    .await
+                    .expect_err("a live note over the socket must be refused");
+                match err {
+                    IngestError::Rejected(m) => {
+                        assert_eq!(m, "invalid: live notes go through the live route");
+                    }
+                    other => panic!("expected Rejected for {kind}, got {other:?}"),
+                }
+            }
+            assert!(
+                rx.try_recv().is_err(),
+                "nothing was fanned out to a viewer of the live"
             );
         }
 

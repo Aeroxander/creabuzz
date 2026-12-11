@@ -1103,6 +1103,8 @@ pub struct AppState {
     /// `storage_sweep` module docs; shared with the usage-metrics tick via
     /// `Arc` the same way other cross-tick poller state lives on `AppState`.
     pub storage_sweep: Arc<tokio::sync::Mutex<crate::storage_sweep::StorageSweepState>>,
+    /// The lives this process holds (live video, step 2): `None` unless `BUZZ_LIVE_ENABLED`. In memory, per process.
+    pub live: Option<Arc<crate::api::live::registry::Registry>>,
     /// Git object-store backend (content-addressed packs/manifests plus
     /// CAS-guarded manifest pointer). This is the durable git source of truth;
     /// see `api::git::store` and `docs/git-on-object-storage.md`.
@@ -1347,6 +1349,11 @@ impl AppState {
         let public_reads = Arc::new(crate::api::public_read::Kept::new(
             config.public_project_reads_cache_secs,
         ));
+        let live = config.live.as_ref().map(|live| {
+            crate::api::live::registry::Registry::new(
+                crate::api::live::registry::Limits::from_config(live),
+            )
+        });
         let state = Self {
             config: Arc::new(config),
             db,
@@ -1402,6 +1409,7 @@ impl AppState {
             ),
             audit_tx: audit_enabled.then_some(audit_tx),
             media_storage: Arc::new(media_storage),
+            live,
             storage_sweep: Arc::new(tokio::sync::Mutex::new(
                 crate::storage_sweep::StorageSweepState::default(),
             )),
