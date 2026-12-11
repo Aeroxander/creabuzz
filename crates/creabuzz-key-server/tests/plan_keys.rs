@@ -605,6 +605,30 @@ async fn two_of_three_plan_keys_with_real_servers_and_a_real_chain() {
         );
     }
 
+    // The pot keeps no history, so the adapter writes it down: bob (a stranger to plan A) checks alice in for period 1.
+    // Nobody checks dave in, and carol holds nothing, so she cannot be checked in at all.
+    chain.send(
+        bob,
+        &d.access,
+        "checkIn(bytes32,address[])",
+        &[&hex32(&d.plan_a), &format!("[{}]", alice.address.to_hex())],
+    );
+    assert_eq!(
+        chain
+            .cast(&[
+                "call",
+                &d.access,
+                "checkedIn(bytes32,address,uint32)(bool)",
+                &hex32(&d.plan_a),
+                &alice.address.to_hex(),
+                "1",
+            ])
+            .trim(),
+        "true",
+        "alice is written down for period 1"
+    );
+    eprintln!("ok  bob checked alice in for period 1; the chain says she was seen backing in it");
+
     // Numbers: one share from one server (signature check, one `eth_call` at the safe block, one share opened and
     // encrypted back), 25 times in a row on this machine.
     let mut times = Vec::new();
@@ -773,11 +797,15 @@ async fn two_of_three_plan_keys_with_real_servers_and_a_real_chain() {
         refused_by_all(&http, &all, alice, &ask2).await,
         "alice took her money out"
     );
-    assert!(
-        refused_by_all(&http, &all, alice, &ask1).await,
-        "alice holds nothing now"
+    assert_eq!(
+        recover(&http, &all, alice, &ask1, &sealed1)
+            .await
+            .expect("alice keeps period 1"),
+        key1
     );
-    eprintln!("ok  alice (took her money out in period 2) is refused period 2 and period 1");
+    eprintln!(
+        "ok  alice (took her money out in period 2) is refused period 2 and keeps period 1, the one she was seen backing in"
+    );
     assert_eq!(
         recover(&http, &all, dave, &ask2, &sealed2)
             .await
@@ -805,6 +833,38 @@ async fn two_of_three_plan_keys_with_real_servers_and_a_real_chain() {
         }
     }
     eprintln!("ok  erin cannot use access to period 2 to open a period 1 header (400 from all 3)");
+
+    // 8. Nobody checked erin in, so once she takes her money out the period she backed in closes behind her.
+    let erin_shares = chain.cast(&[
+        "call",
+        &d.shares_a,
+        "balanceOf(address)(uint256)",
+        &erin.address.to_hex(),
+    ]);
+    let erin_shares = erin_shares
+        .split_whitespace()
+        .next()
+        .expect("balance")
+        .to_string();
+    chain.send(
+        erin,
+        &d.treasury_a,
+        "leave(uint256,uint256,address)",
+        &[&erin_shares, "0", &erin.address.to_hex()],
+    );
+    chain.settle();
+    assert!(
+        refused_by_all(&http, &all, erin, &ask2).await,
+        "erin was never written down for period 2 and holds nothing now"
+    );
+    eprintln!("ok  erin (never checked in) is refused period 2 after she takes her money out");
+    // Alice stays open to the end: the record is not a count of anything and is never removed.
+    assert_eq!(
+        recover(&http, &all, alice, &ask1, &sealed1)
+            .await
+            .expect("alice still keeps period 1"),
+        key1
+    );
 
     eprintln!("whole story: {:?}", started.elapsed());
 }

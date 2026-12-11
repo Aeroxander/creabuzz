@@ -18,8 +18,9 @@
 //      `SealDesk` and `openVideoKey`, and a sealed piece of the video opens to exactly the clear piece.
 //   3. Carol backs nothing: all three servers refuse, and the player says one calm sentence, with no protocol words.
 //   4. Alice asks for period 2 before it starts: refused by all three servers.
-//   5. The chain moves to period 2. Alice has taken her money out: period 2 stays closed to her, and so does period 1 on a new
-//      page. Erin, who backs in period 2, gets period 2 (the creator is still gone), with one server stopped.
+//      Alice's app writes her down for period 1 (`checkIn`), because the pot keeps no history of who backed when.
+//   5. The chain moves to period 2. Alice has taken her money out: period 2 stays closed to her, but period 1, which she was
+//      written down for, still opens on a new page and plays a piece. Erin, who backs in period 2, gets period 2 (the creator is still gone), with one server stopped.
 //   6. Carol backs plan A and asks at once, before the join is in the `safe` block: she is told her backing is not confirmed
 //      yet (not that she has not paid); after the chain settles, the same page gets period 2.
 //   7. A page cannot call a key server directly (no CORS headers): the proof reaches them through a same-origin proxy, and says so.
@@ -201,6 +202,23 @@ function back(chain, d, key, address, { settle = true } = {}) {
     address,
   );
   if (settle) chain.settle();
+}
+
+// A backer's app writes the backer down as "seen backing in this period" (the pot keeps no history of its own).
+function checkIn(chain, d, key, address) {
+  chain.send(key, d.access, "checkIn(bytes32,address[])", d.planA, `[${address}]`);
+  expect(
+    chain.cast(
+      "call",
+      d.access,
+      "checkedIn(bytes32,address,uint32)(bool)",
+      d.planA,
+      address,
+      "1",
+    ) === "true",
+    "the adapter should say alice was seen backing in period 1",
+  );
+  chain.settle();
 }
 
 function leave(chain, d, key, address) {
@@ -603,6 +621,11 @@ try {
     "alice (backs plan A) unlocked period 1 from two servers and played a sealed piece",
     { row: aliceRows[0], asks: aliceAsks },
   );
+  checkIn(chain, d, KEYS.alice, addresses.alice);
+  step(
+    "alice's app wrote her down as backing in period 1 (anyone may; it only ever writes the current period)",
+    {},
+  );
 
   // 3. Carol backs nothing.
   from = requestLog.length;
@@ -681,16 +704,35 @@ try {
   });
   await alice2.close();
   expect(
-    alice2Rows.every((r) => r.ok === false && r.reason === "not-paid-up"),
-    `alice left: periods 2 and 1 should both be closed to her, got ${JSON.stringify(alice2Rows)}`,
+    alice2Rows[0]?.period === 2 &&
+      alice2Rows[0].ok === false &&
+      alice2Rows[0].reason === "not-paid-up",
+    `alice left: period 2 should be closed to her, got ${JSON.stringify(alice2Rows[0])}`,
   );
   expect(
-    asks(from).length === 6 && asks(from).every((a) => a.status === 403),
-    "every server should refuse alice for both periods",
+    alice2Rows[1]?.period === 1 &&
+      alice2Rows[1].ok === true &&
+      alice2Rows[1].pieceIsClear === true,
+    `alice was written down for period 1: it should still open and play, got ${JSON.stringify(alice2Rows[1])}`,
+  );
+  const aliceAsks2 = asks(from);
+  expect(
+    aliceAsks2.filter((a) => a.period === 2).length === 3 &&
+      aliceAsks2.filter((a) => a.period === 2).every((a) => a.status === 403) &&
+      aliceAsks2.filter((a) => a.period === 1).length === 2 &&
+      aliceAsks2.filter((a) => a.period === 1).every((a) => a.status === 200),
+    `all three servers refuse alice period 2; two give her period 1, asks: ${JSON.stringify(aliceAsks2)}`,
   );
   step(
-    "alice took her money out: period 2, which she did not pay for, stays closed, and so does period 1 on a new page",
-    { rows: alice2Rows.map((r) => ({ period: r.period, reason: r.reason })) },
+    "alice took her money out: period 2, which she did not back, stays closed; period 1, which she was written down for, still opens on a new page",
+    {
+      rows: alice2Rows.map((r) => ({
+        period: r.period,
+        ok: r.ok,
+        reason: r.reason,
+        pieceIsClear: r.pieceIsClear,
+      })),
+    },
   );
 
   const stopped = await stopChild(

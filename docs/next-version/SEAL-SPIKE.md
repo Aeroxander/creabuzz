@@ -14,9 +14,13 @@ period that has not started is refused by every server. The creator seals each p
 be online when someone new backs the plan. I ran this for real: three server programs, a local chain, the real pot.
 
 **The one surprise.** The pot does not record "backed until". Backing is a balance of Shares that can be sold or taken
-out at any moment, so the only honest question a contract can answer today is "does this person back the plan now?".
-The adapter answers exactly that, plus two rules that stop it leaking (see "What to decide"). Everything else in this
-note follows from that fact.
+out at any moment, so the pot alone can only say "does this person back the plan now?". Adding a history to the pot's
+share token was tried and does not fit (it pushes the contract that creates every project's token over the deployment size
+limit and makes every join, leave and launch 20 to 30 percent dearer; numbers in BACKING-HISTORY.md). So the adapter keeps
+its own small record: anyone may write a backer down as "seen backing in this period" while they hold Shares, and a
+person keeps every period they were written down for and loses the periods after they stop. The catch: a backer who is
+never written down keeps nothing but the keys they fetched. See BACKING-HISTORY.md, which supersedes the "holds now"
+wording elsewhere in this note.
 
 **Nothing metered.** No per-second, per-megabyte or other metered charge is built or implied. Decisions 7.19 to 7.24 in
 STORAGE-PRIVATE-AND-PAY.md are still open and this spike does not touch them.
@@ -82,10 +86,12 @@ Small changes to the ported code:
 
 New contract project `contracts/seal` (same compiler and settings as `contracts/pot`; the pot and stake projects are untouched):
 
-- `PlanAccess.sol`, 142 lines. `hasAccess(user, contentId)` reads the real Launcher and the plan's backer Shares. No
-  owner, no upgrade path, moves no money, never reverts on bad input (it answers no).
+- `PlanAccess.sol`. `hasAccess(user, contentId)` reads the real Launcher and the plan's backer Shares, and the adapter's
+  own record of who was seen backing in which period (`checkIn`, anyone may call it; one bit per person per period; see
+  BACKING-HISTORY.md). No owner, no upgrade path, moves no money, never reverts on bad input (it answers no).
 - `script/DeploySpike.s.sol`: the test-network fixture (real pot, two plans, the adapter).
-- `test/PlanAccess.t.sol`: 17 tests against the real pot, including the four cases asked for.
+- `test/PlanAccess.t.sol`: 37 tests against the real pot (3 fuzzed), including the four cases asked for, the period edges
+  one second at a time, and what a record is not (one balance can be written down under several addresses).
 
 ## The 2-of-3 run, with real numbers
 
@@ -99,7 +105,7 @@ cd contracts/seal && forge build
 cargo test -p creabuzz-key-server --test plan_keys -- --ignored --nocapture
 ```
 
-What happened (all of it asserted, 17 checked steps, one story, 5.8 to 6.3 seconds in total, most of it starting Foundry tools):
+What happened (all of it asserted, the checked steps below, one story, 5.8 to 6.3 seconds in total, most of it starting Foundry tools):
 
 | Step | Result |
 | --- | --- |
@@ -113,7 +119,9 @@ What happened (all of it asserted, 17 checked steps, one story, 5.8 to 6.3 secon
 | Server 1 stopped | Alice recovers from servers 0 and 2 |
 | Servers 1 and 2 stopped | fails: "only 1 of 3 key servers gave a share, 2 are needed", with each server's reason |
 | Both restarted with the same keys | recovery works again |
-| Period 2: Alice takes her money out, Erin backs the plan | Erin gets period 2 and is refused period 1; Alice is refused periods 1 and 2; Dave (still backing) gets period 2 only |
+| Period 1: a stranger (Bob) writes Alice down with `checkIn` | the chain says she was seen backing in period 1 |
+| Period 2: Alice takes her money out, Erin backs the plan | Erin gets period 2 and is refused period 1; Alice is refused period 2 but still opens period 1, which she was written down for; Dave (still backing, never written down) gets period 2 only |
+| Erin takes her money out without ever being written down | refused period 2 by all 3; Alice still opens period 1 |
 | Erin sends period 1's locked data together with a request for period 2 | refused by all 3 as a bad request |
 
 Cost of one share from one server (checks the signature, reads the chain once at the `safe` block, opens its share,
@@ -132,6 +140,14 @@ Each guard was removed from the production code, the test was run, and the code 
 | Content id binding (`open_share` no longer compares the header's id to the asked id) | Erin, who only has period 2, got a share of period 1's key. This is a real attack, not a test artefact. |
 | Contract: period-not-started check | Revert with an arithmetic underflow, 2 tests fail. |
 | Contract: holds-Shares check | 7 tests fail (not a member, left, other plan, ...). |
+| Contract: `checkIn` writes without checking the person holds Shares | 10 tests fail. |
+| Contract: `hasAccess` ignores the record | 22 tests fail. |
+| Contract: `checkIn` writes the next period | 28 tests fail. |
+| Contract: record word index dropped (period 256 shares period 0's bit) | the storage-word-edge test fails. |
+| Contract: minimum Shares ignored when checking in | the minimum-at-check-in test fails. |
+| Contract: limit of 100 names removed | the limit test fails. |
+| Contract: "already written" skip removed | the listed-twice and only-new-records-logged tests fail. |
+| Contract: period that has not started allowed | 6 tests fail. |
 | Contract: lookback ignored | 4 tests fail. |
 | Contract: minimum Shares ignored | 1 test fails. |
 | Contract: plan taken from the wrong place | 10 tests fail. |
@@ -163,7 +179,8 @@ the break passed. A real client reads the threshold from the header, and the tes
 | `cargo check -p buzz-relay` | clean |
 | `pnpm check`, `pnpm typecheck`, `pnpm test` in `web` (copy words for the new refusal) | clean; 4,400 pass |
 | `scripts/seal-unlock-proof.mjs` (browser, real servers, real chain; now 7 steps) | proven; every process and temp folder removed |
-| `forge fmt --check` and `forge test` in `contracts/seal` | clean; 17 pass, 2 of them fuzzed 1,000 times each |
+| `forge fmt --check` and `forge test` in `contracts/seal` | clean; 37 pass, 3 of them fuzzed 1,000 times each |
+| `forge test` in `contracts/pot` (unchanged pot, no ceiling touched) | 737 pass. `forge fmt --check` there reports three test files that were already unformatted at the committed state (`TaskLedger.sol`, `DeployPotSettings.t.sol`, `EarlierGrants.t.sol`); nothing in the pot was changed by this work. |
 
 ## Browser phase: can a page do it, and how fast
 
@@ -268,8 +285,8 @@ Proven, with the numbers the run asserts:
 3. Carol backs nothing: all three servers refuse (403) and the player's sentence is "This video is for people who have
    paid. Subscribe to watch it, or renew if your time has run out." No protocol words.
 4. Alice asks for period 2 before it starts: all three servers refuse.
-5. Alice takes her money out and the chain moves to period 2: period 2 stays closed to her and so does period 1 on a fresh
-   page (six refusals). Erin backs in period 2 and opens period 2 and a piece with one server stopped (the other two answer) and the creator long gone; period 1 stays closed to her.
+5. Alice's app writes her down for period 1 (`checkIn`). She takes her money out and the chain moves to period 2: period 2
+   stays closed to her (three refusals), and period 1 still opens on a fresh page, two servers answering, and a piece plays. Erin backs in period 2 and opens period 2 and a piece with one server stopped (the other two answer) and the creator long gone; period 1 stays closed to her.
 6. Carol backs plan A and asks before the join is in the safe block: the page says her backing is not confirmed yet (the
    refusal named `confirming`, not "not paid"); once the chain settles the same page gets period 2.
 7. A page cannot call a key server directly (see the finding below); the proof reaches them through a same-origin proxy and
@@ -309,17 +326,18 @@ the server index check in `seal-unlock.ts` (1), the header's content id check (1
 
 ## What to decide
 
-1. **What "backs the plan" means.** Today: holds at least one Share (or a minimum the plan's runner sets) right now.
-   The pot keeps no history, so a person who backed in March and left in April cannot be shown to have backed in March.
-   Options: (a) accept it, and rely on every backer's device keeping the keys it fetched, as the design already assumes;
-   (b) add a "backed since / until" record to a new version of the pot (this spike was told not to touch the pot);
-   (c) read a separate subscription contract (STORAGE-PRIVATE-AND-PAY.md 5.2) instead. Only `PlanAccess` changes;
-   the servers and the id layout stay.
+1. **What "backs the plan" means.** Now: holds at least one Share (or a minimum the plan's runner sets) when the person
+   is written down for a period, or holds it now for the current period and the plan's lookback. A backer keeps the
+   periods they were written down for and loses later ones. The pot itself keeps no history, and a history inside the
+   pot's share token was measured and does not fit (BACKING-HISTORY.md). Open: (a) who writes backers down, and who pays
+   (the backer's app each period, a creator's helper for a list of up to 100); (b) a new version of the pot that packs the
+   time into the balance slot it already writes, which would make the writing automatic; (c) read a separate subscription
+   contract (STORAGE-PRIVATE-AND-PAY.md 5.2) instead. Only `PlanAccess` changes; the servers and the id layout stay.
 2. **Back catalogue.** Default: a backer opens the current period only. A plan's runner can open the last N periods
    (up to 120). Whoever backs for a day sees those N periods. Is "the runner sets it" right, and what is the default?
 3. **Back, fetch, take money out.** A person can back, fetch the keys, and take their money back out; they keep what they
    fetched. It costs them the pot's join fee (2% today). Same as a subscriber who saves a key. Acceptable?
-4. **Dust.** Without a minimum, one dollar of Shares counts as backing. Default minimum, or leave it to each runner?
+4. **Dust.** Without a minimum, one dollar of Shares counts as backing. Default minimum, or leave it to each runner? It matters more now: a record is not a head count (one balance can be written down under several addresses for about 58,000 gas each), so nothing, live chat limits and rewards included, may use `hasAccess` as a count of backers or seats.
 5. **One period length for every plan** (set when the adapter is deployed). Does a month fit all plans?
 6. **Plan names.** The app names a plan with a short text; the chain names it with the pot's 32-byte key. One rule is
    needed to map one to the other (simplest: the pot key is the plan id everywhere).
@@ -357,6 +375,7 @@ the server index check in `seal-unlock.ts` (1), the header's content id check (1
   least one backer without being caught. And the bond was left out of this port: our adapter has no "how many people
   have access" count, and "nobody backs the plan right now" is a weaker signal for a plan than for a sold post.
 - **Back, fetch, leave** (decision 3), and the **delay at the safe block** both mean access is approximate at the edges.
+- **A record is not a head count**, and a backer nobody writes down loses the period on leaving (BACKING-HISTORY.md, "Limits").
 - **Each operator trusts its own chain node.** A node that lies can open or shut access for that operator. Operators
   should run their own, or two independent ones.
 - **Smart-wallet signatures** (accounts that are contracts) are in the ported code but were not run against a real chain
@@ -390,6 +409,7 @@ Direct dependencies the two new crates add beyond what the workspace already sha
 
 - Operator registry, stake, penalties and payment (no `OperatorBond`; `contracts/stake` is untouched).
 - Any way for the app to find the servers; the test hands the three addresses to the client.
+- The app step that writes a backer down once per period, and any helper that does it for a list (`checkIn` exists; nothing calls it from the app).
 - The app screens: the TypeScript desk and the creator's sealing exist now (see "Browser phase") but nothing in the app
   uses them; combining shares on a phone and publishing the header are not done.
 - A Nostr kind for sealed headers (none allocated), and a keeper that seals the next period for a creator who is away.

@@ -89,6 +89,28 @@ contract PlanAccessTest is Test {
         }
     }
 
+    function _people(address a) internal pure returns (address[] memory u) {
+        u = new address[](1);
+        u[0] = a;
+    }
+
+    function _checkIn(address who) internal returns (uint256) {
+        return access.checkIn(planA, _people(who));
+    }
+
+    /// @dev Move to second `target` the way a live plan does: its runner checks in every time unit on the way.
+    function _advanceTo(uint256 target) internal {
+        uint256 now_ = block.timestamp;
+        while (now_ < target) {
+            now_ = now_ + UNIT > target ? target : now_ + UNIT;
+            vm.warp(now_);
+            vm.prank(founderA);
+            treasuryA.checkIn(bytes32(0));
+            vm.prank(founderB);
+            treasuryB.checkIn(bytes32(0));
+        }
+    }
+
     // ---- the four cases the key servers need
 
     function test_memberInThePeriodHasAccess() public {
@@ -110,7 +132,9 @@ contract PlanAccessTest is Test {
         _takeOut(treasuryA, sharesA, alice);
         _wait(1);
         assertFalse(access.hasAccess(alice, _id(planA, 1)), "left in period 0, period 1 is closed to them");
-        assertFalse(access.hasAccess(alice, _id(planA, 0)), "and the old period too: they hold nothing now");
+        assertFalse(
+            access.hasAccess(alice, _id(planA, 0)), "and the old period too: nobody wrote it down while they held"
+        );
     }
 
     function test_aMemberOfAnotherPlanHasNoAccess() public {
@@ -244,6 +268,250 @@ contract PlanAccessTest is Test {
     function test_aZeroPeriodLengthIsRefused() public {
         vm.expectRevert(PlanAccess.BadPeriodLength.selector);
         new PlanAccess(ILauncherPlans(address(launcher)), 0);
+    }
+
+    // ---- keeping the periods a backer was seen in (docs/next-version/BACKING-HISTORY.md)
+
+    function test_aBackerKeepsThePeriodTheyWereSeenInAndNotTheNext() public {
+        _back(treasuryA, alice, 10e6);
+        assertEq(_checkIn(alice), 1);
+        assertTrue(access.checkedIn(planA, alice, 0));
+        _takeOut(treasuryA, sharesA, alice);
+        assertTrue(access.hasAccess(alice, _id(planA, 0)), "they were seen in period 0");
+        _wait(1);
+        assertFalse(access.hasAccess(alice, _id(planA, 1)), "they stopped: the future is closed");
+        _wait(2);
+        assertTrue(access.hasAccess(alice, _id(planA, 0)), "and the kept period stays open");
+        assertFalse(access.hasAccess(alice, _id(planA, 3)));
+    }
+
+    function test_aBackerNobodyCheckedInLosesThePeriodOnLeaving() public {
+        _back(treasuryA, alice, 10e6);
+        _takeOut(treasuryA, sharesA, alice);
+        assertFalse(access.checkedIn(planA, alice, 0));
+        assertFalse(access.hasAccess(alice, _id(planA, 0)));
+    }
+
+    function test_aBackerWhoComesBackKeepsEachSeenPeriodAndNotTheGap() public {
+        _back(treasuryA, alice, 10e6);
+        _checkIn(alice); // period 0
+        _takeOut(treasuryA, sharesA, alice);
+        _wait(2); // period 2
+        _back(treasuryA, alice, 10e6);
+        _checkIn(alice); // period 2
+        _wait(1); // period 3, still holding
+        assertTrue(access.hasAccess(alice, _id(planA, 0)));
+        assertFalse(access.hasAccess(alice, _id(planA, 1)), "not backing in period 1");
+        assertTrue(access.hasAccess(alice, _id(planA, 2)));
+        assertTrue(access.hasAccess(alice, _id(planA, 3)), "holding now");
+        _takeOut(treasuryA, sharesA, alice);
+        assertFalse(access.hasAccess(alice, _id(planA, 3)), "period 3 was never written down");
+        assertTrue(access.hasAccess(alice, _id(planA, 2)));
+    }
+
+    function test_aCheckInWritesOnlyTheCurrentPeriod() public {
+        _back(treasuryA, alice, 10e6);
+        _wait(1);
+        assertEq(_checkIn(alice), 1);
+        assertTrue(access.checkedIn(planA, alice, 1));
+        assertFalse(access.checkedIn(planA, alice, 0), "no writing into the past");
+        assertFalse(access.checkedIn(planA, alice, 2), "and none into the future");
+        _takeOut(treasuryA, sharesA, alice);
+        assertFalse(access.hasAccess(alice, _id(planA, 0)));
+        assertTrue(access.hasAccess(alice, _id(planA, 1)));
+    }
+
+    function test_aCheckInForSomeoneWhoHoldsNothingWritesNothing() public {
+        assertEq(_checkIn(carol), 0);
+        assertFalse(access.checkedIn(planA, carol, 0));
+        _back(treasuryA, alice, 10e6);
+        _takeOut(treasuryA, sharesA, alice);
+        assertEq(_checkIn(alice), 0, "they hold nothing at this moment");
+        assertFalse(access.hasAccess(alice, _id(planA, 0)));
+    }
+
+    function test_aThirdPartyCanCheckInAndTheRecordIsTheBackers() public {
+        _back(treasuryA, alice, 10e6);
+        vm.prank(bob);
+        assertEq(access.checkIn(planA, _people(alice)), 1);
+        assertTrue(access.checkedIn(planA, alice, 0));
+        assertFalse(access.checkedIn(planA, bob, 0), "the record is for the person named, not the caller");
+        _takeOut(treasuryA, sharesA, alice);
+        assertTrue(access.hasAccess(alice, _id(planA, 0)));
+        assertFalse(access.hasAccess(bob, _id(planA, 0)));
+    }
+
+    function test_theSecondBeforeAPeriodBeginsStillWritesTheOldPeriod() public {
+        _back(treasuryA, alice, 10e6);
+        _advanceTo(T0 + MONTH - 1);
+        assertEq(access.currentPeriod(planA), 0);
+        _checkIn(alice);
+        _takeOut(treasuryA, sharesA, alice);
+        assertTrue(access.checkedIn(planA, alice, 0));
+        assertFalse(access.checkedIn(planA, alice, 1));
+        _advanceTo(T0 + MONTH);
+        assertTrue(access.hasAccess(alice, _id(planA, 0)));
+        assertFalse(access.hasAccess(alice, _id(planA, 1)), "backing at the end of period 0 is not backing in period 1");
+    }
+
+    function test_theFirstSecondOfAPeriodWritesThatPeriodOnly() public {
+        _back(treasuryA, alice, 10e6);
+        _advanceTo(T0 + MONTH);
+        assertEq(access.currentPeriod(planA), 1);
+        _checkIn(alice);
+        _takeOut(treasuryA, sharesA, alice);
+        assertTrue(access.checkedIn(planA, alice, 1));
+        assertFalse(access.checkedIn(planA, alice, 0));
+        assertTrue(access.hasAccess(alice, _id(planA, 1)));
+        assertFalse(access.hasAccess(alice, _id(planA, 0)), "joined and seen in period 1 only");
+    }
+
+    function test_theLastSecondOfAPeriodWritesThatPeriodAndTheNextSecondTheNextOne() public {
+        _back(treasuryA, alice, 10e6);
+        _advanceTo(T0 + 2 * MONTH - 1);
+        assertEq(access.currentPeriod(planA), 1);
+        _checkIn(alice);
+        assertTrue(access.checkedIn(planA, alice, 1));
+        _advanceTo(T0 + 2 * MONTH);
+        assertEq(access.currentPeriod(planA), 2);
+        assertFalse(access.checkedIn(planA, alice, 2), "the next period's first second has not been written");
+        assertEq(_checkIn(alice), 1);
+        assertTrue(access.checkedIn(planA, alice, 2));
+    }
+
+    function test_buyingInTheLastSecondOfAPeriodGivesThatPeriodNotTwo() public {
+        _advanceTo(T0 + MONTH - 1);
+        _back(treasuryA, bob, 10e6);
+        _checkIn(bob);
+        _advanceTo(T0 + MONTH);
+        _takeOut(treasuryA, sharesA, bob);
+        assertTrue(access.hasAccess(bob, _id(planA, 0)));
+        assertFalse(access.hasAccess(bob, _id(planA, 1)), "one second of backing is one period, not two");
+    }
+
+    function test_aRecordFromBeforeIsNotUndoneByNewTerms() public {
+        _back(treasuryA, alice, 10e6);
+        _checkIn(alice);
+        uint128 above = uint128(sharesA.balanceOf(alice) + 1);
+        vm.prank(founderA);
+        access.setTerms(planA, above, 0);
+        _takeOut(treasuryA, sharesA, alice);
+        assertTrue(access.hasAccess(alice, _id(planA, 0)), "a stricter minimum later does not reach back");
+    }
+
+    function test_theMinimumIsReadWhenCheckingIn() public {
+        _back(treasuryA, alice, 1e6);
+        _back(treasuryA, bob, 50e6);
+        uint128 above = uint128(sharesA.balanceOf(alice) + 1);
+        vm.prank(founderA);
+        access.setTerms(planA, above, 0);
+        address[] memory both = new address[](2);
+        (both[0], both[1]) = (alice, bob);
+        assertEq(access.checkIn(planA, both), 1, "dust is skipped, the real backer is written");
+        assertFalse(access.checkedIn(planA, alice, 0));
+        assertTrue(access.checkedIn(planA, bob, 0));
+    }
+
+    function test_aNameListedTwiceIsWrittenOnceAndOtherNamesAreNotBlocked() public {
+        _back(treasuryA, alice, 10e6);
+        address[] memory list = new address[](3);
+        (list[0], list[1], list[2]) = (carol, alice, alice);
+        assertEq(access.checkIn(planA, list), 1);
+        assertEq(access.checkIn(planA, list), 0, "nothing new the second time");
+    }
+
+    function test_checkInLogsOnlyNewRecords() public {
+        _back(treasuryA, alice, 10e6);
+        vm.expectEmit(true, true, false, true);
+        emit PlanAccess.CheckedIn(planA, alice, 0);
+        _checkIn(alice);
+        vm.recordLogs();
+        _checkIn(alice);
+        assertEq(vm.getRecordedLogs().length, 0);
+    }
+
+    function test_aRecordOfOnePlanDoesNotOpenAnother() public {
+        _back(treasuryA, alice, 10e6);
+        _checkIn(alice);
+        _takeOut(treasuryA, sharesA, alice);
+        assertTrue(access.hasAccess(alice, _id(planA, 0)));
+        assertFalse(access.hasAccess(alice, _id(planB, 0)));
+        assertEq(access.checkIn(planB, _people(alice)), 0, "alice holds no plan B Shares");
+    }
+
+    function test_checkInRefusesAnUnknownPlanAndTooLongAList() public {
+        vm.expectRevert(PlanAccess.UnknownPlan.selector);
+        access.checkIn(bytes32(uint256(1)), _people(alice));
+        address[] memory many = new address[](access.MAX_CHECK_INS() + 1);
+        vm.expectRevert(PlanAccess.TooManyPeople.selector);
+        access.checkIn(planA, many);
+        assertEq(access.checkIn(planA, new address[](access.MAX_CHECK_INS())), 0, "the limit itself is allowed");
+    }
+
+    function test_theRecordHoldsAcrossTheEdgeOfAStorageWord() public {
+        _back(treasuryA, alice, 10e6);
+        vm.warp(T0 + 255 * MONTH);
+        assertEq(access.currentPeriod(planA), 255);
+        _checkIn(alice);
+        vm.warp(T0 + 256 * MONTH);
+        assertEq(access.currentPeriod(planA), 256);
+        _checkIn(alice);
+        assertTrue(access.checkedIn(planA, alice, 255));
+        assertTrue(access.checkedIn(planA, alice, 256));
+        assertFalse(access.checkedIn(planA, alice, 0), "bit 0 of word 1 is not bit 0 of word 0");
+        assertFalse(access.checkedIn(planA, alice, 254));
+        assertFalse(access.checkedIn(planA, alice, 257));
+    }
+
+    /// @dev What a record is not: one balance can be written down under several addresses, one transfer and one check-in
+    /// each. Documented in BACKING-HISTORY.md; nothing may use the answer as a count of backers or seats.
+    function test_oneBalanceCanBeWrittenDownUnderManyAddresses() public {
+        _back(treasuryA, alice, 10e6);
+        _checkIn(alice);
+        address[3] memory others = [carol, bob, founderB];
+        address holder = alice;
+        for (uint256 i; i < others.length; ++i) {
+            uint256 all = sharesA.balanceOf(holder);
+            uint256 g = gasleft();
+            vm.prank(holder);
+            sharesA.transfer(others[i], all);
+            assertEq(_checkIn(others[i]), 1);
+            emit log_named_uint("one more address: a transfer and a check-in (gas)", g - gasleft());
+            holder = others[i];
+        }
+        assertTrue(access.hasAccess(alice, _id(planA, 0)));
+        for (uint256 i; i < others.length; ++i) {
+            assertTrue(access.hasAccess(others[i], _id(planA, 0)));
+        }
+    }
+
+    function testFuzz_aRecordOpensOnlyItsOwnPeriod(uint8 waited, uint32 asked) public {
+        waited = uint8(bound(waited, 0, 6));
+        _back(treasuryA, alice, 10e6);
+        _wait(waited);
+        _checkIn(alice);
+        _takeOut(treasuryA, sharesA, alice);
+        assertEq(access.hasAccess(alice, _id(planA, asked)), asked == waited);
+    }
+
+    // ---- what a key server pays to ask (a read-only call, so no gas for the operator; storage is warm here, so a cold read adds about 2,100 per slot)
+
+    function test_gas_hasAccessIsTwoOrThreeStorageReadsBeyondTheLauncherLookup() public {
+        _back(treasuryA, alice, 10e6);
+        _checkIn(alice);
+        bytes memory id = _id(planA, 0);
+        uint256 g = gasleft();
+        access.hasAccess(alice, id);
+        uint256 seen = g - gasleft();
+        _takeOut(treasuryA, sharesA, alice);
+        g = gasleft();
+        access.hasAccess(bob, id);
+        uint256 refused = g - gasleft();
+        emit log_named_uint("hasAccess, person with a record (gas)", seen);
+        emit log_named_uint("hasAccess, person with nothing (gas)", refused);
+        assertLt(seen, refused, "a record answers before the Shares are read");
+        assertLt(seen, 8000);
+        assertLt(refused, 16_000);
     }
 
     // ---- the id layout the Rust side builds
