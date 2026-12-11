@@ -626,3 +626,31 @@ the one Ana named, and a key that does not open the video (both end in the calm 
 
 Seen by an agent on 11 December 2026: those specs passed against the stand-ins. **Not tried by anyone:** this part against the real
 server and MinIO, and steps 1 to 10 by a person.
+
+## 12. Choosing a video's size (the web app, no chain, no wallet)
+
+Every posted video can be watched on **Auto** (the player picks a size from how fast the connection is) or on one fixed size you pick.
+You need a video that was posted with at least two sizes. A short clip posted from a laptop usually has two.
+
+1. Post a video from the post box, and a second one with **Private video** ticked (free opening 4 seconds).
+2. Scroll a post into view. It starts muted, and a small button in the top right corner reads "Auto (360p)" (it may say just "Auto" for a
+   moment before the first piece is on screen).
+3. With the keyboard, Tab to that button and press Enter or Space. **Working:** a menu opens with "Auto" ticked, then each size the video
+   has, and no others. Arrow keys, Home and End move; Escape closes it and puts focus back on the button.
+4. Pick "720p". **Working:** the button now reads "720p", the video keeps playing from the same spot (no restart, no flicker), and from the
+   next piece on it stays at 720p. In your browser's developer tools (network tab) you can see only the 720 file being asked for.
+5. Slow the network down in developer tools ("Slow 3G") and pick a size that is too big. **Working:** one calm line appears under the
+   button: "This size may pause now and then on your connection." It does not appear for the smallest size or for Auto.
+6. Pick "Auto". **Working:** the button reads "Auto (720p)" while a 720p piece is on screen, then follows what Auto chooses.
+7. Reload the page. **Working:** your last choice is still there (it is kept on this device only).
+8. Private video, as its creator: pick a fixed size. **Working:** it plays past the free opening at that size. Open the same post in a
+   browser with no key and the same saved choice: it plays only the free opening, shows the calm private-video sentence, and nothing
+   past the opening is asked for.
+9. On a phone: **Working:** the button and the menu items are easy to tap, and the open menu stays inside the video (it scrolls if the
+   video is small) and never sits over the post's action buttons.
+
+What this is not: no manual choice for live video (there is none yet), and nothing is paid or measured per second.
+
+The browser spec is `web/tests/e2e/video-quality.spec.ts` (9 tests; run with Playwright, `pnpm build` first). It uses a stand-in for the
+server and the file store. Seen by an agent on 11 December 2026: it passed. **Not tried by anyone:** steps 1 to 9 by a person, Safari or
+an iPhone, touch use of the menu, and a real slow connection.
