@@ -422,6 +422,15 @@ pub(crate) async fn upload_image_bytes(
     do_upload(body, &mime, state, None, None).await
 }
 
+/// Uploads an already-encrypted sealed-post blob. Ciphertext has no magic
+/// bytes, so it skips MIME sniffing and goes up as `application/octet-stream`.
+pub(crate) async fn upload_sealed_blob(
+    body: Vec<u8>,
+    state: &AppState,
+) -> Result<BlobDescriptor, String> {
+    do_upload(body, "application/octet-stream", state, None, None).await
+}
+
 async fn do_upload(
     body: Vec<u8>,
     mime: &str,

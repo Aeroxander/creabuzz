@@ -14,9 +14,10 @@ pub mod keys;
 pub mod paywall;
 pub mod post;
 
-use buzz_evm_auth::{personal_sign_digest, EvmAddress};
+use buzz_evm_auth::personal_sign_digest;
 use k256::ecdsa::SigningKey;
 
+pub use buzz_evm_auth::EvmAddress;
 pub use keys::{KeyFetchReport, KeyServer};
 pub use paywall::{Listing, Paywall, Purchase};
 pub use post::{check_post, open_post, prepare_post, CheckedPost, PostInput, PreparedPost};
