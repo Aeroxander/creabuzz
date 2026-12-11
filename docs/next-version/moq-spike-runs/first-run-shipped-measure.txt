@@ -1,0 +1,19 @@
+1. Delay (a viewer that joined late, the clock in the picture read for 30 s; this container, not a phone)
+
+| pieces | size | picture late: median / p90 / min-max (s) | behind newest piece (s) | piece waits for upload (s) | upload+head (s) | piece bytes median / max | encoder most queued / repeated frames | refused / lost |
+|---|---|---|---|---|---|---|---|---|
+| 1 s | 1280x720 avc1.64001f | 2.78 / 2.79 / 2.78-2.79 (40 readings) | 2.60 | 0.031 | 0.045 | 333796.5 / 338013 | 0 / 4 of 1262 | 0 / 0 |
+| 2 s | 1280x720 avc1.64001f | 4.91 / 4.91 / 4.91-4.92 (40 readings) | 4.10 | 0.062 | 0.096 | 662215.5 / 668118 | 0 / 27 of 1576 | 0 / 0 |
+| 1 s | 640x360 avc1.64001e | 2.91 / 2.92 / 2.91-2.92 (40 readings) | 2.60 | 0.013 | 0.018 | 119234 / 120225 | 0 / 0 of 1231 | 0 / 0 |
+| 2 s | 640x360 avc1.64001e | 4.96 / 4.97 / 4.96-4.97 (40 readings) | 4.10 | 0.024 | 0.034 | 237913.5 / 239076 | 0 / 0 of 1562 | 0 / 0 |
+
+2. Keyframe cost (the same 20 s moving picture, VP9 realtime, the same bit rate asked; this container)
+
+| lines | keyframe every | keyframe bytes (avg) | frame after it (avg) | whole (bytes) | real bits/s (asked) | keyframes' share of bytes | encoded in (s) for 20 s |
+|---|---|---|---|---|---|---|---|
+| 720 (1280x720) | 1 s | 30546 | 5058 | 3544629 | 1417852 (1900000) | 17% | 3.9 |
+| 720 (1280x720) | 2 s | 27079 | 5459 | 3491782 | 1396713 (1900000) | 8% | 3.9 |
+| 720 (1280x720) | 4 s | 20133 | 5682 | 3481699 | 1392680 (1900000) | 3% | 3.4 |
+| 360 (640x360) | 1 s | 14542 | 1731 | 1294836 | 517934 (650000) | 22% | 1.6 |
+| 360 (640x360) | 2 s | 12248 | 1827 | 1200558 | 480223 (650000) | 10% | 1.5 |
+| 360 (640x360) | 4 s | 10419 | 1887 | 1175079 | 470032 (650000) | 4% | 1.6 |

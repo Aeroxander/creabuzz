@@ -1045,3 +1045,82 @@ kept." and the line becomes "Your access to this day's private posts is kept." C
 above for your account and the current period. A person who does not back the project, or a project whose runner never set terms,
 sees no line at all. If the wallet says no or the call fails, the dialog says what happened and the press says "Try again". If your Shares were sold or taken out after the line was drawn, the press
 says "You no longer back this project…" and sends nothing; if the call went through but the chain did not write you down, the dialog says so instead of "Done".
+
+## 19. Live video over Media over QUIC, measured against HTTP (a spike: scripts and a stock relay, no app change, no chain, no wallet)
+
+`MOQ-SPIKE.md` explains what this measures and what it found. Nothing in the app changes: these are scripts under `scripts/moq-spike-*.mjs`
+that run the creator page's own encoder in a headless Chromium, send its pieces through the stock Media over QUIC relay, and read the
+delay back from a clock burned into the picture (a paint-to-decode delay: no camera, no screen), beside the same thing over the HTTP path that
+ships. It needs Chromium (the `PLAYWRIGHT_CHROMIUM` of the other measures) and Rust. Nothing is metered.
+
+**One-time set-up** (everything third-party goes in one folder outside the repository; the relay is a Rust build of 20 to 30 minutes
+with two jobs and several GB of build files, so give it its own target folder and delete that folder afterwards):
+
+```
+. ./bin/activate-hermit
+export SPIKE_MOQ_WORK=$HOME/moq-spike            # any folder outside the repository
+mkdir -p $SPIKE_MOQ_WORK && (cd $SPIKE_MOQ_WORK && npm init -y && npm i @moq/net@0.22.1 esbuild)
+CARGO_BUILD_JOBS=2 CARGO_TARGET_DIR=$SPIKE_MOQ_WORK/target \
+  cargo install moq-relay@0.22.2 --locked --root $SPIKE_MOQ_WORK/relay
+rm -rf $SPIKE_MOQ_WORK/target
+$SPIKE_MOQ_WORK/relay/bin/moq-relay --version    # moq-relay 0.22.2
+export NODE_PATH=<the node_modules with playwright> PLAYWRIGHT_CHROMIUM=<path to chromium>
+```
+
+**The tables.** Every case runs in a process of its own, one at a time (a case uses about 4 GB at its peak: do not run two
+at once), and the whole list is run again for each `--repeat` pass, so the cases of a pair sit next to each other in time. Each
+command takes its raw numbers to the file after `--out`; the ones kept for the document are in `docs/next-version/moq-spike-runs/`.
+
+```
+node scripts/moq-spike-measure.mjs --list                                  # the case names
+# a quick look (about 6 minutes): the shipped viewer, the same pieces in the bare player, and MoQ
+node scripts/moq-spike-measure.mjs --only http-1000-2,httpspike-1000-2,moq-pieces-1000-2 --seconds 12 --joins 1
+# the clean-network table of MOQ-SPIKE.md (7 cases, 5 passes, 4 joins each: roughly an hour and a quarter)
+node scripts/moq-spike-measure.mjs --only http-1000-2,httpspike-1000-2,moq-pieces-1000-2,http-500-1,httpspike-500-1,moq-pieces-500-1,moq-frames-1000-100 --seconds 48 --joins 4 --repeat 5 --out $SPIKE_MOQ_WORK/clean.json
+# the bad-network table (the same 7 cases, 3 passes, 2 joins each: roughly 40 minutes)
+node scripts/moq-spike-measure.mjs --shape bad --lines 360 --only http-1000-2,httpspike-1000-2,moq-pieces-1000-2,http-500-1,httpspike-500-1,moq-pieces-500-1,moq-frames-1000-100 --seconds 60 --joins 2 --repeat 3 --out $SPIKE_MOQ_WORK/bad.json
+# the same shapes with no loss, to tell the loss from the queue (roughly 12 minutes)
+node scripts/moq-spike-measure.mjs --shape bad --loss 0 --lines 360 --only http-1000-2,httpspike-1000-2,moq-pieces-1000-2,moq-frames-1000-100 --seconds 60 --joins 2 --repeat 2 --out $SPIKE_MOQ_WORK/bad-no-loss.json
+node scripts/moq-spike-fanout.mjs --counts 1,10,50,100 --seconds 20        # one relay, many viewers that only count bytes (one run)
+```
+
+A case is `<path>-<piece ms>-<hold>`: `http` (the app's own viewer), `httpspike` (the control: the same HTTP pieces played by the
+spike's bare player, the one the MoQ rows use), `moq-pieces` or `moq-frames`; the hold is how many pieces the viewer loads before it
+plays (the app's viewer holds 2), or for `moq-frames` the milliseconds of picture it holds. `moq-pieces`, `moq-frames` and `httpspike`
+skip head signing, the chain check and the hash check against a head; only `http` does them. `--shape bad` puts a 200 ms round trip,
+3 % loss (or `--loss <percent>`) and a 2 Mbit/s limit on the viewer's path only (the container's kernel has no `tc netem`, so the delay
+and the limit are done in a small proxy and the HTTP loss by an `iptables` rule; the script needs to be root for that, and says so
+in the row if the rule could not be added). The HTTP rows of a bad network are the best case for HTTP (its loss is recovered over
+loopback). To send a live to a relay by hand: start `moq-relay` with the config the script writes
+(`$SPIKE_MOQ_WORK/relay-<port>.toml`) and run `node scripts/moq-spike-publish.mjs --relay https://127.0.0.1:<port>/anon --name demo --piece-ms 1000 --mode pieces --seconds 60`
+(use `--mode frames` for every frame as it is made; it loads the muxer from the checkout the script is in).
+
+**What working looks like.** One line per case and pass: `| moq-pieces-1000-2 | pass 1 | join medians 2.08 2.02 2.03 2.02 | join 0.58 s | stalls 4, ... webtransport moq-lite-07 ... |`
+(the median delay of each join in seconds, then the time to the first picture, then notes), and at the end a summary with, for each case,
+the middle of all join medians with the lowest and highest in brackets (this is the column of the tables in `MOQ-SPIKE.md`), the
+middle of the pass medians with its range, the worst single reading, and the first-picture time. Do not compare one run of one row:
+the shipped viewer read 2.2 to 3.1 over joins and 3.0 once in a short single-join run. On a clean network expect, from a table of 5 passes
+on a similar machine, within about half a second: `http-1000-2` and `httpspike-1000-2` about 2.3 to 2.9 (the pass middles spanned 2.35 to
+2.87), `moq-pieces-1000-2` about 2.0 to 2.1 (within 0.1), `http-500-1`, `httpspike-500-1` and `moq-pieces-500-1` about 0.6 to 1.0, and
+`moq-frames-1000-100` about 0.3 to 0.6. The point to check is not one number but that `moq-pieces-1000-2` sits below the two HTTP rows by
+roughly half a second to a second and that at 0.5 s the three agree. `bytes identical N/N pieces` must show the same number twice (a piece
+that changed on the way would be counted out). The notes must say `webtransport` (a line that says anything else was not QUIC).
+`stalls` counts one per join for the start-up.
+
+What fails, and what it looks like: a row that says `ERROR ... Opening handshake failed` means Chromium could not open QUIC to the
+relay: use `127.0.0.1`, not `localhost` (the page must come from a real local server), **or the test certificate is too old** (it
+lives 10 days, Chromium takes a pinned one for 14 at most; the scripts reuse the pair in the work directory for up to 5 days and then
+make a new one, so this means a clock jump or a hand-copied pair): delete `$SPIKE_MOQ_WORK/cert.pem` and `key.pem` and run again.
+`esbuild and @moq/net are not installed` means the one-time set-up above was skipped.
+
+**Leftovers.** Everything the scripts start (the relay, the stand-in, the dev server, the browsers and the `iptables` loss rules) is
+stopped by them when they end and also on Ctrl-C, `timeout` and `kill` (SIGINT, SIGTERM, SIGHUP). A SIGKILL cannot be caught. After
+one, or after a hard crash, look for what is left: `pgrep -a moq-relay` and `pgrep -fa live-standin` (stop each by its own number),
+and the loss rules, which would keep dropping 3 % of packets on a loopback port until a reboot:
+
+```
+iptables -S INPUT | grep statistic                  # none expected
+# for each line it prints, run the same text with -D in place of -A (or -I), for example
+iptables -D INPUT -p tcp --dport 40123 -m statistic --mode random --probability 0.03 -j DROP
+iptables -D INPUT -p tcp --sport 40123 -m statistic --mode random --probability 0.03 -j DROP
+```

@@ -1,0 +1,6 @@
+| http-1000-2 | 3.35 | 3.58 | 3.12-3.58 | 240 | 1.85 (page boot 0.59) | lost pieces 0; per join median 3.13 3.57 |
+| http-1000-1 | 2.92 | 3.26 | 2.58-3.26 | 240 | 2.19 (page boot 0.68) | lost pieces 0; per join median 2.59 3.25 |
+| moq-pieces-1000-2 | 2.78 | 6.75 | 2.73-9.00 | 184 | 4.40 | stalls 5, jumps 1, groups 38, error none; webtransport moq-lite-07; per join median 2.75 2.79; sent 88 groups 10471274 B; bytes identical 49/49 pieces; relay cpu 1.0 s, rss 41 MB; shaper dropped 211 of 7059 down datagrams |
+| moq-pieces-1000-1 | 2.10 | 7.20 | 1.77-9.95 | 240 | 3.48 | stalls 26, jumps 3, groups 37, error none; webtransport moq-lite-07; per join median 2.02 2.10; sent 86 groups 10250340 B; bytes identical 57/57 pieces; relay cpu 1.2 s, rss 41 MB; shaper dropped 241 of 7715 down datagrams |
+| moq-frames-1000-100 | 0.63 | 1.25 | 0.20-2.00 | 240 | 2.51 | stalls 43, jumps 7, groups 36, error none; webtransport moq-lite-07; per join median 1.01 0.63; sent 84 groups 10180104 B; ; relay cpu 1.7 s, rss 34 MB; shaper dropped 298 of 9277 down datagrams |
+DONE

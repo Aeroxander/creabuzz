@@ -1,0 +1,11 @@
+| http-1000-2 | 2.46 | 2.92 | 2.16-2.93 | 240 | 1.09 (page boot 0.80) | lost pieces 0; per join median 2.17 2.92 2.62 2.31 |
+| http-1000-1 | 1.99 | 2.03 | 1.45-2.03 | 241 | 0.94 (page boot 0.66) | lost pieces 0; per join median 1.99 1.47 1.52 2.02 |
+| http-500-2 | 1.46 | 1.53 | 1.19-1.53 | 240 | 0.99 (page boot 0.71) | lost pieces 0; per join median 1.43 1.47 1.52 1.21 |
+| http-500-1 | 0.78 | 1.02 | 0.71-1.02 | 240 | 1.02 (page boot 0.74) | lost pieces 0; per join median 1.01 0.72 0.74 0.82 |
+| moq-pieces-1000-2 | 2.04 | 2.06 | 2.02-2.07 | 240 | 0.59 | stalls 4, jumps 0, groups 21, error none; webtransport moq-lite-07; per join median 2.03 2.05 2.04 2.06; sent 91 groups 30468086 B; bytes identical 84/84 pieces; relay cpu 0.4 s, rss 54 MB |
+| moq-pieces-1000-1 | 1.29 | 1.32 | 1.26-1.33 | 240 | 0.31 | stalls 4, jumps 0, groups 21, error none; webtransport moq-lite-07; per join median 1.32 1.30 1.29 1.27; sent 90 groups 30030308 B; bytes identical 84/84 pieces; relay cpu 0.5 s, rss 54 MB |
+| moq-pieces-500-2 | 1.03 | 1.05 | 1.01-1.05 | 240 | 0.31 | stalls 4, jumps 0, groups 41, error none; webtransport moq-lite-07; per join median 1.03 1.03 1.04 1.02; sent 172 groups 28357318 B; bytes identical 164/164 pieces; relay cpu 0.6 s, rss 52 MB |
+| moq-pieces-500-1 | 0.77 | 0.79 | 0.75-0.79 | 240 | 0.32 | stalls 4, jumps 0, groups 41, error none; webtransport moq-lite-07; per join median 0.76 0.76 0.78 0.77; sent 172 groups 28651601 B; bytes identical 161/161 pieces; relay cpu 0.6 s, rss 53 MB |
+| moq-frames-1000-100 | 0.32 | 0.34 | 0.30-0.35 | 240 | 0.32 | stalls 4, jumps 0, groups 21, error none; webtransport moq-lite-07; per join median 0.32 0.31 0.33 0.31; sent 90 groups 29860898 B; ; relay cpu 2.2 s, rss 34 MB |
+| moq-frames-500-100 | 0.26 | 0.31 | 0.21-0.31 | 240 | 0.31 | stalls 4, jumps 0, groups 41, error none; webtransport moq-lite-07; per join median 0.27 0.24 0.22 0.30; sent 172 groups 28496251 B; ; relay cpu 2.2 s, rss 35 MB |
+DONE

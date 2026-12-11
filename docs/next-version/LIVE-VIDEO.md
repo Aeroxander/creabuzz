@@ -407,7 +407,7 @@ Live cannot be reviewed before it is seen. So:
 ### 3.13 What we do NOT do
 
 - Nothing metered: no per-second or per-megabyte payment, no step keys for lives.
-- No sub-second delay and no two-way calls. If you want under a second from day one, this design is the wrong one.
+- No two-way calls, and nothing below about half a second. A sub-second delay is reachable on this design with 0.5 s pieces and a one-piece buffer (about 0.8 s on a clean network in the MoQ spike's measurements, and 1.5 to 1.7 s on its shaped bad path, which favours HTTP; it needs the creator's piece length choice widened beyond 1 s and 2 s first); only something below about 0.5 s needs a different carrier (3.14). If you want under half a second from day one, this design is the wrong one.
 - No viewer-to-viewer sharing in v1 (and never for backers-only lives or phones).
 - No new media server product, no UDP service, no new dependency in the first slices.
 - No pay-per-piece deals for storage operators during a live.
@@ -420,9 +420,33 @@ Live cannot be reviewed before it is seen. So:
 ### 3.14 Later fast lane (optional)
 
 Because the head note and the fingerprint-named pieces are independent of how they travel, a faster carrier (Media over
-QUIC or WebRTC) can be added later for creators who want under a second, carrying the same pieces and the same heads.
+QUIC or WebRTC) can be added later for creators who want below about half a second (about 0.8 s is already reachable on HTTP
+with 0.5 s pieces and a one-piece buffer, on a clean network), carrying the same pieces and the same heads. Sending every
+frame as it is made is the part that needs more than a carrier: it cannot carry hash-named pieces and signed heads as they
+are (a frame plays before the head that would name it exists), so it needs a new trust promise first.
 A plain broadcast server (WebRTC with a forwarding server) is also the right tool for a future "on stage with guests"
 mode. Neither is planned here.
+
+**Measured (11 December 2026, `MOQ-SPIKE.md`):** we do not use Media over QUIC today; the live path is HTTP only. One
+computer, a headless browser, no camera and no screen: the figures are **paint to decode** delay, and a real glass-to-glass
+figure is typically 100 to 300 ms higher (not measured). With the stock MoQ relay and the creator's own pieces, 1 s pieces and
+a two-piece buffer read 2.04 s over MoQ, 2.60 s for the same pieces over HTTP into the same bare test player, and 2.78 s in the
+shipped viewer (the middle of 20 joins from 5 interleaved passes; HTTP joins span 2.2 to 3.0 s). The MoQ test viewer checks no
+head, no signature and no hash, so this is a gap between two viewers and **the transport was not isolated** (the head wait and
+where in a piece a viewer starts are mixed into it). At 0.5 s pieces with a one-piece buffer all three read about 0.8 s (0.86,
+0.82, 0.80), so there is no measured transport gain there, and about 0.8 s is reachable on HTTP on a clean network (1.5 to
+1.7 s on the bad path below). Sending every frame as it is made reached about 0.4 s (0.26 to 0.57), which
+our hash-named pieces and signed heads do not allow. On a bad path (360 lines, 200 ms round trip, 3 % loss, 2 Mbit/s; **this
+shaper favours HTTP**, whose loss was recovered over a loopback hop; 3 passes, 6 joins) frame by frame had a middle of 0.6 s;
+whole pieces over MoQ had a middle of 1.1 s (0.5 s pieces) or 6.0 s (1 s pieces, joins from 2.6 to 9.0 s) with single readings
+up to 24 s, against 3.8 s for the shipped viewer at 1 s pieces and 1.7 s at 0.5 s pieces. The MoQ tail was not the shaper's queue
+(with the loss set to 0 nothing was dropped and the delay was a steady 2.6 s), but whether it is QUIC, this relay or this
+client was not separated. Cost: a second service with UDP and a certificate that small storage operators would find harder than
+mirroring plain files, a 256 KB gzipped client, a slower TCP fallback on iPhones that was not measured, a draft (23) and a
+moq-lite draft (07) that are still moving. Recommendation: adopt later, and settle first what a viewer is promised when a frame
+plays before its head exists. The cheap lever meanwhile is 0.5 s pieces on HTTP, which needs the creator's piece choice widened
+beyond 1 s and 2 s and costs more keyframes and twice the heads and requests. A managed outside relay would be an emergency spare
+only (3.13).
 
 ### 3.15 Decisions taken for step 2
 

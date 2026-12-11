@@ -1,0 +1,6 @@
+| viewers | relay CPU (s of CPU per s of wall) | relay memory (MB) | bytes each viewer got per s | viewers with an error |
+|---|---|---|---|---|
+| 1 | 0.01 | 40 | 334056 | 0 |
+| 10 | 0.02 | 50 | 334657 | 0 |
+| 50 | 0.07 | 60 | 334214 | 0 |
+| 100 | 0.15 | 67 | 334120 | 0 |
