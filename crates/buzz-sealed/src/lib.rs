@@ -29,6 +29,7 @@
 
 #![deny(unsafe_code)]
 
+pub mod protocol;
 pub mod seal;
 
 use std::collections::HashMap;

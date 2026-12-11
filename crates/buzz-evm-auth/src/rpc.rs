@@ -37,6 +37,17 @@ pub trait JsonRpc: Send + Sync {
     /// `eth_call` — execute a call against `to` with `data` and return the
     /// raw return data.
     async fn eth_call(&self, to: &EvmAddress, data: &[u8]) -> Result<Vec<u8>, EvmAuthError>;
+    /// `eth_call` at a block tag (`latest`, `safe`, `finalized`) or hex block
+    /// number. Transports that cannot select a block fall back to
+    /// [`JsonRpc::eth_call`].
+    async fn eth_call_at(
+        &self,
+        to: &EvmAddress,
+        data: &[u8],
+        _block: &str,
+    ) -> Result<Vec<u8>, EvmAuthError> {
+        self.eth_call(to, data).await
+    }
 }
 
 /// JSON-RPC transport over an HTTP endpoint (`http(s)://…`).
@@ -94,12 +105,21 @@ impl JsonRpc for HttpJsonRpc {
     }
 
     async fn eth_call(&self, to: &EvmAddress, data: &[u8]) -> Result<Vec<u8>, EvmAuthError> {
+        self.eth_call_at(to, data, "latest").await
+    }
+
+    async fn eth_call_at(
+        &self,
+        to: &EvmAddress,
+        data: &[u8],
+        block: &str,
+    ) -> Result<Vec<u8>, EvmAuthError> {
         let tx = json!({
             "to": to.to_hex(),
             "data": format!("0x{}", hex::encode(data)),
         });
         let hex = self
-            .call("eth_call", json!([tx, "latest"]))
+            .call("eth_call", json!([tx, block]))
             .await?
             .as_str()
             .ok_or_else(|| EvmAuthError::Rpc("eth_call returned non-string".into()))?

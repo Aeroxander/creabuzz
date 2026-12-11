@@ -2282,6 +2282,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "creabuzz-key-server"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "buzz-evm-auth",
+ "buzz-sealed",
+ "hex",
+ "http-body-util",
+ "k256",
+ "rand 0.8.6",
+ "serde",
+ "serde_json",
+ "sha3",
+ "thiserror 2.0.18",
+ "tokio",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "critical-section"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

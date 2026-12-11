@@ -9,6 +9,7 @@ members = [
     "crates/buzz-auth",
     "crates/buzz-evm-auth",
     "crates/buzz-sealed",
+    "crates/creabuzz-key-server",
     "crates/buzz-search",
     "crates/buzz-audit",
     "crates/buzz-acp",
