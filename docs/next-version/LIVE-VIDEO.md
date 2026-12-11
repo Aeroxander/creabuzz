@@ -1,0 +1,601 @@
+# Live video: a design note for the owner
+
+Status: **design only.** No code, contract, crate or dependency was changed for this note, and nothing in it is metered
+(no per-second or per-megabyte payment for lives; that waits for you). Written to be read by a product owner: section 1
+is the whole story, section 2 compares the three ways we looked at, section 7 is what you must decide. Sections 3 to 5
+are for the people who will build it and use engineers' words on purpose. Section 6 says where every number comes from
+and which ones nobody has checked.
+
+Read with [CREATE-STAKING.md](CREATE-STAKING.md) section 8.2 (stored video) and
+[STORAGE-PRIVATE-AND-PAY.md](STORAGE-PRIVATE-AND-PAY.md) (private video).
+
+**An honest warning about every number here.** All delay figures and all cost figures below come from arithmetic on
+stated assumptions. None of them has been measured. The first build step exists to measure them. Treat the plan as "a
+good bet to test in two weeks", not as a promise.
+
+---
+
+## 1. The short version
+
+### What live would feel like
+
+**For the creator.** They tap "Go live", allow the camera and the microphone, and they are live. Chat sits beside their
+own picture and they see messages at once. They must keep Creaton open and in front while they are live (a phone that
+locks or switches app stops the live; see the biggest risk below). When they tap End, the live turns into an ordinary
+posted video, a replay, which they can Keep, trim or Discard.
+
+**For the viewer.** They open a live from the feed and see the creator about **4 to 6 seconds behind real life** on a
+good connection (7 to 10 seconds if we choose longer pieces). The page says "a few seconds behind". Chat is lined up to
+the viewer's own picture, so a joke written when the creator did something lands right after the viewer sees it, not
+before. A button "Back to live" is always visible if they pause or fall behind.
+
+**What it is good for:** a creator talking to followers and reading chat, a Q and A where a few seconds of lag is fine,
+a backers-only hangout. **What it is not good for:** auctions or quizzes where everyone must see the same instant, and
+two-way video calls. Those need a different tool and are not planned here.
+
+### The recommended approach and why
+
+Going live is **the video we already have, played while it is still being made.** The creator's browser films,
+compresses and cuts the video into 1-second pieces, exactly as it cuts 4-second pieces for an uploaded video today. Each
+piece goes to the community server as soon as it is finished. Once a second, the creator's page signs a tiny note: "the
+newest pieces are these, with these fingerprints". Viewers get the note, fetch the pieces, check each against its
+fingerprint, and play. When the creator ends the live, the pieces already sent become the replay: the same list as any
+posted video, just closed.
+
+Why this one:
+
+- **Nothing new to invent for the hard parts.** Replay, backers-only lives (the same scrambling and key desk as private
+  video), checking pieces by fingerprint, the player, the Keep button and chat rooms are all reused.
+- **No lock-in.** Any server that can hand out bytes by fingerprint can carry a live. A server that lies or dies loses
+  its place in the list; it cannot change the video.
+- **Fastest to try.** A person can try a first version in about two weeks, in two browser windows on one laptop, with
+  a number on screen that says how many seconds late the picture is. No real server work, no wallet, no chain.
+- **It is the slower of the options on delay**, and we say so plainly. The faster option (section 2) is a later
+  "fast lane", not the base.
+
+What it costs us: the community server carries the video bytes. One server on a 1 Gbit/s line feeds roughly 380
+viewers of a 720p live, and it also does chat and everything else. Past that we need a public cache, storage operators
+as copies, or both. The design leaves room for that (section 3.10) but it is not in the first build.
+
+### The thin first slice, and what a person could try
+
+One laptop, two browser windows, one small helper program (about 150 lines, not part of the real server).
+
+1. Start the helper. Open Creaton in window A, press "Go live (test)". Pick the camera, or "test picture with a clock"
+   (a moving picture with the current time burned in; no camera needed, and the delay can be read straight off the
+   screen).
+2. Open the link in window B. Within a few seconds a picture appears, with a small panel: seconds behind, pieces
+   received, pieces refused.
+3. Try the awkward things: slow the network in window B's developer tools; pause and press "Back to live"; open window C
+   half way through and see it start at the edge; press "make the helper lie" and see one flipped byte refused.
+
+**Working looks like:** ten minutes without a freeze, delay in the 4 to 6 second range (or we learn the real number and
+adjust), and a changed byte never shown. About **1.5 to 2 weeks** of one engineer. At the end of week 2 we know the real
+delay, what a keyframe each second costs in quality, and whether the encoder keeps up. That is the first decision point.
+
+### The biggest risk
+
+**A creator on a phone has to keep the page open and in front.** If the phone locks or the person switches app, the
+page's encoder may slow or stop. Nobody has tested this on a real phone, here or in the research behind this note. If it
+fails, "go live from your phone" is disappointing and we would either ship live for laptops first or build a native
+capture path later. That is much better to learn in week 3 on two real phones than in week 12.
+
+Second risk: the phone-first app (`app/`) has **no video code at all today**; all video code is in `web/` and
+`packages/creaton-core`. The first slice is built where the encoder is. Moving screens into the phone-first app is a
+separate porting job, not counted in the estimates below.
+
+---
+
+## 2. The three ways we looked at
+
+| | **A. Live edge (recommended)** | **B. Media over QUIC** | **C. Helpers (viewers pass pieces on)** |
+|---|---|---|---|
+| In one line | Our existing video, still growing: 1-second pieces plus a signed running note | A new fast relay passes tiny pieces along the moment they exist | Same signed pieces as A from a small server, plus viewers share pieces with each other |
+| Delay behind the creator (estimate) | 4 to 6 s (7 to 10 s with 2 s pieces) | about 1 to 2 s, maybe under 1 s | 6 to 12 s |
+| New servers to run | None: a small new route in the community server | A new kind of server that speaks UDP, with its own certificates | A small server like A, plus a public address-finder |
+| New things on the viewer's side | Almost none (a live variant of the player) | A transport library; iPhone needs the newest software for the fast path | Peer-to-peer code in every viewer's browser |
+| Checked by fingerprint, cacheable, keepable by storage operators | Yes | No: pieces are signed one by one but not named by fingerprint | Yes |
+| Replay | Almost free (the pieces are the video) | Only what the creator's browser kept | Almost free |
+| Backers-only live | Same scrambling and key desk as private video | Same, plus its own per-piece signature | Same, but swapping pieces would show backers each other's network addresses, so off |
+| Phones | Creator risk (page must stay open); viewer fine | Newest iPhones only for the fast path; slower fallbacks must be built | Phones cannot help carry; savings only from desktops |
+| Standard maturity | Plain web video, settled | Still being finished; pin a version | Settled, but real peer-to-peer is hard engineering |
+| Time to something a person can try | 1.5 to 2 weeks | 1 to 1.5 weeks (it reuses a stock relay we do not control) | 1.5 to 2 weeks (spent on the part we need least) |
+| Time to a usable product (estimate) | 11 to 14 weeks | 7 to 10 weeks plus the app port | about 6 to 7 weeks without helpers or backers-only, plus 2 to 3 for each of those |
+| Biggest weakness | Slowest of the three; server carries all bytes | New server kind; blocked-UDP networks need slower paths built anyway | Privacy (addresses visible to strangers); small saving at launch size |
+
+Why A over B: B is the more fun feel, but it adds a whole new kind of server and a protocol still moving, needs three
+fallback paths from day one (and the fallback is essentially A), and its pieces cannot be carried by ordinary caches or
+storage operators. B's smaller total is real, but it is quicker partly because it reuses a stock relay, which is the
+part we would not control. B stays as an optional fast lane later; the plan keeps the signed running note and the
+fingerprint-named pieces independent of the carrier so it can be added without changing the format.
+
+Why A over C: C's core is A with 2-second pieces, so it is slower, and it spends its first slice on viewer-to-viewer
+sharing, which saves almost nothing at tens of viewers and, by its own estimate, only 30 to 60 percent at hundreds.
+It also shows viewers' network addresses to strangers and turns ordinary browsers into carriers of video nobody
+reviewed. We take a few good ideas from C (section 3.3, 3.8) and leave the sharing out.
+
+Plan conflict to be aware of: [CREATE-STAKING.md](CREATE-STAKING.md) section 8.2 says live video is a later job done with
+Media over QUIC and "under a second of delay". This note recommends something different (a few seconds, much simpler).
+That is an intentional change of direction and you should confirm it (decision 1 in section 7). The VISION documents do
+not mention live video at all (checked by search), so there is no stated product intent to contradict; they were not
+re-read in full for this note.
+
+---
+
+## 3. The recommended design (A, "live edge"), in enough detail to build
+
+Technical section. Paths are in this repo. "Reuse" means no change, "change" a small edit, "new" a new file or piece.
+
+### 3.1 Moving parts
+
+1. **Creator's browser:** camera and microphone in, signed pieces out.
+2. **Community server (Rust, `crates/buzz-relay`):** a new bounded live route holding the newest pieces; carries the
+   signed running note to viewers; ends a live when told to.
+3. **Viewer's browser:** follows the note, fetches pieces from the server list, checks each, plays.
+4. **Later, optional:** a public cache in front, and storage operators opting in as copies (section 3.10).
+
+### 3.2 The files of a live
+
+In stored video one file is a whole pack, and a pack's hash cannot be known before it ends. A live therefore has **one
+file per piece, named by its hash**, plus one opening part ("init") per track. The pack, index and list the replay needs
+are built at the end from the same bytes (section 3.7).
+
+- Piece = one `moof` plus `mdat`, exactly as `PackWriter` makes a segment (`packages/creaton-core/src/storage/video-build.ts`,
+  muxer `video-mux.ts`), 1 second long (a setting; slice 1 measures 1 s against 2 s). One picture track, one sound track
+  (two requests a second per viewer).
+- Each piece starts on a keyframe, so a lost piece is a clean gap.
+- Live has **one picture size** in the first builds (about 720p, 2.5 Mbit/s). A second size (for example 480p) can come
+  later from the creator's browser. Three sizes are not realistic from a phone (CPU and upload). Unlike stored video, the
+  creator's machine decides how many sizes exist.
+- Sound: reuse `sound-capture.ts`.
+
+### 3.3 Records and event kinds
+
+New kinds go in `crates/buzz-core/src/kind.rs` first, then `just regen-kinds` (repo rule). In this checkout the numbers
+30316, 24400 and 24401 are not used by any constant in `kind.rs` (30315 is `KIND_USER_STATUS`). Re-check when building.
+
+1. **Live session, addressable** (range 30000 to 39999, `d` tag = session id, stored, replaced about every 10 seconds
+   and on any state change). It is the durable record. Tags: title, status (`live` or `ended`), starts, ends, piece length,
+   one entry per track (codec string, width, height, bits per second, and the init part's hash and length), the servers
+   to read from (names, https only, several allowed), the `h` tag of the chat channel, the session-key delegation
+   (below), an optional access block for backers-only lives, and at the end the replay's list. It also carries the
+   newest-pieces window, so a viewer who joins or reconnects reads it with an ordinary REQ or the existing `POST /query`,
+   and the running note only has to be fast. Use the tag names of the public live-activity convention (`d`, `title`,
+   `status`, `starts`, `ends`, `streaming`, `recording`) where they fit, so outside Nostr apps can at least list our lives;
+   we use our own kind because that convention has no place for the piece window or the access block.
+2. **Live head, ephemeral** (range 20000 to 29999: the relay passes it through Redis pub/sub and never stores it; the
+   range check is `is_ephemeral` in `kind.rs`). One per piece, a second apart at 1 s pieces. Contents: session address,
+   a sequence number, the id of the previous head, and the newest 8 pieces, each with length in ms and per track a
+   hash and byte count (about 90 bytes a track, about 1.5 KB per head). Viewers check the signature and that the chain
+   does not skip. Ordering is by sequence number and the id chain, never by `created_at` (which has one-second
+   resolution).
+3. **Chat:** no new kind. The existing channel message with the live's `h` tag, plus one extra tag giving the stream
+   time (or piece number, whichever is simpler to test) the sender was watching. A viewer's chat view holds a message
+   until the viewer's own playhead reaches that time; the creator's view shows messages at once. A viewer's reply therefore
+   reaches the creator about one delay later than it was typed. That is a property of any delayed live.
+
+**Rejected:** pieces inside events (the socket's frame limit is 512 KiB per `DEFAULT_MAX_FRAME_BYTES`, and base64 grows a
+310 KB piece to about 417 KB before keyframe spikes); one stored event per piece (a database write a second per live and
+hours of dead rows); heads by polling alone (a request storm and slower).
+
+### 3.4 Who signs the heads: a delegated session key
+
+Signing a head every second with a wallet or passkey tap is impossible. So: **the creator signs once, at go-live, with
+their account key, a short note that authorises a throwaway session key** for a limited time. That note rides in the
+live session record. The throwaway key, held in the page's memory, signs every head. If it leaks, the attacker can fake
+that one live until the delegation ends, but cannot touch the account.
+
+Recommended window: **2 hours, renewable** with a new account-key tap (decision 3 in section 7). A leak is then bounded
+tightly. One design offered up to 12 hours; shorter is safer and a long live just needs one more tap.
+
+**Found while checking the code, and it matters:** the relay refuses an event whose author is not the connection's
+authenticated identity (`handlers/event.rs`, the check around line 706: "event pubkey does not match authenticated
+identity", with gift wraps as the only exception). So a head signed by the session key cannot simply be sent over the
+creator's normal connection. Three ways out, in order of preference:
+
+1. **Heads travel with the pieces.** The creator's page posts each head to the live route with the same session-key
+   HTTP auth it uses for pieces (the relay already has `KIND_HTTP_AUTH` 27235). The route checks the signature against
+   the delegation in the session record, then the relay fans the head out to viewers through the same pub/sub it uses for
+   ephemeral events. Needs a small Rust path that publishes without going through the socket's ingest. Recommended.
+2. The creator's page opens a second connection that authenticates as the session key. Needs that key to be allowed to
+   write on this community and the delegation to be known to the relay; more moving parts.
+3. Teach the relay to accept a head from a delegated key. A change to a core rule; avoid.
+
+Slice 1 avoids the question (its stand-in server carries heads itself). Slice 2 must settle it first.
+
+### 3.5 The live route (Rust, new, small, `crates/buzz-relay/src/api/live.rs`)
+
+Why not the existing media upload (verified in code): `PUT /upload` defaults to 30 uploads a minute and 2 at once per
+person (`config.rs`), and it checks an upload as a whole pack. A live is 2 files a second, 120 a minute. Reads of
+`/media/*` need a fresh signed token bound to each file and answer `private, max-age=31536000, immutable`, so no cache
+can share pieces between viewers.
+
+- `PUT /live/{session}/{track}/{n}` and `PUT .../head`: creator only (session-key auth, one token for the session),
+  body must hash to the name it claims, body must be one `moof` plus `mdat` of the right track (reuse the box walker in
+  `crates/buzz-media/src/video_pack.rs`, add a fragment-only entry point), size cap per piece of a few MB (not the
+  32 MB of stored segments), per-session bytes-per-second budget a little above the declared rate, session length cap,
+  one live per account at a time.
+- `GET /live/{session}/{track}/{n}` and `.../init`: member read for community-only lives; open read for public and for
+  backers-only lives, because their bytes are unreadable without the key.
+- Storage: memory for the last minute plus an append log per session on local disk (one log, not 7,200 files an hour),
+  kept until the replay exists or **24 hours** after the live ended, whichever is first. The size of this is a design
+  choice to confirm in slice 1.
+- Must keep the host-derived community boundary every other HTTP path keeps; add per-community scoping tests.
+
+This is an HTTP route where `CLAUDE.md` prefers Nostr events. The tension is intended: media bytes at this rate do not
+fit events, and media is already on the list of HTTP-only surfaces.
+
+### 3.6 Creator side (browser)
+
+- **Capture:** new `live-source.ts`: camera to a hidden `<video>`, frames drawn with the same
+  `requestVideoFrameCallback` plus canvas path that `encode.ts` and `source.ts` already use for files. This works
+  wherever the stored-video uploader works. (A faster path exists in Chrome and newer Safari but not Firefox; not used.)
+- **Encode:** reuse `SizeEncoder` in `web/src/features/video/lib/encode.ts`. Change `latencyMode` from `"quality"`
+  (line 125) to a parameter and use `"realtime"` for live; no B-frames; a forced keyframe at every piece start on the
+  existing `SegmentClock` grid; `PackWriter` already takes a segment length, pass 1000.
+- **Pieces:** `PackWriter.add` returns each segment the moment it closes. `PackIndexer` keeps the running pack hash and the
+  index entries, which is exactly what the replay needs.
+- **Uplink check:** a creator needs an upload of at least twice the video rate. The page tests it first and drops to a
+  smaller size rather than stuttering for everyone. Never queue without limit: if the upload falls behind, drop a size,
+  then end the live with a plain message.
+- **Stay alive:** use the Screen Wake Lock that preparing a video already uses. It keeps the screen on; it does not keep
+  the page alive when the person switches app. Copy: "Keep Creaton open while you are live."
+
+### 3.7 Viewer side (browser)
+
+- New `packages/creaton-core/src/storage/live-session.ts` (pure, like `video-session.ts`): applies a head, keeps the
+  window of pieces, picks the next piece, drops anything more than a limit behind. Reads each piece through the existing
+  `ServerBook` and `readPart` (`video-read.ts`), so bytes from any server are checked against the signed hash and a server
+  that sends wrong bytes once is dropped for the visit.
+- **Hedged fallback:** every piece has a deadline (its play time minus about 1.5 s). If the preferred server is late the
+  viewer asks the next one anyway.
+- New `live-player.ts` shaped like `mse-player.ts`: reuses the lane, append, quota and `PlaybackSource` code (classic
+  `MediaSource`, and `ManagedMediaSource` on iPhone). Changes from stored playback: the duration grows with each append;
+  playback starts at the newest piece minus 2; old buffer is trimmed behind the playhead; if more than about 3 pieces are
+  ahead, play at about 1.05x so the delay does not creep up.
+- **Never strand the viewer** (repo rule 6): "Back to live" is always visible; a gap longer than the head window (about
+  8 seconds) jumps to the edge.
+- **Fence async results by generation** (repo rule 2): reads in flight at a jump, a reconnect or the end of the session
+  are dropped. The existing seek fence in `VideoSession` is the model; the live session needs the same fence and a test
+  that fails if it is removed. Backfill and the live subscription must overlap; the window of 8 plus the stored session
+  record is that overlap.
+- **Picture size:** the stored-video rules in `video-pick.ts` want 8 seconds loaded; a live holds 3 to 6, so live needs its
+  own thresholds.
+- **Stale rule:** no head for about 15 seconds shows "Live may have stopped"; no head for 60 seconds shows the live as
+  stopped. (The stored session record is refreshed every 10 seconds, so a ghost "LIVE" card disappears within a minute.)
+  Exact numbers are a setting.
+
+### 3.8 Delay: where the seconds go (model, not measured)
+
+At 1-second pieces, 720p at 2.5 Mbit/s, good connection:
+
+| Step | Seconds |
+|---|---|
+| Wait for a piece to close (average) | about 0.5 to 1.0 |
+| Encoder delay in realtime mode | about 0.1 to 0.3 |
+| Upload one piece (about 310 KB plus 16 KB sound, on a 5 Mbit/s uplink) | about 0.7 |
+| Head note reaches viewers | about 0.1 to 0.3 |
+| Viewer fetches the piece | about 0.3 |
+| Viewer holds two pieces before playing | about 2.0 |
+| **Total** | **about 4 to 6** |
+
+With 2-second pieces the first, third and sixth lines roughly double: about 7 to 10 seconds. Levers: piece length;
+buffer depth (one piece instead of two saves a second and raises the chance of a stall). Cutting a piece into smaller
+parts while it is still being encoded could save about a second but conflicts with "a piece is named by its hash before
+it is fetched"; not in v1.
+
+**To read the number honestly:** vendors quote low-latency HLS at roughly 2 to 5 seconds, ordinary HLS 6 to 30 s, and
+WebRTC or Media over QUIC about a second or less (secondary sources, ranges vary). We will be slower than WebRTC and
+about level with a good low-latency HLS setup, with no extra servers.
+
+**The keyframe cost** (a keyframe every second against every four) is widely quoted as 10 to 20 percent more bits for the
+same picture. That is a rule of thumb, not checked for our encoder; slice 1 measures it.
+
+### 3.9 Private and backers-only lives
+
+A backers-only live is the same live with scrambled pieces. Everyone, including the server, can hold the pieces; only
+people the key desk has opened for that month can unscramble them. Creaton still cannot stop someone recording their
+screen or passing the key on (the same honest limit as private video, and the app already says so).
+
+- **Reuse:** `Sealing`, `TrackSealer`, `PackWriter.addSealed`, `video-seal.ts` (AES-256 counter mode over the `mdat` bytes
+  only; counter built from track slot and the segment's own number), the key desk (`key-desk.ts`), `openVideoKey`. Piece
+  `n` is segment `n`, so counters never repeat as long as `n` only goes up.
+- **The one real change:** a stored private video builds its access block at the end. A live needs it before piece 1. New
+  `live-access.ts` makes the block at the start, keyed by track name instead of pack hash (`parseAccess` in
+  `video-access.ts` validates slots against pack hashes today, so this is a real edit there and the first thing to
+  prototype). At the end the replay list (version 2) maps the slots to the final pack hashes; slot numbers do not change,
+  so replay pieces open with the same key.
+- **Month boundary is a firm rule:** a live that crosses into a new billing month **changes its key at the boundary**.
+  The creator's page re-locks the live's key under the new month's key and announces it in the live session record, so
+  someone who cancelled at the boundary cannot read what follows. The new month's keys must already be ready before
+  going live in the last hours of a month (the existing rule that a creator does not publish for a period until its keys
+  exist). The replay of such a live is cut into parts at the boundary, one key per part, which is simpler than adding
+  key changes to the list format.
+- **Restart rule:** after a creator's page crash or restart, a (track, piece number) pair must never be sealed twice under
+  one key. A restart starts a new session id; `Sealing` already refuses to seal a pair twice.
+- **Joining mid-live as a new backer:** ask the key desk, get the month's key, follow from the live edge. No going back
+  before joining (no rewind in v1).
+- **Free opening:** `clearSegments` can show non-backers the first moments; default 0 for a live.
+- **Chat for a backers-only live** uses the backers' room (`crates/buzz-relay/src/handlers/room_write.rs`: only holders
+  above a floor may write, never decided from a tag). No new chat code.
+- **Not hidden, same as private video:** piece sizes and cut times (activity is visible), the heads themselves, and who
+  fetches (the server sees it).
+- The key desk for paid viewers is the same open question as for private video; a test-network desk comes first and no
+  real money is involved. The live work does not depend on that decision.
+- **No viewer-to-viewer sharing for backers-only lives, ever in v1:** it would show backers each other's network
+  addresses.
+
+### 3.10 Scale (model numbers)
+
+- 720p at 2.5 Mbit/s plus sound 0.128 Mbit/s = 2.63 Mbit/s = 1.18 GB per viewer-hour. A 480p size at 1.0 Mbit/s is about
+  0.51 GB per viewer-hour.
+- One 1 Gbit/s link feeds about 380 viewers of 720p or 880 of 480p (ignoring 5 to 10 percent overhead and everything else
+  on the machine). 100 viewers for an hour at 720p is about 118 GB out.
+- Cost at an assumed 0.05 dollars per GB: about 6 dollars per 100 viewer-hours at 720p. That price is an assumption, not
+  a quote; the real figure depends on where we host.
+- Requests: 2 a second per viewer; 1,000 viewers is 2,000 requests a second. Head fan-out is small (1.5 KB a second times
+  1,000 viewers is about 12 Mbit/s).
+- Creator uplink: 720p alone is about 2.7 Mbit/s up; pushing to the server and two mirrors at once would be about 8, too
+  much for most homes. So mirrors must **pull** from the server, never be pushed to by the creator.
+- Server disk: 1.18 GB per hour per live per size, kept up to 24 hours: 100 one-hour lives at once is a few hundred GB at
+  worst.
+- **Edge options, in order, none of them in the first builds:** (a) public cacheable reads with a short immutable lifetime
+  for public and backers-only lives, so any web cache can serve them (new route behaviour; `/media` is `private` today);
+  (b) storage operators opt in as mirrors: they subscribe to heads of lives they may serve, pull pieces, serve them, and
+  are listed in the session record's server list (new, bounded, unpaid operator mode; today operators accept a file only
+  for an existing deal, and a live piece has none); (c) viewer-to-viewer sharing, which is **not planned** and, if ever
+  built, only after a live passes about 150 viewers, opt-in with one plain sentence ("other viewers will be able to see
+  your network address"), off on phones and off for backers-only lives.
+- **Who pays:** in v1, whoever runs the community server, like any other file service. Storage operators are paid to
+  keep files, not to serve a stream, so nothing is paid per piece (a deal per file per second would be thousands of
+  deals).
+
+### 3.11 Replay through the existing storage deals
+
+Pressing End turns the live into an ordinary posted video.
+
+1. The creator's page has kept every piece as a file blob and has run `PackIndexer` all along, so it already holds the
+   pack hash, the index and the init part. At End it uploads, with the existing `upload-video.ts`, the pack (init plus
+   pieces end to end), the index, the sound's pack and index, a poster (a frame drawn from the stream), and **the list
+   last**. Then it posts through `social/post-video.ts` and updates the live session record: status ended, `recording` =
+   the list. The viewer code needs no change to play it.
+2. Keeping works as for any video: the deal paths (`keep-plan.ts`, deals per file) apply to the closed pack, index and
+   list. During the live there is no deal.
+3. **Keep or Discard, plus free trimming.** Pieces are independent and start on keyframes, so the creator can drop pieces
+   from the start and end by editing the list. An hour of 720p is about 1.2 GB per size, so keeping is the creator's
+   choice, not automatic.
+4. **Limits that bite (verified in code):** the server takes at most 500 MiB a file (`UPLOAD_LIMITS.video`), so one pack
+   at 2.5 Mbit/s covers about 28 minutes and at 1 Mbit/s about 70 minutes. The composer's video limit is 10 minutes
+   (`MAX_VIDEO_MS` = 600,000) and would be raised for lives. An index holds at most 21,600 segments (`MAX_SEGMENTS`: six
+   hours at 1-second pieces). So a live longer than about 25 minutes is **cut into replay parts**, each its own list,
+   linked in order by tags in the session record and in the posts. Each part restarts at a keyframe, which a part boundary
+   already is. Replay pieces stay 1 second long (more requests than a 4-second replay, but no new code; merging pieces
+   into 4-second segments is possible for public lives only, because sealed pieces each carry their own number).
+5. **If the creator's page dies:** every piece and every head is on the server until a replay exists (24-hour cap, then
+   gone and the page says so). The live record stays marked live with the stale marker, and the app shows **"Finish your
+   replay"** until the creator finishes it from any browser that holds the account key; the creator signs the list. Until
+   then no replay exists. This follows the repo rule that a caught failure must leave a durable retry record.
+6. **Phone memory:** one hour at 2.6 Mbit/s is about 1.2 GB of file blobs. Fine on a laptop; unverified on a phone. If it
+   fails, the server assembles each part's pack from its own append log and the creator only signs the list (it already
+   holds every piece). Prefer that for phones.
+7. **Not in v1:** rewinding during a live beyond about 30 seconds of buffer. Full rewind needs the whole piece list, sent
+   as hash-named index chunks listed in the session record (a 2-hour live's list is about 800 KB). Later.
+8. **Chat replay:** chat messages already carry stream time, so a replay can show chat scrolling in time with the video.
+   Later, no new protocol.
+
+### 3.12 Abuse and moderation hooks (wired from the first real-server step, not later)
+
+Live cannot be reviewed before it is seen. So:
+
+- **"End this live now":** a moderator or the safety team can end a session. The server refuses further pieces and marks
+  the record ended. Nothing can un-show what was already shown. Takedown of the replay works on its hashes as for any
+  file (deny list, [CREATE-STAKING.md](CREATE-STAKING.md) section 8.1).
+- **Who may go live:** a decision for you (decision 4). Recommended at first: the project team and holders above a floor.
+- **Per-account caps:** one live at a time, a hard length cap, a bytes-per-second budget, a request budget per session,
+  a piece size cap, connections per address. Every resource is bounded (repo rule 4); an upload that falls behind has a
+  terminal state, not a queue.
+- **A creator can sign any list of fingerprints.** That is harmless to viewers' safety of bytes (they check the bytes
+  against the signed hashes) but a creator can show anything; abuse is a moderation problem, not a format one.
+- **Open reads for public and backers-only lives** need per-community scoping tests and rate limits.
+- **Viewer cap:** at a set limit the page says "This live is full right now" rather than failing.
+- **Accessibility and input (repo rules 7 and 8):** the player needs keyboard control, a "Back to live" button that is
+  never hidden, a polite live region for "you are behind", and no autoplay with sound (a start tap). Captions are not
+  possible in v1 (nothing turns sound into text).
+- **Copy:** "Live", "a few seconds behind", "Backers only", "Live (slower connection)", "Keep Creaton open while you are
+  live". No protocol words in main text; product name from `APP_NAME`; run `check:copy`.
+
+### 3.13 What we do NOT do
+
+- Nothing metered: no per-second or per-megabyte payment, no step keys for lives.
+- No sub-second delay and no two-way calls. If you want under a second from day one, this design is the wrong one.
+- No viewer-to-viewer sharing in v1 (and never for backers-only lives or phones).
+- No new media server product, no UDP service, no new dependency in the first slices.
+- No pay-per-piece deals for storage operators during a live.
+- No copy protection claim for backers-only lives.
+- No rewind beyond the buffer.
+- No more than one or two live picture sizes.
+- No reliance on any outside relay network; a public one may be used only as a test ladder or an emergency spare.
+- No porting of video screens into the phone-first app inside this plan.
+
+### 3.14 Later fast lane (optional)
+
+Because the head note and the fingerprint-named pieces are independent of how they travel, a faster carrier (Media over
+QUIC or WebRTC) can be added later for creators who want under a second, carrying the same pieces and the same heads.
+A plain broadcast server (WebRTC with a forwarding server) is also the right tool for a future "on stage with guests"
+mode. Neither is planned here.
+
+---
+
+## 4. Build order
+
+Sizes are one engineer's focused work, my estimates, assuming the existing video code is understood and no surprises
+from phones. Each step ships alone. Total to a fun, usable product (public and backers-only lives, chat, replays,
+one-server scale): about **11 to 14 weeks**. (One design estimated 10 to 13 before the delegated key and the firm
+month-boundary key change were added.)
+
+Not counted: moving screens into `app/`, a live strip in the feed, notifying followers when a live starts, rewind, a
+faster carrier, a security review of the new route, anything metered.
+
+**Step 1. Thin slice with a stand-in server (about 1.5 to 2 weeks; no Rust, no new kinds).**
+- New pure logic with node tests: `packages/creaton-core/src/storage/live-head.ts` (head shape, strict parser, window and
+  chain checks) and `live-session.ts` (section 3.7). Creator page: `live-source.ts`, `live-send.ts`; the `latencyMode`
+  parameter in `encode.ts`. Viewer page and a bare debug page with the delay shown. A stand-in `scripts/live-standin.mjs`
+  (plain Node, about 150 lines: `PUT` and `GET` by hash, heads over server-sent events), modelled on
+  `scripts/storage-proof-shared.mjs`.
+- Includes a "test picture with a clock" source, and a headless proof `scripts/storage-live-proof.mjs` (modelled on
+  `scripts/storage-video-proof.mjs`) using Chromium's fake camera flags.
+- **Two-browser test:** run the helper, press Go live in window A, open the link in window B, read the delay. Slow the
+  network in B; pause and return; join a third window at second 15 and see it start at the edge; flip one byte at the
+  server and see it refused; send a head that skips a number and see it refused. The proof also breaks the hash check on
+  purpose and checks that its test fails (the repo's falsifiability rule).
+- **Measure and write down:** delay at 1 s and 2 s pieces; keyframe cost; whether the encoder keeps up at 720p on a mid
+  laptop; creator-page CPU.
+- **Decision point at the end of week 2:** continue, change piece length, or stop.
+
+**Step 2. Real server route, kinds, session key, moderation lever (about 2 to 2.5 weeks).**
+- New kinds and `just regen-kinds`; `api/live.rs` with budgets, TTL log and the end-live lever; the delegation and the
+  head path chosen in section 3.4; relay tests including per-community scoping; Playwright spec
+  `web/tests/e2e/live-watch.spec.ts` against the real-relay config.
+- First task, before the rest: settle how a head reaches viewers (section 3.4) and whether the relay passes an
+  ephemeral kind that is not in its kind list from an ordinary member (the code dispatches by range, but nobody ran it).
+- **Two-browser test:** a local relay, two members signed in; A goes live, B watches. Close A's tab and watch B show "may
+  have stopped" then "stopped". A moderator in a third window presses End; B stops within seconds and the server refuses
+  further pieces. Try to start a second live from the same account and be refused.
+
+**Step 3. Chat beside the video, and real phones (about 1 to 1.5 weeks).**
+- Chat in the live's channel with the stream-time tag; a viewer holds a message until the playhead reaches it. Then the
+  test that decides the biggest unknown: an Android phone as creator with the screen locked and the app in the
+  background; an iPhone as viewer.
+- **Two-browser test:** type in B, see it in A at once; type in A, see it in B at the matching moment of the picture.
+  Pause B for 10 seconds and watch chat catch up with the picture, not run ahead of it. On phones, lock the creator's
+  screen for 30 seconds and record what happens.
+
+**Step 4. Backers-only lives (about 1.5 to 2 weeks).**
+- `live-access.ts` (access block at the start, slots keyed by track), sealing in the creator page, the key-desk path for
+  viewers, the month-boundary re-key, a test with a key and without. Depends on the private-video work already built.
+- **Two-browser test:** A is a backer with a key, B is not. B sees the cover and a calm "Backers only" note; A plays. A
+  tampered piece is refused before any key touches it. With a very short test period, run a live across the boundary and
+  check that a person who was dropped at the boundary stops being able to read, and a person who is still a backer keeps
+  watching without a gap.
+
+**Step 5. Replay at End, parts, "Finish your replay" (about 2 to 3 weeks).**
+- Close the list from the running indexes, upload at End, replay parts over about 25 minutes with linking, Keep or
+  Discard, trimming, recovery from the heads, and server-assembled packs if phones cannot hold the blobs.
+- **Two-browser test:** A ends the live; B opens the post and plays the replay in the normal video player, with pieces
+  identical to what the live played. Kill A's tab mid-live, sign in on a different browser, press "Finish your replay",
+  and see the replay appear. Trim the first minute and see the replay start later.
+
+**Step 6. Scale: cacheable reads, mirrors, viewer cap, quality drop (about 3 weeks, mostly the operator side).**
+- Public cacheable reads, an operator mirror mode with a disk and rate limit, "This live is full" at the cap, the
+  creator's uplink test and size drop.
+- **Test:** a script that simulates a few hundred viewers against one server and prints server bandwidth; then a second
+  server listed in the session record. Stop the first mid-live and see viewers move to the second without a visible gap;
+  make one server send a flipped byte and see it dropped for the visit.
+
+---
+
+## 5. Product-contract check
+
+Advances: creators live to followers and backers, chat beside, replay and Keep, no single server we cannot replace.
+Intentional tensions, to be stated aloud: it adds an HTTP route where the repo prefers Nostr events (justified in 3.5),
+it departs from the plan in [CREATE-STAKING.md](CREATE-STAKING.md) section 8.2 (live later, under a second, Media over
+QUIC), live bytes are not paid for anywhere yet so the community server carries them, and live quality and delay are
+lower than uploaded video and a fast live.
+
+---
+
+## 6. Where these numbers and facts come from
+
+Three kinds of fact, marked each time. I did not run any web searches of my own for this note. Browser and standards
+facts were gathered by the three design passes that this note merges, from tables and articles they read; I list them as
+"reported" and I have not re-checked them.
+
+### Checked in this repository in this pass (read, not run)
+
+- `web/src/features/video/lib/encode.ts` sets `latencyMode: "quality"` (line 125).
+- `SEGMENT_MS` is 4,000; `MAX_SEGMENT_MS` is 30,000; `MAX_SEGMENTS` is 21,600 (`video-list.ts`). `MAX_VIDEO_MS` is 600,000
+  (`video-encode-plan.ts`). `UPLOAD_LIMITS.video` is 500 MiB (`client/upload-limits.ts`).
+- Media upload defaults: 30 uploads a minute and 2 at once per person (`crates/buzz-relay/src/config.rs`). Media reads
+  answer `private, max-age=31536000, immutable` (`api/media.rs`). Pack checker expects `ftyp` and `moov` first
+  (`crates/buzz-media/src/video_pack.rs`).
+- The human WebSocket limit defaults to 10 events a second (`crates/buzz-auth/src/rate_limit.rs`).
+- The relay rejects an event whose author differs from the connection's authenticated identity, except gift wraps
+  (`handlers/event.rs` around line 706). Ephemeral kinds (20000 to 29999) are dispatched by range and need the
+  messages-write scope.
+- Kind numbers 30316, 24400 and 24401 are not used by any constant in `kind.rs` today.
+- `app/src` contains no video code; `web/` and `packages/creaton-core/src/storage` hold all of it. `web/` still exists in
+  this worktree although `CLAUDE.md` says it was removed from the Lite branch.
+- `VISION.md` and the other `VISION_*.md` files do not mention live video.
+- All the named files (`mse-player.ts`, `playback-source.ts`, `video-build.ts`, `video-seal.ts`, `video-access.ts`,
+  `video-session.ts`, `video-read.ts`, `key-desk.ts`, `room_write.rs`, the video proof scripts) exist.
+
+### Reported by the design passes, from outside sources (secondary, not re-checked)
+
+- Browser encoders: Chrome 94 and later and Firefox 130 and later on desktop for the video encoder; Safari 26 and later
+  for the sound encoder; Firefox on Android none. The stored-video uploader has the same limits today.
+- The phone's `ManagedMediaSource` from iOS 17.1 (the existing player already handles it).
+- WebTransport in Safari from 26.4 (one table; not tested on a real iPhone). Used only for the later fast lane.
+- Vendor figures for the delay of other live systems (low-latency HLS 2 to 5 s, ordinary HLS 6 to 30 s, WebRTC and Media
+  over QUIC about a second or less). Ranges vary by vendor.
+- The public live-activity tag names (title, status, starts, ends, recording).
+- The Media over QUIC relay and library licences (Apache 2.0 or MIT) and the standard's state (a draft near the end of
+  its process). Used only for the comparison.
+- Peer-sharing: a vendor claims 81 percent of traffic came from peers at one big event (self-reported, not independent).
+
+### My estimates (arithmetic or judgement, not measured)
+
+- Every delay figure (4 to 6 s with 1 s pieces, 7 to 10 s with 2 s pieces, 6 to 12 s for helpers, 1 to 2 s for Media
+  over QUIC).
+- Every bandwidth figure (2.63 Mbit/s, 1.18 GB per viewer-hour, 380 viewers per Gbit/s) and every price (0.05 dollars per
+  GB is a placeholder).
+- Every build time, and the code sizes: roughly 2,500 to 3,500 lines of TypeScript and 1,200 to 1,800 lines of Rust, a
+  guess from neighbouring file sizes.
+- The 10 to 20 percent extra bits for a keyframe each second.
+- 30 to 60 percent as the plausible saving from viewer sharing (so planned for, if ever built).
+
+### Unverified and must be tested before we promise anything
+
+1. Whether a creator's page keeps encoding with the screen locked or the app in the background, on Android Chrome,
+   iPhone Safari and desktop browsers in a hidden tab. The biggest unknown.
+2. `ManagedMediaSource` on iPhone with a growing duration and how aggressively iOS drops buffered time on a live.
+3. Whether a camera stream's frame callback works in Firefox, and 60 frames a second on phones.
+4. Whether browsers spill large file blobs to disk on phones during an hour-long live.
+5. Realtime encoder quality at a 1-second keyframe interval.
+6. How a head reaches viewers (section 3.4), and whether the relay forwards an ephemeral kind that is not in its kind list.
+7. How many simultaneous socket subscribers a server pod holds with one head a second each (the repo's load notes under
+   `perf/` were not read).
+8. The real price of bandwidth on the deployment target.
+9. Everything about real phones as live creators (heat, battery, uplink over an hour).
+
+---
+
+## 7. Decisions for you, with a recommended answer each
+
+1. **Direction.** Is a few seconds of delay acceptable for the first live, replacing the earlier plan of under a second
+   with Media over QUIC? **Recommend yes:** build the simple version first, measure, and add the fast lane later only if
+   creators ask for it. If you want under a second from day one, say so now; this design is then the wrong one.
+2. **Go ahead with the thin slice?** About two weeks, nothing real is touched. **Recommend yes.**
+3. **How long may the throwaway signing key last?** **Recommend 2 hours, renewable** with a tap (shorter than the 12
+   hours one design offered, so a leak is bounded).
+4. **Who may go live at first?** **Recommend the project team and holders above a floor**, one live per account at a
+   time, widening later.
+5. **Hard length cap and kill switch.** **Recommend a 4-hour cap per live and an "End this live now" action for
+   moderators from the first real-server step.**
+6. **Who can use backers-only lives, and the month boundary.** **Recommend allowed from step 4, with the key changed at the
+   month boundary** so a person who cancelled cannot watch the rest, and the replay cut into parts at that boundary.
+7. **Do we allow viewers to share pieces with each other?** **Recommend no for v1.** Reconsider only once a live passes
+   about 150 viewers, and then opt-in, off on phones and off for backers-only lives.
+8. **Phone creators.** If the real-phone test fails, **recommend launching live for laptop creators first** (still a good
+   product) rather than delaying or building a native capture path.
+9. **Where it first appears.** The only video code is in the web app, not the phone-first app. **Recommend building and
+   testing there, then porting the screens as a separate job**, and deciding that job's size after step 3.
+10. **Who pays for the video bytes.** **Recommend the community server's operator in v1** (nothing metered), with a
+    viewer cap and a calm "This live is full" message; revisit public caching or operator mirrors when a real live
+    approaches a few hundred viewers.
+11. **Public relay networks.** **Recommend we never depend on one;** use one only as a test ladder or emergency spare for the
+    later fast lane.
+12. **Replays.** **Recommend replays are the creator's choice** (Keep, trim, Discard), not automatic, because an hour of
+    720p is about 1.2 GB per size and keeping costs deal money.
+13. **A person on an older iPhone as a creator.** The sound encoder they need is only in Safari 26 and later (reported), the
+    same limit the video uploader has today. **Recommend the same rule:** hide "Go live" where the browser cannot encode,
+    and say why in plain words.

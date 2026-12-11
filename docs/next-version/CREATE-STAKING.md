@@ -279,7 +279,8 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
   ([TRY-IT.md](TRY-IT.md), part 13). Not built: the web app, paid repair and the group id in the deals.
 - **Live video** is a different job: a relay network that passes fresh video along with under a second of delay (Media
   over QUIC, with a fallback for browsers without it). It is built after stored video, and a finished stream is saved as
-  a stored video.
+  a stored video. A later design note recommends a simpler first version, a few seconds behind, built from the stored-video
+  pieces: [LIVE-VIDEO.md](LIVE-VIDEO.md) (design only).
 - **Who pays.** Viewers never pay per view of public video (private and pay-as-you-watch posts are an opt-in exception,
   below). Whoever opened the deal holds a prepaid balance in dollars; operators are
   paid in dollars, fees go to Creaton's pot, and what operators risk is CREATE. That is what ties the value of CREATE
