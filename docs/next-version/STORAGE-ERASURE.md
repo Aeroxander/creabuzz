@@ -1,8 +1,8 @@
 # Cheaper, safer storage: keeping a file as pieces instead of whole copies
 
-Status: design note and tested prototype (proposed, not wired in). The code is in
-`packages/creaton-core/src/storage/erasure/` and changes nothing else: no contract, web app, server or operator
-program uses it yet. Read with [CREATE-STAKING.md](CREATE-STAKING.md) section 8 (the storage network and video on it).
+Status: design note and tested code (proposed; wired into the storage loop, not into the web app: see section 10, "Built").
+The code is in `packages/creaton-core/src/storage/erasure/`. It changes no contract, and no program people run uses it yet.
+Read with [CREATE-STAKING.md](CREATE-STAKING.md) section 8 (the storage network and video on it).
 
 ## 1. In plain words
 
@@ -299,3 +299,30 @@ pieces fail with a clear error; odd lengths and padding; k = 1 and m = 0; a corr
 before use; field arithmetic against a slow reference; the model against a closed form, against an exact
 binomial and against a separate numeric integration of the same chain, and by properties (more spares, quicker repair or
 a lower loss rate never make a file less safe), and the shared-event table against a hand-worked value and an exact sum. Each guard was broken on purpose to see a test fail.
+
+**Built: keeping a file as pieces on the real storage network (core and scripts only).** Each piece is an ordinary deal of
+one seat on the existing contract, so nothing in the contract changed. In core: `keep-pieces.ts` plans a shape (default 10
+data and 5 spare pieces; a shape under 10 data pieces, a piece under one chunk, more than 64 pieces, no spare piece or a file
+over 256 MiB is refused, unless `allowSmall` is given for trying it out), cuts the file, computes the spare pieces and writes the
+group record (version 1, one canonical text, at most 64 KiB, read back strictly by `parseGroup`, its `groupId` is what
+an uploader would sign), and gives each piece with the opening its deal is made with; `repairPieces` recomputes lost pieces from
+any k good ones, checks each against the record's root and returns what to place, and places nothing; `holdersOfSeveral` names an
+operator holding two pieces of one group. `read-pieces.ts` reads a file from any operators: at most 16 fetches at once (4 by
+default) and never more than are still needed, every piece checked against the record before use (a lie is set aside, a piece that
+does not come is skipped), data pieces first so a healthy group reads exactly k pieces and no spare, it stops at k good ones,
+rebuilds and checks the whole file's hash and root, and a piece time, a read time and a size are bounded (a fetch that ran out of
+time and ignores its signal still counts against the 16 until it ends, and an answer longer than a piece is refused on its length
+before it is hashed); too few good pieces is the
+named error `too-few-pieces`, running out of time `read-timeout`, never partial bytes. `auditPieces` tries every piece and names
+the missing ones (no one has it, or the bytes are wrong) apart from the unreachable ones (an error or too slow: not known to be
+lost); `piecesToRepair` takes two audits and keeps the missing pieces and those neither audit could reach, so one bad moment is
+not paid for as a loss. In scripts: `scripts/storage-loop.sh` has a new run, `scripts/storage-loop-pieces.mjs` (on its own network, with
+`ONLY=pieces` it runs alone), that keeps a file as k + m pieces on k + m separate operators (the program people run), has every one
+prove its piece, reads the file back, loses m operators (stopped, or the stored piece changed on disk) and reads it again, loses one
+more and shows `too-few-pieces`, then audits twice, recomputes the m lost pieces, opens new deals on m new operators and reads again;
+the record does not change. **Not built:** the web app does not use it (video playback, the post box and the keep-a-video screen
+are unchanged); whole-copy deals are unchanged and are still the default and the only way the app keeps a file; operators do not
+serve reads (the loop puts a small server over each operator's folder in their place); the group id is not yet written into the
+deals (section 5) nor signed (open question 3); nothing spreads pieces over operators except the loop's own choice, and the
+check `holdersOfSeveral` does not know about cloud accounts or places (open question 5); the old deals of operators that were
+lost are not slashed in this run; and **who pays for repairs is still open** (open question 4): the loop's payer pays.

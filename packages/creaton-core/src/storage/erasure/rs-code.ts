@@ -36,7 +36,13 @@ export type ErasureCode =
   /** A group description is not one this code accepts. */
   | "bad-group"
   /** Verified pieces do not agree with the group's roots: the group itself is wrong. */
-  | "inconsistent-group";
+  | "inconsistent-group"
+  /** The settings of a plan or a read (shape, size, number in flight, time) are not ones this code accepts. */
+  | "bad-options"
+  /** A read ran out of time before k good pieces were in hand. */
+  | "read-timeout"
+  /** The file or the shape asked for is too small to be worth keeping as pieces (whole copies are the way for it). */
+  | "too-small";
 
 /** The one error type of this directory, so callers can tell a refusal from a bug. */
 export class ErasureError extends Error {

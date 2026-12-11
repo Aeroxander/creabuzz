@@ -654,3 +654,48 @@ What this is not: no manual choice for live video (there is none yet), and nothi
 The browser spec is `web/tests/e2e/video-quality.spec.ts` (9 tests; run with Playwright, `pnpm build` first). It uses a stand-in for the
 server and the file store. Seen by an agent on 11 December 2026: it passed. **Not tried by anyone:** steps 1 to 9 by a person, Safari or
 an iPhone, touch use of the menu, and a real slow connection.
+
+## 13. Keeping a file as pieces, and getting it back with some lost (a local chain, no browser)
+
+`STORAGE-ERASURE.md` describes a cheaper way to keep a big file safe: cut it into 10 parts, work out 5 spare ones, and give each of the
+15 parts to a different operator. **Any 10 of the 15 bring the whole file back.** This part runs that on the real storage network (the
+same contract part 9 and part 10 use; each part is just a file with one copy), and then breaks it on purpose. It needs only the tools of
+the storage loop (`anvil`, `cast`, `forge`, `jq`, `python3`, node 22 or later); no server, no wallet, no browser.
+
+```
+. ./bin/activate-hermit
+ONLY=pieces scripts/storage-loop.sh        # the one command; about 40 seconds (without ONLY it runs the whole loop first, a few minutes)
+```
+
+For a smaller group (3 parts and 2 spares, the same steps with 7 operators): `ONLY=pieces PIECES_K=3 PIECES_M=2 scripts/storage-loop.sh`. Any other `ONLY`, and a shape that needs more operators than anvil has accounts for (k + 2m over 37), is refused at once with exit 2.
+
+What working looks like, step by step (each line starts with `ok`; the first wrong figure stops the run with `MISMATCH`):
+
+1. 20 operators (15 for the parts, 5 for the repairs later) stake. A made-up file of about 30 KB is kept as 10 data parts and 5 spare
+   ones: "the network keeps 45015 bytes for it, 1.50 times the file (three whole copies are 3 times)".
+2. A short text, the file's "record", is written and read back; it names the file and every part.
+3. One deal for each part, each on an operator of its own: "no operator holds more than one piece: none". Every operator proves its
+   part in the next period, and no proof is missed.
+4. The file is read back: the bytes equal the original, and "only the data pieces were used" (the 5 spare parts are not even asked for
+   while nothing is lost).
+5. **Five operators are lost on purpose:** three are stopped, and on two others one byte of the stored part is changed. The file is read
+   again and still equals the original; the changed parts are "caught by their roots and set aside", never used.
+6. **One more operator is stopped (6 lost, more than the 5 spares cover).** The read fails, says so in words ("9 of the 10 pieces
+   needed could be read; did not come: ...; wrong bytes, set aside: ..."), the error is `too-few-pieces`, and **no bytes at all** come
+   back: never a file with a hole in it.
+7. That operator comes back. An audit names the 2 damaged parts missing and the 3 stopped operators' parts *unreachable* (it could not
+   find out, which is not the same as lost); a second audit still cannot reach those 3, so all 5 are worked out again from the 10 good ones (and each is checked
+   against the record before anything is paid for), a new deal is opened for each on a new operator, and each takes its seat.
+8. An audit finds all 15 parts good, the repaired ones are read from their new operators, and the file is read once more. The last line is
+   `storage loop (10 + 5 pieces): 11 steps, 88 checks, all passed`. The record was never changed by the repair.
+
+What this is not, and what nobody has tried:
+
+- It is **not in the web app**: posting, playing and keeping a video work exactly as before with whole copies, which are still the
+  only way the app keeps a file. Nothing here is metered or charged to a person.
+- The operators here do not serve reads; the loop puts a small server over each operator's folder to stand in for that.
+- The operators that were lost are not slashed in this run (part 9's watcher does that on whole-copy deals), and **who pays for a repair is
+  still undecided**: here the payer who kept the file pays.
+- Nothing yet makes sure the 15 operators are really separate people, companies or places; the loop just uses 15 keys.
+- Seen by an agent on 11 December 2026: `ONLY=pieces` passed, and so did the whole loop with it at the end (24 + 5 + 9 + 11 steps). **Not tried by anyone:** it by a person, a file of more than a few
+  KB, a real network of operators, and anyone reading the file while the repair is under way.

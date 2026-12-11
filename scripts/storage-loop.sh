@@ -33,6 +33,16 @@
 # (core's choice and push plan); D keeps the file, takes the seat, and proves it in two periods from the pushed bytes, while
 # operator E fetches the other seat's file from a file server of the driver's: "Sent to 1 of 2 servers; the rest will
 # fetch it themselves."
+# Then scripts/storage-loop-pieces.mjs, on a fourth storage network (a period of an hour): a file kept as pieces
+# (docs/next-version/STORAGE-ERASURE.md, no change to the contract). A payer keeps a made-up file as k data and m spare pieces
+# (10 and 5; PIECES_K and PIECES_M change it) with core's own plan, one deal of one seat for each piece, and each piece goes to
+# an operator of its own (the program people run, each with its own key file and a server that has only its piece); every
+# operator proves its piece; the file is read back from the operators with every piece there (only the k data pieces are
+# fetched); m operators are lost (some stopped, some with their stored piece changed on disk) and the file is read again and
+# equals the original; one more is stopped and the read fails with the named error too-few-pieces and no bytes; that one comes
+# back, two audits name the m lost pieces (wrong bytes; an operator that could not be reached is not called lost on one
+# look, only when a second audit cannot reach it either), they are recomputed from k good ones, checked against the
+# record's roots, and re-placed with new deals on m new operators; every piece is good and the file is read once more. About 40 seconds.
 # No program's output may carry its key.
 # Each step prints the figures read from the chain and checks them; the first that is wrong stops the run with exit 1.
 #
@@ -47,7 +57,11 @@
 # removed at the end. Stops anvil when it ends.
 #
 # Env: FOUNDRY_BIN (a folder with anvil, cast, forge), PORT (default: a free port), KEEP_STATE=1 (keep the temporary
-#      folder and print where it is), ONLY=push (skip the first two runs; only the file sent to an operator, about a minute).
+#      folder and print where it is), ONLY=push (only the file sent to an operator, about a minute) or ONLY=pieces (only the
+#      file kept as pieces); any other ONLY is refused (exit 2) before anything runs. PIECES_K and PIECES_M (the shape of
+#      that file's pieces, default 10 and 5; whole numbers above zero; a k under 10 is a small shape the plan only allows
+#      for trying it out, for example PIECES_K=3 PIECES_M=2). Anvil runs with 48 accounts: the pieces run uses 10 (its
+#      payer) and 11 and up (k + 2m operators), so k + 2m is at most 37, and a shape over that is refused (exit 2).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -57,6 +71,26 @@ if [[ -n "${FOUNDRY_BIN:-}" ]]; then
   PATH="$FOUNDRY_BIN:$PATH"
 elif ! command -v anvil >/dev/null 2>&1 && [[ -x "$HOME/.foundry/bin/anvil" ]]; then
   PATH="$HOME/.foundry/bin:$PATH"
+fi
+# the switches, checked before anything starts: an unknown ONLY must not run nothing and exit 0
+case "${ONLY:-}" in
+  ''|push|pieces) ;;
+  *) echo "storage-loop: ONLY is push or pieces (or not set), not '${ONLY}'" >&2; exit 2 ;;
+esac
+ACCOUNTS=48
+FIRST_OPERATOR_ACCOUNT=11 # anvil's account 10 is the pieces run's payer
+PIECES_K="${PIECES_K:-10}"
+PIECES_M="${PIECES_M:-5}"
+PIECES_OPERATORS=0
+if [[ "${ONLY:-}" != "push" ]]; then
+  [[ "$PIECES_K" =~ ^[1-9][0-9]{0,2}$ && "$PIECES_M" =~ ^[1-9][0-9]{0,2}$ ]] \
+    || { echo "storage-loop: PIECES_K and PIECES_M are whole numbers above zero (and at most three digits)" >&2; exit 2; }
+  # k + m pieces and m more operators for the repairs
+  PIECES_OPERATORS=$((PIECES_K + 2 * PIECES_M))
+  if (( PIECES_OPERATORS > ACCOUNTS - FIRST_OPERATOR_ACCOUNT )); then
+    echo "storage-loop: PIECES_K + 2 * PIECES_M = $PIECES_OPERATORS operators need $((PIECES_OPERATORS + FIRST_OPERATOR_ACCOUNT)) anvil accounts and only $ACCOUNTS exist; lower PIECES_K or PIECES_M (k + 2m is at most $((ACCOUNTS - FIRST_OPERATOR_ACCOUNT)))" >&2
+    exit 2
+  fi
 fi
 for tool in anvil cast forge node jq python3; do
   command -v "$tool" >/dev/null 2>&1 || { echo "storage-loop: $tool is not on PATH" >&2; exit 2; }
@@ -81,7 +115,7 @@ PORT="${PORT:-$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",
 RPC="http://127.0.0.1:$PORT"
 export RPC
 
-anvil --port "$PORT" --chain-id 31337 --accounts 10 --silent >"$STATE/anvil.log" 2>&1 &
+anvil --port "$PORT" --chain-id 31337 --accounts "$ACCOUNTS" --silent >"$STATE/anvil.log" 2>&1 &
 ANVIL_PID=$!
 for _ in $(seq 1 100); do cast chain-id --rpc-url "$RPC" >/dev/null 2>&1 && break; sleep 0.1; done
 cast chain-id --rpc-url "$RPC" >/dev/null 2>&1 || fail "anvil did not start (see $STATE/anvil.log)"
@@ -133,7 +167,15 @@ for pair in a:2 b:3 watcher:4 c:5 d:7 e:8; do
   (umask 077 && cast wallet private-key --mnemonic "$MNEMONIC" --mnemonic-index "${pair#*:}" >"$STATE/keys/${pair%%:*}")
 done
 
+# the operators of the pieces run (anvil's accounts 11 and up; account 10 is its payer): k + 2m of them, k + m for the
+# pieces and m for the repairs
 if [[ "${ONLY:-}" != "push" ]]; then
+  for j in $(seq 0 $((PIECES_OPERATORS - 1))); do
+    (umask 077 && cast wallet private-key --mnemonic "$MNEMONIC" --mnemonic-index $((FIRST_OPERATOR_ACCOUNT + j)) >"$STATE/keys/op-$j")
+  done
+fi
+
+if [[ -z "${ONLY:-}" ]]; then
   "${DRIVER[@]}" run "$STATE"
 
   # one operator with more seats than a plan may look at (199): 250 deals, all taken and proven in two periods. A second
@@ -151,11 +193,27 @@ fi
 
 # a third storage network, with a period of an hour, for the operator that is sent its file: it holds no server that has
 # the file, and takes its seat, and proves, from what the uploader's page pushed
-(cd "$STAKE" && TREASURY="$TREASURY" PERIOD=3600 WAIT=8000 forge script script/DeployStorage.s.sol --rpc-url "$RPC" \
-  --broadcast --private-key "$K_DEPLOYER" >"$STATE/deploy-storage-push.log" 2>&1) \
-  || { tail -20 "$STATE/deploy-storage-push.log" >&2; fail "the third storage network's deploy script failed"; }
-grep -o '{"[a-zA-Z]*":.*}' "$STATE/deploy-storage-push.log" | tail -1 >"$STATE/storage-push.json"
-jq -e '.network and .stake and .payout' "$STATE/storage-push.json" >/dev/null \
-  || { cat "$STATE/deploy-storage-push.log" >&2; fail "the third deploy printed no addresses"; }
-PUSH=(node --experimental-strip-types --no-warnings "$REPO_ROOT/scripts/storage-loop-push.mjs")
-"${PUSH[@]}" "$STATE"
+if [[ -z "${ONLY:-}" || "${ONLY:-}" == "push" ]]; then
+  (cd "$STAKE" && TREASURY="$TREASURY" PERIOD=3600 WAIT=8000 forge script script/DeployStorage.s.sol --rpc-url "$RPC" \
+    --broadcast --private-key "$K_DEPLOYER" >"$STATE/deploy-storage-push.log" 2>&1) \
+    || { tail -20 "$STATE/deploy-storage-push.log" >&2; fail "the third storage network's deploy script failed"; }
+  grep -o '{"[a-zA-Z]*":.*}' "$STATE/deploy-storage-push.log" | tail -1 >"$STATE/storage-push.json"
+  jq -e '.network and .stake and .payout' "$STATE/storage-push.json" >/dev/null \
+    || { cat "$STATE/deploy-storage-push.log" >&2; fail "the third deploy printed no addresses"; }
+  PUSH=(node --experimental-strip-types --no-warnings "$REPO_ROOT/scripts/storage-loop-push.mjs")
+  "${PUSH[@]}" "$STATE"
+fi
+
+# a fourth storage network, with a period of an hour, for a file kept as pieces (docs/next-version/STORAGE-ERASURE.md): k + m
+# deals of one seat each, one operator for each piece, a read with pieces lost, the named failure with one too many lost,
+# and the repair
+if [[ -z "${ONLY:-}" || "${ONLY:-}" == "pieces" ]]; then
+  (cd "$STAKE" && TREASURY="$TREASURY" PERIOD=3600 WAIT=8000 forge script script/DeployStorage.s.sol --rpc-url "$RPC" \
+    --broadcast --private-key "$K_DEPLOYER" >"$STATE/deploy-storage-pieces.log" 2>&1) \
+    || { tail -20 "$STATE/deploy-storage-pieces.log" >&2; fail "the fourth storage network's deploy script failed"; }
+  grep -o '{"[a-zA-Z]*":.*}' "$STATE/deploy-storage-pieces.log" | tail -1 >"$STATE/storage-pieces.json"
+  jq -e '.network and .stake and .payout' "$STATE/storage-pieces.json" >/dev/null \
+    || { cat "$STATE/deploy-storage-pieces.log" >&2; fail "the fourth deploy printed no addresses"; }
+  PIECES=(node --experimental-strip-types --no-warnings "$REPO_ROOT/scripts/storage-loop-pieces.mjs")
+  PIECES_K="$PIECES_K" PIECES_M="$PIECES_M" "${PIECES[@]}" "$STATE"
+fi

@@ -270,12 +270,13 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
   hash-checked push of a file only for a deal that exists, fits and has a seat for it, announces where in a signed note that expires, and the keep
   dialog sends each file to the announced operators with stake; fetching from the community's server stays the fallback. Not built: lengthening a deal.
   Each file costs two wallet prompts, so a video of four sizes asks about eighteen times.
-- **Keeping a file as pieces instead of whole copies (proposed, prototype only).** For large files, an optional mode
+- **Keeping a file as pieces instead of whole copies (proposed; wired into the storage loop on a local chain, not into the web app).** For large files, an optional mode
   cuts a file into k plain pieces plus m spare pieces (a Reed-Solomon code), one deal with one copy each, so any k of
   the k + m rebuild it. In the model, 10 + 5 pieces cost 1.5 times the file and, if lost pieces are rebuilt within days
   and operators fail independently, lose a file far less often than 3 copies at 3 times; without prompt, paid repair
   (not built) or when failures are shared, they are worse than copies. Playback and the chunk proofs do not change. Design, numbers and open questions:
-  [STORAGE-ERASURE.md](STORAGE-ERASURE.md); code in `packages/creaton-core/src/storage/erasure/`, not wired in.
+  [STORAGE-ERASURE.md](STORAGE-ERASURE.md); code in `packages/creaton-core/src/storage/erasure/`, run end to end on a real storage network by the storage loop
+  ([TRY-IT.md](TRY-IT.md), part 13). Not built: the web app, paid repair and the group id in the deals.
 - **Live video** is a different job: a relay network that passes fresh video along with under a second of delay (Media
   over QUIC, with a fallback for browsers without it). It is built after stored video, and a finished stream is saved as
   a stored video.

@@ -274,7 +274,8 @@ export function parseGroup(input: unknown): Group {
 
 /**
  * Whether `bytes` is piece `index` of the group: its sha256, its length and its deal root all match what the record
- * names. A piece for which this is false must not be used.
+ * names (the length is compared first, so an oversized answer is refused without being hashed). A piece for which this is
+ * false must not be used.
  */
 export function pieceFits(
   group: Group,
@@ -283,6 +284,8 @@ export function pieceFits(
 ): boolean {
   const piece = group.pieces[index];
   if (piece === undefined) return false;
+  // the length first: a longer answer is wrong, and is not worth hashing
+  if (bytes.length !== group.pieceLength) return false;
   return (
     fileFitsDeal(bytes, {
       file: piece.file,
