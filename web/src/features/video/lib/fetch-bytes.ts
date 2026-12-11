@@ -56,7 +56,7 @@ function stopped(signal: AbortSignal): Error {
  * Hands `response`'s body to `into` chunk by chunk, stopping (and cancelling the rest) the moment it would pass `room`
  * bytes or the read is called off. Returns how many bytes it read.
  */
-async function readBody(
+export async function readBody(
   response: Response,
   room: number,
   into: (chunk: Uint8Array) => void,
@@ -89,7 +89,7 @@ async function readBody(
 }
 
 /** The bytes in `chunks`, end to end. */
-function joined(chunks: Uint8Array[], length: number): Uint8Array {
+export function joined(chunks: Uint8Array[], length: number): Uint8Array {
   if (chunks.length === 1 && chunks[0].length === length) return chunks[0];
   const out = new Uint8Array(length);
   let at = 0;

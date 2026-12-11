@@ -59,7 +59,7 @@ as copies, or both. The design leaves room for that (section 3.10) but it is not
 
 ### The thin first slice, and what a person could try
 
-One laptop, two browser windows, one small helper program (about 150 lines, not part of the real server).
+One laptop, two browser windows, one small helper program (about 300 lines, not part of the real server).
 
 1. Start the helper. Open Creaton in window A, press "Go live (test)". Pick the camera, or "test picture with a clock"
    (a moving picture with the current time burned in; no camera needed, and the delay can be read straight off the
@@ -440,7 +440,7 @@ faster carrier, a security review of the new route, anything metered.
 - New pure logic with node tests: `packages/creaton-core/src/storage/live-head.ts` (head shape, strict parser, window and
   chain checks) and `live-session.ts` (section 3.7). Creator page: `live-source.ts`, `live-send.ts`; the `latencyMode`
   parameter in `encode.ts`. Viewer page and a bare debug page with the delay shown. A stand-in `scripts/live-standin.mjs`
-  (plain Node, about 150 lines: `PUT` and `GET` by hash, heads over server-sent events), modelled on
+  (plain Node, about 300 lines with its limits: `PUT` and `GET` by hash, heads over server-sent events), modelled on
   `scripts/storage-proof-shared.mjs`.
 - Includes a "test picture with a clock" source, and a headless proof `scripts/storage-live-proof.mjs` (modelled on
   `scripts/storage-video-proof.mjs`) using Chromium's fake camera flags.
@@ -450,6 +450,33 @@ faster carrier, a security review of the new route, anything metered.
   purpose and checks that its test fails (the repo's falsifiability rule).
 - **Measure and write down:** delay at 1 s and 2 s pieces; keyframe cost; whether the encoder keeps up at 720p on a mid
   laptop; creator-page CPU.
+- **Measured (11 December 2026, in a headless Chromium in a container with no screen, no camera and no phone; the test
+  picture with a clock, the stand-in server on the same machine; `scripts/storage-live-measure.mjs`, run again after the
+  fixes to the pacing, the opening parts and the end of a live).** The viewer joins late and holds the newest two pieces,
+  then reads the clock burned into the picture it shows. The picture was **about 2.2 s late (720) and 3.0 s late (360)
+  with 1 s pieces, and about 4.9 s (720) and 5.4 s (360) with 2 s pieces** (40 readings each, and they hardly vary,
+  because the pieces are the same size every time). The delay is two pieces held, plus about half a piece on average for
+  the piece being cut, plus the encode and upload time (under half a second): **roughly the piece length times 2 to 3**.
+  The server is not where it goes (a piece took 0.01 to 0.06 s to upload and a head 0.02 to 0.10 s, but that is to the
+  same machine, so it says nothing about a real uplink). A viewer that started with the first piece instead of the edge
+  read about 2.1 s on 1 s pieces (an earlier run, not repeated). **Keyframe cost** (VP9, the same 20 s of the test
+  picture): a keyframe is about 30 KB at 720 and 15 KB at 360, against 5 KB and 2 KB for the frame after it; a keyframe
+  every second makes the file 1.8% bigger than one every 4 s at 720, and 10% bigger at 360, because a keyframe is a
+  bigger share of a small picture. At the asked bit rate the encoder spends less than it was told, so what a keyframe
+  costs is quality, which was **not** measured. **The encoder, all four runs:** its queue stayed empty in every one;
+  frames that had to repeat the picture before them (the page was late for a frame): 2 of 1276 (0.2%) at 720 with 1 s
+  pieces, 27 of 1576 (1.7%) at 720 with 2 s pieces, 0 of 1246 at 360 with 1 s pieces and 0 of 1562 at 360 with 2 s
+  pieces. So it kept up, with a few repeated frames at 720; 20 s of video encoded in 1.6 to 4.4 s when not paced (a PC
+  without a hardware encoder would do worse). Nothing was refused or lost in these runs. **Not measured:** creator-page
+  CPU, a mid laptop, a phone, a camera (a camera picture is busier than the test picture, so every byte figure here is
+  low), a real uplink, sound, and quality.
+- **Failure paths, each with a node test that fails when its guard is removed:** opening parts that cannot be read are asked
+  for again (a growing wait, a bounded number of tries, "Back to live" starts them again); a link whose live never speaks
+  goes from "waiting" to "may have stopped" to "stopped"; a head stream the browser gave up on is reopened a bounded number
+  of times; the creator never reports "ended" when the opening part, the last piece or the last note failed, ends a live that
+  is left with its page, and ends one by itself, cleanly, before the most pieces a note can name; a late page is caught up
+  gradually and ends the live in the words of what was late (the page, the encoder or a camera that stopped); the stand-in
+  answers 413 to what is too big and refuses a limit that is not a number.
 - **Decision point at the end of week 2:** continue, change piece length, or stop.
 
 **Step 2. Real server route, kinds, session key, moderation lever (about 2 to 2.5 weeks).**

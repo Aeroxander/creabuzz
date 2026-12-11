@@ -12,6 +12,7 @@ export const routes = rootRoute("root.tsx", [
   route("/start/contributor", "start.contributor.tsx"),
   route("/c/$host", "c.$host.tsx"),
   route("/identity-demo", "identity-demo.tsx"),
+  route("/live-test", "live-test.tsx"),
   route("/link-device", "link-device.tsx"),
   route("/invite/$code", "invite.$code.tsx"),
   route("/repos", "repos.tsx"),

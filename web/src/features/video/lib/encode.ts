@@ -25,6 +25,7 @@
  */
 
 import {
+  type PackSegment,
   PackWriter,
   SegmentClock,
   segmentTicks,
@@ -78,8 +79,22 @@ function cancelled(): DOMException {
   return new DOMException("The video was cancelled.", "AbortError");
 }
 
+/**
+ * What a live asks of a size's encoder on top of a posted video: pieces of its own length, an encoder that hands frames
+ * over as soon as they are made, and each piece handed on the moment it closes instead of being kept (a live keeps no
+ * Blobs: the pieces go out one by one). A posted video passes none of this and is exactly as it was.
+ */
+export interface LiveEncoding {
+  /** How long a piece aims to play, in milliseconds. */
+  segmentMs: number;
+  /** The pack's opening part, once, when the encoder has made its first frame. */
+  onInit: (init: Uint8Array) => void;
+  /** Each piece, as it closes. */
+  onSegment: (segment: PackSegment) => void;
+}
+
 /** One size: its encoder, the canvas its pictures are drawn into, and the writer of its pack. */
-class SizeEncoder {
+export class SizeEncoder {
   readonly step: PlannedStep;
   readonly encoder: VideoEncoder;
   private readonly canvas: OffscreenCanvas;
@@ -89,6 +104,7 @@ class SizeEncoder {
   private readonly onFail: (error: unknown) => void;
   private writer: PackWriter | null = null;
   private readonly sealer: TrackSealer | null;
+  private readonly live: LiveEncoding | null;
   /** Segments being scrambled, in order: each waits for the one before it. */
   private chain: Promise<void> = Promise.resolve();
   private waiting = 0;
@@ -101,8 +117,10 @@ class SizeEncoder {
     timescale: number,
     onFail: (error: unknown) => void,
     sealer: TrackSealer | null = null,
+    live: LiveEncoding | null = null,
   ) {
     this.sealer = sealer;
+    this.live = live;
     this.step = step;
     this.family = family;
     this.timescale = timescale;
@@ -122,7 +140,7 @@ class SizeEncoder {
         height: step.height,
         bitrate: step.bitsPerSecond,
         framerate: step.framesPerSecond,
-        latencyMode: "quality",
+        latencyMode: live ? "realtime" : "quality",
         ...(family === "avc" ? { avc: { format: "avc" as const } } : {}),
       });
     } catch (error) {
@@ -132,8 +150,8 @@ class SizeEncoder {
     }
   }
 
-  draw(video: HTMLVideoElement): void {
-    this.pen.drawImage(video, 0, 0, this.step.width, this.step.height);
+  draw(picture: CanvasImageSource): void {
+    this.pen.drawImage(picture, 0, 0, this.step.width, this.step.height);
   }
 
   /** Encodes what was last drawn as grid frame `index`. The frame is closed before this returns. */
@@ -162,19 +180,22 @@ class SizeEncoder {
         if (this.family === "avc" && !description) {
           throw new Error("the picture encoder gave no setup bytes");
         }
+        const init = pictureInit({
+          codec: this.family,
+          codecString: this.step.codecString,
+          width: this.step.width,
+          height: this.step.height,
+          timescale: this.timescale,
+          description,
+        });
         this.writer = new PackWriter({
-          init: pictureInit({
-            codec: this.family,
-            codecString: this.step.codecString,
-            width: this.step.width,
-            height: this.step.height,
-            timescale: this.timescale,
-            description,
-          }),
+          init,
           timescale: this.timescale,
           kind: "picture",
           ...(this.sealer ? { sealer: this.sealer } : {}),
+          ...(this.live ? { segmentMs: this.live.segmentMs } : {}),
         });
+        this.live?.onInit(init);
       }
       const data = new Uint8Array(chunk.byteLength);
       chunk.copyTo(data);
@@ -189,10 +210,16 @@ class SizeEncoder {
         return;
       }
       const segment = this.writer.add(frame);
-      if (segment) this.blobs.push(blobOf(segment.data));
+      if (segment) this.keep(segment);
     } catch (error) {
       this.onFail(error);
     }
+  }
+
+  /** A closed segment: handed on at once for a live, kept as a Blob for a posted video. */
+  private keep(segment: PackSegment): void {
+    if (this.live) this.live.onSegment(segment);
+    else this.blobs.push(blobOf(segment.data));
   }
 
   /** One frame into the sealed writer. Never rejects: a failure goes to `onFail`, and later frames are let go. */
@@ -200,7 +227,7 @@ class SizeEncoder {
     try {
       if (this.dead || !this.writer) return;
       const segment = await this.writer.addSealed(frame);
-      if (segment) this.blobs.push(blobOf(segment.data));
+      if (segment) this.keep(segment);
     } catch (error) {
       this.onFail(error);
     } finally {
@@ -216,7 +243,7 @@ class SizeEncoder {
     const { last, written } = this.sealer
       ? await this.writer.finishSealed()
       : this.writer.finish();
-    this.blobs.push(blobOf(last.data));
+    this.keep(last);
     return {
       codecString: this.step.codecString,
       width: this.step.width,

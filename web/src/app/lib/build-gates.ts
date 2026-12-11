@@ -23,6 +23,8 @@ export type GateEnv = ChainEnv & {
   VITE_DESKTOP_APP?: string;
   /** "1" serves the passkey prototype page in any build (a test build of the hosted image, say). */
   VITE_IDENTITY_DEMO?: string;
+  /** "1" serves the live video test page in any build. */
+  VITE_LIVE_TEST?: string;
 };
 
 /** The court page: only where the default chain names a court. */
@@ -45,6 +47,17 @@ export function identityDemoOffered(
   return (
     dev || given?.VITE_IDENTITY_DEMO?.trim() === "1" || raisesOffered(given)
   );
+}
+
+/**
+ * The live video test page (`/live-test`): a test of the first slice against a stand-in helper on the same computer. It
+ * is in no menu; a dev server and a build that asks for it (`VITE_LIVE_TEST=1`) serve it, the hosted build leads home.
+ */
+export function liveTestOffered(
+  given: GateEnv | undefined = viteEnv(),
+  dev: boolean = isDevBuild(),
+): boolean {
+  return dev || given?.VITE_LIVE_TEST?.trim() === "1";
 }
 
 /** Handing an account to the desktop app: only in a build that offers the desktop app. */

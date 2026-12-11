@@ -699,3 +699,69 @@ What this is not, and what nobody has tried:
 - Nothing yet makes sure the 15 operators are really separate people, companies or places; the loop just uses 15 keys.
 - Seen by an agent on 11 December 2026: `ONLY=pieces` passed, and so did the whole loop with it at the end (24 + 5 + 9 + 11 steps). **Not tried by anyone:** it by a person, a file of more than a few
   KB, a real network of operators, and anyone reading the file while the repair is under way.
+
+## 14. Going live, and watching it (the web app, no chain, no wallet, a stand-in server)
+
+`LIVE-VIDEO.md` describes live video: the stored-video pipeline played while it grows. This is its first slice, on one computer, with a
+**stand-in server** (`scripts/live-standin.mjs`, plain Node, nothing to install) that holds the pieces and carries the signed
+"notes" to viewers. It is not the real server and not in the app's menus: it is a test page, clearly labelled, at `/live-test`
+(shown in a dev build; a production build shows it only when built with `VITE_LIVE_TEST=1`). Nothing is metered or charged.
+
+```
+. ./bin/activate-hermit
+node scripts/live-standin.mjs                 # the stand-in server on http://127.0.0.1:8787 (leave it running)
+cd web && pnpm install && pnpm dev            # the app; open http://localhost:5173/live-test
+```
+
+What working looks like, step by step:
+
+1. The page says "Live video test", "Go live (test)", a helper address (already `http://127.0.0.1:8787`), a picture (the test picture
+   with a clock, or your camera), a piece length (1 or 2 seconds) and a size. Press **Go live (test)**. It says "You are live",
+   shows pieces sent and a **Link for watchers**.
+2. Press **Watch in this window**, or open the link in a second window. After about 2 to 5 seconds (the delay is the piece length
+   times 2.5) the picture plays. The test picture has a clock and a row of black and white squares; **Seconds late by the clock in the
+   picture** reads about 2.5 with 1 second pieces. **Pieces received** goes up, **Pieces refused** and **Pieces lost** stay 0.
+3. **A late joiner:** wait 15 seconds, open the link in a third window. It starts at the edge ("Started at piece" is near the
+   newest, not 1), not at the beginning.
+4. **Make the helper lie.** To see the fallback, type `http://127.0.0.1:8787,http://localhost:8787` in **Helper address** before you
+   press Go live (step 1), so there are two addresses. Then open the watch view (press **Watch in this window**, or open the link):
+   it has a link, **Helper controls (test only)**, that opens `http://127.0.0.1:8787/`. Press "Change one byte of the next piece
+   read" there, then open a new watch window with the link: that piece is **refused** (the counter goes to 1) and the picture still
+   plays, from the other helper. With one helper address only, a watcher that is lied to gets "This live can't be read from the
+   helper right now" and shows nothing wrong. Press "Drop the next head (a number is skipped)": the next note after it is refused
+   ("Notes refused" 1), the watcher asks the helper to start the notes again and carries on. "Be honest again" ends it.
+5. **Pause and come back:** pause the picture for ten seconds; "Seconds behind the newest piece" grows. Press **Back to live**: it
+   drops to about 2 seconds and the picture jumps to the edge.
+6. **End the live** on the creator page: it says "Ending the live." and then "The live has ended." A watcher in this window (from
+   **Watch in this window**) and one in another window both end with "The live has ended." If the last piece or the last note
+   cannot be sent, the creator page says so ("The helper didn't answer, so the live ended...") and never "The live has ended."
+7. **A helper that goes away:** stop the stand-in for a few seconds while a watcher is open. The watcher says "This live can't be
+   read from the helper right now" if it could not read the opening parts, asks again by itself (a little later each time), and
+   picks up when the helper is back. A link whose helper never answers says "Waiting for the live to start.", then "Live may
+   have stopped." after 15 seconds and "This live has stopped." after 60.
+
+The same, by itself, in a headless browser (needs Playwright and Chromium; the proof starts its own stand-in and web server):
+
+```
+NODE_PATH=/opt/node-tools/node_modules:$PWD/node_modules PLAYWRIGHT_CHROMIUM=/path/to/chromium node scripts/storage-live-proof.mjs
+```
+
+It goes live, plays, joins late, changes a byte (refused and counted), skips a note (refused, and the picture carries on),
+presses Back to live, reads the seconds behind, ends a live that is watched in the same window, runs a camera live with the fake
+camera, and then **breaks the hash check and the note-order check on purpose, and checks that the very assertion that watches
+each fails** (and fails the run if the broken check never reached the page). The rules (head, viewer, creator, sender, pace, stream, stand-in) have node tests: `node --test scripts/live-standin.test.mjs`, and
+the `live-*.test.mjs` files under `packages/creaton-core/src/storage` and `web/src/features/video/lib`. The numbers in `LIVE-VIDEO.md` section 4 come from
+`scripts/storage-live-measure.mjs`, run the same way.
+
+What this is not, and what nobody has tried:
+
+- It is **not a real server**: pieces sit in the stand-in's memory (bounded: 600 pieces, 256 MB, 4 lives, 64 watchers; change a limit
+  with `--max-bytes N` and the like, a value that is not a whole number stops it at start), it does not
+  check who signs a note, and it lies on request. The real one is step 2 of `LIVE-VIDEO.md`; no new kind of event or relay
+  code exists yet (the notes carry a placeholder kind, 24401, not registered anywhere).
+- **No sound** (the note format has room for it; the creator sends the picture only), no account key signing for the live (the
+  watcher is given the live's own key in the link), and no second server pulling from the first.
+- The delay table is from a container and one picture; **a phone, a camera on a phone, a real uplink and a mid laptop's CPU are not
+  tried**. Seen by an agent on 11 December 2026: the proof passed, and its two broken-guard runs failed as required. **Not tried by
+  anyone:** it by a person in two real windows, or with a real camera. A live ends by itself, cleanly, a few seconds before the most a note can name
+  (6 hours of 1 second pieces); that is tested by driving the piece count, not by waiting six hours.

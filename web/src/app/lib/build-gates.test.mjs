@@ -5,6 +5,7 @@ import {
   notContributorOnlyBuild,
   courtOffered,
   identityDemoOffered,
+  liveTestOffered,
   linkDeviceOffered,
 } from "./build-gates.ts";
 
@@ -40,6 +41,19 @@ test("the passkey prototype never opens in the hosted build unless asked for", (
   assert.equal(identityDemoOffered(HOSTED, true), true);
   // The developer and test builds (where the passkey specs run) keep it.
   assert.equal(identityDemoOffered({}, false), true);
+});
+
+test("the live video test page never opens in the hosted build unless asked for", () => {
+  assert.equal(liveTestOffered(HOSTED, false), false);
+  assert.equal(
+    liveTestOffered({ ...HOSTED, VITE_LIVE_TEST: "1" }, false),
+    true,
+  );
+  assert.equal(
+    liveTestOffered({ ...HOSTED, VITE_LIVE_TEST: "0" }, false),
+    false,
+  );
+  assert.equal(liveTestOffered(HOSTED, true), true);
 });
 
 test("the desktop hand-off opens only in a build with the desktop app", () => {

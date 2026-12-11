@@ -12,6 +12,7 @@ import { Route as roomsRouteImport } from "./routes/rooms";
 import { Route as reposRouteImport } from "./routes/repos";
 import { Route as projectsRouteImport } from "./routes/projects";
 import { Route as portfolioRouteImport } from "./routes/portfolio";
+import { Route as liveTestRouteImport } from "./routes/live-test";
 import { Route as linkDeviceRouteImport } from "./routes/link-device";
 import { Route as launchpadRouteImport } from "./routes/launchpad";
 import { Route as identityDemoRouteImport } from "./routes/identity-demo";
@@ -74,6 +75,11 @@ const projectsRoute = projectsRouteImport.update({
 const portfolioRoute = portfolioRouteImport.update({
   id: "/portfolio",
   path: "/portfolio",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const liveTestRoute = liveTestRouteImport.update({
+  id: "/live-test",
+  path: "/live-test",
   getParentRoute: () => rootRouteImport,
 } as any);
 const linkDeviceRoute = linkDeviceRouteImport.update({
@@ -229,6 +235,7 @@ export interface FileRoutesByFullPath {
   "/identity-demo": typeof identityDemoRoute;
   "/launchpad": typeof launchpadRoute;
   "/link-device": typeof linkDeviceRoute;
+  "/live-test": typeof liveTestRoute;
   "/portfolio": typeof portfolioRoute;
   "/projects": typeof projectsRoute;
   "/repos": typeof reposRoute;
@@ -266,6 +273,7 @@ export interface FileRoutesByTo {
   "/identity-demo": typeof identityDemoRoute;
   "/launchpad": typeof launchpadRoute;
   "/link-device": typeof linkDeviceRoute;
+  "/live-test": typeof liveTestRoute;
   "/portfolio": typeof portfolioRoute;
   "/projects": typeof projectsRoute;
   "/repos": typeof reposRoute;
@@ -304,6 +312,7 @@ export interface FileRoutesById {
   "/identity-demo": typeof identityDemoRoute;
   "/launchpad": typeof launchpadRoute;
   "/link-device": typeof linkDeviceRoute;
+  "/live-test": typeof liveTestRoute;
   "/portfolio": typeof portfolioRoute;
   "/projects": typeof projectsRoute;
   "/repos": typeof reposRoute;
@@ -343,6 +352,7 @@ export interface FileRouteTypes {
     | "/identity-demo"
     | "/launchpad"
     | "/link-device"
+    | "/live-test"
     | "/portfolio"
     | "/projects"
     | "/repos"
@@ -380,6 +390,7 @@ export interface FileRouteTypes {
     | "/identity-demo"
     | "/launchpad"
     | "/link-device"
+    | "/live-test"
     | "/portfolio"
     | "/projects"
     | "/repos"
@@ -417,6 +428,7 @@ export interface FileRouteTypes {
     | "/identity-demo"
     | "/launchpad"
     | "/link-device"
+    | "/live-test"
     | "/portfolio"
     | "/projects"
     | "/repos"
@@ -455,6 +467,7 @@ export interface RootRouteChildren {
   identityDemoRoute: typeof identityDemoRoute;
   launchpadRoute: typeof launchpadRoute;
   linkDeviceRoute: typeof linkDeviceRoute;
+  liveTestRoute: typeof liveTestRoute;
   portfolioRoute: typeof portfolioRoute;
   projectsRoute: typeof projectsRoute;
   reposRoute: typeof reposRoute;
@@ -532,6 +545,13 @@ declare module "@tanstack/react-router" {
       path: "/portfolio";
       fullPath: "/portfolio";
       preLoaderRoute: typeof portfolioRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/live-test": {
+      id: "/live-test";
+      path: "/live-test";
+      fullPath: "/live-test";
+      preLoaderRoute: typeof liveTestRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/link-device": {
@@ -743,6 +763,7 @@ const rootRouteChildren: RootRouteChildren = {
   identityDemoRoute: identityDemoRoute,
   launchpadRoute: launchpadRoute,
   linkDeviceRoute: linkDeviceRoute,
+  liveTestRoute: liveTestRoute,
   portfolioRoute: portfolioRoute,
   projectsRoute: projectsRoute,
   reposRoute: reposRoute,
