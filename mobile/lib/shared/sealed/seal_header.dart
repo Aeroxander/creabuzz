@@ -31,8 +31,9 @@ class SealHeader {
   /// that is not a version-0, Boneh-Franklin, key-only (Plain) header.
   factory SealHeader.parse(String base64Header) {
     final r = _Reader(base64.decode(base64Header.trim()));
-    if (r.byte() != 0)
+    if (r.byte() != 0) {
       throw const FormatException('unsupported header version');
+    }
     final namespace = r.bytes(32);
     final idLen = r.uleb();
     if (idLen != 32) throw const FormatException('content id must be 32 bytes');
@@ -50,8 +51,9 @@ class SealHeader {
     }
     final shares = [for (var i = 0; i < shareCount; i++) r.bytes(32)];
     r.bytes(32); // Encrypted randomness: only needed by the pairing path.
-    if (r.uleb() != 2)
+    if (r.uleb() != 2) {
       throw const FormatException('expected a key-only header');
+    }
     if (!r.done) throw const FormatException('trailing bytes in header');
     if (threshold == 0 || threshold > serviceCount) {
       throw const FormatException('invalid threshold');
@@ -80,8 +82,9 @@ class _Reader {
   }
 
   Uint8List bytes(int n) {
-    if (_pos + n > _data.length)
+    if (_pos + n > _data.length) {
       throw const FormatException('header too short');
+    }
     final out = Uint8List.fromList(_data.sublist(_pos, _pos + n));
     _pos += n;
     return out;

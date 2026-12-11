@@ -32,7 +32,7 @@ fn siwe_secret_store() -> Option<&'static SecretStore> {
 }
 
 /// Load the stored EVM owner key (hex) from the keyring, if any.
-fn load_owner_key() -> Result<Option<String>, String> {
+pub(crate) fn load_owner_key() -> Result<Option<String>, String> {
     match siwe_secret_store() {
         Some(store) => store.load(SIWE_OWNER_KEY_NAME),
         None => Ok(None),

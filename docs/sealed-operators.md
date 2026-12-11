@@ -20,6 +20,19 @@ This page is for the people who run one of those servers.
   loses one of its servers for good. With 2 of 3, losing two seeds makes those
   posts unreadable forever.
 
+## Endpoints
+
+- `GET /v1/service`: service id, public key and proof of possession.
+- `POST /v1/fetch_key`: the operator's IBE key for posts the buyer paid for,
+  encrypted to the buyer. Desktop and CLI use this.
+- `POST /v1/fetch_share`: the same checks, but the server opens its own
+  share of one post's key and returns it NIP-44 encrypted to the buyer. Phones
+  use this, since they have no pairing library. It reveals nothing the
+  operator could not compute anyway.
+- `GET /health`.
+
+Both key routes share the per-IP and per-buyer rate limits.
+
 ## Setup
 
 ```bash

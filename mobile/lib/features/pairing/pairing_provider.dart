@@ -11,6 +11,7 @@ import '../../shared/auth/auth.dart';
 import '../../shared/crypto/ecdh.dart';
 import '../../shared/crypto/nip44.dart';
 import '../../shared/relay/relay.dart';
+import '../../shared/sealed/evm_key_store.dart';
 import 'pairing_crypto.dart';
 import 'pairing_socket.dart';
 
@@ -452,6 +453,7 @@ class PairingNotifier extends Notifier<PairingState> {
       final relayUrl = data['relayUrl'] as String?;
       final pubkey = data['pubkey'] as String?;
       final nsec = data['nsec'] as String?;
+      final evmOwnerKey = data['evmOwnerKey'] as String?;
 
       if (relayUrl == null) {
         throw const FormatException('Missing relayUrl in payload');
@@ -476,6 +478,16 @@ class PairingNotifier extends Notifier<PairingState> {
       await ref
           .read(authProvider.notifier)
           .authenticateWithCommunity(community);
+
+      // creabuzz: the desktop's EVM account, for unlocking paid posts.
+      if (evmOwnerKey != null && evmOwnerKey.isNotEmpty) {
+        try {
+          await ref.read(evmKeyStoreProvider).save(evmOwnerKey);
+          ref.invalidate(evmSignerProvider);
+        } on FormatException catch (e) {
+          debugPrint('pairing: ignoring malformed evmOwnerKey: $e');
+        }
+      }
 
       _cleanup();
       state = const PairingState(status: PairingStatus.success);
