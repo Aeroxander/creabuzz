@@ -209,6 +209,9 @@ enum Cmd {
     /// Publish and edit long-form NIP-23 notes — team knowledge base
     #[command(subcommand)]
     Notes(NotesCmd),
+    /// Publish and unlock payment-gated posts (kind 30201, Seal key servers)
+    #[command(subcommand)]
+    Sealed(SealedCmd),
     /// Announce and discover git repositories (NIP-34)
     #[command(subcommand)]
     Repos(ReposCmd),
@@ -1672,6 +1675,185 @@ pub enum IssuesCmd {
 }
 
 #[derive(Subcommand)]
+pub enum SealedCmd {
+    /// Encrypt a file for t-of-n key servers, upload it, and publish a paid post
+    #[command(
+        after_help = "With --evm-private-key and --rpc-url the post is also listed on the \
+paywall before the event is published, so it is buyable as soon as it appears. Without them, \
+the command prints the `buzz sealed list` call to make."
+    )]
+    Publish {
+        /// File to seal
+        #[arg(long)]
+        file: String,
+        /// Public teaser shown to everyone (event content)
+        #[arg(long, default_value = "")]
+        teaser: String,
+        /// Creator's EVM address (defaults to the address of --evm-private-key)
+        #[arg(long)]
+        creator: Option<String>,
+        /// 32-byte hex salt for the content id (random if omitted)
+        #[arg(long)]
+        salt: Option<String>,
+        /// Price in token base units (USDC has 6 decimals: 5000000 = 5 USDC)
+        #[arg(long)]
+        price: u128,
+        /// Token symbol recorded in the `price` tag
+        #[arg(long, default_value = "USDC")]
+        token_symbol: String,
+        /// Address that receives sale proceeds (defaults to the creator)
+        #[arg(long)]
+        payout: Option<String>,
+        /// Public preview image URL
+        #[arg(long)]
+        thumb: Option<String>,
+        /// Chain id of the paywall contract
+        #[arg(long, env = "BUZZ_SEALED_CHAIN_ID")]
+        chain_id: u64,
+        /// Paywall contract address
+        #[arg(long, env = "BUZZ_SEALED_PAYWALL")]
+        paywall: String,
+        /// Key server base URLs, comma-separated
+        #[arg(long, env = "BUZZ_SEALED_OPERATORS", value_delimiter = ',')]
+        operators: Vec<String>,
+        /// OperatorBond registry: seal to its active operators when --operators is empty
+        #[arg(long, env = "BUZZ_SEALED_BOND")]
+        bond: Option<String>,
+        /// How many key servers must agree to unlock
+        #[arg(long, default_value_t = 2)]
+        threshold: u8,
+        /// EVM private key (hex) of the creator, to list the post
+        #[arg(long, env = "BUZZ_EVM_PRIVATE_KEY", hide_env_values = true)]
+        evm_private_key: Option<String>,
+        /// JSON-RPC URL of the paywall's chain, to list the post
+        #[arg(long, env = "BUZZ_SEALED_RPC_URL")]
+        rpc_url: Option<String>,
+    },
+    /// List a sealed post on the paywall (the creator's `list` call)
+    List {
+        /// Salt the post was sealed with (printed by `publish`)
+        #[arg(long)]
+        salt: String,
+        /// Price in token base units
+        #[arg(long)]
+        price: u128,
+        /// Address that receives sale proceeds (defaults to the creator)
+        #[arg(long)]
+        payout: Option<String>,
+        #[arg(long, env = "BUZZ_SEALED_CHAIN_ID")]
+        chain_id: u64,
+        #[arg(long, env = "BUZZ_SEALED_PAYWALL")]
+        paywall: String,
+        #[arg(long, env = "BUZZ_SEALED_RPC_URL")]
+        rpc_url: String,
+        /// EVM private key (hex) of the creator
+        #[arg(long, env = "BUZZ_EVM_PRIVATE_KEY", hide_env_values = true)]
+        evm_private_key: String,
+    },
+    /// Pay for a sealed post (approves the token if needed, then calls `buy`)
+    Buy {
+        /// Event id (hex) of the kind-30201 post
+        #[arg(long)]
+        event: String,
+        /// Refuse to pay more than this, in token base units (defaults to the post's `price` tag)
+        #[arg(long)]
+        max_price: Option<u128>,
+        #[arg(long, env = "BUZZ_SEALED_RPC_URL")]
+        rpc_url: String,
+        /// EVM private key (hex) of the buyer
+        #[arg(long, env = "BUZZ_EVM_PRIVATE_KEY", hide_env_values = true)]
+        evm_private_key: String,
+        /// Wait until access is visible at this block tag, as key servers read it
+        #[arg(long, default_value = "safe")]
+        wait_tag: String,
+        /// Seconds to wait for access at --wait-tag (0 to skip waiting)
+        #[arg(long, default_value_t = 600)]
+        wait_secs: u64,
+    },
+    /// Give someone free access to one of your posts
+    Grant {
+        /// Event id (hex) of the kind-30201 post
+        #[arg(long)]
+        event: String,
+        /// EVM address to grant access to
+        #[arg(long)]
+        to: String,
+        #[arg(long, env = "BUZZ_SEALED_RPC_URL")]
+        rpc_url: String,
+        /// EVM private key (hex) of the creator
+        #[arg(long, env = "BUZZ_EVM_PRIVATE_KEY", hide_env_values = true)]
+        evm_private_key: String,
+    },
+    /// Show a post's listing, key servers, and whether an address has access
+    Status {
+        /// Event id (hex) of the kind-30201 post
+        #[arg(long)]
+        event: String,
+        /// Address to check access for
+        #[arg(long)]
+        address: Option<String>,
+        #[arg(long, env = "BUZZ_SEALED_RPC_URL")]
+        rpc_url: String,
+    },
+    /// Fetch keys for a post you paid for, then download and decrypt it
+    Unlock {
+        /// Event id (hex) of the kind-30201 post
+        #[arg(long)]
+        event: String,
+        /// Key server base URLs, comma-separated
+        #[arg(long, env = "BUZZ_SEALED_OPERATORS", value_delimiter = ',')]
+        operators: Vec<String>,
+        /// OperatorBond registry: find the post's key servers there when --operators is empty
+        #[arg(long, env = "BUZZ_SEALED_BOND")]
+        bond: Option<String>,
+        /// JSON-RPC URL for the registry (with --bond)
+        #[arg(long, env = "BUZZ_SEALED_RPC_URL")]
+        rpc_url: Option<String>,
+        /// EVM private key (hex) of the account that bought the post
+        #[arg(long, env = "BUZZ_EVM_PRIVATE_KEY", hide_env_values = true)]
+        evm_private_key: String,
+        /// Where to write the decrypted file
+        #[arg(long)]
+        out: String,
+    },
+    /// List the operators in an OperatorBond registry and whether their servers check out
+    Operators {
+        /// OperatorBond address
+        #[arg(long, env = "BUZZ_SEALED_BOND")]
+        bond: String,
+        #[arg(long, env = "BUZZ_SEALED_RPC_URL")]
+        rpc_url: String,
+    },
+    /// Slash an operator that released a post key before anyone paid for the post
+    #[command(
+        after_help = "--key is the operator's user secret key for the post: 48 bytes hex, \
+compressed (as Seal encodes it). The contract checks it against the operator's registered \
+public key and that the post's accessCount is 0. Half the stake goes to the sender."
+    )]
+    Report {
+        /// OperatorBond address
+        #[arg(long, env = "BUZZ_SEALED_BOND")]
+        bond: String,
+        /// Operator account address
+        #[arg(long)]
+        operator: String,
+        /// Content id (32 bytes hex) of the post the key unlocks
+        #[arg(long)]
+        content_id: String,
+        /// The released key, compressed G1, hex
+        #[arg(long)]
+        key: String,
+        #[arg(long, env = "BUZZ_SEALED_CHAIN_ID")]
+        chain_id: u64,
+        #[arg(long, env = "BUZZ_SEALED_RPC_URL")]
+        rpc_url: String,
+        /// EVM private key (hex) of the reporter, who receives the reward
+        #[arg(long, env = "BUZZ_EVM_PRIVATE_KEY", hide_env_values = true)]
+        evm_private_key: String,
+    },
+}
+
+#[derive(Subcommand)]
 pub enum UploadCmd {
     /// Upload a file to the relay's Blossom store
     File {
@@ -1983,6 +2165,7 @@ async fn run(cli: Cli) -> Result<(), CliError> {
         Cmd::Feed(sub) => commands::feed::dispatch(sub, &client, &cli.format).await,
         Cmd::Social(sub) => commands::social::dispatch(sub, &client).await,
         Cmd::Notes(sub) => commands::notes::dispatch(sub, &client).await,
+        Cmd::Sealed(sub) => commands::sealed::dispatch(sub, &client).await,
         Cmd::Repos(sub) => commands::repos::dispatch(sub, &client).await,
         Cmd::Projects(sub) => commands::projects::dispatch(sub, &client).await,
         Cmd::Patches(sub) => commands::patches::dispatch(sub, &client).await,
@@ -2097,6 +2280,7 @@ mod tests {
             "projects",
             "reactions",
             "repos",
+            "sealed",
             "social",
             "upload",
             "users",
@@ -2226,6 +2410,19 @@ mod tests {
         assert_eq!(
             names(&cmd, "repos"),
             vec!["bind", "create", "get", "list", "protect"]
+        );
+        assert_eq!(
+            names(&cmd, "sealed"),
+            vec![
+                "buy",
+                "grant",
+                "list",
+                "operators",
+                "publish",
+                "report",
+                "status",
+                "unlock"
+            ]
         );
         let repos = cmd
             .get_subcommands()

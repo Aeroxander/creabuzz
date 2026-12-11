@@ -122,6 +122,21 @@ export function PulseTabBar({
               >
                 Mine
               </Button>
+              <Button
+                aria-controls={getPanelId("paid")}
+                aria-selected={activeTab === "paid"}
+                className={tabButtonClassName}
+                data-active={activeTab === "paid"}
+                data-testid="pulse-tab-paid"
+                id={getTabId("paid")}
+                onClick={() => onTabChange("paid")}
+                role="tab"
+                size="sm"
+                type="button"
+                variant="ghost"
+              >
+                Paid
+              </Button>
             </div>
           </div>
         </div>

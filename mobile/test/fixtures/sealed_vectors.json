@@ -1,0 +1,52 @@
+{
+  "personal_sign": {
+    "address": "0x4a62316623ad457f02cdc5d997ded67a383ec569",
+    "private_key": "0707070707070707070707070707070707070707070707070707070707070707",
+    "signatures": [
+      {
+        "message": "hello",
+        "signature": "0x3bec60515e55dde04df73fb8583955ab62739c7e861d021f08bbbe98421c75826fe631634acaeb766e2a1319e647a5c8791302dfbcb3f45efd8bf5bda3accff01c"
+      },
+      {
+        "message": "Creabuzz share request\nchain: 84532",
+        "signature": "0xe263a52a63b6c1924482d67dce1317b3e384059bd81e4ea6e49e332d5576ebe467102990ee45629f105bc89e389246e49dc92a53f71b96e2047da944275ab6441b"
+      }
+    ]
+  },
+  "post": {
+    "ciphertext": "FR3rA+0fIbZAnGCUOwSwljtgMOMmL2FeIPAr+4k3e+DuLth1z0xWO1dbrN+c4uVYVe4=",
+    "content_id": "4242424242424242424242424242424242424242424242424242424242424242",
+    "header": "ABkM9Y8zC4wpzI3q6547ctrZpQs5yLNfBnI6qZnP5vAFIEJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCAwEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIAgrzzP3bTEWpQRSB0PxPF/ZTPHYMAxT8uaI0L43XczG/7/ivz8KATvwX8JRuqD9M8E+zdFGS6Lus4hxjwNm4w9DR+2AAPY4DS4CbWeJ/dvQHpC0epV9dWRlCStKPH1JmAA1k/U+v9Q6hdfO9nzLzJ34B6QvGOyPxox9SRU+yC+Jcuc79gMhwOy0r5mt5kCkmD/OEWpn3Z9Z9dNOS+2mbGz5N+E52lCco8EWUmKhWw+CMvj8MXtXBMpmUoE1ohMO6yT/N97uuHiOxtcCUYPcvXdcJnF0sf24nyjHBw3tTbIiFUAg==",
+    "plaintext": "Paid post body, opened on a phone.",
+    "shares": [
+      {
+        "index": 1,
+        "service_id": "0x0101010101010101010101010101010101010101010101010101010101010101",
+        "share": "2e9a76459bf25671491c03939a4f1a8dc4a949e0069ae985210a557e34565718"
+      },
+      {
+        "index": 2,
+        "service_id": "0x0202020202020202020202020202020202020202020202020202020202020202",
+        "share": "703ac2d3bd9514650ee03b0f0a1ac0167a9d5f5ee718d9a69a875ad30d8b4ae7"
+      },
+      {
+        "index": 3,
+        "service_id": "0x0303030303030303030303030303030303030303030303030303030303030303",
+        "share": "b35aaea156412a6933b4da7b7a297f961078a434b866c94ef3fc5f411ac041b2"
+      }
+    ]
+  },
+  "share_request": {
+    "request": {
+      "buyer": "0xAbCdEf0000000000000000000000000000000001",
+      "chain_id": 84532,
+      "content_id": "4242424242424242424242424242424242424242424242424242424242424242",
+      "header": "ABkM9Y8zC4wpzI3q6547ctrZpQs5yLNfBnI6qZnP5vAFIEJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCAwEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIAgrzzP3bTEWpQRSB0PxPF/ZTPHYMAxT8uaI0L43XczG/7/ivz8KATvwX8JRuqD9M8E+zdFGS6Lus4hxjwNm4w9DR+2AAPY4DS4CbWeJ/dvQHpC0epV9dWRlCStKPH1JmAA1k/U+v9Q6hdfO9nzLzJ34B6QvGOyPxox9SRU+yC+Jcuc79gMhwOy0r5mt5kCkmD/OEWpn3Z9Z9dNOS+2mbGz5N+E52lCco8EWUmKhWw+CMvj8MXtXBMpmUoE1ohMO6yT/N97uuHiOxtcCUYPcvXdcJnF0sf24nyjHBw3tTbIiFUAg==",
+      "issued_at": 1765000000,
+      "paywall": "0x2222222222222222222222222222222222222222",
+      "reply_key": "abababababababababababababababababababababababababababababababab",
+      "signature": ""
+    },
+    "signing_message": "Creabuzz share request\nchain: 84532\npaywall: 0x2222222222222222222222222222222222222222\nbuyer: 0xabcdef0000000000000000000000000000000001\ncontent: 4242424242424242424242424242424242424242424242424242424242424242\nheader: 5392a7a127810b38800a67c3815b1210388a02f97a560dbfd619f074c0d89f8a\nreply: abababababababababababababababababababababababababababababababab\nissued: 1765000000"
+  }
+}

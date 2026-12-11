@@ -394,7 +394,7 @@ fn build_rotation_event(old_keys: &Keys, new_npub: &str, evm: &str) -> nostr::Ev
     let digest = Sha256::digest(message.as_bytes());
     let secret: [u8; 32] = {
         let mut s = [0u8; 32];
-        hex::decode_to_slice(&old_keys.secret_key().to_secret_hex(), &mut s)
+        hex::decode_to_slice(old_keys.secret_key().to_secret_hex(), &mut s)
             .expect("old secret hex");
         s
     };
@@ -456,7 +456,7 @@ async fn evm_rotation_forged_token_is_rejected() {
     let digest = Sha256::digest(message.as_bytes());
     let secret: [u8; 32] = {
         let mut s = [0u8; 32];
-        hex::decode_to_slice(&old_keys.secret_key().to_secret_hex(), &mut s).unwrap();
+        hex::decode_to_slice(old_keys.secret_key().to_secret_hex(), &mut s).unwrap();
         s
     };
     let sk = SchnorrSigningKey::from_bytes(&secret).unwrap();

@@ -119,6 +119,16 @@ pub const KIND_PUSH_LEASE: u32 = 30350;
 /// Replaceable per target: `d = "evm-rotation:<new-npub>"`.
 pub const KIND_EVM_ROTATION: u32 = 30200;
 
+/// creabuzz: sealed (payment-gated) content (parameterized replaceable).
+///
+/// A paid post: public teaser in `content`, encrypted blob on Blossom, and a
+/// Seal header whose key shares are released by t-of-n key servers once the
+/// paywall contract in the `paywall` tag reports the buyer paid. Global, not
+/// channel-scoped, like [`KIND_LONG_FORM`].
+///
+/// Replaceable per post: `d = <contentId>`. See [`crate::sealed_content`].
+pub const KIND_SEALED_CONTENT: u32 = 30201;
+
 /// Kinds whose stored events are readable only by their author.
 ///
 /// The relay must never reveal the existence, count, tags, content, schedule,
@@ -724,6 +734,7 @@ pub const ALL_KINDS: &[u32] = &[
     KIND_AGENT_TURN_METRIC,
     KIND_WORKFLOW_DEF,
     KIND_LONG_FORM,
+    KIND_SEALED_CONTENT,
     KIND_USER_STATUS,
     KIND_READ_STATE,
     KIND_FORUM_POST,

@@ -13,8 +13,10 @@ import 'compose_note_page.dart';
 import 'note_card.dart';
 import 'pulse_models.dart';
 import 'pulse_provider.dart';
+import 'sealed_posts_list.dart';
+import 'sealed_posts_provider.dart';
 
-enum PulseTab { everyone, following, liked, agents, mine }
+enum PulseTab { everyone, following, liked, agents, mine, paid }
 
 class PulsePage extends HookConsumerWidget {
   const PulsePage({super.key});
@@ -43,6 +45,7 @@ class PulsePage extends HookConsumerWidget {
         currentPubkey == null
             ? const AsyncValue<List<UserNote>>.data([])
             : ref.watch(notesTimelineProvider(pulseKeyFor([currentPubkey]))),
+      PulseTab.paid => const AsyncValue<List<UserNote>>.data([]),
     };
 
     final visibleNotes = notesAsync.asData?.value ?? const <UserNote>[];
@@ -96,21 +99,28 @@ class PulsePage extends HookConsumerWidget {
                 label: 'Mine',
                 icon: LucideIcons.user,
               ),
+              FilterChipItem(
+                id: PulseTab.paid,
+                label: 'Paid',
+                icon: LucideIcons.lock,
+              ),
             ],
           ),
           Expanded(
             child: RefreshIndicator(
               onRefresh: () async => _refresh(ref, active.value, currentPubkey),
-              child: _PulseBody(
-                tab: active.value,
-                notesAsync: notesAsync,
-                reactions: reactionMap,
-                agentPubkeys: agentPubkeys,
-                contactPubkeys: contactSet,
-                currentPubkey: currentPubkey,
-                onReactionChanged: () =>
-                    ref.invalidate(noteReactionsProvider(notesKey)),
-              ),
+              child: active.value == PulseTab.paid
+                  ? const SealedPostsList()
+                  : _PulseBody(
+                      tab: active.value,
+                      notesAsync: notesAsync,
+                      reactions: reactionMap,
+                      agentPubkeys: agentPubkeys,
+                      contactPubkeys: contactSet,
+                      currentPubkey: currentPubkey,
+                      onReactionChanged: () =>
+                          ref.invalidate(noteReactionsProvider(notesKey)),
+                    ),
             ),
           ),
         ],
@@ -127,6 +137,7 @@ class PulsePage extends HookConsumerWidget {
     ref.invalidate(likedNotesProvider);
     ref.invalidate(agentPubkeysProvider);
     ref.invalidate(agentNotesProvider);
+    ref.invalidate(sealedPostsProvider);
     if (currentPubkey != null) {
       ref.invalidate(contactListProvider(currentPubkey));
     }
@@ -232,6 +243,7 @@ class _PulseBody extends ConsumerWidget {
     PulseTab.agents =>
       'No agent notes yet. Agents post here when they publish.',
     PulseTab.mine => 'Your notes will show up here.',
+    PulseTab.paid => 'No paid posts yet.',
   };
 }
 

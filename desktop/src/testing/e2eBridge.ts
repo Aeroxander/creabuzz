@@ -9,6 +9,7 @@ import {
   handleSaveCustomHarness,
   handleDeleteCustomHarness,
 } from "./e2eBridgeCustomHarnesses.ts";
+import { handleSealedMockCommand, resetMockSealed } from "./e2eBridgeSealed.ts";
 
 import { relayClient } from "@/shared/api/relayClient";
 import { activateRateLimit } from "@/shared/api/relayRateLimitGate";
@@ -12731,10 +12732,16 @@ export function maybeInstallE2eTauriMocks() {
         }
         return null;
       }
-      default:
+      default: {
+        const sealed = await handleSealedMockCommand(command, payload);
+        if (sealed) {
+          return sealed.value;
+        }
         throw new Error(`Unsupported mocked Tauri command: ${command}`);
+      }
     }
   };
+  resetMockSealed(MOCK_IDENTITY_PUBKEY, ALICE_PUBKEY, BOB_PUBKEY);
   window.__BUZZ_E2E_INVOKE_MOCK_COMMAND__ = (command, payload) =>
     handleMockCommand(command, payload ?? null);
   window.__BUZZ_E2E_EMIT_TAURI_EVENT__ = (event, payload) =>

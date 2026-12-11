@@ -15,6 +15,13 @@ ignore = [
     # remove these when upstream catches up.
     { id = "RUSTSEC-2026-0194", reason = "transitive via rust-s3 and mesh-llm→plist; trusted-input XML only; no upstream fix available yet" },
     { id = "RUSTSEC-2026-0195", reason = "transitive via rust-s3 and mesh-llm→plist; trusted-input XML only; no upstream fix available yet" },
+    # fastcrypto (buzz-sealed's BLS12-381 / IBE backend, pinned git rev) pulls these in.
+    # None sit on the Seal code path we use: no RSA ops, no bincode decoding of
+    # untrusted input. Revisit when fastcrypto drops them or we patch the fork.
+    { id = "RUSTSEC-2023-0071", reason = "rsa Marvin timing; transitive via fastcrypto, RSA unused by buzz-sealed" },
+    { id = "RUSTSEC-2025-0141", reason = "bincode unmaintained; transitive via fastcrypto, not used to decode untrusted input" },
+    { id = "RUSTSEC-2026-0283", reason = "clear_on_drop; transitive via fastcrypto → bulletproofs, not on the Seal IBE path" },
+    { id = "RUSTSEC-2024-0388", reason = "derivative unmaintained (proc-macro); transitive via fastcrypto" },
 ]
 
 [licenses]

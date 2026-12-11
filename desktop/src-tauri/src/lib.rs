@@ -46,10 +46,7 @@ pub mod webkit_rendering;
 use app_state::{build_app_state, resolve_persisted_identity, AppState};
 use builderlab::*;
 use commands::*;
-use deep_link::{
-    acknowledge_pending_community_deep_link, handle_deep_link_url,
-    take_pending_community_deep_link, PendingCommunityDeepLinks,
-};
+use deep_link::*;
 use huddle::audio_output::{
     get_audio_output_device, list_audio_output_devices, set_audio_output_device,
 };
@@ -699,6 +696,12 @@ pub fn run() {
             siwe_get_account,
             sign_siwe_message,
             siwe_has_account,
+            sealed_config,
+            get_sealed_posts,
+            sealed_post_status,
+            sealed_buy,
+            sealed_unlock,
+            sealed_publish,
             decrypt_observer_event,
             build_observer_control_event,
             create_auth_event,

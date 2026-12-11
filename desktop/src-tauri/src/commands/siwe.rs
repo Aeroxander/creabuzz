@@ -32,7 +32,7 @@ fn siwe_secret_store() -> Option<&'static SecretStore> {
 }
 
 /// Load the stored EVM owner key (hex) from the keyring, if any.
-fn load_owner_key() -> Result<Option<String>, String> {
+pub(crate) fn load_owner_key() -> Result<Option<String>, String> {
     match siwe_secret_store() {
         Some(store) => store.load(SIWE_OWNER_KEY_NAME),
         None => Ok(None),
@@ -56,13 +56,24 @@ fn generate_owner_key() -> Result<String, String> {
 }
 
 /// Get or create the EVM owner key (hex), persisted in the keyring.
-fn get_or_create_owner_key() -> Result<String, String> {
+pub(crate) fn get_or_create_owner_key() -> Result<String, String> {
     if let Some(existing) = load_owner_key()? {
         return Ok(existing);
     }
     let fresh = generate_owner_key()?;
     store_owner_key(&fresh)?;
     Ok(fresh)
+}
+
+/// The EVM owner signing key, created on first use. Under EIP-7702 its
+/// address is also the Kernel account address.
+pub(crate) fn owner_signing_key() -> Result<k256::ecdsa::SigningKey, String> {
+    let hex_key = get_or_create_owner_key()?;
+    let secret: [u8; 32] = hex::decode(&hex_key)
+        .map_err(|e| format!("bad owner key hex: {e}"))?
+        .try_into()
+        .map_err(|_| "owner key must be 32 bytes".to_string())?;
+    k256::ecdsa::SigningKey::from_slice(&secret).map_err(|e| format!("invalid secp256k1 key: {e}"))
 }
 
 /// Derive the owner EOA address (0x-prefixed) from a hex secret.

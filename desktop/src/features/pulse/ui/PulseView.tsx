@@ -24,6 +24,7 @@ import { AgentActivityCard } from "@/features/pulse/ui/AgentActivityCard";
 import { ForumComposer } from "@/features/forum/ui/ForumComposer";
 import { NoteCard } from "@/features/pulse/ui/NoteCard";
 import { PulseTabBar } from "@/features/pulse/ui/PulseTabBar";
+import { SealedPostsPanel } from "@/features/sealed/ui/SealedPostsPanel";
 import type { UserNote } from "@/shared/api/socialTypes";
 import type { ChannelMember, UserProfileSummary } from "@/shared/api/types";
 import { Input } from "@/shared/ui/input";
@@ -38,7 +39,8 @@ export type PulseTab =
   | "people"
   | "liked"
   | "agents"
-  | "mine";
+  | "mine"
+  | "paid";
 
 const pulsePanelId = (tab: PulseTab) => `pulse-panel-${tab}`;
 const pulseTabId = (tab: PulseTab) => `pulse-tab-${tab}`;
@@ -263,6 +265,7 @@ export function PulseView({ currentPubkey }: PulseViewProps) {
         ? "No agents registered yet."
         : "No agent notes yet. Agents post here when they publish.",
     mine: "You haven't posted any notes yet.",
+    paid: "No paid posts yet.",
   };
 
   function renderTimeline() {
@@ -373,6 +376,8 @@ export function PulseView({ currentPubkey }: PulseViewProps) {
                 </div>
               </div>
             </div>
+          ) : activeTab === "paid" ? (
+            <SealedPostsPanel />
           ) : activeTab !== "agents" ? (
             <div className="sticky top-0 z-10 mb-7 pb-3 pt-7">
               <div
@@ -417,7 +422,9 @@ export function PulseView({ currentPubkey }: PulseViewProps) {
             </div>
           ) : null}
 
-          {activeTab !== "search" ? <div>{renderTimeline()}</div> : null}
+          {activeTab !== "search" && activeTab !== "paid" ? (
+            <div>{renderTimeline()}</div>
+          ) : null}
         </div>
       </div>
     </div>

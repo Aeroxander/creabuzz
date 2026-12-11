@@ -108,11 +108,16 @@ pub async fn start_pairing(
     let (session, qr_payload) = PairingSession::new_source(pairing_relay_url.clone());
     let qr_uri = encode_qr(&qr_payload);
 
-    let payload_json = serde_json::json!({
+    let mut payload_json = serde_json::json!({
         "relayUrl": http_url,
         "pubkey": pubkey_hex,
         "nsec": nsec,
     });
+    // creabuzz: the EVM owner key, so the phone can unlock paid posts bought
+    // here. Only an existing key is sent; pairing never creates one.
+    if let Ok(Some(evm_key)) = crate::commands::siwe::load_owner_key() {
+        payload_json["evmOwnerKey"] = serde_json::Value::String(evm_key);
+    }
 
     {
         let mut s = pairing.session.lock().await;
