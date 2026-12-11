@@ -6,6 +6,7 @@
       "**",
       "!src/pot/abis.generated.ts",
       "!src/storage/abis.generated.ts",
+      "!src/storage/plan-access-abi.generated.ts",
       "!src/pq/abis.generated.ts",
       "!src/pq/pins.generated.ts",
       "!src/pq/reference/model.js"

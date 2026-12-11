@@ -104,6 +104,10 @@ dev-chain-test:
 storage-node-test:
     node --experimental-strip-types --no-warnings --test scripts/storage-node-lib.test.mjs scripts/storage-node-chain.test.mjs scripts/storage-node-lock.test.mjs scripts/storage-node.test.mjs scripts/storage-node-receive.test.mjs scripts/storage-node-announce.test.mjs scripts/storage-loop-community.test.mjs
 
+# Tests for the keeper's arguments, key, cursor file and log scan (scripts/seal-keeper-lib.mjs) — no chain needed
+seal-keeper-test:
+    node --experimental-strip-types --no-warnings --test scripts/seal-keeper-lib.test.mjs
+
 # Tests for the agent wallet's agent program (scripts/pq-agent.mjs) — no chain needed; the two that check the real pinned
 # code skip, and say so, when contracts/pq/out-pin has not been built (node scripts/pq-pins-check.mjs --build-to contracts/pq/out-pin)
 pq-agent-test:
@@ -532,8 +536,8 @@ web-typecheck:
 web-build:
     cd {{web_dir}} && pnpm build
 
-# Run web unit tests (node:test; no browser, no relay), and the storage node program's (no chain)
-web-test: storage-node-test pq-agent-test
+# Run web unit tests (node:test; no browser, no relay), and the storage node, agent wallet and keeper programs' (no chain)
+web-test: storage-node-test pq-agent-test seal-keeper-test
     cd packages/creaton-core && pnpm test
     cd {{web_dir}} && pnpm test
 

@@ -6,6 +6,7 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import { deploymentsEnv } from "@creaton/core/pot/deployments-env.ts";
 import { storageDeploymentsEnv } from "@creaton/core/storage/storage-settings.ts";
 import { pqDeploymentsEnv } from "@creaton/core/pq/pq-network.ts";
+import { planAccessDeploymentsEnv } from "@creaton/core/storage/plan-access-settings.ts";
 
 // The pot's network may come from the file the deploy script wrote (contracts/pot/deployments/pot-<chain>.json):
 // `CREATON_DEPLOYMENTS_FILE=<path>` fills in VITE_CREATON_CHAIN_ID, _LAUNCHER and _DOLLAR where nothing else names them
@@ -46,6 +47,21 @@ if (pqDeploymentsFile)
     pqDeploymentsEnv(
       pqDeploymentsFile,
       readFileSync(pqDeploymentsFile, "utf8"),
+      process.env,
+    ),
+  ))
+    process.env[name] = value;
+
+// The plan-access contract the same way (contracts/seal/deployments/seal-spike-<chain>.json, written by DeploySpike):
+// `CREATON_SEAL_DEPLOYMENTS_FILE=<path>` fills in VITE_CREATON_PLAN_ACCESS (and _FROM_BLOCK when the file has one) where
+// nothing else names them. Read after the pot's file. A file that is named and is not one, or is for another chain or
+// another Launcher than the pot's, stops the build; without the setting nothing about keeping access is built into the page.
+const sealDeploymentsFile = process.env.CREATON_SEAL_DEPLOYMENTS_FILE;
+if (sealDeploymentsFile)
+  for (const [name, value] of Object.entries(
+    planAccessDeploymentsEnv(
+      sealDeploymentsFile,
+      readFileSync(sealDeploymentsFile, "utf8"),
       process.env,
     ),
   ))

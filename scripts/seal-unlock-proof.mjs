@@ -154,12 +154,24 @@ async function startChain() {
     settle() {
       cast("rpc", "evm_mine");
       cast("rpc", "evm_mine");
+      // The node moves its `safe` block on its own clock: wait until it has caught up, so a join is never asked about too early.
+      const latest = Number(cast("block-number"));
+      for (let i = 0; i < 100; i += 1) {
+        const safe = Number(cast("block-number", "safe"));
+        if (safe >= latest - 1) return;
+        sleepMs(50);
+      }
+      throw new Error("the chain's safe block did not catch up");
     },
     passAPeriod() {
       cast("rpc", "evm_increaseTime", String(PERIOD_SECS));
       this.settle();
     },
   };
+}
+
+function sleepMs(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
 function deploy(chain) {
@@ -206,7 +218,13 @@ function back(chain, d, key, address, { settle = true } = {}) {
 
 // A backer's app writes the backer down as "seen backing in this period" (the pot keeps no history of its own).
 function checkIn(chain, d, key, address) {
-  chain.send(key, d.access, "checkIn(bytes32,address[])", d.planA, `[${address}]`);
+  chain.send(
+    key,
+    d.access,
+    "checkIn(bytes32,address[])",
+    d.planA,
+    `[${address}]`,
+  );
   expect(
     chain.cast(
       "call",

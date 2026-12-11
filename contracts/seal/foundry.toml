@@ -9,7 +9,11 @@ cache_path = "cache"
 libs = ["lib"]
 allow_paths = ["../pot"]
 # DeploySpike.s.sol writes deployments/seal-spike-<chainid>.json for the key server tests.
-fs_permissions = [{ access = "read-write", path = "./deployments" }]
+fs_permissions = [
+    { access = "read-write", path = "./deployments" },
+    # The shared period vectors the JavaScript planner is held to too (test_periodsMatchTheSharedVectors).
+    { access = "read", path = "../../packages/creaton-core/test-fixtures" },
+]
 auto_detect_remappings = false
 solc = "0.8.37"
 evm_version = "cancun"

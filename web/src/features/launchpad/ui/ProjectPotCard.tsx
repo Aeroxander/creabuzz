@@ -21,6 +21,7 @@ import { focusLost } from "@/features/pot/lib/read-failure";
 import { staleWords } from "@/features/pot/lib/take-out-view";
 import { targetOf } from "@/features/pot/lib/target-of";
 import { BackBox } from "@/features/pot/ui/BackBox";
+import { KeepAccess } from "@/features/pot/ui/KeepAccess";
 import { BackedByLine } from "@/features/pot/ui/FollowedBacks";
 import { ClaimsList } from "@/features/pot/ui/ClaimsList";
 import { OtherOpening } from "@/features/pot/ui/OtherOpening";
@@ -187,6 +188,8 @@ export function ProjectPotCard({
       target={target}
     />
   ) : null;
+  // A backer of a project with private-post settings keeps their access for this period: one line, shown only to them.
+  const keepAccess = target ? <KeepAccess target={target} /> : null;
   // The account that runs the project checks in and draws here, whatever the record's age; a record whose contracts this
   // build does not know offers nothing to send.
   const runner =
@@ -336,6 +339,7 @@ export function ProjectPotCard({
           <p className="mt-2 text-sm text-muted-foreground">{NOT_A_RETURN}</p>
           {backing ? <BackBox numbers={live} /> : null}
           {yours}
+          {keepAccess}
           {claims}
           {runner}
           {agentWallet}

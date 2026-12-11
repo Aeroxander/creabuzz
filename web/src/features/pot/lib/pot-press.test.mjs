@@ -8,7 +8,7 @@ import {
 } from "@creaton/core/pot/send/pending-sends.ts";
 import { WalletStepError } from "@creaton/core/pot/send/wallet-types.ts";
 
-import { RECHECK_FAILED } from "./pot-dialog-words.ts";
+import { RECHECK_FAILED, VERIFY_FAILED } from "./pot-dialog-words.ts";
 import {
   pressLatch,
   pressPot,
@@ -419,4 +419,32 @@ test("a built step that is stopped, or fails, still ends its progress", async ()
     { progress: (words) => said.push(words) },
   );
   assert.equal(said.at(-1), null);
+});
+
+test("a step that went through but did not take effect is not a success: the verify's sentence stops the press, and a verify that fails says so", async () => {
+  stored.clear();
+  const done = fakeWallet();
+  assert.equal(
+    (await press(done.wallet, { verify: async () => null })).ok,
+    true,
+  );
+  const skipped = fakeWallet();
+  const outcome = await press(skipped.wallet, {
+    verify: async () => "Not written.",
+  });
+  assert.deepEqual(outcome, {
+    ok: false,
+    problem: "Not written.",
+    unverified: true,
+  });
+  assert.equal(skipped.seen.sent.length, CALLS.length, "the step was sent");
+  const unknown = fakeWallet();
+  assert.deepEqual(
+    await press(unknown.wallet, {
+      verify: async () => {
+        throw new Error("node down");
+      },
+    }),
+    { ok: false, problem: VERIFY_FAILED, unverified: true },
+  );
 });

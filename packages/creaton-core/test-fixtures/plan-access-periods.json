@@ -1,0 +1,173 @@
+{
+  "about": "Period numbers as PlanAccess computes them: period = min((timestamp - launchedAt) / periodSeconds, 2^32 - 1). Numbers are decimal strings (they pass 2^53). Read by contracts/seal/test/PlanAccess.t.sol (test_periodsMatchTheSharedVectors) and packages/creaton-core/src/storage/seal-checkin.test.mjs, so Solidity and JavaScript are held to the same list.",
+  "cases": [
+    {
+      "note": "the first second of the plan is period 0",
+      "periodSeconds": "2592000",
+      "offset": "0",
+      "period": "0"
+    },
+    {
+      "note": "one second in",
+      "periodSeconds": "2592000",
+      "offset": "1",
+      "period": "0"
+    },
+    {
+      "note": "the last second of period 0",
+      "periodSeconds": "2592000",
+      "offset": "2591999",
+      "period": "0"
+    },
+    {
+      "note": "the first second of period 1",
+      "periodSeconds": "2592000",
+      "offset": "2592000",
+      "period": "1"
+    },
+    {
+      "note": "one second into period 1",
+      "periodSeconds": "2592000",
+      "offset": "2592001",
+      "period": "1"
+    },
+    {
+      "note": "the last second of period 1",
+      "periodSeconds": "2592000",
+      "offset": "5183999",
+      "period": "1"
+    },
+    {
+      "note": "the first second of period 2",
+      "periodSeconds": "2592000",
+      "offset": "5184000",
+      "period": "2"
+    },
+    {
+      "note": "the last period of a storage word",
+      "periodSeconds": "2592000",
+      "offset": "660960005",
+      "period": "255"
+    },
+    {
+      "note": "the first period of the next storage word",
+      "periodSeconds": "2592000",
+      "offset": "663552000",
+      "period": "256"
+    },
+    {
+      "note": "period 1000",
+      "periodSeconds": "2592000",
+      "offset": "2592000017",
+      "period": "1000"
+    },
+    {
+      "note": "a day, first second",
+      "periodSeconds": "86400",
+      "offset": "0",
+      "period": "0"
+    },
+    {
+      "note": "a day, last second of period 0",
+      "periodSeconds": "86400",
+      "offset": "86399",
+      "period": "0"
+    },
+    {
+      "note": "a day, first second of period 1",
+      "periodSeconds": "86400",
+      "offset": "86400",
+      "period": "1"
+    },
+    {
+      "note": "a year of days",
+      "periodSeconds": "86400",
+      "offset": "31536000",
+      "period": "365"
+    },
+    {
+      "note": "one-second periods, start",
+      "periodSeconds": "1",
+      "offset": "0",
+      "period": "0"
+    },
+    {
+      "note": "one-second periods, five in",
+      "periodSeconds": "1",
+      "offset": "5",
+      "period": "5"
+    },
+    {
+      "note": "one second short of the largest period",
+      "periodSeconds": "1",
+      "offset": "4294967294",
+      "period": "4294967294"
+    },
+    {
+      "note": "the largest period a uint32 holds",
+      "periodSeconds": "1",
+      "offset": "4294967295",
+      "period": "4294967295"
+    },
+    {
+      "note": "one past the largest: saturates",
+      "periodSeconds": "1",
+      "offset": "4294967296",
+      "period": "4294967295"
+    },
+    {
+      "note": "further past: saturates",
+      "periodSeconds": "1",
+      "offset": "4294967301",
+      "period": "4294967295"
+    },
+    {
+      "note": "far past: saturates",
+      "periodSeconds": "1",
+      "offset": "1099511627776",
+      "period": "4294967295"
+    },
+    {
+      "note": "seven-second periods, the largest period exactly",
+      "periodSeconds": "7",
+      "offset": "30064771065",
+      "period": "4294967295"
+    },
+    {
+      "note": "the last second of the largest period",
+      "periodSeconds": "7",
+      "offset": "30064771071",
+      "period": "4294967295"
+    },
+    {
+      "note": "the first second past the largest: saturates",
+      "periodSeconds": "7",
+      "offset": "30064771072",
+      "period": "4294967295"
+    },
+    {
+      "note": "a huge period, last second of period 0",
+      "periodSeconds": "9223372036854775808",
+      "offset": "9223372036854775807",
+      "period": "0"
+    },
+    {
+      "note": "a huge period, first second of period 1",
+      "periodSeconds": "9223372036854775808",
+      "offset": "9223372036854775808",
+      "period": "1"
+    },
+    {
+      "note": "the longest period, still period 0",
+      "periodSeconds": "18446744073709551615",
+      "offset": "18446744073709551614",
+      "period": "0"
+    },
+    {
+      "note": "the longest period, period 1",
+      "periodSeconds": "18446744073709551615",
+      "offset": "18446744073709551615",
+      "period": "1"
+    }
+  ]
+}

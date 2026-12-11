@@ -81,6 +81,8 @@ export interface PotDialogProps {
   landed?: PotPress["landed"];
   /** Read again right before sending: a sentence stops the press (nothing is sent), null lets it go on. */
   recheck?: PotPress["recheck"];
+  /** Read once the step went through: a sentence when it did not take effect (the note of success is then not shown). */
+  verify?: PotPress["verify"];
   confirmLabel: string;
   /** The dialog's press, for a dialog that moves focus to it. */
   confirmRef?: RefObject<HTMLButtonElement | null>;
@@ -158,6 +160,7 @@ export function PotDialog(props: PotDialogProps) {
       ...(props.detail === undefined ? {} : { detail: props.detail }),
       ...(props.landed ? { landed: props.landed } : {}),
       ...(props.recheck ? { recheck: props.recheck } : {}),
+      ...(props.verify ? { verify: props.verify } : {}),
     });
     // Null: a press was already running, and this one did nothing.
     if (!outcome) return;

@@ -20,7 +20,8 @@ limit and makes every join, leave and launch 20 to 30 percent dearer; numbers in
 its own small record: anyone may write a backer down as "seen backing in this period" while they hold Shares, and a
 person keeps every period they were written down for and loses the periods after they stop. The catch: a backer who is
 never written down keeps nothing but the keys they fetched. See BACKING-HISTORY.md, which supersedes the "holds now"
-wording elsewhere in this note.
+wording elsewhere in this note, and says who writes backers down (the backer's own line on the Money card, anyone, and the
+keeper program `scripts/seal-keeper.mjs`) and what is not built.
 
 **Nothing metered.** No per-second, per-megabyte or other metered charge is built or implied. Decisions 7.19 to 7.24 in
 STORAGE-PRIVATE-AND-PAY.md are still open and this spike does not touch them.

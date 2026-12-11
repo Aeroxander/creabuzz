@@ -12,6 +12,8 @@
  *    (should it send afresh after all, the calls' own guard still holds).
  * 4. The step goes through the shared sender (`sendStep`), which never sends a step twice: the calls sent are copies of
  *    the calls the dialog showed, never built again at press time.
+ * 5. When the step has a `verify`, it runs once the step went through (not when an earlier press's step was found): a step
+ *    the contract can pass over without failing is only called done when the chain shows it took effect.
  *
  * A step whose calls carry something that goes stale (a signed message has a nonce and a deadline) is given as `build`
  * instead of `calls`: after the account and the network are confirmed, it reads what it needs, signs, and gives the calls
@@ -44,7 +46,7 @@ import {
   potProblem,
 } from "@creaton/core/pot/words/pot-copy.ts";
 
-import { RECHECK_FAILED } from "./pot-dialog-words.ts";
+import { RECHECK_FAILED, VERIFY_FAILED } from "./pot-dialog-words.ts";
 
 /**
  * What a press came to: the step landed, or the sentence that says why it stopped. `accountChanged` when it stopped
@@ -58,7 +60,13 @@ export type PressOutcome =
       /** What this press itself was for (`result.detail` is that of what landed: an earlier press's, when it was found). */
       detail: string | undefined;
     }
-  | { ok: false; problem: string; accountChanged?: true };
+  | {
+      ok: false;
+      problem: string;
+      accountChanged?: true;
+      /** The step was sent and went through, but did not take effect (or could not be confirmed): what it read may have moved. */
+      unverified?: true;
+    };
 
 /** What a build made at press time: the calls, what they are for, and how to tell they took effect. */
 interface PressMade {
@@ -113,6 +121,13 @@ interface PressBase {
   ) => Promise<boolean>;
   /** Read again right before sending: a sentence when what the numbers stand on moved, null to go on. */
   recheck?: () => Promise<string | null>;
+  /**
+   * Read after the step went through (not after an earlier press's step was found): a sentence when it did not take effect,
+   * null when the chain shows it did. A step that can be skipped without failing (the contract passes over a person who
+   * holds too little) must give one, so a receipt is never taken for success. A check that could not be made stops the press
+   * with `VERIFY_FAILED`.
+   */
+  verify?: () => Promise<string | null>;
   /** The sender; a test stands in for it. */
   send?: typeof sendStep;
   /** Told what is happening while the calls of a built step go out ("Saving your key (1 of 3)"), null when it is over. */
@@ -239,11 +254,19 @@ export async function pressPot(input: PressInput): Promise<PressOutcome> {
       ...(made.detail === undefined ? {} : { detail: made.detail }),
       ...(landed ? { confirm: landed } : {}),
     };
-    return {
-      ok: true,
-      result: await send(sender, input.action, step),
-      detail: made.detail,
-    };
+    const result = await send(sender, input.action, step);
+    // What landed was this press's own step (not an earlier press's, which its own look-up already read from the chain).
+    if (input.verify && result.detail === made.detail) {
+      let unverified: string | null;
+      try {
+        unverified = await input.verify();
+      } catch {
+        unverified = VERIFY_FAILED;
+      }
+      if (unverified)
+        return { ok: false, problem: unverified, unverified: true };
+    }
+    return { ok: true, result, detail: made.detail };
   } catch (error) {
     // Which sender stopped, so the words say "your wallet" or "your account" rightly.
     if (error instanceof WalletStepError) error.sender = senderKind(wallet);

@@ -66,6 +66,7 @@ export type PotAction =
   | "link"
   | "wind-down"
   | "pair"
+  | "keep-access"
   | Step4Action
   | TaskAction
   | StorageAction;
@@ -454,6 +455,7 @@ const ACTION_WORDS: Record<PotAction, string> = {
   link: "The link to your account",
   "wind-down": "Winding down",
   pair: "The call",
+  "keep-access": "Keeping your access",
   ...TASK_ACTION_WORDS,
   ...STEP4_ACTION_WORDS,
   ...STORAGE_ACTION_WORDS,

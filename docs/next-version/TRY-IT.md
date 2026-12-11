@@ -952,3 +952,96 @@ What this is not, and what nobody has tried:
   There is also no cover picture for a live, so the "Backers only" note sits over the picture area; and no free opening is offered on the page.
 - **The chat** is part 16's chat. For a backers-only live the page only reminds the creator to pick a room only backers are in; it adds no chat code.
 - A live that cannot get the next key **ends** (viewers see it stop); the recording of it (step 5) does not exist yet.
+
+## 18. Writing backers down each period (a local chain and three key servers, no browser), and "Keep my access" (the web app)
+
+Part 11's private video and the key servers of `SEAL-SPIKE.md` let a person open a period's private posts only if the chain
+says they back the plan, or if somebody wrote them down while they did (`BACKING-HISTORY.md`). This part is the writing down:
+the **keeper** program and the backer's own line on the Money card. Nothing is metered, and the money is play money on a test
+chain.
+
+### 18.1 The keeper, by itself (about a minute, nothing to start by hand)
+
+You need Foundry (`anvil`, `forge`, `cast`) and the key server built once (`cargo build -p creabuzz-key-server`). Then:
+
+```
+. ./bin/activate-hermit
+node scripts/seal-keeper-proof.mjs
+```
+
+It starts a chain with the real pot and the real adapter, three real key servers and, as a separate program each time, the real
+keeper, and removes every program and folder it started (by process number) when it ends. **Working:** ten lines that start
+with `ok`, in this order, then a JSON report on the screen and the closing line "Proven: with a real chain, the real pot, the real
+adapter, three real key servers and the real keeper program, backers are written down each period, a leaver is not, ...":
+
+1. "the keeper refuses to run without a key, and refuses a key with no coin; nothing was written"
+2. "the creator sealed periods 1 and 2 to three servers (2 needed) and is gone"
+3. "alice, bob and carol backed; period 1 began; carol took her money out"
+4. "a dry run names alice and bob, skips carol (holds nothing), sends nothing and writes no file"
+5. "the real run wrote alice and bob for period 1 (the chain says so); carol and a stranger who never held Shares are not written"
+6. "a second run sends nothing, by its own rule and when forced to look"
+7. "erin backed mid-period: an automatic run waited, and the run in the last quarter wrote her down"
+8. "alice left and period 2 began: the keeper resumed from its cursor, wrote bob and erin for period 2, and did not write alice"
+   then "a cursor past the chain's end (a reset chain) is refused with what to do, and nothing is sent or changed"
+9. "the key servers: alice, who left, still opens period 1 and is refused period 2; bob opens both; carol, never written down, opens neither"
+10. "no key appears in anything the keeper printed"
+
+The `gas` part of the report has the gas of each call from its receipt. A line that does not appear, or "NOT PROVEN" followed by a
+reason, is a finding: write down the line.
+
+### 18.2 The keeper, run by hand against a chain you start
+
+```
+. ./bin/activate-hermit
+anvil --port 8545 --slots-in-an-epoch 1 &                       # note its process number to stop it later
+cd contracts/seal
+FOUNDER_A_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 \
+FOUNDER_B_KEY=0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d \
+PERIOD=86400 forge script script/DeploySpike.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
+cd ../..
+```
+
+That writes `contracts/seal/deployments/seal-spike-31337.json` with `launcher`, `access`, `planA`, `treasuryA`, `sharesA`, `usd`. Back
+plan A from one of anvil's accounts (these keys are anvil's published ones and hold no value; use account 2's, below), then look:
+
+```
+KEY=0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a
+cast send <usd> "faucet()" --private-key $KEY --rpc-url http://127.0.0.1:8545
+cast send <usd> "approve(address,uint256)" <treasuryA> 100000000 --private-key $KEY --rpc-url http://127.0.0.1:8545
+cast send <treasuryA> "join(uint256,uint256,address)" 100000000 0 <account 2's address> --private-key $KEY --rpc-url http://127.0.0.1:8545
+SEAL_KEEPER_KEY=0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d \
+  node scripts/seal-keeper.mjs --rpc http://127.0.0.1:8545 --launcher <launcher> --access <access> --plan <planA> \
+  --cursor /tmp/keeper.json --dry-run
+```
+
+**Working:** plain lines on the screen, such as "Plan 0x…  is in period 0 (not yet its last part).", "Read the Shares log to block … (… pages, … transfers).",
+"period 0: 1 names in 1 calls" and "Dry run: nothing sent. The first call (1 people) would use about … gas." A dry run needs no key (leave
+`SEAL_KEEPER_KEY` out) and writes no file. Run it again without `--dry-run`: "Wrote 1 call for 1 person: the chain has 1 written down for
+period 0." and "Gas used: … in total, about … per person." Check with
+`cast call <access> "checkedIn(bytes32,address,uint32)(bool)" <planA> <account 2's address> 0 --rpc-url http://127.0.0.1:8545`:
+`true`. Run the keeper again: "Nothing to do: …" (it already wrote this period; add `--when now` to make it look anyway, and it sends
+nothing). Without any key (and without `--dry-run`) it says "No key to pay with." and exits 1. `--help` lists every option; `--json`
+prints the summary for another program. Stop anvil when you are done.
+
+### 18.3 "Keep my access" on the Money card (the web app and a wallet extension) — not tried by anyone yet
+
+The line is shown only where a build names the adapter, for a person who backs a project whose runner set its private-post
+settings (`setTerms`), while the chain does not have them written down for the period. To try it you need the web world of part 7,
+the adapter deployed against **that world's** Launcher, and the project's runner to set terms once:
+
+```
+cd contracts/seal && forge create src/PlanAccess.sol:PlanAccess --broadcast --rpc-url <the world's chain> \
+  --private-key <an anvil key you may use> --constructor-args <the world's Launcher> 86400
+cast send <the adapter> "setTerms(bytes32,uint128,uint32)" <the project's key> 0 0 --private-key <the project's runner> --rpc-url <the world's chain>
+```
+
+Build the web app with `VITE_CREATON_PLAN_ACCESS=<the adapter>` and `VITE_CREATON_PLAN_ACCESS_FROM_BLOCK=<its deploy block>` (or
+`CREATON_SEAL_DEPLOYMENTS_FILE=<a file with chainId, launcher, access and block>`), next to the pot's own settings. Then, as part 7's
+steps 1 to 3, back the project from a wallet. **What working looks like** (written from the code, not from a screen; with the 86400-second period above the unit word is "day", and it is "week" or "month" for those lengths and "period" otherwise): after the Back
+lands, under "Your Shares" a line "Keep your access to this day's private posts, even if you stop backing later." and a button "Keep my access". The button opens the
+same kind of dialog as Back (titled "Keep your access", saying it writes down that you back this project and moves no money, and that the network charges a small fee) and nothing is
+sent until you press "Keep my access" there; the wallet asks once. Then "Done. Your access to this day's private posts is
+kept." and the line becomes "Your access to this day's private posts is kept." Check on the chain with the `cast call … checkedIn`
+above for your account and the current period. A person who does not back the project, or a project whose runner never set terms,
+sees no line at all. If the wallet says no or the call fails, the dialog says what happened and the press says "Try again". If your Shares were sold or taken out after the line was drawn, the press
+says "You no longer back this project…" and sends nothing; if the call went through but the chain did not write you down, the dialog says so instead of "Done".

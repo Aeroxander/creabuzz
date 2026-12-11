@@ -86,6 +86,10 @@ export const EARLIER_WAITING =
 export const RECHECK_FAILED =
   "The network could not be asked to check these numbers again, so nothing was sent. Press again in a moment.";
 
+/** Said when a step went through but the network could not be asked whether it took effect. */
+export const VERIFY_FAILED =
+  "The step went through, but the network could not be asked whether it took effect. Close this and look again in a moment.";
+
 /** Said when what landed was an earlier press of the same step, looked up and not sent again. */
 const EARLIER_LANDED = "Your earlier step landed. Nothing new was sent.";
 

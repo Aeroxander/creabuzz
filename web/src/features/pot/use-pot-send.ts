@@ -77,6 +77,9 @@ export function usePotSend({
             queryKey: ["launchpad", "pot"],
           });
           void queryClient.invalidateQueries({ queryKey: ["pot"] });
+        } else if (outcome.unverified) {
+          // The step went out and may have changed what is read on the page: ask again.
+          void queryClient.invalidateQueries({ queryKey: ["pot"] });
         } else if (outcome.accountChanged) {
           // The wallet changed account without the page hearing of it: ask it again, so closing and opening the dialog
           // (what the sentence says to do) reads for the account the wallet shows now.

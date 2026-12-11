@@ -514,6 +514,29 @@ contract PlanAccessTest is Test {
         assertLt(refused, 16_000);
     }
 
+    // ---- the period arithmetic the JavaScript planner shares
+
+    /// @dev `packages/creaton-core/src/storage/seal-checkin.ts` works out the current period from a plan's launch time, the
+    /// period length and a clock. Both sides are held to one list (numbers are decimal strings: they pass 2^53), so the
+    /// planner cannot drift from the contract: the edges of a period, of a storage word, and the saturation at 2^32 - 1.
+    function test_periodsMatchTheSharedVectors() public {
+        string memory json = vm.readFile("../../packages/creaton-core/test-fixtures/plan-access-periods.json");
+        uint256 launchedAt = launcher.projectByKey(planA).launchedAt;
+        uint256 i;
+        for (;; ++i) {
+            string memory at = string.concat(".cases[", vm.toString(i), "]");
+            if (!vm.keyExistsJson(json, at)) break;
+            // forge-lint: disable-next-line(unsafe-typecast)
+            uint64 length = uint64(vm.parseUint(vm.parseJsonString(json, string.concat(at, ".periodSeconds"))));
+            uint256 offset = vm.parseUint(vm.parseJsonString(json, string.concat(at, ".offset")));
+            uint256 want = vm.parseUint(vm.parseJsonString(json, string.concat(at, ".period")));
+            PlanAccess withLength = new PlanAccess(ILauncherPlans(address(launcher)), length);
+            vm.warp(launchedAt + offset);
+            assertEq(withLength.currentPeriod(planA), want, string.concat("case ", vm.toString(i)));
+        }
+        assertGt(i, 20, "the fixture should hold its cases");
+    }
+
     // ---- the id layout the Rust side builds
 
     function test_contentIdIsPlanThenBigEndianPeriod() public view {

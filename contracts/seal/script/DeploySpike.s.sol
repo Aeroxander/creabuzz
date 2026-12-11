@@ -31,6 +31,7 @@ contract DeploySpike is Script {
             new Parts()
         );
         PlanAccess access = new PlanAccess(ILauncherPlans(address(launcher)), period);
+        uint256 deployedAt = block.number;
         bytes32 hash = launcher.settingsHash();
         (address sharesA,, address treasuryA,) =
             launcher.launch("plan-a", "Plan A", "PLA", Launcher.Terms({ratePpm: 1000, teamPool: 10_000_000e18}), hash);
@@ -43,6 +44,8 @@ contract DeploySpike is Script {
 
         string memory k = "spike";
         vm.serializeUint(k, "chainId", block.chainid);
+        // The block the adapter was deployed in: where a reader of its log starts (the web build's VITE_CREATON_PLAN_ACCESS_FROM_BLOCK).
+        vm.serializeUint(k, "block", deployedAt);
         vm.serializeAddress(k, "usd", address(usd));
         vm.serializeAddress(k, "launcher", address(launcher));
         vm.serializeAddress(k, "access", address(access));
