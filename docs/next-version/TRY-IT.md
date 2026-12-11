@@ -546,3 +546,83 @@ built from this checkout (an open community, Postgres 16 and Redis, schema from 
 are not read there). **Not tried by anyone:** the browser's own push to an operator on a real address (the browser spec uses stand-ins
 for the operators), an operator behind an https address, and a community that is not open (a member list), where an operator's Nostr
 key would have to be allowed to post.
+
+## 11. Private video, and letting people watch it (the web app, no chain, no wallet)
+
+Post a video that only the people you choose can watch in full, as one person, and watch it as another. There is no chain and
+no money in this part: it needs the community's server and its media store (the same one part 9 uses), the web app, and two
+browser profiles (the second can be a private window).
+
+```
+. ./bin/activate-hermit
+just services && just relay            # the server; leave it running
+./scripts/dev-community.sh             # once, so the web app can connect to it
+docker compose up -d minio minio-init  # the server's media store, as in part 9
+just web                               # the web app; it prints its address
+```
+
+Open that address in two profiles. Call the first one Ana, the one who posts, and the second Ben. In each, sign up with a
+recovery key ("Use a recovery key instead") and accept the terms if they are asked. Give each a name on their profile so you can
+tell them apart. Ana presses "Follow" on Ben (search for him, or open his profile).
+
+An account made with a browser extension to sign, or a passkey whose key this browser cannot read, cannot post or open private
+videos here: the page says "This account signs in a way that doesn't let this browser keep private-video keys" and to use an
+account made with a recovery key (or to post an ordinary video). Use a recovery key for this part.
+
+1. As Ana, write a few words, tick **Private video**. **Working:** a menu "Free opening" with "None", "4 seconds" and longer, and
+   the lines "Only people you let watch can see all of it, though they could still record or share it. Everyone sees the cover
+   picture and the free opening." and "The key to a private video is kept only in this browser. If you clear this browser's data
+   or use another device, you won't be able to open your private videos or change who can watch." Choose "4
+   seconds", then press "Add a video" and choose a clip of about ten seconds or more (a video no longer than its free opening is
+   refused, and says so before anything is sent).
+2. **Working:** the box says what it is doing ("Preparing your video…", then "Uploading…"), then "Your private video is ready. The
+   first 4 seconds are free for everyone." followed by the same line about the key being kept only in this browser. This takes
+   about as long as the clip plays. Press "Post".
+3. **Working:** the post shows in Ana's feed and plays all the way, with sound, as it would for any video. Under it is a button
+   "Let people watch" (only Ana sees it).
+4. As Ben, open the feed. **Working:** the post's picture and the first 4 seconds play, then the video stops and the picture
+   is replaced by "Private video" and "This video is private. The creator can let you watch." It is a calm note, not an error.
+   It has no "Try again" press, because trying again would change nothing.
+5. As Ana, press "Let people watch" under the post (the Enter key works too). **Working:** a sheet "Let people watch" says "No one
+   yet. Search for someone below." and, under "Videos you have already posted stay open to people you let watch", what removing
+   someone does, that people you let watch can also record or share what they see, that other people can find out who is on the
+   list, and that the list is kept only in this browser. Search for Ben (his name, or his profile link) and press his name.
+6. **Working:** "Ben can watch your private videos now." and Ben under "People who can watch". If Ben had never opened one of
+   Ana's private videos in step 4, it says instead "Ben can't be let in yet. Ask them to open one of your private videos here
+   once, then try again." and nothing is changed: do step 4 as Ben, then try again. Escape closes the sheet and puts you back on
+   the "Let people watch" button.
+7. As Ben, reload the feed. **Working:** the same post now plays past the free opening, to the end, with sound. The seek bar and
+   the size choice work as in any video.
+8. As Ana, open the sheet again and press the button "Remove Ben from the people who can watch". **Working:** "Ben is off your list.
+   Private videos you post from now on are closed to them. The ones you already posted stay open to them." Close the sheet and post
+   a second private video as in steps 1 to 3.
+9. As Ben, reload. **Working:** the second video shows the free opening and then "This video is private. The creator can let you
+   watch."; the first video still plays in full. This is on purpose, and the sheet says so: a key someone has been given cannot be
+   taken back, so taking Ben off closes what Ana posts from now on and cannot close what Ben already could watch.
+10. Post one ordinary video as Ana (leave "Private video" off). **Working:** Ben plays it at once, with no note and no sheet; it
+    is the same as before this part existed.
+
+What the app keeps, and where: Ana's keys for her private videos, and her list of people, are kept locked in the browser she posts
+from, under a key made from her account. They are **not** copied to the server, so another browser or phone of hers cannot show
+her private videos in full or change her list, and clearing this browser's site data loses them. Ben's key to a video is kept locked
+in his browser once it has opened that video, so the video still plays if Ana's file of keys is later removed. The server holds
+only what it must: the sealed pieces of the video, one small file that only the people on Ana's list can open, and two small public
+notes (Ben's public key, and which file is Ana's list). The file does not list names, but anyone who already knows a person's
+public key can check whether that person is on the list, and the size of the file shows about how many people are on it: do not
+treat the list as private. After Ana takes someone off, the older file that still lists them stays on the server.
+
+Two limits worth trying: open Ana's own private post in a second browser signed in as Ana, or in the same browser after clearing
+its site data. **Working:** the post says "This is your private video, but its key isn't in this browser. Open it in the browser you
+posted it from." (and not that the creator can let you watch). If Ana had already let someone watch, that second browser also
+refuses to start a new private video ("Your private videos' keys are in another browser, or were cleared from this one") rather
+than make a second first key that would shut those people out. Two tabs of the same browser share the keys safely.
+
+What this is not: nobody pays anything, there is no subscription, and "who can watch" is just Ana's own list. Someone who can
+watch can also record their screen or share what they saw; the app cannot prevent that, and the sheet and the post box say so.
+
+The browser specs are `web/tests/e2e/video-private.spec.ts` and `video-watch.spec.ts` (run with Playwright, `pnpm build` first). They
+use a stand-in for the server and the file store, and cover steps 1 to 10 above, a server that sends a different file of keys than
+the one Ana named, and a key that does not open the video (both end in the calm note and never past the free opening).
+
+Seen by an agent on 11 December 2026: those specs passed against the stand-ins. **Not tried by anyone:** this part against the real
+server and MinIO, and steps 1 to 10 by a person.

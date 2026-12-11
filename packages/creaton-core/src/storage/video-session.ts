@@ -67,7 +67,13 @@ export class VideoOpenError extends Error {
   readonly failure: OpenFailure;
   /** For `locked`: why the key desk did not give the key. The message is already in plain words. */
   readonly refusal: KeyRefusal | null;
-  constructor(failure: OpenFailure, refusal: KeyRefusal | null = null) {
+  /** For `locked` when the list was read: the plan its key belongs to, so a page can tell the creator from a viewer. */
+  readonly plan: string | null;
+  constructor(
+    failure: OpenFailure,
+    refusal: KeyRefusal | null = null,
+    plan: string | null = null,
+  ) {
     super(
       failure === "cannot-play"
         ? "This device cannot play this video."
@@ -78,6 +84,7 @@ export class VideoOpenError extends Error {
     this.name = "VideoOpenError";
     this.failure = failure;
     this.refusal = refusal;
+    this.plan = plan;
   }
 }
 
@@ -260,7 +267,7 @@ export class VideoSession {
         // Without a key a video with a free opening still opens, for that opening only. One without, or a person who
         // stopped the wait, gets the refusal now.
         if (refusal === "stopped" || list.access.clearSegments === 0) {
-          throw new VideoOpenError("locked", refusal);
+          throw new VideoOpenError("locked", refusal, list.access.plan);
         }
         unsealer = previewUnsealerFor(list.access);
         preview = { segments: list.access.clearSegments, because: refusal };

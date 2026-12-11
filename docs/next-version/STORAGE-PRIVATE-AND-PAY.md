@@ -1604,14 +1604,71 @@ there is no desk or the desk gives no key (not paid up, not answering, a key tha
 `previewOnly` is true, and the first `clearSegments` segments of the picture and of the sound play. `step` and
 `stepSound` then throw `VideoOpenError("locked")` (with the desk's reason) at the first scrambled segment **before
 fetching it**, and the keyless unscrambler refuses it a second time (`past-preview`). A person who stopped the wait gets
-no preview, and a video with no free opening is still refused at the door. The web player is not wired to this yet: it
-must treat that error as "show the preview's end and Subscribe to watch", not as a failure. Tests: `video-session-sealed.test.mjs` (17; the guards
+no preview, and a video with no free opening is still refused at the door. The web player is wired to this in step 3 below: it
+treats that error as "show the preview's end and a calm note", not as a failure. Tests: `video-session-sealed.test.mjs` (17; the guards
 broken on purpose, each failed a test) and the browser proof `scripts/storage-sealed-video-proof.mjs` (Chromium: a
 sealed video, a server that changes a segment, a wrong key, a refusing desk and no desk, then the right key playing
 both sizes, the sound and a jump, every piece equal to the clear twin's; with the hash check turned off the browser's own
 decoder fails, so the proof does not pass for the wrong reason). The relay's own pack check
 (`validate_video_pack`) was run on the sealed packs and accepts them exactly as it accepts the clear ones. Not done in
-step 2: a real upload and post through the relay and the web composer (the web app is not touched), and any screen.
+step 2 (done in step 3 for the web app, on stand-ins): a real upload and post through the relay and the web composer, and any screen.
+
+**Built (step 3: the web app on the test network, no chain, no contracts).** A person can try private video today in `web/`
+(`web/src/features/video`; TRY-IT.md part 11). **Posting:** the composer has "Private video" and a free opening (None, 4, 8,
+12, 16 or 20 seconds, default 8, rounded to whole pieces of about 4 seconds); a video no longer than its opening is refused up
+front. Each segment is sealed in the browser as it closes, with the core's `Sealing`, and uploaded as today: the server sees
+ciphertext and its checks are unchanged (nothing in `crates/` changed). The cover picture stays public. A browser that cannot
+prepare videos never posts the original file of a private video. **Keys kept in the browser:** the creator keeps the PERIOD key
+(per plan and period), not the video key (`Sealing.finish` wipes the video key after locking it under the period key; the hand
+desk recovers it from the list's wrapped key). The plan is the creator's public key; the period starts at 1. They are kept in
+`localStorage` (`creaton.private-video.keys.<pubkey>`) as the core's locked backup (`sealBackup`), under an HKDF-SHA256 key
+(label `creaton/key-backup/v1`) derived from the account's secret. **Not copied to the server**, so a second device cannot yet
+watch or change the list. Accounts whose secret the page cannot read (extension signer, passkey not signed in) cannot post or open
+private videos with the hand desk, and the page says so. **Playing:** the player asks a desk made of the hand desk (this
+device's keys) and then the box desk below. A viewer with no key sees the free opening, then a calm "Private video" note
+("This video is private. The creator can let you watch.") that replaces the picture only after the opening has ended; a desk that
+did not answer or a key that does not open the video say so in their own words (the first with "Try again"), never as a
+failure screen, and never past the free opening. Stop, seek and size change work as before and no unchecked byte is played
+(the hash check is first, as in step 2). **Letting people watch (the test-network stand-in for a subscription):** the reading key
+is DERIVED, not generated: HKDF-SHA256 of the account secret with label `creaton/reading-key/v1`, separate from the backup label,
+so a second device of the same account makes the same key and no extra backup is needed. Only the curve-25519 half the test
+desk's box uses is made; the second half of the note's reading key (a BN254 point for the operator network) is not made, because
+that network is out of scope. Two kinds of public signed record on the community server, both ordinary kind 30078 events: the
+reading key (`d` = `creaton-reading-key`, content = the public key in hex; the newest good one wins) and a box record (`d` =
+`creaton-key-box:<period>`, tags `x` the box's hash and `size`, signed by the creator). The box goes up as an ordinary hashed
+file (`application/octet-stream`; a file starting with the box's magic is not sniffed as media by the server). A person becomes
+findable when a private video is shown to them as locked (once per page load); a creator who picks someone who has not done that
+is told to ask them to open a private video once, and nothing is sent. The creator's sheet ("Let people watch") picks people from
+those they follow or by search or pasted profile link; the list (at most 1000 people) is kept locked in the same browser store.
+**Order of every change:** the list is kept as "not live", the box is made and checked (it must open for the creator's own
+reading key with the period key), uploaded (the server's answer must name the same hash and length), the record published, and
+only then the list marked live; a change that stops part-way shows "not sent yet" with "Try again" and is never lost. A viewer
+reads a box only if it matches the hash and length the creator's record names (a record naming more than 4 MiB is not followed);
+a key a box gave is kept locked on the viewer's device only after the player has shown that it opens the video, so a wrong key is
+never kept and a creator who fixes a box is believed next time. **Removal, the simplest honest behaviour with no chain:** letting
+someone watch adds them to the current period's box, which also lets them watch the earlier private videos of that period.
+Removing someone starts a NEW period with a fresh key: a new box leaves them out and private videos posted from then on are
+sealed under the new key. The old period's box is not touched, so videos already posted stay open to the removed person, and what
+they watched stays watched; the sheet says this in plain words. Closing already-posted videos to a removed person would need
+re-sealing them, which is not built (and a key a person has been given cannot be taken back anyway, section 6.1). **Tests:** unit
+tests beside each file (`watch-*.test.mjs`, `box-record`, `invite-list`, `reading-key`, `private-keys`, `lock-state`, ...) and
+browser specs on stand-ins for the community server and file store (`web/tests/e2e/video-private.spec.ts`, `video-watch.spec.ts`):
+a creator posts private, watches it, a second account sees the locked note, is let in and plays; removal; someone not yet findable
+is not let in; a server that sends a different file than the one named (a changed byte, or a well-made box with another key) and
+a key that does not open the video are refused and never play past the free opening; an old public video is unchanged and asks
+for no key. Each guard was broken on purpose and a spec failed. **After the first review (11 December 2026):** the post box and the sheet say
+in plain words that the keys and the list are kept only in this browser (clearing its data or using another device loses them),
+that people let in can record or share, and that who is on a list can be found out (the list's selectors are computed from
+public keys, so anyone who knows a person's reading key can test whether they are in a box; "Hidden subscribers" (the table at the top) is still
+not done). Two tabs no longer overwrite each other's keys: each change re-reads what is kept, adopts keys another tab made, and
+runs under a Web Lock where the browser has them. A browser that holds no key for the account and finds the server already names
+a period-1 box for it refuses to make a second first key (said in plain words), because that would shut out the people the first
+one let in; this cannot see private videos that never had a box, so a creator who has let no one watch yet can still end up with
+two first keys on two browsers (closing that gap needs period keys derived from the account or a server copy: not built). A kept
+key that does not open a video no longer strands the viewer: "Try again" asks only the creator's list, and the key that opens the
+video replaces the kept one (never for the viewer's own videos). The creator in a browser without their key is told where it is.
+**Still out of scope, by your instruction:** per-second or per-megabyte payment and the 32-second step keys, a subscription
+contract, the operator key network, a copy of the locked backup or list on the server, and the phone app. Not tried: the real server and MinIO with this flow, and a person doing TRY-IT part 11.
 
 ---
 

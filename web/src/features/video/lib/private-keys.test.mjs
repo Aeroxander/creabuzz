@@ -1,0 +1,438 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { bytesOfHex } from "@creaton/core/storage/seal-lock.ts";
+import { deriveBackupKey } from "./backup-key.ts";
+import {
+  FIRST_PERIOD,
+  KeysElsewhereError,
+  KeysNotKeptError,
+  KeysUnreadableError,
+  planOfCreator,
+  PrivateKeys,
+} from "./private-keys.ts";
+
+const PUBKEY = "ab".repeat(32);
+const secretOf = (byte) => new Uint8Array(32).fill(byte);
+
+/** A browser's one stored value; `failWrites` makes keeping it fail, as a full disk does. */
+function storage(initial = null) {
+  const state = { value: initial, writes: 0, failWrites: false };
+  return {
+    state,
+    read: () => state.value,
+    write(value) {
+      if (state.failWrites) throw new Error("the disk is full");
+      state.writes += 1;
+      state.value = value;
+    },
+  };
+}
+
+test("the backup key is made from the account's secret: the same secret gives the same key, and nothing else does", async () => {
+  const a = await deriveBackupKey(secretOf(1));
+  assert.equal(a.length, 32);
+  assert.deepEqual(a, await deriveBackupKey(secretOf(1)));
+  assert.notDeepEqual(a, await deriveBackupKey(secretOf(2)));
+  assert.notDeepEqual(a, secretOf(1), "the secret itself is never the lock");
+  await assert.rejects(() => deriveBackupKey(new Uint8Array(31)), /32 bytes/);
+});
+
+test("a creator's plan is their own public key", () => {
+  assert.equal(planOfCreator(PUBKEY.toUpperCase()), PUBKEY);
+  assert.throws(() => planOfCreator("not a key!"), /names a plan/);
+});
+
+test("the first private video makes a key for the plan, and it is kept locked before it is handed out", async () => {
+  const store = storage();
+  const backupKey = await deriveBackupKey(secretOf(1));
+  const keys = await PrivateKeys.open(store, backupKey);
+  const given = await keys.currentFor(PUBKEY);
+  assert.equal(given.period, FIRST_PERIOD);
+  assert.equal(given.key.length, 32);
+  assert.equal(store.state.writes, 1);
+  // What is kept is the locked file: the key is nowhere in it in the clear.
+  const kept = bytesOfHex(store.state.value);
+  const hex = Buffer.from(given.key).toString("hex");
+  assert.ok(!store.state.value.includes(hex));
+  assert.ok(!Buffer.from(kept).includes(Buffer.from(given.key)));
+  // The same key again, and nothing more is written.
+  const again = await keys.currentFor(PUBKEY);
+  assert.deepEqual(again.key, given.key);
+  assert.equal(store.state.writes, 1);
+  // Another plan has its own key.
+  const other = await keys.currentFor("someone-else");
+  assert.notDeepEqual(other.key, given.key);
+});
+
+test("a creator watches their own private posts: the hand desk answers for the plan and period, and only for them", async () => {
+  const backupKey = await deriveBackupKey(secretOf(1));
+  const keys = await PrivateKeys.open(storage(), backupKey);
+  const { period, key } = await keys.currentFor(PUBKEY);
+  const own = await keys.desk.keyFor({ plan: PUBKEY, period });
+  assert.deepEqual(own, { ok: true, key });
+  for (const request of [
+    { plan: PUBKEY, period: period + 1 },
+    { plan: "someone-else", period },
+  ]) {
+    assert.deepEqual(await keys.desk.keyFor(request), {
+      ok: false,
+      reason: "not-held",
+    });
+  }
+});
+
+test("a key made earlier comes back after a reload, from the locked file and the same account", async () => {
+  const store = storage();
+  const backupKey = await deriveBackupKey(secretOf(1));
+  const first = await PrivateKeys.open(store, backupKey);
+  const made = await first.currentFor(PUBKEY);
+  const again = await PrivateKeys.open(store, backupKey);
+  assert.deepEqual(await again.currentFor(PUBKEY), made);
+  assert.equal(store.state.writes, 1, "the reload made no second key");
+});
+
+test("keys kept for another account are not opened and never written over", async () => {
+  const store = storage();
+  const mine = await PrivateKeys.open(
+    store,
+    await deriveBackupKey(secretOf(1)),
+  );
+  await mine.currentFor(PUBKEY);
+  const kept = store.state.value;
+  await assert.rejects(
+    async () => PrivateKeys.open(store, await deriveBackupKey(secretOf(2))),
+    KeysUnreadableError,
+  );
+  // A damaged value is the same: refused, not replaced by an empty set that would lose every key.
+  const damaged = storage("00ff00");
+  await assert.rejects(
+    async () => PrivateKeys.open(damaged, await deriveBackupKey(secretOf(1))),
+    KeysUnreadableError,
+  );
+  assert.equal(store.state.value, kept);
+  assert.equal(damaged.state.writes, 0);
+});
+
+test("a key that cannot be kept is not handed out and not held: nothing is sealed under a key that could be lost", async () => {
+  const store = storage();
+  store.state.failWrites = true;
+  const keys = await PrivateKeys.open(
+    store,
+    await deriveBackupKey(secretOf(1)),
+  );
+  await assert.rejects(() => keys.currentFor(PUBKEY), KeysNotKeptError);
+  assert.equal(keys.keys().length, 0);
+  assert.deepEqual(await keys.desk.keyFor({ plan: PUBKEY, period: 1 }), {
+    ok: false,
+    reason: "not-held",
+  });
+  // The disk comes back: the next try makes (and keeps) the key.
+  store.state.failWrites = false;
+  const made = await keys.currentFor(PUBKEY);
+  assert.equal(made.period, FIRST_PERIOD);
+  assert.equal(store.state.writes, 1);
+});
+
+test("two posts started together get one key", async () => {
+  const store = storage();
+  const keys = await PrivateKeys.open(
+    store,
+    await deriveBackupKey(secretOf(1)),
+  );
+  const [a, b] = await Promise.all([
+    keys.currentFor(PUBKEY),
+    keys.currentFor(PUBKEY),
+  ]);
+  assert.deepEqual(a, b);
+  assert.equal(store.state.writes, 1);
+});
+
+test("a new period has its own fresh key, kept before it is given out, and new videos are sealed under it", async () => {
+  const store = storage();
+  const backupKey = await deriveBackupKey(secretOf(1));
+  const keys = await PrivateKeys.open(store, backupKey);
+  const first = await keys.currentFor(PUBKEY);
+  const writes = store.state.writes;
+  const next = await keys.startPeriod(PUBKEY);
+  assert.equal(next.period, first.period + 1);
+  assert.notDeepEqual(next.key, first.key);
+  assert.equal(store.state.writes, writes + 1);
+  // What new videos are sealed under, and what each period's videos are opened with.
+  assert.deepEqual(await keys.currentFor(PUBKEY), next);
+  assert.deepEqual(
+    await keys.desk.keyFor({ plan: PUBKEY, period: first.period }),
+    {
+      ok: true,
+      key: first.key,
+    },
+  );
+  assert.deepEqual(
+    await keys.desk.keyFor({ plan: PUBKEY, period: next.period }),
+    {
+      ok: true,
+      key: next.key,
+    },
+  );
+  // A new device opens the same keys again.
+  const reopened = await PrivateKeys.open(store, backupKey);
+  assert.deepEqual(await reopened.currentFor(PUBKEY), next);
+});
+
+test("a plan with no key starts with its first period; a key that cannot be kept starts nothing", async () => {
+  const store = storage();
+  const keys = await PrivateKeys.open(
+    store,
+    await deriveBackupKey(secretOf(1)),
+  );
+  assert.equal((await keys.startPeriod(PUBKEY)).period, FIRST_PERIOD);
+  store.state.failWrites = true;
+  await assert.rejects(() => keys.startPeriod(PUBKEY), KeysNotKeptError);
+  assert.equal((await keys.currentFor(PUBKEY)).period, FIRST_PERIOD);
+  assert.deepEqual(await keys.desk.keyFor({ plan: PUBKEY, period: 2 }), {
+    ok: false,
+    reason: "not-held",
+  });
+});
+
+test("two periods started together are two periods, never one key given twice", async () => {
+  const keys = await PrivateKeys.open(
+    storage(),
+    await deriveBackupKey(secretOf(1)),
+  );
+  await keys.currentFor(PUBKEY);
+  const [a, b] = await Promise.all([
+    keys.startPeriod(PUBKEY),
+    keys.startPeriod(PUBKEY),
+  ]);
+  assert.deepEqual([a.period, b.period].sort(), [2, 3]);
+});
+
+test("a key a creator's box gave is kept locked, answered by the desk, and never replaces one already held", async () => {
+  const store = storage();
+  const backupKey = await deriveBackupKey(secretOf(1));
+  const keys = await PrivateKeys.open(store, backupKey);
+  const key = secretOf(42);
+  await keys.remember("c".repeat(64), 4, key);
+  assert.deepEqual(
+    await keys.desk.keyFor({ plan: "c".repeat(64), period: 4 }),
+    { ok: true, key },
+  );
+  assert.ok(!store.state.value.includes(Buffer.from(key).toString("hex")));
+  const reopened = await PrivateKeys.open(store, backupKey);
+  assert.deepEqual(
+    await reopened.desk.keyFor({ plan: "c".repeat(64), period: 4 }),
+    { ok: true, key },
+  );
+  // A second, different key for the same slot does not replace it.
+  const writes = store.state.writes;
+  await keys.remember("c".repeat(64), 4, secretOf(43));
+  assert.equal(store.state.writes, writes);
+  assert.deepEqual(
+    await keys.desk.keyFor({ plan: "c".repeat(64), period: 4 }),
+    { ok: true, key },
+  );
+});
+
+test("a key that cannot be kept is not held, so it is asked for again next time", async () => {
+  const store = storage();
+  const keys = await PrivateKeys.open(
+    store,
+    await deriveBackupKey(secretOf(1)),
+  );
+  store.state.failWrites = true;
+  await assert.rejects(
+    () => keys.remember("c".repeat(64), 4, secretOf(42)),
+    KeysNotKeptError,
+  );
+  assert.deepEqual(
+    await keys.desk.keyFor({ plan: "c".repeat(64), period: 4 }),
+    {
+      ok: false,
+      reason: "not-held",
+    },
+  );
+});
+
+const PLAN_C = "c".repeat(64);
+const PLAN_D = "d".repeat(64);
+
+test("two keys given by two boxes at nearly the same time are both kept", async () => {
+  const store = storage();
+  const backupKey = await deriveBackupKey(secretOf(1));
+  const keys = await PrivateKeys.open(store, backupKey);
+  await Promise.all([
+    keys.remember(PLAN_C, 4, secretOf(42)),
+    keys.remember(PLAN_D, 2, secretOf(43)),
+  ]);
+  const reopened = await PrivateKeys.open(store, backupKey);
+  assert.equal(reopened.keys().length, 2);
+  assert.deepEqual(await reopened.desk.keyFor({ plan: PLAN_C, period: 4 }), {
+    ok: true,
+    key: secretOf(42),
+  });
+  assert.deepEqual(await reopened.desk.keyFor({ plan: PLAN_D, period: 2 }), {
+    ok: true,
+    key: secretOf(43),
+  });
+});
+
+test("a second tab's key is never written over: two tabs making a key for the same plan end with one", async () => {
+  const store = storage();
+  const backupKey = await deriveBackupKey(secretOf(1));
+  // Both tabs opened the (empty) keys before either made a key.
+  const tabA = await PrivateKeys.open(store, backupKey);
+  const tabB = await PrivateKeys.open(store, backupKey);
+  const fromA = await tabA.currentFor(PUBKEY);
+  const fromB = await tabB.currentFor(PUBKEY);
+  assert.deepEqual(fromB, fromA, "the second tab takes the key already kept");
+  const reopened = await PrivateKeys.open(store, backupKey);
+  assert.deepEqual(await reopened.currentFor(PUBKEY), fromA);
+});
+
+test("a second tab's key for another plan survives too", async () => {
+  const store = storage();
+  const backupKey = await deriveBackupKey(secretOf(1));
+  const tabA = await PrivateKeys.open(store, backupKey);
+  const tabB = await PrivateKeys.open(store, backupKey);
+  const a = await tabA.currentFor(PLAN_C);
+  const b = await tabB.currentFor(PLAN_D);
+  const reopened = await PrivateKeys.open(store, backupKey);
+  assert.deepEqual(await reopened.desk.keyFor({ plan: PLAN_C, period: 1 }), {
+    ok: true,
+    key: a.key,
+  });
+  assert.deepEqual(await reopened.desk.keyFor({ plan: PLAN_D, period: 1 }), {
+    ok: true,
+    key: b.key,
+  });
+  // The first tab, which has not changed anything since, now answers for the other's key as well.
+  await tabA.remember(PLAN_C, 9, secretOf(5));
+  assert.deepEqual(await tabA.desk.keyFor({ plan: PLAN_D, period: 1 }), {
+    ok: true,
+    key: b.key,
+  });
+});
+
+test("a first key is not made when the server already names one for the account", async () => {
+  const store = storage();
+  const asked = [];
+  const keys = await PrivateKeys.open(
+    store,
+    await deriveBackupKey(secretOf(1)),
+    undefined,
+    {
+      firstKeyTaken: async (plan) => {
+        asked.push(plan);
+        return true;
+      },
+    },
+  );
+  await assert.rejects(() => keys.currentFor(PUBKEY), KeysElsewhereError);
+  await assert.rejects(() => keys.startPeriod(PUBKEY), KeysElsewhereError);
+  assert.deepEqual(asked, [PUBKEY, PUBKEY]);
+  assert.equal(store.state.writes, 0, "nothing was made or kept");
+  assert.equal(keys.keys().length, 0);
+});
+
+test("a first key waits for the server's answer: when it cannot be reached, nothing is made", async () => {
+  const store = storage();
+  const keys = await PrivateKeys.open(
+    store,
+    await deriveBackupKey(secretOf(1)),
+    undefined,
+    {
+      firstKeyTaken: async () => {
+        throw new Error("no connection");
+      },
+    },
+  );
+  await assert.rejects(() => keys.currentFor(PUBKEY), /no connection/);
+  assert.equal(store.state.writes, 0);
+});
+
+test("the server is asked only before a first key: a key already held, or kept by another tab, is not asked about", async () => {
+  const store = storage();
+  const backupKey = await deriveBackupKey(secretOf(1));
+  let asked = 0;
+  const options = {
+    firstKeyTaken: async () => {
+      asked += 1;
+      return false;
+    },
+  };
+  const tabA = await PrivateKeys.open(store, backupKey, undefined, options);
+  const tabB = await PrivateKeys.open(store, backupKey, undefined, options);
+  await tabA.currentFor(PUBKEY);
+  await tabA.currentFor(PUBKEY);
+  await tabB.currentFor(PUBKEY);
+  await tabA.startPeriod(PUBKEY);
+  assert.equal(asked, 1);
+});
+
+test("a key shown not to open a video is replaced by the one that did, and the replacement is kept", async () => {
+  const store = storage();
+  const backupKey = await deriveBackupKey(secretOf(1));
+  const keys = await PrivateKeys.open(store, backupKey);
+  await keys.remember(PLAN_C, 4, secretOf(42));
+  await keys.remember(PLAN_C, 4, secretOf(43), { replace: true });
+  assert.deepEqual(await keys.desk.keyFor({ plan: PLAN_C, period: 4 }), {
+    ok: true,
+    key: secretOf(43),
+  });
+  assert.equal(keys.keys().length, 1);
+  const reopened = await PrivateKeys.open(store, backupKey);
+  assert.deepEqual(await reopened.desk.keyFor({ plan: PLAN_C, period: 4 }), {
+    ok: true,
+    key: secretOf(43),
+  });
+  // Replacing with the key already held writes nothing.
+  const writes = store.state.writes;
+  await keys.remember(PLAN_C, 4, secretOf(43), { replace: true });
+  assert.equal(store.state.writes, writes);
+});
+
+test("a replacement that cannot be kept leaves the held key as it was", async () => {
+  const store = storage();
+  const keys = await PrivateKeys.open(
+    store,
+    await deriveBackupKey(secretOf(1)),
+  );
+  await keys.remember(PLAN_C, 4, secretOf(42));
+  store.state.failWrites = true;
+  await assert.rejects(
+    () => keys.remember(PLAN_C, 4, secretOf(43), { replace: true }),
+    KeysNotKeptError,
+  );
+  assert.deepEqual(await keys.desk.keyFor({ plan: PLAN_C, period: 4 }), {
+    ok: true,
+    key: secretOf(42),
+  });
+});
+
+test("every change runs inside the lock that holds other tabs back", async () => {
+  const store = storage();
+  let inside = 0;
+  let entered = 0;
+  const keys = await PrivateKeys.open(
+    store,
+    await deriveBackupKey(secretOf(1)),
+    undefined,
+    {
+      exclusive: async (run) => {
+        entered += 1;
+        inside += 1;
+        try {
+          return await run();
+        } finally {
+          inside -= 1;
+        }
+      },
+    },
+  );
+  await keys.currentFor(PUBKEY);
+  await keys.startPeriod(PUBKEY);
+  await keys.remember(PLAN_C, 4, secretOf(42));
+  assert.equal(entered, 3);
+  assert.equal(inside, 0);
+});

@@ -122,6 +122,45 @@ test("a finish that names the wrong packs, or a plan or period a list cannot car
   assert.ok(await sealing.finish(base));
 });
 
+test("a track with no pack in the list (a size left out, a silent sound) is named null: its slot is not in the block, the others keep theirs", async () => {
+  const sealing = new Sealing();
+  sealing.track();
+  sealing.track();
+  sealing.track();
+  const [a, , c] = hashes(3);
+  const access = await sealing.finish({
+    plan: "mia",
+    period: 3,
+    periodKey: keyOf(5),
+    packHashes: [a, null, c],
+  });
+  assert.deepEqual(access.slots, { [a]: 0, [c]: 2 });
+  // Still every track accounted for: one entry too few is refused, and a repeated pack is refused with nulls around.
+  const other = new Sealing();
+  other.track();
+  other.track();
+  await assert.rejects(
+    () =>
+      other.finish({
+        plan: "mia",
+        period: 3,
+        periodKey: keyOf(5),
+        packHashes: [null],
+      }),
+    /pack named/,
+  );
+  await assert.rejects(
+    () =>
+      other.finish({
+        plan: "mia",
+        period: 3,
+        periodKey: keyOf(5),
+        packHashes: [a, a],
+      }),
+    /pack named/,
+  );
+});
+
 test("a period key of the wrong size fails the finish and the sealing is spent: the video key is not kept for another try", async () => {
   const sealing = new Sealing();
   sealing.track();

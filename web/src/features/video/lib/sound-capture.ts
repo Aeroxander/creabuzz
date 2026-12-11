@@ -13,7 +13,8 @@ import {
   type WrittenSound,
 } from "@creaton/core/storage/video-build.ts";
 import { soundSamplesToKeep } from "@creaton/core/storage/video-encode-plan.ts";
-import { soundInit } from "@creaton/core/storage/video-mux.ts";
+import { type Frame, soundInit } from "@creaton/core/storage/video-mux.ts";
+import type { TrackSealer } from "@creaton/core/storage/video-sealing.ts";
 import { blobOf, setupBytes } from "./bytes";
 import { HoldEdges } from "./sound-gap";
 import {
@@ -65,6 +66,9 @@ export class SoundCapture {
   private source: MediaElementAudioSourceNode | null = null;
   private node: AudioWorkletNode | null = null;
   private writer: PackWriter | null = null;
+  private readonly sealer: TrackSealer | null;
+  /** Segments being scrambled, in order: each waits for the one before it. */
+  private chain: Promise<void> = Promise.resolve();
   private blobs: Blob[] = [];
   private received = 0;
   private heard = false;
@@ -77,7 +81,9 @@ export class SoundCapture {
     choice: SoundChoice;
     pictureMs: number;
     onFail: (error: unknown) => void;
+    sealer: TrackSealer | null;
   }) {
+    this.sealer = input.sealer;
     this.context = input.context;
     this.video = input.video;
     this.choice = input.choice;
@@ -106,6 +112,8 @@ export class SoundCapture {
     choice: SoundChoice;
     pictureMs: number;
     onFail: (error: unknown) => void;
+    /** For a private video: scrambles the sound's pack as it is written. */
+    sealer?: TrackSealer | null;
   }): Promise<SoundCapture | null> {
     if (typeof AudioContext === "undefined") return null;
     let context: AudioContext | null = null;
@@ -117,7 +125,11 @@ export class SoundCapture {
       }
       if (context.state !== "running") throw new Error("no sound graph");
       await context.audioWorklet.addModule(WORKLET_URL);
-      capture = new SoundCapture({ ...input, context });
+      capture = new SoundCapture({
+        ...input,
+        sealer: input.sealer ?? null,
+        context,
+      });
       capture.listen();
       return capture;
     } catch {
@@ -235,6 +247,7 @@ export class SoundCapture {
           }),
           timescale: SOUND_RATE,
           kind: "sound",
+          ...(this.sealer ? { sealer: this.sealer } : {}),
         });
       }
       const data = new Uint8Array(chunk.byteLength);
@@ -243,7 +256,24 @@ export class SoundCapture {
       const duration = chunk.duration
         ? Math.max(1, Math.round((chunk.duration * SOUND_RATE) / 1e6))
         : usual;
-      const segment = this.writer.add({ data, duration, key: true });
+      const frame = { data, duration, key: true };
+      if (this.sealer) {
+        const writer = this.writer;
+        this.chain = this.chain.then(() => this.addSealed(writer, frame));
+        return;
+      }
+      const segment = this.writer.add(frame);
+      if (segment) this.blobs.push(blobOf(segment.data));
+    } catch (error) {
+      this.fail(error);
+    }
+  }
+
+  /** One packet into the sealed writer. Never rejects: a failure goes to `fail`, and later packets are let go. */
+  private async addSealed(writer: PackWriter, frame: Frame): Promise<void> {
+    try {
+      if (this.closed || this.failed) return;
+      const segment = await writer.addSealed(frame);
       if (segment) this.blobs.push(blobOf(segment.data));
     } catch (error) {
       this.fail(error);
@@ -266,9 +296,13 @@ export class SoundCapture {
       soundSamplesToKeep(this.received, this.wantedMs(), SOUND_RATE).padSilence,
     );
     await this.encoder.flush();
+    // The encoder has handed over every chunk: the scrambler has them all queued.
+    await this.chain;
     if (this.failed) throw this.failed;
     if (!this.heard || !this.writer) return null;
-    const { last, written } = this.writer.finish();
+    const { last, written } = this.sealer
+      ? await this.writer.finishSealed()
+      : this.writer.finish();
     this.blobs.push(blobOf(last.data));
     return { codecString: this.choice.codecString, written, blobs: this.blobs };
   }

@@ -3,8 +3,14 @@ import test from "node:test";
 
 import { DESCRIPTOR_MISMATCH } from "../../../shared/lib/descriptor-check.ts";
 import {
+  KeysElsewhereError,
+  KeysNotKeptError,
+  KeysUnreadableError,
+} from "./private-keys.ts";
+import {
   announceStep,
   mayPostOriginalAfter,
+  originalAfterFailure,
   preparingWords,
   uploadingWords,
   VIDEO_COPY,
@@ -21,9 +27,20 @@ test("no sentence names the machinery", () => {
     ...Object.values(VIDEO_COPY),
     preparingWords(40),
     uploadingWords(2, 12),
-    ...["cannot-prepare", "cannot-read", "too-long", "too-big"].map(
-      (code) => videoFailureWords(new VideoStop(code)).text,
+    ...[
+      "cannot-prepare",
+      "cannot-read",
+      "too-long",
+      "too-big",
+      "opening-too-long",
+      "private-unavailable",
+    ].map((code) => videoFailureWords(new VideoStop(code)).text),
+    ...["cannot-prepare", "cannot-read"].map(
+      (code) => videoFailureWords(new VideoStop(code), { sealed: true }).text,
     ),
+    videoFailureWords(new KeysNotKeptError(new Error("full"))).text,
+    videoFailureWords(new KeysUnreadableError()).text,
+    videoFailureWords(new KeysElsewhereError()).text,
     videoFailureWords(new Error(DESCRIPTOR_MISMATCH)).text,
     videoFailureWords(new Error("something internal broke")).text,
   ];
@@ -160,4 +177,51 @@ test("what a person reads around a playing video names no machinery", async () =
   const long = playerName("a".repeat(300));
   assert.equal(long.length, 120);
   assert.ok(long.endsWith("…"));
+});
+
+const MP4 = { type: "video/mp4", size: 5_000_000 };
+
+test("a private video's original file is never offered in its place, whatever the failure", () => {
+  const cannot = new VideoStop("cannot-prepare");
+  assert.equal(originalAfterFailure(cannot, MP4, false), true);
+  assert.equal(originalAfterFailure(cannot, MP4, true), false);
+  assert.equal(
+    originalAfterFailure(new VideoStop("cannot-read"), MP4, true),
+    false,
+  );
+  const words = videoFailureWords(cannot, {
+    original: { file: MP4, offered: false },
+    sealed: true,
+  });
+  assert.doesNotMatch(words.text, /post the original/i);
+  assert.match(words.text, /never posted as the original/);
+  // An ordinary video still offers it.
+  assert.match(
+    videoFailureWords(cannot, { original: { file: MP4, offered: true } }).text,
+    /post the original file/,
+  );
+});
+
+test("a key that cannot be kept or opened says what happened and what to do", () => {
+  const kept = videoFailureWords(new KeysNotKeptError(new Error("disk full")));
+  assert.match(kept.text, /couldn't keep its key/);
+  assert.equal(kept.detail, "disk full");
+  assert.match(
+    videoFailureWords(new KeysUnreadableError()).text,
+    /Sign in with the account/,
+  );
+});
+
+test("a private video that cannot be started because of the account says what is true and what to do", () => {
+  const unavailable = videoFailureWords(
+    new VideoStop("private-unavailable"),
+  ).text;
+  assert.doesNotMatch(unavailable, /password|passkey|sign in/i, unavailable);
+  assert.match(unavailable, /recovery key/);
+  assert.match(unavailable, /ordinary video/);
+  const elsewhere = videoFailureWords(new KeysElsewhereError());
+  assert.equal(elsewhere.text, VIDEO_COPY.keysElsewhere);
+  assert.match(elsewhere.text, /another browser/);
+  assert.match(elsewhere.text, /ordinary video/);
+  assert.equal(elsewhere.detail, null);
 });

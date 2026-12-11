@@ -147,6 +147,7 @@ test("without a key desk, or with one that refuses, a private video does not ope
         error instanceof VideoOpenError &&
         error.failure === "locked" &&
         error.refusal === refusal &&
+        error.plan === PLAN &&
         error.message.length > 20 &&
         !/locked|key desk|bad-answer/i.test(error.message),
       refusal,

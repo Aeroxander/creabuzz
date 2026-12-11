@@ -212,6 +212,10 @@ export default defineConfig({
         "**/video-post.spec.ts",
         // What goes wrong while posting a video, and the way back: a drop while busy, leaving, a failed upload, holds.
         "**/video-recovery.spec.ts",
+        // Private video: sealed in the browser with a free opening, the creator watches it, a stranger gets the opening and one calm sentence.
+        "**/video-private.spec.ts",
+        // Letting people watch a private video: found by the creator, let in from the people they follow, taken off; a lying server and a wrong key refused; a public video unchanged.
+        "**/video-watch.spec.ts",
       ],
       use: {
         ...devices["Desktop Chrome"],

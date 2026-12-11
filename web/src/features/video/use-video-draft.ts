@@ -17,18 +17,27 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import {
-  draftReducer,
-  IDLE_DRAFT,
-  originalOffered,
-  type VideoDraft,
-} from "./lib/draft-state";
+import { draftReducer, IDLE_DRAFT, type VideoDraft } from "./lib/draft-state";
 import type { EncodedVideo } from "./lib/encode";
 import type { Prepared, Report } from "./lib/prepare";
-import { mayPostOriginalAfter, videoFailureWords } from "./lib/video-copy";
+import {
+  type PrivateChoice,
+  PUBLIC_CHOICE,
+  withOpening,
+} from "./lib/private-choice";
+import { originalAfterFailure, videoFailureWords } from "./lib/video-copy";
 
 export interface VideoDraftControls {
   draft: VideoDraft;
+  /** Whether the next video picked is made private, and its free opening. Changes nothing for a video in flight. */
+  choice: PrivateChoice;
+  setPrivate(on: boolean): void;
+  setOpening(seconds: number): void;
+  /**
+   * The free opening, in seconds, of the private video in this draft; null for an ordinary one. Fixed when the video
+   * was picked: changing the choice afterwards does not change a video already being made.
+   */
+  sealedOpening: number | null;
   /** The poster made in this browser, as an address for the preview; revoked when the draft changes. */
   preview: string | null;
   /** True while the page is hidden: preparing waits until it is seen again. */
@@ -100,6 +109,10 @@ function useWakeLock(on: boolean): void {
 export function useVideoDraft(): VideoDraftControls {
   const [draft, dispatch] = useReducer(draftReducer, IDLE_DRAFT);
   const [preview, setPreview] = useState<string | null>(null);
+  const [choice, setChoice] = useState<PrivateChoice>(PUBLIC_CHOICE);
+  const [sealedOpening, setSealedOpening] = useState<number | null>(null);
+  /** Whether the video in this draft is private, as it was when picked: its original file is then never posted. */
+  const sealed = useRef(false);
   const hidden = useSyncExternalStore(
     subscribeVisibility,
     pageHidden,
@@ -166,8 +179,7 @@ export function useVideoDraft(): VideoDraftControls {
         })
         .catch((error: unknown) => {
           if (signal.aborted || isCancel(error)) return;
-          const offered =
-            mayPostOriginalAfter(error) && originalOffered(picked);
+          const offered = originalAfterFailure(error, picked, sealed.current);
           const retryUpload = phase.uploading && held.current?.gen === gen;
           dispatch({
             type: "failed",
@@ -175,6 +187,7 @@ export function useVideoDraft(): VideoDraftControls {
             problem: videoFailureWords(error, {
               original: { file: picked, offered },
               uploading: retryUpload,
+              sealed: sealed.current,
             }),
             canPostOriginal: offered,
             retryUpload,
@@ -208,11 +221,21 @@ export function useVideoDraft(): VideoDraftControls {
     (picked: File) => {
       const gen = next();
       file.current = picked;
+      const request = choice.on
+        ? { openingSeconds: choice.openingSeconds }
+        : undefined;
+      sealed.current = request !== undefined;
+      setSealedOpening(request ? request.openingSeconds : null);
       dispatch({ type: "pick", gen });
       run(
         gen,
         async (steps, signal, report, phase) => {
-          const encoded = await steps.prepareOnly(picked, signal, report);
+          const encoded = await steps.prepareOnly(
+            picked,
+            signal,
+            report,
+            request,
+          );
           signal.throwIfAborted();
           held.current = { gen, encoded, confirmed: new Map() };
           phase.uploading = true;
@@ -221,16 +244,20 @@ export function useVideoDraft(): VideoDraftControls {
         picked,
       );
     },
-    [next, run, upload],
+    [choice, next, run, upload],
   );
 
   const clear = useCallback(() => {
     file.current = null;
+    sealed.current = false;
+    setSealedOpening(null);
     dispatch({ type: "clear", gen: next() });
   }, [next]);
 
   const postOriginal = useCallback(() => {
     const picked = file.current;
+    // A private video's original is never posted in its place.
+    if (sealed.current) return;
     if (!picked || draft.step !== "failed" || !draft.canPostOriginal) return;
     work.current?.abort();
     const gen = draft.gen;
@@ -268,8 +295,21 @@ export function useVideoDraft(): VideoDraftControls {
     [],
   );
 
+  const setPrivate = useCallback(
+    (on: boolean) => setChoice((now) => ({ ...now, on })),
+    [],
+  );
+  const setOpening = useCallback(
+    (seconds: number) => setChoice((now) => withOpening(now, seconds)),
+    [],
+  );
+
   return {
     draft,
+    choice,
+    setPrivate,
+    setOpening,
+    sealedOpening,
     preview,
     hidden,
     pick,

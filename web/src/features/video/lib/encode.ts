@@ -17,6 +17,11 @@
  *
  * On cancel or any failure, everything stops: playback, the frame callback, every encoder (with the frames waiting in
  * it), the sound graph, and the source element; the segments made so far are dropped.
+ *
+ * A private video is sealed in the same pass: each pack's writer takes a sealer (core `Sealing.track`), and every
+ * segment is scrambled the moment it closes, before it becomes a Blob. Memory is the same as for a public video plus
+ * the frames of one open segment waiting for the scrambler (counted with the encoder's queue, so playback pauses
+ * when they pile up); the clear segments never exist beyond the writer's own open segment.
  */
 
 import {
@@ -32,7 +37,11 @@ import {
   type PictureFamily,
   type PlannedStep,
 } from "@creaton/core/storage/video-encode-plan.ts";
-import { pictureInit } from "@creaton/core/storage/video-mux.ts";
+import { type Frame, pictureInit } from "@creaton/core/storage/video-mux.ts";
+import type {
+  Sealing,
+  TrackSealer,
+} from "@creaton/core/storage/video-sealing.ts";
 import { blobOf, setupBytes } from "./bytes";
 import { cleanPoster } from "./poster-bytes";
 import { type CapturedSound, SoundCapture } from "./sound-capture";
@@ -49,6 +58,13 @@ export interface EncodedVideo {
   sizes: EncodedSize[];
   sound: CapturedSound | null;
   poster: Blob | null;
+  /**
+   * Set for a private video: the sealing its packs were scrambled under, and whether a slot was made for the sound
+   * (made when the sound was chosen, used only when it turned out not to be silent). Finished once, by `sealEncoded`.
+   */
+  sealing?: { sealing: Sealing; soundSlot: boolean } | null;
+  /** The access block `sealEncoded` made: the list of this video is then a private one. */
+  access?: import("@creaton/core/storage/video-access.ts").Access | null;
 }
 
 /** Playback pauses when an encoder holds more frames than this, and goes on when every one is back under it. */
@@ -72,6 +88,11 @@ class SizeEncoder {
   private readonly timescale: number;
   private readonly onFail: (error: unknown) => void;
   private writer: PackWriter | null = null;
+  private readonly sealer: TrackSealer | null;
+  /** Segments being scrambled, in order: each waits for the one before it. */
+  private chain: Promise<void> = Promise.resolve();
+  private waiting = 0;
+  private dead = false;
   blobs: Blob[] = [];
 
   constructor(
@@ -79,7 +100,9 @@ class SizeEncoder {
     family: PictureFamily,
     timescale: number,
     onFail: (error: unknown) => void,
+    sealer: TrackSealer | null = null,
   ) {
+    this.sealer = sealer;
     this.step = step;
     this.family = family;
     this.timescale = timescale;
@@ -126,6 +149,11 @@ class SizeEncoder {
     }
   }
 
+  /** Frames this size has not finished with: in its encoder, or waiting to be scrambled. */
+  get queued(): number {
+    return this.encoder.encodeQueueSize + this.waiting;
+  }
+
   private take(chunk: EncodedVideoChunk, meta?: EncodedVideoChunkMetadata) {
     if (this.encoder.state === "closed") return;
     try {
@@ -145,25 +173,49 @@ class SizeEncoder {
           }),
           timescale: this.timescale,
           kind: "picture",
+          ...(this.sealer ? { sealer: this.sealer } : {}),
         });
       }
       const data = new Uint8Array(chunk.byteLength);
       chunk.copyTo(data);
-      const segment = this.writer.add({
+      const frame = {
         data,
         duration: this.step.frameTicks,
         key: chunk.type === "key",
-      });
+      };
+      if (this.sealer) {
+        this.waiting += 1;
+        this.chain = this.chain.then(() => this.addSealed(frame));
+        return;
+      }
+      const segment = this.writer.add(frame);
       if (segment) this.blobs.push(blobOf(segment.data));
     } catch (error) {
       this.onFail(error);
     }
   }
 
+  /** One frame into the sealed writer. Never rejects: a failure goes to `onFail`, and later frames are let go. */
+  private async addSealed(frame: Frame): Promise<void> {
+    try {
+      if (this.dead || !this.writer) return;
+      const segment = await this.writer.addSealed(frame);
+      if (segment) this.blobs.push(blobOf(segment.data));
+    } catch (error) {
+      this.onFail(error);
+    } finally {
+      this.waiting -= 1;
+    }
+  }
+
   async finish(): Promise<EncodedSize> {
     await this.encoder.flush();
+    // The encoder has handed over every chunk: the scrambler has them all queued.
+    await this.chain;
     if (!this.writer) throw new Error("the picture encoder gave no frames");
-    const { last, written } = this.writer.finish();
+    const { last, written } = this.sealer
+      ? await this.writer.finishSealed()
+      : this.writer.finish();
     this.blobs.push(blobOf(last.data));
     return {
       codecString: this.step.codecString,
@@ -176,6 +228,7 @@ class SizeEncoder {
   }
 
   close(): void {
+    this.dead = true;
     if (this.encoder.state !== "closed") this.encoder.close();
     this.blobs = [];
   }
@@ -193,8 +246,10 @@ export async function encodeVideo(input: {
   sound: SoundChoice | null;
   signal: AbortSignal;
   onProgress: (percent: number) => void;
+  /** Makes a private video: every pack is scrambled as it is written. Pictures take slots first, then the sound. */
+  sealing?: Sealing;
 }): Promise<EncodedVideo> {
-  const { source, family, plan, signal, onProgress } = input;
+  const { source, family, plan, signal, onProgress, sealing } = input;
   const { video } = source;
   const durationSec = source.durationMs / 1000;
   const master = plan.masterRate;
@@ -234,8 +289,18 @@ export async function encodeVideo(input: {
   try {
     signal.throwIfAborted();
     for (const step of plan.steps) {
-      sizes.push(new SizeEncoder(step, family, plan.timescale, failNow));
+      sizes.push(
+        new SizeEncoder(
+          step,
+          family,
+          plan.timescale,
+          failNow,
+          sealing?.track() ?? null,
+        ),
+      );
     }
+    // A slot for the sound is made when it is chosen, whether or not it turns out to have anything in it.
+    const soundSealer = sealing && input.sound ? sealing.track() : null;
     if (input.sound) {
       sound = await guard(
         SoundCapture.start({
@@ -243,6 +308,7 @@ export async function encodeVideo(input: {
           choice: input.sound,
           pictureMs,
           onFail: failNow,
+          sealer: soundSealer,
         }),
       );
     }
@@ -270,8 +336,7 @@ export async function encodeVideo(input: {
       }
     };
 
-    const deep = () =>
-      sizes.some((size) => size.encoder.encodeQueueSize > DEEP_QUEUE);
+    const deep = () => sizes.some((size) => size.queued > DEEP_QUEUE);
 
     const play = async () => {
       if (sound) {
@@ -381,7 +446,12 @@ export async function encodeVideo(input: {
     const soundTrack = sound ? await guard(sound.finish()) : null;
     const posterBlob = await guard(poster.catch(() => null));
     onProgress(100);
-    return { sizes: encoded, sound: soundTrack, poster: posterBlob };
+    return {
+      sizes: encoded,
+      sound: soundTrack,
+      poster: posterBlob,
+      sealing: sealing ? { sealing, soundSlot: soundSealer !== null } : null,
+    };
   } catch (error) {
     throw failure ?? error;
   } finally {

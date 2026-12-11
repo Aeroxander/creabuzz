@@ -5,6 +5,7 @@ import { Button } from "@/shared/ui/button";
 import { TechnicalDetails } from "@/shared/ui/technical-details";
 
 import { videoWorking } from "../lib/draft-state";
+import { privateReadyWords } from "../lib/private-copy";
 import {
   announceStep,
   preparingWords,
@@ -190,7 +191,9 @@ export function VideoDraft({
           : draft.step === "ready"
             ? draft.video.kind === "plain"
               ? VIDEO_COPY.originalReady
-              : VIDEO_COPY.ready
+              : controls.sealedOpening !== null
+                ? privateReadyWords(controls.sealedOpening)
+                : VIDEO_COPY.ready
             : ""}
       </p>
       {draft.step === "failed" ? (

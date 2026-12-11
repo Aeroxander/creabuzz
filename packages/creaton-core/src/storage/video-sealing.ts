@@ -48,7 +48,8 @@ export class Sealing {
   private videoKey: Uint8Array | null;
   private readonly cipher: SegmentCipher;
   private readonly random: RandomBytes;
-  private readonly clearSegments: number;
+  /** How many opening segments of every track are left readable. */
+  readonly clearSegments: number;
   private readonly slots: number[] = [];
   private finished = false;
 
@@ -96,21 +97,26 @@ export class Sealing {
   }
 
   /**
-   * The access block for the list, once every pack is written. `packs` gives each sealer's pack: its hash, in the
-   * order the sealers were made. The video key is locked under `periodKey` for `plan` and `period`.
+   * The access block for the list, once every pack is written. `packHashes` gives each sealer's pack: its hash, in
+   * the order the sealers were made. A track that ended up with no pack in the list (a size left out for being too
+   * big to upload, a sound that turned out silent) is `null`: its slot is simply not named. The video key is locked
+   * under `periodKey` for `plan` and `period`.
    */
   async finish(options: {
     plan: string;
     period: number;
     periodKey: Uint8Array;
-    packHashes: readonly string[];
+    packHashes: readonly (string | null)[];
   }): Promise<Access> {
     if (this.finished || this.videoKey === null) {
       throw new Error("this video's sealing is finished");
     }
+    const named = options.packHashes.filter(
+      (hash): hash is string => hash !== null,
+    );
     if (
       options.packHashes.length !== this.slots.length ||
-      new Set(options.packHashes).size !== this.slots.length
+      new Set(named).size !== named.length
     ) {
       throw new Error("every track needs its own pack named");
     }
@@ -129,7 +135,7 @@ export class Sealing {
       );
       const slots: Record<string, number> = {};
       options.packHashes.forEach((hash, i) => {
-        slots[hash] = this.slots[i];
+        if (hash !== null) slots[hash] = this.slots[i];
       });
       return {
         scope: ACCESS_SCOPE,

@@ -22,6 +22,8 @@ export const key = (hex: string) =>
   Uint8Array.from(hex.match(/.{2}/g) ?? [], (b) => Number.parseInt(b, 16));
 export const ME_NSEC = "5a".repeat(32);
 export const ME = getPublicKey(key(ME_NSEC));
+/** Another account, for the person who is not the one who posted. */
+export const OTHER_NSEC = "6b".repeat(32);
 const fixture = (name: string) =>
   fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url));
 export const CLIP = fixture("clip-720p.webm");
@@ -183,6 +185,8 @@ export async function expectFramesAdvancing(page: Page, player: Locator) {
 export interface Prepared {
   event: ReturnType<typeof createMockRelay>["events"][number];
   files: StoredMedia[];
+  /** The poster's locked keys as their browser kept them (null for an ordinary video), to open in the spec. */
+  kept: string | null;
 }
 
 export async function open(
@@ -200,10 +204,17 @@ export async function open(
     ownNode?: boolean;
     /** Files the store holds from the start (for posts the spec made up rather than prepared). */
     files?: StoredMedia[];
+    /** The account that is signed in; the poster's by default. */
+    nsec?: string;
+    /** The server and file store another page already uses, so two accounts meet on one community. */
+    share?: {
+      relay: ReturnType<typeof createMockRelay>;
+      store: ReturnType<typeof createMediaStore>;
+    };
   } = {},
 ) {
-  const relay = createMockRelay();
-  const store = createMediaStore(ORIGIN);
+  const relay = options.share?.relay ?? createMockRelay();
+  const store = options.share?.store ?? createMediaStore(ORIGIN);
   for (const event of options.extra ?? []) relay.seed(event);
   for (const file of options.files ?? []) store.files.set(file.hash, file);
   if (options.seed) {
@@ -244,7 +255,7 @@ export async function open(
   await page.addInitScript((nsec) => {
     window.localStorage.setItem("buzz.identity.nsec", nsec);
     window.localStorage.setItem("buzz.identity.backedUp", "1");
-  }, ME_NSEC);
+  }, options.nsec ?? ME_NSEC);
   if (options.noEncoders) {
     await page.addInitScript(() => {
       const w = window as unknown as Record<string, unknown>;
@@ -283,8 +294,25 @@ export async function pickVideo(page: Page, path: string) {
 export const myPosts = (relay: ReturnType<typeof createMockRelay>) =>
   relay.events.filter((e) => e.kind === 1 && e.pubkey === ME);
 
-/** Prepares and posts one video through the composer, and keeps the post and every file, to seed later pages with. */
-export async function prepareVideoPost(browser: Browser): Promise<Prepared> {
+/**
+ * Makes the next video private, with a free opening of `seconds`, as a person does: the checkbox, then the menu.
+ * The choice applies to the video picked next.
+ */
+export async function makePrivate(composer: Locator, seconds: number) {
+  await composer.getByTestId("social-composer-private").check();
+  await composer
+    .getByTestId("social-composer-private-opening")
+    .selectOption(String(seconds));
+}
+
+/**
+ * Prepares and posts one video through the composer, and keeps the post and every file, to seed later pages with. With
+ * `privateOpening`, the video is private with that many free seconds.
+ */
+export async function prepareVideoPost(
+  browser: Browser,
+  options: { privateOpening?: number } = {},
+): Promise<Prepared> {
   const context = await browser.newContext({
     baseURL: ORIGIN,
     serviceWorkers: "block",
@@ -295,14 +323,23 @@ export async function prepareVideoPost(browser: Browser): Promise<Prepared> {
     await composer
       .getByTestId("social-composer-input")
       .fill("A video to watch");
+    if (options.privateOpening !== undefined) {
+      await makePrivate(composer, options.privateOpening);
+    }
     await pickVideo(page, CLIP);
-    await expect(composer.getByRole("status")).toHaveText(
-      "Your video is ready.",
+    await expect(composer.getByRole("status")).toContainText(
+      options.privateOpening !== undefined
+        ? "Your private video is ready."
+        : "Your video is ready.",
       { timeout: 150_000 },
     );
     await composer.getByTestId("social-composer-submit").click();
     await expect.poll(() => myPosts(relay).length).toBe(1);
-    return { event: myPosts(relay)[0], files: [...store.files.values()] };
+    const kept = await page.evaluate(
+      (name) => window.localStorage.getItem(name),
+      `creaton.private-video.keys.${ME}`,
+    );
+    return { event: myPosts(relay)[0], files: [...store.files.values()], kept };
   } finally {
     await context.close();
   }

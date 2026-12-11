@@ -51,6 +51,7 @@ import { CREATE_ACCOUNT } from "@/features/identity/lib/account-copy";
 import { videoToPost, videoWorking } from "@/features/video/lib/draft-state";
 import { VIDEO_COPY } from "@/features/video/lib/video-copy";
 import { useVideoDraft } from "@/features/video/use-video-draft";
+import { PrivateChoice } from "@/features/video/ui/PrivateChoice";
 import { VideoDraft } from "@/features/video/ui/VideoDraft";
 import { keepOffered } from "@/features/storage/lib/keep-view";
 import { storageNetwork } from "@/features/storage/lib/storage-network";
@@ -623,6 +624,7 @@ export function PostComposer({
                 >
                   <Film aria-hidden className="h-4 w-4" />
                 </button>
+                <PrivateChoice controls={video} testId={testId} />
               </>
             ) : null}
             {teamUpdateFor ? (

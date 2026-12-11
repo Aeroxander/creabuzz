@@ -191,7 +191,7 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
   pays for no encoding for most uploads. Operators re-encode only what turns out popular or what a phone could not do.
   A video is then a handful of files, each with its own deal: one list, and an index and a pack for every size and
   for the sound (`video-build.ts`). The list and the indexes are a few hundred bytes each.
-- **Private video (core and player built).** Sealing a video's segments, the key desk socket, list version 2 and the player's unseal step are in `packages/creaton-core/src/storage` (the web app and screens are not wired); the rest is still design: [STORAGE-PRIVATE-AND-PAY.md](STORAGE-PRIVATE-AND-PAY.md) section 8.
+- **Private video (built in core and in the web app, on the test network: no chain and no money).** Sealing a video's segments, the key desk socket, list version 2 and the player's unseal step are in `packages/creaton-core/src/storage`. The web app (`web/src/features/video`) posts a private video with a free opening, plays it for its creator, shows anyone else the free opening and then a calm "Private video" note, and lets the creator pick the people who can watch (a locked file of keys on the community's server, found through a small signed public record). How to try it: TRY-IT.md part 11. The creator's keys and list live only in the browser they post from: nothing keeps a copy on the server, so another browser or a cleared one cannot open their private videos or change the list (a browser that finds the server already names a first key refuses to make a second). Who is on a list can be checked by anyone who knows a person's public key. **Not built:** payment per second or per megabyte, the 32-second step keys, the subscription contract, the operator key network, a server copy of the keys, and the phone app. Design: [STORAGE-PRIVATE-AND-PAY.md](STORAGE-PRIVATE-AND-PAY.md) section 8.
 - **Posting a video from the web app (built).** A person picks or drops a video in the post composer. The browser
   prepares it: it plays the source once (so preparing takes at least as long as the video itself), draws every
   frame into each size of the ladder, up to 2160 lines when the source is 4K, and encodes them and the sound with the
@@ -366,6 +366,10 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
    operators and the push plan with retries (shared code), the operator's receiver and its announcement (`scripts/storage-node*.mjs`), the
    keep dialog's push in the web app, and a local run in which an operator that cannot reach any server holding the file is sent it, takes the
    seat and proves (`scripts/storage-loop.sh`, TRY-IT.md part 10). **Next:** the same from a browser to an operator on a real https address,
-   and in a community that is not open; and the phone app. Then live video.
+   and in a community that is not open; and the phone app. Then live video. **Built:** private video on the test network, in the web app only, with no chain
+   and no money ([STORAGE-PRIVATE-AND-PAY.md](STORAGE-PRIVATE-AND-PAY.md) section 8, TRY-IT.md part 11): a post can be private with a free opening, sealed in the
+   browser; its creator watches it, a viewer without a key gets the opening and a calm note, and the creator can let chosen people watch (a locked file of keys on the
+   community's server, found by a signed public record). Taking someone off starts a new key from the next private video. **Not built:** payment per second or per
+   megabyte, the 32-second step keys, a subscription contract, the operator key network, and the phone app.
 5. Creaton's own pot launched as project zero, so CREATE exists on the test network.
 6. A small public test with outside operators; then an audit; then counsel; only then real money.

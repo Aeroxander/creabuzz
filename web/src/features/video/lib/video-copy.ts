@@ -7,6 +7,12 @@
 import { uploadFailureWords } from "@creaton/core/client/media-refusal.ts";
 import type { FailureWords } from "@creaton/core/client/readable-error.ts";
 import { DESCRIPTOR_MISMATCH } from "../../../shared/lib/descriptor-check.ts";
+import { originalOffered } from "./draft-state.ts";
+import {
+  KeysElsewhereError,
+  KeysNotKeptError,
+  KeysUnreadableError,
+} from "./private-keys.ts";
 
 export const VIDEO_COPY = {
   add: "Add a video",
@@ -40,6 +46,19 @@ export const VIDEO_COPY = {
   failed: "Your video wasn't prepared. Try again, or choose another file.",
   uploadFailed:
     "Your video is ready but didn't finish uploading. Check your connection, then try again.",
+  /** What to do next after a stop when the video is private: its original file is never posted instead. */
+  privateNoOriginal:
+    "A private video is never posted as the original file. Try another browser.",
+  openingTooLong:
+    "This video is no longer than its free opening, so none of it would be private. Choose a shorter free opening, or post it as an ordinary video.",
+  privateUnavailable:
+    "This account signs in a way that doesn't let this browser keep private-video keys. Use an account made with a recovery key, or post this as an ordinary video.",
+  keysElsewhere:
+    "Your private videos' keys are in another browser, or were cleared from this one, so a new private video wasn't started. Post it from the browser you used before, or post it as an ordinary video.",
+  keyNotKept:
+    "Your private video wasn't started, because this browser couldn't keep its key. Free some space in this browser, then try again.",
+  keysUnreadable:
+    "This browser keeps keys for private videos that this account can't open, so a new private video wasn't started. Sign in with the account that posted them, or post this one as an ordinary video.",
 } as const;
 
 export function preparingWords(percent: number): string {
@@ -65,7 +84,11 @@ export type VideoStopCode =
   | "cannot-prepare"
   | "cannot-read"
   | "too-long"
-  | "too-big";
+  | "too-big"
+  /** A private video whose free opening is as long as the video. */
+  | "opening-too-long"
+  /** A private video, and no key of the account that this page can use. */
+  | "private-unavailable";
 
 /** A known reason the preparation stopped. Its message is the code; people read `videoFailureWords`. */
 export class VideoStop extends Error {
@@ -82,6 +105,8 @@ const STOP_WORDS: Record<VideoStopCode, string> = {
   "cannot-read": VIDEO_COPY.cannotRead,
   "too-long": VIDEO_COPY.tooLong,
   "too-big": VIDEO_COPY.tooBig,
+  "opening-too-long": VIDEO_COPY.openingTooLong,
+  "private-unavailable": VIDEO_COPY.privateUnavailable,
 };
 
 /** True when the browser could not prepare the video, so the original may be posted instead. */
@@ -90,6 +115,18 @@ export function mayPostOriginalAfter(error: unknown): boolean {
     error instanceof VideoStop &&
     (error.code === "cannot-prepare" || error.code === "cannot-read")
   );
+}
+
+/**
+ * Whether the original file may be posted instead after a failure. Never for a private video: posting its original
+ * would show everyone the video its creator chose to keep private.
+ */
+export function originalAfterFailure(
+  error: unknown,
+  file: { type: string; size: number },
+  sealed: boolean,
+): boolean {
+  return !sealed && mayPostOriginalAfter(error) && originalOffered(file);
 }
 
 /** The picked file, and whether the server would take it as it is (`originalOffered`). */
@@ -118,14 +155,31 @@ function nextStepAfterStop(original: OriginalChoice | null): string {
  */
 export function videoFailureWords(
   error: unknown,
-  context: { original?: OriginalChoice | null; uploading?: boolean } = {},
+  context: {
+    original?: OriginalChoice | null;
+    uploading?: boolean;
+    /** The video being added is private: the original file is never offered. */
+    sealed?: boolean;
+  } = {},
 ): FailureWords {
+  if (error instanceof KeysElsewhereError) {
+    return { text: VIDEO_COPY.keysElsewhere, detail: null };
+  }
+  if (error instanceof KeysNotKeptError) {
+    return { text: VIDEO_COPY.keyNotKept, detail: error.reason };
+  }
+  if (error instanceof KeysUnreadableError) {
+    return { text: VIDEO_COPY.keysUnreadable, detail: null };
+  }
   if (error instanceof VideoStop) {
     const text = STOP_WORDS[error.code];
+    if (!mayPostOriginalAfter(error)) return { text, detail: null };
     return {
-      text: mayPostOriginalAfter(error)
-        ? `${text} ${nextStepAfterStop(context.original ?? null)}`
-        : text,
+      text: `${text} ${
+        context.sealed
+          ? VIDEO_COPY.privateNoOriginal
+          : nextStepAfterStop(context.original ?? null)
+      }`,
       detail: null,
     };
   }

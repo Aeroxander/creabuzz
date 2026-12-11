@@ -45,6 +45,13 @@ interface Upload {
   type: string;
 }
 
+/** A size whose pack came out over the server's limit is left out, when a smaller one is there to play instead. */
+export function uploadableSizes<T extends { written: WrittenPack }>(
+  sizes: readonly T[],
+): T[] {
+  return sizes.filter((size) => size.written.pack.bytes <= UPLOAD_LIMITS.video);
+}
+
 export async function uploadVideo(input: {
   encoded: EncodedVideo;
   signal: AbortSignal;
@@ -55,11 +62,16 @@ export async function uploadVideo(input: {
 }): Promise<StoredVideoRef> {
   const { encoded, signal, onProgress, send } = input;
   const urls = input.confirmed ?? new Map<string, string>();
-  // A size whose pack came out over the server's limit is left out, when a smaller one is there to play instead.
-  const sizes = encoded.sizes.filter(
-    (size) => size.written.pack.bytes <= UPLOAD_LIMITS.video,
-  );
+  const sizes = uploadableSizes(encoded.sizes);
   if (sizes.length === 0) throw new VideoStop("too-big");
+  // A private video's key lock names exactly the packs it was finished with: a size left out now would leave the list
+  // naming more or fewer than the lock does, and no player could open it.
+  if (encoded.sealing && !encoded.access) {
+    throw new Error("a private video is uploaded only once its key is locked");
+  }
+  if (encoded.access && sizes.length !== encoded.sizes.length) {
+    throw new Error("the sizes changed after the key was locked");
+  }
 
   let poster: Upload | null = null;
   if (encoded.poster && encoded.poster.size > 0) {
@@ -79,6 +91,7 @@ export async function uploadVideo(input: {
     poster: poster
       ? { hash: poster.hash, bytes: poster.bytes, type: POSTER_TYPE }
       : null,
+    access: encoded.access ?? null,
   });
 
   const tracks: { written: WrittenPack; blobs: Blob[]; type: string }[] = [

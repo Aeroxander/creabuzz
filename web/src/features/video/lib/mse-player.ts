@@ -9,6 +9,11 @@
  * one playing with sound half a minute. A jump (the person moves the play head) calls off what is being fetched,
  * drops loaded time far from the new place and picks up where the loaded time there ends.
  *
+ * A private video the person holds no key for plays its free opening and then stops asking for more: the session
+ * refuses the first scrambled piece before fetching it (`VideoOpenError("locked")`), the loop treats that as the end of
+ * what it may load (so the browser plays what it has and then ends), and `onLocked` says why once. Nothing past the
+ * opening is ever fetched or appended without its key.
+ *
  * `stop` ends everything: the session is closed (which calls off every read), the loops stop at their next await,
  * the element lets go of the MediaSource and its object URL is revoked. Nothing runs afterwards.
  */
@@ -23,6 +28,7 @@ import {
   trimRange,
   wantMore,
 } from "@creaton/core/storage/video-play.ts";
+import type { KeyRefusal } from "@creaton/core/storage/key-desk.ts";
 import {
   VideoOpenError,
   type VideoSession,
@@ -76,6 +82,7 @@ export class MsePlayer {
   private readonly session: VideoSession;
   private readonly view: () => PlayerView;
   private readonly onFailure: (kind: PlayFailure) => void;
+  private readonly onLocked: ((reason: KeyRefusal | null) => void) | null;
   private readonly playback: PlaybackSource | null;
 
   private started = false;
@@ -90,6 +97,7 @@ export class MsePlayer {
   private pictureDone = false;
   private soundDone = false;
   private jumps = 0;
+  private toldLocked = false;
   /** Loops with nothing to do: woken when playback moves, on a jump, and by `stop`. */
   private readonly waiting = new Set<() => void>();
   /** Appends and removes the browser is running: ended early only by `stop`. */
@@ -101,7 +109,9 @@ export class MsePlayer {
     view: () => PlayerView,
     onFailure: (kind: PlayFailure) => void,
     playback: PlaybackSource | null = playbackSource(),
+    onLocked: ((reason: KeyRefusal | null) => void) | null = null,
   ) {
+    this.onLocked = onLocked;
     this.video = video;
     this.session = session;
     this.view = view;
@@ -298,10 +308,18 @@ export class MsePlayer {
           await this.idle();
           continue;
         }
-        const piece = await this.session.step({
-          loadedMs: loaded,
-          ...this.view(),
-        });
+        let piece: Awaited<ReturnType<VideoSession["step"]>>;
+        try {
+          piece = await this.session.step({
+            loadedMs: loaded,
+            ...this.view(),
+          });
+        } catch (error) {
+          if (!this.locks(error)) throw error;
+          this.pictureDone = true;
+          await this.ended();
+          continue;
+        }
         this.fence();
         if (piece === null) continue;
         if (piece === "end") {
@@ -330,7 +348,15 @@ export class MsePlayer {
           await this.idle();
           continue;
         }
-        const piece = await this.session.stepSound();
+        let piece: Awaited<ReturnType<VideoSession["stepSound"]>>;
+        try {
+          piece = await this.session.stepSound();
+        } catch (error) {
+          if (!this.locks(error)) throw error;
+          this.soundDone = true;
+          await this.ended();
+          continue;
+        }
         this.fence();
         if (piece === null) continue;
         if (piece === "end") {
@@ -344,6 +370,21 @@ export class MsePlayer {
     } catch (error) {
       this.failWith(error);
     }
+  }
+
+  /**
+   * Whether `error` is the session refusing a piece for want of a key (a private video past its free opening). Said
+   * once, with the reason, to whoever shows the person why the video stops.
+   */
+  private locks(error: unknown): boolean {
+    if (!(error instanceof VideoOpenError) || error.failure !== "locked") {
+      return false;
+    }
+    if (!this.toldLocked && !this.stopped) {
+      this.toldLocked = true;
+      this.onLocked?.(error.refusal);
+    }
+    return true;
   }
 
   /** When both tracks are loaded to their end, tell the browser there is no more. */

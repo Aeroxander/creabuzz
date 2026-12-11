@@ -13,6 +13,15 @@ import {
   VideoSession,
 } from "@creaton/core/storage/video-session.ts";
 
+import { existingUserPubkey } from "@creaton/core/client/identity.ts";
+
+import {
+  asksAgainWithoutKept,
+  isOwnVideo,
+  type Lock,
+  noteShown,
+  playerLeftOut,
+} from "../lib/lock-state";
 import { MsePlayer } from "../lib/mse-player";
 import { playsType } from "../lib/playback-source";
 import {
@@ -27,7 +36,10 @@ import {
   useReducedMotion,
 } from "../lib/use-video-view";
 import { videoHostOf } from "../lib/video-url";
+import { shareReadingKey, videoDeskFor } from "../lib/watch-wire";
+import { LetPeopleWatch } from "./LetPeopleWatch";
 import { PlainVideo } from "./PlainVideo";
+import { PrivateNote } from "./PrivateNote";
 import { PlayButton, usePosterSrc, VideoFrame, VideoNote } from "./VideoFrame";
 
 /** Whether this browser plays a picture codec through its media source (an iPhone's managed one included). */
@@ -79,6 +91,12 @@ function StoredVideo({ video, name }: { video: StoredVideoRef; name: string }) {
   const [session, setSession] = useState<VideoSession | null>(null);
   const [problem, setProblem] = useState<PlayProblem | null>(null);
   const [refused, setRefused] = useState(false);
+  const [lock, setLock] = useState<Lock | null>(null);
+  const [openingEnded, setOpeningEnded] = useState(false);
+  /** Bumped by "Try again": the list is opened again and the key asked for again. */
+  const [attempt, setAttempt] = useState(0);
+  /** The next try leaves out the keys this browser kept (one of them did not open the video). */
+  const skipKept = useRef(false);
   const [pausedByPerson, setPausedByPerson] = useState(false);
   const player = useRef<MsePlayer | null>(null);
   /** A pause this component made (scrolled away), so the pause event is not taken for the person's. */
@@ -96,32 +114,61 @@ function StoredVideo({ video, name }: { video: StoredVideoRef; name: string }) {
   // Read the list (and the smallest size's index) once the video is near the screen or pressed.
   const wanted = near || intent !== null;
   const { list, listUrl, durationMs } = video;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` is only there to open the video again ("Try again").
   useEffect(() => {
     if (!wanted) return;
     let alive = true;
     let opened: VideoSession | null = null;
+    // Leaving the page ends the wait for a key, so nothing is left asking.
+    const leaving = new AbortController();
+    const host = videoHostOf(listUrl);
+    const { desk, confirm } = videoDeskFor(host, skipKept.current);
     VideoSession.open({
       list,
       durationMs,
-      hosts: [videoHostOf(listUrl)],
+      hosts: [host],
       fetchBytes: serverFetchBytes(),
       canPlay,
+      desk,
+      signal: leaving.signal,
     }).then(
       (ready) => {
         if (!alive) return ready.close();
         opened = ready;
+        skipKept.current = false;
         setSession(ready);
+        // A key a creator's box gave is kept on this device only once it has opened this video.
+        const access = ready.list.access;
+        if (access && !ready.previewOnly) {
+          void confirm(access.plan, access.period);
+        }
       },
       (error: unknown) => {
-        if (alive) setProblem(problemOf(error));
+        if (!alive) return;
+        // A private video with no free opening and no key: a calm note over the poster, not an error.
+        if (error instanceof VideoOpenError && error.failure === "locked") {
+          setLock({
+            reason: error.refusal,
+            afterOpening: false,
+            plan: error.plan,
+          });
+        } else {
+          setProblem(problemOf(error));
+        }
       },
     );
     return () => {
       alive = false;
+      leaving.abort();
       opened?.close();
       setSession(null);
     };
-  }, [wanted, list, listUrl, durationMs]);
+  }, [wanted, list, listUrl, durationMs, attempt]);
+
+  // A private video the person cannot watch makes them findable: a creator can then pick them to let them watch.
+  useEffect(() => {
+    if (lock) shareReadingKey();
+  }, [lock]);
 
   // Off screen for a while after playing by itself: let go of the player (the effect below stops it).
   useEffect(() => {
@@ -153,6 +200,14 @@ function StoredVideo({ video, name }: { video: StoredVideoRef; name: string }) {
         };
       },
       setProblem,
+      undefined,
+      // The free opening has been loaded and there is no key for more: the note follows the opening's end.
+      (reason) =>
+        setLock({
+          reason,
+          afterOpening: true,
+          plan: session.list.access?.plan ?? null,
+        }),
     );
     player.current = attached;
     attached.start();
@@ -199,6 +254,7 @@ function StoredVideo({ video, name }: { video: StoredVideoRef; name: string }) {
     };
     const played = () => {
       setPausedByPerson(false);
+      setOpeningEnded(false);
       // The video's own play control, pressed before anything was loaded.
       setIntent((now) => now ?? "person");
     };
@@ -209,11 +265,14 @@ function StoredVideo({ video, name }: { video: StoredVideoRef; name: string }) {
         setIntent("person");
       }
     };
+    const ended = () => setOpeningEnded(true);
     video.addEventListener("pause", paused);
+    video.addEventListener("ended", ended);
     video.addEventListener("play", played);
     video.addEventListener("volumechange", heard);
     return () => {
       video.removeEventListener("pause", paused);
+      video.removeEventListener("ended", ended);
       video.removeEventListener("play", played);
       video.removeEventListener("volumechange", heard);
     };
@@ -234,36 +293,64 @@ function StoredVideo({ video, name }: { video: StoredVideoRef; name: string }) {
     setIntent("person");
   };
 
+  /** Asks for the video again: the list is opened and the key asked for once more. */
+  const tryAgain = () => {
+    skipKept.current = lock !== null && asksAgainWithoutKept(lock);
+    setLock(null);
+    setProblem(null);
+    setOpeningEnded(false);
+    setSession(null);
+    setAttempt((n) => n + 1);
+    press();
+  };
+  // A private video the person cannot watch shows its note at once, or when the free opening has ended.
+  const showNote = noteShown(lock, openingEnded);
+  const blocked = playerLeftOut(lock);
+
+  // The creator, watching their own private video, can choose who else may.
+  const mineToShare =
+    session && !session.previewOnly ? session.list.access : null;
+
   return (
-    <VideoFrame
-      boxRef={setBox}
-      height={video.height}
-      poster={poster}
-      posterAlt=""
-      testId="post-video"
-      width={video.width}
-    >
-      {problem ? null : (
-        // biome-ignore lint/a11y/useMediaCaption: a post's video has no captions to offer yet; its words name it.
-        <video
-          aria-label={name}
-          className="absolute inset-0 h-full w-full"
-          controls={intent !== null}
-          data-testid="post-video-player"
-          playsInline
-          poster={poster}
-          preload="none"
-          ref={element}
-        />
-      )}
-      {problem ? (
-        <VideoNote testId="post-video-problem">
-          {playProblemWords(problem)}
-        </VideoNote>
-      ) : intent === null || (intent === "auto" && refused) ? (
-        <PlayButton onPress={press} />
-      ) : null}
-    </VideoFrame>
+    <>
+      <VideoFrame
+        boxRef={setBox}
+        height={video.height}
+        poster={poster}
+        posterAlt=""
+        testId="post-video"
+        width={video.width}
+      >
+        {problem || blocked ? null : (
+          // biome-ignore lint/a11y/useMediaCaption: a post's video has no captions to offer yet; its words name it.
+          <video
+            aria-label={name}
+            className="absolute inset-0 h-full w-full"
+            controls={intent !== null}
+            data-testid="post-video-player"
+            playsInline
+            poster={poster}
+            preload="none"
+            ref={element}
+          />
+        )}
+        {problem ? (
+          <VideoNote testId="post-video-problem">
+            {playProblemWords(problem)}
+          </VideoNote>
+        ) : showNote && lock ? (
+          <PrivateNote
+            mine={isOwnVideo(lock, existingUserPubkey())}
+            onTryAgain={tryAgain}
+            reason={lock.reason}
+          />
+        ) : blocked ? null : intent === null ||
+          (intent === "auto" && refused) ? (
+          <PlayButton onPress={press} />
+        ) : null}
+      </VideoFrame>
+      {mineToShare ? <LetPeopleWatch access={mineToShare} /> : null}
+    </>
   );
 }
 

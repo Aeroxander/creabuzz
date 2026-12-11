@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { VideoOpenError } from "@creaton/core/storage/video-session.ts";
 import { MsePlayer } from "./mse-player.ts";
 import { playbackSource, playsType } from "./playback-source.ts";
 
@@ -61,7 +62,10 @@ function sourceKind() {
       this.buffers.push(buffer);
       return buffer;
     }
-    endOfStream() {}
+    endOfStream() {
+      this.ends = (this.ends ?? 0) + 1;
+      this.readyState = "ended";
+    }
   };
 }
 
@@ -100,8 +104,8 @@ URL.createObjectURL = (thing) => {
 URL.revokeObjectURL = (url) => urls.delete(url);
 
 /** A ten-minute video with no sound, in four-second pieces; counts the pieces fetched. */
-function fakeSession() {
-  const state = { steps: 0, restarts: 0, next: 0 };
+function fakeSession({ clearPieces = Infinity, because = "not-held" } = {}) {
+  const state = { steps: 0, restarts: 0, next: 0, seeks: 0, served: 0 };
   return {
     state,
     sizes: [{ codec: "avc1.640028" }],
@@ -112,11 +116,18 @@ function fakeSession() {
       state.restarts += 1;
       state.next = 0;
     },
-    seek() {},
+    seek(ms) {
+      state.seeks += 1;
+      state.next = Math.floor(ms / 4000);
+    },
     close() {},
     async step() {
       state.steps += 1;
+      // A private video with no key: the session refuses a piece past the free opening, before fetching it.
+      if (state.next >= clearPieces)
+        throw new VideoOpenError("locked", because);
       const number = state.next++;
+      state.served += 1;
       const data = new Uint8Array(8);
       data.span = [number * 4, number * 4 + 4];
       return {
@@ -142,8 +153,13 @@ test.afterEach(() => {
 });
 const settle = (ms = 80) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function played({ paused, muted, managed = false }) {
-  const session = fakeSession();
+async function played({
+  paused,
+  muted,
+  managed = false,
+  session = fakeSession(),
+  onLocked = null,
+}) {
   const video = new FakeVideo({ paused, muted });
   const player = new MsePlayer(
     video,
@@ -153,6 +169,7 @@ async function played({ paused, muted, managed = false }) {
       throw new Error(`the player failed: ${kind}`);
     },
     { make: sourceKind(), managed },
+    onLocked,
   );
   players.push(player);
   player.start();
@@ -244,4 +261,97 @@ test("the player plays through whichever source the device has, and through none
     playsType('video/mp4; codecs="vp09.00.31.08"', { MediaSource: classic }),
     false,
   );
+});
+
+test("a private video with no key plays its free opening, then stops asking and ends the stream; it is not a failure", async () => {
+  const told = [];
+  const session = fakeSession({ clearPieces: 2 });
+  const { video, player, source } = await played({
+    paused: false,
+    muted: false,
+    session,
+    onLocked: (reason) => told.push(reason),
+  });
+  // Two clear pieces were loaded, the third was refused (and counted), and nothing more was asked for.
+  assert.deepEqual(told, ["not-held"]);
+  assert.equal(session.state.served, 2);
+  const asked = session.state.steps;
+  assert.equal(asked, 3);
+  assert.equal(
+    source.ends,
+    1,
+    "the stream ends so the opening plays to its end",
+  );
+  assert.deepEqual(source.buffers[0].spans, [[0, 8]]);
+  await settle(150);
+  assert.equal(session.state.steps, asked);
+  // A jump to the opening and a jump past it: asked again, refused again, and the reason is said only once.
+  for (const second of [1, 40]) {
+    video.currentTime = second;
+    video.dispatchEvent(new Event("seeking"));
+    await settle();
+  }
+  assert.deepEqual(told, ["not-held"]);
+  assert.equal(session.state.served, 2, "no piece past the opening was loaded");
+  player.stop();
+});
+
+test("a key that does not open the video says why, so the page can tell the person what to do", async () => {
+  const told = [];
+  const { player } = await played({
+    paused: false,
+    muted: false,
+    session: fakeSession({ clearPieces: 1, because: "not-answering" }),
+    onLocked: (reason) => told.push(reason),
+  });
+  assert.deepEqual(told, ["not-answering"]);
+  player.stop();
+});
+
+/** A player whose failures and lock notices are recorded, not thrown. */
+function recordedPlayer(session) {
+  const failed = [];
+  const locked = [];
+  const video = new FakeVideo({ paused: false, muted: false });
+  const player = new MsePlayer(
+    video,
+    session,
+    view,
+    (kind) => failed.push(kind),
+    { make: sourceKind(), managed: false },
+    (reason) => locked.push(reason),
+  );
+  players.push(player);
+  return { player, failed, locked };
+}
+
+test("a sealed piece that will not open, or an index that cannot be used, is a failure with its own words, never the calm private-video note", async () => {
+  for (const failure of ["bad-segment", "bad-index"]) {
+    const session = fakeSession();
+    session.step = async () => {
+      throw new VideoOpenError(failure);
+    };
+    const { player, failed, locked } = recordedPlayer(session);
+    player.start();
+    await settle();
+    assert.deepEqual(failed, ["unavailable"], failure);
+    assert.deepEqual(locked, [], failure);
+  }
+});
+
+test("a refusal that arrives after the player was stopped is told to nobody", async () => {
+  const session = fakeSession();
+  let refuse = () => {};
+  session.step = () =>
+    new Promise((_, reject) => {
+      refuse = () => reject(new VideoOpenError("locked", "not-held"));
+    });
+  const { player, failed, locked } = recordedPlayer(session);
+  player.start();
+  await settle();
+  player.stop();
+  refuse();
+  await settle();
+  assert.deepEqual(locked, []);
+  assert.deepEqual(failed, []);
 });
