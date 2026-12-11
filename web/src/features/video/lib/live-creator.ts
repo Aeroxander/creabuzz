@@ -13,6 +13,7 @@
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import type { ChatClock } from "@creaton/core/storage/live-chat.ts";
+import type { LiveSealer } from "@creaton/core/storage/live-access.ts";
 import { hasRoomAfter } from "@creaton/core/storage/live-head.ts";
 import type { PictureFamily } from "@creaton/core/storage/video-encode-plan.ts";
 import type { EncoderReport, LiveEncodeInput, LivePiece } from "./live-encode";
@@ -22,6 +23,13 @@ import {
   liveFailureWords,
   startRefusalWords,
 } from "./live-copy.ts";
+import {
+  BackersRefused,
+  type BackersSetup,
+  beginBackers,
+  PieceSealing,
+  type SealingNumbers,
+} from "./live-backers.ts";
 import { PictureLost } from "./live-pace.ts";
 import {
   LiveSender,
@@ -46,6 +54,8 @@ export interface LiveCreatorState {
   sent: { pieces: number; heads: number; waiting: number };
   encoder: EncoderReport | null;
   trips: readonly SendTiming[];
+  /** A backers-only live: what sealing the pieces has cost so far; null for an open live. */
+  sealing: SealingNumbers | null;
   /** The picture's size and codec as made, and the piece length: for the numbers. */
   made: {
     width: number;
@@ -62,6 +72,8 @@ export interface LiveStartOptions {
   source: "clock" | "camera";
   pieceMs: 1000 | 2000;
   lines: 360 | 720;
+  /** Backers only: the keys and the calendar the pieces are sealed by. Left out, the live is open to everyone. */
+  backers?: () => Promise<BackersSetup>;
 }
 
 /** What a started encoder lets the creator do. */
@@ -144,6 +156,7 @@ const IDLE: LiveCreatorState = {
   sent: { pieces: 0, heads: 0, waiting: 0 },
   encoder: null,
   trips: [],
+  sealing: null,
   made: null,
 };
 
@@ -153,6 +166,8 @@ export class LiveCreator {
   private readonly parts: LiveParts;
   private encoder: LiveEncoderHandle | null = null;
   private sender: LiveSender | null = null;
+  /** A backers-only live's sealing; null for an open live. */
+  private sealing: PieceSealing | null = null;
   private sourceOpen: AbortController | null = null;
   private refresh: ReturnType<typeof setInterval> | null = null;
   /** The opening part's trip to the helpers: true once it is there, false once it failed (already reported). */
@@ -228,6 +243,7 @@ export class LiveCreator {
       sent: this.sender?.counts ?? IDLE.sent,
       encoder: this.encoder?.numbers ?? this.current.encoder,
       trips: this.sender ? [...this.sender.recent] : this.current.trips,
+      sealing: this.sealing?.counts ?? this.current.sealing,
     });
   }
 
@@ -254,7 +270,10 @@ export class LiveCreator {
     this.opening = null;
     this.opened = false;
     this.waiting = [];
+    this.sealing = null;
     let source: LiveSource | null = null;
+    let sealer: LiveSealer | null = null;
+    let setup: BackersSetup | null = null;
     try {
       if (!this.parts.supported()) throw new VideoStop("cannot-prepare");
       source = await this.parts.openSource(options.source, open.signal);
@@ -269,6 +288,21 @@ export class LiveCreator {
         return;
       }
       const step = liveStep(source, family, options.lines);
+      // A backers-only live checks its keys before anything is made on the server: a live that could not cross the
+      // boundary, or has no key, never starts.
+      if (options.backers) {
+        setup = await options.backers();
+        if (this.gone(open)) {
+          source.close();
+          return;
+        }
+        sealer = await beginBackers(setup, ["picture"]);
+        if (this.gone(open)) {
+          sealer.close();
+          source.close();
+          return;
+        }
+      }
       const server =
         options.transport === "server" ? this.parts.server : undefined;
       if (options.transport === "server") {
@@ -287,11 +321,13 @@ export class LiveCreator {
           pieceMs: options.pieceMs,
         });
         if (this.gone(open)) {
+          sealer?.close();
           source.close();
           this.endOnServer();
           return;
         }
       }
+      const keys = sealer;
       const sender = new LiveSender({
         helpers: options.helpers,
         ...(server ? { relay: { base: server.base } } : {}),
@@ -305,6 +341,7 @@ export class LiveCreator {
           bitsPerSecond: step.bitsPerSecond,
         },
         pieceMs: options.pieceMs,
+        ...(keys ? { epochs: () => keys.epochs } : {}),
         onFail: (reason) =>
           this.endedBadly(sendWords(reason, server !== undefined)),
         onChange: () => this.pull(),
@@ -312,6 +349,14 @@ export class LiveCreator {
         ...(this.parts.pause ? { pause: this.parts.pause } : {}),
       });
       this.sender = sender;
+      if (sealer && setup) {
+        this.sealing = new PieceSealing({
+          sealer,
+          setup,
+          deliver: (piece) => this.deliver(sender, piece),
+          fail: (words) => this.endedBadly(words),
+        });
+      }
       const encoder = this.parts.startEncoder({
         source,
         family,
@@ -341,6 +386,7 @@ export class LiveCreator {
       });
     } catch (error) {
       source?.close();
+      sealer?.close();
       this.endOnServer();
       if (this.gone(open)) return;
       this.endedBadly(startWords(error));
@@ -557,14 +603,21 @@ export class LiveCreator {
 
   private onPiece(sender: LiveSender, piece: LivePiece): void {
     this.edge = { end: piece.at + piece.ms, closedAtMs: piece.closedAtMs };
-    if (this.opened) sender.push(piece);
-    // More than the sender may queue before the opening part is out: the live ends ("behind").
-    else if (this.waiting.length < MAX_BACKLOG) this.waiting.push(piece);
-    else this.endedBadly("behind");
+    // A backers-only live seals the piece first; what leaves this page is never the clear piece.
+    if (this.sealing) this.sealing.take(piece);
+    else this.deliver(sender, piece);
     // Near the most pieces or the most time a live may have: end it here, cleanly, with its last piece and last note.
     if (!hasRoomAfter({ n: piece.number, at: piece.at, ms: piece.ms })) {
       void this.end("longest");
     }
+  }
+
+  /** A piece ready to go (sealed, for a backers-only live): to the sender, or held until the opening part is out. */
+  private deliver(sender: LiveSender, piece: LivePiece): void {
+    if (this.opened) sender.push(piece);
+    // More than the sender may queue before the opening part is out: the live ends ("behind").
+    else if (this.waiting.length < MAX_BACKLOG) this.waiting.push(piece);
+    else this.endedBadly("behind");
   }
 
   /** The person (or the limit) ends the live: the last piece goes out and the last head says so. */
@@ -573,6 +626,8 @@ export class LiveCreator {
     this.set({ phase: "ending" });
     try {
       await this.encoder?.stop();
+      // Pieces still being sealed go out too: the last one is not lost.
+      await this.sealing?.settled();
       // The opening part may still be on its way; the pieces that waited for it go out with it, and are not lost.
       if (this.opening) await this.opening;
       await this.sender?.finish();
@@ -605,8 +660,10 @@ export class LiveCreator {
     this.sourceOpen?.abort();
     this.encoder?.abort();
     this.sender?.abort();
+    this.sealing?.close();
     this.encoder = null;
     this.sender = null;
+    this.sealing = null;
     this.waiting = [];
   }
 
@@ -657,6 +714,7 @@ function encoderWords(error: unknown): LiveFailureWords {
 
 function startWords(error: unknown): LiveFailureWords {
   if (error instanceof StartRefused) return error.words;
+  if (error instanceof BackersRefused) return error.words;
   if (error instanceof VideoStop) {
     return error.code === "cannot-prepare" ? "noEncoder" : "noPicture";
   }

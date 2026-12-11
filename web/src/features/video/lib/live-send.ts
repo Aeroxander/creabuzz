@@ -24,6 +24,10 @@ import {
   signHead,
 } from "@creaton/core/storage/live-head.ts";
 import { signRequest } from "@creaton/core/storage/live-auth.ts";
+import {
+  epochsForWindow,
+  type LiveEpoch,
+} from "@creaton/core/storage/live-access.ts";
 import type { LivePiece } from "./live-encode";
 
 /** Pieces waiting to be sent, besides the one being sent. A live whose uplink falls behind by more ends. */
@@ -61,6 +65,12 @@ export interface LiveSendInput {
    * end) instead of the helpers: one server, every request signed by the live's own key. `helpers` is then ignored.
    */
   relay?: { base: string };
+  /**
+   * A backers-only live: the keys its pieces are sealed under so far (a piece is sealed before it is pushed here, so a
+   * key is listed before the piece it governs). Every head carries the ones that govern its window. Left out for an
+   * open live, whose heads carry nothing of the sort.
+   */
+  epochs?: () => readonly LiveEpoch[];
   onFail: (reason: SendFailure) => void;
   onChange: () => void;
   fetch?: typeof fetch;
@@ -262,6 +272,7 @@ export class LiveSender {
       ended,
       tracks: [{ ...this.input.track, init: this.opening }],
       pieces: this.window,
+      ...this.access(),
     };
     const text = signHead(
       this.input.secret,
@@ -284,6 +295,16 @@ export class LiveSender {
     this.seq = content.seq;
     this.previous = (JSON.parse(text) as { id: string }).id;
     this.sentHeads += 1;
+  }
+
+  /** The access block of the head about to be signed: the keys of the window, none that start after its newest piece. */
+  private access(): { access?: { epochs: LiveEpoch[] } } {
+    const keys = this.input.epochs;
+    if (!keys) return {};
+    const window = this.window;
+    const newest = window[window.length - 1];
+    const known = keys().filter((epoch) => epoch.from <= newest.n);
+    return { access: { epochs: epochsForWindow(known, window[0].n) } };
   }
 
   /**

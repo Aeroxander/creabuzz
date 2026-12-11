@@ -31,6 +31,14 @@ pub const MAX_HEAD_BYTES: usize = 16 * 1024;
 pub const MAX_PIECES: u32 = 21_600;
 /// The most a live may play, in milliseconds.
 pub const MAX_LIVE_MS: u64 = MAX_PIECES as u64 * 1000;
+/// The most key epochs one head carries (one for every piece of the window, at the very most).
+pub const MAX_HEAD_EPOCHS: usize = MAX_WINDOW;
+/// The most counter slots of one video key.
+const MAX_SLOTS: u32 = 9;
+/// The length of a sealed video's id, in hex digits.
+const VIDEO_ID_HEX: usize = 32;
+/// The length of a locked video key (nonce, key and tag), in hex digits.
+const WRAPPED_HEX: usize = 120;
 
 /// One part: its hash and its length.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -75,6 +83,40 @@ pub struct PieceRef {
     pub parts: Vec<PartRef>,
 }
 
+/// One key epoch of a backers-only live: from piece `from` on, the pieces are sealed under this video key (locked under
+/// the plan's key for `period`). The relay holds no key and opens nothing; it only checks the shape and that heads agree.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EpochRef {
+    /// The first piece this epoch governs.
+    pub from: u32,
+    /// What the key opens: `period`.
+    pub scope: String,
+    /// The plan whose key it is.
+    pub plan: String,
+    /// The billing period of the key.
+    pub period: u32,
+    /// The sealed video's id, 32 hex digits.
+    #[serde(rename = "videoId")]
+    pub video_id: String,
+    /// The video key locked under the period key, 120 hex digits.
+    #[serde(rename = "wrappedKey")]
+    pub wrapped_key: String,
+    /// How many opening pieces are not sealed (0 after the first epoch).
+    #[serde(rename = "clearSegments")]
+    pub clear_segments: u32,
+    /// The counter slot of each track, by track kind.
+    pub slots: HashMap<String, u32>,
+}
+
+/// The access block of a backers-only live's head.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AccessRef {
+    /// The epochs that govern the window, oldest first.
+    pub epochs: Vec<EpochRef>,
+}
+
 /// The note's content.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -96,6 +138,9 @@ pub struct Content {
     pub tracks: Vec<TrackRef>,
     /// The window, oldest first.
     pub pieces: Vec<PieceRef>,
+    /// Present on a backers-only live's heads (and only then): how its pieces are sealed.
+    #[serde(default)]
+    pub access: Option<AccessRef>,
 }
 
 /// A head that passed the reading: the signed event, and what it says.
@@ -136,6 +181,83 @@ fn bad(message: &str) -> Refusal {
 fn read_part(part: &PartRef, max: u32) -> Result<(), Refusal> {
     if !is_hash(&part.hash) || part.bytes == 0 || part.bytes > max {
         return Err(bad("a part has a bad name or size"));
+    }
+    Ok(())
+}
+
+fn is_lower_hex(text: &str, len: usize) -> bool {
+    text.len() == len
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn is_plan_name(text: &str) -> bool {
+    (1..=64).contains(&text.len())
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'))
+}
+
+/// A backers-only live's access block: the shape `live-access.ts` `parseLiveAccess` reads, with the same bounds.
+fn read_access(access: &AccessRef, content: &Content) -> Result<(), Refusal> {
+    let (Some(first), Some(last)) = (content.pieces.first(), content.pieces.last()) else {
+        return Err(bad("the window is empty"));
+    };
+    if access.epochs.is_empty() || access.epochs.len() > MAX_HEAD_EPOCHS {
+        return Err(bad("the number of keys is out of range"));
+    }
+    let mut before: Option<&EpochRef> = None;
+    for (i, epoch) in access.epochs.iter().enumerate() {
+        if epoch.from == 0
+            || epoch.from > MAX_PIECES
+            || epoch.clear_segments > MAX_PIECES
+            || epoch.scope != "period"
+            || !is_plan_name(&epoch.plan)
+            || !is_lower_hex(&epoch.video_id, VIDEO_ID_HEX)
+            || !is_lower_hex(&epoch.wrapped_key, WRAPPED_HEX)
+        {
+            return Err(bad("a key is out of range"));
+        }
+        // Exactly the head's own tracks, each with a slot of its own.
+        let mut used: Vec<u32> = Vec::new();
+        for track in &content.tracks {
+            match epoch.slots.get(&track.kind) {
+                Some(slot) if *slot < MAX_SLOTS && !used.contains(slot) => used.push(*slot),
+                _ => return Err(bad("a key's slots do not match the tracks")),
+            }
+        }
+        if epoch.slots.len() != content.tracks.len() {
+            return Err(bad("a key's slots do not match the tracks"));
+        }
+        if let Some(before) = before {
+            if epoch.from <= before.from
+                || epoch.period <= before.period
+                || epoch.plan != before.plan
+            {
+                return Err(bad("the keys are not one after another"));
+            }
+        }
+        if access.epochs[..i]
+            .iter()
+            .any(|other| other.video_id == epoch.video_id)
+        {
+            return Err(bad("a key is named twice"));
+        }
+        if epoch.from > 1 && epoch.clear_segments != 0 {
+            return Err(bad("only the start of a live may have a free opening"));
+        }
+        before = Some(epoch);
+    }
+    // The block is what the window needs and no more: one key from before the window, the rest inside it.
+    if access.epochs[0].from > first.n {
+        return Err(bad("the first key does not reach the window"));
+    }
+    if access.epochs[1..]
+        .iter()
+        .any(|epoch| epoch.from <= first.n || epoch.from > last.n)
+    {
+        return Err(bad("a key governs nothing in the window"));
     }
     Ok(())
 }
@@ -218,6 +340,9 @@ fn read_content(content: &Content, session: &str) -> Result<(), Refusal> {
             }
         }
     }
+    if let Some(access) = &content.access {
+        read_access(access, content)?;
+    }
     Ok(())
 }
 
@@ -296,12 +421,46 @@ pub fn check_next(prev: Option<&Head>, next: &Head) -> Result<(), Refusal> {
             "A head may add at most one piece to the last.",
         ));
     }
+    let Some(first) = next.content.pieces.first() else {
+        return Err(bad("the window is empty"));
+    };
+    check_access_next(prev, next, before.n, first.n)?;
     let earlier: HashMap<u32, &PieceRef> = prev.content.pieces.iter().map(|p| (p.n, p)).collect();
     for piece in &next.content.pieces {
         if earlier.get(&piece.n).is_some_and(|old| *old != piece) {
             return Err(Refusal::conflict(
                 "A piece an earlier head named cannot be changed.",
             ));
+        }
+    }
+    Ok(())
+}
+
+/// A key a head named is never changed or taken back, and a new key only governs pieces the earlier head had not named.
+/// A live does not turn from open to sealed, or back. (The same rules as `accessFollows` in `live-access.ts`.)
+fn check_access_next(
+    prev: &Head,
+    next: &Head,
+    before: u32,
+    next_first: u32,
+) -> Result<(), Refusal> {
+    let changed = || Refusal::conflict("The keys of a live cannot change once they are named.");
+    let (old, new) = match (&prev.content.access, &next.content.access) {
+        (None, None) => return Ok(()),
+        (Some(old), Some(new)) => (old, new),
+        _ => return Err(changed()),
+    };
+    for epoch in &new.epochs {
+        match old.epochs.iter().find(|other| other.from == epoch.from) {
+            Some(known) if known != epoch => return Err(changed()),
+            None if epoch.from <= before => return Err(changed()),
+            _ => {}
+        }
+    }
+    for epoch in &old.epochs {
+        let kept = new.epochs.iter().any(|other| other.from == epoch.from);
+        if !kept && epoch.from > next_first {
+            return Err(changed());
         }
     }
     Ok(())

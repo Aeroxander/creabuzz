@@ -19,6 +19,10 @@
 // a piece the earlier head already named. A head that skips a number is refused. A viewer that just (re)connected has
 // no head to follow: its first head is a fresh start (`fresh`), which may jump ahead but never back.
 //
+// A SEALED live (backers only, live-access.ts) has one more field, `access`: the epochs (keys locked under period keys)
+// that govern the pieces in the head's window. A head of an open live has no such field and is written exactly as it
+// always was. A live never turns from open to sealed or back, and a key a head names is never changed by a later one.
+//
 // The kind number is the relay's (`KIND_LIVE_HEAD`, registered in the generated kind table). A head never goes through
 // the ordinary event route: the creator's page posts it to the live route, which publishes it to viewers
 // (docs/next-version/LIVE-VIDEO.md, 3.15).
@@ -26,6 +30,11 @@
 import { finalizeEvent, verifyEvent } from "nostr-tools/pure";
 
 import { KIND_LIVE_HEAD } from "../kinds.generated.ts";
+import {
+  accessFollows,
+  type LiveAccess,
+  parseLiveAccess,
+} from "./live-access.ts";
 import { MAX_INIT_BYTES, MAX_SEGMENTS, type Part } from "./video-list.ts";
 
 /** The head's event kind: the relay's registered number, ephemeral, never stored. */
@@ -89,6 +98,8 @@ export interface LiveHead {
   tracks: LiveTrack[];
   /** Oldest first; at most `MAX_WINDOW`; numbers one after another. */
   pieces: LivePieceEntry[];
+  /** Present only on the head of a sealed (backers-only) live: the keys that govern the window. */
+  access?: LiveAccess;
 }
 
 /** What a head says, before it is signed. */
@@ -108,7 +119,7 @@ export type HeadRefusal =
   | "old"
   /** It adds more than one piece at once. */
   | "jumped"
-  /** The tracks, the piece length or a piece the earlier head named is not what it was. */
+  /** The tracks, the piece length, a piece or a key the earlier head named is not what it was, or the live turned open or sealed. */
   | "changed"
   /** The live had already ended. */
   | "after-end";
@@ -322,8 +333,10 @@ export function parseHead(
 }
 
 function readContent(value: unknown): LiveHeadContent | null {
+  if (!isObject(value)) return null;
+  // A sealed live's head has one field more; an open live's head has exactly the fields it always had.
+  const sealed = "access" in value;
   if (
-    !isObject(value) ||
     !onlyKeys(value, [
       "v",
       "session",
@@ -333,6 +346,7 @@ function readContent(value: unknown): LiveHeadContent | null {
       "ended",
       "tracks",
       "pieces",
+      ...(sealed ? ["access"] : []),
     ])
   ) {
     return null;
@@ -378,7 +392,7 @@ function readContent(value: unknown): LiveHeadContent | null {
     pieces.push(piece);
   }
   if (!windowFits(pieces)) return null;
-  return {
+  const head: LiveHeadContent = {
     session: value.session,
     seq,
     previous: previous as string | null,
@@ -387,6 +401,17 @@ function readContent(value: unknown): LiveHeadContent | null {
     tracks,
     pieces,
   };
+  if (sealed) {
+    const access = parseLiveAccess(
+      value.access,
+      tracks.map((track) => track.kind),
+      pieces[0].n,
+      pieces[pieces.length - 1].n,
+    );
+    if (!access) return null;
+    head.access = access;
+  }
+  return head;
 }
 
 /**
@@ -433,6 +458,10 @@ export function checkNext(
   if (!sameTracks(next.tracks, prev.tracks)) return "changed";
   const before = newestOf(prev);
   const after = newestOf(next);
+  // A key already named is never changed or taken back, and a live does not turn open or sealed.
+  if (!accessFollows(prev.access, next.access, before.n, next.pieces[0].n)) {
+    return "changed";
+  }
   // Time only goes forward.
   if (after.n < before.n) return "changed";
   if (!fresh && after.n > before.n + 1) return "jumped";
@@ -464,6 +493,8 @@ export function signHead(
         ended: content.ended,
         tracks: content.tracks,
         pieces: content.pieces,
+        // Written only by a sealed live: an open live's note is byte for byte what it always was.
+        ...(content.access ? { access: content.access } : {}),
       }),
     },
     secretKey,

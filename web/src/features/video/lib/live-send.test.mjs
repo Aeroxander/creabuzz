@@ -9,6 +9,11 @@ import {
   newestOf,
   parseHead,
 } from "@creaton/core/storage/live-head.ts";
+import { LiveSealer } from "@creaton/core/storage/live-access.ts";
+import {
+  MadeUpKeys,
+  PLAN,
+} from "@creaton/core/storage/live-sealed-testing.mjs";
 import { hashOf } from "@creaton/core/storage/video-list.ts";
 import { LiveSender, MAX_BACKLOG, wasRefused } from "./live-send.ts";
 
@@ -43,6 +48,7 @@ function sending(answer = () => 200, options = {}) {
       bitsPerSecond: 2_500_000,
     },
     pieceMs: 1000,
+    ...(options.epochs ? { epochs: options.epochs } : {}),
     onFail: (reason) => failures.push(reason),
     onChange: () => {},
     pause: options.pause ?? (async () => {}),
@@ -567,4 +573,32 @@ test("a 410 to a head ends the live as ended, not as refused", async () => {
   sender.push(piece(2));
   await settle();
   assert.equal(requests.length, asked);
+});
+
+test("a head names the keys of its window and none that start after its newest piece, even if the sealer already made them", async () => {
+  const sealer = await LiveSealer.begin({
+    plan: PLAN,
+    period: 1,
+    kinds: ["picture"],
+    keys: new MadeUpKeys([1, 2]),
+  });
+  await sealer.rekey(3, 2);
+  const { sender, requests, key } = sending(() => 200, {
+    epochs: () => sealer.epochs,
+  });
+  await sender.begin(new Uint8Array(300).fill(5));
+  sender.push(piece(1));
+  sender.push(piece(2));
+  sender.push(piece(3));
+  await sender.finish();
+  const got = heads(requests, key);
+  assert.ok(
+    got.every((h) => typeof h === "object"),
+    "every head reads: a key that starts later would make the block refused",
+  );
+  assert.deepEqual(
+    got.map((h) => h.access.epochs.map((e) => e.from)),
+    [[1], [1], [1, 3], [1, 3]],
+  );
+  sealer.close();
 });

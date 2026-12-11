@@ -60,6 +60,7 @@ export const LIVE_COPY = {
   stateEndedByLimit: "This live reached its limit and ended.",
   stateTrouble: "This live can't be read from the helper right now.",
   stateNoPlayer: "This browser can't play a live.",
+  stateLocked: "Backers only.",
   paused: "The picture is paused. Press play, or Back to live.",
   technical: "Technical details",
   cannotWatch: "This link is not one this page can watch.",
@@ -106,6 +107,22 @@ const FAILURE_WORDS = {
   noLiveOnServer: "This server does not have live video turned on.",
   noServerKey:
     "Going live on the server needs the secret key kept in this browser.",
+  nextKeyMissing:
+    "This month is nearly over and next month's key is not made yet, so a live for backers cannot start. Make next month's key, then try again.",
+  noKeyForLive:
+    "The key for this live isn't kept in this browser, so a live for backers cannot start here. Open it in the browser where your keys are kept.",
+  noKeyYet:
+    "You have no key for your backers yet. Choose Private video when you post a video, which makes it, then come back and go live for backers.",
+  nextKeyNotReady:
+    "Next month's key was not ready when this month ended, so the live stopped there. It never went on without the key. Start a new live once the key is made.",
+  tooManyKeys:
+    "This live changed its key as often as it can, so it ended. Start a new live.",
+  sealFailed:
+    "The video could not be locked for your backers, so the live ended. Nothing was sent unlocked. Try again.",
+  badTestKeys:
+    "The test key settings must be whole numbers: seconds from 5 to 3600, and keys made for 0 to 64 stretches.",
+  needSignIn:
+    "A live for backers needs the secret key kept in this browser, to lock the video. Sign in with it, then try again.",
 } as const;
 
 export type LiveFailureWords = keyof typeof FAILURE_WORDS;
@@ -159,6 +176,7 @@ export function stateWords(
     | "stopped"
     | "ended"
     | "trouble"
+    | "locked"
     | "player-failed",
 ): string {
   switch (status) {
@@ -174,6 +192,8 @@ export function stateWords(
       return LIVE_COPY.stateEnded;
     case "trouble":
       return LIVE_COPY.stateTrouble;
+    case "locked":
+      return LIVE_COPY.stateLocked;
     case "player-failed":
       return LIVE_COPY.stateNoPlayer;
   }

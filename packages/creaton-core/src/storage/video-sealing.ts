@@ -52,6 +52,8 @@ export class Sealing {
   readonly clearSegments: number;
   private readonly slots: number[] = [];
   private finished = false;
+  /** A live locks its key at the start (`lockKey`) and goes on sealing: no track may be added after that. */
+  private locked = false;
 
   /**
    * `clearSegments` is how many opening segments of every track are left readable for a free preview (0 for none).
@@ -74,6 +76,7 @@ export class Sealing {
   /** A sealer for the next pack. At most `MAX_SLOTS`. */
   track(): TrackSealer {
     if (this.finished) throw new Error("this video's sealing is finished");
+    if (this.locked) throw new Error("this video's tracks are already named");
     if (this.slots.length >= MAX_SLOTS) {
       throw new Error(`a video has at most ${MAX_SLOTS} tracks`);
     }
@@ -108,7 +111,7 @@ export class Sealing {
     periodKey: Uint8Array;
     packHashes: readonly (string | null)[];
   }): Promise<Access> {
-    if (this.finished || this.videoKey === null) {
+    if (this.finished || this.videoKey === null || this.locked) {
       throw new Error("this video's sealing is finished");
     }
     const named = options.packHashes.filter(
@@ -149,5 +152,39 @@ export class Sealing {
     } finally {
       videoKey.fill(0);
     }
+  }
+
+  /**
+   * For a live, which has to say how it is locked BEFORE its first piece: locks the key under `periodKey` for `plan` and
+   * `period` and gives what the live's access block names (the key's id, the lock, and the slot of each track in the
+   * order the sealers were made), while the sealing goes on. Once, after every track is made and before any piece is
+   * sealed; the tracks are then fixed. `retire` ends the sealing when the live moves on to another key.
+   */
+  async lockKey(options: {
+    plan: string;
+    period: number;
+    periodKey: Uint8Array;
+  }): Promise<{ videoId: string; wrappedKey: string; slots: number[] }> {
+    if (this.finished || this.videoKey === null || this.locked) {
+      throw new Error("this video's key is already locked");
+    }
+    if (this.slots.length === 0) throw new Error("a video needs a track");
+    if (!isPlanName(options.plan) || !isPeriod(options.period)) {
+      throw new Error("this plan or period cannot be put in a list");
+    }
+    const wrappedKey = await wrapVideoKey(
+      new Locker(options.periodKey, this.random),
+      this.videoKey,
+      { plan: options.plan, period: options.period, videoId: this.videoId },
+    );
+    this.locked = true;
+    return { videoId: this.videoId, wrappedKey, slots: [...this.slots] };
+  }
+
+  /** Ends the sealing and wipes the key: nothing more is sealed. Safe to call twice. */
+  retire(): void {
+    this.finished = true;
+    this.videoKey?.fill(0);
+    this.videoKey = null;
   }
 }

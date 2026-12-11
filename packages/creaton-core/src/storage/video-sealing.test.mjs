@@ -198,3 +198,61 @@ test("a stuck random source cannot wrap two video keys under one period key: the
   await finish();
   await assert.rejects(() => finish(), /repeated itself/);
 });
+
+test("a live locks its key once, after the tracks are named: no track after, no second lock, no finish, and a retired sealing seals nothing", async () => {
+  const periodKey = keyOf(7);
+  const sealing = new Sealing();
+  const track = sealing.track();
+  const locked = await sealing.lockKey({ plan: "p", period: 1, periodKey });
+  assert.deepEqual(locked.slots, [0]);
+  assert.throws(() => sealing.track(), /already named/);
+  await assert.rejects(
+    () => sealing.lockKey({ plan: "p", period: 1, periodKey }),
+    /already locked/,
+  );
+  await assert.rejects(
+    () =>
+      sealing.finish({
+        plan: "p",
+        period: 1,
+        periodKey,
+        packHashes: [hashes(1)[0]],
+      }),
+    /finished/,
+  );
+  // The live goes on sealing after the lock, until it is retired.
+  const clear = seg(3);
+  const sealed = await track.seal(clear, 3);
+  assert.notDeepEqual(sealed, clear);
+  sealing.retire();
+  await assert.rejects(() => track.seal(seg(4), 4), /finished/);
+  sealing.retire();
+});
+
+test("a lock needs a track, a plan and period a list can carry, and an unlocked key to lock", async () => {
+  const periodKey = keyOf(8);
+  await assert.rejects(
+    () => new Sealing().lockKey({ plan: "p", period: 1, periodKey }),
+    /needs a track/,
+  );
+  const sealing = new Sealing();
+  sealing.track();
+  await assert.rejects(
+    () => sealing.lockKey({ plan: "no spaces", period: 1, periodKey }),
+    /cannot be put in a list/,
+  );
+  await assert.rejects(
+    () => sealing.lockKey({ plan: "p", period: -1, periodKey }),
+    /cannot be put in a list/,
+  );
+  // A refused lock leaves the sealing usable for a right one.
+  const locked = await sealing.lockKey({ plan: "p", period: 1, periodKey });
+  assert.equal(locked.videoId.length, 32);
+  const spent = new Sealing();
+  spent.track();
+  spent.retire();
+  await assert.rejects(
+    () => spent.lockKey({ plan: "p", period: 1, periodKey }),
+    /already locked/,
+  );
+});

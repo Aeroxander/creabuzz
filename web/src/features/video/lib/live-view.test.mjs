@@ -11,7 +11,12 @@ import {
 } from "nostr-tools/pure";
 
 import { MadeUpLive } from "@creaton/core/storage/live-testing.mjs";
-import { LiveWatcher, watchBlocker } from "./live-view.ts";
+import {
+  LiveWatcher,
+  playedOut,
+  showsLockNote,
+  watchBlocker,
+} from "./live-view.ts";
 
 const relaySecret = generateSecretKey();
 const relayKey = getPublicKey(relaySecret);
@@ -337,4 +342,78 @@ test("the chat's clock: the play head from the picture's own time, the edge from
   w.watcher.firstPiece = 1;
   w.video.currentTime = 1.2349;
   assert.deepEqual(w.watcher.chatClock(), { playheadMs: 1234, edgeMs: 2000 });
+});
+
+const ranges = (...spans) => ({
+  length: spans.length,
+  start: (i) => spans[i][0],
+  end: (i) => spans[i][1],
+});
+
+test("the picture has played out only when nothing is loaded after the play head: a lock does not cover seconds still to be shown", () => {
+  const video = (currentTime, spans, ended = false) => ({
+    currentTime,
+    ended,
+    buffered: ranges(...spans),
+  });
+  assert.equal(playedOut(video(0, [])), true, "nothing loaded at all");
+  assert.equal(playedOut(video(5, [[0, 9]])), false, "four seconds ahead");
+  assert.equal(playedOut(video(5, [[0, 5.1]])), true, "a moment ahead");
+  assert.equal(
+    playedOut(video(9, [[0, 9]])),
+    true,
+    "at the end of the loaded picture",
+  );
+  assert.equal(playedOut(video(5, [[0, 9]], true)), true, "the video ended");
+  assert.equal(
+    playedOut(
+      video(5, [
+        [0, 2],
+        [7, 20],
+      ]),
+    ),
+    true,
+    "a range that does not hold the play head is not picture to come",
+  );
+  assert.equal(
+    playedOut(
+      video(5, [
+        [0, 5],
+        [5.03, 20],
+      ]),
+    ),
+    false,
+    "a piece boundary is not a hole",
+  );
+});
+
+test("the watcher's view says whether the picture has played out, from the video it drives", async (t) => {
+  const w = watching(t);
+  w.video.buffered = ranges([0, 6]);
+  w.video.currentTime = 2;
+  assert.equal(w.watcher.view().playedOut, false);
+  w.video.currentTime = 6;
+  assert.equal(w.watcher.view().playedOut, true);
+});
+
+test("the lock's note covers the picture only when the viewer is locked out and the picture has played out", () => {
+  const lock = {
+    reason: "not-held",
+    period: 1,
+    from: 30,
+    retry: false,
+    again: null,
+  };
+  assert.equal(showsLockNote(null), false);
+  assert.equal(
+    showsLockNote({ lock: null, playedOut: true }),
+    false,
+    "not locked",
+  );
+  assert.equal(
+    showsLockNote({ lock, playedOut: false }),
+    false,
+    "locked, but seconds are still to be shown",
+  );
+  assert.equal(showsLockNote({ lock, playedOut: true }), true);
 });

@@ -807,13 +807,105 @@ an agent, on the `pin` branch, not committed). The phone half was not tried.*
   10 seconds and watch chat catch up with the picture, not run ahead of it. (The proof runs these.) On phones, lock the creator's
   screen for 30 seconds and record what happens (not done).
 
-**Step 4. Backers-only lives (about 1.5 to 2 weeks).**
-- `live-access.ts` (access block at the start, slots keyed by track), sealing in the creator page, the key-desk path for
-  viewers, the month-boundary re-key, a test with a key and without. Depends on the private-video work already built.
-- **Two-browser test:** A is a backer with a key, B is not. B sees the cover and a calm "Backers only" note; A plays. A
-  tampered piece is refused before any key touches it. With a very short test period, run a live across the boundary and
-  check that a person who was dropped at the boundary stops being able to read, and a person who is still a backer keeps
-  watching without a gap.
+**Step 4. Backers-only lives (about 1.5 to 2 weeks).** *Built on 11 December 2026 (by an agent, on the `pin` branch, not
+committed). The key operator network, phones and real paying viewers were not tried; the stand-in key desk is the only desk.*
+- **What was planned:** `live-access.ts` (access block at the start, slots keyed by track), sealing in the creator page, the
+  key-desk path for viewers, the month-boundary re-key, a test with a key and without. Depends on the private-video work
+  already built.
+- **What was built.**
+  - *Where the access block rides: in the signed head.* A sealed live's head has one optional extra field, `access`, listing
+    the keys that govern its window (a key is the video key locked under the period key, plus the first piece it governs,
+    the plan, the period, the slot of each track and the free opening). Heads of an open live have exactly the fields they
+    always had (a test compares the bytes). A late joiner gets the block from the newest head or the snapshot, and every
+    head is checked against the one before it (a key already named is never changed or taken back; a new key only governs
+    pieces not yet named; a live never turns from open to sealed). The other places the block could go (a separate
+    announcement route, a record of its own) each needed more server or a new kind.
+  - *Core* (`packages/creaton-core/src/storage`, pure, node tests): `live-access.ts` (strict, bounded parsing; the creator's
+    `LiveSealer`, which seals each piece once and in order, keeps one key per period and changes it with `rekey`, and refuses
+    with `NextKeyNotReady` or `TooManyKeys` rather than go on; `checkStart`, which refuses to go live in the last 6 hours of
+    a period without the next key; `periodForPiece`), `live-keyring.ts` (the viewer's side: asks the desk once for each key
+    of the live, calls a refusal a "lock" and not an error, retries only the refusals asking again can fix, a bounded number
+    of times with doubling waits), and small edits to `live-head.ts`, `live-session.ts` and `video-sealing.ts`. A piece is
+    checked against its head's hash FIRST; only a piece that passed is handed to a key. A lock names the first piece that
+    needs a key it cannot get (past any free opening, which plays with no key); the pieces before it are still played, and the
+    note covers the picture only once the pictures before it have played out (its controls stay reachable), so a person dropped at
+    a boundary still watches what they were let in for. A live that restarts is a new session, so
+    a (track, piece) pair is never sealed twice under one key.
+  - *Relay: one small change, said plainly.* `crates/buzz-relay/src/api/live/head.rs` read heads strictly and refused any
+    unknown field, so the relay would have rejected every sealed head. It now accepts the optional `access` block, checks its
+    shape with the same bounds as the page (at most 8 keys, key ids and locked keys of fixed length, slots exactly the
+    head's tracks, one plan, rising periods, a free opening only from piece 1) and checks that a head keeps the keys the
+    one before it named. It holds no key and opens nothing. No new route, kind, table or dependency; relay tests cover each
+    check, and each was broken once to see a test fail.
+  - *Creator page:* "Backers only" on the live test page, with the honest limit in plain words (a backer could still record
+    it or pass the key on; the key is kept only in this browser) and a reminder to pick a room only backers are in for the
+    chat (the page adds no chat code: the room's own rules decide who may write). Each piece is sealed before it is
+    handed to the sender, one at a time and in order, at most 4 waiting; a piece that cannot be sealed ends the live and is
+    never sent in the clear or under the old key. A test-only setting changes the key every N seconds with made-up keys
+    held in the page (copyable as "period:key" lines); a second test-only setting limits how many of those keys exist, to
+    see a live refuse to go on without the next one. Left empty, the page uses the account's own private-video keys (the newest period it
+    already holds, for the whole live). A live never makes a key: with none held it refuses in plain words and asks the creator to
+    make the key first (by choosing Private video on a post), so a live is never locked under a key no backer holds.
+  - *Viewer page:* a person whose key desk opens plays, with the same desk private video uses (the keys this browser holds,
+    then the box the creator made) and, for the test page, a box to paste the test keys. Someone without a key sees a calm
+    "This live is for backers only" note over the picture, with Try again only where asking again may help; no error, no
+    alert. A person whose key is not given from the new key's first piece on stops there and is told the live went on to a new
+    month. A new backer joining mid-live starts at the live edge (no rewind). No viewer-to-viewer sharing was added.
+- **Numbers (seen by an agent on 11 December 2026, headless Chromium, one machine, 360-line test picture, 1 second pieces,
+  the key changing every 30 seconds):**
+  - *Sealing cost on the creator's page:* a median of 0.43 ms and at worst 1 ms a piece over 39 pieces of the test picture (about 100 KB
+    each). In node, for pieces of 100 KB, 300 KB and 1.2 MB: sealing a median 0.36, 0.52 and 1.69 ms (worst 2.0, 4.6, 4.7), and
+    opening on the viewer a median 0.28, 0.43 and 1.52 ms (worst 2.5, 1.3, 4.0). Against a 1 second piece that is under half a
+    percent, so **the added delay is the sealing and opening time, a few thousandths of a second**, not something the viewer can see:
+    backers' pictures were a median 2.04 and 2.06 s late by the clock in the picture in two full runs (360 lines; the open live
+    of step 1 measured 2.6 s at 720 lines in the same pass, so the two cannot be compared one to one: not tried at the same size).
+  - *Head size:* each key adds about 350 bytes to a head; a head carries at most 8 (the relay's 16 KiB cap is far away).
+  - *Boundary:* with the key changing every 30 seconds, the heads named 2 keys (from pieces 1 and 30); the person with the first key
+    opened 29 pieces and stopped at piece 30; the continuing backer opened all 39 pieces with none lost or refused.
+  - *Tests:* core 2399 node tests (2395 pass, none fail); the relay's live-route tests 83 pass (5 new); the web's 4402 (4400 pass, none fail).
+    Every guard was broken once to see a test fail, including the ones a later review found unguarded (the rising order of a
+    block's start numbers, the free opening belonging to the first key only, the key id in the "same key" check, the relay's
+    count, start and opening bounds).
+    The earlier proof of step 1 passes unchanged (late joiner at the edge, a changed byte and a skipped head refused, both guards break the proof).
+- **Two-browser test (the proof, `scripts/storage-live-backers-proof.mjs`):** A is a backer with the keys, B is not, E held only
+  the first key, F joins in the middle. B saw the note and no picture, with no alert. A played across the change of key
+  with no piece lost or refused and pieces never standing still for as much as 4 seconds. The picture itself was read from the
+  video's play head, about every half second, from before the key changed to 8 seconds after: it never stood still for as much
+  as a piece and a half (1.5 seconds; the proof's own freeze test, a play head held still for 3 seconds, makes it fail). Readings
+  were about half a second apart, at worst 1.2 s, so this cannot see a freeze shorter than that. (An earlier version of this line said "under 1.2 seconds"; that was the count of
+  pieces, not the picture.) E played 29 pieces, stopped at piece 30, the first of the
+  new key, and was told the live went on. F started at the live edge. A piece the stand-in changed by one byte was
+  refused (counted) and never opened. Every piece the **stand-in helper** held was fetched back from it and none held any of the creator's
+  clear bytes (40 pieces, 160 samples searched). The server's own live route was not used in this proof: the creator's page always sent to the stand-in
+  helper, so a sealed live through the relay (its head check, the signed head, its piece check seeing the `mdat`) has relay unit tests only, and
+  nobody has run it in a browser. Then the hash check, the sealing and the change of key were broken, one at
+  a time, and each time the assertion that watches it failed (and the broken code was confirmed served to the browser).
+- **What this is not, and what nobody has tried:**
+  - **The operator key network is NOT built.** The stand-in key desk (the hand desk of private video, and the box of keys the
+    creator makes for paid-up people) is the only desk. Nobody has run a live with real operators holding pieces of a key, or with
+    real paying viewers.
+  - **A backers-only live through the server's live route was not tried in a browser.** The proof sends to the stand-in helper only.
+    The relay accepts a sealed head and checks its keys (unit tests), but nobody has watched a sealed live end to end through it, so
+    "the server holds only locked bytes" is shown for the stand-in helper, and for the server it rests on the relay holding no key
+    and the page sealing before it sends.
+  - **The account's own keys path** (no test setting): its reading of the keys, the refusals (not signed in, keys unreadable, no
+    key made yet, never making one) and the order of a viewer's desks (pasted keys, then the account's) have node tests with
+    made-up keys. Nobody has tried it in a real browser with a live and a real private-video key and box.
+  - **The picture's freeze at the boundary** was read about every half second (at worst 1.2 s apart); a freeze shorter than the gap between readings would not be seen.
+    Whether the note covers the picture only after it played out is a node-tested rule (`playedOut`, `showsLockNote`); in the
+    proof the picture loaded at the moment the note appeared was under half a second with the rule and also without it, so the
+    browser run does not tell the two apart.
+  - **No phone.** Sealing was measured in node and in headless Chromium on a laptop-class machine only.
+  - **No month calendar and no plan record.** Periods are numbers the creator holds; the real "billing month" and the
+    list of who paid are the private-video work's open decisions. The only thing driving a key change on the page is the
+    test-only setting; real mode seals the whole live under the account's newest key. The proof's boundary is a few
+    seconds long on purpose.
+  - **No cover picture.** A live has none yet, so the note sits over the picture area. A free opening for a live is in the core
+    and the head, but the page does not offer it (default 0).
+  - **A live that cannot get the next key ends there** (in words, nothing sent unlocked) rather than carrying on; viewers see it stop.
+    The replay (step 5) is not built, so the cut of a replay into one part per key is still a plan.
+  - **What a person could do:** a backer could record the picture or hand on the key, as with private video; piece sizes, cut
+    times and who fetches are visible, as section 3.9 said.
 
 **Step 5. Replay at End, parts, "Finish your replay" (about 2 to 3 weeks).**
 - Close the list from the running indexes, upload at End, replay parts over about 25 minutes with linking, Keep or

@@ -132,6 +132,24 @@ impl Rig {
         window: &[u32],
         created_at: u64,
     ) -> String {
+        self.head_sealed(
+            signer, session, seq, previous, ended, window, created_at, None,
+        )
+    }
+
+    /// [`Self::head_with`], with the access block of a backers-only live when `access` is given.
+    #[allow(clippy::too_many_arguments)] // a test builder: every field of a head is a knob
+    pub(super) fn head_sealed(
+        &self,
+        signer: &Keys,
+        session: &str,
+        seq: u64,
+        previous: Option<&str>,
+        ended: bool,
+        window: &[u32],
+        created_at: u64,
+        access: Option<Value>,
+    ) -> String {
         let pieces: Vec<Value> = window
             .iter()
             .map(|n| {
@@ -143,7 +161,7 @@ impl Rig {
                 })
             })
             .collect();
-        let content = json!({
+        let mut content = json!({
             "v": 1,
             "session": session,
             "seq": seq,
@@ -156,12 +174,35 @@ impl Rig {
             }],
             "pieces": pieces,
         });
+        if let Some(access) = access {
+            content["access"] = access;
+        }
         let event = EventBuilder::new(Kind::from(24_401u16), content.to_string())
             .tags([Tag::parse(["d", session]).expect("tag")])
             .custom_created_at(Timestamp::from(created_at))
             .sign_with_keys(signer)
             .expect("sign");
         serde_json::to_string(&event).expect("json")
+    }
+
+    /// A head of a backers-only live: the same as [`Self::head`], carrying `access`.
+    pub(super) fn sealed_head(
+        &self,
+        seq: u64,
+        previous: Option<&str>,
+        window: &[u32],
+        access: Value,
+    ) -> String {
+        self.head_sealed(
+            &self.key,
+            &self.session,
+            seq,
+            previous,
+            false,
+            window,
+            NOW_S,
+            Some(access),
+        )
     }
 
     pub(super) fn head(&self, seq: u64, previous: Option<&str>, window: &[u32]) -> String {
@@ -981,6 +1022,277 @@ fn nothing_is_accepted_after_the_end_and_the_last_head_ends_the_live() {
             .expect("s")
             .state,
         "ended"
+    );
+}
+
+// ── backers-only heads ────────────────────────────────────────────────────────────────────────────────────────
+
+/// One key epoch as a backers-only live's head carries it; `tag` makes the key's id and locked key its own.
+fn epoch(from: u32, period: u32, tag: char) -> Value {
+    json!({
+        "from": from,
+        "scope": "period",
+        "plan": "plan-one",
+        "period": period,
+        "videoId": tag.to_string().repeat(32),
+        "wrappedKey": tag.to_string().repeat(120),
+        "clearSegments": 0,
+        "slots": { "picture": 0 },
+    })
+}
+
+fn access(epochs: Vec<Value>) -> Value {
+    json!({ "epochs": epochs })
+}
+
+/// A started live holding `n` pieces.
+fn rig_with_pieces(n: u32) -> Rig {
+    let rig = Rig::new();
+    rig.started_with_init();
+    for i in 1..=n {
+        rig.put(&Rig::piece(i)).expect("piece");
+    }
+    rig
+}
+
+#[test]
+fn a_backers_only_live_keeps_its_keys_across_heads_and_may_add_one_for_new_pieces() {
+    let rig = rig_with_pieces(4);
+    let e1 = epoch(1, 1, 'a');
+    let h1 = rig.sealed_head(1, None, &[1], access(vec![e1.clone()]));
+    rig.send_head(&h1).expect("first");
+    let h2 = rig.sealed_head(2, Some(&id_of(&h1)), &[1, 2], access(vec![e1.clone()]));
+    rig.send_head(&h2).expect("second");
+    // A new key starts at piece 3, the piece this head adds.
+    let e3 = epoch(3, 2, 'b');
+    let h3 = rig.sealed_head(
+        3,
+        Some(&id_of(&h2)),
+        &[1, 2, 3],
+        access(vec![e1.clone(), e3.clone()]),
+    );
+    rig.send_head(&h3).expect("third");
+    // A head that leaves out the key of piece 3 while naming it would have it opened under the first key.
+    let dropped = rig.sealed_head(4, Some(&id_of(&h3)), &[2, 3, 4], access(vec![e1.clone()]));
+    assert_eq!(status(rig.send_head(&dropped)), StatusCode::CONFLICT);
+    // Later the window moves past the old key: only the key that governs the window's first piece is carried.
+    let h4 = rig.sealed_head(4, Some(&id_of(&h3)), &[2, 3, 4], access(vec![e1, e3]));
+    rig.send_head(&h4).expect("fourth");
+}
+
+#[test]
+fn a_live_does_not_turn_from_open_to_backers_only_or_back() {
+    let rig = rig_with_pieces(3);
+    let h1 = rig.head(1, None, &[1]);
+    rig.send_head(&h1).expect("open");
+    let sealed = rig.sealed_head(
+        2,
+        Some(&id_of(&h1)),
+        &[1, 2],
+        access(vec![epoch(1, 1, 'a')]),
+    );
+    assert_eq!(status(rig.send_head(&sealed)), StatusCode::CONFLICT);
+
+    let rig = rig_with_pieces(3);
+    let h1 = rig.sealed_head(1, None, &[1], access(vec![epoch(1, 1, 'a')]));
+    rig.send_head(&h1).expect("sealed");
+    let open = rig.head(2, Some(&id_of(&h1)), &[1, 2]);
+    assert_eq!(status(rig.send_head(&open)), StatusCode::CONFLICT);
+}
+
+#[test]
+fn a_key_a_head_named_cannot_be_changed_or_taken_back_or_start_early() {
+    let rig = rig_with_pieces(3);
+    let e1 = epoch(1, 1, 'a');
+    let h1 = rig.sealed_head(1, None, &[1, 2], access(vec![e1.clone()]));
+    rig.send_head(&h1).expect("first");
+    let previous = id_of(&h1);
+    // A different key for piece 1.
+    let swapped = rig.sealed_head(2, Some(&previous), &[1, 2], access(vec![epoch(1, 1, 'c')]));
+    assert_eq!(status(rig.send_head(&swapped)), StatusCode::CONFLICT);
+    // A new key for piece 2, which the earlier head already named under the first key.
+    let early = rig.sealed_head(
+        2,
+        Some(&previous),
+        &[1, 2, 3],
+        access(vec![e1.clone(), epoch(2, 2, 'b')]),
+    );
+    assert_eq!(status(rig.send_head(&early)), StatusCode::CONFLICT);
+    // The key that governs a window's pieces gone from the next head.
+    let gone = rig.sealed_head(
+        2,
+        Some(&previous),
+        &[1, 2, 3],
+        access(vec![epoch(3, 2, 'b')]),
+    );
+    assert_eq!(status(rig.send_head(&gone)), StatusCode::BAD_REQUEST);
+    // The honest next head is accepted after all that.
+    let good = rig.sealed_head(
+        2,
+        Some(&previous),
+        &[1, 2, 3],
+        access(vec![e1, epoch(3, 2, 'b')]),
+    );
+    rig.send_head(&good).expect("good");
+}
+
+#[test]
+fn a_badly_shaped_access_block_is_refused() {
+    let rig = rig_with_pieces(3);
+    let ok = epoch(1, 1, 'a');
+    let with = |change: &dyn Fn(&mut Value)| {
+        let mut one = ok.clone();
+        change(&mut one);
+        rig.sealed_head(1, None, &[1, 2], access(vec![one]))
+    };
+    let cases: Vec<(&str, String)> = vec![
+        (
+            "no epochs",
+            rig.sealed_head(1, None, &[1, 2], access(vec![])),
+        ),
+        (
+            "too many epochs",
+            rig.sealed_head(1, None, &[1, 2], access(nine_keys())),
+        ),
+        ("an unknown field", with(&|e| e["extra"] = json!(1))),
+        ("another scope", with(&|e| e["scope"] = json!("clip"))),
+        ("a plan with a space", with(&|e| e["plan"] = json!("a b"))),
+        ("a short id", with(&|e| e["videoId"] = json!("ab"))),
+        (
+            "a short key",
+            with(&|e| e["wrappedKey"] = json!("ab".repeat(30))),
+        ),
+        (
+            "an upper-case key",
+            with(&|e| e["wrappedKey"] = json!("A".repeat(120))),
+        ),
+        (
+            "a slot for a track the live lacks",
+            with(&|e| e["slots"]["sound"] = json!(1)),
+        ),
+        ("no slot for a track", with(&|e| e["slots"] = json!({}))),
+        (
+            "a slot out of range",
+            with(&|e| e["slots"]["picture"] = json!(9)),
+        ),
+        (
+            "a first key that starts after the window",
+            with(&|e| e["from"] = json!(2)),
+        ),
+        ("piece zero", with(&|e| e["from"] = json!(0))),
+        (
+            "a second key that governs nothing in the window",
+            rig.sealed_head(1, None, &[1, 2], access(vec![ok.clone(), epoch(3, 2, 'b')])),
+        ),
+        (
+            "a second key from the window's first piece",
+            rig.sealed_head(1, None, &[1, 2], access(vec![ok.clone(), epoch(1, 2, 'b')])),
+        ),
+        (
+            "a later key with a free opening",
+            rig.sealed_head(
+                1,
+                None,
+                &[1, 2],
+                access(vec![ok.clone(), {
+                    let mut later = epoch(2, 2, 'b');
+                    later["clearSegments"] = json!(3);
+                    later
+                }]),
+            ),
+        ),
+        (
+            "a later key for an older period",
+            rig.sealed_head(1, None, &[1, 2], access(vec![ok.clone(), epoch(2, 1, 'b')])),
+        ),
+        (
+            "a later key under another plan",
+            rig.sealed_head(
+                1,
+                None,
+                &[1, 2],
+                access(vec![ok.clone(), {
+                    let mut other = epoch(2, 2, 'b');
+                    other["plan"] = json!("plan-two");
+                    other
+                }]),
+            ),
+        ),
+        (
+            "the same key id twice",
+            rig.sealed_head(1, None, &[1, 2], access(vec![ok.clone(), epoch(2, 2, 'a')])),
+        ),
+    ];
+    for (what, head) in cases {
+        assert_eq!(
+            status(rig.send_head(&head)),
+            StatusCode::BAD_REQUEST,
+            "{what}"
+        );
+    }
+    // And the plain one is fine.
+    rig.send_head(&rig.sealed_head(1, None, &[1, 2], access(vec![ok])))
+        .expect("plain");
+}
+
+/// Nine keys with ids of their own, starting at pieces 1..=9 and rising by period: more than a head may carry, and
+/// nothing else wrong with each one the count could hide behind.
+fn nine_keys() -> Vec<Value> {
+    ('0'..='8')
+        .zip(1u32..)
+        .map(|(tag, n)| epoch(n, n, tag))
+        .collect()
+}
+
+/// The sentence a head was refused with (the head must be refused).
+fn refused_with(rig: &Rig, head: &str) -> String {
+    rig.send_head(head)
+        .expect_err("the head should be refused")
+        .message
+}
+
+#[test]
+fn each_bound_on_a_heads_keys_is_checked_by_itself() {
+    let rig = rig_with_pieces(3);
+    // More keys than a head carries: refused for the count, before any key is read. (Were the count not checked the
+    // head would still be refused, but for a key that governs nothing in the window.)
+    let many = rig.sealed_head(1, None, &[1, 2], access(nine_keys()));
+    assert_eq!(
+        refused_with(&rig, &many),
+        "That note is not a valid live head: the number of keys is out of range."
+    );
+    // The most a head carries, with every other rule met, is accepted: the bound is not one too low.
+    let rig = rig_with_pieces(9);
+    let window: Vec<u32> = (2..=9).collect();
+    let eight: Vec<Value> = ('0'..='7')
+        .zip(0u32..)
+        .map(|(tag, i)| epoch(if i == 0 { 1 } else { 2 + i }, 1 + i, tag))
+        .collect();
+    assert_eq!(eight.len(), 8);
+    rig.send_head(&rig.sealed_head(1, None, &window, access(eight)))
+        .expect("eight keys");
+    // A free opening longer than a live may be.
+    let rig = rig_with_pieces(3);
+    let mut long_opening = epoch(1, 1, 'a');
+    long_opening["clearSegments"] = json!(super::head::MAX_PIECES + 1);
+    let head = rig.sealed_head(1, None, &[1, 2], access(vec![long_opening]));
+    assert_eq!(
+        refused_with(&rig, &head),
+        "That note is not a valid live head: a key is out of range."
+    );
+    // The longest a live may be is fine as an opening.
+    let mut longest = epoch(1, 1, 'a');
+    longest["clearSegments"] = json!(super::head::MAX_PIECES);
+    rig.send_head(&rig.sealed_head(1, None, &[1, 2], access(vec![longest])))
+        .expect("the longest opening");
+    // A key that starts past the longest live: refused as out of range, not merely as one the window does not reach.
+    let rig = rig_with_pieces(3);
+    let mut far = epoch(1, 1, 'a');
+    far["from"] = json!(super::head::MAX_PIECES + 1);
+    let head = rig.sealed_head(1, None, &[1, 2], access(vec![far]));
+    assert_eq!(
+        refused_with(&rig, &head),
+        "That note is not a valid live head: a key is out of range."
     );
 }
 

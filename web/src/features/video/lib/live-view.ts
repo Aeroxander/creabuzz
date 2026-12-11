@@ -29,6 +29,10 @@ import {
   KIND_LIVE_HEAD,
 } from "@creaton/core/kinds.generated.ts";
 import { type LiveHead, newestOf } from "@creaton/core/storage/live-head.ts";
+import type {
+  PieceLock,
+  PieceOpener,
+} from "@creaton/core/storage/live-keyring.ts";
 import type { ChatClock } from "@creaton/core/storage/live-chat.ts";
 import { parseEnded } from "@creaton/core/storage/live-ended.ts";
 import type { FetchBytes } from "@creaton/core/storage/video-read.ts";
@@ -47,6 +51,42 @@ const HOLD_PIECES = LIVE_OPTIONS.edgeHold;
 const CLOCK_READ_MS = 500;
 /** How many of the last clock readings are kept for the page and the proof. */
 const READINGS = 40;
+
+/** Less picture than this loaded after the play head, in seconds, counts as nothing left to show. */
+const PLAYED_OUT_SEC = 0.25;
+
+/**
+ * Whether the picture has played out: the video ended, or no more than a moment of it is loaded after the play head (or
+ * none at all). A lock covers the picture only then, so a person dropped at a boundary still watches the seconds they
+ * were let in for, and their controls stay under their hands until those are done.
+ */
+export function playedOut(video: {
+  currentTime: number;
+  ended: boolean;
+  buffered: {
+    length: number;
+    start(index: number): number;
+    end(index: number): number;
+  };
+}): boolean {
+  if (video.ended) return true;
+  const at = video.currentTime;
+  let ahead = 0;
+  for (let i = 0; i < video.buffered.length; i++) {
+    // A little slack at the start of a range: a piece boundary is not a hole.
+    if (video.buffered.start(i) <= at + 0.05 && video.buffered.end(i) > at) {
+      ahead = Math.max(ahead, video.buffered.end(i) - at);
+    }
+  }
+  return ahead < PLAYED_OUT_SEC;
+}
+
+/** Whether the page covers the picture with the backers-only note: the viewer is locked out AND the picture has played out. */
+export function showsLockNote(
+  view: Pick<LiveWatchView, "lock" | "playedOut"> | null,
+): boolean {
+  return view !== null && view.lock !== null && view.playedOut;
+}
 
 /**
  * Watching through this server's live route instead of the stand-in helpers: heads come over the server's socket (with a
@@ -108,6 +148,8 @@ export interface LiveWatchInput {
   video: HTMLVideoElement;
   onChange: () => void;
   fetch?: typeof fetch;
+  /** A backers-only live: asks the key desk for the key of each piece's period. Left out, a sealed piece is locked. */
+  opener?: PieceOpener;
 }
 
 /** What a page shows. */
@@ -132,6 +174,10 @@ export interface LiveWatchView {
   refused: boolean;
   /** True when the server says it has no such live (a link to another server, or a live long since forgotten). */
   missing: boolean;
+  /** A backers-only live this viewer cannot open from some piece on: shown as a calm note, never an error. */
+  lock: PieceLock | null;
+  /** The picture has nothing more to show (`playedOut`): the page covers it with the lock's note only then. */
+  playedOut: boolean;
 }
 
 function liveFetchBytes(
@@ -246,6 +292,7 @@ export class LiveWatcher {
       key: input.key,
       hosts: input.server ? [input.server.base] : input.helpers,
       fetchBytes: liveFetchBytes(send, input.session, input.server),
+      ...(input.opener ? { opener: input.opener } : {}),
       onChange: () => {
         this.feed();
         input.onChange();
@@ -322,6 +369,8 @@ export class LiveWatcher {
       endedBy: this.endedBy,
       refused: this.refusedBySocket || this.refusedBySnapshot,
       missing: this.missing,
+      lock: this.live.lock,
+      playedOut: playedOut(video),
     };
   }
 

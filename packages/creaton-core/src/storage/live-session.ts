@@ -23,6 +23,12 @@
 //   not the end of the visit): one read at a time, a growing wait between tries, `trouble` shown from the third miss and
 //   cleared by the first success. After `initGiveUp` misses in a row it stops asking until `jumpToLive` (the way back).
 //   Only a fault that no retry mends (every server proven a liar, or a fault in the page) is final.
+// - A sealed (backers-only) live: a piece is checked against its head's hash FIRST, and only a piece that passed is handed
+//   to the opener (live-keyring.ts), which asks the key desk for the key of the epoch that governs it. A tampered piece
+//   never reaches a key. A viewer the desk will not give a key to (or none was given a desk) is LOCKED: nothing from the
+//   first piece of that key on is fetched or shown, the pieces before it still play, and `lock` says why. `jumpToLive`
+//   asks again. A read that finished while the viewer jumped or the live was withdrawn is dropped, also when it was
+//   waiting for a key.
 // - A viewer that never gets a head hears so: `waiting` becomes `may-stop` and then `stopped` on the same clocks as a
 //   live that went quiet, counted from the moment the session was made.
 
@@ -35,6 +41,8 @@ import {
   parseHead,
 } from "./live-head.ts";
 import type { Part } from "./video-list.ts";
+import { epochFor, firstSealed } from "./live-access.ts";
+import type { PieceLock, PieceOpener } from "./live-keyring.ts";
 import {
   type FetchBytes,
   readPart,
@@ -104,7 +112,9 @@ export type LiveStatus =
   /** The creator ended the live. */
   | "ended"
   /** Reads cannot go on: see `trouble`. */
-  | "trouble";
+  | "trouble"
+  /** A sealed live this viewer has no key for (from the pieces before the key's first one on): see `lock`. */
+  | "locked";
 
 export type TroubleKind =
   /** Every server named has sent wrong bytes at some point, or none was named. */
@@ -130,6 +140,8 @@ export interface LiveCounts {
   headsRefused: number;
   /** Times the viewer went to the live edge (on request, by falling behind, or after lost pieces). */
   jumps: number;
+  /** Pieces of a sealed live opened with a key (always 0 for an open live). */
+  opened: number;
 }
 
 export type HeadOutcome =
@@ -161,6 +173,8 @@ export interface LiveInput {
   /** The servers that may hold the pieces, in the order to prefer them. */
   hosts: readonly string[];
   fetchBytes: FetchBytes;
+  /** What opens the pieces of a sealed live (live-keyring.ts). Without it a sealed live is shown as locked. */
+  opener?: PieceOpener;
   now?: () => number;
   /** The retry wait of file reads; tests pass their own. */
   wait?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -178,6 +192,7 @@ export class LiveSession {
   private readonly options: LiveOptions;
   private readonly onChange: () => void;
   private readonly book: CountingBook;
+  private readonly opener: PieceOpener | undefined;
 
   private head: LiveHead | null = null;
   private headAt = 0;
@@ -216,12 +231,16 @@ export class LiveSession {
     headsAccepted: 0,
     headsRefused: 0,
     jumps: 0,
+    opened: 0,
   };
+  /** Why a sealed live's pieces from `lock.from` on cannot be shown to this viewer, or null. */
+  private lockedBy: PieceLock | null = null;
 
   constructor(input: LiveInput) {
     this.session = input.session;
     this.key = input.key;
     this.fetchBytes = input.fetchBytes;
+    this.opener = input.opener;
     this.now = input.now ?? Date.now;
     this.startedAt = this.now();
     this.wait = input.wait;
@@ -282,6 +301,8 @@ export class LiveSession {
     const why = checkNext(held, parsed, this.fresh);
     if (why) return this.refuse(why);
     this.head = parsed;
+    // The keys the head names are asked for now, so they are in hand when their pieces come.
+    if (parsed.access) this.opener?.prepare(parsed.access);
     this.headAt = this.now();
     this.fresh = false;
     this.resync = false;
@@ -312,6 +333,9 @@ export class LiveSession {
     // The way back also starts the opening parts' reading afresh, however many misses came before.
     this.initMisses = 0;
     this.initRetryAt = 0;
+    // Likewise the keys: the way back asks the desk again, so a person let in since can watch.
+    this.lockedBy = null;
+    this.opener?.retry();
     this.startAtEdge();
     this.tally.jumps += 1;
     this.pump();
@@ -344,6 +368,7 @@ export class LiveSession {
     const head = this.head;
     if (this.closed || this.troubled || !head || this.serverEnd) return;
     const newest = newestOf(head).n;
+    this.retryLock();
     while (this.busy < this.options.maxInFlight) {
       if (this.init === null) {
         // Nothing can be shown, and a piece read now would be lost if the helper is down: the opening parts come first,
@@ -358,6 +383,8 @@ export class LiveSession {
         break;
       }
       if (this.nextFetch > newest) break;
+      // Nothing is fetched that this viewer has no key to open.
+      if (this.lockedBy && this.nextFetch >= this.lockedBy.from) break;
       if (this.ready.size + this.pieceBusy >= this.options.maxAhead) break;
       const entry = head.pieces.find((piece) => piece.n === this.nextFetch);
       if (!entry) {
@@ -367,8 +394,20 @@ export class LiveSession {
         continue;
       }
       this.nextFetch += 1;
-      this.loadPiece(entry);
+      this.loadPiece(entry, head);
     }
+  }
+
+  /**
+   * A refusal a desk's silence caused (the key service did not answer) is asked about again when the keyring's wait is
+   * over: the live goes on from the piece that was refused, and the viewer never has to find a button. A refusal that is
+   * a person not let in, or tries used up, stays until `jumpToLive`.
+   */
+  private retryLock(): void {
+    const lock = this.lockedBy;
+    if (!lock || lock.again === null || this.now() < lock.again) return;
+    this.lockedBy = null;
+    this.nextFetch = Math.min(this.nextFetch, lock.from);
   }
 
   private read(part: Part, signal: AbortSignal): Promise<ReadResult> {
@@ -422,19 +461,26 @@ export class LiveSession {
     this.initRetryAt = this.now() + wait;
   }
 
-  private loadPiece(entry: LivePieceEntry): void {
+  private loadPiece(entry: LivePieceEntry, head: LiveHead): void {
     const generation = this.generation;
     const signal = this.generationAbort.signal;
     this.busy += 1;
     this.pieceBusy += 1;
     Promise.all(entry.parts.map((part) => this.read(part, signal)))
-      .then((results) => {
+      .then(async (results) => {
         // A read for a place the viewer has left counts for nothing.
         if (generation !== this.generation || this.closed) return;
-        this.ready.set(entry.n, {
+        // Every part was checked against its hash by the read above. Only now, for a sealed live, a key touches it.
+        const parts = await this.openParts(
+          head,
           entry,
-          parts: results.map((result) => result.data),
-        });
+          results.map((result) => result.data),
+        );
+        // The key may have taken a while (a desk that answers late): the viewer may have left this place meanwhile.
+        if (generation !== this.generation || this.closed) return;
+        if (!parts) return;
+        if (head.access) this.tally.opened += 1;
+        this.ready.set(entry.n, { entry, parts });
         this.tally.received += 1;
         this.lostInARow = 0;
       })
@@ -448,6 +494,46 @@ export class LiveSession {
         this.pump();
         this.onChange();
       });
+  }
+
+  /**
+   * The parts of a piece the reads have checked, opened if the live is sealed; null when this viewer cannot open them
+   * (the lock is then set and nothing from this piece's key on is fetched again). An open live's parts come back as they are.
+   */
+  private async openParts(
+    head: LiveHead,
+    entry: LivePieceEntry,
+    parts: Uint8Array[],
+  ): Promise<Uint8Array[] | null> {
+    const access = head.access;
+    if (!access) return parts;
+    const epoch = epochFor(access, entry.n);
+    // The free opening is stored as it is: it needs no key, so a viewer with no opener plays it too.
+    if (epoch && entry.n <= epoch.clearSegments) return parts;
+    // A viewer given no way to ask for keys is simply not a backer: the same calm note.
+    const opened = this.opener
+      ? await this.opener.open(
+          access,
+          head.tracks.map((track) => track.kind),
+          entry.n,
+          parts,
+        )
+      : {
+          ok: false as const,
+          lock: {
+            reason: "not-held" as const,
+            period: epoch?.period ?? 0,
+            from: epoch ? firstSealed(epoch) : entry.n,
+            retry: false,
+            again: null,
+          },
+        };
+    if (opened.ok) return opened.parts;
+    if (this.closed) return null;
+    if (!this.lockedBy || opened.lock.from < this.lockedBy.from) {
+      this.lockedBy = opened.lock;
+    }
+    return null;
   }
 
   private pieceFailed(number: number, error: unknown): void {
@@ -515,6 +601,7 @@ export class LiveSession {
   status(): LiveStatus {
     if (this.troubled) return "trouble";
     if (this.serverEnd) return "ended";
+    if (this.lock) return "locked";
     if (!this.head) {
       // No head has come: counted from the start, so a link to a live that never speaks does not wait for ever.
       const quiet = this.now() - this.startedAt;
@@ -535,6 +622,16 @@ export class LiveSession {
     return (
       this.init === null && this.initMisses >= this.options.initTroubleAfter
     );
+  }
+
+  /**
+   * Why this viewer cannot see the live from now on, or null. Set once a piece's key was refused and every piece before
+   * that key's first one has been handed over (the viewer plays to there, then stops): the page says "Backers only".
+   */
+  get lock(): PieceLock | null {
+    const lock = this.lockedBy;
+    if (!lock || this.nextTake < lock.from) return null;
+    return lock;
   }
 
   get trouble(): Trouble | null {
@@ -585,6 +682,7 @@ export class LiveSession {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.opener?.close();
     this.life.abort();
     this.generationAbort.abort();
     this.ready.clear();

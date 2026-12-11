@@ -9,6 +9,8 @@
 //   - "limit": the chat page's own bound on what a person sends (use-live-chat.ts `SendLimiter`) lets everything through;
 //   - "removed": the chat page ignores the room's removals (use-live-chat.ts), so a removed message stays;
 //   - "refused": the chat panel hides that the server turned a reader away (LiveChatPanel.tsx), so the box stays;
+//   - "seal":  the creator's sealing (live-access.ts `LiveSealer.seal`) hands the pieces back unsealed;
+//   - "rekey": the period of a piece (live-access.ts `periodForPiece`) never goes past the one in use: the key never changes;
 //   - "hold":  the chat's hold queue (live-chat.ts `LiveChat.release`) forgets the play head: every message is shown at once.
 import { spawn } from "node:child_process";
 import { createServer as netServer } from "node:net";
@@ -118,6 +120,23 @@ BREAKS.hold = {
     code.replace(
       "private release(): void {",
       "private release(): void {\n    this.clock = { ...this.clock, playheadMs: Number.POSITIVE_INFINITY };",
+    ),
+};
+
+BREAKS.seal = {
+  file: "storage/live-access.ts",
+  apply: (code) =>
+    code.replace(
+      "async seal(n: number, parts: readonly Uint8Array[]): Promise<Uint8Array[]> {",
+      "async seal(n: number, parts: readonly Uint8Array[]): Promise<Uint8Array[]> {\n    if (n > 0) return parts.map((part) => part.slice());",
+    ),
+};
+BREAKS.rekey = {
+  file: "storage/live-access.ts",
+  apply: (code) =>
+    code.replace(
+      "return Math.max(held, schedule.at(pieceEndMs).period);",
+      "return held;",
     ),
 };
 

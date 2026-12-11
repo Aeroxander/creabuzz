@@ -14,6 +14,15 @@ import { relayHttpBaseUrl, relayWsUrl } from "@/shared/lib/relay-url";
 import { serverRelaySigner } from "@/shared/lib/server-settings";
 import { Button } from "@/shared/ui/button";
 
+import { BackersRefused, type BackersSetup } from "../lib/live-backers";
+import { backersMode } from "../lib/live-backers-account";
+import { BACKERS_COPY } from "../lib/live-backers-copy";
+import { PasteDesk, TestKeys } from "../lib/live-backers-keys";
+import {
+  accountBackers,
+  openerFor,
+  testBackers,
+} from "../lib/live-backers-wire";
 import { CHAT_COPY } from "../lib/live-chat-copy";
 import { LiveCreator, type LiveStartOptions } from "../lib/live-creator";
 import {
@@ -31,9 +40,17 @@ import {
   LiveWatcher,
   type LiveWatchServer,
   type LiveWatchView,
+  showsLockNote,
   watchBlocker,
 } from "../lib/live-view";
 import { LiveChatPanel } from "./LiveChatPanel";
+import {
+  BackersChoiceFields,
+  BackersNote,
+  type BackersChoice,
+  OPEN_TO_ALL,
+  PasteKeys,
+} from "./LiveBackers";
 
 const DEFAULT_HELPER = "http://127.0.0.1:8787";
 
@@ -119,6 +136,26 @@ function linkFor(link: WatchLink): string {
 const field =
   "rounded-md border border-border bg-background px-2 py-1.5 text-sm";
 
+/**
+ * Test builds only (`VITE_LIVE_TEST=1`): keeps a few bytes of each clear piece the creator seals, on the window, so the
+ * proof can look for them in everything the server holds. A real build keeps nothing.
+ */
+function clearWitness(): BackersSetup["observe"] | undefined {
+  if (import.meta.env.VITE_LIVE_TEST !== "1") return undefined;
+  const seen: { n: number; samples: string[] }[] = [];
+  (window as unknown as { __liveClear: typeof seen }).__liveClear = seen;
+  return (n, clear) => {
+    if (seen.length >= 64) return;
+    const samples = [0.2, 0.4, 0.6, 0.8].map((at) => {
+      const start = Math.floor(clear.length * at);
+      return Array.from(clear.subarray(start, start + 32), (b) =>
+        b.toString(16).padStart(2, "0"),
+      ).join("");
+    });
+    seen.push({ n, samples });
+  };
+}
+
 function Creator({ onLink }: { onLink: (link: WatchLink | null) => void }) {
   const [helper, setHelper] = useState(DEFAULT_HELPER);
   const canServer = useMemo(() => canGoLiveOnServer(), []);
@@ -134,6 +171,8 @@ function Creator({ onLink }: { onLink: (link: WatchLink | null) => void }) {
   const [pieceMs, setPieceMs] = useState<LiveStartOptions["pieceMs"]>(1000);
   const [lines, setLines] = useState<LiveStartOptions["lines"]>(720);
   const [room, setRoom] = useState("");
+  const [backers, setBackers] = useState<BackersChoice>(OPEN_TO_ALL);
+  const [keysText, setKeysText] = useState("");
   const rooms = useChannels().channels;
   const running =
     state.phase === "starting" ||
@@ -168,6 +207,25 @@ function Creator({ onLink }: { onLink: (link: WatchLink | null) => void }) {
     state.phase === "ending" ||
     state.phase === "ended";
   useEffect(() => onLink(offered ? link : null), [offered, link, onLink]);
+
+  // The keys of a backers-only live: made-up ones when the test beat is set, the account's own otherwise.
+  const backersFor = useCallback(async (): Promise<BackersSetup> => {
+    // Lines made for an earlier live open nothing of this one: never left on show.
+    setKeysText("");
+    const observe = clearWitness();
+    const mode = backersMode(backers);
+    if (mode.kind === "account") return accountBackers(observe);
+    if (mode.kind === "bad") throw new BackersRefused("badTestKeys");
+    const test = mode;
+    const keys = new TestKeys(test.madeFor);
+    await keys.makeAhead(test.madeFor);
+    setKeysText(keys.lines());
+    return testBackers({
+      seconds: test.seconds,
+      keys,
+      ...(observe ? { observe } : {}),
+    });
+  }, [backers]);
 
   return (
     <section className="space-y-3" aria-labelledby="live-go-heading">
@@ -235,6 +293,12 @@ function Creator({ onLink }: { onLink: (link: WatchLink | null) => void }) {
             {rooms.length === 0 ? CHAT_COPY.roomNoneYet : CHAT_COPY.roomHint}
           </span>
         </label>
+        <BackersChoiceFields
+          choice={backers}
+          disabled={running}
+          keysText={keysText}
+          onChange={setBackers}
+        />
         <label className="flex flex-col gap-1 text-sm">
           {LIVE_COPY.sourceLabel}
           <select
@@ -291,15 +355,17 @@ function Creator({ onLink }: { onLink: (link: WatchLink | null) => void }) {
         ) : (
           <Button
             type="button"
-            onClick={() =>
+            onClick={() => {
+              setKeysText("");
               void creator.start({
                 transport,
                 helpers: transport === "server" ? [] : helpers,
                 source,
                 pieceMs,
                 lines,
-              })
-            }
+                ...(backers.on ? { backers: backersFor } : {}),
+              });
+            }}
             data-testid="live-go"
           >
             {LIVE_COPY.goLive}
@@ -320,6 +386,18 @@ function Creator({ onLink }: { onLink: (link: WatchLink | null) => void }) {
       </div>
       {state.phase === "live" || state.phase === "starting" ? (
         <p className="text-sm text-muted-foreground">{LIVE_COPY.keepOpen}</p>
+      ) : null}
+      {state.sealing ? (
+        <p
+          className="text-xs text-muted-foreground"
+          data-testid="live-sealing"
+          data-keys={state.sealing.keys}
+          data-period={state.sealing.period}
+        >
+          {BACKERS_COPY.liveForBackers} {BACKERS_COPY.sealing}:{" "}
+          {BACKERS_COPY.sealingNow(state.sealing.lastMs)}.{" "}
+          {BACKERS_COPY.keysUsed}: {state.sealing.keys}.
+        </p>
       ) : null}
       {link && (state.phase === "live" || state.phase === "ending") ? (
         <label className="flex flex-col gap-1 text-sm">
@@ -367,6 +445,7 @@ function Creator({ onLink }: { onLink: (link: WatchLink | null) => void }) {
               sent: state.sent,
               encoder: state.encoder,
               made: state.made,
+              sealing: state.sealing,
               trips: state.trips,
             },
             null,
@@ -382,6 +461,8 @@ function Watch({ link }: { link: WatchLink }) {
   const video = useRef<HTMLVideoElement | null>(null);
   const watcher = useRef<LiveWatcher | null>(null);
   const [view, setView] = useState<LiveWatchView | null>(null);
+  // The keys a tester pasted (test only): one desk for as long as this window watches this live.
+  const pasted = useRef(new PasteDesk());
   const helperList = link.helpers.join(",");
   const via = link.via;
   // Watching on the server signs every read with the account's own key: a page that does not hold it (a browser
@@ -412,6 +493,10 @@ function Watch({ link }: { link: WatchLink }) {
       session: link.session,
       key: link.key,
       video: element,
+      opener: openerFor(
+        server ? server.base : (helperList.split(",")[0] ?? ""),
+        pasted.current,
+      ),
       onChange: () => setView(next.view()),
     });
     watcher.current = next;
@@ -431,6 +516,7 @@ function Watch({ link }: { link: WatchLink }) {
     [],
   );
   const status = view?.status ?? "waiting";
+  const lock = view?.lock ?? null;
   const words = view?.refused
     ? LIVE_COPY.onlyMembers
     : view?.missing
@@ -457,14 +543,33 @@ function Watch({ link }: { link: WatchLink }) {
       <h2 id="live-watch-heading" className="text-lg font-semibold">
         {LIVE_COPY.watchHeading}
       </h2>
-      <video
-        ref={video}
-        className="aspect-video w-full max-w-2xl rounded-md bg-black"
-        muted
-        playsInline
-        controls
-        data-testid="live-video"
-      />
+      <div className="relative w-full max-w-2xl">
+        <video
+          ref={video}
+          className="aspect-video w-full rounded-md bg-black"
+          muted
+          playsInline
+          controls
+          data-testid="live-video"
+        />
+        {lock && showsLockNote(view) ? (
+          <BackersNote
+            lock={lock}
+            later={
+              view?.firstPiece !== null &&
+              view?.firstPiece !== undefined &&
+              view.firstPiece < lock.from
+            }
+            onTryAgain={() => watcher.current?.backToLive()}
+          />
+        ) : null}
+      </div>
+      {view?.head?.access ? (
+        <PasteKeys
+          desk={pasted.current}
+          onUsed={() => watcher.current?.backToLive()}
+        />
+      ) : null}
       <p
         role="status"
         aria-live="polite"
@@ -549,6 +654,7 @@ function Watch({ link }: { link: WatchLink }) {
               status,
               counts: view?.counts,
               trouble: view?.trouble,
+              lock: view?.lock,
               newestAtJoin: view?.newestAtJoin,
               firstPiece: view?.firstPiece,
               readings: view?.readings,

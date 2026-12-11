@@ -832,7 +832,7 @@ What this is not, and what nobody has tried:
 - **Memory only.** Pieces live in the server's memory (the last minute or so; 8 lives, 256 MiB, 32 MiB a live per process; an ended live keeps its bytes for up to 10 minutes but gives them up at once when a live that is running needs room). The on-disk log is step 5
   of `LIVE-VIDEO.md`; restarting the server ends every live in progress, and nothing can build a replay yet. A second server process does not know
   of a live that began on the first.
-- **No audit row for an End, no moderation screen, no sound, no backers-only live.** An extension-held or passkey-locked account key cannot go live
+- **No audit row for an End, no moderation screen, no sound.** (A live for backers only is part 17.) An extension-held or passkey-locked account key cannot go live
   on the server yet.
 - Seen by an agent on 11 December 2026 in a container with headless Chromium: all 52 checks passed in 3 of 3 runs after the review fixes, and 47 of the earlier checks passed in 5 of 6 runs before them; the one earlier failing run stopped at its 13th check and its log was not kept, so its cause is not known (the viewer was about 2.1 to 2.4 seconds late with 1 second pieces; a
   moderator's End stopped it in 35 to 54 ms; the creator made 12 uploads; a piece went from closed to its note accepted in about 41 ms). **Not tried by anyone:** it by a person in two real
@@ -891,3 +891,64 @@ What this is not, and what nobody has tried:
 - Seen by an agent on 11 December 2026: all 25 checks passed (A saw B's message in 55 to 83 ms; B showed A's message 2.3 to 2.6 s after it was typed,
   against a picture 2.1 to 2.4 s late; no window ever showed a message ahead of its picture). **Not tried by anyone:** it by a person in two real
   windows, a phone, more than a few viewers, a slow or lossy network.
+
+## 17. A live for backers only (the web app and a stand-in helper on this computer, no chain, no wallet)
+
+Part 15's live, with one more choice: **Backers only**. Each piece is locked on the creator's page before it is sent, so a helper
+only ever holds locked bytes (checked here against the stand-in helper; a backers-only live through the server's own live route has relay tests
+and was not tried in a browser), and only a person whose key desk gives the key can watch. Still the test page
+(`/live-test`, in no menu), and nothing is metered. `LIVE-VIDEO.md` step 4 has what was built.
+
+**The real operator key network is NOT built.** The only key desk is the stand-in one private video already has (keys a browser
+holds, and the box a creator makes for paid-up people). For this test the page makes up its own keys and a "backer" is a window
+you hand them to by pasting. Nobody has tried it with real key operators, real paying viewers, or a phone.
+
+You need the stand-in helper (`node scripts/live-standin.mjs`) and the test web app (`VITE_LIVE_TEST=1`, or the dev server), as in part 15.
+
+What working looks like, step by step:
+
+1. Open `/live-test` in one window. Tick **Backers only**. Under **Test only** type `30` in "Change the key every this many seconds" (the
+   key then changes 30 seconds after you go live, and again every 30 seconds). Read the sentence under the box: a backer could still
+   record it or pass the key on, and the key is kept only in this browser. Press **Go live (test)**. A box of lines like `1:ab12...`
+   appears ("Keys for your backers"): copy all of them.
+2. Open the **Link for watchers** in a second window. It says "Backers only." in the picture area and shows a calm note, with no
+   picture and no red error. That is what someone without a key sees. A box "Paste keys to watch as a backer" is under the picture.
+3. Paste all the lines into that box and press **Use these keys**. The picture plays from the live edge. Leave it playing: it goes
+   across the change of key at 30 seconds and should not stop or jump.
+4. Open the link in a third window and paste **only the first line**. It plays until the 30-second mark, then stops and says "The live
+   went on to a new month, and you don't have its key. It is for backers only." The second window keeps playing.
+5. Open the link in a fourth window after the 30-second mark and paste all the lines. It starts near the newest piece, not at the start.
+6. Give the creator two helper addresses (`http://127.0.0.1:8787,http://localhost:8787`) so a window can fall back to the second. Open the
+   helper's own page (**Helper controls (test only)**) and press "Change one byte of the next piece read" while a backer window plays:
+   that window's **Pieces refused** goes to 1, the picture still plays, and nothing changed was ever opened with a key.
+7. Try the creator's other test setting, "Keys made for this many stretches". With `2` and a 30-second key, the live starts, goes across one
+   change of key and, at the second change, **ends in words** ("Next month's key was not ready when this month ended, so the live
+   stopped there. It never went on without the key.") and sends nothing unlocked. With `1` it will not even start ("This month is nearly
+   over and next month's key is not made yet...").
+8. Leave the key setting empty and the page uses the signed-in account's own private-video keys, the newest period it holds, for the whole
+   live. A live never makes a key: if you have never posted a private video, it refuses in words ("You have no key for your backers yet...")
+   and you make the key first by choosing **Private video** on a post. Viewers are then opened by the box a creator makes for private
+   videos (**Let people watch**). Its reading of keys, its refusals and the order of a viewer's desks have node tests with made-up keys;
+   nobody has tried it in a real browser with a live.
+
+The same, by itself, in several headless browsers (needs Playwright and a Chromium that can encode video, and the web app's dependencies):
+
+```
+NODE_PATH=/opt/node-tools/node_modules:$PWD/node_modules PLAYWRIGHT_CHROMIUM=/path/to/chromium \
+  node scripts/storage-live-backers-proof.mjs
+```
+
+It runs steps 1 to 5 above with headless windows against the stand-in helper (the creator page keeps a few clear bytes of every piece, in
+test builds only, and the proof looks for them in everything the server holds), then breaks the hash check, the sealing and the change
+of key one at a time, and passes only if the assertion that watches each one fails. Several minutes (the first page load of a cold dev server is slow).
+
+What this is not, and what nobody has tried:
+
+- **No real key operators, no real paying viewers, no phone, no camera in this proof.** Seen by an agent on 11 December 2026 in a
+  container with headless Chromium: all the checks passed in 2 of 2 runs (a backer received 39 pieces with none lost or refused, pieces never stood
+  still for 4 s and its picture never stood still for 1.5 s (read from the play head about every half second, at worst 1.2 s apart); the person with the first key opened 29 pieces and stopped at piece 30; the viewer without
+  a key opened none; the stand-in helper held 40 pieces with none of the clear bytes in them; sealing took a median 0.43 ms a piece).
+- **There is no month calendar.** A "month" here is a number the creator holds, and the test setting is the only thing that changes it on a timer.
+  There is also no cover picture for a live, so the "Backers only" note sits over the picture area; and no free opening is offered on the page.
+- **The chat** is part 16's chat. For a backers-only live the page only reminds the creator to pick a room only backers are in; it adds no chat code.
+- A live that cannot get the next key **ends** (viewers see it stop); the recording of it (step 5) does not exist yet.
