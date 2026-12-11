@@ -45,11 +45,10 @@ chrono = { workspace = true }
 buzz-sdk = { workspace = true }
 buzz-core = { workspace = true }
 
-# creabuzz: sealed (payment-gated) posts — Seal crypto, EVM request signing
-buzz-sealed = { path = "../buzz-sealed" }
+# creabuzz: sealed (payment-gated) posts — shared client, EVM keys
+buzz-sealed-client = { path = "../buzz-sealed-client" }
 buzz-evm-auth = { path = "../buzz-evm-auth" }
 k256 = { workspace = true }
-sha3 = { workspace = true }
 
 # Base64 encoding — NIP-98 event serialization for Authorization header
 base64 = "0.22"

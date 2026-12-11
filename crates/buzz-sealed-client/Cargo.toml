@@ -1,0 +1,32 @@
+[package]
+name = "buzz-sealed-client"
+description = "Client side of Creabuzz sealed posts: seal and open posts, talk to key servers, and pay the paywall contract"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+buzz-sealed = { path = "../buzz-sealed" }
+buzz-core = { path = "../buzz-core" }
+buzz-evm-auth = { path = "../buzz-evm-auth" }
+k256.workspace = true
+sha2.workspace = true
+sha3.workspace = true
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+reqwest.workspace = true
+futures-util.workspace = true
+tokio = { workspace = true, features = ["time"] }
+rand = "0.8.5"
+
+[dev-dependencies]
+tokio.workspace = true
+axum.workspace = true
+creabuzz-key-server = { path = "../creabuzz-key-server" }
+buzz-evm-auth = { path = "../buzz-evm-auth", features = ["rpc"] }
+async-trait = "0.1"
+nostr.workspace = true

@@ -1256,7 +1256,7 @@ dependencies = [
  "buzz-evm-auth",
  "buzz-persona",
  "buzz-sdk",
- "buzz-sealed",
+ "buzz-sealed-client",
  "buzz-ws-client",
  "bytes",
  "chrono",
@@ -1273,7 +1273,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.0",
- "sha3",
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
@@ -1630,6 +1629,30 @@ dependencies = [
  "sha3",
  "thiserror 2.0.18",
  "typenum",
+]
+
+[[package]]
+name = "buzz-sealed-client"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "buzz-core",
+ "buzz-evm-auth",
+ "buzz-sealed",
+ "creabuzz-key-server",
+ "futures-util",
+ "hex",
+ "k256",
+ "nostr",
+ "rand 0.8.6",
+ "reqwest 0.13.4",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "sha3",
+ "thiserror 2.0.18",
+ "tokio",
 ]
 
 [[package]]

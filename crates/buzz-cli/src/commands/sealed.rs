@@ -1,43 +1,35 @@
-//! `buzz sealed` — publish and unlock payment-gated posts (kind 30201).
+//! `buzz sealed` — publish, sell and unlock payment-gated posts (kind 30201).
 //!
-//! `publish` encrypts a file so that `threshold` of the given key servers can
-//! release it, uploads the ciphertext to Blossom and publishes the event. The
-//! post still has to be listed on the paywall contract (`list(salt, price,
-//! payout)`); the command prints the call to make.
+//! - `publish` encrypts a file so that `threshold` of the given key servers
+//!   can release it, uploads the ciphertext to Blossom, optionally lists the
+//!   post on the paywall, and publishes the event.
+//! - `list`, `buy` and `grant` send the paywall transactions.
+//! - `status` reads a post's listing and whether an address has access.
+//! - `unlock` collects key shares (signing the request with your EVM key),
+//!   then downloads and decrypts the blob.
 //!
-//! `unlock` fetches a post you paid for: it asks the key servers for their
-//! key shares, signing the request with your EVM key, then downloads and
-//! decrypts the blob.
+//! The work itself lives in `buzz-sealed-client`, shared with the desktop app.
 
-use std::collections::HashMap;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use buzz_core::kind::KIND_SEALED_CONTENT;
-use buzz_core::sealed_content::parse_sealed_content;
-use buzz_evm_auth::{personal_sign_digest, EvmAddress};
-use buzz_sealed::protocol::{
-    verify_service_info, FetchKeyRequest, FetchKeyResponse, KeyRequestSession, ServiceInfo,
+use buzz_core::sealed_content::{parse_sealed_content, SealedContent};
+use buzz_evm_auth::EvmAddress;
+use buzz_sealed_client::evm::EvmRpc;
+use buzz_sealed_client::keys::{
+    fetch_keys, http_client, load_key_servers, load_reachable_key_servers,
 };
-use buzz_sealed::{
-    header_from_base64, header_to_base64, open_content, paywall_namespace, seal_content, ObjectID,
-    Operator, PublicKey, CONTENT_ID_LENGTH,
+use buzz_sealed_client::post::SEALED_BLOB_MIME;
+use buzz_sealed_client::{
+    check_post, open_post, parse_bytes32, prepare_post, sign_personal, ClientError, Paywall,
+    PostInput,
 };
 use k256::ecdsa::SigningKey;
 use nostr::{EventBuilder, Kind, Tag};
-use sha2::{Digest, Sha256};
-use sha3::Keccak256;
-
-/// Keccak-256 (sha3 0.10's `Digest`; the `sha2` import above is a different major).
-fn keccak256(data: &[u8]) -> [u8; 32] {
-    <Keccak256 as sha3::Digest>::digest(data).into()
-}
 
 use crate::client::{BuzzClient, MAX_VIDEO_BYTES};
 use crate::error::CliError;
 use crate::SealedCmd;
-
-/// MIME type sealed blobs are uploaded as: ciphertext has no magic bytes.
-const SEALED_BLOB_MIME: &str = "application/octet-stream";
 
 pub async fn dispatch(cmd: SealedCmd, client: &BuzzClient) -> Result<(), CliError> {
     match cmd {
@@ -48,10 +40,14 @@ pub async fn dispatch(cmd: SealedCmd, client: &BuzzClient) -> Result<(), CliErro
             salt,
             price,
             token_symbol,
+            payout,
+            thumb,
             chain_id,
             paywall,
             operators,
             threshold,
+            evm_private_key,
+            rpc_url,
         } => {
             publish(
                 client,
@@ -62,13 +58,117 @@ pub async fn dispatch(cmd: SealedCmd, client: &BuzzClient) -> Result<(), CliErro
                     salt,
                     price,
                     token_symbol,
+                    payout,
+                    thumb,
                     chain_id,
                     paywall,
                     operators,
                     threshold,
+                    evm_private_key,
+                    rpc_url,
                 },
             )
             .await
+        }
+        SealedCmd::List {
+            salt,
+            price,
+            payout,
+            chain_id,
+            paywall,
+            rpc_url,
+            evm_private_key,
+        } => {
+            let key = signing_key(&evm_private_key)?;
+            let creator = EvmAddress::from_verifying_key(key.verifying_key());
+            let salt = parse_bytes32(&salt).ok_or_else(|| usage("--salt must be 32 bytes hex"))?;
+            let payout = match payout {
+                Some(p) => parse_address(&p, "--payout")?,
+                None => creator,
+            };
+            let pw = paywall_client(&rpc_url, chain_id, &paywall)?;
+            let tx = pw
+                .list(&key, &salt, price, &payout)
+                .await
+                .map_err(client_err)?;
+            let cid = buzz_sealed_client::content_id_for(&creator, &salt);
+            print_json(&serde_json::json!({
+                "content_id": format!("0x{}", hex::encode(cid)),
+                "tx": tx,
+            }))
+        }
+        SealedCmd::Buy {
+            event,
+            max_price,
+            rpc_url,
+            evm_private_key,
+            wait_tag,
+            wait_secs,
+        } => {
+            buy(
+                client,
+                &event,
+                max_price,
+                &rpc_url,
+                &evm_private_key,
+                &wait_tag,
+                wait_secs,
+            )
+            .await
+        }
+        SealedCmd::Grant {
+            event,
+            to,
+            rpc_url,
+            evm_private_key,
+        } => {
+            let post = fetch_post(client, &event).await?;
+            let key = signing_key(&evm_private_key)?;
+            let to = parse_address(&to, "--to")?;
+            let checked = check_post(&post).map_err(client_err)?;
+            let pw = Paywall::new(EvmRpc::new(&rpc_url), checked.chain_id, checked.paywall);
+            let tx = pw
+                .grant(&key, &checked.content_id, &to)
+                .await
+                .map_err(client_err)?;
+            print_json(&serde_json::json!({ "tx": tx, "to": to.to_hex() }))
+        }
+        SealedCmd::Status {
+            event,
+            address,
+            rpc_url,
+        } => {
+            let post = fetch_post(client, &event).await?;
+            let checked = check_post(&post).map_err(client_err)?;
+            let pw = Paywall::new(EvmRpc::new(&rpc_url), checked.chain_id, checked.paywall);
+            pw.check_chain().await.map_err(client_err)?;
+            let listing = pw.listing(&checked.content_id).await.map_err(client_err)?;
+            let mut out = serde_json::json!({
+                "content_id": format!("0x{}", post.content_id),
+                "chain_id": checked.chain_id,
+                "paywall": checked.paywall.to_hex(),
+                "listed": listing.exists(),
+                "creator": listing.creator.to_hex(),
+                "price": listing.price.to_string(),
+                "active": listing.active,
+                "access_count": listing.access_count,
+                "threshold": checked.header.threshold,
+                "key_servers": checked.service_ids.iter().map(|id| id.to_string()).collect::<Vec<_>>(),
+            });
+            if let Some(a) = address {
+                let who = parse_address(&a, "--address")?;
+                let latest = pw
+                    .has_access(&who, &checked.content_id, "latest")
+                    .await
+                    .map_err(client_err)?;
+                let safe = pw
+                    .has_access(&who, &checked.content_id, "safe")
+                    .await
+                    .map_err(client_err)?;
+                out["access"] =
+                    serde_json::json!({ "address": who.to_hex(), "latest": latest, "safe": safe });
+            }
+            print_json(&out)
         }
         SealedCmd::Unlock {
             event,
@@ -82,14 +182,18 @@ pub async fn dispatch(cmd: SealedCmd, client: &BuzzClient) -> Result<(), CliErro
 struct PublishArgs {
     file: String,
     teaser: String,
-    creator: String,
+    creator: Option<String>,
     salt: Option<String>,
     price: u128,
     token_symbol: String,
+    payout: Option<String>,
+    thumb: Option<String>,
     chain_id: u64,
     paywall: String,
     operators: Vec<String>,
     threshold: u8,
+    evm_private_key: Option<String>,
+    rpc_url: Option<String>,
 }
 
 fn usage(msg: impl Into<String>) -> CliError {
@@ -100,133 +204,132 @@ fn other(msg: impl Into<String>) -> CliError {
     CliError::Other(msg.into())
 }
 
+fn client_err(e: ClientError) -> CliError {
+    match e {
+        ClientError::NotEnoughKeys(_) => CliError::Auth(e.to_string()),
+        // A transaction may have landed after we stopped waiting: never retry blindly.
+        ClientError::Timeout(_) => CliError::DeliveryUnknown(e.to_string()),
+        ClientError::Paywall(_) | ClientError::WrongChain { .. } => CliError::Usage(e.to_string()),
+        _ => CliError::Other(e.to_string()),
+    }
+}
+
+fn print_json(v: &serde_json::Value) -> Result<(), CliError> {
+    println!(
+        "{}",
+        serde_json::to_string_pretty(v).map_err(|e| other(e.to_string()))?
+    );
+    Ok(())
+}
+
 fn parse_address(s: &str, what: &str) -> Result<EvmAddress, CliError> {
     EvmAddress::parse(s).map_err(|e| usage(format!("{what}: {e}")))
 }
 
-fn parse_bytes32(s: &str, what: &str) -> Result<[u8; 32], CliError> {
-    hex::decode(s.strip_prefix("0x").unwrap_or(s))
-        .ok()
-        .and_then(|b| b.try_into().ok())
-        .ok_or_else(|| usage(format!("{what} must be 32 bytes hex")))
+fn signing_key(hex_key: &str) -> Result<SigningKey, CliError> {
+    let bytes = parse_bytes32(hex_key)
+        .ok_or_else(|| CliError::Key("BUZZ_EVM_PRIVATE_KEY must be 32 bytes hex".into()))?;
+    SigningKey::from_slice(&bytes).map_err(|e| CliError::Key(format!("BUZZ_EVM_PRIVATE_KEY: {e}")))
 }
 
-/// `keccak256(abi.encode(creator, salt))`, as `CreabuzzPaywall.contentIdFor`.
-pub fn content_id_for(creator: &EvmAddress, salt: &[u8; 32]) -> [u8; CONTENT_ID_LENGTH] {
-    let mut encoded = [0u8; 64];
-    encoded[12..32].copy_from_slice(creator.as_bytes());
-    encoded[32..].copy_from_slice(salt);
-    keccak256(&encoded)
+fn paywall_client(rpc_url: &str, chain_id: u64, paywall: &str) -> Result<Paywall, CliError> {
+    Ok(Paywall::new(
+        EvmRpc::new(rpc_url),
+        chain_id,
+        parse_address(paywall, "--paywall")?,
+    ))
 }
 
-fn key_server_http() -> Result<reqwest::Client, CliError> {
-    reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(20))
-        .build()
-        .map_err(|e| other(e.to_string()))
-}
-
-/// Fetches and verifies every operator's service info, keyed by service id.
-async fn load_operators(
-    http: &reqwest::Client,
-    urls: &[String],
-) -> Result<HashMap<ObjectID, (String, PublicKey)>, CliError> {
-    if urls.is_empty() {
-        return Err(usage(
-            "no key servers given (--operators or BUZZ_SEALED_OPERATORS)",
-        ));
-    }
-    let mut out = HashMap::new();
-    for url in urls {
-        let base = url.trim_end_matches('/').to_string();
-        let info: ServiceInfo = http
-            .get(format!("{base}/v1/service"))
-            .send()
-            .await?
-            .error_for_status()?
-            .json()
-            .await?;
-        let pk =
-            verify_service_info(&info).map_err(|e| other(format!("key server {base}: {e}")))?;
-        out.insert(info.service_id, (base, pk));
-    }
-    Ok(out)
+fn now_unix() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 async fn publish(client: &BuzzClient, args: PublishArgs) -> Result<(), CliError> {
-    let creator = parse_address(&args.creator, "--creator")?;
-    let paywall = parse_address(&args.paywall, "--paywall")?;
+    let key = args
+        .evm_private_key
+        .as_deref()
+        .map(signing_key)
+        .transpose()?;
+    let creator = match (&args.creator, &key) {
+        (Some(c), Some(k)) => {
+            let given = parse_address(c, "--creator")?;
+            if given != EvmAddress::from_verifying_key(k.verifying_key()) {
+                return Err(usage("--creator does not match --evm-private-key"));
+            }
+            given
+        }
+        (Some(c), None) => parse_address(c, "--creator")?,
+        (None, Some(k)) => EvmAddress::from_verifying_key(k.verifying_key()),
+        (None, None) => return Err(usage("give --creator or --evm-private-key")),
+    };
+    let paywall_addr = parse_address(&args.paywall, "--paywall")?;
+    let payout = match &args.payout {
+        Some(p) => parse_address(p, "--payout")?,
+        None => creator,
+    };
     let salt = match &args.salt {
-        Some(s) => parse_bytes32(s, "--salt")?,
+        Some(s) => parse_bytes32(s).ok_or_else(|| usage("--salt must be 32 bytes hex"))?,
         None => rand::random(),
     };
-    let content_id = content_id_for(&creator, &salt);
 
     let plaintext = std::fs::read(&args.file)
         .map_err(|e| other(format!("failed to read {}: {e}", args.file)))?;
-    let mime = infer::get(&plaintext)
-        .map(|t| t.mime_type().to_string())
-        .unwrap_or_else(|| SEALED_BLOB_MIME.to_string());
+    let mime = infer::get(&plaintext).map(|t| t.mime_type().to_string());
 
-    let http = key_server_http()?;
-    let ops_by_id = load_operators(&http, &args.operators).await?;
-    // Keep the order the user gave, so the header lists operators predictably.
-    let mut operators = Vec::new();
-    for url in &args.operators {
-        let base = url.trim_end_matches('/');
-        if let Some((id, (_, pk))) = ops_by_id.iter().find(|(_, (u, _))| u == base) {
-            operators.push(Operator {
-                id: *id,
-                public_key: *pk,
-            });
-        }
-    }
-
-    let namespace = paywall_namespace(args.chain_id, paywall.as_bytes());
-    let sealed = seal_content(
-        namespace,
-        content_id,
-        &operators,
-        args.threshold,
+    let http = http_client().map_err(client_err)?;
+    let servers = load_key_servers(&http, &args.operators)
+        .await
+        .map_err(client_err)?;
+    let prepared = prepare_post(
+        PostInput {
+            creator,
+            salt,
+            chain_id: args.chain_id,
+            paywall: paywall_addr,
+            servers,
+            threshold: args.threshold,
+            price: args.price,
+            token_symbol: args.token_symbol.clone(),
+            mime,
+            thumb: args.thumb.clone(),
+        },
         &plaintext,
     )
     .map_err(|e| usage(e.to_string()))?;
-    if sealed.ciphertext.len() as u64 > MAX_VIDEO_BYTES {
+    if prepared.ciphertext.len() as u64 > MAX_VIDEO_BYTES {
         return Err(usage(format!(
             "file too large: {} bytes (max {MAX_VIDEO_BYTES})",
             plaintext.len()
         )));
     }
-    let header = header_to_base64(&sealed.header).map_err(|e| other(e.to_string()))?;
+
+    // List first, so a published post can always be bought.
+    let list_tx = match (&key, &args.rpc_url) {
+        (Some(k), Some(url)) => {
+            let pw = Paywall::new(EvmRpc::new(url), args.chain_id, paywall_addr);
+            Some(
+                pw.list(k, &salt, args.price, &payout)
+                    .await
+                    .map_err(client_err)?,
+            )
+        }
+        _ => None,
+    };
 
     let blob = client
-        .upload_bytes(sealed.ciphertext, SEALED_BLOB_MIME.to_string())
+        .upload_bytes(prepared.ciphertext.clone(), SEALED_BLOB_MIME.to_string())
         .await?;
-
-    let cid_hex = hex::encode(content_id);
-    let tags = [
-        vec!["d".to_string(), cid_hex.clone()],
-        vec![
-            "paywall".to_string(),
-            args.chain_id.to_string(),
-            paywall.to_hex(),
-            cid_hex.clone(),
-        ],
-        vec!["seal".to_string(), header],
-        vec!["x".to_string(), blob.sha256.clone()],
-        vec!["url".to_string(), blob.url.clone()],
-        vec![
-            "price".to_string(),
-            args.price.to_string(),
-            args.token_symbol.clone(),
-        ],
-        vec!["m".to_string(), mime],
-        vec!["size".to_string(), plaintext.len().to_string()],
-    ]
-    .into_iter()
-    .map(|t| Tag::parse(t).map_err(|e| other(format!("tag: {e}"))))
-    .collect::<Result<Vec<_>, _>>()?;
-
+    if blob.sha256 != prepared.blob_sha256 {
+        return Err(other("Blossom stored a different blob than was uploaded"));
+    }
+    let tags = prepared
+        .tags(&blob.url)
+        .into_iter()
+        .map(|t| Tag::parse(t).map_err(|e| other(format!("tag: {e}"))))
+        .collect::<Result<Vec<_>, _>>()?;
     let builder =
         EventBuilder::new(Kind::Custom(KIND_SEALED_CONTENT as u16), &args.teaser).tags(tags);
     let event = client.sign_event(builder)?;
@@ -236,36 +339,30 @@ async fn publish(client: &BuzzClient, args: PublishArgs) -> Result<(), CliError>
     super::parse_write_response(&raw, "relay kept a newer version of this post")?;
 
     let salt_hex = format!("0x{}", hex::encode(salt));
-    let out = serde_json::json!({
+    let mut out = serde_json::json!({
         "event_id": event_id,
-        "content_id": format!("0x{cid_hex}"),
+        "content_id": format!("0x{}", hex::encode(prepared.content_id)),
         "salt": salt_hex,
         "blob": blob.url,
         "threshold": args.threshold,
-        "operators": operators.iter().map(|o| o.id.to_string()).collect::<Vec<_>>(),
-        "next": format!(
-            "list it on the paywall from {}: cast send {} \"list(bytes32,uint256,address)\" {} {} <payout>",
-            creator.to_hex(), paywall.to_hex(), salt_hex, args.price
-        ),
+        "key_servers": prepared.input().servers.iter().map(|s| s.id.to_string()).collect::<Vec<_>>(),
     });
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&out).map_err(|e| other(e.to_string()))?
-    );
-    Ok(())
+    match list_tx {
+        Some(tx) => out["list_tx"] = serde_json::json!(tx),
+        None => {
+            out["next"] = serde_json::json!(format!(
+                "list it from {}: buzz sealed list --salt {salt_hex} --price {} --paywall {} --chain-id {}",
+                creator.to_hex(),
+                args.price,
+                paywall_addr.to_hex(),
+                args.chain_id
+            ))
+        }
+    }
+    print_json(&out)
 }
 
-fn sign_personal(key: &SigningKey, message: &str) -> Result<String, CliError> {
-    let digest = personal_sign_digest(message.as_bytes());
-    let (sig, recid) = key
-        .sign_prehash_recoverable(&digest)
-        .map_err(|e| CliError::Key(format!("EVM signing failed: {e}")))?;
-    let mut bytes = sig.to_bytes().to_vec();
-    bytes.push(if recid.is_y_odd() { 28 } else { 27 });
-    Ok(format!("0x{}", hex::encode(bytes)))
-}
-
-async fn fetch_event(client: &BuzzClient, event_id: &str) -> Result<nostr::Event, CliError> {
+async fn fetch_post(client: &BuzzClient, event_id: &str) -> Result<SealedContent, CliError> {
     let raw = client
         .query(&serde_json::json!({ "ids": [event_id], "kinds": [KIND_SEALED_CONTENT] }))
         .await?;
@@ -275,7 +372,53 @@ async fn fetch_event(client: &BuzzClient, event_id: &str) -> Result<nostr::Event
         .into_iter()
         .next()
         .ok_or_else(|| CliError::NotFound(format!("sealed post {event_id}")))?;
-    serde_json::from_value(first).map_err(|e| other(format!("event: {e}")))
+    let event: nostr::Event =
+        serde_json::from_value(first).map_err(|e| other(format!("event: {e}")))?;
+    parse_sealed_content(&event).map_err(|e| other(e.to_string()))
+}
+
+async fn buy(
+    client: &BuzzClient,
+    event_id: &str,
+    max_price: Option<u128>,
+    rpc_url: &str,
+    evm_private_key: &str,
+    wait_tag: &str,
+    wait_secs: u64,
+) -> Result<(), CliError> {
+    let post = fetch_post(client, event_id).await?;
+    let checked = check_post(&post).map_err(client_err)?;
+    let max_price = match (max_price, &post.price) {
+        (Some(m), _) => m,
+        (None, Some((p, _))) => *p,
+        (None, None) => return Err(usage("the post has no price tag; pass --max-price")),
+    };
+    let key = signing_key(evm_private_key)?;
+    let buyer = EvmAddress::from_verifying_key(key.verifying_key());
+    let pw = Paywall::new(EvmRpc::new(rpc_url), checked.chain_id, checked.paywall);
+    let purchase = pw
+        .buy(&key, &checked.content_id, max_price)
+        .await
+        .map_err(client_err)?;
+    let mut visible_at = serde_json::Value::Null;
+    if wait_secs > 0 {
+        pw.wait_for_access(
+            &buyer,
+            &checked.content_id,
+            wait_tag,
+            Duration::from_secs(wait_secs),
+        )
+        .await
+        .map_err(client_err)?;
+        visible_at = serde_json::json!(wait_tag);
+    }
+    print_json(&serde_json::json!({
+        "buyer": buyer.to_hex(),
+        "price": purchase.price.to_string(),
+        "approve_tx": purchase.approve_tx,
+        "buy_tx": purchase.buy_tx,
+        "access_visible_at": visible_at,
+    }))
 }
 
 async fn unlock(
@@ -285,134 +428,34 @@ async fn unlock(
     evm_private_key: &str,
     out: &str,
 ) -> Result<(), CliError> {
-    let event = fetch_event(client, event_id).await?;
-    let post = parse_sealed_content(&event).map_err(|e| other(e.to_string()))?;
-    let header = header_from_base64(&post.seal_header).map_err(|e| other(e.to_string()))?;
+    let post = fetch_post(client, event_id).await?;
+    let checked = check_post(&post).map_err(client_err)?;
+    let key = signing_key(evm_private_key)?;
+    let buyer = EvmAddress::from_verifying_key(key.verifying_key());
 
-    let paywall = parse_address(&post.paywall, "paywall tag")?;
-    let namespace = paywall_namespace(post.chain_id, paywall.as_bytes());
-    let content_id = parse_bytes32(&post.content_id, "content id")?;
-    if header.package_id != namespace || header.id.as_slice() != content_id.as_slice() {
-        return Err(other(
-            "the post's seal header does not match its paywall tag; refusing to use it",
-        ));
-    }
-
-    let key_bytes = parse_bytes32(evm_private_key, "BUZZ_EVM_PRIVATE_KEY")?;
-    let signer = SigningKey::from_slice(&key_bytes)
-        .map_err(|e| CliError::Key(format!("BUZZ_EVM_PRIVATE_KEY: {e}")))?;
-    let buyer = EvmAddress::from_verifying_key(signer.verifying_key());
-
-    let http = key_server_http()?;
-    let ops = load_operators(&http, operator_urls).await?;
-    let session = KeyRequestSession::new();
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let mut request: FetchKeyRequest = session.request(
-        post.chain_id,
-        &paywall.to_hex(),
-        &buyer.to_hex(),
-        &[content_id],
-        now,
-    );
-    request.signature = sign_personal(&signer, &request.signing_message())?;
-
-    let mut keys = HashMap::new();
-    let mut failures = Vec::new();
-    for (service_id, _index) in &header.services {
-        if keys.len() >= header.threshold as usize {
-            break;
-        }
-        let Some((url, pk)) = ops.get(service_id) else {
-            continue;
-        };
-        let resp = http
-            .post(format!("{url}/v1/fetch_key"))
-            .json(&request)
-            .send()
-            .await;
-        let resp = match resp {
-            Ok(r) if r.status().is_success() => r,
-            Ok(r) => {
-                let status = r.status();
-                let body = r.text().await.unwrap_or_default();
-                failures.push(format!("{url}: {status} {body}"));
-                continue;
-            }
-            Err(e) => {
-                failures.push(format!("{url}: {e}"));
-                continue;
-            }
-        };
-        let parsed: FetchKeyResponse = resp.json().await?;
-        match session.open_response(&request, &parsed, service_id, pk, &namespace) {
-            Ok(mut opened) => {
-                if let Some((_, usk)) = opened.pop() {
-                    keys.insert(*service_id, usk);
-                }
-            }
-            Err(e) => failures.push(format!("{url}: {e}")),
-        }
-    }
-    if keys.len() < header.threshold as usize {
-        return Err(CliError::Auth(format!(
+    let http = http_client().map_err(client_err)?;
+    let (servers, _unreachable) = load_reachable_key_servers(&http, operator_urls).await;
+    let (keys, _report) = fetch_keys(&http, &checked, &servers, &buyer, now_unix(), |m| {
+        sign_personal(&key, m)
+    })
+    .await
+    .map_err(|e| match e {
+        ClientError::NotEnoughKeys(r) => CliError::Auth(format!(
             "got {} of {} keys needed. Has {} bought this post? {}",
-            keys.len(),
-            header.threshold,
+            r.received,
+            r.threshold,
             buyer.to_hex(),
-            failures.join("; ")
-        )));
-    }
+            r.failures.join("; ")
+        )),
+        other => client_err(other),
+    })?;
 
     let blob = client.download_media(&post.url).await?;
-    if hex::encode(Sha256::digest(&blob)) != post.blob_sha256 {
-        return Err(other("downloaded blob does not match the post's x tag"));
-    }
-    // With every operator's key known, also check all shares are consistent.
-    let all_pks: Option<Vec<PublicKey>> = header
-        .services
-        .iter()
-        .map(|(id, _)| ops.get(id).map(|(_, pk)| *pk))
-        .collect();
-    let plaintext =
-        open_content(&header, &blob, keys, all_pks.as_deref()).map_err(|e| other(e.to_string()))?;
-
+    let plaintext = open_post(&post, &checked, &blob, keys, &servers).map_err(client_err)?;
     std::fs::write(out, &plaintext).map_err(|e| other(format!("could not write {out}: {e}")))?;
-    println!(
-        "{}",
-        serde_json::json!({ "content_id": format!("0x{}", post.content_id), "bytes": plaintext.len(), "out": out })
-    );
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use buzz_evm_auth::SignatureVerifier;
-
-    #[test]
-    fn content_id_matches_solidity_abi_encode() {
-        // keccak256(abi.encode(address(0x…01), bytes32(0x…02)))
-        let creator = EvmAddress::parse("0x0000000000000000000000000000000000000001").unwrap();
-        let mut salt = [0u8; 32];
-        salt[31] = 2;
-        let mut expected_input = [0u8; 64];
-        expected_input[31] = 1;
-        expected_input[63] = 2;
-        let expected = keccak256(&expected_input);
-        assert_eq!(content_id_for(&creator, &salt), expected);
-    }
-
-    #[test]
-    fn personal_sign_recovers_to_signer() {
-        let key = SigningKey::from_slice(&[3u8; 32]).unwrap();
-        let address = EvmAddress::from_verifying_key(key.verifying_key());
-        let sig = sign_personal(&key, "hello").unwrap();
-        let ok = buzz_evm_auth::EoaVerifier
-            .verify_personal_sign(&address, b"hello", &sig)
-            .unwrap();
-        assert!(ok);
-    }
+    print_json(&serde_json::json!({
+        "content_id": format!("0x{}", post.content_id),
+        "bytes": plaintext.len(),
+        "out": out,
+    }))
 }
