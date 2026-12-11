@@ -715,13 +715,97 @@ faster carrier, a security review of the new route, anything metered.
   further pieces. Try to start a second live from the same account and be refused. (The proof runs the End and the
   second-live legs; the "close A's tab" leg is the same as step 1's quiet-live path and is not repeated against the server.)
 
-**Step 3. Chat beside the video, and real phones (about 1 to 1.5 weeks).**
-- Chat in the live's channel with the stream-time tag; a viewer holds a message until the playhead reaches it. Then the
-  test that decides the biggest unknown: an Android phone as creator with the screen locked and the app in the
-  background; an iPhone as viewer.
-- **Two-browser test:** type in B, see it in A at once; type in A, see it in B at the matching moment of the picture.
-  Pause B for 10 seconds and watch chat catch up with the picture, not run ahead of it. On phones, lock the creator's
-  screen for 30 seconds and record what happens.
+**Step 3. Chat beside the video, and real phones (about 1 to 1.5 weeks).** *The chat half was built on 11 December 2026 (by
+an agent, on the `pin` branch, not committed). The phone half was not tried.*
+- **What was planned:** chat in the live's channel with the stream-time tag; a viewer holds a message until the playhead
+  reaches it; then the test that decides the biggest unknown (an Android phone as creator with the screen locked and the app in
+  the background; an iPhone as viewer).
+- **What was built.**
+  - *Transport: the relay is left alone.* A chat message is an ordinary room message (kind 9, the room's `h` tag) with one more
+    tag, `["live", "<session>", "<stream time in ms>"]`. Nothing was added to the relay, the kinds, the database or the
+    contracts, and no dependency. The relay's own room rules do the rest: a private room refuses a reader or writer who is not
+    in it ("restricted: not a channel member"), and the room's existing history-then-live subscription gives a late joiner
+    the room's last 100 records (see the limit under "Not tried" below). The channel-scoped head fan-out that the plan allowed for was **not needed**: heads stay as step 2 made them and
+    chat does not ride on them.
+  - *Core* (`packages/creaton-core/src/storage/live-chat.ts`, pure): a strict parser (a bounded number of tags, one `live` tag
+    that must name this live, a whole-number time, a length cap counted in characters, an `h` tag that must name this room);
+    `LiveChat`, a queue that holds a message until the viewer's play head reaches its time (it keeps at most 200 held and at
+    most 10 held per sender, shows at most 100 and at most 20 per sender, remembers at most 1000 ids and 500 removed ones, and
+    counts everything it drops: wrong live, unreadable, repeated, let go for lack of room, aged out). When it must let go of
+    a held message it lets go of the one **farthest in the future**, never the one due next, and what it released is judged
+    first, so a message already behind the play head is shown even when the queue is full of messages for later moments. A
+    message stamped far past the newest picture is **held, not dropped** (the edge a reader knows can be stale after a phone
+    unlock or a reconnect, so it is no judge); only a message let go for lack of room is dropped, and that id is forgotten so
+    a later copy is judged again. In the creator's view a message is shown at once unless it is stamped more than 2 s past the
+    edge (the creator's own clock is exact), and then it waits for the edge. A person's own deletion of a message is applied
+    from what the queue itself holds (it knows who wrote each message it holds or shows), not from the page's capped store of
+    room records; `SendLimiter` (at least 1 s between messages, 6 in 30 s, 500
+    characters); `streamMsFor` (what time to stamp a new message with) and `chatTemplate`. 37 node tests.
+  - *The stream time is the live's own clock* (the same milliseconds the pieces use). A viewer stamps its message with its
+    **play head**, so a message typed over a given moment of the picture shows up under that moment for everyone. The creator
+    has no play head and stamps with the **edge** (the end of the newest closed piece, plus the time since it closed, never more
+    than one piece), which `live-creator.ts` now keeps (`chatClock`) and `live-view.ts` exposes the play head and edge of
+    (`chatClock`). The creator sees every viewer's message at once, since the creator's own clock is the live's end.
+  - *Web:* `LiveChatPanel` beside the video on `/live-test`, for the creator and for a watcher (the creator picks a chat room from
+    a list in the page, "No chat" first, and the link for watchers then carries the room). A labelled box and a Send button
+    (Enter sends), a list that is a polite live region, plain words from `live-chat-copy.ts`, rem tokens, a "Technical details"
+    fold with the counts. A held message shows as nothing until released. A person who is in the community but not in the room
+    sees why in words and has no box. A moderator sees **Remove** on messages, which is the existing deletion path
+    (`useModeratorRemovals`; the author's own delete is read too). One send at a time is in flight; words stay in the box when
+    a send fails or is held back.
+- **Where it differs from the plan:** the tag is milliseconds, not a piece number; chat has no head tag and no relay change;
+  the creator's edge is an estimate (a closed piece's end plus the time since it closed, capped at one piece) and so is a
+  little behind the camera.
+- **Tests:** 37 node tests in `live-chat.test.mjs` (core), 4 in `live-chat-copy.test.mjs`, 2 added to `live-creator.test.mjs`
+  and 1 to `live-view.test.mjs`. **Guards broken once each, with a test failing:** 56 mutations of the first version of `live-chat.ts` (55 caught;
+  the one survivor is an early return in the length check that only saves walking a huge string, so no test can tell), then 18 more
+  on the queue as rewritten after review (release before trimming, trimming from the near end, the return value, forgetting a
+  let-go id, each per-sender share, the creator's allowance, the deletion rules and their memory), all caught, 8 of
+  the creator's chat clock, 4 of the viewer's, 5 of the copy, and 4 more in the browser proof below (the hold queue, the
+  sender's bound, the room's removals, the page saying a reader is not in the room).
+- **Two-window proof, run against the real local relay (`scripts/storage-live-chat-proof.mjs`, 25 checks, all passed in the
+  final run; the helpers it shares with step 2's proof are in `scripts/storage-live-relay-lib.mjs`):** the creator (A) makes a
+  private room and goes live on the server with it as the chat; a member (B) watches. B types and **A sees it in 55 to 83 ms**,
+  tagged with B's play head (2198 against 2167 ms in one run). A types and **B shows it 2.3 to 2.6 s later, when its play
+  head reaches the tag** (play head 6085 against tag 5863 ms), which is the picture's own delay (2.1 to 2.4 s by the clock in
+  the picture, so the two agree to within 1.5 s). B pauses for 10 s: nothing new shows (3 held), and after it plays again the
+  three messages show one by one as the play head reaches them (within 0.3 s of their tags in the runs kept), in order; a second pause and
+  "Back to live" release what was held. A 40 ms watchdog in the page saw **no message shown ahead of its picture, in any
+  window, over the whole run**. A late joiner (C) sees exactly the history its play head has passed (8 of the room's 8 messages)
+  and a message typed as it joined shows only when its picture reaches it. A person (D) in the community but not in the room
+  can watch, is told in words that they cannot use the chat and gets no box; the server also refuses a message D signs and
+  sends directly (`restricted: not a channel member`), and nothing from D reaches the creator. A moderator who is an admin of the
+  room sees Remove on messages, an ordinary member does not, and a removed message left every window in about 120 to 135 ms.
+  The page's own send bound holds a second message sent at once ("Wait a moment before you send another message.") and keeps
+  the words in the box. No page threw an error. **Broken on purpose, each run failing the checks that watch it:** the hold queue
+  (the play head ignored: the message was shown 74 ms after it was typed, at play head 3800 against tag 5861 ms; four
+  checks failed), the sender's bound, the room's removals, and the "not in this room" words; each run passes only if the
+  checks that watch the guard fail and the broken code was really served.
+- **A limit, said plainly: a late joiner gets at most the room's last 100 records, shared with everything else in the room.**
+  The room's subscription asks for 100 records of *all* kinds the room holds (chat, reactions, edits, deletions, removals),
+  because the live tag cannot be filtered on the server (only single-letter tags are indexed). In a busy room the live's
+  earlier chat is pushed out of that window, and the removal records inside it use up the same 100. So a late joiner or a
+  reconnecting viewer sees the chat typed *after* it joined, and only as much older chat as fits in those last 100 records.
+  The proof's busy-room leg shows it: after 110 other records, a late joiner sees none of the live's earlier messages (and
+  the ones typed afterwards show). A bound on the live's start time in the request would stop old records from using the
+  window but would not lift it; it was not added (the page does not know a wall-clock start for the live). Reading further
+  back means paging, which was not built.
+- **Not tried, and said plainly:** a **phone of any kind** (so the biggest unknown, an Android creator with the screen locked
+  and the app in the background, and an iPhone viewer, is still open), a real camera, more than a handful of windows, more
+  than one viewer per live at scale, a real network or a lossy one, a long live (the longest proof ran about 1 minute 30
+  seconds), and a person at a keyboard in two real windows. Edits to a message (kind 40003) are not applied by the live chat.
+  Signatures are not checked again in the page (it trusts the server, which does). A play head that goes backwards does not
+  hide a message that has been shown. A person who can write in the room can stamp a message with any time; the queue's per-sender
+  shares (10 held, 20 shown) and its "farthest in the future goes first" rule keep one sender from pushing other people's
+  messages out, but many senders together are not bounded per person (a room of members is the trust boundary). Chat sent by a viewer lands at *their* picture: a viewer that is 5 seconds further behind
+  than another will see the same message 5 seconds later, by design.
+- **Open:** the relay lets only the author or a **room** owner or admin delete a message (kind 9005); the page also offers
+  Remove to a **community** admin who is not an admin of the room, and that press is refused by the server. The chat panel
+  does not hide this (the failure shows in words), but the right fix is to show Remove only to those the relay will allow.
+  The creator's edge estimate has been checked in node tests, not against a camera.
+- **Two-browser test:** type in B, see it in A at once; type in A, see it in B at the matching moment of the picture. Pause B for
+  10 seconds and watch chat catch up with the picture, not run ahead of it. (The proof runs these.) On phones, lock the creator's
+  screen for 30 seconds and record what happens (not done).
 
 **Step 4. Backers-only lives (about 1.5 to 2 weeks).**
 - `live-access.ts` (access block at the start, slots keyed by track), sealing in the creator page, the key-desk path for

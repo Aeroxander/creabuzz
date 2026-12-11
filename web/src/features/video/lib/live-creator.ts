@@ -12,6 +12,7 @@
 
 import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import { bytesToHex } from "@noble/hashes/utils.js";
+import type { ChatClock } from "@creaton/core/storage/live-chat.ts";
 import { hasRoomAfter } from "@creaton/core/storage/live-head.ts";
 import type { PictureFamily } from "@creaton/core/storage/video-encode-plan.ts";
 import type { EncoderReport, LiveEncodeInput, LivePiece } from "./live-encode";
@@ -172,6 +173,10 @@ export class LiveCreator {
     renewing: boolean;
   } | null = null;
   private renewal: ReturnType<typeof setInterval> | null = null;
+  /** Where on the live's clock the newest closed piece ends, and the page's clock when it closed: the edge, for chat. */
+  private edge: { end: number; closedAtMs: number } | null = null;
+  /** The page's clock when the live began, for the edge before the first piece has closed. */
+  private liveSince = 0;
 
   constructor(parts: LiveParts) {
     this.parts = parts;
@@ -183,6 +188,30 @@ export class LiveCreator {
   };
 
   snapshot = (): LiveCreatorState => this.current;
+
+  /**
+   * Where the picture being made now is on the live's clock: the end of the newest piece, plus the time since it closed
+   * (at most one more piece). This is the creator's side of the chat beside the live: a message typed now belongs here,
+   * and the creator reads everyone's at once because the creator is at the edge. It is a little behind the camera (the
+   * encoder holds a frame or two), so a message tagged with it can reach a viewer a fraction of a second early at worst.
+   * After the live ends the edge stays where the last piece ended. There is no play head in the creator's view.
+   */
+  chatClock = (): ChatClock => {
+    const running = this.phase() === "live" || this.phase() === "ending";
+    const pieceMs = this.current.made?.pieceMs ?? 1000;
+    const since = (from: number) =>
+      running ? Math.min(Math.max(0, Date.now() - from), pieceMs) : 0;
+    if (this.edge) {
+      return {
+        playheadMs: null,
+        edgeMs: this.edge.end + since(this.edge.closedAtMs),
+      };
+    }
+    return {
+      playheadMs: null,
+      edgeMs: running ? since(this.liveSince) : null,
+    };
+  };
 
   private set(change: Partial<LiveCreatorState>): void {
     this.current = { ...this.current, ...change };
@@ -219,6 +248,7 @@ export class LiveCreator {
     const secret = generateSecretKey();
     const key = getPublicKey(secret);
     this.set({ ...IDLE, phase: "starting", session, key });
+    this.edge = null;
     const open = new AbortController();
     this.sourceOpen = open;
     this.opening = null;
@@ -299,6 +329,7 @@ export class LiveCreator {
       }
       this.encoder = encoder;
       this.refresh = setInterval(() => this.pull(), 500);
+      this.liveSince = Date.now();
       this.set({
         phase: "live",
         made: {
@@ -525,6 +556,7 @@ export class LiveCreator {
   }
 
   private onPiece(sender: LiveSender, piece: LivePiece): void {
+    this.edge = { end: piece.at + piece.ms, closedAtMs: piece.closedAtMs };
     if (this.opened) sender.push(piece);
     // More than the sender may queue before the opening part is out: the live ends ("behind").
     else if (this.waiting.length < MAX_BACKLOG) this.waiting.push(piece);

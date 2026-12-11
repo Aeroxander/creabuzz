@@ -5,7 +5,11 @@
 // A dev server may be started with a deliberate fault in one guard (`broken`), so a proof can check that its own test
 // fails when the guard is gone:
 //   - "hash":  the check that bytes match the hash a head names (video-list.ts `partMatches`) says yes to everything;
-//   - "chain": the check that a head follows the one before it (live-head.ts `checkNext`) says yes to everything.
+//   - "chain": the check that a head follows the one before it (live-head.ts `checkNext`) says yes to everything;
+//   - "limit": the chat page's own bound on what a person sends (use-live-chat.ts `SendLimiter`) lets everything through;
+//   - "removed": the chat page ignores the room's removals (use-live-chat.ts), so a removed message stays;
+//   - "refused": the chat panel hides that the server turned a reader away (LiveChatPanel.tsx), so the box stays;
+//   - "hold":  the chat's hold queue (live-chat.ts `LiveChat.release`) forgets the play head: every message is shown at once.
 import { spawn } from "node:child_process";
 import { createServer as netServer } from "node:net";
 import { createRequire } from "node:module";
@@ -86,6 +90,77 @@ const BREAKS = {
       ),
   },
 };
+
+BREAKS.limit = {
+  file: "features/video/use-live-chat.ts",
+  apply: (code) =>
+    code.replace(
+      "const verdict = limiter.check(text, Date.now());",
+      "const verdict = { ok: true, text: text.trim() };",
+    ),
+};
+BREAKS.removed = {
+  file: "features/video/use-live-chat.ts",
+  apply: (code) =>
+    code.replace(
+      "moderation.removed.size > 0 && chat.remove(moderation.removed) > 0",
+      "moderation.removed.size < 0",
+    ),
+};
+BREAKS.refused = {
+  file: "features/video/ui/LiveChatPanel.tsx",
+  apply: (code) =>
+    code.replace("{chat.refusal ? (", "{chat.refusal && false ? ("),
+};
+BREAKS.hold = {
+  file: "storage/live-chat.ts",
+  apply: (code) =>
+    code.replace(
+      "private release(): void {",
+      "private release(): void {\n    this.clock = { ...this.clock, playheadMs: Number.POSITIVE_INFINITY };",
+    ),
+};
+
+/**
+ * Builds the web app into `outDir` as `VITE_LIVE_TEST=1 vite build` would. With `broken`, one guard is replaced by one
+ * that allows everything (see BREAKS), and the result says whether the broken code really went into the build.
+ */
+export async function buildWeb(outDir, broken = null) {
+  const pkg = require.resolve("vite/package.json", { paths: [web] });
+  const vite = await import(
+    pathToFileURL(join(dirname(pkg), "dist/node/index.js")).href
+  );
+  const fault = broken ? BREAKS[broken] : null;
+  if (broken && !fault) throw new Error(`no such guard to break: ${broken}`);
+  let applied = false;
+  process.env.VITE_LIVE_TEST = "1";
+  await vite.build({
+    root: web,
+    configFile: join(web, "vite.config.ts"),
+    logLevel: "error",
+    build: { outDir, emptyOutDir: true },
+    plugins: fault
+      ? [
+          {
+            name: "break-one-guard",
+            enforce: "pre",
+            transform(code, id) {
+              if (!id.split("?")[0].endsWith(fault.file)) return null;
+              const changed = fault.apply(code);
+              if (changed === code) {
+                throw new Error(
+                  `the guard to break was not found in ${fault.file}`,
+                );
+              }
+              applied = true;
+              return changed;
+            },
+          },
+        ]
+      : [],
+  });
+  return { faultServed: applied };
+}
 
 /** The web app's dev server on a free port. With `broken`, one guard is replaced by one that allows everything. */
 export async function startWeb(broken = null) {

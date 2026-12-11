@@ -28,7 +28,8 @@ import {
   KIND_LIVE_ENDED,
   KIND_LIVE_HEAD,
 } from "@creaton/core/kinds.generated.ts";
-import type { LiveHead } from "@creaton/core/storage/live-head.ts";
+import { type LiveHead, newestOf } from "@creaton/core/storage/live-head.ts";
+import type { ChatClock } from "@creaton/core/storage/live-chat.ts";
 import { parseEnded } from "@creaton/core/storage/live-ended.ts";
 import type { FetchBytes } from "@creaton/core/storage/video-read.ts";
 import { joined, readBody } from "./fetch-bytes.ts";
@@ -321,6 +322,23 @@ export class LiveWatcher {
       endedBy: this.endedBy,
       refused: this.refusedBySocket || this.refusedBySnapshot,
       missing: this.missing,
+    };
+  }
+
+  /**
+   * Where this viewer's picture is on the live's clock, and where the live's newest piece ends: what the chat beside the
+   * picture needs to know when a message may be shown, and where a message typed now belongs. The play head is null
+   * until a picture has started (nothing to type beside, nothing to release a message for).
+   */
+  chatClock(): ChatClock {
+    const head = this.live.current;
+    const newest = head ? newestOf(head) : null;
+    return {
+      playheadMs:
+        this.firstPiece === null
+          ? null
+          : Math.floor(this.input.video.currentTime * 1000),
+      edgeMs: newest ? newest.at + newest.ms : null,
     };
   }
 

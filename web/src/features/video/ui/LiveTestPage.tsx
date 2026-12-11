@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -7,11 +8,13 @@ import {
 } from "react";
 
 import { subscribeChannel } from "@/features/channels/subscribe-channel";
+import { useChannels } from "@/features/channels/use-channels";
 import { makeNip98AuthHeader } from "@/shared/lib/nip98";
 import { relayHttpBaseUrl, relayWsUrl } from "@/shared/lib/relay-url";
 import { serverRelaySigner } from "@/shared/lib/server-settings";
 import { Button } from "@/shared/ui/button";
 
+import { CHAT_COPY } from "../lib/live-chat-copy";
 import { LiveCreator, type LiveStartOptions } from "../lib/live-creator";
 import {
   endedWords,
@@ -30,6 +33,7 @@ import {
   type LiveWatchView,
   watchBlocker,
 } from "../lib/live-view";
+import { LiveChatPanel } from "./LiveChatPanel";
 
 const DEFAULT_HELPER = "http://127.0.0.1:8787";
 
@@ -71,7 +75,12 @@ interface WatchLink {
   /** "server" is this server's own live route (no helpers); "helper" is the stand-in of the first slice. */
   via: "helper" | "server";
   helpers: string[];
+  /** The room whose chat sits beside the picture, or null for a live with no chat. */
+  chat: string | null;
 }
+
+const ROOM_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function readLink(search: string): WatchLink | null {
   const params = new URLSearchParams(search);
@@ -88,13 +97,22 @@ function readLink(search: string): WatchLink | null {
   if (!/^[a-z0-9-]{8,64}$/.test(session) || !/^[0-9a-f]{64}$/.test(key))
     return null;
   if (!helpers.every((h) => /^https?:\/\/[^\s/]+$/.test(h))) return null;
-  return { session, key, via, helpers: via === "server" ? [] : helpers };
+  const chat = params.get("chat");
+  if (chat !== null && !ROOM_ID.test(chat)) return null;
+  return {
+    session,
+    key,
+    via,
+    helpers: via === "server" ? [] : helpers,
+    chat,
+  };
 }
 
 function linkFor(link: WatchLink): string {
   const params = new URLSearchParams({ watch: link.session, key: link.key });
   if (link.via === "server") params.set("via", "server");
   else params.set("helper", link.helpers.join(","));
+  if (link.chat) params.set("chat", link.chat);
   return `${window.location.origin}/live-test?${params}`;
 }
 
@@ -115,6 +133,8 @@ function Creator({ onLink }: { onLink: (link: WatchLink | null) => void }) {
   const [source, setSource] = useState<LiveStartOptions["source"]>("clock");
   const [pieceMs, setPieceMs] = useState<LiveStartOptions["pieceMs"]>(1000);
   const [lines, setLines] = useState<LiveStartOptions["lines"]>(720);
+  const [room, setRoom] = useState("");
+  const rooms = useChannels().channels;
   const running =
     state.phase === "starting" ||
     state.phase === "live" ||
@@ -137,9 +157,10 @@ function Creator({ onLink }: { onLink: (link: WatchLink | null) => void }) {
             key: state.key,
             via: transport,
             helpers: transport === "server" ? [] : helpers,
+            chat: room === "" ? null : room,
           }
         : null,
-    [state.session, state.key, helpers, transport],
+    [state.session, state.key, helpers, transport, room],
   );
   // The link stays through the end, so a viewer opened in this window goes on to say "The live has ended".
   const offered =
@@ -194,6 +215,26 @@ function Creator({ onLink }: { onLink: (link: WatchLink | null) => void }) {
             </span>
           </label>
         ) : null}
+        <label className="flex flex-col gap-1 text-sm sm:col-span-2">
+          {CHAT_COPY.roomLabel}
+          <select
+            className={field}
+            value={room}
+            disabled={running}
+            onChange={(e) => setRoom(e.target.value)}
+            data-testid="live-room"
+          >
+            <option value="">{CHAT_COPY.roomNone}</option>
+            {rooms.map((channel) => (
+              <option key={channel.id} value={channel.id}>
+                {channel.name}
+              </option>
+            ))}
+          </select>
+          <span className="text-xs text-muted-foreground">
+            {rooms.length === 0 ? CHAT_COPY.roomNoneYet : CHAT_COPY.roomHint}
+          </span>
+        </label>
         <label className="flex flex-col gap-1 text-sm">
           {LIVE_COPY.sourceLabel}
           <select
@@ -300,6 +341,15 @@ function Creator({ onLink }: { onLink: (link: WatchLink | null) => void }) {
           </a>
         </label>
       ) : null}
+      {offered && link?.chat && state.session ? (
+        <LiveChatPanel
+          key={state.session}
+          room={link.chat}
+          session={state.session}
+          mode="creator"
+          clock={creator.chatClock}
+        />
+      ) : null}
       <details
         className="text-xs text-muted-foreground"
         data-testid="live-creator-details"
@@ -376,6 +426,10 @@ function Watch({ link }: { link: WatchLink }) {
     };
   }, [link.session, link.key, helperList, via, relayKey, blocked]);
 
+  const chatClock = useCallback(
+    () => watcher.current?.chatClock() ?? { playheadMs: null, edgeMs: null },
+    [],
+  );
   const status = view?.status ?? "waiting";
   const words = view?.refused
     ? LIVE_COPY.onlyMembers
@@ -449,6 +503,14 @@ function Watch({ link }: { link: WatchLink }) {
           </a>
         ) : null}
       </div>
+      {link.chat ? (
+        <LiveChatPanel
+          room={link.chat}
+          session={link.session}
+          mode="viewer"
+          clock={chatClock}
+        />
+      ) : null}
       <dl
         className="grid max-w-2xl grid-cols-2 gap-x-4 gap-y-1 text-sm"
         data-testid="live-numbers"
@@ -530,7 +592,7 @@ export function LiveTestPage() {
       ) : null}
       {!fromAddress && mine ? (
         watchingMine ? (
-          <Watch link={mine} />
+          <Watch link={{ ...mine, chat: null }} />
         ) : (
           <Button
             type="button"

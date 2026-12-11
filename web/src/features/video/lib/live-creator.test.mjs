@@ -805,3 +805,63 @@ test("a start whose answer was lost asks for the live's end, and one the server 
   assert.deepEqual(refused.store.list, [], "nothing was made, nothing to end");
   assert.equal(b.log.requests.filter((r) => r.url.endsWith("/end")).length, 0);
 });
+
+test("the chat's clock for the creator is the edge: the end of the newest piece, growing by at most a piece until the next, frozen after the end", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
+  const { creator, encoder } = made();
+  t.after(() => creator.dispose());
+  assert.deepEqual(creator.chatClock(), { playheadMs: null, edgeMs: null });
+  await creator.start(OPTIONS);
+  // Before the first piece closes, the edge is the time since the live began, up to one piece.
+  assert.deepEqual(creator.chatClock(), { playheadMs: null, edgeMs: 0 });
+  t.mock.timers.tick(400);
+  assert.equal(creator.chatClock().edgeMs, 400);
+  t.mock.timers.tick(5_000);
+  assert.equal(
+    creator.chatClock().edgeMs,
+    1000,
+    "no more than one piece past what has closed",
+  );
+  encoder.input.onInit(init);
+  await settle();
+  encoder.input.onPiece({ ...piece(1), closedAtMs: Date.now() });
+  await settle();
+  assert.equal(creator.chatClock().edgeMs, 1000);
+  t.mock.timers.tick(300);
+  assert.equal(creator.chatClock().edgeMs, 1300);
+  encoder.input.onPiece({ ...piece(2), closedAtMs: Date.now() });
+  await settle();
+  assert.equal(creator.chatClock().edgeMs, 2000);
+  t.mock.timers.tick(10_000);
+  assert.equal(creator.chatClock().edgeMs, 3000);
+  await creator.end();
+  t.mock.timers.tick(10_000);
+  assert.equal(creator.snapshot().phase, "ended");
+  assert.equal(
+    creator.chatClock().edgeMs,
+    2000,
+    "after the end it does not grow",
+  );
+  assert.equal(
+    creator.chatClock().playheadMs,
+    null,
+    "the creator has no play head",
+  );
+});
+
+test("the chat's clock for the creator: a piece stamped in the future does not push the edge back, and a new live starts from nothing", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
+  const { creator, encoder } = made();
+  t.after(() => creator.dispose());
+  await creator.start(OPTIONS);
+  encoder.input.onInit(init);
+  await settle();
+  // The page's clock stepped back: the piece closed "after" now.
+  encoder.input.onPiece({ ...piece(1), closedAtMs: Date.now() + 5_000 });
+  await settle();
+  assert.equal(creator.chatClock().edgeMs, 1000);
+  await creator.end();
+  // The same page goes live again: the first live's edge is not the second's.
+  await creator.start(OPTIONS);
+  assert.equal(creator.chatClock().edgeMs, 0);
+});

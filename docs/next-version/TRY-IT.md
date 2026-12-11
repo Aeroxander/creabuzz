@@ -832,8 +832,62 @@ What this is not, and what nobody has tried:
 - **Memory only.** Pieces live in the server's memory (the last minute or so; 8 lives, 256 MiB, 32 MiB a live per process; an ended live keeps its bytes for up to 10 minutes but gives them up at once when a live that is running needs room). The on-disk log is step 5
   of `LIVE-VIDEO.md`; restarting the server ends every live in progress, and nothing can build a replay yet. A second server process does not know
   of a live that began on the first.
-- **No audit row for an End, no moderation screen, no chat, no sound, no backers-only live.** An extension-held or passkey-locked account key cannot go live
+- **No audit row for an End, no moderation screen, no sound, no backers-only live.** An extension-held or passkey-locked account key cannot go live
   on the server yet.
 - Seen by an agent on 11 December 2026 in a container with headless Chromium: all 52 checks passed in 3 of 3 runs after the review fixes, and 47 of the earlier checks passed in 5 of 6 runs before them; the one earlier failing run stopped at its 13th check and its log was not kept, so its cause is not known (the viewer was about 2.1 to 2.4 seconds late with 1 second pieces; a
   moderator's End stopped it in 35 to 54 ms; the creator made 12 uploads; a piece went from closed to its note accepted in about 41 ms). **Not tried by anyone:** it by a person in two real
   windows, a phone, a camera, more than one viewer, a slow or lossy network, a clock that is minutes wrong, and the server under load.
+
+## 16. Chat beside the live picture (the web app and a local server, no chain, no wallet)
+
+Part 15's live, with a chat next to it. A message is held back until the viewer's own picture reaches the moment it was typed
+at, so the chat never runs ahead of what is on screen. Still the test page (`/live-test`, in no menu) and nothing is metered.
+`LIVE-VIDEO.md` step 3 has what was built. You need the same setup as part 15, and a **room** (a private room is the interesting
+one) that the creator, the watcher and a moderator are in, with the moderator an admin of the room.
+
+What working looks like, step by step:
+
+1. Sign in as the creator and open `/live-test`. Under **Where to send it** pick **This server**, and under **Chat room** pick your
+   room (the first choice, "No chat", means no chat). Press **Go live (test)**. A **Chat** box appears next to the picture, and the **Link for
+   watchers** now names the room.
+2. Open that link in a second window as a member of the room. After a couple of seconds the picture plays and its **Chat** box has a
+   box to write in. Type a message there and press Enter (or **Send**): it shows in the **creator's** window at once, in well under
+   a second.
+3. Type a message in the **creator's** window. The watcher does **not** see it yet. A couple of seconds later (the picture's own delay),
+   as the picture reaches the moment you typed it, it appears.
+4. In the watcher's window pause the picture for 10 seconds while the creator types two or three messages. The watcher's chat shows
+   nothing new while paused. Press play: the messages come up one at a time, as the picture reaches each. Press **Back to live** and
+   whatever is left appears.
+5. Open the link in a third window part-way through. Its chat shows what its own picture has passed, not what is still to come.
+6. Open the link as a person who is in the community but **not** in the room: the picture plays, the chat says "You are not in this room, so
+   you can't read or write in its chat. Its owner can add you." and there is no box to write in.
+7. As the moderator (an admin of the room) press **Remove** on a message: it leaves every window within a moment. An ordinary member
+   has no Remove. (A community admin who is not an admin of the room sees Remove but the server refuses it; see Open in step 3.)
+8. Send two messages in quick succession: the second is held by the page with "Wait a moment before you send another message." and its
+   words stay in the box.
+
+The same, by itself, in two or more headless browsers against a real local server (needs Postgres, Redis, Playwright and
+Chromium; build the server and the test web app as in part 15):
+
+```
+NODE_PATH=/opt/node-tools/node_modules:$PWD/node_modules PLAYWRIGHT_CHROMIUM=/path/to/chromium \
+  LIVE_PROOF_DATABASE_URL=postgres://USER@127.0.0.1:5432/DB LIVE_PROOF_REDIS_URL=redis://127.0.0.1:6379 WEB_DIST=/tmp/live-dist \
+  node scripts/storage-live-chat-proof.mjs            # CHAT_PROOF_BREAK=hold|limit|removed|refused breaks one guard on purpose
+```
+
+It prints 25 checks (all of the list above, with the numbers, and a busy-room leg: see the limit below), and with `CHAT_PROOF_BREAK=<guard>` it builds the app with that one guard
+broken and passes only if the checks that watch it fail. The rules have node tests: `live-chat`, `live-creator`, `live-view` and
+`live-chat-copy` under `packages/creaton-core/src/storage` and `web/src/features/video`.
+
+What this is not, and what nobody has tried:
+
+- **No phone, no camera.** The test that decides the biggest unknown of the live work (an Android phone as creator with the screen locked
+  for 30 seconds, an iPhone as viewer) was not run, and the chat has only been seen in headless Chromium windows on one machine.
+- **A late joiner gets at most the room's last 100 records**, shared with everything else in the room (chat, reactions, edits, deletions,
+  removals). In a busy room the live's earlier chat is not among them; what is typed after you join shows. The proof's last leg puts 110
+  other records in the room and shows a late joiner with none of the earlier chat.
+- A message is a normal room message with one extra tag, so it stays in the room's history after the live; the page just does not show it until
+  the viewer has reached it. Edits are not shown. Nothing here is replayed with a recording (step 5).
+- Seen by an agent on 11 December 2026: all 25 checks passed (A saw B's message in 55 to 83 ms; B showed A's message 2.3 to 2.6 s after it was typed,
+  against a picture 2.1 to 2.4 s late; no window ever showed a message ahead of its picture). **Not tried by anyone:** it by a person in two real
+  windows, a phone, more than a few viewers, a slow or lossy network.

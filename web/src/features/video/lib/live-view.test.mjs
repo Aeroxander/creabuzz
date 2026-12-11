@@ -323,3 +323,18 @@ test("a link to a live on the server is watched only where the key is held and t
   // The stand-in helper's links need neither.
   assert.equal(watchBlocker("helper", false, null), null);
 });
+
+test("the chat's clock: the play head from the picture's own time, the edge from the newest piece the head names", async (t) => {
+  const w = watching(t);
+  assert.deepEqual(w.watcher.chatClock(), { playheadMs: null, edgeMs: null });
+  w.live.closePiece();
+  w.live.closePiece();
+  w.sockets[0].onEvent(JSON.parse(w.live.head()));
+  await settle();
+  // A head is known, but no picture has started: there is an edge and no play head.
+  assert.deepEqual(w.watcher.chatClock(), { playheadMs: null, edgeMs: 2000 });
+  // The picture started (the browser's player is made up here, so its first piece is set by hand).
+  w.watcher.firstPiece = 1;
+  w.video.currentTime = 1.2349;
+  assert.deepEqual(w.watcher.chatClock(), { playheadMs: 1234, edgeMs: 2000 });
+});
