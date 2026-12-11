@@ -8,6 +8,7 @@ members = [
     "crates/buzz-pubsub",
     "crates/buzz-auth",
     "crates/buzz-evm-auth",
+    "crates/buzz-sealed",
     "crates/buzz-search",
     "crates/buzz-audit",
     "crates/buzz-acp",
