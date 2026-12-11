@@ -165,6 +165,7 @@ Our Share token can only be burned by the Treasury during a take-out, so slashin
   slash brings less the prover's part, and what slashes leave over goes to Creaton's pot. Nothing evicts by itself: if nobody evicts an
   operator that asked back CREATE its seats set aside before its wait is over, it can withdraw that CREATE, and the
   first of its seats to be slashed then takes what is left.
+  How strong the one-chunk check is (a seat that lost 1% is caught after about 100 periods on average), what more chunks cost, and the holes more chunks do not close: [STORAGE-PROOF-STRENGTH.md](STORAGE-PROOF-STRENGTH.md).
 
 ### 8.2 Video on the network (proposed)
 
