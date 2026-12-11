@@ -16,14 +16,20 @@
 //! - `GET /v1/service` — [`ServiceInfo`]: id, master public key, proof of possession.
 //! - `POST /v1/fetch_key` — [`FetchKeyRequest`] → [`FetchKeyResponse`].
 //! - `GET /health` — liveness.
+//!
+//! Abuse limits ([`Limits`]): requests are rate limited per client IP before
+//! any work and per buyer after the signature checks out, and positive
+//! `hasAccess` answers are cached (purchases are never revoked).
 
 #![deny(unsafe_code)]
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use axum::extract::State;
+use axum::extract::{ConnectInfo, Request, State};
 use axum::http::StatusCode;
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -36,6 +42,9 @@ use buzz_sealed::{paywall_namespace, MasterKey, ObjectID, CONTENT_ID_LENGTH};
 use serde::Serialize;
 use sha3::{Digest, Keccak256};
 use tracing::{info, warn};
+
+mod limits;
+pub use limits::{AccessCache, RateLimiter};
 
 /// Largest request body accepted, in bytes.
 pub const MAX_BODY_BYTES: usize = 64 * 1024;
@@ -53,6 +62,34 @@ pub struct Config {
     pub block_tag: String,
 }
 
+/// Abuse limits. Zero disables a limit.
+#[derive(Clone, Debug)]
+pub struct Limits {
+    /// Key requests per minute from one client IP.
+    pub ip_per_minute: u32,
+    /// Key requests per minute for one buyer address (after the signature checks out).
+    pub buyer_per_minute: u32,
+    /// Positive `hasAccess` answers to remember.
+    pub access_cache_entries: usize,
+    /// Take the client IP from the last `X-Forwarded-For` entry. Only set this
+    /// behind a reverse proxy you run, or clients can pick their own IP.
+    pub trust_forwarded_for: bool,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            ip_per_minute: 120,
+            buyer_per_minute: 60,
+            access_cache_entries: 100_000,
+            trust_forwarded_for: false,
+        }
+    }
+}
+
+/// Distinct IPs or buyers tracked at once by each rate limiter.
+const MAX_TRACKED_KEYS: usize = 100_000;
+
 /// Shared state behind the router.
 #[derive(Clone)]
 pub struct AppState {
@@ -61,6 +98,10 @@ pub struct AppState {
     rpc: Arc<dyn JsonRpc>,
     verifier: RpcSignatureVerifier,
     info: Arc<ServiceInfo>,
+    ip_limiter: Arc<RateLimiter>,
+    buyer_limiter: Arc<RateLimiter>,
+    access_cache: Arc<AccessCache>,
+    trust_forwarded_for: bool,
 }
 
 impl AppState {
@@ -79,7 +120,20 @@ impl AppState {
             rpc,
             verifier,
             info: Arc::new(info),
+            ip_limiter: Arc::new(RateLimiter::new(0, 0)),
+            buyer_limiter: Arc::new(RateLimiter::new(0, 0)),
+            access_cache: Arc::new(AccessCache::new(0)),
+            trust_forwarded_for: false,
         }
+    }
+
+    /// Applies abuse limits. Without this call nothing is limited or cached.
+    pub fn with_limits(mut self, limits: &Limits) -> Self {
+        self.ip_limiter = Arc::new(RateLimiter::new(limits.ip_per_minute, MAX_TRACKED_KEYS));
+        self.buyer_limiter = Arc::new(RateLimiter::new(limits.buyer_per_minute, MAX_TRACKED_KEYS));
+        self.access_cache = Arc::new(AccessCache::new(limits.access_cache_entries));
+        self.trust_forwarded_for = limits.trust_forwarded_for;
+        self
     }
 }
 
@@ -88,7 +142,11 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(|| async { "ok" }))
         .route("/v1/service", get(handle_service))
-        .route("/v1/fetch_key", post(handle_fetch_key))
+        .route(
+            "/v1/fetch_key",
+            post(handle_fetch_key)
+                .layer(middleware::from_fn_with_state(state.clone(), limit_by_ip)),
+        )
         .layer(axum::extract::DefaultBodyLimit::max(MAX_BODY_BYTES))
         .with_state(state)
 }
@@ -108,6 +166,9 @@ pub enum KeyServerError {
     /// The chain RPC failed; the request may be retried.
     #[error("upstream: {0}")]
     Upstream(String),
+    /// Too many requests from this IP or for this buyer; retry later.
+    #[error("rate limited: {0}")]
+    RateLimited(&'static str),
 }
 
 #[derive(Serialize)]
@@ -124,6 +185,7 @@ impl IntoResponse for KeyServerError {
             Self::Unauthorized(_) => (StatusCode::UNAUTHORIZED, vec![]),
             Self::NoAccess(ids) => (StatusCode::FORBIDDEN, ids.clone()),
             Self::Upstream(_) => (StatusCode::BAD_GATEWAY, vec![]),
+            Self::RateLimited(_) => (StatusCode::TOO_MANY_REQUESTS, vec![]),
         };
         let body = ErrorBody {
             error: self.to_string(),
@@ -131,6 +193,37 @@ impl IntoResponse for KeyServerError {
         };
         (status, Json(body)).into_response()
     }
+}
+
+/// The client IP: the socket peer, or the last `X-Forwarded-For` entry when
+/// the operator trusts its proxy. `None` when neither is known (tests).
+fn client_ip(state: &AppState, req: &Request) -> Option<String> {
+    if state.trust_forwarded_for {
+        let forwarded = req
+            .headers()
+            .get("x-forwarded-for")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.rsplit(',').next())
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty());
+        if forwarded.is_some() {
+            return forwarded;
+        }
+    }
+    req.extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|ConnectInfo(addr)| addr.ip().to_string())
+}
+
+async fn limit_by_ip(State(state): State<AppState>, req: Request, next: Next) -> Response {
+    if let Some(ip) = client_ip(&state, &req) {
+        if !state.ip_limiter.allow(&ip) {
+            warn!(%ip, "key request rate limited by IP");
+            return KeyServerError::RateLimited("too many requests from this address")
+                .into_response();
+        }
+    }
+    next.run(req).await
 }
 
 async fn handle_service(State(state): State<AppState>) -> Json<ServiceInfo> {
@@ -195,15 +288,31 @@ pub async fn fetch_key(
         ));
     }
 
+    if !state.buyer_limiter.allow(&buyer.to_hex()) {
+        return Err(KeyServerError::RateLimited(
+            "too many requests for this buyer",
+        ));
+    }
+
     let mut denied = Vec::new();
     for cid in &content_ids {
+        if state
+            .access_cache
+            .contains(paywall.as_bytes(), buyer.as_bytes(), cid)
+        {
+            continue;
+        }
         let calldata = has_access_calldata(&buyer, cid);
         let ret = state
             .rpc
             .eth_call_at(&paywall, &calldata, &config.block_tag)
             .await
             .map_err(|e| KeyServerError::Upstream(e.to_string()))?;
-        if !decode_bool(&ret)? {
+        if decode_bool(&ret)? {
+            state
+                .access_cache
+                .insert(paywall.as_bytes(), buyer.as_bytes(), cid);
+        } else {
             denied.push(hex::encode(cid));
         }
     }

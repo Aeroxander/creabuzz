@@ -1,8 +1,9 @@
 //! `creabuzz-key-server` binary.
 //!
 //! ```text
-//! creabuzz-key-server generate   # print a new master seed and its public key
-//! creabuzz-key-server            # serve, configured from the environment
+//! creabuzz-key-server generate          # print a new master seed and its public key
+//! creabuzz-key-server probe <url>...    # check servers answer and prove their key
+//! creabuzz-key-server                   # serve, configured from the environment
 //! ```
 //!
 //! Environment:
@@ -17,15 +18,21 @@
 //! | `CREABUZZ_KS_BLOCK_TAG` | block tag for `hasAccess` | `safe` |
 //! | `CREABUZZ_KS_ERC6492_VALIDATOR` | ERC-6492 validator for undeployed smart accounts | unset |
 //! | `CREABUZZ_KS_BIND` | listen address | `0.0.0.0:2024` |
+//! | `CREABUZZ_KS_IP_PER_MIN` | key requests per minute per client IP (0 = off) | `120` |
+//! | `CREABUZZ_KS_BUYER_PER_MIN` | key requests per minute per buyer (0 = off) | `60` |
+//! | `CREABUZZ_KS_ACCESS_CACHE` | positive `hasAccess` answers to cache (0 = off) | `100000` |
+//! | `CREABUZZ_KS_TRUST_XFF` | `1` to rate limit by the last `X-Forwarded-For` entry | off |
 
+use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use buzz_evm_auth::{EvmAddress, HttpJsonRpc, RpcSignatureVerifier};
-use buzz_sealed::protocol::encode_public_key;
+use buzz_sealed::protocol::{encode_public_key, verify_service_info, ServiceInfo};
 use buzz_sealed::seal::ibe;
 use buzz_sealed::ObjectID;
-use creabuzz_key_server::{router, AppState, Config};
+use creabuzz_key_server::{router, AppState, Config, Limits};
 use tracing::info;
 
 fn env(name: &str) -> Result<String> {
@@ -48,11 +55,75 @@ fn generate() {
     println!("public_key={}", encode_public_key(&pk));
 }
 
+fn env_or<T: std::str::FromStr>(name: &str, default: T) -> Result<T> {
+    match std::env::var(name) {
+        Ok(v) => v
+            .trim()
+            .parse()
+            .map_err(|_| anyhow::anyhow!("{name} must be a number")),
+        Err(_) => Ok(default),
+    }
+}
+
+/// Fetches `/health` and `/v1/service` from each server and checks the
+/// proof of possession. Exits non-zero if any server fails.
+async fn probe(urls: &[String]) -> Result<()> {
+    if urls.is_empty() {
+        bail!("usage: creabuzz-key-server probe <url>...");
+    }
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()?;
+    let mut failed = 0;
+    for url in urls {
+        let base = url.trim_end_matches('/');
+        match probe_one(&http, base).await {
+            Ok(info) => println!(
+                "ok    {base}  id={}  public_key={}",
+                info.service_id, info.public_key
+            ),
+            Err(e) => {
+                failed += 1;
+                println!("FAIL  {base}  {e:#}");
+            }
+        }
+    }
+    if failed > 0 {
+        bail!("{failed} of {} servers failed", urls.len());
+    }
+    Ok(())
+}
+
+async fn probe_one(http: &reqwest::Client, base: &str) -> Result<ServiceInfo> {
+    let health = http.get(format!("{base}/health")).send().await?;
+    if !health.status().is_success() {
+        bail!("/health returned {}", health.status());
+    }
+    let info: ServiceInfo = http
+        .get(format!("{base}/v1/service"))
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await
+        .context("/v1/service is not service info")?;
+    verify_service_info(&info).map_err(|e| anyhow::anyhow!("proof of possession: {e}"))?;
+    Ok(info)
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
-    if std::env::args().nth(1).as_deref() == Some("generate") {
-        generate();
-        return Ok(());
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("generate") => {
+            generate();
+            return Ok(());
+        }
+        Some("probe") => return probe(&args[1..]).await,
+        Some(other) => {
+            bail!("unknown command {other}; use generate, probe, or no command to serve")
+        }
+        None => {}
     }
 
     tracing_subscriber::fmt()
@@ -97,11 +168,28 @@ async fn main() -> Result<()> {
         paywalls,
         block_tag,
     };
-    let state = AppState::new(config, master, rpc, verifier);
+    let limits = Limits {
+        ip_per_minute: env_or("CREABUZZ_KS_IP_PER_MIN", Limits::default().ip_per_minute)?,
+        buyer_per_minute: env_or(
+            "CREABUZZ_KS_BUYER_PER_MIN",
+            Limits::default().buyer_per_minute,
+        )?,
+        access_cache_entries: env_or(
+            "CREABUZZ_KS_ACCESS_CACHE",
+            Limits::default().access_cache_entries,
+        )?,
+        trust_forwarded_for: std::env::var("CREABUZZ_KS_TRUST_XFF").as_deref() == Ok("1"),
+    };
+    info!(?limits, "abuse limits");
+    let state = AppState::new(config, master, rpc, verifier).with_limits(&limits);
     let listener = tokio::net::TcpListener::bind(&bind)
         .await
         .with_context(|| format!("bind {bind}"))?;
     info!(%bind, %service_id, chain_id, "creabuzz key server listening");
-    axum::serve(listener, router(state)).await?;
+    axum::serve(
+        listener,
+        router(state).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }

@@ -29,6 +29,7 @@
 
 #![deny(unsafe_code)]
 
+pub mod evm;
 pub mod protocol;
 pub mod seal;
 
@@ -72,6 +73,9 @@ pub enum SealedError {
     /// The ciphertext failed authentication.
     #[error("ciphertext failed authentication")]
     Decryption,
+    /// A point or field element in an external encoding was malformed.
+    #[error("invalid input: {0}")]
+    InvalidInput(String),
 }
 
 /// A key server as the creator sees it when sealing.

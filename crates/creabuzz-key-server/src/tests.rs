@@ -262,3 +262,79 @@ async fn service_endpoint_serves_verifiable_info() {
     let info: ServiceInfo = serde_json::from_slice(&body).expect("json");
     verify_service_info(&info).expect("pop verifies");
 }
+
+fn limits(ip: u32, buyer: u32) -> Limits {
+    Limits {
+        ip_per_minute: ip,
+        buyer_per_minute: buyer,
+        access_cache_entries: 16,
+        trust_forwarded_for: false,
+    }
+}
+
+#[tokio::test]
+async fn positive_access_is_cached() {
+    let buyer = Buyer::new(7);
+    let (state, rpc) = server(&[(&buyer, [1u8; 32])]);
+    let state = state.with_limits(&limits(0, 0));
+    let req = signed_request(&KeyRequestSession::new(), &buyer, &[[1u8; 32]]);
+    fetch_key(&state, &req, NOW).await.expect("served");
+    fetch_key(&state, &req, NOW).await.expect("served again");
+    assert_eq!(rpc.blocks_seen.lock().expect("lock").len(), 1);
+
+    // Refusals are not cached: an unpaid post is asked about every time.
+    let req = signed_request(&KeyRequestSession::new(), &buyer, &[[2u8; 32]]);
+    assert!(fetch_key(&state, &req, NOW).await.is_err());
+    assert!(fetch_key(&state, &req, NOW).await.is_err());
+    assert_eq!(rpc.blocks_seen.lock().expect("lock").len(), 3);
+}
+
+#[tokio::test]
+async fn buyer_limit_applies_after_signature() {
+    let buyer = Buyer::new(7);
+    let thief = Buyer::new(8);
+    let (state, _) = server(&[(&buyer, [1u8; 32])]);
+    let state = state.with_limits(&limits(0, 2));
+
+    // Forged requests in the buyer's name do not use up the buyer's budget.
+    let session = KeyRequestSession::new();
+    for _ in 0..5 {
+        let mut req = session.request(CHAIN, PAYWALL, &buyer.address.to_hex(), &[[1u8; 32]], NOW);
+        req.signature = thief.sign(&req.signing_message());
+        assert!(matches!(
+            fetch_key(&state, &req, NOW).await,
+            Err(KeyServerError::Unauthorized(_))
+        ));
+    }
+    let req = signed_request(&session, &buyer, &[[1u8; 32]]);
+    fetch_key(&state, &req, NOW).await.expect("first");
+    fetch_key(&state, &req, NOW).await.expect("second");
+    assert!(matches!(
+        fetch_key(&state, &req, NOW).await,
+        Err(KeyServerError::RateLimited(_))
+    ));
+}
+
+#[tokio::test]
+async fn ip_limit_returns_429_before_any_work() {
+    use std::net::SocketAddr;
+    use tower::ServiceExt;
+
+    let (state, rpc) = server(&[]);
+    let app = router(state.with_limits(&limits(1, 0)));
+    let peer: SocketAddr = "203.0.113.9:5555".parse().expect("addr");
+    let mut statuses = vec![];
+    for _ in 0..2 {
+        let mut request = axum::http::Request::post("/v1/fetch_key")
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from("{}"))
+            .expect("request");
+        request.extensions_mut().insert(ConnectInfo(peer));
+        let resp = app.clone().oneshot(request).await.expect("response");
+        statuses.push(resp.status());
+    }
+    // First request reaches the handler (and fails JSON parsing); the second is cut off.
+    assert_ne!(statuses[0], StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(statuses[1], StatusCode::TOO_MANY_REQUESTS);
+    assert!(rpc.blocks_seen.lock().expect("lock").is_empty());
+}

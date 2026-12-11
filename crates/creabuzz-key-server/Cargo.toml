@@ -26,6 +26,7 @@ thiserror.workspace = true
 anyhow.workspace = true
 async-trait = "0.1"
 rand = "0.8.5"
+reqwest.workspace = true
 
 [dev-dependencies]
 k256.workspace = true
