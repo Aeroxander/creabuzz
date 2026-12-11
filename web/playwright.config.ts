@@ -216,6 +216,8 @@ export default defineConfig({
         "**/video-private.spec.ts",
         // Letting people watch a private video: found by the creator, let in from the people they follow, taken off; a lying server and a wrong key refused; a public video unchanged.
         "**/video-watch.spec.ts",
+        // The quality choice on a posted video: Auto by default and showing its size, one size kept, remembered, with the keyboard, and for a private video.
+        "**/video-quality.spec.ts",
       ],
       use: {
         ...devices["Desktop Chrome"],

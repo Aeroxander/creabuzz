@@ -9,6 +9,10 @@ import {
   viewLinesOf,
 } from "@creaton/core/storage/video-play.ts";
 import {
+  canChooseQuality,
+  qualityFor,
+} from "@creaton/core/storage/video-quality.ts";
+import {
   VideoOpenError,
   VideoSession,
 } from "@creaton/core/storage/video-session.ts";
@@ -37,9 +41,11 @@ import {
 } from "../lib/use-video-view";
 import { videoHostOf } from "../lib/video-url";
 import { shareReadingKey, videoDeskFor } from "../lib/watch-wire";
+import { chooseVideoQuality, useVideoQuality } from "../use-video-quality";
 import { LetPeopleWatch } from "./LetPeopleWatch";
 import { PlainVideo } from "./PlainVideo";
 import { PrivateNote } from "./PrivateNote";
+import { QualityMenu } from "./QualityMenu";
 import { PlayButton, usePosterSrc, VideoFrame, VideoNote } from "./VideoFrame";
 
 /** Whether this browser plays a picture codec through its media source (an iPhone's managed one included). */
@@ -99,6 +105,10 @@ function StoredVideo({ video, name }: { video: StoredVideoRef; name: string }) {
   const skipKept = useRef(false);
   const [pausedByPerson, setPausedByPerson] = useState(false);
   const player = useRef<MsePlayer | null>(null);
+  /** The size on screen now (its lines), as the player tells it; null until a piece is playing. */
+  const [playingLines, setPlayingLines] = useState<number | null>(null);
+  /** The connection's measured speed (bits a second), as the player told it after its latest piece. */
+  const [speed, setSpeed] = useState<number | null>(null);
   /** A pause this component made (scrolled away), so the pause event is not taken for the person's. */
   const ourPause = useRef(false);
   /** The person's own press has been played once. */
@@ -182,6 +192,15 @@ function StoredVideo({ video, name }: { video: StoredVideoRef; name: string }) {
     if (session && allowed && !refused && intent === null) setIntent("auto");
   }, [session, allowed, refused, intent]);
 
+  // The person's saved size choice, as it holds for this video: a video without such a size plays Auto, and the saved
+  // choice stays as it is. The player reads it before every piece, so a change shows up in the next piece.
+  const offered = session?.qualitySizes ?? [];
+  const choice = qualityFor(offered, useVideoQuality());
+  const choiceNow = useRef(choice);
+  useEffect(() => {
+    choiceNow.current = choice;
+  }, [choice]);
+
   // Attach the player once someone wants the video playing. Declared before the effect that plays, so in the same
   // commit the element already has its source when `play` is called.
   const playing = intent !== null;
@@ -197,6 +216,7 @@ function StoredVideo({ video, name }: { video: StoredVideoRef; name: string }) {
         return {
           viewLines: viewLinesOf(rect.width, rect.height, devicePixelRatio),
           saveData: saveData(),
+          quality: choiceNow.current,
         };
       },
       setProblem,
@@ -208,13 +228,17 @@ function StoredVideo({ video, name }: { video: StoredVideoRef; name: string }) {
           afterOpening: true,
           plan: session.list.access?.plan ?? null,
         }),
+      setPlayingLines,
+      setSpeed,
     );
     player.current = attached;
+    setSpeed(session.bitsPerSecond);
     attached.start();
     return () => {
       // Let go first, so the pause `stop` makes is not taken for the person's.
       if (player.current === attached) player.current = null;
       attached.stop();
+      setPlayingLines(null);
     };
   }, [session, playing]);
 
@@ -318,6 +342,23 @@ function StoredVideo({ video, name }: { video: StoredVideoRef; name: string }) {
         height={video.height}
         poster={poster}
         posterAlt=""
+        overlay={
+          canChooseQuality({
+            opened: session !== null,
+            playing,
+            failed: problem !== null,
+            leftOut: showNote,
+            sizeCount: offered.length,
+          }) ? (
+            <QualityMenu
+              choice={choice}
+              measured={speed}
+              onChoose={chooseVideoQuality}
+              playing={playingLines}
+              sizes={offered}
+            />
+          ) : null
+        }
         testId="post-video"
         width={video.width}
       >

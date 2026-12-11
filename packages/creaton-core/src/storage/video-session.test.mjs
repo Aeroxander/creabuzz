@@ -487,3 +487,83 @@ test("a restart for a new player begins again at the first piece, with its openi
   assert.equal(soundAgain.number, 0);
   assert.ok(soundAgain.init);
 });
+
+test("a size the person chose is fetched for every piece, and a change takes effect at the next piece", async () => {
+  const made = video();
+  const { session } = await opened(made);
+  const small = { loadedMs: 30_000, viewLines: 360 };
+  // Auto on a small player and a slow start: the smallest size.
+  const first = await session.step(small);
+  assert.equal(first.size, 0);
+  // The person chose 1080: the piece after the change is the new size, on a small player and a slow connection.
+  const sizes = [];
+  const inits = [];
+  for (let i = 0; i < 4; i++) {
+    const piece = await session.step({ ...small, quality: 1080 });
+    sizes.push(piece.size);
+    inits.push(piece.init !== null);
+    // The size first: a wrong size would otherwise print two whole segments.
+    assert.equal(piece.size, 2, `piece ${piece.number}`);
+    same(piece.data, made.tracks.s1080.encoded.segments[piece.number].data);
+  }
+  assert.deepEqual(sizes, [2, 2, 2, 2]);
+  assert.deepEqual(
+    inits,
+    [true, false, false, false],
+    "the opening part comes once",
+  );
+  // Back to Auto: the player decides again, from where it is (little loaded, a slow connection: down at once).
+  const back = await session.step({
+    loadedMs: 1_000,
+    viewLines: 360,
+    quality: null,
+  });
+  assert.equal(back.size, 0);
+  assert.equal(back.number, 5, "the video went on from where it was");
+  same(back.init, made.tracks.s360.encoded.init);
+});
+
+test("a choice no size of the video matches is Auto, and so is one whose size cannot be used", async () => {
+  const made = video();
+  const { session } = await opened(made);
+  const small = { loadedMs: 30_000, viewLines: 360 };
+  assert.equal((await session.step({ ...small, quality: 2160 })).size, 0);
+  assert.equal((await session.step({ ...small, quality: 719 })).size, 0);
+  assert.equal((await session.step({ ...small, quality: Number.NaN })).size, 0);
+  // The chosen size is cut at other moments than the rest: it is set aside, and the piece comes as Auto gives it.
+  const broken = video(({ tracks, list }) => {
+    tracks.s720 = track(40, 60_000, [
+      3000,
+      5000,
+      ...Array.from({ length: 10 }, () => 4000),
+    ]);
+    list.sizes[1].pack = tracks.s720.built.pack;
+    list.sizes[1].index = tracks.s720.built.indexPart;
+  });
+  const other = await opened(broken);
+  const piece = await other.session.step({ ...small, quality: 720 });
+  assert.equal(piece.size, 0);
+  same(piece.data, broken.tracks.s360.encoded.segments[0].data);
+});
+
+test("the sizes a person may choose from are the sizes the device can play", async () => {
+  const made = video(({ list }) => {
+    list.sizes[2].codec = "av01.0.08M.08";
+  });
+  const { session } = await opened(
+    made,
+    { a: "good" },
+    { canPlay: (codec) => codec.startsWith("avc1") },
+  );
+  assert.deepEqual(
+    session.qualitySizes.map((s) => s.lines),
+    [360, 720],
+  );
+  // A size the device cannot play is no choice: asking for it plays as Auto does.
+  const piece = await session.step({
+    loadedMs: 30_000,
+    viewLines: 360,
+    quality: 1080,
+  });
+  assert.equal(piece.size, 0);
+});

@@ -11,6 +11,8 @@
 // 5. Going down happens at once when little is loaded. With twenty seconds or more already loaded the player stays
 //    where it is and looks again at the next segment: a short dip is absorbed by what is loaded.
 // 6. With nothing measured yet, start at the smallest size: the first picture matters more than its sharpness.
+// 7. A person who chose one size (`fixed`, from video-quality.ts) overrides all of the above: that size is fetched,
+//    whatever the screen, the saved-data wish or the connection say. Without a choice (Auto) rules 1 to 6 apply.
 
 /** One finished download: how many bytes arrived in how many milliseconds. */
 export interface Download {
@@ -53,6 +55,18 @@ export function throughputOf(downloads: readonly Download[]): number | null {
   return latest.length / inverse;
 }
 
+/**
+ * Whether a size needs more than the connection can keep up with, going by what was measured: its bits a second do
+ * not fit in four fifths of it (the same test that decides which size Auto keeps). False when nothing is measured yet.
+ */
+export function exceedsConnection(
+  size: Choice,
+  bitsPerSecond: number | null,
+): boolean {
+  if (bitsPerSecond === null || !(bitsPerSecond > 0)) return false;
+  return size.bitsPerSecond > bitsPerSecond * KEEP_SHARE;
+}
+
 /** What the choice needs to know about one size. */
 export interface Choice {
   lines: number;
@@ -72,6 +86,11 @@ export interface PickInput {
   viewLines: number;
   /** The person asked their device to use less data. */
   saveData?: boolean;
+  /**
+   * The place in `sizes` of the size the person chose, or null/absent for Auto. A place outside `sizes` counts as
+   * Auto, so a choice that no longer matches a size never stops the video.
+   */
+  fixed?: number | null;
 }
 
 /** The largest place in `sizes` the screen has use for. */
@@ -104,6 +123,15 @@ function fitting(
 /** The place in `sizes` of the size to fetch next. */
 export function pickSize(input: PickInput): number {
   if (input.sizes.length === 0) throw new Error("there is no size to pick");
+  const fixed = input.fixed;
+  if (
+    typeof fixed === "number" &&
+    Number.isInteger(fixed) &&
+    fixed >= 0 &&
+    fixed < input.sizes.length
+  ) {
+    return fixed;
+  }
   const ceiling = ceilingOf(input);
   const current =
     input.current === null

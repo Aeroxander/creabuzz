@@ -104,12 +104,33 @@ URL.createObjectURL = (thing) => {
 URL.revokeObjectURL = (url) => urls.delete(url);
 
 /** A ten-minute video with no sound, in four-second pieces; counts the pieces fetched. */
-function fakeSession({ clearPieces = Infinity, because = "not-held" } = {}) {
-  const state = { steps: 0, restarts: 0, next: 0, seeks: 0, served: 0 };
+function fakeSession({
+  clearPieces = Infinity,
+  because = "not-held",
+  /** The size (a place in `sizes`) of each piece, by its number. */
+  sizeOf = () => 0,
+} = {}) {
+  const state = {
+    steps: 0,
+    restarts: 0,
+    next: 0,
+    seeks: 0,
+    served: 0,
+    views: [],
+    /** The connection's measured speed: it changes with every piece, as a real measure does. */
+    speed: null,
+  };
   return {
     state,
-    sizes: [{ codec: "avc1.640028" }],
+    sizes: [
+      { codec: "avc1.640028", lines: 360 },
+      { codec: "avc1.640028", lines: 720 },
+    ],
+    timeline: { startMs: Array.from({ length: 150 }, (_, i) => i * 4000) },
     list: { audio: null },
+    get bitsPerSecond() {
+      return state.speed;
+    },
     hasSound: false,
     durationMs: 600_000,
     restart() {
@@ -121,8 +142,10 @@ function fakeSession({ clearPieces = Infinity, because = "not-held" } = {}) {
       state.next = Math.floor(ms / 4000);
     },
     close() {},
-    async step() {
+    async step(piece) {
       state.steps += 1;
+      state.views.push(piece);
+      state.speed = (state.speed ?? 0) + 1000;
       // A private video with no key: the session refuses a piece past the free opening, before fetching it.
       if (state.next >= clearPieces)
         throw new VideoOpenError("locked", because);
@@ -134,7 +157,7 @@ function fakeSession({ clearPieces = Infinity, because = "not-held" } = {}) {
         number,
         startMs: number * 4000,
         ms: 4000,
-        size: 0,
+        size: sizeOf(number),
         init: number === 0 ? new Uint8Array(4) : null,
         data,
       };
@@ -145,7 +168,7 @@ function fakeSession({ clearPieces = Infinity, because = "not-held" } = {}) {
   };
 }
 
-const view = () => ({ viewLines: 360, saveData: false });
+const view = () => ({ viewLines: 360, saveData: false, quality: null });
 /** Every player made, stopped after each test even when it fails, so nothing keeps running. */
 const players = [];
 test.afterEach(() => {
@@ -354,4 +377,133 @@ test("a refusal that arrives after the player was stopped is told to nobody", as
   await settle();
   assert.deepEqual(locked, []);
   assert.deepEqual(failed, []);
+});
+
+test("the person's choice is read before every piece, so a change shows up in the next one and nothing restarts", async () => {
+  let quality = null;
+  const session = fakeSession();
+  const video = new FakeVideo({ paused: false, muted: false });
+  const player = new MsePlayer(
+    video,
+    session,
+    () => ({ viewLines: 360, saveData: false, quality }),
+    (kind) => {
+      throw new Error(`the player failed: ${kind}`);
+    },
+    { make: sourceKind(), managed: false },
+  );
+  players.push(player);
+  player.start();
+  await settle();
+  const before = session.state.views.length;
+  assert.ok(before >= 2);
+  assert.ok(session.state.views.every((v) => v.quality === null));
+  quality = 720;
+  // Playback moves, so the player asks for more.
+  video.currentTime = 20;
+  video.dispatchEvent(new Event("timeupdate"));
+  await settle();
+  const later = session.state.views.slice(before);
+  assert.ok(later.length > 0);
+  assert.ok(later.every((v) => v.quality === 720));
+  assert.equal(session.state.restarts, 1, "only the start, not the change");
+  player.stop();
+});
+
+test("the size on screen is told once for each change: the size of the piece at the play head", async () => {
+  // Pieces 0 and 1 are the small size, piece 2 and on the large one.
+  const session = fakeSession({ sizeOf: (number) => (number >= 2 ? 1 : 0) });
+  const video = new FakeVideo({ paused: false, muted: false });
+  const told = [];
+  const player = new MsePlayer(
+    video,
+    session,
+    view,
+    (kind) => {
+      throw new Error(`the player failed: ${kind}`);
+    },
+    { make: sourceKind(), managed: false },
+    null,
+    (lines) => told.push(lines),
+  );
+  players.push(player);
+  player.start();
+  await settle();
+  // Everything up to the target is loaded, the large size past 8 seconds, but the play head is at the start.
+  assert.deepEqual(told, [360]);
+  const at = (seconds) => {
+    video.currentTime = seconds;
+    video.dispatchEvent(new Event("timeupdate"));
+  };
+  at(3.9);
+  at(4.2);
+  assert.deepEqual(told, [360], "still the small size, and not told again");
+  at(8.5);
+  assert.deepEqual(told, [360, 720]);
+  at(8.9);
+  assert.deepEqual(told, [360, 720]);
+  at(1);
+  assert.deepEqual(told, [360, 720, 360]);
+  player.stop();
+  at(9);
+  assert.deepEqual(told, [360, 720, 360], "nothing after the player stopped");
+});
+
+test("a piece that is not appended yet says nothing about the size on screen", async () => {
+  const session = fakeSession();
+  const video = new FakeVideo({ paused: true, muted: true });
+  const told = [];
+  const player = new MsePlayer(
+    video,
+    session,
+    view,
+    () => {},
+    { make: sourceKind(), managed: false },
+    null,
+    (lines) => told.push(lines),
+  );
+  players.push(player);
+  player.start();
+  await settle();
+  video.currentTime = 400;
+  video.dispatchEvent(new Event("timeupdate"));
+  assert.deepEqual(
+    told,
+    [360],
+    "the play head is far past anything loaded: nothing new is told",
+  );
+  player.stop();
+});
+
+test("the measured speed is told after every piece, as it stands then, and nothing after the player stopped", async () => {
+  const session = fakeSession();
+  const video = new FakeVideo({ paused: false, muted: false });
+  const told = [];
+  const player = new MsePlayer(
+    video,
+    session,
+    view,
+    (kind) => {
+      throw new Error(`the player failed: ${kind}`);
+    },
+    { make: sourceKind(), managed: false },
+    null,
+    null,
+    (bitsPerSecond) => told.push(bitsPerSecond),
+  );
+  players.push(player);
+  player.start();
+  await settle();
+  const pieces = session.state.steps;
+  assert.ok(pieces >= 2, "a few pieces were fetched");
+  // One report for each piece, each the speed after that piece: the speed changes, so every one is told.
+  assert.deepEqual(
+    told,
+    Array.from({ length: pieces }, (_, i) => (i + 1) * 1000),
+  );
+  player.stop();
+  video.currentTime = 30;
+  video.dispatchEvent(new Event("timeupdate"));
+  await settle();
+  assert.equal(told.length, pieces, "nothing after the player stopped");
 });

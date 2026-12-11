@@ -3,7 +3,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { pickSize, playableSizes, throughputOf } from "./video-pick.ts";
+import {
+  exceedsConnection,
+  pickSize,
+  playableSizes,
+  throughputOf,
+} from "./video-pick.ts";
 
 const SIZES = [
   { lines: 360, bitsPerSecond: 1_000_000 },
@@ -210,4 +215,62 @@ test("the playable sizes: one for each picture size, the one needing fewer bits,
     playableSizes(listed, () => false),
     [],
   );
+});
+
+test("a size the person chose is the one picked, whatever the screen, saved data or connection say", () => {
+  // Auto first: a slow connection on a small player picks the smallest.
+  assert.equal(pick({ bitsPerSecond: 500_000, viewLines: 360 }), 0);
+  // The same with the 2160 size chosen: it is picked.
+  assert.equal(pick({ bitsPerSecond: 500_000, viewLines: 360, fixed: 3 }), 3);
+  assert.equal(pick({ fixed: 2 }), 2, "nothing measured yet");
+  assert.equal(pick({ fixed: 1, saveData: true, viewLines: 240 }), 1);
+  // Nothing loaded and a slow connection do not move it down; plenty loaded and a fast one do not move it up.
+  for (const current of [0, 1, 2, 3]) {
+    assert.equal(
+      pick({ fixed: 1, current, bitsPerSecond: 400_000, loadedMs: 0 }),
+      1,
+    );
+    assert.equal(
+      pick({ fixed: 1, current, bitsPerSecond: 90_000_000, loadedMs: 60_000 }),
+      1,
+    );
+  }
+  // The smallest is a choice too (0 is not "no choice").
+  assert.equal(pick({ fixed: 0, bitsPerSecond: 90_000_000, current: 3 }), 0);
+});
+
+test("no choice, or a choice that is no place in the list, is Auto", () => {
+  const over = {
+    bitsPerSecond: 50_000_000,
+    viewLines: 720,
+    current: 3,
+    loadedMs: 0,
+  };
+  const auto = pick(over);
+  assert.equal(auto, 1);
+  for (const fixed of [null, undefined, -1, 4, 99, 1.5, Number.NaN]) {
+    assert.equal(pick({ ...over, fixed }), auto, String(fixed));
+  }
+});
+
+test("a size is over the connection when it does not fit in four fifths of what was measured", () => {
+  const size = { lines: 720, bitsPerSecond: 2_700_000 };
+  assert.equal(exceedsConnection(size, null), false, "nothing measured");
+  assert.equal(exceedsConnection(size, 0), false);
+  assert.equal(exceedsConnection(size, Number.NaN), false);
+  assert.equal(exceedsConnection(size, 3_374_999), true);
+  assert.equal(
+    exceedsConnection(size, 3_375_000),
+    false,
+    "exactly four fifths",
+  );
+  assert.equal(exceedsConnection(size, 50_000_000), false);
+  // The same test Auto keeps a size by.
+  for (const bits of [500_000, 3_374_999, 3_375_000, 6_300_000]) {
+    assert.equal(
+      exceedsConnection(SIZES[1], bits),
+      pick({ bitsPerSecond: bits, viewLines: 720 }) < 1,
+      String(bits),
+    );
+  }
 });

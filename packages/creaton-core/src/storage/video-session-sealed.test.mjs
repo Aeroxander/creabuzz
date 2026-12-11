@@ -593,3 +593,36 @@ test("with the key, the same video is not preview-only and plays past the free o
   const pieces = await firstPieces(session, session.segmentCount);
   assert.equal(pieces.length, session.segmentCount);
 });
+
+test("a private video: a size is chosen only among the sizes its key lock names", async () => {
+  const sealed = await open(
+    sealedVideo,
+    sealedFiles,
+    { a: "good" },
+    { desk: deskWith(periodKey) },
+  );
+  const { session, net } = sealed;
+  const small = { loadedMs: 30_000, viewLines: 360 };
+  assert.deepEqual(
+    session.qualitySizes.map((s) => s.lines),
+    [360, 720],
+  );
+  // The larger size is chosen: it is played, unscrambled, as the public video's piece.
+  const plain = await open(publicVideo, publicFiles, { a: "good" });
+  const chosen = await session.step({ ...small, quality: 720 });
+  const same = await plain.session.step({ ...small, quality: 720 });
+  assert.equal(chosen.size, 1);
+  assert.equal(hashOf(chosen.data), hashOf(same.data));
+  // A size the lock leaves out (here: 720's slot is taken from the list the player holds) is not offered, and
+  // choosing it plays as Auto: its pack is never asked for.
+  const left = session.sizes[1].pack.hash;
+  delete session.list.access.slots[left];
+  assert.deepEqual(
+    session.qualitySizes.map((s) => s.lines),
+    [360],
+  );
+  net.state.asked.length = 0;
+  const after = await session.step({ ...small, quality: 720 });
+  assert.equal(after.size, 0);
+  assert.ok(!net.state.asked.some((a) => a.file === left));
+});

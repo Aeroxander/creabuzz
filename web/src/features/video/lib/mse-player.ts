@@ -14,6 +14,11 @@
  * what it may load (so the browser plays what it has and then ends), and `onLocked` says why once. Nothing past the
  * opening is ever fetched or appended without its key.
  *
+ * The size of each piece follows the person's choice (`PlayerView.quality`, read before every piece): Auto lets the
+ * session pick, one size keeps that size. A change never restarts anything; it shows in the next piece fetched.
+ * `onSize` says which size is on screen now (the size of the piece at the play head), once per change. `onSpeed` says
+ * the connection's measured speed after every piece, so whoever shows it (the "may pause" line) never reads a stale one.
+ *
  * `stop` ends everything: the session is closed (which calls off every read), the loops stop at their next await,
  * the element lets go of the MediaSource and its object URL is revoked. Nothing runs afterwards.
  */
@@ -29,6 +34,8 @@ import {
   wantMore,
 } from "@creaton/core/storage/video-play.ts";
 import type { KeyRefusal } from "@creaton/core/storage/key-desk.ts";
+import { segmentAtMs } from "@creaton/core/storage/video-list.ts";
+import type { Quality } from "@creaton/core/storage/video-quality.ts";
 import {
   VideoOpenError,
   type VideoSession,
@@ -41,6 +48,8 @@ export interface PlayerView {
   /** The player's shorter side in the screen's own pixels. */
   viewLines: number;
   saveData: boolean;
+  /** The size the person chose (its lines), or null for Auto. Read before every piece, so a change shows up in the next. */
+  quality: Quality;
 }
 
 /** How long a loop with nothing to do waits before looking again, unless playback moves first. */
@@ -84,6 +93,8 @@ export class MsePlayer {
   private readonly onFailure: (kind: PlayFailure) => void;
   private readonly onLocked: ((reason: KeyRefusal | null) => void) | null;
   private readonly playback: PlaybackSource | null;
+  private readonly onSize: ((lines: number | null) => void) | null;
+  private readonly onSpeed: ((bitsPerSecond: number | null) => void) | null;
 
   private started = false;
   /** A managed source asks for data only while it streams; a classic one always does. */
@@ -98,6 +109,9 @@ export class MsePlayer {
   private soundDone = false;
   private jumps = 0;
   private toldLocked = false;
+  /** By segment number: the size (a place in the session's sizes) it was appended in. At most one for each segment. */
+  private readonly sizeOf = new Map<number, number>();
+  private shownLines: number | null = null;
   /** Loops with nothing to do: woken when playback moves, on a jump, and by `stop`. */
   private readonly waiting = new Set<() => void>();
   /** Appends and removes the browser is running: ended early only by `stop`. */
@@ -110,8 +124,12 @@ export class MsePlayer {
     onFailure: (kind: PlayFailure) => void,
     playback: PlaybackSource | null = playbackSource(),
     onLocked: ((reason: KeyRefusal | null) => void) | null = null,
+    onSize: ((lines: number | null) => void) | null = null,
+    onSpeed: ((bitsPerSecond: number | null) => void) | null = null,
   ) {
     this.onLocked = onLocked;
+    this.onSize = onSize;
+    this.onSpeed = onSpeed;
     this.video = video;
     this.session = session;
     this.view = view;
@@ -151,7 +169,13 @@ export class MsePlayer {
   /** What the element tells the player: a jump, playback moving, playing or pausing, sound on or off, a failure. */
   private readonly videoEvents: [string, () => void][] = [
     ["seeking", () => this.jumped()],
-    ["timeupdate", () => this.wake()],
+    [
+      "timeupdate",
+      () => {
+        this.wake();
+        this.reportSize();
+      },
+    ],
     ["play", () => this.wake()],
     ["volumechange", () => this.wake()],
     ["error", () => this.broke()],
@@ -224,6 +248,21 @@ export class MsePlayer {
     void this.pictureLoop();
     if (this.sound) void this.soundLoop();
   };
+
+  /** Tells `onSize` the size of the piece at the play head, when it is not the one told last. */
+  private reportSize(): void {
+    if (this.stopped || !this.onSize) return;
+    const number = segmentAtMs(
+      this.session.timeline,
+      this.video.currentTime * 1000,
+    );
+    const place = this.sizeOf.get(number);
+    if (place === undefined) return;
+    const lines = this.session.sizes[place].lines;
+    if (lines === this.shownLines) return;
+    this.shownLines = lines;
+    this.onSize(lines);
+  }
 
   private readonly wake = () => {
     for (const resolve of [...this.waiting]) resolve();
@@ -332,6 +371,9 @@ export class MsePlayer {
           await this.append(lane, piece.init, codec);
         }
         await this.append(lane, piece.data, null);
+        this.sizeOf.set(piece.number, piece.size);
+        this.reportSize();
+        this.onSpeed?.(this.session.bitsPerSecond);
       }
     } catch (error) {
       this.failWith(error);

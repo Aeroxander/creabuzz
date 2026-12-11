@@ -19,6 +19,7 @@ export function VideoFrame({
   poster,
   posterAlt,
   children,
+  overlay,
   testId,
   passThrough = false,
 }: {
@@ -30,6 +31,12 @@ export function VideoFrame({
   /** The poster's description: "" when the player beside it carries the name. */
   posterAlt: string;
   children?: ReactNode;
+  /**
+   * A control in the top right corner that may open past the clip of the box, but never past the box itself: the
+   * overlay is as tall as the box, so a menu in it keeps inside the frame (scrolling when it is taller) and does not
+   * hang over the post's buttons below, which would take its presses. Only the control itself takes presses.
+   */
+  overlay?: ReactNode;
   testId: string;
   passThrough?: boolean;
 }) {
@@ -37,7 +44,7 @@ export function VideoFrame({
   return (
     <div
       className={cn(
-        "relative mt-3 overflow-hidden rounded-xl border border-foreground/10 bg-black",
+        "relative mt-3",
         passThrough ? "pointer-events-none" : "z-10",
         upright ? "mx-auto h-[min(32rem,70vh)] max-w-full" : "w-full",
       )}
@@ -47,23 +54,30 @@ export function VideoFrame({
         aspectRatio: width && height ? `${width} / ${height}` : "16 / 9",
       }}
     >
-      {poster ? (
-        <img
-          alt={posterAlt}
-          className="absolute inset-0 h-full w-full object-contain"
-          data-testid={`${testId}-poster`}
-          src={poster}
-        />
-      ) : posterAlt ? (
-        <span
-          aria-label={posterAlt}
-          className="absolute inset-0 flex items-center justify-center text-white/70"
-          role="img"
-        >
-          <Film aria-hidden className="h-8 w-8" />
-        </span>
+      <div className="absolute inset-0 overflow-hidden rounded-xl border border-foreground/10 bg-black">
+        {poster ? (
+          <img
+            alt={posterAlt}
+            className="absolute inset-0 h-full w-full object-contain"
+            data-testid={`${testId}-poster`}
+            src={poster}
+          />
+        ) : posterAlt ? (
+          <span
+            aria-label={posterAlt}
+            className="absolute inset-0 flex items-center justify-center text-white/70"
+            role="img"
+          >
+            <Film aria-hidden className="h-8 w-8" />
+          </span>
+        ) : null}
+        {children}
+      </div>
+      {overlay ? (
+        <div className="pointer-events-none absolute bottom-2 right-2 top-2 z-20 flex flex-col items-end">
+          {overlay}
+        </div>
       ) : null}
-      {children}
     </div>
   );
 }

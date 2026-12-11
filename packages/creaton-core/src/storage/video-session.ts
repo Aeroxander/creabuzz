@@ -40,6 +40,7 @@ import {
   playableSizes,
   throughputOf,
 } from "./video-pick.ts";
+import { chosenPlace, offeredSizes, type Quality } from "./video-quality.ts";
 import { type FetchBytes, readPart, ServerBook } from "./video-read.ts";
 import { type KeyDesk, type KeyRefusal, refusalMessage } from "./key-desk.ts";
 import { SealError } from "./video-seal.ts";
@@ -125,6 +126,11 @@ export interface View {
   /** The player's shorter side in the screen's own pixels. */
   viewLines: number;
   saveData?: boolean;
+  /**
+   * The size the person chose, by its lines, or null/absent for Auto. Read at every piece, so a change takes effect
+   * at the next piece: what was already fetched stays as it was. A choice no size of this video matches is Auto.
+   */
+  quality?: Quality;
 }
 
 /** One checked piece, ready to give to the browser. */
@@ -325,6 +331,11 @@ export class VideoSession {
     return this.list.audio !== null;
   }
 
+  /** The sizes a person may choose from: the playable ones, and for a private video only those its key lock names. */
+  get qualitySizes(): readonly VideoSize[] {
+    return offeredSizes(this.sizes, this.list.access);
+  }
+
   /** The connection's speed as measured so far, in bits a second; null before anything was fetched. */
   get bitsPerSecond(): number | null {
     return throughputOf(this.downloads);
@@ -495,8 +506,15 @@ export class VideoSession {
       if (places.length === 0) break;
       const currentAt =
         this.current === null ? -1 : places.indexOf(this.current);
+      const candidates = places.map((place) => this.sizes[place]);
+      // A chosen size must be one that is offered and still usable; otherwise this piece is picked as in Auto.
+      const offered = new Set<VideoSize>(this.qualitySizes);
+      const choosable = candidates.filter((size) => offered.has(size));
+      const at = chosenPlace(choosable, view.quality ?? null);
+      const fixed = at === null ? null : candidates.indexOf(choosable[at]);
       const picked = pickSize({
-        sizes: places.map((place) => this.sizes[place]),
+        sizes: candidates,
+        fixed,
         current: currentAt === -1 ? null : currentAt,
         bitsPerSecond: this.bitsPerSecond,
         loadedMs: view.loadedMs,
