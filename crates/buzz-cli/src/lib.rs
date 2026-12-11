@@ -209,6 +209,9 @@ enum Cmd {
     /// Publish and edit long-form NIP-23 notes — team knowledge base
     #[command(subcommand)]
     Notes(NotesCmd),
+    /// Publish and unlock payment-gated posts (kind 30201, Seal key servers)
+    #[command(subcommand)]
+    Sealed(SealedCmd),
     /// Announce and discover git repositories (NIP-34)
     #[command(subcommand)]
     Repos(ReposCmd),
@@ -1672,6 +1675,58 @@ pub enum IssuesCmd {
 }
 
 #[derive(Subcommand)]
+pub enum SealedCmd {
+    /// Encrypt a file for t-of-n key servers, upload it, and publish a paid post
+    Publish {
+        /// File to seal
+        #[arg(long)]
+        file: String,
+        /// Public teaser shown to everyone (event content)
+        #[arg(long, default_value = "")]
+        teaser: String,
+        /// Creator's EVM address; it must later call `list` on the paywall
+        #[arg(long)]
+        creator: String,
+        /// 32-byte hex salt for the content id (random if omitted)
+        #[arg(long)]
+        salt: Option<String>,
+        /// Price in token base units (USDC has 6 decimals: 5000000 = 5 USDC)
+        #[arg(long)]
+        price: u128,
+        /// Token symbol recorded in the `price` tag
+        #[arg(long, default_value = "USDC")]
+        token_symbol: String,
+        /// Chain id of the paywall contract
+        #[arg(long, env = "BUZZ_SEALED_CHAIN_ID")]
+        chain_id: u64,
+        /// Paywall contract address
+        #[arg(long, env = "BUZZ_SEALED_PAYWALL")]
+        paywall: String,
+        /// Key server base URLs, comma-separated
+        #[arg(long, env = "BUZZ_SEALED_OPERATORS", value_delimiter = ',')]
+        operators: Vec<String>,
+        /// How many key servers must agree to unlock
+        #[arg(long, default_value_t = 2)]
+        threshold: u8,
+    },
+    /// Fetch keys for a post you paid for, then download and decrypt it
+    Unlock {
+        /// Event id (hex) of the kind-30201 post
+        #[arg(long)]
+        event: String,
+        /// Key server base URLs, comma-separated
+        #[arg(long, env = "BUZZ_SEALED_OPERATORS", value_delimiter = ',')]
+        operators: Vec<String>,
+        /// EVM private key (hex) of the account that bought the post
+        #[arg(long, env = "BUZZ_EVM_PRIVATE_KEY", hide_env_values = true)]
+        evm_private_key: String,
+        /// Where to write the decrypted file
+        #[arg(long)]
+        out: String,
+    },
+}
+
+#[derive(Subcommand)]
 pub enum UploadCmd {
     /// Upload a file to the relay's Blossom store
     File {
@@ -1983,6 +2038,7 @@ async fn run(cli: Cli) -> Result<(), CliError> {
         Cmd::Feed(sub) => commands::feed::dispatch(sub, &client, &cli.format).await,
         Cmd::Social(sub) => commands::social::dispatch(sub, &client).await,
         Cmd::Notes(sub) => commands::notes::dispatch(sub, &client).await,
+        Cmd::Sealed(sub) => commands::sealed::dispatch(sub, &client).await,
         Cmd::Repos(sub) => commands::repos::dispatch(sub, &client).await,
         Cmd::Projects(sub) => commands::projects::dispatch(sub, &client).await,
         Cmd::Patches(sub) => commands::patches::dispatch(sub, &client).await,
@@ -2097,6 +2153,7 @@ mod tests {
             "projects",
             "reactions",
             "repos",
+            "sealed",
             "social",
             "upload",
             "users",
@@ -2227,6 +2284,7 @@ mod tests {
             names(&cmd, "repos"),
             vec!["bind", "create", "get", "list", "protect"]
         );
+        assert_eq!(names(&cmd, "sealed"), vec!["publish", "unlock"]);
         let repos = cmd
             .get_subcommands()
             .find(|subcommand| subcommand.get_name() == "repos")

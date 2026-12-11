@@ -73,7 +73,7 @@ const ALLOWED_MIMES: &[&str] = &[
 const MAX_IMAGE_BYTES: u64 = 50 * 1024 * 1024;
 
 /// Maximum file size for video uploads (500 MB).
-const MAX_VIDEO_BYTES: u64 = 500 * 1024 * 1024;
+pub(crate) const MAX_VIDEO_BYTES: u64 = 500 * 1024 * 1024;
 
 /// Sign a NIP-98 HTTP auth event (kind:27235) and return the Authorization header value.
 ///
@@ -1131,6 +1131,19 @@ impl BuzzClient {
             )));
         }
 
+        self.upload_bytes(bytes, mime).await
+    }
+
+    /// Upload raw bytes as a Blossom blob with the given MIME type.
+    ///
+    /// Callers validate type and size; [`BuzzClient::upload_file`] does so for
+    /// user files, and sealed (encrypted) posts upload as
+    /// `application/octet-stream`.
+    pub async fn upload_bytes(
+        &self,
+        bytes: Vec<u8>,
+        mime: String,
+    ) -> Result<BlobDescriptor, CliError> {
         // 4. SHA-256
         let sha256 = hex::encode(Sha256::digest(&bytes));
 
