@@ -22,6 +22,13 @@
 //!   library (see `buzz_sealed::share`).
 //! - `GET /health` — liveness.
 //!
+//! Browsers: a page may call this server only from an origin the operator listed
+//! ([`AppState::with_allowed_origins`], `CREABUZZ_KS_ALLOWED_ORIGINS`). The list
+//! is empty by default, so no page may. Listed origins get the cross-origin
+//! headers on every answer, including refusals and rate limits (so the page can
+//! read why), and their `OPTIONS` preflight is answered. No wildcard, and no
+//! cookies or credentials are ever allowed: a request is authorised by its signature.
+//!
 //! Abuse limits ([`Limits`]): requests are rate limited per client IP before
 //! any work and per buyer after the signature checks out, charging one token for
 //! every content id (every chain read) a request names. Chain reads in flight at
@@ -38,7 +45,10 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::extract::{ConnectInfo, Extension, Request, State};
-use axum::http::{header::RETRY_AFTER, HeaderValue, StatusCode};
+use axum::http::{
+    header::{CONTENT_TYPE, RETRY_AFTER},
+    HeaderValue, Method, StatusCode,
+};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -56,6 +66,7 @@ use buzz_sealed::{
 use serde::Serialize;
 use sha3::{Digest, Keccak256};
 use tokio::sync::Semaphore;
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tracing::{info, warn};
 
 mod limits;
@@ -129,6 +140,39 @@ pub struct AppState {
     trust_forwarded_for: bool,
     read_slots: Option<Arc<Semaphore>>,
     request_deadline: Option<Duration>,
+    allowed_origins: Arc<Vec<HeaderValue>>,
+}
+
+/// An origin in the allow list that cannot be used.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum OriginError {
+    /// `*` would let any page call this server.
+    #[error("\"{0}\" is a wildcard. List each web address that may call this server, like https://app.example.com")]
+    Wildcard(String),
+    /// Not `http://host` or `https://host[:port]`, or it has a path, query or login.
+    #[error("\"{0}\" is not a web address of the form https://app.example.com (scheme, host and optional port; no path, no trailing slash)")]
+    Malformed(String),
+}
+
+/// Checks one allowed origin and returns it in the form browsers send
+/// (`Origin: https://app.example.com`, lower case).
+fn parse_origin(raw: &str) -> Result<HeaderValue, OriginError> {
+    let origin = raw.trim().to_ascii_lowercase();
+    if origin.contains('*') {
+        return Err(OriginError::Wildcard(raw.trim().into()));
+    }
+    let host = origin
+        .strip_prefix("https://")
+        .or_else(|| origin.strip_prefix("http://"))
+        .unwrap_or("");
+    let plain = !host.is_empty()
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']'));
+    if !plain {
+        return Err(OriginError::Malformed(raw.trim().into()));
+    }
+    HeaderValue::from_str(&origin).map_err(|_| OriginError::Malformed(raw.trim().into()))
 }
 
 impl AppState {
@@ -153,7 +197,26 @@ impl AppState {
             trust_forwarded_for: false,
             read_slots: None,
             request_deadline: None,
+            allowed_origins: Arc::new(Vec::new()),
         }
+    }
+
+    /// Lets pages served from these origins call this server from a browser
+    /// (cross-origin headers and `OPTIONS` preflight answers). Each entry is an
+    /// exact origin such as `https://app.example.com`; a wildcard or anything
+    /// with a path is refused. Without this call no origin is allowed.
+    pub fn with_allowed_origins<I, S>(mut self, origins: I) -> Result<Self, OriginError>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        self.allowed_origins = Arc::new(
+            origins
+                .into_iter()
+                .map(|o| parse_origin(o.as_ref()))
+                .collect::<Result<Vec<_>, _>>()?,
+        );
+        Ok(self)
     }
 
     /// Applies abuse limits. Without this call nothing is limited or cached.
@@ -170,8 +233,21 @@ impl AppState {
     }
 }
 
+/// The cross-origin layer: only the listed origins, only the two methods and the one
+/// request header this API uses, and never credentials. `Retry-After` is exposed so a
+/// page can tell a person when to try again.
+fn cors_layer(origins: &[HeaderValue]) -> CorsLayer {
+    CorsLayer::new()
+        .allow_origin(AllowOrigin::list(origins.iter().cloned()))
+        .allow_methods([Method::GET, Method::POST])
+        .allow_headers([CONTENT_TYPE])
+        .expose_headers([RETRY_AFTER])
+        .max_age(Duration::from_secs(600))
+}
+
 /// Builds the HTTP router.
 pub fn router(state: AppState) -> Router {
+    let cors = cors_layer(&state.allowed_origins);
     Router::new()
         .route("/health", get(|| async { "ok" }))
         .route("/v1/service", get(handle_service))
@@ -186,6 +262,9 @@ pub fn router(state: AppState) -> Router {
                 .layer(middleware::from_fn_with_state(state.clone(), limit_by_ip)),
         )
         .layer(axum::extract::DefaultBodyLimit::max(MAX_BODY_BYTES))
+        // Outermost: a preflight is answered before any limit, and the 413, 429 and 503
+        // refusals carry the headers too, so a page can read them instead of seeing a network error.
+        .layer(cors)
         .with_state(state)
 }
 

@@ -4,6 +4,7 @@ import type {
   PostVideo as PostVideoData,
   StoredVideoRef,
 } from "@creaton/core/social/post-video.ts";
+import { accessTail } from "@creaton/core/storage/video-access.ts";
 import {
   autoplayAllowed,
   viewLinesOf,
@@ -19,8 +20,11 @@ import {
 
 import { existingUserPubkey } from "@creaton/core/client/identity.ts";
 
+import { soldNetwork } from "@/features/access/lib/access-network";
+
 import {
   asksAgainWithoutKept,
+  buyOffered,
   isOwnVideo,
   type Lock,
   noteShown,
@@ -162,6 +166,9 @@ function StoredVideo({ video, name }: { video: StoredVideoRef; name: string }) {
             reason: error.refusal,
             afterOpening: false,
             plan: error.plan,
+            item: error.item,
+            tail: error.tail,
+            price: error.price,
           });
         } else {
           setProblem(problemOf(error));
@@ -228,6 +235,12 @@ function StoredVideo({ video, name }: { video: StoredVideoRef; name: string }) {
           reason,
           afterOpening: true,
           plan: session.list.access?.plan ?? null,
+          item:
+            session.list.access?.scope === "item"
+              ? session.list.access.item
+              : null,
+          tail: session.list.access ? accessTail(session.list.access) : null,
+          price: session.refusalPrice,
         }),
       setPlayingLines,
       setSpeed,
@@ -382,7 +395,24 @@ function StoredVideo({ video, name }: { video: StoredVideoRef; name: string }) {
           </VideoNote>
         ) : showNote && lock ? (
           <PrivateNote
+            buy={
+              buyOffered(
+                lock,
+                soldNetwork() !== null,
+                isOwnVideo(lock, existingUserPubkey()),
+              ) &&
+              lock.plan &&
+              lock.tail !== null
+                ? {
+                    plan: lock.plan,
+                    number: lock.item,
+                    tail: lock.tail,
+                    price: lock.price,
+                  }
+                : null
+            }
             mine={isOwnVideo(lock, existingUserPubkey())}
+            onPaid={tryAgain}
             onTryAgain={tryAgain}
             reason={lock.reason}
           />

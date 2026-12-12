@@ -14,6 +14,8 @@ const MACHINERY =
 
 const REASONS = [
   "not-paid-up",
+  "needs-purchase",
+  "no-lock",
   "confirming",
   "not-ready",
   "not-answering",
@@ -100,4 +102,26 @@ test("the free opening is said in seconds, or as none", () => {
   assert.equal(openingWords(8), "8 seconds");
   assert.match(privateReadyWords(8), /first 8 seconds are free/);
   assert.match(privateReadyWords(0), /no free opening/);
+});
+
+test("a post that is for sale says so, calmly and without a retry; the creator's own video does not", () => {
+  const words = lockedWords("needs-purchase");
+  assert.match(words.text, /for sale/);
+  assert.equal(words.retry, false);
+  assert.equal(
+    lockedWords("needs-purchase", true).text,
+    PRIVATE_COPY.creatorElsewhere,
+  );
+});
+
+test("a sold video whose lock was not found says so, says nothing was charged, and offers no retry that cannot work", () => {
+  const words = lockedWords("no-lock");
+  assert.equal(words.retry, false);
+  assert.match(words.text, /lock .* was not found/);
+  assert.match(words.text, /not charged/);
+  assert.doesNotMatch(words.text, /try again|few minutes/i);
+  assert.equal(
+    lockedWords("no-lock", true).text,
+    PRIVATE_COPY.creatorElsewhere,
+  );
 });

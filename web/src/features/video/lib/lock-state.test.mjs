@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   asksAgainWithoutKept,
+  buyOffered,
   isOwnVideo,
   noteShown,
   playerLeftOut,
@@ -44,4 +45,38 @@ test("asking again leaves out the kept keys only after a key that did not open t
   for (const reason of ["not-held", "not-paid-up", "not-answering", null]) {
     assert.equal(asksAgainWithoutKept(lock(reason)), false, String(reason));
   }
+});
+
+test("the note offers to buy only when the way in is a purchase, the project is known, the build sells and the video is not the person's own", () => {
+  const lock = {
+    reason: "needs-purchase",
+    afterOpening: false,
+    plan: "ab".repeat(32),
+    item: 3,
+    tail: 0x8000_0003,
+    price: 4_000_000n,
+  };
+  assert.equal(buyOffered(lock, true, false), true);
+  assert.equal(
+    buyOffered(lock, false, false),
+    false,
+    "a build that sells nothing says what it said before",
+  );
+  assert.equal(
+    buyOffered(lock, true, true),
+    false,
+    "a creator is not sold their own video",
+  );
+  assert.equal(buyOffered({ ...lock, plan: null }, true, false), false);
+  assert.equal(
+    buyOffered({ ...lock, tail: null }, true, false),
+    false,
+    "without the number its lock is kept under, nobody can look for the lock",
+  );
+  assert.equal(
+    buyOffered({ ...lock, reason: "not-paid-up" }, true, false),
+    false,
+    "backing is not a purchase",
+  );
+  assert.equal(buyOffered({ ...lock, reason: null }, true, false), false);
 });

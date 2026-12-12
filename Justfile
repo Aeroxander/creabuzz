@@ -108,6 +108,18 @@ storage-node-test:
 seal-keeper-test:
     node --experimental-strip-types --no-warnings --test scripts/seal-keeper-lib.test.mjs
 
+# Tests for the renewal keeper's arguments, key, cursor file, log scan, plan and outcomes (scripts/access-keeper-lib.mjs) — no chain needed
+access-keeper-test:
+    node --experimental-strip-types --no-warnings --test scripts/access-keeper-lib.test.mjs
+
+# The renewal keeper against a real local chain (anvil, the real pot and sales contract): renews once, two keepers at once, a lapse, earnings. Heavy: needs Foundry; run alone
+access-keeper-proof:
+    node --experimental-strip-types --no-warnings scripts/access-keeper-proof.mjs
+
+# The whole selling flow in a real browser: anvil, the real pot and sales contract, three real key servers, the real keeper, the built web app (set NODE_PATH to a node_modules with playwright and PLAYWRIGHT_CHROMIUM). Heavy (about 40 minutes: it also runs every broken-guard leg); run alone
+access-sales-proof:
+    node scripts/access-sales-proof.mjs
+
 # Tests for the agent wallet's agent program (scripts/pq-agent.mjs) — no chain needed; the two that check the real pinned
 # code skip, and say so, when contracts/pq/out-pin has not been built (node scripts/pq-pins-check.mjs --build-to contracts/pq/out-pin)
 pq-agent-test:
@@ -536,8 +548,8 @@ web-typecheck:
 web-build:
     cd {{web_dir}} && pnpm build
 
-# Run web unit tests (node:test; no browser, no relay), and the storage node, agent wallet and keeper programs' (no chain)
-web-test: storage-node-test pq-agent-test seal-keeper-test
+# Run web unit tests (node:test; no browser, no relay), and the storage node, agent wallet and the two keeper programs' (no chain)
+web-test: storage-node-test pq-agent-test seal-keeper-test access-keeper-test
     cd packages/creaton-core && pnpm test
     cd {{web_dir}} && pnpm test
 

@@ -15,6 +15,7 @@ import { keyOf, PERIOD, PLAN, pair } from "./video-seal-testing.mjs";
 
 const refusals = [
   "not-paid-up",
+  "no-lock",
   "not-ready",
   "not-answering",
   "too-few-keepers",

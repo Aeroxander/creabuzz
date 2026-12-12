@@ -19,6 +19,9 @@
 #   potnopq the pot build with no agent wallet network named: nothing about an agent wallet is drawn or loaded. Only the
 #           specs that need it run (pq-nothing, and the runner's own, which must hold without it). E2E_POT_BUILD=1
 #           E2E_PQ_BUILD=0.
+#   sell    the pot build that also names a sales contract (the address web/tests/helpers/fake-sales-chain.ts answers as SALES),
+#           and no agent wallet network: the creator's Selling card is drawn, and loaded, only here. Only its own spec runs
+#           (selling, buying). E2E_POT_BUILD=1 E2E_PQ_BUILD=0 E2E_SELL_BUILD=1.
 #   plain   the same build with no pot network named: the Money card is there for reading, and nothing can be pressed;
 #           nothing about keeping a video stored or an agent wallet shows. Specs run with E2E_POT_BUILD=0 E2E_PQ_BUILD=0.
 #
@@ -28,7 +31,7 @@
 # Usage:  scripts/web-pot-mock-e2e.sh [playwright args, e.g. -g "Switch network"]
 # Env:    POT_PORT (default 4189), POT_PLAIN_PORT (default 4190), POT_NOPQ_PORT (default 4191), PW_CHROMIUM_PATH (a
 #         Chromium to use), POT_WORK (a folder to keep the three builds in, and reuse with SKIP_BUILD=1; default: a temp
-#         folder removed afterwards), ONLY=pot|potnopq|plain (run one of the three builds), SPEC (one spec file instead of
+#         folder removed afterwards), ONLY=pot|potnopq|sell|plain (run one of the four builds), SPEC (one spec file instead of
 #         the build's own list)
 
 set -euo pipefail
@@ -36,10 +39,11 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 POT_PORT="${POT_PORT:-4189}"
 PLAIN_PORT="${POT_PLAIN_PORT:-4190}"
 NOPQ_PORT="${POT_NOPQ_PORT:-4191}"
+SELL_PORT="${POT_SELL_PORT:-4192}"
 step() { printf '\033[36m==> %s\033[0m\n' "$*"; }
 fail() { printf '\033[31mFAIL: %s\033[0m\n' "$*" >&2; exit 1; }
 
-for port in "$POT_PORT" "$PLAIN_PORT" "$NOPQ_PORT"; do
+for port in "$POT_PORT" "$PLAIN_PORT" "$NOPQ_PORT" "$SELL_PORT"; do
   if lsof -ti "tcp:$port" -sTCP:LISTEN >/dev/null 2>&1; then
     fail "port $port is already serving something: it would be tested instead of this build (lsof -ti tcp:$port)"
   fi
@@ -77,6 +81,22 @@ PQ_FACTORY="$(node -e '
 ' "$REPO_ROOT/web/tests/helpers/fake-pq-chain.ts")"
 [[ -n "$PQ_FACTORY" ]] || fail "could not read PQ_FACTORY from web/tests/helpers/fake-pq-chain.ts"
 
+# The sales contract the stand-in answers (SALES in web/tests/helpers/fake-sales-chain.ts), read from that file likewise.
+SALES="$(node -e '
+  const t = require("fs").readFileSync(process.argv[1], "utf8");
+  const m = /export const SALES = "(0x[0-9a-f]{40})"/.exec(t);
+  if (m) console.log(m[1]);
+' "$REPO_ROOT/web/tests/helpers/fake-sales-chain.ts")"
+[[ -n "$SALES" ]] || fail "could not read SALES from web/tests/helpers/fake-sales-chain.ts"
+
+# The key servers the buying specs ask (web/tests/helpers/fake-buy-chain.ts answers them on these ports): the three of the
+# sealed-key test vectors, each by its id, on this machine.
+KEY_SERVERS="$(node -e '
+  const v = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+  console.log(v.servers.map((s, i) => `${s.id}@http://127.0.0.1:${9101 + i}`).join(","));
+' "$REPO_ROOT/packages/creaton-core/test-fixtures/seal-vectors.json")"
+[[ -n "$KEY_SERVERS" ]] || fail "could not read the key servers from seal-vectors.json"
+
 cd "$REPO_ROOT/web"
 build() { # build <folder> [extra env...]
   local out="$1"
@@ -86,7 +106,7 @@ build() { # build <folder> [extra env...]
 }
 
 ONLY="${ONLY:-}"
-[[ -z "$ONLY" || "$ONLY" == "pot" || "$ONLY" == "potnopq" || "$ONLY" == "plain" ]] || fail "ONLY is pot, potnopq or plain"
+[[ -z "$ONLY" || "$ONLY" == "pot" || "$ONLY" == "potnopq" || "$ONLY" == "sell" || "$ONLY" == "plain" ]] || fail "ONLY is pot, potnopq, sell or plain"
 wants() { [[ -z "$ONLY" || "$ONLY" == "$1" ]]; }
 
 POT_ENV=(VITE_CREATON_CHAIN_ID="$CHAIN_ID" VITE_CREATON_LAUNCHER="$LAUNCHER"
@@ -105,31 +125,40 @@ if [[ "${SKIP_BUILD:-}" != "1" ]]; then
     step "building the pot build with no agent wallet network"
     build "$WORK/potnopq" "${POT_ENV[@]}"
   fi
+  if wants sell; then
+    step "building the sales build (the pot build with a sales contract and no agent wallet network)"
+    build "$WORK/sell" "${POT_ENV[@]}" VITE_CREATON_ACCESS_SALES="$SALES" VITE_CREATON_ACCESS_SALES_FROM_BLOCK=1 \
+      VITE_CREATON_KEY_SERVERS="$KEY_SERVERS"
+  fi
   if wants plain; then
     step "building the plain build (no pot network)"
     build "$WORK/plain"
   fi
 fi
 
-run() { # run <folder> <port> <E2E_POT_BUILD> <E2E_PQ_BUILD> <specs...> -- [playwright args...]
-  local dist="$1" port="$2" pot="$3" pq="$4"
-  shift 4
+run() { # run <folder> <port> <E2E_POT_BUILD> <E2E_PQ_BUILD> <E2E_SELL_BUILD> <specs...> -- [playwright args...]
+  local dist="$1" port="$2" pot="$3" pq="$4" sell="$5"
+  shift 5
   [[ -f "$dist/index.html" ]] || fail "no build in $dist"
-  E2E_POT_BUILD="$pot" E2E_PQ_BUILD="$pq" E2E_DIST="$dist" E2E_PORT="$port" \
+  E2E_POT_BUILD="$pot" E2E_PQ_BUILD="$pq" E2E_SELL_BUILD="$sell" E2E_DIST="$dist" E2E_PORT="$port" \
     node_modules/.bin/playwright test "$@" --project=pot --reporter=list
 }
 
 status=0
 if wants pot; then
   step "running the pot specs against the pot build on :$POT_PORT"
-  run "$WORK/pot" "$POT_PORT" 1 1 ${SPEC:+"$SPEC"} "$@" || status=$?
+  run "$WORK/pot" "$POT_PORT" 1 1 0 ${SPEC:+"$SPEC"} "$@" || status=$?
 fi
 if wants potnopq; then
   step "running the specs that need no agent wallet network against the pot build without one on :$NOPQ_PORT"
-  run "$WORK/potnopq" "$NOPQ_PORT" 1 0 ${SPEC:-pq-nothing pot-runner} "$@" || status=$?
+  run "$WORK/potnopq" "$NOPQ_PORT" 1 0 0 ${SPEC:-pq-nothing pot-runner} "$@" || status=$?
+fi
+if wants sell; then
+  step "running the Selling card's specs against the sales build on :$SELL_PORT"
+  run "$WORK/sell" "$SELL_PORT" 1 0 1 ${SPEC:-selling} "$@" || status=$?
 fi
 if wants plain; then
   step "running the pot specs against the plain build on :$PLAIN_PORT"
-  run "$WORK/plain" "$PLAIN_PORT" 0 0 ${SPEC:+"$SPEC"} "$@" || status=$?
+  run "$WORK/plain" "$PLAIN_PORT" 0 0 0 ${SPEC:+"$SPEC"} "$@" || status=$?
 fi
 exit "$status"

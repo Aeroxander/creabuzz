@@ -17,6 +17,29 @@ export interface Lock {
   afterOpening: boolean;
   /** The creator whose key this video needs (null when the list was not read). */
   plan: string | null;
+  /** The post whose key this video needs, when it is one post for sale (null for a month's key or when the list was not read). */
+  item: number | null;
+  /**
+   * The raw 4-byte number the key is asked for (a period, or `0x80000000 + item`): what the person's library of locks is
+   * looked in. Null when the list was not read.
+   */
+  tail: number | null;
+  /** What the desk said it costs (the dollar's smallest unit), when it did. */
+  price: bigint | null;
+}
+
+/**
+ * Whether the note offers to buy: the desk said the way in is a purchase (`needs-purchase`), the list named its project, and
+ * this build sells (the caller says so). A video that is the person's own never offers it.
+ */
+export function buyOffered(lock: Lock, sells: boolean, mine: boolean): boolean {
+  return (
+    sells &&
+    !mine &&
+    lock.reason === "needs-purchase" &&
+    lock.plan !== null &&
+    lock.tail !== null
+  );
 }
 
 /** Whether the video is the signed-in person's own: they are not "let in" to it, so the note says where their key is. */

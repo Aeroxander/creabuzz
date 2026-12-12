@@ -30,6 +30,15 @@ const LAZY_CHUNKS = [
   // The agent wallet's card (post-quantum signing, the whole card): only the account that runs a project alone, on a build
   // that names an agent wallet network, ever asks for it.
   "AgentWalletCard",
+  // The creator's Selling card (prices, passes, payout, earnings): only the founder, on a build that names a sales
+  // contract, ever asks for it.
+  "SellingCard",
+  // Buying a video (the buy sheet, the key request, the library): only a locked video that is for sale, and the
+  // portfolio page on a build that names a sales contract, ever ask for them.
+  "BuyMount",
+  "BuySheet",
+  "Library",
+  "sold-wire",
 ];
 
 let files;

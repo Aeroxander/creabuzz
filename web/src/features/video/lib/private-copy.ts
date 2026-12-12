@@ -28,7 +28,14 @@ export const PRIVATE_COPY = {
   notAnswering:
     "We couldn't check whether you can watch this video. Check your connection, then try again.",
   /** The person backs the creator, but the chain has not settled far enough for the servers to see it. */
-  confirming: "Your backing is not confirmed yet. Try again in a few minutes.",
+  confirming:
+    "Your backing or payment is not confirmed yet. Try again in a few minutes.",
+  /** The way in is a purchase (a post, a pass or a subscription). */
+  forSale:
+    "This video is for sale. Buy it, or take a pass or a subscription if the creator offers one, to watch it.",
+  /** The lock of a video that is sold was not found: it cannot be bought or opened here, and nothing was charged. */
+  noLock:
+    "The lock for this video was not found, so it can't be bought or opened here. You were not charged. If you already bought it, open it on the device you used, or tell the creator.",
   notReady:
     "This video isn't ready to be watched yet. Try again in a few minutes.",
   tryAgain: "Try again",
@@ -72,8 +79,16 @@ export function lockedWords(
       return { text: PRIVATE_COPY.confirming, retry: true };
     case "not-ready":
       return { text: PRIVATE_COPY.notReady, retry: true };
+    case "no-lock":
+      return mine
+        ? { text: PRIVATE_COPY.creatorElsewhere, retry: false }
+        : { text: PRIVATE_COPY.noLock, retry: false };
     case "bad-answer":
       return { text: PRIVATE_COPY.wrongKey, retry: true };
+    case "needs-purchase":
+      return mine
+        ? { text: PRIVATE_COPY.creatorElsewhere, retry: false }
+        : { text: PRIVATE_COPY.forSale, retry: false };
     default:
       return mine
         ? { text: PRIVATE_COPY.creatorElsewhere, retry: false }

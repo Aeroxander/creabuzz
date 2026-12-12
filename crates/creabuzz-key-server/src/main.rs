@@ -23,6 +23,7 @@
 //! | `CREABUZZ_KS_ACCESS_CACHE` | positive `hasAccess` answers to cache (0 = off; leave off for revocable access) | `0` |
 //! | `CREABUZZ_KS_TRUST_XFF` | `1` to rate limit by the last `X-Forwarded-For` entry | off |
 //! | `CREABUZZ_KS_MAX_READS` | chain reads allowed in flight at once (0 = no cap) | `32` |
+//! | `CREABUZZ_KS_ALLOWED_ORIGINS` | comma-separated web origins whose pages may call this server from a browser, e.g. `https://app.example.com` (no wildcard) | none |
 //! | `CREABUZZ_KS_REQUEST_DEADLINE_SECS` | seconds one whole request may take (0 = no deadline) | `30` |
 
 use std::net::SocketAddr;
@@ -191,7 +192,11 @@ async fn main() -> Result<()> {
         )?,
     };
     info!(?limits, "abuse limits");
-    let state = AppState::new(config, master, rpc, verifier).with_limits(&limits);
+    let origins = std::env::var("CREABUZZ_KS_ALLOWED_ORIGINS").unwrap_or_default();
+    let state = AppState::new(config, master, rpc, verifier)
+        .with_limits(&limits)
+        .with_allowed_origins(origins.split(',').filter(|o| !o.trim().is_empty()))
+        .context("CREABUZZ_KS_ALLOWED_ORIGINS")?;
     let listener = tokio::net::TcpListener::bind(&bind)
         .await
         .with_context(|| format!("bind {bind}"))?;

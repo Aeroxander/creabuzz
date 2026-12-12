@@ -863,3 +863,327 @@ async fn forwarded_for_is_read_from_its_last_entry_and_only_when_trusted() {
     assert_ne!(go(&plain, "1.1.1.1").await, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(go(&plain, "8.8.8.8").await, StatusCode::TOO_MANY_REQUESTS);
 }
+
+// ---- Browser access (CORS) ----
+
+const APP_ORIGIN: &str = "https://app.example.com";
+
+/// A router that lets `APP_ORIGIN` call it from a browser.
+fn browser_app(state: AppState) -> Router {
+    router(
+        state
+            .with_allowed_origins([APP_ORIGIN])
+            .expect("origin list"),
+    )
+}
+
+/// Sends `request` (as a client at 203.0.113.9) and returns status, headers and body text.
+async fn send(
+    app: &Router,
+    mut request: axum::http::Request<axum::body::Body>,
+) -> (StatusCode, axum::http::HeaderMap, String) {
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+
+    let peer: SocketAddr = "203.0.113.9:5555".parse().expect("addr");
+    request.extensions_mut().insert(ConnectInfo(peer));
+    let resp = app.clone().oneshot(request).await.expect("response");
+    let (status, headers) = (resp.status(), resp.headers().clone());
+    let bytes = resp.into_body().collect().await.expect("body").to_bytes();
+    (
+        status,
+        headers,
+        String::from_utf8_lossy(&bytes).into_owned(),
+    )
+}
+
+/// The preflight a browser sends before a JSON `POST` from `origin`.
+fn preflight(uri: &str, origin: &str) -> axum::http::Request<axum::body::Body> {
+    axum::http::Request::options(uri)
+        .header("origin", origin)
+        .header("access-control-request-method", "POST")
+        .header("access-control-request-headers", "content-type")
+        .body(axum::body::Body::empty())
+        .expect("request")
+}
+
+fn allow_origin(headers: &axum::http::HeaderMap) -> Option<&str> {
+    headers
+        .get("access-control-allow-origin")
+        .and_then(|v| v.to_str().ok())
+}
+
+#[tokio::test]
+async fn a_preflight_from_an_allowed_origin_is_answered_for_both_post_paths() {
+    let (state, rpc) = server(&[]);
+    let app = browser_app(state);
+    for uri in ["/v1/fetch_share", "/v1/fetch_key"] {
+        let (status, headers, _) = send(&app, preflight(uri, APP_ORIGIN)).await;
+        assert!(status.is_success(), "{uri}: {status}");
+        assert_eq!(allow_origin(&headers), Some(APP_ORIGIN), "{uri}");
+        let methods = headers["access-control-allow-methods"]
+            .to_str()
+            .expect("methods");
+        assert!(
+            methods.contains("POST") && methods.contains("GET"),
+            "{methods}"
+        );
+        let allowed = headers["access-control-allow-headers"]
+            .to_str()
+            .expect("headers")
+            .to_ascii_lowercase();
+        assert!(allowed.contains("content-type"), "{allowed}");
+        assert!(headers.get("access-control-max-age").is_some());
+    }
+    // Answering a preflight does no work: no chain read, nothing is charged.
+    assert!(rpc.blocks_seen.lock().expect("lock").is_empty());
+}
+
+#[tokio::test]
+async fn the_post_itself_carries_the_allowed_origin_even_when_refused() {
+    let buyer = Buyer::new(7);
+    let (state, _) = server(&[]);
+    let app = browser_app(state);
+    for (uri, body) in [
+        (
+            "/v1/fetch_key",
+            key_body(&buyer, &[[1u8; CONTENT_ID_LENGTH]]),
+        ),
+        ("/v1/fetch_share", "{}".to_string()),
+    ] {
+        let request = axum::http::Request::post(uri)
+            .header("content-type", "application/json")
+            .header("origin", APP_ORIGIN)
+            .body(axum::body::Body::from(body))
+            .expect("request");
+        let (status, headers, _) = send(&app, request).await;
+        // Unpaid and malformed requests are refused, and the page must still be able to read why.
+        assert!(status.is_client_error(), "{uri}: {status}");
+        assert_eq!(allow_origin(&headers), Some(APP_ORIGIN), "{uri}: {status}");
+    }
+}
+
+#[tokio::test]
+async fn a_served_share_carries_the_allowed_origin() {
+    let buyer = Buyer::new(7);
+    let cid = [9u8; CONTENT_ID_LENGTH];
+    let (state, _) = server(&[(&buyer, cid)]);
+    let app = browser_app(state.clone());
+    let (header, _) = sealed_header_for(&[&state], cid);
+    let reply = nostr::Keys::generate();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .expect("clock");
+    let mut req = share_request(&buyer, cid, &header, &reply);
+    req.issued_at = now;
+    req.signature = buyer.sign(&req.signing_message());
+    let request = axum::http::Request::post("/v1/fetch_share")
+        .header("content-type", "application/json")
+        .header("origin", APP_ORIGIN)
+        .body(axum::body::Body::from(
+            serde_json::to_string(&req).expect("json"),
+        ))
+        .expect("request");
+    let (status, headers, _) = send(&app, request).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(allow_origin(&headers), Some(APP_ORIGIN));
+}
+
+#[tokio::test]
+async fn the_service_info_carries_the_allowed_origin() {
+    let (state, _) = server(&[]);
+    let app = browser_app(state);
+    let request = axum::http::Request::get("/v1/service")
+        .header("origin", APP_ORIGIN)
+        .body(axum::body::Body::empty())
+        .expect("request");
+    let (status, headers, _) = send(&app, request).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(allow_origin(&headers), Some(APP_ORIGIN));
+}
+
+#[tokio::test]
+async fn another_origin_gets_no_cross_origin_headers_and_the_default_allows_none() {
+    let (state, rpc) = server(&[]);
+    let listed = browser_app(state.clone());
+    let unlisted = router(state); // default: no origin allowed
+    let cases: [(&Router, &str); 4] = [
+        (&listed, "https://evil.example"),
+        (&listed, "http://app.example.com"), // same host, other scheme
+        (&listed, "https://app.example.com:8443"), // same host, other port
+        (&unlisted, APP_ORIGIN),
+    ];
+    for (app, origin) in cases {
+        let (_, headers, _) = send(app, preflight("/v1/fetch_share", origin)).await;
+        // Without `Access-Control-Allow-Origin` a browser refuses to send the real request.
+        assert!(
+            headers.get("access-control-allow-origin").is_none(),
+            "{origin}: preflight was allowed"
+        );
+        let request = axum::http::Request::get("/v1/service")
+            .header("origin", origin)
+            .body(axum::body::Body::empty())
+            .expect("request");
+        let (status, headers, _) = send(app, request).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            headers.get("access-control-allow-origin").is_none(),
+            "{origin}"
+        );
+    }
+    // A request with no Origin (a script, `curl`, the probe command) is unaffected.
+    let request = axum::http::Request::get("/v1/service")
+        .body(axum::body::Body::empty())
+        .expect("request");
+    let (status, headers, _) = send(&listed, request).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(headers.get("access-control-allow-origin").is_none());
+    assert!(rpc.blocks_seen.lock().expect("lock").is_empty());
+}
+
+#[tokio::test]
+async fn credentials_are_never_allowed_and_the_allow_list_is_never_a_wildcard() {
+    let (state, _) = server(&[]);
+    let app = browser_app(state.clone());
+    let (_, headers, _) = send(&app, preflight("/v1/fetch_share", APP_ORIGIN)).await;
+    assert!(headers.get("access-control-allow-credentials").is_none());
+    assert_ne!(allow_origin(&headers), Some("*"));
+
+    for bad in ["*", "https://*.example.com", "  *  "] {
+        assert!(
+            matches!(
+                state.clone().with_allowed_origins([bad]),
+                Err(OriginError::Wildcard(_))
+            ),
+            "{bad}"
+        );
+    }
+    for bad in [
+        "app.example.com",
+        "https://app.example.com/",
+        "https://app.example.com/app",
+        "https://user@app.example.com",
+        "ftp://app.example.com",
+        "https://",
+        "",
+    ] {
+        assert!(
+            matches!(
+                state.clone().with_allowed_origins([bad]),
+                Err(OriginError::Malformed(_))
+            ),
+            "{bad:?}"
+        );
+    }
+    // Case does not matter in the list (browsers send lower case), a port is allowed, and several can be listed.
+    let app = router(
+        state
+            .with_allowed_origins(["HTTPS://App.Example.com", "http://localhost:5173"])
+            .expect("list"),
+    );
+    for origin in [APP_ORIGIN, "http://localhost:5173"] {
+        let (_, headers, _) = send(&app, preflight("/v1/fetch_share", origin)).await;
+        assert_eq!(allow_origin(&headers), Some(origin));
+    }
+}
+
+#[tokio::test]
+async fn the_limits_still_hold_behind_the_cross_origin_layer_and_refusals_stay_readable() {
+    // Rate limit: the second request from one IP is cut off, and the page can read the 429 and its Retry-After.
+    let (state, rpc) = server(&[]);
+    let app = browser_app(state.with_limits(&limits(1, 0)));
+    let mut seen = vec![];
+    for _ in 0..2 {
+        let request = axum::http::Request::post("/v1/fetch_key")
+            .header("content-type", "application/json")
+            .header("origin", APP_ORIGIN)
+            .body(axum::body::Body::from("{}"))
+            .expect("request");
+        seen.push(send(&app, request).await);
+    }
+    assert_ne!(seen[0].0, StatusCode::TOO_MANY_REQUESTS);
+    let (status, headers, _) = &seen[1];
+    assert_eq!(*status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(allow_origin(headers), Some(APP_ORIGIN));
+    assert!(rpc.blocks_seen.lock().expect("lock").is_empty());
+
+    // Body cap: refused before any work, and still readable by the page.
+    let (state, rpc) = server(&[]);
+    let app = browser_app(state);
+    let filler = "a".repeat(MAX_BODY_BYTES + 1);
+    let request = axum::http::Request::post("/v1/fetch_share")
+        .header("content-type", "application/json")
+        .header("origin", APP_ORIGIN)
+        .body(axum::body::Body::from(format!(r#"{{"x":"{filler}"}}"#)))
+        .expect("request");
+    let (status, headers, _) = send(&app, request).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(allow_origin(&headers), Some(APP_ORIGIN));
+    assert!(rpc.blocks_seen.lock().expect("lock").is_empty());
+
+    // Read cap: with one read in flight and a slow chain, a second request is "busy", and says so to the page.
+    let buyer = Buyer::new(7);
+    let cid = [3u8; CONTENT_ID_LENGTH];
+    let (state, rpc) = server(&[(&buyer, cid)]);
+    rpc.read_delay_ms
+        .store(300, std::sync::atomic::Ordering::Relaxed);
+    let app = browser_app(state.with_limits(&Limits {
+        max_reads_in_flight: 1,
+        ..limits(0, 0)
+    }));
+    let call = |app: Router| {
+        let body = key_body(&buyer, &[cid]);
+        async move {
+            let request = axum::http::Request::post("/v1/fetch_key")
+                .header("content-type", "application/json")
+                .header("origin", APP_ORIGIN)
+                .body(axum::body::Body::from(body))
+                .expect("request");
+            send(&app, request).await
+        }
+    };
+    let (a, b) = tokio::join!(call(app.clone()), async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        call(app.clone()).await
+    });
+    let statuses = [a.0, b.0];
+    assert!(
+        statuses.contains(&StatusCode::SERVICE_UNAVAILABLE),
+        "{statuses:?}"
+    );
+    for (_, headers, _) in [a, b] {
+        assert_eq!(allow_origin(&headers), Some(APP_ORIGIN));
+    }
+}
+
+#[tokio::test]
+async fn a_page_can_read_the_wait_time_of_a_not_yet_confirmed_backer() {
+    let buyer = Buyer::new(7);
+    let cid = [1u8; CONTENT_ID_LENGTH];
+    let (state, rpc) = server(&[]);
+    rpc.new_only
+        .lock()
+        .expect("lock")
+        .insert((*buyer.address.as_bytes(), cid));
+    let app = browser_app(state);
+    let request = axum::http::Request::post("/v1/fetch_key")
+        .header("content-type", "application/json")
+        .header("origin", APP_ORIGIN)
+        .body(axum::body::Body::from(key_body(&buyer, &[cid])))
+        .expect("request");
+    let (status, headers, text) = send(&app, request).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(json(&text)["state"], "confirming");
+    assert_eq!(allow_origin(&headers), Some(APP_ORIGIN));
+    assert_eq!(
+        headers["retry-after"],
+        CONFIRMING_RETRY_AFTER_SECS.to_string()
+    );
+    // A browser hides every header not listed here from the page's script.
+    let exposed = headers["access-control-expose-headers"]
+        .to_str()
+        .expect("expose")
+        .to_ascii_lowercase();
+    assert!(exposed.contains("retry-after"), "{exposed}");
+}

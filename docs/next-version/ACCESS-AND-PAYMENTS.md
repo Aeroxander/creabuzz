@@ -1,10 +1,8 @@
 # Selling access: one-time buys, passes, subscriptions and backing
 
-Status: **designed, and built up to step 9 of section 6.** Steps 1 to 9 exist and were run: the ids in core (1), the
+Status: **designed, and built up to step 14 of section 6, plus step 0.** Steps 0 to 14 exist and were run, except that step 11 and step 12 ran against a stand-in chain and not a real one: CORS on the key server (0), the ids in core (1), the
 `AccessSales` contract (2 to 6; 23,720 bytes of runtime code, 856 under the 24,576 limit, measured), its gas pins and deploy
-script (7), the generated ABI and the core reads (8) and the key desk and plain-words copy (9). **Not built:** step 0 (CORS on
-the key server), step 10 (the key-server story on a local chain), steps 11 and 12 (the creator and buyer screens), step 13 (the
-renewal keeper), step 14 (the browser proof), step 15 (outside review) and step 16 (the test-network launch, hosting included).
+script (7), the generated ABI and the core reads (8) the key desk and plain-words copy (9) the key-server story on a local chain (10) the creator's Selling card (11; the publish step and "Sell older posts" of it are not built) and the buyer's screens (12: Buy on a locked video, pass and subscribe, gift, the library, the subscription card; the lock a first-time buyer needs has no published source yet, see its note). The renewal keeper (13) is built too: a script, `scripts/access-keeper.mjs`. The browser proof (14) is built: `scripts/access-sales-proof.mjs`. **Not built:** step 15 (outside review) and step 16 (the test-network launch, hosting included).
 Each "Built, step N" note in section 6 says what was measured and where it departs from the text above it. Branch `pay`,
 from `pin`.
 
@@ -790,6 +788,41 @@ starts a chain or a browser. No heavy command may run while the measurement run 
 | 15 | Outside review | Contract and the new id rule | | external | 14 | no |
 | 16 | Test network launch | A deploy script with the **owner's key** from the environment (not anvil's development keys: `DeploySpike.s.sol` is local only) that records the deployed address; three key servers hosted with `CREABUZZ_KS_PAYWALLS` set to PlanAccess and `AccessSales`; the keeper hosted; the app build variables set. Needs decisions O14 and O15 (who runs what) | One buy on the test network by a person who is not the developer; each of the three servers refuses a non-buyer. **Guard:** drop one address from the servers' list, the item opens on only some servers and the 2-of-3 check fails | 3 days (hosting not included) | 14 | hosting, a chain |
 
+**Built, step 0 (CORS on the key server).** Files: `crates/creabuzz-key-server/src/lib.rs` (`AppState::with_allowed_origins`,
+`OriginError`, `parse_origin`, `cors_layer`, one `.layer(cors)` in `router`), `src/main.rs` (reads `CREABUZZ_KS_ALLOWED_ORIGINS`),
+`Cargo.toml` (`tower-http.workspace = true`) and `Cargo.lock` (one line: the crate now lists a dependency the workspace
+already locked at 0.6.11 and `buzz-relay` already uses, so no new crate enters the build). Tests (all in `src/tests.rs`, run as
+router tests with `tower::oneshot`): `a_preflight_from_an_allowed_origin_is_answered_for_both_post_paths`,
+`the_post_itself_carries_the_allowed_origin_even_when_refused`, `a_served_share_carries_the_allowed_origin`,
+`the_service_info_carries_the_allowed_origin`, `another_origin_gets_no_cross_origin_headers_and_the_default_allows_none`,
+`credentials_are_never_allowed_and_the_allow_list_is_never_a_wildcard`,
+`the_limits_still_hold_behind_the_cross_origin_layer_and_refusals_stay_readable` (rate cap, body cap and read cap, each with
+the page still able to read the refusal) and `a_page_can_read_the_wait_time_of_a_not_yet_confirmed_backer`. The crate's 36
+unit tests pass (the 28 older ones unchanged), fmt and `clippy --all-targets -D warnings` are clean. Where this fills in or
+departs from the text above:
+- **Configuration is a builder and an environment variable, not a `Config` field.** `Config` is a public struct that callers
+  build with a literal, so a new field would break every caller; `with_allowed_origins` sits next to `with_limits`. The
+  variable is `CREABUZZ_KS_ALLOWED_ORIGINS`, comma-separated exact origins (`https://app.example.com`, a port is allowed,
+  case is ignored). **Default: none**, so an operator who does nothing allows no page. A start-up with a bad entry stops
+  with a sentence that names it.
+- **Never a wildcard, never credentials.** A `*` anywhere, a path, a trailing slash, a login part or a scheme other than
+  http and https is refused when the list is read. No `Access-Control-Allow-Credentials` is ever sent (a request is
+  authorised by its signature, not a cookie). `http://` is accepted for `http://localhost:5173` in development.
+- **The layer is outermost.** A preflight is answered before the per-IP limit and costs nothing (no chain read, no token),
+  and the 413, 429 and 503 refusals carry the header too. Without that a page would see a bare network error instead of
+  "too many requests". The existing caps are untouched and tested behind the layer.
+- **Methods, headers, age.** GET and POST; the one request header `content-type`; `Access-Control-Max-Age` 600 seconds.
+  `Retry-After` is exposed to the page (the "not confirmed yet" answer sends it, and a page cannot read a response header
+  that is not listed).
+- **What "an origin not in the list gets none" means exactly.** The library withholds `Access-Control-Allow-Origin` from an
+  unlisted origin but still writes the allowed-methods line on its preflight. That is harmless (a browser refuses the real
+  request without the origin header, and the methods are public) and the test asserts the header that gates, not the line.
+- **Not decided here:** a keeper reward stays an open owner question and nothing in this step touches money.
+- `cargo-deny`: the pinned `bin/cargo-deny` (0.19.0) runs here. `bans`, `licenses` and `sources` are ok with the change.
+  `advisories` fails, but on a fresh advisory database for crates already in the lock (bincode, chrono, ecdsa, serde_json,
+  url, and others); none is `tower-http`, and this step adds no crate to the lock (one dependency edge only).
+  `deny.toml` was not edited.
+
 **Built, step 1 (ids in core).** Files: `packages/creaton-core/src/storage/access-ids.ts` (new: `ITEM_BIT`, `isPeriodNumber`,
 `isItemNumber`, `itemTail`, `kindOfTail`, `itemContentId`, `periodContentId`, `contentKind`, `splitAccessId`),
 `test-fixtures/access-ids.json` and `access-ids.test.mjs`. Where this deviates from or fills in the text above:
@@ -1222,6 +1255,273 @@ the gas pins as they were); only tests, the CI job, one core file, one web file 
   kind would change the code, the size and the pins; the empty-queue guard and its test cover the one way a zero record
   reached it). The clamp of `k` in `_backedWhenPublished` stays: it is reachable on a plan with one-second periods (its guard test
   does it), though not with a month.
+
+**Built, step 10 (the key-server story on a local chain).** Files: `crates/creabuzz-key-server/tests/sales_keys.rs` (new),
+`tests/common/mod.rs` (new: the harness that `plan_keys.rs` carried, moved out so both tests share it) and `tests/plan_keys.rs`
+(its story is untouched; it now imports the harness). **No production line of the key server, of `AccessSales.sol`, of the deploy script
+or of the pot changed.** The servers run exactly as for plan periods, with `CREABUZZ_KS_PAYWALLS=<PlanAccess>,<AccessSales>` (read
+from the `access` and `sales` keys the deploy script already writes) and the access cache off. Tests, all with three real server
+processes and a real anvil chain (the three chain tests are `#[ignore]`, run with `--ignored`; each starts its own chain, so time
+travel in one never moves another; 8.6, 9.1 and 7.6 seconds here):
+- `items_are_opened_by_buying_being_given_being_free_and_backing` (46 checks): a stranger gets only the free post; a buyer gets the one
+  post and, in the block before the servers' `safe` block has the sale, the answer is "not confirmed yet" (state `confirming`), then yes;
+  a backer gets the post flagged "backers get this free" and not the others (D3); a gift opens for the recipient and not for the payer,
+  nor for anyone else; the plan's seller opens their own posts; a post never published opens for nobody, the seller included; period 0
+  and an item of the same plan side by side on one server, the period through the sales address (backer yes, buyer no) and through the
+  old paywall address (backer yes, nobody else, not even the seller: only the sales contract has the seller row); the old paywall answers
+  no to an item id for a backer and for the buyer; the plan's period switch off (the backer loses the period through the sales contract
+  and keeps it through the old paywall, and keeps the flagged post), the flag off on one post (the backer loses it), both on again; a
+  contract the servers do not serve (request names it, or the header was sealed for it, or an item header goes to the old address, or a
+  period header goes to the sales address) is a 400 from all three servers with the right words; a server whose list lacks the sales
+  address says "paywall not served" for items and still serves the old paywall's periods, so with one server short the item still opens
+  (2 of 3) and with two short it does not, and the refusal says why; the contract's own `why` equals the reason the servers released on
+  (1 free, 2 bought, 3 pass, 4 subscription, 5 backing, 6 seller; 0 on every refusal), read at the `safe` block.
+- `passes_reach_by_time_to_the_second` (35 checks): "so far" opens a post made ten seconds earlier, one made in the very second of the buy
+  and not one made a second later; two buyers one second either side of the second period 1 starts (the one in that second opens period
+  1, the one a second earlier does not, both open period 0); "so far plus 12 months" bought in the second period 2 starts opens the post
+  made in the last second of the 365 days and the period that starts in that second, and not the post a second later nor the period a day
+  later; "forever" opens all of them, two years on too; a period that has not started opens for nobody (a forever pass included); a
+  stranger is refused all of it.
+- `subscriptions_open_while_paid_and_close_when_they_lapse` (21 checks): active (posts, period 0 and a post made after signing up),
+  cancelled nine days before the end (still open, `paidUntil` unchanged: D2), renewed by someone else two days before the end (30 days
+  from the old end), open one second before the end and refused in the second it ends (`paidUntil > now`, strict), a renewed one that is
+  not renewed again refused at the end, a gift of two months open for the recipient and not the payer, a stranger refused, signing up
+  again opens again. The approval is price times 12 and the renewal goes through.
+- `item_ids_match_the_shared_vectors` (no chain, runs in every `cargo test`): the Rust id builder (`item_content_id` in the test harness)
+  and `plan_content_id` give the bytes of every id in `packages/creaton-core/test-fixtures/access-ids.json`, and the reserved bit is what
+  tells them apart; the chain test also checks that `AccessSales.itemId` gives the same bytes as the Rust builder.
+Results: the crate's 36 unit tests, `plan_keys` (1) and the four tests above pass (`cargo test -p creabuzz-key-server -- --include-ignored
+--test-threads=1`); `cargo fmt --check` and `clippy --all-targets -D warnings` are clean. **Guards, each broken once and seen to fail
+(then restored; the contract with `git checkout`, so `forge build` and `seal-app-abi.mjs --check` were re-run clean):**
+- the sales address left out of the servers' list (the plan's exact guard line): all three chain tests fail (400 "paywall not served" where
+  a 403 or a share was expected), the vectors test passes;
+- the access cache on (600 s): the lapsed-subscription test fails at "refused in the second it ends" and the period switch fails at "backing
+  opens no period" (a cached yes outlives the switch); the pass test passes, as passes never lapse;
+- the key server's own list check removed (`paywalls.contains`): the unlisted-contract test fails (the server asked the dollar contract and
+  answered 502);
+- the key server's header namespace check removed: "a header sealed for another contract does not open" fails;
+- the block tag `latest` instead of `safe`: the "not confirmed yet" check fails (the buyer got a share in the newest block);
+- `item_content_id` without the reserved bit: the vectors test fails (item 0 is `00000000`, not `80000000`);
+- contract, one line each: `_passCovers` "so far" `<=` to `<` fails at "a post made in the very second he bought"; the "so far plus 12
+  months" `<=` to `<` fails at "the last second of her 12 months"; the item subscription row `>` to `>=` and, separately, the period row
+  `>` to `>=` each fail at "in the second her paid time ends" (item) and "refused period 0" (period); the gift written to the payer
+  (`msg.sender`) instead of `to` fails at "dave opens the post erin gave him"; the period switch read the wrong way round fails at
+  "alice opens period 0"; the item flag ignored (a backer opens every post) fails at "alice is refused a post for sale that is not flagged".
+Where this fills in or departs from the text above:
+- **The text said "extend `plan_keys.rs` or a new one": both.** The harness (anvil, deploy, servers, the signing client, `recover`) went to
+  `tests/common/mod.rs` (a `#![allow(dead_code)]` module, because each test binary uses a part) and the new story is its own file, so
+  neither story grows past what one person can read. New in the harness: `Person::fresh` (a random key with gas from `anvil_setBalance`, so a
+  story can have as many people as it needs; anvil has ten), `launched_at`, the exact-time helpers (`next_block_at`, `send_at`,
+  `settle_at`: anvil accepts a block time equal to the newest block's, so "the same second" is real) and `seal_id`.
+- **The deploy script is reused as is, but each chain now writes its own fixture file** (`FIXTURE_FILE=deployments/seal-story-<port>.json`,
+  removed after it is read), so two chain tests never read each other's addresses. `DeploySpike.s.sol` was not touched.
+- **Items are sealed before they are published,** as 3.4 says: the creator seals for the number `itemCount` will give, then publishes with
+  that number (`publishItem` with `expectedNumber`).
+- **What a "no" looks like.** A refusal of a person is always a 403 with state `no_access` (or `confirming`); a contract the server does not
+  serve, or a header sealed for another one, is a 400. The tests tell them apart, so "I left the address out of the list" cannot pass as
+  "everybody was refused". The key server never speaks of contracts or revert names in either answer.
+- **The `safe` block carries its own time,** so a pass or a subscription is read at the safe block's second, not the newest block's. Every
+  boundary above holds at that second, which is what 2.2 says ("every time above is the safe block's time").
+- **Not found wrong:** the rows of 2.2, the one-second boundaries and the reason codes all held through the servers on the first run of
+  each story. The only fixes were to the harness (a client that kept a connection to a server that had been restarted failed once; the
+  client now keeps none).
+- **Not done here:** a plan run by a Pair (one signer, notice, the other cancels) and pause through the servers (the contract tests cover
+  both; the servers see only `hasAccess`); a price rise and the renewal window edges (steps 5 and 13); the renewal itself is a plain
+  transaction from a third person here, the keeper is step 13; the JavaScript desk and a browser (step 14); the ignored chain tests are
+  not in CI (they need Foundry and a built `contracts/seal`, like `plan_keys`); a node other than anvil (the `safe` tag on a real node is
+  unmeasured); the three chain tests were run one after the other (`--test-threads=1`), not side by side; no Rust creator-side helper for
+  item ids was added to `buzz-sealed` (the builder lives in the test harness until a Rust tool needs it). Nothing here builds a keeper
+  reward, which stays an open owner question.
+
+**Built, step 11 (the creator's Selling card).** Files: core `storage/access-selling-read.ts` (new: passes, subscription terms, pause, the
+queued change with the dead-seat rule, the newest posts, and `readSelling`, everything in one `Promise.all`), `storage/access-write.ts` (new: the
+call builders, which refuse a bad price, item number, flag or address), `storage/access-sales-settings.ts` (new: `VITE_CREATON_ACCESS_SALES`
+and `_FROM_BLOCK`, play-money chains only), one word added to `pot/words/pot-copy.ts` (`sell`, for the failure fallback) and one line of
+`access-copy.ts` (`Object.hasOwn` to `Object.keys(...).includes`, because the web build targets ES2020). Web, new folder
+`web/src/features/access/`: `lib/selling-words.ts` (the copy module), `selling-view.ts` (pure view model), `selling-send.ts` (one step per
+press: the call, the check made again right before sending, the look for an earlier try, the read after it), `selling-ctx.ts`,
+`access-network.ts`; `ui/SellingCard.tsx` (behind a quiet wallet gate), `SellingSections.tsx`, `EditPostDialog.tsx`, `PriceDialog.tsx`
+(passes and subscription), `PayoutDialog.tsx`, `StepDialog.tsx` (the shared `PotDialog` with a step), `FormBits.tsx`, and `SellingMount.tsx`
+(the light mount, in the page's first load). `ProjectPotCard.tsx` now returns the Money card and, beside it, the mount, only for the founder,
+on a record this build fits, on a build that names a sales contract. `SellingCard` is its own chunk (`LAZY_CHUNKS` in
+`check-bundle-size.mjs`; the entry chunk is 901,333 bytes, under the 1,000,000 budget). Tests and the stand-in:
+`web/tests/helpers/fake-sales-chain.ts` and `web/tests/e2e/selling.spec.ts`, run by a fourth build of `scripts/web-pot-mock-e2e.sh`
+(`ONLY=sell`; the other builds name no sales contract, so the card is absent and the spec skips).
+What is on the card: posts for sale with price and the "backers watch this free" switch, pass prices, the monthly price, backers and the
+monthly posts, where sales money goes, earnings with Send now, and the changes that wait with their dates. Every fee table is a real table
+with a caption and row and column headers, drawn before saving, from the split in force and the contract's own rounding (the dust goes to
+the creator). Tests: core 24 new (`access-selling-read` 14, `access-write` 8, `access-sales-settings` 2); web `selling-view` 30, `selling-send` 26 (stateful stand-in chain), and 15
+Playwright specs (render and axe, keyboard by Enter, Space and Escape with focus returning, each send, a stale post, a contract refusal,
+a read that fails, a project run by two, a wallet that does not run the project). Results: all pass; `pnpm test` 4,470 of 4,472 (2 skipped),
+core 2,566 of 2,571 (5 skipped), typecheck, `pnpm check` (biome, copy, px text, colours, knip), file sizes, build and bundle size clean.
+**Guards, each broken once, seen to fail, then restored:** the expected-number check in `postStep` (the stale-number test and two more fail);
+the Pair wait rule `waits()` (four fail); `landed` taking an earlier try of another change as this one (two fail); `verify` that does not read
+the chain (four fail); the claim's below-the-pot-minimum check (one fails); the fee table's dust to the creator (three fail, including the
+shared split vectors); the lowest price bound (four fail); the dead-seat rule of `readQueued` (two fail); `explainSale` returning nothing (one
+new test fails); in the browser, the off Send now and off "Make the change" presses that must do nothing when pressed (two specs fail) and
+the gate that hides the card from an account that does not run the project (one spec fails).
+Where this fills in or departs from the text above:
+- **"Price cuts wait 14 days" is only true for one of two people.** The contract applies the runner's own cut, or Free, at once. A change
+  that gives something away waits 14 days only for a Pair signer (a lower price, free, opening a closed post, a new or lower pass, a lower
+  or first monthly price). A monthly price rise waits 14 days for everyone. The card follows the contract and says each case where it
+  happens (the dialog, the pending list with the date, and a note for a Pair).
+- **Posts are named "Post N", not by title.** Nothing maps an item number to a post's title yet; that mapping comes with the publish step
+  (the Private choice), which is not built here.
+- **The reads the card needs were missing from core** (the step 8 note deferred them): passes, subscription terms, pause, the queue.
+  They are in the new `access-selling-read.ts`, with their own tests against the shared stand-in.
+- **A Pair signer's view.** The card is shown to the founder only. A signer sees the two-people note, makes the changes the contract lets one
+  of two make, can cancel a queued change, and sees the payout as "the pot" with no way to change it (payout is for the runner alone).
+  Applying a queued change is off until its date.
+- **Going back to the pot is also a 7-day change** (`proposePayout` with the zero address), and there is no function to cancel a proposal:
+  a newer one replaces it. The card says so under the waiting payout change.
+- **"The pot has no backers" is a hint, not a rule.** The card reads the record's backer count to explain a disabled Send now; the
+  contract's own refusal stays the authority if the record is old.
+- **Keep the current price** (cancelling a waiting rise) is `setSubscription` with the price in force, which the contract treats as a price
+  at or below the one in force: it applies at once and drops the waiting rise.
+- **The sales address comes from `VITE_CREATON_ACCESS_SALES` only.** `vite.config.ts` does not yet fill it from the deployments file (as
+  it does for `VITE_CREATON_PLAN_ACCESS`).
+- **Not done here:** the Private choice price and publish step, "Sell older posts" (re-seal), the "draft a post about a price rise" offer,
+  the Pair signer who is not the founder, a real chain and real wallet (everything above ran against the stand-in), a phone-size run, and
+  step 12 (buy, gift, library, built below). The play dollar is the only currency.
+
+**Built, step 12 (the buyer's screens: Buy, gift, library).** Files, core: `storage/access-buy-write.ts` (the calls: approve, buyItem, buyPass, subscribe,
+giftMonths, resume, setMaxPrice, cancel, renew; `allowanceFor`; `subscriptionApproval` = price times twelve), `access-buy-read.ts` (`readBuyer`, passes, subscription,
+`renewable` with its reasons), `access-library-read.ts` (`readLibrary`: bought, given to me, given by me, from the contract's log with what is true now read from the contract),
+`access-buy-testing.mjs` (a stateful model of the contract and its dollar with the contract's own refusals, used by the node tests and by the browser stand-in),
+`access-sales-settings.ts` (`parseKeyServers`, `VITE_CREATON_KEY_SERVERS`); edited: `video-session.ts` (a refusal now carries the price and the item number),
+`video-build-sealed.ts` and `video-seal-testing.mjs` (an item-scope seal can be built), `pot/send/injected-wallet.ts` (`signMessage`, a `personal_sign`), `pot/send/wallet-types.ts`,
+`pot/words/pot-copy.ts` ("Your purchase", "The change to your subscription"). Web `features/access/`: `lib/buy-words.ts` (the copy module), `buy-view.ts`, `buy-send.ts`,
+`library-view.ts`, `library-send.ts`, `header-library.ts` (locks kept on the device), `sold-desk.ts` (the key desk of what is sold), `sold-wire.ts` and `gift-check.ts` (browser only),
+`ui/BuySheet.tsx`, `ui/BuyMount.tsx`, `ui/SubscriptionCard.tsx`, `ui/Library.tsx`, `ui/LibraryMount.tsx`; edited: `features/video` (`lock-state.ts`, `private-copy.ts`, `watch-wire.ts`,
+`PostVideo.tsx`, `PrivateNote.tsx`: the locked state of the player gets the Buy button, no parallel path), `PortfolioPage.tsx` (the library as a lazy section), `scripts/check-bundle-size.mjs`
+(`BuyMount`, `BuySheet`, `Library`, `sold-wire` are separate chunks; the entry chunk is 901,716 bytes against 1,000,000), `scripts/web-pot-mock-e2e.sh` (the sales build names the three key servers).
+How it works: a locked video whose price the desk can read shows one button, "Watch for 4.00 dollars". It opens one sheet (an alert dialog with a focus trap, Escape closes it, focus returns
+to the button) that lists what can be bought (this post, a pass, a subscription; as a gift: months), the split table (what the creator gets, the platform, the people who keep keys safe), the
+wallet's dollars and what it is asked to allow, and one confirm. The step is the shared money dialog's: the checks are made again right before the wallet is asked (paused, price, cut, split,
+already owned, dollars, allowance), then `approve` and the buy are sent, then the sheet waits until the contract says the purchase holds, closes, and the player asks for the key again. The buy
+carries the price shown as `maxPrice` and the cut in force as `maxCutBps`, so a price that rises between the check and the send takes nothing (`PriceAboveMax`). "Unlocked" saves the lock in the buyer's library.
+Departures from the text above, and what was found:
+- **One dollar allowance serves renewals and purchases.** "Approve exactly the price" would let a post bought by a subscriber overwrite the allowance their renewals depend on. For a post, a pass or gift months the sheet approves what is
+  already allowed plus what this press needs, never less (`allowanceFor`), and sends no approve when the allowance is unlimited. A subscription raises the allowance to the price times twelve and never lowers or piles it up
+  (`approvalOf` in `buy-send.ts`): with that much allowed already, no approve is sent, so cancelling and subscribing again does not add another twelve months each time. The sheet's sentence about the approval is made from the same
+  `approvalOf` as the calls ("You already let Creaton take up to X. ... this raises it to Y in all"), and a test holds the two numbers to each other. With no standing allowance this is exactly the design. The recheck stops a press whose allowance changed since the sheet was drawn.
+- **A first-time buyer has no source for the lock, so the web does not sell to one (design 4.4: no Buy when the header is not found).** The creator's publish step is not built and no kind carries the header. `SoldDesk` answers a known person
+  who holds no lock `no-lock` (a new refusal: "The lock for this video was not found ... You were not charged ..."), for a post for sale and for one they already own, never `needs-purchase`, so the note shows no Buy and no Try again that
+  cannot work. A person the page does not know yet (no account shared) is still told the price; once the wallet is connected `BuyMount` looks for the lock under the post's number (`holdsLock`, the library first, then `published()` when a build has one) and shows
+  "not found, you were not charged" in place of the button. So today a buyer can only buy what their device already holds the lock of; the e2e seeds it, and one spec with an empty library shows the note. This must be settled with the publish step (a `published()` source).
+- **Passkey accounts cannot ask for the key** (`signMessage` is the injected wallet's only). The lock note's sheet says so, and blocks the press, before any money moves, only where the page will ask for a key afterwards (`needsKey`); a gift, and a pass or
+  subscription bought from the library, need no signature at press time and are not blocked (`mustSign`). Signing for a passkey account itself is not done.
+- **Gift is a toggle on the one sheet, not a second dialog** (no `GiftDialog` file: a dialog inside a dialog is worse for focus and for screen readers). The address field warns, in plain words, when the address is a contract
+  that cannot sign (checked with `eth_getCode` and an ERC-1271 call; the warning does not stop the gift). Months go 1 to 12; the ceiling sent is per month, the total shown is price times months. No resale wording anywhere.
+- **Pass and subscribe are options on the sheet**, not separate buttons; the lock note has one button. There is no Buy button on a post card outside the video yet.
+- **The library is a lazy section of `/portfolio`**, not a new route; the subscription card shows renews on / ends on, a price-rise notice, Cancel, "Keep my subscription" (raises the allowance to price times twelve only if lower; `setMaxPrice` when
+  renewing, `resume` when not), Top up, Renew now, Subscribe again.
+- **Until when, and where the creator's share goes, are said before paying.** The sheet says "They can watch until 12 Apr 2027" for gift months, "You can watch until ... After that it renews ..." for a subscription and what the 12-month pass reaches (design 4.2 and 4.3; the end is
+  the later of the receiver's paid time and now, plus the months; `endOfChoice`), and the library's pass line says up to which date. The months picker offers only the months that fit inside a year of the receiver's paid time (`monthsAllowed`), and a press
+  that would not fit is stopped with the contract's own sentence before the wallet. The split row reads the payout route (`readBuyer.payout`): "The creator's project (into its pot)" by default, "The creator (to their chosen address)" only while the address counts.
+  A subscription bought two days before a price rise says it agrees to today's price only, that it will not renew at the higher one unless the person presses "Keep my subscription" in My library, and when. The library's line says "Ends on D unless you keep it" whenever the renewal on that day would be refused
+  (price above what they agreed to, a rise in force by then, no longer offered), never "Renews on D".
+- **Focus after a press that removes its own button.** The card (and the Selling card) wait for the reads still running after the dialog closes (`use-keep-focus.ts`) and, if focus was lost with what was pressed, move it to the card's heading. The e2e asserts the heading is focused.
+  A dollar that cannot be read shows "Nothing was taken" with Try again, never a dead button, and focus lands on Buy when it works.
+- A post counts as for sale only when the contract's `why` says none; a post a pass or a subscription already covers is offered nothing.
+- Content-id tails of items are `0x80000000 + n`: in JavaScript use `+`, not `|` (which goes negative).
+Guards, each broken once and seen to fail, then restored: no `maxPrice` on the buy (5 tests fail, the price-moved test among them); a subscription approving one price (the first-renewal test fails); the allowance lowered to the need (the
+standing-allowance test and core's `allowanceFor` test fail); no `maxCutBps` (the cut tests fail); the recheck not looking at the price (3 tests fail); the lock not saved on "Unlocked" (the sold-desk test fails).
+Tests: core `access-buy-write` / `access-buy-read` / `access-library-read` / `access-sales-settings`, `video-session-sealed` (the price rides on the refusal; item scope), `injected-wallet` (signs text); web `buy-send` (12), `buy-view` (9),
+`library-send` (6), `library-view` (7), `header-library` (5), `sold-desk` (6), `lock-state` (buyOffered), `private-copy` (for sale); the browser spec `web/tests/e2e/buying.spec.ts` (5, in the sales build:
+`ONLY=sell SPEC=buying scripts/web-pot-mock-e2e.sh`): the lock note's price, the sheet by keyboard (Enter, Escape, focus back, axe-clean), approve then buy with the price as ceiling, the key asked for after the purchase, a price that moved sends nothing,
+a subscription's year approval, a gift, the library (renews on, cancel, keep). The stand-in is `web/tests/helpers/fake-buy-chain.ts` (the core's model behind the node's reads and sends, three key servers behind `page.route`).
+Not done here: playing a bought video in the browser (the e2e's video is invented bytes and stops at the key request: step 14), the publish step, passkey signing, a Buy on a post card, a real chain and real wallet, a phone-size run,
+the price-rise notice and Top up in the browser (they are node-tested only), and the e2e guard check against the built page (the guards were broken in the node tests only).
+
+**Built, step 13 (the renewal keeper).** Files: `scripts/access-keeper.mjs` (the program; one run is `keep(config)`), `scripts/access-keeper-lib.mjs` (arguments,
+key, cursor file, the bounded log scan, the plan, one renewal, earnings, the log; no chain needed), `scripts/access-keeper-lib.test.mjs` (39 tests under
+`node --test`) and `scripts/access-keeper-proof.mjs` (the proof on anvil: the real pot, the real `AccessSales`, the real keeper program started
+as its own process). `Justfile`: `access-keeper-test` (a dependency of `web-test`, as `seal-keeper-test` is) and `access-keeper-proof` (heavy, run alone).
+No contract, core or web file changed: the reads the keeper needs (`subscriptionOf`, `renewable`, `owedOf`) are made in the lib with the generated ABI,
+because `access-read.ts` does not have the subscription reads yet (step 12 will want them; they can move there).
+What one run does: reads the contract's log (`Subscribed`, `Renewed`, `Gifted`, `Resumed`, `MaxPriceSet`, one `eth_getLogs` filter, paged, halving when the
+node refuses) from where the cursor file left off, a few blocks earlier after a run that reached the head (`--overlap`, reorg cover), at most
+`--max-pages` pages and `--max-subscribers` people (past that it stops and says which flag to raise; it never forgets people to make room). It reads
+each subscriber whose turn it is (the record says when: a month not yet due is not read again until `--renew-within` hours before its end) with
+`subscriptionOf` and `renewable`, both put to ONE block, and renews those with `--renew-within` hours or fewer left (default 48; the window opens at 72)
+or whose month ran out inside the contract's 7 days, the one that ends first first, at most `--max-renewals`. It never calls `sweep`, and it claims only for
+the plans named by `--claim` and `--claim-file` (the creators who asked), when at least `--claim-min` (default 1.00, read in the dollar's own decimals) is owed.
+It holds one key, its own gas key (`ACCESS_KEEPER_KEY` or `ACCESS_KEEPER_KEY_FILE`, never printed, never in an error); a renewal pulls from the subscriber
+into the plan, never through the keeper. `--dry-run` needs no key and writes nothing, not even the cursor. `--log json` writes one JSON object per decision.
+Where this fills in or departs from the text above:
+- **Cases that are not failures, and so are never retried by sending.** Renewal off, never subscribed, plan no longer offering it: the subscriber is forgotten
+  (a later `Subscribed`, `Resumed` or `Gifted` log brings them back). Dollars, allowance or ceiling too low (`BalanceTooLow`, `AllowanceTooLow`,
+  `PriceAboveMax`, and a plan whose subscription the creator has unlisted for now, `NotOffered`): nothing is sent, nothing counts against anyone, they are read again every run, and the month lapses by itself at the end of the 7 days (then
+  the subscriber is forgotten). `NotOffered` is kept, not forgotten, because no log event names the people of a plan when its creator lists it again (`SubscriptionPriceSet` carries only the plan): a creator who unlists and lists again
+  inside the window keeps everyone's renewal. The proof has a leg for it (day 89). Paused: waits. A person who tops up inside the late window is renewed from that day (the proof: days 30 to 31 are not charged).
+- **A failure** (a call that was mined and reverted for another reason, no receipt, a call that went through and did not move the date) counts, waits
+  `--backoff` seconds doubling to `--backoff-max`, and after `--max-failures` for the same paid time the keeper gives up on that paid time (terminal: it says
+  so in the log and sends nothing for it again, exit code 1 only on the run where it happens). A new paid time (someone else renewed, a gift) clears it. A
+  claim has the same record, cleared when what is owed changes. A broken network or a node that refuses to answer stops the run and is never counted
+  against a subscriber (a node that is down for an hour must not end every subscription's retries); a key with no coin stops the run, with what was
+  done kept.
+- **"Never pulls twice" is the contract's rule; the keeper's job is not to spend gas on a second try and not to call losing a failure.** The contract
+  refuses a second pull in a cycle (`TooEarly`), whoever calls. The keeper reads the subscriber again right before sending (paid-until moved: someone else
+  renewed, nothing sent), and again after any refusal or failed call (moved: "already renewed by someone else"; unmoved and the newest block still says yes: another
+  renewal waits in the node's pool, `in-flight`, nothing sent). **Found on anvil:** with several transactions waiting, a node tries a new call on top of the
+  pool, so the second keeper's call is refused *before* it is sent. Without the `in-flight` reading the keeper called that "not yet in the window", with the
+  old date. And two questions put to "the newest block" can straddle a block that lands between them (the date from before a renewal and the reason from after
+  it), which showed up in the same race, so both name one block (`readSubscriberAtOneBlock`).
+- **The renewal window is the contract's, the lead is the keeper's.** The design's timeline renews on day 28 (the window opens on day 27); the keeper defaults to
+  48 hours before the end so a subscriber has a day after the window opens to cancel or top up, and a day or more is left for retries before access ends.
+  `--renew-within 72` renews the moment the window opens.
+- **Who "asked for" a claim is a list the keeper's operator holds**, not something on the chain: `--claim <plan>` (repeatable) or `--claim-file`. Nothing on the
+  contract records a creator's wish, and the design did not say where it lives; adding it to the contract was out of bounds here. A keeper may be run by the
+  creator, or by anyone the creator tells. `claim` pays to where the creator chose (the pot by default), so a keeper that claims wrongly spends gas only.
+  The pot's own refusals (`BelowPotMinimum`, `PotHasNoBackers`, `PotRefused`) are waits, not failures: the money stays owed and adds up.
+- **Flagged, not changed (it is in the contract, step 5's note):** after a pause the late edge of every subscription moves to the unpause time plus 7 days, so a
+  keeper will renew a subscription that lapsed long before the pause if its renewal is still on and it still has the allowance. The keeper follows the
+  contract's `renewable`; it does not second-guess it. If the owner wants the narrower rule, it is a contract change (store the pause time), then the keeper needs nothing.
+- **One cursor file per keeper process.** Two processes on one file would overwrite each other; two keepers use two files (the proof does).
+- **Measured on anvil (the proof):** a renewal costs 78,069 gas in a keeper's transaction (the contract's own warm figure is 24,515; the rest is the cold
+  slots and the call's base cost). Nothing per-second or per-MB is involved. Not measured: a node that is slow or loses transactions, a real network, more than
+  six subscribers (the scan, the cap and the paging are unit-tested, not run at size).
+- **Tests.** Lib, 39: the contract's numbers held to `AccessSales.sol` (reason codes, both window edges, the nine refusals of `renew`), topics, arguments,
+  the key, the cursor file (written whole, refused for another contract, chain or plan list, a hand-edited record), the scan (paging, resume, narrowing, a start past
+  the head refused), noting a log, the cap, the plan (window edges to the second, each reason to its own place, the cap and its order, waits, giving up, fresh start
+  on a new paid time, backoff), one renewal against a fake contract (once; someone else first; the race; two at once; an allowance gone; a refusal after a yes; failure,
+  wait, give up; no receipt; went through and did not move; no coin; broken network), earnings (minimum to the unit, order, cap, waits, give-up, the pot's
+  refusals), the log. Proof, one run: refusals (no key, no contract, no coin, no cursor written); a dry run that writes nothing; six subscribers to two plans over
+  89 days (renewals one pull each and the date exactly 30 days on; a subscriber with no allowance untouched and lapsing after 7 days; a top-up on day 31 renewed from
+  that day; renewal off forgotten); the contract refusing a second renewal in the same block (two accounts, no keeper); two keepers started at once on two people, each
+  pulled once, one `Renewed` log each, both exit 0; plan A's earnings sent into the pot when asked, plan B's untouched, the platform's share never swept; no key in
+  anything printed, no dollars and no allowance on the keepers. It passed four runs in a row after the last change to the keeper's logic (the winner of the race differed between runs).
+- **Guards, each broken once, seen to fail, then restored (lib tests):** the "already renewed" read before sending (the no-call test fails: this is the design's
+  named guard); a refusal after a lost race counted as a failure (two); the lead window ignored (one); a subscriber who cannot pay counted as a failure (two); no
+  give-up (one); no wait after a failure (one); the claim minimum exclusive (one); no step back after a run that reached the head (one); a new paid time not clearing old
+  failures (two); the key text in an error (one); a log of another plan noted (one); trusting the receipt instead of the read after the call (three); a pot refusal of
+  `claim` counted as a failure (one); a lapsed subscriber kept (one); a refusal from the pool read as "not yet" (one); the two questions put to "latest" instead of one
+  block (one). **In the proof:** claims made for every plan, not the asked ones (plan B's earnings were sent: the proof fails on three assertions); a dry run that writes its
+  cursor (fails on "a dry run writes no cursor file"; the dry run is given one-block pages so that the periodic save fires).
+- **Not done here:** hosting and running a keeper (step 16, decisions O14 and O15); a keeper reward (an open owner question, deliberately not built); the web screen
+  that tells a subscriber a keeper exists; reading `renewable` through `access-read.ts`; a run against a real test network or a slow node; a run with thousands of
+  subscribers; a failure that the real chain causes (the give-up and wait are unit-tested with fake outcomes, not provoked on anvil).
+
+**Built, step 14 (the browser proof of the whole selling flow).** Files: `scripts/access-sales-proof.mjs` (the story; every claim is followed by a leg that breaks what it relies on),
+`scripts/access-sales-proof-world.mjs` (processes and how each is stopped, the chain and its clock, the node in front of the chain, the build and static server of the web app, the keeper run),
+`scripts/access-sales-proof-pages.mjs` (one browser page per person with a wallet seam; what the creator's page does to seal a video; the player, locked and buy-sheet checks),
+`scripts/access-sales-proof-entry.mjs` and `-node-entry.mjs` (the two bundles: the shared sealing code for the creator's page, and the web app's own browser-test stand-ins for Node). `Justfile`: `access-sales-proof` (heavy, run alone). TRY-IT part 21.
+No contract, core or web file changed. What it runs: anvil with a block helper (it mines empty blocks until `safe` has reached the newest block with a transaction, because the key servers read `safe`), the real pot (a project launched the way Start launches one, so the server's numbers about it are tied to the pot), the real `AccessSales`, the real three key servers (two of three, cross-origin from the page, so CORS of step 0 is exercised in a real browser), the web app built for production (a fresh build of about 4 seconds per run, with the chain and the servers named in its build), and the real keeper program as its own process. The video is real: VP9 by the browser's own encoder, `buildSealedVideo` with the item or period scope, `sealItemKey` and `sealPeriodKey` to the three servers, played by the app's player (frames counted, read twice).
+The story, in order: the creator sets prices on the Selling card (post, three passes, monthly); a stranger is locked out and all three servers refuse; a buyer reads the sheet, pays once and plays, and the post they did not buy stays locked; a gift (the recipient plays, the gifter does not); the three passes by scope, then a later post (the 12-months and the for-ever pass play it, the everything-so-far pass does not); a price that does not divide evenly; a subscriber (the sheet says 96.00 is allowed, one confirm); a backer (locked with the post's switch off, plays with it on, locked again; the monthly note both ways with the plan's switch); 28 days on, the keeper renews and a second run sends nothing; the subscriber cancels in the library; a post in the paid time plays; the paid time passes (a new tab is locked, the tab left open still plays what it had fetched and asks no server again); 400 days on (the for-ever pass plays, the others do not, the buyer still plays what they bought).
+**Fee split.** The numbers in the sheet are compared with the contract's `splitOf` before paying, and with what the contract took in (`owedOf` for the creator, `poolOf(Platform)`) and with what the buyer's balance fell by, after, for the post, the dust price and the first month of a subscription, and for the keeper's renewal.
+**Legs** (22 in the run: each must make the check fail, and the proof prints `NOT PROVEN` if one does not): key servers that say yes to anyone (a stranger, the buyer on the second post, the gifter, the everything-so-far pass, the backer with a switch off, the subscriber after the lapse, the 12-months pass after a year, the backer with the plan's switch off) and key servers that refuse everyone (the buyer, the recipient, a pass, the backer with a switch on, the for-ever pass much later) and the node reading the platform's part as 10% (the sheet no longer equals the contract's split, and not what it took in); a keeper that never runs; a clock that never reaches the lapse; a tab that never fetched the key.
+**Guards broken once in the web app's own lines** (each restored; the proof stopped at the named line): `SUBSCRIPTION_APPROVAL_MONTHS` from 12 to 1 (the subscriber stage stopped: "the allowance left for the next months is 88.00, it is 0.00": the sheet still says a year, but only one month was approved, so the keeper's renewal would be refused); the platform's part in `splitPrice` rounded up (the dust price: "the sheet shows 3.166666 to the creator and 0.166667 to Creaton, the contract splits 3.333333 into 3.166667 and 0.166666").
+**Found while building it (not changed here):**
+- The app has no first-time source of the lock (the sealed header a device needs for a post): the proof seeds each device's header library, as step 12's note said. The publish step stays the one missing piece of the creator's side; the proof's creator page does what it will do (seal, put the files up, `publishItem`).
+- After a purchase on one card, the other locked cards of the page stay locked until the page is read again (a subscription bought on the second post did not open the third post on the same page). The proof reads another page for it. A person will notice: the card they bought on plays and the one above it does not.
+- The key servers answer a sale's refusal with the words of backing, "You do not back this plan for this period.", for a person who has simply not bought the post; the status and state (`no_access`, `confirming`) are right. The words come from the key server's one refusal sentence.
+- A fresh purchase can meet "confirming" when the page asks before the block is `safe`. In the proof, before its wallet seam waited for `safe`, a page that met it stayed without a picture for the 90 seconds the check allowed, although the chain's `safe` block held the purchase for most of that time (two of the three servers still answered "confirming", with 120 seconds as their advice). Unexplained: whether the app asked those servers again at all, or the answers were old. On a real network the first key request after a purchase will often meet this, so it needs looking at in step 15 or 16. The proof's seam now answers only after `safe` has moved, and its player check presses "Try again", so the proof does not show how long a person waits.
+- The Buy button on a post card is disabled until the wallet gate and the dollar are read, with no word; a person who presses it early sees nothing happen.
+- The key servers read the chain at `safe`: a time jump in the test chain must be followed by a block that is `safe` before anyone asks, or the servers answer as of the old clock.
+**Not done here:** a real wallet, phones, a real network or RPC, hosted key servers, the real community server (the web app's browser-test stand-ins stand in), the publish step, passkeys, more than a dozen accounts. TRY-IT part 21 says the same.
+
+**After review (step 14).** A leg counts as caught only when the claim itself fails: the proof's checks throw `ProofCheckFailed` (`access-sales-proof-pages.mjs`), and `leg()` rethrows anything else (a page that did not open, a browser error) as a broken run, not a caught leg. The two page legs (`pageLeg`) open the page inside the break (a setup error aborts), run only the check inside it, then lift the break, reload and require the same page to pass the real check, so a leg that "caught" only because the page was already broken now fails the run. The split row is read by the creator row's own label ("The creator's project (into its pot)"), which names where the money goes.
 
 **Order and parallelism.**
 - Strictly sequential on one file: 2, 3, then 4 and 5 (they touch separate parts and may be two agents on two branches

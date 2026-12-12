@@ -488,26 +488,40 @@ export interface EarningsRead {
   pending: PendingPayoutRead | null;
 }
 
+/** Where `claim` sends `plan`'s creator side now (`payoutOf`): the pot, or an address while it still counts. */
+export async function readPayout(
+  read: ReadCall,
+  input: { access: string; plan: string },
+): Promise<PayoutRead> {
+  const [to, setBy, counts] = await ask(
+    read,
+    ACCESS_SALES_ABI,
+    input.access,
+    "payoutOf",
+    [planWord(input.plan)],
+  );
+  return {
+    to: asAddress(to),
+    setBy: asAddress(setBy),
+    counts: asBool(counts),
+  };
+}
+
 /** What `plan` has earned and not claimed (`owedOf`), where it goes (`payoutOf`) and what change waits (`pendingPayoutOf`). */
 export async function readEarnings(
   read: ReadCall,
   input: { access: string; plan: string },
 ): Promise<EarningsRead> {
   const plan = planWord(input.plan);
-  const [[owed], [to, setBy, counts], [pTo, pBy, pSeat, pAt]] =
-    await Promise.all([
-      ask(read, ACCESS_SALES_ABI, input.access, "owedOf", [plan]),
-      ask(read, ACCESS_SALES_ABI, input.access, "payoutOf", [plan]),
-      ask(read, ACCESS_SALES_ABI, input.access, "pendingPayoutOf", [plan]),
-    ]);
+  const [[owed], payout, [pTo, pBy, pSeat, pAt]] = await Promise.all([
+    ask(read, ACCESS_SALES_ABI, input.access, "owedOf", [plan]),
+    readPayout(read, input),
+    ask(read, ACCESS_SALES_ABI, input.access, "pendingPayoutOf", [plan]),
+  ]);
   const effectiveAt = asSafeInt(pAt, "notice time");
   return {
     owed: asUint(owed),
-    payout: {
-      to: asAddress(to),
-      setBy: asAddress(setBy),
-      counts: asBool(counts),
-    },
+    payout,
     pending:
       effectiveAt === 0
         ? null

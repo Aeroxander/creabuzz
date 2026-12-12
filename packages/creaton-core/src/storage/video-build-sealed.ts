@@ -26,7 +26,10 @@ import type { RandomBytes } from "./seal-lock.ts";
 /** Where a private video's key comes from: the plan and period it is sold under, and that period's key. */
 export interface SealPlan {
   plan: string;
+  /** The period the key belongs to. Ignored when `item` is given. */
   period: number;
+  /** A post for sale: its number. The key is then that item's key and the list's access block names the item, not a period. */
+  item?: number;
   /** 32 bytes. The video's own key is locked under it. */
   periodKey: Uint8Array;
   /** How many opening segments of every track stay readable for a free preview. Default 0. */
@@ -98,7 +101,9 @@ export async function buildSealedVideo(
   // The sealers were made in this order: the pictures, then the sound.
   const access = await sealing.finish({
     plan: input.seal.plan,
-    period: input.seal.period,
+    ...(input.seal.item === undefined
+      ? { period: input.seal.period }
+      : { item: input.seal.item }),
     periodKey: input.seal.periodKey,
     packHashes: [...pictures, ...(sound ? [sound] : [])].map(
       (track) => track.written.pack.hash,

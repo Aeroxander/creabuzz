@@ -20,6 +20,8 @@ import { publishAsUser } from "@/shared/lib/publish-as-user";
 import { relayWsUrl } from "@/shared/lib/relay-url";
 import { uploadKnownFile } from "@/shared/lib/upload-blob";
 
+import { soldNetwork } from "@/features/access/lib/access-network";
+
 import { accountDesk, accountKeys, accountSecret } from "./account-keys";
 import { findBoxPart } from "./box-lookup";
 import {
@@ -104,6 +106,24 @@ export function shareReadingKey(): void {
 }
 
 /**
+ * The desk of what the creator sells, or null when this build sells nothing or has no key servers. Its code (the key-server
+ * crypto) is loaded when the first key is asked for, never with the page.
+ */
+function soldDeskLazy(): KeyDesk | null {
+  if (!soldNetwork()) return null;
+  let loaded: Promise<KeyDesk | null> | null = null;
+  return {
+    async keyFor(request) {
+      loaded ??= import("@/features/access/lib/sold-wire").then((m) =>
+        m.soldDesk(),
+      );
+      const desk = await loaded;
+      return desk ? desk.keyFor(request) : { ok: false, reason: "not-held" };
+    },
+  };
+}
+
+/**
  * The desk a player of a video on `host` asks: the keys this device holds first (a creator's own, and ones kept from
  * an earlier watching), then the box the creator named. `confirm` keeps a key the box gave once it opened the video.
  * With `skipKept`, only the box is asked: a kept key did not open the video, and the key the box gives, once it has,
@@ -116,6 +136,7 @@ export function videoDeskFor(
   desk: KeyDesk;
   confirm: WatchDesk["confirm"];
 } {
+  const sold = soldDeskLazy();
   const watch = watchDesk({
     readingSecret: accountReadingSecret,
     findBox: (plan, period) => findBoxPart(plan, period),
@@ -139,7 +160,9 @@ export function videoDeskFor(
     },
   });
   return {
-    desk: skipKept ? watch : firstDeskWithKey([accountDesk, watch]),
+    desk: skipKept
+      ? watch
+      : firstDeskWithKey([accountDesk, ...(sold ? [sold] : []), watch]),
     confirm: (plan, period) => watch.confirm(plan, period),
   };
 }

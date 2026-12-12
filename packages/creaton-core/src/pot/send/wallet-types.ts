@@ -163,6 +163,11 @@ export interface MoneyWallet {
   chainId(): Promise<number>;
   /** Ask the wallet to sign typed data (EIP-712) as `from`; its signature. Never a transfer. */
   signTypedData(from: string, typedData: unknown): Promise<string>;
+  /**
+   * Ask the wallet to sign a line of text as `from` (`personal_sign`); its signature. Never a transfer. Optional: the
+   * passkey account cannot sign this kind of text yet, so a caller that needs it asks `typeof sender.signMessage`.
+   */
+  signMessage?(from: string, message: string): Promise<string>;
   /** Logs of `address` with `topics`, from block `from` to `to` (both included). Callers keep the range small. */
   getLogs(filter: {
     address: string;

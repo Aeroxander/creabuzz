@@ -351,6 +351,15 @@ export function injectedWallet(
         throw new Error("The wallet gave no signature.");
       return signature;
     },
+    async signMessage(from, message) {
+      // The text goes as hex of its UTF-8 bytes, which every wallet reads as the same text.
+      const bytes = new TextEncoder().encode(message);
+      const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0"));
+      const signature = await ask("personal_sign", [`0x${hex.join("")}`, from]);
+      if (typeof signature !== "string" || !/^0x[0-9a-fA-F]+$/.test(signature))
+        throw new Error("The wallet gave no signature.");
+      return signature;
+    },
     async getLogs(filter) {
       const logs = await ask("eth_getLogs", [
         {

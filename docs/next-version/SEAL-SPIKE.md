@@ -108,6 +108,9 @@ cd contracts/seal && forge build
 cargo test -p creabuzz-key-server --test plan_keys -- --ignored --nocapture
 ```
 
+The same servers also serve the sales contract (items, passes, subscriptions): `--test sales_keys`, see step 10 in
+[ACCESS-AND-PAYMENTS.md](ACCESS-AND-PAYMENTS.md).
+
 What happened (all of it asserted, the checked steps below, one story, 5.8 to 6.3 seconds in total, most of it starting Foundry tools):
 
 | Step | Result |

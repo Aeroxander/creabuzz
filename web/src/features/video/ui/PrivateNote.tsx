@@ -1,7 +1,20 @@
 import { Lock } from "lucide-react";
+import { lazy, Suspense } from "react";
 
 import { lockedWords, PRIVATE_COPY } from "../lib/private-copy";
 import type { KeyRefusal } from "@creaton/core/storage/key-desk.ts";
+
+// The Buy button and its sheet are loaded when a locked post that is for sale is shown, never with the page.
+const BuyMount = lazy(() => import("@/features/access/ui/BuyMount"));
+
+/** What a locked post that is for sale is bought with: its project, its post (null for a month's key) and its price when known. */
+export interface BuyTarget {
+  plan: string;
+  number: number | null;
+  /** The raw number its key is asked for: the lock of this content is looked for under it before the Buy button shows. */
+  tail: number;
+  price: bigint | null;
+}
 
 /**
  * What a person sees over the poster of a private video they cannot watch (or past its free opening): one calm
@@ -12,11 +25,17 @@ export function PrivateNote({
   reason,
   mine,
   onTryAgain,
+  buy = null,
+  onPaid,
 }: {
   reason: KeyRefusal | null;
   /** The video is the signed-in person's own. */
   mine: boolean;
   onTryAgain: () => void;
+  /** Set when the way in is a purchase and this build sells: the note then carries the Buy button. */
+  buy?: BuyTarget | null;
+  /** The purchase landed and its sheet was closed: the page asks for the key again. */
+  onPaid?: () => void;
 }) {
   const words = lockedWords(reason, mine);
   return (
@@ -29,6 +48,16 @@ export function PrivateNote({
       <p className="max-w-xs text-sm" data-testid="post-video-private-words">
         {words.text}
       </p>
+      {buy ? (
+        <Suspense fallback={null}>
+          <BuyMount
+            onPaid={onPaid ?? onTryAgain}
+            price={buy.price}
+            tail={buy.tail}
+            target={{ plan: buy.plan, number: buy.number }}
+          />
+        </Suspense>
+      ) : null}
       {words.retry ? (
         <button
           aria-label={PRIVATE_COPY.tryAgainName}

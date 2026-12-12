@@ -27,6 +27,7 @@ anyhow.workspace = true
 rand = "0.8.5"
 reqwest.workspace = true
 nostr.workspace = true
+tower-http.workspace = true
 
 [dev-dependencies]
 async-trait = "0.1"

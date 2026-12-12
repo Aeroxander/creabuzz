@@ -60,6 +60,10 @@ import {
   YourSharesList,
   yourSharesListShown,
 } from "@/features/pot/ui/YourSharesList";
+import {
+  LibraryMount,
+  libraryOffered,
+} from "@/features/access/ui/LibraryMount";
 import { PageHeader, SectionHeader } from "@/shared/ui/PageHeader";
 import { errorMessage, QueryError } from "@/shared/ui/query-error";
 
@@ -577,6 +581,8 @@ export function PortfolioPage() {
       {/* Shares held in a project's pot, read from the chain, with Take out on each, wherever the build names a pot network.
           Where raises are shown and their card asks for the wallet, this list waits for it quietly; elsewhere it asks. */}
       <YourSharesList walletAskedElsewhere={raises && backingAsksWallet} />
+      {/* What you bought or were given, until when, and your subscriptions, for a build that sells. */}
+      {libraryOffered() ? <LibraryMount /> : null}
       {/* What you hold in an old pool, when the build offers it and a project in view has one: after the pot's group. */}
       <ProjectsYouBack />
       {raises ? (

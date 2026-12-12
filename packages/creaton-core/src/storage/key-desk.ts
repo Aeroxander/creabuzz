@@ -43,6 +43,11 @@ export type KeyRefusal =
    * pass or a subscription, not backing. A desk that cannot tell says `not-paid-up`.
    */
   | "needs-purchase"
+  /**
+   * The desk that sells has no lock (sealed header) for this content on this device and no place to find one: it can be
+   * neither bought nor opened from here. Nothing is charged for it, and trying again does not help.
+   */
+  | "no-lock"
   /** The person has paid, but the chain has not settled far enough for the servers to see it yet. */
   | "confirming"
   /** The key for this period has not been made available yet. */
@@ -77,6 +82,8 @@ const MESSAGES: Record<KeyRefusal, string> = {
     "This video is for people who have paid. Subscribe to watch it, or renew if your time has run out.",
   "needs-purchase":
     "This video is for sale. Buy it, or take a pass or a subscription if the creator offers one, to watch it.",
+  "no-lock":
+    "The lock for this video was not found, so it cannot be bought or opened here. You were not charged. If you already bought it, open it on the device you used, or tell the person who posted it.",
   confirming: "Your backing is not confirmed yet; try again in a few minutes.",
   "not-ready":
     "The key for this video is not ready yet. Try again in a few minutes.",
@@ -157,8 +164,9 @@ export class HandDesk implements KeyDesk {
  */
 export function firstDeskWithKey(desks: readonly KeyDesk[]): KeyDesk {
   const weight: Record<KeyRefusal, number> = {
-    stopped: 8,
-    "needs-purchase": 7,
+    stopped: 9,
+    "needs-purchase": 8,
+    "no-lock": 7,
     "not-paid-up": 6,
     confirming: 6,
     "not-ready": 5,

@@ -1209,3 +1209,62 @@ Ctrl-C, `timeout` and `kill` (SIGINT, SIGTERM, SIGHUP); a SIGKILL cannot be caug
 iptables -S OUTPUT | grep MOQNET                    # none expected
 iptables -D OUTPUT -j MOQNET; iptables -F MOQNET; iptables -X MOQNET
 ```
+
+## 21. The whole selling flow in a real browser (a local chain, the real contracts, three real key servers, the real keeper, the built web app)
+
+`ACCESS-AND-PAYMENTS.md` step 14. One script, `scripts/access-sales-proof.mjs`, starts a chain (anvil) with the real pot and the real sales
+contract, **three real key servers** (two of three needed), and the **web app built for production**, drives the web app in a headless
+Chromium as a dozen different people (each with their own account and wallet seam), and runs the real **renewal keeper** program for the
+month's renewal. The video is real: the creator's page encodes VP9 pictures, seals them to the three servers with the shared code, and the
+app's own player plays them. Nothing is metered. The money is the play dollar of the test network.
+
+You need Foundry (`anvil`, `forge`, `cast`), the key server built once (`cargo build -p creabuzz-key-server`, a few minutes), the web app's
+dependencies (`pnpm install`), the `playwright` package and a Chromium (the same ones as parts 16 and 17). The machine needs about 4 GB free for
+the browser and the chain. The run takes about 40 minutes because every claim is followed by a leg that breaks what it relies on and must see
+the check fail. Run it alone.
+
+```
+. ./bin/activate-hermit
+export PATH=$HOME/.cargo/bin:$HOME/.foundry/bin:$PATH
+cargo build -p creabuzz-key-server                                  # once
+export NODE_PATH=<the node_modules with playwright>:$PWD/node_modules PLAYWRIGHT_CHROMIUM=<path to the chromium program>
+node scripts/access-sales-proof.mjs --json /tmp/access-sales-proof.json   # or: just access-sales-proof
+node scripts/access-sales-proof.mjs --stop-after buyer            # a shorter look: stops after one scene (setup, publish, creator, stranger, buyer, gift, passes, subscriber, backer)
+```
+
+**What working looks like.** Lines that start with `ok` say what held, in this order (the exact words are in the script):
+
+1. a chain, the pot, the sales contract, three key servers and the built web app are up;
+2. the creator seals the first post to three key servers (the page checks each server's proof of possession, over the servers' real cross-origin answers) and puts it up;
+3. the creator sets the price of each post, the three passes and the monthly price on the Selling card, and the chain holds them;
+4. a stranger sees both posts locked, with a Buy button, and all three key servers refused them;
+5. the buyer reads the sheet (4.00 = 3.80 to the creator + 0.20 to Creaton, which is what the contract splits), pays once and plays the video, and is still locked out of the second post;
+6. a gift: the gifter pays, the recipient plays, the gifter does not;
+7. three passes (everything so far, the next 12 months, for ever): each pays once and plays; after a later post goes up, the 12 months pass and the for ever pass play it and the everything so far pass does not;
+8. a price that does not divide evenly (3.333333): 3.166667 to the creator and 0.166666 to Creaton, which is what the contract took in;
+9. the subscriber agrees to 8.00 a month once (the sheet says 96.00 is allowed) and plays;
+10. a backer (shares in the pot): locked while the post's switch is off, plays with "Backers watch this free" on, locked again with it off; the monthly note follows the plan's own switch both ways;
+11. 28 days on, the keeper renews from its own key (30 days added, 8.00 taken once, split as the sheet showed); a second run sends nothing;
+12. the subscriber cancels in their library; a post published in the paid time plays;
+13. the paid time passes: a new tab is locked out of a new post, and the tab left open from before still plays the second post and asks no key server again;
+14. 400 days on: the for ever pass plays a new post, the 12 months pass and the everything so far pass do not, and the buyer still plays what they bought.
+
+Between them are `leg caught  ...` lines: the world was broken on purpose (key servers that say yes to anyone, key servers that refuse everyone, a node
+that reads the platform's part as 10%, a keeper that never runs, a clock that never reaches the lapse) and the check had to fail, and did. The run ends
+with `Proven: ...` and a JSON report (steps with the figures, legs with what each failed with). A line `leg NOT CAUGHT` or `NOT PROVEN` followed by
+reasons is a finding: write down the line. Exit code 0 or 1. Everything it starts (anvil, the key servers, the keeper, the browser, the page server) is
+stopped by process number when it ends, on Ctrl-C and on an error; `pgrep -fa 'anvil|creabuzz-key-server|access-keeper'` should show nothing after.
+
+**How the guards were checked.** Besides the legs, the web app's own lines were broken once each and the proof had to fail at the right step (see the step 14 note in
+`ACCESS-AND-PAYMENTS.md`).
+
+**What was NOT tried** (everything here is a stand-in or missing):
+
+- A **real wallet**: the page has a seam, `window.ethereum`, that sends through anvil's unlocked accounts, so "one wallet confirm" is the app's own confirm button, not a wallet's window. No passkey, no hardware wallet, no smart account.
+- **Phones and other browsers**: one desktop-size Chromium. No Safari, no small screen, no touch, no screen reader.
+- A **real network and RPC**: one local chain with an instant clock (the helper in the script mines the blocks the key servers read, and the seam waits for it). A real chain's delay shows as "confirming" and "Try again" in the app; the proof presses it in the player check but does not provoke it. No reorg, no slow or lying node.
+- **Hosted key servers**: three processes on this computer, rate limits off, no cache.
+- The **community server and its media store** are the web app's own browser-test stand-ins, not the real server. The video is short (ten seconds, 320 by 180).
+- The **publish step** is not in the app yet: the creator's page in the script (the shared sealing code, the sales contract's `publishItem`) stands in for it, and the lock each person holds for a post (the sealed header a device keeps) is handed out by the script, because the app has no first-time source for it.
+- The key servers say "You do not back this plan for this period." even to someone who has not bought a post (the same words for backing and for sales); the proof reads the status, not the wording.
+- A run on **a real test network**, with real people, and the keeper hosted by someone: step 16.

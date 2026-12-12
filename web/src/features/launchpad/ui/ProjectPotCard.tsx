@@ -29,6 +29,10 @@ import { RunnerBlock } from "@/features/pot/ui/RunnerBlock";
 import { YourShares } from "@/features/pot/ui/YourShares";
 import { AgentWalletMount } from "@/features/pq/ui/AgentWalletMount";
 import { useFollowedBacks } from "@/features/pot/use-followed-backs";
+import {
+  SellingMount,
+  sellingOffered,
+} from "@/features/access/ui/SellingMount";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
 import { Chip } from "@/shared/ui/chip";
@@ -206,145 +210,158 @@ export function ProjectPotCard({
     live && target && recordFitsBuild(potNetwork(), live) ? (
       <AgentWalletMount numbers={live} />
     ) : null;
+  // The creator's Selling card sits beside the Money card (its own chunk, loaded only when offered).
+  const selling =
+    live && target && sellingOffered(isFounder, live, target) ? (
+      <SellingMount numbers={live} target={target} />
+    ) : null;
   return (
-    <Card className="p-4" data-testid="project-pot">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2
-          className="text-base font-semibold outline-none"
-          id={MONEY_HEADING_ID}
-          ref={heading}
-          tabIndex={-1}
-        >
-          Money
-        </h2>
-        {live && mustSayPlayMoney(live.playMoney) ? (
-          <Chip data-testid="project-pot-play" tone="neutral">
-            Play money
-          </Chip>
+    <>
+      <Card className="p-4" data-testid="project-pot">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2
+            className="text-base font-semibold outline-none"
+            id={MONEY_HEADING_ID}
+            ref={heading}
+            tabIndex={-1}
+          >
+            Money
+          </h2>
+          {live && mustSayPlayMoney(live.playMoney) ? (
+            <Chip data-testid="project-pot-play" tone="neutral">
+              Play money
+            </Chip>
+          ) : null}
+        </div>
+        {isFounder ? (
+          <OtherOpening heading={() => heading.current} record={record} />
         ) : null}
-      </div>
-      {isFounder ? (
-        <OtherOpening heading={() => heading.current} record={record} />
-      ) : null}
-      {pot.failed ? (
-        <p
-          className="mt-2 text-sm"
-          data-testid="project-pot-failed"
-          role="alert"
-        >
-          Couldn't read the project's money.{" "}
-          <Button onClick={pot.retry} size="sm" type="button" variant="outline">
-            Try again
-          </Button>
-        </p>
-      ) : numbers === undefined ? (
-        <p className="mt-2 text-sm text-muted-foreground" role="status">
-          Reading the project's money…
-        </p>
-      ) : numbers === null ? (
-        <div data-testid="project-pot-none">
-          <p className="mt-2 text-sm text-muted-foreground">
-            The server has not read this project's money yet. No figures are
-            shown until it has.
-          </p>
-          <LookAgain onClick={pot.retry} reading={pot.reading} />
-        </div>
-      ) : !live ? (
-        <p
-          className="mt-2 text-sm text-muted-foreground"
-          data-testid="project-pot-removed"
-        >
-          This project's launch left the network, so it has no money to show.
-        </p>
-      ) : stale || !state ? (
-        <div data-testid="project-pot-stale">
-          <p className="mt-2 text-sm">
-            {staleWords(dayText(live.builtAt), target !== null)}
-          </p>
-          <LookAgain onClick={pot.retry} reading={pot.reading} />
-          {yours}
-          {claims}
-          {runner}
-          {agentWallet}
-        </div>
-      ) : (
-        <>
-          <dl className="mt-2 divide-y divide-border">
-            <Row
-              label="The project's money"
-              testId="project-pot-money"
-              value={`${smallDollarsText(live.money.pot)} dollars`}
-            />
-            <Row
-              label="What one Share gives if taken out now"
-              testId="project-pot-share"
-              value={`${smallDollarsText(live.value.leaveValue)} dollars`}
-            />
-            <Row
-              label="Where it stands"
-              testId="project-pot-state"
-              value={state.label}
-            />
-          </dl>
-          {pot.stepUnread ? (
-            <div data-testid="project-pot-step-unread">
-              <p className="mt-2 text-sm" role="status">
-                The server has not read your last step yet, so these figures are
-                from before it.
-              </p>
-              <LookAgain
-                busy="Checking…"
-                label="Check again"
-                onClick={pot.retry}
-                reading={pot.reading}
-                testId="project-pot-check-again"
-              />
-            </div>
-          ) : null}
-          <BackedByLine
-            className="mt-2 block text-sm"
-            line={followed.lines.get(coordinate)?.backedBy}
-          />
-          {freshnessOf(live, now).level === "as-of" ? (
-            <p
-              className="mt-2 text-sm text-muted-foreground"
-              data-testid="project-pot-as-of"
+        {pot.failed ? (
+          <p
+            className="mt-2 text-sm"
+            data-testid="project-pot-failed"
+            role="alert"
+          >
+            Couldn't read the project's money.{" "}
+            <Button
+              onClick={pot.retry}
+              size="sm"
+              type="button"
+              variant="outline"
             >
-              Numbers as of {timeText(live.asOf.time)}
-            </p>
-          ) : null}
-          <p className="mt-2 text-sm" data-testid="project-pot-meaning">
-            {state.meaning}
+              Try again
+            </Button>
           </p>
-          {door !== null ? (
-            <p className="mt-2 text-sm" data-testid="project-pot-door">
-              {door}
+        ) : numbers === undefined ? (
+          <p className="mt-2 text-sm text-muted-foreground" role="status">
+            Reading the project's money…
+          </p>
+        ) : numbers === null ? (
+          <div data-testid="project-pot-none">
+            <p className="mt-2 text-sm text-muted-foreground">
+              The server has not read this project's money yet. No figures are
+              shown until it has.
             </p>
-          ) : null}
+            <LookAgain onClick={pot.retry} reading={pot.reading} />
+          </div>
+        ) : !live ? (
           <p
             className="mt-2 text-sm text-muted-foreground"
-            data-testid="project-pot-allowance"
+            data-testid="project-pot-removed"
           >
-            {allowanceWords(live)}
+            This project's launch left the network, so it has no money to show.
           </p>
-          {team !== null ? (
+        ) : stale || !state ? (
+          <div data-testid="project-pot-stale">
+            <p className="mt-2 text-sm">
+              {staleWords(dayText(live.builtAt), target !== null)}
+            </p>
+            <LookAgain onClick={pot.retry} reading={pot.reading} />
+            {yours}
+            {claims}
+            {runner}
+            {agentWallet}
+          </div>
+        ) : (
+          <>
+            <dl className="mt-2 divide-y divide-border">
+              <Row
+                label="The project's money"
+                testId="project-pot-money"
+                value={`${smallDollarsText(live.money.pot)} dollars`}
+              />
+              <Row
+                label="What one Share gives if taken out now"
+                testId="project-pot-share"
+                value={`${smallDollarsText(live.value.leaveValue)} dollars`}
+              />
+              <Row
+                label="Where it stands"
+                testId="project-pot-state"
+                value={state.label}
+              />
+            </dl>
+            {pot.stepUnread ? (
+              <div data-testid="project-pot-step-unread">
+                <p className="mt-2 text-sm" role="status">
+                  The server has not read your last step yet, so these figures
+                  are from before it.
+                </p>
+                <LookAgain
+                  busy="Checking…"
+                  label="Check again"
+                  onClick={pot.retry}
+                  reading={pot.reading}
+                  testId="project-pot-check-again"
+                />
+              </div>
+            ) : null}
+            <BackedByLine
+              className="mt-2 block text-sm"
+              line={followed.lines.get(coordinate)?.backedBy}
+            />
+            {freshnessOf(live, now).level === "as-of" ? (
+              <p
+                className="mt-2 text-sm text-muted-foreground"
+                data-testid="project-pot-as-of"
+              >
+                Numbers as of {timeText(live.asOf.time)}
+              </p>
+            ) : null}
+            <p className="mt-2 text-sm" data-testid="project-pot-meaning">
+              {state.meaning}
+            </p>
+            {door !== null ? (
+              <p className="mt-2 text-sm" data-testid="project-pot-door">
+                {door}
+              </p>
+            ) : null}
             <p
               className="mt-2 text-sm text-muted-foreground"
-              data-testid="project-pot-team"
+              data-testid="project-pot-allowance"
             >
-              The team's side gets {team}% of anything above what backers put
-              in. Backers are paid back what they put in first.
+              {allowanceWords(live)}
             </p>
-          ) : null}
-          <p className="mt-2 text-sm text-muted-foreground">{NOT_A_RETURN}</p>
-          {backing ? <BackBox numbers={live} /> : null}
-          {yours}
-          {keepAccess}
-          {claims}
-          {runner}
-          {agentWallet}
-        </>
-      )}
-    </Card>
+            {team !== null ? (
+              <p
+                className="mt-2 text-sm text-muted-foreground"
+                data-testid="project-pot-team"
+              >
+                The team's side gets {team}% of anything above what backers put
+                in. Backers are paid back what they put in first.
+              </p>
+            ) : null}
+            <p className="mt-2 text-sm text-muted-foreground">{NOT_A_RETURN}</p>
+            {backing ? <BackBox numbers={live} /> : null}
+            {yours}
+            {keepAccess}
+            {claims}
+            {runner}
+            {agentWallet}
+          </>
+        )}
+      </Card>
+      {selling}
+    </>
   );
 }

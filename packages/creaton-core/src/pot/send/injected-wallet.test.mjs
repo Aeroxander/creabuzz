@@ -649,3 +649,18 @@ test("reads a long window in bounded pieces, newest first, and says when it stop
   assert.equal(ranges.length, 2);
   assert.equal(cut.complete, false);
 });
+
+test("signs a line of text as the account, sending its bytes as hex, and refuses an answer that is not a signature", async () => {
+  const asked = [];
+  const answers = ["0xabcdef", "nope"];
+  const wallet = injectedWallet(none, {
+    async request({ method, params }) {
+      if (method !== "personal_sign") throw new Error(method);
+      asked.push(params);
+      return answers.shift();
+    },
+  });
+  assert.equal(await wallet.signMessage(FROM, "héllo"), "0xabcdef");
+  assert.deepEqual(asked, [["0x68c3a96c6c6f", FROM]]);
+  await assert.rejects(() => wallet.signMessage(FROM, "x"), /no signature/);
+});

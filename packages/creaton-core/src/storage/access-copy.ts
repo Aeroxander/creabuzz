@@ -207,7 +207,7 @@ export function errorsWithoutWords(abi: Abi): string[] {
       abi
         .filter((item) => item.type === "error" && item.name)
         .map((item) => item.name as string)
-        .filter((name) => !Object.hasOwn(WORDS, name)),
+        .filter((name) => !Object.keys(WORDS).includes(name)),
     ),
   ].sort();
 }
@@ -238,7 +238,7 @@ export function accessRefusalOf(
     const found = decodeRevert([ACCESS_SALES_ABI, TOKEN_ERRORS], blob);
     if (!found) continue;
     const name = TOKEN_NAMES[found.name] ?? found.name;
-    if (Object.hasOwn(WORDS, name))
+    if (Object.keys(WORDS).includes(name))
       return { name: name as AccessErrorName, args: found.args };
   }
   // The node's own words ("execution reverted: PriceAboveMax()"): the name alone, as a whole word.

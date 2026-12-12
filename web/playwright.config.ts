@@ -361,6 +361,11 @@ export default defineConfig({
         "**/pq-recovery.spec.ts",
         // What a review found: an address with other code, a refusal in the wallet's own words, a private key file, the address.
         "**/pq-checks.spec.ts",
+        // The creator's Selling card (prices, passes, payout, earnings), in the build that names a sales contract
+        // (E2E_SELL_BUILD=1, scripts/web-pot-mock-e2e.sh ONLY=sell); it skips in every other build.
+        "**/selling.spec.ts",
+        // The buyer's side (buy sheet, gift, library, subscription), in the same sales build with key servers named.
+        "**/buying.spec.ts",
         // Money on project rows from the server's signed records, and the scoreboard's "Most backed".
         "**/pot-board.spec.ts",
         // What people you follow back (Home, project rows, the project's page), and Back from a row.

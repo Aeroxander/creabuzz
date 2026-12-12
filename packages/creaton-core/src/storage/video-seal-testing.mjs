@@ -62,13 +62,14 @@ export async function pair({
   periodKey = keyOf(9),
   plan = PLAN,
   period = PERIOD,
+  item,
   clearSegments = 0,
   random,
 } = {}) {
   const publicVideo = buildVideo(input());
   const sealedVideo = await buildSealedVideo({
     ...input(),
-    seal: { plan, period, periodKey, clearSegments, random },
+    seal: { plan, period, item, periodKey, clearSegments, random },
   });
   return { publicVideo, sealedVideo, periodKey };
 }

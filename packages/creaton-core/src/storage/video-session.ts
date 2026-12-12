@@ -43,6 +43,7 @@ import {
 import { chosenPlace, offeredSizes, type Quality } from "./video-quality.ts";
 import { type FetchBytes, readPart, ServerBook } from "./video-read.ts";
 import { type KeyDesk, type KeyRefusal, refusalMessage } from "./key-desk.ts";
+import { type Access, accessTail } from "./video-access.ts";
 import { SealError } from "./video-seal.ts";
 import {
   openVideoKey,
@@ -70,10 +71,22 @@ export class VideoOpenError extends Error {
   readonly refusal: KeyRefusal | null;
   /** For `locked` when the list was read: the plan its key belongs to, so a page can tell the creator from a viewer. */
   readonly plan: string | null;
+  /** For `locked` with the refusal `needs-purchase`: what the desk said the thing costs (the dollar's smallest unit), or null. */
+  readonly price: bigint | null;
+  /** For `locked` when the list was read and its key belongs to one post (a post for sale): that post's number, else null. */
+  readonly item: number | null;
+  /**
+   * For `locked` when the list was read: the raw 4-byte number its key is asked for (a period, or `0x80000000 + item`),
+   * so a page can look for the lock of this very content before it offers to sell it.
+   */
+  readonly tail: number | null;
   constructor(
     failure: OpenFailure,
     refusal: KeyRefusal | null = null,
     plan: string | null = null,
+    price: bigint | null = null,
+    item: number | null = null,
+    tail: number | null = null,
   ) {
     super(
       failure === "cannot-play"
@@ -86,7 +99,20 @@ export class VideoOpenError extends Error {
     this.failure = failure;
     this.refusal = refusal;
     this.plan = plan;
+    this.price = price;
+    this.item = item;
+    this.tail = tail;
   }
+}
+
+/** The raw 4-byte number an access block's key is asked for, or null with no block. */
+function tailOfAccess(access: Access | undefined): number | null {
+  return access ? accessTail(access) : null;
+}
+
+/** The item number an access block's key belongs to, or null for a period's key. */
+function itemOfAccess(access: Access | undefined): number | null {
+  return access?.scope === "item" ? access.item : null;
 }
 
 export interface SessionInput {
@@ -159,6 +185,8 @@ interface Loaded {
 interface Preview {
   segments: number;
   because: KeyRefusal;
+  /** What the desk said the thing costs, for `needs-purchase`. */
+  price: bigint | null;
 }
 
 /** How many of the latest downloads are kept for the measure. */
@@ -257,6 +285,7 @@ export class VideoSession {
     let preview: Preview | null = null;
     if (list.access) {
       let refusal: KeyRefusal | null = null;
+      let price: bigint | null = null;
       if (!input.desk) {
         refusal = "not-held";
       } else {
@@ -267,16 +296,30 @@ export class VideoSession {
           input.deskWait,
         );
         if (opened.ok) unsealer = unsealerFor(list.access, opened.videoKey);
-        else refusal = opened.reason;
+        else {
+          refusal = opened.reason;
+          price = opened.price ?? null;
+        }
       }
       if (refusal !== null) {
         // Without a key a video with a free opening still opens, for that opening only. One without, or a person who
         // stopped the wait, gets the refusal now.
         if (refusal === "stopped" || list.access.clearSegments === 0) {
-          throw new VideoOpenError("locked", refusal, list.access.plan);
+          throw new VideoOpenError(
+            "locked",
+            refusal,
+            list.access.plan,
+            price,
+            itemOfAccess(list.access),
+            tailOfAccess(list.access),
+          );
         }
         unsealer = previewUnsealerFor(list.access);
-        preview = { segments: list.access.clearSegments, because: refusal };
+        preview = {
+          segments: list.access.clearSegments,
+          because: refusal,
+          price,
+        };
       }
     }
     const loaded = new Map<string, Loaded | null>();
@@ -319,6 +362,11 @@ export class VideoSession {
    */
   get previewOnly(): boolean {
     return this.preview !== null;
+  }
+
+  /** For a session with no key: what the desk said the thing costs (the dollar's smallest unit), or null. */
+  get refusalPrice(): bigint | null {
+    return this.preview?.price ?? null;
   }
 
   /** How many segments the video has. */
@@ -489,7 +537,14 @@ export class VideoSession {
   /** With no key, a segment past the free opening is refused before it is fetched. `number` counts from 0. */
   private keepToPreview(number: number): void {
     if (this.preview && number >= this.preview.segments) {
-      throw new VideoOpenError("locked", this.preview.because);
+      throw new VideoOpenError(
+        "locked",
+        this.preview.because,
+        this.list.access?.plan ?? null,
+        this.preview.price,
+        itemOfAccess(this.list.access),
+        tailOfAccess(this.list.access),
+      );
     }
   }
 

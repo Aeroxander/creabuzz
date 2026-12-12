@@ -626,3 +626,74 @@ test("a private video: a size is chosen only among the sizes its key lock names"
   assert.equal(after.size, 0);
   assert.ok(!net.state.asked.some((a) => a.file === left));
 });
+
+test("a desk that says what the video costs: the price rides on the refusal, for a shut video and for a preview-only one", async () => {
+  const priced = {
+    keyFor: async () => ({
+      ok: false,
+      reason: "needs-purchase",
+      price: 4_000_000n,
+    }),
+  };
+  const shut = network(sealedFiles, { a: "good" });
+  await assert.rejects(
+    () =>
+      VideoSession.open({
+        list: sealedVideo.listPart,
+        hosts: ["a"],
+        fetchBytes: shut.fetchBytes,
+        canPlay: () => true,
+        desk: priced,
+        now: shut.now,
+        wait: shut.wait,
+      }),
+    (error) =>
+      error instanceof VideoOpenError &&
+      error.refusal === "needs-purchase" &&
+      error.price === 4_000_000n &&
+      error.plan !== null &&
+      error.item === null,
+  );
+  const { sealedVideo: previewed } = await pair({ clearSegments: 2 });
+  const { session } = await open(
+    previewed,
+    filesByHash(previewed),
+    { a: "good" },
+    { desk: priced },
+  );
+  assert.equal(session.previewOnly, true);
+  assert.equal(session.refusalPrice, 4_000_000n);
+  await firstPieces(session, 2);
+  await assert.rejects(
+    () => session.step(VIEW),
+    (error) =>
+      error instanceof VideoOpenError &&
+      error.refusal === "needs-purchase" &&
+      error.price === 4_000_000n &&
+      error.plan !== null,
+  );
+  // A post for sale names its number, so the buy sheet knows which post to sell.
+  const { sealedVideo: forSale } = await pair({ item: 3 });
+  const net = network(filesByHash(forSale), { a: "good" });
+  await assert.rejects(
+    () =>
+      VideoSession.open({
+        list: forSale.listPart,
+        hosts: ["a"],
+        fetchBytes: net.fetchBytes,
+        canPlay: () => true,
+        desk: priced,
+        now: net.now,
+        wait: net.wait,
+      }),
+    (error) => error.item === 3 && error.price === 4_000_000n,
+  );
+  // A desk with no price leaves it null, never zero.
+  const quiet = await open(
+    previewed,
+    filesByHash(previewed),
+    { a: "good" },
+    { desk: { keyFor: async () => ({ ok: false, reason: "not-paid-up" }) } },
+  );
+  assert.equal(quiet.session.refusalPrice, null);
+});
