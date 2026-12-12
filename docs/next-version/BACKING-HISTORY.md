@@ -2,6 +2,8 @@
 
 Status: spike, branch `pin`. Written with the `PlanAccess` change in `contracts/seal`. Read after SEAL-SPIKE.md.
 
+Selling access (one-time buys, passes, subscriptions, gifts, the fee split) is designed in [ACCESS-AND-PAYMENTS.md](ACCESS-AND-PAYMENTS.md): it leaves `PlanAccess` and the key servers unchanged and adds a second access contract beside it.
+
 ## In one minute
 
 **What a backer gets.** A backer keeps every period they were seen backing in, and loses every later period when they

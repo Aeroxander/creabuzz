@@ -4,6 +4,8 @@ Status: spike, branch `pin`. Nothing here is wired into the app screens. Two pha
 browser phase (JavaScript in `packages/creaton-core`, the sealing bench and a browser proof; see "Browser phase").
 Decision this serves: STORAGE-PRIVATE-AND-PAY.md sections 3 and 5 (the operator key network that replaces the stand-in desk).
 
+Selling access (one-time buys, passes, subscriptions, gifts, the fee split) is designed in [ACCESS-AND-PAYMENTS.md](ACCESS-AND-PAYMENTS.md): it leaves `PlanAccess` and the key servers unchanged and adds a second access contract beside it.
+
 ## In one minute
 
 **Question.** Can the key servers from PR #3 become the real key network for private video, with the least new code?
