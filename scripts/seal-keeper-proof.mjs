@@ -46,6 +46,10 @@ import {
   sealPeriodKey,
   verifyServiceInfo,
 } from "../packages/creaton-core/src/storage/seal-ibe.ts";
+import {
+  ANVIL_SIZE_ARGS,
+  FORGE_SCRIPT_SIZE_ARGS,
+} from "./seal-deploy-size.mjs";
 import { keySigner } from "../packages/creaton-core/src/storage/seal-request.ts";
 import {
   bytesFromHex,
@@ -140,7 +144,14 @@ async function startChain() {
     "anvil",
     spawn(
       tool("anvil"),
-      ["--port", String(port), "--slots-in-an-epoch", "1", "--silent"],
+      [
+        "--port",
+        String(port),
+        "--slots-in-an-epoch",
+        "1",
+        "--silent",
+        ...ANVIL_SIZE_ARGS,
+      ],
       { stdio: "ignore" },
     ),
   );
@@ -178,6 +189,7 @@ function deploy(chain) {
       "--rpc-url",
       chain.rpc,
       "--broadcast",
+      ...FORGE_SCRIPT_SIZE_ARGS,
     ],
     {
       cwd: dir,

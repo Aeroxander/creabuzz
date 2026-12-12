@@ -8,6 +8,8 @@
       "!src/storage/abis.generated.ts",
       "!src/storage/plan-access-abi.generated.ts",
       "!src/storage/access-sales-abi.generated.ts",
+      "!src/storage/operator-set-abi.generated.ts",
+      "!src/storage/access-orders-abi.generated.ts",
       "!src/pq/abis.generated.ts",
       "!src/pq/pins.generated.ts",
       "!src/pq/reference/model.js"

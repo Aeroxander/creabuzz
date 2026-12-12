@@ -1,16 +1,17 @@
 #!/usr/bin/env node
-// Brings the ABIs of the contracts in `contracts/seal` (`PlanAccess`, the plan-access adapter, and `AccessSales`, the sales
-// contract of docs/next-version/ACCESS-AND-PAYMENTS.md) into the shared package, from forge's own build output. The same
+// Brings the ABIs of the contracts in `contracts/seal` (`PlanAccess`, the plan-access adapter, `AccessSales`, the sales
+// contract of docs/next-version/ACCESS-AND-PAYMENTS.md, and `OperatorSet` and `AccessOrders`, the renewal operators' list
+// and the signed buy of docs/next-version/OPERATOR-RENEWALS.md) into the shared package, from forge's own build output. The same
 // shape as scripts/pot-app-abi.mjs and scripts/stake-app-abi.mjs, for the third Foundry project. One generated file per
 // contract, so a change to one never touches the other.
 //
-//   node scripts/seal-app-abi.mjs                  # rewrite packages/creaton-core/src/storage/{plan-access,access-sales}-abi.generated.ts
+//   node scripts/seal-app-abi.mjs                  # rewrite packages/creaton-core/src/storage/{plan-access,access-sales,operator-set,access-orders}-abi.generated.ts
 //   node scripts/seal-app-abi.mjs --check          # fail when either file is not what the output says
 //   node scripts/seal-app-abi.mjs --out <dir>      # read another forge output folder (default contracts/seal/out)
 //
 // Build the output first with `forge build` in contracts/seal (or a throwaway one: `forge build --skip test --skip script --out <dir>
 // --cache-path <dir>/cache`). The generated files are never edited by hand: the core tests
-// `storage/plan-access-abi.test.mjs` and `storage/access-sales-abi.test.mjs` compare each file with forge's output in
+// `storage/plan-access-abi.test.mjs`, `access-sales-abi.test.mjs`, `operator-set-abi.test.mjs` and `access-orders-abi.test.mjs` compare each file with forge's output in
 // contracts/seal/out when that is built (and are skipped, saying so, when it is not), so a changed contract cannot slip
 // past the code that calls it.
 
@@ -40,6 +41,22 @@ export const TARGETS = {
     ),
     test: "access-sales-abi.test.mjs",
     contracts: [{ name: "AccessSales", constant: "ACCESS_SALES_ABI" }],
+  },
+  operatorSet: {
+    file: resolve(
+      repoRoot,
+      "packages/creaton-core/src/storage/operator-set-abi.generated.ts",
+    ),
+    test: "operator-set-abi.test.mjs",
+    contracts: [{ name: "OperatorSet", constant: "OPERATOR_SET_ABI" }],
+  },
+  accessOrders: {
+    file: resolve(
+      repoRoot,
+      "packages/creaton-core/src/storage/access-orders-abi.generated.ts",
+    ),
+    test: "access-orders-abi.test.mjs",
+    contracts: [{ name: "AccessOrders", constant: "ACCESS_ORDERS_ABI" }],
   },
 };
 

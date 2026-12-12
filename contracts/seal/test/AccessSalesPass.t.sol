@@ -941,8 +941,20 @@ contract AccessSalesPassTest is AccessSalesFixture, AccessSalesAbiReader {
             "cancelPending",
             "applyQueued"
         ];
+        // Step 8 of the operator renewals: a batch of renewals, the claim of what operators earned, and the owner's two
+        // changes (the operators' slices and the list), each with its 14 days' notice. Each was read: renewMany pulls only
+        // from subscribers who agreed, claimEarned pays only what a renewal accrued to the address it names, and the
+        // proposals touch no access and no dollar.
+        // Step 9, the signed buy: `buyFor` makes one of the four buys as the payer of an order the buyer signed. Read: only the
+        // `AccessOrders` the contract made may call it (`NotOrders`), so nobody else can spend an allowance through it, and
+        // it takes only from the payer and gives only what that buy gives.
+        string[7] memory allowedOperators =
+            ["renewMany", "claimEarned", "proposeCarve", "applyCarve", "proposeOperators", "applyOperators", "buyFor"];
         for (uint256 i; i < changes.length; ++i) {
             bool known;
+            for (uint256 j; j < allowedOperators.length; ++j) {
+                if (keccak256(bytes(changes[i])) == keccak256(bytes(allowedOperators[j]))) known = true;
+            }
             for (uint256 j; j < allowed.length; ++j) {
                 if (keccak256(bytes(changes[i])) == keccak256(bytes(allowed[j]))) known = true;
             }
@@ -962,6 +974,11 @@ contract AccessSalesPassTest is AccessSalesFixture, AccessSalesAbiReader {
         }
         for (uint256 j; j < allowedStep6.length; ++j) {
             assertTrue(_has(changes, allowedStep6[j]), string.concat("listed but not in the ABI: ", allowedStep6[j]));
+        }
+        for (uint256 j; j < allowedOperators.length; ++j) {
+            assertTrue(
+                _has(changes, allowedOperators[j]), string.concat("listed but not in the ABI: ", allowedOperators[j])
+            );
         }
     }
 

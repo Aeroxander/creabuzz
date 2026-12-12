@@ -9,6 +9,7 @@ import {PlayDollar} from "pot/PlayDollar.sol";
 import {Treasury} from "pot/Treasury.sol";
 import {PlanAccess, ILauncherPlans} from "../src/PlanAccess.sol";
 import {AccessSales} from "../src/AccessSales.sol";
+import {OperatorSet} from "../src/OperatorSet.sol";
 import {AccessSalesAbiReader} from "./AccessSalesAbiReader.sol";
 
 /// @notice A contract that does nothing, called once in `setUp` to find out whether forge is running every call as a
@@ -42,6 +43,20 @@ contract GasProbe {
 /// Under `--isolate` and `--gas-report`, which run every call as a transaction of its own, `setUp` notices (`isolated`) and
 /// each pin SKIPS its test (shown as skipped, never as passed): the pins are for the default mode, which is what CI runs,
 /// and a run that checked nothing must not look green.
+///
+/// What changed with the renewal operators (docs/next-version/OPERATOR-RENEWALS.md), written down on purpose. Every older call
+/// costs 110 to 620 more: six new functions lengthen the selector dispatch (about 176 on every call), `subscribe` reads and
+/// writes one more field of the same slot (+233 on top), and `proposeSplit` and `applySplit` read the operators' slice
+/// (+2,100 cold) to keep the platform's part above it. `renew` with no list costs 3,360 more (the list pointer and the slice are
+/// read: two cold slots, and the decision) and `renewable` 2,840 more; with a list, a renewal by an operator costs 13,400
+/// (a later earning) or 30,500 (the first earning of an address: one new storage slot) more than one with no list, and one by a
+/// non-operator 5,250 more (the question to the list). Deploying costs 905,000 more (the code is 4,500 bytes longer).
+///
+/// What changed with the signed buy (OPERATOR-RENEWALS.md section 8). The four buys are now thin wrappers over one body each
+/// that `buyFor` shares (the payer and the relayer are arguments): they cost 73 (`buyItem`, `buyPass`, `subscribe`) to 192
+/// (`giftMonths`) more, the extra dispatch entry and the extra arguments. Deploying costs 1,470,000 more: the sales contract
+/// is 2,600 bytes longer and its constructor creates the `AccessOrders` contract (4,533 bytes, about 910,000 of the gas).
+/// `buyFor` is pinned in `AccessOrdersGas.t.sol`, where its world is.
 contract AccessSalesGasTest is Test, AccessSalesAbiReader {
     uint256 internal constant HEADROOM_PCT = 5;
     uint32 internal constant UNIT = 7 days;
@@ -63,9 +78,26 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
     AccessSales internal untouched;
     /// @dev A third, paused by its owner.
     AccessSales internal paused;
+    /// @dev A fourth, with a list of four renewal operators and the operators' slice at 2% in force, and 14 subscribers of
+    /// plan A (twelve `os`, `slotSub` and `slotSub2`) who all paid at T0: on day 27 their first day of the renewal window
+    /// belongs to the operator whose turn it is, on day 28 it is takeover. `opB` has already earned once (an operator's
+    /// second earning writes no new slot).
+    AccessSales internal operated;
+    /// @dev The list of operators that `operated` asks, and that `sales` and `untouched` have proposed (not applied).
+    OperatorSet internal opSet;
+    address[4] internal ops;
+    address[12] internal os;
+    address internal slotSub;
+    address internal slotSub2;
+    address internal slotOp;
+    address internal slotOp2;
+    address internal batchCaller;
     /// @dev True when forge runs each call as a transaction of its own: the numbers are then not comparable to the pins, and
     /// `_pin` skips the test.
     bool internal isolated;
+
+    /// @dev What an operator earns on a renewal of `operated`: 2% of the 8.00 plan A subscription.
+    uint256 internal constant OPERATOR_SLICE = 8 * D * 200 / 10_000;
 
     address internal admin = makeAddr("admin");
     address internal salesOwner = makeAddr("salesOwner");
@@ -126,6 +158,7 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
         isolated = g - gasleft() > 15_000;
         untouched = _newSales();
         paused = _newSales();
+        operated = _newSales();
         vm.prank(salesOwner);
         paused.pause();
         address[8] memory who = [alice, bob, carol, dave, eve, frank, gus, ivy];
@@ -202,12 +235,63 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
         sales.transferOwner(newOwner);
         vm.stopPrank();
 
+        _setUpOperators();
+
         // 28 days on: dave's renewal window (from day 27) is open, every notice has run out
         _advanceTo(T0 + 28 days);
         vm.prank(salesOwner);
         sales.applySink(AccessSales.Bucket.Platform);
         vm.prank(founderQ);
         sales.applyPayout(planQ);
+        _applyOperators();
+    }
+
+    /// @dev At T0: a list of four operators (queued), the slice of 2% and the list proposed on `sales` (they wait there) and on
+    /// `operated`, and fourteen subscribers on `operated`.
+    function _setUpOperators() internal {
+        opSet = new OperatorSet(salesOwner);
+        ops = [makeAddr("opA"), makeAddr("opB"), makeAddr("opC"), makeAddr("opD")];
+        vm.startPrank(salesOwner);
+        for (uint256 i; i < ops.length; ++i) {
+            opSet.queue(ops[i], true);
+        }
+        sales.proposeCarve(200, 0);
+        sales.proposeOperators(address(opSet));
+        operated.proposeCarve(200, 0);
+        operated.proposeOperators(address(opSet));
+        vm.stopPrank();
+        vm.prank(founderA);
+        operated.setSubscription(planA, uint64(8 * D));
+        for (uint256 i; i < os.length + 2; ++i) {
+            address who = makeAddr(string.concat("os", vm.toString(i)));
+            if (i < os.length) os[i] = who;
+            else if (i == os.length) slotSub = who;
+            else slotSub2 = who;
+            usd.mint(who, 100_000 * D);
+            vm.startPrank(who);
+            usd.approve(address(operated), NO_LIMIT);
+            operated.subscribe(planA, 8 * D, 10_000);
+            vm.stopPrank();
+        }
+    }
+
+    /// @dev At day 28: the notices have run out; apply the list, its members and the slice on `operated`, look up who goes
+    /// first for two subscribers on day 27 (the clock goes back for the look and forward again), and let `opB` earn once.
+    function _applyOperators() internal {
+        vm.startPrank(salesOwner);
+        for (uint256 i; i < ops.length; ++i) {
+            opSet.applyChange(ops[i]);
+        }
+        operated.applyCarve();
+        operated.applyOperators();
+        vm.stopPrank();
+        vm.warp(T0 + 27 days);
+        (slotOp,) = operated.operatorFor(planA, slotSub);
+        (slotOp2,) = operated.operatorFor(planA, slotSub2);
+        vm.warp(T0 + 28 days);
+        batchCaller = slotOp2 == ops[2] ? ops[3] : ops[2]; // an operator whose turn it is not for `slotSub2`
+        vm.prank(ops[1]);
+        operated.renew(planA, os[0]); // takeover on day 28: opB earns
     }
 
     // ================================================== helpers ========================================================
@@ -289,7 +373,7 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
         uint256 g = gasleft();
         AccessSales fresh = _newSales();
         uint256 used = g - gasleft();
-        _pin("deploy AccessSales", used, 4_864_966);
+        _pin("deploy AccessSales", used, 7_240_806);
         emit log_named_uint("code size (bytes, limit 24576)", address(fresh).code.length);
     }
 
@@ -299,14 +383,14 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
         vm.prank(founderN);
         uint256 g = gasleft();
         sales.publishItem(planN, 0, 4 * uint64(D), 0);
-        _pin("publishItem, first on a plan", g - gasleft(), 88_889);
+        _pin("publishItem, first on a plan", g - gasleft(), 89_087);
     }
 
     function test_gas_publishItem_next() public {
         vm.prank(founderA);
         uint256 g = gasleft();
         sales.publishItem(planA, 304, 4 * uint64(D), 0);
-        _pin("publishItem, next on a plan", g - gasleft(), 71_789);
+        _pin("publishItem, next on a plan", g - gasleft(), 71_987);
     }
 
     function test_gas_publishItems_ten() public {
@@ -317,98 +401,98 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
         vm.prank(founderA);
         uint256 g = gasleft();
         sales.publishItems(planA, 304, ten);
-        _pin("publishItems, ten", g - gasleft(), 310_346);
+        _pin("publishItems, ten", g - gasleft(), 310_562);
     }
 
     function test_gas_setItem() public {
         vm.prank(founderA);
         uint256 g = gasleft();
         sales.setItem(planA, 1, 5 * uint64(D), 0);
-        _pin("setItem, by the runner", g - gasleft(), 49_790);
+        _pin("setItem, by the runner", g - gasleft(), 50_164);
     }
 
     function test_gas_setItem_pairSignerRaisesAtOnce() public {
         vm.prank(hank);
         uint256 g = gasleft();
         sales.setItem(planC, 1, 6 * uint64(D), 0);
-        _pin("setItem, a Pair signer raises a price", g - gasleft(), 64_939);
+        _pin("setItem, a Pair signer raises a price", g - gasleft(), 65_313);
     }
 
     function test_gas_setItem_pairSignerQueuesACut() public {
         vm.prank(hank);
         uint256 g = gasleft();
         sales.setItem(planC, 1, MIN, 0);
-        _pin("setItem, a Pair signer queues a cut", g - gasleft(), 91_744);
+        _pin("setItem, a Pair signer queues a cut", g - gasleft(), 92_118);
     }
 
     function test_gas_setPeriodBackersFree() public {
         vm.prank(founderA);
         uint256 g = gasleft();
         sales.setPeriodBackersFree(planA, false);
-        _pin("setPeriodBackersFree", g - gasleft(), 61_661);
+        _pin("setPeriodBackersFree", g - gasleft(), 61_837);
     }
 
     function test_gas_setPassPrices() public {
         vm.prank(founderA);
         uint256 g = gasleft();
         sales.setPassPrices(planA, 25 * uint64(D), 50 * uint64(D), 90 * uint64(D));
-        _pin("setPassPrices, by the runner", g - gasleft(), 46_840);
+        _pin("setPassPrices, by the runner", g - gasleft(), 47_038);
     }
 
     function test_gas_setPassPrices_pairSignerQueuesACut() public {
         vm.prank(hank);
         uint256 g = gasleft();
         sales.setPassPrices(planC, 10 * uint64(D), 40 * uint64(D), 80 * uint64(D));
-        _pin("setPassPrices, a Pair signer queues a cut", g - gasleft(), 112_292);
+        _pin("setPassPrices, a Pair signer queues a cut", g - gasleft(), 112_490);
     }
 
     function test_gas_setSubscription_cut() public {
         vm.prank(founderA);
         uint256 g = gasleft();
         sales.setSubscription(planA, 6 * uint64(D));
-        _pin("setSubscription, a price at or below the one in force", g - gasleft(), 48_150);
+        _pin("setSubscription, a price at or below the one in force", g - gasleft(), 48_502);
     }
 
     function test_gas_setSubscription_rise() public {
         vm.prank(founderA);
         uint256 g = gasleft();
         sales.setSubscription(planA, 12 * uint64(D));
-        _pin("setSubscription, a rise that waits 14 days", g - gasleft(), 48_239);
+        _pin("setSubscription, a rise that waits 14 days", g - gasleft(), 48_591);
     }
 
     function test_gas_setSubscription_pairSignerQueuesACut() public {
         vm.prank(hank);
         uint256 g = gasleft();
         sales.setSubscription(planC, 5 * uint64(D));
-        _pin("setSubscription, a Pair signer queues a cut", g - gasleft(), 89_488);
+        _pin("setSubscription, a Pair signer queues a cut", g - gasleft(), 89_840);
     }
 
     function test_gas_proposePayout() public {
         vm.prank(founderP);
         uint256 g = gasleft();
         sales.proposePayout(planP, payoutTo);
-        _pin("proposePayout", g - gasleft(), 115_378);
+        _pin("proposePayout", g - gasleft(), 115_400);
     }
 
     function test_gas_applyPayout() public {
         vm.prank(founderA);
         uint256 g = gasleft();
         sales.applyPayout(planA);
-        _pin("applyPayout", g - gasleft(), 110_128);
+        _pin("applyPayout", g - gasleft(), 110_458);
     }
 
     function test_gas_cancelPending() public {
         vm.prank(gina);
         uint256 g = gasleft();
         sales.cancelPending(planB);
-        _pin("cancelPending", g - gasleft(), 61_360);
+        _pin("cancelPending", g - gasleft(), 61_558);
     }
 
     function test_gas_applyQueued() public {
         vm.prank(eve);
         uint256 g = gasleft();
         sales.applyQueued(planB);
-        _pin("applyQueued (an item's price)", g - gasleft(), 54_581);
+        _pin("applyQueued (an item's price)", g - gasleft(), 54_911);
     }
 
     // ================================================== the owner ======================================================
@@ -417,63 +501,63 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
         vm.prank(salesOwner);
         uint256 g = gasleft();
         sales.proposeSplit(AccessSales.Split(600, 0, 0));
-        _pin("proposeSplit (replacing one that waits)", g - gasleft(), 17_700);
+        _pin("proposeSplit (replacing one that waits)", g - gasleft(), 20_439);
     }
 
     function test_gas_proposeSplit_first() public {
         vm.prank(salesOwner);
         uint256 g = gasleft();
         untouched.proposeSplit(AccessSales.Split(600, 0, 0));
-        _pin("proposeSplit, the first", g - gasleft(), 34_800);
+        _pin("proposeSplit, the first", g - gasleft(), 37_539);
     }
 
     function test_gas_applySplit() public {
         vm.prank(salesOwner);
         uint256 g = gasleft();
         sales.applySplit();
-        _pin("applySplit", g - gasleft(), 20_983);
+        _pin("applySplit", g - gasleft(), 23_634);
     }
 
     function test_gas_proposeSink() public {
         vm.prank(salesOwner);
         uint256 g = gasleft();
         sales.proposeSink(AccessSales.Bucket.Storage, address(access));
-        _pin("proposeSink, the first for a bucket", g - gasleft(), 39_848);
+        _pin("proposeSink, the first for a bucket", g - gasleft(), 40_002);
     }
 
     function test_gas_applySink() public {
         vm.prank(salesOwner);
         uint256 g = gasleft();
         sales.applySink(AccessSales.Bucket.Key);
-        _pin("applySink", g - gasleft(), 42_957);
+        _pin("applySink", g - gasleft(), 43_155);
     }
 
     function test_gas_transferOwner_firstOffer() public {
         vm.prank(salesOwner);
         uint256 g = gasleft();
         untouched.transferOwner(newOwner);
-        _pin("transferOwner, the first offer", g - gasleft(), 33_582);
+        _pin("transferOwner, the first offer", g - gasleft(), 33_765);
     }
 
     function test_gas_acceptOwner() public {
         vm.prank(newOwner);
         uint256 g = gasleft();
         sales.acceptOwner();
-        _pin("acceptOwner", g - gasleft(), 18_819);
+        _pin("acceptOwner", g - gasleft(), 19_193);
     }
 
     function test_gas_pause() public {
         vm.prank(salesOwner);
         uint256 g = gasleft();
         sales.pause();
-        _pin("pause", g - gasleft(), 12_082);
+        _pin("pause", g - gasleft(), 12_280);
     }
 
     function test_gas_unpause() public {
         vm.prank(salesOwner);
         uint256 g = gasleft();
         paused.unpause();
-        _pin("unpause", g - gasleft(), 11_502);
+        _pin("unpause", g - gasleft(), 11_612);
     }
 
     // ================================================== the buyer ======================================================
@@ -482,7 +566,7 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
         vm.prank(frank);
         uint256 g = gasleft();
         sales.buyItem(planP, 0, frank, NO_LIMIT, 10_000);
-        _pin("buyItem, the first sale ever of a plan", g - gasleft(), 123_277);
+        _pin("buyItem, the first sale ever of a plan", g - gasleft(), 123_344);
     }
 
     /// @dev Once per deployment: the contract's own dollar balance and the platform bucket start from zero.
@@ -490,105 +574,240 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
         vm.prank(frank);
         uint256 g = gasleft();
         untouched.buyItem(planN, 0, frank, NO_LIMIT, 10_000);
-        _pin("buyItem, the first sale a deployed contract ever makes", g - gasleft(), 157_477);
+        _pin("buyItem, the first sale a deployed contract ever makes", g - gasleft(), 157_544);
     }
 
     function test_gas_buyItem_newBuyerOnABusyPlan() public {
         vm.prank(frank);
         uint256 g = gasleft();
         sales.buyItem(planA, 1, frank, NO_LIMIT, 10_000);
-        _pin("buyItem, a new buyer on a plan that has sold", g - gasleft(), 106_139);
+        _pin("buyItem, a new buyer on a plan that has sold", g - gasleft(), 106_206);
     }
 
     function test_gas_buyItem_laterInTheSameWord() public {
         vm.prank(alice);
         uint256 g = gasleft();
         sales.buyItem(planA, 1, alice, NO_LIMIT, 10_000);
-        _pin("buyItem, a later one in the same 256-item word", g - gasleft(), 89_039);
+        _pin("buyItem, a later one in the same 256-item word", g - gasleft(), 89_106);
     }
 
     function test_gas_buyItem_aGift() public {
         vm.prank(ivy);
         uint256 g = gasleft();
         sales.buyItem(planA, 1, frank, NO_LIMIT, 10_000);
-        _pin("buyItem, as a gift to someone new", g - gasleft(), 108_139);
+        _pin("buyItem, as a gift to someone new", g - gasleft(), 108_206);
     }
 
     function test_gas_buyPass_firstEverSaleOfAPlan() public {
         vm.prank(frank);
         uint256 g = gasleft();
         sales.buyPass(planP, AccessSales.Scope.SoFar, frank, NO_LIMIT, 10_000);
-        _pin("buyPass, the first sale ever of a plan", g - gasleft(), 125_104);
+        _pin("buyPass, the first sale ever of a plan", g - gasleft(), 125_369);
     }
 
     function test_gas_buyPass_newBuyerOnABusyPlan() public {
         vm.prank(frank);
         uint256 g = gasleft();
         sales.buyPass(planA, AccessSales.Scope.SoFar, frank, NO_LIMIT, 10_000);
-        _pin("buyPass, a new buyer on a plan that has sold", g - gasleft(), 108_004);
+        _pin("buyPass, a new buyer on a plan that has sold", g - gasleft(), 108_269);
     }
 
     function test_gas_buyPass_anotherScopeForAHolder() public {
         vm.prank(bob);
         uint256 g = gasleft();
         sales.buyPass(planA, AccessSales.Scope.Forever, bob, NO_LIMIT, 10_000);
-        _pin("buyPass, a second pass for a holder", g - gasleft(), 86_174);
+        _pin("buyPass, a second pass for a holder", g - gasleft(), 86_439);
     }
 
     function test_gas_subscribe_firstEverSaleOfAPlan() public {
         vm.prank(frank);
         uint256 g = gasleft();
         sales.subscribe(planP, 8 * D, 10_000);
-        _pin("subscribe, the first sale ever of a plan", g - gasleft(), 119_006);
+        _pin("subscribe, the first sale ever of a plan", g - gasleft(), 119_488);
     }
 
     function test_gas_subscribe_newSubscriberOnABusyPlan() public {
         vm.prank(frank);
         uint256 g = gasleft();
         sales.subscribe(planA, 8 * D, 10_000);
-        _pin("subscribe, a new subscriber on a plan that has sold", g - gasleft(), 101_906);
+        _pin("subscribe, a new subscriber on a plan that has sold", g - gasleft(), 102_388);
     }
 
     function test_gas_subscribe_aSubscriberPaysAnotherMonth() public {
         vm.prank(dave);
         uint256 g = gasleft();
         sales.subscribe(planA, 8 * D, 10_000);
-        _pin("subscribe, a month more for a subscriber", g - gasleft(), 84_793);
+        _pin("subscribe, a month more for a subscriber", g - gasleft(), 85_275);
     }
 
     function test_gas_renew() public {
         vm.prank(eve);
         uint256 g = gasleft();
         sales.renew(planA, dave);
-        _pin("renew", g - gasleft(), 62_355);
+        _pin("renew, no list of operators", g - gasleft(), 65_715);
+    }
+
+    function _items(uint256 from, uint256 to) internal view returns (AccessSales.RenewItem[] memory items) {
+        items = new AccessSales.RenewItem[](to - from);
+        for (uint256 i = from; i < to; ++i) {
+            items[i - from] = AccessSales.RenewItem(planA, os[i]);
+        }
+    }
+
+    function test_gas_renew_operatorInItsSlot_firstEarning() public {
+        vm.warp(T0 + 27 days); // the slot of the subscribers who paid at T0
+        address op = slotOp;
+        address sub = slotSub;
+        assertEq(operated.earnedOf(op), 0, "it has not earned yet: this is its first earning");
+        vm.prank(op);
+        uint256 g = gasleft();
+        operated.renew(planA, sub);
+        _pin("renew, the operator whose turn it is, first earning", g - gasleft(), 98_888);
+        assertEq(operated.earnedOf(op), OPERATOR_SLICE, "the path the pin prices happened: the operator was credited");
+        assertEq(operated.renewalsOf(planA, sub), 1, "and the subscription renewed");
+    }
+
+    function test_gas_renew_operatorInTheTakeover_firstEarning() public {
+        address op = ops[2];
+        address sub = os[1];
+        assertEq(operated.earnedOf(op), 0, "it has not earned yet: this is its first earning");
+        vm.prank(op);
+        uint256 g = gasleft();
+        operated.renew(planA, sub);
+        _pin("renew, takeover by an operator, first earning", g - gasleft(), 96_200);
+        assertEq(operated.earnedOf(op), OPERATOR_SLICE, "the path the pin prices happened: the operator was credited");
+        assertEq(operated.renewalsOf(planA, sub), 1, "and the subscription renewed");
+    }
+
+    function test_gas_renew_operatorInTheTakeover_laterEarning() public {
+        address op = ops[1];
+        address sub = os[1];
+        uint256 before = operated.earnedOf(op);
+        assertEq(before, OPERATOR_SLICE, "it has earned once: this is a later earning");
+        vm.prank(op);
+        uint256 g = gasleft();
+        operated.renew(planA, sub);
+        _pin("renew, takeover by an operator, a later earning", g - gasleft(), 79_100);
+        assertEq(operated.earnedOf(op), before + OPERATOR_SLICE, "the operator was credited again");
+        assertEq(operated.renewalsOf(planA, sub), 1, "and the subscription renewed");
+    }
+
+    function test_gas_renew_takeoverByANonOperator() public {
+        address sub = os[1];
+        vm.prank(eve);
+        uint256 g = gasleft();
+        operated.renew(planA, sub);
+        _pin("renew, takeover by a non-operator (nobody earns)", g - gasleft(), 70_962);
+        assertEq(operated.earnedOf(eve), 0, "nobody was credited");
+        assertEq(operated.renewalsOf(planA, sub), 1, "and the subscription renewed");
+    }
+
+    function test_gas_renewMany_one() public {
+        AccessSales.RenewItem[] memory items = _items(1, 2);
+        address caller = batchCaller;
+        uint256 before = operated.earnedOf(caller);
+        vm.prank(caller);
+        uint256 g = gasleft();
+        uint8[] memory results = operated.renewMany(items);
+        _pin("renewMany, one item", g - gasleft(), 95_589);
+        assertEq(results.length, 1);
+        assertEq(results[0], 0, "the item renewed (code 0)");
+        assertEq(operated.earnedOf(caller), before + OPERATOR_SLICE, "and the caller, an operator, was credited");
+    }
+
+    function test_gas_renewMany_tenWithOneReserved() public {
+        AccessSales.RenewItem[] memory items = new AccessSales.RenewItem[](10);
+        for (uint256 i; i < 9; ++i) {
+            items[i] = AccessSales.RenewItem(planA, os[i + 1]);
+        }
+        items[9] = AccessSales.RenewItem(planA, slotSub2); // on day 27 every item is in its slot: the caller's own turns go through
+        address caller = batchCaller;
+        vm.warp(T0 + 27 days);
+        vm.prank(caller);
+        uint256 g = gasleft();
+        uint8[] memory results = operated.renewMany(items);
+        _pin("renewMany, ten items, one of them in a reserved slot", g - gasleft(), 262_095);
+        assertEq(results[9], 11, "the reserved item was refused");
+    }
+
+    function test_gas_claimEarned() public {
+        address op = ops[1];
+        vm.prank(eve);
+        uint256 g = gasleft();
+        operated.claimEarned(op);
+        _pin("claimEarned", g - gasleft(), 48_744);
+    }
+
+    function test_gas_proposeCarve_replacingOneThatWaits() public {
+        vm.prank(salesOwner);
+        uint256 g = gasleft();
+        sales.proposeCarve(300, 0);
+        _pin("proposeCarve (replacing one that waits)", g - gasleft(), 20_067);
+    }
+
+    function test_gas_proposeCarve_first() public {
+        vm.prank(salesOwner);
+        uint256 g = gasleft();
+        untouched.proposeCarve(100, 0);
+        _pin("proposeCarve, the first", g - gasleft(), 37_167);
+    }
+
+    function test_gas_applyCarve() public {
+        vm.prank(salesOwner);
+        uint256 g = gasleft();
+        sales.applyCarve();
+        _pin("applyCarve", g - gasleft(), 17_153);
+    }
+
+    function test_gas_proposeOperators_replacingOneThatWaits() public {
+        address list = address(opSet);
+        vm.prank(salesOwner);
+        uint256 g = gasleft();
+        sales.proposeOperators(list);
+        _pin("proposeOperators (replacing one that waits)", g - gasleft(), 17_478);
+    }
+
+    function test_gas_proposeOperators_first() public {
+        address list = address(opSet);
+        vm.prank(salesOwner);
+        uint256 g = gasleft();
+        untouched.proposeOperators(list);
+        _pin("proposeOperators, the first", g - gasleft(), 34_578);
+    }
+
+    function test_gas_applyOperators() public {
+        vm.prank(salesOwner);
+        uint256 g = gasleft();
+        sales.applyOperators();
+        _pin("applyOperators", g - gasleft(), 39_415);
     }
 
     function test_gas_giftMonths_toSomeoneNew() public {
         vm.prank(ivy);
         uint256 g = gasleft();
         sales.giftMonths(planA, eve, 3, NO_LIMIT, 10_000);
-        _pin("giftMonths, to someone new", g - gasleft(), 106_052);
+        _pin("giftMonths, to someone new", g - gasleft(), 106_855);
     }
 
     function test_gas_resume() public {
         vm.prank(gus);
         uint256 g = gasleft();
         sales.resume(planA, uint64(8 * D));
-        _pin("resume", g - gasleft(), 17_749);
+        _pin("resume", g - gasleft(), 18_369);
     }
 
     function test_gas_setMaxPrice() public {
         vm.prank(dave);
         uint256 g = gasleft();
         sales.setMaxPrice(planA, uint64(10 * D));
-        _pin("setMaxPrice", g - gasleft(), 16_298);
+        _pin("setMaxPrice", g - gasleft(), 16_540);
     }
 
     function test_gas_cancel() public {
         vm.prank(dave);
         uint256 g = gasleft();
         sales.cancel(planA);
-        _pin("cancel", g - gasleft(), 16_434);
+        _pin("cancel", g - gasleft(), 16_764);
     }
 
     // ================================================== anyone: money out ==============================================
@@ -597,21 +816,21 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
         vm.prank(eve);
         uint256 g = gasleft();
         sales.claim(planA);
-        _pin("claim, into the project's pot", g - gasleft(), 212_288);
+        _pin("claim, into the project's pot", g - gasleft(), 212_608);
     }
 
     function test_gas_claim_toTheAddressTheRunnerChose() public {
         vm.prank(eve);
         uint256 g = gasleft();
         sales.claim(planQ);
-        _pin("claim, to the runner's address", g - gasleft(), 92_244);
+        _pin("claim, to the runner's address", g - gasleft(), 92_564);
     }
 
     function test_gas_sweep() public {
         vm.prank(eve);
         uint256 g = gasleft();
         sales.sweep(AccessSales.Bucket.Platform);
-        _pin("sweep", g - gasleft(), 51_093);
+        _pin("sweep", g - gasleft(), 51_291);
     }
 
     // ================================================== reads: the rule ================================================
@@ -620,77 +839,77 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
         bytes memory id = _itemId(planA, 2);
         uint256 g = gasleft();
         assertTrue(sales.hasAccess(eve, id));
-        _pin("hasAccess, a free item", g - gasleft(), 38_863);
+        _pin("hasAccess, a free item", g - gasleft(), 39_039);
     }
 
     function test_gas_hasAccess_boughtItem() public {
         bytes memory id = _itemId(planA, 0);
         uint256 g = gasleft();
         assertTrue(sales.hasAccess(alice, id));
-        _pin("hasAccess, a bought item", g - gasleft(), 41_247);
+        _pin("hasAccess, a bought item", g - gasleft(), 41_423);
     }
 
     function test_gas_hasAccess_itemViaPass() public {
         bytes memory id = _itemId(planA, 1);
         uint256 g = gasleft();
         assertTrue(sales.hasAccess(bob, id));
-        _pin("hasAccess, an item through a pass", g - gasleft(), 44_000);
+        _pin("hasAccess, an item through a pass", g - gasleft(), 44_176);
     }
 
     function test_gas_hasAccess_itemViaSubscription() public {
         bytes memory id = _itemId(planA, 1);
         uint256 g = gasleft();
         assertTrue(sales.hasAccess(dave, id));
-        _pin("hasAccess, an item through a subscription", g - gasleft(), 46_271);
+        _pin("hasAccess, an item through a subscription", g - gasleft(), 46_447);
     }
 
     function test_gas_hasAccess_itemViaBacking() public {
         bytes memory id = _itemId(planA, 3);
         uint256 g = gasleft();
         assertTrue(sales.hasAccess(carol, id));
-        _pin("hasAccess, an item through backing", g - gasleft(), 56_613);
+        _pin("hasAccess, an item through backing", g - gasleft(), 56_789);
     }
 
     function test_gas_hasAccess_itemForTheSeller() public {
         bytes memory id = _itemId(planA, 1);
         uint256 g = gasleft();
         assertTrue(sales.hasAccess(founderA, id));
-        _pin("hasAccess, an item for the plan's runner", g - gasleft(), 50_312);
+        _pin("hasAccess, an item for the plan's runner", g - gasleft(), 50_488);
     }
 
     function test_gas_hasAccess_itemRefused() public {
         bytes memory id = _itemId(planA, 1);
         uint256 g = gasleft();
         assertFalse(sales.hasAccess(eve, id));
-        _pin("hasAccess, an item for a stranger (every row asked)", g - gasleft(), 53_948);
+        _pin("hasAccess, an item for a stranger (every row asked)", g - gasleft(), 54_124);
     }
 
     function test_gas_hasAccess_itemFlaggedForBackersRefused() public {
         bytes memory id = _itemId(planA, 3);
         uint256 g = gasleft();
         assertFalse(sales.hasAccess(eve, id));
-        _pin("hasAccess, a backers item for a stranger (PlanAccess asked too)", g - gasleft(), 74_922);
+        _pin("hasAccess, a backers item for a stranger (PlanAccess asked too)", g - gasleft(), 75_098);
     }
 
     function test_gas_hasAccess_periodViaBacking() public {
         bytes memory id = _periodId(planA, 0);
         uint256 g = gasleft();
         assertTrue(sales.hasAccess(carol, id));
-        _pin("hasAccess, a period through backing", g - gasleft(), 51_966);
+        _pin("hasAccess, a period through backing", g - gasleft(), 52_142);
     }
 
     function test_gas_hasAccess_periodRefused() public {
         bytes memory id = _periodId(planA, 0);
         uint256 g = gasleft();
         assertFalse(sales.hasAccess(eve, id));
-        _pin("hasAccess, a period for a stranger (every row asked)", g - gasleft(), 70_276);
+        _pin("hasAccess, a period for a stranger (every row asked)", g - gasleft(), 70_452);
     }
 
     function test_gas_renewable() public {
         uint256 g = gasleft();
         (bool ok,) = sales.renewable(planA, dave);
         assertTrue(ok);
-        _pin("renewable", g - gasleft(), 27_287);
+        _pin("renewable", g - gasleft(), 30_123);
     }
 
     // ================================================== the list =======================================================
@@ -700,7 +919,7 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
     /// name goes. (`constructor` is `test_gas_deployingTheContract`.)
     function test_everyFunctionThatChangesStateHasAPin() public view {
         (, string[] memory changes) = _functionNames(vm.readFile("out/AccessSales.sol/AccessSales.json"));
-        string[28] memory pinned = [
+        string[35] memory pinned = [
             "publishItem",
             "publishItems",
             "setItem",
@@ -728,7 +947,14 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
             "setMaxPrice",
             "cancel",
             "claim",
-            "sweep"
+            "sweep",
+            "renewMany",
+            "claimEarned",
+            "proposeCarve",
+            "applyCarve",
+            "proposeOperators",
+            "applyOperators",
+            "buyFor" // pinned in AccessOrdersGas.t.sol (it can only be called by the orders contract)
         ];
         assertGt(changes.length, 20, "the whole interface was read");
         for (uint256 i; i < changes.length; ++i) {

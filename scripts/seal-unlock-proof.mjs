@@ -40,6 +40,10 @@ import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 
 import { bundle } from "./seal-bench-bundle.mjs";
+import {
+  ANVIL_SIZE_ARGS,
+  FORGE_SCRIPT_SIZE_ARGS,
+} from "./seal-deploy-size.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CHAIN_ID = 31337;
@@ -134,7 +138,14 @@ async function startChain() {
     "anvil",
     spawn(
       tool("anvil"),
-      ["--port", String(port), "--slots-in-an-epoch", "1", "--silent"],
+      [
+        "--port",
+        String(port),
+        "--slots-in-an-epoch",
+        "1",
+        "--silent",
+        ...ANVIL_SIZE_ARGS,
+      ],
       { stdio: "ignore" },
     ),
   );
@@ -184,6 +195,7 @@ function deploy(chain) {
       "--rpc-url",
       chain.rpc,
       "--broadcast",
+      ...FORGE_SCRIPT_SIZE_ARGS,
     ],
     {
       cwd: dir,

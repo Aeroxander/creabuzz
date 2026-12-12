@@ -4,6 +4,9 @@ pragma solidity 0.8.37;
 import {IERC20} from "oz5/token/ERC20/IERC20.sol";
 import {SafeERC20} from "oz5/token/ERC20/utils/SafeERC20.sol";
 import {ILauncherPlans, PlanAccess} from "./PlanAccess.sol";
+import {IOperatorSet} from "./IOperatorSet.sol";
+import {AccessOrders} from "./AccessOrders.sol";
+import {KIND_ITEM, KIND_PASS, KIND_SUBSCRIBE, KIND_GIFT, Purchase} from "./AccessOrderTypes.sol";
 
 /// @notice The parts of the Launcher the sales contract reads besides `projectByKey`: the dollar new projects are born with,
 /// and the registry of Pairs (two-signer runners) it made.
@@ -165,6 +168,42 @@ contract AccessSales {
         uint64 maxPrice;
         /// @dev Whether `renew` may pull. `cancel` clears it; `subscribe` and `resume` set it. Gifts never touch it.
         bool renewing;
+        /// @dev How many times `renew` or `renewMany` has renewed it: the turn counter of the round robin (`renewals`
+        /// is read before a renewal adds one). Never moved by `subscribe`, `giftMonths` or `resume`.
+        uint32 renewals;
+    }
+
+    /// @notice The slices of the platform's own part that can be earned by whoever does the work, with the change that waits.
+    /// One storage slot. Both are slices of `Split.platformBps` and are never added to anything: a buyer's `maxCutBps` and the
+    /// creator's side do not move when they change.
+    struct Carve {
+        /// @dev The renewal operator's slice, in basis points of the price, taken from the platform's part when an operator
+        /// pulls a renewal.
+        uint16 renewBps;
+        /// @dev The relayer's slice (for a signed buy submitted by someone else); kept and capped here, used by the signed
+        /// buys that come in a later step.
+        uint16 relayBps;
+        /// @dev The `renewBps` that waits.
+        uint16 nextRenewBps;
+        /// @dev The `relayBps` that waits.
+        uint16 nextRelayBps;
+        /// @dev When the owner may apply the waiting pair; zero when none waits.
+        uint64 due;
+    }
+
+    /// @notice One renewal of a batch.
+    struct RenewItem {
+        /// @dev The plan's Launcher key.
+        bytes32 plan;
+        /// @dev Whose subscription to renew.
+        address subscriber;
+    }
+
+    /// @dev What a batch has learned about the caller: whether the operator set was asked whether the caller is on the list,
+    /// and the answer. Lives in memory for one transaction.
+    struct Memo {
+        bool asked;
+        bool isOperator;
     }
 
     /// @notice A plan's monthly price and the rise waiting to apply. One storage slot.
@@ -338,6 +377,24 @@ contract AccessSales {
     uint8 public constant RENEW_BALANCE_TOO_LOW = 8;
     /// @notice `renewable` answer: the subscriber's allowance is below the price.
     uint8 public constant RENEW_ALLOWANCE_TOO_LOW = 9;
+    /// @notice `renewMany` answer, and `renewable` never says it: the token refused to move the subscriber's dollars (a
+    /// frozen or blocked address, or a token that is stopped). Nothing was written.
+    uint8 public constant RENEW_TOKEN_REFUSED = 10;
+    /// @notice `renewable` answer: the first day of the window belongs to the operator whose turn it is (`operatorFor`); only
+    /// that operator and the subscriber may renew in it.
+    uint8 public constant RENEW_RESERVED = 11;
+    /// @notice How long before the window's first day ends the exclusive slot of the assigned operator lasts.
+    uint64 public constant OPERATOR_SLOT = 1 days;
+    /// @notice How long before `paidUntil` the exclusive slot ends and the takeover opens (`RENEW_EARLY - OPERATOR_SLOT`).
+    uint64 public constant TAKEOVER_BEFORE = 2 days;
+    /// @dev The gas given to each question to the operator set.
+    uint256 internal constant SET_GAS = 100_000;
+    /// @notice `Earned` role: the operator whose turn it was, renewing in its slot.
+    uint8 public constant ROLE_SLOT = 1;
+    /// @notice `Earned` role: an operator renewing after the slot (takeover or late).
+    uint8 public constant ROLE_TAKEOVER = 2;
+    /// @notice `Earned` role: a relayer that submitted a buyer's signed order (`buyFor`), when the relayer's slice is not zero.
+    uint8 public constant ROLE_RELAYED = 3;
 
     /// @notice The Launcher whose projects are the plans.
     ILauncherPlans public immutable launcher;
@@ -348,6 +405,9 @@ contract AccessSales {
     address public immutable quote;
     /// @notice Seconds in one period, read once from `planAccess` (where it is immutable).
     uint64 public immutable periodSeconds;
+    /// @notice The signed-buy contract this one created (`AccessOrders`): the only caller of `buyFor`. Bound to this contract
+    /// and its dollar for good.
+    address public immutable orders;
 
     /// @notice The platform's own key: it pauses, changes the split and the sinks, and hands its key over. Nothing it holds
     /// can touch access, a plan's prices, a plan's payout address or what a plan has earned.
@@ -408,6 +468,19 @@ contract AccessSales {
     SinkChange[3] public pendingSinks;
     Pools private _pools;
 
+    /// @dev The operator slices and the pair that waits.
+    Carve private _carve;
+
+    /// @notice The list of renewal operators (`IOperatorSet`), or zero for none. Replaced by the owner with 14 days' notice.
+    address public operators;
+
+    /// @notice The set the owner proposed and when it may be applied; `due` is zero when none waits (a proposed set of
+    /// zero, "none", shows a non-zero `due`).
+    SinkChange public pendingOperators;
+
+    /// @dev What each operator has earned and not yet claimed.
+    mapping(address who => uint128) private _earned;
+
     /// @dev One lock for every state-changing function. Transient: it costs a few hundred gas and never outlives a call.
     bool private transient _locked;
 
@@ -446,6 +519,19 @@ contract AccessSales {
     event Resumed(bytes32 indexed plan, address indexed subscriber, uint64 maxPrice);
     /// @notice `subscriber` changed the most one renewal may pull.
     event MaxPriceSet(bytes32 indexed plan, address indexed subscriber, uint64 maxPrice);
+    /// @notice `who` earned `amount` of the platform's part on a renewal of `payer`'s subscription to `plan`, as `role`
+    /// (`ROLE_SLOT`, `ROLE_TAKEOVER`). Nothing moved: `claimEarned` pays it out.
+    event Earned(address indexed who, bytes32 indexed plan, address indexed payer, uint256 amount, uint8 role);
+    /// @notice The owner proposed new operator slices; they can be applied from `effectiveAt`.
+    event CarveProposed(uint16 renewBps, uint16 relayBps, uint64 effectiveAt);
+    /// @notice The operator slices changed.
+    event CarveApplied(uint16 renewBps, uint16 relayBps);
+    /// @notice The owner proposed a list of operators; it can be applied from `effectiveAt`.
+    event OperatorsProposed(address indexed set, uint64 effectiveAt);
+    /// @notice The list of operators changed (zero: none).
+    event OperatorsApplied(address indexed set);
+    /// @notice `amount` was sent to `who`, which an operator had earned.
+    event FeesClaimed(address indexed who, uint256 amount);
     /// @notice The owner proposed a split; it can be applied from `effectiveAt`.
     event SplitProposed(uint16 platformBps, uint16 keyBps, uint16 storageBps, uint64 effectiveAt);
     /// @notice The owner's split now applies, to sales from this moment on.
@@ -558,6 +644,14 @@ contract AccessSales {
     error PotHasNoBackers();
     /// @notice The project's pot refused the money for another reason. It stays owed.
     error PotRefused();
+    /// @notice The token refused to move the subscriber's dollars.
+    error TransferFailed();
+    /// @notice This renewal belongs to the operator whose turn it is, for now.
+    error SlotReserved();
+    /// @notice Only `orders` may call `buyFor`.
+    error NotOrders();
+    /// @notice `buyFor` was handed a kind of buy it does not know.
+    error BadKind();
 
     modifier whenNotPaused() {
         _requireNotPaused();
@@ -600,6 +694,9 @@ contract AccessSales {
         }
         _checkSplit(split_.platformBps, split_.keyBps, split_.storageBps);
         _split = split_;
+        // The signed-buy contract is made here and bound to this one for good (it makes no call back in its constructor: this
+        // contract has no code yet). Done last, so every earlier check has passed.
+        orders = address(new AccessOrders(address(this), dollar));
     }
 
     // ================================================= the rule ======================================================
@@ -680,11 +777,50 @@ contract AccessSales {
         return (t.price, t.pending, t.pendingAt);
     }
 
-    /// @notice Whether `renew(plan, subscriber)` would go through now, and if not why not: `ok` and a `RENEW_*` code.
-    /// The same code runs in `renew` itself, so this cannot disagree with it.
+    /// @notice Whether `renew(plan, subscriber)` would go through now **if the caller of this view made it**, and if not why
+    /// not: `ok` and a `RENEW_*` code. The same code runs in `renew` itself, so this cannot disagree with it. In the
+    /// operator's first day (`operatorFor`) only that operator and the subscriber get `RENEW_OK`; ask with the operator's
+    /// address as the `from` of the call. It cannot predict `RENEW_TOKEN_REFUSED`: only the token knows.
     function renewable(bytes32 plan, address subscriber) external view returns (bool ok, uint8 reason) {
-        (reason,) = _renewState(plan, subscriber, _subs[plan][subscriber]);
+        Subscription memory s = _subs[plan][subscriber];
+        (reason,) = _renewState(plan, subscriber, s);
+        if (reason == RENEW_OK) (reason,,) = _decide(plan, subscriber, s, Memo(false, false));
         return (reason == RENEW_OK, reason);
+    }
+
+    /// @notice How many times `renew` or `renewMany` has renewed `subscriber`'s subscription to `plan`: the number of turns
+    /// of the round robin that have gone by. The operator for the next one is picked from it.
+    function renewalsOf(bytes32 plan, address subscriber) external view returns (uint32) {
+        return _subs[plan][subscriber].renewals;
+    }
+
+    /// @notice Who holds the exclusive right to renew `subscriber`'s subscription, and until when. `slotEndsAt` is two days
+    /// before `paidUntil` (zero with no subscription): the first day of the three-day window is the assigned operator's, then
+    /// anyone may renew, and an operator who does so earns. `operator` is non-zero only while `now < slotEndsAt`, a set
+    /// exists, the operators' slice is not zero and the set answered; **once the slot has passed it is zero**, so a keeper
+    /// that trusts it never waits for someone with no exclusive right. Before the slot opens it is the answer under today's
+    /// set and slice (a change that waits can still move it).
+    function operatorFor(bytes32 plan, address subscriber) external view returns (address operator, uint64 slotEndsAt) {
+        Subscription memory s = _subs[plan][subscriber];
+        if (s.paidUntil == 0) return (address(0), 0);
+        slotEndsAt = s.paidUntil - TAKEOVER_BEFORE;
+        if (block.timestamp < slotEndsAt) operator = _assigned(plan, subscriber, s.renewals);
+    }
+
+    /// @notice What `who` has earned as a renewal operator and has not claimed.
+    function earnedOf(address who) external view returns (uint256) {
+        return _earned[who];
+    }
+
+    /// @notice The operator slices in force (`renewBps` of a renewal, `relayBps` of a signed buy) and the pair that waits,
+    /// with when the owner may apply it (`due` is zero, and the pair too, when none waits).
+    function carveOf()
+        external
+        view
+        returns (uint16 renewBps, uint16 relayBps, uint16 nextRenewBps, uint16 nextRelayBps, uint64 due)
+    {
+        Carve memory c = _carve;
+        return (c.renewBps, c.relayBps, c.nextRenewBps, c.nextRelayBps, c.due);
     }
 
     // ================================================= the split =====================================================
@@ -995,6 +1131,60 @@ contract AccessSales {
         emit SinkApplied(bucket, c.sink);
     }
 
+    /// @notice Propose the operators' slices: how much of every renewal an operator earns and how much of a signed buy a
+    /// relayer earns, in basis points of the price. Both come out of the platform's own part and are never added to anything,
+    /// so neither can be above `platformBps`, the creator's side never moves, and no buyer's `maxCutBps` is touched
+    /// (`BadSplit` otherwise). It can be applied after `SPLIT_NOTICE` (14 days). A newer proposal replaces an older one and
+    /// restarts the notice. Only the owner.
+    /// @param renewBps The renewal operator's slice.
+    /// @param relayBps The relayer's slice.
+    function proposeCarve(uint16 renewBps, uint16 relayBps) external {
+        _requireOwner();
+        _checkCarve(renewBps, relayBps);
+        uint64 due = uint64(block.timestamp) + SPLIT_NOTICE;
+        Carve memory c = _carve;
+        (c.nextRenewBps, c.nextRelayBps, c.due) = (renewBps, relayBps, due);
+        _carve = c;
+        emit CarveProposed(renewBps, relayBps, due);
+    }
+
+    /// @notice Make the proposed slices the ones in force, from this block on. They are checked again against the platform's
+    /// part as it is now. Only the owner, and only once the notice has run out.
+    function applyCarve() external {
+        _requireOwner();
+        Carve memory c = _carve;
+        if (c.due == 0) revert NothingPending();
+        if (block.timestamp < c.due) revert NotYet();
+        _checkCarve(c.nextRenewBps, c.nextRelayBps);
+        _carve = Carve(c.nextRenewBps, c.nextRelayBps, 0, 0, 0);
+        emit CarveApplied(c.nextRenewBps, c.nextRelayBps);
+    }
+
+    /// @notice Propose the list of renewal operators (`IOperatorSet`; zero: none). It must be a contract that is not this one
+    /// or the dollar. It can be applied after `SPLIT_NOTICE` (14 days). A newer proposal replaces an older one. The set
+    /// cannot stop a renewal whatever it answers (see `renew`). Only the owner.
+    /// @param set The proposed list.
+    function proposeOperators(address set) external {
+        _requireOwner();
+        _checkOperators(set);
+        uint64 due = uint64(block.timestamp) + SPLIT_NOTICE;
+        pendingOperators = SinkChange(set, due);
+        emit OperatorsProposed(set, due);
+    }
+
+    /// @notice Make the proposed list the one asked, from this block on, after the notice. The address is checked again.
+    /// Only the owner.
+    function applyOperators() external {
+        _requireOwner();
+        SinkChange memory c = pendingOperators;
+        if (c.due == 0) revert NothingPending();
+        if (block.timestamp < c.due) revert NotYet();
+        _checkOperators(c.sink);
+        operators = c.sink;
+        delete pendingOperators;
+        emit OperatorsApplied(c.sink);
+    }
+
     /// @notice Offer the owner's key to `next`; it changes hands only when `next` calls `acceptOwner`. Zero withdraws an
     /// offer. A newer offer replaces an older one. Only the owner.
     /// @param next The one the key is offered to.
@@ -1051,19 +1241,7 @@ contract AccessSales {
         lock
         whenNotPaused
     {
-        if (to == address(0)) revert BadAddress();
-        _requireKnown(plan);
-        if (number >= itemCount[plan]) revert UnknownItem();
-        Item memory it = _items[plan][number];
-        if (it.flags & FLAG_FREE != 0 || _owns(plan, to, number) || _passCovers(_passes[plan][to], it.publishedAt)) {
-            revert AlreadyOwned();
-        }
-        if (it.price == 0 || it.flags & FLAG_NOT_FOR_SALE != 0) revert NotForSale();
-        _checkCeilings(it.price, maxPrice, maxCutBps);
-        _payIn(msg.sender, it.price);
-        _accrue(plan, it.price);
-        _bought[plan][to][number >> 8] |= uint256(1) << (number & 255);
-        emit ItemBought(plan, to, msg.sender, number, it.price);
+        _buyItem(msg.sender, address(0), plan, number, to, maxPrice, maxCutBps);
     }
 
     /// @notice Buy a pass on `plan` for `to` (yourself, or a gift: you pay, `to` gets it, and nothing here moves it again).
@@ -1087,26 +1265,7 @@ contract AccessSales {
         lock
         whenNotPaused
     {
-        if (to == address(0)) revert BadAddress();
-        _requireKnown(plan);
-        Pass memory a = _passes[plan][to];
-        if (!_passAdds(plan, scope, a)) revert AlreadyOwned();
-        PassPrices memory pp = _passPrices[plan];
-        uint64 price = scope == Scope.SoFar ? pp.soFar : scope == Scope.SoFarPlusYear ? pp.soFarPlusYear : pp.forever;
-        if (price == 0) revert NotOffered();
-        _checkCeilings(price, maxPrice, maxCutBps);
-        _payIn(msg.sender, price);
-        _accrue(plan, price);
-        uint64 now_ = uint64(block.timestamp);
-        if (scope == Scope.SoFar) {
-            a.soFarAt = now_;
-        } else if (scope == Scope.SoFarPlusYear) {
-            a.yearAt = now_;
-        } else {
-            a.foreverAt = now_;
-        }
-        _passes[plan][to] = a;
-        emit PassBought(plan, to, msg.sender, scope, price, now_);
+        _buyPass(msg.sender, address(0), plan, scope, to, maxPrice, maxCutBps);
     }
 
     /// @notice Subscribe to `plan` for 30 days at the price in force, or pay for 30 more days, and switch renewal on. Allowed
@@ -1119,18 +1278,7 @@ contract AccessSales {
     /// @param maxPrice The most one month may cost, now and at every renewal, in the smallest unit.
     /// @param maxCutBps The most the platform, key and storage parts may add up to, in basis points of the price.
     function subscribe(bytes32 plan, uint256 maxPrice, uint16 maxCutBps) external lock whenNotPaused {
-        _requireKnown(plan);
-        uint64 price = _priceNow(plan);
-        if (price == 0) revert NotOffered();
-        _checkCeilings(price, maxPrice, maxCutBps);
-        Subscription memory s = _subs[plan][msg.sender];
-        s.paidUntil = _extend(s.paidUntil, 1);
-        _payIn(msg.sender, price);
-        _accrue(plan, price);
-        s.maxPrice = _clamp(maxPrice);
-        s.renewing = true;
-        _subs[plan][msg.sender] = s;
-        emit Subscribed(plan, msg.sender, s.paidUntil, price, s.maxPrice);
+        _subscribe(msg.sender, address(0), plan, maxPrice, maxCutBps);
     }
 
     /// @notice Pay for `months` months of `plan` for `to` (yourself, or a gift: you pay, `to` is paid up, and nothing here
@@ -1150,19 +1298,32 @@ contract AccessSales {
         lock
         whenNotPaused
     {
-        if (to == address(0)) revert BadAddress();
-        if (months == 0 || months > MAX_GIFT_MONTHS) revert BadMonths();
-        _requireKnown(plan);
-        uint64 price = _priceNow(plan);
-        if (price == 0) revert NotOffered();
-        _checkCeilings(price, maxPricePerMonth, maxCutBps);
-        Subscription memory s = _subs[plan][to];
-        s.paidUntil = _extend(s.paidUntil, months);
-        uint256 total = uint256(price) * months;
-        _payIn(msg.sender, total);
-        _accrue(plan, total);
-        _subs[plan][to] = s; // `renewing` and `maxPrice` are the person's own, never touched by a gift
-        emit Gifted(plan, to, msg.sender, months, s.paidUntil, total);
+        _giftMonths(msg.sender, address(0), plan, to, months, maxPricePerMonth, maxCutBps);
+    }
+
+    /// @notice A buyer's signed buy, made for them: `buyItem`, `buyPass`, `subscribe` or `giftMonths` (`p.kind`) **as `payer`**,
+    /// whose dollars are taken (they must have given this contract an allowance) and whose ceilings (`p.maxPrice`,
+    /// `p.maxCutBps`) apply. Only `orders` may call it, after it has checked the buyer's signature, deadline and nonce
+    /// (`AccessOrders.fill`); nobody else can spend anyone's allowance through it (`NotOrders`). Events name the payer, never
+    /// the relayer. When `relayer` is not zero and the relayer's slice (`carveOf`) is not zero, the relayer earns that slice
+    /// of the price out of the platform's own part (role `ROLE_RELAYED`), never from the creator's. Paused: reverts.
+    /// @param payer The buyer, whose dollars these are.
+    /// @param relayer Who submitted the order; zero for none.
+    /// @param p The buy.
+    function buyFor(address payer, address relayer, Purchase calldata p) external lock whenNotPaused {
+        if (msg.sender != orders) revert NotOrders();
+        uint8 kind = p.kind;
+        if (kind == KIND_ITEM) {
+            _buyItem(payer, relayer, p.plan, p.number, p.to, p.maxPrice, p.maxCutBps);
+        } else if (kind == KIND_PASS) {
+            _buyPass(payer, relayer, p.plan, Scope(p.scope), p.to, p.maxPrice, p.maxCutBps);
+        } else if (kind == KIND_SUBSCRIBE) {
+            _subscribe(payer, relayer, p.plan, p.maxPrice, p.maxCutBps);
+        } else if (kind == KIND_GIFT) {
+            _giftMonths(payer, relayer, p.plan, p.to, p.months, p.maxPrice, p.maxCutBps);
+        } else {
+            revert BadKind();
+        }
     }
 
     /// @notice Switch your own renewal back on **without paying**, while you are still paid up: "keep my subscription" for
@@ -1215,17 +1376,50 @@ contract AccessSales {
     /// end to 30 days after the later of the old end and now, so a late renewal is never charged for days nobody could
     /// watch. The window closes the moment it succeeds: one pull per cycle. `renewable` says in advance whether it would go
     /// through, and why not.
+    ///
+    /// Operators. When a list of operators is set and the operators' slice is not zero, the first day of the window belongs
+    /// to the operator whose turn it is (`operatorFor`, a round robin over the list, one turn per renewal): in it only that
+    /// operator and the subscriber may renew (`SlotReserved` for anyone else, before anything is written). After it anyone
+    /// may renew. The caller **earns the slice out of the platform's own part** when it is that operator, or any operator
+    /// after the slot, and nobody earns otherwise (the subscriber, the creator, an app or a stranger), the platform keeping
+    /// the whole part. The creator's side is the same in every case. `claimEarned` pays it out. The list is asked through one
+    /// capped call and can never stop a renewal: a list that fails or answers nonsense means nobody earns and the slot is open.
     /// @param plan The plan's Launcher key.
     /// @param subscriber Whose subscription to renew.
     function renew(bytes32 plan, address subscriber) external lock {
-        Subscription memory s = _subs[plan][subscriber];
-        (uint8 reason, uint64 price) = _renewState(plan, subscriber, s);
-        if (reason != RENEW_OK) _refuseRenew(reason);
-        s.paidUntil = _extend(s.paidUntil, 1);
-        _pull(subscriber, price);
-        _accrue(plan, price);
-        _subs[plan][subscriber] = s;
-        emit Renewed(plan, subscriber, msg.sender, s.paidUntil, price);
+        uint8 code = _renewOne(plan, subscriber, Memo(false, false));
+        if (code != RENEW_OK) _refuseRenew(code);
+    }
+
+    /// @notice Renew up to `MAX_BATCH` subscriptions in one call, as separate `renew` calls from the caller would, and say what
+    /// happened to each: `RENEW_OK` (0) or the `RENEW_*` code that stopped it (including `RENEW_TOKEN_REFUSED` for a
+    /// subscriber the token refuses). A refused item changes nothing and never stops the others. Reverts, before anything,
+    /// when paused (`Paused`) or with more than `MAX_BATCH` items (`TooManyItems`). The caller is the operator for every
+    /// item, so do not call it through a contract that forwards: the forwarder would be the one that earns, and could not
+    /// claim. A duplicate item answers `RENEW_TOO_EARLY` the second time. A token that moves other than the amount still
+    /// reverts everything (`TokenMisbehaved`).
+    /// @param items The renewals to try.
+    /// @return results One code per item, in order.
+    function renewMany(RenewItem[] calldata items) external lock whenNotPaused returns (uint8[] memory results) {
+        if (items.length > MAX_BATCH) revert TooManyItems();
+        results = new uint8[](items.length);
+        Memo memory memo;
+        for (uint256 i; i < items.length; ++i) {
+            results[i] = _renewOne(items[i].plan, items[i].subscriber, memo);
+        }
+    }
+
+    /// @notice Send what `who` has earned as a renewal operator, to `who`. Anyone may call it. Nothing is held back: what is
+    /// earned is zeroed first, and a failure of any kind (a token that refuses `who`) restores it and blocks only this
+    /// claim. Works while paused. `NothingToClaim` at zero.
+    /// @param who The operator.
+    /// @return paid What was sent.
+    function claimEarned(address who) external lock returns (uint256 paid) {
+        paid = _earned[who];
+        if (paid == 0) revert NothingToClaim();
+        _earned[who] = 0;
+        _send(who, paid);
+        emit FeesClaimed(who, paid);
     }
 
     /// @notice Send what `plan`'s creator side has earned: into the project's pot (`Treasury.addRevenue`, so it belongs to
@@ -1407,7 +1601,91 @@ contract AccessSales {
         if (reason == RENEW_NOT_OFFERED) revert NotOffered();
         if (reason == RENEW_PRICE_ABOVE_MAX) revert PriceAboveMax();
         if (reason == RENEW_BALANCE_TOO_LOW) revert BalanceTooLow();
-        revert AllowanceTooLow();
+        if (reason == RENEW_ALLOWANCE_TOO_LOW) revert AllowanceTooLow();
+        if (reason == RENEW_TOKEN_REFUSED) revert TransferFailed();
+        if (reason == RENEW_RESERVED) revert SlotReserved();
+        assert(false); // unreachable: a code added without its branch is a loud panic, never a wrong readable error
+    }
+
+    /// @dev The one path of a renewal, for `renew` and `renewMany`: the state (codes 1 to 9), then who earns (code 11), then
+    /// the pull (code 10), then the writes. Every refusal returns before anything is written.
+    function _renewOne(bytes32 plan, address subscriber, Memo memory memo) private returns (uint8 code) {
+        Subscription memory s = _subs[plan][subscriber];
+        uint64 price;
+        (code, price) = _renewState(plan, subscriber, s);
+        if (code != RENEW_OK) return code;
+        address earner;
+        uint8 role;
+        (code, earner, role) = _decide(plan, subscriber, s, memo);
+        if (code != RENEW_OK) return code;
+        if (!_tryPull(subscriber, price)) return RENEW_TOKEN_REFUSED;
+        s.paidUntil = _extend(s.paidUntil, 1);
+        ++s.renewals;
+        _accrue(plan, price, earner, role, subscriber);
+        _subs[plan][subscriber] = s;
+        emit Renewed(plan, subscriber, msg.sender, s.paidUntil, price);
+    }
+
+    /// @dev Who earns this renewal, and whether the caller may make it. `renewBps` is read now, in the call that uses it. In
+    /// the first day of the window (`now + TAKEOVER_BEFORE < paidUntil`) the operator the set picked (`_assigned`, the same
+    /// answer `operatorFor` gives) earns; the subscriber may renew and nobody earns; anyone else is refused with
+    /// `RENEW_RESERVED`. A pick that failed or answered zero, no set and no slice leave the slot open to anyone, earning
+    /// nothing. After the slot, a caller the set says is an operator earns. The roles are `ROLE_SLOT` and `ROLE_TAKEOVER`;
+    /// zero is nobody.
+    function _decide(bytes32 plan, address subscriber, Subscription memory s, Memo memory memo)
+        private
+        view
+        returns (uint8 code, address earner, uint8 role)
+    {
+        if (block.timestamp + TAKEOVER_BEFORE < s.paidUntil) {
+            address assigned = _assigned(plan, subscriber, s.renewals);
+            if (assigned == msg.sender) return (RENEW_OK, assigned, ROLE_SLOT);
+            if (assigned != address(0) && msg.sender != subscriber) return (RENEW_RESERVED, address(0), 0);
+        } else if (_isOperator(memo)) {
+            return (RENEW_OK, msg.sender, ROLE_TAKEOVER);
+        }
+        return (RENEW_OK, address(0), 0);
+    }
+
+    /// @dev Who the set picked for this turn of the subscription: zero with no set, with no slice, or when the set fails or
+    /// answers anything but a non-zero address. Shared by `operatorFor` and the renewal. `seed` is a hash of the plan and the
+    /// subscriber, shifted down 32 bits so that adding the turn counter cannot overflow, plus `renewals` (read before this
+    /// renewal adds one): consecutive turns of one subscription walk the list in order, and a late renewer cannot choose the
+    /// next operator (time is not in it).
+    function _assigned(bytes32 plan, address subscriber, uint32 renewals) private view returns (address) {
+        address set = operators;
+        if (set == address(0) || _carve.renewBps == 0) return address(0);
+        uint256 seed = (uint256(keccak256(abi.encode(plan, subscriber))) >> 32) + renewals;
+        (bool ok, uint256 word) = _ask(set, IOperatorSet.pick.selector, seed);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        return ok && word != 0 && word >> 160 == 0 ? address(uint160(word)) : address(0);
+    }
+
+    /// @dev Whether the caller earns as an operator after the slot: there is a set and a slice, and the set says (a clean
+    /// "true") the caller is on the list. Asked once per call of `renew` or `renewMany`, at the first item that needs it.
+    function _isOperator(Memo memory memo) private view returns (bool) {
+        if (!memo.asked) {
+            memo.asked = true;
+            address set = operators;
+            if (set != address(0) && _carve.renewBps != 0) {
+                (bool ok, uint256 word) = _ask(set, IOperatorSet.isOperator.selector, uint160(msg.sender));
+                memo.isOperator = ok && word == 1;
+            }
+        }
+        return memo.isOperator;
+    }
+
+    /// @dev The only way the sales contract talks to the set: one `staticcall` with `SET_GAS`, an answer of exactly 32 bytes.
+    /// A revert, running out of gas, no code, a short or a long answer all come back as `ok == false` (a long answer is
+    /// never copied). A caller who starves the call of gas cannot finish the renewal that follows it.
+    function _ask(address set, bytes4 selector, uint256 arg) private view returns (bool ok, uint256 word) {
+        assembly ("memory-safe") {
+            mstore(0x00, selector)
+            mstore(0x04, arg)
+            ok := staticcall(SET_GAS, set, 0x00, 0x24, 0x00, 0x20)
+            ok := and(ok, eq(returndatasize(), 0x20))
+            word := mload(0x00)
+        }
     }
 
     function _checkItem(uint64 price, uint8 flags) private pure {
@@ -1419,7 +1697,20 @@ contract AccessSales {
     function _checkSplit(uint256 platformBps, uint256 keyBps, uint256 storageBps) private view {
         if (platformBps > MAX_PART_BPS || keyBps > MAX_PART_BPS || storageBps > MAX_PART_BPS) revert BadSplit();
         if (platformBps + keyBps + storageBps > MAX_CUT_BPS) revert BadSplit();
+        Carve memory c = _carve;
+        if (platformBps < c.renewBps || platformBps < c.relayBps) revert BadSplit(); // the slices come out of this part
         if ((keyBps != 0 && _sinks[1] == address(0)) || (storageBps != 0 && _sinks[2] == address(0))) revert NoSink();
+    }
+
+    /// @dev The operators' slices come out of the platform's part, so neither may be above it as it stands now.
+    function _checkCarve(uint256 renewBps, uint256 relayBps) private view {
+        uint256 platformBps = _split.platformBps;
+        if (renewBps > platformBps || relayBps > platformBps) revert BadSplit();
+    }
+
+    /// @dev A set is none (zero), or a contract that is not this one or the dollar.
+    function _checkOperators(address set) private view {
+        if (set == address(this) || set == quote || (set != address(0) && set.code.length == 0)) revert BadAddress();
     }
 
     /// @dev A sink may not be this contract or the dollar (both would trap what is swept); a key or storage sink must be a
@@ -1457,6 +1748,104 @@ contract AccessSales {
         if (uint256(s.platformBps) + s.keyBps + s.storageBps > maxCutBps) revert CutAboveMax();
     }
 
+    // ---- the buys, for the caller (`buyItem` and the others) and for a signed order (`buyFor`): one body each, so what the buyer
+    // is shown is what is taken however the buy arrives. `payer` is whose dollars are taken and who the events name;
+    // `relayer` is who submitted a signed order (zero for a buy the payer made).
+
+    function _buyItem(
+        address payer,
+        address relayer,
+        bytes32 plan,
+        uint32 number,
+        address to,
+        uint256 maxPrice,
+        uint16 maxCutBps
+    ) private {
+        if (to == address(0)) revert BadAddress();
+        _requireKnown(plan);
+        if (number >= itemCount[plan]) revert UnknownItem();
+        Item memory it = _items[plan][number];
+        if (it.flags & FLAG_FREE != 0 || _owns(plan, to, number) || _passCovers(_passes[plan][to], it.publishedAt)) {
+            revert AlreadyOwned();
+        }
+        if (it.price == 0 || it.flags & FLAG_NOT_FOR_SALE != 0) revert NotForSale();
+        _checkCeilings(it.price, maxPrice, maxCutBps);
+        _payIn(payer, it.price);
+        _accrue(plan, it.price, relayer, ROLE_RELAYED, payer);
+        _bought[plan][to][number >> 8] |= uint256(1) << (number & 255);
+        emit ItemBought(plan, to, payer, number, it.price);
+    }
+
+    function _buyPass(
+        address payer,
+        address relayer,
+        bytes32 plan,
+        Scope scope,
+        address to,
+        uint256 maxPrice,
+        uint16 maxCutBps
+    ) private {
+        if (to == address(0)) revert BadAddress();
+        _requireKnown(plan);
+        Pass memory a = _passes[plan][to];
+        if (!_passAdds(plan, scope, a)) revert AlreadyOwned();
+        PassPrices memory pp = _passPrices[plan];
+        uint64 price = scope == Scope.SoFar ? pp.soFar : scope == Scope.SoFarPlusYear ? pp.soFarPlusYear : pp.forever;
+        if (price == 0) revert NotOffered();
+        _checkCeilings(price, maxPrice, maxCutBps);
+        _payIn(payer, price);
+        _accrue(plan, price, relayer, ROLE_RELAYED, payer);
+        uint64 now_ = uint64(block.timestamp);
+        if (scope == Scope.SoFar) {
+            a.soFarAt = now_;
+        } else if (scope == Scope.SoFarPlusYear) {
+            a.yearAt = now_;
+        } else {
+            a.foreverAt = now_;
+        }
+        _passes[plan][to] = a;
+        emit PassBought(plan, to, payer, scope, price, now_);
+    }
+
+    function _subscribe(address payer, address relayer, bytes32 plan, uint256 maxPrice, uint16 maxCutBps) private {
+        _requireKnown(plan);
+        uint64 price = _priceNow(plan);
+        if (price == 0) revert NotOffered();
+        _checkCeilings(price, maxPrice, maxCutBps);
+        Subscription memory s = _subs[plan][payer];
+        s.paidUntil = _extend(s.paidUntil, 1);
+        _payIn(payer, price);
+        _accrue(plan, price, relayer, ROLE_RELAYED, payer);
+        s.maxPrice = _clamp(maxPrice);
+        s.renewing = true;
+        _subs[plan][payer] = s;
+        emit Subscribed(plan, payer, s.paidUntil, price, s.maxPrice);
+    }
+
+    function _giftMonths(
+        address payer,
+        address relayer,
+        bytes32 plan,
+        address to,
+        uint8 months,
+        uint256 maxPricePerMonth,
+        uint16 maxCutBps
+    ) private {
+        if (to == address(0)) revert BadAddress();
+        if (months == 0 || months > MAX_GIFT_MONTHS) revert BadMonths();
+        _requireKnown(plan);
+        uint64 price = _priceNow(plan);
+        if (price == 0) revert NotOffered();
+        _checkCeilings(price, maxPricePerMonth, maxCutBps);
+        Subscription memory s = _subs[plan][to];
+        s.paidUntil = _extend(s.paidUntil, months);
+        uint256 total = uint256(price) * months;
+        _payIn(payer, total);
+        _accrue(plan, total, relayer, ROLE_RELAYED, payer);
+        _subs[plan][to] = s; // `renewing` and `maxPrice` are the person's own, never touched by a gift
+        emit Gifted(plan, to, payer, months, s.paidUntil, total);
+    }
+
     /// @dev Take `amount` from `from`: refuse first with a readable error, then pull.
     function _payIn(address from, uint256 amount) private {
         IERC20 token = IERC20(quote);
@@ -1476,12 +1865,36 @@ contract AccessSales {
         if (afterBal < before || afterBal - before != amount) revert TokenMisbehaved();
     }
 
-    /// @dev Write down the four parts of `price`. No dollar moves here.
-    function _accrue(bytes32 plan, uint256 price) private {
+    /// @dev `_pull` for a renewal: a token that refuses the transfer (a frozen address, a stopped token) is `false`, so one
+    /// subscriber cannot stop a batch; a token that moves anything but `amount` still reverts everything.
+    function _tryPull(address from, uint256 amount) private returns (bool ok) {
+        IERC20 token = IERC20(quote);
+        uint256 before = token.balanceOf(address(this));
+        ok = token.trySafeTransferFrom(from, address(this), amount);
+        uint256 afterBal = token.balanceOf(address(this));
+        if (afterBal < before || afterBal - before != (ok ? amount : 0)) revert TokenMisbehaved();
+    }
+
+    /// @dev Write down the parts of `price`. No dollar moves here. With an `earner` the slice of the price, rounded down and never
+    /// more than the platform's part, moves from the platform's part to what the earner has earned: `renewBps` for the
+    /// operators of a renewal (role `ROLE_SLOT` or `ROLE_TAKEOVER`), `relayBps` for a relayer of a signed buy (role
+    /// `ROLE_RELAYED`). The creator, key and storage parts are the same either way (the creator keeps the dust), and all parts
+    /// add up to the price. A buy nobody relayed, and one whose slice is zero, earn nothing and write nothing for it.
+    function _accrue(bytes32 plan, uint256 price, address earner, uint8 role, address payer) private {
         (uint256 creator, uint256 platform, uint256 key, uint256 storageKeepers) = _divide(price, _split);
         // forge-lint: disable-start(unsafe-typecast)
         // Every part is at most the price, which is at most `MAX_PRICE` (a later step multiplies it by at most 12).
         _owed[plan] += uint128(creator);
+        if (earner != address(0)) {
+            Carve memory c = _carve;
+            uint256 part = price * (role == ROLE_RELAYED ? c.relayBps : c.renewBps) / BPS;
+            if (part > platform) part = platform;
+            if (part != 0) {
+                platform -= part;
+                _earned[earner] += uint128(part);
+                emit Earned(earner, plan, payer, part, role);
+            }
+        }
         if (platform | key | storageKeepers != 0) {
             Pools memory pl = _pools;
             pl.platform += uint80(platform);

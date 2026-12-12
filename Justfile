@@ -613,6 +613,11 @@ seal-build:
 seal-test:
     cd {{seal_dir}} && forge fmt --check && forge build && forge test
 
+# The deploy script against a real anvil: AccessSales is over the 24,576 bytes of a stock chain, so the proof scripts and the TRY-IT
+# recipe pass --code-size-limit (scripts/seal-deploy-size.mjs); this fails when they do not. Needs Foundry (anvil, forge, cast).
+seal-deploy-test:
+    node --experimental-strip-types --no-warnings --test scripts/seal-deploy-size.test.mjs
+
 # The app's money calls against the real contracts on a local chain (anvil only: no server, no browser); needs pot-build
 pot-app-loop:
     ./scripts/pot-app-loop.sh

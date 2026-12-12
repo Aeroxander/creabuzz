@@ -993,13 +993,18 @@ reason, is a finding: write down the line.
 
 ```
 . ./bin/activate-hermit
-anvil --port 8545 --slots-in-an-epoch 1 &                       # note its process number to stop it later
+anvil --port 8545 --slots-in-an-epoch 1 --code-size-limit 49152 &   # note its process number to stop it later
 cd contracts/seal
 FOUNDER_A_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 \
 FOUNDER_B_KEY=0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d \
-PERIOD=86400 forge script script/DeploySpike.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
+PERIOD=86400 forge script script/DeploySpike.s.sol --rpc-url http://127.0.0.1:8545 --broadcast --code-size-limit 49152
 cd ../..
 ```
+
+The two `--code-size-limit 49152` are needed for now: the sales contract is over the 24,576 bytes a stock chain accepts (about 30,800;
+the owner has not yet chosen between a Robinhood-only size and a smaller contract, `OPERATOR-RENEWALS.md` section 1). Without the flag on
+the node the deploy transaction fails, and without it on `forge script` the script stops before it sends. The same holds on Sepolia and
+Ethereum: this build cannot be deployed there.
 
 That writes `contracts/seal/deployments/seal-spike-31337.json` with `launcher`, `access`, `planA`, `treasuryA`, `sharesA`, `usd`. Back
 plan A from one of anvil's accounts (these keys are anvil's published ones and hold no value; use account 2's, below), then look:

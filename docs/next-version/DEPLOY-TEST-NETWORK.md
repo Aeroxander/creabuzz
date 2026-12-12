@@ -4,6 +4,11 @@ For the person who runs the server. Plain numbered steps, in the order to do the
 network**: the play dollar can be deployed only on chain 31337 (a local chain) or 11155111 (Sepolia), and its contract refuses
 any other. Nothing here is legal or tax advice, and no figure in the app is a promise of any result.
 
+**This build cannot go to Sepolia.** The sales contract (`AccessSales`) is now 30,842 bytes, over the 24,576 that Sepolia and Ethereum
+accept, so the deploy is refused there until the owner decides its size ([OPERATOR-RENEWALS.md](OPERATOR-RENEWALS.md), Current state;
+[ROBINHOOD-CHAIN.md](ROBINHOOD-CHAIN.md) 10, item 0). It deploys only where a higher limit is real, or on a local anvil started with
+`--code-size-limit 49152`.
+
 No key, token or address of a real deployment is written in this repository, and none is written here. Every name below in
 `<angle brackets>` is yours to fill in; every setting is named, never valued.
 

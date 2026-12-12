@@ -10,6 +10,8 @@ Reads with [SEAL-SPIKE.md](SEAL-SPIKE.md) (the key servers and the access questi
 (how backers keep periods), [LIVE-VIDEO.md](LIVE-VIDEO.md) (step 4, backers-only lives) and
 [STORAGE-PRIVATE-AND-PAY.md](STORAGE-PRIVATE-AND-PAY.md). **Nothing here is metered**: no price per second and no price per
 megabyte is designed or implied. Those questions (7.19 to 7.24 in STORAGE-PRIVATE-AND-PAY.md) stay open for the owner.
+Launching on Robinhood Chain (chain facts, the dollar token, gas, finality, risks): [ROBINHOOD-CHAIN.md](ROBINHOOD-CHAIN.md).
+Operators who pull renewals for a slice of the platform's part, and gasless signed buys: [OPERATOR-RENEWALS.md](OPERATOR-RENEWALS.md) (built in wave 3a; the sales contract is now over the Ethereum size limit, an owner decision is pending, see its Current state).
 
 Sections 1, 4 (except 4.5), 8.1 and 8.2 are written for the owner. Sections 2, 3, 4.5, 5, 6, 7 and 8.3 are for the people
 who will build it and use engineers' words where they must. The exact byte layouts, file lists, error and event lists,

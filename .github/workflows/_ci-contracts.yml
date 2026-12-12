@@ -193,7 +193,8 @@ jobs:
   # contracts/seal holds the access contracts the key servers ask (PlanAccess, and AccessSales: items, passes, subscriptions
   # and the money they bring in, docs/next-version/ACCESS-AND-PAYMENTS.md). Its tests build the real pot from
   # ../pot/src (no separate build of the pot is needed), run the unit, fuzz (1,000 runs) and invariant suites, the
-  # contract-size canary that keeps the contract under the 24,576-byte limit, and the gas pins that fail a heavier
+  # contract-size ceiling (AccessSales is over the 24,576 bytes of EIP-170 until the owner decides; the strict test is skipped, visibly),
+  # and the gas pins that fail a heavier
   # version of any call. They also read the shared vectors in packages/creaton-core/test-fixtures, so a change there runs
   # this job. Run without `--gas-report` or `--isolate`: those count each transaction's own 21,000 gas and fail the pins.
   forge-seal:
@@ -230,6 +231,10 @@ jobs:
       - name: forge test
         working-directory: contracts/seal
         run: forge test
+      - name: The deploy script on a real anvil
+        # AccessSales is over the 24,576 bytes of a stock chain (docs/next-version/OPERATOR-RENEWALS.md section 1): forge's tests
+        # deploy it in a relaxed VM, so only a node says whether the proof scripts' deploy works (--code-size-limit, both sides).
+        run: node --experimental-strip-types --no-warnings --test scripts/seal-deploy-size.test.mjs
 
   results:
     name: Results

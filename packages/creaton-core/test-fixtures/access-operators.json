@@ -1,0 +1,210 @@
+{
+  "_about": "Shared vectors for the renewal operators of docs/next-version/OPERATOR-RENEWALS.md (sections 2 and 4). Read by contracts/seal/test/AccessSalesOperators.t.sol and AccessSalesRenewals.t.sol (the real renew path, including the role of each earner) and by packages/creaton-core/src/storage/access-operators.ts (and its test). Amounts are decimal strings in the dollar's smallest unit. On a renewal that an operator earns: the creator, key and storage parts are today's (price * bps / 10,000 rounded down, the creator keeps the dust), the operator gets price * renewBps / 10,000 rounded down (never more than the platform's part) out of the platform's part, and the platform keeps the rest; where nobody earns the platform keeps its whole part and the creator side is the same.",
+  "partitions": [
+    {
+      "name": "launch",
+      "platformBps": 500,
+      "keyBps": 0,
+      "storageBps": 0,
+      "renewBps": 200,
+      "vectors": [
+        {
+          "price": "100000",
+          "creator": "95000",
+          "platform": "3000",
+          "key": "0",
+          "storage": "0",
+          "operator": "2000",
+          "platformIfNobodyEarns": "5000",
+          "note": "the minimum price: creator 95, platform 3, operator 2"
+        },
+        {
+          "price": "100001",
+          "creator": "95001",
+          "platform": "3000",
+          "key": "0",
+          "storage": "0",
+          "operator": "2000",
+          "platformIfNobodyEarns": "5000",
+          "note": "the dust unit stays with the creator (a version that gives dust to the operator shows 2,001)"
+        },
+        {
+          "price": "100039",
+          "creator": "95038",
+          "platform": "3001",
+          "key": "0",
+          "storage": "0",
+          "operator": "2000",
+          "platformIfNobodyEarns": "5001",
+          "note": "every part rounds down: platform full 5,001.95 -> 5,001, operator 2,000.78 -> 2,000, platform kept 3,001"
+        },
+        {
+          "price": "4000001",
+          "creator": "3800001",
+          "platform": "120000",
+          "key": "0",
+          "storage": "0",
+          "operator": "80000",
+          "platformIfNobodyEarns": "200000",
+          "note": ""
+        },
+        {
+          "price": "1000000000000",
+          "creator": "950000000000",
+          "platform": "30000000000",
+          "key": "0",
+          "storage": "0",
+          "operator": "20000000000",
+          "platformIfNobodyEarns": "50000000000",
+          "note": "the highest price"
+        }
+      ]
+    },
+    {
+      "name": "target",
+      "platformBps": 500,
+      "keyBps": 200,
+      "storageBps": 300,
+      "renewBps": 200,
+      "vectors": [
+        {
+          "price": "100039",
+          "creator": "90037",
+          "platform": "3001",
+          "key": "2000",
+          "storage": "3001",
+          "operator": "2000",
+          "platformIfNobodyEarns": "5001",
+          "note": "target split 500/200/300 with an operator slice of 200: creator, platform, key, storage and operator are the five parts of 2.1"
+        }
+      ]
+    },
+    {
+      "name": "equalCap",
+      "platformBps": 500,
+      "keyBps": 0,
+      "storageBps": 0,
+      "renewBps": 500,
+      "vectors": [
+        {
+          "price": "100039",
+          "creator": "95038",
+          "platform": "0",
+          "key": "0",
+          "storage": "0",
+          "operator": "5001",
+          "platformIfNobodyEarns": "5001",
+          "note": "the operator slice equals the platform part: the platform keeps nothing when an operator earns"
+        }
+      ]
+    },
+    {
+      "name": "odd",
+      "platformBps": 500,
+      "keyBps": 0,
+      "storageBps": 0,
+      "renewBps": 333,
+      "vectors": [
+        {
+          "price": "100039",
+          "creator": "95038",
+          "platform": "1670",
+          "key": "0",
+          "storage": "0",
+          "operator": "3331",
+          "platformIfNobodyEarns": "5001",
+          "note": "an odd slice rounds down"
+        }
+      ]
+    }
+  ],
+  "assignment": {
+    "_about": "The seat a turn picks: index = ((keccak256(abi.encode(plan, subscriber)) >> 32) + renewals) mod n. plan is 0xaa x 32. Hashes are keccak256 of the two 32-byte words.",
+    "plan": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "subscribers": [
+      {
+        "subscriber": "0x00000000000000000000000000000000000000a1",
+        "hash": "0x0d567069853d3cce82515323a14139c38047f3a8cdd16b7e0bf8f305455666f7"
+      },
+      {
+        "subscriber": "0x00000000000000000000000000000000000000b2",
+        "hash": "0xe444898de4f89746201caee2118827e4773ff2cdac33aa961c3f280e81f38399"
+      }
+    ],
+    "rows": [
+      {
+        "subscriber": "0x00000000000000000000000000000000000000a1",
+        "n": 3,
+        "indexes": [2, 0, 1, 2, 0, 1, 2]
+      },
+      {
+        "subscriber": "0x00000000000000000000000000000000000000b2",
+        "n": 3,
+        "indexes": [0, 1, 2, 0, 1, 2, 0]
+      },
+      {
+        "subscriber": "0x00000000000000000000000000000000000000a1",
+        "n": 5,
+        "indexes": [2, 3, 4, 0, 1, 2, 3]
+      },
+      {
+        "subscriber": "0x00000000000000000000000000000000000000a1",
+        "n": 32,
+        "indexes": [5, 6, 7, 8, 9, 10, 11]
+      }
+    ]
+  },
+  "slotEdges": {
+    "_about": "A set exists, the operators' slice is not zero, A is the assigned operator, B is another operator, N is a stranger and S the subscriber; P is paidUntil. 'offset' is now minus P in seconds. 'A', 'B', 'N' and 'S' give the RENEW_* code of the call (0 ok, 4 too early, 5 too late, 11 reserved) and 'earns' who earns (operator slice) with the role (1 slot, 2 takeover, 0 nobody).",
+    "rows": [
+      {
+        "offset": -259201,
+        "A": 4,
+        "B": 4,
+        "N": 4,
+        "S": 4,
+        "earns": "nobody"
+      },
+      {
+        "offset": -259200,
+        "A": 0,
+        "B": 11,
+        "N": 11,
+        "S": 0,
+        "earns": "A:1"
+      },
+      {
+        "offset": -172801,
+        "A": 0,
+        "B": 11,
+        "N": 11,
+        "S": 0,
+        "earns": "A:1"
+      },
+      {
+        "offset": -172800,
+        "A": 0,
+        "B": 0,
+        "N": 0,
+        "S": 0,
+        "earns": "A:2,B:2"
+      },
+      {
+        "offset": 604800,
+        "A": 0,
+        "B": 0,
+        "N": 0,
+        "S": 0,
+        "earns": "A:2,B:2"
+      },
+      {
+        "offset": 604801,
+        "A": 5,
+        "B": 5,
+        "N": 5,
+        "S": 5,
+        "earns": "nobody"
+      }
+    ]
+  }
+}

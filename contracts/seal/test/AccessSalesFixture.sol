@@ -44,7 +44,7 @@ abstract contract AccessSalesFixture is Test {
 
     function setUp() public virtual {
         vm.warp(T0);
-        usd = new QuoteToken();
+        usd = _newDollar();
         launcher = new Launcher(
             admin,
             Launcher.Platform({
@@ -59,6 +59,12 @@ abstract contract AccessSalesFixture is Test {
     }
 
     // ---- helpers
+
+    /// @dev The dollar of the world. A test that needs a dollar with more on it (a permit, say) overrides this and returns a
+    /// `QuoteToken` that is one.
+    function _newDollar() internal virtual returns (QuoteToken) {
+        return new QuoteToken();
+    }
 
     function _noSinks() internal pure returns (AccessSales.Sinks memory) {
         return AccessSales.Sinks(address(0), address(0), address(0));

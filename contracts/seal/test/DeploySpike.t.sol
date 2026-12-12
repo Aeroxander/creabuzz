@@ -6,6 +6,8 @@ import {Launcher} from "pot/Launcher.sol";
 import {PlayDollar} from "pot/PlayDollar.sol";
 import {PlanAccess} from "../src/PlanAccess.sol";
 import {AccessSales} from "../src/AccessSales.sol";
+import {OperatorSet} from "../src/OperatorSet.sol";
+import {AccessOrders} from "../src/AccessOrders.sol";
 import {DeploySpike} from "../script/DeploySpike.s.sol";
 
 /// @notice Step 7 of docs/next-version/ACCESS-AND-PAYMENTS.md: the deploy script that the key server tests, the proofs and
@@ -48,6 +50,21 @@ contract DeploySpikeTest is Test {
         assertEq(uint256(split.platformBps), 500, "5% to Creaton");
         assertEq(uint256(split.keyBps) + split.storageBps, 0, "nothing to operators that do not exist yet");
         assertEq(vm.parseJsonUint(json, ".chainId"), block.chainid);
+        // The signed-buy contract: made by the sales contract, bound to it and to its dollar, and written in the fixture.
+        AccessOrders orders = AccessOrders(vm.parseJsonAddress(json, ".orders"));
+        assertEq(address(orders), sales.orders(), "the fixture names the contract the sales contract made");
+        assertGt(address(orders).code.length, 0, "the signed-buy contract is there");
+        assertEq(orders.sales(), address(sales), "bound to the sales contract");
+        assertEq(orders.token(), address(usd), "and to its dollar");
+        // The list of renewal operators: made, owned by the sales owner, empty, and the sales contract is not pointed at it
+        // yet (the owner proposes that after the deploy, with 14 days' notice).
+        OperatorSet operatorSet = OperatorSet(vm.parseJsonAddress(json, ".operatorSet"));
+        assertGt(address(operatorSet).code.length, 0, "the list is there");
+        assertEq(operatorSet.owner(), founderA, "the same key owns the list");
+        assertEq(operatorSet.members().length, 0, "and it starts empty");
+        assertEq(sales.operators(), address(0), "the sales contract asks nobody yet");
+        (uint16 renewBps,,,,) = sales.carveOf();
+        assertEq(renewBps, 0, "and no operator slice is set");
 
         // The fields the key server tests and proofs read before this step are still there.
         assertEq(vm.parseJsonAddress(json, ".access"), address(access));
