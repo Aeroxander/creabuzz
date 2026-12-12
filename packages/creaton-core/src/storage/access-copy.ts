@@ -18,6 +18,7 @@ import { type Abi, decodeRevert } from "../pot/abi-codec.ts";
 import { dollarsPhrase } from "../pot/words/pot-copy-tasks.ts";
 import { MAX_PRICE, MIN_PRICE } from "./access-split.ts";
 import { ACCESS_SALES_ABI } from "./access-sales-abi.generated.ts";
+import { SALES_ERROR_WORDS } from "./access-sales-error-words.ts";
 
 export { isUserRejection };
 
@@ -153,6 +154,8 @@ const ERROR_WORDS = {
   // Added by the owner step: a project run by two people, where one cannot give value away alone and at once.
   NeedsNotice: `Two people run this project, so a change that gives something away waits 14 days, and the other person can stop it. ${NOTHING_CHANGED} For a new post, publish it as "not for sale on its own" first, then ask to open it for sale.`,
   NotOwner: `Only Creaton can change this. ${NOTHING_CHANGED}`,
+  // Added by the operator and signed-buy steps.
+  ...SALES_ERROR_WORDS,
 } satisfies Record<string, Words>;
 
 /** The names of the errors that have words. */
