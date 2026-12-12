@@ -1,9 +1,12 @@
-# The adapter that lets Creaton's key servers ask "does this person back this plan in this period?"
-# (docs/next-version/SEAL-SPIKE.md). A separate Foundry project beside contracts/pot and contracts/stake, with the same
-# compiler and optimizer settings. Its tests build the real pot from ../pot/src.
+# The access contracts the key servers ask: PlanAccess ("does this person back this plan in this period?",
+# docs/next-version/SEAL-SPIKE.md) and AccessSales (items, passes and subscriptions, and the money they bring in,
+# docs/next-version/ACCESS-AND-PAYMENTS.md). A separate Foundry project beside contracts/pot and contracts/stake, with the
+# same compiler and optimizer settings. Its tests build the real pot from ../pot/src. CI runs it (`_ci-contracts.yml`,
+# job forge-seal; locally `just seal-test`).
 [profile.default]
 src = "src"
 test = "test"
+script = "script"
 out = "out"
 cache_path = "cache"
 libs = ["lib"]
@@ -11,6 +14,9 @@ allow_paths = ["../pot"]
 # DeploySpike.s.sol writes deployments/seal-spike-<chainid>.json for the key server tests.
 fs_permissions = [
     { access = "read-write", path = "./deployments" },
+    # The compiled interface of AccessSales, read by the tests that prove the ABI has no function that moves access and that
+    # every function that changes state has a gas pin.
+    { access = "read", path = "./out" },
     # The shared period vectors the JavaScript planner is held to too (test_periodsMatchTheSharedVectors).
     { access = "read", path = "../../packages/creaton-core/test-fixtures" },
 ]
@@ -21,9 +27,18 @@ optimizer = true
 optimizer_runs = 200
 via_ir = true
 bytecode_hash = "none"
+# AccessSalesGas.t.sol pins what each call costs inside one transaction of the test. Isolation mode (what `--isolate` and
+# `--gas-report` switch on) runs every call as a transaction of its own, which adds the 21,000 and the calldata; the test
+# notices it and SKIPS (shown as skipped, never as passed), so the pins are checked only here, in the default mode.
+isolate = false
 
 [fuzz]
 runs = 1000
+
+# Forge's own defaults, written down so a new forge cannot change how deep the invariant tests go.
+[invariant]
+runs = 256
+depth = 500
 
 [fmt]
 line_length = 120

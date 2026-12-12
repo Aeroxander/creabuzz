@@ -1,8 +1,12 @@
 # Selling access: one-time buys, passes, subscriptions and backing
 
-Status: **design only, build-ready.** Nothing in this note is built. No contract, crate, script or screen was changed or run
-for it (a measurement run was going on, so nothing heavier than reading files was done; every gas figure below is a
-reading-based estimate, not a measurement). Branch `pay`, from `pin`.
+Status: **designed, and built up to step 9 of section 6.** Steps 1 to 9 exist and were run: the ids in core (1), the
+`AccessSales` contract (2 to 6; 23,720 bytes of runtime code, 856 under the 24,576 limit, measured), its gas pins and deploy
+script (7), the generated ABI and the core reads (8) and the key desk and plain-words copy (9). **Not built:** step 0 (CORS on
+the key server), step 10 (the key-server story on a local chain), steps 11 and 12 (the creator and buyer screens), step 13 (the
+renewal keeper), step 14 (the browser proof), step 15 (outside review) and step 16 (the test-network launch, hosting included).
+Each "Built, step N" note in section 6 says what was measured and where it departs from the text above it. Branch `pay`,
+from `pin`.
 
 Reads with [SEAL-SPIKE.md](SEAL-SPIKE.md) (the key servers and the access question), [BACKING-HISTORY.md](BACKING-HISTORY.md)
 (how backers keep periods), [LIVE-VIDEO.md](LIVE-VIDEO.md) (step 4, backers-only lives) and
@@ -108,7 +112,9 @@ is decided: this is O3.
 
 ### What is not built, and what is not promised
 
-- Nothing in this note exists yet. Section 6 is the build order.
+- What exists is the contract and its tests, the ids, ABI, reads, desk and copy in core (steps 1 to 9); the screens, the key
+  server changes, the renewal keeper, the browser proof and the test-network launch (steps 0 and 10 to 16) do not. Section 6 is
+  the build order.
 - No copy protection, no refunds, no resale, no per-second or per-megabyte price.
 - Real money is not decided: the test network uses play dollars (STORAGE-PRIVATE-AND-PAY.md 7.24).
 - Who runs the key servers, how many, and how many must agree is **open** (SEAL-SPIKE.md, Risks, item 7), and nothing
@@ -241,9 +247,10 @@ from `../pot/src` for its tests, with the same compiler (0.8.37, Cancun, via IR)
 One contract, not two. A separate read-only router was considered (key servers read the router, the router reads the sales
 state). It is rejected: the seal namespace binds the access contract's address, so a router that never changes would still
 need the sales contract behind it to change on an upgrade, which means two addresses to keep in step. Instead the contract is
-the paywall and an upgrade is a new paywall (section 3.10). **Risk to check early:** size. A rough count is 700 to 900
-lines; the 24,576-byte deployment limit is not measured. If it does not fit, move the owner functions (split, sinks, pause)
-into a library, not into a second paywall.
+the paywall and an upgrade is a new paywall (section 3.10). **Size, measured (it was the early risk):** the built
+contract is 1,702 lines and 23,720 bytes of runtime code, 856 under the 24,576-byte limit (the count the design started from, 700
+to 900 lines, was too low; the limit was still met). A test pins the size and the gas, so a change that outgrows it fails. If a
+later change does not fit, move the owner functions (split, sinks, pause) into a library, not into a second paywall.
 
 ### 3.2 Money: which dollar, which prices
 
@@ -310,7 +317,7 @@ slot. This list is what a pass reads.
 |---|---|---|
 | Time of publication | The chain's block time: cannot be backdated | The creator's claim: can be backdated or forward-dated |
 | What the key server can read | Everything, from one `eth_call` | Nothing: `hasAccess(address, bytes)` takes no proof, so the signature would have to be posted on chain first anyway |
-| Cost | One transaction per post, about 75,000 to 95,000 gas (estimate); a batch of 10 is about 300,000 | No transaction, but the posting step above makes it the same or more |
+| Cost | One transaction per post, about 89,000 gas for the first post of a plan and 72,000 for each next one (measured, 3.12, inside the call: add about 15,000 for a transaction); a batch of 10 is about 310,000 | No transaction, but the posting step above makes it the same or more |
 | Offline creator | Needs a wallet confirm to publish | Can sign offline |
 | Pass buyer's protection | The chain shows the list and the times; "so far" is exactly the items there | The creator decides what "so far" meant after the fact |
 
@@ -515,40 +522,109 @@ stable across versions only if version 2 starts each plan's counter at the old c
 | Read: sales | `itemOf`, `itemCount`, `owns`, `passOf`, `subscriptionOf`, `effectivePrice`, `renewable`, `payoutOf`, `splitOf(price)`, `currentSplit`, `termsOf` | Anyone, the app |
 | Seller | `publishItem`, `publishItems`, `setItem`, `setPassPrices`, `setSubscription`, `setPeriodBackersFree`, `cancelPending`, `proposePayout`, `applyPayout` | Plan's runner (a Pair signer for prices, with the limits in 3.8; payout: the runner only) |
 | Buyer | `buyItem`, `buyPass`, `subscribe`, `resume`, `giftMonths`, `setMaxPrice`, `cancel` | Anyone |
-| Anyone | `renew`, `claim`, `sweep` | Keepers, the app |
+| Anyone | `renew`, `claim`, `sweep`, `applyQueued` (a Pair signer's queued change, once its 14 days have run out) | Keepers, the app |
 | Owner | `proposeSplit`, `applySplit`, `proposeSink`, `applySink`, `pause`, `unpause`, `transferOwner`, `acceptOwner` | Platform key |
 
 The full list of events and errors is in the Technical details (sections E and K). Buys index the **recipient**, so a
 library is one filtered read, and the app and keepers need no database.
 
-### 3.12 Gas: estimates from reading the code
+### 3.12 Gas: measured (step 7)
 
-**These are estimates, not measurements** (nothing could be run), and they are **lower bounds**: they were re-derived from
-the pseudocode in the Technical details (section B), which reads more than the first version of this table counted. They
-count 21,000 base, 22,100 for a new storage slot, about 5,000 for changing a used one, 2,100 for a first read, about 15,000
-for one `Launcher.projectByKey` read (six words, cold), about 5,000 for the Treasury `quote()` call, about 5,000 for each
-balance or allowance read, about 30,000 to 50,000 for a token `transferFrom`. **The step 7 ceilings are set from
-measurement, not from these figures.**
+**These numbers are measured** by `contracts/seal/test/AccessSalesGas.t.sol` (56 tests, one per row below), and each is also
+a **pin**: the test fails when the call costs more than its measured number plus 5%. They replace the estimates this
+section held before step 7. How they were taken, so they can be repeated:
 
-| Call | Estimated gas | What dominates |
-|---|---|---|
-| `publishItem` | 75,000 to 95,000 | New item slot, runner check (project read plus `runner()`), counter |
-| `publishItems` (10) | 290,000 to 340,000 | Ten item slots |
-| `buyItem`, first in its 256-item word | 140,000 to 170,000 | Token pull, new bitmap slot, accrual, project read, `quote()`, balance and allowance reads. **The first sale ever on a plan adds 22,100** (`owed` is written from zero) |
-| `buyItem`, later in the word | 115,000 to 145,000 | Same without the new slot |
-| `buyPass` | 130,000 to 160,000 | New pass slot, plus the same reads |
-| `subscribe` | 135,000 to 165,000 | New subscription slot, token pull, the same reads |
-| `renew` | 100,000 to 125,000 | Slot update, token pull, accrual, reads |
-| `giftMonths` | 135,000 to 165,000 | As `subscribe` |
-| `cancel`, `setMaxPrice` | 28,000 to 35,000 | One slot update |
-| `setPassPrices`, `setSubscription`, `setItem` | 30,000 to 55,000 | One or two slots |
-| `claim` into the pot | 150,000 to 250,000 | `Treasury.addRevenue` (its cost was not read in detail) |
-| `claim` to an address, `sweep` | 55,000 to 70,000 | One token transfer |
-| `hasAccess`, item bought | at least 26,000 (likely 26,000 to 35,000) | Every path first reads the project (about 15,000) and calls `quote()` (about 5,000), then the item count, the item and the bitmap word (2,100 each). Not a cost to anyone: an `eth_call` |
-| `hasAccess`, via pass | at least 28,000 (likely 28,000 to 40,000) | The bought path above, which it contains, plus the pass slot, so it is dearer than the bought row |
-| `hasAccess`, via subscription | at least 30,000 | Plus the subscription slot |
-| `hasAccess`, via backing | at least 40,000 (likely 50,000 to 65,000) | Plus `periodSeconds()` (about 5,000) and the PlanAccess call (20,000 cold, 5,800 warm, measured in SEAL-SPIKE.md), which reads the plan and `Shares.balanceOf` itself |
-| `hasAccess`, seller | At least 35,000 | After every other row, plus the runner read and, for a Pair, its two signers |
+- **The call, cold.** Forge builds the world in `setUp` (the real pot with six plans, 304 items on the busy one, a pass, a
+  subscriber, a backer, a waiting payout address, a Pair with a change in its queue) and commits it. Each test then makes
+  **one** call as its first action, so every account and slot it touches is cold, as in a transaction of its own. (`vm.cool`
+  was tried and rejected: it leaves the account warm and reads about 4,000 low.) The figure is `gasleft()` around the call.
+- **The dollar is `PlayDollar`**, the token of the test network (an ordinary ERC-20). The mock used by the other tests reads
+  about eight more slots on every transfer (from reading it: eight cold reads, about 17,000 gas), so it is not used here. A real dollar (a proxy with a
+  block list) will add a few thousand to each pull and push; that is **not measured**.
+- **Compiler:** solc 0.8.37, 200 optimizer runs, `via_ir`, `cancun`, `bytecode_hash = "none"`, as in `foundry.toml`.
+- **A transaction costs the figure plus 14,000 to 18,000** (the 21,000 base and the calldata, less about 5,000 the test pays
+  and a transaction does not). Seen on a local anvil with the deploy script, on a fresh contract: `publishItem` (first) 103,637
+  (figure 88,889), `setPassPrices` 78,696, `setSubscription` 79,698, first sale of the contract by `buyItem` 175,517 (figure
+  157,477), `buyPass` 126,068, `subscribe` 136,780, `renew` on day 27 95,157, `claim` into the pot 252,965 (the first on a pot)
+  and 172,079 (the second; the test's busy-pot figure below is 212,288), `cancel` 30,809 (figure 16,434), `resume` 32,246, `pause` 28,066 (figure
+  12,082), `unpause` 27,486. `forge test --gas-report` prints the same per-transaction kind of number (its maximum for
+  `publishItem` is 103,637, the anvil receipt), but it runs every call as its own transaction, which the pins are not
+  written for: under `--gas-report` and `--isolate` every gas test skips itself and is reported as skipped, never as passed.
+- **The ceiling is the pin.** To change one on purpose, write the new measured number in the test and in this table in the
+  same change; a **new state-changing function has no pin until someone writes one**, and `test_everyFunctionThatChangesStateHasAPin`
+  fails until they do.
+
+| Call | Measured gas | Ceiling (+5%) | Where it goes (read from the code, not profiled) |
+|---|---|---|---|
+| Deploy the contract | 4,864,966 | 5,108,214 | One-time. 23,720 bytes of the 24,576 allowed; each byte costs 200 to store |
+| **Seller** | | | |
+| `publishItem`, first on a plan | 88,889 | 93,333 | Runner check (project read, `runner()`), new item slot, new counter slot |
+| `publishItem`, next | 71,789 | 75,378 | Runner check, new item slot, counter update |
+| `publishItems` (10) | 310,346 | 325,863 | Ten new item slots, one counter write |
+| `setItem`, by the runner | 49,790 | 52,279 | Runner check, one slot update, event |
+| `setPeriodBackersFree` | 61,661 | 64,744 | Runner check, the switch written from zero |
+| `setPassPrices`, by the runner | 46,840 | 49,182 | Runner check, three prices in one slot |
+| `setSubscription`, price at or below the one in force | 48,150 | 50,557 | Runner check, terms slot |
+| `setSubscription`, a rise (waits 14 days) | 48,239 | 50,650 | As above, the pending price and its date |
+| `proposePayout` | 115,378 | 121,146 | Runner check, `Treasury.agentEpoch()`, four fields written from zero |
+| `applyPayout` | 110,128 | 115,634 | Runner check, `agentEpoch()`, payout slot written, proposal cleared |
+| **A Pair's signer** | | | |
+| `setItem`, raises a price (at once) | 64,939 | 68,185 | Signer check (`isPair`, `first()`, `second()`), then as the runner's |
+| `setItem`, lowers a price (queued) | 91,744 | 96,331 | Signer check, the queue slot written from zero (the queue slot) |
+| `setPassPrices`, a cut (queued) | 112,292 | 117,906 | Queue slot, plus the safe axes written at once |
+| `setSubscription`, a cut (queued) | 89,488 | 93,962 | Signer check, queue slot |
+| `cancelPending` | 61,360 | 64,428 | Signer check, queue slot cleared |
+| `applyQueued` (an item) | 54,581 | 57,310 | Seat check (`agentEpoch()`), queue cleared, item written |
+| **Owner** | | | |
+| `proposeSplit`, the first | 34,800 | 36,540 | The waiting split written from zero |
+| `proposeSplit`, replacing one that waits | 17,700 | 18,585 | The same slot rewritten |
+| `applySplit` | 20,983 | 22,032 | Split slot, waiting split cleared |
+| `proposeSink` | 39,848 | 41,840 | Contract-code check, sink and date written from zero |
+| `applySink` | 42,957 | 45,104 | Sink written, proposal cleared |
+| `transferOwner`, the first offer | 33,582 | 35,261 | One slot from zero |
+| `acceptOwner` | 18,819 | 19,759 | Owner written, offer cleared |
+| `pause` | 12,082 | 12,686 | One slot flipped |
+| `unpause` | 11,502 | 12,077 | One slot flipped, time noted |
+| **Buyer** | | | |
+| `buyItem`, the first sale a deployed contract ever makes | 157,477 | 165,350 | Once per deployment: the contract's own dollar balance and the platform bucket start from zero |
+| `buyItem`, the first sale ever of a plan | 123,277 | 129,440 | `owed` written from zero, new bitmap slot |
+| `buyItem`, a new buyer on a plan that has sold | 106,139 | 111,445 | Token pull, new bitmap slot, accrual, project read, balance and allowance reads |
+| `buyItem`, a gift to someone new | 108,139 | 113,545 | The same (the payer is not the recipient) |
+| `buyItem`, a later one in the same 256-item word | 89,039 | 93,490 | The bitmap slot rewritten, not created |
+| `buyPass`, the first sale ever of a plan | 125,104 | 131,359 | New pass slot, `owed` from zero |
+| `buyPass`, a new buyer on a plan that has sold | 108,004 | 113,404 | New pass slot |
+| `buyPass`, a second pass for a holder | 86,174 | 90,482 | The pass slot rewritten |
+| `subscribe`, the first sale ever of a plan | 119,006 | 124,956 | New subscription slot, `owed` from zero |
+| `subscribe`, a new subscriber on a plan that has sold | 101,906 | 107,001 | New subscription slot |
+| `subscribe`, a month more for a subscriber | 84,793 | 89,032 | The subscription slot rewritten |
+| `renew` (by anyone) | 62,355 | 65,472 | Window check, token pull, accrual, slot rewritten |
+| `giftMonths`, to someone new | 106,052 | 111,354 | As `subscribe` for a new subscriber |
+| `resume` | 17,749 | 18,636 | One slot |
+| `setMaxPrice` | 16,298 | 17,112 | One slot |
+| `cancel` | 16,434 | 17,255 | One slot |
+| **Anyone: money out** | | | |
+| `claim`, into the pot | 212,288 | 222,902 | `Treasury.addRevenue` is most of it |
+| `claim`, to the runner's address | 92,244 | 96,856 | One token transfer, payout check |
+| `sweep` | 51,093 | 53,647 | One token transfer, bucket cleared |
+| **Reads (an `eth_call`, nobody pays)** | | | |
+| `hasAccess`, a free item | 38,863 | 40,806 | Every path first reads the project (six words) and `quote()`, then the item count and the item |
+| `hasAccess`, a bought item | 41,247 | 43,309 | Plus the bitmap word |
+| `hasAccess`, an item through a pass | 44,000 | 46,200 | Plus the pass slot |
+| `hasAccess`, an item through a subscription | 46,271 | 48,584 | Plus the subscription slot |
+| `hasAccess`, an item through backing | 56,613 | 59,443 | Plus the `PlanAccess` call (it reads the plan and `Shares.balanceOf` itself) |
+| `hasAccess`, an item for the plan's runner | 50,312 | 52,827 | Every row asked first, then the runner read |
+| `hasAccess`, an item for a stranger (every row) | 53,948 | 56,645 | The most a plain item costs to refuse |
+| `hasAccess`, a backers item for a stranger | 74,922 | 78,668 | The most any item costs to refuse |
+| `hasAccess`, a period through backing | 51,966 | 54,564 | `PlanAccess` called with the id as it came |
+| `hasAccess`, a period for a stranger (every row) | 70,276 | 73,789 | The most any call costs to refuse |
+| `renewable` | 27,287 | 28,651 | What a keeper reads before calling `renew` |
+
+Things the estimates of the first version of this section got wrong, so the next reader does not rely on them: `hasAccess` is
+**38,863 at its cheapest, not "at least 26,000"** (the project read alone is about 15,000 cold, and the call into the
+Launcher and the item reads come on top); a buy is **106,139 to 123,277, below the estimate of 140,000 to 170,000**, because
+the estimate assumed a 30,000 to 50,000 token pull and the test network's dollar costs 22,293 for one pull (measured, cold); and the batch of ten is
+**310,346**, in line with the estimate. The most any `hasAccess` costs is the refusal of a period for a stranger (70,276),
+which is a free `eth_call` for the key server, never a transaction a person signs.
 
 ---
 
@@ -714,6 +790,439 @@ starts a chain or a browser. No heavy command may run while the measurement run 
 | 15 | Outside review | Contract and the new id rule | | external | 14 | no |
 | 16 | Test network launch | A deploy script with the **owner's key** from the environment (not anvil's development keys: `DeploySpike.s.sol` is local only) that records the deployed address; three key servers hosted with `CREABUZZ_KS_PAYWALLS` set to PlanAccess and `AccessSales`; the keeper hosted; the app build variables set. Needs decisions O14 and O15 (who runs what) | One buy on the test network by a person who is not the developer; each of the three servers refuses a non-buyer. **Guard:** drop one address from the servers' list, the item opens on only some servers and the 2-of-3 check fails | 3 days (hosting not included) | 14 | hosting, a chain |
 
+**Built, step 1 (ids in core).** Files: `packages/creaton-core/src/storage/access-ids.ts` (new: `ITEM_BIT`, `isPeriodNumber`,
+`isItemNumber`, `itemTail`, `kindOfTail`, `itemContentId`, `periodContentId`, `contentKind`, `splitAccessId`),
+`test-fixtures/access-ids.json` and `access-ids.test.mjs`. Where this deviates from or fills in the text above:
+- `splitContentId` is **unchanged** (raw four bytes, as appendix A says); the table's "splitContentId kinds" is the new
+  `splitAccessId`, which returns plan, kind and number.
+- `KeyRequest` gained an optional `kind` ("period" or "item"). `KeyRequest.period` still carries the raw number
+  (`0x80000000 + item` for an item). The player (`openVideoKey`) always sends the kind its access block says and refuses,
+  without asking any desk, a block whose number names the other kind; `SealDesk` refuses a request whose `kind` disagrees
+  with the number, before any header is read or server asked (both answer `not-held`; no new refusal words). A request with no
+  `kind` behaves exactly as before.
+- Access blocks: `Access` is now `PeriodAccess | ItemAccess`; scope `"item"` carries `item` where `"period"` carries
+  `period`, never both (parsing refuses a block with the wrong field for its scope). The video key's lock binds the **raw four
+  bytes**, so period 7 and item 7 can never open each other's lock. Reading stays wide (`isPeriod`, `planContentId`,
+  `parseAccess` and the live-head parser still take every number to 4,294,967,295, so old files parse; a test pins this).
+- "Sealing refuses a period block with the top bit": `Sealing.finish` and `Sealing.lockKey` refuse it, and so do the
+  creator-side live clocks (`onePeriod`, `fixedPeriods`; `LiveSealer.rekey` has the same check, not separately tested). `Sealing.finish` takes `item` instead of
+  `period` for an item block. `sealPeriodKey` stays raw on purpose (the "period 4294967295" test in `seal-ibe.test.mjs`
+  must keep passing); items use the new thin `sealItemKey`.
+- Not done here, left for steps 8 and 9: the desk's list of access contracts (`SealNetwork.access` is still one address) and
+  the Rust side of the id vectors.
+
+**Built, step 2 (contract A: registry and rule).** Files: `contracts/seal/src/AccessSales.sol` (new, 5,461 bytes of runtime
+code, limit 24,576) and `contracts/seal/test/AccessSales.t.sol` (50 tests; `PlanAccess.sol`, its 38 tests and `contracts/pot`
+are untouched). Rows that exist: items 1 (free), 5 (backing), 6 (team); periods 3 (backing passthrough) and 4 (team). Where
+this deviates from or fills in the text above:
+- **Constructor is `(launcher, planAccess)` for now.** `owner` and `split` arrive with step 6 (steps 3 and 6 add them); the
+  dollar is read once from `Launcher.platform()` and stored. `planAccess.launcher()` must equal `launcher` (`WrongLauncher`),
+  so a plan key can never mean two projects. `periodSeconds` is read once from `PlanAccess` (it is immutable there) instead of
+  being called on every `hasAccess`, which saves the `periodSeconds()` call counted in 3.12.
+- **The differential fuzz is exact for everyone except the plan's own team.** "Equals PlanAccess for any user" cannot hold for
+  the runner and a Pair's two signers: row 4 (team) makes them yes for every period that has started, which PlanAccess does
+  not. So the fuzz covers every non-team user, the zero address and unknown plans, plus item-kind ids of a plan with nothing
+  published (always no), and a second assertion pins the team: yes exactly when the period has started. The same run is
+  repeated with the period switch off (every non-team answer is then no).
+- **Seller is the plan's runner only, for now.** A single Pair signer cannot publish or change anything in this step (a Pair
+  contract itself cannot call here, and the safe-direction and 14-day rules of 3.8 are step 6), so `_requireRunner` is the one
+  place step 6 widens. The team **row** of the rule does include both Pair signers, as in 2.2. A test pins the current refusal
+  (`test_aPairSignerCannotPublishBeforeStepSix`); step 6 replaces it.
+- **Prices are stored and bounded now** (0, or `MIN_PRICE` to `MAX_PRICE`; `PriceTooLow`, `PriceTooHigh`) because the item slot
+  and `publishItem` carry them; nothing reads them yet. `setItem(plan, n, price, flags)` and `publishItems` (batch of at most
+  `MAX_BATCH`, an empty batch is a no-op) are in. Numbers stop at 2^31 - 1 (`TooManyItems`), so an item id never wraps into
+  period ids.
+- **Additions to the error and event lists (K, E):** errors `WrongLauncher`, `BadFlags`, `UnknownItem`; event
+  `PeriodBackersSet(plan, on)`. Step 9's walk-the-errors test must include them. The read `termsOf` is replaced for now by
+  `periodBackersFree(plan)`; the `terms` struct of D arrives with the steps that need its other fields (the period switch is
+  a plain `mapping(bytes32 => bool) _periodBackersOff`, still stored as the inverse).
+- **Team row reads the runner now, never cached** (a hand-over moves it: tested), and every call to a contract it does not
+  control (Treasury `quote` and `runner`, Launcher `isPair`, Pair `first` and `second`, PlanAccess) is a try/catch to "no". The
+  `isPair` gate is what stops `first()` being called on an address with no code, which would revert the whole call; a test with
+  a runner that answers `first()` but is not a registered Pair pins it.
+- **Build note for whoever runs `forge` in a fresh worktree:** `contracts/lib/*` are git submodules and `forge build` runs
+  `git submodule update --init --recursive` on all nine when they are empty (1.7 GB, including very large repos). Only
+  `forge-std` and `openzeppelin-contracts` are used by `contracts/seal`; copy those two from another checkout (without `.git`)
+  and put any file in the other seven directories. forge still prints "Missing dependencies" and tries to clone; it fails
+  harmlessly (`--offline` does not stop it).
+
+**Built, step 3 (contract B: the money).** Files: `contracts/seal/src/AccessSales.sol` (now 11,891 bytes of runtime code, limit
+24,576), `contracts/seal/test/AccessSalesMoney.t.sol` (new: 56 tests, 3 invariants, 4 helper contracts),
+`contracts/seal/test/AccessSalesFixture.sol` (new: the world every AccessSales test starts in, moved out of
+`AccessSales.t.sol`, which keeps its 50 step-2 tests; `PlanAccess.sol`, its 38 tests and `contracts/pot` are untouched) and
+`packages/creaton-core/test-fixtures/access-split.json` (the split vectors of 3.3, shared with step 8). In: `buyItem(plan, n, to,
+maxPrice, maxCutBps)`, the split with the dust to the creator, three shared buckets, per-plan `owed`, `claim`, `sweep`, the
+payout address with its notice (`proposePayout`, `applyPayout`), the one-dollar check, the transient lock, item row 2 (bought).
+**Added to the interface:** `owns`, `splitOf`, `currentSplit`, `owedOf`, `poolOf`, `sinkOf`, `payoutOf`, `pendingPayoutOf`, `owner`;
+events `ItemBought`, `Claimed`, `Swept`, `PayoutProposed`, `PayoutApplied`; errors `AlreadyOwned`, `NotForSale`, `PriceAboveMax`,
+`CutAboveMax`, `BalanceTooLow`, `AllowanceTooLow`, `TokenMisbehaved`, `Reentrancy`, `NothingToClaim`, `NoSink`, `BadSplit`,
+`NothingPending`, `NotYet`, `BelowPotMinimum`, `PotHasNoBackers`, `PotRefused` (step 9's walk must include them). Where this
+deviates from or fills in the text above:
+- **Constructor is final: `(launcher, planAccess, owner, split, sinks)`.** The design's four arguments cannot be tested with the
+  target split (2% keys, 3% storage): the contract must refuse a non-zero key or storage part with no sink "at deployment", so
+  the sinks have to be given at deployment. `sinks` is three addresses; a key or storage sink must be a contract (`BadAddress`),
+  the platform sink may be any address, none may be the contract itself or the dollar. At launch: `split = (500, 0, 0)` and no
+  sinks. Caps in the constructor: each part at most 1,000, the three at most 2,000 (`BadSplit`).
+- **Not built here, and step 6 adds them without touching anything below:** `proposeSplit`/`applySplit`, `proposeSink`/`applySink`,
+  `pause`/`unpause` (a `whenNotPaused` guard on the buy functions and `unpausedAt`), `transferOwner`/`acceptOwner`, `cancelPending`
+  and the Pair-signer rules in `_requireRunner`. `owner` is stored and has no power yet; `currentSplit()` returns a zero `pending`
+  and `pendingAt` until then, so its shape does not change.
+- **`sweep` sends the whole bucket with a plain token transfer and does not call the sink** (the design said it "tells the sink how
+  much arrived"): there is no sink interface to call yet, and a call would let a sink block its own sweep. The sink reads its
+  balance or the `Swept` event. **Finding for step 6 and O8:** a plain transfer into a `Treasury` is not `addRevenue`, so
+  "the platform's sink is Creaton's own pot" cannot be a Treasury address as the table in section 5 says; it needs a one-line
+  forwarder contract that calls `addRevenue`, or a sink kind in `applySink`.
+- **The payout address has a notice here, not in step 6,** because `setBy` and `setSeat` can only be written by `applyPayout`.
+  A proposal records who made it and in which seat (`Treasury.agentEpoch`); `applyPayout` refuses it (`NothingPending`) unless
+  the same runner is still in the same seat, so after a hand-over the new runner cannot adopt the old runner's address and the old
+  runner cannot apply it (`NotSeller`). `claim` honours the address only while `setBy == runner()` and `setSeat == agentEpoch()`.
+  Both halves are tested on their own (the real pot only moves the runner by moving the seat too, so one test uses a pot that
+  moves one without the other). Proposing zero switches back to the pot, with the same 7 days. The address may not be the
+  contract or the dollar. A Pair-run project cannot call `proposePayout` at all, so it keeps the pot.
+- **`maxCutBps` is compared with the split in force (`platformBps + keyBps + storageBps`),** not with the rounded parts of this
+  one sale: the buyer's ceiling is on the rule, and the rule is what the owner can change.
+- **`claim` into the pot turns the pot's refusal into three readable errors** (`BelowPotMinimum`, `PotHasNoBackers`, `PotRefused`)
+  because the app's copy table needs them and the Treasury's own errors are not in this contract's ABI. Each leaves the money owed.
+  It also checks that exactly the claimed amount left the balance (`TokenMisbehaved` otherwise). `claim` to an address needs no
+  backers.
+- **Order of refusals in `buyItem`:** `to` zero, unknown plan, wrong dollar, unknown item, `AlreadyOwned` (free, or `to` bought it),
+  `NotForSale` (no price, or flagged), `PriceAboveMax`, `CutAboveMax`, `BalanceTooLow`, `AllowanceTooLow`, then the pull. The pass
+  check of 3.5 ("a pass covers it") goes next to `AlreadyOwned` in step 4. A free post with a price is `AlreadyOwned`, not
+  `NotForSale`.
+- **Gas, first look (warm, inside one test, so lower bounds; step 7 pins from cold calls):** buy 124,116 for the first sale of a
+  plan, 48,413 for the next in the same word, `claim` into the real pot 144,378.
+- **Dollars sent straight to the contract** stay in it, owed to nobody; the balance is at least everything owed and held, exactly
+  equal when nobody makes that mistake (both are invariants).
+- **Guards, each broken once and seen to fail (step 3):** dust to the platform (vector `100001` and both fuzzes fail; the
+  sum-only checks would not), no lock (five re-entry tests fail), no seat check (two tests: "seat back" and "each half on its own"),
+  no runner check (the "each half on its own" test), no `maxPrice`, no `maxCutBps`, no free check, no owned check, no balance-delta
+  check, owed not zeroed in `claim`. **Finding against the plan's guard line:** dropping *only* the seat check does **not** fail
+  the plain `handOver`, `takeSeat`, `claim` test, because a hand-over also changes the runner and the runner half still catches
+  it; the seat half is guarded by the "seat back" test (the old runner gets the seat again, the count has moved on) and by the
+  test that moves each half alone. Dropping both halves fails the plain hand-over test too.
+
+**Built, step 8 (ABI and core reads), against the step-3 contract.** Files: `scripts/seal-app-abi.mjs` (now one generated
+file per contract: `TARGETS.planAccess` and `TARGETS.accessSales`; the plan-access output is byte for byte unchanged),
+`packages/creaton-core/src/storage/access-sales-abi.generated.ts` (excluded from Biome in `packages/creaton-core/biome.json`
+like the others), `access-split.ts`, `access-read.ts`, `access-sales-testing.mjs` (a stand-in node that decodes every call
+with the generated ABI, for the web view-model tests of steps 11 and 12) and the tests `access-split.test.mjs`,
+`access-read.test.mjs`, `access-sales-abi.test.mjs`. Where this deviates from or fills in the text above:
+- **No separate "until when" read yet.** The contract has no `passOf` or `subscriptionOf` when the reads were written (steps
+  4 and 5). `readWhy` gives the reason and `lasts` (`for-good`, `while-paid`, `while-backing`, `while-free`, `while-seller`);
+  the paid-until date and the pass scopes are added to `access-read.ts` when those functions are in the generated ABI. The
+  reason table already has codes 3 and 4 because the contract already names them.
+- **Reads give codes, not words.** Reasons, buy states and `lasts` are names for `access-copy.ts` (step 9) to speak; nothing
+  user-facing is in these files.
+- **`readSaleQuote` checks the chain against the shared rule.** It reads `currentSplit` and `splitOf(price)` and throws
+  `UnreadableAnswer` when the contract's division is not what `splitPrice` gives, so a screen never shows a division the
+  vectors do not allow. It also returns the two ceilings a buyer signs (`maxPrice` = the price shown, `maxCutBps` = the cut
+  in force).
+- **`buyStateOf` mirrors `buyItem`'s order of refusals** (unpublished, free, owned, not for sale), so a free post that also
+  carries a price reads "free", as the contract says `AlreadyOwned` for it.
+- **Constants are held to `AccessSales.sol` itself.** The reason codes, flag bits, price bounds, caps and the item bit in
+  JavaScript are compared with the `public constant` lines of the Solidity source in a test (skipped, saying so, when the
+  source is not there).
+- **The ABI file is a snapshot of the build at the time it is generated.** Every contract step that adds or changes a function
+  must re-run `node scripts/seal-app-abi.mjs`; `access-sales-abi.test.mjs` fails (against `contracts/seal/out`, and against
+  a fresh build when `forge` is on the path) until it is. The core test skips its fresh-build compare where `forge` is not installed, so CI runs `node scripts/seal-app-abi.mjs --check` as its own step of `forge-seal`, after `forge build` (added with the review fixes below); on a machine without `forge` only the compare against an existing `out/` runs.
+- **Not built here (the next steps do it):** `passOf`, `passPricesOf`, `subscriptionOf`, `effectivePrice`, `renewable`,
+  `termsOf` reads; the desk's list of access contracts (step 9); any write builders (`buyItem` call data, approvals), which
+  belong with the buy flow of step 12.
+
+**Built, step 9 (desk and copy).** Files: `packages/creaton-core/src/storage/seal-unlock.ts`, `key-desk.ts`, `video-unseal.ts`
+(small edits), `access-copy.ts` (new) and the tests `access-copy.test.mjs` (11) and `seal-desk-contracts.test.mjs` (9);
+`seal-unlock.test.mjs` and every existing PlanAccess flow are untouched and still green. Where this deviates from or fills in
+the text above:
+- **The desk's list.** `SealNetwork.access` is now `string | readonly string[]`, so every existing caller (scripts, proofs, the
+  web) keeps working with one address. `accessContractFor(network, namespace)` is the whole of "pick by namespace";
+  `SealDesk` and `unlockPeriodKey` both ask under the matched contract (the request's `paywall`) and answer `bad-answer`
+  before any server is asked when the header's namespace matches none (this is the old "another contract" refusal, now for a
+  list). A bad address in the list throws `RangeError` in the desk's constructor (a wrong setting fails where it is read).
+  The key cache stays keyed by `period:plan` (both contracts seal the same period key, 2.4; an item's tail differs), so the
+  desk still asks the servers once.
+- **`sealedKeyFor` still returns one header.** A re-sealed period has two headers (old and new); the store returns the newest.
+  This is enough because the sales contract's period row 3 composes PlanAccess, so the new header opens for backers too. If a
+  store ever needs both, `sealedKeyFor` can return a list; not built.
+- **"Needs a purchase" is a refusal of the desk, not of the server.** New `KeyRefusal` `needs-purchase` (words in `key-desk.ts`:
+  "This video is for sale. Buy it, or take a pass or a subscription ..."). A server only says "no" (403), so the desk says
+  `needs-purchase` instead of `not-paid-up` when every answering server refused **and** the header's contract is listed in the
+  new optional `SealNetwork.sells`. A device without `sells` keeps saying `not-paid-up` (nothing changes for old settings).
+  It outranks `not-paid-up` in `firstDeskWithKey` (weight 7, `stopped` 8). The web's `lockedWords` and `backersLockWords` fall
+  to their default for it, so no screen breaks; step 12 gives it the buy button.
+- **"Carrying the price"** is an optional `priceOf({contract, plan, kind, number})` on the desk: called only for
+  `needs-purchase`, and a throw or `null` leaves the price out (the refusal stands; the Buy button reads the price itself). The
+  price rides on `KeyAnswer` and on `openVideoKey`'s refusal (`price?: bigint`); `video-session` and the web do not carry it
+  further yet (step 12). For a period id there is no single price, so a caller's hook returns `null`.
+- **Copy.** `access-copy.ts`: `accessProblem(error, context)` (wallet "no", contract refusal by revert data or by name, plain
+  fallback), `accessRefusalOf`, `walletSaidNo`, `errorsWithoutWords(abi)`, `ACCESS_STATE_WORDS` (confirming, too few key servers,
+  no lock, could not read, gift to a contract, months, a change waiting for a co-signer) and `isUserRejection`. Figures the
+  error does not carry (the new price, the balance, a date) come in through an optional context. The table already holds the
+  words for every error of section K that the later contract steps add (`BadScope`, `AlreadyRenewing`, `NoSubscription`,
+  `NotRenewing`, `TooEarly`, `TooLate`, `BadMonths`, `TooFarAhead`, `Paused`, `NothingQueued`, `NotOwner`) plus the dollar
+  library's `SafeERC20FailedOperation` and the dollar's own insufficient-balance and allowance errors (read as `BalanceTooLow`
+  and `AllowanceTooLow`). **Any error a later step adds that is not in K fails the walk until it has words**, which is the guard.
+  The walk reads the generated ABI and, separately, the `error` lines of `AccessSales.sol` (skipped, saying so, when the source
+  is not there).
+
+**Built, step 4 (contract C: passes and gifts).** Files: `contracts/seal/src/AccessSales.sol` (now 13,703 bytes of runtime
+code, limit 24,576), `contracts/seal/test/AccessSalesPass.t.sol` (new: 49 tests, 4 of them fuzz, with their own oracles),
+`contracts/seal/test/AccessSalesMoney.t.sol` (the invariant handler also sets pass prices and buys passes, so the three money
+invariants now cover passes) and `contracts/seal/foundry.toml` (read access to `./out`, for the ABI test; `PlanAccess.sol`, its
+38 tests and `contracts/pot` are untouched). In: the three scopes, `setPassPrices` (runner only; a Pair signer is step 6),
+`buyPass(plan, scope, to, maxPrice, maxCutBps)`, `passOf`, `passPricesOf`, the pass check in `buyItem`, item row 3 and period
+row 2, events `PassPricesSet` and `PassBought(plan, to, payer, scope, price, boughtAt)`, error `NotOffered`. Gifts of posts and
+passes both take `to`; gifts of **months** are step 5. Where this deviates from or fills in the text above:
+- **The rebuy rule is stated once, as "the pass must add something", and is a little stricter than the per-scope lines of 3.4 in
+  one place.** Forever: a holder of "forever" can buy nothing (`AlreadyOwned`); a first "forever" is always allowed. So far plus
+  12 months: allowed when the person has none yet (even with no post published, because it reaches posts not made yet), or
+  when the newest post was published after `yearAt + 365 days`. So far: allowed when at least one post exists and the newest
+  one is **not reached by any pass the person already holds** (the per-scope line said "after the stored time of this scope";
+  the two agree for a holder of that scope alone, and the wider rule also refuses a "so far" bought on top of a year pass that
+  already reaches the newest post, which would add nothing). The pseudocode in B left two cases open that this fixes: a first
+  "so far plus 12 months" with no posts would have reverted `AlreadyOwned` through `0 > 0 + 365 days`.
+- **Order of refusals in `buyPass`:** `to` zero, unknown plan, wrong dollar, `AlreadyOwned` (the pass adds nothing), `NotOffered`
+  (price zero), `PriceAboveMax`, `CutAboveMax`, `BalanceTooLow`, `AllowanceTooLow`, then the pull. As with items, a pass that
+  would add nothing is `AlreadyOwned` even if the scope is no longer offered, so a buyer is never told "not offered" about
+  something they cannot use anyway.
+- **`BadScope` is not needed:** `scope` is an enum, so the ABI is `uint8` and a value above 2 reverts in the decoder before the
+  contract runs. (The generated ABI for step 8 will show `uint8`; the app must send 0, 1 or 2.) `BadScope` stays out of the error list.
+- **Open question the design does not answer (flagged, not changed):** a plan that sells only monthly periods and has published
+  no post cannot sell "so far" at all (`AlreadyOwned`: it reaches no post), and "so far" can be bought again only after a new
+  **post**, never because a new **period** started. The pass does cover started periods by the same time rule (period row 2); it
+  is only the "does buying again add anything" test that reads posts alone, as 3.4 says. If the owner wants periods to count,
+  the newest-content time in `_passAdds` becomes the later of the newest post and the start of the current period.
+- **Pass reach is one function for both kinds** (`_passCovers(pass, t)`): `t` is a post's publish time or a period's start.
+  "So far": `t <= soFarAt`. "Plus 12 months": `t <= yearAt + 365 days`. "Forever": always. A period must also have started
+  (checked before, as for every row). Both edges are `<=`, so a post published in the buy's own second (before or after the
+  buy in that block) and a post published exactly 365 days later are covered, and one second more is not.
+- **Passes are written forward only:** `buyPass` is the only writer, and it writes the block time of the buy for that scope.
+  A refused rebuy never changes the stored time. There is no function that moves a pass, a post or money to another address.
+- **Guards, each broken once and seen to fail (step 4):** `<=` to `<` for "so far" (14 tests, including the same-second post
+  test, the same-second period test and both fuzz oracles); `<=` to `<` for the year (4 tests, including both edge tests and the
+  fuzz oracle); the window 364 days instead of 365 (7 tests); no period pass row (6); the period's start computed one period
+  late (3); `buyItem` ignoring passes (2); the pass written to the payer instead of `to` (5); no `maxPrice` and `maxCutBps` on
+  passes (2); no accrual on passes (6, including the dust fuzz); "so far" always rebuyable (4); the year rebuyable after any new
+  post (2); "forever" rebuyable (3); the pass row moved after backing (1); a first year pass needing a post (6); a first "so far"
+  allowed with no post (1); no `lock` on `buyPass` (1: the re-entry test); a function that gives a pass away added to the
+  contract (1: the ABI list). One guard needed a second try: a name-based
+  ban on "refund"/"transfer" in the ABI did **not** fail for a function named `giveAwayPass`, so the ABI test now also pins the
+  exact list of state-changing functions (step 5 and 6 extend that list).
+- **Gas, first look (warm, inside one test, so lower bounds; step 7 pins from cold calls):** `buyPass` 134,285 for the first
+  pass of a plan and 54,585 for the next, `hasAccess` through a pass 11,582.
+- **For step 5:** subscription row 4 goes between the pass row and the backing row of items, and before the pass row of periods
+  (both places are marked in `_whyItem` and `_whyPeriod`); `_checkPrice` is the price bound for `setSubscription`; the sum of a
+  `giftMonths` is at most 12 prices of `MAX_PRICE`, which fits `uint80`/`uint128` (comment at `_accrue`). The canary
+  `test_theDeployedCodeFitsTheLimitWithRoomForTheLaterSteps` in `AccessSales.t.sol` asks for under 15,000 bytes; the contract is
+  13,703, so step 5 will have to raise that number (the real limit is 24,576) when it lands.
+
+**Built, step 5 (contract D: subscription).** Files: `contracts/seal/src/AccessSales.sol` (now 18,520 bytes of runtime code,
+limit 24,576), `contracts/seal/test/AccessSalesSubscription.t.sol` (new: 85 tests, 4 invariants, 1 contract-as-subscriber
+helper), small edits to `AccessSalesPass.t.sol` (the list of state-changing functions in the ABI test) and `AccessSales.t.sol`
+(the code-size canary, 15,000 to 20,000), and the regenerated `packages/creaton-core/src/storage/access-sales-abi.generated.ts`
+(`PlanAccess.sol`, its 38 tests and `contracts/pot` are untouched; the plan-access ABI file is byte for byte the same). In:
+`setSubscription`, `subscribe`, `renew`, `cancel`, `resume`, `setMaxPrice`, `giftMonths`, the reads `subscriptionOf`,
+`effectivePrice`, `renewable`, item row 4 and period row 1, events `SubscriptionPriceSet`, `Subscribed`, `Renewed`, `Gifted`,
+`Cancelled`, `Resumed`, `MaxPriceSet`, errors `NoSubscription`, `AlreadyRenewing`, `NotRenewing`, `TooEarly`, `TooLate`, `BadMonths`,
+`TooFarAhead`, `Paused`, `NotOwner` (all already in K and already have words in `access-copy.ts`). Where this deviates from or
+fills in the text above:
+- **`pause` and `unpause` are pulled forward from step 6**, because the step 5 test list asks for "pause 10 days across a window
+  then renew succeeds" and the late edge of the window reads `unpausedAt`. Built: `paused`, `unpausedAt` (one slot with `owner`),
+  owner-only, both idempotent (pausing a paused contract, or unpausing one that is not paused, does nothing and does not move
+  `unpausedAt`), and a `whenNotPaused` guard on `publishItem`, `publishItems`, `buyItem`, `buyPass`, `subscribe`, `giftMonths` and
+  `renew`. **The events are `SalesPaused` and `SalesUnpaused`, not `Paused` and `Unpaused`:** Solidity does not allow an event and
+  an error (`Paused`, in K) to share a name. Step 6 still owns: `transferOwner`/`acceptOwner`, the rest of the owner's powers, and
+  the full pause tests (`claim` and `sweep` under a pause); `test_aPauseStopsEverySaleAndEveryRenewalAndNothingElse` already pins
+  what stops and what keeps working, except `claim` and `sweep`.
+- **The first subscription price applies at once.** The rule of 3.6 says a price above the one in force waits 14 days; read
+  literally, a plan that has never offered a subscription (price 0) would wait 14 days to open one, with nobody to give notice to.
+  So a rise **from zero** applies at once; every rise from a non-zero price waits. A subscriber's `maxPrice` still guards anyone who
+  has an old record. A Pair signer's "offer the subscription" is queued 14 days in step 6 regardless.
+- **A rise that is due is folded into the price before a new price is compared.** The storage rule of 3.6 leaves a hole: a rise to
+  10 that came due but was never written (nobody touched the plan), followed by a new proposal of 12, would put the price back to the old
+  8 until 12 is due, because `subPrice` still held 8. `setSubscription` settles a due rise first (`_settled`), so the price in
+  force never goes down by proposing a rise. Test: `test_aNewRiseAfterADueRiseStartsFromTheDueRiseNotFromTheOldPrice`.
+- **`renew` ignores `maxCutBps`; only `maxPrice` guards a renewal.** The design's `subs` slot holds `paidUntil`, `maxPrice` and
+  `renewing`, nothing for the cut, so the ceiling the subscriber signed at sign-up is not remembered. The split can change only
+  with 14 days' notice and a renewal never costs the subscriber more than `maxPrice`; what can change is how the same price divides
+  (the creator's share). Storing `maxCutBps` (it fits in the same slot: 8 + 8 + 1 + 2 bytes) is a decision for the owner, not built.
+- **`renew` does not read the Launcher or Treasury** (a subscription exists only for a plan that was known and in this dollar
+  when it was written, and neither changes), which keeps it at 24,515 gas warm; `subscribe` and `giftMonths` do check the plan.
+- **The late edge is as written: the later of `paid_until` and `unpausedAt`, plus 7 days, for every subscription.** Flagged, not
+  changed: a subscription that lapsed long before a pause, but whose owner left renewal on with an allowance and a balance, can be
+  renewed by anyone for 7 days after any later unpause (a pause that did not cross its window gives it a window). The pull is
+  one the subscriber agreed to and is bounded by `maxPrice`, but it is a pull they may have forgotten. A fix, if wanted: store
+  `pausedAt` beside `unpausedAt` and extend only subscriptions whose normal window had not closed when the pause began. Pinned by
+  `test_theLateEdgeAfterAnUnpauseAppliesToEverySubscriptionAsDesigned` so a change is a decision.
+- **Both edges of the window are inclusive** (`paid_until - 3 days` and `paid_until + 7 days`, the second counted in seconds), the
+  same in `renew` and in `renewable`, which share one internal function and so cannot disagree (a differential fuzz also checks it).
+- **`renewable(plan, subscriber)` returns `(ok, reason)` with codes the design did not give:** `RENEW_OK` 0, `RENEW_PAUSED` 1,
+  `RENEW_NO_SUBSCRIPTION` 2, `RENEW_NOT_RENEWING` 3, `RENEW_TOO_EARLY` 4, `RENEW_TOO_LATE` 5, `RENEW_NOT_OFFERED` 6,
+  `RENEW_PRICE_ABOVE_MAX` 7, `RENEW_BALANCE_TOO_LOW` 8, `RENEW_ALLOWANCE_TOO_LOW` 9: the order of refusals of `renew`, and each
+  maps to the error `renew` reverts with. The keeper (step 13) reads it instead of simulating the call. Step 8's `access-read.ts`
+  should mirror these constants (its source-held constants test does not cover them yet).
+- **`resume` order of refusals: `NoSubscription`, `TooLate`, `AlreadyRenewing`.** A subscription that lapsed with renewal still on says
+  `TooLate` ("subscribe again"), not `AlreadyRenewing`. `cancel` on a subscription whose renewal is already off reverts
+  `NotRenewing` (not a silent no-op); `setMaxPrice` works after the paid time ran out too (so a renewal refused for its price inside
+  the late edge can be fixed). `resume` and `setMaxPrice` store the caller's `maxPrice` as given; `subscribe` stores the
+  uint256 ceiling clamped to the uint64 slot (the top of the slot means "no limit": no price can be above `MAX_PRICE`).
+- **`giftMonths` accrues the split of the whole amount** (`months` times the price, one division, the dust to the creator), and
+  `Gifted.price` is that whole amount, as `ItemBought.price` and `PassBought.price` are what was paid. A gift to `to == msg.sender`
+  is allowed (a prepayment). `to`'s `renewing` and `maxPrice` are never written, so a never-subscribed recipient has `paidUntil` set,
+  renewal off and ceiling 0; they switch renewal on with `resume` and no payment.
+- **The 365-day horizon is `now + 365 days`, inclusive** (`MAX_PREPAID`), for `subscribe`, `giftMonths` and, in principle, `renew`
+  (which can never reach it: the window ends within 3 days of `paid_until`). Both edges are pinned to the second.
+- **Size.** 18,520 bytes of 24,576: step 6 has about 6,000 bytes. If its owner functions, queued Pair changes and sinks do not fit,
+  move the owner functions into a library as 3.1 says. The canary `test_theDeployedCodeFitsTheLimitWithRoomForTheLaterSteps` now asks for under 20,000.
+- **Gas, first look (warm, inside one test, so lower bounds; step 7 pins from cold calls):** `subscribe` 148,521 for the first
+  on a plan and 62,324 for the next, `renew` 24,515, `giftMonths` 64,320, `cancel` 5,576, `hasAccess` through a subscription 14,170.
+- **Guards, each broken once and seen to fail (step 5).** Window: early check removed (6 tests, including the "second renew in a
+  row"), late check removed (4), `unpausedAt` ignored (3). End maths: base `now` instead of the later of the two (21 tests,
+  including cancel-then-subscribe on day 41 giving 71 instead of 90, gift-then-subscribe giving 50, subscribe in the window), year
+  limit removed (2). Ceiling and wallet: `maxPrice` ignored on renewal (3), the gift ceiling on the total instead of per month (5),
+  the pull from the caller instead of the subscriber (6), the exact-amount check of the pull removed (3 fee-token tests, one of them
+  the sign-up, renewal and gift one), renewal without the lock (2 re-entry tests). Cancel and resume: cancel that leaves renewal on (10), renewal that ignores a cancel (4),
+  a gift that switches renewal on (3), sign-up that leaves renewal off (43), `resume` allowed after the end (2). Price
+  rule: a rise due exclusive (7), a rise that does not restart (2), a fall that keeps the waiting rise (2), a new price compared with
+  the unsettled one (2). Access rows: item row removed (5), period row removed (9), `>` to `>=` (1). Pause: not blocking
+  `subscribe` (1), not blocking `renew` (1). The test file's own oracle (`testFuzz_theEndOfAccessFollowsTheModelAndNeverMovesBack`,
+  1,000 runs of 16 random steps) checks `renewable` against `renew` and the end against an independent model.
+- **For step 6:** `_requireRunner` is still the one place that widens for Pair signers; `setSubscription` is runner-only now. The
+  ABI test lists every state-changing function (now 20); step 6 extends it. `whenNotPaused` is in place; `pause` and `unpause`
+  exist. For step 7: the gas numbers above. For step 8: regenerate with `node scripts/seal-app-abi.mjs`; add `subscriptionOf`,
+  `effectivePrice` and `renewable` reads and the `RENEW_*` constants to `access-read.ts`.
+
+**Built, step 6 (contract E: owner).** Files: `contracts/seal/src/AccessSales.sol` (now 23,720 bytes of runtime code, limit 24,576,
+856 bytes of room), `contracts/seal/test/AccessSalesOwner.t.sol` (new, 47 tests, 2 fuzz at 1,000 runs), `test/AccessSales.t.sol`
+(the Pair-signer test now says a signer is a seller; the size canary asserts under 24,576 and keeps 576 bytes of room under 24,000),
+`test/AccessSalesPass.t.sol` (the ABI list test gained the eight step-6 functions), `contracts/seal/foundry.toml` (read access to
+`./out` for the ABI test), `packages/creaton-core/src/storage/access-copy.ts` (words for `NeedsNotice`), `access-read.ts` (comment),
+and the regenerated ABI. Full suite: 332 passed, 0 failed (285 before this step); `forge fmt --check` clean; core tests 2,543 pass.
+
+New interface: `proposeSplit` / `applySplit` and `proposeSink` / `applySink` (owner, 14 days' notice, caps and the NoSink rule checked at
+propose and again at apply), `transferOwner` / `acceptOwner` (two steps; `transferOwner(0)` withdraws the offer), `cancelPending(plan)`
+(any seller, either Pair signer included) and `applyQueued(plan)` (anyone, once due). Reads: `queued(plan)`, `pendingSinks(bucket)`,
+`pendingOwner`, and `currentSplit()` now returns the real waiting split and its due time. Events: `SplitProposed`, `SplitApplied`,
+`SinkProposed`, `SinkApplied`, `OwnerProposed`, `OwnerChanged`, `ChangeQueued`, `ChangeCancelled` (no `ChangeApplied`: applying emits
+the ordinary `ItemChanged`, `PassPricesSet` or `SubscriptionPriceSet`). Errors: `NeedsNotice` (new; words added to `access-copy.ts`) and
+`NothingQueued`; `NothingPending` is reused for split, sink and owner-accept, `NotOwner` for owner-only.
+
+Pair rules as built (O2-A): a signer acts at once only in the safe direction (raise a price, mark not for sale, switch an offer off, raise
+the monthly price, switch the backers-free period switch either way). Lowering, marking free, or offering something new is queued for 14
+days (`PRICE_NOTICE`) in one slot per plan; either signer cancels, anyone applies when due. A queued change dies with the seat it was
+queued in. Payout address changes stay runner-only, so a Pair project's money goes to the pot. `isPair` is asked of the Launcher before
+`first()` / `second()` are read.
+
+Deviations and things the design left open:
+- **Publishing is not in the 3.8 table.** A signer may publish only a closed post (not for sale on its own, not free); opening it is a
+  queued `setItem`. Strict, and slow for Pair projects (one queue slot per plan). The one-line relaxation is `_requireClosed`.
+- **The BACKERS flag is not part of "more open"** (reversible, and backing is the core product). Rank is FREE < price < not for sale.
+- **One queue slot per plan, `cancelPending(plan)` takes no key, and `applyQueued` is new** (the design had no way to apply). A newer
+  loosening replaces the older and restarts the notice. Pass changes use `KEEP` per axis: the safe axes are written now, only the cut is
+  queued. A queued item change overwrites a later at-once change to the same item when it applies; either signer can cancel.
+- **`applySplit` and `applySink` are explicit owner calls, not automatic.** Sales between the due time and the apply use the old split; a
+  sweep during a sink notice goes to the old sink. Renewals pay the split in force when pulled (as in step 5).
+- **No reentrancy lock** on `cancelPending`, `applyQueued` and the owner functions: they move no money, and every buy reads its price
+  before any token call. They keep working during a pause (a pause stops sales, renewals and nothing else).
+- **Open: "Creaton's own pot" as the platform sink.** A plain transfer to the pot is not `addRevenue`, so the platform sink needs a one-line
+  forwarder contract or a sink kind. Not built; the platform bucket simply holds its money until a sink is set. Step 7 must decide.
+- **Size.** The queue cost about 2.2 KB and the owner functions about 2.2 KB. If step 9 needs more room: pack `Queued` into one slot,
+  move the owner functions to a library (3.1), or move the queue to a "Pair desk" contract. Optimizer runs=1 saves only about 160 bytes.
+
+Guard breaks (each mutation applied to the contract alone, whole suite run, restored; every one failed at least one test): cap on one
+part removed (6 failing), cap on the total (4), NoSink at propose and apply (6), NoSink not re-checked at `applySplit` (2), 14-day wait
+removed from `applySplit` (4) and `applySink` (4), a key or storage sink may be zero while its part is set (2), a sink need not be a
+contract (4), a sink may be this contract or the dollar (6), owner transfer without accept (4), accept by anyone (4), accept by
+`address(0)` (2), signer's item change at once (18), signer's pass cut at once (6), signer's monthly cut at once (4), signer publishes an
+open post (4), FREE not ranked as open (4), cancel by anyone (2), apply ignores the seat (2), apply ignores the notice (6), apply rewrites
+kept axes (2), signer needs no Pair vouching (114), pause blocks claim (2) / sweep (2) / price change (6) / the queue (2), a newer
+proposal or queued change keeps the old notice (2 and 2), signer can set a payout (4), period switch runner-only (4), a split change
+applied to a past sale (2), cut ceiling removed (12).
+
+**For step 7:** measure cold-call gas for `proposeSplit`, `applySplit`, `proposeSink`, `applySink`, `transferOwner`, `acceptOwner`,
+`cancelPending`, `applyQueued` and the signer paths of `setItem`, `setPassPrices`, `setSubscription`. The constructor is
+`(launcher, planAccess, owner, split, sinks)`: deploy with the owner, `Split(500, 0, 0)` and no sinks. Keep the size canary. Add
+`contracts/seal` to CI. **For step 9:** `NeedsNotice` and `NothingQueued` words are in place; show a queued change and its date from
+`queued(plan)`.
+
+**Built, step 7 (gas pins and deploy).** Files: `contracts/seal/test/AccessSalesGas.t.sol` (new: 57 tests, 56 pins and the list test),
+`contracts/seal/test/DeploySpike.t.sol` (new: 1 test), `contracts/seal/test/AccessSalesAbiReader.sol` (new: the ABI-reading helpers
+moved out of `AccessSalesPass.t.sol`, which now inherits them, so the "no function moves access" test and the "every function has a pin"
+test read the interface one way), `contracts/seal/script/DeploySpike.s.sol`, `contracts/seal/foundry.toml`,
+`.github/workflows/_ci-contracts.yml` and `ci.yml`, `scripts/ci-selection.test.mjs` (two scenarios), `Justfile` (`seal-build`,
+`seal-test`) and section 3.12 above. **The contract is unchanged** (23,720 bytes, 856 left; `PlanAccess.sol`, its tests and
+`contracts/pot` untouched). Full suite: 390 passed, 0 failed (332 before this step), `forge fmt --check` clean. Where this
+fills in or departs from the text above:
+- **Pins are measured as the first call of a test, not with `--gas-report`.** The task said "from `forge test --gas-report`"; that
+  flag turns on isolation (each call a transaction of its own), which adds 21,000 and the calldata and cannot be told apart from
+  a regression by a ceiling that was set without it. So each pin is `gasleft()` around one cold call (3.12 says how); the
+  gas report was run as a cross-check and its maximum for `publishItem` equals the anvil receipt (103,637). `setUp` detects
+  isolation with an empty call to a probe contract and then skips the pin (`vm.skip`), so `forge test --gas-report` shows the gas tests as skipped and a run that checked nothing cannot look green. A transaction costs
+  14,000 to 18,000 more than the pinned figure (receipts on anvil, listed in 3.12).
+- **The ceiling is the measured number plus 5%** (`HEADROOM_PCT`), not the generous round numbers the pot's tests use: with 10% a
+  2,100 extra cold read in `hasAccess` (5%) would pass. Gas of a call is a fixed function of the compiler and the EVM rules, so
+  the margin is for forge-version drift only. The cost: a regression under 5% passes (a 5,000 extra write on a 106,000 buy did).
+- **The dollar of the pins is `PlayDollar`**, not the mock (`QuoteToken`), whose switches add about eight cold reads to every
+  transfer. A real dollar will cost a little more per pull; unmeasured.
+- **Deploy script.** `DeploySpike.s.sol` deploys `AccessSales` right after `PlanAccess` with the launch values of step 6 (`Split(500, 0, 0)`,
+  no sinks, owner `SALES_OWNER` or founder A) and writes `sales`, `salesBlock` and `salesOwner` into the fixture JSON; the
+  existing keys are untouched, so the key-server test and the proofs that read them still work. `FIXTURE_FILE` (new, optional) names
+  another output file, so `DeploySpikeTest` runs the script in-process without touching a fixture someone made with anvil. The
+  script was also run on anvil (`forge script ... --broadcast`) and the contract used through `cast`: publish, buy, pass,
+  subscribe, pot claim, cancel, resume, renew after 27 days, pause and unpause all went through, and the item opened for the buyer.
+  `DeploySpike.s.sol` is still local-only (anvil keys); the test-network script with the owner's key is step 16.
+- **Open item of step 6, decided: "Creaton's own pot" as the platform sink is not built here.** A sink is changeable with 14 days'
+  notice (`proposeSink` / `applySink`), so no redeploy is needed to add one later. At launch the platform bucket has no sink (it
+  holds its money safely) or an ordinary address chosen by the owner. If O8 chooses the pot, a one-line forwarder contract that
+  calls `Treasury.addRevenue` is deployed and set as the platform sink; it is not part of `AccessSales`.
+- **CI.** New job `forge-seal` in `_ci-contracts.yml` (checkout with submodules, Foundry, pinned solc, `forge fmt --check`, `forge build`,
+  `node scripts/seal-app-abi.mjs --check`, `forge test`), gated on `push || contracts`. Its result is the new output `seal_contracts_result`, checked by the existing
+  `Contracts` check in `ci.yml` beside the launchpad result (no new required check name). The `contracts` path filter gained
+  `packages/creaton-core/test-fixtures/**` (the Solidity tests read the shared vectors there); `ci-selection.test.mjs` has a scenario for it and
+  one for `contracts/seal/**`. **Not run:** the workflow itself (no Actions here); the selection test was run with the real paths-filter
+  action (46 pass) and YAML parsed. The whole seal suite takes about 20 seconds with a warm build; cold CI will add the compile (via_ir).
+- **`foundry.toml`:** `script = "script"` and `[invariant] runs = 256, depth = 500` (forge's defaults, written down), `isolate = false`
+  with its reason, and the comment on `./out` now names both tests that read it.
+- **For step 9:** keep the size canary and the deploy pin; every new error or event only adds code, so re-measure `deploy` and the
+  size, and rewrite the pins (and 3.12) in the same change if they move.
+- **For step 10 (key server story):** read `sales` and `salesOwner` from `deployments/seal-spike-<chainid>.json`; the server's
+  `CREABUZZ_KS_PAYWALLS` takes `access` and `sales`. The owner is founder A's key unless `SALES_OWNER` is set, and the `Split` is 5/0/0.
+- **Guards, each broken once and seen to fail.** An extra storage write in `_accrue` and, in the same run, an extra cold `PlanAccess`
+  call at the top of the item rule: 17 pins failed (9 for buys, passes, subscriptions and renewal; 8 for the item `hasAccess` rows).
+  Two buys that should have been caught by a 5,000 extra write did not fail (+5,000 on 106,000 is under 5%; one subscribe failed by 5
+  gas): that is the price of a 5% ceiling. An extra write in `pause` fails the `pause` pin (a first attempt wrote a field packed into
+  the same slot, cost nothing, and rightly did not fail). A 3,000-byte function added fails the `deploy` pin. A new state-changing
+  function fails the list test ("a state-changing function with no gas pin"). Deploy script: the owner defaulting to founder B, a 7%
+  split, the `sales` key not written, `SALES_OWNER` ignored: each fails `DeploySpikeTest`. CI selection: the fixtures path removed
+  from the filter fails its scenario.
+
+**Built, review fixes of steps 1 to 9.** A review of the first wave found the guards below missing (the line was taken out of
+`AccessSales.sol` and no test failed) and three claims or checks that were wrong. The contract is **unchanged** (23,720 bytes,
+the gas pins as they were); only tests, the CI job, one core file, one web file and this note changed.
+- **New guard tests (13 Solidity, run with `forge test --match-test guard_`).** `applyQueued` on an empty queue of a plan that
+  was never handed over; the middle pass price kept when only another price is cut; `applySink` checks the split again; the
+  sink rule reads its own bucket's part (with unequal parts, in both directions); a ceiling above 64 bits is stored as the top
+  (fixed example and a fuzz); a payout proposal dies even when the same runner gets the seat back; a dollar that takes an
+  extra fee on the way out is refused by `claim` (address and pot routes) and `sweep`, and a dollar that hands over too much
+  is refused on a buy; a second `pause` or `unpause` emits nothing; a backing rule that reverts answers "no"; a one-second
+  period plan saturates both the period count and the period a post came out in. Each was seen to fail with its line taken out
+  (list in the report of the change).
+- **Periods stop at 2^31 - 1, not 2^32 - 1.** The top bit of the tail marks an item, so the highest period an id can name is
+  `0x7FFFFFFF`. The saturation of the period count at the top of a `uint32` still matters: without it a plan past 2^32 periods
+  would wrap round and close every period.
+- **The ABI snapshot check now runs in CI** (`node scripts/seal-app-abi.mjs --check`, a step of `forge-seal` after `forge build`).
+  Before, only the core test compared the snapshot, and it skips its fresh-build half where `forge` is missing.
+- **A run in isolation mode is no longer green.** `_pin` skips the test under `--isolate`, `--gas-report` or `FOUNDRY_ISOLATE`,
+  so those runs show the 56 gas tests as skipped.
+- **Web and core type-checks.** The video page confirmed a kept key for any access block, but only a period block has a period;
+  it now does so only for `scope === "period"`. `openVideoKey` built a refusal with a price by spreading a value typed as
+  either answer; it now builds the refusal member explicitly. Both were type errors the `.mjs` core tests cannot see: check
+  them with `tsc` over `web` with `@creaton/core/*` pointed at this worktree (`web/node_modules/@creaton` resolves to the main
+  checkout).
+- **Not changed, on purpose:** the last branch of `applyQueued` stays an `else` (an explicit `else if` for the subscription
+  kind would change the code, the size and the pins; the empty-queue guard and its test cover the one way a zero record
+  reached it). The clamp of `k` in `_backedWhenPublished` stays: it is reachable on a plan with one-second periods (its guard test
+  does it), though not with a month.
+
 **Order and parallelism.**
 - Strictly sequential on one file: 2, 3, then 4 and 5 (they touch separate parts and may be two agents on two branches
   merged in order), then 6, then 7.
@@ -833,7 +1342,7 @@ then each be a new contract; decision O14 asks the owner and recommends the whol
 | F3 | A Pair (two-signer runner) can call only the Treasury or the Launcher | A Pair-run project already cannot call `PlanAccess.setTerms`; the sales contract needs a signer exception with a delay on anything that gives value away (3.8, O2) |
 | F4 | `Treasury.addRevenue` needs at least 1 dollar and refuses a pot with no holders; the pot releases revenue over one time unit, **the money belongs to the pot's holders pro rata**, and the runner's allowance rate is at most 0.20% a day | Claims can wait; the creator side is not the creator's cash on the default route; read O3 and section 1 |
 | F5 | The key server has no cross-origin headers, and a JSON POST needs an OPTIONS preflight answer too | Step 0 (a new `tower-http` dependency through `deny.toml`); the buy flow cannot work in a browser without it |
-| F6 | `_ci-contracts.yml` does not know `contracts/seal` | A new contract with no CI is a skipped test; step 7 adds it |
+| F6 | `_ci-contracts.yml` did not know `contracts/seal` | A new contract with no CI is a skipped test. **Fixed in step 7:** job `forge-seal` (fmt check, build, test), its result in the `Contracts` check, and the shared vectors in the `contracts` path filter |
 | F7 | `video-access.ts` allows `scope: "period"` only; `isPeriod` allows up to 4,294,967,295 | Add `scope: "item"` (the reserved value) and refuse the top bit for period blocks in new code (2.5) |
 | F8 | STORAGE-PRIVATE-AND-PAY.md 5.2 plans a subscription contract that records a **reading key** for the "box desk", and decision 5 says Creaton's fee is "not set" | This design uses the key servers, not boxes, and sets a default; that note's section 5.2 and 7.5 need a pointer to this one |
 | F9 | The earlier port PR (pin-encrypt, `CreabuzzPaywall.sol`) had creator-only `grant`, a per-post `accessCount` and a fixed immutable fee | Reused: `maxPrice` guard and `to` recipient. Not reused: `grant` (no backdoor), `accessCount` (a record is not a head count) |
@@ -1051,14 +1560,17 @@ Buys index the **recipient**, so a library is one filtered read. (Full list: `It
   subscription ends). One code change, the CORS layer (step 0); the allowed origins are configuration.
 - App build settings (as `plan-access-settings.ts` does for the adapter): `VITE_CREATON_ACCESS_SALES` and
   `VITE_CREATON_ACCESS_SALES_FROM_BLOCK` (where a read of its log starts, for the library).
-- The deploy fixture (`DeploySpike.s.sol`) adds the contract after PlanAccess and writes both addresses into
-  `deployments/seal-spike-<chainid>.json`.
+- The deploy fixture (`DeploySpike.s.sol`, step 7) adds the contract after PlanAccess and writes `sales`, `salesBlock` (where a
+  reader of its log starts: the block the script began at, a lower bound like `block`) and `salesOwner` beside `access` into
+  `deployments/seal-spike-<chainid>.json` (or the file named by `FIXTURE_FILE`). The owner is `SALES_OWNER`, default founder A.
+  The split is 5% to Creaton, nothing to key and storage keepers, no sinks (as step 6 says for the launch).
 
 ### G. Files this design would add or change
 
 | Where | Change |
 |---|---|
 | `contracts/seal/src/AccessSales.sol`, `test/AccessSales.t.sol`, `script/DeploySpike.s.sol` | New contract, tests, fixture |
+| `contracts/seal/test/AccessSalesGas.t.sol`, `DeploySpike.t.sol`, `AccessSalesAbiReader.sol`, `foundry.toml`; `_ci-contracts.yml`, `ci.yml`, `Justfile` | Step 7: gas pins, deploy test, CI |
 | `packages/creaton-core/test-fixtures/access-ids.json`, `access-split.json` | New shared vectors |
 | `packages/creaton-core/src/storage/access-ids.ts`, `access-read.ts`, `access-split.ts`, `access-copy.ts`, `access-sales-abi.generated.ts` | New |
 | `packages/creaton-core/src/storage/seal-unlock.ts`, `seal-math.ts`, `key-desk.ts`, `video-access.ts` | Small edits (list of contracts, kinds, a refusal, scope "item") |
@@ -1069,8 +1581,10 @@ Buys index the **recipient**, so a library is one filtered read. (Full list: `It
 
 ### H. Not tried
 
-Nothing here was run: no contract compiled, no gas measured, no test written, no key server rebuilt with CORS. The deployment size of one contract with
-this interface, the cost of `Treasury.addRevenue` inside a claim, and the safe-block delay on a real chain are unmeasured.
+This section described the design before it was built. Since then (steps 1 to 7) the contract is compiled and tested, its size
+(23,720 bytes), its gas (3.12) and the cost of `Treasury.addRevenue` inside a claim (about 212,000 for a claim into a busy
+pot) are measured. **Still unmeasured:** the safe-block delay on a real chain, and the gas with a real dollar (a proxy with a
+block list) instead of the test network's.
 
 ### I. Which files to extend, screen by screen
 
@@ -1110,7 +1624,7 @@ Why not the other layouts:
 `BadScope`, `PriceAboveMax`, `CutAboveMax`, `AlreadyOwned` (a post that is free, owned, covered by a pass, or a pass that
 would add nothing), `AlreadyRenewing`, `NoSubscription`, `NotRenewing`, `TooEarly`, `TooLate`, `AllowanceTooLow`,
 `BalanceTooLow`, `BadMonths`, `TooFarAhead`, `TooManyItems`, `BadAddress`, `Paused`, `NothingToClaim`, `NoSink`,
-`NothingPending`, `NothingQueued`, `NotYet`, `BadSplit`, `NotOwner`, `TokenMisbehaved`, `Reentrancy`. (`AlreadyActive` is gone:
+`NothingPending`, `NothingQueued`, `NotYet`, `BadSplit`, `NotOwner`, `NeedsNotice` (added by step 6), `TokenMisbehaved`, `Reentrancy`. (`AlreadyActive` is gone:
 `subscribe` is allowed while paid.) A test walks this list against `access-copy.ts` so a new error cannot ship without words.
 
 </details>

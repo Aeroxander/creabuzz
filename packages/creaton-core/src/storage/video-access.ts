@@ -12,13 +12,16 @@
 //   Segment numbers count from 1, as the segments themselves do.
 // - `slots`: for every pack of the video, by the hash of its stored bytes, the slot that goes into its counter blocks.
 //   Every pack has its own, so two tracks never share a counter value under the video's one key.
-// - `scope`: what the key opens. The only value today is "period" (the period key opens every video of that period of
-//   the plan). RESERVED: a later design may add other values, for example keys that open a short stretch of one video;
-//   until then a list with any other value is refused whole, so a player never guesses what a key would open.
+// - `scope`: what the key opens. "period": the period key opens every video of that period of the plan. "item": the
+//   key of one post for sale (access-ids.ts; docs/next-version/ACCESS-AND-PAYMENTS.md) opens the videos of that item.
+//   An "item" block names `item` (the item number) where a "period" block names `period`; a block never carries both.
+//   Any other value is refused whole, so a player never guesses what a key would open (an old player reading "item"
+//   refuses the list, which is the intent).
 //
 // The list is named by a record its uploader signed, so a server cannot change any of this. Parsing is strict and
 // fails closed, like the rest of the list: anything unknown, missing or out of range refuses the whole list.
 
+import { type ContentKind, isItemNumber, itemTail } from "./access-ids.ts";
 import {
   aadOf,
   bytesOfHex,
@@ -32,8 +35,10 @@ import {
 
 /** The version of a list that carries an access block (video-list.ts). */
 export const SEALED_LIST_VERSION = 2;
-/** The one thing a key opens today. Reserved for a later design: see the top of this file. */
+/** The scope of a period key: it opens every video of one period of the plan. */
 export const ACCESS_SCOPE = "period";
+/** The scope of an item key: it opens the videos of one post for sale. */
+export const ITEM_SCOPE = "item";
 /** The most slots: one for each size, one for the sound. */
 export const MAX_SLOTS = 9;
 /** The most segments a track may have (the same limit as an index). */
@@ -43,22 +48,28 @@ const PLAN = /^[A-Za-z0-9._:-]{1,64}$/;
 const HASH = /^[0-9a-f]{64}$/;
 const VIDEO_ID_BYTES = 16;
 const WRAPPED_BYTES = NONCE_BYTES + KEY_BYTES + TAG_BYTES;
-const FIELDS = new Set([
+const COMMON_FIELDS = [
   "scope",
   "plan",
-  "period",
   "videoId",
   "wrappedKey",
   "clearSegments",
   "slots",
-]);
+];
+const FIELDS = {
+  [ACCESS_SCOPE]: new Set([...COMMON_FIELDS, "period"]),
+  [ITEM_SCOPE]: new Set([...COMMON_FIELDS, "item"]),
+};
 
 /** Whether a plan's name is one a list may carry. */
 export function isPlanName(value: unknown): value is string {
   return typeof value === "string" && PLAN.test(value);
 }
 
-/** Whether a period is a whole number a list may carry. */
+/**
+ * Whether a period is a whole number a list may READ: up to 4,294,967,295, so lists made before the top bit meant "item"
+ * still parse. Code that makes a period block uses `isPeriodNumber` (access-ids.ts), which stops at 2,147,483,647.
+ */
 export function isPeriod(value: unknown): value is number {
   return (
     typeof value === "number" &&
@@ -68,17 +79,45 @@ export function isPeriod(value: unknown): value is number {
   );
 }
 
-export interface Access {
-  scope: typeof ACCESS_SCOPE;
+/** What every access block holds, whatever its scope. */
+interface AccessCommon {
   plan: string;
-  period: number;
   /** 32 lowercase hex characters. */
   videoId: string;
-  /** The video's key locked under the period key, as hex: nonce, key, tag. */
+  /** The video's key locked under the period or item key as hex: nonce, key, tag. */
   wrappedKey: string;
   clearSegments: number;
   /** By the hash of each pack's stored bytes: the slot of its counter blocks. */
   slots: Record<string, number>;
+}
+
+/** An access block whose key is a plan's period key. */
+export interface PeriodAccess extends AccessCommon {
+  scope: typeof ACCESS_SCOPE;
+  period: number;
+}
+
+/** An access block whose key is one item's key (a post for sale). */
+export interface ItemAccess extends AccessCommon {
+  scope: typeof ITEM_SCOPE;
+  /** The item number, 0 to 2,147,483,647: the id's top bit is not part of it. */
+  item: number;
+}
+
+/** The access block of a private video's list. */
+export type Access = PeriodAccess | ItemAccess;
+
+/**
+ * The raw 4-byte number the block's key is asked for and bound to: the period for a period block, `0x80000000 + item`
+ * for an item block. This is what `KeyRequest.period` carries.
+ */
+export function accessTail(access: Access): number {
+  return access.scope === ITEM_SCOPE ? itemTail(access.item) : access.period;
+}
+
+/** What the block's key opens, as a content kind (the same words as the id's). */
+export function accessKind(access: Access): ContentKind {
+  return access.scope === ITEM_SCOPE ? "item" : "period";
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -95,9 +134,16 @@ export function parseAccess(
   packHashes: ReadonlySet<string>,
 ): Access | null {
   if (!isObject(value)) return null;
-  for (const name of Object.keys(value)) if (!FIELDS.has(name)) return null;
-  if (value.scope !== ACCESS_SCOPE) return null;
-  if (!isPlanName(value.plan) || !isPeriod(value.period)) return null;
+  const scope = value.scope;
+  if (scope !== ACCESS_SCOPE && scope !== ITEM_SCOPE) return null;
+  for (const name of Object.keys(value))
+    if (!FIELDS[scope].has(name)) return null;
+  if (!isPlanName(value.plan)) return null;
+  if (
+    scope === ACCESS_SCOPE ? !isPeriod(value.period) : !isItemNumber(value.item)
+  ) {
+    return null;
+  }
   const videoId = value.videoId;
   if (
     typeof videoId !== "string" ||
@@ -143,48 +189,55 @@ export function parseAccess(
     used.add(slot);
     slots[hash] = slot;
   }
-  return {
-    scope: ACCESS_SCOPE,
+  const common = {
     plan: value.plan,
-    period: value.period,
     videoId,
     wrappedKey,
     clearSegments: clear,
     slots,
   };
+  return scope === ACCESS_SCOPE
+    ? { scope, period: value.period as number, ...common }
+    : { scope, item: value.item as number, ...common };
 }
 
 /** What a locked video key is bound to. */
-function keyAad(plan: string, period: number, videoId: string): Uint8Array {
+function keyAad(plan: string, tail: number, videoId: string): Uint8Array {
   const id = bytesOfHex(videoId);
   if (!id || id.length !== VIDEO_ID_BYTES)
     throw new Error("a video id is 16 bytes");
-  return aadOf("creaton/video-key/v1", plan, period, id);
+  // `tail` is the raw 4-byte number, so an item (top bit set) and a period can never be bound to the same bytes.
+  return aadOf("creaton/video-key/v1", plan, tail, id);
 }
 
 /**
- * Locks a video's key under a period key, bound to the plan, the period and the video's id. The uploader calls this
- * once, when the list is built (`Sealing.finish`), with a `Locker` made for the period key.
+ * Locks a video's key under a period key or an item key, bound to the plan, the period (or item) and the video's id.
+ * The uploader calls this once, when the list is built (`Sealing.finish`), with a `Locker` made for that key. `where`
+ * names a `period` (read as before: any number up to 4,294,967,295, so old blocks still open) or an `item`.
  */
 export async function wrapVideoKey(
   locker: Locker,
   videoKey: Uint8Array,
-  where: { plan: string; period: number; videoId: string },
+  where: { plan: string; videoId: string } & (
+    | { period: number; item?: undefined }
+    | { item: number; period?: undefined }
+  ),
 ): Promise<string> {
   if (videoKey.length !== KEY_BYTES) throw new Error("a key is 32 bytes");
-  if (!isPlanName(where.plan) || !isPeriod(where.period)) {
+  const named = where.item === undefined ? where.period : where.item;
+  const ok = where.item === undefined ? isPeriod(named) : isItemNumber(named);
+  if (!isPlanName(where.plan) || !ok) {
     throw new Error("this plan or period cannot be put in a list");
   }
+  const tail = where.item === undefined ? where.period : itemTail(where.item);
   return hexOf(
-    await locker.lock(
-      videoKey,
-      keyAad(where.plan, where.period, where.videoId),
-    ),
+    await locker.lock(videoKey, keyAad(where.plan, tail, where.videoId)),
   );
 }
 
 /**
- * The video's key, when `periodKey` is the key it was locked under for this plan, period and video; otherwise null.
+ * The video's key, when `periodKey` (the item's key, for an item block) is the key it was locked under for this plan,
+ * period or item, and video; otherwise null.
  * The check is the lock's own tag, so a desk that sends a wrong key, or one for another period, is caught here before
  * a single segment is opened.
  */
@@ -197,7 +250,7 @@ export async function unwrapVideoKey(
   const key = await unlock(
     periodKey,
     wrapped,
-    keyAad(access.plan, access.period, access.videoId),
+    keyAad(access.plan, accessTail(access), access.videoId),
   );
   return key !== null && key.length === KEY_BYTES ? key : null;
 }

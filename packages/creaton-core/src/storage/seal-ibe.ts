@@ -23,6 +23,7 @@ import { sha3_256 } from "@noble/hashes/sha3.js";
 import { concatBytes } from "@noble/hashes/utils.js";
 
 import { platformRandom, type RandomBytes } from "./seal-lock.ts";
+import { itemTail } from "./access-ids.ts";
 import {
   accessNamespace,
   bytesFromHex,
@@ -116,7 +117,7 @@ function randomScalar(random: RandomBytes): bigint {
   }
 }
 
-/** What `sealPeriodKey` is given. */
+/** What `sealPeriodKey` is given. `period` is the raw 4-byte number of the id: see `sealItemKey` for items. */
 export interface SealPeriodKeyInput {
   chainId: number;
   /** The access contract the servers read, `0x` hex. */
@@ -203,6 +204,23 @@ export async function sealPeriodKey(
   if (!headerFromBase64(headerBase64))
     throw new Error("the sealed header does not read back");
   return { header, headerBase64, box };
+}
+
+/** What `sealItemKey` is given: the same as `sealPeriodKey`, with the item number where the period was. */
+export type SealItemKeyInput = Omit<SealPeriodKeyInput, "period"> & {
+  /** The item number, 0 to 2,147,483,647. */
+  item: number;
+};
+
+/**
+ * Locks an item's key to the servers, for the id `itemContentId(plan, item)` (access-ids.ts): the same locking as
+ * `sealPeriodKey`, and the header names the item's id. Throws for an item that is no item, and for what `sealPeriodKey` throws.
+ */
+export async function sealItemKey(
+  input: SealItemKeyInput,
+): Promise<SealedPeriodKey> {
+  const { item, ...rest } = input;
+  return sealPeriodKey({ ...rest, period: itemTail(item) });
 }
 
 /**

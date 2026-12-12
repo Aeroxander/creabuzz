@@ -25,12 +25,13 @@
 //
 // No network, clock or browser work: the clock and the period keys are passed in.
 
+import { isPeriodNumber } from "./access-ids.ts";
 import {
-  type Access,
   ACCESS_SCOPE,
   isPeriod,
   isPlanName,
   MAX_SLOTS,
+  type PeriodAccess,
 } from "./video-access.ts";
 import {
   bytesOfHex,
@@ -67,10 +68,10 @@ const EPOCH_FIELDS = [
 ];
 
 /**
- * One key of a live: an access block (`Access`, video-access.ts: plan, period, key id, locked key, free opening, slots)
+ * One key of a live: an access block (`PeriodAccess`, video-access.ts: plan, period, key id, locked key, free opening, slots)
  * with the number of the first piece it governs. `slots` is keyed by track ("picture", "sound"), not by pack hash.
  */
-export interface LiveEpoch extends Access {
+export interface LiveEpoch extends PeriodAccess {
   /** The first piece sealed under this key, counted from 1. */
   from: number;
 }
@@ -289,7 +290,7 @@ export interface PeriodSchedule {
 
 /** A schedule that never changes period: the live is sealed under one period's key all the way. */
 export function onePeriod(period: number): PeriodSchedule {
-  if (!isPeriod(period)) throw new Error("a period is a whole number");
+  if (!isPeriodNumber(period)) throw new Error("a period is a whole number");
   return { at: () => ({ period, endsAtMs: null }) };
 }
 
@@ -303,7 +304,8 @@ export function fixedPeriods(input: {
   lengthMs: number;
 }): PeriodSchedule {
   const { firstPeriod, startMs, lengthMs } = input;
-  if (!isPeriod(firstPeriod)) throw new Error("a period is a whole number");
+  if (!isPeriodNumber(firstPeriod))
+    throw new Error("a period is a whole number");
   if (!Number.isSafeInteger(startMs) || startMs < 0) {
     throw new Error("a period starts at a time");
   }
@@ -314,7 +316,7 @@ export function fixedPeriods(input: {
     at(nowMs) {
       const done = Math.max(0, Math.floor((nowMs - startMs) / lengthMs));
       const period = firstPeriod + done;
-      if (!isPeriod(period)) throw new Error("the periods ran out");
+      if (!isPeriodNumber(period)) throw new Error("the periods ran out");
       return { period, endsAtMs: startMs + (done + 1) * lengthMs };
     },
   };
@@ -530,7 +532,7 @@ export class LiveSealer {
     if (!Number.isSafeInteger(from) || from <= this.last) {
       throw new Error("a new key governs pieces not yet sealed");
     }
-    if (!isPeriod(period) || period <= this.running.epoch.period) {
+    if (!isPeriodNumber(period) || period <= this.running.epoch.period) {
       throw new Error("a live only goes on to a later period");
     }
     if (this.all.length >= MAX_LIVE_EPOCHS) throw new TooManyKeys();

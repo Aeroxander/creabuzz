@@ -17,7 +17,13 @@ import {
   type KeyRefusal,
   refusalMessage,
 } from "./key-desk.ts";
-import { type Access, unwrapVideoKey } from "./video-access.ts";
+import { kindOfTail } from "./access-ids.ts";
+import {
+  type Access,
+  accessKind,
+  accessTail,
+  unwrapVideoKey,
+} from "./video-access.ts";
 import { SealError, SegmentCipher } from "./video-seal.ts";
 
 /** What the reading loop calls on a checked segment of a track. Public segments are returned as they are. */
@@ -65,7 +71,7 @@ export function previewUnsealerFor(access: Access): Unsealer {
 
 export type OpenedVideoKey =
   | { ok: true; videoKey: Uint8Array }
-  | { ok: false; reason: KeyRefusal; message: string };
+  | { ok: false; reason: KeyRefusal; message: string; price?: bigint };
 
 /** How long the player waits for a key desk to answer before it says the desk is not answering. */
 export const DESK_DEADLINE_MS = 20_000;
@@ -103,6 +109,17 @@ export async function openVideoKey(
     message: refusalMessage(reason),
   });
   if (signal?.aborted) return refused("stopped");
+  // What is asked is the raw number of the block's id and what the block says it is; a block whose number names the
+  // other kind (a "period" block carrying an item's number, found in a list made before the bit meant anything) is
+  // never asked for.
+  const kind = accessKind(access);
+  let tail: number | null = null;
+  try {
+    tail = accessTail(access);
+  } catch {
+    // A block built by hand with an item that is no item: never asked for.
+  }
+  if (tail === null || kindOfTail(tail) !== kind) return refused("not-held");
   // `give` is what the desk was told to stop with; it ends when the person stops, when the wait is over or when the
   // desk has answered, so the deadline's timer never outlives this call.
   const give = new AbortController();
@@ -114,7 +131,8 @@ export async function openVideoKey(
       .then(() =>
         desk.keyFor({
           plan: access.plan,
-          period: access.period,
+          period: tail,
+          kind,
           signal: give.signal,
         }),
       )
@@ -136,7 +154,16 @@ export async function openVideoKey(
   const answer = outcome.answer;
   if (!answer || typeof answer !== "object") return refused("bad-answer");
   if (!answer.ok) {
-    return refused(isRefusal(answer.reason) ? answer.reason : "bad-answer");
+    const reason = isRefusal(answer.reason) ? answer.reason : "bad-answer";
+    // A desk that says "needs a purchase" may say what it costs; nothing else carries a price.
+    return reason === "needs-purchase" && typeof answer.price === "bigint"
+      ? {
+          ok: false,
+          reason,
+          message: refusalMessage(reason),
+          price: answer.price,
+        }
+      : refused(reason);
   }
   if (!(answer.key instanceof Uint8Array)) return refused("bad-answer");
   const videoKey = await unwrapVideoKey(access, answer.key);

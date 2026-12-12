@@ -217,6 +217,12 @@ const scenarios = [
   ["pot contract test", ["contracts/pot/test/Pot.t.sol"], ["contracts", "pot"]],
   ["contract library pin", ["contracts/lib/forge-std/src/Test.sol"], ["contracts", "pot"]],
   ["earlier contract line", ["contracts/src/Moloch.sol"], ["contracts"]],
+  ["access contracts", ["contracts/seal/src/AccessSales.sol"], ["contracts"]],
+  [
+    "vectors the access contracts' tests read",
+    ["packages/creaton-core/test-fixtures/access-split.json"],
+    ["app", "contracts", "web"],
+  ],
   ["solc installer", ["scripts/ensure-solc.sh"], ["contracts", "pot"]],
   ["pot loop script", ["scripts/pot-app-loop.sh"], ["pot"]],
   ["relay", ["crates/buzz-relay/src/main.rs"], ["rust"]],

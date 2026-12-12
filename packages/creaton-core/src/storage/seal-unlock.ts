@@ -22,6 +22,7 @@
 // is written to disk.
 
 import type { KeyAnswer, KeyDesk, KeyRefusal, KeyRequest } from "./key-desk.ts";
+import { type ContentKind, ITEM_BIT, kindOfTail } from "./access-ids.ts";
 import { isPeriod } from "./video-access.ts";
 import {
   accessNamespace,
@@ -51,12 +52,72 @@ export interface KeyServer {
   id: string;
 }
 
-/** What a device must know to ask: the chain, the access contract the servers read, and the servers it can reach. */
+/**
+ * What a device must know to ask: the chain, the access contracts the servers read, and the servers it can reach.
+ *
+ * A header opens only through the contract it was sealed for (its namespace names the chain and that contract), so a device
+ * that meets content from both the old backers-only contract and the sales contract lists both. The desk then asks each
+ * header's servers under the contract whose namespace the header carries (`accessContractFor`), never under another.
+ */
 export interface SealNetwork {
   chainId: number;
-  /** The access contract, `0x` hex. */
-  access: string;
+  /** The access contract the servers read, `0x` hex, or a list of them (the order does not matter). */
+  access: string | readonly string[];
+  /**
+   * The contracts among `access` that sell access (`AccessSales`). When every server refuses a person for a header sealed
+   * for one of these, the desk says `needs-purchase` (the way in is buying) instead of `not-paid-up` (the way in is backing).
+   */
+  sells?: readonly string[];
   servers: readonly KeyServer[];
+}
+
+const normalAddress = (address: string): string | null => {
+  const hex = address.replace(/^0x/i, "").toLowerCase();
+  return /^[0-9a-f]{40}$/.test(hex) ? `0x${hex}` : null;
+};
+
+/**
+ * The network's access contracts as lower-case `0x` addresses, without repeats. Throws `RangeError` for an entry that is
+ * not an address (a setting that is wrong must fail where it is read, not be skipped), and for a `sells` entry that is not
+ * also in `access`.
+ */
+export function accessContracts(network: SealNetwork): string[] {
+  const listed =
+    typeof network.access === "string" ? [network.access] : network.access;
+  const normal = (address: string): string => {
+    const found = normalAddress(address);
+    if (!found) throw new RangeError("an access contract is a 20-byte address");
+    return found;
+  };
+  const all = [...new Set(listed.map(normal))];
+  for (const sells of network.sells ?? []) {
+    if (!all.includes(normal(sells)))
+      throw new RangeError(
+        "a contract that sells access must be one of the access contracts",
+      );
+  }
+  return all;
+}
+
+/**
+ * The access contract of `network` whose namespace is `namespace` (the header's), as a lower-case address, or null when
+ * the header was sealed for none of them. This is the whole of "the desk picks the contract by namespace".
+ */
+export function accessContractFor(
+  network: SealNetwork,
+  namespace: Uint8Array,
+): string | null {
+  const wanted = toHex(namespace);
+  for (const contract of accessContracts(network)) {
+    if (toHex(accessNamespace(network.chainId, contract)) === wanted)
+      return contract;
+  }
+  return null;
+}
+
+/** Whether `contract` (a lower-case address from `accessContracts`) is one that sells access. */
+function sellsAccess(network: SealNetwork, contract: string): boolean {
+  return (network.sells ?? []).some((a) => normalAddress(a) === contract);
 }
 
 /** A sealed period key as the creator publishes it: the header and the box, each as base64. */
@@ -118,6 +179,7 @@ async function askServer(
   header: SealHeader,
   sealed: SealedKey,
   options: UnlockOptions,
+  contract: string,
 ): Promise<Outcome> {
   const entry = header.servers.find((s) => toHex(s.id) === normalId(server.id));
   if (!entry)
@@ -125,7 +187,7 @@ async function askServer(
   const reply = replyKey();
   const body: Omit<ShareRequest, "signature"> = {
     chain_id: options.network.chainId,
-    paywall: options.network.access.toLowerCase(),
+    paywall: contract,
     buyer: options.signer.address.toLowerCase(),
     content_id: toHex(header.contentId),
     header: sealed.header.trim(),
@@ -205,7 +267,9 @@ async function askServer(
 
 /**
  * Asks the servers the header names for shares until it has `threshold` of them or runs out, and opens the box.
- * Never throws. `detail` holds one short line per server that did not give a share, for a log.
+ * The servers are asked under the access contract whose namespace the header carries; a header sealed for none of the
+ * network's contracts is `bad-answer` before any server is asked. Never throws. `detail` holds one short line per server
+ * that did not give a share, for a log.
  */
 export async function unlockPeriodKey(
   sealed: SealedKey,
@@ -221,6 +285,20 @@ export async function unlockPeriodKey(
     };
   if (options.signal?.aborted)
     return { ok: false, reason: "stopped", detail: [] };
+  let contract: string | null;
+  try {
+    contract = accessContractFor(options.network, header.namespace);
+  } catch (error) {
+    return { ok: false, reason: "bad-answer", detail: [String(error)] };
+  }
+  if (!contract)
+    return {
+      ok: false,
+      reason: "bad-answer",
+      detail: [
+        "the header was sealed for none of this device's access contracts",
+      ],
+    };
 
   const ids = new Set(header.servers.map((s) => toHex(s.id)));
   const reachable = options.network.servers.filter((s) =>
@@ -239,7 +317,7 @@ export async function unlockPeriodKey(
     const batch = reachable.slice(next, next + want);
     next += batch.length;
     const answers = await Promise.all(
-      batch.map((s) => askServer(s, header, sealed, options)),
+      batch.map((s) => askServer(s, header, sealed, options, contract)),
     );
     for (const answer of answers) {
       outcomes.push(answer);
@@ -270,7 +348,9 @@ export async function unlockPeriodKey(
     : has("confirming")
       ? "confirming"
       : has("denied")
-        ? "not-paid-up"
+        ? sellsAccess(options.network, contract)
+          ? "needs-purchase"
+          : "not-paid-up"
         : has("bad")
           ? "bad-answer"
           : reachable.length < header.threshold
@@ -330,6 +410,19 @@ export interface SealDeskOptions extends UnlockOptions {
   ): Promise<SealedKey | null>;
   /** The 32-byte plan id a plan name stands for. Default: the name is its hex. */
   planId?: (plan: string) => Uint8Array | null;
+  /**
+   * What the thing a person was refused for costs, asked only when the desk says `needs-purchase`, so the refusal can carry
+   * the price (the dollar's smallest unit). `number` is the item number for an item and the period for a period; null means
+   * "not sold on its own" (a period is opened by a pass or a subscription, which have their own prices). A throw or a null
+   * leaves the price out: the refusal stands and the Buy button reads the price itself.
+   */
+  priceOf?: (ask: {
+    contract: string;
+    plan: string;
+    kind: ContentKind;
+    number: number;
+    signal?: AbortSignal;
+  }) => Promise<bigint | null>;
 }
 
 /** The most period keys a desk remembers. */
@@ -345,7 +438,9 @@ export class SealDesk implements KeyDesk {
   private readonly options: SealDeskOptions;
   private readonly remembered = new Map<string, Uint8Array>();
 
+  /** Throws `RangeError` when the network's list of access contracts holds something that is not an address. */
   constructor(options: SealDeskOptions) {
+    accessContracts(options.network);
     this.options = options;
   }
 
@@ -354,6 +449,11 @@ export class SealDesk implements KeyDesk {
     if (request.signal?.aborted) return { ok: false, reason: "stopped" };
     const planId = (this.options.planId ?? planIdFromName)(plan);
     if (!planId || planId.length !== PLAN_ID_BYTES || !isPeriod(period)) {
+      return { ok: false, reason: "not-held" };
+    }
+    // The asker's own words for the number must agree with the number: a "period" that carries the item bit would ask
+    // the servers about an item (access-ids.ts).
+    if (request.kind !== undefined && request.kind !== kindOfTail(period)) {
       return { ok: false, reason: "not-held" };
     }
     const name = `${period}:${plan}`;
@@ -366,28 +466,59 @@ export class SealDesk implements KeyDesk {
       request.signal,
     );
     if (!sealed) return { ok: false, reason: "not-ready" };
-    // The header must be for this plan, period, chain and access contract: a creator or a store that swaps headers gets
-    // `bad-answer` before any server is asked.
+    // The header must be for this plan, period and chain, and for one of the access contracts this device knows: a creator
+    // or a store that swaps headers gets `bad-answer` before any server is asked. The contract is the one whose namespace
+    // the header carries, so content sealed for the sales contract and content sealed for the backers-only contract open
+    // side by side, each only through its own.
     const header = headerFromBase64(sealed.header);
     const wanted = planContentId(planId, period);
-    const { chainId, access } = this.options.network;
-    if (
-      !header ||
-      header.contentId.length !== CONTENT_ID_BYTES ||
-      toHex(header.contentId) !== toHex(wanted) ||
-      toHex(header.namespace) !== toHex(accessNamespace(chainId, access))
-    ) {
-      return { ok: false, reason: "bad-answer" };
-    }
+    const contract =
+      header &&
+      header.contentId.length === CONTENT_ID_BYTES &&
+      toHex(header.contentId) === toHex(wanted)
+        ? accessContractFor(this.options.network, header.namespace)
+        : null;
+    if (!contract) return { ok: false, reason: "bad-answer" };
     const result = await unlockPeriodKey(sealed, {
       ...this.options,
       signal: request.signal,
     });
-    if (!result.ok) return { ok: false, reason: result.reason };
+    if (!result.ok) {
+      if (result.reason !== "needs-purchase") {
+        return { ok: false, reason: result.reason };
+      }
+      const price = await this.priceFor(contract, plan, period, request.signal);
+      return price === undefined
+        ? { ok: false, reason: result.reason }
+        : { ok: false, reason: result.reason, price };
+    }
     if (this.remembered.size >= MAX_REMEMBERED) {
       this.remembered.delete(this.remembered.keys().next().value as string);
     }
     this.remembered.set(name, result.key.slice());
     return { ok: true, key: result.key };
+  }
+
+  /** The price the refusal carries, or undefined when the hook is missing, says null or fails (the price is only a help). */
+  private async priceFor(
+    contract: string,
+    plan: string,
+    tail: number,
+    signal?: AbortSignal,
+  ): Promise<bigint | undefined> {
+    if (!this.options.priceOf) return undefined;
+    const kind = kindOfTail(tail);
+    try {
+      const price = await this.options.priceOf({
+        contract,
+        plan,
+        kind,
+        number: kind === "item" ? tail - ITEM_BIT : tail,
+        signal,
+      });
+      return typeof price === "bigint" ? price : undefined;
+    } catch {
+      return undefined;
+    }
   }
 }

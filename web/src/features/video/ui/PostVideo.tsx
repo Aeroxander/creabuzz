@@ -147,9 +147,10 @@ function StoredVideo({ video, name }: { video: StoredVideoRef; name: string }) {
         opened = ready;
         skipKept.current = false;
         setSession(ready);
-        // A key a creator's box gave is kept on this device only once it has opened this video.
+        // A key a creator's box gave is kept on this device only once it has opened this video. Only a plan's period key
+        // is kept (the box keeps keys by plan and period); an item's key is asked for again.
         const access = ready.list.access;
-        if (access && !ready.previewOnly) {
+        if (access && access.scope === "period" && !ready.previewOnly) {
           void confirm(access.plan, access.period);
         }
       },

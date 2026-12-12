@@ -13,11 +13,12 @@
 //
 // A (slot, number) pair is sealed at most once, and numbers only go up: the guard behind the counter-mode rule.
 
+import { isItemNumber, isPeriodNumber } from "./access-ids.ts";
 import {
   type Access,
   ACCESS_SCOPE,
-  isPeriod,
   isPlanName,
+  ITEM_SCOPE,
   MAX_SLOTS,
   wrapVideoKey,
 } from "./video-access.ts";
@@ -103,14 +104,20 @@ export class Sealing {
    * The access block for the list, once every pack is written. `packHashes` gives each sealer's pack: its hash, in
    * the order the sealers were made. A track that ended up with no pack in the list (a size left out for being too
    * big to upload, a sound that turned out silent) is `null`: its slot is simply not named. The video key is locked
-   * under `periodKey` for `plan` and `period`.
+   * under `periodKey` for `plan` and `period`, or, when `item` is named instead of `period`, under that item's key
+   * (`periodKey` is then the item's key) and the block's scope is "item". A period with the top bit set is refused: a
+   * block made for it would name an item (access-ids.ts).
    */
-  async finish(options: {
-    plan: string;
-    period: number;
-    periodKey: Uint8Array;
-    packHashes: readonly (string | null)[];
-  }): Promise<Access> {
+  async finish(
+    options: {
+      plan: string;
+      periodKey: Uint8Array;
+      packHashes: readonly (string | null)[];
+    } & (
+      | { period: number; item?: undefined }
+      | { item: number; period?: undefined }
+    ),
+  ): Promise<Access> {
     if (this.finished || this.videoKey === null || this.locked) {
       throw new Error("this video's sealing is finished");
     }
@@ -123,32 +130,41 @@ export class Sealing {
     ) {
       throw new Error("every track needs its own pack named");
     }
-    if (!isPlanName(options.plan) || !isPeriod(options.period)) {
-      throw new Error("this plan or period cannot be put in a list");
+    const numberOk =
+      options.item === undefined
+        ? isPeriodNumber(options.period)
+        : isItemNumber(options.item);
+    if (!isPlanName(options.plan) || !numberOk) {
+      throw new Error("this plan, period or item cannot be put in a list");
     }
     const videoKey = this.videoKey;
     // Spent from here on, whatever happens next: the key is not kept for another try.
     this.finished = true;
     this.videoKey = null;
     try {
+      const where =
+        options.item === undefined
+          ? { period: options.period }
+          : { item: options.item };
       const wrappedKey = await wrapVideoKey(
         new Locker(options.periodKey, this.random),
         videoKey,
-        { plan: options.plan, period: options.period, videoId: this.videoId },
+        { plan: options.plan, videoId: this.videoId, ...where },
       );
       const slots: Record<string, number> = {};
       options.packHashes.forEach((hash, i) => {
         if (hash !== null) slots[hash] = this.slots[i];
       });
-      return {
-        scope: ACCESS_SCOPE,
+      const common = {
         plan: options.plan,
-        period: options.period,
         videoId: this.videoId,
         wrappedKey,
         clearSegments: this.clearSegments,
         slots,
       };
+      return options.item === undefined
+        ? { scope: ACCESS_SCOPE, period: options.period, ...common }
+        : { scope: ITEM_SCOPE, item: options.item, ...common };
     } finally {
       videoKey.fill(0);
     }
@@ -169,7 +185,7 @@ export class Sealing {
       throw new Error("this video's key is already locked");
     }
     if (this.slots.length === 0) throw new Error("a video needs a track");
-    if (!isPlanName(options.plan) || !isPeriod(options.period)) {
+    if (!isPlanName(options.plan) || !isPeriodNumber(options.period)) {
       throw new Error("this plan or period cannot be put in a list");
     }
     const wrappedKey = await wrapVideoKey(

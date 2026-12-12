@@ -1,0 +1,133 @@
+{
+  "_about": "Shared vectors for the fee split of docs/next-version/ACCESS-AND-PAYMENTS.md 3.3. Read by contracts/seal/test/AccessSalesMoney.t.sol (the real buy path) and, in step 8, by access-split.ts. Amounts are decimal strings in the dollar's smallest unit (1,000,000 = one dollar). Each of Creaton, key keepers and storage keepers gets price * bps / 10,000 rounded down; the creator gets price minus those three, so the creator gets the dust (at most 3 units) and the four always add up to the price.",
+  "splits": [
+    {
+      "name": "target",
+      "platformBps": 500,
+      "keyBps": 200,
+      "storageBps": 300,
+      "vectors": [
+        {
+          "price": "100000",
+          "platform": "5000",
+          "key": "2000",
+          "storage": "3000",
+          "creator": "90000",
+          "note": "the minimum price: no dust"
+        },
+        {
+          "price": "100001",
+          "platform": "5000",
+          "key": "2000",
+          "storage": "3000",
+          "creator": "90001",
+          "note": "one over the minimum: the dust unit goes to the creator (a version that gives dust to Creaton shows 5,001 and 90,000)"
+        },
+        {
+          "price": "100019",
+          "platform": "5000",
+          "key": "2000",
+          "storage": "3000",
+          "creator": "90019",
+          "note": "every part rounds down: Creaton 5,000.95, keys 2,000.38, storage 3,000.57"
+        },
+        {
+          "price": "100039",
+          "platform": "5001",
+          "key": "2000",
+          "storage": "3001",
+          "creator": "90037",
+          "note": "fractions .95 .78 .17: Creaton 5,001, keys 2,000, storage 3,001"
+        },
+        {
+          "price": "999999",
+          "platform": "49999",
+          "key": "19999",
+          "storage": "29999",
+          "creator": "900002",
+          "note": "just under one dollar"
+        },
+        {
+          "price": "4000000",
+          "platform": "200000",
+          "key": "80000",
+          "storage": "120000",
+          "creator": "3600000",
+          "note": "a 4.00 post: no dust"
+        },
+        {
+          "price": "4000001",
+          "platform": "200000",
+          "key": "80000",
+          "storage": "120000",
+          "creator": "3600001",
+          "note": "a 4.00 post plus one unit: the dust goes to the creator (dust to Creaton shows 200,001 and 3,600,000)"
+        },
+        {
+          "price": "8000000",
+          "platform": "400000",
+          "key": "160000",
+          "storage": "240000",
+          "creator": "7200000",
+          "note": "the 8.00 monthly price used in the design's examples"
+        },
+        {
+          "price": "1000000000000",
+          "platform": "50000000000",
+          "key": "20000000000",
+          "storage": "30000000000",
+          "creator": "900000000000",
+          "note": "the maximum price: pins the top of the range on every side"
+        }
+      ]
+    },
+    {
+      "name": "launch",
+      "platformBps": 500,
+      "keyBps": 0,
+      "storageBps": 0,
+      "vectors": [
+        {
+          "price": "100000",
+          "platform": "5000",
+          "key": "0",
+          "storage": "0",
+          "creator": "95000",
+          "note": "launch split: the minimum price"
+        },
+        {
+          "price": "100001",
+          "platform": "5000",
+          "key": "0",
+          "storage": "0",
+          "creator": "95001",
+          "note": "launch split: the dust goes to the creator (dust to Creaton shows 5,001 and 95,000)"
+        },
+        {
+          "price": "4000000",
+          "platform": "200000",
+          "key": "0",
+          "storage": "0",
+          "creator": "3800000",
+          "note": "launch split: 4.00 gives 3.80 and 0.20"
+        },
+        {
+          "price": "4000001",
+          "platform": "200000",
+          "key": "0",
+          "storage": "0",
+          "creator": "3800001",
+          "note": "launch split: the dust goes to the creator (dust to Creaton shows 200,001 and 3,800,000)"
+        },
+        {
+          "price": "1000000000000",
+          "platform": "50000000000",
+          "key": "0",
+          "storage": "0",
+          "creator": "950000000000",
+          "note": "launch split: the maximum price"
+        }
+      ]
+    }
+  ]
+}

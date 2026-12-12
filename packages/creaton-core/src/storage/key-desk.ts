@@ -15,13 +15,22 @@
 // This module holds no network or disk code and keeps nothing it was not given. A hand desk holds at most
 // `MAX_HAND_KEYS` keys.
 
+import type { ContentKind } from "./access-ids.ts";
 import { isPeriod, isPlanName } from "./video-access.ts";
 import { KEY_BYTES } from "./seal-lock.ts";
 
-/** What a desk is asked. `signal` is aborted when the person no longer wants the answer. */
+/**
+ * What a desk is asked. `signal` is aborted when the person no longer wants the answer.
+ *
+ * `period` is the raw 4-byte number of the content id: a period, or `0x80000000 + item` for an item (access-ids.ts).
+ * `kind` is what the asker means by it, when it knows (the player always does, from the list's access block): a desk
+ * that reaches the key servers refuses a `kind` that does not agree with the number, so a list that claims a period
+ * but names an item's number never gets an item key asked for on its behalf.
+ */
 export interface KeyRequest {
   plan: string;
   period: number;
+  kind?: ContentKind;
   signal?: AbortSignal;
 }
 
@@ -29,6 +38,11 @@ export interface KeyRequest {
 export type KeyRefusal =
   /** The person has not paid for this period. */
   | "not-paid-up"
+  /**
+   * The person has not bought this and the contract that guards it sells access (AccessSales): the way in is a purchase, a
+   * pass or a subscription, not backing. A desk that cannot tell says `not-paid-up`.
+   */
+  | "needs-purchase"
   /** The person has paid, but the chain has not settled far enough for the servers to see it yet. */
   | "confirming"
   /** The key for this period has not been made available yet. */
@@ -44,9 +58,13 @@ export type KeyRefusal =
   /** The person stopped asking. */
   | "stopped";
 
+/**
+ * What a desk answers. A refusal of `needs-purchase` may carry the `price` of what is for sale (the dollar's smallest
+ * unit), when the desk could read it; the Buy button reads the price itself when it is missing, so it is never a gate.
+ */
 export type KeyAnswer =
   | { ok: true; key: Uint8Array }
-  | { ok: false; reason: KeyRefusal };
+  | { ok: false; reason: KeyRefusal; price?: bigint };
 
 export interface KeyDesk {
   /** The key of a plan's period, or why not. Does not throw for a refusal; a failure to answer may throw. */
@@ -57,6 +75,8 @@ export interface KeyDesk {
 const MESSAGES: Record<KeyRefusal, string> = {
   "not-paid-up":
     "This video is for people who have paid. Subscribe to watch it, or renew if your time has run out.",
+  "needs-purchase":
+    "This video is for sale. Buy it, or take a pass or a subscription if the creator offers one, to watch it.",
   confirming: "Your backing is not confirmed yet; try again in a few minutes.",
   "not-ready":
     "The key for this video is not ready yet. Try again in a few minutes.",
@@ -137,7 +157,8 @@ export class HandDesk implements KeyDesk {
  */
 export function firstDeskWithKey(desks: readonly KeyDesk[]): KeyDesk {
   const weight: Record<KeyRefusal, number> = {
-    stopped: 7,
+    stopped: 8,
+    "needs-purchase": 7,
     "not-paid-up": 6,
     confirming: 6,
     "not-ready": 5,
@@ -149,6 +170,7 @@ export function firstDeskWithKey(desks: readonly KeyDesk[]): KeyDesk {
   return {
     async keyFor(request) {
       let worst: KeyRefusal = "not-held";
+      let price: bigint | undefined;
       for (const desk of desks) {
         if (request.signal?.aborted) return { ok: false, reason: "stopped" };
         let answer: KeyAnswer;
@@ -160,9 +182,12 @@ export function firstDeskWithKey(desks: readonly KeyDesk[]): KeyDesk {
         if (answer.ok) return answer;
         if (isRefusal(answer.reason) && weight[answer.reason] > weight[worst]) {
           worst = answer.reason;
+          price = typeof answer.price === "bigint" ? answer.price : undefined;
         }
       }
-      return { ok: false, reason: worst };
+      return price === undefined
+        ? { ok: false, reason: worst }
+        : { ok: false, reason: worst, price };
     },
   };
 }

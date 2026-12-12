@@ -591,6 +591,16 @@ pot-build:
 pot-test:
     cd {{pot_dir}} && forge test
 
+seal_dir := "contracts/seal"
+
+# Compile contracts/seal (PlanAccess and AccessSales; the pot's sources are built with it, from ../pot/src)
+seal-build:
+    cd {{seal_dir}} && forge build
+
+# Run contracts/seal's tests as CI does: fmt, units, fuzz, invariants, size canary, gas pins (about 30 s); no --gas-report or --isolate
+seal-test:
+    cd {{seal_dir}} && forge fmt --check && forge build && forge test
+
 # The app's money calls against the real contracts on a local chain (anvil only: no server, no browser); needs pot-build
 pot-app-loop:
     ./scripts/pot-app-loop.sh

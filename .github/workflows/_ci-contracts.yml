@@ -15,6 +15,8 @@ on:
         value: ${{ jobs.results.outputs.pq_contracts_result }}
       launchpad_contracts_result:
         value: ${{ jobs.results.outputs.launchpad_contracts_result }}
+      seal_contracts_result:
+        value: ${{ jobs.results.outputs.seal_contracts_result }}
 
 # contracts/pot holds the money contracts the app talks to. `forge test` runs the unit, fuzz (1,000 runs) and invariant
 # (256 runs of 200 steps) suites, which includes the contract-size test that binds the size limits. contracts/stake (stake
@@ -188,10 +190,51 @@ jobs:
           path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
           key: pnpm-${{ runner.os }}-${{ hashFiles('**/pnpm-lock.yaml') }}
 
+  # contracts/seal holds the access contracts the key servers ask (PlanAccess, and AccessSales: items, passes, subscriptions
+  # and the money they bring in, docs/next-version/ACCESS-AND-PAYMENTS.md). Its tests build the real pot from
+  # ../pot/src (no separate build of the pot is needed), run the unit, fuzz (1,000 runs) and invariant suites, the
+  # contract-size canary that keeps the contract under the 24,576-byte limit, and the gas pins that fail a heavier
+  # version of any call. They also read the shared vectors in packages/creaton-core/test-fixtures, so a change there runs
+  # this job. Run without `--gas-report` or `--isolate`: those count each transaction's own 21,000 gas and fail the pins.
+  forge-seal:
+    name: Forge (access contracts)
+    if: github.event_name == 'push' || inputs.contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          submodules: recursive
+      - uses: cashapp/activate-hermit@cea9af7913204a965fd488637a8d1811bba2e616 # v1
+      - name: Install Foundry
+        run: |
+          curl -sSfL https://github.com/foundry-rs/foundry/releases/download/stable/foundry_stable_linux_amd64.tar.gz | tar xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Install the pinned solc
+        # contracts/seal/foundry.toml pins solc 0.8.37 like the pot: install it (SHA-256 checked) where forge looks, and do
+        # nothing when it is already there.
+        run: scripts/ensure-solc.sh 0.8.37
+      - name: forge fmt --check
+        working-directory: contracts/seal
+        run: forge fmt --check
+      - name: forge build
+        # builds first so out/ holds the interface the "no function moves access" and "every function has a gas pin" tests read
+        working-directory: contracts/seal
+        run: forge build
+      - name: The app's ABI snapshot matches the build
+        # access-sales-abi.generated.ts is a snapshot of what `forge build` just wrote to out/; this fails when a contract
+        # changed and `node scripts/seal-app-abi.mjs` was not run (the core test skips its fresh-build compare without forge).
+        run: node scripts/seal-app-abi.mjs --check
+      - name: forge test
+        working-directory: contracts/seal
+        run: forge test
+
   results:
     name: Results
     if: ${{ always() }}
-    needs: [forge, forge-pq, forge-launchpad]
+    needs: [forge, forge-pq, forge-launchpad, forge-seal]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -199,5 +242,6 @@ jobs:
       contracts_result: ${{ needs.forge.result }}
       pq_contracts_result: ${{ needs.forge-pq.result }}
       launchpad_contracts_result: ${{ needs.forge-launchpad.result }}
+      seal_contracts_result: ${{ needs.forge-seal.result }}
     steps:
       - run: echo "Captured contracts job results"

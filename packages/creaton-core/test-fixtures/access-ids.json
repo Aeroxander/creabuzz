@@ -1,0 +1,56 @@
+{
+  "about": "Content ids with the item kind (docs/next-version/ACCESS-AND-PAYMENTS.md 2.1 and appendix A): 32 bytes of plan, then four big-endian bytes whose top bit says period (0) or item (1). Numbers are decimal strings. 'refused' lists what code that MAKES a period id must refuse; ids made before the bit had a meaning stay readable (seal-vectors.json is unchanged). Read by packages/creaton-core/src/storage/access-ids.test.mjs; the sales contract's tests read the same ids in step 2.",
+  "plan": "4242424242424242424242424242424242424242424242424242424242424242",
+  "ids": [
+    {
+      "note": "the existing vector: period 3",
+      "kind": "period",
+      "number": "3",
+      "tail": "00000003",
+      "id": "424242424242424242424242424242424242424242424242424242424242424200000003"
+    },
+    {
+      "note": "period 0",
+      "kind": "period",
+      "number": "0",
+      "tail": "00000000",
+      "id": "424242424242424242424242424242424242424242424242424242424242424200000000"
+    },
+    {
+      "note": "the highest period a new id may carry",
+      "kind": "period",
+      "number": "2147483647",
+      "tail": "7fffffff",
+      "id": "42424242424242424242424242424242424242424242424242424242424242427fffffff"
+    },
+    {
+      "note": "item 0 is the bit alone",
+      "kind": "item",
+      "number": "0",
+      "tail": "80000000",
+      "id": "424242424242424242424242424242424242424242424242424242424242424280000000"
+    },
+    {
+      "note": "item 7",
+      "kind": "item",
+      "number": "7",
+      "tail": "80000007",
+      "id": "424242424242424242424242424242424242424242424242424242424242424280000007"
+    },
+    {
+      "note": "the highest item",
+      "kind": "item",
+      "number": "2147483647",
+      "tail": "ffffffff",
+      "id": "4242424242424242424242424242424242424242424242424242424242424242ffffffff"
+    }
+  ],
+  "refused": {
+    "periodNumbers": ["2147483648", "4294967295", "4294967296", "-1", "1.5"],
+    "itemNumbers": ["2147483648", "4294967295", "-1", "1.5"]
+  },
+  "readable": {
+    "note": "numbers planContentId and isPeriod still take, so old files parse",
+    "periodTails": ["2147483648", "4294967295"]
+  }
+}

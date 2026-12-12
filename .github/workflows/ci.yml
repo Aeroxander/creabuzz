@@ -88,6 +88,7 @@ jobs:
               - 'scripts/ensure-solc.sh'
               - 'scripts/regen-graduation-artifact.mjs'
               - 'packages/creaton-core/src/launchpad/graduationArtifact*'
+              - 'packages/creaton-core/test-fixtures/**'
               - '.github/workflows/_ci-contracts.yml'
               - '.github/workflows/ci.yml'
             app:
@@ -400,7 +401,8 @@ jobs:
         env:
           SELECTION_RESULT: ${{ needs.changes.result }}
           RESULT: ${{ needs.contracts-domain.outputs.launchpad_contracts_result }}
-        run: test "$SELECTION_RESULT" = success && test "$RESULT" = success
+          SEAL_RESULT: ${{ needs.contracts-domain.outputs.seal_contracts_result }}
+        run: test "$SELECTION_RESULT" = success && test "$RESULT" = success && test "$SEAL_RESULT" = success
 
   pot-loops:
     name: Pot Loops

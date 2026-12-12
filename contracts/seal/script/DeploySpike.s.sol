@@ -7,12 +7,16 @@ import {PlayDollar} from "pot/PlayDollar.sol";
 import {Parts} from "pot/Parts.sol";
 import {Launcher} from "pot/Launcher.sol";
 import {PlanAccess, ILauncherPlans} from "../src/PlanAccess.sol";
+import {AccessSales} from "../src/AccessSales.sol";
 
 /// @notice Test-network fixture for the key server tests (docs/next-version/SEAL-SPIKE.md): the real pot (dollar, Launcher),
-/// two plans launched by two founders, and the PlanAccess adapter. Run against a local anvil only; the keys come from the
-/// environment and are anvil's well-known development keys. Writes `deployments/seal-spike-<chainid>.json`.
+/// two plans launched by two founders, the PlanAccess adapter and the AccessSales contract that sells items, passes and
+/// subscriptions beside it (docs/next-version/ACCESS-AND-PAYMENTS.md; the launch split of 5% to Creaton, none to key or storage
+/// keepers, and no sinks yet). Run against a local anvil only; the keys come from the environment and are anvil's well-known
+/// development keys. Writes `deployments/seal-spike-<chainid>.json` (or the file named by FIXTURE_FILE).
 ///
-/// Environment: FOUNDER_A_KEY, FOUNDER_B_KEY (private keys), PERIOD (seconds, default 1 day).
+/// Environment: FOUNDER_A_KEY, FOUNDER_B_KEY (private keys), PERIOD (seconds, default 1 day), SALES_OWNER (the address that
+/// owns AccessSales, default founder A), FIXTURE_FILE (where to write, default as above).
 contract DeploySpike is Script {
     function run() external {
         uint256 keyA = vm.envUint("FOUNDER_A_KEY");
@@ -20,6 +24,7 @@ contract DeploySpike is Script {
         uint64 period = uint64(vm.envOr("PERIOD", uint256(1 days)));
         address founderA = vm.addr(keyA);
         address founderB = vm.addr(keyB);
+        address salesOwner = vm.envOr("SALES_OWNER", founderA);
 
         vm.startBroadcast(keyA);
         PlayDollar usd = new PlayDollar(founderA);
@@ -32,6 +37,14 @@ contract DeploySpike is Script {
         );
         PlanAccess access = new PlanAccess(ILauncherPlans(address(launcher)), period);
         uint256 deployedAt = block.number;
+        AccessSales sales = new AccessSales(
+            ILauncherPlans(address(launcher)),
+            access,
+            salesOwner,
+            AccessSales.Split({platformBps: 500, keyBps: 0, storageBps: 0}),
+            AccessSales.Sinks({platform: address(0), key: address(0), storageKeepers: address(0)})
+        );
+        uint256 salesDeployedAt = block.number;
         bytes32 hash = launcher.settingsHash();
         (address sharesA,, address treasuryA,) =
             launcher.launch("plan-a", "Plan A", "PLA", Launcher.Terms({ratePpm: 1000, teamPool: 10_000_000e18}), hash);
@@ -49,6 +62,11 @@ contract DeploySpike is Script {
         vm.serializeAddress(k, "usd", address(usd));
         vm.serializeAddress(k, "launcher", address(launcher));
         vm.serializeAddress(k, "access", address(access));
+        // The sales contract: where its key-server address list and the web build's VITE_CREATON_ACCESS_SALES point, and the
+        // block a reader of its log starts at (VITE_CREATON_ACCESS_SALES_FROM_BLOCK).
+        vm.serializeAddress(k, "sales", address(sales));
+        vm.serializeUint(k, "salesBlock", salesDeployedAt);
+        vm.serializeAddress(k, "salesOwner", salesOwner);
         vm.serializeBytes32(k, "planA", launcher.keyOf(founderA, "plan-a"));
         vm.serializeBytes32(k, "planB", launcher.keyOf(founderB, "plan-b"));
         vm.serializeAddress(k, "treasuryA", treasuryA);
@@ -56,6 +74,8 @@ contract DeploySpike is Script {
         vm.serializeAddress(k, "sharesA", sharesA);
         string memory out = vm.serializeAddress(k, "sharesB", sharesB);
         vm.createDir("deployments", true);
-        vm.writeJson(out, string.concat("deployments/seal-spike-", vm.toString(block.chainid), ".json"));
+        vm.writeJson(
+            out, vm.envOr("FIXTURE_FILE", string.concat("deployments/seal-spike-", vm.toString(block.chainid), ".json"))
+        );
     }
 }
