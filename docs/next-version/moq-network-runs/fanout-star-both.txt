@@ -1,0 +1,5 @@
+topology: star; viewers connect to B and C; rates are KB/s (1 KB = 1000 bytes, IP headers included), averaged over 20 s
+| viewers | creator to A | A to B | A to C | B to C | C to viewers | B to viewers | A to viewers | A cpu | B cpu | C cpu | A rss MB | B rss MB | C rss MB | viewers with an error |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2 | 352 | 345 | 345 | 0 | 342 | 342 | 1 | 0.004 | 0.003 | 0.003 | 41 | 43 | 43 | 0 |
+| 20 | 370 | 363 | 363 | 0 | 3599 | 3588 | 1 | 0.005 | 0.016 | 0.015 | 50 | 53 | 54 | 0 |

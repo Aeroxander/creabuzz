@@ -191,7 +191,7 @@ export function chunkOf(number, startsAt, data, duration, key) {
  * before the play head jumps forward. Readings of the clock in the picture are kept in `state.readings` (seconds late).
  * Returns `{ state, append(bytes), ahead, stop }`.
  */
-async function makePlayer({
+export async function makePlayer({
   video,
   codec,
   pieceMs,
@@ -299,7 +299,7 @@ async function makePlayer({
   };
 }
 
-function newState(extra) {
+export function newState(extra) {
   return {
     t0: performance.now(),
     connectedMs: null,

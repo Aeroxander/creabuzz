@@ -1,0 +1,7 @@
+shape chain, hop delay 0 ms each way, 10 trials each; milliseconds
+| published on | looked up on | hops | known after, middle (lowest to highest) | gone after, middle (lowest to highest) | trials answered |
+|---|---|---|---|---|---|
+| A | A | 0 | 23 (22 to 30) | 810 (803 to 817) | 10/10 found, 10/10 gone |
+| A | B | 1 | 22 (22 to 27) | 809 (804 to 812) | 10/10 found, 10/10 gone |
+| A | C | 2 | 23 (22 to 29) | 815 (807 to 823) | 10/10 found, 10/10 gone |
+| C | A | 2 | 24 (22 to 26) | 812 (804 to 830) | 10/10 found, 10/10 gone |

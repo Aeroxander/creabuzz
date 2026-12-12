@@ -1,0 +1,35 @@
+running chain-0-pieces-500-1 (pass 1/2, 48 s in 4 joins)
+| chain-0-pieces-500-1 | pass 1 | join medians 1.03 0.59 0.74 0.72 | stalls 4, jumps 0, webtransport moq-lite-07, error none | cpu/s {"A":0.01,"B":0,"C":0} |
+running chain-1-pieces-500-1 (pass 1/2, 48 s in 4 joins)
+| chain-1-pieces-500-1 | pass 1 | join medians 0.91 0.99 0.59 0.59 | stalls 17, jumps 0, webtransport moq-lite-07, error none | cpu/s {"A":0.01,"B":0.01,"C":0} |
+running chain-2-pieces-500-1 (pass 1/2, 48 s in 4 joins)
+| chain-2-pieces-500-1 | pass 1 | join medians 1.00 1.02 1.01 1.00 | stalls 4, jumps 0, webtransport moq-lite-07, error none | cpu/s {"A":0.01,"B":0.01,"C":0.01} |
+running chain-0-frames-1000-100 (pass 1/2, 48 s in 4 joins)
+| chain-0-frames-1000-100 | pass 1 | join medians 0.97 0.98 0.97 1.01 | stalls 4, jumps 0, webtransport moq-lite-07, error none | cpu/s {"A":0.03,"B":0,"C":0} |
+running chain-1-frames-1000-100 (pass 1/2, 48 s in 4 joins)
+| chain-1-frames-1000-100 | pass 1 | join medians 0.97 1.00 0.12 0.15 | stalls 4, jumps 0, webtransport moq-lite-07, error none | cpu/s {"A":0.03,"B":0.03,"C":0} |
+running chain-2-frames-1000-100 (pass 1/2, 48 s in 4 joins)
+| chain-2-frames-1000-100 | pass 1 | join medians 0.66 0.76 0.76 0.73 | stalls 4, jumps 0, webtransport moq-lite-07, error none | cpu/s {"A":0.03,"B":0.02,"C":0.02} |
+running chain-0-pieces-500-1 (pass 2/2, 48 s in 4 joins)
+| chain-0-pieces-500-1 | pass 2 | join medians 0.62 0.62 0.63 0.67 | stalls 6, jumps 0, webtransport moq-lite-07, error none | cpu/s {"A":0.01,"B":0,"C":0} |
+running chain-1-pieces-500-1 (pass 2/2, 48 s in 4 joins)
+| chain-1-pieces-500-1 | pass 2 | join medians 0.64 0.67 0.70 0.70 | stalls 4, jumps 0, webtransport moq-lite-07, error none | cpu/s {"A":0.01,"B":0.01,"C":0} |
+running chain-2-pieces-500-1 (pass 2/2, 48 s in 4 joins)
+| chain-2-pieces-500-1 | pass 2 | join medians 0.96 1.02 0.59 0.60 | stalls 7, jumps 0, webtransport moq-lite-07, error none | cpu/s {"A":0.01,"B":0.01,"C":0.01} |
+running chain-0-frames-1000-100 (pass 2/2, 48 s in 4 joins)
+| chain-0-frames-1000-100 | pass 2 | join medians 0.84 0.87 0.89 0.93 | stalls 4, jumps 0, webtransport moq-lite-07, error none | cpu/s {"A":0.03,"B":0,"C":0} |
+running chain-1-frames-1000-100 (pass 2/2, 48 s in 4 joins)
+| chain-1-frames-1000-100 | pass 2 | join medians 0.83 0.92 0.94 0.96 | stalls 4, jumps 0, webtransport moq-lite-07, error none | cpu/s {"A":0.03,"B":0.02,"C":0} |
+running chain-2-frames-1000-100 (pass 2/2, 48 s in 4 joins)
+| chain-2-frames-1000-100 | pass 2 | join medians 0.68 0.80 0.81 0.81 | stalls 4, jumps 0, webtransport moq-lite-07, error none | cpu/s {"A":0.03,"B":0.02,"C":0.02} |
+
+| case | passes | joins | middle of join medians (lowest to highest) | middle of pass medians | worst reading | join, s (middle) |
+|---|---|---|---|---|---|---|
+| chain-0-pieces-500-1 | 2/2 | 8 | 0.65 (0.59 to 1.03) | 0.68 (0.63 to 0.73) | 1.04 | 0.33 |
+| chain-1-pieces-500-1 | 2/2 | 8 | 0.69 (0.59 to 0.99) | 0.66 (0.63 to 0.69) | 1.00 | 0.33 |
+| chain-2-pieces-500-1 | 2/2 | 8 | 1.00 (0.59 to 1.02) | 0.89 (0.78 to 1.01) | 1.03 | 0.34 |
+| chain-0-frames-1000-100 | 2/2 | 8 | 0.95 (0.84 to 1.01) | 0.93 (0.88 to 0.98) | 1.03 | 0.32 |
+| chain-1-frames-1000-100 | 2/2 | 8 | 0.93 (0.12 to 1.00) | 0.74 (0.56 to 0.93) | 1.01 | 0.33 |
+| chain-2-frames-1000-100 | 2/2 | 8 | 0.76 (0.66 to 0.81) | 0.77 (0.74 to 0.80) | 0.82 | 0.32 |
+
+raw readings: docs/next-version/moq-network-runs/hops-pieces-500-and-frames.json

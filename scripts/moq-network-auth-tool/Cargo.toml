@@ -1,0 +1,15 @@
+# A spike tool (docs/next-version/MOQ-NETWORK-SPIKE.md): a tiny front end to the stock `moq-auth` crate. It is NOT part of the
+# repository's cargo workspace (the empty table below keeps it out) and is built by hand, see TRY-IT part 20.
+[package]
+name = "moq-auth-tool"
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+moq-auth = { version = "=0.22.2", default-features = false, features = ["serve"] }
+kio = "=0.7.2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+anyhow = "1"

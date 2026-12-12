@@ -1,0 +1,71 @@
+ok   creator with the right token, on A, seen on C (viewer on C: REAL; session stayed open)
+ok   stranger, no token, on A (viewer on A: nothing; on C: nothing; session closed)
+ok   stranger, no token, on B (viewer on B: nothing; on C: nothing; session closed)
+ok   stranger, no token, on C (viewer on C: nothing; session closed)
+ok   stranger, a valid token for a different path (live/stranger), on A (viewer on A: nothing; on C: nothing; session closed)
+ok   stranger, a valid token for a different path (live/stranger), on B (viewer on C: nothing; on B: nothing; session closed)
+ok   stranger, a valid token for a different path (live/stranger), on C (viewer on C: nothing; session closed)
+ok   stranger, a token signed with another key, on A (viewer on A: nothing; on C: nothing; session closed)
+ok   stranger, a token signed with another key, on B (viewer on C: nothing; on B: nothing; session closed)
+ok   stranger, a token signed with another key, on C (viewer on C: nothing; session closed)
+ok   stranger, an expired token, on A (viewer on C: nothing; on A: nothing; session closed)
+ok   stranger, an expired token, on B (viewer on B: nothing; on C: nothing; session closed)
+ok   stranger, an expired token, on C (viewer on C: nothing; session closed)
+ok   stranger takes our name over on the leaf C while the creator is live on A (viewer on C: REAL; stranger's session closed)
+{"leg":"closed","open":null,"cases":[{"name":"creator with the right token, on A, seen on C","target":"creator","ok":true,"evilSeen":false},{"name":"stranger, no token, on A","target":"A","ok":true,"evilSeen":false},{"name":"stranger, no token, on B","target":"B","ok":true,"evilSeen":false},{"name":"stranger, no token, on C","target":"C","ok":true,"evilSeen":false},{"name":"stranger, a valid token for a different path (live/stranger), on A","target":"A","ok":true,"evilSeen":false},{"name":"stranger, a valid token for a different path (live/stranger), on B","target":"B","ok":true,"evilSeen":false},{"name":"stranger, a valid token for a different path (live/stranger), on C","target":"C","ok":true,"evilSeen":false},{"name":"stranger, a token signed with another key, on A","target":"A","ok":true,"evilSeen":false},{"name":"stranger, a token signed with another key, on B","target":"B","ok":true,"evilSeen":false},{"name":"stranger, a token signed with another key, on C","target":"C","ok":true,"evilSeen":false},{"name":"stranger, an expired token, on A","target":"A","ok":true,"evilSeen":false},{"name":"stranger, an expired token, on B","target":"B","ok":true,"evilSeen":false},{"name":"stranger, an expired token, on C","target":"C","ok":true,"evilSeen":false},{"name":"stranger takes our name over on the leaf C while the creator is live on A","target":"C","ok":true,"evilSeen":false}]}
+leg ok: closed: 14 of 14 cases
+
+-- broken-guard legs: one relay at a time runs without auth (anyone may publish). Exactly the cases aimed at that relay must fail, with the stranger's tag seen, and every other case must still pass --
+ok   creator with the right token, on A, seen on C (viewer on C: REAL; session stayed open)
+FAIL stranger, no token, on A (viewer on A: EVIL; on C: EVIL; session stayed open)
+ok   stranger, no token, on B (viewer on B: nothing; on C: nothing; session closed)
+ok   stranger, no token, on C (viewer on C: nothing; session closed)
+FAIL stranger, a valid token for a different path (live/stranger), on A (viewer on C: EVIL; on A: EVIL; session stayed open)
+ok   stranger, a valid token for a different path (live/stranger), on B (viewer on B: nothing; on C: nothing; session closed)
+ok   stranger, a valid token for a different path (live/stranger), on C (viewer on C: nothing; session closed)
+FAIL stranger, a token signed with another key, on A (viewer on A: EVIL; on C: EVIL; session stayed open)
+ok   stranger, a token signed with another key, on B (viewer on B: nothing; on C: nothing; session closed)
+ok   stranger, a token signed with another key, on C (viewer on C: nothing; session closed)
+FAIL stranger, an expired token, on A (viewer on A: EVIL; on C: EVIL; session stayed open)
+ok   stranger, an expired token, on B (viewer on C: nothing; on B: nothing; session closed)
+ok   stranger, an expired token, on C (viewer on C: nothing; session closed)
+ok   stranger takes our name over on the leaf C while the creator is live on A (viewer on C: REAL; stranger's session closed)
+{"leg":"open-A","open":"A","cases":[{"name":"creator with the right token, on A, seen on C","target":"creator","ok":true,"evilSeen":false},{"name":"stranger, no token, on A","target":"A","ok":false,"evilSeen":true},{"name":"stranger, no token, on B","target":"B","ok":true,"evilSeen":false},{"name":"stranger, no token, on C","target":"C","ok":true,"evilSeen":false},{"name":"stranger, a valid token for a different path (live/stranger), on A","target":"A","ok":false,"evilSeen":true},{"name":"stranger, a valid token for a different path (live/stranger), on B","target":"B","ok":true,"evilSeen":false},{"name":"stranger, a valid token for a different path (live/stranger), on C","target":"C","ok":true,"evilSeen":false},{"name":"stranger, a token signed with another key, on A","target":"A","ok":false,"evilSeen":true},{"name":"stranger, a token signed with another key, on B","target":"B","ok":true,"evilSeen":false},{"name":"stranger, a token signed with another key, on C","target":"C","ok":true,"evilSeen":false},{"name":"stranger, an expired token, on A","target":"A","ok":false,"evilSeen":true},{"name":"stranger, an expired token, on B","target":"B","ok":true,"evilSeen":false},{"name":"stranger, an expired token, on C","target":"C","ok":true,"evilSeen":false},{"name":"stranger takes our name over on the leaf C while the creator is live on A","target":"C","ok":true,"evilSeen":false}]}
+LEG FAILED: open-A: 10 of 14 cases
+ok: with auth removed from A, exactly the 4 cases aimed at A failed with the stranger's tag seen, and the other 10 still passed
+ok   creator with the right token, on A, seen on C (viewer on C: REAL; session stayed open)
+ok   stranger, no token, on A (viewer on A: nothing; on C: nothing; session closed)
+FAIL stranger, no token, on B (viewer on B: EVIL; on C: EVIL; session stayed open)
+ok   stranger, no token, on C (viewer on C: nothing; session closed)
+ok   stranger, a valid token for a different path (live/stranger), on A (viewer on A: nothing; on C: nothing; session closed)
+FAIL stranger, a valid token for a different path (live/stranger), on B (viewer on B: EVIL; on C: EVIL; session stayed open)
+ok   stranger, a valid token for a different path (live/stranger), on C (viewer on C: nothing; session closed)
+ok   stranger, a token signed with another key, on A (viewer on A: nothing; on C: nothing; session closed)
+FAIL stranger, a token signed with another key, on B (viewer on B: EVIL; on C: EVIL; session stayed open)
+ok   stranger, a token signed with another key, on C (viewer on C: nothing; session closed)
+ok   stranger, an expired token, on A (viewer on C: nothing; on A: nothing; session closed)
+FAIL stranger, an expired token, on B (viewer on B: EVIL; on C: EVIL; session stayed open)
+ok   stranger, an expired token, on C (viewer on C: nothing; session closed)
+ok   stranger takes our name over on the leaf C while the creator is live on A (viewer on C: REAL; stranger's session closed)
+{"leg":"open-B","open":"B","cases":[{"name":"creator with the right token, on A, seen on C","target":"creator","ok":true,"evilSeen":false},{"name":"stranger, no token, on A","target":"A","ok":true,"evilSeen":false},{"name":"stranger, no token, on B","target":"B","ok":false,"evilSeen":true},{"name":"stranger, no token, on C","target":"C","ok":true,"evilSeen":false},{"name":"stranger, a valid token for a different path (live/stranger), on A","target":"A","ok":true,"evilSeen":false},{"name":"stranger, a valid token for a different path (live/stranger), on B","target":"B","ok":false,"evilSeen":true},{"name":"stranger, a valid token for a different path (live/stranger), on C","target":"C","ok":true,"evilSeen":false},{"name":"stranger, a token signed with another key, on A","target":"A","ok":true,"evilSeen":false},{"name":"stranger, a token signed with another key, on B","target":"B","ok":false,"evilSeen":true},{"name":"stranger, a token signed with another key, on C","target":"C","ok":true,"evilSeen":false},{"name":"stranger, an expired token, on A","target":"A","ok":true,"evilSeen":false},{"name":"stranger, an expired token, on B","target":"B","ok":false,"evilSeen":true},{"name":"stranger, an expired token, on C","target":"C","ok":true,"evilSeen":false},{"name":"stranger takes our name over on the leaf C while the creator is live on A","target":"C","ok":true,"evilSeen":false}]}
+LEG FAILED: open-B: 10 of 14 cases
+ok: with auth removed from B, exactly the 4 cases aimed at B failed with the stranger's tag seen, and the other 10 still passed
+ok   creator with the right token, on A, seen on C (viewer on C: REAL; session stayed open)
+ok   stranger, no token, on A (viewer on A: nothing; on C: nothing; session closed)
+ok   stranger, no token, on B (viewer on B: nothing; on C: nothing; session closed)
+FAIL stranger, no token, on C (viewer on C: EVIL; session stayed open)
+ok   stranger, a valid token for a different path (live/stranger), on A (viewer on C: nothing; on A: nothing; session closed)
+ok   stranger, a valid token for a different path (live/stranger), on B (viewer on B: nothing; on C: nothing; session closed)
+FAIL stranger, a valid token for a different path (live/stranger), on C (viewer on C: EVIL; session stayed open)
+ok   stranger, a token signed with another key, on A (viewer on C: nothing; on A: nothing; session closed)
+ok   stranger, a token signed with another key, on B (viewer on B: nothing; on C: nothing; session closed)
+FAIL stranger, a token signed with another key, on C (viewer on C: EVIL; session stayed open)
+ok   stranger, an expired token, on A (viewer on A: nothing; on C: nothing; session closed)
+ok   stranger, an expired token, on B (viewer on C: nothing; on B: nothing; session closed)
+FAIL stranger, an expired token, on C (viewer on C: EVIL; session stayed open)
+FAIL stranger takes our name over on the leaf C while the creator is live on A (viewer on C: EVIL; stranger's session stayed open)
+{"leg":"open-C","open":"C","cases":[{"name":"creator with the right token, on A, seen on C","target":"creator","ok":true,"evilSeen":false},{"name":"stranger, no token, on A","target":"A","ok":true,"evilSeen":false},{"name":"stranger, no token, on B","target":"B","ok":true,"evilSeen":false},{"name":"stranger, no token, on C","target":"C","ok":false,"evilSeen":true},{"name":"stranger, a valid token for a different path (live/stranger), on A","target":"A","ok":true,"evilSeen":false},{"name":"stranger, a valid token for a different path (live/stranger), on B","target":"B","ok":true,"evilSeen":false},{"name":"stranger, a valid token for a different path (live/stranger), on C","target":"C","ok":false,"evilSeen":true},{"name":"stranger, a token signed with another key, on A","target":"A","ok":true,"evilSeen":false},{"name":"stranger, a token signed with another key, on B","target":"B","ok":true,"evilSeen":false},{"name":"stranger, a token signed with another key, on C","target":"C","ok":false,"evilSeen":true},{"name":"stranger, an expired token, on A","target":"A","ok":true,"evilSeen":false},{"name":"stranger, an expired token, on B","target":"B","ok":true,"evilSeen":false},{"name":"stranger, an expired token, on C","target":"C","ok":false,"evilSeen":true},{"name":"stranger takes our name over on the leaf C while the creator is live on A","target":"C","ok":false,"evilSeen":true}]}
+LEG FAILED: open-C: 9 of 14 cases
+ok: with auth removed from C, exactly the 5 cases aimed at C failed with the stranger's tag seen, and the other 9 still passed
+
+PASS: a stranger cannot publish under our name; the creator's path-scoped token can

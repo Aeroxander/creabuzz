@@ -1,0 +1,7 @@
+shape star, hop delay 0 ms each way, 10 trials each; milliseconds
+| published on | looked up on | hops | known after, middle (lowest to highest) | gone after, middle (lowest to highest) | trials answered |
+|---|---|---|---|---|---|
+| A | A | 0 | 24 (23 to 36) | 813 (808 to 819) | 10/10 found, 10/10 gone |
+| A | B | 1 | 24 (22 to 29) | 814 (805 to 825) | 10/10 found, 10/10 gone |
+| A | C | 1 | 23 (22 to 28) | 813 (807 to 826) | 10/10 found, 10/10 gone |
+| C | A | 1 | 24 (22 to 26) | 807 (804 to 825) | 10/10 found, 10/10 gone |

@@ -2,6 +2,8 @@
 
 **Question:** "Are we using Media over QUIC now? That would certainly be best for livestreams."
 
+**Next spike (12 December 2026):** this one used a single relay. Whether several independently run relays can carry the same live, and what it would take, is measured in `MOQ-NETWORK-SPIKE.md`.
+
 **Short answer.** No: live video today is HTTP (pieces of about a second, named by their hash, with a signed note each second).
 Media over QUIC (MoQ) is a different way to carry the same bytes. The spike shows what it would and would not do for us. Read
 every number as "one computer, loopback, a headless browser, no camera, no screen": see "What was NOT measured".

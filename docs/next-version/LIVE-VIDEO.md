@@ -448,6 +448,8 @@ plays before its head exists. The cheap lever meanwhile is 0.5 s pieces on HTTP,
 beyond 1 s and 2 s and costs more keyframes and twice the heads and requests. A managed outside relay would be an emergency spare
 only (3.13).
 
+**Network of relays (12 December 2026, `MOQ-NETWORK-SPIKE.md`):** a chain of three independently run stock MoQ relays carried the live and our viewer checks held; yes with caveats, not built.
+
 ### 3.15 Decisions taken for step 2
 
 Settled by reading the relay and by running a prebuilt relay (the `buzz-relay` binary from the main checkout, built 9 December;

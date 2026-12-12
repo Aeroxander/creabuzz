@@ -1,0 +1,8 @@
+running moq-frames-1000-100 (pass 1/1, 48 s in 4 joins, 720 lines, shape none) ...
+| moq-frames-1000-100 | pass 1 | join medians 0.35 0.43 0.64 0.81 | join 0.34 s | stalls 4, jumps 0, groups 18, error none; webtransport moq-lite-07; sent 78 groups 25862496 B; ; relay cpu 1.7 s, rss 32 MB |
+
+| case | passes | joins | median of join medians (lowest to highest) | median of pass medians (lowest to highest) | worst reading | first picture, s (median) |
+|---|---|---|---|---|---|---|
+| moq-frames-1000-100 | 1/1 | 4 | 0.54 (0.35 to 0.81) | 0.62 (0.62 to 0.62) | 0.82 | 0.34 |
+
+raw readings: /tmp/claude-0/s/963161400107/scratchpad/moqwork/last-run-none.json

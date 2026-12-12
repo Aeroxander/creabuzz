@@ -171,9 +171,10 @@ public = ""
 
 /**
  * Bundles the browser side (`moq-spike-browser.mjs`) with esbuild into one script, using `@moq/net` and `esbuild` from
- * `dir/node_modules` (installed by `npm i @moq/net esbuild` in `dir`). Returns the script's text and its gzip size.
+ * `dir/node_modules` (installed by `npm i @moq/net esbuild` in `dir`). Returns the script's text and its gzip size. `entry`
+ * is another file of this folder to bundle in its place (the network spike's `moq-network-browser.mjs`).
  */
-export async function buildBrowserBundle(dir) {
+export async function buildBrowserBundle(dir, entry = "moq-spike-browser.mjs") {
   const esbuildPath = join(dir, "node_modules/esbuild/lib/main.js");
   if (!existsSync(esbuildPath)) {
     throw new Error(
@@ -182,7 +183,7 @@ export async function buildBrowserBundle(dir) {
   }
   const esbuild = await import(pathToFileURL(esbuildPath).href);
   const result = await esbuild.build({
-    entryPoints: [join(here, "moq-spike-browser.mjs")],
+    entryPoints: [join(here, entry)],
     bundle: true,
     format: "iife",
     platform: "browser",

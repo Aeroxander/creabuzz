@@ -1,0 +1,9 @@
+{"sentPieces":6,"backerOpened":[1,2,3,4,5,6],"backerCounts":{"received":6,"refused":0,"lost":0,"headsAccepted":6,"headsRefused":0,"jumps":0,"opened":6},"strangerStatus":"locked","strangerShown":0,"strangerLock":"not-held","sealedBytesIdenticalAtFarEnd":true,"clearPieceSeenOnWire":false,"backerGotClearPieces":true,"strangerCalmlyLocked":true}
+leg ok: sealed live through A, B, C
+
+-- broken-guard leg: the sealer hands the pieces back unsealed; the proof must FAIL, and a clear piece must be seen on the wire --
+{"sentPieces":6,"backerOpened":[1,2,3,4,5,6],"backerCounts":{"received":6,"refused":0,"lost":0,"headsAccepted":6,"headsRefused":0,"jumps":0,"opened":6},"strangerStatus":"locked","strangerShown":0,"strangerLock":"not-held","sealedBytesIdenticalAtFarEnd":true,"clearPieceSeenOnWire":true,"backerGotClearPieces":false,"strangerCalmlyLocked":true}
+LEG FAILED: sealed live through A, B, C [guard broken: seal, took effect: true]
+ok: with sealing removed a clear piece was seen on the wire and the proof fails, so it can fail
+
+PASS: sealed live through three relays

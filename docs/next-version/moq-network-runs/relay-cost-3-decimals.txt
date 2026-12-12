@@ -1,0 +1,15 @@
+| chain-2-pieces-1000-2 | pass 1 | join medians 2.06 2.05 2.04 2.05 | stalls 4, jumps 0, webtransport moq-lite-07, error none | identical 72/72 | cpu/s {"A":0.005,"B":0.004,"C":0.005} | rss MB {"A":49,"B":54,"C":55} | KB/s A>B 358, A>client 1, B>C 356, C>client 359, client>A 355, client>C 3 |
+| chain-2-pieces-1000-2 | pass 2 | join medians 2.05 2.04 2.04 2.05 | stalls 4, jumps 0, webtransport moq-lite-07, error none | identical 72/72 | cpu/s {"A":0.005,"B":0.004,"C":0.005} | rss MB {"A":48,"B":54,"C":53} | KB/s A>B 349, A>client 1, B>C 353, C>client 350, client>A 356, client>C 2 |
+| chain-2-pieces-1000-2 | pass 3 | join medians 2.05 2.05 2.06 2.06 | stalls 4, jumps 0, webtransport moq-lite-07, error none | identical 72/72 | cpu/s {"A":0.005,"B":0.004,"C":0.005} | rss MB {"A":48,"B":52,"C":53} | KB/s A>B 358, A>client 1, B>C 356, C>client 356, client>A 357, client>C 2 |
+| chain-2-pieces-1000-2 | pass 4 | join medians 2.02 2.04 2.04 2.05 | stalls 4, jumps 0, webtransport moq-lite-07, error none | identical 72/72 | cpu/s {"A":0.005,"B":0.004,"C":0.005} | rss MB {"A":48,"B":53,"C":53} | KB/s A>B 359, A>client 1, B>C 357, C>client 358, client>A 354, client>C 3 |
+| chain-2-pieces-1000-2 | pass 5 | join medians 2.05 2.04 2.04 2.06 | stalls 4, jumps 0, webtransport moq-lite-07, error none | identical 72/72 | cpu/s {"A":0.005,"B":0.004,"C":0.005} | rss MB {"A":47,"B":53,"C":52} | KB/s A>B 359, A>client 1, B>C 356, C>client 357, client>A 352, client>C 2 |
+
+| case | passes | joins | middle of join medians (lowest to highest) | middle of pass medians | worst reading | join, s (middle) |
+|---|---|---|---|---|---|---|
+| chain-2-pieces-1000-2 | 5/5 | 20 | 2.05 (2.02 to 2.06) | 2.05 (2.04 to 2.05) | 2.07 | 0.33 |
+
+| case | identical (all passes) | KB/s on each link (middle of passes) | cpu share A / B / C (middle of passes, 3 decimals) | rss MB A / B / C (middle) |
+|---|---|---|---|---|
+| chain-2-pieces-1000-2 | 360/360 | A>B 358, A>client 1, B>C 356, C>client 357, client>A 355, client>C 2 | 0.005 / 0.004 / 0.005 | 48 / 53 / 53 |
+
+raw readings: docs/next-version/moq-network-runs/relay-cost-3-decimals.json

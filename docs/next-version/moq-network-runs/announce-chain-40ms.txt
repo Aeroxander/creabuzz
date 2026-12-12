@@ -1,0 +1,204 @@
+announced: remove= add=announce-A-A-0-1797048885150
+announced: broadcast=announce-A-A-0-1797048885150 start identity=adfbbd7ef917a6757ad3a00eda573940
+announced: broadcast=announce-A-A-0-1797048885150 update identity=adfbbd7ef917a6757ad3a00eda573940
+announced: broadcast=announce-A-A-0-1797048885150 active=false lost=true
+announced: remove= add=announce-A-A-1-1797048886010
+announced: broadcast=announce-A-A-1-1797048886010 start identity=b4e6d0965b648cfa27ee43d28beb6549
+announced: broadcast=announce-A-A-1-1797048886010 update identity=b4e6d0965b648cfa27ee43d28beb6549
+announced: broadcast=announce-A-A-1-1797048886010 active=false lost=true
+announced: remove= add=announce-A-A-2-1797048886852
+announced: broadcast=announce-A-A-2-1797048886852 start identity=f49fae987ae1d278fa2bffedb6102689
+announced: broadcast=announce-A-A-2-1797048886852 update identity=f49fae987ae1d278fa2bffedb6102689
+announced: broadcast=announce-A-A-2-1797048886852 active=false lost=true
+announced: remove= add=announce-A-A-3-1797048887687
+announced: broadcast=announce-A-A-3-1797048887687 start identity=251d7ae5b2e2938ee29a4f1703da02d5
+announced: broadcast=announce-A-A-3-1797048887687 update identity=251d7ae5b2e2938ee29a4f1703da02d5
+announced: remove=0 add=
+announced: broadcast=announce-A-A-3-1797048887687 active=false lost=true
+announced: remove= add=announce-A-A-4-1797048888525
+announced: broadcast=announce-A-A-4-1797048888525 start identity=eac09a026c005a895c8ea5df61ad0d05
+announced: broadcast=announce-A-A-4-1797048888525 update identity=eac09a026c005a895c8ea5df61ad0d05
+announced: remove=1 add=
+announced: broadcast=announce-A-A-4-1797048888525 active=false lost=true
+announced: remove= add=announce-A-A-5-1797048889362
+announced: broadcast=announce-A-A-5-1797048889362 start identity=689d4e0a88c75c217ebb0e79362a4aca
+announced: broadcast=announce-A-A-5-1797048889362 update identity=689d4e0a88c75c217ebb0e79362a4aca
+announced: remove=2 add=
+announced: broadcast=announce-A-A-5-1797048889362 active=false lost=true
+announced: remove= add=announce-A-A-6-1797048890204
+announced: broadcast=announce-A-A-6-1797048890204 start identity=f61d334a62299304c766b0ea60076cda
+announced: broadcast=announce-A-A-6-1797048890204 update identity=f61d334a62299304c766b0ea60076cda
+announced: remove=3 add=
+announced: broadcast=announce-A-A-6-1797048890204 active=false lost=true
+announced: remove= add=announce-A-A-7-1797048891044
+announced: broadcast=announce-A-A-7-1797048891044 start identity=6e78db832f53367768580ecaafbbc512
+announced: broadcast=announce-A-A-7-1797048891044 update identity=6e78db832f53367768580ecaafbbc512
+announced: remove=4 add=
+announced: broadcast=announce-A-A-7-1797048891044 active=false lost=true
+announced: remove= add=announce-A-A-8-1797048891881
+announced: broadcast=announce-A-A-8-1797048891881 start identity=37e19150814e234d96cb6dd77f3e59be
+announced: broadcast=announce-A-A-8-1797048891881 update identity=37e19150814e234d96cb6dd77f3e59be
+announced: remove=5 add=
+announced: broadcast=announce-A-A-8-1797048891881 active=false lost=true
+announced: remove= add=announce-A-A-9-1797048892724
+announced: broadcast=announce-A-A-9-1797048892724 start identity=591ecec8d98cf572b539cb9ef4725f38
+announced: broadcast=announce-A-A-9-1797048892724 update identity=591ecec8d98cf572b539cb9ef4725f38
+announced: remove=6 add=
+announced: broadcast=announce-A-A-9-1797048892724 active=false lost=true
+announced: remove= add=announce-A-B-0-1797048893559
+announced: broadcast=announce-A-B-0-1797048893559 start identity=68c3e9ab134336efbdfb08b5f8099a95
+announced: broadcast=announce-A-B-0-1797048893559 update identity=68c3e9ab134336efbdfb08b5f8099a95
+announced: remove=7 add=
+announced: broadcast=announce-A-B-0-1797048893559 active=false lost=true
+announced: remove= add=announce-A-B-1-1797048894488
+announced: broadcast=announce-A-B-1-1797048894488 start identity=b7e2926003503fa15afb74be14101a4d
+announced: broadcast=announce-A-B-1-1797048894488 update identity=b7e2926003503fa15afb74be14101a4d
+announced: remove=8 add=
+announced: broadcast=announce-A-B-1-1797048894488 active=false lost=true
+announced: remove= add=announce-A-B-2-1797048895417
+announced: broadcast=announce-A-B-2-1797048895417 start identity=b7a93f6bfacb322a68fb4bf4235bc971
+announced: broadcast=announce-A-B-2-1797048895417 update identity=b7a93f6bfacb322a68fb4bf4235bc971
+announced: remove=9 add=
+announced: broadcast=announce-A-B-2-1797048895417 active=false lost=true
+announced: remove= add=announce-A-B-3-1797048896343
+announced: broadcast=announce-A-B-3-1797048896343 start identity=1fe4d2efc747a8ed8c2444f649ad476c
+announced: broadcast=announce-A-B-3-1797048896343 update identity=1fe4d2efc747a8ed8c2444f649ad476c
+announced: remove=0 add=
+announced: broadcast=announce-A-B-3-1797048896343 active=false lost=true
+announced: remove= add=announce-A-B-4-1797048897262
+announced: broadcast=announce-A-B-4-1797048897262 start identity=442e28803116a056dd688a0e93fd2294
+announced: broadcast=announce-A-B-4-1797048897262 update identity=442e28803116a056dd688a0e93fd2294
+announced: remove=1 add=
+announced: broadcast=announce-A-B-4-1797048897262 active=false lost=true
+announced: remove= add=announce-A-B-5-1797048898175
+announced: broadcast=announce-A-B-5-1797048898175 start identity=c2a5ac09846e288980e31da6dd2ea0da
+announced: broadcast=announce-A-B-5-1797048898175 update identity=c2a5ac09846e288980e31da6dd2ea0da
+announced: remove=2 add=
+announced: broadcast=announce-A-B-5-1797048898175 active=false lost=true
+announced: remove= add=announce-A-B-6-1797048899096
+announced: broadcast=announce-A-B-6-1797048899096 start identity=31092cff0ae8a6c48130f6437ee4b80a
+announced: broadcast=announce-A-B-6-1797048899096 update identity=31092cff0ae8a6c48130f6437ee4b80a
+announced: remove=3 add=
+announced: broadcast=announce-A-B-6-1797048899096 active=false lost=true
+announced: remove= add=announce-A-B-7-1797048900020
+announced: broadcast=announce-A-B-7-1797048900020 start identity=799532cafb2a3f7659ef1ffa84bb8b24
+announced: broadcast=announce-A-B-7-1797048900020 update identity=799532cafb2a3f7659ef1ffa84bb8b24
+announced: remove=4 add=
+announced: broadcast=announce-A-B-7-1797048900020 active=false lost=true
+announced: remove= add=announce-A-B-8-1797048900940
+announced: broadcast=announce-A-B-8-1797048900940 start identity=a9fd1fa4bb268e53b142042fa58881c3
+announced: broadcast=announce-A-B-8-1797048900940 update identity=a9fd1fa4bb268e53b142042fa58881c3
+announced: remove=5 add=
+announced: broadcast=announce-A-B-8-1797048900940 active=false lost=true
+announced: remove= add=announce-A-B-9-1797048901858
+announced: broadcast=announce-A-B-9-1797048901858 start identity=88b43043befde27249d4d648eb7e7c73
+announced: broadcast=announce-A-B-9-1797048901858 update identity=88b43043befde27249d4d648eb7e7c73
+announced: remove=6 add=
+announced: broadcast=announce-A-B-9-1797048901858 active=false lost=true
+announced: remove= add=announce-A-C-0-1797048902772
+announced: broadcast=announce-A-C-0-1797048902772 start identity=83c110bf010f4d91c5b27a93f73b0835
+announced: remove=7 add=
+announced: broadcast=announce-A-C-0-1797048902772 update identity=83c110bf010f4d91c5b27a93f73b0835
+announced: broadcast=announce-A-C-0-1797048902772 active=false lost=true
+announced: remove= add=announce-A-C-1-1797048903787
+announced: remove=8 add=
+announced: broadcast=announce-A-C-1-1797048903787 start identity=70b8fd37c012180b0aa6bce7c63b4b5a
+announced: broadcast=announce-A-C-1-1797048903787 update identity=70b8fd37c012180b0aa6bce7c63b4b5a
+announced: remove=9 add=
+announced: broadcast=announce-A-C-1-1797048903787 active=false lost=true
+announced: remove= add=announce-A-C-2-1797048904780
+announced: broadcast=announce-A-C-2-1797048904780 start identity=01fbc2d0ed248005b1483bd90769af8b
+announced: broadcast=announce-A-C-2-1797048904780 update identity=01fbc2d0ed248005b1483bd90769af8b
+announced: broadcast=announce-A-C-2-1797048904780 active=false lost=true
+announced: remove= add=announce-A-C-3-1797048905774
+announced: remove=0 add=
+announced: broadcast=announce-A-C-3-1797048905774 start identity=6e60a43a2663b0affc4959bf28da5bdb
+announced: broadcast=announce-A-C-3-1797048905774 update identity=6e60a43a2663b0affc4959bf28da5bdb
+announced: broadcast=announce-A-C-3-1797048905774 active=false lost=true
+announced: remove=1 add=
+announced: remove= add=announce-A-C-4-1797048906786
+announced: broadcast=announce-A-C-4-1797048906786 start identity=896df98deab249a616b1ad9d1a1590dc
+announced: broadcast=announce-A-C-4-1797048906786 update identity=896df98deab249a616b1ad9d1a1590dc
+announced: remove=2 add=
+announced: broadcast=announce-A-C-4-1797048906786 active=false lost=true
+announced: remove= add=announce-A-C-5-1797048907776
+announced: broadcast=announce-A-C-5-1797048907776 start identity=57f122807f4600fe60197291bb16fbcc
+announced: broadcast=announce-A-C-5-1797048907776 update identity=57f122807f4600fe60197291bb16fbcc
+announced: broadcast=announce-A-C-5-1797048907776 active=false lost=true
+announced: remove=3 add=
+announced: remove= add=announce-A-C-6-1797048908790
+announced: broadcast=announce-A-C-6-1797048908790 start identity=f2d7919d4b42b3339ab9a344869037b4
+announced: broadcast=announce-A-C-6-1797048908790 update identity=f2d7919d4b42b3339ab9a344869037b4
+announced: remove=4 add=
+announced: broadcast=announce-A-C-6-1797048908790 active=false lost=true
+announced: remove= add=announce-A-C-7-1797048909790
+announced: broadcast=announce-A-C-7-1797048909790 start identity=174e3c822f6e763d757e1cc6cc6606b0
+announced: broadcast=announce-A-C-7-1797048909790 update identity=174e3c822f6e763d757e1cc6cc6606b0
+announced: broadcast=announce-A-C-7-1797048909790 active=false lost=true
+announced: remove=5 add=
+announced: remove= add=announce-A-C-8-1797048910802
+announced: broadcast=announce-A-C-8-1797048910802 start identity=30c9f507dfa076ee2625d27f1d856279
+announced: broadcast=announce-A-C-8-1797048910802 update identity=30c9f507dfa076ee2625d27f1d856279
+announced: remove=6 add=
+announced: broadcast=announce-A-C-8-1797048910802 active=false lost=true
+announced: remove= add=announce-A-C-9-1797048911795
+announced: broadcast=announce-A-C-9-1797048911795 start identity=40ba6b9baa14853932341e585ff2e071
+announced: broadcast=announce-A-C-9-1797048911795 update identity=40ba6b9baa14853932341e585ff2e071
+announced: broadcast=announce-A-C-9-1797048911795 active=false lost=true
+announced: remove=7 add=
+announced: remove= add=announce-C-A-0-1797048912808
+announced: broadcast=announce-C-A-0-1797048912808 start identity=9a9e9d488596695d46eb1d5bc3beb7ef
+announced: broadcast=announce-C-A-0-1797048912808 update identity=9a9e9d488596695d46eb1d5bc3beb7ef
+announced: remove=8 add=
+announced: broadcast=announce-C-A-0-1797048912808 active=false lost=true
+announced: remove= add=announce-C-A-1-1797048913802
+announced: broadcast=announce-C-A-1-1797048913802 start identity=9d4956b4f23b397441006283b9694eff
+announced: broadcast=announce-C-A-1-1797048913802 update identity=9d4956b4f23b397441006283b9694eff
+announced: broadcast=announce-C-A-1-1797048913802 active=false lost=true
+announced: remove= add=announce-C-A-2-1797048914800
+announced: remove=9 add=
+announced: broadcast=announce-C-A-2-1797048914800 start identity=353e2481ac5435bdfa42c9ad5948aa91
+announced: broadcast=announce-C-A-2-1797048914800 update identity=353e2481ac5435bdfa42c9ad5948aa91
+announced: broadcast=announce-C-A-2-1797048914800 active=false lost=true
+announced: remove=10 add=
+announced: remove= add=announce-C-A-3-1797048915801
+announced: broadcast=announce-C-A-3-1797048915801 start identity=9e41eed223b1c8a5c979c9ea85132cf3
+announced: broadcast=announce-C-A-3-1797048915801 update identity=9e41eed223b1c8a5c979c9ea85132cf3
+announced: broadcast=announce-C-A-3-1797048915801 active=false lost=true
+announced: remove=11 add=
+announced: remove= add=announce-C-A-4-1797048916802
+announced: broadcast=announce-C-A-4-1797048916802 start identity=d7a214e5dd42acf161717989fa0b4e3b
+announced: broadcast=announce-C-A-4-1797048916802 update identity=d7a214e5dd42acf161717989fa0b4e3b
+announced: broadcast=announce-C-A-4-1797048916802 active=false lost=true
+announced: remove=12 add=
+announced: remove= add=announce-C-A-5-1797048917800
+announced: broadcast=announce-C-A-5-1797048917800 start identity=858bc0c272ea784d056a78aba0a0643c
+announced: broadcast=announce-C-A-5-1797048917800 update identity=858bc0c272ea784d056a78aba0a0643c
+announced: broadcast=announce-C-A-5-1797048917800 active=false lost=true
+announced: remove=13 add=
+announced: remove= add=announce-C-A-6-1797048918800
+announced: broadcast=announce-C-A-6-1797048918800 start identity=205739630ace77dae9cabf019585ea0c
+announced: broadcast=announce-C-A-6-1797048918800 update identity=205739630ace77dae9cabf019585ea0c
+announced: broadcast=announce-C-A-6-1797048918800 active=false lost=true
+announced: remove= add=announce-C-A-7-1797048919797
+announced: remove=14 add=
+announced: broadcast=announce-C-A-7-1797048919797 start identity=20972789a1bb44c356971e2487bc868b
+announced: broadcast=announce-C-A-7-1797048919797 update identity=20972789a1bb44c356971e2487bc868b
+announced: broadcast=announce-C-A-7-1797048919797 active=false lost=true
+announced: remove=15 add=
+announced: remove= add=announce-C-A-8-1797048920801
+announced: broadcast=announce-C-A-8-1797048920801 start identity=a4df9b8c8938be6ee239a801fd264c97
+announced: broadcast=announce-C-A-8-1797048920801 update identity=a4df9b8c8938be6ee239a801fd264c97
+announced: broadcast=announce-C-A-8-1797048920801 active=false lost=true
+announced: remove=16 add=
+announced: remove= add=announce-C-A-9-1797048921803
+announced: broadcast=announce-C-A-9-1797048921803 start identity=d36cfab02ea281d8d83e58351e99fee9
+announced: broadcast=announce-C-A-9-1797048921803 update identity=d36cfab02ea281d8d83e58351e99fee9
+announced: broadcast=announce-C-A-9-1797048921803 active=false lost=true
+shape chain, hop delay 40 ms each way, 10 trials each; milliseconds
+| published on | looked up on | hops | known after, middle (lowest to highest) | gone after, middle (lowest to highest) | trials answered |
+|---|---|---|---|---|---|
+| A | A | 0 | 23 (22 to 30) | 810 (808 to 816) | 10/10 found, 10/10 gone |
+| A | B | 1 | 63 (61 to 67) | 853 (847 to 860) | 10/10 found, 10/10 gone |
+| A | C | 2 | 103 (102 to 105) | 899 (884 to 908) | 10/10 found, 10/10 gone |
+| C | A | 2 | 103 (102 to 108) | 892 (888 to 894) | 10/10 found, 10/10 gone |

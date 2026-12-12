@@ -1124,3 +1124,88 @@ iptables -S INPUT | grep statistic                  # none expected
 iptables -D INPUT -p tcp --dport 40123 -m statistic --mode random --probability 0.03 -j DROP
 iptables -D INPUT -p tcp --sport 40123 -m statistic --mode random --probability 0.03 -j DROP
 ```
+
+## 20. A network of independent Media over QUIC relays: delay through hops, fan-out, and four failure and trust proofs (a spike: scripts and stock relays, no app change, no chain, no wallet)
+
+`MOQ-NETWORK-SPIKE.md` explains what this measures and what it found. It builds on part 19 (same relay program, same client library, same
+browser and the same creator page encoder) and nothing in the app changes: the scripts are `scripts/moq-network-*.mjs`. Three, sometimes four,
+stock relays run on this computer, each standing in for an operator of its own (its own address `127.0.0.11` to `127.0.0.15`, its own certificate
+and key, its own config file, its own list of peers it dials). Nothing is metered or paid. The scripts need root (`iptables` counts the bytes
+between operators, and the delayed-link stand-in is a user-space program) and `openssl`.
+
+**One-time set-up:** part 19's set-up (`SPIKE_MOQ_WORK`, `@moq/net@0.22.1`, `esbuild`, `moq-relay@0.22.2`) and one more small program for the
+sign-in test (a front end to the stock `moq-auth` crate; a Rust build of a few minutes):
+
+```
+export SPIKE_MOQ_WORK=$HOME/moq-spike            # the same folder as part 19
+mkdir -p $SPIKE_MOQ_WORK/auth-tool && cp -r scripts/moq-network-auth-tool/. $SPIKE_MOQ_WORK/auth-tool/
+CARGO_BUILD_JOBS=2 CARGO_TARGET_DIR=$SPIKE_MOQ_WORK/auth-target cargo build --release --manifest-path $SPIKE_MOQ_WORK/auth-tool/Cargo.toml
+ls $SPIKE_MOQ_WORK/auth-target/release/moq-auth-tool
+export NODE_PATH=<the node_modules with playwright> PLAYWRIGHT_CHROMIUM=<path to chromium>
+```
+
+**The tables.** One case at a time (a case needs about 4 GB at its peak). A case is `<shape>-<hops>-<mode>-<piece ms>-<hold>`: `chain` is
+A to B to C (B dials A, C dials B), `star` is B and C each dialling A; hops is where the viewer sits (0: on A, 1: on B, 2: on C); the hold is
+pieces for `pieces` and milliseconds for `frames`. The creator page publishes into A in every case.
+
+```
+node scripts/moq-network-measure.mjs --list                                 # the case names
+# a quick look (about 3 minutes): 0, 1 and 2 hops, one join each; --out keeps every reading, byte count, CPU and memory figure
+node scripts/moq-network-measure.mjs --only chain-0-pieces-1000-2,chain-1-pieces-1000-2,chain-2-pieces-1000-2 --seconds 12 --joins 1 --out $SPIKE_MOQ_WORK/quick.json
+# the delay table of MOQ-NETWORK-SPIKE.md (4 joins of 12 s, 5 passes; about 25 minutes for the first four cases)
+node scripts/moq-network-measure.mjs --only chain-0-pieces-1000-2,chain-1-pieces-1000-2,chain-2-pieces-1000-2,star-1-pieces-1000-2 --repeat 5 --out $SPIKE_MOQ_WORK/hops.json
+node scripts/moq-network-measure.mjs --only chain-0-pieces-500-1,chain-1-pieces-500-1,chain-2-pieces-500-1 --repeat 5 --out $SPIKE_MOQ_WORK/hops-500.json
+node scripts/moq-network-measure.mjs --only chain-0-frames-1000-100,chain-1-frames-1000-100,chain-2-frames-1000-100 --repeat 3 --out $SPIKE_MOQ_WORK/hops-frames.json
+# the relay-cost table of MOQ-NETWORK-SPIKE.md (one viewer on C; CPU at 3 decimals, bytes of each link, memory; about 7 minutes)
+node scripts/moq-network-measure.mjs --only chain-2-pieces-1000-2 --repeat 5 --out $SPIKE_MOQ_WORK/relay-cost-3-decimals.json
+# the same with a stand-in for distance: 40 ms each way on every relay-to-relay link (viewers and creator are not delayed);
+# whole pieces only (the frame rows were not finished at 40 ms); the byte columns print n/a in a delayed run
+node scripts/moq-network-measure.mjs --hop-delay-ms 40 --only chain-0-pieces-1000-2,chain-1-pieces-1000-2,chain-2-pieces-1000-2 --repeat 2 --out $SPIKE_MOQ_WORK/hops-with-40ms-per-hop.json
+# how fast a broadcast becomes known on another relay, and how fast its end does (about 3 minutes each; the lookups use the WebSocket door)
+node scripts/moq-network-announce.mjs --shape chain --trials 10
+node scripts/moq-network-announce.mjs --shape star --trials 10
+node scripts/moq-network-announce.mjs --shape chain --trials 10 --hop-delay-ms 40
+# one copy per downstream relay, or one per viewer? (20 s each; viewers only count bytes)
+node scripts/moq-network-fanout.mjs --shape chain --counts 1,20
+node scripts/moq-network-fanout.mjs --shape star --counts 1,20
+node scripts/moq-network-fanout.mjs --shape chain --counts 2,20 --on B,C       # viewers shared between B and C
+# print the tables of the document from the raw files (one `median` for every cell); the folder holds the files under the names of docs/next-version/moq-network-runs/
+node scripts/moq-network-tables.mjs docs/next-version/moq-network-runs
+```
+
+**The proofs.** Each prints one `ok` or `FAIL` line per case, then runs the same case once more with one guard taken out and must see it
+fail with that guard's own symptom (`LEG FAILED ...` then `ok: ... so the proof can fail`), and ends with `PASS` or `FAIL` (exit code 0 or 1). A proof whose broken-guard
+leg does not fail ends with `BROKEN GUARD NOT DETECTED` and fails: it would protect nothing; one that fails for another reason ends with `BROKEN GUARD FAILED FOR ANOTHER REASON`.
+A leg that did not run to a verdict (a relay that would not start, a crash, a timeout, a guard that was not found) ends the proof with exit code 2 and the line `did not run`: it is never counted as a guard that worked.
+
+```
+node scripts/moq-network-proof-tamper.mjs      # 4b: flip a byte, drop a piece, replay an old piece, replay an old head (about 2 minutes)
+node scripts/moq-network-proof-sealed.mjs      # 4c: a backers-only live through A, B and C, opened at the far end (about 1 minute)
+node scripts/moq-network-proof-auth.mjs        # 4d: a stranger cannot publish under our name; the creator's path-scoped token can; one relay at a time left open (4 legs, about 5 minutes)
+node scripts/moq-network-proof-failover.mjs    # 4a: kill B while a viewer is on C (about 8 minutes; needs Chromium)
+node scripts/moq-network-proof-failover.mjs --leg stock --seconds 60 --signal SIGSTOP     # B frozen instead of killed
+node scripts/moq-network-proof-failover.mjs --leg resilient --seconds 60 --signal SIGSTOP  # the viewer with two routes, B frozen
+```
+
+**What working looks like.** `moq-network-measure.mjs` prints one line per case and pass: the join medians, stalls, `identical` (pieces the viewers received that equal one the creator sent, as
+`N/N`: the two numbers must be the same), the CPU share and memory of A, B and C, and the KB/s of each link (`client>A` is the creator page, `X>client` the viewers; 1 KB = 1,000 bytes). The summary has a second table with the same
+figures for all passes (identical summed, KB/s, CPU and memory as middles of the passes). The three `chain-N-pieces-1000-2` rows should sit within 0.1 s of each other on loopback (about 2.0 to 2.1), and the
+byte columns show about 350 KB/s on `A>B`, `B>C` and the viewer's link. In a run with `--hop-delay-ms` above 0 the byte columns print `n/a`: the delay program's own address is in the way, so no bytes by operator are counted.
+The first picture of a 1 s-pieces join is about 0.33 s or about 1.1 s depending on where in a piece it lands (and 0.6 to 0.9 s for the first join of a pass), so compare counts, not middles.
+The fan-out table must show `A to B` and `B to C` about 350 KB/s whether 1 or 20 viewers are on C, and `C to viewers` about
+20 times that for 20 viewers. The announce table shows "known after" at the 20 ms poll floor on loopback (about 23 ms) and about 40 ms more per relay with `--hop-delay-ms 40`, and "gone after" about 810 ms (plus about 40 ms a relay at 40 ms). Each proof ends
+`PASS: ...`; the failover proof's first line (`finding: ...`) is not a pass or fail but what stock routing did by itself.
+
+What fails, and what it looks like: `the auth tool is not built` means the one-time step above was skipped. `iptables` errors mean the scripts
+are not running as root. `operator A: 127.0.0.11:4443 is already in use` (or `the auth server port 4440 is already in use`) means a relay or auth server of an earlier run is still alive (`pgrep -a moq-relay`, `pgrep -fa moq-auth-tool`); the scripts refuse to start rather than run against it. A `<defunct>` entry is a finished process that has not been collected and holds nothing.
+Chromium rows that say `Opening handshake failed` are the certificate case of part 19 (a pair older than 5 days is replaced by the scripts
+themselves in `$SPIKE_MOQ_WORK/net`).
+
+**Leftovers.** The scripts stop everything they start (relays, the auth server, delay stand-ins, browsers, the byte counters) when they end and on
+Ctrl-C, `timeout` and `kill` (SIGINT, SIGTERM, SIGHUP); a SIGKILL cannot be caught. After one, stop what is left by its own number
+(`pgrep -a moq-relay`, `pgrep -fa moq-auth-tool`) and remove the byte counters, which only count and drop nothing:
+
+```
+iptables -S OUTPUT | grep MOQNET                    # none expected
+iptables -D OUTPUT -j MOQNET; iptables -F MOQNET; iptables -X MOQNET
+```

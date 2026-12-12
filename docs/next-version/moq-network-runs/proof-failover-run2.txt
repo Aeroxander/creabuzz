@@ -1,0 +1,11 @@
+{"leg":"stock","killedAtIso":"2026-12-12T04:16:38.138Z","watchedSec":45,"baselineLate":2.05,"frozen":true,"recovered":true,"freezeSec":4.25,"lastPictureBeforeFreezeSec":1.07,"pictureBackSec":5.32,"lateAfterRecovery":1.21,"stuckForSec":0,"viewerRoute":"C","switches":0,"events":[{"t":-12.51,"e":"dial","route":"C"},{"t":-12.49,"e":"connected","route":"C"},{"t":-12.31,"e":"stepped-over-gap"},{"t":2.17,"e":"stalled","route":"C"},{"t":5.11,"e":"flowing-again","route":"C"},{"t":5.29,"e":"stepped-over-gap"}]}
+finding: stock routing re-routed by itself; picture back after 5.32 s
+{"leg":"resilient","killedAtIso":"2026-12-12T04:18:34.008Z","watchedSec":45,"baselineLate":2.04,"frozen":false,"recovered":true,"freezeSec":0,"lastPictureBeforeFreezeSec":44.83,"pictureBackSec":null,"lateAfterRecovery":1.34,"stuckForSec":0,"viewerRoute":"A","switches":1,"events":[{"t":-12.51,"e":"dial","route":"C"},{"t":-12.48,"e":"connected","route":"C"},{"t":-12.31,"e":"stepped-over-gap"},{"t":3.07,"e":"stalled","route":"C"},{"t":3.08,"e":"switch","why":"stalled"},{"t":3.23,"e":"dial","route":"A"},{"t":3.24,"e":"connected","route":"A"},{"t":3.29,"e":"stepped-over-gap"}]}
+leg ok: resilient: the picture came back (no freeze over 1.5 s after the kill)
+
+-- broken-guard leg: the same viewer without a route list; it must FAIL to recover --
+{"leg":"plain","killedAtIso":"2026-12-12T04:20:28.793Z","watchedSec":45,"baselineLate":2.05,"frozen":false,"recovered":false,"freezeSec":43.68,"lastPictureBeforeFreezeSec":1.32,"pictureBackSec":null,"lateAfterRecovery":27.3,"stuckForSec":43.68,"viewerRoute":"C","switches":0,"events":[{"t":-12.51,"e":"dial","route":"C"},{"t":-12.49,"e":"connected","route":"C"},{"t":-12.31,"e":"stepped-over-gap"},{"t":2.27,"e":"stalled","route":"C"},{"t":13.03,"e":"route-failed","route":"C","why":"error: remote error: 54"},{"t":13.03,"e":"stayed","route":"C","why":"error: remote error: 54"}]}
+LEG FAILED: plain: the picture did not come back (frozen for 43.68 s after the kill)
+ok: the plain viewer does not recover, so the proof can fail
+
+PASS: middle relay killed while a viewer watches
