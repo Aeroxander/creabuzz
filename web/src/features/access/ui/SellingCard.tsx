@@ -42,6 +42,7 @@ import {
 } from "../lib/selling-send";
 import {
   earningsView,
+  forSaleLine,
   type PendingRow,
   pendingRows,
   postRows,
@@ -262,6 +263,7 @@ function SellingFor({
           <PostsSection
             bind={bind}
             count={read.posts.count}
+            line={forSaleLine(read.posts.items, read.posts.count)}
             onEdit={(number) => show({ kind: "post", number })}
             rows={postRows(read.posts.items)}
           />

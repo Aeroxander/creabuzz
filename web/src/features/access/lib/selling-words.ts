@@ -78,6 +78,24 @@ export const postName = (number: number): string => `Post ${number + 1}`;
 export const postsCut = (shown: number, count: number): string =>
   `Showing the newest ${shown} of ${count} posts.`;
 
+/**
+ * The line over the post list: how many posts are for sale right now. `listed` posts were read of `putUp` in all; when the list
+ * is cut, only the newest are counted and the line says so.
+ */
+export const postsForSaleLine = (
+  forSale: number,
+  listed: number,
+  putUp: number,
+): string => {
+  const of =
+    putUp > listed
+      ? `the newest ${listed} posts`
+      : putUp === 1
+        ? "1 post"
+        : `${putUp} posts`;
+  return `For sale now: ${forSale} of ${of}.`;
+};
+
 export const POST_PUT_UP = (seconds: number): string =>
   `Put up ${accessDay(seconds)}`;
 
@@ -238,6 +256,13 @@ export const splitCaption = (what: string): string =>
   `Where the money goes, in dollars, for ${what}`;
 export const splitChanges = (date: string): string =>
   `The shares of a sale change on ${date}. Sales after that day are divided by the new shares.`;
+/** Said under the table of a price about to be set: the shares in force change on `date`, and what this price would then pay. */
+export const splitChangesFor = (
+  date: string,
+  nowDollars: string,
+  thenDollars: string,
+): string =>
+  `The shares of a sale change on ${date}. Sales after that day pay you ${thenDollars} dollars instead of ${nowDollars} for this price.`;
 
 // --- States and stops ----------------------------------------------------------------------------------------------------
 

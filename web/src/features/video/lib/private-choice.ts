@@ -16,12 +16,39 @@ export interface PrivateChoice {
   on: boolean;
   /** One of `OPENING_SECONDS`. */
   openingSeconds: number;
+  /**
+   * The price to watch, as typed ("4", "4.50"). Empty keeps today's way: the video is only for the people who back the
+   * creator. Anything typed puts the video up for sale (checked by `saleTermsOf`).
+   */
+  price: string;
+  /** People who back the project watch a video for sale free (only meant with a price). */
+  backersFree: boolean;
 }
 
 export const PUBLIC_CHOICE: PrivateChoice = {
   on: false,
   openingSeconds: DEFAULT_OPENING_SECONDS,
+  price: "",
+  backersFree: false,
 };
+
+/** Whether the choice is a video for sale: private, with a price typed. */
+export function isForSale(choice: PrivateChoice): boolean {
+  return choice.on && choice.price.trim() !== "";
+}
+
+/** The choice with the price as typed. */
+export function withPrice(choice: PrivateChoice, price: string): PrivateChoice {
+  return { ...choice, price };
+}
+
+/** The choice with backers watching free, or not. */
+export function withBackersFree(
+  choice: PrivateChoice,
+  backersFree: boolean,
+): PrivateChoice {
+  return { ...choice, backersFree };
+}
 
 /** How many opening pieces of each track stay as they are for `openingSeconds` (rounded up to whole pieces). */
 export function clearSegmentsFor(openingSeconds: number): number {

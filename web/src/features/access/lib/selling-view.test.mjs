@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 import {
   earningsView,
   feeTable,
+  splitChangeNote,
+  forSaleLine,
   itemRank,
   passesChangeOf,
   passesDraftOf,
@@ -99,6 +101,22 @@ test("at launch the table has the viewer, the pot and Creaton, and no part nobod
     { label: "Post 3", cells: ["4.00", "3.80", "0.20"] },
   ]);
   assert.match(table.caption, /a post/);
+});
+
+test("GUARD: a split change that waits is said under the table, with the day and what this price pays then against now; none waiting says nothing", () => {
+  const waiting = {
+    current: LAUNCH,
+    pending: { platformBps: 1000, keyBps: 0, storageBps: 0 },
+    pendingAt: Date.UTC(2031, 0, 15, 12) / 1000,
+  };
+  assert.equal(
+    splitChangeNote(waiting, 4n * D),
+    "The shares of a sale change on 15 Jan. Sales after that day pay you 3.60 dollars instead of 3.80 for this price.",
+  );
+  assert.equal(
+    splitChangeNote({ ...waiting, pending: LAUNCH, pendingAt: 0 }, 4n * D),
+    null,
+  );
 });
 
 test("with every part set the table has a column for each, and the address route names the address", () => {
@@ -300,6 +318,23 @@ test("the post rows say the price in words, the date and whether backers watch f
   assert.equal(rows[1].backers, "Backers pay too");
   assert.equal(rows[2].price, "Not sold on its own");
   assert.match(rows[0].putUp, /^Put up \d{1,2} \w{3}$/);
+});
+
+test("the line over the post list counts the posts for sale now: a price, not free, not closed; and says when the list is cut", () => {
+  const items = [
+    item({ number: 4 }),
+    item({ number: 3, free: true }),
+    item({ number: 2, price: 0n }),
+    item({ number: 1, notForSale: true }),
+    item({ number: 0, backersFree: true }),
+  ];
+  assert.equal(forSaleLine(items, 5), "For sale now: 2 of 5 posts.");
+  assert.equal(forSaleLine([item()], 1), "For sale now: 1 of 1 post.");
+  assert.equal(
+    forSaleLine(items, 45),
+    "For sale now: 2 of the newest 5 posts.",
+  );
+  assert.equal(forSaleLine([], 0), null, "no post put up: the list says so");
 });
 
 // --- Passes and the monthly price -------------------------------------------------------------------------------------------------

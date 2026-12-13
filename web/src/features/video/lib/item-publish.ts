@@ -32,27 +32,11 @@ import { hashOf } from "@creaton/core/storage/video-list.ts";
 import { SegmentCipher } from "@creaton/core/storage/video-seal.ts";
 import type { SealProbe } from "@creaton/core/storage/video-sealing.ts";
 
-import type { SaleStepName } from "./sale-copy.ts";
-import { SALE_STOP_WORDS } from "./sale-copy.ts";
-
-/** Why the step stopped. */
-type SaleStopWhy =
-  | "upload"
-  | "does-not-open"
-  | "declined"
-  | "unsure"
-  | "unreadable"
-  | "moved";
+import type { SaleStepName, SaleStopWhy } from "./sale-copy.ts";
+import { SALE_STOP_BY_WHY } from "./sale-copy.ts";
 
 /** The sentence for each stop (`sale-copy.ts`). */
-const WORDS: Record<SaleStopWhy, string> = {
-  upload: SALE_STOP_WORDS.upload,
-  "does-not-open": SALE_STOP_WORDS.doesNotOpen,
-  declined: SALE_STOP_WORDS.declined,
-  unsure: SALE_STOP_WORDS.unsure,
-  unreadable: SALE_STOP_WORDS.unreadable,
-  moved: SALE_STOP_WORDS.movedAgain,
-};
+const WORDS = SALE_STOP_BY_WHY;
 
 /** A stop the injected parts name themselves (a key that could not be kept, say); anything else they throw is an upload failure. */
 export class SaleStop extends Error {
@@ -88,8 +72,14 @@ interface ChainLock {
   listHash: string;
 }
 
-/** What asking the wallet came to. `unsure`: it may have landed without the page hearing (a timeout, a call still pending). */
-type PressAnswer = { ok: true } | { ok: false; unsure: boolean };
+/**
+ * What asking the wallet came to. `unsure`: it may have landed without the page hearing (a timeout, a call still pending).
+ * `problem` is the sentence for a stop that is not "unsure" (the wallet said no, the wrong network, a refusal of the shop): it
+ * is said as it is, so the person reads the real reason and not a guess that they declined.
+ */
+export type PressAnswer =
+  | { ok: true }
+  | { ok: false; unsure: boolean; problem?: string };
 
 /** What the step needs from the page. Every part may be replaced by a test. */
 export interface SaleIO {
@@ -111,7 +101,7 @@ export interface SaleIO {
   prove(built: Built): Promise<boolean>;
   /** Asks the wallet to put `built` up for sale: one confirm. Never throws. */
   press(built: Built): Promise<PressAnswer>;
-  /** Writes the pending record (one per plan) before the wallet is asked. */
+  /** Writes the pending record (one per project and number) before the wallet is asked. Throws `SaleStop("record")` when it cannot be kept. */
   keep(built: Built): void;
   sleep(ms: number): Promise<void>;
   say(step: SaleStepName): void;
@@ -151,10 +141,14 @@ export const MOST_REMAKES = 2;
 const CONFIRM_WAIT_MS = 120_000;
 const CONFIRM_GAP_MS = 2_000;
 
-const stop = (why: SaleStopWhy, built: Built | null): SaleOutcome => ({
+const stop = (
+  why: SaleStopWhy,
+  built: Built | null,
+  words: string = WORDS[why],
+): SaleOutcome => ({
   ok: false,
   why,
-  words: WORDS[why],
+  words,
   built,
 });
 
@@ -170,6 +164,8 @@ export async function sellItem(
   const waitMs = options.waitMs ?? CONFIRM_WAIT_MS;
   const gapMs = options.gapMs ?? CONFIRM_GAP_MS;
   let built = start;
+  // Set the moment the wallet is asked: from then on a charge may be landing, so no stop may say "nothing was charged".
+  let asked = false;
   try {
     if (built === null) {
       const count = await readOr(io.readCount());
@@ -184,14 +180,14 @@ export async function sellItem(
         if (!(await io.prove(built))) return stop("does-not-open", built);
         io.keep(built);
         io.say("wallet");
+        asked = true;
         const answer = await io.press(built);
         io.say("network");
         state = await waitFor(io, built, answer.ok ? waitMs : 0, gapMs);
-        if (state === "free")
-          return stop(
-            answer.ok || answer.unsure ? "unsure" : "declined",
-            built,
-          );
+        if (state === "free") {
+          if (answer.ok || answer.unsure) return stop("unsure", built);
+          return stop("declined", built, answer.problem ?? WORDS.declined);
+        }
       }
       if (state === "landed") return { ok: true, built };
       // `taken`: another post really took the number. Make the video again for the next one, once more at most.
@@ -202,8 +198,21 @@ export async function sellItem(
       io.moved();
     }
   } catch (error) {
-    return stop(error instanceof SaleStop ? error.why : "upload", built);
+    const why = error instanceof SaleStop ? error.why : "upload";
+    return stop(asked ? whyAfterAsking(why) : why, built);
   }
+}
+
+/**
+ * The stop for a failure after the wallet was asked. Its sentences for "could not check", "could not save" and the like say
+ * nothing was charged, which is no longer known: a read that fails then is "we cannot tell yet" (the next press settles first),
+ * and any other failure (the video made again after another post took the number, say) has a sentence of its own that claims
+ * nothing about charges. Stops that already claim nothing stay as they are.
+ */
+function whyAfterAsking(why: SaleStopWhy): SaleStopWhy {
+  if (why === "unreadable") return "unsure";
+  if (why === "moved" || why === "unsure" || why === "declined") return why;
+  return "remake";
 }
 
 /** A read of the chain that fails stops the step as "could not check", not as an upload that failed. */
@@ -278,7 +287,7 @@ export async function proveOpens(input: OpenProof): Promise<boolean> {
 
 // --- The pending record ------------------------------------------------------------------------------------------------------
 
-/** What is kept between the wallet and the post, one per plan: enough to finish posting after a reload. */
+/** What is kept between the wallet and the post, one per project and number: enough to finish posting after a reload. */
 export interface PendingSale {
   plan: string;
   number: number;
@@ -318,7 +327,7 @@ function pendingOk(value: unknown): value is PendingSale {
   );
 }
 
-/** The most pending records kept (one per plan; a person runs very few). */
+/** The most pending records kept (one per project and number; a person has very few at once). */
 export const MOST_PENDING = 8;
 
 function load(storage: PendingStorage): PendingSale[] {
@@ -330,15 +339,36 @@ function load(storage: PendingStorage): PendingSale[] {
   }
 }
 
-/** The pending records of a browser: `read` the plan's, `write` it (one per plan, the oldest of many goes), `clear` it. */
+/** Whether two notes are the same sale: the same project, number, lock and list. */
+function sameSale(a: PendingSale, b: PendingSale): boolean {
+  return (
+    a.plan === b.plan &&
+    a.number === b.number &&
+    a.lockHash === b.lockHash &&
+    a.listHash === b.listHash
+  );
+}
+
+/**
+ * The pending records of a browser: one per project **and number**. A sale that landed but whose post never went out keeps its
+ * note when the next sale for the same project is begun (two different numbers both survive); only a note for the same number
+ * (a try made again) is replaced. `read` finds a project's note for a number, `write` keeps one, `clearIf` drops one only while
+ * it is still that very sale.
+ */
 export function pendingSales(storage: PendingStorage) {
   return {
-    read(plan: string): PendingSale | null {
-      return load(storage).find((p) => p.plan === plan.toLowerCase()) ?? null;
+    read(plan: string, number: number): PendingSale | null {
+      return (
+        load(storage).find(
+          (p) => p.plan === plan.toLowerCase() && p.number === number,
+        ) ?? null
+      );
     },
     /** False when the storage refused: the wallet must then not be asked (the record is what finishes the post). */
     write(record: PendingSale): boolean {
-      const kept = load(storage).filter((p) => p.plan !== record.plan);
+      const kept = load(storage).filter(
+        (p) => !(p.plan === record.plan && p.number === record.number),
+      );
       kept.push(record);
       while (kept.length > MOST_PENDING) kept.shift();
       try {
@@ -348,12 +378,22 @@ export function pendingSales(storage: PendingStorage) {
         return false;
       }
     },
-    clear(plan: string): void {
-      const kept = load(storage).filter((p) => p.plan !== plan.toLowerCase());
+    /** Every record held, whatever the plan. */
+    all(): PendingSale[] {
+      return load(storage);
+    },
+    /**
+     * Drops `record` only while it is still held as that very sale (the same project, number, lock and list): another sale's
+     * note, even for the same project and number, stays. True when a record was dropped.
+     */
+    clearIf(record: PendingSale): boolean {
+      const held = load(storage);
+      if (!held.some((p) => sameSale(p, record))) return false;
       try {
-        storage.write(JSON.stringify(kept));
+        storage.write(JSON.stringify(held.filter((p) => !sameSale(p, record))));
+        return true;
       } catch {
-        // Nothing to do: a record that stays is settled against the chain the next time it is read.
+        return false;
       }
     },
   };
@@ -383,16 +423,17 @@ function builtOf(record: PendingSale): Built {
 }
 
 /**
- * What a pending record found after a reload comes to: `landed` (the chain holds this sale: only the post is left, and no
- * wallet, no seal, no second item), or `gone` (it did not land and the files that made it are not here any more: the record is
- * dropped and the video is picked again). A read that fails leaves the record alone.
+ * What a pending record found after a reload comes to, as the chain says it now: `landed` (the sale is on the chain: only the
+ * post is left, with no wallet, no seal and no second item), `taken` (another post took the number: the record is dead and may
+ * be dropped), `free` (not on the chain yet: a confirmation sent before the page went may still land, so the record is kept,
+ * and not offered) or `unreadable` (the network could not be read: nothing is decided).
  */
 export async function resumePending(
   record: PendingSale,
   io: Pick<SaleIO, "readCount" | "readLock">,
-): Promise<"landed" | "gone" | "unreadable"> {
+): Promise<Settled | "unreadable"> {
   try {
-    return (await settle(io, builtOf(record))) === "landed" ? "landed" : "gone";
+    return await settle(io, builtOf(record));
   } catch {
     return "unreadable";
   }

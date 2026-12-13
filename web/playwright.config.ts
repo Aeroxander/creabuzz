@@ -366,6 +366,9 @@ export default defineConfig({
         "**/selling.spec.ts",
         // The buyer's side (buy sheet, gift, library, subscription), in the same sales build with key servers named.
         "**/buying.spec.ts",
+        // The creator's side: pricing a private video in the composer, one confirm, the post after the sale, "Finish posting",
+        // and a second browser that buys and watches it (same build; skips elsewhere).
+        "**/selling-video.spec.ts",
         // Money on project rows from the server's signed records, and the scoreboard's "Most backed".
         "**/pot-board.spec.ts",
         // What people you follow back (Home, project rows, the project's page), and Back from a row.

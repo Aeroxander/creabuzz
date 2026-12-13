@@ -4,110 +4,21 @@ import test from "node:test";
 import { UPLOAD_LIMITS } from "@creaton/core/client/upload-limits.ts";
 import { HandDesk } from "@creaton/core/storage/key-desk.ts";
 import {
-  PackWriter,
-  SegmentClock,
-  segmentTicks,
-} from "@creaton/core/storage/video-build.ts";
-import {
   hashOf,
   parseVideoList,
   VIDEO_LIST_TYPE,
 } from "@creaton/core/storage/video-list.ts";
-import { pictureInit, soundInit } from "@creaton/core/storage/video-mux.ts";
-import { Sealing } from "@creaton/core/storage/video-sealing.ts";
 import { VideoSession } from "@creaton/core/storage/video-session.ts";
-import { bytesOf, network } from "@creaton/core/storage/video-testing.mjs";
+import { network } from "@creaton/core/storage/video-testing.mjs";
 
-import { sealEncoded } from "./seal-encoded.ts";
+import { sealedEncoded } from "./encoded-testing.mjs";
+import { sealablePacks, sealEncoded } from "./seal-encoded.ts";
 import { uploadVideo } from "./upload-video.ts";
 import { VideoStop } from "./video-copy.ts";
 
 const PLAN = "ab".repeat(32);
 const PERIOD_KEY = new Uint8Array(32).fill(7);
 const SETUP = { plan: PLAN, period: 1, periodKey: PERIOD_KEY };
-const TIMESCALE = 30_000;
-
-/** What `encodeVideo` hands over for a private video of 9 seconds (three pieces), written the way it writes them. */
-async function sealedEncoded({
-  clearSegments = 1,
-  withSound = true,
-  soundSlot = withSound,
-} = {}) {
-  const sealing = new Sealing({ clearSegments });
-  const clock = new SegmentClock(segmentTicks(TIMESCALE));
-  const shapes = [
-    { width: 640, height: 360 },
-    { width: 1280, height: 720 },
-  ];
-  const writers = shapes.map(
-    (shape) =>
-      new PackWriter({
-        init: pictureInit({
-          codec: "vp9",
-          codecString: "vp09.00.31.08",
-          ...shape,
-          timescale: TIMESCALE,
-        }),
-        timescale: TIMESCALE,
-        kind: "picture",
-        sealer: sealing.track(),
-      }),
-  );
-  const soundWriter = soundSlot
-    ? new PackWriter({
-        init: soundInit({ codec: "opus", channels: 2, sampleRate: 48_000 }),
-        timescale: 48_000,
-        kind: "sound",
-        sealer: sealing.track(),
-      })
-    : null;
-  const blobs = shapes.map(() => []);
-  for (let i = 0; i < 270; i++) {
-    const key = clock.next(1000);
-    for (const [s, writer] of writers.entries()) {
-      const segment = await writer.addSealed({
-        data: bytesOf(40, i * 3 + s),
-        duration: 1000,
-        key,
-      });
-      if (segment) blobs[s].push(new Blob([segment.data]));
-    }
-  }
-  const sizes = [];
-  for (const [s, writer] of writers.entries()) {
-    const { last, written } = await writer.finishSealed();
-    blobs[s].push(new Blob([last.data]));
-    sizes.push({
-      codecString: "vp09.00.31.08",
-      ...shapes[s],
-      framesPerSecond: 30,
-      written,
-      blobs: blobs[s],
-    });
-  }
-  let sound = null;
-  if (soundWriter && withSound) {
-    const soundBlobs = [];
-    for (let i = 0; i < 450; i++) {
-      const segment = await soundWriter.addSealed({
-        data: bytesOf(30, 100 + i),
-        duration: 960,
-        key: true,
-      });
-      if (segment) soundBlobs.push(new Blob([segment.data]));
-    }
-    const { last, written } = await soundWriter.finishSealed();
-    soundBlobs.push(new Blob([last.data]));
-    sound = { codecString: "opus", written, blobs: soundBlobs };
-  }
-  return {
-    sizes,
-    sound,
-    poster: new Blob([bytesOf(500, 9)], { type: "image/jpeg" }),
-    sealing: { sealing, soundSlot },
-  };
-}
-
 /** A stand-in server that keeps what it is sent, by hash, as bytes. */
 function server() {
   const files = new Map();
@@ -299,4 +210,46 @@ test("what a creator uploads plays for the creator's hand desk and gives a stran
   wrong.add(PLAN, 1, new Uint8Array(32).fill(8));
   const lied = await open(wrong);
   assert.equal(lied.previewOnly, true);
+});
+
+test("what a video for sale is finished with is checked the same way: sizes the server takes, a pack for every slot, and the same refusals", async () => {
+  const encoded = await sealedEncoded();
+  const { sizes, packHashes } = sealablePacks(encoded);
+  assert.equal(sizes.length, 2);
+  assert.deepEqual(
+    packHashes,
+    [...sizes, encoded.sound].map((track) => track.written.pack.hash),
+  );
+  // The period path finishes with exactly these.
+  const done = await sealEncoded(encoded, SETUP);
+  assert.deepEqual(
+    Object.keys(done.access.slots).sort(),
+    [...packHashes].sort(),
+  );
+  // Nothing fits, a free opening that covers a track, and a video not prepared as a private one are refused the same way.
+  const huge = encoded.sizes.map((size) => ({
+    ...size,
+    written: {
+      ...size.written,
+      pack: { ...size.written.pack, bytes: UPLOAD_LIMITS.video + 1 },
+    },
+  }));
+  assert.throws(
+    () => sealablePacks({ ...encoded, sizes: huge }),
+    (error) => error instanceof VideoStop && error.code === "too-big",
+  );
+  const covered = await sealedEncoded({ clearSegments: 3 });
+  assert.throws(
+    () => sealablePacks(covered),
+    (error) => error instanceof VideoStop && error.code === "opening-too-long",
+  );
+  assert.throws(
+    () => sealablePacks({ ...encoded, sealing: null }),
+    /not prepared as a private one/,
+  );
+  // Looking is not finishing: the sealing is still there to be finished once.
+  const again = await sealedEncoded();
+  sealablePacks(again);
+  sealablePacks(again);
+  assert.ok((await sealEncoded(again, SETUP)).access);
 });

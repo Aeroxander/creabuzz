@@ -5,7 +5,8 @@ import { Button } from "@/shared/ui/button";
 import { TechnicalDetails } from "@/shared/ui/technical-details";
 
 import { videoWorking } from "../lib/draft-state";
-import { privateReadyWords } from "../lib/private-copy";
+import { PRIVATE_COPY, privateReadyWords } from "../lib/private-copy";
+import { SALE_COPY, SALE_STEP_WORDS } from "../lib/sale-copy";
 import {
   announceStep,
   preparingWords,
@@ -189,13 +190,35 @@ export function VideoDraft({
         {working
           ? working.heard
           : draft.step === "ready"
-            ? draft.video.kind === "plain"
-              ? VIDEO_COPY.originalReady
-              : controls.sealedOpening !== null
-                ? privateReadyWords(controls.sealedOpening)
-                : VIDEO_COPY.ready
+            ? controls.saleStep !== null
+              ? SALE_STEP_WORDS[controls.saleStep]
+              : draft.video.kind === "plain"
+                ? VIDEO_COPY.originalReady
+                : controls.forSale
+                  ? `${SALE_COPY.ready} ${PRIVATE_COPY.keptHere}`
+                  : controls.sealedOpening !== null
+                    ? privateReadyWords(controls.sealedOpening)
+                    : VIDEO_COPY.ready
             : ""}
       </p>
+      {controls.saleLive ? (
+        <p
+          className="text-sm text-foreground"
+          data-testid={`${testId}-video-live`}
+          role="status"
+        >
+          {SALE_COPY.live}
+        </p>
+      ) : null}
+      {controls.saleNote ? (
+        <p
+          className="text-sm text-foreground"
+          data-testid={`${testId}-video-sale-note`}
+          role="status"
+        >
+          {controls.saleNote}
+        </p>
+      ) : null}
       {draft.step === "failed" ? (
         <>
           <p
@@ -238,6 +261,7 @@ export function VideoDraft({
           ) : null}
           <Button
             data-testid={`${testId}-video-remove`}
+            disabled={controls.selling || controls.saleLive}
             onClick={gone(controls.remove)}
             ref={removeButton}
             size="sm"

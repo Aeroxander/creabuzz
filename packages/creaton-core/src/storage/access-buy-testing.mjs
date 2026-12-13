@@ -19,6 +19,7 @@ const MONTH = 30 * DAY;
 const YEAR = 365 * DAY;
 const SCOPES = ["soFarAt", "yearAt", "foreverAt"];
 const ZERO_WORD = `0x${"0".repeat(64)}`;
+const ZERO_ADDRESS = `0x${"0".repeat(40)}`;
 
 class Revert extends Error {
   constructor(name) {
@@ -45,6 +46,8 @@ export function salesModel(where, start = {}) {
     terms: { price: 8_000_000n, pending: 0n, pendingAt: 0 },
     subs: new Map(),
     split: { platformBps: 500, keyBps: 0, storageBps: 0 },
+    /** A split change that waits for its day: `{ platformBps, keyBps, storageBps, at }` (seconds), or null when none waits. */
+    splitPending: null,
     payout: {
       to: "0x0000000000000000000000000000000000000000",
       setBy: "0x0000000000000000000000000000000000000000",
@@ -171,8 +174,14 @@ export function salesModel(where, start = {}) {
         BigInt(state.split.keyBps),
         BigInt(state.split.storageBps),
       ],
-      [0n, 0n, 0n],
-      0n,
+      state.splitPending
+        ? [
+            BigInt(state.splitPending.platformBps),
+            BigInt(state.splitPending.keyBps),
+            BigInt(state.splitPending.storageBps),
+          ]
+        : [0n, 0n, 0n],
+      BigInt(state.splitPending?.at ?? 0),
     ],
     splitOf: (price) => {
       const platform = (price * BigInt(state.split.platformBps)) / 10_000n;
@@ -181,6 +190,9 @@ export function salesModel(where, start = {}) {
       return [price - platform - keys - storage, platform, keys, storage];
     },
     payoutOf: () => [state.payout.to, state.payout.setBy, state.payout.counts],
+    owedOf: () => [state.owed],
+    // No payout change waits in this model: the zero address, no seat, no date.
+    pendingPayoutOf: () => [ZERO_ADDRESS, ZERO_ADDRESS, 0n, 0n],
     paused: () => [state.paused],
     quote: () => [state.dollar],
   };

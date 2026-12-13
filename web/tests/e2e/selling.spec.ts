@@ -154,6 +154,10 @@ test.describe("selling from a project's page", () => {
       selling.getByRole("heading", { name: "Selling" }),
     ).toBeVisible();
     await expect(selling.getByTestId("selling-post-0")).toContainText("Post 1");
+    // One of the two posts has a price and is open for sale; the other is not sold on its own.
+    await expect(selling.getByTestId("selling-posts-count")).toHaveText(
+      "For sale now: 1 of 2 posts.",
+    );
     await expect(selling.getByTestId("selling-post-0")).toContainText(
       "4.00 dollars",
     );
@@ -185,6 +189,16 @@ test.describe("selling from a project's page", () => {
     );
     await expectAccessible(page, "Selling card");
     expect(chain.sent).toEqual([]);
+  });
+
+  test("a project with no post put up says so and shows no count", async ({
+    page,
+  }) => {
+    await sellingChain(page, { state: newSalesState({ items: [] }) });
+    await openProject(page);
+    const selling = await card(page);
+    await expect(selling.getByTestId("selling-posts-none")).toBeVisible();
+    await expect(selling.getByTestId("selling-posts-count")).toHaveCount(0);
   });
 
   test("edit a post by keyboard: the fee table shows before saving, Escape sends nothing and gives focus back, then one send", async ({

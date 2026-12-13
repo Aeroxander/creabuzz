@@ -8,6 +8,7 @@ import { uploadFailureWords } from "@creaton/core/client/media-refusal.ts";
 import type { FailureWords } from "@creaton/core/client/readable-error.ts";
 import { DESCRIPTOR_MISMATCH } from "../../../shared/lib/descriptor-check.ts";
 import { originalOffered } from "./draft-state.ts";
+import { SALE_STOP_BY_WHY } from "./sale-copy.ts";
 import {
   KeysElsewhereError,
   KeysNotKeptError,
@@ -170,6 +171,14 @@ export function videoFailureWords(
   }
   if (error instanceof KeysUnreadableError) {
     return { text: VIDEO_COPY.keysUnreadable, detail: null };
+  }
+  // A stop of putting the video up for sale (`SaleStop`, named by its `why`): the module that throws it is loaded only for a sale.
+  if (error instanceof Error && error.name === "SaleStop") {
+    const why = (error as Error & { why?: string }).why ?? "";
+    const text = Object.keys(SALE_STOP_BY_WHY).includes(why)
+      ? SALE_STOP_BY_WHY[why as keyof typeof SALE_STOP_BY_WHY]
+      : null;
+    if (text) return { text, detail: null };
   }
   if (error instanceof VideoStop) {
     const text = STOP_WORDS[error.code];

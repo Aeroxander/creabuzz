@@ -3,7 +3,7 @@
  * table that shows where the money of a sale goes (a real table with a header row and row headers, never a picture).
  */
 
-import { type ReactNode, useId } from "react";
+import { type KeyboardEvent, type ReactNode, useId } from "react";
 
 import { Input } from "@/shared/ui/input";
 
@@ -17,6 +17,9 @@ export function MoneyField({
   onChange,
   error,
   testId,
+  disabled = false,
+  onKeyDown,
+  errorId: namedErrorId,
 }: {
   label: string;
   help?: string;
@@ -25,10 +28,16 @@ export function MoneyField({
   /** The sentence for why the text is wrong, or null. */
   error: string | null;
   testId: string;
+  /** The field is fixed for now (a video made with this price is waiting). */
+  disabled?: boolean;
+  /** Keys pressed in the field (a form around it may be sent by Enter: the caller can keep that from happening). */
+  onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
+  /** The id of the error line, when another control must point at it. */
+  errorId?: string;
 }) {
   const id = useId();
   const helpId = `${id}-help`;
-  const errorId = `${id}-error`;
+  const errorId = namedErrorId ?? `${id}-error`;
   const described = [help ? helpId : null, error ? errorId : null]
     .filter(Boolean)
     .join(" ");
@@ -43,9 +52,11 @@ export function MoneyField({
         autoComplete="off"
         className="max-sm:h-11"
         data-testid={testId}
+        disabled={disabled}
         id={id}
         inputMode="decimal"
         onChange={(event) => onChange(event.target.value)}
+        onKeyDown={onKeyDown}
         value={value}
       />
       {help ? (

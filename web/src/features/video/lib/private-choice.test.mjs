@@ -5,9 +5,12 @@ import {
   clearSegmentsFor,
   DEFAULT_OPENING_SECONDS,
   OPENING_SECONDS,
+  isForSale,
   opensWithinVideo,
   PUBLIC_CHOICE,
+  withBackersFree,
   withOpening,
+  withPrice,
 } from "./private-choice.ts";
 
 test("a video is public until the person makes it private, and the free opening starts at a few seconds", () => {
@@ -45,4 +48,17 @@ test("an opening that is not one of those offered becomes the default", () => {
     DEFAULT_OPENING_SECONDS,
   );
   assert.equal(withOpening({ on: true, openingSeconds: 4 }, 0).on, true);
+});
+
+test("a private video is for sale only when a price is typed: empty, or only spaces, keeps it for the people who back the creator", () => {
+  assert.equal(PUBLIC_CHOICE.price, "");
+  assert.equal(PUBLIC_CHOICE.backersFree, false);
+  const on = { ...PUBLIC_CHOICE, on: true };
+  assert.equal(isForSale(on), false);
+  assert.equal(isForSale(withPrice(on, "   ")), false);
+  assert.equal(isForSale(withPrice(on, "4")), true);
+  // A price typed under a video that is not private is not a sale.
+  assert.equal(isForSale(withPrice(PUBLIC_CHOICE, "4")), false);
+  assert.equal(withBackersFree(on, true).backersFree, true);
+  assert.equal(withPrice(on, "4").openingSeconds, on.openingSeconds);
 });

@@ -225,3 +225,26 @@ test("a private video that cannot be started because of the account says what is
   assert.match(elsewhere.text, /ordinary video/);
   assert.equal(elsewhere.detail, null);
 });
+
+test("a stop of putting a video up for sale is said in its own words, found by its name so the sale's code need not be loaded to read it", () => {
+  for (const [why, pattern] of [
+    ["keys", /could not keep the key/],
+    ["servers", /could not reach the services/],
+    ["record", /could not keep a note/],
+    ["upload", /could not save this video/],
+  ]) {
+    const error = Object.assign(new Error(`the sale stopped: ${why}`), {
+      name: "SaleStop",
+      why,
+    });
+    const words = videoFailureWords(error, { uploading: true, sealed: true });
+    assert.match(words.text, pattern, why);
+    assert.equal(words.detail, null);
+  }
+  // A stop with a name it does not know falls through to the general words, never to nothing.
+  const unknown = Object.assign(new Error("x"), {
+    name: "SaleStop",
+    why: "nope",
+  });
+  assert.ok(videoFailureWords(unknown).text.length > 10);
+});

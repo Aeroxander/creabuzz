@@ -1,13 +1,21 @@
 import { Lock } from "lucide-react";
-import { useId } from "react";
+import { lazy, Suspense, useId } from "react";
+
+import { soldNetwork } from "@/features/access/lib/access-network";
 
 import { OPENING_SECONDS } from "../lib/private-choice";
 import { openingWords, PRIVATE_COPY } from "../lib/private-copy";
 import type { VideoDraftControls } from "../use-video-draft";
 
+// The price, the project and the wallet: loaded only when a private video is chosen on a build that sells.
+const SaleFields = lazy(() =>
+  import("./SaleFields").then((m) => ({ default: m.SaleFields })),
+);
+
 /**
- * "Private video" and, when it is on, how much of the start everyone may watch free. It applies to the next video
- * picked, so it is fixed (and said so by being disabled) while a video is being made or waits to be posted.
+ * "Private video" and, when it is on, how much of the start everyone may watch free, and (on a build that sells) the price to
+ * watch. It applies to the next video picked, so it is fixed (and said so by being disabled) while a video is being made or
+ * waits to be posted.
  */
 export function PrivateChoice({
   controls,
@@ -20,7 +28,7 @@ export function PrivateChoice({
   const locked = controls.draft.step !== "idle";
   const { on, openingSeconds } = controls.choice;
   return (
-    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
       <label className="flex items-center gap-1.5 font-semibold text-primary-ink max-sm:min-h-11">
         <input
           aria-describedby={on ? hint : undefined}
@@ -58,8 +66,13 @@ export function PrivateChoice({
           >
             {PRIVATE_COPY.choiceHint} {PRIVATE_COPY.keptHere}
           </span>
+          {soldNetwork() !== null ? (
+            <Suspense fallback={null}>
+              <SaleFields controls={controls} testId={testId} />
+            </Suspense>
+          ) : null}
         </>
       ) : null}
-    </span>
+    </div>
   );
 }

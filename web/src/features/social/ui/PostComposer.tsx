@@ -10,7 +10,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { Film, ImagePlus, Megaphone } from "lucide-react";
-import { withVideo } from "@creaton/core/social/post-video.ts";
+import { type PostVideo, withVideo } from "@creaton/core/social/post-video.ts";
 import { toast } from "sonner";
 
 import { useCommunityAccess } from "@/features/communities/use-access";
@@ -57,6 +57,13 @@ import { keepOffered } from "@/features/storage/lib/keep-view";
 import { storageNetwork } from "@/features/storage/lib/storage-network";
 import { KeepOfferCard } from "@/features/storage/ui/KeepOfferCard";
 import type { StoredVideoRef } from "@creaton/core/social/post-video.ts";
+import { SALE_COPY } from "@/features/video/lib/sale-copy";
+import {
+  salePriceReasonId,
+  saleReasonId,
+} from "@/features/video/lib/sale-reasons";
+import { FinishPosting } from "@/features/video/ui/FinishPosting";
+import { useFinishOffers } from "@/features/video/use-finish-offers";
 
 /** Grow the box to fit what is written in it. */
 function resize(el: HTMLTextAreaElement) {
@@ -153,7 +160,15 @@ export function PostComposer({
   const videoOffered = !quote && !onBoard;
   const videoBusy = videoWorking(video.draft);
   const attached = videoOffered ? videoToPost(video.draft) : null;
-  const busy = uploading || publish.isPending || boardBusy || videoBusy;
+  // A video already for sale whose post never went out is offered to be finished (a new post of the person's own only).
+  const finishing = useFinishOffers(
+    videoOffered && !replyTo && !teamUpdateFor ? me : null,
+  );
+  const finishable = finishing.offers[0] ?? null;
+  // A video for sale is being put up (the wallet may be asked): nothing else is sent meanwhile, and the words stay as they are.
+  const selling = video.selling;
+  const busy =
+    uploading || publish.isPending || boardBusy || videoBusy || selling;
   const canLaunchMode =
     !quote && !replyTo && !onBoard && teamLaunches.length > 0;
   const chosenLaunch =
@@ -275,7 +290,7 @@ export function PostComposer({
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
     // Nothing is posted while a video is still being prepared or uploaded: the post would point at missing files.
-    if (videoBusy) return;
+    if (videoBusy || selling) return;
     // A new post started: the offer for the one before goes.
     setKeepOffer(null);
     if (onBoard) {
@@ -302,61 +317,87 @@ export function PostComposer({
         .finally(() => setBoardBusy(false));
       return;
     }
-    let template: ReturnType<typeof buildSocialPost>;
-    try {
-      template = quote
-        ? buildQuote({ text, quoted: quote })
-        : replyTo
-          ? buildSocialReply({
-              text,
-              root: replyTo.root,
-              parent: replyTo.parent,
-              hasMedia: attached !== null,
-            })
-          : teamUpdateFor
-            ? buildLaunchUpdate({
+    /** Builds the post and sends it, naming `carried` as its video (a video for sale: the one put up for sale). */
+    const send = (carried: PostVideo | null) => {
+      let template: ReturnType<typeof buildSocialPost>;
+      try {
+        template = quote
+          ? buildQuote({ text, quoted: quote })
+          : replyTo
+            ? buildSocialReply({
                 text,
-                launch: { pubkey: teamUpdateFor.author, id: teamUpdateFor.id },
+                root: replyTo.root,
+                parent: replyTo.parent,
+                hasMedia: carried !== null,
               })
-            : launchMode && canLaunchMode && chosenLaunch
+            : teamUpdateFor
               ? buildLaunchUpdate({
                   text,
-                  launch: { pubkey: chosenLaunch.author, id: chosenLaunch.id },
+                  launch: {
+                    pubkey: teamUpdateFor.author,
+                    id: teamUpdateFor.id,
+                  },
                 })
-              : buildSocialPost(text, { hasMedia: attached !== null });
-      if (attached) template = withVideo(template, attached);
-    } catch (error) {
-      // The draft's own problem (empty, too long) in the app's words.
-      setProblem(
-        failureWords(
-          error,
-          "This post can't be sent yet. Check it and try again.",
-        ),
+              : launchMode && canLaunchMode && chosenLaunch
+                ? buildLaunchUpdate({
+                    text,
+                    launch: {
+                      pubkey: chosenLaunch.author,
+                      id: chosenLaunch.id,
+                    },
+                  })
+                : buildSocialPost(text, { hasMedia: carried !== null });
+        if (carried) template = withVideo(template, carried);
+      } catch (error) {
+        // The draft's own problem (empty, too long) in the app's words.
+        setProblem(
+          failureWords(
+            error,
+            "This post can't be sent yet. Check it and try again.",
+          ),
+        );
+        return;
+      }
+      publish.mutate(
+        { ...template, mirror: mirror && shareOffered },
+        {
+          onSuccess: () => {
+            setText("");
+            setMirror(false);
+            setProblem(null);
+            setLaunchMode(false);
+            setKeepOffer(keepOffered(storageNetwork(), carried));
+            // The post is out: the note kept for finishing a sale's post is dropped, then the draft goes.
+            video.posted();
+            video.remove();
+            if (ref.current) ref.current.style.height = "auto";
+            onPosted?.();
+          },
+          onError: (error) =>
+            setProblem(
+              failureWords(
+                error,
+                "Your post was not sent. Your words are still here. Try again.",
+              ),
+            ),
+        },
       );
+    };
+    // A video for sale is put up first (settled with the network, then one confirm in the wallet at most): the post goes
+    // only once the sale shows, so no post ever shows a video that is not for sale. Pressed again after a stop, it checks first.
+    if (attached && video.forSale) {
+      setProblem(null);
+      void video.sell().then((outcome) => {
+        if (outcome === null) return;
+        if (!outcome.ok) {
+          setProblem({ text: outcome.words, detail: null });
+          return;
+        }
+        send(outcome.video);
+      });
       return;
     }
-    publish.mutate(
-      { ...template, mirror: mirror && shareOffered },
-      {
-        onSuccess: () => {
-          setText("");
-          setMirror(false);
-          setProblem(null);
-          setLaunchMode(false);
-          setKeepOffer(keepOffered(storageNetwork(), attached));
-          video.remove();
-          if (ref.current) ref.current.style.height = "auto";
-          onPosted?.();
-        },
-        onError: (error) =>
-          setProblem(
-            failureWords(
-              error,
-              "Your post was not sent. Your words are still here. Try again.",
-            ),
-          ),
-      },
-    );
+    send(attached);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -410,6 +451,8 @@ export function PostComposer({
     if (file.type.startsWith("video/")) {
       if (!videoOffered)
         setProblem({ text: VIDEO_COPY.noVideoHere, detail: null });
+      else if (video.pickBlocked)
+        setProblem({ text: SALE_COPY.pickBlocked, detail: null });
       else if (video.draft.step !== "ready") video.pick(file);
     } else if (file.type.startsWith("image/")) void addPicture(file);
   };
@@ -510,6 +553,7 @@ export function PostComposer({
           onKeyDown={onKeyDown}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           placeholder={onBoard ? "Add details (optional)" : placeholder}
+          readOnly={selling}
           ref={ref}
           rows={1}
           value={text}
@@ -548,6 +592,22 @@ export function PostComposer({
               </button>
             ))}
           </div>
+        ) : null}
+        {finishable ? (
+          <FinishPosting
+            offer={finishable}
+            onPosted={(offer) => {
+              finishing.done(offer);
+              setText("");
+              setProblem(null);
+              if (ref.current) ref.current.style.height = "auto";
+              // The offer is gone with its button: focus goes to the box, not to the page.
+              ref.current?.focus();
+              onPosted?.();
+            }}
+            testId={testId}
+            text={text}
+          />
         ) : null}
         <VideoDraft
           controls={video}
@@ -616,10 +676,19 @@ export function PostComposer({
                   aria-label={VIDEO_COPY.add}
                   className="flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold text-primary-ink hover:bg-primary/10 disabled:opacity-50 max-sm:min-h-11 max-sm:min-w-11 dark:hover:bg-white/10"
                   data-testid={`${testId}-video-add`}
-                  disabled={busy || video.draft.step === "ready"}
+                  aria-describedby={
+                    video.pickBlocked
+                      ? `${saleReasonId(testId)} ${salePriceReasonId(testId)}`
+                      : undefined
+                  }
+                  disabled={
+                    busy || video.draft.step === "ready" || video.pickBlocked
+                  }
                   onClick={() => videoInput.current?.click()}
                   ref={videoAddButton}
-                  title={VIDEO_COPY.add}
+                  title={
+                    video.pickBlocked ? SALE_COPY.pickBlocked : VIDEO_COPY.add
+                  }
                   type="button"
                 >
                   <Film aria-hidden className="h-4 w-4" />
@@ -697,8 +766,10 @@ export function PostComposer({
                 {remaining}
               </span>
             ) : null}
+            {/* While a sale is put up the button stays focusable (aria-disabled, and submit does nothing): a person who declines in the wallet is still on it, to press again. */}
             <Button
-              className="rounded-full px-5 font-semibold"
+              aria-disabled={selling || undefined}
+              className="rounded-full px-5 font-semibold aria-disabled:opacity-50"
               data-testid={`${testId}-submit`}
               disabled={
                 uploading ||

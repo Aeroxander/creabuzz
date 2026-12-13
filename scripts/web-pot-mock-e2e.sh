@@ -21,7 +21,8 @@
 #           E2E_PQ_BUILD=0.
 #   sell    the pot build that also names a sales contract (the address web/tests/helpers/fake-sales-chain.ts answers as SALES),
 #           and no agent wallet network: the creator's Selling card is drawn, and loaded, only here. Only its own spec runs
-#           (selling, buying). E2E_POT_BUILD=1 E2E_PQ_BUILD=0 E2E_SELL_BUILD=1.
+#           (selling, which also matches selling-video; buying is run with SPEC=buying). E2E_POT_BUILD=1 E2E_PQ_BUILD=0
+#           E2E_SELL_BUILD=1.
 #   plain   the same build with no pot network named: the Money card is there for reading, and nothing can be pressed;
 #           nothing about keeping a video stored or an agent wallet shows. Specs run with E2E_POT_BUILD=0 E2E_PQ_BUILD=0.
 #

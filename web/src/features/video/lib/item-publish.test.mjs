@@ -89,6 +89,14 @@ function world({ count = 0, press = "lands", reads } = {}) {
       if (mode === "lands")
         return apply() ? { ok: true } : { ok: false, unsure: false };
       if (mode === "declined") return { ok: false, unsure: false };
+      if (mode === "declined-with-words")
+        return {
+          ok: false,
+          unsure: false,
+          problem: "The wallet is on another network.",
+        };
+      if (mode === "unsure-with-words")
+        return { ok: false, unsure: true, problem: "should never be said" };
       if (mode === "timeout-landed") {
         apply();
         return { ok: false, unsure: true };
@@ -301,7 +309,72 @@ test("a read that fails after the wallet was asked says 'cannot tell', never tha
     return original();
   };
   const out = await sellItem(null, io, quick);
-  assert.deepEqual([out.ok, out.why], [false, "unreadable"]);
+  assert.deepEqual([out.ok, out.why], [false, "unsure"]);
+  assert.doesNotMatch(
+    out.words,
+    /Nothing was charged/,
+    "a confirm may be landing: no sentence may say nothing was charged",
+  );
+  assert.match(out.words, /cannot tell/);
+});
+
+test("GUARD: a read that throws while waiting for the confirmation after the press is 'unsure', not 'could not check'", async () => {
+  // The wallet said ok; the first look after the press (inside the wait) throws.
+  const { io, chain, log } = world({ press: "lands" });
+  const original = io.readCount;
+  let afterPress = false;
+  const press = io.press;
+  io.press = async (b) => {
+    const answer = await press(b);
+    afterPress = true;
+    return answer;
+  };
+  io.readCount = async () => {
+    if (afterPress) throw new Error("node blinked");
+    return original();
+  };
+  const out = await sellItem(null, io, quick);
+  assert.deepEqual([out.ok, out.why], [false, "unsure"]);
+  assert.equal(chain.count, 1, "the confirm did land");
+  assert.equal(count(log, "press"), 1);
+  // Pressing again settles first, finds it landed, and asks the wallet no second time.
+  afterPress = false;
+  const again = await sellItem(out.built, io, quick);
+  assert.equal(again.ok, true);
+  assert.equal(count(log, "press"), 1);
+});
+
+test("GUARD: a video that cannot be made again after another post took the number (the wallet was asked) never says nothing was charged", async () => {
+  // The first press does not land and another post takes the number; making the video again fails.
+  const { io, chain } = world({
+    count: 0,
+    press: (_b, c) => {
+      c.count = 1;
+      c.locks.set(0, { lockHash: hex("rival"), listHash: hex("rival") });
+      return "declined";
+    },
+  });
+  const build = io.build;
+  io.build = async (number, previous) => {
+    if (previous) throw new Error("upload failed");
+    return build(number, previous);
+  };
+  const out = await sellItem(null, io, quick);
+  assert.equal(out.ok, false);
+  assert.equal(out.why, "remake");
+  assert.doesNotMatch(out.words, /Nothing was charged/);
+  assert.equal(chain.count, 1);
+  // A failure before the wallet is asked still says so.
+  const early = world({ reads: 0 });
+  const before = await sellItem(null, early.io, quick);
+  assert.equal(before.why, "unreadable");
+  assert.doesNotMatch(before.words, /Nothing was charged/);
+  const up = world({ count: 0 });
+  up.io.buildFails = true;
+  assert.match(
+    (await sellItem(null, up.io, quick)).words,
+    /Nothing was charged/,
+  );
 });
 
 test("settle: free below the count, landed for our own pair, taken for another's", async () => {
@@ -343,37 +416,78 @@ const built = (n) => ({
   video: { kind: "stored", ref: { list: { hash: hex(`l${n}`) } } },
 });
 
-test("the pending record: one per plan, bounded, read back whole, and cleared", () => {
+test("the pending record: one per project and number, bounded, read back whole, and cleared by record", () => {
   const storage = memory();
   const pending = pendingSales(storage);
-  assert.equal(pending.read(PLAN), null);
+  assert.equal(pending.read(PLAN, 5), null);
   const record = pendingOf(TERMS, built(5));
   assert.equal(pending.write(record), true);
-  assert.deepEqual(pending.read(PLAN), record);
+  assert.deepEqual(pending.read(PLAN, 5), record);
   assert.deepEqual(
-    pending.read(PLAN.toUpperCase()),
+    pending.read(PLAN.toUpperCase(), 5),
     record,
     "plans are looked up in lower case",
   );
-  pending.write(pendingOf(TERMS, built(6)));
-  assert.equal(
-    pending.read(PLAN).number,
-    6,
-    "a second record for the plan replaces the first",
-  );
+  assert.equal(pending.read(PLAN, 6), null, "another number is another note");
+  // The same number again (a try made again) replaces its own note.
+  const again = pendingOf(TERMS, { ...built(5), lockHash: hex("again") });
+  pending.write(again);
+  assert.deepEqual(pending.read(PLAN, 5), again);
+  assert.equal(pending.all().length, 1);
   for (let i = 0; i < MOST_PENDING + 3; i++)
     pending.write(pendingOf({ ...TERMS, plan: hex(`plan${i}`) }, built(i)));
   assert.ok(JSON.parse(storage.peek()).length <= MOST_PENDING);
-  pending.clear(hex("plan10"));
-  assert.equal(pending.read(hex("plan10")), null);
+  assert.equal(
+    pending.clearIf(pendingOf({ ...TERMS, plan: hex("plan10") }, built(10))),
+    true,
+  );
+  assert.equal(pending.read(hex("plan10"), 10), null);
+});
+
+test("GUARD: the next sale for a project does not replace the note of an earlier sale that landed and was never posted", () => {
+  const pending = pendingSales(memory());
+  const first = pendingOf(TERMS, built(1));
+  const second = pendingOf(TERMS, built(2));
+  pending.write(first);
+  pending.write(second);
+  assert.deepEqual(
+    pending.all().map((p) => p.number),
+    [1, 2],
+    "both notes of one project survive",
+  );
+  assert.deepEqual(pending.read(PLAN, 1), first);
+  assert.deepEqual(pending.read(PLAN, 2), second);
+  // Posting the second drops only the second.
+  assert.equal(pending.clearIf(second), true);
+  assert.deepEqual(pending.read(PLAN, 1), first);
+});
+
+test("GUARD: clearIf drops a note only while every part of it is the same: project, number, lock and list", () => {
+  const storage = memory();
+  const pending = pendingSales(storage);
+  const held = pendingOf(TERMS, built(3));
+  pending.write(held);
+  const other = (patch) => ({ ...held, ...patch });
+  for (const [name, record] of [
+    ["another project", other({ plan: hex("elsewhere") })],
+    ["another number", other({ number: 4 })],
+    ["another lock", other({ lockHash: hex("another-lock") })],
+    ["another list", other({ listHash: hex("another-list") })],
+  ]) {
+    assert.equal(pending.clearIf(record), false, name);
+    assert.deepEqual(pending.read(PLAN, 3), held, `${name}: the note stays`);
+  }
+  assert.equal(pending.clearIf(held), true);
+  assert.deepEqual(pending.all(), []);
+  assert.equal(pending.clearIf(held), false, "nothing left to drop");
 });
 
 test("a pending record that is not one, or storage that is not JSON, is no record; storage that refuses to write says so", () => {
   const storage = memory();
   storage.write(JSON.stringify([{ plan: PLAN, number: "5" }, "x", null]));
-  assert.equal(pendingSales(storage).read(PLAN), null);
+  assert.equal(pendingSales(storage).read(PLAN, 5), null);
   storage.write("not json");
-  assert.equal(pendingSales(storage).read(PLAN), null);
+  assert.equal(pendingSales(storage).read(PLAN, 5), null);
   const full = {
     read: () => null,
     write: () => {
@@ -383,7 +497,7 @@ test("a pending record that is not one, or storage that is not JSON, is no recor
   assert.equal(pendingSales(full).write(pendingOf(TERMS, built(1))), false);
 });
 
-test("a pending record found after a reload: landed means only the post is left; anything else means it is gone", async () => {
+test("a pending record found after a reload: landed means only the post is left; a number another post took is dead; one not on the chain yet is kept", async () => {
   const record = pendingOf(TERMS, built(2));
   const chain = {
     count: 3,
@@ -397,14 +511,14 @@ test("a pending record found after a reload: landed means only the post is left;
   chain.count = 2;
   assert.equal(
     await resumePending(record, io),
-    "gone",
-    "never put up: the files that made it are gone with the page",
+    "free",
+    "not on the chain yet: a confirmation sent before the page went may still land",
   );
   chain.count = 3;
   chain.lock = { lockHash: hex("other"), listHash: hex("other") };
   assert.equal(
     await resumePending(record, io),
-    "gone",
+    "taken",
     "another post took the number",
   );
   assert.equal(
@@ -563,4 +677,50 @@ test("a stop the video's maker names itself (a key that could not be kept) ends 
     !w.log.some((entry) => String(entry).startsWith("press")),
     "no wallet press",
   );
+});
+
+test("a wallet that stopped for a reason of its own says that reason, not 'you did not confirm'; a call that may have landed never says it", async () => {
+  const stopped = world({ press: "declined-with-words" });
+  const out = await sellItem(null, stopped.io, quick);
+  assert.deepEqual([out.ok, out.why], [false, "declined"]);
+  assert.equal(out.words, "The wallet is on another network.");
+  // Without a sentence of its own the stop keeps the words for a plain "no".
+  const plain = await sellItem(null, world({ press: "declined" }).io, quick);
+  assert.match(plain.words, /You did not confirm/);
+  // A call that may have landed is "cannot tell yet", whatever else the press said.
+  const unsure = await sellItem(
+    null,
+    world({ press: "unsure-with-words" }).io,
+    quick,
+  );
+  assert.equal(unsure.why, "unsure");
+  assert.match(unsure.words, /cannot tell yet/);
+  assert.doesNotMatch(unsure.words, /should never/);
+});
+
+test("a key that could not be kept, servers that did not answer and a note that could not be kept each stop the sale in their own words, with nothing sent to the wallet", async () => {
+  for (const [why, pattern] of [
+    ["keys", /could not keep the key/],
+    ["servers", /could not reach the services/],
+    ["record", /could not keep a note/],
+  ]) {
+    const w = world();
+    w.io.build = async () => {
+      throw new SaleStop(why);
+    };
+    const out = await sellItem(null, w.io, quick);
+    assert.equal(out.why, why);
+    assert.match(out.words, pattern);
+    assert.match(out.words, /Nothing was charged/);
+    assert.equal(count(w.log, "press"), 0);
+  }
+  // The note refused after the video is made and checked: the wallet is not asked, and the video is kept for the next press.
+  const w = world();
+  w.io.keep = () => {
+    throw new SaleStop("record");
+  };
+  const out = await sellItem(null, w.io, quick);
+  assert.equal(out.why, "record");
+  assert.ok(out.built, "the video is kept");
+  assert.equal(count(w.log, "press"), 0);
 });

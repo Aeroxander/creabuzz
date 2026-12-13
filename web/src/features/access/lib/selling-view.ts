@@ -11,9 +11,10 @@
  */
 
 import { parseDollarAmount } from "@creaton/core/pot/send/amount.ts";
-import type {
-  ItemRead,
-  EarningsRead,
+import {
+  buyStateOf,
+  type EarningsRead,
+  type ItemRead,
 } from "@creaton/core/storage/access-read.ts";
 import type {
   PassPricesRead,
@@ -156,6 +157,27 @@ export function feeTable(input: {
   };
 }
 
+/**
+ * The sentence for a split change that waits (`pendingAt` above zero), shown under the table of a price about to be set: the
+ * table is the split in force, which does not hold for every sale of a video put up now. It names the day and what `price`
+ * would pay the creator's side then, against now. Null when no change waits.
+ */
+export function splitChangeNote(
+  split: { current: SaleSplit; pending: SaleSplit; pendingAt: number },
+  price: bigint,
+): string | null {
+  if (split.pendingAt <= 0) return null;
+  const date = new Date(split.pendingAt * 1000).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+  });
+  return words.splitChangesFor(
+    date,
+    words.priceText(splitPrice(price, split.current).creator),
+    words.priceText(splitPrice(price, split.pending).creator),
+  );
+}
+
 // --- Posts ------------------------------------------------------------------------------------------------------------------
 
 /** How a post is sold, as the edit dialog chooses it. */
@@ -240,6 +262,21 @@ export interface PostRow {
   putUp: string;
   price: string;
   backers: string;
+}
+
+/**
+ * The line over the post list, or null when no post was put up (the list says so): how many of the posts read are for sale
+ * right now (a price, not free, not closed). `count` is how many posts the project has put up in all.
+ */
+export function forSaleLine(
+  items: readonly ItemRead[],
+  count: number,
+): string | null {
+  if (count === 0) return null;
+  const forSale = items.filter(
+    (item) => buyStateOf(item, false) === "for-sale",
+  ).length;
+  return words.postsForSaleLine(forSale, items.length, count);
 }
 
 /** The rows of the post list, newest first as read. */

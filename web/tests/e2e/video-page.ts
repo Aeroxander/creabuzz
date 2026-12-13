@@ -206,6 +206,8 @@ export async function open(
     files?: StoredMedia[];
     /** The account that is signed in; the poster's by default. */
     nsec?: string;
+    /** The server's own key, as its information document names it: the pot records the page believes are signed by it. */
+    serverSelf?: string;
     /** The server and file store another page already uses, so two accounts meet on one community. */
     share?: {
       relay: ReturnType<typeof createMockRelay>;
@@ -252,6 +254,18 @@ export async function open(
     }),
   );
   await store.install(page);
+  if (options.serverSelf)
+    await page.route("**/info", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/nostr+json",
+        body: JSON.stringify({
+          name: "Mock server",
+          investing: false,
+          self: options.serverSelf,
+        }),
+      }),
+    );
   await page.addInitScript((nsec) => {
     window.localStorage.setItem("buzz.identity.nsec", nsec);
     window.localStorage.setItem("buzz.identity.backedUp", "1");

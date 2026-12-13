@@ -187,7 +187,7 @@ export async function installKeyServers(
   const headers = {
     "access-control-allow-origin": "*",
     "access-control-allow-headers": "*",
-    "access-control-allow-methods": "POST, OPTIONS",
+    "access-control-allow-methods": "GET, POST, OPTIONS",
   };
   await page.route(/^http:\/\/127\.0\.0\.1:910[1-3]\//, async (route) => {
     const request = route.request();
@@ -195,6 +195,14 @@ export async function installKeyServers(
       return route.fulfill({ status: 204, headers });
     const url = new URL(request.url());
     const at = Number(url.port) - KEY_PORT;
+    // A creator's page asks who each server is before locking a video to it: the server's own proof of its key, as the real
+    // one answers `GET /v1/service`.
+    if (request.method() === "GET" && url.pathname === "/v1/service")
+      return route.fulfill({
+        status: 200,
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify(vectors.servers[at].service_info),
+      });
     const answer = await fake.fetch(`http://key-${at}.test${url.pathname}`, {
       method: request.method(),
       body: request.postData() ?? "",

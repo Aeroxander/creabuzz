@@ -165,10 +165,13 @@ export function PendingSection({
 export function PostsSection({
   rows,
   count,
+  line,
   bind,
   onEdit,
 }: {
   rows: readonly PostRow[];
+  /** How many are for sale now (`forSaleLine`), or null when no post was put up. */
+  line: string | null;
   /** How many posts the project has put up in all. */
   count: number;
   bind: Bind;
@@ -176,6 +179,11 @@ export function PostsSection({
 }) {
   return (
     <Section testId="selling-posts" title={words.POSTS_TITLE}>
+      {line ? (
+        <p className="text-sm" data-testid="selling-posts-count">
+          {line}
+        </p>
+      ) : null}
       {rows.length === 0 ? (
         <p
           className="text-sm text-muted-foreground"

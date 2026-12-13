@@ -12,7 +12,7 @@ Reads with [SEAL-SPIKE.md](SEAL-SPIKE.md) (the key servers and the access questi
 megabyte is designed or implied. Those questions (7.19 to 7.24 in STORAGE-PRIVATE-AND-PAY.md) stay open for the owner.
 Launching on Robinhood Chain (chain facts, the dollar token, gas, finality, risks): [ROBINHOOD-CHAIN.md](ROBINHOOD-CHAIN.md).
 Operators who pull renewals for a slice of the platform's part, and gasless signed buys: [OPERATOR-RENEWALS.md](OPERATOR-RENEWALS.md) (built in wave 3a; the sales contract is now over the Ethereum size limit, an owner decision is pending, see its Current state).
-The published lock a first-time buyer needs, the operator-aware keeper with a per-operator tally, and the key server's time-based confirmation rule (wave 3b: built, except the creator's composer wiring, so nobody can sell from the web yet): [LOCK-AND-KEEPER.md](LOCK-AND-KEEPER.md).
+The published lock a first-time buyer needs, the operator-aware keeper with a per-operator tally, and the key server's time-based confirmation rule (wave 3b built the buyer's side and the creator's logic; wave 3c wires the creator's price field, wallet press, "Finish posting" and the Selling card's count into the web composer, on stand-ins only: see "Built, D1" and "Built, D2" there): [LOCK-AND-KEEPER.md](LOCK-AND-KEEPER.md).
 
 Sections 1, 4 (except 4.5), 8.1 and 8.2 are written for the owner. Sections 2, 3, 4.5, 5, 6, 7 and 8.3 are for the people
 who will build it and use engineers' words where they must. The exact byte layouts, file lists, error and event lists,
@@ -1384,7 +1384,7 @@ Where this fills in or departs from the text above:
   at or below the one in force: it applies at once and drops the waiting rise.
 - **The sales address comes from `VITE_CREATON_ACCESS_SALES` only.** `vite.config.ts` does not yet fill it from the deployments file (as
   it does for `VITE_CREATON_PLAN_ACCESS`).
-- **Not done here:** the Private choice price and publish step, "Sell older posts" (re-seal), the "draft a post about a price rise" offer,
+- **Not done here (superseded in wave 3c for the Private choice price and publish step: see LOCK-AND-KEEPER.md "Built, D1" and "Built, D2"):** the Private choice price and publish step, "Sell older posts" (re-seal), the "draft a post about a price rise" offer,
   the Pair signer who is not the founder, a real chain and real wallet (everything above ran against the stand-in), a phone-size run, and
   step 12 (buy, gift, library, built below). The play dollar is the only currency.
 
@@ -1409,7 +1409,7 @@ Departures from the text above, and what was found:
   already allowed plus what this press needs, never less (`allowanceFor`), and sends no approve when the allowance is unlimited. A subscription raises the allowance to the price times twelve and never lowers or piles it up
   (`approvalOf` in `buy-send.ts`): with that much allowed already, no approve is sent, so cancelling and subscribing again does not add another twelve months each time. The sheet's sentence about the approval is made from the same
   `approvalOf` as the calls ("You already let Creaton take up to X. ... this raises it to Y in all"), and a test holds the two numbers to each other. With no standing allowance this is exactly the design. The recheck stops a press whose allowance changed since the sheet was drawn.
-- **(Superseded by LOCK-AND-KEEPER.md, "Built, C1": the lock now has a published source and a first-time buyer on an empty library can buy; the composer's publish step is still not wired.)** **A first-time buyer has no source for the lock, so the web does not sell to one (design 4.4: no Buy when the header is not found).** The creator's publish step is not built and no kind carries the header. `SoldDesk` answers a known person
+- **(Superseded by LOCK-AND-KEEPER.md, "Built, C1": the lock now has a published source and a first-time buyer on an empty library can buy; the composer's publish step was not wired then; **superseded in wave 3c: see LOCK-AND-KEEPER.md "Built, D1" and "Built, D2", the composer is wired**.)** **A first-time buyer has no source for the lock, so the web does not sell to one (design 4.4: no Buy when the header is not found).** The creator's publish step is not built and no kind carries the header. `SoldDesk` answers a known person
   who holds no lock `no-lock` (a new refusal: "The lock for this video was not found ... You were not charged ..."), for a post for sale and for one they already own, never `needs-purchase`, so the note shows no Buy and no Try again that
   cannot work. A person the page does not know yet (no account shared) is still told the price; once the wallet is connected `BuyMount` looks for the lock under the post's number (`holdsLock`, the library first, then `published()` when a build has one) and shows
   "not found, you were not charged" in place of the button. So today a buyer can only buy what their device already holds the lock of; the e2e seeds it, and one spec with an empty library shows the note. This must be settled with the publish step (a `published()` source).

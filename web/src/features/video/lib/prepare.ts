@@ -16,7 +16,10 @@ import { accountKeys } from "./account-keys";
 import { type EncodedVideo, encodeVideo } from "./encode";
 import { clearSegmentsFor, opensWithinVideo } from "./private-choice";
 import { planOfCreator } from "./private-keys";
-import { sealEncoded } from "./seal-encoded";
+import type { SaleTerms } from "./item-publish";
+import type { SaleRun } from "./sale-run";
+import type { SaleSetup } from "./sale-wire";
+import { sealablePacks, sealEncoded } from "./seal-encoded";
 import { openSource } from "./source";
 import { assertCanPrepare, chooseVideo } from "./support";
 import { uploadVideo } from "./upload-video";
@@ -36,6 +39,11 @@ export interface Prepared {
 /** A private video: how many seconds at the start everyone may watch free. */
 export interface PrivateRequest {
   openingSeconds: number;
+  /**
+   * The video is to be put up for sale: its key is not locked under the account's period key but under the key of the item
+   * the contract will give it, which is only known when it is sold (`prepareSale`). Left finished-not.
+   */
+  sale?: boolean;
 }
 
 /**
@@ -47,14 +55,14 @@ async function startSealing(request: PrivateRequest) {
   const pubkey = existingUserPubkey();
   const keys = pubkey ? await accountKeys() : null;
   if (!pubkey || !keys) throw new VideoStop("private-unavailable");
+  const sealing = new Sealing({
+    clearSegments: clearSegmentsFor(request.openingSeconds),
+  });
+  // A video for sale is finished later, under its item's key: no period key is made or used for it.
+  if (request.sale) return { sealing, setup: null };
   const plan = planOfCreator(pubkey);
   const { period, key } = await keys.currentFor(plan);
-  return {
-    sealing: new Sealing({
-      clearSegments: clearSegmentsFor(request.openingSeconds),
-    }),
-    setup: { plan, period, periodKey: key },
-  };
+  return { sealing, setup: { plan, period, periodKey: key } };
 }
 
 /**
@@ -94,11 +102,48 @@ export async function prepareOnly(
       sealing: started?.sealing,
     });
     signal.throwIfAborted();
-    return started ? await sealEncoded(encoded, started.setup) : encoded;
+    if (!started) return encoded;
+    if (started.setup) return await sealEncoded(encoded, started.setup);
+    // For sale: only checked here, so a video that could not be sold fails before anything is asked; finished at its number.
+    sealablePacks(encoded);
+    return encoded;
   } finally {
     // `encodeVideo` closes the source itself, on every way out.
     if (!handedOver) source.close();
   }
+}
+
+/**
+ * Starts the sale of a video prepared for it: asks the key servers who they are (they must prove it), and opens the item keys
+ * of this account. Nothing is made yet. Throws `VideoStop("private-unavailable")`, the key store's own errors, and
+ * `SaleStop("servers")`. The module that does it is loaded only now.
+ */
+export async function startSale(input: {
+  setup: SaleSetup;
+  terms: SaleTerms;
+  encoded: EncodedVideo;
+  confirmed: Map<string, string>;
+  signal: AbortSignal;
+}): Promise<SaleRun> {
+  const { startSale: start } = await import("./sale-wire");
+  return start(input);
+}
+
+/**
+ * Makes the video for the number the contract will give it: its key kept, locked and sealed to the servers, and the files
+ * uploaded (the list last). Nothing is asked of the wallet. Run again after a failure it goes on from where it stopped.
+ */
+export async function prepareSale(
+  run: SaleRun,
+  encoded: EncodedVideo,
+  signal: AbortSignal,
+  report: Report,
+): Promise<Prepared> {
+  const built = await run.prepare({
+    signal,
+    onProgress: (done, total) => report.uploading(done, total),
+  });
+  return { video: built.video, poster: encoded.poster };
 }
 
 /**
