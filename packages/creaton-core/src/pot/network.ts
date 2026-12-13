@@ -16,11 +16,32 @@ const TEST_NETWORKS: Readonly<Record<number, string>> = {
 };
 
 /**
- * Whether the play dollar can live on chain `chainId`: the only networks a pot's money is play money on. A build check
- * that lets a pot be named asks this, so a main network (or any other the play dollar refuses) is never called play money.
+ * The test networks whose dollar is a test dollar the deploy makes itself (`contracts/seal/script/TestDollar.sol`), because the
+ * play dollar refuses them: Robinhood's test network. The pot (a Launcher in real mode) and the sales stack can be built for
+ * them (`network-profile.ts`); nothing that needs the play dollar itself can.
+ */
+const TEST_DOLLAR_NETWORKS: Readonly<Record<number, string>> = {
+  46630: "Robinhood test network",
+};
+
+/**
+ * Whether the play dollar can live on chain `chainId`: the networks a pot's money is play money on without a deploy of a
+ * dollar of its own. A build check that lets a pot be named asks this (or `isTestMoneyNetwork`), so a main network (or any
+ * other the play dollar refuses) is never called play money.
  */
 export function isPlayMoneyNetwork(chainId: number): boolean {
   return TEST_NETWORKS[chainId] !== undefined;
+}
+
+/**
+ * Whether the money on chain `chainId` is test money: the play dollar's networks, and the test network whose dollar the deploy
+ * makes (Robinhood's). The pot's network and the sales stack ask this; the agent wallet and the storage network, which need the
+ * play dollar itself, ask `isPlayMoneyNetwork`. A main network is neither.
+ */
+export function isTestMoneyNetwork(chainId: number): boolean {
+  return (
+    isPlayMoneyNetwork(chainId) || TEST_DOLLAR_NETWORKS[chainId] !== undefined
+  );
 }
 
 /** What the app knows about the network it is built for. */
@@ -69,7 +90,8 @@ export function parsePotNetwork(
   if (chainId === null || launcher === null) return null;
   return {
     chainId,
-    name: TEST_NETWORKS[chainId] ?? "Test network",
+    name:
+      TEST_NETWORKS[chainId] ?? TEST_DOLLAR_NETWORKS[chainId] ?? "Test network",
     launcher,
     dollar: address(env.VITE_CREATON_DOLLAR),
     rpcUrl: nodeAddress(env.VITE_CREATON_RPC_URL),

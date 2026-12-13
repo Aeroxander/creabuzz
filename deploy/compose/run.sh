@@ -318,8 +318,10 @@ check_pot_network_settings() {
     # The pot's money is called play money on every screen, and the play dollar lives on two networks only: Sepolia and a
     # local chain (contracts/pot/src/PlayDollar.sol). Any other, a main network above all, would be real contracts and
     # real money under that label, so it is refused for both apps. (The web app's own check refuses a local chain too.)
-    [[ "$chain" == 11155111 || "$chain" == 31337 ]] ||
-      app_refused "VITE_CREATON_CHAIN_ID=$chain is not a test network the pot's play money runs on: the pot is offered on Sepolia (11155111) or a local chain (31337) only, until the contracts are audited."
+    # The web app (not the phone app) may also be built for Robinhood's test network, 46630, where the deploy makes a test dollar
+    # of its own (docs/next-version/DEPLOY-TEST-NETWORK.md, "Robinhood testnet, step by step").
+    [[ "$chain" == 11155111 || "$chain" == 31337 || ( "$chain" == 46630 && "$(image_target)" != runtime-creaton ) ]] ||
+      app_refused "VITE_CREATON_CHAIN_ID=$chain is not a test network the pot's play money runs on: the pot is offered on Sepolia (11155111) or a local chain (31337) only (the web app also on Robinhood's test network, 46630), until the contracts are audited."
     [[ "$launcher" =~ ^0x[0-9a-fA-F]{40}$ ]] || app_refused "VITE_CREATON_LAUNCHER is not a 0x address of 40 hex digits."
     [[ -z "$dollar" || "$dollar" =~ ^0x[0-9a-fA-F]{40}$ ]] || app_refused "VITE_CREATON_DOLLAR is not a 0x address of 40 hex digits."
   fi

@@ -43,6 +43,16 @@ test("the phone app's names give the network: chain, Launcher, dollar, node", ()
   );
 });
 
+test("Robinhood's test network is a pot network, its main network (4663) is not", () => {
+  const env = {
+    VITE_CREATON_CHAIN_ID: "46630",
+    VITE_CREATON_LAUNCHER: LAUNCHER,
+    VITE_CREATON_RPC_URL: "https://rpc.example",
+  };
+  assert.equal(potNetwork(env)?.name, "Robinhood test network");
+  assert.equal(potNetwork({ ...env, VITE_CREATON_CHAIN_ID: "4663" }), null);
+});
+
 test("a network the play dollar cannot live on is no pot network, whatever else is named", () => {
   // Main networks, and a test network the play dollar's own contract refuses: every pot screen says "play money", so
   // none of them may be offered a pot.

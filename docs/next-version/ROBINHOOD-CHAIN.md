@@ -42,7 +42,7 @@ through a public Ethereum node. "Not verified" says how to check. The measured n
 
 | Fact | Value | Mark and source |
 |---|---|---|
-| L2 block time | About 0.11 s (10,000 blocks took 1,095 s; 100 blocks took 12 s). About 790,000 blocks a day | Verified (measured) |
+| L2 block time | About 0.11 s on the main network (10,000 blocks took 1,095 s; 100 blocks took 12 s). About 790,000 blocks a day. **The testnet is slower: about 0.2 s** (1,000 blocks took 203 s and 216 s, two readings on 2026-12-13, by `scripts/robinhood-readiness.mjs`) | Verified (measured) |
 | `block.number` inside a contract | **The Ethereum block number, roughly**, not the chain's block number. It moved from 26,550,332 to 26,550,342 between two reads, while the chain's own number was 136,393,332 | Verified (docs, measured with a probe contract in an `eth_call`). [Robinhood differences](https://docs.robinhood.com/chain/differences-from-ethereum), [Arbitrum](https://docs.arbitrum.io/build-decentralized-apps/arbitrum-vs-ethereum/block-numbers-and-time) |
 | Real L2 block number | `ArbSys(0x64).arbBlockNumber()`, or the RPC `eth_blockNumber` | Verified (docs, measured: the two matched) |
 | `block.timestamp` | The sequencer's own clock, never decreasing. Arbitrum allows it to differ from real time by up to 24 hours back and 1 hour ahead. It is not tied to the Ethereum block time | Verified (docs). One sample was within a few minutes of my own clock (the gap included the minutes between my calls) |

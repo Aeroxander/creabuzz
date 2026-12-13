@@ -9,7 +9,7 @@
  * Pure: it takes a plain record. `access-sales-settings.test.mjs` drives it under `node --test`.
  */
 
-import { isPlayMoneyNetwork } from "../pot/network.ts";
+import { isTestMoneyNetwork } from "../pot/network.ts";
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
@@ -44,7 +44,7 @@ export function parseAccessSales(
       : null;
   const chainId = wholeOf(env.VITE_CREATON_CHAIN_ID, 1);
   if (sales === null || chainId === null) return null;
-  if (!isPlayMoneyNetwork(chainId)) return null;
+  if (!isTestMoneyNetwork(chainId)) return null;
   const fromBlock = unset(env.VITE_CREATON_ACCESS_SALES_FROM_BLOCK)
     ? 0
     : wholeOf(env.VITE_CREATON_ACCESS_SALES_FROM_BLOCK, 0);

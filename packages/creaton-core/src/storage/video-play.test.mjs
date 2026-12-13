@@ -8,6 +8,7 @@ import {
   AHEAD_TARGET_MS,
   aheadMs,
   autoplayAllowed,
+  autoplayRefused,
   farFrom,
   mediaUrlFor,
   nextRangeAfter,
@@ -127,6 +128,29 @@ test("a video starts by itself only on screen, without reduced motion, a pause o
   assert.equal(autoplayAllowed({ ...base, reducedMotion: true }), false);
   assert.equal(autoplayAllowed({ ...base, pausedByPerson: true }), false);
   assert.equal(autoplayAllowed({ ...base, failed: true }), false);
+});
+
+test("a play that was only interrupted is not a refusal: it may start again; any other failure is", () => {
+  // The page paused the video (scrolled away) while the browser still waited for its first picture.
+  assert.equal(
+    autoplayRefused(
+      new DOMException("The play() request was interrupted", "AbortError"),
+    ),
+    false,
+  );
+  assert.equal(autoplayRefused({ name: "AbortError" }), false);
+  // The browser would not start it without a press, or there is nothing it can play.
+  assert.equal(
+    autoplayRefused(new DOMException("not allowed", "NotAllowedError")),
+    true,
+  );
+  assert.equal(
+    autoplayRefused(new DOMException("no source", "NotSupportedError")),
+    true,
+  );
+  assert.equal(autoplayRefused(new Error("anything else")), true);
+  assert.equal(autoplayRefused(undefined), true);
+  assert.equal(autoplayRefused(null), true);
 });
 
 test("a range is asked for with both ends included", () => {

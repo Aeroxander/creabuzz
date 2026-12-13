@@ -7,6 +7,7 @@ import {
   addNetworkRequest,
   envFromDeployments,
   isPlayMoneyNetwork,
+  isTestMoneyNetwork,
   mustSayPlayMoney,
   nodeAddress,
   parseDeployments,
@@ -71,9 +72,33 @@ test("the network is read from the environment, lower-cased, and is play money",
 test("the play dollar lives on the local chain and on Sepolia, and nowhere else", () => {
   assert.equal(isPlayMoneyNetwork(31337), true);
   assert.equal(isPlayMoneyNetwork(11155111), true);
-  // Main networks, and a test network the play dollar's own contract refuses.
-  for (const chainId of [1, 10, 137, 8453, 84532, 0, -1, Number.NaN])
+  // Main networks, and a test network the play dollar's own contract refuses (Robinhood's has a dollar of its own).
+  for (const chainId of [
+    1,
+    10,
+    137,
+    8453,
+    84532,
+    46630,
+    4663,
+    0,
+    -1,
+    Number.NaN,
+  ])
     assert.equal(isPlayMoneyNetwork(chainId), false, String(chainId));
+});
+
+test("test money lives where the play dollar does and on Robinhood's test network, never on its main network", () => {
+  for (const chainId of [31337, 11155111, 46630])
+    assert.equal(isTestMoneyNetwork(chainId), true, String(chainId));
+  // 4663 is Robinhood Chain itself: real money. The rest are main networks and a test network nothing here is deployed on.
+  for (const chainId of [1, 10, 137, 8453, 84532, 4663, 0, -1, Number.NaN])
+    assert.equal(isTestMoneyNetwork(chainId), false, String(chainId));
+  const network = parsePotNetwork({
+    VITE_CREATON_CHAIN_ID: "46630",
+    VITE_CREATON_LAUNCHER: FILE.launcher,
+  });
+  assert.equal(network?.name, "Robinhood test network");
 });
 
 test("a node's address is used only as the page can use it: http(s) as written, trimmed", () => {

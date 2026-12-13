@@ -248,6 +248,15 @@ const PRESET_TABLE = [
     blockTimeSeconds: 2,
     nativeSymbol: "ETH",
   },
+  {
+    id: "robinhood-testnet",
+    label: "Robinhood testnet",
+    chainId: 46630,
+    rpcUrl: "https://rpc.testnet.chain.robinhood.com",
+    explorer: "https://explorer.testnet.chain.robinhood.com",
+    blockTimeSeconds: 0.2,
+    nativeSymbol: "ETH",
+  },
 ];
 
 test("the preset list is the pinned picker contract", () => {

@@ -6,11 +6,11 @@
  * contributor-only image), switch trading on by halves (a market factory without the trial switch, or the reverse), or
  * carry a CHANGE_ME placeholder into the page, or name a pot network by halves (a Launcher without its chain, one the
  * page has no node for, or one passkey accounts could not act on), on a network where its money would not be play money
- * (any but Sepolia: a main network above all), or with a node address that carries a key. It also says, in a few lines,
+ * (any but Sepolia and Robinhood's test network: a main network above all), or with a node address that carries a key. It also says, in a few lines,
  * what the build will offer, since every one of these settings ends up public in the page.
  */
 
-import { isPlayMoneyNetwork, nodeAddress } from "@creaton/core/pot/network.ts";
+import { isTestMoneyNetwork, nodeAddress } from "@creaton/core/pot/network.ts";
 
 import { potNetwork } from "../../pot/lib/pot-network.ts";
 import { checkStorageEnv } from "./deploy-env-storage.ts";
@@ -451,12 +451,12 @@ export function checkDeployEnv(env: DeployEnv): DeployEnvReport {
       problems.push(
         `The pot's network is a local chain (${potChainId}), which a hosted page cannot reach.`,
       );
-    } else if (!isPlayMoneyNetwork(potChainId)) {
-      // The pot's money is play money on every screen, and the play dollar lives on Sepolia only (and a local chain).
+    } else if (!isTestMoneyNetwork(potChainId)) {
+      // The pot's money is play money on every screen, and a test dollar lives on Sepolia and Robinhood's test network only (and a local chain).
       // Any other network, a main one above all, would be real contracts and real money under a "play money" label:
       // the same rule VITE_ENABLE_MAINNET is refused by, for the one other setting that names a network.
       problems.push(
-        `VITE_CREATON_CHAIN_ID=${potChainId} is not a test network the pot's play money runs on: a hosted build offers the pot on Sepolia (11155111) only, until the contracts are audited.`,
+        `VITE_CREATON_CHAIN_ID=${potChainId} is not a test network the pot's play money runs on: a hosted build offers the pot on Sepolia (11155111) or Robinhood's test network (46630) only, until the contracts are audited.`,
       );
     }
   }

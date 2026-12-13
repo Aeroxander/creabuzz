@@ -7,6 +7,7 @@ import type {
 import { accessTail } from "@creaton/core/storage/video-access.ts";
 import {
   autoplayAllowed,
+  autoplayRefused,
   viewLinesOf,
 } from "@creaton/core/storage/video-play.ts";
 import {
@@ -289,7 +290,11 @@ function StoredVideo({
     }
     if (allowed && !refused && video.paused) {
       if (!personPlayed.current) video.muted = true;
-      video.play().catch(() => setRefused(true));
+      // Only a real refusal waits for a press: a play cut short by our own pause (scrolled off screen a moment after
+      // it started) must start again when the video is back on screen.
+      video.play().catch((error: unknown) => {
+        if (autoplayRefused(error)) setRefused(true);
+      });
     }
   }, [intent, inView, allowed, refused, problem, attached]);
 

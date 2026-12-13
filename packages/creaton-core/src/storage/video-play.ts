@@ -154,6 +154,20 @@ export function autoplayAllowed(input: AutoplayInput): boolean {
   );
 }
 
+/**
+ * Whether the browser refused to start a video by itself, given why its `play()` promise failed. A play that was only
+ * interrupted (an `AbortError`: the page paused the video or let go of its source while the browser was still waiting
+ * for the first picture, as when it scrolled off screen a moment after starting) is not a refusal: the video may start
+ * again on screen. Any other failure (no permission to play, no usable source) is a refusal, and the person presses Play.
+ */
+export function autoplayRefused(error: unknown): boolean {
+  return !(
+    typeof error === "object" &&
+    error !== null &&
+    (error as { name?: unknown }).name === "AbortError"
+  );
+}
+
 /** The Range header asking for `range`, both ends included. */
 export function rangeHeader(range: ByteRange): string {
   return `bytes=${range.from}-${range.to}`;

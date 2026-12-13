@@ -291,3 +291,24 @@ test("a lock from the person's own library goes to the servers as it always did,
   await broken.keyFor({ plan: PLAN, period: ITEM }).catch(() => {});
   assert.ok(base.fake.log.length > 0, "the servers were asked");
 });
+
+test("GUARD: owning an item never opens or offers a purchase on an older post kept under a month's key, whatever its number", async () => {
+  // The older post is sealed under a month (a raw number with no item bit); the item the person bought has number 0. A desk that
+  // read the month's number as an item number would find the item owned: the person would be told they own what they do not.
+  for (const period of [0, 3]) {
+    const found = desk({ keep: false });
+    found.model.state.terms.price = 0n; // no monthly sale either: nothing here is for sale
+    found.model.state.owned.set(alice.address.toLowerCase(), new Set([0]));
+    assert.deepEqual(
+      await found.desk.keyFor({ plan: PLAN, period }),
+      { ok: false, reason: "not-held" },
+      `month ${period}: not held, not "no-lock" (which says an owned thing has no lock), never a key or a purchase`,
+    );
+    assert.deepEqual(found.fake.log, [], "no key server was asked");
+  }
+  // With a lock for the month on the device the servers decide, and owning an item is not something they are told or asked.
+  const held = desk({ keep: true, allowed: () => false });
+  held.model.state.owned.set(alice.address.toLowerCase(), new Set([0]));
+  const answer = await held.desk.keyFor({ plan: PLAN, period: 3 });
+  assert.equal(answer.ok, false, "an item purchase gives no month's key");
+});

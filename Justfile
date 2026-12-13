@@ -622,6 +622,23 @@ seal-test:
 seal-deploy-test:
     node --experimental-strip-types --no-warnings --test scripts/seal-deploy-size.test.mjs
 
+# Is Robinhood Chain's test network ready for the sales stack? Read-only calls to its public node (about 20), no key, nothing is sent;
+# prints a table and fails on any surprise. Needs `just seal-build` first. `--rpc <url>`, `--dollar <address>`: see the script's head.
+robinhood-readiness *ARGS:
+    node scripts/robinhood-readiness.mjs {{ARGS}}
+
+# The tests of that script (a fake node, and a real anvil for the size checks), the receipts' blocks and the deploy's flags. Needs Foundry and `just seal-build`
+robinhood-test:
+    node --experimental-strip-types --no-warnings --test scripts/robinhood-readiness.test.mjs scripts/robinhood-deployment-lib.test.mjs scripts/robinhood-deploy-dry-run.test.mjs
+
+# The Robinhood testnet deploy rehearsed on a local anvil with chain id 46630 and the same forge flags (about 3 minutes; run alone). Nothing real is touched
+robinhood-deploy-dry-run:
+    node scripts/robinhood-deploy-dry-run.mjs
+
+# The web app built for Robinhood's test network from the deploy's file and web/profiles/robinhood-testnet.env.local; `--check` only checks
+web-build-robinhood-testnet *ARGS:
+    cd {{web_dir}} && pnpm build:robinhood-testnet -- {{ARGS}}
+
 # The app's money calls against the real contracts on a local chain (anvil only: no server, no browser); needs pot-build
 pot-app-loop:
     ./scripts/pot-app-loop.sh

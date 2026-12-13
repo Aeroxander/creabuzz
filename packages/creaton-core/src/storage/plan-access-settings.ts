@@ -10,7 +10,7 @@
  * Pure: it takes plain records. `plan-access-settings.test.mjs` drives it under `node --test`.
  */
 
-import { isPlayMoneyNetwork } from "../pot/network.ts";
+import { isTestMoneyNetwork } from "../pot/network.ts";
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
@@ -46,7 +46,7 @@ export function parsePlanAccess(
   const access = addressOf(env.VITE_CREATON_PLAN_ACCESS);
   const chainId = wholeOf(env.VITE_CREATON_CHAIN_ID, 1);
   if (access === null || chainId === null) return null;
-  if (!isPlayMoneyNetwork(chainId)) return null;
+  if (!isTestMoneyNetwork(chainId)) return null;
   const fromBlock = unset(env.VITE_CREATON_PLAN_ACCESS_FROM_BLOCK)
     ? 0
     : wholeOf(env.VITE_CREATON_PLAN_ACCESS_FROM_BLOCK, 0);

@@ -93,6 +93,16 @@ export const CHAIN_PRESETS: readonly ChainPreset[] = [
     blockTimeSeconds: 2,
     nativeSymbol: "ETH",
   },
+  {
+    // The `robinhood-testnet` build profile (`@creaton/core/pot/network-profile.ts`) names the same node and explorer.
+    id: "robinhood-testnet",
+    label: "Robinhood testnet",
+    chainId: 46630,
+    rpcUrl: "https://rpc.testnet.chain.robinhood.com",
+    explorer: "https://explorer.testnet.chain.robinhood.com",
+    blockTimeSeconds: 0.2,
+    nativeSymbol: "ETH",
+  },
 ];
 
 /** A chain id in words: the name of the preset when the app knows the chain, else "network <id>". */

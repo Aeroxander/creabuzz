@@ -10,7 +10,7 @@
  */
 
 import {
-  isPlayMoneyNetwork,
+  isTestMoneyNetwork,
   type PotNetwork,
   parsePotNetwork,
 } from "@creaton/core/pot/network.ts";
@@ -32,7 +32,7 @@ export function potNetwork(
   const network = parsePotNetwork({ ...env });
   // The build check refuses such a build (`launchpad/lib/deploy-env.ts`), but it runs only when the image is built: a
   // page built any other way is fenced here, so no screen can call a main network's money play money.
-  return network && isPlayMoneyNetwork(network.chainId) ? network : null;
+  return network && isTestMoneyNetwork(network.chainId) ? network : null;
 }
 
 /**

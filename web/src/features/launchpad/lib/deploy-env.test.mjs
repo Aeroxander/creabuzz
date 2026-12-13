@@ -715,7 +715,7 @@ test("a pot on a network where its money is not play money is refused: a main ne
       assert.deepEqual(
         problems.filter((p) => p.startsWith("VITE_CREATON_CHAIN_ID=")),
         [
-          `VITE_CREATON_CHAIN_ID=${chain} is not a test network the pot's play money runs on: a hosted build offers the pot on Sepolia (11155111) only, until the contracts are audited.`,
+          `VITE_CREATON_CHAIN_ID=${chain} is not a test network the pot's play money runs on: a hosted build offers the pot on Sepolia (11155111) or Robinhood's test network (46630) only, until the contracts are audited.`,
         ],
         chain,
       );
@@ -729,6 +729,24 @@ test("a pot on a network where its money is not play money is refused: a main ne
   }
   // Sepolia, where the play dollar lives, still passes with nothing to say.
   assert.deepEqual(checkDeployEnv({ ...SEPOLIA, ...POT }).problems, []);
+});
+
+test("a pot on Robinhood's test network passes and is named by its own name; its main network (4663) is refused", () => {
+  const robinhood = { ...POT, VITE_CREATON_CHAIN_ID: "46630" };
+  const { problems, summary } = checkDeployEnv(robinhood);
+  assert.deepEqual(problems, []);
+  assert.ok(
+    summary.some((line) =>
+      line.startsWith(
+        "Pot (backing with play money): on (Robinhood testnet (46630)",
+      ),
+    ),
+    summary.join("\n"),
+  );
+  refusedFor(
+    { ...POT, VITE_CREATON_CHAIN_ID: "4663" },
+    "VITE_CREATON_CHAIN_ID=4663 is not a test network the pot's play money runs on",
+  );
 });
 
 test("a pot's chain id is plain digits: a form a parser reads and a person mistypes is refused", () => {

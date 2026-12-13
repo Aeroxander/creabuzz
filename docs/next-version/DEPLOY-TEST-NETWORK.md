@@ -9,6 +9,8 @@ accept, so the deploy is refused there until the owner decides its size ([OPERAT
 [ROBINHOOD-CHAIN.md](ROBINHOOD-CHAIN.md) 10, item 0). It deploys only where a higher limit is real, or on a local anvil started with
 `--code-size-limit 49152`.
 
+**Robinhood's test network (chain 46630) has its own section at the end, "Robinhood testnet, step by step"** (a readiness check, a rehearsal on a local chain, the deploy, the web build). The numbered steps above are Sepolia-shaped and stay for the pot alone.
+
 No key, token or address of a real deployment is written in this repository, and none is written here. Every name below in
 `<angle brackets>` is yours to fill in; every setting is named, never valued.
 
@@ -328,6 +330,105 @@ refuses to start ("this node does not keep history that far back, or does not ac
 exposed to a sequencer fault or restart for up to about 13 minutes (the `safe` lag), not 30 seconds; a key once released cannot be
 taken back, and the loss in one incident is what was bought in that window. The delay only filters out short feed noise. Keep
 `safe` where you prefer that.
+
+## Robinhood testnet, step by step
+
+The sales stack (selling and buying access to posts) on Robinhood's test network, chain id 46630. Everything is built and rehearsed on
+a local chain; **nothing has been sent to the real network from this repository** (the readiness check only asks it questions). Facts
+about the chain: [ROBINHOOD-CHAIN.md](ROBINHOOD-CHAIN.md). **The owner decision on the size of the sales contract
+([ROBINHOOD-CHAIN.md](ROBINHOOD-CHAIN.md) 10, item 0) still gates a real deploy**: this section is the Robinhood-only path (33,314
+bytes of code, a 96 KB limit), and sending it is the owner's call.
+
+What differs from the Sepolia steps, and why:
+
+- **A test dollar of our own.** The pot's play dollar refuses this chain, and the chain has no test dollar at a known address
+  (ROBINHOOD-CHAIN.md 5). `DeployRobinhood.s.sol` makes `TestDollar` (6 decimals, a signing domain of its name and the version "1", both
+  permit forms, a faucet of 1,000 a day), or uses a dollar you name with `ROBINHOOD_DOLLAR`.
+- **The pot's Launcher runs in real mode** (a time unit of 7 days, nothing shorter), because the Launcher lists only a local chain and
+  Sepolia as test networks. See "What is still open".
+- **One script deploys the whole stack**: dollar, Launcher, plan-access adapter, sales contract (which makes its signed-buy contract), and
+  the list of renewal operators. It launches no plan; people do that in the app. `DeployPot.s.sol` is not used here.
+
+The steps, in order. Nothing here needs a key until step 4, and the key is never written in the repository:
+
+1. **Build.** `scripts/ensure-solc.sh 0.8.37`, then `just seal-build` (it writes the compiled contracts the next two steps read).
+2. **Ask the chain if it is ready (read-only, no key).** `just robinhood-readiness` (about 20 questions to the public node; it waits and
+   retries on a 429 or a 5xx, each request has a 15 second deadline, and a node that stalls once is not asked again; the last line
+   counts the requests really sent). `--rpc <url>` uses another node, `--dollar <address>` holds a dollar Robinhood names to every check. It prints a
+   table and ends `READY` or `NOT READY` (exit 1 on any `FAIL`):
+
+   | Row | What it checks | A failure means |
+   |---|---|---|
+   | compiled code is current | every source (`contracts/seal/src`, `script`, and the pot's) hashes to what the compiled contracts were built from | the estimates below are for old code: run `just seal-build` again |
+   | chain id | the node is chain 46630 | wrong network |
+   | block time | seconds per block over 1,000 blocks, between 0.05 and 0.25 | the chain is not the one the docs describe |
+   | gas price | between 0.005 and 1 gwei | a fee market this build was not tried against |
+   | block tags | how far `safe` and `finalized` trail (information) | nothing; it feeds the key servers' settings |
+   | size limits enforced | a contract of 98,305 bytes and a creation code of 196,609 are refused | the limits are not what the other rows assume |
+   | create `<each contract>` | the real creation code and constructor, with stand-ins for what the constructor reads, as `eth_estimateGas` on the node: size, the 96 KB and 192 KB limits, the 32,000,000 gas cap | the node would refuse that deploy |
+   | dollar | the dollar's code, 6 decimals, not paused, a signing domain that matches its name and the version "1", both permit forms (each called with an expired deadline: it must refuse with a reason of its own, so a token with no such function, or one that answers anything, fails). On the test network none is expected (the row reads `OPEN`: the deploy makes one) | a dollar that is there but is not what the signed buys assume |
+   | helper contracts | the deterministic deployer and Multicall3 (information) | nothing |
+
+   The sample run is in [LOCK-AND-KEEPER.md](LOCK-AND-KEEPER.md), "Built, F3 robinhood testnet readiness". Its numbers are one reading on one day.
+3. **Rehearse the deploy on a local chain.** `just robinhood-deploy-dry-run` (about 3 minutes; run it alone). It starts an anvil that is
+   chain 46630 with the 49,152-byte limit, runs **the same `forge script` words as step 4** with anvil's unlocked account, then checks
+   the receipts' blocks, the code and wiring, the dollar (with the readiness check) and the web build's check. It prints `Dry run held`
+   only if all five steps did. `node scripts/robinhood-deploy-dry-run.mjs --print` prints the command for the real deploy.
+4. **Deploy (you, with a funded key).** The deploy key needs a little test ETH (the six transactions are estimated at under 0.001 ETH;
+   a faucet is listed in ROBINHOOD-CHAIN.md 2, unverified). The key stays in your keystore or on a ledger:
+
+   ```bash
+   export KEYSTORE=<your keystore name>
+   cast wallet import $KEYSTORE --interactive                     # asks for the key once, keeps it encrypted
+   export RPC_URL=<your node>                                     # the public node works; a provider's is kinder to it
+   cast chain-id --rpc-url $RPC_URL                               # must print 46630: stop here if it does not
+   DEPLOYER=$(cast wallet address --account $KEYSTORE)
+   export ROBINHOOD_SALES_OWNER=<who owns the sales contract and the operator list; default: the deployer>
+   # optional: ROBINHOOD_PLATFORM (who receives the pot's join fee), ROBINHOOD_PERIOD (seconds in an access period; default 30 days),
+   # ROBINHOOD_DOLLAR (use this dollar instead of making one), ROBINHOOD_FILE (where to write the file)
+   cd contracts/seal
+   forge script script/DeployRobinhood.s.sol:DeployRobinhood --rpc-url $RPC_URL --account $KEYSTORE --sender $DEPLOYER --broadcast --slow --code-size-limit 49152
+   ```
+
+   (The test `scripts/robinhood-deploy-dry-run.test.mjs`
+   holds this line to the flags the rehearsal uses.) It writes `contracts/seal/deployments/seal-robinhood-46630.json` and
+   `contracts/seal/broadcast/DeployRobinhood.s.sol/46630/run-latest.json` (both git-ignored; keep both).
+   **Not tried on the real chain:** whether `forge script` needs `--skip-simulation` or a gas multiplier on this chain (Foundry
+   simulates on its own, which does not count the data fee), and a Blockscout upload of the source. If the node rejects a transaction
+   for gas, compare with the "create" rows of step 2, which are the node's own estimates.
+5. **Put the real blocks in the file.** `node scripts/robinhood-deployment.mjs`. The script's own block numbers are the Ethereum
+   block there (`block.number` inside a contract on this chain), so a log reader started from them would start in the wrong place; this
+   copies the broadcast receipts' blocks in and marks the file `"blocksFrom": "receipts"`, which the web build insists on.
+6. **Check what was made.** `cast call <sales> "quote()(address)"` is the dollar in the file; `cast call <launcher> "testNetwork()(bool)"`
+   is `false`; `cast call <sales> "owner()(address)"` is who you meant. `just robinhood-readiness --dollar <the file's quote>` checks the
+   dollar the same way it is checked in the rehearsal.
+7. **Key servers.** Run three, with the settings of ROBINHOOD-CHAIN.md 10 item 3 and section 16 above (`CREABUZZ_KS_CONFIRM=delay`, a
+   node that answers `eth_syncing`, a second node). Each prints its id at start; the page needs `<id>@<https address>` for each.
+8. **Build the web app for the network.** `cp web/profiles/robinhood-testnet.env.example web/profiles/robinhood-testnet.env.local`, put the
+   key servers in it, then `just web-build-robinhood-testnet --check` (says what the page would offer, builds nothing) and
+   `just web-build-robinhood-testnet` (or `pnpm -C web build:robinhood-testnet`). The build is refused while `web/` holds a `.env`,
+   `.env.local`, `.env.production` or `.env.production.local` (Vite would read it into the page past the checks): move it aside for this build. The chain, Launcher, dollar, sales contract and blocks
+   come from the deploy's file; the build is refused for a file of another chain, for the script's own block numbers, for missing or
+   malformed key servers, or for a node address that carries a key. The page's node and explorer for the chain are in the network picker
+   (`web/src/features/launchpad/chain-config.ts`, pinned to the profile by `web/tests/build-profile.test.mjs`).
+9. **The server.** The Sepolia section "4. Tell the server which chain to read" and "5. The helper key", with chain id 46630, `BUZZ_CHAIN_START_BLOCK` the file's `block`, and `BUZZ_CHAIN_CONFIRMATIONS`
+   counted in **blocks of 0.1 to 0.2 seconds** here (the default of 12 is two seconds, not three minutes); `BUZZ_CHAIN_LOG_RANGE` low
+   enough for the node. Whether the relay's chain reader runs on this chain was not tried.
+
+### What is still open
+
+- **The pot's Launcher has no test-network setting for 46630, and `contracts/pot` is frozen.** The Launcher lists only chain ids 31337
+  and 11155111 as test networks, so here it runs in real mode: the weekly round is a real 7 days, and `PlayDollar` refuses the chain.
+  Adding 46630 to that list is a change to a frozen contract (and a new audit surface); it is **not made**. Until it is, the pot on this
+  network can be tried only at real speed, and the sales stack does not depend on it (it needs a Launcher only to know plans and the dollar).
+- **No test dollar from Robinhood.** `TestDollar` stands in. Whether Robinhood publishes one, and with which signing domain and permit forms,
+  is not known; `just robinhood-readiness --dollar <address>` holds any dollar to the same checks.
+- **The contract size gate** (ROBINHOOD-CHAIN.md 10, item 0) is an owner decision; the node estimates in step 2 are not a deploy.
+- **Never run on the real chain:** the deploy itself, the signed buy against a real permit, the key servers on this chain, the page in a
+  browser against this chain, Blockscout, and `block.number` use anywhere (none is read by the contracts).
+- **`isTestMoneyNetwork`** (core, `pot/network.ts`) lists 46630 beside Sepolia and a local chain for the pot network, the sales contract
+  and the plan-access adapter; the agent wallet and the storage network still ask for the play dollar's own chains, so they are not
+  offered on 46630. The main network (4663) is refused by every build check.
 
 ## What was proven here, and what was not
 

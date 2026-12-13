@@ -505,6 +505,49 @@ test.describe("a posted video in the timeline", () => {
     await expect.poll(async () => (await players(page)).open).toBe(0);
   });
 
+  test("scrolled away while its first pieces are still on the way, it plays by itself when back on screen", async ({
+    page,
+  }) => {
+    const { store } = await open(page, { seed: prepared, fillers: 12 });
+    // Every piece of the video waits here (its list does not), so the browser is still waiting to start when the
+    // page scrolls the video away: the browser then ends that start with an interruption, which is not a refusal.
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/media/**", async (route) => {
+      if (route.request().headers().range) await gate;
+      await route.fallback();
+    });
+    const shown = page.getByTestId("post-video");
+    await shown.scrollIntoViewIfNeeded();
+    const player = shown.getByTestId("post-video-player");
+    const playing = () => player.evaluate((v: HTMLVideoElement) => !v.paused);
+    // Started by itself: asked to play and waiting for its first picture, with nothing loaded yet.
+    await expect.poll(playing, { timeout: 30_000 }).toBe(true);
+    expect(
+      await player.evaluate((v: HTMLVideoElement) => v.readyState),
+    ).toBeLessThan(2);
+    await page.getByText("An older post, number 12").scrollIntoViewIfNeeded();
+    await expect.poll(playing).toBe(false);
+    release();
+    await expect
+      .poll(() => store.reads.filter((r) => r.range !== null).length, {
+        timeout: 30_000,
+      })
+      .toBeGreaterThan(0);
+    // Nobody pressed anything and the browser refused nothing: no "Play video" waits, and back on screen it goes on.
+    await expect(shown.getByRole("button", { name: "Play video" })).toHaveCount(
+      0,
+    );
+    await shown.scrollIntoViewIfNeeded();
+    await expect.poll(playing, { timeout: 30_000 }).toBe(true);
+    await expectFramesAdvancing(page, player);
+    await expect(shown.getByRole("button", { name: "Play video" })).toHaveCount(
+      0,
+    );
+  });
+
   test("off screen for a while after playing by itself, the player is let go; back on screen it plays again", async ({
     page,
   }) => {

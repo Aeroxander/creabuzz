@@ -127,6 +127,14 @@ for chain in 1 8453 84532; do
   web_env_with "VITE_CREATON_CHAIN_ID=${chain}" "VITE_CREATON_LAUNCHER=${LAUNCHER}" "VITE_CREATON_RPC_URL=https://node.example" "CREATON_IMAGE_TARGET=runtime-creaton"
   refused "the phone app built with its pot on network ${chain}" "VITE_CREATON_CHAIN_ID=${chain} is not a test network the pot's play money runs on"
 done
+# Robinhood's test network (46630): the web app may be built for it (a test dollar made by the deploy), the phone app may not.
+web_env_with "VITE_CREATON_CHAIN_ID=46630" "VITE_CREATON_LAUNCHER=${LAUNCHER}" "VITE_CREATON_DOLLAR=${DOLLAR}" "VITE_CREATON_RPC_URL=https://node.example"
+NODE_CHAIN=0xb626 build || fail "the web app's build refused the pot on Robinhood's test network"
+grep -q "Pot network: 46630, Launcher ${LAUNCHER}" "${TEST_DIR}/out" || fail "the web app's build did not report the Robinhood test network"
+web_env_with "VITE_CREATON_CHAIN_ID=46630" "VITE_CREATON_LAUNCHER=${LAUNCHER}" "VITE_CREATON_RPC_URL=https://node.example" "CREATON_IMAGE_TARGET=runtime-creaton"
+refused "the phone app built with its pot on network 46630" "VITE_CREATON_CHAIN_ID=46630 is not a test network the pot's play money runs on"
+web_env_with "VITE_CREATON_CHAIN_ID=4663" "VITE_CREATON_LAUNCHER=${LAUNCHER}" "VITE_CREATON_DOLLAR=${DOLLAR}" "VITE_CREATON_RPC_URL=https://node.example"
+refused "the web app built with its pot on Robinhood Chain's main network" "VITE_CREATON_CHAIN_ID=4663 is not a test network the pot's play money runs on"
 web_env_with "VITE_CREATON_CHAIN_ID=11155111" "VITE_CREATON_LAUNCHER=${LAUNCHER}" "VITE_CREATON_RPC_URL=https://node.example/v1?apikey=abc"
 refused "the web app built with a key in the pot's node address" "VITE_CREATON_RPC_URL carries a key in its address"
 web_env_with "VITE_CREATON_CHAIN_ID=11155111" "VITE_CREATON_LAUNCHER=${LAUNCHER}"
