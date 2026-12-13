@@ -340,7 +340,7 @@ function load(storage: PendingStorage): PendingSale[] {
 }
 
 /** Whether two notes are the same sale: the same project, number, lock and list. */
-function sameSale(a: PendingSale, b: PendingSale): boolean {
+export function sameSale(a: PendingSale, b: PendingSale): boolean {
   return (
     a.plan === b.plan &&
     a.number === b.number &&

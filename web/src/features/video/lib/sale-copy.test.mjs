@@ -6,6 +6,7 @@ import test from "node:test";
 import {
   FINISH_COPY,
   notAllowedWords,
+  OLDER_COPY,
   POST_FAILED_AFTER_SALE,
   SALE_COPY,
   SALE_STOP_BY_WHY,
@@ -18,6 +19,7 @@ test("the words are plain: no protocol, contract or transaction words, and every
     ...Object.values(SALE_COPY),
     ...Object.values(SALE_STEP_WORDS),
     ...Object.values(SALE_STOP_WORDS),
+    ...Object.values(OLDER_COPY),
     POST_FAILED_AFTER_SALE,
   ];
   for (const text of all) {
@@ -31,7 +33,15 @@ test("the words are plain: no protocol, contract or transaction words, and every
     if (why === "moved") continue;
     assert.match(text, /(try|press|check|ask)/i, `${why} says what to do`);
   }
-  for (const why of ["upload", "doesNotOpen", "keys", "servers", "record"]) {
+  for (const why of [
+    "upload",
+    "doesNotOpen",
+    "keys",
+    "servers",
+    "record",
+    "olderKey",
+    "olderRead",
+  ]) {
     assert.match(
       SALE_STOP_WORDS[why],
       /Nothing was charged/,
@@ -56,6 +66,7 @@ test("GUARD: the words use the person's own vocabulary: no 'lock', and no pointi
     ...Object.values(SALE_STEP_WORDS),
     ...Object.values(SALE_STOP_WORDS),
     ...Object.values(FINISH_COPY),
+    ...Object.values(OLDER_COPY),
     notAllowedWords("0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc"),
   ];
   for (const text of all) {
@@ -86,6 +97,8 @@ test("every stop the steps can come to has its words, and the table by why holds
     "does-not-open",
     "keys",
     "moved",
+    "older-key",
+    "older-read",
     "record",
     "remake",
     "servers",
@@ -95,4 +108,17 @@ test("every stop the steps can come to has its words, and the table by why holds
   ]);
   for (const text of Object.values(SALE_STOP_BY_WHY))
     assert.ok(Object.values(SALE_STOP_WORDS).includes(text));
+});
+
+test("selling an older post says what happens to the old one and what is made, in the words the design names", () => {
+  assert.equal(
+    OLDER_COPY.intro,
+    "Older posts stay for backers only. Selling one makes a new post for it.",
+  );
+  assert.equal(OLDER_COPY.button, "Sell this post");
+  assert.match(OLDER_COPY.once, /once in your wallet/);
+  assert.match(OLDER_COPY.sold, /old post stays for backers only/);
+  // Where the key is missing, or the video cannot be read, the person is told what to do and that nothing was charged.
+  assert.match(SALE_STOP_WORDS.olderKey, /browser you posted it from/);
+  assert.match(SALE_STOP_WORDS.olderRead, /try again/i);
 });

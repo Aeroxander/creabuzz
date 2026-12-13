@@ -6,7 +6,11 @@ import test from "node:test";
 
 import { MAX_SLOTS, unwrapVideoKey } from "./video-access.ts";
 import { segmentOf } from "./video-mux.ts";
-import { rewrapForItem, Sealing } from "./video-sealing.ts";
+import {
+  itemAccessFromPeriod,
+  rewrapForItem,
+  Sealing,
+} from "./video-sealing.ts";
 import { hashOf } from "./video-list.ts";
 import { bytesOf } from "./video-testing.mjs";
 import { keyOf } from "./video-seal-testing.mjs";
@@ -369,4 +373,120 @@ test("the first scrambled segment of each track is remembered as it was: its num
   await b.seal(seg(2), 2);
   await b.seal(seg(3), 3);
   assert.equal(sealing.probeOf(1).plainHash, hashOf(seg(3)));
+});
+
+// --- An older video put up for sale: its key lock moves from a period key to an item key ---------------------------------------
+
+async function periodAccess(
+  periodKey,
+  { plan = "mia", period = 3, clear = 2 } = {},
+) {
+  const sealing = new Sealing({ clearSegments: clear });
+  sealing.track();
+  sealing.track();
+  return sealing.finish({ plan, period, periodKey, packHashes: hashes(2) });
+}
+
+test("an older video's key lock moves to an item: the same video key, opened by the item key only, bound to the project and the item", async () => {
+  const periodKey = keyOf(5);
+  const itemKey = keyOf(6);
+  const old = await periodAccess(periodKey);
+  const oldBefore = JSON.stringify(old);
+  const sold = await itemAccessFromPeriod({
+    access: old,
+    periodKey,
+    plan: PLAN,
+    item: 7,
+    itemKey,
+  });
+  assert.equal(sold.scope, "item");
+  assert.equal(sold.item, 7);
+  assert.equal(sold.plan, PLAN, "the project's key, not the creator's own");
+  assert.equal(sold.videoId, old.videoId, "it is the same video");
+  assert.equal(sold.clearSegments, old.clearSegments);
+  assert.deepEqual(sold.slots, old.slots);
+  assert.notEqual(
+    sold.slots,
+    old.slots,
+    "a copy, not the old block's own object",
+  );
+  assert.notEqual(sold.wrappedKey, old.wrappedKey);
+  assert.deepEqual(
+    [...(await unwrapVideoKey(sold, itemKey))],
+    [...(await unwrapVideoKey(old, periodKey))],
+    "the video key is the old one: nothing stored has to change",
+  );
+  // The new lock is bound to its project, its item and its key.
+  assert.equal(await unwrapVideoKey(sold, periodKey), null);
+  assert.equal(await unwrapVideoKey({ ...sold, item: 8 }, itemKey), null);
+  assert.equal(
+    await unwrapVideoKey({ ...sold, plan: "cd".repeat(32) }, itemKey),
+    null,
+  );
+  // The old block is untouched: backers still open the old post.
+  assert.equal(JSON.stringify(old), oldBefore);
+  assert.ok(await unwrapVideoKey(old, periodKey));
+});
+
+test("an older video cannot be moved with a key that does not open it, from an item block, or to an item that is no item", async () => {
+  const periodKey = keyOf(5);
+  const itemKey = keyOf(6);
+  const old = await periodAccess(periodKey);
+  await assert.rejects(
+    itemAccessFromPeriod({
+      access: old,
+      periodKey: keyOf(1),
+      plan: PLAN,
+      item: 1,
+      itemKey,
+    }),
+    /does not open/,
+  );
+  await assert.rejects(
+    itemAccessFromPeriod({
+      access: old,
+      periodKey,
+      plan: PLAN,
+      item: -1,
+      itemKey,
+    }),
+    /item/,
+  );
+  await assert.rejects(
+    itemAccessFromPeriod({
+      access: old,
+      periodKey,
+      plan: PLAN,
+      item: 2 ** 31,
+      itemKey,
+    }),
+    /item/,
+  );
+  await assert.rejects(
+    itemAccessFromPeriod({
+      access: old,
+      periodKey,
+      plan: "not a plan!",
+      item: 1,
+      itemKey,
+    }),
+    /plan/,
+  );
+  const sold = await itemAccessFromPeriod({
+    access: old,
+    periodKey,
+    plan: PLAN,
+    item: 1,
+    itemKey,
+  });
+  await assert.rejects(
+    itemAccessFromPeriod({
+      access: sold,
+      periodKey: itemKey,
+      plan: PLAN,
+      item: 2,
+      itemKey,
+    }),
+    /only a period/,
+  );
 });

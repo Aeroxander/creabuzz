@@ -63,6 +63,8 @@ import {
   saleReasonId,
 } from "@/features/video/lib/sale-reasons";
 import { FinishPosting } from "@/features/video/ui/FinishPosting";
+import { offerFor } from "@/features/video/lib/finish-posting";
+import type { PendingSale } from "@/features/video/lib/item-publish";
 import { useFinishOffers } from "@/features/video/use-finish-offers";
 
 /** Grow the box to fit what is written in it. */
@@ -105,6 +107,7 @@ export function PostComposer({
   postTo = false,
   initialText = "",
   teamUpdateFor = null,
+  finishOnly = null,
   testId = "social-composer",
 }: {
   replyTo?: { root: SignedEventLike; parent: SignedEventLike } | null;
@@ -118,6 +121,11 @@ export function PostComposer({
   initialText?: string;
   /** Always a team update for this project (its announcement), with no choice to make. */
   teamUpdateFor?: { author: string; id: string; name: string } | null;
+  /**
+   * Offer to finish only this sale (the one just made here), never an earlier video that also waits for its post. Without it the
+   * oldest sale that waits is offered.
+   */
+  finishOnly?: PendingSale | null;
   testId?: string;
 }) {
   const me = existingUserPubkey();
@@ -164,7 +172,7 @@ export function PostComposer({
   const finishing = useFinishOffers(
     videoOffered && !replyTo && !teamUpdateFor ? me : null,
   );
-  const finishable = finishing.offers[0] ?? null;
+  const finishable = offerFor(finishing.offers, finishOnly);
   // A video for sale is being put up (the wallet may be asked): nothing else is sent meanwhile, and the words stay as they are.
   const selling = video.selling;
   const busy =

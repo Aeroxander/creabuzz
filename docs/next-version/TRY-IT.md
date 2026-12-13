@@ -1273,3 +1273,32 @@ stopped by process number when it ends, on Ctrl-C and on an error; `pgrep -fa 'a
 - **Selling from the web is built and gated on stand-ins, and was never tried on a real chain or a real wallet.** In the composer, a private video can be given a price; the table of where each sale goes is shown before a file is chosen; one confirm in the wallet puts it up for sale; the post goes out only after the network shows the sale; a sale whose post did not go out is offered again after a reload ("Finish posting", which asks nothing of the wallet); the Selling card says how many posts are for sale now. Not built: "Sell older posts", a count of how many were bought, a screen to change a lock. A first-time buyer on a second browser buys and watches a video that was priced in the composer (Playwright, `ONLY=sell SPEC=selling`), with the wallet, the three key servers, the community server and the network as stand-ins in the page. See LOCK-AND-KEEPER.md, "Built, D2".
 - The key servers say "You do not back this plan for this period." even to someone who has not bought a post (the same words for backing and for sales); the proof reads the status, not the wording.
 - A run on **a real test network**, with real people, and the keeper hosted by someone: step 16.
+
+## 22. A post the composer made is sold and opened for real (a local chain, the real contracts, three real key servers, the built web app)
+
+`LOCK-AND-KEEPER.md`, "Built, E2 A5 world proof". Part 21 puts up a post with a script; this one puts it up the way a creator does. One script,
+`scripts/access-sales-composer-proof.mjs`, brings up the same world as part 21 (a chain with the real pot and sales contract, three real key
+servers, the web app built for production, a headless Chromium) and then: the creator types a price in the app's own composer, picks a short test clip,
+sees where the money goes, presses Post (one press of the wallet seam, on the chain), and a **separate fresh address with an empty library** buys the
+post through the sheet and plays it. The run takes about three minutes. Run it alone.
+
+```
+. ./bin/activate-hermit
+export PATH=$HOME/.cargo/bin:$HOME/.foundry/bin:$PATH
+cargo build -p creabuzz-key-server                                  # once (or point SEAL_KEY_SERVER at a built one)
+export NODE_PATH=<the node_modules with playwright>:$PWD/node_modules PLAYWRIGHT_CHROMIUM=<path to the chromium program>
+node scripts/access-sales-composer-proof.mjs --json /tmp/access-sales-composer-proof.json   # or: just access-sales-composer-proof
+node scripts/access-sales-composer-proof.mjs --stop-after composer   # a shorter look (setup, composer, bought)
+```
+
+**What working looks like.** Seven `ok` lines, in this order: the world is up; the creator prices the video, sees the split, presses the wallet once and the
+post goes out after the chain shows the sale; a fresh address sees it locked with a Buy button and no key server gave it a share; it reads the sheet (the
+contract's split), pays once and plays (two of three servers gave their share); a stranger holding a copy of the lock is refused by all three servers; the
+creator reloads and watches their own post with no key-server request and no wallet press; the creator on a device that never kept the key plays it through
+the key servers (the contract lets the project's runner in). Six `leg caught` lines sit between them (a composer table with a wrong split, a sheet with a
+wrong split, a sheet whose split is not what the contract took in, servers that refuse everyone, servers that say yes to anyone, a device without the key).
+It ends with `Proven: ...`. A line `leg NOT CAUGHT` or `NOT PROVEN` is a finding.
+
+**What was NOT tried:** a real wallet (the page seam signs with anvil's accounts), a real chain or clock, hosted key servers, the real community server
+(the web app's browser-test stand-in), phones and other browsers, a video with a free opening (the proof picks none, so a locked post shows no picture at
+all; the composer's opening is covered on stand-ins by the web app's own browser test), selling an older post, and a video longer than the test clip.

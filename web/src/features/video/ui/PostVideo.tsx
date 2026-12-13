@@ -26,6 +26,7 @@ import {
   asksAgainWithoutKept,
   buyOffered,
   isOwnVideo,
+  ownOpenOffered,
   type Lock,
   noteShown,
   playerLeftOut,
@@ -51,6 +52,7 @@ import { LetPeopleWatch } from "./LetPeopleWatch";
 import { PlainVideo } from "./PlainVideo";
 import { PrivateNote } from "./PrivateNote";
 import { QualityMenu } from "./QualityMenu";
+import { SellThisPost } from "./SellThisPost";
 import { PlayButton, usePosterSrc, VideoFrame, VideoNote } from "./VideoFrame";
 
 /** Whether this browser plays a picture codec through its media source (an iPhone's managed one included). */
@@ -90,7 +92,18 @@ type Intent = null | "auto" | "person";
  * browser gets it, and the size follows the player's size on screen and the measured speed. A video that cannot be
  * played keeps its poster and says so in one sentence.
  */
-function StoredVideo({ video, name }: { video: StoredVideoRef; name: string }) {
+function StoredVideo({
+  video,
+  name,
+  words,
+  author,
+}: {
+  video: StoredVideoRef;
+  name: string;
+  /** What the post says: a new post made to sell this video starts from it. */
+  words: string;
+  author: string | null;
+}) {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const element = useRef<HTMLVideoElement | null>(null);
   const near = useNearScreen(box);
@@ -400,7 +413,7 @@ function StoredVideo({ video, name }: { video: StoredVideoRef; name: string }) {
               buyOffered(
                 lock,
                 soldNetwork() !== null,
-                isOwnVideo(lock, existingUserPubkey()),
+                isOwnVideo(lock, existingUserPubkey(), author),
               ) &&
               lock.plan &&
               lock.tail !== null
@@ -413,7 +426,13 @@ function StoredVideo({ video, name }: { video: StoredVideoRef; name: string }) {
                   }
                 : null
             }
-            mine={isOwnVideo(lock, existingUserPubkey())}
+            mine={isOwnVideo(lock, existingUserPubkey(), author)}
+            ownOpen={ownOpenOffered(
+              lock,
+              soldNetwork() !== null,
+              isOwnVideo(lock, existingUserPubkey(), author),
+            )}
+            sold={lock.item !== null}
             onPaid={tryAgain}
             onTryAgain={tryAgain}
             reason={lock.reason}
@@ -424,6 +443,9 @@ function StoredVideo({ video, name }: { video: StoredVideoRef; name: string }) {
         ) : null}
       </VideoFrame>
       {mineToShare ? <LetPeopleWatch access={mineToShare} /> : null}
+      {mineToShare && session ? (
+        <SellThisPost post={{ video, list: session.list }} words={words} />
+      ) : null}
     </>
   );
 }
@@ -432,13 +454,16 @@ function StoredVideo({ video, name }: { video: StoredVideoRef; name: string }) {
 export default function PostVideo({
   video,
   words,
+  author = null,
 }: {
   video: PostVideoData;
   words: string;
+  /** The key that signed the post: a post for sale is the author's own when they open it without the kept key. */
+  author?: string | null;
 }) {
   const name = playerName(words);
   return video.kind === "stored" ? (
-    <StoredVideo name={name} video={video.ref} />
+    <StoredVideo author={author} name={name} video={video.ref} words={words} />
   ) : (
     <PlainVideo name={name} video={video.ref} />
   );

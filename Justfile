@@ -120,6 +120,10 @@ access-keeper-proof:
 access-sales-proof:
     node scripts/access-sales-proof.mjs
 
+# A post the web composer made (price typed, one wallet press) is bought and opened by a fresh address, against a real anvil, the real sales contract and three real key servers (same setup as access-sales-proof). Heavy (about 3 minutes); run alone
+access-sales-composer-proof:
+    node scripts/access-sales-composer-proof.mjs
+
 # Tests for the agent wallet's agent program (scripts/pq-agent.mjs) — no chain needed; the two that check the real pinned
 # code skip, and say so, when contracts/pq/out-pin has not been built (node scripts/pq-pins-check.mjs --build-to contracts/pq/out-pin)
 pq-agent-test:

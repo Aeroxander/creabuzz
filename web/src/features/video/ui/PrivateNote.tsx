@@ -6,6 +6,8 @@ import type { KeyRefusal } from "@creaton/core/storage/key-desk.ts";
 
 // The Buy button and its sheet are loaded when a locked post that is for sale is shown, never with the page.
 const BuyMount = lazy(() => import("@/features/access/ui/BuyMount"));
+// The creator's own video for sale, on a device without its key: the wallet step, never a purchase. Loaded only then.
+const OwnerOpen = lazy(() => import("@/features/access/ui/OwnerOpen"));
 
 /** What a locked post that is for sale is bought with: its project, its post (null for a month's key) and its price when known. */
 export interface BuyTarget {
@@ -29,20 +31,26 @@ export interface BuyTarget {
 export function PrivateNote({
   reason,
   mine,
+  sold = false,
   onTryAgain,
   buy = null,
   onPaid,
+  ownOpen = false,
 }: {
   reason: KeyRefusal | null;
   /** The video is the signed-in person's own. */
   mine: boolean;
+  /** The video is a post for sale (not a month's key): the creator's sentence says so. */
+  sold?: boolean;
   onTryAgain: () => void;
   /** Set when the way in is a purchase and this build sells: the note then carries the Buy button. */
   buy?: BuyTarget | null;
   /** The purchase landed and its sheet was closed: the page asks for the key again. */
   onPaid?: () => void;
+  /** The creator's own video for sale, with no key here: the note offers the wallet that runs the project instead of a purchase. */
+  ownOpen?: boolean;
 }) {
-  const words = lockedWords(reason, mine);
+  const words = lockedWords(reason, mine, sold);
   return (
     <div
       className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 p-4 text-center text-white"
@@ -62,6 +70,11 @@ export function PrivateNote({
             tail={buy.tail}
             target={{ plan: buy.plan, number: buy.number }}
           />
+        </Suspense>
+      ) : null}
+      {ownOpen ? (
+        <Suspense fallback={null}>
+          <OwnerOpen onOpen={onTryAgain} />
         </Suspense>
       ) : null}
       {words.retry ? (

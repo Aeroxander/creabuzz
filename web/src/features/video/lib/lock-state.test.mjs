@@ -6,6 +6,7 @@ import {
   buyOffered,
   isOwnVideo,
   noteShown,
+  ownOpenOffered,
   playerLeftOut,
 } from "./lock-state.ts";
 
@@ -79,4 +80,63 @@ test("the note offers to buy only when the way in is a purchase, the project is 
     "backing is not a purchase",
   );
   assert.equal(buyOffered({ ...lock, reason: null }, true, false), false);
+});
+
+test("a post for sale is the poster's own when they signed it, even though it names the project and not the person", () => {
+  const PROJECT = "9c".repeat(32);
+  const sold = {
+    reason: "needs-purchase",
+    afterOpening: false,
+    plan: PROJECT,
+    item: 3,
+  };
+  assert.equal(isOwnVideo(sold, ME, ME), true);
+  assert.equal(isOwnVideo(sold, ME.toUpperCase(), ME), true);
+  assert.equal(isOwnVideo(sold, ME, ME.toUpperCase()), true);
+  // Someone else's post, or no author known: not the person's own, so the Buy button stays for them.
+  assert.equal(isOwnVideo(sold, ME, "cd".repeat(32)), false);
+  assert.equal(isOwnVideo(sold, ME, null), false);
+  assert.equal(isOwnVideo(sold, ME), false);
+  assert.equal(isOwnVideo(sold, null, ME), false);
+  // The author alone makes nothing "own" for a video that is not one post for sale: a month's key is the person's only by plan.
+  assert.equal(isOwnVideo({ ...sold, item: null }, ME, ME), false);
+  assert.equal(isOwnVideo({ ...sold, item: undefined }, ME, ME), false);
+  // Their own post never offers to buy.
+  assert.equal(buyOffered(sold, true, isOwnVideo(sold, ME, ME)), false);
+  assert.equal(
+    buyOffered(sold, true, isOwnVideo(sold, ME, "cd".repeat(32))),
+    true,
+  );
+});
+
+test("the creator of a video for sale, with no key in this browser, is offered the wallet way in; nobody else is, and nothing else is", () => {
+  const sold = {
+    reason: "needs-purchase",
+    afterOpening: false,
+    plan: "9c".repeat(32),
+    item: 3,
+    tail: 0x8000_0003,
+    price: 4_000_000n,
+  };
+  assert.equal(ownOpenOffered(sold, true, true), true);
+  assert.equal(ownOpenOffered(sold, true, false), false, "a buyer buys");
+  assert.equal(
+    ownOpenOffered(sold, false, true),
+    false,
+    "a build that sells nothing has no wallet step",
+  );
+  assert.equal(
+    ownOpenOffered({ ...sold, item: null }, true, true),
+    false,
+    "a private video that is not for sale is opened with its kept key only",
+  );
+  for (const reason of ["no-lock", "not-held", "not-answering", null]) {
+    assert.equal(
+      ownOpenOffered({ ...sold, reason }, true, true),
+      false,
+      String(reason),
+    );
+  }
+  // The creator is never offered to buy their own video, and the wallet way in is the one they are offered instead.
+  assert.equal(buyOffered(sold, true, true), false);
 });

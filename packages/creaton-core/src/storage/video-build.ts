@@ -451,6 +451,25 @@ export function buildList(input: {
   };
 }
 
+/**
+ * The list of a video already stored, with another access block: the same sizes, sound, poster and length (so every pack, index
+ * and the poster are the files already on the server) and a new key lock. Used to put an older private video up for sale: the
+ * new list is the only file to store. Throws when a player would refuse the result (the block does not name exactly the list's
+ * packs).
+ */
+export function listWithAccess(list: VideoList, access: Access): BuiltList {
+  const next: VideoList = { ...list, version: 2, access };
+  const listFile = fileBytes(next);
+  if (!parseVideoList(readBack(listFile))) {
+    throw new Error("a player would refuse this video's list");
+  }
+  return {
+    list: next,
+    listFile,
+    listPart: { hash: hashOf(listFile), bytes: listFile.length },
+  };
+}
+
 /** One size of the picture as its encoder gave it. */
 export interface EncodedSize {
   track: PictureTrack;

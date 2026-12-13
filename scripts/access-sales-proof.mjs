@@ -17,45 +17,36 @@
 // Needs: Foundry (`anvil`, `forge`, `cast`; $SEAL_TOOLS_DIR or ~/.foundry/bin), a built `target/debug/creabuzz-key-server`
 // (`cargo build -p creabuzz-key-server`), the web app's dependencies (`pnpm install`), the `playwright` package and a Chromium.
 // Options: --stop-after <stage> (stop early, for a faster look), --json <file> (write the report).
-import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 
 import {
-  makePages,
-  makeSealedPost,
   confirmSheet,
-  expectLocked,
-  expectPlays,
-  nsecOf,
+  makeSealedPost,
   openSheet,
-  ProofCheckFailed,
-  splitShown,
 } from "./access-sales-proof-pages.mjs";
+import { makeReport } from "./access-sales-proof-report.mjs";
 import {
-  addressOf,
-  buildApp,
-  bundleFor,
+  openBrowserWorld,
+  seedProject,
+  setUpWorld,
+} from "./access-sales-proof-setup.mjs";
+import {
+  CREATOR_ROW,
+  dollars,
+  FRAMES,
+  makeStory,
+  show,
+} from "./access-sales-proof-story.mjs";
+import {
   CHAIN_ID,
   cleanup,
   D,
   DAY,
-  freePort,
   KEYS,
-  PEOPLE,
-  root,
   runKeeper,
-  serveApp,
-  sh,
-  startChain,
-  startKeyServer,
-  startShim,
-  trackCloser,
   trackTemp,
-  deploy,
   waitFor,
 } from "./access-sales-proof-world.mjs";
 
@@ -70,191 +61,35 @@ const REPORT_FILE = option("--json");
 const NO_LEGS = argv.includes("--no-legs");
 
 // ------------------------------------------------------------------------------------------------ the report
-const problems = [];
-const report = { steps: [], legs: [] };
-const step = (name, detail = {}) => {
-  report.steps.push({ name, ...detail });
-  console.error(`ok  ${name}`);
-};
-/** Throws when the condition does not hold (so a leg can tell the check failed, and the story stops at the first failure). */
-const must = (condition, message) => {
-  if (!condition) throw new ProofCheckFailed(message);
-};
-/**
- * A leg: the world was broken on purpose, and `check` (the same function the story used) must now fail with a
- * `ProofCheckFailed`, the claim itself not holding. If it passes, the proof could not have caught the break, and that is a
- * problem of the proof itself; if it fails any other way, the leg tested nothing and the proof stops.
- */
-async function leg(name, check) {
-  if (NO_LEGS) {
-    report.legs.push({ name, skipped: true });
-    return;
-  }
-  let failedWith = null;
-  try {
-    await check();
-  } catch (error) {
-    // Only the claim failing is a catch. Anything else (a page that would not open, a crash) says nothing about the claim.
-    if (!(error instanceof ProofCheckFailed)) throw error;
-    failedWith = String(error?.message ?? error)
-      .split("\n")[0]
-      .slice(0, 160);
-  }
-  if (failedWith === null)
-    problems.push(
-      `leg "${name}": the check did not fail with the thing broken`,
-    );
-  report.legs.push({ name, failedWith });
-  console.error(
-    `leg ${failedWith === null ? "NOT CAUGHT" : "caught"}  ${name}${failedWith ? `  (${failedWith})` : ""}`,
-  );
-}
+const check = makeReport({ noLegs: NO_LEGS });
+const { problems, report, step, must, leg } = check;
 const done = (stage) => STOP_AFTER === stage;
-/** JSON for a message, with the big numbers the chain reads written out. */
-const show = (value) =>
-  JSON.stringify(value, (_k, v) => (typeof v === "bigint" ? v.toString() : v));
-
-/** The sheet's row for the creator's side: sales go into the project's pot unless its runner chose an address, and it says so. */
-const CREATOR_ROW = "The creator's project (into its pot)";
-
-/** Pictures in every video the creator makes: ten seconds at 30 a second (the stored length must say the same). */
-const FRAMES = 300;
-
-// ------------------------------------------------------------------------------------------------ the money
-const dollars = (raw) => {
-  const whole = raw / D;
-  const rest = (raw % D).toString().padStart(6, "0").replace(/0+$/, "");
-  return `${whole}.${rest.padEnd(2, "0")}`;
-};
 
 // ------------------------------------------------------------------------------------------------ the story
 const work = mkdtempSync(join(tmpdir(), "access-sales-proof-"));
 trackTemp(work);
-const requireHere = createRequire(import.meta.url);
 
 try {
-  // --- the bundles: the creator's page code (browser) and the web app's own browser-test stand-ins (Node)
-  const creatorJs = readFileSync(
-    await bundleFor({
-      entry: join(root, "scripts/access-sales-proof-entry.mjs"),
-      dir: work,
-      name: "creator",
-      platform: "browser",
-    }),
-  );
-  const nodeBundle = await bundleFor({
-    entry: join(root, "scripts/access-sales-proof-node-entry.mjs"),
-    dir: work,
-    name: "helpers",
-    platform: "node",
+  // --- the bundles, the chain, the contracts, the three key servers and the web app
+  const world = await setUpWorld({
+    work,
+    name: `access-sales-proof-${process.pid}`,
   });
-  // The stand-in community server answers the address the app is served from: the helpers read it from E2E_PORT when they load.
-  const appPort = await freePort();
-  process.env.E2E_PORT = String(appPort);
-  const cwd = process.cwd();
-  process.chdir(join(root, "app"));
-  const H = await import(pathToFileURL(nodeBundle).href);
-  process.chdir(cwd);
-
-  // --- the chain, the contracts, the three key servers and the web app
-  const chain = await startChain();
-  const d = deploy(chain, `access-sales-proof-${process.pid}`);
-  const who = Object.fromEntries(
-    PEOPLE.map((name) => [name, addressOf(KEYS[name])]),
-  );
-  // The creator's project: a pot launched the way the app's Start launches one (the id is the hash of the project's record
-  // address), so the server's numbers about it can be tied to it. The deploy script's own two plans are not used.
-  const creatorNsec = nsecOf(0);
-  const creatorNostr = H.pubkeyOf(creatorNsec);
-  const coordinate = H.coordOf(creatorNostr, "harbor");
-  const projectId = H.projectIdOf(coordinate);
-  chain.send(
-    KEYS.creator,
-    d.launcher,
-    "launch(bytes32,string,string,(uint32,uint256),bytes32)",
-    projectId,
-    "Harbor",
-    "HRB",
-    "(1000,10000000000000000000000000)",
-    chain.read(d.launcher, "settingsHash()(bytes32)"),
-  );
-  const plan = H.chainKeyOf(who.creator, projectId);
-  const planHex = plan.slice(2);
-  const potParts = sh("cast", [
-    "call",
-    d.launcher,
-    "projectByKey(bytes32)((address,address,address,address,address,uint64))",
+  const {
+    H,
+    chain,
+    d,
+    who,
+    creatorNostr,
+    creatorNsec,
     plan,
-    "--rpc-url",
-    chain.url,
-  ])
-    .replace(/[()]/g, "")
-    .split(", ")
-    .map((x) => x.split(" ")[0].toLowerCase());
-  if (potParts[0] !== who.creator)
-    throw new Error("the project was not launched under the creator's account");
-  const pot = {
-    shares: potParts[1],
-    team: potParts[2],
-    treasury: potParts[3],
-    vester: potParts[4],
-    launchedAt: Number(potParts[5]),
-  };
-  const sales = d.sales.toLowerCase();
-  const day0 = await chain.now();
-  const selector = (sig) => sh("cast", ["sig", sig]);
-  const keyShim = await startShim(chain.url, {
-    hasAccess: selector("hasAccess(address,bytes)"),
-    currentSplit: selector("currentSplit()"),
-  });
-  const pageShim = await startShim(chain.url, {
-    hasAccess: selector("hasAccess(address,bytes)"),
-    currentSplit: selector("currentSplit()"),
-  });
-  const origin = `http://127.0.0.1:${appPort}`;
-  const servers = [];
-  for (let index = 0; index < 3; index += 1)
-    servers.push(
-      await startKeyServer({
-        index,
-        port: await freePort(),
-        id: randomBytes(32).toString("hex"),
-        rpcUrl: keyShim.url,
-        sales: d.sales,
-        access: d.access,
-        origin,
-      }),
-    );
-  const dist = join(work, "dist");
-  buildApp({
-    out: dist,
-    env: {
-      VITE_CREATON_CHAIN_ID: String(CHAIN_ID),
-      VITE_CREATON_LAUNCHER: d.launcher,
-      VITE_CREATON_DOLLAR: d.usd,
-      VITE_CREATON_RPC_URL: pageShim.url,
-      VITE_CREATON_ACCESS_SALES: d.sales,
-      VITE_CREATON_ACCESS_SALES_FROM_BLOCK: String(d.salesBlock),
-      VITE_CREATON_KEY_SERVERS: servers
-        .map((s) => `${s.id}@${s.url}`)
-        .join(","),
-      VITE_ZERODEV_PROJECT_ID: "access-sales-proof",
-      VITE_ZERODEV_CHAIN_ID: String(CHAIN_ID),
-    },
-  });
-  await serveApp({
-    dist,
-    port: appPort,
-    extra: {
-      "/__creator.html":
-        "<!doctype html><meta charset=utf-8><title>creator</title>",
-      "/__creator.js": creatorJs,
-    },
-  });
-  // Everybody needs play dollars (the test network's faucet gives 1,000 once to each account).
-  for (const name of PEOPLE)
-    if (name !== "keeper") chain.send(KEYS[name], d.usd, "faucet()");
-  await chain.settle();
+    planHex,
+    pot,
+    sales,
+    day0,
+    origin,
+    servers,
+  } = world;
   step(
     "a chain, the pot, the sales contract, three key servers and the built web app are up",
     {
@@ -268,28 +103,7 @@ try {
   if (done("setup")) throw new Error("stopped after setup");
 
   // --- the browser, the stand-in community server and its media store, and the creator's sealing page
-  const { chromium } = requireHere("playwright");
-  const browser = await chromium.launch({
-    executablePath: process.env.PLAYWRIGHT_CHROMIUM,
-    args: ["--no-sandbox", "--autoplay-policy=no-user-gesture-required"],
-  });
-  trackCloser("browser", () => browser.close());
-  const relay = H.createMockRelay();
-  const store = H.createMediaStore(origin);
-  const serverKey = H.pubkeyOf("e8".repeat(32));
-  const pages = makePages({
-    H,
-    browser,
-    origin,
-    relay,
-    store,
-    anvil: chain.url,
-    appRpc: pageShim.url,
-    who,
-    serverKey,
-    settle: () => chain.settle(),
-  });
-  trackCloser("pages", () => pages.closeAll());
+  const { relay, store, serverKey, pages } = await openBrowserWorld(world);
   const creatorBytes = Uint8Array.from(Buffer.from(creatorNsec, "hex"));
   const sealer = await pages.blank();
 
@@ -392,33 +206,7 @@ try {
   if (done("publish")) throw new Error("stopped after publish");
 
   // The project the creator sells from: its record and the server's numbers about it, tied to the real pot of plan A.
-  const numbers = H.numbersV2Content({
-    coordinate,
-    now: H.now(),
-    patch: (c) => {
-      c.key = plan;
-      c.projectId = projectId;
-      c.founder = who.creator;
-      c.launcher = d.launcher.toLowerCase();
-      c.launchedAt = pot.launchedAt;
-      c.contracts = {
-        ...c.contracts,
-        treasury: pot.treasury,
-        shares: pot.shares,
-        team: pot.team,
-        vester: pot.vester,
-        dollar: d.usd.toLowerCase(),
-      };
-      c.runner = { address: who.creator, isPair: false, signers: null };
-    },
-  });
-  relay.seed(
-    H.projectRecord(creatorNostr, "harbor", "Harbor", H.now() - 3000, {
-      content: { phase: "building" },
-      tags: [["chain-key", plan]],
-    }),
-  );
-  relay.seed(H.event(39009, serverKey, numbers, [["d", plan]], H.now() - 60));
+  seedProject({ world, relay, serverKey });
   // The second post goes up now too; the Selling card sets the prices of both, and the passes and the monthly price.
   const two = await publishPost({
     title: "Harbor film two",
@@ -517,212 +305,25 @@ try {
   if (done("creator")) throw new Error("stopped after creator");
 
   // ===================================================================================================== the helpers of the story
-  const everyLock = () => posts.map((p) => p.lock);
-  const open = (name, extra = {}) =>
-    pages.person(name, { locks: everyLock(), ...extra });
-  const cardOf = (h, post) => pages.post(h.page, post.title);
-  /** What went wrong in the page, for the message of a failed check. */
-  const trouble = (h) =>
-    ` [page errors: ${JSON.stringify(h.errors.slice(-3))}; failed requests: ${JSON.stringify([...new Set(h.failed)].slice(-3))}; key servers: ${JSON.stringify(h.keyCalls.slice(-3))}]`;
-  const chainState = async (h, post) => {
-    const latest = await chain.head();
-    const safe = Number(
-      BigInt(
-        (await chain.call("eth_getBlockByNumber", ["safe", false])).number,
-      ),
-    );
-    const at = (tag) =>
-      chain.cast(
-        "call",
-        d.sales,
-        "hasAccess(address,bytes)(bool)",
-        h.account,
-        idHex(post),
-        "--block",
-        tag,
-      );
-    return ` [chain: latest ${latest}, safe ${safe}, hasAccess at safe ${at("safe")}, at latest ${at("latest")}, through the key servers' node ${JSON.stringify(keyShim.mode)}]`;
-  };
-  const lockedCheck = (h, post, timeoutMs = 45_000, buy = true) =>
-    expectLocked(h.page, cardOf(h, post), {
-      label: `${h.name}: "${post.title}"`,
-      timeoutMs,
-      buy,
-    }).catch((error) => {
-      error.message += trouble(h);
-      throw error;
-    });
-  const playsCheck = (h, post, timeoutMs = 90_000) =>
-    expectPlays(h.page, cardOf(h, post), {
-      label: `${h.name}: "${post.title}"`,
-      timeoutMs,
-    }).catch(async (error) => {
-      // Telling what the chain said is a courtesy: if it fails, the check's own failure still goes out as it was.
-      error.message += trouble(h) + (await chainState(h, post).catch(() => ""));
-      throw error;
-    });
-  /** Runs `fn` with the key servers (or the page's node) broken, and puts them right after, whatever happened. */
-  async function broken(what, fn) {
-    const before = { ...keyShim.mode, split: pageShim.mode.split };
-    Object.assign(keyShim.mode, what.keys ?? {});
-    Object.assign(pageShim.mode, what.page ?? {});
-    try {
-      return await fn();
-    } finally {
-      Object.assign(keyShim.mode, { access: before.access });
-      Object.assign(pageShim.mode, { split: before.split });
-    }
-  }
-  /**
-   * A leg with a person's page: the page is opened UNDER the break (a player that starts before it would already hold the key),
-   * and a page that cannot be opened stops the proof instead of passing for a catch. Only the claim failing counts as caught
-   * (`ProofCheckFailed`). Then the break is lifted, the same page is read again, and the claim must hold on it with the full
-   * timeout of the story: a video that was only slow, or a page that never loaded, cannot pass for a catch.
-   */
-  async function pageLeg(name, what, person, extra, check, holds) {
-    if (NO_LEGS) {
-      report.legs.push({ name, skipped: true });
-      return;
-    }
-    const h = await broken(what, async () => {
-      const page = await open(person, extra);
-      try {
-        await leg(name, () => check(page));
-      } catch (error) {
-        await page.close().catch(() => {});
-        throw error;
-      }
-      return page;
-    });
-    try {
-      await h.page.reload();
-      await holds(h).catch((error) => {
-        if (!(error instanceof ProofCheckFailed)) throw error;
-        throw new Error(
-          `leg "${name}": with the break lifted the same page did not behave either, so the leg proved nothing: ${error.message}`,
-        );
-      });
-    } finally {
-      await h.close();
-    }
-  }
-  /** A leg for a claim that somebody can WATCH: the servers refuse everyone, and the check that they play must fail. */
-  const legCannotPlay = (name, person, post, extra = {}) =>
-    pageLeg(
-      `${name}: key servers that refuse everyone`,
-      { keys: { access: "no" } },
-      person,
-      extra,
-      (h) => playsCheck(h, post, 15_000),
-      (h) => playsCheck(h, post),
-    );
-  /** A leg for a claim that somebody CANNOT watch: the servers say yes to anyone, and the check that it is locked must fail. */
-  const legCannotLock = (name, person, post, extra = {}) =>
-    pageLeg(
-      `${name}: key servers that say yes to anyone`,
-      { keys: { access: "yes" } },
-      person,
-      extra,
-      (h) => lockedCheck(h, post, 15_000),
-      (h) => lockedCheck(h, post),
-    );
-  const balanceOf = (address) =>
-    BigInt(chain.read(d.usd, "balanceOf(address)(uint256)", address));
-  const owedNow = () =>
-    BigInt(chain.read(d.sales, "owedOf(bytes32)(uint256)", plan));
-  const platformNow = () =>
-    BigInt(chain.read(d.sales, "poolOf(uint8)(uint256)", "0"));
-  const splitOnChain = (price) => {
-    const [creatorPart, platform, key, storage] = chain
-      .readAll(
-        d.sales,
-        "splitOf(uint256)(uint256,uint256,uint256,uint256)",
-        String(price),
-      )
-      .map(BigInt);
-    return { creator: creatorPart, platform, key, storage };
-  };
-  const ownsItem = (who_, n) =>
-    chain.read(
-      d.sales,
-      "owns(bytes32,address,uint32)(bool)",
-      plan,
-      who_,
-      String(n),
-    ) === "true";
-  const hasAccessNow = (who_, id) =>
-    chain.read(d.sales, "hasAccess(address,bytes)(bool)", who_, id) === "true";
-  const idHex = (post) => {
-    const [planPart, tail] = post.lock[0].split(":");
-    return `0x${planPart}${Number(tail).toString(16).padStart(8, "0")}`;
-  };
-
-  /** The sheet shows the creator's part, Creaton's and the total, as the contract splits this price. */
-  const sheetRows = async (sheet, price) => {
-    const until = Date.now() + 15_000;
-    for (;;) {
-      const rows = await splitShown(sheet);
-      if (rows["You pay"] === price) return rows;
-      if (Date.now() > until)
-        throw new Error(
-          `the sheet never showed the total ${dollars(price)} (it shows ${JSON.stringify(Object.fromEntries(Object.entries(rows).map(([k, v]) => [k, dollars(v)])))})`,
-        );
-      await sheet.page().waitForTimeout(150);
-    }
-  };
-  const sheetMatchesChain = (rows, price) => {
-    const on = splitOnChain(price);
-    must(
-      rows[CREATOR_ROW] === on.creator &&
-        rows.Creaton === on.platform &&
-        rows["You pay"] === price,
-      `the sheet shows ${dollars(rows[CREATOR_ROW])} to the creator and ${dollars(rows.Creaton)} to Creaton, the contract splits ${dollars(price)} into ${dollars(on.creator)} and ${dollars(on.platform)}`,
-    );
-  };
-  const accrualMatches = (rows, price, before, after) =>
-    must(
-      after.owed - before.owed === rows[CREATOR_ROW] &&
-        after.platform - before.platform === rows.Creaton &&
-        before.paid - after.paid === price &&
-        rows[CREATOR_ROW] + rows.Creaton === price,
-      `the sheet showed ${dollars(rows[CREATOR_ROW])} and ${dollars(rows.Creaton)}; the contract took in ${dollars(after.owed - before.owed)} for the creator and ${dollars(after.platform - before.platform)} for Creaton, and the buyer paid ${dollars(before.paid - after.paid)}`,
-    );
-  const ledger = (who_) => ({
-    owed: owedNow(),
-    platform: platformNow(),
-    paid: balanceOf(who_),
-  });
-
-  /**
-   * One purchase through the sheet: opens it on the post's card, chooses the way in, reads the fee table and checks it against
-   * the contract BEFORE paying, presses the one confirm, then checks what the contract took in against the table.
-   */
-  async function buyThrough(
-    h,
-    post,
-    optionId,
-    price,
-    { gift = null, months = null } = {},
-  ) {
-    const sheet = await openSheet(h.page, cardOf(h, post));
-    if (gift) await sheet.getByTestId("buy-gift-toggle").check();
-    await sheet.getByTestId(`buy-option-${optionId}`).check();
-    if (gift) await sheet.getByTestId("buy-gift-address").fill(gift);
-    if (months)
-      await sheet.getByTestId("buy-gift-months").selectOption(String(months));
-    const rows = await sheetRows(sheet, price);
-    sheetMatchesChain(rows, price);
-    const before = ledger(h.account);
-    const approval = await sheet
-      .getByTestId("buy-approval")
-      .innerText()
-      .catch(() => "");
-    await confirmSheet(sheet);
-    await chain.settle();
-    const after = ledger(h.account);
-    accrualMatches(rows, price, before, after);
-    return { rows, before, after, approval };
-  }
+  const {
+    everyLock,
+    open,
+    cardOf,
+    lockedCheck,
+    playsCheck,
+    broken,
+    legCannotPlay,
+    legCannotLock,
+    ownsItem,
+    hasAccessNow,
+    idHex,
+    splitOnChain,
+    sheetRows,
+    sheetMatchesChain,
+    accrualMatches,
+    ledger,
+    buyThrough,
+  } = makeStory({ world, pages, posts, check });
 
   const subscriptionOf = (who_) => {
     const [paidUntil, maxPrice, renewing] = chain.readAll(

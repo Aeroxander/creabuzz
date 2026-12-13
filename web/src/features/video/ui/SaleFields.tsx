@@ -52,16 +52,24 @@ function keepEnterFromPosting(event: KeyboardEvent): void {
     event.preventDefault();
 }
 
+/** What the sale fields read and set: the composer's draft gives all of it, and so does the sheet that sells an older post. */
+export type SaleFieldsControls = Pick<
+  VideoDraftControls,
+  "choice" | "setPrice" | "setBackersFree" | "setSale"
+>;
+
 /** The price field and the switch, then (once a price is typed) the project and what its sale needs. */
 export function SaleFields({
   controls,
+  locked,
   testId,
 }: {
-  controls: VideoDraftControls;
+  controls: SaleFieldsControls;
+  /** The fields cannot be changed now (a video is being made, or the sale is being put up). */
+  locked: boolean;
   testId: string;
 }) {
   const { choice } = controls;
-  const locked = controls.draft.step !== "idle";
   const launches = useMyTeamLaunches();
   const [picked, setPicked] = useState("");
   const record =
@@ -161,7 +169,7 @@ function SaleProject({
   testId,
 }: {
   record: LaunchRecord;
-  controls: VideoDraftControls;
+  controls: SaleFieldsControls;
   testId: string;
 }) {
   const pot = useProjectPot(record);
@@ -210,7 +218,7 @@ function SaleReady({
   target,
   testId,
 }: {
-  controls: VideoDraftControls;
+  controls: SaleFieldsControls;
   numbers: ProjectNumbers;
   ready: PotReady;
   sold: SoldNetwork;

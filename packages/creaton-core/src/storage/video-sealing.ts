@@ -19,6 +19,7 @@ import {
   ACCESS_SCOPE,
   isPlanName,
   ITEM_SCOPE,
+  type ItemAccess,
   MAX_SLOTS,
   unwrapVideoKey,
   wrapVideoKey,
@@ -264,6 +265,51 @@ export async function rewrapForItem(options: {
       },
     );
     return { ...access, item: options.newNumber, wrappedKey };
+  } finally {
+    videoKey.fill(0);
+  }
+}
+
+/**
+ * The access block an older private video (locked under a creator's period key) gets when it is put up for sale as an item,
+ * without touching the video: its key is opened under `periodKey` and locked again under `itemKey` for item `item` of `plan`
+ * (the project's key, which is not the creator's own key the old block names). The packs, the slots, the free opening and the
+ * video's id are the old block's own, so no file of the video is made again and nothing is scrambled twice: only a new list
+ * (`listWithAccess`) names the new lock. The video key lives only in memory for this call and is wiped on every way out.
+ * Throws for a block that is not a period's, a plan or item that cannot be put in a list, and a period key that does not open
+ * the old block (nothing is then made).
+ */
+export async function itemAccessFromPeriod(options: {
+  access: Access;
+  periodKey: Uint8Array;
+  plan: string;
+  item: number;
+  itemKey: Uint8Array;
+  random?: RandomBytes;
+}): Promise<ItemAccess> {
+  const { access } = options;
+  if (access.scope !== ACCESS_SCOPE)
+    throw new Error("only a period's key lock can be moved to an item");
+  if (!isPlanName(options.plan) || !isItemNumber(options.item))
+    throw new Error("this plan or item cannot be put in a list");
+  const videoKey = await unwrapVideoKey(access, options.periodKey);
+  if (videoKey === null)
+    throw new Error("the key lock does not open under this period key");
+  try {
+    const wrappedKey = await wrapVideoKey(
+      new Locker(options.itemKey, options.random),
+      videoKey,
+      { plan: options.plan, videoId: access.videoId, item: options.item },
+    );
+    return {
+      scope: ITEM_SCOPE,
+      item: options.item,
+      plan: options.plan,
+      videoId: access.videoId,
+      wrappedKey,
+      clearSegments: access.clearSegments,
+      slots: { ...access.slots },
+    };
   } finally {
     videoKey.fill(0);
   }

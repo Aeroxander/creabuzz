@@ -72,6 +72,8 @@ export interface SaleVideo {
     access: Access,
     options: SaleBuildOptions | undefined,
   ): Promise<StoredVideoRef>;
+  /** Lets go of any key the video holds (the builder's `dispose` calls it). */
+  dispose?(): void;
 }
 
 /** What stops and reports an upload. */
@@ -287,6 +289,7 @@ export class SaleBuilder {
     this.sealedAt.clear();
     this.locks.clear();
     this.latest = null;
+    this.deps.video.dispose?.();
   }
 }
 

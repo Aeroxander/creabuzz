@@ -5,7 +5,7 @@ import test from "node:test";
 
 import { videoOf } from "@creaton/core/social/post-video.ts";
 
-import { finishingPost, findOffers } from "./finish-posting.ts";
+import { finishingPost, findOffers, offerFor } from "./finish-posting.ts";
 import { pendingOf, pendingSales } from "./item-publish.ts";
 
 const hex = (text) =>
@@ -205,4 +205,37 @@ test("the post that finishes a sale carries the video that was put up for sale, 
   const silent = finishingPost(record, "");
   assert.equal(silent.content, "");
   assert.ok(videoOf(silent, () => true));
+});
+
+test("the sheet that has just sold a video is offered that sale and never an earlier one that also waits, whatever the order the notes were written in", async () => {
+  const earlier = sale(PLAN_A, 1);
+  const justNow = sale(PLAN_A, 2);
+  const world = setup([earlier, justNow], {
+    [PLAN_A]: {
+      count: 3,
+      locks: new Map([
+        [1, { lockHash: earlier.lockHash, listHash: earlier.listHash }],
+        [2, { lockHash: justNow.lockHash, listHash: justNow.listHash }],
+      ]),
+    },
+  });
+  const { offers } = await findOffers(world);
+  // The home composer offers the oldest waiting sale: the order is write order, so the sale made just now comes last.
+  assert.equal(offerFor(offers, null)?.number, 1);
+  assert.equal(offerFor(offers, undefined)?.number, 1);
+  // The sheet names its own sale.
+  assert.equal(offerFor(offers, noteOf(justNow))?.number, 2);
+  assert.equal(offerFor(offers, noteOf(earlier))?.number, 1);
+});
+
+test("a sale that is not among the offers (not shown by the network yet) is offered as nothing, not as another sale", () => {
+  const waiting = noteOf(sale(PLAN_A, 1));
+  assert.equal(offerFor([waiting], noteOf(sale(PLAN_A, 2))), null);
+  // The same project and number with another lock or list is another sale.
+  assert.equal(
+    offerFor([waiting], { ...waiting, lockHash: hex("another lock") }),
+    null,
+  );
+  assert.equal(offerFor([], null), null);
+  assert.equal(offerFor([], noteOf(sale(PLAN_A, 2))), null);
 });

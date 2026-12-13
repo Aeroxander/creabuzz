@@ -68,7 +68,7 @@ export function PrivateChoice({
           </span>
           {soldNetwork() !== null ? (
             <Suspense fallback={null}>
-              <SaleFields controls={controls} testId={testId} />
+              <SaleFields controls={controls} locked={locked} testId={testId} />
             </Suspense>
           ) : null}
         </>

@@ -5,6 +5,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { numbersV2Content } from "../../../app/tests/helpers/numbers-v2-fixture";
 import {
+  BUYER,
   D,
   installBuyChain,
   installKeyServers,
@@ -45,6 +46,7 @@ const SELL_BUILD = process.env.E2E_SELL_BUILD === "1";
 const FOUNDER_KEY = "e7".repeat(32);
 const FOUNDER = pubkeyOf(FOUNDER_KEY);
 const SERVER = pubkeyOf("e8".repeat(32));
+const ALICE = "b".repeat(64);
 const COORD = coordOf(FOUNDER, "harbor");
 /** The wallet of the second person (anvil's fourth account) and the key that signs for it. */
 const SECOND = "0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc";
@@ -67,6 +69,8 @@ function world(
     refusePost?: () => boolean;
     /** Changes the project's record (who runs it). */
     patch?: (content: Record<string, unknown>) => void;
+    /** The founder follows a person named Alice, so "@Alic" offers her in the post box. */
+    follows?: boolean;
   } = {},
 ) {
   const refusePost = options.refusePost;
@@ -89,6 +93,17 @@ function world(
     }),
     event(39009, SERVER, numbers, [["d", numbers.key]], now() - 60),
   ];
+  if (options.follows)
+    extra.push(
+      event(3, FOUNDER, "", [["p", ALICE]], now() - 200),
+      event(
+        0,
+        ALICE,
+        { name: "alice", display_name: "Alice Archer" },
+        [],
+        now() - 200,
+      ),
+    );
   // The network starts with nothing for sale; the second person has dollars.
   const model = newBuyModel((state) => {
     state.items = [];
@@ -112,8 +127,8 @@ async function creatorPage(
     serverSelf: SERVER,
     share: { relay: w.relay, store: w.store },
   });
-  await installKeyServers(page, w.model, ITEM);
-  return { chain, composer };
+  const servers = await installKeyServers(page, w.model, ITEM);
+  return { chain, composer, servers };
 }
 
 /** Types the words, makes the video private, prices it, and waits until the sale is set up and the video is ready. */
@@ -141,6 +156,38 @@ const founderPosts = (w: World) =>
 
 const noteOf = (page: Page) =>
   page.evaluate((name) => window.localStorage.getItem(name), PENDING);
+
+/**
+ * An older private video: made from the composer the way every private video was before selling (no price), posted for backers
+ * only. The page is then opened again, so it is an older post the person finds in their posts.
+ */
+async function postOlderPrivate(
+  page: Page,
+  w: World,
+  composer: ReturnType<Page["getByTestId"]>,
+) {
+  await composer
+    .getByTestId("social-composer-input")
+    .fill("An older private video");
+  await makePrivate(composer, 4);
+  await pickVideo(page, CLIP);
+  await expect(
+    composer.getByTestId("social-composer-video-status"),
+  ).toContainText("Your private video is ready.", { timeout: 150_000 });
+  await composer.getByTestId("social-composer-submit").click();
+  await expect.poll(() => founderPosts(w).length, { timeout: 60_000 }).toBe(1);
+  const old = founderPosts(w)[0];
+  expect(w.model.state.items, "an older post is not for sale").toHaveLength(0);
+  await page.reload();
+  return old;
+}
+
+/** The hash of the list a video post names (its `imeta` `x`). */
+const listHashOf = (post: { tags: string[][] }) =>
+  post.tags
+    .find((tag) => tag[0] === "imeta")
+    ?.find((value) => value.startsWith("x "))
+    ?.slice(2);
 
 test.describe("selling a private video from the composer", () => {
   test.skip(
@@ -247,6 +294,93 @@ test.describe("selling a private video from the composer", () => {
     } finally {
       await context.close();
     }
+  });
+
+  test("the creator who sold a video watches their own post after a reload: no purchase, no wallet, no key server; on a new device they are told where the key is, and the wallet that runs the project opens it with no purchase", async ({
+    page,
+    browser,
+  }) => {
+    const w = world();
+    const { chain, composer, servers } = await creatorPage(page, w);
+    await priceAndPick(page, composer);
+    await composer.getByTestId("social-composer-submit").click();
+    await expect
+      .poll(() => founderPosts(w).length, { timeout: 60_000 })
+      .toBe(1);
+    expect(calls(chain).map((c) => c?.name)).toEqual(["publishItem"]);
+
+    // Closed and opened again: the page holds nothing but what this browser kept on disk.
+    await page.reload();
+    const shown = page.getByTestId("post-video");
+    await shown.scrollIntoViewIfNeeded();
+    const player = shown.getByTestId("post-video-player");
+    await expectFramesAdvancing(page, player);
+    // Past the free opening (there is none: the whole video is for sale), the picture moves.
+    await expect
+      .poll(() => player.evaluate((v: HTMLVideoElement) => v.currentTime), {
+        timeout: 30_000,
+      })
+      .toBeGreaterThan(4.5);
+    // Nothing is offered to buy and no private-video note is shown over it.
+    await expect(shown.getByTestId("post-video-buy")).toHaveCount(0);
+    await expect(page.getByTestId("post-video-private")).toHaveCount(0);
+    // It opened from the key kept on this device: no purchase, no second wallet press, no key server asked for a share.
+    expect(calls(chain).map((c) => c?.name)).toEqual(["publishItem"]);
+    expect(chain.asked.filter((m) => m === "eth_sendTransaction")).toHaveLength(
+      1,
+    );
+    expect(chain.asked).not.toContain("personal_sign");
+    expect(servers.log).toEqual([]);
+
+    // The same person on a new device (a browser that holds none of the keys): the video is not opened, they are told in plain
+    // words where the key is and that the wallet that runs the project opens it, and they are never offered their own video to buy.
+    const context = await browser.newContext({
+      baseURL: ORIGIN,
+      serviceWorkers: "block",
+    });
+    try {
+      const fresh = await context.newPage();
+      // The wallet that runs the project is on this device but not yet shared with the page.
+      const freshChain = await installBuyChain(fresh, w.model, {
+        connected: false,
+      });
+      await open(fresh, {
+        ownNode: true,
+        nsec: FOUNDER_KEY,
+        serverSelf: SERVER,
+        share: { relay: w.relay, store: w.store },
+      });
+      const freshServers = await installKeyServers(fresh, w.model, ITEM);
+      const away = fresh.getByTestId("post-video");
+      await away.scrollIntoViewIfNeeded();
+      await expect(away.getByTestId("post-video-private-words")).toHaveText(
+        "This is your video for sale, but its key isn't in this browser. Open it in the browser you posted it from, or connect the wallet that runs this project. People who bought it can still watch it.",
+        { timeout: 60_000 },
+      );
+      await expect(away.getByTestId("post-video-buy")).toHaveCount(0);
+      // The way in that is not another browser: the wallet step, then one press, never a purchase.
+      const openOwn = away.getByTestId("post-video-own-open");
+      await expect(openOwn).toHaveCount(0);
+      expect(freshChain.sent).toEqual([]);
+      expect(freshChain.asked).not.toContain("eth_sendTransaction");
+      // The wallet that runs the project (the sales contract names it as the seller: here the model says it holds the right).
+      w.model.state.owned.set(BUYER, new Set([ITEM]));
+      await expect(away.getByTestId("pot-gate")).toContainText(
+        "Connect your wallet to open your video.",
+      );
+      await away.getByTestId("pot-gate-button").click();
+      await expect(openOwn).toHaveText("Open with my wallet");
+      await openOwn.click();
+      const opened = away.getByTestId("post-video-player");
+      await expectFramesAdvancing(fresh, opened);
+      await expect(away.getByTestId("post-video-private")).toHaveCount(0);
+      expect(freshChain.sent, "opened with no purchase").toEqual([]);
+      expect(freshChain.asked).not.toContain("eth_sendTransaction");
+      expect(freshServers.log.length).toBeGreaterThan(0);
+    } finally {
+      await context.close();
+    }
+    expect(w.store.failures).toEqual([]);
   });
 
   test("one of the two people who run a project together is told in plain words that a video cannot be put up for sale from here, and no wallet is asked", async ({
@@ -659,5 +793,425 @@ test.describe("selling a private video from the composer", () => {
     ).toBeVisible({ timeout: 30_000 });
     await expect(reason).toHaveCount(0);
     await expect(add).toBeEnabled();
+  });
+  test("an older private post is sold from its own post: one confirm, no video uploaded again, a NEW post for it, the old post stays for backers only, and a second browser buys the new one", async ({
+    page,
+    browser,
+  }) => {
+    const w = world();
+    const { chain, composer } = await creatorPage(page, w);
+    const old = await postOlderPrivate(page, w, composer);
+    const filesBefore = new Set(w.store.files.keys());
+
+    // The creator watches their own older post (the key is kept here) and is offered to sell it.
+    const shown = page.getByTestId("post-video");
+    await shown.scrollIntoViewIfNeeded();
+    const sell = page.getByTestId("post-video-sell");
+    await expect(sell).toBeVisible({ timeout: 60_000 });
+    await expect(sell).toHaveText("Sell this post");
+    expect(
+      chain.sent,
+      "nothing is asked of the wallet before the sheet",
+    ).toEqual([]);
+    await sell.click();
+    const sheet = page.getByTestId("sell-older-sheet");
+    await expect(sheet.getByTestId("sell-older-intro")).toHaveText(
+      "Older posts stay for backers only. Selling one makes a new post for it.",
+    );
+    // Not sellable until a price is typed and the project's money is read; where the money goes is shown first.
+    const start = sheet.getByTestId("sell-older-start");
+    await expect(start).toHaveAttribute("aria-disabled", "true");
+    // The dimmed button says why: its description is the sentence about the price (and the reasons the fields give).
+    await expect(start).toHaveAttribute(
+      "aria-describedby",
+      /(^| )sell-older-needs-price( |$)/,
+    );
+    await expect(page.locator("#sell-older-needs-price")).toHaveText(
+      "Enter the price to watch, or clear it.",
+    );
+    // One name for closing: the backdrop is not announced, and the dialog is described by its first sentence.
+    await expect(page.getByTestId("sell-older-backdrop")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    await expect(sheet).toHaveAttribute(
+      "aria-describedby",
+      (await sheet.getByTestId("sell-older-intro").getAttribute("id")) ?? "",
+    );
+    await sheet.getByTestId("sell-older-sale-price").fill("4");
+    const split = sheet.getByTestId("sell-older-sale-split");
+    await expect(split).toBeVisible({ timeout: 30_000 });
+    await expect(split).toContainText("4.00");
+    await expect(split).toContainText("3.80");
+    await expect(start).not.toHaveAttribute("aria-disabled", "true");
+    await expect(start).not.toHaveAttribute("aria-describedby", /needs-price/);
+    await start.click();
+
+    // One confirm; then the sheet holds the composer with the old words, and the video already for sale.
+    await expect(sheet.getByTestId("sell-older-sold")).toBeVisible({
+      timeout: 120_000,
+    });
+    const box = sheet.getByTestId("sell-older-composer-input");
+    await expect(box).toHaveValue("An older private video");
+    // The button that was pressed is gone: focus goes to the box for the new post, not to the page behind.
+    await expect(box).toBeFocused();
+    await expect(sheet.getByTestId("sell-older-composer-finish")).toBeVisible({
+      timeout: 60_000,
+    });
+    expect(calls(chain).map((c) => c?.name)).toEqual(["publishItem"]);
+    expect(chain.asked.filter((m) => m === "eth_sendTransaction")).toHaveLength(
+      1,
+    );
+    expect(chain.asked).not.toContain("personal_sign");
+    expect(w.model.state.items).toHaveLength(1);
+    expect(founderPosts(w), "no new post until the person posts").toHaveLength(
+      1,
+    );
+    // The video was not uploaded again: the only new files are the list and the lock.
+    const added = [...w.store.files.keys()].filter(
+      (hash) => !filesBefore.has(hash),
+    );
+    const lockHash = w.model.state.locks.get(ITEM)?.lockHash.slice(2) ?? "";
+    const newList = w.model.state.locks.get(ITEM)?.listHash.slice(2) ?? "";
+    expect(added.sort()).toEqual([lockHash, newList].sort());
+    expect(newList).not.toBe(listHashOf(old));
+
+    await box.fill("Now for sale: the older video");
+    await sheet.getByTestId("sell-older-composer-finish-post").click();
+    await expect
+      .poll(() => founderPosts(w).length, { timeout: 60_000 })
+      .toBe(2);
+    await expect(sheet).toHaveCount(0, { timeout: 30_000 });
+    // Still one confirm in all, and the note that would finish the post is gone.
+    expect(calls(chain).map((c) => c?.name)).toEqual(["publishItem"]);
+    expect(JSON.parse((await noteOf(page)) ?? "[]")).toEqual([]);
+
+    // The old post is exactly as it was (a post cannot change), and the new post names the new list.
+    const posts = founderPosts(w);
+    expect(posts.find((p) => p.id === old.id)).toEqual(old);
+    const fresh = posts.find((p) => p.id !== old.id);
+    expect(fresh?.content).toContain("Now for sale: the older video");
+    expect(listHashOf(fresh ?? { tags: [] })).toBe(newList);
+    expect(w.model.state.locks.get(ITEM)?.listHash).toBe(`0x${newList}`);
+    expect(
+      w.store.files.has(lockHash),
+      "the lock is on the server buyers ask",
+    ).toBe(true);
+
+    // A second browser with an empty library: the NEW post is for sale and opens after a purchase; the old one has no Buy.
+    const context = await browser.newContext({
+      baseURL: ORIGIN,
+      serviceWorkers: "block",
+    });
+    try {
+      const other = await context.newPage();
+      const buyerChain = await installBuyChain(other, w.model, {
+        account: SECOND,
+        privateKey: SECOND_KEY,
+      });
+      await open(other, {
+        ownNode: true,
+        nsec: OTHER_NSEC,
+        share: { relay: w.relay, store: w.store },
+      });
+      await installKeyServers(other, w.model, ITEM);
+      const card = other
+        .getByTestId("social-post")
+        .filter({ hasText: "Now for sale: the older video" });
+      const forSale = card.getByTestId("post-video");
+      await forSale.scrollIntoViewIfNeeded();
+      const buy = forSale.getByTestId("post-video-buy");
+      await expect(buy).toHaveText("Watch for 4.00 dollars", {
+        timeout: 60_000,
+      });
+      await buy.click();
+      await other
+        .getByTestId("buy-sheet")
+        .getByTestId("pot-dialog-confirm")
+        .click();
+      await expect(other.getByTestId("buy-sheet")).toHaveCount(0, {
+        timeout: 30_000,
+      });
+      expect(calls(buyerChain).map((c) => c?.name)).toEqual([
+        "approve",
+        "buyItem",
+      ]);
+      const player = forSale.getByTestId("post-video-player");
+      await expectFramesAdvancing(other, player);
+      await expect
+        .poll(() => player.evaluate((v: HTMLVideoElement) => v.currentTime), {
+          timeout: 30_000,
+        })
+        .toBeGreaterThan(4.5);
+      // The old post is still for backers only: nothing is for sale there.
+      const oldCard = other
+        .getByTestId("social-post")
+        .filter({ hasText: "An older private video" });
+      await oldCard.scrollIntoViewIfNeeded();
+      await expect(oldCard.getByTestId("post-video")).toBeVisible();
+      await expect(oldCard.getByTestId("post-video-buy")).toHaveCount(0);
+      await expect(oldCard.getByTestId("post-video-sell")).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+    expect(w.store.failures).toEqual([]);
+
+    // The creator opens the NEW post after a reload from the item key their browser kept: no purchase, no key server.
+    await page.reload();
+    const mine = page
+      .getByTestId("social-post")
+      .filter({ hasText: "Now for sale: the older video" })
+      .getByTestId("post-video");
+    await mine.scrollIntoViewIfNeeded();
+    const own = mine.getByTestId("post-video-player");
+    await expectFramesAdvancing(page, own);
+    await expect(mine.getByTestId("post-video-buy")).toHaveCount(0);
+    expect(calls(chain).map((c) => c?.name)).toEqual(["publishItem"]);
+  });
+
+  test("an older post is not offered for sale on a device that does not hold its key", async ({
+    page,
+    browser,
+  }) => {
+    const w = world();
+    const { composer } = await creatorPage(page, w);
+    await postOlderPrivate(page, w, composer);
+    const context = await browser.newContext({
+      baseURL: ORIGIN,
+      serviceWorkers: "block",
+    });
+    try {
+      const fresh = await context.newPage();
+      await installBuyChain(fresh, w.model);
+      await open(fresh, {
+        ownNode: true,
+        nsec: FOUNDER_KEY,
+        serverSelf: SERVER,
+        share: { relay: w.relay, store: w.store },
+      });
+      await installKeyServers(fresh, w.model, ITEM);
+      const away = fresh.getByTestId("post-video");
+      await away.scrollIntoViewIfNeeded();
+      // Past the free opening the key is missing: the note shows, and there is nothing to sell from here.
+      await expect(fresh.getByTestId("post-video-private")).toBeVisible({
+        timeout: 90_000,
+      });
+      await expect(fresh.getByTestId("post-video-sell")).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("selling an older post: a wallet that says no leaves the price fixed and the sheet open, and pressing again puts it up once", async ({
+    page,
+  }) => {
+    const w = world();
+    const { chain, composer } = await creatorPage(page, w);
+    await postOlderPrivate(page, w, composer);
+    await page.getByTestId("post-video").scrollIntoViewIfNeeded();
+    await page.getByTestId("post-video-sell").click({ timeout: 60_000 });
+    const sheet = page.getByTestId("sell-older-sheet");
+    await sheet.getByTestId("sell-older-sale-price").fill("4");
+    await expect(sheet.getByTestId("sell-older-sale-split")).toBeVisible({
+      timeout: 30_000,
+    });
+    const start = sheet.getByTestId("sell-older-start");
+    chain.rejectNextSend();
+    await start.click();
+    const problem = sheet.getByTestId("sell-older-problem");
+    await expect(problem).toContainText("You said no in your wallet", {
+      timeout: 60_000,
+    });
+    expect(w.model.state.items).toHaveLength(0);
+    // The price cannot be changed once a press has begun, and the button is there to press again.
+    await expect(sheet.getByTestId("sell-older-sale-price")).toBeDisabled();
+    await expect(start).toBeFocused();
+    await start.press("Enter");
+    await expect(sheet.getByTestId("sell-older-sold")).toBeVisible({
+      timeout: 120_000,
+    });
+    expect(w.model.state.items).toHaveLength(1);
+    expect(w.model.state.locks.size).toBe(1);
+    expect(calls(chain).map((c) => c?.name)).toEqual(["publishItem"]);
+  });
+  test("selling an older post: the button pressed twice quickly asks the wallet once and puts up one item", async ({
+    page,
+  }) => {
+    const w = world();
+    const { chain, composer } = await creatorPage(page, w);
+    await postOlderPrivate(page, w, composer);
+    await page.getByTestId("post-video").scrollIntoViewIfNeeded();
+    await page.getByTestId("post-video-sell").click({ timeout: 60_000 });
+    const sheet = page.getByTestId("sell-older-sheet");
+    await sheet.getByTestId("sell-older-sale-price").fill("4");
+    await expect(sheet.getByTestId("sell-older-sale-split")).toBeVisible({
+      timeout: 30_000,
+    });
+    // Two presses in the same instant (a keyboard repeat, a double tap): the second is made before the page has drawn the first.
+    await sheet
+      .getByTestId("sell-older-start")
+      .evaluate((button: HTMLButtonElement) => {
+        button.click();
+        button.click();
+      });
+    await expect(sheet.getByTestId("sell-older-sold")).toBeVisible({
+      timeout: 120_000,
+    });
+    expect(w.model.state.items).toHaveLength(1);
+    expect(
+      chain.sent.filter((tx) => tx.to.toLowerCase() === SALES),
+    ).toHaveLength(1);
+    expect(calls(chain).map((c) => c?.name)).toEqual(["publishItem"]);
+  });
+  /** The sheet of the older post, opened with the price typed and the shop's shares read. */
+  async function sheetWithPrice(page: Page, price: string) {
+    await page.getByTestId("post-video").scrollIntoViewIfNeeded();
+    await page.getByTestId("post-video-sell").click({ timeout: 60_000 });
+    const sheet = page.getByTestId("sell-older-sheet");
+    await sheet.getByTestId("sell-older-sale-price").fill(price);
+    await expect(sheet.getByTestId("sell-older-sale-split")).toBeVisible({
+      timeout: 30_000,
+    });
+    return sheet;
+  }
+
+  test("selling an older post while an earlier sale still waits for its post: the sheet offers and posts the sale it just made, never the earlier video", async ({
+    page,
+  }) => {
+    let busy = false;
+    const w = world({ refusePost: () => busy });
+    const { chain, composer } = await creatorPage(page, w);
+    const old = await postOlderPrivate(page, w, composer);
+    // An earlier sale whose post never went out: it landed (item 0), and its note is the oldest the browser holds.
+    busy = true;
+    await priceAndPick(page, composer);
+    await composer.getByTestId("social-composer-submit").click();
+    await expect(composer.getByTestId("social-composer-problem")).toBeVisible({
+      timeout: 60_000,
+    });
+    busy = false;
+    expect(w.model.state.items).toHaveLength(1);
+    await page.reload();
+    await expect(composer.getByTestId("social-composer-finish")).toBeVisible({
+      timeout: 60_000,
+    });
+
+    // The older post is sold: item 1, and the sheet's own Finish posting is for item 1.
+    const sheet = await sheetWithPrice(page, "4");
+    await sheet.getByTestId("sell-older-start").click();
+    await expect(sheet.getByTestId("sell-older-sold")).toBeVisible({
+      timeout: 120_000,
+    });
+    expect(w.model.state.items).toHaveLength(2);
+    expect(calls(chain).map((c) => c?.name)).toEqual([
+      "publishItem",
+      "publishItem",
+    ]);
+    const finish = sheet.getByTestId("sell-older-composer-finish-post");
+    await expect(finish).toBeVisible({ timeout: 60_000 });
+    await expect(sheet.getByTestId("sell-older-composer-finish")).toHaveCount(
+      1,
+    );
+    await finish.click();
+    await expect
+      .poll(() => founderPosts(w).length, { timeout: 60_000 })
+      .toBe(2);
+    await expect(sheet).toHaveCount(0, { timeout: 30_000 });
+
+    // The post that went out names the list of the sale just made (item 1), not the earlier video's (item 0).
+    const posted = founderPosts(w).find((p) => p.id !== old.id);
+    const justNow = w.model.state.locks.get(1)?.listHash.slice(2);
+    const earlier = w.model.state.locks.get(0)?.listHash.slice(2);
+    expect(justNow).toBeTruthy();
+    expect(justNow).not.toBe(earlier);
+    expect(listHashOf(posted ?? { tags: [] })).toBe(justNow);
+    // The earlier sale still waits for its post: its note is kept, and the home composer still offers it.
+    const kept = JSON.parse((await noteOf(page)) ?? "[]") as {
+      number: number;
+    }[];
+    expect(kept.map((n) => n.number)).toEqual([0]);
+    await page.reload();
+    await expect(composer.getByTestId("social-composer-finish")).toBeVisible({
+      timeout: 60_000,
+    });
+  });
+
+  test("selling an older post: a stop before the wallet is asked leaves the price free to change, and the next press sells at the new price", async ({
+    page,
+  }) => {
+    const w = world();
+    const { chain, composer } = await creatorPage(page, w);
+    await postOlderPrivate(page, w, composer);
+    // The services that keep the key safe do not answer on the first press.
+    const SERVICE = /^http:\/\/127\.0\.0\.1:910[1-3]\/v1\/service/;
+    const refuse = (route: import("@playwright/test").Route) => route.abort();
+    await page.route(SERVICE, refuse);
+    const sheet = await sheetWithPrice(page, "4");
+    const price = sheet.getByTestId("sell-older-sale-price");
+    await sheet.getByTestId("sell-older-start").click();
+    await expect(sheet.getByTestId("sell-older-problem")).toContainText(
+      "could not reach the services that keep the key safe",
+      { timeout: 60_000 },
+    );
+    expect(chain.sent, "nothing was asked of the wallet").toEqual([]);
+    // No note was kept and no wallet was asked: the price (and who watches free) can still be changed.
+    await expect(price).toBeEnabled();
+    await expect(sheet.getByTestId("sell-older-sale-split")).toContainText(
+      "4.00",
+    );
+    await price.fill("5");
+    await expect(sheet.getByTestId("sell-older-sale-split")).toContainText(
+      "5.00",
+    );
+    await page.unroute(SERVICE, refuse);
+    await sheet.getByTestId("sell-older-start").click();
+    await expect(sheet.getByTestId("sell-older-sold")).toBeVisible({
+      timeout: 120_000,
+    });
+    // The sale is at the price now typed, not the first one.
+    const sale = calls(chain)[0]?.args as unknown[];
+    expect(calls(chain).map((c) => c?.name)).toEqual(["publishItem"]);
+    expect(sale[2]).toBe(5n * D);
+    expect(w.model.state.items).toHaveLength(1);
+  });
+
+  test("selling an older post: Escape does not throw away the new post's words or close the list of people, and closes the sheet when the words are as they began; the sale still waits to be posted", async ({
+    page,
+  }) => {
+    const w = world({ follows: true });
+    const { composer } = await creatorPage(page, w);
+    await postOlderPrivate(page, w, composer);
+    const sheet = await sheetWithPrice(page, "4");
+    // Escape before anything is sold closes the sheet; open it again.
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    const again = await sheetWithPrice(page, "4");
+    await again.getByTestId("sell-older-start").click();
+    await expect(again.getByTestId("sell-older-sold")).toBeVisible({
+      timeout: 120_000,
+    });
+    const box = again.getByTestId("sell-older-composer-input");
+    await expect(box).toBeFocused();
+    // Words added to the new post, with the list of people open: Escape closes the list, and the sheet stays.
+    await box.press("End");
+    await box.pressSequentially(" thanks @Alic");
+    const option = page.getByRole("option", { name: /Alice Archer/ });
+    await expect(option).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(option).toHaveCount(0);
+    await expect(again).toBeVisible();
+    // Words that were changed are not thrown away by Escape either.
+    await page.keyboard.press("Escape");
+    await expect(again).toBeVisible();
+    await expect(box).toHaveValue("An older private video thanks @Alic");
+    // Back to the words the post began with: Escape closes the sheet. The sale is kept and offered again at the home box.
+    await box.fill("An older private video");
+    await page.keyboard.press("Escape");
+    await expect(again).toHaveCount(0);
+    expect(JSON.parse((await noteOf(page)) ?? "[]")).toHaveLength(1);
+    await page.reload();
+    await expect(composer.getByTestId("social-composer-finish")).toBeVisible({
+      timeout: 60_000,
+    });
   });
 });

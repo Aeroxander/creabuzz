@@ -527,3 +527,37 @@ test("an item's key moves to the number that took its place in one write, and no
   store.state.failWrites = false;
   await assert.rejects(() => keys.moveItem(PUBKEY, 9, 10), /no key/);
 });
+
+test("a period's key is read as kept now: a key another tab kept is found, an item's key never is, and what is not held is null", async () => {
+  const store = storage();
+  const backupKey = await deriveBackupKey(secretOf(1));
+  const keys = await PrivateKeys.open(store, backupKey);
+  assert.equal(await keys.periodKey(PUBKEY, 1), null, "nothing held yet");
+  const first = await keys.currentFor(PUBKEY);
+  assert.deepEqual(await keys.periodKey(PUBKEY, first.period), first.key);
+  assert.equal(await keys.periodKey("cd".repeat(32), first.period), null);
+  assert.equal(await keys.periodKey(PUBKEY, first.period + 1), null);
+  // A copy: wiping it does not wipe what is held.
+  (await keys.periodKey(PUBKEY, first.period))?.fill(0);
+  assert.deepEqual(await keys.periodKey(PUBKEY, first.period), first.key);
+  // An item's key sits at a number with the top bit set: it is not any period's.
+  await keys.rememberItem(PUBKEY, 4, secretOf(7));
+  assert.equal(await keys.periodKey(PUBKEY, 0x8000_0004), null);
+  assert.equal(await keys.periodKey(PUBKEY, 4), null);
+  assert.equal(await keys.periodKey(PUBKEY, -1), null);
+  // Another tab kept a second period after this page opened: it is found without a reload.
+  const other = await PrivateKeys.open(store, backupKey);
+  const second = await other.startPeriod(PUBKEY);
+  assert.deepEqual(await keys.periodKey(PUBKEY, second.period), second.key);
+});
+
+test("a period's key is not given when what is kept no longer opens", async () => {
+  const store = storage();
+  const keys = await PrivateKeys.open(
+    store,
+    await deriveBackupKey(secretOf(1)),
+  );
+  await keys.currentFor(PUBKEY);
+  store.state.value = "00".repeat(40);
+  await assert.rejects(() => keys.periodKey(PUBKEY, 1), KeysUnreadableError);
+});

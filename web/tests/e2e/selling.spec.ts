@@ -199,6 +199,17 @@ test.describe("selling from a project's page", () => {
     const selling = await card(page);
     await expect(selling.getByTestId("selling-posts-none")).toBeVisible();
     await expect(selling.getByTestId("selling-posts-count")).toHaveCount(0);
+    // The way to sell an older private post is said where a creator looks for what they sell.
+    await expect(selling.getByTestId("selling-posts-older")).toContainText(
+      "Older posts stay for backers only. Selling one makes a new post for it.",
+    );
+    // Where it is found, in plain words, and not an instruction to press something.
+    await expect(selling.getByTestId("selling-posts-older")).toContainText(
+      "Find it under your older video.",
+    );
+    await expect(selling.getByTestId("selling-posts-older")).not.toContainText(
+      /press/i,
+    );
   });
 
   test("edit a post by keyboard: the fee table shows before saving, Escape sends nothing and gives focus back, then one send", async ({

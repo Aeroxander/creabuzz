@@ -22,12 +22,18 @@ import {
 import { existingUserPubkey } from "@creaton/core/client/identity.ts";
 import { uploadKnownFile } from "@/shared/lib/upload-blob";
 
+import { readPart, ServerBook } from "@creaton/core/storage/video-read.ts";
+
 import { accountKeys } from "./account-keys";
 import { blobOf } from "./bytes";
 import type { EncodedVideo } from "./encode";
-import { pendingSales, type SaleTerms, settle } from "./item-publish";
+import { pendingSales, SaleStop, type SaleTerms, settle } from "./item-publish";
+import type { OlderPost } from "./older-post";
+import { sellableAccess } from "./older-post";
+import { olderSaleVideo } from "./older-sale";
 import { pendingStorage } from "./pending-storage";
-import { SaleBuilder } from "./sale-build";
+import type { PrivateKeys } from "./private-keys";
+import { type SaleVideo, SaleBuilder } from "./sale-build";
 import { pressSale } from "./sale-press";
 import { SaleRun } from "./sale-run";
 import {
@@ -36,7 +42,9 @@ import {
   verifiedServers,
 } from "./sale-servers";
 import { encodedSaleVideo } from "./sale-video";
+import { serverFetchBytes } from "./server-video";
 import { VideoStop } from "./video-copy";
+import { videoHostOf } from "./video-url";
 
 /** What the page knows once the person can sell for a project: the chain, the contract, the key servers and the sender. */
 export interface SaleSetup {
@@ -73,24 +81,21 @@ async function fetchJson(url: string, signal?: AbortSignal): Promise<unknown> {
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 /**
- * The sale of the video in `encoded` (prepared as a private one, its key lock not made yet): its keys, its servers, its
- * uploads and its press, as a `SaleRun` the draft holds until the post is out. Throws `VideoStop("private-unavailable")` for an
- * account whose secret this page cannot read (no item key could be kept), `KeysUnreadableError` for kept keys this account
- * cannot open, and `SaleStop("servers")` for key servers that did not prove themselves.
+ * The run of a sale for `video`, with the browser's own parts: the account's keys, the key servers (each must prove itself), the
+ * chain, the wallet and the pending note. `video` is made from the account's keys, which it may need (an older video's period key).
  */
-export async function startSale(input: {
+async function begin(input: {
   setup: SaleSetup;
   terms: SaleTerms;
-  encoded: EncodedVideo;
-  /** The files the server already took for this video, by hash (filled in as more are sent). */
-  confirmed: Map<string, string>;
   signal?: AbortSignal;
+  video: (keys: PrivateKeys) => Promise<SaleVideo>;
 }): Promise<SaleRun> {
   const { setup, terms } = input;
   const pubkey = existingUserPubkey();
   const keys = pubkey ? await accountKeys() : null;
   if (!pubkey || !keys) throw new VideoStop("private-unavailable");
   const servers = await verifiedServers(setup.servers, fetchJson, input.signal);
+  const video = await input.video(keys);
   const chain = {
     readCount: () =>
       readItemCount(setup.read, { access: setup.sales, plan: terms.plan }),
@@ -107,11 +112,7 @@ export async function startSale(input: {
     sales: setup.sales,
     servers,
     threshold: thresholdFor(servers.length),
-    video: encodedSaleVideo({
-      encoded: input.encoded,
-      send: uploadKnownFile,
-      confirmed: input.confirmed,
-    }),
+    video,
     keys,
     sendLock: async (bytes, hash) => {
       await uploadKnownFile({
@@ -135,5 +136,78 @@ export async function startSale(input: {
     }),
     pending: pendingSales(pendingStorage(pubkey)),
     sleep,
+  });
+}
+
+/**
+ * The sale of the video in `encoded` (prepared as a private one, its key lock not made yet): its keys, its servers, its
+ * uploads and its press, as a `SaleRun` the draft holds until the post is out. Throws `VideoStop("private-unavailable")` for an
+ * account whose secret this page cannot read (no item key could be kept), `KeysUnreadableError` for kept keys this account
+ * cannot open, and `SaleStop("servers")` for key servers that did not prove themselves.
+ */
+export function startSale(input: {
+  setup: SaleSetup;
+  terms: SaleTerms;
+  encoded: EncodedVideo;
+  /** The files the server already took for this video, by hash (filled in as more are sent). */
+  confirmed: Map<string, string>;
+  signal?: AbortSignal;
+}): Promise<SaleRun> {
+  return begin({
+    setup: input.setup,
+    terms: input.terms,
+    signal: input.signal,
+    video: async () =>
+      encodedSaleVideo({
+        encoded: input.encoded,
+        send: uploadKnownFile,
+        confirmed: input.confirmed,
+      }),
+  });
+}
+
+/**
+ * The sale of an older private video of the account (`older-sale.ts`): the same run, over a video already on the server. The
+ * period key it was locked under is read from this browser's keys. Throws what `startSale` throws, and
+ * `SaleStop("older-key")` when this browser holds no key for the post's period.
+ */
+export function startOlderSale(input: {
+  setup: SaleSetup;
+  terms: SaleTerms;
+  post: OlderPost;
+  signal?: AbortSignal;
+}): Promise<SaleRun> {
+  const access = sellableAccess(input.post.list);
+  if (!access) return Promise.reject(new SaleStop("older-key"));
+  const book = new ServerBook([videoHostOf(input.post.video.listUrl)]);
+  const fetchBytes = serverFetchBytes();
+  return begin({
+    setup: input.setup,
+    terms: input.terms,
+    signal: input.signal,
+    video: async (keys) => {
+      const periodKey = await keys.periodKey(access.plan, access.period);
+      if (!periodKey) throw new SaleStop("older-key");
+      try {
+        return olderSaleVideo({
+          post: input.post,
+          periodKey,
+          read: async ({ file, range, expect, signal }) =>
+            (
+              await readPart({
+                book,
+                file,
+                range,
+                expect,
+                fetchBytes,
+                signal,
+              })
+            ).data,
+          send: uploadKnownFile,
+        });
+      } finally {
+        periodKey.fill(0);
+      }
+    },
   });
 }

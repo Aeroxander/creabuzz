@@ -149,6 +149,19 @@ export class PrivateKeys {
     return this.held.filter((entry) => entry.period < ITEM_BIT);
   }
 
+  /**
+   * The key of `period` of `plan` as kept NOW (a key another tab kept since this page opened is found too), or null when none is
+   * held. A copy: wiping it does not touch what is held. An item's key is never a period's (`recallItem` reads those). Throws
+   * `KeysUnreadableError` when what is kept no longer opens.
+   */
+  periodKey(plan: string, period: number): Promise<Uint8Array | null> {
+    if (!Number.isSafeInteger(period) || period < 0 || period >= ITEM_BIT)
+      return Promise.resolve(null);
+    return this.change(
+      async () => this.find(plan, period)?.key.slice() ?? null,
+    );
+  }
+
   /** The newest period held for `plan`, or null when it has none (an item's key is not a period). */
   newestPeriod(plan: string): number | null {
     const periods = this.keys()

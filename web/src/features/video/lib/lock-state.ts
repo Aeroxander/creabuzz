@@ -42,9 +42,39 @@ export function buyOffered(lock: Lock, sells: boolean, mine: boolean): boolean {
   );
 }
 
-/** Whether the video is the signed-in person's own: they are not "let in" to it, so the note says where their key is. */
-export function isOwnVideo(lock: Lock, me: string | null): boolean {
-  return lock.plan !== null && me !== null && lock.plan === me.toLowerCase();
+/**
+ * Whether the creator's note of their own video for sale offers a way in from the wallet: this browser does not hold the key, the
+ * way in is a purchase, and this build sells. The wallet that runs the project opens it through the key servers with no
+ * purchase (the sales contract names it as the seller), so the note must offer to connect one, not end in a dead end.
+ */
+export function ownOpenOffered(
+  lock: Lock,
+  sells: boolean,
+  mine: boolean,
+): boolean {
+  return (
+    sells && mine && lock.item !== null && lock.reason === "needs-purchase"
+  );
+}
+
+/**
+ * Whether the video is the signed-in person's own: they are not "let in" to it, so the note says where their key is. A
+ * private video names its creator as its plan. A post for sale names its project instead, so it is the person's own when they
+ * posted it (`author`, the key that signed the post); a post that is not for sale never counts by its author.
+ */
+export function isOwnVideo(
+  lock: Lock,
+  me: string | null,
+  author: string | null = null,
+): boolean {
+  if (me === null) return false;
+  const mine = me.toLowerCase();
+  if (lock.plan !== null && lock.plan === mine) return true;
+  return (
+    typeof lock.item === "number" &&
+    author !== null &&
+    author.toLowerCase() === mine
+  );
 }
 
 /**

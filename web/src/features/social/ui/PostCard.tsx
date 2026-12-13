@@ -329,7 +329,11 @@ export function PostCard({
             </Link>
           </p>
           <div className="mt-0.5">
-            <PostContent tags={note.tags} text={note.content} />
+            <PostContent
+              author={note.pubkey}
+              tags={note.tags}
+              text={note.content}
+            />
           </div>
           {launches.length > 0 ? (
             <div className="mt-2 flex flex-wrap gap-2">

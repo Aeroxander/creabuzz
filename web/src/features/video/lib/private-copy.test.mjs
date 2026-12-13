@@ -125,3 +125,52 @@ test("a sold video whose lock was not found says so, says nothing was charged, a
     PRIVATE_COPY.creatorElsewhere,
   );
 });
+
+test("the person who put a video up for sale, in a browser without its key, is told where the key is and that buyers are not affected", () => {
+  for (const reason of ["no-lock", "not-held", null]) {
+    const words = lockedWords(reason, true, true);
+    assert.equal(words.text, PRIVATE_COPY.soldElsewhere, String(reason));
+    assert.match(words.text, /your video for sale/);
+    assert.match(words.text, /browser you posted it from/);
+    assert.match(words.text, /People who bought it can still watch it/);
+    assert.doesNotMatch(words.text, MACHINERY);
+    assert.equal(words.retry, false);
+  }
+  // A check that did not finish, or a key that does not open, keep their own words.
+  assert.equal(
+    lockedWords("not-answering", true, true).text,
+    lockedWords("not-answering").text,
+  );
+  assert.equal(
+    lockedWords("bad-answer", true, true).text,
+    PRIVATE_COPY.wrongKey,
+  );
+  // A buyer, or a creator's own private video, never reads the sold sentence.
+  assert.notEqual(
+    lockedWords("needs-purchase", false, true).text,
+    PRIVATE_COPY.soldElsewhere,
+  );
+  assert.notEqual(
+    lockedWords("not-held", true).text,
+    PRIVATE_COPY.soldElsewhere,
+  );
+});
+
+test("the creator's own video for sale, when the way in is a purchase, also says the wallet that runs the project opens it, with no retry of its own", () => {
+  const words = lockedWords("needs-purchase", true, true);
+  assert.equal(words.text, PRIVATE_COPY.soldElsewhereWallet);
+  assert.match(words.text, /browser you posted it from/);
+  assert.match(words.text, /connect the wallet that runs this project/);
+  assert.match(words.text, /People who bought it can still watch it/);
+  assert.doesNotMatch(words.text, MACHINERY);
+  assert.equal(words.retry, false);
+  // Nobody else reads it: not a buyer, and not the creator of a private video that is not for sale.
+  assert.notEqual(
+    lockedWords("needs-purchase", false, true).text,
+    PRIVATE_COPY.soldElsewhereWallet,
+  );
+  assert.equal(
+    lockedWords("needs-purchase", true, false).text,
+    PRIVATE_COPY.creatorElsewhere,
+  );
+});

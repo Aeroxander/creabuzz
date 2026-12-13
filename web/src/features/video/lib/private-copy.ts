@@ -21,6 +21,15 @@ export const PRIVATE_COPY = {
   /** The person who posted this video, in a browser that does not hold its key. */
   creatorElsewhere:
     "This is your private video, but its key isn't in this browser. Open it in the browser you posted it from.",
+  /** The person who put this video up for sale, in a browser that does not hold its key. Buyers are not affected. */
+  soldElsewhere:
+    "This is your video for sale, but its key isn't in this browser. Open it in the browser you posted it from. People who bought it can still watch it.",
+  /** The same, when the wallet that runs the project can open it through the key servers: the way in that needs no browser. */
+  soldElsewhereWallet:
+    "This is your video for sale, but its key isn't in this browser. Open it in the browser you posted it from, or connect the wallet that runs this project. People who bought it can still watch it.",
+  /** The press that connects the wallet that runs the project, under that sentence. */
+  openWithWallet: "Open with my wallet",
+  openWithWalletName: "Open your video with the wallet that runs this project",
   /** A key that is held but does not open this video. Asking again asks the creator's list for a new one. */
   wrongKey:
     "The key this browser kept doesn't open this video. Try again to ask for a new one, or ask the creator to let you watch again.",
@@ -65,12 +74,18 @@ export interface LockedWords {
 /**
  * What to say when the key for a private video was not given, as one sentence and whether trying again may help.
  * Most refusals mean the person has not been let in: that is said calmly, not as an error. `mine` says the video is
- * the signed-in person's own: they are not "let in" by anyone, so they are told where their key is instead.
+ * the signed-in person's own: they are not "let in" by anyone, so they are told where their key is instead. `sold` says
+ * the video is one for sale (a post, not a month's key), so the sentence names that and says buyers are not affected.
  */
 export function lockedWords(
   reason: KeyRefusal | null,
   mine = false,
+  sold = false,
 ): LockedWords {
+  const elsewhere = {
+    text: sold ? PRIVATE_COPY.soldElsewhere : PRIVATE_COPY.creatorElsewhere,
+    retry: false,
+  };
   switch (reason) {
     case "not-answering":
     case "too-few-keepers":
@@ -80,18 +95,14 @@ export function lockedWords(
     case "not-ready":
       return { text: PRIVATE_COPY.notReady, retry: true };
     case "no-lock":
-      return mine
-        ? { text: PRIVATE_COPY.creatorElsewhere, retry: false }
-        : { text: PRIVATE_COPY.noLock, retry: false };
+      return mine ? elsewhere : { text: PRIVATE_COPY.noLock, retry: false };
     case "bad-answer":
       return { text: PRIVATE_COPY.wrongKey, retry: true };
     case "needs-purchase":
-      return mine
-        ? { text: PRIVATE_COPY.creatorElsewhere, retry: false }
-        : { text: PRIVATE_COPY.forSale, retry: false };
+      if (mine && sold)
+        return { text: PRIVATE_COPY.soldElsewhereWallet, retry: false };
+      return mine ? elsewhere : { text: PRIVATE_COPY.forSale, retry: false };
     default:
-      return mine
-        ? { text: PRIVATE_COPY.creatorElsewhere, retry: false }
-        : { text: PRIVATE_COPY.locked, retry: false };
+      return mine ? elsewhere : { text: PRIVATE_COPY.locked, retry: false };
   }
 }

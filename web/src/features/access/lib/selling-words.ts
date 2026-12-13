@@ -71,6 +71,10 @@ export const POSTS_NONE = "No posts have been put up for sale yet.";
 export const POSTS_PRICE_NOTE =
   "Changing the price does not change what people already paid.";
 
+/** Under the posts for sale: what selling an older private post does, and where it is done. */
+export const OLDER_POSTS_NOTE =
+  "Older posts stay for backers only. Selling one makes a new post for it. Find it under your older video.";
+
 /** The name of post `number` (counted from one for people; the first post put up is "Post 1"). */
 export const postName = (number: number): string => `Post ${number + 1}`;
 

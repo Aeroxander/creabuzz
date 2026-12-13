@@ -16,6 +16,7 @@ import {
   type pendingSales,
   resumePending,
   type SaleIO,
+  sameSale,
 } from "./item-publish.ts";
 
 /** What the checks need: the notes, and the network's two reads for a project. */
@@ -56,6 +57,19 @@ export async function findOffers(deps: FinishDeps): Promise<Looked> {
     offers: found.flatMap((f) => (f.offer ? [f.offer] : [])),
     waiting: found.some((f) => f.waiting),
   };
+}
+
+/**
+ * The sale the composer offers to finish. With no `only` it is the oldest one the network shows (the home composer's offer). With
+ * `only` it is that very sale or nothing: a place that has just made a sale (the sheet that sells an older post) must never end
+ * by posting another, earlier video that also waits for its post. Null when there is nothing to offer.
+ */
+export function offerFor(
+  offers: readonly PendingSale[],
+  only: PendingSale | null | undefined,
+): PendingSale | null {
+  if (only === undefined || only === null) return offers[0] ?? null;
+  return offers.find((offer) => sameSale(offer, only)) ?? null;
 }
 
 /**

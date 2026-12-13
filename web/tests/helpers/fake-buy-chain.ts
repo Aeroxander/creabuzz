@@ -66,12 +66,12 @@ export type BuyModel = ReturnType<typeof newBuyModel>;
 export async function installBuyChain(
   page: Page,
   model: BuyModel,
-  options: { account?: string; privateKey?: string } = {},
+  options: { account?: string; privateKey?: string; connected?: boolean } = {},
 ): Promise<FakePotChain> {
   const chain = await installFakePotChain(page, {
     wallet: {
       account: options.account ?? BUYER,
-      connected: true,
+      connected: options.connected ?? true,
       privateKey: options.privateKey ?? BUYER_KEY,
     },
     answers: { supportsInterface: [true] },

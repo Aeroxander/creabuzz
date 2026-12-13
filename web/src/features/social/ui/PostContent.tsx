@@ -214,10 +214,13 @@ export function PostContent({
   text,
   embed = true,
   tags,
+  author,
 }: {
   text: string;
   embed?: boolean;
   tags?: readonly string[][];
+  /** The key that signed the post, so its video can tell the person it is their own. */
+  author?: string;
 }) {
   const video = useMemo(
     () => (tags ? videoOf({ tags }, keepVideoUrl) : null),
@@ -290,7 +293,11 @@ export function PostContent({
         embed ? (
           <>
             <Suspense fallback={<VideoPoster video={video} />}>
-              <PostVideo video={video} words={displayText(text)} />
+              <PostVideo
+                author={author}
+                video={video}
+                words={displayText(text)}
+              />
             </Suspense>
             {kept ? (
               <Suspense fallback={null}>

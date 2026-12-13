@@ -228,6 +228,12 @@ export function PostsSection({
           {words.postsCut(rows.length, count)}
         </p>
       ) : null}
+      <p
+        className="text-xs text-muted-foreground"
+        data-testid="selling-posts-older"
+      >
+        {words.OLDER_POSTS_NOTE}
+      </p>
     </Section>
   );
 }

@@ -105,6 +105,12 @@ export const SALE_STOP_WORDS = {
   /** The services that keep the key safe could not be reached or did not prove who they are. */
   servers:
     "We could not reach the services that keep the key safe, so the video was not put up for sale. Check your connection and try again. Nothing was charged.",
+  /** An older private video's key is not in this browser, so it cannot be put up for sale from here. */
+  olderKey:
+    "This browser does not hold the key to this older video, so it was not put up for sale. Open it in the browser you posted it from and try again there. Nothing was charged.",
+  /** The files of an older private video could not be read from the server. */
+  olderRead:
+    "We could not read this video from the server just now, so it was not put up for sale. Check your connection and try again. Nothing was charged.",
   /** The note of this sale could not be kept in this browser, so the wallet was not asked. */
   record:
     "We could not keep a note of this sale in this browser, so your wallet was not asked. Free some space in this browser and try again. Nothing was charged.",
@@ -121,6 +127,8 @@ export type SaleStopWhy =
   | "keys"
   | "servers"
   | "record"
+  | "older-key"
+  | "older-read"
   | "remake";
 
 /** The sentence for each stop, by why: the one table the steps and the draft's failure words both read. */
@@ -134,6 +142,8 @@ export const SALE_STOP_BY_WHY: Record<SaleStopWhy, string> = {
   keys: SALE_STOP_WORDS.keys,
   servers: SALE_STOP_WORDS.servers,
   record: SALE_STOP_WORDS.record,
+  "older-key": SALE_STOP_WORDS.olderKey,
+  "older-read": SALE_STOP_WORDS.olderRead,
   remake: SALE_STOP_WORDS.remake,
 };
 
@@ -151,4 +161,29 @@ export const FINISH_COPY = {
   cannotSend: "This post can't be sent yet.",
   /** The server did not take the post. */
   notSent: "Your post was not sent. Try again.",
+} as const;
+
+/**
+ * Selling an older private video (docs/next-version/LOCK-AND-KEEPER.md, A8): the action on the creator's own older post, the
+ * sheet it opens, and what is said once the sale is up and the new post is to be written.
+ */
+export const OLDER_COPY = {
+  /** The action under the creator's own older private video. */
+  button: "Sell this post",
+  /** The sheet's heading. */
+  title: "Sell this post",
+  /** What selling an older post does to it, and what it makes. */
+  intro:
+    "Older posts stay for backers only. Selling one makes a new post for it.",
+  /** The sheet's press, before the wallet is asked. */
+  start: "Put it up for sale",
+  /** Under the press: the wallet is asked once. */
+  once: "You confirm once in your wallet. The video is not uploaded again.",
+  /** Said when the sale is up and the new post is still to be written. */
+  sold: "Your video is for sale. Add any words you want, then post it as a new post. The old post stays for backers only.",
+  /** The sheet's close button. */
+  close: "Close",
+  /** The sale went through but this browser holds no note to make its post from. */
+  noNote:
+    "Your video is for sale, but its new post can't be made from here, because this browser has lost track of it.",
 } as const;
