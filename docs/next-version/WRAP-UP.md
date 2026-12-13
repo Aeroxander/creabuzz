@@ -43,7 +43,7 @@ above the feed still shift by 82 to 204 px after first paint (the player bug tha
 
 1. **Metered payments (per second / per MB): not started, by your instruction.** Answers to `STORAGE-PRIVATE-AND-PAY.md`
    7.19 to 7.24 are needed first (recommended: yes, after subscriptions).
-2. **The constitution's 13 questions** (`CONSTITUTION.md` section 10): who holds the platform admin, storage moderator and
+2. **The constitution's 15 questions** (`CONSTITUTION.md` section 10; 14 and 15 are about the optional "ask the project" box and the outcome-owner task, from the Block reading, gaps 27 to 31, three of which need no team): who holds the platform admin, storage moderator and
    sales-owner keys (and are they separate from project zero's runner); one moderator or two; forwarding platform income
    to project zero's pot; renewal operators staked or owner-curated; which dollar token and what if it freezes.
 3. **O13**: who pays to keep videos stored that people bought. **O15**: who runs the first key servers and keeper.

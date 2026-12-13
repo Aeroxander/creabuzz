@@ -211,6 +211,40 @@ What would change this, and what to test first:
 3. Decision markets: one platform (MetaDAO) reported about $2.26M cumulative volume by early 2025 (analyst report, web; count of markets unconfirmed; current figures
    not checked). Not enough to judge. Not at launch.
 
+### Legible by default: what we take from Block, and what we do not (gaps 27 to 31)
+
+Source (web, Appendix B): Block's note "From hierarchy to intelligence" (31 March 2026, Dorsey and Botha) and an interview with Dorsey. Read for me by a research
+helper; I did not open the page. Their claim: hierarchy exists to carry information; if a company's work leaves written artifacts, an AI can keep a model of the
+company that anyone can ask, so the layer of managers carrying context can shrink. People move to the edge in three roles: individual contributors, directly
+responsible individuals (one owner of a cross-cutting customer outcome, with the right to pull in help) and player-coaches (who build and grow people, with no
+status meetings). The model handles alignment; the owner handles priority; the coach handles craft. Calls "the model shouldn't make on its own" (ethical, novel,
+high-stakes) stay with people. A solution the system cannot compose becomes the roadmap.
+
+**What we take.**
+
+1. **Legible by default** (gap 27). We start ahead of a company: every money move is already a public signed event, so a project's "model" can be a plain read of
+   its events. Structured views first. If an "ask" box is added, it must cite events and may not decide. The numbers on it follow the control-chart rule (part 7).
+2. **An owner for an outcome** (gap 29). The pot already has named people, tasks, caps and vesting. What is missing is a task whose scope is an outcome, with its
+   measure fixed in advance, and a bond.
+3. **Retrospectives on good decisions too** (gap 28). Dorsey's point that great organisations review decisions "when something good happens", not only after
+   something bad, is the cheapest audit a DAO can have, and the one the Block note does not describe. A "not written" review is a fact, never a breach.
+4. **Failure as signal** (gap 30). What people tried and could not do is the roadmap, shown in aggregate and never per person.
+5. **People keep the hard calls** (gap 31). This matches rules 3 and 4 of part 7; the new part is writing the list down.
+
+**What we do not take, and why.**
+
+- **No CEO.** Block removes managers but keeps someone who sets the environment, makes sure decisions get made, and can remove people. A project has a runner,
+  not a boss; exit and pause do that job, so the layer we keep is exit, not management.
+- **One owner of the intelligence.** At Block one company runs the model. Whoever controls a project's model or prompts would control how the project reads itself.
+  So it stays read-only, cites its events, is never the only monitor (part 7), and its question and answer definitions are versioned and hashed.
+- **Their evidence.** The note says Block is "in the early stages", that parts "will likely break before they work", and names no outcomes, metrics or audit. Treat it as
+  a direction, like the rest of this part.
+- **Money as the honest signal.** True for what people pay, but a chain count of what sells invites popularity gaming (part 3, "what we deliberately do not do"),
+  so counts are aggregate, and nothing here becomes a rank.
+
+If the owner has no team yet, gaps 27, 28 and 31 still help: a solo founder's record of what was promised, decided and shipped is what a first backer reads, and
+none of them needs a holder to ask anything.
+
 ### What "fun and productive" means here
 
 Open tasks anyone can take (code: `T.takeTask`, "anyone if open") are a contribution market with notice, already built. The weekly check-in is the heartbeat: a post
@@ -490,11 +524,16 @@ contract; "randomised test" a test with many random inputs.
 | 24 | **Relay and app bounds** (2d). A signed allowlist of Launcher and implementation hashes with a 14-day queue; badges as pure functions any client can recompute. | Core, relay, app. | medium | no | A second client recomputes the same badges from a fixture and gets identical output. |
 | 25 | **Fees to the pot.** The production platform fee address and Platform-bucket sink are a forwarder contract that calls project zero's `addRevenue`, address published (or drop the "Creaton is a DAO" wording). | Deploy choice plus a small forwarder. | small | yes, a new small contract | Contract test: `collectFees` then the forwarder: project zero's pot rises by the fee. |
 | 26 | **Agent and bond card.** For each agent: cap, use, revoke, the seat's unvested Team Shares (bond at risk) and draw per day, in the backer view. | App card. | small | no | A fixture with an agent over 80% of its cap shows a warning. |
+| 27 | **Project record you can read and ask.** One read-only page per project built only from signed events and the chain: pot, draws, check-ins, tasks, promised versus shipped. Structured views first; an optional "ask" box later that answers in words **and cites the events it used**, and never decides anything. Numbers shown come from the chain (part 7 control-chart rule). | Core view model, app page; later a hosted or local model. | medium | no | A fixture project's page shows only numbers that equal its events; an answer with no event to cite shows "not on record"; changing the question wording cannot change a number. |
+| 28 | **Decision retrospectives.** Every accepted or rejected task, pause, rate raise and unusual draw gets a short signed record: what was decided, why, what happened, what we would do differently. Prompted automatically after a set time, **for good outcomes too**. No score, no rank. | A signed event kind and a feed card; the runner or taker writes it. | small | no | A task accepted in a fixture shows "retrospective due" after N units and "written" once signed; an unwritten one is shown as "not written", never as a breach. |
+| 29 | **Outcome owner.** A task whose scope is an outcome, not a deliverable ("keep monthly leavers under 5% for 90 units"), with the measure and its definition fixed and hashed at announcement, a named owner, the seat's unvested Team Shares as the bond, and a public review at the end. | A task template plus a signed definition; the contract's task, caps and vesting already exist. | medium | no (a contract change only if the bond must be separate) | The definition hash cannot change after announcement; the review shows the measure from chain events only; a measure that is self-reported is labelled "reported by the owner". |
+| 30 | **Unmet-demand signals.** Per project, counts of things people tried and could not do (a buy that failed, a question asked, a suggested task nobody picked up), by reason. Aggregate only, with a minimum group size; nothing per person. | Counts from events the app already writes plus the gap 15 and 22 events. | small | no | A fixture with 2 failures shows no number; with 10 it shows the count by reason; no address appears. |
+| 31 | **Decision classes.** A short published list: what an AI may prepare for a project (drafts, summaries, flags, answers with citations) and what a named person must sign (anything that moves money, ethics calls, novel situations, high-stakes moments). The enforced part stays what exists: agent caps and agents unable to sign. | A section of the constitution plus an app label on every AI-made draft. | small | no | Every AI-made draft in the app shows who signed or "not signed yet"; a fixture draft cannot be published without a name. |
 
 
 
 **Order. Before the first public deploy (contract gaps, because the pause binding, the moderator and the Launcher are fixed once deployed):** 8, 8b, 5, 6, 10, 17,
-18, 7, 19, 20, 25, and the two-signer part of 14. **After (no contract):** 1, 2, 3, 4, 12, 15, 16, 21, 22, 23, 24, 26. **Later (contracts or a new network):** 9, 11,
+18, 7, 19, 20, 25, and the two-signer part of 14. **After (no contract):** 1, 2, 3, 4, 12, 15, 16, 21, 22, 23, 24, 26, and (from the Block reading, part 3) 27, 28, 31 first, then 29 and 30. 27, 28 and 31 need no holders, so they can start before the project has a team; 15 and 30 need people to ask and to count. **Later (contracts or a new network):** 9, 11,
 13, and the rest of 14. Gaps 1 to 4 need no contract change, so they are the cheapest to try; whether they raise trust is untested.
 
 ## 10. Open questions for the owner, and what is not verified
@@ -516,6 +555,8 @@ contract; "randomised test" a test with many random inputs.
 11. Is a 26-unit hard stop acceptable for creators who are not online (part 3)? [yes with a stand-in and an "away" note]
 12. May D2 (no refunds) allow extending a paid period after a takedown? [yes, as an extension]
 13. Which dollar token, and what if it freezes an address? (doc: `DIRECTION-REVIEW.md`, question 12, unanswered) [name it; fix it in the Launcher]
+14. Should the optional "ask the project" box (gap 27) be in the first release, and who hosts it? [no: structured views first; if added, a model the project can run itself, answers must cite events, nothing it says is a decision]
+15. Is the outcome owner (gap 29) a template on the existing task, or does it need its own bond contract? [template first; revisit after the first real outcome task]
 
 **Where docs disagree with code (the code wins).** Project instructions say `web/` was removed in Lite; `LITE-PLUS.md` says it was put back and the tree has it
 (code: `web/src` exists). Moloch-era screens may still sit in `web/src/features/launchpad/ui`; legacy, not checked.
@@ -573,5 +614,6 @@ reverts `ProtectedGrant`).
 | OSS governance preprint (doc: `arxiv-gov.txt`) | Documents grow by layering; early documents tend to persist (inferred from stable roles); payoff-type statements are rare (about 0.05% of coded statements). | Text not behaviour; correlational; English-language GitHub projects; preprint. |
 | Cooper (owner's notes) | Problems are mostly off-chain; popularity voting is gamed; evidence bots could enforce standards but humans resist giving up control. | Not checked. |
 | Outside DAO and funding figures (web; named by a research helper or a reviewer; pages not opened by me; links not captured) | A 50-DAO turnout paper (about 4% median; arXiv id to be added); Compound proposal 289 (mid-2024; The Block and others); a metrics company's review of Optimism retro-funding rounds; MetaDAO volume from a Galaxy Research piece (early 2025); Aragon exit history. | Direction only. Add title, date and link before anyone quotes a figure. |
+| Block, "From hierarchy to intelligence" (web, 31 March 2026, Dorsey and Botha) and a Dorsey interview (owner-pasted text) | Hierarchy as information routing; company and customer world models; roles of individual contributor, directly responsible individual and player-coach; failure as roadmap; people keep ethical, novel and high-stakes calls; retrospectives for good decisions too; the three jobs of a leader. | The page was read by a research helper, not by me; the interview is the owner's paste, not checked against a recording. A company's own account of an early transition; no outcomes, metrics or audit are given. |
 
 *End of note.*
