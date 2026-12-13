@@ -41,6 +41,9 @@ export const buyButtonWithPrice = (price: bigint): string =>
   `Watch for ${dollarsOf(price)}`;
 /** Said in place of the button when the lock of the post is not on hand: it could be paid for and never opened. */
 export const NO_LOCK_NOTE = refusalMessage("no-lock");
+/** Said in place of the button when the place that keeps the post's lock could not be reached (a connection that dropped): nothing was taken. */
+export const LOCK_UNREACHABLE_NOTE =
+  "We could not reach the place that keeps this video's lock. Check your connection and try again. You have not been charged.";
 /** The dollar the shop counts in could not be read, so the button cannot be drawn yet. */
 export const DOLLAR_UNREAD =
   "The price could not be read from the network. Nothing was taken. Try again in a moment.";

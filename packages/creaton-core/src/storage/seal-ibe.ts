@@ -138,6 +138,12 @@ export interface SealedPeriodKey {
   headerBase64: string;
   /** The period key locked in its box, 48 bytes. */
   box: Uint8Array;
+  /**
+   * The servers' shares as the creator just made them, for the creator's own check that the header and the box open to the
+   * key (`openSealedKey(header, box, shares)`), in the servers' order. They are the secret the servers hold between them:
+   * never published, never stored, dropped when the check is done.
+   */
+  shares: Share[];
 }
 
 /**
@@ -203,7 +209,7 @@ export async function sealPeriodKey(
   const headerBase64 = headerToBase64(header);
   if (!headerFromBase64(headerBase64))
     throw new Error("the sealed header does not read back");
-  return { header, headerBase64, box };
+  return { header, headerBase64, box, shares };
 }
 
 /** What `sealItemKey` is given: the same as `sealPeriodKey`, with the item number where the period was. */

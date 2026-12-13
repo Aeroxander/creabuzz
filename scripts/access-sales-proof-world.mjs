@@ -13,6 +13,11 @@ import { homedir } from "node:os";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import {
+  ANVIL_SIZE_ARGS,
+  FORGE_SCRIPT_SIZE_ARGS,
+} from "./seal-deploy-size.mjs";
+
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const CHAIN_ID = 31337;
 /** One period of the pot's backing is one day, so a backer is seen in the day a post went up. */
@@ -174,6 +179,7 @@ export async function startChain() {
         "--accounts",
         String(PEOPLE.length),
         "--silent",
+        ...ANVIL_SIZE_ARGS,
       ],
       { stdio: "ignore" },
     ),
@@ -279,6 +285,7 @@ export function deploy(chain, fixtureName) {
       "--rpc-url",
       chain.url,
       "--broadcast",
+      ...FORGE_SCRIPT_SIZE_ARGS,
     ],
     {
       cwd: dir,

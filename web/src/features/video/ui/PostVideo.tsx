@@ -44,6 +44,7 @@ import {
   useReducedMotion,
 } from "../lib/use-video-view";
 import { videoHostOf } from "../lib/video-url";
+import { lockPlaceOf } from "../lib/lock-place";
 import { shareReadingKey, videoDeskFor } from "../lib/watch-wire";
 import { chooseVideoQuality, useVideoQuality } from "../use-video-quality";
 import { LetPeopleWatch } from "./LetPeopleWatch";
@@ -136,7 +137,7 @@ function StoredVideo({ video, name }: { video: StoredVideoRef; name: string }) {
     // Leaving the page ends the wait for a key, so nothing is left asking.
     const leaving = new AbortController();
     const host = videoHostOf(listUrl);
-    const { desk, confirm } = videoDeskFor(host, skipKept.current);
+    const { desk, confirm } = videoDeskFor(host, skipKept.current, list.hash);
     VideoSession.open({
       list,
       durationMs,
@@ -408,6 +409,7 @@ function StoredVideo({ video, name }: { video: StoredVideoRef; name: string }) {
                     number: lock.item,
                     tail: lock.tail,
                     price: lock.price,
+                    place: lockPlaceOf(listUrl, list.hash),
                   }
                 : null
             }

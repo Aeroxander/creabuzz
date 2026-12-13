@@ -10,6 +10,11 @@
  * screen never shows an assignment the rule does not give. The rule knows the launch list (equal weights); a later weighted list
  * would make that check throw until the rule is taught it, which is the safe way to fail.
  *
+ * It also reads each operator's tally (`tallyOf`: what it earned, the renewals it served, the turns it missed, when it last
+ * served) and holds the one pure rule that turns counts into a word (`operatorHealth`). The tally is advice for people and apps,
+ * noisy by design (docs/next-version/LOCK-AND-KEEPER.md, B2): no rule of the contract reads it, and neither should a screen
+ * that wants to be fair; "quiet" is never an accusation.
+ *
  * It also builds the calls an operator sends: `renewManyCall`, `renewCall` and `claimEarnedCall`. Nothing here is user-facing
  * text: the words live in `access-orders-copy.ts`.
  *
@@ -316,6 +321,125 @@ export async function readEarned(
     lowerAddress(input.who, "the address"),
   ]);
   return asBig(amount);
+}
+
+// --- What an operator has served and missed ----------------------------------------------------------------------------------------
+
+/** One operator's tally (`tallyOf`): the numbers the contract keeps, advice for people and apps and not a rule. */
+export interface TallyRead {
+  /** Earned as an operator and not yet claimed, in the dollar's smallest unit. */
+  earned: bigint;
+  /** Renewals it made as an operator for someone other than itself, whose slice was not zero. */
+  served: number;
+  /** Turns assigned to it that someone else made after the first day. */
+  missed: number;
+  /** The chain time of its last service, 0 when it never served. */
+  lastServedAt: number;
+}
+
+/** The most addresses `readOperatorTallies` asks about in one batch: a list is the caller's, so it is bounded here. */
+export const MAX_TALLIES_PER_BATCH = 256;
+
+function tallyOfAnswer(answer: unknown): TallyRead {
+  if (typeof answer !== "string" || !/^0x([0-9a-fA-F]{2})*$/.test(answer))
+    throw new UnreadableAnswer("The network gave an unreadable tally.");
+  const [earned, served, missed, last] = decodeReturn(
+    ACCESS_SALES_ABI,
+    "tallyOf",
+    answer,
+    1,
+  );
+  return {
+    earned: asBig(earned),
+    served: asSafeInt(served, "count"),
+    missed: asSafeInt(missed, "count"),
+    lastServedAt: asSafeInt(last, "time"),
+  };
+}
+
+/** What `who` has earned, served and missed as a renewal operator (`tallyOf`). One address, one read. */
+export async function readTally(
+  read: ReadCall,
+  input: { access: string; who: string },
+): Promise<TallyRead> {
+  const answer = await read(
+    lowerAddress(input.access, "the sales contract"),
+    encodeCall(ACCESS_SALES_ABI, "tallyOf", [
+      lowerAddress(input.who, "the address"),
+    ]),
+  );
+  return tallyOfAnswer(answer);
+}
+
+/** Several reads sent as one JSON-RPC batch: one answer per call, in order. A node that cannot batch throws. */
+export type ReadBatch = (
+  calls: readonly { to: string; data: string }[],
+) => Promise<readonly string[]>;
+
+/**
+ * The tally of each address given, asked in one batch of `tallyOf` calls (one round trip, however many operators). **The list of
+ * addresses is the caller's: this reader never asks the operator set who is on it.** The answers come back in the order given;
+ * a batch that answers with another number of replies throws. At most `MAX_TALLIES_PER_BATCH` addresses.
+ */
+export async function readOperatorTallies(
+  readBatch: ReadBatch,
+  input: { access: string; who: readonly string[] },
+): Promise<TallyRead[]> {
+  if (input.who.length === 0) return [];
+  if (input.who.length > MAX_TALLIES_PER_BATCH)
+    throw new RangeError(
+      `at most ${MAX_TALLIES_PER_BATCH} addresses are read in one batch`,
+    );
+  const access = lowerAddress(input.access, "the sales contract");
+  const answers = await readBatch(
+    input.who.map((who) => ({
+      to: access,
+      data: encodeCall(ACCESS_SALES_ABI, "tallyOf", [
+        lowerAddress(who, "the address"),
+      ]),
+    })),
+  );
+  if (!Array.isArray(answers) || answers.length !== input.who.length)
+    throw new UnreadableAnswer(
+      "The network answered the wrong number of reads.",
+    );
+  return answers.map(tallyOfAnswer);
+}
+
+/** Fewest events (`served + missed`) before the rule says anything but `quiet`. */
+export const HEALTH_MIN_EVENTS = 5;
+/** How recent the last service must be, in days, for `active`. Counted inclusively. */
+export const HEALTH_QUIET_DAYS = 14;
+
+/** What the rule says about an operator: `active`, `inactive`, or `quiet` (no signal; never an accusation). */
+export type OperatorHealth = "active" | "inactive" | "quiet";
+
+/**
+ * Whether an operator is working, from counts and the chain time `now` (seconds), as an ordered table where the first row that
+ * fits answers:
+ *  1. nothing assigned or served was seen (`served + missed == 0`): `quiet`;
+ *  2. never served and missed 3 or more: `inactive`;
+ *  3. fewer than `HEALTH_MIN_EVENTS` events: `quiet` (too few to judge);
+ *  4. more than a quarter of its turns taken over by others (`missed * 4 > served + missed`): `inactive`;
+ *  5. it served and did so within `HEALTH_QUIET_DAYS` days: `active`;
+ *  6. otherwise `quiet` (no recent service).
+ * It takes counts, so it serves the contract's lifetime numbers and counts of a window alike. `lastServedAt` is the
+ * contract's, in seconds; 0 means never. The tally is noisy by design (the contract's doc comment lists how), which is why
+ * `quiet` is the default and `inactive` needs a clear majority of evidence.
+ */
+export function operatorHealth(
+  counts: { served: number; missed: number; lastServedAt: number },
+  now: number,
+): OperatorHealth {
+  const { served, missed, lastServedAt } = counts;
+  const events = served + missed;
+  if (events === 0) return "quiet";
+  if (served === 0 && missed >= 3) return "inactive";
+  if (events < HEALTH_MIN_EVENTS) return "quiet";
+  if (missed * 4 > events) return "inactive";
+  if (served > 0 && now - lastServedAt <= HEALTH_QUIET_DAYS * 86_400)
+    return "active";
+  return "quiet";
 }
 
 // --- The calls an operator sends ------------------------------------------------------------------------------------------------------

@@ -4,6 +4,7 @@ pragma solidity ^0.8.30;
 import {AccessSales} from "../src/AccessSales.sol";
 import {AccessSalesOperatorsBase} from "./AccessSalesOperatorsBase.sol";
 import {EmptySink} from "./AccessSalesMoney.t.sol";
+import {_lock, _list} from "./AccessSalesFixture.sol";
 
 /// @notice The owner's side of the renewal operators (docs/next-version/OPERATOR-RENEWALS.md, sections 2 and 3): the
 /// operators' slices (the carve) and the pointer to the list, with their caps and their 14 days' notice, and the arithmetic
@@ -391,7 +392,7 @@ contract AccessSalesOperatorsTest is AccessSalesOperatorsBase {
         // platform 5%, slice 2%: the total taken is still 500 basis points, so a buyer who signs 500 buys, subscribes and is
         // renewed, and one who signs 499 is refused as before.
         vm.prank(founderA);
-        sales.publishItem(planA, 0, 4e6, 0);
+        sales.publishItem(planA, 0, 4e6, 0, _lock(planA, 0), _list(planA, 0));
         vm.prank(alice);
         sales.buyItem(planA, 0, alice, 4e6, 500);
         vm.prank(bob);
@@ -441,7 +442,7 @@ contract AccessSalesOperatorsTest is AccessSalesOperatorsBase {
 
     function test_nothingAccruesToAnOperatorUntilASuccessfulRenewal() public {
         vm.prank(founderA);
-        sales.publishItem(planA, 0, 4e6, 0);
+        sales.publishItem(planA, 0, 4e6, 0, _lock(planA, 0), _list(planA, 0));
         vm.prank(founderA);
         sales.setPassPrices(planA, 20e6, 40e6, 80e6);
         vm.prank(alice);

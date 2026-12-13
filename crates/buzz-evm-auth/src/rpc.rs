@@ -29,6 +29,18 @@ use crate::error::EvmAuthError;
 use crate::siwe::{personal_sign_digest, recover_address};
 use crate::EvmAddress;
 
+/// One block as the confirmation rule of a key server sees it: its number, its time in seconds and its hash
+/// (`0x` and 64 lower-case hex digits).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlockHead {
+    /// Block number.
+    pub number: u64,
+    /// Block time, unix seconds, as the chain stamped it.
+    pub timestamp: u64,
+    /// Block hash, `0x` and 64 lower-case hex digits.
+    pub hash: String,
+}
+
 /// Minimal Ethereum JSON-RPC surface needed for signature verification.
 #[async_trait::async_trait]
 pub trait JsonRpc: Send + Sync {
@@ -38,8 +50,10 @@ pub trait JsonRpc: Send + Sync {
     /// raw return data.
     async fn eth_call(&self, to: &EvmAddress, data: &[u8]) -> Result<Vec<u8>, EvmAuthError>;
     /// `eth_call` at a block tag (`latest`, `safe`, `finalized`, `earliest`,
-    /// `pending`) or a `0x` hex block number. Transports that cannot select a
-    /// block fall back to [`JsonRpc::eth_call`], which reads `latest`.
+    /// `pending`), a `0x` hex block number, or a block hash (`0x` and 64 hex
+    /// digits, sent as `{"blockHash": ..}` per EIP-1898, so the call runs on
+    /// exactly that block or fails). Transports that cannot select a block
+    /// fall back to [`JsonRpc::eth_call`], which reads `latest`.
     async fn eth_call_at(
         &self,
         to: &EvmAddress,
@@ -48,16 +62,86 @@ pub trait JsonRpc: Send + Sync {
     ) -> Result<Vec<u8>, EvmAuthError> {
         self.eth_call(to, data).await
     }
+    /// `eth_getBlockByNumber(selector, false)`: the block's number, time and hash. `selector` is a block tag or a
+    /// `0x` hex number (never a hash). The default answers an error, so transports that cannot read blocks
+    /// (test doubles that only answer calls) need not implement it.
+    async fn eth_block(&self, _selector: &str) -> Result<BlockHead, EvmAuthError> {
+        Err(EvmAuthError::Rpc(
+            "this transport cannot read blocks".into(),
+        ))
+    }
+    /// `eth_syncing`: true while the node says it is still catching up. The default answers an error.
+    async fn eth_syncing(&self) -> Result<bool, EvmAuthError> {
+        Err(EvmAuthError::Rpc(
+            "this transport cannot read the sync state".into(),
+        ))
+    }
 }
 
-/// True for a block selector `eth_call` accepts: a named tag or a `0x` hex number.
-fn is_block_selector(block: &str) -> bool {
+/// True for a named block tag.
+fn is_block_tag(block: &str) -> bool {
     matches!(
         block,
         "latest" | "safe" | "finalized" | "earliest" | "pending"
-    ) || block
+    )
+}
+
+/// True for a `0x` block number of at most 16 hex digits.
+fn is_block_number(block: &str) -> bool {
+    block
         .strip_prefix("0x")
         .is_some_and(|n| !n.is_empty() && n.len() <= 16 && n.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// True for a block hash: `0x` and exactly 64 hex digits.
+fn is_block_hash(block: &str) -> bool {
+    block
+        .strip_prefix("0x")
+        .is_some_and(|n| n.len() == 64 && n.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// The JSON a block selector goes out as: a string for a tag or number, `{"blockHash": h, "requireCanonical": true}`
+/// for a hash (EIP-1898; the node must then answer on that block or fail, and fail for a block that is no longer
+/// on the canonical chain).
+fn block_param(block: &str) -> Option<Value> {
+    if is_block_hash(block) {
+        Some(json!({ "blockHash": block, "requireCanonical": true }))
+    } else if is_block_tag(block) || is_block_number(block) {
+        Some(Value::String(block.to_string()))
+    } else {
+        None
+    }
+}
+
+/// A quantity the node must send as `0x` and 1 to 16 hex digits.
+fn quantity(value: &Value, what: &str) -> Result<u64, EvmAuthError> {
+    value
+        .as_str()
+        .filter(|s| is_block_number(s))
+        .and_then(|s| u64::from_str_radix(&s[2..], 16).ok())
+        .ok_or_else(|| EvmAuthError::Rpc(format!("block {what} is not a hex number")))
+}
+
+/// Reads an `eth_getBlockByNumber` answer strictly: a null, a missing field or a field that is not hex is an error.
+fn parse_block(result: &Value) -> Result<BlockHead, EvmAuthError> {
+    if result.is_null() {
+        return Err(EvmAuthError::Rpc("block not found".into()));
+    }
+    let field = |name: &str| {
+        result
+            .get(name)
+            .ok_or_else(|| EvmAuthError::Rpc(format!("block has no {name}")))
+    };
+    let hash = field("hash")?
+        .as_str()
+        .filter(|h| is_block_hash(h))
+        .ok_or_else(|| EvmAuthError::Rpc("block hash is not 32 bytes of hex".into()))?
+        .to_ascii_lowercase();
+    Ok(BlockHead {
+        number: quantity(field("number")?, "number")?,
+        timestamp: quantity(field("timestamp")?, "timestamp")?,
+        hash,
+    })
 }
 
 /// An error and everything under it ("error sending request" alone says nothing about why).
@@ -174,21 +258,42 @@ impl JsonRpc for HttpJsonRpc {
         data: &[u8],
         block: &str,
     ) -> Result<Vec<u8>, EvmAuthError> {
-        if !is_block_selector(block) {
-            return Err(EvmAuthError::Rpc(format!("bad block selector {block:?}")));
-        }
+        let param = block_param(block)
+            .ok_or_else(|| EvmAuthError::Rpc(format!("bad block selector {block:?}")))?;
         let tx = json!({
             "to": to.to_hex(),
             "data": format!("0x{}", hex::encode(data)),
         });
         let hex = self
-            .call("eth_call", json!([tx, block]))
+            .call("eth_call", json!([tx, param]))
             .await?
             .as_str()
             .ok_or_else(|| EvmAuthError::Rpc("eth_call returned non-string".into()))?
             .to_string();
         let strip = hex.strip_prefix("0x").unwrap_or(&hex);
         hex::decode(strip).map_err(|e| EvmAuthError::Rpc(format!("eth_call hex: {e}")))
+    }
+
+    async fn eth_block(&self, selector: &str) -> Result<BlockHead, EvmAuthError> {
+        if !is_block_tag(selector) && !is_block_number(selector) {
+            return Err(EvmAuthError::Rpc(format!(
+                "bad block selector {selector:?}"
+            )));
+        }
+        let result = self
+            .call("eth_getBlockByNumber", json!([selector, false]))
+            .await?;
+        parse_block(&result)
+    }
+
+    async fn eth_syncing(&self) -> Result<bool, EvmAuthError> {
+        match self.call("eth_syncing", json!([])).await? {
+            Value::Bool(false) => Ok(false),
+            Value::Object(_) => Ok(true),
+            _ => Err(EvmAuthError::Rpc(
+                "eth_syncing is neither false nor an object".into(),
+            )),
+        }
     }
 }
 
@@ -501,10 +606,15 @@ mod tests {
     }
     /// Serves one JSON-RPC answer on a local port and hands back the request body it saw.
     async fn one_shot_node(result: &str) -> (String, tokio::task::JoinHandle<String>) {
+        one_shot_json(&format!("\"{result}\"")).await
+    }
+
+    /// Like `one_shot_node`, but the result is raw JSON (an object, `null`, `false`).
+    async fn one_shot_json(result: &str) -> (String, tokio::task::JoinHandle<String>) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
-        let reply = format!(r#"{{"jsonrpc":"2.0","id":1,"result":"{result}"}}"#);
+        let reply = format!(r#"{{"jsonrpc":"2.0","id":1,"result":{result}}}"#);
         let handle = tokio::spawn(async move {
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut seen = Vec::new();
@@ -535,6 +645,14 @@ mod tests {
             body
         });
         (url, handle)
+    }
+
+    const HASH: &str = "0x00000000000000000000000000000000000000000000000000000000000000ab";
+
+    fn block_json(number: &str, timestamp: &str, hash: &str) -> String {
+        format!(
+            r#"{{"number":"{number}","timestamp":"{timestamp}","hash":"{hash}","extra":"ignored"}}"#
+        )
     }
 
     #[tokio::test]
@@ -577,8 +695,8 @@ mod tests {
                 "{bad}: {err}"
             );
         }
-        assert!(is_block_selector("0x1f"));
-        assert!(is_block_selector("finalized"));
+        assert!(block_param("0x1f").is_some());
+        assert!(block_param("finalized").is_some());
     }
 
     #[tokio::test]
@@ -599,5 +717,148 @@ mod tests {
         let rpc = MockRpc::new(vec![], vec![vec![7]]);
         let out = rpc.eth_call_at(&addr(), &[], "safe").await.unwrap();
         assert_eq!(out, vec![7]);
+    }
+
+    #[tokio::test]
+    async fn eth_call_at_sends_a_block_hash_as_an_eip_1898_object() {
+        let (url, seen) = one_shot_node("0x01").await;
+        let rpc = HttpJsonRpc::new(&url);
+        let out = rpc.eth_call_at(&addr(), &[0xaa], HASH).await.unwrap();
+        assert_eq!(out, vec![1]);
+        let body: Value = serde_json::from_str(&seen.await.unwrap()).unwrap();
+        assert_eq!(body["params"][1]["blockHash"], HASH);
+        assert_eq!(body["params"][1]["requireCanonical"], true);
+        assert!(body["params"][1].get("blockNumber").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_number_still_goes_out_as_a_string_and_a_bad_hash_is_refused_before_any_request() {
+        let (url, seen) = one_shot_node("0x").await;
+        let rpc = HttpJsonRpc::new(&url);
+        rpc.eth_call_at(&addr(), &[], "0x1f").await.unwrap();
+        let body: Value = serde_json::from_str(&seen.await.unwrap()).unwrap();
+        assert_eq!(body["params"][1], "0x1f");
+        // No node listens here: each of these must be refused before a request is made.
+        let rpc = HttpJsonRpc::new("http://127.0.0.1:1");
+        for bad in [
+            // 63 and 65 hex digits, a non-hex digit, and the object text itself.
+            "0x0000000000000000000000000000000000000000000000000000000000000ab",
+            "0x000000000000000000000000000000000000000000000000000000000000000ab",
+            "0xz0000000000000000000000000000000000000000000000000000000000000ab",
+            "{\"blockHash\":\"0x00\"}",
+        ] {
+            let err = rpc.eth_call_at(&addr(), &[], bad).await.unwrap_err();
+            assert!(
+                err.to_string().contains("bad block selector"),
+                "{bad}: {err}"
+            );
+        }
+        assert!(block_param(HASH).is_some());
+        assert!(
+            block_param(&HASH[..65]).is_none(),
+            "63 hex digits is not a hash"
+        );
+    }
+
+    #[tokio::test]
+    async fn eth_block_reads_number_time_and_hash() {
+        let (url, seen) = one_shot_json(&block_json("0x10", "0x6553f100", HASH)).await;
+        let rpc = HttpJsonRpc::new(&url);
+        let head = rpc.eth_block("latest").await.unwrap();
+        assert_eq!(
+            head,
+            BlockHead {
+                number: 16,
+                timestamp: 0x6553_f100,
+                hash: HASH.to_string()
+            }
+        );
+        let body: Value = serde_json::from_str(&seen.await.unwrap()).unwrap();
+        assert_eq!(body["method"], "eth_getBlockByNumber");
+        assert_eq!(body["params"][0], "latest");
+        assert_eq!(
+            body["params"][1], false,
+            "only the header, not the transactions"
+        );
+    }
+
+    #[tokio::test]
+    async fn eth_block_refuses_every_malformed_answer() {
+        let short = "0x00ab";
+        let cases = [
+            ("null", "a block that does not exist"),
+            (r#"{"number":"0x1","timestamp":"0x1"}"#, "no hash"),
+            (
+                &format!(r#"{{"timestamp":"0x1","hash":"{HASH}"}}"#),
+                "no number",
+            ),
+            (
+                &format!(r#"{{"number":"0x1","hash":"{HASH}"}}"#),
+                "no timestamp",
+            ),
+            (&block_json("0x1", "0x1", short), "a short hash"),
+            (&block_json("0x1", "0x1", "0xzz"), "a hash that is not hex"),
+            (&block_json("1", "0x1", HASH), "a number with no 0x"),
+            (&block_json("0x1", "0xzz", HASH), "a time that is not hex"),
+            (&block_json("0x", "0x1", HASH), "an empty number"),
+            (
+                &block_json("0x11111111111111111", "0x1", HASH),
+                "a number of 17 digits",
+            ),
+            (
+                &format!(r#"{{"number":1,"timestamp":"0x1","hash":"{HASH}"}}"#),
+                "a number that is a JSON number",
+            ),
+            (
+                &format!(r#"{{"number":null,"timestamp":"0x1","hash":"{HASH}"}}"#),
+                "a null number",
+            ),
+        ];
+        for (reply, what) in cases {
+            let (url, _seen) = one_shot_json(reply).await;
+            let rpc = HttpJsonRpc::new(&url);
+            assert!(
+                rpc.eth_block("latest").await.is_err(),
+                "{what} must be an error"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn eth_block_takes_a_tag_or_a_number_and_nothing_else_and_asks_no_node_first() {
+        let rpc = HttpJsonRpc::new("http://127.0.0.1:1");
+        for bad in ["", "tip", "0x", "12", HASH, "latest\"]"] {
+            let err = rpc.eth_block(bad).await.unwrap_err();
+            assert!(
+                err.to_string().contains("bad block selector"),
+                "{bad}: {err}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn eth_syncing_is_false_or_an_object_and_nothing_else() {
+        for (reply, want) in [
+            ("false", Some(false)),
+            (r#"{"currentBlock":"0x1"}"#, Some(true)),
+        ] {
+            let (url, seen) = one_shot_json(reply).await;
+            let rpc = HttpJsonRpc::new(&url);
+            assert_eq!(rpc.eth_syncing().await.ok(), want, "{reply}");
+            let body: Value = serde_json::from_str(&seen.await.unwrap()).unwrap();
+            assert_eq!(body["method"], "eth_syncing");
+        }
+        for reply in ["true", "null", r#""false""#, "0"] {
+            let (url, _seen) = one_shot_json(reply).await;
+            let rpc = HttpJsonRpc::new(&url);
+            assert!(rpc.eth_syncing().await.is_err(), "{reply} must be an error");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_transport_that_cannot_read_blocks_says_so_instead_of_guessing() {
+        let rpc = MockRpc::new(vec![], vec![]);
+        assert!(rpc.eth_block("latest").await.is_err());
+        assert!(rpc.eth_syncing().await.is_err());
     }
 }

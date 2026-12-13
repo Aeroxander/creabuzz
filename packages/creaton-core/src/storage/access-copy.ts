@@ -86,6 +86,7 @@ const ERROR_WORDS = {
   PriceTooHigh: `The highest price is ${dollarsPhrase(MAX_PRICE)}. ${NOTHING_CHANGED} Choose a lower price.`,
   BadFlags: `Those choices for the post cannot go together. ${NOTHING_CHANGED} Reload and choose again.`,
   TooManyItems: `This project has put up as many posts as it can at once. ${NOTHING_CHANGED} Put up fewer posts at a time, and tell Creaton if it keeps happening.`,
+  NoLock: `This post has no lock to publish with it, so it cannot be put up for sale. ${NOTHING_CHANGED} Post the video again and try once more.`,
   AlreadyOwned: (c: AccessWordsContext) => {
     switch (c.because) {
       case "free":

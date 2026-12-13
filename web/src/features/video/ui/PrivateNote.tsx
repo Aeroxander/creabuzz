@@ -14,6 +14,11 @@ export interface BuyTarget {
   /** The raw number its key is asked for: the lock of this content is looked for under it before the Buy button shows. */
   tail: number;
   price: bigint | null;
+  /**
+   * Where the post's files are and the hash of its list (`video.list.hash`, the hash of the bytes the player opens): the lock of
+   * a post for sale is looked for there when this device holds none. Null when the post names none: nothing is looked for.
+   */
+  place?: { host: string; list: string } | null;
 }
 
 /**
@@ -52,6 +57,7 @@ export function PrivateNote({
         <Suspense fallback={null}>
           <BuyMount
             onPaid={onPaid ?? onTryAgain}
+            place={buy.place ?? null}
             price={buy.price}
             tail={buy.tail}
             target={{ plan: buy.plan, number: buy.number }}

@@ -189,6 +189,19 @@ test("desks in a row: the first key wins, and when none has one the most useful 
     ok: false,
     reason: "not-answering",
   });
+  // A desk that could not answer outranks one that said "not paid up" (it may have been the way in), but not a definite answer.
+  assert.deepEqual(await ask([refuse("not-paid-up"), throws]), {
+    ok: false,
+    reason: "not-answering",
+  });
+  assert.deepEqual(await ask([throws, refuse("not-paid-up")]), {
+    ok: false,
+    reason: "not-answering",
+  });
+  assert.deepEqual(await ask([throws, refuse("no-lock")]), {
+    ok: false,
+    reason: "no-lock",
+  });
   hand.add(PLAN, PERIOD, keyOf(4));
   assert.deepEqual(
     (await ask([throws, refuse("not-ready"), hand])).key,

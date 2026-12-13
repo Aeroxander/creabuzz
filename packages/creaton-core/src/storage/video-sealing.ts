@@ -20,8 +20,10 @@ import {
   isPlanName,
   ITEM_SCOPE,
   MAX_SLOTS,
+  unwrapVideoKey,
   wrapVideoKey,
 } from "./video-access.ts";
+import { hashOf } from "./video-list.ts";
 import { SegmentCipher } from "./video-seal.ts";
 import {
   hexOf,
@@ -42,6 +44,20 @@ export interface TrackSealer {
   seal(segment: Uint8Array, number: number): Promise<Uint8Array>;
 }
 
+/**
+ * The first scrambled segment of a track as it was before it was scrambled: its number and the sha256 of its plain bytes. Kept
+ * so that, once the key lock and the sealed key are made, the creator can open the stored segment by the whole chain a buyer
+ * would use and compare (`proveOpens`, the creator's own check before anything is put up for sale). The hash alone says nothing
+ * about the video.
+ */
+export interface SealProbe {
+  slot: number;
+  /** The segment's number (counted from 1): the first one past the free opening. */
+  number: number;
+  /** The sha256 of the segment before it was scrambled, 64 hex characters. */
+  plainHash: string;
+}
+
 export class Sealing {
   /** The video's id, as hex: 32 characters. */
   readonly videoId: string;
@@ -52,6 +68,7 @@ export class Sealing {
   /** How many opening segments of every track are left readable. */
   readonly clearSegments: number;
   private readonly slots: number[] = [];
+  private readonly probes = new Map<number, SealProbe>();
   private finished = false;
   /** A live locks its key at the start (`lockKey`) and goes on sealing: no track may be added after that. */
   private locked = false;
@@ -72,6 +89,11 @@ export class Sealing {
     }
     this.cipher = new SegmentCipher(this.videoKey);
     this.videoId = hexOf(this.random(16));
+  }
+
+  /** What the first scrambled segment of the track in `slot` was before it was scrambled, or null when none was sealed yet. */
+  probeOf(slot: number): SealProbe | null {
+    return this.probes.get(slot) ?? null;
   }
 
   /** A sealer for the next pack. At most `MAX_SLOTS`. */
@@ -95,6 +117,9 @@ export class Sealing {
         }
         last = number;
         if (number <= this.clearSegments) return segment;
+        // Numbers only go up, so the first scrambled one of the track is the first to get here.
+        if (!this.probes.has(slot))
+          this.probes.set(slot, { slot, number, plainHash: hashOf(segment) });
         return this.cipher.seal(slot, number, segment);
       },
     };
@@ -202,5 +227,44 @@ export class Sealing {
     this.finished = true;
     this.videoKey?.fill(0);
     this.videoKey = null;
+  }
+}
+
+/**
+ * The access block of an item video made again for another item number, without touching the video: its key is opened under
+ * `oldItemKey` (the key it was locked under for the number it was made for), and locked again for `newNumber`, under
+ * `newItemKey` (the same key unless a caller says otherwise: the item key moves with the post when another post took the number
+ * first). The video key lives only in memory for this call and is wiped on every way out. The packs, the slots and the video's id
+ * are the old block's own, so nothing is uploaded again but the list. Throws for a block that is not an item's, a number that is
+ * no item, and an old key that does not open the old block (the old block is then not changed and nothing is made).
+ */
+export async function rewrapForItem(options: {
+  access: Access;
+  oldItemKey: Uint8Array;
+  newNumber: number;
+  newItemKey?: Uint8Array;
+  random?: RandomBytes;
+}): Promise<Access> {
+  const { access } = options;
+  if (access.scope !== ITEM_SCOPE)
+    throw new Error("only an item's key lock can be made for another item");
+  if (!isItemNumber(options.newNumber))
+    throw new Error("this item cannot be put in a list");
+  const videoKey = await unwrapVideoKey(access, options.oldItemKey);
+  if (videoKey === null)
+    throw new Error("the key lock does not open under this item key");
+  try {
+    const wrappedKey = await wrapVideoKey(
+      new Locker(options.newItemKey ?? options.oldItemKey, options.random),
+      videoKey,
+      {
+        plan: access.plan,
+        videoId: access.videoId,
+        item: options.newNumber,
+      },
+    );
+    return { ...access, item: options.newNumber, wrappedKey };
+  } finally {
+    videoKey.fill(0);
   }
 }

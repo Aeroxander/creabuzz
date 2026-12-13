@@ -29,6 +29,14 @@
 //      keeper sends nothing, counts no failure and does NOT forget him. The creator lists it again inside the window and the
 //      next run renews him once, a month on.
 //   6. No key in anything printed; the keeper holds no dollars; no allowance names it.
+//   7. The operators (docs/next-version/LOCK-AND-KEEPER.md, B1 and B2), on a chain of its own: a list of two operators and the
+//      operators' slice are set (14 days' notice each, moved with the chain's clock). In a subscriber's first day a keeper that
+//      is not on the list (the fallback) sends nothing, its nonce does not move, and it still remembers the subscriber after
+//      the day; the assigned operator renews its own turn and earns; the other operator waits, is still holding the subscriber
+//      after the day and renews at the takeover (the assignee's tally says it missed); a fallback keeper finds a renewal already
+//      done; with the operator offline the fallback renews at 24 hours and earns nothing; an operator claims what it earned,
+//      and a second run loads the cursor file the first saved; the owner's report lists both operators with the contract's
+//      numbers; with the list emptied again everyone acts from 48 hours.
 // Every child process and temp folder this script starts is removed at the end, by pid.
 //
 // Run:  node scripts/access-keeper-proof.mjs
@@ -47,6 +55,10 @@ import {
   toHex,
 } from "../packages/creaton-core/src/storage/seal-math.ts";
 import { TOPICS } from "./access-keeper-lib.mjs";
+import {
+  ANVIL_SIZE_ARGS,
+  FORGE_SCRIPT_SIZE_ARGS,
+} from "./seal-deploy-size.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CHAIN_ID = 31337;
@@ -138,9 +150,13 @@ async function startChain() {
   const port = await freePort();
   const anvil = track(
     "anvil",
-    spawn(tool("anvil"), ["--port", String(port), "--silent"], {
-      stdio: "ignore",
-    }),
+    spawn(
+      tool("anvil"),
+      ["--port", String(port), "--silent", ...ANVIL_SIZE_ARGS],
+      {
+        stdio: "ignore",
+      },
+    ),
   );
   const rpcUrl = `http://127.0.0.1:${port}`;
   await waitFor(
@@ -193,6 +209,7 @@ function deploy(chain) {
       "--rpc-url",
       chain.rpc,
       "--broadcast",
+      ...FORGE_SCRIPT_SIZE_ARGS,
     ],
     {
       cwd: dir,
@@ -279,6 +296,410 @@ const step = (name, detail = {}) => {
 
 const work = mkdtempSync(join(tmpdir(), "access-keeper-proof-"));
 temps.push(work);
+
+// ------------------------------------------------------------------------------------------------ the operators' story
+/** Fresh chain, real contracts: two operators and a fallback keeper, a subscriber each time a phase needs one. */
+async function operatorsStory() {
+  const chain = await startChain();
+  const d = deploy(chain);
+  const planA = d.planA;
+  const op1 = KEYS.keeper1;
+  const op2 = KEYS.keeper2;
+  const fall = KEYS.dave; // a keeper that is not on the list
+  const keys = { ...KEYS };
+  const who = Object.fromEntries(
+    Object.entries(KEYS).map(([name, key]) => [name, addressOf(key)]),
+  );
+  /** A person who was not in the first story: a random key, funded with coin on this chain only. */
+  const fresh = (name) => {
+    keys[name] = randomBytes(32).toString("hex");
+    who[name] = addressOf(keys[name]);
+    chain.cast("rpc", "anvil_setBalance", who[name], "0x56bc75e2d63100000");
+  };
+  const cursors = Object.fromEntries(
+    ["op1", "op2", "fall"].map((n) => [n, join(work, `operators-${n}.json`)]),
+  );
+  const printed = [];
+  const keep = async (name, key, args = [], cursor = cursors[name]) => {
+    const r = await runKeeper({ chain, d, cursor, key, args });
+    printed.push(r.out, r.err);
+    return r;
+  };
+  const callText = (to, sig, ...args) => chain.cast("call", to, sig, ...args);
+  const earnedOf = (address) =>
+    BigInt(first(callText(d.sales, "earnedOf(address)(uint256)", address)));
+  const tally = (address) => {
+    const [earned, served, missed, last] = callText(
+      d.sales,
+      "tallyOf(address)(uint128,uint32,uint32,uint64)",
+      address,
+    )
+      .split("\n")
+      .map((l) => Number(first(l.trim())));
+    return { earned, served, missed, last };
+  };
+  const paidUntil = (name) =>
+    Number(
+      first(
+        callText(
+          d.sales,
+          "subscriptionOf(bytes32,address)(uint64,uint64,bool)",
+          planA,
+          who[name],
+        ),
+      ),
+    );
+  const renewalsOf = (name) =>
+    Number(
+      first(
+        callText(
+          d.sales,
+          "renewalsOf(bytes32,address)(uint32)",
+          planA,
+          who[name],
+        ),
+      ),
+    );
+  const operatorFor = (name) =>
+    first(
+      callText(
+        d.sales,
+        "operatorFor(bytes32,address)(address,uint64)",
+        planA,
+        who[name],
+      ),
+    ).toLowerCase();
+  const nonce = (name) => Number(chain.cast("nonce", who[name]));
+  const subscribe = (name) => {
+    chain.send(keys[name], d.usd, "faucet()");
+    chain.send(
+      keys[name],
+      d.usd,
+      "approve(address,uint256)",
+      d.sales,
+      String(PRICE_A * 12n),
+    );
+    chain.send(
+      keys[name],
+      d.sales,
+      "subscribe(bytes32,uint256,uint16)",
+      planA,
+      String(PRICE_A),
+      "1000",
+    );
+  };
+  const at = async (timestamp) => {
+    const now = await chain.now();
+    if (timestamp > now) chain.advance(timestamp - now);
+  };
+
+  // the list: two operators, a slice of 2%, 14 days' notice each, then pointed at
+  chain.send(
+    KEYS.founderA,
+    d.sales,
+    "setSubscription(bytes32,uint64)",
+    planA,
+    String(PRICE_A),
+  );
+  for (const op of [op1, op2])
+    chain.send(
+      KEYS.founderA,
+      d.operatorSet,
+      "queue(address,bool)",
+      addressOf(op),
+      "true",
+    );
+  chain.send(KEYS.founderA, d.sales, "proposeCarve(uint16,uint16)", "200", "0");
+  chain.send(
+    KEYS.founderA,
+    d.sales,
+    "proposeOperators(address)",
+    d.operatorSet,
+  );
+  chain.advance(14 * DAY + 1);
+  for (const op of [op1, op2])
+    chain.send(
+      KEYS.founderA,
+      d.operatorSet,
+      "applyChange(address)",
+      addressOf(op),
+    );
+  chain.send(KEYS.founderA, d.sales, "applyCarve()");
+  chain.send(KEYS.founderA, d.sales, "applyOperators()");
+  expect(
+    callText(d.sales, "operators()(address)").toLowerCase() ===
+      d.operatorSet.toLowerCase(),
+    "the sales contract points at the operator list",
+  );
+
+  // four subscribers at the same moment: alice, bob, carol, erin
+  for (const n of ["alice", "bob", "carol", "erin"]) subscribe(n);
+  const ends = Object.fromEntries(
+    ["alice", "bob", "carol", "erin"].map((n) => [n, paidUntil(n)]),
+  );
+  const assigned = Object.fromEntries(
+    ["alice", "bob", "carol", "erin"].map((n) => [n, operatorFor(n)]),
+  );
+  const opOf = (address) => (address === who.keeper1 ? "op1" : "op2");
+  const keyOf = { op1, op2 };
+  expect(
+    Object.values(assigned).every(
+      (a) => a === who.keeper1 || a === who.keeper2,
+    ),
+    `each subscriber is assigned to one of the two operators, got ${JSON.stringify(assigned)}`,
+  );
+
+  // 7a. in the first day: the fallback keeper sends nothing and keeps the subscribers
+  await at(ends.alice - 2.5 * DAY);
+  const nonceFall0 = nonce("dave");
+  const fallRun = await keep("fall", fall, [
+    "--from-block",
+    String(d.salesBlock),
+  ]);
+  expect(
+    fallRun.code === 0,
+    `fallback run exits 0, got ${fallRun.code} ${fallRun.err}`,
+  );
+  expect(
+    fallRun.summary.mode === "fallback",
+    `a key not on the list is the fallback, got ${fallRun.summary?.mode}`,
+  );
+  expect(
+    nonce("dave") === nonceFall0 && fallRun.summary.subscribers.reserved === 4,
+    `in the first day the fallback sends nothing (nonce moved ${nonceFall0} to ${nonce("dave")}) and holds all four: ${JSON.stringify(fallRun.summary.subscribers)}`,
+  );
+  expect(
+    fallRun.lines.every((l) => l.event !== "off" && l.event !== "lapsed"),
+    "nobody was forgotten",
+  );
+  step(
+    "first day: the fallback keeper (not on the list) sends nothing, its nonce does not move, and it keeps the four subscribers",
+    {},
+  );
+
+  // 7b. the assigned operator renews its own turns and earns; the other waits
+  const assignedTo = (op) =>
+    ["alice", "bob", "carol", "erin"].filter(
+      (n) => assigned[n] === who[op === "op1" ? "keeper1" : "keeper2"],
+    );
+  const first1 = await keep("op1", op1, ["--from-block", String(d.salesBlock)]);
+  const first2 = await keep("op2", op2, ["--from-block", String(d.salesBlock)]);
+  const expectedRenewed = (op) => assignedTo(op).length;
+  expect(
+    first1.code === 0 &&
+      first1.summary.mode === "operator" &&
+      first1.summary.renewals.renewed.length === expectedRenewed("op1"),
+    `op1 renews exactly its own turns (${expectedRenewed("op1")}), got ${first1.code} ${first1.err} ${JSON.stringify(first1.summary?.renewals?.renewed?.length)}`,
+  );
+  expect(
+    first2.code === 0 &&
+      first2.summary.renewals.renewed.length === expectedRenewed("op2"),
+    `op2 renews exactly its own turns (${expectedRenewed("op2")}), got ${first2.code} ${first2.err}`,
+  );
+  const slice = 160_000n;
+  expect(
+    earnedOf(who.keeper1) === slice * BigInt(expectedRenewed("op1")) &&
+      earnedOf(who.keeper2) === slice * BigInt(expectedRenewed("op2")),
+    "each operator earned one slice for each turn it renewed in its first day",
+  );
+  for (const n of ["alice", "bob", "carol", "erin"])
+    expect(
+      renewalsOf(n) === 1 && paidUntil(n) === ends[n] + 30 * DAY,
+      `${n} was renewed once, by its assigned operator`,
+    );
+  expect(
+    tally(who.keeper1).served === expectedRenewed("op1") &&
+      tally(who.keeper1).missed === 0,
+    "the tally counts the turns served",
+  );
+  step(
+    "first day: each operator renews exactly its own turns and earns one slice for each; the tally says served",
+    {
+      assigned: Object.fromEntries(
+        Object.entries(assigned).map(([n, a]) => [n, opOf(a)]),
+      ),
+    },
+  );
+
+  // 7c. a second set of subscribers: the unassigned operator waits and renews at the takeover when the assignee did not
+  for (const n of ["frank", "founderB"]) subscribe(n);
+  const ends2 = { frank: paidUntil("frank"), founderB: paidUntil("founderB") };
+  const assigned2 = {
+    frank: operatorFor("frank"),
+    founderB: operatorFor("founderB"),
+  };
+  await at(Math.min(ends2.frank, ends2.founderB) - 2.5 * DAY);
+  const other = (n) => (assigned2[n] === who.keeper1 ? "op2" : "op1");
+  const waiter = other("frank");
+  const waiting = await keep(waiter, keyOf[waiter]);
+  expect(
+    waiting.code === 0 && waiting.summary.subscribers.reserved >= 1,
+    `the operator whose turn it is not waits (reserved), got ${waiting.code} ${waiting.err} ${JSON.stringify(waiting.summary?.subscribers)}`,
+  );
+  const saved = JSON.parse(readFileSync(cursors[waiter], "utf8"));
+  expect(
+    saved.subs[`${planA}:${who.frank}`]?.checkAt === ends2.frank - 2 * DAY,
+    `the waiting operator still holds frank, to look again when the first day ends: ${JSON.stringify(saved.subs[`${planA}:${who.frank}`])}`,
+  );
+  const nonceWaiter = nonce(waiter === "op1" ? "keeper1" : "keeper2");
+  await at(ends2.frank - 2 * DAY + 60);
+  const missedBefore = tally(assigned2.frank).missed;
+  // every one of the two whose turn belonged to frank's operator and is renewed now by the other is a miss for it
+  const expectedMisses = ["frank", "founderB"].filter(
+    (n) => assigned2[n] === assigned2.frank,
+  ).length;
+  const takeover = await keep(waiter, keyOf[waiter]);
+  expect(
+    takeover.summary.renewals.renewed.some((r) => r.subscriber === who.frank),
+    `at the takeover the waiting operator renews frank: ${JSON.stringify(takeover.summary?.renewals)} ${takeover.err}`,
+  );
+  expect(
+    nonce(waiter === "op1" ? "keeper1" : "keeper2") > nonceWaiter &&
+      tally(assigned2.frank).missed === missedBefore + expectedMisses,
+    `its nonce moved only now, and the assigned operator's tally says it missed ${expectedMisses} turn(s): ${JSON.stringify(tally(assigned2.frank))}`,
+  );
+  step(
+    "takeover: the operator whose turn it was not kept the subscriber through the first day and renewed it after; the assignee's tally says missed",
+    {},
+  );
+
+  // 7d. a fallback keeper that finds a subscriber renewed by an operator already
+  const nonceFallA = nonce("dave");
+  const stale = await keep("fall", fall);
+  expect(
+    stale.code === 0 && nonce("dave") === nonceFallA,
+    `the fallback keeper finds the renewals done and sends nothing, got ${stale.code} ${stale.err}`,
+  );
+  step(
+    "the fallback keeper, running after the operators, finds everything renewed and sends nothing",
+    {},
+  );
+
+  // 7e. with the operators offline the fallback renews at 24 hours and earns nothing
+  fresh("gina");
+  subscribe("gina");
+  const endGina = paidUntil("gina");
+  await at(endGina - 23 * 3_600);
+  const nonceF = nonce("dave");
+  const late = await keep("fall", fall);
+  expect(
+    late.code === 0 && renewalsOf("gina") === 1 && earnedOf(who.dave) === 0n,
+    `with the operators offline the fallback renews at 24 hours and earns nothing, got ${late.code} ${late.err} renewals ${renewalsOf("gina")} earned ${earnedOf(who.dave)}`,
+  );
+  expect(
+    nonce("dave") === nonceF + 1,
+    "one call from the fallback key: one renewal, no refused call",
+  );
+  step(
+    "with the operators offline the fallback keeper renews at 24 hours and earns nothing",
+    {},
+  );
+
+  // 7f. an operator sends its earnings on, and a second run loads the cursor the first one saved
+  const rich = earnedOf(who.keeper1) >= earnedOf(who.keeper2) ? "op1" : "op2";
+  const richAddress = rich === "op1" ? who.keeper1 : who.keeper2;
+  const owedBefore = earnedOf(richAddress);
+  const dollarsBefore = BigInt(
+    first(callText(d.usd, "balanceOf(address)(uint256)", richAddress)),
+  );
+  const claim1 = await keep(rich, keyOf[rich], ["--claim-min", "0.10"]);
+  const dollarsAfter = BigInt(
+    first(callText(d.usd, "balanceOf(address)(uint256)", richAddress)),
+  );
+  expect(
+    claim1.code === 0 &&
+      earnedOf(richAddress) === 0n &&
+      dollarsAfter - dollarsBefore >= owedBefore &&
+      owedBefore > 0n,
+    `an operator sends its earnings on at the minimum (all of it, including what the same run's own renewals earned): owed ${owedBefore}, got ${claim1.code} ${claim1.err}`,
+  );
+  const claim2 = await keep(rich, keyOf[rich], ["--claim-min", "0.10"]);
+  expect(
+    claim2.code === 0 && claim2.summary.earnings?.action === "small",
+    `a second run loads the cursor the first saved and has nothing to claim, got ${claim2.code} ${claim2.err} ${JSON.stringify(claim2.summary?.earnings)}`,
+  );
+  step(
+    "an operator sends its own earnings on at the minimum; the second run loads the saved cursor and sends nothing",
+    {},
+  );
+
+  // 7g. the owner's report, from the contract and its log
+  const reportRun = execFileSync(
+    process.execPath,
+    [
+      "--experimental-strip-types",
+      "--no-warnings",
+      join(root, "scripts/access-operators-report.mjs"),
+      "--rpc",
+      chain.rpc,
+      "--access",
+      d.sales,
+      "--from-block",
+      String(d.salesBlock),
+      "--page-blocks",
+      "50",
+      "--window-days",
+      "3650",
+      "--json",
+    ],
+    { encoding: "utf8" },
+  );
+  const parsed = JSON.parse(reportRun);
+  const row = (address) => parsed.operators.find((o) => o.address === address);
+  expect(
+    parsed.list.known && row(who.keeper1) && row(who.keeper2),
+    "the report lists both operators, the list answering members()",
+  );
+  expect(
+    row(who.keeper1).served === tally(who.keeper1).served &&
+      row(who.keeper2).served === tally(who.keeper2).served &&
+      row(who.keeper1).window.served === tally(who.keeper1).served,
+    `the report shows the contract's own numbers and the log's agree: ${reportRun.slice(0, 400)}`,
+  );
+  step(
+    "the owner's report lists both operators with the contract's numbers and the log's counts",
+    {},
+  );
+
+  // 7h. the list emptied: nobody earns and everyone acts from 48 hours
+  for (const op of [op1, op2])
+    chain.send(
+      KEYS.founderA,
+      d.operatorSet,
+      "queue(address,bool)",
+      addressOf(op),
+      "false",
+    );
+  chain.advance(14 * DAY + 1);
+  for (const op of [op1, op2])
+    chain.send(
+      KEYS.founderA,
+      d.operatorSet,
+      "applyChange(address)",
+      addressOf(op),
+    );
+  fresh("hank");
+  subscribe("hank");
+  const end3 = paidUntil("hank");
+  await at(end3 - 47 * 3_600);
+  const openRun = await keep("fall", fall, ["--renew-within", "48"]);
+  expect(
+    openRun.code === 0 &&
+      openRun.summary.mode === "open" &&
+      openRun.summary.renewals.renewed.some((r) => r.subscriber === who.hank) &&
+      earnedOf(who.dave) === 0n,
+    `with an empty list the keeper acts from 48 hours and nobody earns, got ${openRun.code} ${openRun.err} ${openRun.summary?.mode}`,
+  );
+  step(
+    "with an empty list the keeper is in open mode, acts from 48 hours and nobody earns",
+    {},
+  );
+
+  const leaked = printed.some((t) =>
+    [op1, op2, fall].some((k) => t.includes(k)),
+  );
+  expect(!leaked, "no key appears in anything the operator keepers printed");
+}
 try {
   const chain = await startChain();
   const d = deploy(chain);
@@ -388,11 +809,14 @@ try {
   chain.send(
     KEYS.founderA,
     d.sales,
-    "publishItem(bytes32,uint32,uint64,uint8)",
+    "publishItem(bytes32,uint32,uint64,uint8,bytes32,bytes32)",
     planA,
     "0",
     "2000000",
     "0",
+    // This proof reads the keeper's work, not the lock file: any non-zero words are a publish the contract accepts.
+    `0x${"01".repeat(32)}`,
+    `0x${"02".repeat(32)}`,
   );
   const year = PRICE_A * 12n;
   subscribe("alice", planA, PRICE_A, year);
@@ -1016,6 +1440,7 @@ try {
       checkedChunks: everythingPrinted.length,
     },
   );
+  await operatorsStory();
 } catch (error) {
   problems.push(`the proof stopped: ${error?.stack ?? error}`);
 } finally {

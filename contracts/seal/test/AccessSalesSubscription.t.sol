@@ -7,7 +7,7 @@ import {QuoteToken} from "potTest/mocks/QuoteToken.sol";
 import {Treasury} from "pot/Treasury.sol";
 import {ILauncherPlans} from "../src/PlanAccess.sol";
 import {AccessSales} from "../src/AccessSales.sol";
-import {AccessSalesFixture} from "./AccessSalesFixture.sol";
+import {AccessSalesFixture, _lock, _list} from "./AccessSalesFixture.sol";
 import {EmptySink} from "./AccessSalesMoney.t.sol";
 
 /// @notice A subscriber that is a contract. The dollar calls it back before it moves its dollars (as a hostile or exotic
@@ -501,7 +501,7 @@ contract AccessSalesSubscriptionTest is AccessSalesFixture {
         _subscribe(alice);
         assertFalse(_open(bob, n));
         vm.prank(founderB);
-        sales.publishItem(planB, 0, 0, 0);
+        sales.publishItem(planB, 0, 0, 0, _lock(planB, 0), _list(planB, 0));
         assertFalse(sales.hasAccess(alice, sales.itemId(planB, 0)));
         assertFalse(sales.hasAccess(alice, _id(planB, 0)));
     }
@@ -1237,7 +1237,7 @@ contract AccessSalesSubscriptionTest is AccessSalesFixture {
         // what stops
         vm.startPrank(founderA);
         vm.expectRevert(AccessSales.Paused.selector);
-        sales.publishItem(planA, 1, 4e6, 0);
+        sales.publishItem(planA, 1, 4e6, 0, _lock(planA, 1), _list(planA, 1));
         AccessSales.ItemIn[] memory ins = new AccessSales.ItemIn[](1);
         vm.expectRevert(AccessSales.Paused.selector);
         sales.publishItems(planA, 1, ins);

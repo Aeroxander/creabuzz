@@ -18,7 +18,7 @@ through a public Ethereum node. "Not verified" says how to check. The measured n
   USDG can sign, and anyone holding ETH can submit. **Verified (measured, with a throwaway key; see 5).**
 - Three real risks: the issuer can pause or freeze USDG (6), the chain operator may block addresses (8), and the test network has
   no USDG at the mainnet address, so a test dollar is still needed (5, 9).
-- **One open owner decision gates any deploy: the size of `AccessSales`** (6 and 10, item 0). It is 30,842 bytes, over the limit of
+- **One open owner decision gates any deploy: the size of `AccessSales`** (6 and 10, item 0). It is 33,314 bytes of runtime code (40,216 of creation code), over the limit of
   Ethereum, Sepolia and a stock anvil, so today it can only go where the 96 KB limit is real. Measured 2026-12-12: the 96 KB limit is real (below); a real deploy of our bytecode there: not tried.
 
 ## 2. The network
@@ -116,7 +116,7 @@ How the two standards fit our contract:
 |---|---|---|
 | Opcodes (tested by running tiny contracts in `eth_call`) | `PUSH0`, `TSTORE`/`TLOAD`, `MCOPY`, `BLOBHASH` (returns 0) all work. **`BLOBBASEFEE` is rejected** ("not supported on Arbitrum"). `CLZ` (a newer opcode) also ran | Verified (measured). `PUSH0`: [Arbitrum Solidity support](https://docs.arbitrum.io/build-decentralized-apps/arbitrum-vs-ethereum/solidity-support) |
 | Is `solc 0.8.37` with `evm_version = cancun` safe? | **Yes for our code.** Cancun only emits `BLOBBASEFEE` if source uses `block.blobbasefee`, and we never do (searched). Keep that rule: add a test or lint if anyone adds it | Verified (measured, source search). A real deployment of our bytecode: not tried |
-| Contract size | Docs: 96 KB limit, 192 KB init code (Ethereum: 24 KB). **`AccessSales` is 30,842 bytes of runtime code (37,744 of creation code), over the 24,576 limit of Ethereum, Sepolia and a stock anvil.** It deploys only where the 96 KB limit is real (`contracts/seal/foundry.toml` carries `code_size_limit = 49152`, marked TEMPORARY, for forge; a node and `forge script` need `--code-size-limit 49152`, see `scripts/seal-deploy-size.mjs`) | Docs verified; the size is measured; **a real deploy on this chain: not tried.** Measured 2026-12-12 with `eth_estimateGas` of a create that returns N zero bytes: the testnet accepts 30,000, 60,000 and 94,208 bytes and refuses 102,400 with `max code size exceeded: code size 102400 limit 98304`; mainnet accepts 30,000 (larger sizes were rate-limited, not tried); a 40,000-byte init code is accepted on the testnet. So the 30,842-byte `AccessSales` fits both |
+| Contract size | Docs: 96 KB limit, 192 KB init code (Ethereum: 24 KB). **`AccessSales` is 33,314 bytes of runtime code (40,216 of creation code), over the 24,576 limit of Ethereum, Sepolia and a stock anvil.** It deploys only where the 96 KB limit is real (`contracts/seal/foundry.toml` carries `code_size_limit = 49152`, marked TEMPORARY, for forge; a node and `forge script` need `--code-size-limit 49152`, see `scripts/seal-deploy-size.mjs`) | Docs verified; the size is measured; **a real deploy on this chain: not tried.** Measured 2026-12-12 with `eth_estimateGas` of a create that returns N zero bytes: the testnet accepts 30,000, 60,000 and 94,208 bytes and refuses 102,400 with `max code size exceeded: code size 102400 limit 98304`; mainnet accepts 30,000 (larger sizes were rate-limited, not tried); a 40,000-byte init code is accepted on the testnet. So the 33,314-byte `AccessSales` fits both |
 | Precompiles | Arbitrum adds `ArbSys` 0x64, `ArbGasInfo` 0x6C, `NodeInterface` 0xC8 and others, and I called them. The standard Ethereum ones (ecrecover and the rest), P256 (0x100) and BLS were not tested with real inputs | Verified for the Arbitrum ones ([protocol contracts](https://docs.robinhood.com/chain/protocol-contracts), measured); the rest not verified (call each with a known test vector) |
 | `msg.sender` from Ethereum | A message sent from an Ethereum contract arrives with an aliased sender | Verified (docs). We have no Ethereum-to-chain calls |
 | `CREATE2` deployer `0x4e59…956C` | Code present (69 bytes, the standard size), mainnet and testnet | Measured; hash not compared |
@@ -168,7 +168,7 @@ is a bug in our contract; both are risks we accept or reduce and must say in the
 
 ## 10. What we decide next
 
-0. **Decide the size of `AccessSales` (owner item, with a gate).** Either ship it Robinhood-only at 30,842 bytes, or make it
+0. **Decide the size of `AccessSales` (owner item, with a gate).** Either ship it Robinhood-only at 33,314 bytes, or make it
    smaller (a separate contract for the read functions and for the carve and list functions, not built; estimated at under 800 bytes
    from the cheap levers alone, so it does not close a 6,266-byte gap without a real split). **Gate: no deploy to any chain, and no
    test-network text that says "deploy", until this is decided.** If Robinhood-only: first prove the 96 KB and 192 KB limits with a real
@@ -179,8 +179,17 @@ is a bug in our contract; both are risks we accept or reduce and must say in the
 2. **The signed-buy entry point is built** (`AccessOrders` and `AccessSales.buyFor`, on `permit`, which subscriptions need). Still
    to do: test it against USDG's real signing domain and real bytes-form selector (on 46630 with a real or test dollar), and decide
    whether one-time buys should also take `receiveWithAuthorization` (not built).
-3. **Choose the key-server finality rule in seconds, not blocks.** For example: access that was granted needs 30 s of chain time, a
-   large purchase may wait for `safe` (about 10 to 13 minutes). Use a paid RPC key, not the public node.
+3. **The key-server finality rule is in seconds, not blocks (built; [LOCK-AND-KEEPER.md](LOCK-AND-KEEPER.md) part C).** Set
+   `CREABUZZ_KS_CONFIRM=delay`, `CREABUZZ_KS_CONFIRM_DELAY_SECS=30`, `CREABUZZ_KS_HEAD_REFRESH_MS=500` and, in
+   `CREABUZZ_KS_CHECK_RPC_URL`, a second node (a quiet chain and a stuck node look alike without one); leave the block tag unset.
+   Use a paid RPC key, not the public node, and one that answers `eth_syncing`: the public node does not (error -32601), and without it a
+   quiet chain keeps a buyer waiting ("node failure", a 502) once the purchase block is old enough but nothing newer exists, until another
+   block appears. **What a released key is exposed to:** a block 30 s old is not yet in an Ethereum batch
+   (`safe` trails by 10 to 13 minutes), so a key released in delay mode is exposed to a sequencer fault or restart for up to about
+   13 minutes, not 30 seconds, and a key once released cannot be taken back. The delay only filters out short feed noise. A large
+   purchase waiting for `safe` is not built (the named follow-up). Not measured on a real node: whether the chain makes blocks
+   while idle (decides whether `CREABUZZ_KS_MAX_HEAD_AGE_SECS` has a safe value), and whether the node keeps state for a block read
+   by hash (the server checks this at start and refuses to run if it cannot).
 4. **Decide how much issuer risk we accept**: whether the 7-day late window should be longer (a longer window is a contract change;
    the alternative today is the owner's pause and unpause runbook, [OPERATOR-RENEWALS.md](OPERATOR-RENEWALS.md) section 12, which
    needs no code but needs the owner key and a working token, and is tested with a mock token only), whether `renew` should tolerate

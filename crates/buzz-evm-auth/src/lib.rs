@@ -50,4 +50,4 @@ pub use siwe::verify_siwe_smart;
 pub use verifier::{EoaVerifier, SignatureVerifier};
 
 #[cfg(feature = "rpc")]
-pub use rpc::{HttpJsonRpc, JsonRpc, RpcSignatureVerifier};
+pub use rpc::{BlockHead, HttpJsonRpc, JsonRpc, RpcSignatureVerifier};

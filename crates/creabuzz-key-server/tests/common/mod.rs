@@ -19,6 +19,8 @@ use serde_json::Value;
 pub const CHAIN_ID: u64 = 31_337;
 pub const PERIOD_SECS: u64 = 86_400;
 pub const THRESHOLD: u8 = 2;
+/// What a node and `forge script` are told to allow for a contract's size (same number as `scripts/seal-deploy-size.mjs`).
+pub const CODE_SIZE_LIMIT: u64 = 49_152;
 
 /// Anvil's well-known development keys: founder A, founder B, then the people in the story.
 pub const KEYS: [&str; 7] = [
@@ -126,6 +128,9 @@ impl Chain {
                 &port.to_string(),
                 "--slots-in-an-epoch",
                 "1",
+                // AccessSales is over the 24,576 bytes of EIP-170 until the owner decides its size (scripts/seal-deploy-size.mjs).
+                "--code-size-limit",
+                &CODE_SIZE_LIMIT.to_string(),
                 "--silent",
             ])
             .stdout(Stdio::null())
@@ -255,6 +260,8 @@ pub fn deploy(chain: &Chain) -> Deployed {
             "--rpc-url",
             &chain.rpc,
             "--broadcast",
+            "--code-size-limit",
+            &CODE_SIZE_LIMIT.to_string(),
         ],
         Some(&dir),
         &[
@@ -349,6 +356,11 @@ impl Server {
     }
 
     pub fn start(&mut self, rpc: &str, access: &str) {
+        self.start_with(rpc, access, &[("CREABUZZ_KS_BLOCK_TAG", "safe")]);
+    }
+
+    /// Starts the server with the given confirmation settings (`CREABUZZ_KS_CONFIRM` and its companions, or the block tag).
+    pub fn start_with(&mut self, rpc: &str, access: &str, confirm: &[(&str, &str)]) {
         assert!(self.child.is_none(), "already running");
         let child = Command::new(env!("CARGO_BIN_EXE_creabuzz-key-server"))
             .env("CREABUZZ_KS_SEED", hex::encode(self.seed))
@@ -356,12 +368,17 @@ impl Server {
             .env("CREABUZZ_KS_CHAIN_ID", CHAIN_ID.to_string())
             .env("CREABUZZ_KS_PAYWALLS", access)
             .env("CREABUZZ_KS_RPC_URL", rpc)
-            .env("CREABUZZ_KS_BLOCK_TAG", "safe")
+            .envs(confirm.iter().copied())
             .env("CREABUZZ_KS_BIND", format!("127.0.0.1:{}", self.port))
             .env("CREABUZZ_KS_IP_PER_MIN", "0")
             .env("CREABUZZ_KS_BUYER_PER_MIN", "0")
             .env("CREABUZZ_KS_ACCESS_CACHE", "0")
-            .stdout(Stdio::null())
+            // The server logs to stdout. `KS_LOG=1 cargo test ... -- --nocapture` shows what the servers say (they log refusals and node failures).
+            .stdout(if std::env::var("KS_LOG").is_ok() {
+                Stdio::inherit()
+            } else {
+                Stdio::null()
+            })
             .stderr(Stdio::null())
             .spawn()
             .expect("start key server");

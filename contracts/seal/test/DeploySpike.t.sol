@@ -9,6 +9,7 @@ import {AccessSales} from "../src/AccessSales.sol";
 import {OperatorSet} from "../src/OperatorSet.sol";
 import {AccessOrders} from "../src/AccessOrders.sol";
 import {DeploySpike} from "../script/DeploySpike.s.sol";
+import {_lock, _list} from "./AccessSalesFixture.sol";
 
 /// @notice Step 7 of docs/next-version/ACCESS-AND-PAYMENTS.md: the deploy script that the key server tests, the proofs and
 /// the local loop run against anvil leaves a **working** AccessSales, wired to the same Launcher, PlanAccess and dollar as
@@ -73,7 +74,7 @@ contract DeploySpikeTest is Test {
 
         // 2. it works: founder A puts an item up, a person with play dollars buys it and the rule opens it
         vm.prank(founderA);
-        sales.publishItem(planA, 0, 4e6, 0);
+        sales.publishItem(planA, 0, 4e6, 0, _lock(planA, 0), _list(planA, 0));
         address buyer = makeAddr("buyer");
         vm.startPrank(buyer);
         usd.faucet();

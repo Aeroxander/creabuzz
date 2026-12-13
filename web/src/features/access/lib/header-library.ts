@@ -7,6 +7,10 @@
  * Pure and alias-free on purpose: `header-library.test.mjs` drives it under `node --test`.
  */
 
+import {
+  isSealedKey,
+  LONGEST_SEALED_PART,
+} from "@creaton/core/storage/lock-file.ts";
 import type { SealedKey } from "@creaton/core/storage/seal-unlock.ts";
 
 /** Where the entries are kept: a string in this browser's storage (a stand-in in tests). */
@@ -17,27 +21,10 @@ export interface HeaderStorage {
 
 /** The most locks one account keeps, and the longest header or box (as text) one entry may hold. */
 export const MOST_HEADERS = 500;
-export const LONGEST_HEADER = 4096;
-
-const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+export const LONGEST_HEADER = LONGEST_SEALED_PART;
 
 const nameOf = (plan: string, period: number): string =>
   `${plan.toLowerCase()}:${period}`;
-
-function entryOk(value: unknown): value is SealedKey {
-  if (!value || typeof value !== "object") return false;
-  const { header, box } = value as Record<string, unknown>;
-  return (
-    typeof header === "string" &&
-    typeof box === "string" &&
-    header.length > 0 &&
-    box.length > 0 &&
-    header.length <= LONGEST_HEADER &&
-    box.length <= LONGEST_HEADER &&
-    BASE64.test(header) &&
-    BASE64.test(box)
-  );
-}
 
 /** The stored entries, oldest first; anything unreadable is an empty library, never a thrown error. */
 function load(storage: HeaderStorage): [string, SealedKey][] {
@@ -46,7 +33,9 @@ function load(storage: HeaderStorage): [string, SealedKey][] {
     if (!Array.isArray(parsed)) return [];
     return parsed.filter(
       (item): item is [string, SealedKey] =>
-        Array.isArray(item) && typeof item[0] === "string" && entryOk(item[1]),
+        Array.isArray(item) &&
+        typeof item[0] === "string" &&
+        isSealedKey(item[1]),
     );
   } catch {
     return [];
@@ -75,7 +64,7 @@ export function saveHeader(
   period: number,
   sealed: SealedKey,
 ): boolean {
-  if (!entryOk(sealed)) return false;
+  if (!isSealedKey(sealed)) return false;
   const name = nameOf(plan, period);
   const kept = load(storage).filter(([key]) => key !== name);
   kept.push([name, { header: sealed.header, box: sealed.box }]);

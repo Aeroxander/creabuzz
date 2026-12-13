@@ -324,16 +324,30 @@ try {
         body: Buffer.from(file.body, "base64"),
       });
     const list = store.files.get(made.listHash);
-    if (!monthly)
+    if (!monthly) {
+      // The creator's publish step: the lock goes up as a file, and the chain keeps its hash and the list's, so a buyer who has
+      // never held a lock can fetch it by the chain's own word.
+      const lockFile = H.buildLockFile({
+        sealed: { header: made.lock.header, box: made.lock.box },
+        list: made.listHash,
+      });
+      store.files.set(lockFile.hash, {
+        hash: lockFile.hash,
+        type: "application/octet-stream",
+        body: Buffer.from(lockFile.bytes),
+      });
       chain.send(
         KEYS.creator,
         d.sales,
-        "publishItem(bytes32,uint32,uint64,uint8)",
+        "publishItem(bytes32,uint32,uint64,uint8,bytes32,bytes32)",
         plan,
         String(n),
         String(price),
         String(flags),
+        `0x${lockFile.hash}`,
+        `0x${made.listHash}`,
       );
+    }
     const event = H.finalizeEvent(
       {
         kind: 1,

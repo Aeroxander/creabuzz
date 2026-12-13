@@ -22,5 +22,6 @@ export {
 export { decodeCall } from "../packages/creaton-core/src/pot/abi-codec.ts";
 export { ACCESS_SALES_ABI } from "../packages/creaton-core/src/storage/access-sales-abi.generated.ts";
 export { storedVideoTag } from "../packages/creaton-core/src/social/post-video.ts";
+export { buildLockFile } from "../packages/creaton-core/src/storage/lock-file.ts";
 export { VIDEO_LIST_TYPE } from "../packages/creaton-core/src/storage/video-list.ts";
 export { finalizeEvent } from "nostr-tools/pure";

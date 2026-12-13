@@ -39,15 +39,6 @@ type Load =
   | { state: "failed"; failure: FailureWords }
   | ({ state: "ready" } & Loaded);
 
-/** The newest period the creator holds a key for, or null when there is none (no private video made here). */
-function currentPeriod(keys: PrivateKeys, creator: string): number | null {
-  const periods = keys
-    .keys()
-    .filter((entry) => entry.plan === creator)
-    .map((entry) => entry.period);
-  return periods.length > 0 ? Math.max(...periods) : null;
-}
-
 /**
  * The state of the "Let people watch" sheet: who is on the list now, whether the last change reached the server, and
  * the changes a creator can make. One change runs at a time; closing the sheet stops one that is still sending (the
@@ -65,7 +56,7 @@ export function useWatchSheet(creator: string) {
 
   const refresh = useCallback(
     (from: Loaded) => {
-      const period = currentPeriod(from.keys, creator);
+      const period = from.keys.newestPeriod(creator);
       setPeople(period === null ? [] : from.invites.get(period).people);
       setNotSent(from.invites.notLive().length > 0);
     },

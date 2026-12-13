@@ -7,7 +7,8 @@
 //
 // This is a model for tests, not the contract: the contract's own tests (`contracts/seal/test/`) are the authority. Where it
 // simplifies, it says so: `why` answers only free, bought, pass and subscription (not backing or the seller), and nothing is
-// paid out, only taken from the buyer.
+// paid out, only taken from the buyer. `publishItem` is applied with its two refusals that need no roles (`WrongNumber`,
+// `NoLock`) and stores the item's lock hashes for `lockOf`; who may publish (`NotSeller`) is not modelled.
 import { encodeParameters } from "../launchpad/evmAbi.ts";
 import { abiTypeOf, decodeCall, functionOf } from "../pot/abi-codec.ts";
 import { PLAY_DOLLAR_ABI } from "../pot/abis.generated.ts";
@@ -17,6 +18,7 @@ const DAY = 86_400;
 const MONTH = 30 * DAY;
 const YEAR = 365 * DAY;
 const SCOPES = ["soFarAt", "yearAt", "foreverAt"];
+const ZERO_WORD = `0x${"0".repeat(64)}`;
 
 class Revert extends Error {
   constructor(name) {
@@ -35,6 +37,8 @@ export function salesModel(where, start = {}) {
   const state = {
     now: where.now ?? 1_800_000_000,
     items: [{ publishedAt: 1_799_000_000, price: 4_000_000n, flags: 0 }],
+    /** The lock of each item by number: `{lockHash, listHash}` as `0x` words; an item with none answers two zero words. */
+    locks: new Map(),
     owned: new Map(),
     prices: { soFar: 20_000_000n, soFarPlusYear: 0n, forever: 60_000_000n },
     held: new Map(),
@@ -122,6 +126,10 @@ export function salesModel(where, start = {}) {
       return it
         ? [BigInt(it.publishedAt), it.price, BigInt(it.flags)]
         : [0n, 0n, 0n];
+    },
+    lockOf: (_plan, n) => {
+      const lock = state.locks.get(Number(n));
+      return lock ? [lock.lockHash, lock.listHash] : [ZERO_WORD, ZERO_WORD];
     },
     owns: (plan, user, n) => [owns(plan, user, Number(n))],
     why: (user, id) => {
@@ -226,6 +234,21 @@ export function salesModel(where, start = {}) {
       if (state.paused) throw new Revert("Paused");
     };
     switch (decoded.name) {
+      case "publishItem": {
+        live();
+        const [, expected, price, flags, lockHash, listHash] = a;
+        if (Number(expected) !== state.items.length)
+          throw new Revert("WrongNumber");
+        if (lockHash === ZERO_WORD || listHash === ZERO_WORD)
+          throw new Revert("NoLock");
+        state.locks.set(state.items.length, { lockHash, listHash });
+        state.items.push({
+          publishedAt: state.now,
+          price,
+          flags: Number(flags),
+        });
+        break;
+      }
       case "buyItem": {
         live();
         const [, number, to, maxPrice, maxCut] = a;

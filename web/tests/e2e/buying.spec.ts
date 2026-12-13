@@ -1,3 +1,4 @@
+import { buildLockFile } from "@creaton/core/storage/lock-file.ts";
 import { decodeCall } from "@creaton/core/pot/abi-codec.ts";
 import { ACCESS_SALES_ABI } from "@creaton/core/storage/access-sales-abi.generated.ts";
 import { PLAY_DOLLAR_ABI } from "@creaton/core/pot/abis.generated.ts";
@@ -12,9 +13,12 @@ import {
   installKeyServers,
   lockedPost,
   newBuyModel,
+  publishLock,
   seedLock,
 } from "../helpers/fake-buy-chain";
 import { SALES } from "../helpers/fake-sales-chain";
+import { createMediaStore } from "../helpers/media-store";
+import { createMockRelay } from "./mock-relay";
 import { key, OTHER_NSEC, open, ORIGIN } from "./video-page";
 
 /**
@@ -38,27 +42,78 @@ const calls = (chain: { sent: { to: string; data: string }[] }) =>
     ),
   );
 
+/** What the creator published for the post: the right lock, or one of the wrong things a chain and a server can say. */
+type Published =
+  | "right"
+  | "nothing"
+  | "wrong-bytes"
+  | "other-item"
+  | "other-list"
+  | "server-down";
+
 async function lockedPage(
   page: Page,
   options: {
-    /** Put the post's lock in the buyer's library (a first-time buyer has none). */
+    /** Put the post's lock in the buyer's library too (a first-time buyer has none: the lock is fetched from the server). */
     seed?: boolean;
+    published?: Published;
+    /** How the server answers the lock file's reads, in turn (the last answer repeats): it can fail after it was found. */
+    lockReads?: ("ok" | "broken" | "missing")[];
     patch?: Parameters<typeof newBuyModel>[0];
   } = {},
 ) {
   const model = newBuyModel(options.patch);
   const chain = await installBuyChain(page, model);
   const post = await lockedPost(ITEM, key("5a".repeat(32)), ORIGIN);
-  if (options.seed !== false) await seedLock(page, BUYER, post.lock);
+  const published = options.published ?? "right";
+  const files = [...post.files];
+  if (published === "right" || published === "server-down") {
+    publishLock(model, ITEM, {
+      lockHash: post.lockFile.hash,
+      listHash: post.list,
+    });
+    files.push(post.lockMedia);
+  } else if (published === "wrong-bytes") {
+    // The chain names a hash the server answers with other bytes: the fetch checks the hash and refuses them.
+    publishLock(model, ITEM, {
+      lockHash: "e1".repeat(32),
+      listHash: post.list,
+    });
+    files.push({ ...post.lockMedia, hash: "e1".repeat(32) });
+  } else if (published === "other-item") {
+    // A well-made lock file, but for the next item of the same plan and list.
+    const other = await lockedPost(ITEM + 1, key("5a".repeat(32)), ORIGIN);
+    const bytes = buildLockFile({ sealed: other.sealedKey, list: post.list });
+    publishLock(model, ITEM, { lockHash: bytes.hash, listHash: post.list });
+    files.push({
+      ...post.lockMedia,
+      hash: bytes.hash,
+      body: Buffer.from(bytes.bytes),
+    });
+  } else if (published === "other-list") {
+    // The chain's list word is a different list than the one this post plays.
+    publishLock(model, ITEM, {
+      lockHash: post.lockFile.hash,
+      listHash: "f2".repeat(32),
+    });
+    files.push(post.lockMedia);
+  }
+  if (options.seed === true) await seedLock(page, BUYER, post.lock);
+  // The store is made here so a broken file is broken from the first read.
+  const share = { relay: createMockRelay(), store: createMediaStore(ORIGIN) };
+  if (published === "server-down") share.store.answerBroken(post.lockFile.hash);
+  if (options.lockReads)
+    share.store.answerInTurn(post.lockFile.hash, options.lockReads);
   const { store } = await open(page, {
-    files: post.files,
+    files,
     extra: [post.event],
     ownNode: true,
     nsec: OTHER_NSEC,
+    share,
   });
   // After the page's own routes, which answer anything they do not know: the latest route is asked first.
   const servers = await installKeyServers(page, model, ITEM);
-  return { model, chain, servers, store };
+  return { model, chain, servers, store, post };
 }
 
 test.describe("buying a locked video", () => {
@@ -76,8 +131,10 @@ test.describe("buying a locked video", () => {
     await shown.scrollIntoViewIfNeeded();
     const buy = shown.getByTestId("post-video-buy");
     await expect(buy).toHaveText("Watch for 4.00 dollars", { timeout: 60_000 });
-    // Nothing was paid, and no key was asked for: this person owns nothing.
+    // Nothing was paid, and no key was asked for: this person owns nothing, so no key server was asked and the wallet was
+    // never asked to sign anything just for looking at the post.
     expect(chain.sent).toEqual([]);
+    expect(servers.log).toEqual([]);
 
     // By keyboard: Enter opens the sheet, Escape closes it with nothing sent and the focus back on the button.
     await buy.focus();
@@ -115,22 +172,122 @@ test.describe("buying a locked video", () => {
     expect(servers.log[0].request.buyer).toBe(BUYER);
   });
 
-  test("a first-time buyer whose device holds no lock for the post is offered no purchase: it says nobody was charged, and nothing is sent", async ({
+  test("a first-time buyer with an empty library: the lock is fetched from the server by the chain's hash, then buying and the key request work, and the lock is kept for next time", async ({
     page,
   }) => {
-    const { chain, servers } = await lockedPage(page, { seed: false });
+    const { model, chain, servers, store, post } = await lockedPage(page);
     const shown = page.getByTestId("post-video");
     await shown.scrollIntoViewIfNeeded();
-    // The key desk answers a known account with no lock on hand "not found" (never "for sale"), so the note is the refusal's own words.
+    const buy = shown.getByTestId("post-video-buy");
+    await expect(buy).toHaveText("Watch for 4.00 dollars", { timeout: 60_000 });
+    expect(chain.sent).toEqual([]);
+    expect(servers.log, "no key server is asked before the purchase").toEqual(
+      [],
+    );
+    await buy.click();
+    await page
+      .getByTestId("buy-sheet")
+      .getByTestId("pot-dialog-confirm")
+      .click();
+    await expect(page.getByTestId("buy-sheet")).toHaveCount(0, {
+      timeout: 30_000,
+    });
+    expect(calls(chain).map((c) => c?.name)).toEqual(["approve", "buyItem"]);
+    expect(model.state.owned.get(BUYER)?.has(ITEM)).toBe(true);
+    await expect
+      .poll(() => servers.log.length, { timeout: 30_000 })
+      .toBeGreaterThan(0);
+    expect(servers.log[0].request.buyer).toBe(BUYER);
+    // And the video opens: the lock note is gone and a piece of the video itself (not the list or the lock file) was fetched.
+    await expect(shown.getByTestId("post-video-private")).toHaveCount(0, {
+      timeout: 30_000,
+    });
+    await expect
+      .poll(
+        () =>
+          store.reads.filter(
+            (read) =>
+              read.hash !== post.list &&
+              read.hash !== post.lockFile.hash &&
+              read.status < 400,
+          ).length,
+        { timeout: 30_000 },
+      )
+      .toBeGreaterThan(0);
+    // The lock is now in this device's library, so a reload needs no fetch of the lock file.
+    await expect
+      .poll(
+        () =>
+          page.evaluate(
+            (name) => window.localStorage.getItem(name),
+            `creaton.access.headers.${BUYER.toLowerCase()}`,
+          ),
+        { timeout: 30_000 },
+      )
+      .toContain("header");
+  });
+
+  for (const published of [
+    "nothing",
+    "wrong-bytes",
+    "other-item",
+    "other-list",
+  ] as const) {
+    test(`a first-time buyer, the creator's lock is wrong (${published}): no Buy button, it says nobody was charged, and nothing is sent`, async ({
+      page,
+    }) => {
+      const { chain, servers } = await lockedPage(page, { published });
+      const shown = page.getByTestId("post-video");
+      await shown.scrollIntoViewIfNeeded();
+      // The key desk answers "no lock" (never "for sale"), so the note is the refusal's own words and there is no Buy button.
+      const note = shown.getByTestId("post-video-private-words");
+      await expect(note).toBeVisible({ timeout: 60_000 });
+      await expect(note).toContainText("was not found");
+      await expect(note).toContainText("not charged");
+      await expect(shown.getByTestId("post-video-private-retry")).toHaveCount(
+        0,
+      );
+      await expect(shown.getByTestId("post-video-buy")).toHaveCount(0);
+      await expect(shown).not.toContainText("on its way");
+      await expectAccessible(page, "A locked video with no usable lock");
+      expect(chain.sent).toEqual([]);
+      expect(servers.log).toEqual([]);
+    });
+  }
+
+  test("the server that keeps the lock is down: the note says it could not be reached, offers Try again, and no Buy button is offered", async ({
+    page,
+  }) => {
+    const { chain } = await lockedPage(page, { published: "server-down" });
+    const shown = page.getByTestId("post-video");
+    await shown.scrollIntoViewIfNeeded();
+    // The desk could not reach the lock's place: that is "not answering" with Try again, never "not found".
     const note = shown.getByTestId("post-video-private-words");
     await expect(note).toBeVisible({ timeout: 60_000 });
-    await expect(note).toContainText("was not found");
-    await expect(note).toContainText("not charged");
+    await expect(note).toContainText("couldn't check");
+    await expect(note).not.toContainText("was not found");
+    await expect(shown.getByTestId("post-video-private-retry")).toBeVisible();
     await expect(shown.getByTestId("post-video-buy")).toHaveCount(0);
-    // The whole note, not only the button, never promises a key that cannot come, and offers no Try again that cannot work.
-    await expect(shown.getByTestId("post-video-private-retry")).toHaveCount(0);
-    await expect(shown).not.toContainText("on its way");
-    await expectAccessible(page, "A locked video with no lock on hand");
+    expect(chain.sent).toEqual([]);
+  });
+
+  test("the place that keeps the lock fails after it was found: Try again that ends in 'no lock' leaves focus on the note, not on the page", async ({
+    page,
+  }) => {
+    // The first read of the lock file (the key desk's) finds it, so the Buy block mounts; the block's own check meets a
+    // server in trouble; Try again then finds the file gone.
+    const { chain, servers } = await lockedPage(page, {
+      lockReads: ["ok", "broken", "missing"],
+    });
+    const shown = page.getByTestId("post-video");
+    await shown.scrollIntoViewIfNeeded();
+    const unreachable = shown.getByTestId("post-video-lock-unreachable");
+    await expect(unreachable).toBeVisible({ timeout: 60_000 });
+    await expect(shown.getByTestId("post-video-buy")).toHaveCount(0);
+    await unreachable.getByRole("button", { name: "Try again" }).click();
+    const note = shown.getByTestId("post-video-no-lock");
+    await expect(note).toBeVisible({ timeout: 30_000 });
+    await expect(note).toBeFocused();
     expect(chain.sent).toEqual([]);
     expect(servers.log).toEqual([]);
   });

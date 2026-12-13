@@ -13,6 +13,8 @@ import {
 } from "./live-backers-account.ts";
 import { BackersRefused, beginBackers } from "./live-backers.ts";
 import { PasteDesk, TEST_PLAN } from "./live-backers-keys.ts";
+import { deriveBackupKey } from "./backup-key.ts";
+import { PrivateKeys } from "./private-keys.ts";
 
 const PUBKEY = "cd".repeat(32);
 const OTHER = "ef".repeat(32);
@@ -171,4 +173,42 @@ test("the test boxes: empty seconds is the account's own key and a stray made-fo
   ]) {
     assert.deepEqual(backersMode({ seconds, madeFor }), { kind: "bad" });
   }
+});
+
+test("a live is sealed under the newest period key, never under an item's key held in the same file", async () => {
+  let kept = null;
+  const keys = await PrivateKeys.open(
+    {
+      read: () => kept,
+      write: (value) => {
+        kept = value;
+      },
+    },
+    await deriveBackupKey(keyOf(1)),
+  );
+  const first = await keys.currentFor(PUBKEY);
+  await keys.rememberItem(PUBKEY, 0, keyOf(7));
+  const setup = await accountBackersFrom({
+    pubkey: PUBKEY,
+    open: async () => keys,
+  });
+  assert.equal(
+    setup.schedule.at(0).period,
+    first.period,
+    "the period, not 0x80000000 + the item",
+  );
+  assert.deepEqual(
+    [...(await setup.keys.keyFor(PUBKEY, first.period))],
+    [...first.key],
+  );
+  // a plan whose only key is an item's has no period key to seal a live under
+  const onlyItem = await PrivateKeys.open(
+    { read: () => null, write: () => {} },
+    await deriveBackupKey(keyOf(1)),
+  );
+  await onlyItem.rememberItem(PUBKEY, 0, keyOf(7));
+  await assert.rejects(
+    accountBackersFrom({ pubkey: PUBKEY, open: async () => onlyItem }),
+    refusedWith("noKeyYet"),
+  );
 });

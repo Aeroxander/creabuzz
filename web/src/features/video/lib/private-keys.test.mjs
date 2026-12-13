@@ -5,6 +5,7 @@ import { bytesOfHex } from "@creaton/core/storage/seal-lock.ts";
 import { deriveBackupKey } from "./backup-key.ts";
 import {
   FIRST_PERIOD,
+  ItemKeyHeldError,
   KeysElsewhereError,
   KeysNotKeptError,
   KeysUnreadableError,
@@ -435,4 +436,94 @@ test("every change runs inside the lock that holds other tabs back", async () =>
   await keys.remember(PLAN_C, 4, secretOf(42));
   assert.equal(entered, 3);
   assert.equal(inside, 0);
+});
+
+test("an item's key is kept before it is used, and it is not a period: the period count and the current key ignore it", async () => {
+  const store = storage();
+  const backupKey = await deriveBackupKey(secretOf(1));
+  const keys = await PrivateKeys.open(store, backupKey);
+  const itemKey = secretOf(7);
+  assert.equal(keys.recallItem(PUBKEY, 3), null);
+  await keys.rememberItem(PUBKEY, 3, itemKey);
+  assert.equal(store.state.writes, 1);
+  assert.deepEqual(keys.recallItem(PUBKEY, 3), itemKey);
+  // Asking again with the same key is safe and writes nothing; another key is refused, never silently dropped.
+  await keys.rememberItem(PUBKEY, 3, itemKey);
+  assert.equal(store.state.writes, 1);
+  await assert.rejects(
+    () => keys.rememberItem(PUBKEY, 3, secretOf(8)),
+    ItemKeyHeldError,
+  );
+  assert.deepEqual(keys.recallItem(PUBKEY, 3), itemKey);
+  assert.equal(store.state.writes, 1, "and nothing was written");
+  // Locked at rest, and still there after a reopen.
+  assert.ok(!store.state.value.includes(Buffer.from(itemKey).toString("hex")));
+  const again = await PrivateKeys.open(store, backupKey);
+  assert.deepEqual(again.recallItem(PUBKEY, 3), itemKey);
+  // The periods are untouched by an item: the first period is still the first.
+  assert.equal((await again.currentFor(PUBKEY)).period, FIRST_PERIOD);
+  assert.equal((await again.startPeriod(PUBKEY)).period, FIRST_PERIOD + 1);
+  assert.equal(again.recallItem(PUBKEY, -1), null);
+});
+
+test("an item's key is not a period: keys() and newestPeriod never show it, so no reader of the periods lands on it", async () => {
+  const keys = await PrivateKeys.open(
+    storage(),
+    await deriveBackupKey(secretOf(1)),
+  );
+  await keys.rememberItem(PUBKEY, 3, secretOf(7));
+  assert.deepEqual(
+    keys.keys(),
+    [],
+    "a plan with only an item key holds no period",
+  );
+  assert.equal(keys.newestPeriod(PUBKEY), null);
+  const made = await keys.currentFor(PUBKEY);
+  assert.equal(made.period, FIRST_PERIOD);
+  await keys.rememberItem(PUBKEY, 4, secretOf(9));
+  assert.deepEqual(
+    keys.keys().map((entry) => entry.period),
+    [FIRST_PERIOD],
+    "only the period key is listed",
+  );
+  assert.equal(keys.newestPeriod(PUBKEY), FIRST_PERIOD);
+  assert.equal(keys.newestPeriod("cd".repeat(32)), null);
+  assert.deepEqual(
+    keys.recallItem(PUBKEY, 3),
+    secretOf(7),
+    "the item key is still there for its own reader",
+  );
+});
+
+test("an item's key moves to the number that took its place in one write, and nothing is lost when that write fails", async () => {
+  const store = storage();
+  const backupKey = await deriveBackupKey(secretOf(1));
+  const keys = await PrivateKeys.open(store, backupKey);
+  const itemKey = secretOf(7);
+  await keys.rememberItem(PUBKEY, 3, itemKey);
+  const before = store.state.writes;
+  await keys.moveItem(PUBKEY, 3, 4);
+  assert.equal(store.state.writes, before + 1, "one write");
+  assert.equal(keys.recallItem(PUBKEY, 3), null);
+  assert.deepEqual(keys.recallItem(PUBKEY, 4), itemKey);
+  // What was written is the moved set: a reopened file holds the key under the new number only.
+  const reopened = await PrivateKeys.open(store, backupKey);
+  assert.equal(reopened.recallItem(PUBKEY, 3), null);
+  assert.deepEqual(reopened.recallItem(PUBKEY, 4), itemKey);
+  // The creator's own desk answers for the new number only.
+  assert.deepEqual(
+    await keys.desk.keyFor({ plan: PUBKEY, period: 0x8000_0004 }),
+    { ok: true, key: itemKey },
+  );
+  assert.equal(
+    (await keys.desk.keyFor({ plan: PUBKEY, period: 0x8000_0003 })).ok,
+    false,
+  );
+  // A write that fails changes nothing.
+  store.state.failWrites = true;
+  await assert.rejects(() => keys.moveItem(PUBKEY, 4, 5), KeysNotKeptError);
+  assert.deepEqual(keys.recallItem(PUBKEY, 4), itemKey);
+  assert.equal(keys.recallItem(PUBKEY, 5), null);
+  store.state.failWrites = false;
+  await assert.rejects(() => keys.moveItem(PUBKEY, 9, 10), /no key/);
 });

@@ -4,7 +4,7 @@ For the person who runs the server. Plain numbered steps, in the order to do the
 network**: the play dollar can be deployed only on chain 31337 (a local chain) or 11155111 (Sepolia), and its contract refuses
 any other. Nothing here is legal or tax advice, and no figure in the app is a promise of any result.
 
-**This build cannot go to Sepolia.** The sales contract (`AccessSales`) is now 30,842 bytes, over the 24,576 that Sepolia and Ethereum
+**This build cannot go to Sepolia.** The sales contract (`AccessSales`) is now 33,314 bytes, over the 24,576 that Sepolia and Ethereum
 accept, so the deploy is refused there until the owner decides its size ([OPERATOR-RENEWALS.md](OPERATOR-RENEWALS.md), Current state;
 [ROBINHOOD-CHAIN.md](ROBINHOOD-CHAIN.md) 10, item 0). It deploys only where a higher limit is real, or on a local anvil started with
 `--code-size-limit 49152`.
@@ -299,6 +299,35 @@ The one-time checks of step 13 say the server started well; they say nothing abo
 3. **The chain reader is keeping up.** `./run.sh logs relay` with no "refused a range" lines, and the numbers on a project page
    being as fresh as the record promises (the page says "Numbers as of" when they are older). The metrics endpoint
    (`BUZZ_METRICS_PORT`, 9102 by default) is there for whatever you already watch with.
+
+## 16. Which block the key servers read (a chain with fast blocks)
+
+Only for a chain whose blocks come far faster than Ethereum's and whose `safe` block trails the newest by many minutes (Robinhood
+Chain: about 0.11 s blocks, `safe` 10 to 13 minutes behind; [ROBINHOOD-CHAIN.md](ROBINHOOD-CHAIN.md) 3 and 10). On such a chain
+the default (`CREABUZZ_KS_BLOCK_TAG=safe`) makes every first purchase wait that long. Each key server instead reads at the newest
+block that is a set number of seconds old. Settings of each key server (names only; values are yours):
+
+| Setting | Meaning |
+| --- | --- |
+| `CREABUZZ_KS_CONFIRM` | `delay` (this rule) or `tag` (default: a named block tag) |
+| `CREABUZZ_KS_CONFIRM_DELAY_SECS` | Required with `delay`: seconds a block must be older than the newest, 0 to 3600 (30 is a start; 0 reads the newest block with no guard) |
+| `CREABUZZ_KS_HEAD_REFRESH_MS` | Milliseconds between looks at the newest block, 50 to 60000 (default 500) |
+| `CREABUZZ_KS_CHECK_RPC_URL` | A second node. A quiet chain and a stuck node look alike without it (the server warns at start) |
+| `CREABUZZ_KS_MAX_HEAD_LAG_SECS` | Seconds the second node may be ahead before this server counts its own node as stuck (default 30) |
+| `CREABUZZ_KS_MAX_HEAD_AGE_SECS` | Refuse when the newest block is older than this. Only for a chain known to make blocks all the time; 0 is off (default) |
+
+**The node must answer `eth_syncing`** (the public Robinhood node does not: error -32601). Without it, a quiet chain refuses a purchase
+with a node failure once its block is older than the delay and nothing newer exists, until the next block appears; busy chains never call it.
+Use a paid node that has the method, or set a second node (`CREABUZZ_KS_CHECK_RPC_URL`) only after checking it answers it too.
+
+Do not set `CREABUZZ_KS_BLOCK_TAG` together with `CREABUZZ_KS_CONFIRM=delay`, and do not set the other settings without it: the server
+refuses to start, naming the setting. At start it reads once at the block it chose, by that block's hash; if the node cannot, it
+refuses to start ("this node does not keep history that far back, or does not accept a block by hash").
+
+**What this does and does not protect.** A block 30 seconds old is not yet in an Ethereum batch, so every key released this way is
+exposed to a sequencer fault or restart for up to about 13 minutes (the `safe` lag), not 30 seconds; a key once released cannot be
+taken back, and the loss in one incident is what was bought in that window. The delay only filters out short feed noise. Keep
+`safe` where you prefer that.
 
 ## What was proven here, and what was not
 

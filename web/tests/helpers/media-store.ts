@@ -67,6 +67,9 @@ export function createMediaStore(origin: string) {
   const reads: ReadRecord[] = [];
   const failures: string[] = [];
   const missing = new Set<string>();
+  const broken = new Set<string>();
+  /** What each read of a file is answered, in order; the last answer stays once the others are used. */
+  const scripted = new Map<string, ("ok" | "broken" | "missing")[]>();
   const changed = new Set<string>();
   const changedAt = new Map<string, number[]>();
   let uploadDelayMs = 0;
@@ -151,7 +154,13 @@ export function createMediaStore(origin: string) {
     const hash = last.split(".")[0];
     const range = route.request().headers().range ?? null;
     const file = files.get(hash);
-    if (!file || missing.has(hash)) {
+    const turns = scripted.get(hash);
+    const turn = turns && turns.length > 1 ? turns.shift() : turns?.[0];
+    if (turn === "broken" || (turn !== "ok" && broken.has(hash))) {
+      reads.push({ hash, range, status: 503 });
+      return route.fulfill({ status: 503, json: { error: "unavailable" } });
+    }
+    if (!file || turn === "missing" || (turn !== "ok" && missing.has(hash))) {
       reads.push({ hash, range, status: 404 });
       return route.fulfill({ status: 404, json: { error: "not found" } });
     }
@@ -201,6 +210,14 @@ export function createMediaStore(origin: string) {
     uploads,
     reads,
     failures,
+    /** Answer the reads of this file in turn: "ok" serves it, "broken" is a 503, "missing" a 404; the last one repeats. */
+    answerInTurn(hash: string, answers: ("ok" | "broken" | "missing")[]) {
+      scripted.set(hash, [...answers]);
+    },
+    /** Answer 503 (the server is in trouble) for this file. */
+    answerBroken(hash: string) {
+      broken.add(hash);
+    },
     /** Answer 404 for these files. */
     answerMissing(hash: string) {
       missing.add(hash);

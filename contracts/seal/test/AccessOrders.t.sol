@@ -1237,6 +1237,19 @@ contract AccessOrdersTest is AccessOrdersBase {
         assertEq(usd.balanceOf(relayer), 40_000);
     }
 
+    /// @dev B2: a relayed buy earns the relayer a slice (role 3) but it is not service to a renewal: `served` and
+    /// `lastServedAt` stay zero while `earned` rises.
+    function test_aRelayedBuyEarnsButIsNotServiceInTheTally() public {
+        _relayCarve(100);
+        _approve(buyer, 100e6);
+        _fill(_subOrder(1));
+        (uint128 earned, uint32 served, uint32 missed, uint64 last) = sales.tallyOf(relayer);
+        assertEq(uint256(earned), 80_000, "1% of 8.00 earned");
+        assertEq(served, 0, "a relayed buy is not a renewal served");
+        assertEq(missed, 0);
+        assertEq(last, 0, "and the time of last service does not move");
+    }
+
     function test_aRelayedSubscriptionAndAGiftPayTheSliceToo() public {
         _relayCarve(100);
         _approve(buyer, 100e6);

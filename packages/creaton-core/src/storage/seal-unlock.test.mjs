@@ -166,6 +166,11 @@ test("a person whose backing the servers cannot see yet is told to wait, not tha
   const words = refusalMessage("confirming");
   assert.match(words, /not confirmed yet/);
   assert.doesNotMatch(words, /paid/);
+  // The wait is a minute where the servers confirm by time and a few minutes where they read the safe block.
+  assert.equal(
+    words,
+    "This is not confirmed yet. Try again in a minute; if it still has not opened, wait a few more minutes.",
+  );
   // One server that sees nothing while another says "confirming": still wait, the person may well be a new backer.
   const mixed = fakeServers({
     allowed: () => state,

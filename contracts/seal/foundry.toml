@@ -27,8 +27,8 @@ optimizer = true
 optimizer_runs = 200
 via_ir = true
 bytecode_hash = "none"
-# OPERATOR-RENEWALS.md section 1, lever 4, TEMPORARY: AccessSales with the operator renewals and the signed buy measures 30,842
-# bytes of runtime code (37,744 of creation code) against the 24,576 of EIP-170 (levers 1 to 3 were estimated, not built, at
+# OPERATOR-RENEWALS.md section 1, lever 4, TEMPORARY: AccessSales with the operator renewals, the signed buy, the tally and the lock
+# commitment measures 33,314 bytes of runtime code (40,216 of creation code; 30,842 and 37,744 before the tally and the lock) against the 24,576 of EIP-170 (levers 1 to 3 were estimated, not built, at
 # under 800 bytes together: they do not close the gap). Until the owner decides (Robinhood-only size, or a smaller contract),
 # the tests may deploy it at up to 49,152 bytes, so the guards can be exercised. This relaxes forge's own test and script VM
 # only: a node and `forge script --broadcast` need `--code-size-limit 49152` too (scripts/seal-deploy-size.mjs, held by

@@ -6,6 +6,7 @@ import { salesModel } from "@creaton/core/storage/access-buy-testing.mjs";
 import { sealItemKey } from "@creaton/core/storage/seal-ibe.ts";
 import { fakeServers, vectors } from "@creaton/core/storage/seal-testing.mjs";
 import { toBase64 } from "@creaton/core/storage/seal-math.ts";
+import { buildLockFile } from "@creaton/core/storage/lock-file.ts";
 import { joinPieces } from "@creaton/core/storage/file-pieces.ts";
 import { storedVideoTag } from "@creaton/core/social/post-video.ts";
 import { VIDEO_LIST_TYPE } from "@creaton/core/storage/video-list.ts";
@@ -263,9 +264,21 @@ export async function lockedPost(item: number, by: Uint8Array, origin: string) {
     threshold: 2,
     periodKey,
   });
+  const sealedKey = { header: sealed.headerBase64, box: toBase64(sealed.box) };
+  // The lock file as a creator publishes it: what the chain names by its hash and a buyer on an empty library fetches.
+  const lockFile = buildLockFile({ sealed: sealedKey, list: list.hash });
+  const lockMedia: StoredMedia = {
+    hash: lockFile.hash,
+    type: "application/octet-stream",
+    body: Buffer.from(lockFile.bytes),
+  };
   return {
     event,
     files,
+    list: list.hash,
+    lockFile,
+    lockMedia,
+    sealedKey,
     /** What a device that was given the lock holds: `[name, lock]`, as the library keeps it. */
     lock: [
       `${PLAN_HEX}:${item + ITEM_TAIL}`,
@@ -285,4 +298,19 @@ export async function seedLock(
       window.localStorage.setItem(name as string, JSON.stringify([entry])),
     [`creaton.access.headers.${account.toLowerCase()}`, lock] as const,
   );
+}
+
+/**
+ * The chain's record of the post's lock, as the creator's publish writes it: the lock file's hash and the list's hash, so the
+ * buyer's device can fetch the lock by the chain's own word. Pass other words to stage a creator who published something else.
+ */
+export function publishLock(
+  model: BuyModel,
+  item: number,
+  words: { lockHash: string; listHash: string },
+) {
+  model.state.locks.set(item, {
+    lockHash: `0x${words.lockHash}`,
+    listHash: `0x${words.listHash}`,
+  });
 }

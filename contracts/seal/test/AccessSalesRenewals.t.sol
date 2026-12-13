@@ -746,6 +746,62 @@ contract AccessSalesRenewalsTest is AccessSalesOperatorsBase {
         }
     }
 
+    /// @dev The turn of `who`'s next renewal, worked out from the rule on its own: the set's pick of the hash seed, no renewals yet.
+    function _turnOf(address who) internal view returns (address) {
+        return set.pick(uint256(keccak256(abi.encode(planA, who))) >> 32);
+    }
+
+    function _missedByAll() internal view returns (uint256 sum) {
+        address[4] memory ops = [opA, opB, opC, opD];
+        for (uint256 i; i < ops.length; ++i) {
+            (,, uint32 m,) = sales.tallyOf(ops[i]);
+            sum += m;
+        }
+    }
+
+    /// @dev B2: inside `renewMany` a refusal returns its code and goes on, so it is the only place a tally written too early
+    /// would persist. Items refused with 4, 10 and 11 beside one good item: only the good one is served, and only the good
+    /// one's turn is missed. The blocked item's turn belongs to an operator other than the caller, so counting it would show.
+    function test_aBatchWithRefusedItemsTalliesOnlyTheItemThatWentThrough() public {
+        World memory w = _world();
+        address okTurn = _turnOf(w.ok);
+        address blockedTurn = _turnOf(w.blocked);
+        address reservedTurn = _turnOf(w.reserved);
+        // a caller that holds none of the three turns (three turns leave at least one of the four operators)
+        address[4] memory ops = [opA, opB, opC, opD];
+        w.caller = address(0);
+        for (uint256 i; i < ops.length && w.caller == address(0); ++i) {
+            if (ops[i] != okTurn && ops[i] != blockedTurn && ops[i] != reservedTurn) w.caller = ops[i];
+        }
+        assertTrue(w.caller != address(0), "a caller that holds none of the turns");
+        AccessSales.RenewItem[] memory items = new AccessSales.RenewItem[](4);
+        items[0] = _item(planA, w.early); // 4
+        items[1] = _item(planA, w.blocked); // 10: the token refuses after the pull is tried
+        items[2] = _item(planA, w.reserved); // 11
+        items[3] = _item(planA, w.ok); // 0
+        vm.recordLogs();
+        vm.prank(w.caller);
+        uint8[] memory results = sales.renewMany(items);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        assertEq(results[0], 4);
+        assertEq(results[1], 10);
+        assertEq(results[2], 11);
+        assertEq(results[3], 0);
+        (uint128 earned, uint32 served, uint32 missed, uint64 last) = sales.tallyOf(w.caller);
+        assertEq(uint256(earned), OP_PART, "one slice, for the one good item");
+        assertEq(served, 1, "served once");
+        assertEq(missed, 0);
+        assertEq(last, _now());
+        assertEq(_missedByAll(), 1, "one miss in all: the good item's turn, nobody's else");
+        (,, uint32 okMissed,) = sales.tallyOf(okTurn);
+        assertEq(okMissed, 1, "and it is the good item's operator");
+        uint256 n;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].emitter == address(sales) && logs[i].topics[0] == AccessSales.Missed.selector) ++n;
+        }
+        assertEq(n, 1, "one Missed event");
+    }
+
     function test_theListIsNotAskedAtAllWhenEveryItemIsRefusedBeforeTheQuestion() public {
         World memory w = _world();
         AccessSales.RenewItem[] memory items = new AccessSales.RenewItem[](9);

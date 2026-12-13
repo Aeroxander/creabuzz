@@ -13,12 +13,18 @@ import {
 } from "./access-operators.ts";
 import {
   claimEarnedCall,
+  HEALTH_MIN_EVENTS,
+  HEALTH_QUIET_DAYS,
+  MAX_TALLIES_PER_BATCH,
+  operatorHealth,
   readCarve,
   readEarned,
   readIsOperator,
   readOperatorFor,
   readOperatorList,
   readOperatorPointer,
+  readOperatorTallies,
+  readTally,
   readRenewalPlan,
   readRenewableAs,
   readRenewals,
@@ -369,4 +375,156 @@ test("renewCall and claimEarnedCall name the function and the people exactly; th
     RangeError,
   );
   assert.throws(() => claimEarnedCall({ access: "nope", who: A }), RangeError);
+});
+
+// ---- the tally (LOCK-AND-KEEPER.md, B2)
+
+test("one tally is read as the four numbers the contract keeps, strictly", async () => {
+  const chain = node({
+    tallyOf: (who) =>
+      who === A ? [7n, 3n, 1n, 1_800_000_000n] : [0n, 0n, 0n, 0n],
+  });
+  assert.deepEqual(await readTally(chain.read, { access: ACCESS, who: A }), {
+    earned: 7n,
+    served: 3,
+    missed: 1,
+    lastServedAt: 1_800_000_000,
+  });
+  assert.deepEqual(await readTally(chain.read, { access: ACCESS, who: B }), {
+    earned: 0n,
+    served: 0,
+    missed: 0,
+    lastServedAt: 0,
+  });
+  assert.equal(chain.seen[0].name, "tallyOf");
+  assert.deepEqual(chain.seen[0].args, [A]);
+  await assert.rejects(
+    readTally(async () => "0x12", { access: ACCESS, who: A }),
+    (error) => !(error instanceof RangeError),
+  );
+  await assert.rejects(
+    readTally(async () => 7, { access: ACCESS, who: A }),
+    UnreadableAnswer,
+  );
+  await assert.rejects(
+    readTally(chain.read, { access: ACCESS, who: "0x12" }),
+    RangeError,
+  );
+  // a read that throws throws: it is never turned into zeros
+  await assert.rejects(
+    readTally(
+      async () => {
+        throw new Error("node down");
+      },
+      { access: ACCESS, who: A },
+    ),
+    /node down/,
+  );
+});
+
+test("the tallies of a list of addresses are one batch in the order given, and the reader never asks the set", async () => {
+  const chain = node(
+    {
+      tallyOf: (who) =>
+        who === A
+          ? [1n, 10n, 0n, 100n]
+          : who === B
+            ? [2n, 0n, 5n, 0n]
+            : [0n, 0n, 0n, 0n],
+    },
+    {
+      // the set answers nothing: any call to it would throw "no answer"
+    },
+  );
+  const batches = [];
+  const readBatch = async (calls) => {
+    batches.push(calls.length);
+    return Promise.all(calls.map((c) => chain.read(c.to, c.data)));
+  };
+  const out = await readOperatorTallies(readBatch, {
+    access: ACCESS,
+    who: [B, A, C],
+  });
+  assert.deepEqual(batches, [3], "one batch, however many addresses");
+  assert.deepEqual(
+    out.map((t) => [t.earned, t.served, t.missed, t.lastServedAt]),
+    [
+      [2n, 0, 5, 0],
+      [1n, 10, 0, 100],
+      [0n, 0, 0, 0],
+    ],
+  );
+  assert.ok(
+    chain.seen.every((c) => c.to === ACCESS && c.name === "tallyOf"),
+    "only the sales contract was asked, and only for tallies",
+  );
+  assert.deepEqual(
+    await readOperatorTallies(readBatch, { access: ACCESS, who: [] }),
+    [],
+  );
+  assert.deepEqual(batches, [3], "an empty list sends nothing");
+  // the number of answers must match
+  await assert.rejects(
+    readOperatorTallies(async () => [], { access: ACCESS, who: [A] }),
+    UnreadableAnswer,
+  );
+  // bounded
+  await assert.rejects(
+    readOperatorTallies(readBatch, {
+      access: ACCESS,
+      who: Array.from({ length: MAX_TALLIES_PER_BATCH + 1 }, (_, i) =>
+        addr(i + 1),
+      ),
+    }),
+    RangeError,
+  );
+});
+
+const DAY = 86_400;
+const NOW = 1_900_000_000;
+const health = (served, missed, lastServedAt) =>
+  operatorHealth({ served, missed, lastServedAt }, NOW);
+
+test("operatorHealth is an ordered table, first match wins", () => {
+  assert.equal(HEALTH_MIN_EVENTS, 5);
+  assert.equal(HEALTH_QUIET_DAYS, 14);
+  assert.equal(health(0, 0, 0), "quiet", "row 1: nothing seen");
+  assert.equal(health(0, 2, 0), "quiet", "row 3: too few to judge");
+  assert.equal(
+    health(0, 3, 0),
+    "inactive",
+    "row 2: never served and missed three",
+  );
+  assert.equal(health(2, 2, NOW), "quiet", "row 3: four events are too few");
+  assert.equal(
+    health(3, 2, NOW),
+    "inactive",
+    "row 4 before row 5: more than a quarter taken over, though it served now",
+  );
+  assert.equal(health(100, 1, NOW), "active");
+  assert.equal(
+    health(1000, 1, NOW - 30 * DAY),
+    "quiet",
+    "one old miss and old service: no accusation",
+  );
+  assert.equal(health(1000, 500, NOW), "inactive");
+  assert.equal(health(10, 0, NOW), "active");
+  assert.equal(health(10, 0, NOW - 15 * DAY), "quiet");
+  // the 14-day edge, both directions
+  assert.equal(
+    health(10, 0, NOW - 14 * DAY),
+    "active",
+    "exactly 14 days is still recent",
+  );
+  assert.equal(
+    health(10, 0, NOW - 14 * DAY - 1),
+    "quiet",
+    "one second more is not",
+  );
+  // the quarter edge: exactly a quarter is not more than a quarter
+  assert.equal(health(15, 5, NOW), "active", "5 of 20 is exactly a quarter");
+  assert.equal(health(14, 5, NOW), "inactive", "5 of 19 is over a quarter");
+  // five events is the least that is judged
+  assert.equal(health(4, 1, NOW), "active", "five events, a fifth missed");
+  assert.equal(health(3, 1, NOW), "quiet", "four events");
 });

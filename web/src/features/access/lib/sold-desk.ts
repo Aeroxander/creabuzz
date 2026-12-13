@@ -4,12 +4,14 @@
  * key servers with a signature of the account's wallet, using the lock (sealed header) the person's library holds for that
  * post, and says `needs-purchase`, with the price, when the servers refuse because nothing was bought.
  *
- * Where the very first lock of a post comes from (the creator publishing it) is not here: with no `published` source, a post
- * whose lock this device does not hold is answered `no-lock`, whether it is for sale or already owned, so nothing offers a
- * purchase that could never be opened (design 4.4: the Buy button is not shown when the lock is not found, and nobody is
- * charged). With no account shared with the page the library cannot be looked in, so the chain's own answer stands
- * (`needs-purchase` with its price) and the Buy button looks for the lock itself (`lockOf`) once the person is connected.
- * Nothing about a person is guessed.
+ * Where the very first lock of a post comes from is the `published` source (`lock-source.ts`: the lock file the creator put on
+ * the community's server, found by the hash the chain holds for the item and checked against it). With no such source, or when
+ * it finds nothing, a post whose lock this device does not hold is answered `no-lock`, whether it is for sale or already owned,
+ * so nothing offers a purchase that could never be opened (design 4.4: the Buy button is not shown when the lock is not found,
+ * and nobody is charged). A source that could not be reached at all is not "no lock": the answer is `not-answering`, and the
+ * Buy button says so and offers Try again. With no account shared with the page the library cannot be looked in, so the chain's
+ * own answer stands (`needs-purchase` with its price) and the Buy button looks for the lock itself (`lockOf`) once the person
+ * is connected. Nothing about a person is guessed.
  *
  * Alias-free on purpose: `sold-desk.test.mjs` drives it under `node --test`.
  */
@@ -35,6 +37,18 @@ import {
   savedHeader,
 } from "./header-library.ts";
 
+/**
+ * The place a lock is looked for could not be reached (the network, a timeout, a server error): not the same as the lock being
+ * absent, which is `null`. A desk that meets it answers "not answering", never "no lock", so a person is not told that a
+ * video has no lock only because their connection dropped.
+ */
+export class LockUnreachable extends Error {
+  constructor() {
+    super("the place that keeps the lock could not be reached");
+    this.name = "LockUnreachable";
+  }
+}
+
 /** What the sold desk needs from the page: the chain, the wallet and the library. */
 export interface SoldDeskOptions {
   /** The chain, the contracts that sell and the key servers. */
@@ -49,8 +63,9 @@ export interface SoldDeskOptions {
   /** The person's library of locks, by account. */
   headers: (account: string) => HeaderStorage;
   /**
-   * Where a lock this device does not hold yet is published, when the build knows (the creator's side, not built on the
-   * web yet): the lock found there is kept in the library once it has opened the post, so it is never looked for again.
+   * Where a lock this device does not hold yet is published (`lock-source.ts`): the lock found there is kept in the library
+   * once it has opened the post, so it is never looked for again. Resolves null when there is none, and throws
+   * `LockUnreachable` when the place could not be reached.
    */
   published?: (
     plan: string,
@@ -141,14 +156,17 @@ export class SoldDesk implements KeyDesk {
 
   /**
    * The lock of `plan`'s content `period` for `account`: the one in the person's library, else the one found where the
-   * creator published it (when the build knows a place), else null. A place that fails is the same as no lock.
+   * creator published it (when the build knows a place), else null. A place that could not be reached is `"unreachable"` (the
+   * network failed, which says nothing about whether the lock exists); any other failure of it is the same as no lock.
    */
   async lockOf(
     account: string,
     plan: string,
     period: number,
     signal?: AbortSignal,
-  ): Promise<{ sealed: SealedKey; fromLibrary: boolean } | null> {
+  ): Promise<
+    { sealed: SealedKey; fromLibrary: boolean } | null | "unreachable"
+  > {
     const { options } = this;
     const kept = savedHeader(options.headers(account), plan, period);
     if (kept) return { sealed: kept, fromLibrary: true };
@@ -156,6 +174,36 @@ export class SoldDesk implements KeyDesk {
     try {
       const found = await options.published(plan, period, signal);
       return found ? { sealed: found, fromLibrary: false } : null;
+    } catch (error) {
+      return error instanceof LockUnreachable ? "unreachable" : null;
+    }
+  }
+
+  /**
+   * `needs-purchase` with the price, read from the chain alone, when `request` is an item that has a price and `account` owns
+   * nothing of it; null otherwise, and null when the chain cannot be read (the servers then decide, as they always did).
+   */
+  private async unpaidItem(
+    account: string,
+    request: KeyRequest,
+  ): Promise<KeyAnswer | null> {
+    const number = request.period & 0x7fff_ffff;
+    if (kindOfTail(request.period) !== "item" || !isItemNumber(number))
+      return null;
+    const { options } = this;
+    try {
+      const [sale, price] = await Promise.all([
+        readItemSale(options.read, {
+          access: options.access,
+          plan: request.plan,
+          user: account,
+          number,
+        }),
+        priceFrom(options, request.plan, request.period),
+      ]);
+      return sale.why.reason === "none" && price !== null
+        ? { ok: false, reason: "needs-purchase", price }
+        : null;
     } catch {
       return null;
     }
@@ -164,12 +212,22 @@ export class SoldDesk implements KeyDesk {
   async keyFor(request: KeyRequest): Promise<KeyAnswer> {
     const { options } = this;
     const account = await options.account();
-    const lock = account
+    const found = account
       ? await this.lockOf(account, request.plan, request.period, request.signal)
       : null;
+    // The place that keeps the lock could not be reached: the key service is not answering, which is not "no lock".
+    if (found === "unreachable") return { ok: false, reason: "not-answering" };
+    const lock = found;
     const sealed = lock?.sealed ?? null;
     const fromLibrary = lock?.fromLibrary ?? false;
     if (account && sealed) {
+      // A lock found where the creator published it, for a post this person owns nothing of and that has a price: the chain
+      // already says "not bought", so the servers are not asked (each would ask the wallet for a signature, for a person who has
+      // not been given the chance to buy yet). They are asked once the chain says the person owns it.
+      if (!fromLibrary) {
+        const unpaid = await this.unpaidItem(account, request);
+        if (unpaid) return unpaid;
+      }
       const inner = this.deskFor(account);
       inner.sealed.set(`${request.plan}:${request.period}`, sealed);
       const answer = await inner.desk.keyFor(request);

@@ -26,6 +26,7 @@ import {
   sameBytes,
 } from "@creaton/core/storage/seal-lock.ts";
 import { isPlanName } from "@creaton/core/storage/video-access.ts";
+import { ITEM_BIT, isItemNumber } from "@creaton/core/storage/access-ids.ts";
 
 /** Where the locked backup is kept: one text value. `write` throws when it cannot keep it. */
 export interface KeyStorage {
@@ -71,6 +72,17 @@ export class KeysNotKeptError extends Error {
     super("the private-video key could not be kept on this device");
     this.name = "KeysNotKeptError";
     this.reason = cause instanceof Error ? cause.message : String(cause);
+  }
+}
+
+/**
+ * A key is already kept for this item and it is another key: the video was sealed under a key that would not be kept, and the
+ * creator's own desk would answer the old one. The caller reads `recallItem` first and seals under what it finds.
+ */
+export class ItemKeyHeldError extends Error {
+  constructor() {
+    super("another key is already kept for this item");
+    this.name = "ItemKeyHeldError";
   }
 }
 
@@ -129,9 +141,20 @@ export class PrivateKeys {
     return new PrivateKeys(storage, backupKey, held, random, options);
   }
 
-  /** The keys held, as the backup keeps them. */
+  /**
+   * The period keys held. An item's key (a post for sale, kept at `0x80000000 + number`) is not a period and is never in this
+   * list, so nothing that picks "the newest period" or looks a period up can land on one (`recallItem` reads those).
+   */
   keys(): readonly PlanPeriodKey[] {
-    return this.held;
+    return this.held.filter((entry) => entry.period < ITEM_BIT);
+  }
+
+  /** The newest period held for `plan`, or null when it has none (an item's key is not a period). */
+  newestPeriod(plan: string): number | null {
+    const periods = this.keys()
+      .filter((entry) => entry.plan === plan)
+      .map((entry) => entry.period);
+    return periods.length > 0 ? Math.max(...periods) : null;
   }
 
   /**
@@ -179,7 +202,10 @@ export class PrivateKeys {
   }
 
   private async current(plan: string) {
-    const mine = this.held.filter((entry) => entry.plan === plan);
+    // Item keys (a post for sale) are kept in the same file at `0x80000000 + item`: they are never "the newest period".
+    const mine = this.held.filter(
+      (entry) => entry.plan === plan && entry.period < ITEM_BIT,
+    );
     if (mine.length > 0) {
       const newest = mine.reduce((a, b) => (b.period > a.period ? b : a));
       return { period: newest.period, key: newest.key.slice() };
@@ -212,7 +238,9 @@ export class PrivateKeys {
    */
   startPeriod(plan: string): Promise<{ period: number; key: Uint8Array }> {
     return this.change(async () => {
-      const mine = this.held.filter((entry) => entry.plan === plan);
+      const mine = this.held.filter(
+        (entry) => entry.plan === plan && entry.period < ITEM_BIT,
+      );
       if (mine.length === 0) return this.current(plan);
       const newest = mine.reduce((a, b) => (b.period > a.period ? b : a));
       return this.mint(plan, newest.period + 1);
@@ -250,6 +278,59 @@ export class PrivateKeys {
     await this.keep([...this.held.filter((other) => other !== held), entry]);
     if (held) this.held.splice(this.held.indexOf(held), 1);
     this.add(entry);
+  }
+
+  /**
+   * The key of item `number` of `plan` (kept at its content number, `0x80000000 + number`), or null. A copy: wiping it does not
+   * touch what is held.
+   */
+  recallItem(plan: string, number: number): Uint8Array | null {
+    if (!isItemNumber(number)) return null;
+    return this.find(plan, ITEM_BIT + number)?.key.slice() ?? null;
+  }
+
+  /**
+   * Keeps the key of item `number` of `plan`, locked, before it is used to seal anything. The same key already held is left as
+   * it is (asking again is safe); **another key already held for that item throws `ItemKeyHeldError`**, so a caller can never go
+   * on sealing under a key that was not kept. A caller always reads `recallItem` first and seals under the key it finds, and
+   * makes a new key only when none is held. Throws `KeysNotKeptError` when it cannot be kept.
+   */
+  rememberItem(plan: string, number: number, key: Uint8Array): Promise<void> {
+    if (!isItemNumber(number)) throw new RangeError("an item number");
+    return this.change(async () => {
+      const held = this.find(plan, ITEM_BIT + number);
+      if (held && !sameBytes(held.key, key)) throw new ItemKeyHeldError();
+      await this.take(plan, ITEM_BIT + number, key);
+    });
+  }
+
+  /**
+   * Moves an item's key to another number (another post took the number it was made for): one write, so the key is never
+   * missing from the file and never held under both. Throws when no key is held for `from`, and `KeysNotKeptError` when the
+   * new set cannot be kept (nothing then changes).
+   */
+  moveItem(plan: string, from: number, to: number): Promise<void> {
+    if (!isItemNumber(from) || !isItemNumber(to))
+      throw new RangeError("an item number");
+    return this.change(async () => {
+      const held = this.find(plan, ITEM_BIT + from);
+      if (!held) throw new Error("no key is held for that item");
+      if (from === to) return;
+      const there = this.find(plan, ITEM_BIT + to);
+      const entry: PlanPeriodKey = {
+        plan,
+        period: ITEM_BIT + to,
+        key: held.key.slice(),
+      };
+      await this.keep([
+        ...this.held.filter((other) => other !== held && other !== there),
+        entry,
+      ]);
+      this.held.splice(this.held.indexOf(held), 1);
+      if (there) this.held.splice(this.held.indexOf(there), 1);
+      this.hand.forget(plan, held.period);
+      this.add(entry);
+    });
   }
 
   /** Locks and stores the whole set; the held set changes only after this has succeeded. */

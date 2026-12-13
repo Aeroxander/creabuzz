@@ -12,7 +12,7 @@ import { keySigner } from "@creaton/core/storage/seal-request.ts";
 import { fakeServers, vectors } from "@creaton/core/storage/seal-testing.mjs";
 
 import { saveHeader, savedHeader } from "./header-library.ts";
-import { SoldDesk } from "./sold-desk.ts";
+import { LockUnreachable, SoldDesk } from "./sold-desk.ts";
 
 const D = 1_000_000n;
 const bytes = (hex) => Uint8Array.from(Buffer.from(hex, "hex"));
@@ -194,4 +194,100 @@ test("a lock found where the creator published it is kept in the library once it
     (await broken.desk.keyFor({ plan: PLAN, period: 3 })).reason,
     "no-lock",
   );
+});
+
+test("GUARD: a place that could not be reached is not 'no lock': the lock is 'unreachable', the key answer is not-answering, and nothing is kept or offered", async () => {
+  const unreachable = desk({
+    keep: false,
+    published: async () => {
+      throw new LockUnreachable();
+    },
+  });
+  assert.equal(
+    await unreachable.desk.lockOf(alice.address, PLAN, 3),
+    "unreachable",
+  );
+  assert.deepEqual(await unreachable.desk.keyFor({ plan: PLAN, period: 3 }), {
+    ok: false,
+    reason: "not-answering",
+  });
+  assert.equal(savedHeader(unreachable.library, PLAN, 3), null);
+  assert.deepEqual(unreachable.fake.log, [], "no key server was asked");
+  // The person's own library still answers before any place is asked.
+  const held = desk({
+    keep: true,
+    published: async () => {
+      throw new LockUnreachable();
+    },
+  });
+  assert.equal(
+    (await held.desk.lockOf(alice.address, PLAN, 3))?.fromLibrary,
+    true,
+  );
+});
+
+const ITEM = 0x8000_0000;
+const itemSealed = await sealPeriodKey({
+  chainId: vectors.chain_id,
+  access: vectors.access,
+  plan: bytes(vectors.plan),
+  period: ITEM,
+  servers: serverKeys,
+  threshold: 2,
+  periodKey,
+});
+const itemLock = {
+  header: itemSealed.headerBase64,
+  box: toBase64(itemSealed.box),
+};
+
+test("GUARD: a lock found where the creator published it, for an item this person owns nothing of, answers needs-purchase from the chain and asks no key server (no signature is requested before a purchase)", async () => {
+  let signed = 0;
+  const found = desk({ keep: false, published: async () => itemLock });
+  const d = new found.desk.constructor({
+    ...found.desk.options,
+    signMessage: async (...args) => {
+      signed += 1;
+      return alice.signMessage(args[1]);
+    },
+  });
+  const answer = await d.keyFor({ plan: PLAN, period: ITEM });
+  assert.deepEqual(
+    [answer.ok, answer.reason, answer.price],
+    [false, "needs-purchase", found.model.state.items[0].price],
+  );
+  assert.ok(answer.price > 0n);
+  assert.deepEqual(found.fake.log, [], "no key server was asked");
+  assert.equal(signed, 0, "and the wallet was never asked to sign");
+  assert.equal(savedHeader(found.library, PLAN, ITEM), null);
+});
+
+test("GUARD: once the chain says the person owns the item, the key servers are asked", async () => {
+  const found = desk({ keep: false, published: async () => itemLock });
+  found.model.state.owned.set(alice.address.toLowerCase(), new Set([0]));
+  await found.desk.keyFor({ plan: PLAN, period: ITEM });
+  assert.ok(found.fake.log.length > 0, "the servers decide for an owner");
+});
+
+test("a lock from the person's own library goes to the servers as it always did, and a chain that cannot be read leaves the decision to the servers", async () => {
+  const kept = desk({ keep: false });
+  saveHeader(kept.library, PLAN, ITEM, itemLock);
+  await kept.desk.keyFor({ plan: PLAN, period: ITEM });
+  assert.ok(
+    kept.fake.log.length > 0,
+    "a held lock is not second-guessed by the chain",
+  );
+  // The chain read fails: the shortcut says nothing, and the servers are asked.
+  const base = desk({ keep: false, published: async () => itemLock });
+  let fail = false;
+  const broken = new base.desk.constructor({
+    ...base.desk.options,
+    read: async (...args) => {
+      if (fail) throw new Error("the node is down");
+      return base.model.read(...args);
+    },
+  });
+  fail = true;
+  await broken.keyFor({ plan: PLAN, period: ITEM }).catch(() => {});
+  assert.ok(base.fake.log.length > 0, "the servers were asked");
 });

@@ -4,12 +4,27 @@
 // times. What a refusal is called is the program's own: it passes `refusalName`.
 import { signEip1559 } from "../packages/creaton-core/src/storage/node-tx.ts";
 
-/** The node answered a request with an error (for a call: the call was refused). */
+/**
+ * The node answered a request with an error (for a call: the call was refused). `data` is the error's data (a revert's
+ * encoded reason) and `code` the JSON-RPC error code (3 is a revert on the common nodes; a rate limit or a timeout has its own).
+ */
 export class RpcError extends Error {
-  constructor(message, data) {
+  constructor(message, data, code) {
     super(message);
     this.data = data;
+    this.code = code;
   }
+}
+
+/**
+ * True when `error` is a contract revert (the call ran and the contract said no), not the node failing to answer: the JSON-RPC
+ * code 3, or a message that says "execution reverted". A rate limit, a timeout or a node that has no such method is not one.
+ */
+export function isRevert(error) {
+  return (
+    error instanceof RpcError &&
+    (error.code === 3 || /execution reverted/i.test(error.message))
+  );
 }
 
 /** A call the chain refuses, named. Nothing was sent. */
@@ -68,6 +83,7 @@ export function jsonRpc(
       throw new RpcError(
         String(body.error.message ?? "error"),
         body.error.data,
+        body.error.code,
       );
     if (!res.ok) throw new Error(`The chain's node answered ${res.status}.`);
     return body.result;

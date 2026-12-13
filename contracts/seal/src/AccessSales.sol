@@ -125,6 +125,26 @@ contract AccessSales {
         uint64 price;
         /// @dev `FLAG_FREE | FLAG_BACKERS_FREE | FLAG_NOT_FOR_SALE`.
         uint8 flags;
+        /// @dev The sha256 of the lock file of this post; never zero.
+        bytes32 lockHash;
+        /// @dev The sha256 of the list file of this post; never zero, and never changes.
+        bytes32 listHash;
+    }
+
+    /// @notice The lock of an item: the sha256 of its lock file and of its list file, both written with the item. The list
+    /// hash never changes; the lock hash changes only through `queueLock` and `applyLock` (14 days' notice). Both files are
+    /// public (a lock holds no secret): the hash is what lets a first-time buyer know that the file they fetched belongs to
+    /// this item and this list.
+    struct ItemLock {
+        bytes32 lockHash;
+        bytes32 listHash;
+    }
+
+    /// @dev A lock change waiting for its notice. `seat` is the runner seat it was queued in (like `Queued`).
+    struct QueuedLock {
+        bytes32 lockHash;
+        uint64 due;
+        uint64 seat;
     }
 
     /// @notice What a pass reaches.
@@ -478,14 +498,43 @@ contract AccessSales {
     /// zero, "none", shows a non-zero `due`).
     SinkChange public pendingOperators;
 
-    /// @dev What each operator has earned and not yet claimed.
-    mapping(address who => uint128) private _earned;
+    /// @dev What each renewal operator (and each relayer of a signed buy) has earned and not yet claimed, and how it has served
+    /// the renewals it was given. One storage word per address, written by the same call that already wrote the earnings.
+    /// `served` counts renewals this address made as an operator (the assigned one in the first day, or any operator after it)
+    /// for a subscriber other than itself, **whose slice was not zero**; a relayed buy is not service. `missed` counts renewals
+    /// that were assigned to this address, that someone else made after the first day, in a window the contract was not paused
+    /// for. Both saturate at the top of a `uint32` and never revert. **This is advice for people and apps, and no rule of this
+    /// contract reads it.** It is noisy on purpose: a renewal that was impossible in the first day (the subscriber topped up
+    /// late) still counts a miss; items an operator rationally skips as too small count as misses; a change of the list inside
+    /// a first day can blame the wrong operator; an attacker can grind subscriber addresses that hash to a chosen operator and
+    /// let them go unrenewed in the first day; and `served` can be self-made by an operator that subscribes addresses of its
+    /// own and renews them. A later change that ties stake or slashing to it must redo that analysis first.
+    struct Tally {
+        uint128 earned;
+        uint32 served;
+        uint32 missed;
+        uint64 lastServedAt;
+    }
+
+    mapping(address who => Tally) private _tally;
+
+    /// @notice The lock hash and the list hash of each item, written with the item. See `ItemLock`.
+    mapping(bytes32 plan => mapping(uint32 number => ItemLock)) public lockOf;
+
+    /// @notice A lock change waiting for its notice; `due` is zero when none waits.
+    mapping(bytes32 plan => mapping(uint32 number => QueuedLock)) public queuedLock;
 
     /// @dev One lock for every state-changing function. Transient: it costs a few hundred gas and never outlives a call.
     bool private transient _locked;
 
     /// @notice A plan put an item up.
     event ItemPublished(bytes32 indexed plan, uint32 indexed number, uint64 price, uint8 flags, uint64 publishedAt);
+    /// @notice An item's lock is set: on publish, and when a queued lock change is applied.
+    event ItemLockSet(bytes32 indexed plan, uint32 indexed number, bytes32 lockHash, bytes32 listHash);
+    /// @notice The runner queued a new lock file for an item; it can be applied from `effectiveAt`.
+    event LockQueued(bytes32 indexed plan, uint32 indexed number, bytes32 lockHash, uint64 effectiveAt);
+    /// @notice A queued lock change was cancelled by `by`.
+    event LockCancelled(bytes32 indexed plan, uint32 indexed number, address by);
     /// @notice A plan changed an item's price or flags. What people already bought stays theirs.
     event ItemChanged(bytes32 indexed plan, uint32 indexed number, uint64 price, uint8 flags);
     /// @notice A plan switched "backers get the monthly periods free" on or off.
@@ -522,6 +571,10 @@ contract AccessSales {
     /// @notice `who` earned `amount` of the platform's part on a renewal of `payer`'s subscription to `plan`, as `role`
     /// (`ROLE_SLOT`, `ROLE_TAKEOVER`). Nothing moved: `claimEarned` pays it out.
     event Earned(address indexed who, bytes32 indexed plan, address indexed payer, uint256 amount, uint8 role);
+    /// @notice `by` renewed `subscriber`'s subscription to `plan` after the first day of its window, a turn that belonged to
+    /// `operator` (the operator the list picked for it). Only emitted for a renewal that went through; `operator`'s `missed`
+    /// count rose by one. Evidence for people, never a rule (see `Tally`).
+    event Missed(address indexed operator, bytes32 indexed plan, address indexed subscriber, address by);
     /// @notice The owner proposed new operator slices; they can be applied from `effectiveAt`.
     event CarveProposed(uint16 renewBps, uint16 relayBps, uint64 effectiveAt);
     /// @notice The operator slices changed.
@@ -638,6 +691,8 @@ contract AccessSales {
     error NothingQueued();
     /// @notice The notice has not run out.
     error NotYet();
+    /// @notice A post cannot be put up with a zero lock hash or a zero list hash.
+    error NoLock();
     /// @notice What is owed is under what the project's pot takes at a time. It stays owed and adds up.
     error BelowPotMinimum();
     /// @notice The project's pot has no holders, so it cannot take money yet. It stays owed.
@@ -809,7 +864,20 @@ contract AccessSales {
 
     /// @notice What `who` has earned as a renewal operator and has not claimed.
     function earnedOf(address who) external view returns (uint256) {
-        return _earned[who];
+        return _tally[who].earned;
+    }
+
+    /// @notice How `who` has served the renewals it was given, in one read: what it has earned and not claimed, the renewals it
+    /// made as an operator for subscribers other than itself (`served`), the turns assigned to it that someone else made after
+    /// the first day (`missed`), and the block time of its last service (zero if never). Counts live for good: a claim zeroes
+    /// `earned` only. **Advice for people and apps, noisy by design, and no rule of this contract reads it** (see `Tally`).
+    function tallyOf(address who)
+        external
+        view
+        returns (uint128 earned, uint32 served, uint32 missed, uint64 lastServedAt)
+    {
+        Tally memory t = _tally[who];
+        return (t.earned, t.served, t.missed, t.lastServedAt);
     }
 
     /// @notice The operator slices in force (`renewBps` of a renewal, `relayBps` of a signed buy) and the pair that waits,
@@ -888,20 +956,25 @@ contract AccessSales {
     /// @param expectedNumber The number the creator sealed for; must equal `itemCount(plan)`.
     /// @param price Zero (not sold on its own), or between `MIN_PRICE` and `MAX_PRICE`.
     /// @param flags `FLAG_FREE | FLAG_BACKERS_FREE | FLAG_NOT_FOR_SALE`.
+    /// @param lockHash The sha256 of the lock file; never zero (`NoLock`). Written with the item, so no item exists without one.
+    /// @param listHash The sha256 of the list file the lock opens; never zero, and it never changes afterwards.
     /// @return number The item's number.
-    function publishItem(bytes32 plan, uint32 expectedNumber, uint64 price, uint8 flags)
-        external
-        lock
-        whenNotPaused
-        returns (uint32 number)
-    {
+    function publishItem(
+        bytes32 plan,
+        uint32 expectedNumber,
+        uint64 price,
+        uint8 flags,
+        bytes32 lockHash,
+        bytes32 listHash
+    ) external lock whenNotPaused returns (uint32 number) {
         (, bool signer) = _requireSeller(plan);
         if (itemCount[plan] != expectedNumber) revert WrongNumber();
         _checkItem(price, flags);
         if (signer) _requireClosed(price, flags);
         number = expectedNumber;
         if (number >= ITEM_BIT) revert TooManyItems();
-        _publish(plan, number, price, flags);
+        if (lockHash == bytes32(0) || listHash == bytes32(0)) revert NoLock();
+        _publish(plan, number, price, flags, lockHash, listHash);
         itemCount[plan] = number + 1;
     }
 
@@ -925,8 +998,9 @@ contract AccessSales {
         for (uint256 i; i < ins.length; ++i) {
             _checkItem(ins[i].price, ins[i].flags);
             if (signer) _requireClosed(ins[i].price, ins[i].flags);
+            if (ins[i].lockHash == bytes32(0) || ins[i].listHash == bytes32(0)) revert NoLock();
             // forge-lint: disable-next-line(unsafe-typecast)
-            _publish(plan, first + uint32(i), ins[i].price, ins[i].flags); // `i < MAX_BATCH`
+            _publish(plan, first + uint32(i), ins[i].price, ins[i].flags, ins[i].lockHash, ins[i].listHash); // `i < MAX_BATCH`
         }
         // forge-lint: disable-next-line(unsafe-typecast)
         if (ins.length != 0) itemCount[plan] = first + uint32(ins.length); // `ins.length <= MAX_BATCH`
@@ -1072,6 +1146,49 @@ contract AccessSales {
         } else {
             _changeSubscription(plan, q.a);
         }
+    }
+
+    /// @notice Queue a new lock file for a published item. Only the plan's runner (a Pair signer cannot): it waits
+    /// `PRICE_NOTICE` (14 days) in public, and a second call replaces the first and restarts the notice. The list hash
+    /// never changes, so the new lock must open the same list, which means it must keep the same item key. A notice is a
+    /// warning, not a protection: a runner who queues a lock that does not open the list breaks the item for everyone.
+    /// Works while paused, like `setItem`.
+    /// @param plan The plan's Launcher key.
+    /// @param number The item's number; must be published.
+    /// @param lockHash The sha256 of the new lock file; never zero.
+    function queueLock(bytes32 plan, uint32 number, bytes32 lockHash) external lock {
+        (address treasury, bool signer) = _requireSeller(plan);
+        if (signer) revert NotSeller();
+        if (number >= itemCount[plan]) revert UnknownItem();
+        if (lockHash == bytes32(0)) revert NoLock();
+        uint64 due = uint64(block.timestamp) + PRICE_NOTICE;
+        queuedLock[plan][number] = QueuedLock(lockHash, due, uint64(ITreasurySales(treasury).agentEpoch()));
+        emit LockQueued(plan, number, lockHash, due);
+    }
+
+    /// @notice Make the queued lock the item's lock, once its notice has run out and nobody cancelled it. Anyone may call it
+    /// (it does only what was queued, in public). A queue from a runner seat that has moved on is dead. The list hash is not
+    /// touched. A pause does not stop it.
+    /// @param plan The plan's Launcher key.
+    /// @param number The item's number.
+    function applyLock(bytes32 plan, uint32 number) external {
+        QueuedLock memory q = queuedLock[plan][number];
+        if (q.due == 0) revert NothingQueued();
+        if (q.seat != ITreasurySales(_requireKnown(plan).treasury).agentEpoch()) revert NothingQueued();
+        if (block.timestamp < q.due) revert NotYet();
+        delete queuedLock[plan][number];
+        lockOf[plan][number].lockHash = q.lockHash;
+        emit ItemLockSet(plan, number, q.lockHash, lockOf[plan][number].listHash);
+    }
+
+    /// @notice Cancel a queued lock change. The plan's runner or either signer of its Pair.
+    /// @param plan The plan's Launcher key.
+    /// @param number The item's number.
+    function cancelLock(bytes32 plan, uint32 number) external lock {
+        _requireSeller(plan);
+        if (queuedLock[plan][number].due == 0) revert NothingQueued();
+        delete queuedLock[plan][number];
+        emit LockCancelled(plan, number, msg.sender);
     }
 
     // ================================================= the owner =====================================================
@@ -1415,9 +1532,9 @@ contract AccessSales {
     /// @param who The operator.
     /// @return paid What was sent.
     function claimEarned(address who) external lock returns (uint256 paid) {
-        paid = _earned[who];
+        paid = _tally[who].earned;
         if (paid == 0) revert NothingToClaim();
-        _earned[who] = 0;
+        _tally[who].earned = 0; // only the earnings: served, missed and lastServedAt stay
         _send(who, paid);
         emit FeesClaimed(who, paid);
     }
@@ -1477,10 +1594,14 @@ contract AccessSales {
         _locked = true;
     }
 
-    function _publish(bytes32 plan, uint32 number, uint64 price, uint8 flags) private {
+    function _publish(bytes32 plan, uint32 number, uint64 price, uint8 flags, bytes32 lockHash, bytes32 listHash)
+        private
+    {
         uint64 now_ = uint64(block.timestamp);
         _items[plan][number] = Item({publishedAt: now_, price: price, flags: flags});
+        lockOf[plan][number] = ItemLock(lockHash, listHash);
         emit ItemPublished(plan, number, price, flags, now_);
+        emit ItemLockSet(plan, number, lockHash, listHash);
     }
 
     function _requireOwner() private view {
@@ -1619,11 +1740,33 @@ contract AccessSales {
         (code, earner, role) = _decide(plan, subscriber, s, memo);
         if (code != RENEW_OK) return code;
         if (!_tryPull(subscriber, price)) return RENEW_TOKEN_REFUSED;
+        _noteMiss(plan, subscriber, s);
         s.paidUntil = _extend(s.paidUntil, 1);
         ++s.renewals;
         _accrue(plan, price, earner, role, subscriber);
         _subs[plan][subscriber] = s;
         emit Renewed(plan, subscriber, msg.sender, s.paidUntil, price);
+    }
+
+    /// @dev Count a miss for the operator the list picked for this turn, when someone else makes it after the first day. Only
+    /// reached by a renewal that is going through (after the pull), before `renewals` moves, so the pick is the turn's own.
+    /// A miss needs all of: the first day is over; the caller is not the subscriber (a person who renews their own spent the
+    /// turn, nobody missed it); and the whole first day lay after the last unpause (a pause stopped everyone from renewing, so
+    /// a pause the owner caused never blames an operator). The first condition changes no answer (inside the first day
+    /// `_decide` lets through only the assigned operator and the subscriber, and both are excluded below); it keeps the
+    /// renewal an operator makes in its own first day from asking the list a second time, which a test counts. With no list,
+    /// no slice or a pick that fails, `_assigned` answers zero without asking and nothing is counted. The assigned operator
+    /// renewing it themself is service, not a miss.
+    function _noteMiss(bytes32 plan, address subscriber, Subscription memory s) private {
+        if (
+            block.timestamp + TAKEOVER_BEFORE < s.paidUntil || msg.sender == subscriber
+                || s.paidUntil < unpausedAt + RENEW_EARLY
+        ) return;
+        address assigned = _assigned(plan, subscriber, s.renewals);
+        if (assigned == address(0) || assigned == msg.sender) return;
+        uint32 missed = _tally[assigned].missed;
+        if (missed != type(uint32).max) _tally[assigned].missed = missed + 1;
+        emit Missed(assigned, plan, subscriber, msg.sender);
     }
 
     /// @dev Who earns this renewal, and whether the caller may make it. `renewBps` is read now, in the call that uses it. In
@@ -1891,7 +2034,15 @@ contract AccessSales {
             if (part > platform) part = platform;
             if (part != 0) {
                 platform -= part;
-                _earned[earner] += uint128(part);
+                Tally memory t = _tally[earner];
+                t.earned += uint128(part);
+                // Service is a renewal made as an operator for someone else: not a relayed buy, not an operator renewing their
+                // own subscription. A part that rounds to zero is not counted.
+                if (role != ROLE_RELAYED && payer != earner) {
+                    if (t.served != type(uint32).max) ++t.served;
+                    t.lastServedAt = uint64(block.timestamp);
+                }
+                _tally[earner] = t;
                 emit Earned(earner, plan, payer, part, role);
             }
         }

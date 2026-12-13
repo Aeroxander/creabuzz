@@ -6,7 +6,8 @@ import test from "node:test";
 
 import { MAX_SLOTS, unwrapVideoKey } from "./video-access.ts";
 import { segmentOf } from "./video-mux.ts";
-import { Sealing } from "./video-sealing.ts";
+import { rewrapForItem, Sealing } from "./video-sealing.ts";
+import { hashOf } from "./video-list.ts";
 import { bytesOf } from "./video-testing.mjs";
 import { keyOf } from "./video-seal-testing.mjs";
 
@@ -255,4 +256,117 @@ test("a lock needs a track, a plan and period a list can carry, and an unlocked 
     () => spent.lockKey({ plan: "p", period: 1, periodKey }),
     /already locked/,
   );
+});
+
+const PLAN = "ab".repeat(32);
+
+async function itemAccess(item, itemKey) {
+  const sealing = new Sealing();
+  sealing.track();
+  return sealing.finish({
+    plan: PLAN,
+    item,
+    periodKey: itemKey,
+    packHashes: hashes(1),
+  });
+}
+
+test("an item's key lock made again for another number opens the same video key under the same item key, and only there", async () => {
+  const itemKey = keyOf(9);
+  const old = await itemAccess(4, itemKey);
+  const moved = await rewrapForItem({
+    access: old,
+    oldItemKey: itemKey,
+    newNumber: 5,
+  });
+  assert.equal(moved.scope, "item");
+  assert.equal(moved.item, 5);
+  assert.equal(moved.videoId, old.videoId, "it is the same video");
+  assert.deepEqual(moved.slots, old.slots);
+  assert.equal(moved.clearSegments, old.clearSegments);
+  assert.notEqual(moved.wrappedKey, old.wrappedKey);
+  const before = await unwrapVideoKey(old, itemKey);
+  const after = await unwrapVideoKey(moved, itemKey);
+  assert.deepEqual([...after], [...before], "the video key is the same");
+  // The lock is bound to its number: neither block opens under the other's number.
+  assert.equal(await unwrapVideoKey({ ...moved, item: 4 }, itemKey), null);
+  assert.equal(await unwrapVideoKey({ ...old, item: 5 }, itemKey), null);
+  // And it opens only under the item key.
+  assert.equal(await unwrapVideoKey(moved, keyOf(10)), null);
+});
+
+test("making the key lock again with another key keeps the video and moves it to that key", async () => {
+  const oldKey = keyOf(9);
+  const newKey = keyOf(11);
+  const old = await itemAccess(1, oldKey);
+  const moved = await rewrapForItem({
+    access: old,
+    oldItemKey: oldKey,
+    newNumber: 2,
+    newItemKey: newKey,
+  });
+  assert.equal(await unwrapVideoKey(moved, oldKey), null);
+  assert.deepEqual(
+    [...(await unwrapVideoKey(moved, newKey))],
+    [...(await unwrapVideoKey(old, oldKey))],
+  );
+});
+
+test("making the key lock again is refused for a key that does not open it, a period block and an item that is no item", async () => {
+  const itemKey = keyOf(9);
+  const old = await itemAccess(4, itemKey);
+  await assert.rejects(
+    rewrapForItem({ access: old, oldItemKey: keyOf(1), newNumber: 5 }),
+    /does not open/,
+  );
+  await assert.rejects(
+    rewrapForItem({ access: old, oldItemKey: itemKey, newNumber: -1 }),
+    /item/,
+  );
+  await assert.rejects(
+    rewrapForItem({ access: old, oldItemKey: itemKey, newNumber: 2 ** 31 }),
+    /item/,
+  );
+  const sealing = new Sealing();
+  sealing.track();
+  const period = await sealing.finish({
+    plan: PLAN,
+    period: 3,
+    periodKey: itemKey,
+    packHashes: hashes(1),
+  });
+  await assert.rejects(
+    rewrapForItem({ access: period, oldItemKey: itemKey, newNumber: 5 }),
+    /only an item/,
+  );
+});
+
+test("the first scrambled segment of each track is remembered as it was: its number and the hash of its plain bytes", async () => {
+  const sealing = new Sealing({ clearSegments: 2 });
+  const a = sealing.track();
+  const b = sealing.track();
+  assert.equal(sealing.probeOf(0), null, "nothing sealed yet");
+  const one = seg(1);
+  const two = seg(2);
+  const three = seg(3);
+  const four = seg(4);
+  await a.seal(one, 1);
+  await a.seal(two, 2);
+  assert.equal(
+    sealing.probeOf(0),
+    null,
+    "the free opening is not scrambled, so it is not a probe",
+  );
+  await a.seal(three, 3);
+  await a.seal(four, 4);
+  assert.deepEqual(
+    sealing.probeOf(0),
+    { slot: 0, number: 3, plainHash: hashOf(three) },
+    "the first scrambled one, not a later one",
+  );
+  assert.equal(sealing.probeOf(1), null);
+  await b.seal(seg(1), 1);
+  await b.seal(seg(2), 2);
+  await b.seal(seg(3), 3);
+  assert.equal(sealing.probeOf(1).plainHash, hashOf(seg(3)));
 });

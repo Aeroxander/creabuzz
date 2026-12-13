@@ -11,6 +11,24 @@ import {QuoteToken} from "potTest/mocks/QuoteToken.sol";
 import {PlanAccess, ILauncherPlans} from "../src/PlanAccess.sol";
 import {AccessSales} from "../src/AccessSales.sol";
 
+/// @dev The lock hash a test publishes for item `n` of `plan`: distinct per item, never zero in practice. Free functions, so
+/// the suites that do not inherit the fixture use them too.
+function _lock(bytes32 plan, uint32 n) pure returns (bytes32) {
+    return keccak256(abi.encode("lock", plan, n));
+}
+
+/// @dev The list hash a test publishes for item `n` of `plan`.
+function _list(bytes32 plan, uint32 n) pure returns (bytes32) {
+    return keccak256(abi.encode("list", plan, n));
+}
+
+/// @dev One post of a batch, with a lock and a list hash that are not zero.
+function _itemIn(uint64 price, uint8 flags) pure returns (AccessSales.ItemIn memory) {
+    return AccessSales.ItemIn({
+        price: price, flags: flags, lockHash: keccak256("batch lock"), listHash: keccak256("batch list")
+    });
+}
+
 /// @notice The world every AccessSales test starts in: the real pot (Launcher, Treasury, Shares) with two plans, the real
 /// PlanAccess underneath, and the contract itself deployed with the launch split (Creaton 5%, the operators 0).
 abstract contract AccessSalesFixture is Test {
@@ -138,7 +156,7 @@ abstract contract AccessSalesFixture is Test {
     function _publish(uint64 price, uint8 flags) internal returns (uint32 n) {
         n = sales.itemCount(planA);
         vm.prank(founderA);
-        assertEq(sales.publishItem(planA, n, price, flags), n);
+        assertEq(sales.publishItem(planA, n, price, flags, _lock(planA, n), _list(planA, n)), n);
     }
 
     function _why(address who, bytes32 plan, uint32 tail) internal view returns (uint8) {

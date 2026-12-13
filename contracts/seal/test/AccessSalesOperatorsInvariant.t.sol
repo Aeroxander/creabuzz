@@ -2,6 +2,7 @@
 pragma solidity ^0.8.30;
 
 import {Test} from "forge-std/Test.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {QuoteToken} from "potTest/mocks/QuoteToken.sol";
 import {AccessSales} from "../src/AccessSales.sol";
 import {AccessSalesOperatorsBase} from "./AccessSalesOperatorsBase.sol";
@@ -16,6 +17,10 @@ contract OperatorsHandler is Test {
     uint256 public earnedSeen;
     uint256 public claimedSeen;
     uint256 public renewals;
+    /// @dev What the handler counts on its own from the logs of each call (not from the tally): the `Earned` events of role 1 or
+    /// 2 whose payer is not the earner, and the `Missed` events.
+    uint256 public servedSeen;
+    uint256 public missedSeen;
 
     constructor(AccessSales sales_, QuoteToken usd_, bytes32 plan_, address[] memory actors_) {
         (sales, usd, plan, actors) = (sales_, usd_, plan_, actors_);
@@ -48,11 +53,25 @@ contract OperatorsHandler is Test {
     function renew(uint256 caller, uint256 who) external {
         address by = _actor(caller);
         uint256 before = sales.earnedOf(by);
+        vm.recordLogs();
         vm.prank(by);
         try sales.renew(plan, _actor(who)) {
             ++renewals;
             earnedSeen += sales.earnedOf(by) - before;
+            _countLogs(vm.getRecordedLogs());
         } catch {}
+    }
+
+    function _countLogs(Vm.Log[] memory logs) internal {
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].emitter != address(sales)) continue;
+            if (logs[i].topics[0] == AccessSales.Missed.selector) {
+                ++missedSeen;
+            } else if (logs[i].topics[0] == AccessSales.Earned.selector) {
+                (, uint8 role) = abi.decode(logs[i].data, (uint256, uint8));
+                if ((role == 1 || role == 2) && logs[i].topics[1] != logs[i].topics[3]) ++servedSeen;
+            }
+        }
     }
 
     function renewMany(uint256 caller, uint256 a, uint256 b, uint256 c) external {
@@ -62,12 +81,14 @@ contract OperatorsHandler is Test {
         items[0] = AccessSales.RenewItem(plan, _actor(a));
         items[1] = AccessSales.RenewItem(plan, _actor(b));
         items[2] = AccessSales.RenewItem(plan, _actor(c));
+        vm.recordLogs();
         vm.prank(by);
         try sales.renewMany(items) returns (uint8[] memory codes) {
             for (uint256 i; i < codes.length; ++i) {
                 if (codes[i] == 0) ++renewals;
             }
             earnedSeen += sales.earnedOf(by) - before;
+            _countLogs(vm.getRecordedLogs());
         } catch {}
     }
 
@@ -128,5 +149,23 @@ contract AccessSalesOperatorsInvariantTest is AccessSalesOperatorsBase {
     function invariant_whatOperatorsEarnedAndClaimedIsWhatTheHandlerSawAndIsWholeSlices() public view {
         assertEq(_earnedSum() + handler.claimedSeen(), handler.earnedSeen(), "no operator part appears from nowhere");
         assertEq(handler.earnedSeen() % OP_PART, 0, "every earning is a whole slice");
+    }
+
+    /// @dev B2: the sum of every operator's `served` is the count of `Earned` events of a renewal (role 1 or 2) whose payer is
+    /// not the earner, and the sum of their `missed` is the count of `Missed` events, both counted by the handler from the logs
+    /// of each call. A served counter that rises on a relayed buy, on an operator's own renewal or on a refused item (which
+    /// leaves no log) would part from the logs.
+    /// forge-config: default.invariant.runs = 100
+    /// forge-config: default.invariant.depth = 200
+    function invariant_theTallyIsWhatTheEventsSay() public view {
+        uint256 served;
+        uint256 missed;
+        for (uint256 i; i < actors.length; ++i) {
+            (, uint32 s, uint32 m,) = sales.tallyOf(actors[i]);
+            served += s;
+            missed += m;
+        }
+        assertEq(served, handler.servedSeen(), "served == Earned events of role 1 or 2 with payer != earner");
+        assertEq(missed, handler.missedSeen(), "missed == Missed events");
     }
 }

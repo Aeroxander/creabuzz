@@ -37,6 +37,7 @@ import {
   parseDollars,
   planClaims,
   planRenewals,
+  REFUSAL_CODE,
   RENEW,
   RENEW_EARLY_SECONDS,
   RENEW_LATE_SECONDS,
@@ -93,6 +94,8 @@ test("the renewal codes and the two edges of the window are the contract's own n
     priceAboveMax: "RENEW_PRICE_ABOVE_MAX",
     balanceTooLow: "RENEW_BALANCE_TOO_LOW",
     allowanceTooLow: "RENEW_ALLOWANCE_TOO_LOW",
+    tokenRefused: "RENEW_TOKEN_REFUSED",
+    reserved: "RENEW_RESERVED",
   };
   assert.deepEqual(Object.keys(names).sort(), Object.keys(RENEW).sort());
   for (const [key, name] of Object.entries(names))
@@ -111,12 +114,26 @@ test("every refusal of renew in the contract has a code the keeper reads", () =>
   );
   const body = /function _refuseRenew[\s\S]*?\n {4}}\n/.exec(source)[0];
   const thrown = [...body.matchAll(/revert (\w+)\(\)/g)].map((m) => m[1]);
-  assert.equal(thrown.length, 9);
+  assert.equal(thrown.length, 11);
   for (const name of thrown)
     assert.ok(
       ACCESS_SALES_ABI.some((i) => i.type === "error" && i.name === name),
       `${name} is an error of the contract`,
     );
+  // and the table the keeper reads them by names each of them, with the code the contract gives that error
+  assert.deepEqual([...thrown].sort(), Object.keys(REFUSAL_CODE).sort());
+  const codeOf = new Map(
+    [...body.matchAll(/reason == (RENEW_\w+)\) revert (\w+)\(\)/g)].map((m) => [
+      m[2],
+      m[1],
+    ]),
+  );
+  assert.equal(codeOf.size, 11);
+  for (const [name, code] of Object.entries(REFUSAL_CODE)) {
+    const constantName = codeOf.get(name);
+    const m = new RegExp(`constant ${constantName} = ([^;]+);`).exec(source);
+    assert.equal(code, Number(m[1]), `${name} is ${constantName}`);
+  }
 });
 
 test("each reason code has a kind, and a code the keeper does not know is an error, never a guess", () => {
@@ -133,7 +150,11 @@ test("each reason code has a kind, and a code the keeper does not know is an err
   assert.equal(kindOfReason(RENEW.tooLate), "lapsed");
   for (const code of [RENEW.noSubscription, RENEW.notRenewing])
     assert.equal(kindOfReason(code), "off");
-  assert.throws(() => kindOfReason(10), /does not know/);
+  // the token's refusal is the subscriber's to fix, and the first day of another operator is its own kind: neither throws
+  assert.equal(kindOfReason(10), "blocked");
+  assert.equal(kindOfReason(11), "reserved");
+  assert.throws(() => kindOfReason(12), /does not know/);
+  assert.throws(() => kindOfReason(-1), /does not know/);
 });
 
 test("the topics are the hashes of the events' signatures, and each carries the plan and then the person", () => {

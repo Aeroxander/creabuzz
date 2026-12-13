@@ -14,6 +14,9 @@
 //!   later, a period that starts in the second of the buy and one that starts a second after.
 //! * `subscriptions_open_while_paid_and_close_when_they_lapse`: active, cancelled but paid, renewed, lapsed at the second,
 //!   a gift of months, signing up again.
+//! * `a_purchase_opens_a_set_number_of_seconds_after_its_block_by_the_clock_not_by_the_safe_block`: the servers confirm by
+//!   time (`CREABUZZ_KS_CONFIRM=delay`) on the real clock, with no time travel: refused while the purchase is younger than the
+//!   delay, opened once it is older, and on a chain that has gone quiet opened after the delay with no newer block.
 //! * `item_ids_match_the_shared_vectors`: no chain; the content id bytes of the shared fixture.
 //!
 //! The chain tests need Foundry (`anvil`, `forge`, `cast`), so they only run on request:
@@ -91,12 +94,17 @@ struct Story {
 impl Story {
     /// A chain with the pot, both access contracts and plan A; three key servers that serve both contracts.
     async fn start() -> Self {
+        Self::start_confirming(&[("CREABUZZ_KS_BLOCK_TAG", "safe")]).await
+    }
+
+    /// Like [`Story::start`], with the servers told how to confirm (`CREABUZZ_KS_CONFIRM` and companions, or a tag).
+    async fn start_confirming(confirm: &[(&str, &str)]) -> Self {
         let chain = Chain::start();
         let d = deploy(&chain);
         let both = format!("{},{}", d.access, d.sales);
         let mut servers: Vec<Server> = (0..3).map(|_| Server::new()).collect();
         for s in &mut servers {
-            s.start(&chain.rpc, &both);
+            s.start_with(&chain.rpc, &both, confirm);
         }
         // No kept connections: a test restarts servers, and a connection to the old process would fail the next request.
         let http = reqwest::Client::builder()
@@ -177,9 +185,14 @@ impl Story {
         );
         self.items.push(item);
         let (n, p, f) = (number.to_string(), price.to_string(), flags.to_string());
-        let args = [self.plan(), n, p, f];
+        // The contract needs a lock and a list word to publish; these tests read keys, not the lock file, so any non-zero words do.
+        let (lock, list) = (
+            format!("0x{:064x}", u64::from(number) + 1),
+            format!("0x{:064x}", u64::from(number) + 0x1000),
+        );
+        let args = [self.plan(), n, p, f, lock, list];
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let sig = "publishItem(bytes32,uint32,uint64,uint8)";
+        let sig = "publishItem(bytes32,uint32,uint64,uint8,bytes32,bytes32)";
         match at {
             Some(t) => self
                 .chain
@@ -326,6 +339,92 @@ fn first_number(out: &str) -> u64 {
         .next()
         .and_then(|w| w.parse().ok())
         .unwrap_or_else(|| panic!("no number in {out:?}"))
+}
+
+// ---------------------------------------------------------------- confirming by time
+
+/// Seconds the servers of the delay test wait; the test's steps are written for this number.
+const DELAY_SECS: u64 = 5;
+
+/// Waits until the wall clock has reached `time` (whole seconds).
+async fn wait_until(time: u64) {
+    while now_secs() < time {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs Foundry (anvil, forge, cast) and a built contracts/seal; run with --ignored"]
+async fn a_purchase_opens_a_set_number_of_seconds_after_its_block_by_the_clock_not_by_the_safe_block(
+) {
+    let delay = DELAY_SECS.to_string();
+    let mut s = Story::start_confirming(&[
+        ("CREABUZZ_KS_CONFIRM", "delay"),
+        ("CREABUZZ_KS_CONFIRM_DELAY_SECS", &delay),
+        ("CREABUZZ_KS_HEAD_REFRESH_MS", "50"),
+    ])
+    .await;
+    let sales = s.d.sales.clone();
+    let bob = s.guest("bob", 500_000_000);
+    let cora = s.guest("cora", 500_000_000);
+    let first = s.publish(POST, 0, None);
+    let second = s.publish(POST, 0, None);
+    let (i_first, i_second) = (&s.items[first as usize], &s.items[second as usize]);
+
+    // bob buys. Anvil stamps the block with the real clock, and nothing here moves time.
+    s.buy_item(&bob, first, &bob);
+    let bought = s.chain.now();
+    // Two more blocks at once: the newest block is no older than the purchase, and `safe` would already hold it.
+    s.chain.settle();
+    let state = s.denial(&bob, &sales, i_first).await.expect("a refusal");
+    assert_eq!(
+        state, "confirming",
+        "the purchase is younger than {DELAY_SECS} s"
+    );
+    eprintln!("ok  two blocks later, the purchase is still younger than the delay: confirming");
+
+    // Two seconds on, a block is made: the newest block that is five seconds old is still before the purchase.
+    wait_until(bought + 2).await;
+    s.chain.cast(&["rpc", "evm_mine"]);
+    let state = s.denial(&bob, &sales, i_first).await.expect("a refusal");
+    assert_eq!(state, "confirming", "two seconds is not {DELAY_SECS}");
+    assert!(
+        now_secs() < bought + DELAY_SECS,
+        "this machine was too slow for the test's timings: the delay passed before the check"
+    );
+    eprintln!("ok  two seconds after the purchase: still confirming");
+
+    // Six seconds after the purchase block, a block is made: a block five seconds old now holds the purchase.
+    wait_until(bought + DELAY_SECS + 1).await;
+    s.chain.cast(&["rpc", "evm_mine"]);
+    s.opens(
+        &bob,
+        &sales,
+        i_first,
+        "bob opens the post five seconds after buying it",
+    )
+    .await;
+    s.refused_sales(
+        &cora,
+        i_first,
+        "cora, who has not bought yet, is refused it",
+    )
+    .await;
+
+    // A quiet chain: cora buys the other post and nobody makes another block. After the delay the head itself is old
+    // enough, so the purchase opens with no unrelated transaction (the servers ask the node whether it is syncing).
+    s.buy_item(&cora, second, &cora);
+    let bought = s.chain.now();
+    let state = s.denial(&cora, &sales, i_second).await.expect("a refusal");
+    assert_eq!(state, "confirming", "cora paid a moment ago");
+    wait_until(bought + DELAY_SECS + 1).await;
+    s.opens(
+        &cora,
+        &sales,
+        i_second,
+        "cora opens her post five seconds after buying it, with no newer block",
+    )
+    .await;
 }
 
 // ---------------------------------------------------------------- items

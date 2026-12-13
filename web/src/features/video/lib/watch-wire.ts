@@ -21,6 +21,7 @@ import { relayWsUrl } from "@/shared/lib/relay-url";
 import { uploadKnownFile } from "@/shared/lib/upload-blob";
 
 import { soldNetwork } from "@/features/access/lib/access-network";
+import type { LockPlace } from "@/features/access/lib/sold-wire";
 
 import { accountDesk, accountKeys, accountSecret } from "./account-keys";
 import { findBoxPart } from "./box-lookup";
@@ -109,13 +110,13 @@ export function shareReadingKey(): void {
  * The desk of what the creator sells, or null when this build sells nothing or has no key servers. Its code (the key-server
  * crypto) is loaded when the first key is asked for, never with the page.
  */
-function soldDeskLazy(): KeyDesk | null {
+function soldDeskLazy(place?: LockPlace): KeyDesk | null {
   if (!soldNetwork()) return null;
   let loaded: Promise<KeyDesk | null> | null = null;
   return {
     async keyFor(request) {
       loaded ??= import("@/features/access/lib/sold-wire").then((m) =>
-        m.soldDesk(),
+        m.soldDesk(place),
       );
       const desk = await loaded;
       return desk ? desk.keyFor(request) : { ok: false, reason: "not-held" };
@@ -132,11 +133,13 @@ function soldDeskLazy(): KeyDesk | null {
 export function videoDeskFor(
   host: string,
   skipKept = false,
+  list?: string,
 ): {
   desk: KeyDesk;
   confirm: WatchDesk["confirm"];
 } {
-  const sold = soldDeskLazy();
+  // The same list hash the player opens: a lock published for another list is never taken for this video's.
+  const sold = soldDeskLazy(list ? { host, list } : undefined);
   const watch = watchDesk({
     readingSecret: accountReadingSecret,
     findBox: (plan, period) => findBoxPart(plan, period),

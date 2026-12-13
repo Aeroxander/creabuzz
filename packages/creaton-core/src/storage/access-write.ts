@@ -64,6 +64,90 @@ export function flagsByte(flags: {
   );
 }
 
+const HASH = /^[0-9a-f]{64}$/;
+
+/** A sha256 as the contract's `bytes32` argument: 64 lower-case hex characters, `0x` in front. */
+function hashWord(hash: string, what: string): string {
+  if (typeof hash !== "string" || !HASH.test(hash))
+    throw new RangeError(`${what} is 64 lower-case hex characters`);
+  return `0x${hash}`;
+}
+
+/**
+ * Put the next post up for sale with its lock (`publishItem`): the number the post was sealed for, its price and flags, the
+ * sha256 of its lock file and of its list file. The contract refuses a number that is not `itemCount` (`WrongNumber`) and a zero
+ * hash (`NoLock`), so a number that moved or a missing lock is stopped there, not here.
+ */
+export function publishItemCall(input: {
+  access: string;
+  plan: string;
+  expectedNumber: number;
+  price: bigint;
+  flags: number;
+  lockHash: string;
+  listHash: string;
+}): MoneyCall {
+  if (!isItemNumber(input.expectedNumber))
+    throw new RangeError("an item is a whole number from 0 to 2147483647");
+  if (!Number.isSafeInteger(input.flags) || input.flags < 0 || input.flags > 7)
+    throw new RangeError("flags are the three item flags");
+  return call(input.access, "publishItem", [
+    planWord(input.plan),
+    BigInt(input.expectedNumber),
+    priceOf(input.price, "a price"),
+    BigInt(input.flags),
+    hashWord(input.lockHash, "a lock hash"),
+    hashWord(input.listHash, "a list hash"),
+  ]);
+}
+
+/**
+ * Queue a new lock file for a published item (`queueLock`): only the plan's runner, public, with 14 days' notice. The new lock
+ * must open the same list, which means it must keep the same item key.
+ */
+export function queueLockCall(input: {
+  access: string;
+  plan: string;
+  number: number;
+  lockHash: string;
+}): MoneyCall {
+  if (!isItemNumber(input.number))
+    throw new RangeError("an item is a whole number from 0 to 2147483647");
+  return call(input.access, "queueLock", [
+    planWord(input.plan),
+    BigInt(input.number),
+    hashWord(input.lockHash, "a lock hash"),
+  ]);
+}
+
+/** Make a queued lock the item's lock once its notice has run out (`applyLock`). Anyone may call it. */
+export function applyLockCall(input: {
+  access: string;
+  plan: string;
+  number: number;
+}): MoneyCall {
+  if (!isItemNumber(input.number))
+    throw new RangeError("an item is a whole number from 0 to 2147483647");
+  return call(input.access, "applyLock", [
+    planWord(input.plan),
+    BigInt(input.number),
+  ]);
+}
+
+/** Cancel a queued lock change (`cancelLock`): the plan's runner or either signer of its Pair. */
+export function cancelLockCall(input: {
+  access: string;
+  plan: string;
+  number: number;
+}): MoneyCall {
+  if (!isItemNumber(input.number))
+    throw new RangeError("an item is a whole number from 0 to 2147483647");
+  return call(input.access, "cancelLock", [
+    planWord(input.plan),
+    BigInt(input.number),
+  ]);
+}
+
 /** Change a post's price and flags (`setItem`). Zero price with no flag means it is not sold on its own. */
 export function setItemCall(input: {
   access: string;

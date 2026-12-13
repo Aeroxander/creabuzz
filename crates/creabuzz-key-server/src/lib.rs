@@ -10,8 +10,10 @@
 //!    using `buzz-evm-auth`.
 //! 2. `hasAccess(buyer, contentId)` on the access contract (`PlanAccess` in
 //!    `contracts/seal`) is true for every content id, read with `eth_call` at
-//!    a configured block tag (default `safe`). A content id is a plan id and a
-//!    period ([`buzz_sealed::plan_content_id`]), so access is checked per period.
+//!    the block the configured [`Confirm`] rule picks: a block tag (default
+//!    `safe`) or the newest block that is a set number of seconds old
+//!    ([`confirm`]). A content id is a plan id and a period
+//!    ([`buzz_sealed::plan_content_id`]), so access is checked per period.
 //!
 //! Endpoints:
 //!
@@ -69,8 +71,12 @@ use tokio::sync::Semaphore;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tracing::{info, warn};
 
+pub mod confirm;
 mod limits;
+pub use confirm::{parse_confirm, BlockSelector, Clock, Confirm, Confirmer};
 pub use limits::{AccessCache, RateLimiter};
+#[cfg(test)]
+mod test_chain;
 
 /// Largest request body accepted, in bytes.
 pub const MAX_BODY_BYTES: usize = 64 * 1024;
@@ -84,8 +90,8 @@ pub struct Config {
     pub chain_id: u64,
     /// Paywall contracts this server serves keys for.
     pub paywalls: Vec<EvmAddress>,
-    /// Block tag for `hasAccess` reads: `safe`, `finalized` or `latest`.
-    pub block_tag: String,
+    /// How the block `hasAccess` is read at is chosen: a named tag (`safe` by default) or a delay in seconds.
+    pub confirm: Confirm,
 }
 
 /// Abuse limits. Zero disables a limit.
@@ -132,6 +138,7 @@ pub struct AppState {
     config: Arc<Config>,
     master_key: Arc<MasterKey>,
     rpc: Arc<dyn JsonRpc>,
+    confirmer: Arc<Confirmer>,
     verifier: RpcSignatureVerifier,
     info: Arc<ServiceInfo>,
     ip_limiter: Arc<RateLimiter>,
@@ -185,10 +192,12 @@ impl AppState {
         verifier: RpcSignatureVerifier,
     ) -> Self {
         let info = service_info(&master_key, config.service_id);
+        let confirmer = Arc::new(Confirmer::new(config.confirm.clone()));
         Self {
             config: Arc::new(config),
             master_key: Arc::new(master_key),
             rpc,
+            confirmer,
             verifier,
             info: Arc::new(info),
             ip_limiter: Arc::new(RateLimiter::new(0, 0)),
@@ -217,6 +226,24 @@ impl AppState {
                 .collect::<Result<Vec<_>, _>>()?,
         );
         Ok(self)
+    }
+
+    /// Replaces the confirmer built from the config (tests give it a clock and a second node). Its rule should be
+    /// the config's.
+    pub fn with_confirmer(mut self, confirmer: Confirmer) -> Self {
+        self.confirmer = Arc::new(confirmer);
+        self
+    }
+
+    /// Start-up checks of the confirmation rule against the node, on the first paywall: an error must stop the
+    /// server, warnings are for the log. See [`Confirmer::startup_check`].
+    pub async fn check_confirmation(&self) -> Result<Vec<String>, String> {
+        let probe = self
+            .config
+            .paywalls
+            .first()
+            .ok_or_else(|| "no paywall is configured".to_string())?;
+        self.confirmer.startup_check(&*self.rpc, probe).await
     }
 
     /// Applies abuse limits. Without this call nothing is limited or cached.
@@ -281,9 +308,10 @@ pub enum KeyServerError {
     #[error("You do not back this plan for this period.")]
     NoAccess(Vec<String>),
     /// The newest block says the buyer backs these posts, but the block this server
-    /// reads (`safe`) has not caught up yet: a new backer, or a period that just began.
-    #[error("Your backing is not confirmed yet; try again in a few minutes.")]
-    Confirming(Vec<String>),
+    /// reads (the configured rule's) has not caught up yet: a new backer, a new purchase, or a period that
+    /// just began. The number is the seconds the client is told to wait.
+    #[error("{}", confirming_words(*.1))]
+    Confirming(Vec<String>, u64),
     /// The chain RPC failed; the request may be retried. The text is for the log only:
     /// it can name the operator's node, so the client is given a fixed sentence.
     #[error("The server could not check your backing right now; try again shortly.")]
@@ -296,8 +324,17 @@ pub enum KeyServerError {
     RateLimited(&'static str),
 }
 
-/// Seconds a client is told to wait when its backing is not confirmed yet.
+/// Seconds a client is told to wait when its backing is not confirmed yet, when the rule is a block tag.
 pub const CONFIRMING_RETRY_AFTER_SECS: u64 = 120;
+
+/// The sentence for "not confirmed yet": the tag rule's own words for its fixed wait, otherwise the wait itself.
+fn confirming_words(retry_after_secs: u64) -> String {
+    if retry_after_secs == CONFIRMING_RETRY_AFTER_SECS {
+        "Your backing is not confirmed yet; try again in a few minutes.".to_string()
+    } else {
+        format!("Your backing is not confirmed yet; try again in about {retry_after_secs} seconds.")
+    }
+}
 
 impl KeyServerError {
     /// The text for the server log: like the message, but with the detail the client is not given.
@@ -327,10 +364,10 @@ impl IntoResponse for KeyServerError {
             Self::BadRequest(_) => (StatusCode::BAD_REQUEST, None, None, vec![]),
             Self::Unauthorized(_) => (StatusCode::UNAUTHORIZED, None, None, vec![]),
             Self::NoAccess(ids) => (StatusCode::FORBIDDEN, Some("no_access"), None, ids.clone()),
-            Self::Confirming(ids) => (
+            Self::Confirming(ids, secs) => (
                 StatusCode::FORBIDDEN,
                 Some("confirming"),
-                Some(CONFIRMING_RETRY_AFTER_SECS),
+                Some(*secs),
                 ids.clone(),
             ),
             Self::Upstream(_) => (StatusCode::BAD_GATEWAY, None, None, vec![]),
@@ -465,14 +502,16 @@ fn token_cost(count: usize) -> u32 {
     u32::try_from(count).unwrap_or(u32::MAX)
 }
 
-/// One `hasAccess` read at `block`, within the process-wide cap on reads in flight.
+/// One `hasAccess` read at `block`, within the process-wide cap on reads in flight. `None` means the contract
+/// answered with no data at all: there was no contract code at that block (the contract is younger than the block
+/// read), which is not a refusal and not a failure of the node.
 async fn read_access(
     state: &AppState,
     paywall: &EvmAddress,
     buyer: &EvmAddress,
     content_id: &[u8; CONTENT_ID_LENGTH],
     block: &str,
-) -> Result<bool, KeyServerError> {
+) -> Result<Option<bool>, KeyServerError> {
     let _slot = match &state.read_slots {
         Some(slots) => Some(slots.try_acquire().map_err(|_| KeyServerError::Busy)?),
         None => None,
@@ -483,7 +522,10 @@ async fn read_access(
         .eth_call_at(paywall, &calldata, block)
         .await
         .map_err(|e| KeyServerError::Upstream(e.to_string()))?;
-    decode_bool(&ret)
+    if ret.is_empty() {
+        return Ok(None);
+    }
+    decode_bool(&ret).map(Some)
 }
 
 async fn authorize(
@@ -545,10 +587,15 @@ async fn authorize(
         ));
     }
 
+    // One choice of block for the whole request, so every content id is read at the same block.
+    let selector = state.confirmer.selector(&*state.rpc).await?;
+    let block = selector.as_str();
     let mut denied = Vec::new();
     // At most one extra read at `latest` per request, to tell "not yet confirmed" from "does not back".
-    let mut latest_asked = config.block_tag == "latest";
+    let mut latest_asked = selector == BlockSelector::Tag("latest".into());
     let mut confirming = false;
+    // The read block held no contract code (it is older than the contract) for some content id.
+    let mut empty_at_block = false;
     for cid in check.content_ids {
         if state
             .access_cache
@@ -556,7 +603,17 @@ async fn authorize(
         {
             continue;
         }
-        if read_access(state, &paywall, &buyer, cid, &config.block_tag).await? {
+        let at_block = match read_access(state, &paywall, &buyer, cid, block).await? {
+            Some(yes) => yes,
+            // The read block can be older than the contract itself (deployed a moment ago, or within the
+            // `safe` lag): nobody has access there yet. The newest block says whether that is "confirming" or
+            // "no access", and a contract missing there too is a wrong address, which fails loudly below.
+            None => {
+                empty_at_block = true;
+                false
+            }
+        };
+        if at_block {
             state
                 .access_cache
                 .insert(paywall.as_bytes(), buyer.as_bytes(), cid);
@@ -565,7 +622,14 @@ async fn authorize(
         if !latest_asked {
             latest_asked = true;
             match read_access(state, &paywall, &buyer, cid, "latest").await {
-                Ok(yes) => confirming = yes,
+                Ok(Some(yes)) => confirming = yes,
+                // The contract has no code at the newest block either: the paywall address is wrong.
+                Ok(None) if empty_at_block => {
+                    return Err(KeyServerError::Upstream(
+                        "hasAccess returned no data".into(),
+                    ))
+                }
+                Ok(None) => warn!("could not check the newest block: no data"),
                 // Only a hint: the answer at the configured block stands, and it is a refusal.
                 Err(e) => warn!(error = %e.log_text(), "could not check the newest block"),
             }
@@ -574,7 +638,7 @@ async fn authorize(
     }
     if !denied.is_empty() {
         return Err(if confirming {
-            KeyServerError::Confirming(denied)
+            KeyServerError::Confirming(denied, state.confirmer.retry_after_secs())
         } else {
             KeyServerError::NoAccess(denied)
         });

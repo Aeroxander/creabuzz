@@ -84,7 +84,8 @@ const MESSAGES: Record<KeyRefusal, string> = {
     "This video is for sale. Buy it, or take a pass or a subscription if the creator offers one, to watch it.",
   "no-lock":
     "The lock for this video was not found, so it cannot be bought or opened here. You were not charged. If you already bought it, open it on the device you used, or tell the person who posted it.",
-  confirming: "Your backing is not confirmed yet; try again in a few minutes.",
+  confirming:
+    "This is not confirmed yet. Try again in a minute; if it still has not opened, wait a few more minutes.",
   "not-ready":
     "The key for this video is not ready yet. Try again in a few minutes.",
   "not-answering":
@@ -172,7 +173,10 @@ export function firstDeskWithKey(desks: readonly KeyDesk[]): KeyDesk {
     "not-ready": 5,
     "too-few-keepers": 4,
     "bad-answer": 3,
-    "not-answering": 2,
+    // Above "not paid up": a desk that could not answer may have been the one that would have let the person in (a sold
+    // post whose lock could not be fetched), so "we could not check, try again" is truer than "not paid up". Below a desk
+    // that gave a definite answer about this very thing ("needs purchase", "no lock").
+    "not-answering": 6.5,
     "not-held": 1,
   };
   return {

@@ -7,13 +7,17 @@ import test from "node:test";
 import { decodeCall } from "../pot/abi-codec.ts";
 import { ACCESS_SALES_ABI } from "./access-sales-abi.generated.ts";
 import {
+  applyLockCall,
   applyPayoutCall,
   applyQueuedCall,
+  cancelLockCall,
   cancelQueuedCall,
   claimCall,
   flagsByte,
   isAllowedPrice,
   proposePayoutCall,
+  publishItemCall,
+  queueLockCall,
   setItemCall,
   setPassPricesCall,
   setPeriodBackersFreeCall,
@@ -182,5 +186,117 @@ test("the flags byte is the contract's three bits", () => {
   assert.equal(
     flagsByte({ free: true, backersFree: true, notForSale: true }),
     7,
+  );
+});
+
+const LOCK = "ab".repeat(32);
+const LIST = "cd".repeat(32);
+
+test("publishItem carries the plan, the number, the price, the flags and the two hashes in the contract's order", () => {
+  assert.deepEqual(
+    read(
+      publishItemCall({
+        access: ACCESS,
+        plan: PLAN,
+        expectedNumber: 7,
+        price: 4n * D,
+        flags: 2,
+        lockHash: LOCK,
+        listHash: LIST,
+      }),
+    ),
+    ["publishItem", [PLAN, 7n, 4n * D, 2n, `0x${LOCK}`, `0x${LIST}`]],
+  );
+  // An item for backers only has no price.
+  assert.equal(
+    read(
+      publishItemCall({
+        access: ACCESS,
+        plan: PLAN,
+        expectedNumber: 0,
+        price: 0n,
+        flags: 2,
+        lockHash: LOCK,
+        listHash: LIST,
+      }),
+    )[1][2],
+    0n,
+  );
+});
+
+test("publishItem refuses a number, a price, flags or a hash that cannot be right before a wallet is asked", () => {
+  const ok = {
+    access: ACCESS,
+    plan: PLAN,
+    expectedNumber: 1,
+    price: D,
+    flags: 0,
+    lockHash: LOCK,
+    listHash: LIST,
+  };
+  assert.throws(
+    () => publishItemCall({ ...ok, expectedNumber: -1 }),
+    RangeError,
+  );
+  assert.throws(
+    () => publishItemCall({ ...ok, expectedNumber: 2 ** 31 }),
+    RangeError,
+  );
+  assert.throws(
+    () => publishItemCall({ ...ok, price: MIN_PRICE - 1n }),
+    RangeError,
+  );
+  assert.throws(
+    () => publishItemCall({ ...ok, price: MAX_PRICE + 1n }),
+    RangeError,
+  );
+  assert.throws(() => publishItemCall({ ...ok, flags: 8 }), RangeError);
+  assert.throws(
+    () => publishItemCall({ ...ok, lockHash: "AB".repeat(32) }),
+    RangeError,
+  );
+  assert.throws(
+    () => publishItemCall({ ...ok, lockHash: "0x" + LOCK }),
+    RangeError,
+  );
+  assert.throws(
+    () => publishItemCall({ ...ok, listHash: LIST.slice(2) }),
+    RangeError,
+  );
+  assert.throws(() => publishItemCall({ ...ok, access: "nope" }), RangeError);
+});
+
+test("queueLock, applyLock and cancelLock name the right function with the plan, the number and, for a queue, the new hash", () => {
+  assert.deepEqual(
+    read(
+      queueLockCall({ access: ACCESS, plan: PLAN, number: 3, lockHash: LOCK }),
+    ),
+    ["queueLock", [PLAN, 3n, `0x${LOCK}`]],
+  );
+  assert.deepEqual(
+    read(applyLockCall({ access: ACCESS, plan: PLAN, number: 3 })),
+    ["applyLock", [PLAN, 3n]],
+  );
+  assert.deepEqual(
+    read(cancelLockCall({ access: ACCESS, plan: PLAN, number: 3 })),
+    ["cancelLock", [PLAN, 3n]],
+  );
+  assert.throws(
+    () =>
+      queueLockCall({ access: ACCESS, plan: PLAN, number: -1, lockHash: LOCK }),
+    RangeError,
+  );
+  assert.throws(
+    () =>
+      queueLockCall({ access: ACCESS, plan: PLAN, number: 1, lockHash: "00" }),
+    RangeError,
+  );
+  assert.throws(
+    () => applyLockCall({ access: ACCESS, plan: PLAN, number: 2 ** 31 }),
+    RangeError,
+  );
+  assert.throws(
+    () => cancelLockCall({ access: ACCESS, plan: PLAN, number: 1.5 }),
+    RangeError,
   );
 });

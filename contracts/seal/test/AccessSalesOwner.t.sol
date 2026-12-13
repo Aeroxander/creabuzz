@@ -5,7 +5,7 @@ import {Vm} from "forge-std/Vm.sol";
 import {Pair} from "pot/Pair.sol";
 import {AccessSales} from "../src/AccessSales.sol";
 import {PlanAccess, ILauncherPlans} from "../src/PlanAccess.sol";
-import {AccessSalesFixture} from "./AccessSalesFixture.sol";
+import {AccessSalesFixture, _lock, _list, _itemIn} from "./AccessSalesFixture.sol";
 import {EmptySink} from "./AccessSalesMoney.t.sol";
 import {HostilePlan} from "./AccessSales.t.sol";
 
@@ -597,7 +597,7 @@ contract AccessSalesOwnerTest is AccessSalesFixture {
         // What people may not do: publish, buy, subscribe, gift, renew.
         vm.prank(founderA);
         vm.expectRevert(AccessSales.Paused.selector);
-        sales.publishItem(planA, 2, 0, FREE);
+        sales.publishItem(planA, 2, 0, FREE, _lock(planA, 2), _list(planA, 2));
     }
 
     function _buyWhilePausedRefused(address who, uint32 n) internal {
@@ -870,15 +870,17 @@ contract AccessSalesOwnerTest is AccessSalesFixture {
     function test_aSignerMayPublishOnlyAPostThatIsClosedAndBackersMayStillGetItFree() public {
         _makePair(planA, treasuryA, founderA, bob);
         vm.startPrank(bob);
-        assertEq(sales.publishItem(planA, 0, 4 * uint64(D), NOT_FOR_SALE), 0); // priced, but not for sale
-        assertEq(sales.publishItem(planA, 1, 0, BACKERS), 1); // no price: not sold alone, backers get it
-        assertEq(sales.publishItem(planA, 2, 4 * uint64(D), NOT_FOR_SALE | BACKERS), 2);
+        assertEq(sales.publishItem(planA, 0, 4 * uint64(D), NOT_FOR_SALE, _lock(planA, 0), _list(planA, 0)), 0); // priced, but not for sale
+        assertEq(sales.publishItem(planA, 1, 0, BACKERS, _lock(planA, 1), _list(planA, 1)), 1); // no price: not sold alone, backers get it
+        assertEq(
+            sales.publishItem(planA, 2, 4 * uint64(D), NOT_FOR_SALE | BACKERS, _lock(planA, 2), _list(planA, 2)), 2
+        );
         vm.expectRevert(AccessSales.NeedsNotice.selector);
-        sales.publishItem(planA, 3, 4 * uint64(D), 0); // for sale: that is a new offer
+        sales.publishItem(planA, 3, 4 * uint64(D), 0, _lock(planA, 3), _list(planA, 3)); // for sale: that is a new offer
         vm.expectRevert(AccessSales.NeedsNotice.selector);
-        sales.publishItem(planA, 3, 0, FREE); // free: gives it away
+        sales.publishItem(planA, 3, 0, FREE, _lock(planA, 3), _list(planA, 3)); // free: gives it away
         vm.expectRevert(AccessSales.NeedsNotice.selector);
-        sales.publishItem(planA, 3, 4 * uint64(D), FREE | NOT_FOR_SALE); // free wins over not for sale
+        sales.publishItem(planA, 3, 4 * uint64(D), FREE | NOT_FOR_SALE, _lock(planA, 3), _list(planA, 3)); // free wins over not for sale
         vm.stopPrank();
         assertEq(sales.itemCount(planA), 3, "nothing got in");
         // The runner's own rules are untouched: after the Pair hands over to one person, anything goes.
@@ -887,9 +889,9 @@ contract AccessSalesOwnerTest is AccessSalesFixture {
     function test_aBatchWithOneOpenPostIsRefusedWholeForASigner() public {
         _makePair(planA, treasuryA, founderA, bob);
         AccessSales.ItemIn[] memory ins = new AccessSales.ItemIn[](3);
-        ins[0] = AccessSales.ItemIn(4 * uint64(D), NOT_FOR_SALE);
-        ins[1] = AccessSales.ItemIn(0, BACKERS);
-        ins[2] = AccessSales.ItemIn(4 * uint64(D), 0); // the open one, last
+        ins[0] = _itemIn(4 * uint64(D), NOT_FOR_SALE);
+        ins[1] = _itemIn(0, BACKERS);
+        ins[2] = _itemIn(4 * uint64(D), 0); // the open one, last
         vm.prank(bob);
         vm.expectRevert(AccessSales.NeedsNotice.selector);
         sales.publishItems(planA, 0, ins);
@@ -905,7 +907,7 @@ contract AccessSalesOwnerTest is AccessSalesFixture {
     function test_aClosedPostIsOpenedForSaleByAQueuedChangeAndSellsAfterTheNotice() public {
         _makePair(planA, treasuryA, founderA, bob);
         vm.prank(bob);
-        sales.publishItem(planA, 0, 4 * uint64(D), NOT_FOR_SALE);
+        sales.publishItem(planA, 0, 4 * uint64(D), NOT_FOR_SALE, _lock(planA, 0), _list(planA, 0));
         vm.prank(bob);
         sales.setItem(planA, 0, 4 * uint64(D), 0);
         vm.warp(vm.getBlockTimestamp() + NOTICE);
@@ -970,12 +972,12 @@ contract AccessSalesOwnerTest is AccessSalesFixture {
         vm.expectRevert(AccessSales.NotSeller.selector);
         sales.setSubscription(planA, MIN);
         vm.expectRevert(AccessSales.NotSeller.selector);
-        sales.publishItem(planA, 2, 0, NOT_FOR_SALE);
+        sales.publishItem(planA, 2, 0, NOT_FOR_SALE, _lock(planA, 2), _list(planA, 2));
         vm.stopPrank();
         // A signer of plan A's Pair has no power over plan B.
         vm.prank(bob);
         vm.expectRevert(AccessSales.NotSeller.selector);
-        sales.publishItem(planB, 0, 0, NOT_FOR_SALE);
+        sales.publishItem(planB, 0, 0, NOT_FOR_SALE, _lock(planB, 0), _list(planB, 0));
         // The Pair itself calls the Treasury or the Launcher only, so it never arrives here as `msg.sender`.
         address pair = treasuryA.runner();
         vm.prank(founderA);
@@ -1051,7 +1053,11 @@ contract AccessSalesOwnerTest is AccessSalesFixture {
         assertEq(price, MIN);
         assertEq(_queuedKind(), 0);
         vm.prank(founderA);
-        assertEq(sales.publishItem(planA, 1, 4 * uint64(D), 0), 1, "and publishes an open post");
+        assertEq(
+            sales.publishItem(planA, 1, 4 * uint64(D), 0, _lock(planA, 1), _list(planA, 1)),
+            1,
+            "and publishes an open post"
+        );
     }
 
     function test_eitherSignerSwitchesTheBackersPeriodSwitchAtOnce() public {
@@ -1090,15 +1096,15 @@ contract AccessSalesOwnerTest is AccessSalesFixture {
         h.set(address(h), false, false, false); // the plan is its own runner and answers as a Pair
         vm.prank(alice);
         vm.expectRevert(AccessSales.NotSeller.selector);
-        s.publishItem(key, 0, 0, NOT_FOR_SALE);
+        s.publishItem(key, 0, 0, NOT_FOR_SALE, _lock(key, 0), _list(key, 0));
         h.setPair(address(h), alice, bob, false); // now the Launcher vouches for it
         vm.prank(alice);
-        assertEq(s.publishItem(key, 0, 0, NOT_FOR_SALE), 0);
+        assertEq(s.publishItem(key, 0, 0, NOT_FOR_SALE, _lock(key, 0), _list(key, 0)), 0);
         vm.prank(bob);
-        assertEq(s.publishItem(key, 1, 0, NOT_FOR_SALE), 1);
+        assertEq(s.publishItem(key, 1, 0, NOT_FOR_SALE, _lock(key, 1), _list(key, 1)), 1);
         vm.prank(carol);
         vm.expectRevert(AccessSales.NotSeller.selector);
-        s.publishItem(key, 2, 0, NOT_FOR_SALE);
+        s.publishItem(key, 2, 0, NOT_FOR_SALE, _lock(key, 2), _list(key, 2));
     }
 
     // ================================================== guards found missing by mutation ==============================
@@ -1210,7 +1216,7 @@ contract AccessSalesOwnerTest is AccessSalesFixture {
         oldFlags = oldFlags & 7;
         newFlags = newFlags & 7;
         vm.prank(founderA);
-        sales.publishItem(planA, 0, oldPrice, oldFlags);
+        sales.publishItem(planA, 0, oldPrice, oldFlags, _lock(planA, 0), _list(planA, 0));
         _makePair(planA, treasuryA, founderA, bob);
         vm.prank(bob);
         sales.setItem(planA, 0, newPrice, newFlags);

@@ -12,6 +12,7 @@ Reads with [SEAL-SPIKE.md](SEAL-SPIKE.md) (the key servers and the access questi
 megabyte is designed or implied. Those questions (7.19 to 7.24 in STORAGE-PRIVATE-AND-PAY.md) stay open for the owner.
 Launching on Robinhood Chain (chain facts, the dollar token, gas, finality, risks): [ROBINHOOD-CHAIN.md](ROBINHOOD-CHAIN.md).
 Operators who pull renewals for a slice of the platform's part, and gasless signed buys: [OPERATOR-RENEWALS.md](OPERATOR-RENEWALS.md) (built in wave 3a; the sales contract is now over the Ethereum size limit, an owner decision is pending, see its Current state).
+The published lock a first-time buyer needs, the operator-aware keeper with a per-operator tally, and the key server's time-based confirmation rule (wave 3b: built, except the creator's composer wiring, so nobody can sell from the web yet): [LOCK-AND-KEEPER.md](LOCK-AND-KEEPER.md).
 
 Sections 1, 4 (except 4.5), 8.1 and 8.2 are written for the owner. Sections 2, 3, 4.5, 5, 6, 7 and 8.3 are for the people
 who will build it and use engineers' words where they must. The exact byte layouts, file lists, error and event lists,
@@ -185,14 +186,15 @@ Notes that make the table exact:
   buyer). The count is by time, not by a counter, so one rule covers both kinds.
 - **Subscription covers existing and future.** "Existing" means published or started; a period that has not started is closed
   to everyone, as in PlanAccess.
-- The key servers read at the `safe` block, so every time above is the safe block's time: a new purchase waits for the
-  "confirming" state the servers already have; access ends a little late, never early.
+- The key servers read at the block their rule picks: the `safe` block by default, or on a fast chain the newest block that is
+  a set number of seconds old (`CREABUZZ_KS_CONFIRM=delay`, [LOCK-AND-KEEPER.md](LOCK-AND-KEEPER.md) part C). So every time above
+  is that block's time: a new purchase waits for the "confirming" state the servers already have; access ends a little late, never early.
 
 ### 2.3 How the key server and the desk decide
 
 | Piece | What it does | What changes |
 |---|---|---|
-| Key server (`creabuzz-key-server`) | Checks the signed request, then calls `hasAccess(user, id)` on the contract the request names, at the `safe` block; releases its share only if every id is true | **One code change: CORS (step 0)**, so a browser may call it. The access logic is untouched. `CREABUZZ_KS_PAYWALLS` is already a list: add the new contract's address next to PlanAccess. A server serves both |
+| Key server (`creabuzz-key-server`) | Checks the signed request, then calls `hasAccess(user, id)` on the contract the request names, at the block the configured rule picks (`safe` by default, or a block a set number of seconds old); releases its share only if every id is true | **One code change: CORS (step 0)**, so a browser may call it. The access logic is untouched. `CREABUZZ_KS_PAYWALLS` is already a list: add the new contract's address next to PlanAccess. A server serves both |
 | Sealed header | Carries `namespace = keccak256(abi.encode(chainId, accessContract))` and the content id | Content sealed for the new contract gets the new namespace; old headers keep theirs. A header opens only through the contract it was sealed for |
 | JS desk (`SealDesk`, `seal-unlock.ts`) | Asks servers, combines shares; never decides access | One small change: it knows a **list** of access contracts and uses the one whose namespace equals the header's (today `SealNetwork.access` is a single address) |
 | App buy button | Reads `why(user, id)` and the price to draw "Buy" or "You own this" | New reads only; the answer to release a key is still the servers'. If the app and the servers disagree, the servers win |
@@ -390,8 +392,8 @@ contract to take up to some amount of the dollar, and each month one pull of **a
 | (alt) 60 | Allowance used up, so the pull fails; the person tops up on day 63 and any caller renews | Day 93 (the days 60 to 63 are not paid for and have no access) |
 | (alt) 68 | Still not renewed after the 7 days | Ended; must subscribe again |
 
-**Grace period decision: none for access, 7 days for renewing.** Access ends exactly at `paid_until` (the safe block's
-clock makes it a minute or two late at most). The 7 days exist so that a keeper that was down can still renew, and the
+**Grace period decision: none for access, 7 days for renewing.** Access ends exactly at `paid_until` (the read block's
+clock makes it late by the rule's wait: a minute or two on the `safe` block, about the delay in delay mode). The 7 days exist so that a keeper that was down can still renew, and the
 late renewal starts from the day it happens, so the person is never charged for days they could not watch. (After a
 pause by the platform the late edge is later still, 3.9, so a pause never ends subscriptions by itself.) The alternative
 (3 days of free access after the end) was rejected: it makes the creator carry unpaid access and it hides a failed renewal
@@ -1266,7 +1268,7 @@ from the `access` and `sales` keys the deploy script already writes) and the acc
 processes and a real anvil chain (the three chain tests are `#[ignore]`, run with `--ignored`; each starts its own chain, so time
 travel in one never moves another; 8.6, 9.1 and 7.6 seconds here):
 - `items_are_opened_by_buying_being_given_being_free_and_backing` (46 checks): a stranger gets only the free post; a buyer gets the one
-  post and, in the block before the servers' `safe` block has the sale, the answer is "not confirmed yet" (state `confirming`), then yes;
+  post and, in the block before the servers' read block (the `safe` block in this test) has the sale, the answer is "not confirmed yet" (state `confirming`), then yes;
   a backer gets the post flagged "backers get this free" and not the others (D3); a gift opens for the recipient and not for the payer,
   nor for anyone else; the plan's seller opens their own posts; a post never published opens for nobody, the seller included; period 0
   and an item of the same plan side by side on one server, the period through the sales address (backer yes, buyer no) and through the
@@ -1277,7 +1279,7 @@ travel in one never moves another; 8.6, 9.1 and 7.6 seconds here):
   period header goes to the sales address) is a 400 from all three servers with the right words; a server whose list lacks the sales
   address says "paywall not served" for items and still serves the old paywall's periods, so with one server short the item still opens
   (2 of 3) and with two short it does not, and the refusal says why; the contract's own `why` equals the reason the servers released on
-  (1 free, 2 bought, 3 pass, 4 subscription, 5 backing, 6 seller; 0 on every refusal), read at the `safe` block.
+  (1 free, 2 bought, 3 pass, 4 subscription, 5 backing, 6 seller; 0 on every refusal), read at the servers' read block (`safe` in these tests).
 - `passes_reach_by_time_to_the_second` (35 checks): "so far" opens a post made ten seconds earlier, one made in the very second of the buy
   and not one made a second later; two buyers one second either side of the second period 1 starts (the one in that second opens period
   1, the one a second earlier does not, both open period 0); "so far plus 12 months" bought in the second period 2 starts opens the post
@@ -1322,8 +1324,8 @@ Where this fills in or departs from the text above:
 - **What a "no" looks like.** A refusal of a person is always a 403 with state `no_access` (or `confirming`); a contract the server does not
   serve, or a header sealed for another one, is a 400. The tests tell them apart, so "I left the address out of the list" cannot pass as
   "everybody was refused". The key server never speaks of contracts or revert names in either answer.
-- **The `safe` block carries its own time,** so a pass or a subscription is read at the safe block's second, not the newest block's. Every
-  boundary above holds at that second, which is what 2.2 says ("every time above is the safe block's time").
+- **The read block carries its own time,** so a pass or a subscription is read at the read block's second (the `safe` block here), not the newest block's.
+  Every boundary above holds at that second, which is what 2.2 says ("every time above is the read block's time").
 - **Not found wrong:** the rows of 2.2, the one-second boundaries and the reason codes all held through the servers on the first run of
   each story. The only fixes were to the harness (a client that kept a connection to a server that had been restarted failed once; the
   client now keeps none).
@@ -1407,7 +1409,7 @@ Departures from the text above, and what was found:
   already allowed plus what this press needs, never less (`allowanceFor`), and sends no approve when the allowance is unlimited. A subscription raises the allowance to the price times twelve and never lowers or piles it up
   (`approvalOf` in `buy-send.ts`): with that much allowed already, no approve is sent, so cancelling and subscribing again does not add another twelve months each time. The sheet's sentence about the approval is made from the same
   `approvalOf` as the calls ("You already let Creaton take up to X. ... this raises it to Y in all"), and a test holds the two numbers to each other. With no standing allowance this is exactly the design. The recheck stops a press whose allowance changed since the sheet was drawn.
-- **A first-time buyer has no source for the lock, so the web does not sell to one (design 4.4: no Buy when the header is not found).** The creator's publish step is not built and no kind carries the header. `SoldDesk` answers a known person
+- **(Superseded by LOCK-AND-KEEPER.md, "Built, C1": the lock now has a published source and a first-time buyer on an empty library can buy; the composer's publish step is still not wired.)** **A first-time buyer has no source for the lock, so the web does not sell to one (design 4.4: no Buy when the header is not found).** The creator's publish step is not built and no kind carries the header. `SoldDesk` answers a known person
   who holds no lock `no-lock` (a new refusal: "The lock for this video was not found ... You were not charged ..."), for a post for sale and for one they already own, never `needs-purchase`, so the note shows no Buy and no Try again that
   cannot work. A person the page does not know yet (no account shared) is still told the price; once the wallet is connected `BuyMount` looks for the lock under the post's number (`holdsLock`, the library first, then `published()` when a build has one) and shows
   "not found, you were not charged" in place of the button. So today a buyer can only buy what their device already holds the lock of; the e2e seeds it, and one spec with an empty library shows the note. This must be settled with the publish step (a `published()` source).
@@ -1592,7 +1594,7 @@ then each be a new contract; decision O14 asks the owner and recommends the whol
 | Pair signer vs the other signer | One signer sets the forever pass to 0.10 and buys it from many addresses, or flags every item free | Lowering, `free` and new offers by one signer wait 14 days and either signer can cancel (3.8) | A Pair-run project cannot cut a price quickly; the choice is O2 |
 | Old runner vs new runner | The old runner's payout address keeps being paid after a hand-over | The address counts only in the seat that set it (3.8): after `takeSeat`, `claim` pays the pot | The new runner waits 7 days to set an address; sales meanwhile go to the pot |
 | Wrong plan | Selling for a plan you do not run, or a non-pot plan | Seller must be the plan's Treasury runner (or a verified Pair signer); unknown plans answer no | A person with no project cannot sell (decision O9) |
-| Chain delay | A buyer pays and the key servers (at the `safe` block) say no | The existing "confirming" state and retry | A minute or two of waiting; on a real chain unmeasured |
+| Chain delay | A buyer pays and the key servers (at their read block: `safe`, or a block a set number of seconds old) say no | The existing "confirming" state and retry; in delay mode the answer carries its own wait (the delay plus 2 s, at most 90 s) | A minute or two of waiting on `safe`; about the delay in delay mode (built, tested on anvil only); on a real chain unmeasured |
 | Sharing | A person shares their account key, or a viewer leaks a fetched key | None possible | Said on the page; not claimed away |
 
 ---

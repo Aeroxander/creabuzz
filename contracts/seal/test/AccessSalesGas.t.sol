@@ -11,6 +11,7 @@ import {PlanAccess, ILauncherPlans} from "../src/PlanAccess.sol";
 import {AccessSales} from "../src/AccessSales.sol";
 import {OperatorSet} from "../src/OperatorSet.sol";
 import {AccessSalesAbiReader} from "./AccessSalesAbiReader.sol";
+import {_lock, _list, _itemIn} from "./AccessSalesFixture.sol";
 
 /// @notice A contract that does nothing, called once in `setUp` to find out whether forge is running every call as a
 /// transaction of its own (`--isolate`, `--gas-report`).
@@ -57,6 +58,25 @@ contract GasProbe {
 /// (`giftMonths`) more, the extra dispatch entry and the extra arguments. Deploying costs 1,470,000 more: the sales contract
 /// is 2,600 bytes longer and its constructor creates the `AccessOrders` contract (4,533 bytes, about 910,000 of the gas).
 /// `buyFor` is pinned in `AccessOrdersGas.t.sol`, where its world is.
+///
+/// What changed with the per-operator tally (docs/next-version/LOCK-AND-KEEPER.md, B2), written down on purpose. The earnings
+/// word became one storage slot of four numbers (earned, served, missed, last served), so an earning writes the same slot as
+/// before and a renewal by an operator in its own slot costs no more (it measures 94,209, below the old pin). A renewal after
+/// the first day now asks the list once more who held the turn (`pick`, about 5,000) and writes that operator's `missed` count
+/// (22,100 the first time, in a slot of its own) and a `Missed` log (about 2,000): the takeover renewals and `renewMany` cost
+/// 28,000 to 31,000 more with a list (a non-operator's takeover 74,510 to 102,049; an operator's 96,200 to 105,189; `renewMany`
+/// one item 95,589 to 104,599). `renew` with no list costs 863 more (the pause check reads `unpausedAt`), `claimEarned` 55
+/// more, and deploying 198,505 more (the code is 989 bytes longer: 30,842 to 31,831). The ten-item batch pin was 262,095 and
+/// measures 250,522: its items are in their own slots, where nothing is missed. The pins that did not move are within the
+/// headroom of what they were.
+///
+/// What changed with the published lock (docs/next-version/LOCK-AND-KEEPER.md, A1), written down on purpose. Every item now
+/// writes two storage words (the sha256 of its lock file and of its list file: 2 x 22,100 cold) and a second log
+/// (`ItemLockSet`, about 2,300) and takes two more arguments (64 calldata bytes), so `publishItem` costs 47,204 (first on a
+/// plan: 89,087 to 136,291) and 47,143 (next: 71,987 to 119,130) more, and each item of `publishItems` about 47,000 more (ten:
+/// 310,562 to 780,153: 46,900 an item, and the memory of ten structs of four words). The three new calls are new pins: `queueLock`
+/// 91,493 when nothing was queued before (two storage words, and the runner, the treasury and its seat are read cold),
+/// `applyLock` 19,938 and `cancelLock` 12,915. Deploying costs 297,670 more (the code is 1,474 bytes longer: 31,831 to 33,314).
 contract AccessSalesGasTest is Test, AccessSalesAbiReader {
     uint256 internal constant HEADROOM_PCT = 5;
     uint32 internal constant UNIT = 7 days;
@@ -182,14 +202,14 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
 
         // the untouched contract has one post up and has never sold anything: no dollars held, no bucket written
         vm.prank(founderN);
-        untouched.publishItem(planN, 0, uint64(4 * D), 0);
+        untouched.publishItem(planN, 0, uint64(4 * D), 0, _lock(planN, 0), _list(planN, 0));
         _stock(planA, founderA);
         vm.startPrank(founderA);
-        sales.publishItem(planA, 2, 0, FREE);
-        sales.publishItem(planA, 3, uint64(4 * D), BACKERS);
+        sales.publishItem(planA, 2, 0, FREE, _lock(planA, 2), _list(planA, 2));
+        sales.publishItem(planA, 3, uint64(4 * D), BACKERS, _lock(planA, 3), _list(planA, 3));
         AccessSales.ItemIn[] memory batch = new AccessSales.ItemIn[](50);
         for (uint256 i; i < batch.length; ++i) {
-            batch[i] = AccessSales.ItemIn(uint64(4 * D), 0);
+            batch[i] = _itemIn(uint64(4 * D), 0);
         }
         for (uint32 first = 4; first < 304; first += 50) {
             sales.publishItems(planA, first, batch);
@@ -317,8 +337,8 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
     /// @dev Items 0 and 1 for sale at 4.00, the three passes, a monthly price: what plans P, Q, B, C and A start with.
     function _stock(bytes32 plan, address runner) internal {
         vm.startPrank(runner);
-        sales.publishItem(plan, 0, uint64(4 * D), 0);
-        sales.publishItem(plan, 1, uint64(4 * D), 0);
+        sales.publishItem(plan, 0, uint64(4 * D), 0, _lock(plan, 0), _list(plan, 0));
+        sales.publishItem(plan, 1, uint64(4 * D), 0, _lock(plan, 1), _list(plan, 1));
         sales.setPassPrices(plan, uint64(20 * D), uint64(40 * D), uint64(80 * D));
         sales.setSubscription(plan, uint64(8 * D));
         vm.stopPrank();
@@ -373,7 +393,7 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
         uint256 g = gasleft();
         AccessSales fresh = _newSales();
         uint256 used = g - gasleft();
-        _pin("deploy AccessSales", used, 7_240_806);
+        _pin("deploy AccessSales", used, 7_736_981);
         emit log_named_uint("code size (bytes, limit 24576)", address(fresh).code.length);
     }
 
@@ -382,26 +402,26 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
     function test_gas_publishItem_firstOnAPlan() public {
         vm.prank(founderN);
         uint256 g = gasleft();
-        sales.publishItem(planN, 0, 4 * uint64(D), 0);
-        _pin("publishItem, first on a plan", g - gasleft(), 89_087);
+        sales.publishItem(planN, 0, 4 * uint64(D), 0, _lock(planN, 0), _list(planN, 0));
+        _pin("publishItem, first on a plan", g - gasleft(), 136_291);
     }
 
     function test_gas_publishItem_next() public {
         vm.prank(founderA);
         uint256 g = gasleft();
-        sales.publishItem(planA, 304, 4 * uint64(D), 0);
-        _pin("publishItem, next on a plan", g - gasleft(), 71_987);
+        sales.publishItem(planA, 304, 4 * uint64(D), 0, _lock(planA, 304), _list(planA, 304));
+        _pin("publishItem, next on a plan", g - gasleft(), 119_130);
     }
 
     function test_gas_publishItems_ten() public {
         AccessSales.ItemIn[] memory ten = new AccessSales.ItemIn[](10);
         for (uint256 i; i < ten.length; ++i) {
-            ten[i] = AccessSales.ItemIn(uint64(4 * D), 0);
+            ten[i] = _itemIn(uint64(4 * D), 0);
         }
         vm.prank(founderA);
         uint256 g = gasleft();
         sales.publishItems(planA, 304, ten);
-        _pin("publishItems, ten", g - gasleft(), 310_562);
+        _pin("publishItems, ten", g - gasleft(), 780_153);
     }
 
     function test_gas_setItem() public {
@@ -493,6 +513,32 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
         uint256 g = gasleft();
         sales.applyQueued(planB);
         _pin("applyQueued (an item's price)", g - gasleft(), 54_911);
+    }
+
+    function test_gas_queueLock() public {
+        vm.prank(founderA);
+        uint256 g = gasleft();
+        sales.queueLock(planA, 2, keccak256("re-sealed lock"));
+        _pin("queueLock (nothing queued before)", g - gasleft(), 91_493);
+    }
+
+    function test_gas_applyLock() public {
+        vm.prank(founderA);
+        sales.queueLock(planA, 2, keccak256("re-sealed lock"));
+        vm.warp(block.timestamp + 14 days);
+        vm.prank(eve);
+        uint256 g = gasleft();
+        sales.applyLock(planA, 2);
+        _pin("applyLock", g - gasleft(), 19_938);
+    }
+
+    function test_gas_cancelLock() public {
+        vm.prank(founderA);
+        sales.queueLock(planA, 2, keccak256("re-sealed lock"));
+        vm.prank(founderA);
+        uint256 g = gasleft();
+        sales.cancelLock(planA, 2);
+        _pin("cancelLock", g - gasleft(), 12_915);
     }
 
     // ================================================== the owner ======================================================
@@ -644,7 +690,7 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
         vm.prank(eve);
         uint256 g = gasleft();
         sales.renew(planA, dave);
-        _pin("renew, no list of operators", g - gasleft(), 65_715);
+        _pin("renew, no list of operators", g - gasleft(), 66_578);
     }
 
     function _items(uint256 from, uint256 to) internal view returns (AccessSales.RenewItem[] memory items) {
@@ -662,7 +708,7 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
         vm.prank(op);
         uint256 g = gasleft();
         operated.renew(planA, sub);
-        _pin("renew, the operator whose turn it is, first earning", g - gasleft(), 98_888);
+        _pin("renew, the operator whose turn it is, first earning", g - gasleft(), 94_209);
         assertEq(operated.earnedOf(op), OPERATOR_SLICE, "the path the pin prices happened: the operator was credited");
         assertEq(operated.renewalsOf(planA, sub), 1, "and the subscription renewed");
     }
@@ -674,7 +720,7 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
         vm.prank(op);
         uint256 g = gasleft();
         operated.renew(planA, sub);
-        _pin("renew, takeover by an operator, first earning", g - gasleft(), 96_200);
+        _pin("renew, takeover by an operator, first earning", g - gasleft(), 105_189);
         assertEq(operated.earnedOf(op), OPERATOR_SLICE, "the path the pin prices happened: the operator was credited");
         assertEq(operated.renewalsOf(planA, sub), 1, "and the subscription renewed");
     }
@@ -687,7 +733,7 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
         vm.prank(op);
         uint256 g = gasleft();
         operated.renew(planA, sub);
-        _pin("renew, takeover by an operator, a later earning", g - gasleft(), 79_100);
+        _pin("renew, takeover by an operator, a later earning", g - gasleft(), 105_189);
         assertEq(operated.earnedOf(op), before + OPERATOR_SLICE, "the operator was credited again");
         assertEq(operated.renewalsOf(planA, sub), 1, "and the subscription renewed");
     }
@@ -697,7 +743,7 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
         vm.prank(eve);
         uint256 g = gasleft();
         operated.renew(planA, sub);
-        _pin("renew, takeover by a non-operator (nobody earns)", g - gasleft(), 70_962);
+        _pin("renew, takeover by a non-operator (nobody earns)", g - gasleft(), 102_049);
         assertEq(operated.earnedOf(eve), 0, "nobody was credited");
         assertEq(operated.renewalsOf(planA, sub), 1, "and the subscription renewed");
     }
@@ -709,7 +755,7 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
         vm.prank(caller);
         uint256 g = gasleft();
         uint8[] memory results = operated.renewMany(items);
-        _pin("renewMany, one item", g - gasleft(), 95_589);
+        _pin("renewMany, one item", g - gasleft(), 104_599);
         assertEq(results.length, 1);
         assertEq(results[0], 0, "the item renewed (code 0)");
         assertEq(operated.earnedOf(caller), before + OPERATOR_SLICE, "and the caller, an operator, was credited");
@@ -726,7 +772,7 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
         vm.prank(caller);
         uint256 g = gasleft();
         uint8[] memory results = operated.renewMany(items);
-        _pin("renewMany, ten items, one of them in a reserved slot", g - gasleft(), 262_095);
+        _pin("renewMany, ten items, one of them in a reserved slot", g - gasleft(), 250_522);
         assertEq(results[9], 11, "the reserved item was refused");
     }
 
@@ -735,7 +781,7 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
         vm.prank(eve);
         uint256 g = gasleft();
         operated.claimEarned(op);
-        _pin("claimEarned", g - gasleft(), 48_744);
+        _pin("claimEarned", g - gasleft(), 48_799);
     }
 
     function test_gas_proposeCarve_replacingOneThatWaits() public {
@@ -919,7 +965,7 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
     /// name goes. (`constructor` is `test_gas_deployingTheContract`.)
     function test_everyFunctionThatChangesStateHasAPin() public view {
         (, string[] memory changes) = _functionNames(vm.readFile("out/AccessSales.sol/AccessSales.json"));
-        string[35] memory pinned = [
+        string[38] memory pinned = [
             "publishItem",
             "publishItems",
             "setItem",
@@ -954,6 +1000,9 @@ contract AccessSalesGasTest is Test, AccessSalesAbiReader {
             "applyCarve",
             "proposeOperators",
             "applyOperators",
+            "queueLock",
+            "applyLock",
+            "cancelLock",
             "buyFor" // pinned in AccessOrdersGas.t.sol (it can only be called by the orders contract)
         ];
         assertGt(changes.length, 20, "the whole interface was read");

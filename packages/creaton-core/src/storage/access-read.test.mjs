@@ -18,6 +18,7 @@ import {
   readHasAccess,
   readItem,
   readItemCount,
+  readItemLock,
   readItemSale,
   readOwns,
   readPeriodBackersFree,
@@ -542,4 +543,54 @@ test("earnings: what is owed, where it goes, and a change that waits (none waits
   );
   for (const call of [...quiet.seen, ...busy.seen])
     assert.equal(call.args[0], PLAN);
+});
+
+test("the lock of an item is read for the plan and number asked, as two lower-case hashes, and null when none was written", async () => {
+  const lockHash = `0x${"ab".repeat(32)}`;
+  const listHash = `0x${"CD".repeat(32)}`;
+  const { read, seen } = salesNode({ lockOf: [lockHash, listHash] });
+  assert.deepEqual(
+    await readItemLock(read, { access: ACCESS, plan: PLAN, number: 5 }),
+    {
+      lockHash: "ab".repeat(32),
+      listHash: "cd".repeat(32),
+    },
+  );
+  assert.deepEqual(
+    [seen[0].name, seen[0].args[0], seen[0].args[1]],
+    ["lockOf", PLAN, 5n],
+  );
+  const zero = `0x${"00".repeat(32)}`;
+  const none = salesNode({ lockOf: [zero, zero] });
+  assert.equal(
+    await readItemLock(none.read, { access: ACCESS, plan: PLAN, number: 5 }),
+    null,
+  );
+  // Half a lock is not none: one hash set and the other zero is read as it is.
+  const half = salesNode({ lockOf: [lockHash, zero] });
+  assert.deepEqual(
+    await readItemLock(half.read, { access: ACCESS, plan: PLAN, number: 5 }),
+    {
+      lockHash: "ab".repeat(32),
+      listHash: "00".repeat(32),
+    },
+  );
+});
+
+test("a read of the lock that throws throws: 'could not read' is never 'no lock'", async () => {
+  const down = async () => {
+    throw new Error("node down");
+  };
+  await assert.rejects(
+    readItemLock(down, { access: ACCESS, plan: PLAN, number: 1 }),
+    /node down/,
+  );
+  const { read } = salesNode({ lockOf: [`0x${"ab".repeat(32)}`] });
+  await assert.rejects(
+    readItemLock(read, { access: ACCESS, plan: PLAN, number: 1 }),
+  );
+  await assert.rejects(
+    readItemLock(read, { access: ACCESS, plan: PLAN, number: -1 }),
+    RangeError,
+  );
 });

@@ -15,7 +15,13 @@
 //! | `CREABUZZ_KS_CHAIN_ID` | chain the paywalls live on | required |
 //! | `CREABUZZ_KS_PAYWALLS` | comma-separated paywall addresses | required |
 //! | `CREABUZZ_KS_RPC_URL` | this operator's own JSON-RPC endpoint | required |
-//! | `CREABUZZ_KS_BLOCK_TAG` | block tag for `hasAccess` | `safe` |
+//! | `CREABUZZ_KS_CONFIRM` | how the block `hasAccess` is read at is chosen: `tag` (a named block tag) or `delay` (the newest block that is a set number of seconds old) | `tag` |
+//! | `CREABUZZ_KS_BLOCK_TAG` | tag mode only: `safe`, `finalized` or `latest` | `safe` |
+//! | `CREABUZZ_KS_CONFIRM_DELAY_SECS` | delay mode only, required there: seconds a block must be older than the chain's head, 0 to 3600 (0 reads `latest` and runs no guard) | none |
+//! | `CREABUZZ_KS_HEAD_REFRESH_MS` | delay mode only: milliseconds between head reads, 50 to 60000 | `500` |
+//! | `CREABUZZ_KS_MAX_HEAD_AGE_SECS` | delay mode only: refuse (as a node failure) when the newest block is older than this; for a chain known to make blocks regularly (0 = off) | `0` |
+//! | `CREABUZZ_KS_CHECK_RPC_URL` | delay mode only: a second node, to tell a quiet chain from a stuck node | unset |
+//! | `CREABUZZ_KS_MAX_HEAD_LAG_SECS` | delay mode only: seconds the second node's head may lead this node's, 1 to 3600 | `30` |
 //! | `CREABUZZ_KS_ERC6492_VALIDATOR` | ERC-6492 validator for undeployed smart accounts | unset |
 //! | `CREABUZZ_KS_BIND` | listen address | `0.0.0.0:2024` |
 //! | `CREABUZZ_KS_IP_PER_MIN` | key requests per minute per client IP (0 = off) | `120` |
@@ -35,8 +41,8 @@ use buzz_evm_auth::{EvmAddress, HttpJsonRpc, RpcSignatureVerifier};
 use buzz_sealed::protocol::{encode_public_key, verify_service_info, ServiceInfo};
 use buzz_sealed::seal::ibe;
 use buzz_sealed::ObjectID;
-use creabuzz_key_server::{router, AppState, Config, Limits};
-use tracing::info;
+use creabuzz_key_server::{parse_confirm, router, AppState, Config, Limits};
+use tracing::{info, warn};
 
 fn env(name: &str) -> Result<String> {
     std::env::var(name).with_context(|| format!("{name} is not set"))
@@ -152,10 +158,7 @@ async fn main() -> Result<()> {
         bail!("CREABUZZ_KS_PAYWALLS lists no paywall");
     }
     let rpc_url = env("CREABUZZ_KS_RPC_URL")?;
-    let block_tag = std::env::var("CREABUZZ_KS_BLOCK_TAG").unwrap_or_else(|_| "safe".into());
-    if !matches!(block_tag.as_str(), "safe" | "finalized" | "latest") {
-        bail!("CREABUZZ_KS_BLOCK_TAG must be safe, finalized or latest");
-    }
+    let confirm = parse_confirm(&|name| std::env::var(name).ok())?;
     let bind = std::env::var("CREABUZZ_KS_BIND").unwrap_or_else(|_| "0.0.0.0:2024".into());
 
     let rpc = Arc::new(HttpJsonRpc::new(&rpc_url));
@@ -169,8 +172,9 @@ async fn main() -> Result<()> {
         service_id,
         chain_id,
         paywalls,
-        block_tag,
+        confirm,
     };
+    info!(rule = %config.confirm.describe(), "confirmation rule");
     let limits = Limits {
         ip_per_minute: env_or("CREABUZZ_KS_IP_PER_MIN", Limits::default().ip_per_minute)?,
         buyer_per_minute: env_or(
@@ -197,6 +201,10 @@ async fn main() -> Result<()> {
         .with_limits(&limits)
         .with_allowed_origins(origins.split(',').filter(|o| !o.trim().is_empty()))
         .context("CREABUZZ_KS_ALLOWED_ORIGINS")?;
+    match state.check_confirmation().await {
+        Ok(warnings) => warnings.iter().for_each(|w| warn!("{w}")),
+        Err(e) => bail!("confirmation check failed: {e}"),
+    }
     let listener = tokio::net::TcpListener::bind(&bind)
         .await
         .with_context(|| format!("bind {bind}"))?;

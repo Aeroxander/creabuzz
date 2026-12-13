@@ -115,7 +115,7 @@ fn server(paid: &[(&Buyer, [u8; CONTENT_ID_LENGTH])]) -> (AppState, Arc<MockRpc>
         service_id: ObjectID::random(),
         chain_id: CHAIN,
         paywalls: vec![EvmAddress::parse(PAYWALL).expect("addr")],
-        block_tag: "safe".into(),
+        confirm: Confirm::Tag("safe".into()),
     };
     let verifier = RpcSignatureVerifier::from_transport(rpc.clone());
     (AppState::new(config, master, rpc.clone(), verifier), rpc)
@@ -1187,3 +1187,5 @@ async fn a_page_can_read_the_wait_time_of_a_not_yet_confirmed_backer() {
         .to_ascii_lowercase();
     assert!(exposed.contains("retry-after"), "{exposed}");
 }
+
+mod delay;

@@ -5,7 +5,7 @@ import {Vm} from "forge-std/Vm.sol";
 import {QuoteToken} from "potTest/mocks/QuoteToken.sol";
 import {ILauncherPlans} from "../src/PlanAccess.sol";
 import {AccessSales} from "../src/AccessSales.sol";
-import {AccessSalesFixture} from "./AccessSalesFixture.sol";
+import {AccessSalesFixture, _lock, _list} from "./AccessSalesFixture.sol";
 import {AccessSalesAbiReader} from "./AccessSalesAbiReader.sol";
 import {EmptySink} from "./AccessSalesMoney.t.sol";
 
@@ -346,7 +346,7 @@ contract AccessSalesPassTest is AccessSalesFixture, AccessSalesAbiReader {
             AccessSales.Sinks(makeAddr("platformSink"), address(new EmptySink()), address(new EmptySink()))
         );
         vm.startPrank(founderA);
-        target.publishItem(planA, 0, 0, 0);
+        target.publishItem(planA, 0, 0, 0, _lock(planA, 0), _list(planA, 0));
         target.setPassPrices(planA, 20e6, 0, 0);
         vm.stopPrank();
         usd.mint(alice, 20e6);
@@ -427,7 +427,7 @@ contract AccessSalesPassTest is AccessSalesFixture, AccessSalesAbiReader {
             AccessSales.Sinks(makeAddr("platformSink"), address(new EmptySink()), address(new EmptySink()))
         );
         vm.startPrank(founderA);
-        target.publishItem(planA, 0, 0, 0);
+        target.publishItem(planA, 0, 0, 0, _lock(planA, 0), _list(planA, 0));
         target.setPassPrices(
             planA, scope == SO_FAR ? price : 0, scope == PLUS_YEAR ? price : 0, scope == FOREVER ? price : 0
         );
@@ -700,7 +700,7 @@ contract AccessSalesPassTest is AccessSalesFixture, AccessSalesAbiReader {
         _publish(0, 0);
         _buyPass(alice, FOREVER, alice);
         vm.prank(founderB);
-        sales.publishItem(planB, 0, 0, 0);
+        sales.publishItem(planB, 0, 0, 0, _lock(planB, 0), _list(planB, 0));
         assertFalse(sales.hasAccess(alice, sales.itemId(planB, 0)));
         assertFalse(sales.hasAccess(alice, _id(planB, 0)));
     }
@@ -948,8 +948,21 @@ contract AccessSalesPassTest is AccessSalesFixture, AccessSalesAbiReader {
         // Step 9, the signed buy: `buyFor` makes one of the four buys as the payer of an order the buyer signed. Read: only the
         // `AccessOrders` the contract made may call it (`NotOrders`), so nobody else can spend an allowance through it, and
         // it takes only from the payer and gives only what that buy gives.
-        string[7] memory allowedOperators =
-            ["renewMany", "claimEarned", "proposeCarve", "applyCarve", "proposeOperators", "applyOperators", "buyFor"];
+        // The published lock (LOCK-AND-KEEPER.md A1): `queueLock`, `applyLock` and `cancelLock` change only which lock file an
+        // item points to (never the list, never who owns what, never a dollar). Read: the runner alone queues, with 14 days'
+        // notice in public, and either signer or the runner cancels.
+        string[10] memory allowedOperators = [
+            "renewMany",
+            "claimEarned",
+            "proposeCarve",
+            "applyCarve",
+            "proposeOperators",
+            "applyOperators",
+            "buyFor",
+            "queueLock",
+            "applyLock",
+            "cancelLock"
+        ];
         for (uint256 i; i < changes.length; ++i) {
             bool known;
             for (uint256 j; j < allowedOperators.length; ++j) {

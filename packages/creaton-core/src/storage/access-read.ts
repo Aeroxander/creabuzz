@@ -212,6 +212,34 @@ export async function readItemCount(
  * Item `number` of `plan` (`itemOf`), or `null` when it is not published (the contract answers zeros then, and a published
  * item always carries a block time above zero).
  */
+/** The two hashes an item was published with (`lockOf`): its lock file's and its list file's sha256, 64 lower-case hex characters each. */
+export interface ItemLockRead {
+  lockHash: string;
+  listHash: string;
+}
+
+/**
+ * The lock the chain holds for item `number` of `plan`, or `null` when none was written (the contract answers two zero words
+ * for an item that was never published). One `eth_call`. A read that throws throws: "could not read" is never "no lock".
+ */
+export async function readItemLock(
+  read: ReadCall,
+  input: { access: string; plan: string; number: number },
+): Promise<ItemLockRead | null> {
+  const number = itemNumber(input.number);
+  const [lockHash, listHash] = await ask(
+    read,
+    ACCESS_SALES_ABI,
+    input.access,
+    "lockOf",
+    [planWord(input.plan), BigInt(number)],
+  );
+  const lock = asHash(lockHash).slice(2);
+  const list = asHash(listHash).slice(2);
+  if (/^0+$/.test(lock) && /^0+$/.test(list)) return null;
+  return { lockHash: lock, listHash: list };
+}
+
 export async function readItem(
   read: ReadCall,
   input: { access: string; plan: string; number: number },

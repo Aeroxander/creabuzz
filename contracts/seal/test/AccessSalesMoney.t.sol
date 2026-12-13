@@ -9,7 +9,7 @@ import {Treasury} from "pot/Treasury.sol";
 import {QuoteToken} from "potTest/mocks/QuoteToken.sol";
 import {PlanAccess, ILauncherPlans} from "../src/PlanAccess.sol";
 import {AccessSales} from "../src/AccessSales.sol";
-import {AccessSalesFixture} from "./AccessSalesFixture.sol";
+import {AccessSalesFixture, _lock, _list, _itemIn} from "./AccessSalesFixture.sol";
 
 /// @notice An address with code, for the sinks (a key or storage sink must be a contract).
 contract EmptySink {}
@@ -237,7 +237,7 @@ contract AccessSalesMoneyTest is AccessSalesFixture {
     function _publishOn(AccessSales s, uint64 price, uint8 flags) internal returns (uint32 n) {
         n = s.itemCount(planA);
         vm.prank(founderA);
-        s.publishItem(planA, n, price, flags);
+        s.publishItem(planA, n, price, flags, _lock(planA, n), _list(planA, n));
     }
 
     function _setPayout(address to) internal {
@@ -549,7 +549,7 @@ contract AccessSalesMoneyTest is AccessSalesFixture {
         assertFalse(sales.hasAccess(bob, sales.itemId(planA, n)));
         assertFalse(sales.hasAccess(alice, sales.itemId(planB, 0)), "another plan's item");
         vm.prank(founderB);
-        sales.publishItem(planB, 0, 4 * uint64(DOLLAR), 0);
+        sales.publishItem(planB, 0, 4 * uint64(DOLLAR), 0, _lock(planB, 0), _list(planB, 0));
         assertFalse(sales.hasAccess(alice, sales.itemId(planB, 0)), "nor an item of the same number on another plan");
     }
 
@@ -558,7 +558,7 @@ contract AccessSalesMoneyTest is AccessSalesFixture {
         for (uint32 b; b < 6; ++b) {
             AccessSales.ItemIn[] memory ins = new AccessSales.ItemIn[](50);
             for (uint256 i; i < 50; ++i) {
-                ins[i] = AccessSales.ItemIn({price: uint64(DOLLAR), flags: 0});
+                ins[i] = _itemIn(uint64(DOLLAR), 0);
             }
             vm.prank(founderA);
             sales.publishItems(planA, b * 50, ins);
@@ -833,7 +833,7 @@ contract AccessSalesMoneyTest is AccessSalesFixture {
         _back(treasuryB, bob, 100 * DOLLAR);
         _aliceBuys(4 * uint64(DOLLAR));
         vm.prank(founderB);
-        sales.publishItem(planB, 0, 2 * uint64(DOLLAR), 0);
+        sales.publishItem(planB, 0, 2 * uint64(DOLLAR), 0, _lock(planB, 0), _list(planB, 0));
         _fund(carol, 2 * DOLLAR);
         _buy(carol, planB, 0, carol);
         assertEq(sales.owedOf(planA), 3_800_000);
@@ -949,7 +949,7 @@ contract AccessSalesMoneyTest is AccessSalesFixture {
         _setPayout(payee);
         _fund(carol, 4 * DOLLAR);
         vm.prank(founderA);
-        sales.publishItem(planA, n + 1, 4 * uint64(DOLLAR), 0);
+        sales.publishItem(planA, n + 1, 4 * uint64(DOLLAR), 0, _lock(planA, n + 1), _list(planA, n + 1));
         _buy(carol, planA, n + 1, carol);
         assertEq(sales.owedOf(planA), 7_600_000);
         vm.expectEmit(true, true, false, true, address(sales));
@@ -1031,7 +1031,7 @@ contract AccessSalesMoneyTest is AccessSalesFixture {
         assertFalse(stillCounts, "but it no longer counts");
         _fund(dave, 4 * DOLLAR);
         vm.prank(carol);
-        sales.publishItem(planA, n + 1, 4 * uint64(DOLLAR), 0);
+        sales.publishItem(planA, n + 1, 4 * uint64(DOLLAR), 0, _lock(planA, n + 1), _list(planA, n + 1));
         _buy(dave, planA, n + 1, dave); // a later sale
         uint256 potBefore = usd.balanceOf(address(treasuryA));
         vm.expectEmit(true, true, false, true, address(sales));
@@ -1067,7 +1067,7 @@ contract AccessSalesMoneyTest is AccessSalesFixture {
         _setPayout(payee);
         _fund(carol, 4 * DOLLAR);
         vm.prank(founderA);
-        sales.publishItem(planA, 1, 4 * uint64(DOLLAR), 0);
+        sales.publishItem(planA, 1, 4 * uint64(DOLLAR), 0, _lock(planA, 1), _list(planA, 1));
         _buy(carol, planA, 1, carol);
         sales.claim(planA);
         assertEq(usd.balanceOf(payee), 3_800_000);
@@ -1368,7 +1368,7 @@ contract AccessSalesMoneyTest is AccessSalesFixture {
         bytes32 key = mp.KEY();
         address runner0 = mp.runner();
         vm.prank(runner0);
-        s.publishItem(key, 0, 4 * uint64(DOLLAR), 0);
+        s.publishItem(key, 0, 4 * uint64(DOLLAR), 0, _lock(key, 0), _list(key, 0));
         g.mint(alice, 4 * DOLLAR);
         vm.prank(alice);
         g.approve(address(s), type(uint256).max);
@@ -1422,7 +1422,7 @@ contract AccessSalesMoneyTest is AccessSalesFixture {
         address runner0 = mp.runner();
         uint32 n = s.itemCount(key);
         vm.prank(runner0);
-        s.publishItem(key, n, price, 0);
+        s.publishItem(key, n, price, 0, _lock(key, n), _list(key, n));
         usd.mint(address(this), price);
         usd.approve(address(s), price);
         s.buyItem(key, n, address(this), type(uint256).max, 10_000);
@@ -1472,7 +1472,8 @@ contract MoneyHandler is Test {
         price = uint64(bound(price, sales.MIN_PRICE(), 5 * 1e6)); // always for sale: the run is about money moving
         uint32 next = sales.itemCount(plans[p]); // read before the prank: a call in the arguments would use it up
         vm.prank(runners[p]);
-        try sales.publishItem(plans[p], next, price, flags & 2) {} catch {}
+        try sales.publishItem(plans[p], next, price, flags & 2, _lock(plans[p], next), _list(plans[p], next)) {}
+            catch {}
     }
 
     function reprice(uint256 p, uint256 n, uint64 price, uint8 flags) external {
