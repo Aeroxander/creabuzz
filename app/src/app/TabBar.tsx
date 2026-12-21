@@ -29,7 +29,11 @@ const TABS: readonly Tab[] = [
     to: "/play",
     label: "Play",
     icon: Gamepad2,
-    owns: (p) => p === "/play" || p.startsWith("/g/") || p === "/make",
+    owns: (p) =>
+      p === "/play" ||
+      p.startsWith("/g/") ||
+      p === "/make" ||
+      p.startsWith("/room/"),
   },
   { to: "/start", label: "Start", icon: Plus, owns: (p) => p === "/start" },
   {

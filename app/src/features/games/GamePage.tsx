@@ -1,7 +1,8 @@
 import { readFailureWords } from "@creaton/core/client/readable-error.ts";
 import { NO_GAME_HEART, NO_PLAY_STATS } from "@creaton/core/project/game.ts";
-import { Link } from "@tanstack/react-router";
-import { useMemo } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { Users } from "lucide-react";
+import { useMemo, useState } from "react";
 import { BackHeader } from "../../app/BackHeader";
 import { useAccount } from "../../lib/account";
 import { useFollowPerson, useFollows } from "../../lib/follows";
@@ -13,6 +14,7 @@ import { Card } from "../../ui/card";
 import { EmptyState } from "../../ui/empty-state";
 import { useToast } from "../../ui/toast";
 import { RetryAction } from "../account/RetryAction";
+import { createGameRoom, roomServiceBase } from "../rooms/room-service";
 import { projectRef, type Project } from "../project/project-record";
 import { useProject } from "../project/use-project";
 import { GameCard } from "./GameCard";
@@ -104,6 +106,9 @@ function GameView({ project }: { project: Project }) {
   const follow = useFollowPerson();
   const requireAccount = useRequireAccount();
   const toast = useToast();
+  const navigate = useNavigate();
+  const roomsOn = roomServiceBase() !== null;
+  const [openingRoom, setOpeningRoom] = useState(false);
   const stats = board.stats.data?.get(project.coordinate) ?? NO_PLAY_STATS;
   const heart = board.hearts.data?.get(project.coordinate) ?? NO_GAME_HEART;
   const more = useMemo(() => {
@@ -123,6 +128,28 @@ function GameView({ project }: { project: Project }) {
     ...more.map((other) => other.author),
   ]).data;
   if (!game) return null;
+  const openRoom = () =>
+    requireAccount(() => {
+      setOpeningRoom(true);
+      void (async () => {
+        try {
+          const id = await createGameRoom(project.coordinate);
+          void navigate({
+            to: "/room/$id",
+            params: { id },
+            search: { g: projectRef(project) },
+          });
+        } catch (error) {
+          setOpeningRoom(false);
+          toast(
+            error instanceof Error
+              ? error.message
+              : "The room could not be opened. Try again.",
+            "problem",
+          );
+        }
+      })();
+    });
   const following = follows?.people.has(project.author) ?? false;
   const self = pubkey === project.author;
   const founderName = nameOf(profiles, project.author);
@@ -192,6 +219,18 @@ function GameView({ project }: { project: Project }) {
           {game.mode === "multi" ? "Multiplayer" : "Solo"}
           {host ? ` · played on ${host}` : ""}
         </p>
+        {roomsOn ? (
+          <Button
+            block
+            data-testid="game-room-open"
+            disabled={openingRoom}
+            onClick={openRoom}
+            variant="secondary"
+          >
+            <Users aria-hidden="true" size={18} />
+            {openingRoom ? "Opening a room…" : "Play with a friend"}
+          </Button>
+        ) : null}
         {project.topics.length > 0 ? (
           <ul className="flex flex-wrap gap-1.5" aria-label="Topics">
             {project.topics.slice(0, 5).map((topic) => (

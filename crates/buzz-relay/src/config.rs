@@ -536,6 +536,11 @@ pub struct Config {
     /// unset) says nothing, and the web build's own switches decide, which are off unless a build turned them on.
     pub investing: Option<bool>,
 
+    /// The games room service's address (`BUZZ_GAME_ROOMS_URL`), an http(s) base with no trailing slash. Advertised in
+    /// the server's information document as `gameRooms` so the room button follows the operator's setting without a
+    /// rebuild; `None` leaves rooms off.
+    pub game_rooms_url: Option<String>,
+
     /// How long an account counts as new (`BUZZ_NEW_ACCOUNT_HOURS`, default 24), measured from the first record this
     /// server received from it.
     pub new_account_hours: u32,
@@ -1302,6 +1307,23 @@ impl Config {
             Ok(value) if !value.trim().is_empty() => Some(parse_bool("BUZZ_INVESTING", false)?),
             _ => None,
         };
+        let game_rooms_url = match std::env::var("BUZZ_GAME_ROOMS_URL") {
+            Ok(raw) => {
+                let trimmed = raw.trim().trim_end_matches('/');
+                if trimmed.is_empty() {
+                    None
+                } else if trimmed.chars().any(char::is_whitespace)
+                    || !(trimmed.starts_with("https://") || trimmed.starts_with("http://"))
+                {
+                    return Err(ConfigError::InvalidValue(
+                        "BUZZ_GAME_ROOMS_URL must be an http:// or https:// address".to_owned(),
+                    ));
+                } else {
+                    Some(trimmed.to_owned())
+                }
+            }
+            Err(_) => None,
+        };
         let new_account_project_records_per_day =
             whole_number("BUZZ_NEW_ACCOUNT_PROJECT_RECORDS_PER_DAY", 60)?;
         let new_account_media_uploads = parse_bool("BUZZ_NEW_ACCOUNT_MEDIA_UPLOADS", true)?;
@@ -1871,6 +1893,7 @@ impl Config {
             new_account_project_records_per_day,
             new_account_media_uploads,
             investing,
+            game_rooms_url,
             new_account_hours,
             relay_operator_pubkeys,
             operator_listener_delivery_urls,

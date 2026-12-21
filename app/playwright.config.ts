@@ -26,6 +26,7 @@ export default defineConfig({
       testMatch: [
         "**/smoke.spec.ts",
         "**/games.spec.ts",
+        "**/rooms.spec.ts",
         "**/join.spec.ts",
         "**/a11y.spec.ts",
         "**/passkey.spec.ts",

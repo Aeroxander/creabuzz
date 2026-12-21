@@ -621,7 +621,19 @@ The first slice on branch `game` (2026-12-21):
   ordinary kind 1 notes with the project's `a` tag.
 - A **Playable** mark on project cards and a Play the game banner on the project page.
 
-Not built yet: rooms, netfox/Colyseus, Godot reference game, hosted bundles, a content-network upload path, Moments
+The room slice on the same branch (2026-12-22):
+
+- **`crates/buzz-game-rooms`** is the separate room service: `POST /rooms`, then `GET /rooms/{id}/ws`. A room has an
+  ordered shared JSON document (`seq`), the players here, and a host (the longest-present player; the next takes
+  over when they leave). Eight players, a 64 KB document, 4 KB messages, a 60-a-second limit and 1,000 rooms.
+- The relay names the service in its information document (`gameRooms`) from `BUZZ_GAME_ROOMS_URL`; the app reads
+  that at runtime. With it unset there is no room button.
+- **Play with a friend** on a game page opens a room (`/room/<id>?g=<game>`) if the reader has an account. The room
+  screen shows the invite link, who is here, the host, and a short live chat. What is said there is not saved.
+- Not yet: the game itself does not join the room's shared document. The JS game SDK, the room query given to a
+  game's frame and a first-party co-op sample are next. The room screen is a lobby and chat until then.
+
+Not built yet: netfox/Colyseus, a Godot reference game, hosted bundles, a content-network upload path, Moments
 clips, the browser editor, wallet/crypto rails. The first read of Play takes the newest 200 project records and the
 newest 1,000 play records; paging / a marker for game records comes before real scale.
 

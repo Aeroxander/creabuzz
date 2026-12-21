@@ -88,6 +88,10 @@ const MakeGamePage = lazyRouteComponent(
   () => import("../features/games/MakeGamePage"),
   "MakeGamePage",
 );
+const RoomPage = lazyRouteComponent(
+  () => import("../features/rooms/RoomPage"),
+  "RoomPage",
+);
 
 const root = createRootRoute({ component: Shell });
 
@@ -125,6 +129,21 @@ const make = createRoute({
   component: function MakeRoute() {
     const { ref } = make.useSearch();
     return <MakeGamePage editRef={ref} />;
+  },
+});
+
+/** A room for playing one game with friends: the invite, who is here and a short chat. */
+const room = createRoute({
+  getParentRoute: () => root,
+  path: "/room/$id",
+  validateSearch: (search: Record<string, unknown>): { g?: string } =>
+    typeof search.g === "string" && search.g !== ""
+      ? { g: search.g.slice(0, 200) }
+      : {},
+  component: function RoomRoute() {
+    const { id } = room.useParams();
+    const { g } = room.useSearch();
+    return <RoomPage gameRef={g} key={id} roomId={id} />;
   },
 });
 
@@ -296,6 +315,7 @@ export function createAppRouter(
     play,
     game,
     make,
+    room,
     project,
     legacyProject,
     season,

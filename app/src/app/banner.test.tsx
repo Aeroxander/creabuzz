@@ -57,6 +57,7 @@ const SHELL_DRAWS: Record<string, 0 | 1> = {
   "/play": 1,
   "/g/$ref": 1,
   "/make": 1,
+  "/room/$id": 1,
   "/p/$ref": 1,
   "/launchpad/$id": 1,
   "/season/$n": 1,

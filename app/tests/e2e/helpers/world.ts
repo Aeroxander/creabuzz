@@ -89,6 +89,8 @@ export async function install(
     investing?: boolean;
     /** The server's own signing key, said in its information document (`self`): whose project numbers are believed. */
     relaySelf?: string;
+    /** The room service's http(s) base, said in the information document as `gameRooms`; unset means no rooms. */
+    gameRooms?: string;
   } = {},
 ) {
   await relay.install(page);
@@ -98,15 +100,16 @@ export async function install(
       json: options.policy ?? {},
     }),
   );
-  if (options.investing)
+  if (options.investing || options.gameRooms)
     await page.route("**/info", (route) =>
       route.fulfill({
         status: 200,
         contentType: "application/nostr+json",
         body: JSON.stringify({
           name: "Mock server",
-          investing: true,
+          ...(options.investing ? { investing: true } : {}),
           ...(options.relaySelf ? { self: options.relaySelf } : {}),
+          ...(options.gameRooms ? { gameRooms: options.gameRooms } : {}),
         }),
       }),
     );

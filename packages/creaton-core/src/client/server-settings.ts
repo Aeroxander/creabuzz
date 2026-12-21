@@ -38,6 +38,9 @@ let currentSmartLinks: boolean | null = null;
 /** The operator's web push public key from the same document (`webPush.publicKey`), or null when push is not switched on. */
 let currentWebPush: string | null = null;
 
+/** The games room service's address (`gameRooms`), an http(s) base URL, or null when rooms are not switched on here. */
+let currentGameRooms: string | null = null;
+
 const HEX64 = /^[0-9a-f]{64}$/;
 
 /**
@@ -89,6 +92,34 @@ export function serverWebPushKey(): string | null {
   return currentWebPush;
 }
 
+/**
+ * The games room service's address from the information document (`gameRooms`): an http or https address with no
+ * name, password, query or fragment. Anything else says nothing — a malformed value never makes the room button show.
+ */
+export function gameRoomsUrlFromInfo(info: unknown): string | null {
+  if (!info || typeof info !== "object" || Array.isArray(info)) return null;
+  const raw = (info as { gameRooms?: unknown }).gameRooms;
+  if (typeof raw !== "string") return null;
+  const text = raw.trim().replace(/\/+$/, "");
+  if (text === "" || text.length > 2048) return null;
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "") {
+    return null;
+  }
+  return text;
+}
+
+/** The games room service's address, or null when this server did not name one (rooms are off). */
+export function serverGameRooms(): string | null {
+  return currentGameRooms;
+}
+
 /** The server's own signing key, or null when it said none (or has not been asked yet). */
 export function serverRelaySigner(): string | null {
   return currentSigner;
@@ -123,6 +154,7 @@ export function applyServerSettings(info: unknown): void {
   currentSigner = relaySignerFromInfo(info);
   currentSmartLinks = smartAccountLinksFromInfo(info);
   currentWebPush = webPushKeyFromInfo(info);
+  currentGameRooms = gameRoomsUrlFromInfo(info);
 }
 
 /**

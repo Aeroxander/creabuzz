@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   applyServerSettings,
+  gameRoomsUrlFromInfo,
   parseServerSettings,
   relaySignerFromInfo,
+  serverGameRooms,
   serverSmartAccountLinks,
   serverWebPushKey,
   webPushKeyFromInfo,
@@ -113,4 +115,31 @@ test("applying a document keeps its web push key; a document without one forgets
   assert.equal(serverWebPushKey(), null);
   applyServerSettings(null);
   assert.equal(serverWebPushKey(), null);
+});
+
+test("the games room address is an http(s) base with nothing secret in it", () => {
+  assert.equal(gameRoomsUrlFromInfo({ gameRooms: "https://rooms.example" }), "https://rooms.example");
+  assert.equal(gameRoomsUrlFromInfo({ gameRooms: " https://rooms.example/ " }), "https://rooms.example");
+  assert.equal(
+    gameRoomsUrlFromInfo({ gameRooms: "http://127.0.0.1:3010/base/" }),
+    "http://127.0.0.1:3010/base",
+  );
+  // A websocket address, a password, a query or a fragment is not a usable base.
+  assert.equal(gameRoomsUrlFromInfo({ gameRooms: "wss://rooms.example" }), null);
+  assert.equal(gameRoomsUrlFromInfo({ gameRooms: "https://u:p@rooms.example" }), null);
+  assert.equal(gameRoomsUrlFromInfo({ gameRooms: "https://rooms.example/?key=x" }), null);
+  assert.equal(gameRoomsUrlFromInfo({ gameRooms: "https://rooms.example/#x" }), null);
+  assert.equal(gameRoomsUrlFromInfo({ gameRooms: "not a url" }), null);
+  assert.equal(gameRoomsUrlFromInfo({ gameRooms: 7 }), null);
+  assert.equal(gameRoomsUrlFromInfo({}), null);
+  assert.equal(gameRoomsUrlFromInfo(null), null);
+});
+
+test("applying a document with rooms turns them on; a document without turns them off", () => {
+  applyServerSettings({ investing: true, gameRooms: "https://rooms.example/" });
+  assert.equal(serverGameRooms(), "https://rooms.example");
+  applyServerSettings({ investing: true });
+  assert.equal(serverGameRooms(), null);
+  applyServerSettings(null);
+  assert.equal(serverGameRooms(), null);
 });
