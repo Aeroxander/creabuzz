@@ -5,6 +5,10 @@
  */
 import { KIND_LAUNCH_RECORD } from "@creaton/core/kinds.ts";
 import {
+  gameFromRecordContent,
+  type GameInfo,
+} from "@creaton/core/project/game.ts";
+import {
   type FormerMember,
   parseFormerTeam,
   parseTeam,
@@ -38,6 +42,8 @@ export interface Project {
   unlisted: boolean;
   /** What the founder says people who back the project get: words, never money (at most 600 characters), or null. */
   perks: string | null;
+  /** The playable part of the project, when it is a game; null otherwise. */
+  game: GameInfo | null;
   event: RecordEvent;
 }
 
@@ -96,6 +102,7 @@ export function parseProject(event: RecordEvent): Project | null {
     formerTeam: parseFormerTeam(event.tags),
     unlisted: body.listing === "unlisted",
     perks: perksOf(event.tags),
+    game: gameFromRecordContent(event.content),
     event,
   };
 }

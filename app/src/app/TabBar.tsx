@@ -1,5 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { CalendarCheck, House, Plus, UserRound } from "lucide-react";
+import { CalendarCheck, Gamepad2, House, Plus, UserRound } from "lucide-react";
 import type { ComponentType } from "react";
 import { cn } from "../ui/cn";
 
@@ -25,6 +25,12 @@ const TABS: readonly Tab[] = [
       p.startsWith("/tag/") ||
       p.startsWith("/launchpad/"),
   },
+  {
+    to: "/play",
+    label: "Play",
+    icon: Gamepad2,
+    owns: (p) => p === "/play" || p.startsWith("/g/") || p === "/make",
+  },
   { to: "/start", label: "Start", icon: Plus, owns: (p) => p === "/start" },
   {
     to: "/week",
@@ -40,7 +46,7 @@ const TABS: readonly Tab[] = [
   },
 ];
 
-/** The four tabs at the bottom of every screen: Home (and the projects reached from it), Start, This week, You. */
+/** The five tabs at the bottom of every screen: Home, Play, Start, This week, You. */
 export function TabBar({ badge }: { badge?: number }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   return (
@@ -49,7 +55,7 @@ export function TabBar({ badge }: { badge?: number }) {
       className="tabbar fixed inset-x-0 bottom-0 z-30"
       data-testid="tab-bar"
     >
-      <ul className="mx-auto grid h-16 max-w-lg grid-cols-4">
+      <ul className="mx-auto grid h-16 max-w-lg grid-cols-5">
         {TABS.map((tab) => {
           const active = tab.owns(path);
           const Icon = tab.icon;

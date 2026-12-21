@@ -1091,3 +1091,14 @@ export const KIND_SEASON = 37021;
 /// record for a `(claim id, evidence hash)` pair is what reviewers read,
 /// older ones kept as history.
 export const KIND_WORK_CHECK_RUN = 47010;
+
+/// A play of a playable project: one person (or one tab) has opened the game and is playing it.
+///
+/// Regular, append-only member event, stored globally. `a` names the project
+/// (`37001:<founder>:<id>`); `session` is a random value chosen by the player
+/// for one sitting. The player sends the same session again while the game is
+/// open, so readers can tell one play (distinct sessions) from whether somebody
+/// is playing now (a play in the last few minutes). It carries no money, no
+/// rights and no score; a client could lie about it, so nothing but a displayed
+/// count may depend on it.
+export const KIND_GAME_PLAY = 47011;

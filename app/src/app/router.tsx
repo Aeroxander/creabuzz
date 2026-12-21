@@ -76,6 +76,18 @@ const YouPage = lazyRouteComponent(
   () => import("../features/you/YouPage"),
   "YouPage",
 );
+const PlayPage = lazyRouteComponent(
+  () => import("../features/games/PlayPage"),
+  "PlayPage",
+);
+const GamePage = lazyRouteComponent(
+  () => import("../features/games/GamePage"),
+  "GamePage",
+);
+const MakeGamePage = lazyRouteComponent(
+  () => import("../features/games/MakeGamePage"),
+  "MakeGamePage",
+);
 
 const root = createRootRoute({ component: Shell });
 
@@ -83,6 +95,37 @@ const home = createRoute({
   getParentRoute: () => root,
   path: "/",
   component: HomePage,
+});
+
+/** Play: the games made here. Hot by default; the other orders live on the screen. */
+const play = createRoute({
+  getParentRoute: () => root,
+  path: "/play",
+  component: PlayPage,
+});
+
+/** One game, on its own page: play it, heart it, follow the maker, talk about it. */
+const game = createRoute({
+  getParentRoute: () => root,
+  path: "/g/$ref",
+  component: function GameRoute() {
+    const { ref } = game.useParams();
+    return <GamePage gameRef={ref} key={ref} />;
+  },
+});
+
+/** Make a game, or change the one named by `?ref=` (the founder only). */
+const make = createRoute({
+  getParentRoute: () => root,
+  path: "/make",
+  validateSearch: (search: Record<string, unknown>): { ref?: string } =>
+    typeof search.ref === "string" && search.ref !== ""
+      ? { ref: search.ref.slice(0, 200) }
+      : {},
+  component: function MakeRoute() {
+    const { ref } = make.useSearch();
+    return <MakeGamePage editRef={ref} />;
+  },
 });
 
 const project = createRoute({
@@ -250,6 +293,9 @@ export function createAppRouter(
 ) {
   const routeTree = root.addChildren([
     home,
+    play,
+    game,
+    make,
     project,
     legacyProject,
     season,

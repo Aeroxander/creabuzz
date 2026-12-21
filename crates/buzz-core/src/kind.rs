@@ -1203,6 +1203,17 @@ pub const KIND_SEASON: u32 = 37021;
 /// older ones kept as history.
 pub const KIND_WORK_CHECK_RUN: u32 = 47010;
 
+/// A play of a playable project: one person (or one tab) has opened the game and is playing it.
+///
+/// Regular, append-only member event, stored globally. `a` names the project
+/// (`37001:<founder>:<id>`); `session` is a random value chosen by the player
+/// for one sitting. The player sends the same session again while the game is
+/// open, so readers can tell one play (distinct sessions) from whether somebody
+/// is playing now (a play in the last few minutes). It carries no money, no
+/// rights and no score; a client could lie about it, so nothing but a displayed
+/// count may depend on it.
+pub const KIND_GAME_PLAY: u32 = 47011;
+
 /// All registered kind constants — used for duplicate detection and iteration.
 pub const ALL_KINDS: &[u32] = &[
     KIND_PROFILE,
@@ -1398,6 +1409,7 @@ pub const ALL_KINDS: &[u32] = &[
     KIND_PROJECT_FOCUS,
     KIND_SEASON,
     KIND_WORK_CHECK_RUN,
+    KIND_GAME_PLAY,
 ];
 
 /// Returns `true` if `kind` is in the ephemeral range (20000–29999).
@@ -1562,6 +1574,12 @@ const _: () = assert!(!is_ephemeral(KIND_WORK_CHECK_RUN));
 const _: () = assert!(!is_replaceable(KIND_WORK_CHECK_RUN));
 const _: () = assert!(!is_parameterized_replaceable(KIND_WORK_CHECK_RUN));
 const _: () = assert!(KIND_WORK_CHECK_RUN <= u16::MAX as u32);
+// A play is also append-only: every play and heartbeat is kept, and readers
+// count distinct sessions and recent players. Never replaceable by a d-tag.
+const _: () = assert!(!is_ephemeral(KIND_GAME_PLAY));
+const _: () = assert!(!is_replaceable(KIND_GAME_PLAY));
+const _: () = assert!(!is_parameterized_replaceable(KIND_GAME_PLAY));
+const _: () = assert!(KIND_GAME_PLAY <= u16::MAX as u32);
 const _: () = assert!(is_parameterized_replaceable(KIND_THREAD_SUMMARY)); // 39005 ∈ 30000–39999
 const _: () = assert!(is_parameterized_replaceable(KIND_WINDOW_BOUNDS)); // 39006 ∈ 30000–39999
 
@@ -1745,6 +1763,20 @@ mod tests {
         assert!(!is_relay_only_kind(KIND_WORK_CHECK_RUN));
         // Not a command / admin / gate-carrying kind: an ordinary member write.
         assert!(!gate_carrying_kind(KIND_WORK_CHECK_RUN));
+    }
+
+    #[test]
+    fn game_play_is_a_regular_registered_kind() {
+        // A play is an append-only member statement, kept globally: never
+        // ephemeral or NIP-33 replaceable, and registered for the duplicate
+        // detector.
+        assert_eq!(KIND_GAME_PLAY, 47011);
+        assert!(ALL_KINDS.contains(&KIND_GAME_PLAY));
+        assert!(!is_ephemeral(KIND_GAME_PLAY));
+        assert!(!is_replaceable(KIND_GAME_PLAY));
+        assert!(!is_parameterized_replaceable(KIND_GAME_PLAY));
+        assert!(!is_relay_only_kind(KIND_GAME_PLAY));
+        assert!(!gate_carrying_kind(KIND_GAME_PLAY));
     }
 
     fn gate_carrying_kind(kind: u32) -> bool {

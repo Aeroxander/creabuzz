@@ -20,6 +20,7 @@ import {
 } from "../money/use-money";
 import { useMarkProjectSeen } from "../alerts/use-news";
 import { ProjectFeed } from "../feed/ProjectFeed";
+import { GameBanner } from "../games/GameBanner";
 import { useRoomNews } from "../room/use-room-news";
 import { PlannedStrips } from "../tasks/chain/holder/PlannedStrips";
 import { JoinBox } from "./JoinBox";
@@ -171,6 +172,8 @@ function ProjectView({
         numbers={numbers}
         project={project}
       />
+
+      <GameBanner project={project} />
 
       {legacy ? (
         <Suspense fallback={null}>

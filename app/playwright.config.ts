@@ -25,6 +25,7 @@ export default defineConfig({
       name: "smoke",
       testMatch: [
         "**/smoke.spec.ts",
+        "**/games.spec.ts",
         "**/join.spec.ts",
         "**/a11y.spec.ts",
         "**/passkey.spec.ts",
