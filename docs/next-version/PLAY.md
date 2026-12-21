@@ -223,12 +223,12 @@ rewriting itself.
 
 ### 5.4 What the maker uses
 
-One small JavaScript module (working name `@creaton/game-sdk`) loaded from the community's own origin, versioned.
-A game gets room details from the parent app through a checked `postMessage` handshake, then talks to the relay. The
-SDK handles reconnecting, the host change, the document and save slots. It ships with a written guide and one
-complete, open-source co-op example (two players, one shared thing, a win condition, a save) built in a different
-framework than the SDK, so "works with a normal web game" is demonstrated, not said. A starter and a "test with two
-tabs" button in the docs are part of the work.
+One small JavaScript module, `CreatonGame`, loaded from the community's own origin. A game gets room details from the
+parent app through a checked `postMessage` handshake. **The app keeps the one socket for the person and bridges it to
+the game**, so one person in a room is one player; the SDK opens no socket and never sees a key. The SDK offers the
+shared document, presence, host, messages and `connect()`. Reconnect, saves and a standalone socket mode are not in
+the first build. The guide and the first small open-source co-op example are in
+[GAME-SDK.md](GAME-SDK.md) and `examples/beacon.html`. A starter and a "test with two tabs" button are still to come.
 
 ### 5.5 Two things the first design will not give
 
@@ -630,8 +630,11 @@ The room slice on the same branch (2026-12-22):
   that at runtime. With it unset there is no room button.
 - **Play with a friend** on a game page opens a room (`/room/<id>?g=<game>`) if the reader has an account. The room
   screen shows the invite link, who is here, the host, and a short live chat. What is said there is not saved.
-- Not yet: the game itself does not join the room's shared document. The JS game SDK, the room query given to a
-  game's frame and a first-party co-op sample are next. The room screen is a lobby and chat until then.
+- The game joins the room: the app frames it with `creatonRoom=<id>` and bridges the room's state and messages over a
+  checked `postMessage` handshake. The game calls the `CreatonGame` SDK
+  ([app/public/assets/creaton-game-sdk.js](../../app/public/assets/creaton-game-sdk.js)) — one socket for the person,
+  not a second player. The guide is [GAME-SDK.md](GAME-SDK.md) and the first co-op example is
+  [examples/beacon.html](examples/beacon.html); that example is not hosted by the app yet.
 
 Not built yet: netfox/Colyseus, a Godot reference game, hosted bundles, a content-network upload path, Moments
 clips, the browser editor, wallet/crypto rails. The first read of Play takes the newest 200 project records and the

@@ -2,7 +2,7 @@ import { useAccount } from "../../lib/account";
 import { nameOf, useProfiles } from "../../lib/profiles";
 import { BackHeader } from "../../app/BackHeader";
 import { Copy, Send, Users } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Avatar } from "../../ui/avatar";
 import { Button, ButtonLink } from "../../ui/button";
 import { Card } from "../../ui/card";
@@ -10,6 +10,7 @@ import { EmptyState } from "../../ui/empty-state";
 import { useProject } from "../project/use-project";
 import { GameBanner } from "../games/GameBanner";
 import { roomServiceBase } from "./room-service";
+import { RoomGame } from "./RoomGame";
 import { useGameRoom } from "./use-room";
 
 function playerName(name: string | null): string {
@@ -30,9 +31,36 @@ export function RoomPage({
   const { pubkey } = useAccount();
   const profiles = useProfiles(pubkey ? [pubkey] : []).data;
   const name = pubkey ? nameOf(profiles, pubkey) : "Guest";
-  const room = useGameRoom(roomId, name);
   const projectRead = useProject(gameRef ?? "");
   const project = gameRef ? (projectRead.data ?? null) : null;
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const gameOrigin = useMemo(() => {
+    if (!project?.game) return "";
+    try {
+      return new URL(project.game.url).origin;
+    } catch {
+      return "";
+    }
+  }, [project]);
+  const forwardToGame = useCallback(
+    (message: Record<string, unknown>) => {
+      const frame = frameRef.current;
+      if (!frame?.contentWindow || !gameOrigin || message.type !== "msg") {
+        return;
+      }
+      frame.contentWindow.postMessage(
+        {
+          source: "creaton-room",
+          type: "msg",
+          from: message.from,
+          data: message.data,
+        },
+        gameOrigin,
+      );
+    },
+    [gameOrigin],
+  );
+  const room = useGameRoom(roomId, name, forwardToGame);
   const [text, setText] = useState("");
   const [copied, setCopied] = useState(false);
   const [sendProblem, setSendProblem] = useState(false);
@@ -124,6 +152,15 @@ export function RoomPage({
                 : "Anyone with this link can join while the room is open."}
             </p>
           </Card>
+
+          {room.status === "open" && project?.game ? (
+            <RoomGame
+              frameRef={frameRef}
+              project={project}
+              room={room}
+              roomId={roomId}
+            />
+          ) : null}
 
           {room.status === "connecting" ? (
             <Card className="h-24 animate-pulse" />

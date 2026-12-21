@@ -8,6 +8,7 @@ import { Button, buttonClass } from "../../ui/button";
 import { cn } from "../../ui/cn";
 import type { Project } from "../project/project-record";
 import { GameArt } from "./GameArt";
+import { frameSandbox } from "./game-frame";
 import { playingWords } from "./game-words";
 
 function newSession(): string {
@@ -18,29 +19,6 @@ function newSession(): string {
     return crypto.randomUUID();
   }
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-}
-
-/**
- * The play link is untrusted code. It is framed on its own origin with as few capabilities as it needs; a link on this
- * app's own origin is refused, because a same-origin document in a frame could read the app. (A frame from another
- * origin may keep its own storage through `allow-same-origin`; that still leaves it outside our origin.)
- */
-function frameSandbox(url: string): string | null {
-  let target: URL;
-  try {
-    target = new URL(url);
-  } catch {
-    return null;
-  }
-  if (target.origin === window.location.origin) return null;
-  return [
-    "allow-scripts",
-    "allow-same-origin",
-    "allow-forms",
-    "allow-popups",
-    "allow-modals",
-    "allow-pointer-lock",
-  ].join(" ");
 }
 
 /** One play and then a heartbeat while the game is open: one session, many records, one play in the count. */

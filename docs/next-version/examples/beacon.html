@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Beacon — a two-player co-op game</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #140b28; color: #f5edff; }
+    main { width: min(30rem, 92vw); padding: 2rem; text-align: center; }
+    h1 { margin: 0 0 .25rem; font-size: 2.5rem; }
+    #charge { font-size: 5rem; font-variant-numeric: tabular-nums; margin: .5rem 0; color: #a7f3c4; }
+    button { font: inherit; font-weight: 700; padding: .9rem 1.4rem; border-radius: .8rem; border: 0; background: #63c88e; color: #1c1328; cursor: pointer; }
+    button:disabled { opacity: .45; cursor: default; }
+    .lit { background: radial-gradient(circle, #ffd98a, #ff8a3d 45%, #6d28d9 85%); color: #1a0b0b; }
+    #who { color: #c9b7eb; font-size: .9rem; min-height: 1.4em; }
+  </style>
+</head>
+<body>
+<main id="stage">
+  <h1>Beacon</h1>
+  <p>Two players keep one light alive. Every press adds a charge.</p>
+  <p id="charge" aria-live="polite">0</p>
+  <p id="who"></p>
+  <button id="add" type="button">Add to the beacon</button>
+  <p id="solo-note" hidden>Open this page from a Creaton room to play with a friend.</p>
+</main>
+<script src="https://your-community.example/assets/creaton-game-sdk.js"></script>
+<script>
+  const chargeEl = document.querySelector("#charge");
+  const whoEl = document.querySelector("#who");
+  const add = document.querySelector("#add");
+  const GOAL = 20;
+
+  function draw(state) {
+    const charge = Math.max(0, Number(state.doc.charge ?? 0));
+    chargeEl.textContent = String(charge);
+    document.querySelector("#stage").classList.toggle("lit", charge >= GOAL);
+    add.disabled = charge >= GOAL;
+    add.textContent = charge >= GOAL ? "The beacon is lit" : "Add to the beacon";
+    whoEl.textContent = state.players
+      .map((player) => (player.id === state.you ? "you" : player.name || "someone"))
+      .join(" · ");
+  }
+
+  if (window.CreatonGame && CreatonGame.inRoom) {
+    CreatonGame.onState(draw);
+    CreatonGame.connect().catch(() => {});
+    add.addEventListener("click", () => {
+      const charge = Math.max(0, Number(CreatonGame.doc.charge ?? 0));
+      if (charge >= GOAL) return;
+      CreatonGame.set("charge", charge + 1);
+    });
+    CreatonGame.onMessage(({ from, data }) => {
+      if (data && data.kind === "pulse") add.animate([{ transform: "scale(1)" }, { transform: "scale(1.08)" }, { transform: "scale(1)" }], { duration: 180 });
+    });
+  } else {
+    document.querySelector("#solo-note").hidden = false;
+    draw({ doc: { charge: 0 }, players: [], you: null });
+  }
+</script>
+</body>
+</html>
