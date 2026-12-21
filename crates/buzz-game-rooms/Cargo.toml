@@ -1,0 +1,31 @@
+[package]
+name = "buzz-game-rooms"
+description = "Small WebSocket rooms for playing a game with friends: presence, a shared document and host handoff"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "buzz_game_rooms"
+path = "src/lib.rs"
+
+[[bin]]
+name = "buzz-game-rooms"
+path = "src/main.rs"
+
+[dependencies]
+axum.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+futures-util.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tokio-tungstenite.workspace = true
+reqwest.workspace = true

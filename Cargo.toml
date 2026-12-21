@@ -24,6 +24,7 @@ members = [
     "crates/buzz-evm-allowance",
     "crates/buzz-sealed",
     "crates/creabuzz-key-server",
+    "crates/buzz-game-rooms",
 ]
 resolver = "2"
 
