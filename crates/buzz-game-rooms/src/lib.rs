@@ -11,9 +11,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use axum::body::Bytes;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, State};
-use axum::http::{header::CONTENT_TYPE, Method, StatusCode};
+use axum::http::{header::CONTENT_TYPE, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -21,7 +22,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use tokio::sync::mpsc;
-use tower_http::cors::{Any, CorsLayer};
+use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 use uuid::Uuid;
 
 pub const MAX_PLAYERS: usize = 8;
@@ -34,6 +35,9 @@ pub const MAX_UPDATE_KEYS: usize = 128;
 const RATE_WINDOW: Duration = Duration::from_secs(1);
 const MAX_MESSAGES_PER_SECOND: u32 = 60;
 const MAX_INCOMING_BYTES: usize = 16 * 1024;
+/// A ping keeps an idle room alive through proxies; a connection that has not been heard from for this long is gone.
+const PING_EVERY: Duration = Duration::from_secs(20);
+const IDLE_LIMIT: Duration = Duration::from_secs(70);
 
 /// The body of `POST /rooms`.
 #[derive(Deserialize, Default)]
@@ -391,6 +395,10 @@ async fn connection(mut socket: WebSocket, room_id: String, rooms: Arc<Rooms>) {
     };
     let (mut sink, mut stream) = socket.split();
     let mut window = RateWindow::new();
+    let mut ticker = tokio::time::interval(PING_EVERY);
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    ticker.tick().await;
+    let mut last_seen = Instant::now();
     loop {
         tokio::select! {
             outgoing = rx.recv() => {
@@ -399,7 +407,16 @@ async fn connection(mut socket: WebSocket, room_id: String, rooms: Arc<Rooms>) {
                     break;
                 }
             }
+            _ = ticker.tick() => {
+                if last_seen.elapsed() > IDLE_LIMIT {
+                    break;
+                }
+                if sink.send(Message::Ping(Bytes::from_static(b"creaton"))).await.is_err() {
+                    break;
+                }
+            }
             incoming = stream.next() => {
+                last_seen = Instant::now();
                 match incoming {
                     Some(Ok(Message::Text(text))) => {
                         if !window.allow(Instant::now()) {
@@ -452,18 +469,43 @@ async fn room_socket(
         .into_response()
 }
 
-/// The whole service: `POST /rooms`, `GET /rooms/{id}/ws`, `GET /health`.
-pub fn router(rooms: Arc<Rooms>) -> Router {
-    let cors = CorsLayer::new()
-        .allow_origin(Any)
+/// The origins a browser may call `POST /rooms` from, from `BUZZ_GAME_ROOMS_ORIGINS` (comma separated). A literal `*`
+/// allows every origin; it is for a local try-out only. When unset, no cross-origin browser call is allowed.
+pub fn allowed_origins_from_env() -> Vec<String> {
+    std::env::var("BUZZ_GAME_ROOMS_ORIGINS")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|origin| !origin.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The whole service limited to the given browser origins: `POST /rooms`, `GET /rooms/{id}/ws`, `GET /health`.
+pub fn router_with_origins(rooms: Arc<Rooms>, origins: &[String]) -> Router {
+    let lazy = CorsLayer::new()
         .allow_methods([Method::POST, Method::GET])
         .allow_headers([CONTENT_TYPE]);
+    let cors = if origins.iter().any(|origin| origin.trim() == "*") {
+        lazy.allow_origin(Any)
+    } else {
+        let values: Vec<HeaderValue> = origins
+            .iter()
+            .filter_map(|origin| HeaderValue::from_str(origin.trim()).ok())
+            .collect();
+        lazy.allow_origin(AllowOrigin::list(values))
+    };
     Router::new()
         .route("/health", get(health))
         .route("/rooms", post(create_room))
         .route("/rooms/{id}/ws", get(room_socket))
         .layer(cors)
         .with_state(rooms)
+}
+
+/// The whole service with the origins from `BUZZ_GAME_ROOMS_ORIGINS`.
+pub fn router(rooms: Arc<Rooms>) -> Router {
+    router_with_origins(rooms, &allowed_origins_from_env())
 }
 
 #[cfg(test)]

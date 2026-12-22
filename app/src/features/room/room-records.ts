@@ -24,8 +24,14 @@ export interface Template {
   created_at?: number;
 }
 
+/** What a report needs to name: the record's id and its author. */
+export interface ReportTarget {
+  id: string;
+  pubkey: string;
+}
+
 /** Tell the people who run the server about a post: it goes to their queue and nowhere else. */
-export function reportRecord(post: SignedEvent, type: ReportChoice): Template {
+export function reportRecord(post: ReportTarget, type: ReportChoice): Template {
   return {
     kind: KIND_REPORT,
     tags: [

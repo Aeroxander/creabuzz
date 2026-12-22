@@ -29,6 +29,7 @@ import {
   linkedAddresses,
   MUTE_DAYS_MAX,
   muteRecord,
+  type ReportTarget,
   type RoomMute,
   removeRecord,
   reportRecord,
@@ -246,7 +247,7 @@ export function useRoomLike(room: RoomRef | null) {
 /** Tell the people who run the server about a post. */
 export function useReportPost() {
   return useMutation({
-    mutationFn: (input: { post: SignedEvent; type: ReportChoice }) =>
+    mutationFn: (input: { post: ReportTarget; type: ReportChoice }) =>
       publishAsUser(
         reportRecord(input.post, input.type),
         "The report was not sent. Try again.",

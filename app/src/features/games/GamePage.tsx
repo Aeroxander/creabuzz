@@ -22,6 +22,7 @@ import { GamePlayer } from "./GamePlayer";
 import { GameTalk } from "./GameTalk";
 import { HeartGame } from "./HeartGame";
 import { playsWords } from "./game-words";
+import { ReportGame } from "./ReportGame";
 import { useGameBoard } from "./use-games";
 
 function GameSkeleton({ title }: { title: string }) {
@@ -219,6 +220,9 @@ function GameView({ project }: { project: Project }) {
           {game.mode === "multi" ? "Multiplayer" : "Solo"}
           {host ? ` · played on ${host}` : ""}
         </p>
+        <p className="text-xs text-muted">
+          Linked by its maker. It is not reviewed before it is shown.
+        </p>
         {roomsOn ? (
           <Button
             block
@@ -246,6 +250,7 @@ function GameView({ project }: { project: Project }) {
             ))}
           </ul>
         ) : null}
+        <ReportGame project={project} />
       </section>
 
       {game.controls ? (

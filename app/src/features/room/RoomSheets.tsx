@@ -9,6 +9,7 @@ import { TextArea } from "../../ui/field";
 import { Sheet } from "../../ui/sheet";
 import { useToast } from "../../ui/toast";
 import type { SignedEvent } from "../posts/use-posts";
+import type { ReportTarget } from "./room-records";
 import {
   MUTE_DAYS,
   REMOVE_FAILED,
@@ -61,13 +62,16 @@ export function ReportSheet({
   onOpenChange,
   onSent,
   afterSent,
+  title = "Report this post",
 }: {
-  post: SignedEvent | null;
+  post: ReportTarget | null;
   onOpenChange: (open: boolean) => void;
   /** Called with the post when the sheet closes after the report was sent (not when it is closed unsent). */
-  onSent?: (post: SignedEvent) => void;
+  onSent?: (post: ReportTarget) => void;
   /** Shown under the thanks once the report is sent (what else can be done about the person); it is given the way to close the sheet. */
   afterSent?: (close: () => void) => ReactNode;
+  /** What is being reported; "Report this post" unless the caller says otherwise. */
+  title?: string;
 }) {
   const report = useReportPost();
   const [choice, setChoice] = useState<ReportChoice | null>(null);
@@ -87,7 +91,7 @@ export function ReportSheet({
       onOpenChange={close}
       open={post !== null}
       testId="report-sheet"
-      title="Report this post"
+      title={title}
     >
       {report.isSuccess ? (
         <>

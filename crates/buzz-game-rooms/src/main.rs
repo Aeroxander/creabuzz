@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use buzz_game_rooms::{router, Rooms};
+use buzz_game_rooms::{allowed_origins_from_env, router_with_origins, Rooms};
 
 #[tokio::main]
 async fn main() {
@@ -19,8 +19,17 @@ async fn main() {
             std::process::exit(1);
         }
     };
-    tracing::info!("buzz-game-rooms listening on {listen}");
-    let app = router(Arc::new(Rooms::new()));
+    let origins = allowed_origins_from_env();
+    if !origins.iter().any(|origin| origin == "*") && origins.is_empty() {
+        tracing::warn!(
+            "BUZZ_GAME_ROOMS_ORIGINS is unset; browser calls from another origin will be refused"
+        );
+    }
+    tracing::info!(
+        "buzz-game-rooms listening on {listen} ({} allowed browser origin(s))",
+        origins.len()
+    );
+    let app = router_with_origins(Arc::new(Rooms::new()), &origins);
     if let Err(error) = axum::serve(listener, app).await {
         eprintln!("buzz-game-rooms: the server stopped: {error}");
         std::process::exit(1);

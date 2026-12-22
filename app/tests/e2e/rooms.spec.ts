@@ -41,7 +41,7 @@ const raftRef = `/g/raft-${READER.slice(0, 16)}`;
 /** The game page used by the room tests. With `sdk` it is the little co-op sample that uses CreatonGame. */
 async function serveGame(page: Page, sdk = false) {
   const sdkSource = readFileSync(
-    resolve(process.cwd(), "public/assets/creaton-game-sdk.js"),
+    resolve(process.cwd(), "public/assets/creaton-game-sdk.v1.js"),
     "utf8",
   );
   const html = sdk

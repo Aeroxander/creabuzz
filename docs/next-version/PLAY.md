@@ -632,7 +632,7 @@ The room slice on the same branch (2026-12-22):
   screen shows the invite link, who is here, the host, and a short live chat. What is said there is not saved.
 - The game joins the room: the app frames it with `creatonRoom=<id>` and bridges the room's state and messages over a
   checked `postMessage` handshake. The game calls the `CreatonGame` SDK
-  ([app/public/assets/creaton-game-sdk.js](../../app/public/assets/creaton-game-sdk.js)) — one socket for the person,
+  ([app/public/assets/creaton-game-sdk.v1.js](../../app/public/assets/creaton-game-sdk.v1.js)) — one socket for the person,
   not a second player. The guide is [GAME-SDK.md](GAME-SDK.md) and the first co-op example is
   [examples/beacon.html](examples/beacon.html); that example is not hosted by the app yet.
 

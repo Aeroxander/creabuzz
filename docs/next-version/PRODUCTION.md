@@ -16,7 +16,7 @@ without asking us, and two players must finish a session without losing the room
 
 1. Copy [examples/beacon.html](examples/beacon.html) to an https host that allows framing (GitHub Pages or any static
    host is fine). Change the SDK address in the script tag to this app's
-   `/assets/creaton-game-sdk.js`. The page needs no build step.
+   `/assets/creaton-game-sdk.v1.js`. The page needs no build step.
 2. Sign in, **Make a game**, use that page as the Play link. Check the game appears on Play, opens, counts a play,
    can be hearted, followed, talked about, and edited without losing team tags.
 3. Open it as another person, press **Play with a friend**, send the invite to a phone. Both should see the same
@@ -63,7 +63,7 @@ reconnect or ping of its own (section 2), so the socket may stay dead after a ta
 - [ ] Set the relay's `BUZZ_GAME_ROOMS_URL` in every environment; `/info` is how the app finds rooms. The app build
       itself needs no game-rooms setting.
 - [ ] Confirm the app build is the one the relay serves (`BUZZ_WEB_DIR`, `BUZZ_WEB_SPA=full`) and that `/assets/*`
-      reaches `creaton-game-sdk.js` and any sample page.
+      reaches `creaton-game-sdk.v1.js` and any sample page.
 
 ### Liveness, rooms that survive a phone
 
@@ -98,7 +98,7 @@ reconnect or ping of its own (section 2), so the socket may stay dead after a ta
 - [ ] Version the SDK URL before it changes (for example `/assets/creaton-game-sdk.v1.js`); a public file at one
       address is a cache and compatibility problem when the postMessage protocol changes.
 - [ ] Say clearly what a maker must host: an **https** page that allows being framed, which loads
-      `…/assets/creaton-game-sdk.js` and calls `CreatonGame.connect()` when in a room. Add a minimal starter page
+      `…/assets/creaton-game-sdk.v1.js` and calls `CreatonGame.connect()` when in a room. Add a minimal starter page
       (beacon is one) and a "two tabs to test" note.
 - [ ] Give a maker a way to see plays, hearts, comments and failures for their game — even a link to the existing
       project page first. The share text and an invite link are useful; a maker without a friend online still needs
@@ -144,3 +144,21 @@ Until 1–6, think "closed pilot of 10–20 invited makers and their friends", n
 - Do not open a public game directory without a report button and a takedown path.
 - Do not scale the room service horizontally before it has a shared room store or sticky ownership.
 - Do not promise "works with Godot" before a real Godot web export has gone through the SDK; no Godot game has.
+
+---
+
+## Done on branch `game` since this checklist was written (2026-12-22)
+
+- The room service's CORS is now an allowlist from `BUZZ_GAME_ROOMS_ORIGINS` (unset means no cross-origin browser
+  call; `*` for a local try-out) and its integration test checks an allowed and a refused origin.
+- An idle room connection is pinged every 20 seconds and dropped after 70 seconds of silence, so a quiet room is not
+  cut by an ordinary proxy. The proxy example is in [DEPLOY-PLAY.md](DEPLOY-PLAY.md).
+- A game page says its link is not reviewed and has **Report this game** (the ordinary report sheet, pointed at the
+  project record). The Make form says links are not reviewed before they appear.
+- The SDK is served at the versioned address `creaton-game-sdk.v1.js`, and the docs and example point there.
+- [DEPLOY-PLAY.md](DEPLOY-PLAY.md) has the settings, a nginx example (WebSocket, timeouts, per-address request
+  limits) and a systemd unit.
+
+Still open from the list above: per-connection reconnect and a grace seat, persistence, a game takedown tool, a
+public maker docs page and starter, metrics/log alerts, the real two-phone run. A proxy per-address `limit_req` is
+the current rate limit for room creation; the service itself still has only its 1,000-room process cap.

@@ -289,6 +289,27 @@ test("a maker publishes a game from Make a game", async ({ page }) => {
   await expect(page.getByTestId("play-hero")).toContainText("Tiny Wings");
 });
 
+test("a reader is told a game is not reviewed and can report its link", async ({
+  page,
+}) => {
+  const { relay, raft } = seedGames();
+  await install(page, relay, READER_KEY);
+  await page.goto(gameRef(FAY, "raft"));
+  await expect(
+    page.getByText(
+      "Linked by its maker. It is not reviewed before it is shown.",
+    ),
+  ).toBeVisible();
+  await page.getByTestId("game-report").click();
+  const sheet = page.getByTestId("report-sheet");
+  await expect(sheet).toContainText("Report this game");
+  await sheet.getByLabel("Spam").check();
+  await sheet.getByTestId("report-send").click();
+  await expect(sheet.getByTestId("report-done")).toBeVisible();
+  const report = relay.events.find((event) => event.kind === 1984);
+  expect(report?.tags).toContainEqual(["e", raft.id, "spam"]);
+});
+
 test("a signed-out reader sees Play's empty screen and is asked to sign in to make one", async ({
   page,
 }) => {

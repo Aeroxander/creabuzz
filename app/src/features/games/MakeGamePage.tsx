@@ -254,7 +254,7 @@ function GameForm({ project }: { project: Project | null }) {
       <p className="-mt-2 text-muted">
         {editing
           ? "Change what Play shows for this game."
-          : "A game is a project with somewhere to play it. It shows on Play as soon as you save."}
+          : "A game is a project with somewhere to play it. It shows on Play as soon as you save. Play links are not reviewed first."}
       </p>
       <form
         className="flex flex-col gap-5"

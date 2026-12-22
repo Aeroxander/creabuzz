@@ -1,7 +1,8 @@
 # CreatonGame: a room for your game
 
-Status: works on branch `game` (2026-12-22). The SDK is
-[app/public/assets/creaton-game-sdk.js](../../app/public/assets/creaton-game-sdk.js); the room service is
+Status: works on branch `game` (2026-12-22). The address is versioned: `/assets/creaton-game-sdk.v1.js` is the
+current protocol (the file's `protocol` is 1). The SDK is
+[app/public/assets/creaton-game-sdk.v1.js](../../app/public/assets/creaton-game-sdk.v1.js); the room service is
 [crates/buzz-game-rooms](../../crates/buzz-game-rooms).
 
 When somebody presses **Play with a friend** on a game page, the room screen puts the game in its frame and opens a
@@ -13,7 +14,7 @@ through `window.postMessage`, with a small library on the game's side. The game 
 Load the SDK from the community's app origin and start only when the game is actually in a room:
 
 ```html
-<script src="https://your-community.example/assets/creaton-game-sdk.js"></script>
+<script src="https://your-community.example/assets/creaton-game-sdk.v1.js"></script>
 <script>
   if (CreatonGame.inRoom) {
     CreatonGame.connect().then((state) => {
@@ -81,8 +82,10 @@ the community's own origin; change that one URL in the script tag to your commun
 ## Try the whole stack locally
 
 ```bash
-# terminal 1: the room service
-BUZZ_GAME_ROOMS_LISTEN=127.0.0.1:3010 cargo run -p buzz-game-rooms
+# terminal 1: the room service. Give the app's real origin (the dev server's origin here).
+BUZZ_GAME_ROOMS_LISTEN=127.0.0.1:3010 \
+BUZZ_GAME_ROOMS_ORIGINS=http://127.0.0.1:5174 \
+  cargo run -p buzz-game-rooms
 # terminal 2: the relay, with rooms advertised in its information document
 BUZZ_GAME_ROOMS_URL=http://127.0.0.1:3010 just relay
 ```

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use buzz_game_rooms::{router, Rooms};
+use buzz_game_rooms::{router_with_origins, Rooms};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
@@ -12,15 +12,20 @@ use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
 
 type Ws = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 
-async fn start() -> (String, Arc<Rooms>) {
+async fn start_with_origins(origins: &[&str]) -> (String, Arc<Rooms>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr = listener.local_addr().expect("address");
     let rooms = Arc::new(Rooms::new());
-    let app = router(rooms.clone());
+    let allowed: Vec<String> = origins.iter().map(|origin| (*origin).to_owned()).collect();
+    let app = router_with_origins(rooms.clone(), &allowed);
     tokio::spawn(async move {
         axum::serve(listener, app).await.expect("serve");
     });
     (format!("{addr}"), rooms)
+}
+
+async fn start() -> (String, Arc<Rooms>) {
+    start_with_origins(&[]).await
 }
 
 async fn join(addr: &str, room: &str) -> Ws {
@@ -149,5 +154,40 @@ async fn a_room_does_not_exist_until_one_is_created() {
     assert!(
         result.is_err(),
         "the upgrade is refused before a socket exists"
+    );
+}
+
+#[tokio::test]
+async fn a_browser_can_create_a_room_only_from_an_allowed_origin() {
+    let (addr, _rooms) = start_with_origins(&["https://app.example"]).await;
+    let http = reqwest::Client::new();
+    let preflight = |origin: &'static str| {
+        let http = http.clone();
+        let url = format!("http://{addr}/rooms");
+        async move {
+            http.request(reqwest::Method::OPTIONS, url)
+                .header("Origin", origin)
+                .header("Access-Control-Request-Method", "POST")
+                .header("Access-Control-Request-Headers", "content-type")
+                .send()
+                .await
+                .expect("preflight")
+        }
+    };
+    let allowed = preflight("https://app.example").await;
+    assert_eq!(
+        allowed
+            .headers()
+            .get("access-control-allow-origin")
+            .and_then(|value| value.to_str().ok()),
+        Some("https://app.example")
+    );
+    let refused = preflight("https://somewhere.else").await;
+    assert!(
+        refused
+            .headers()
+            .get("access-control-allow-origin")
+            .is_none(),
+        "another site must not be told its origin is allowed"
     );
 }
