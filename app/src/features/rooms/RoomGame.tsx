@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import type { Project } from "../project/project-record";
-import { frameSandbox, gameInRoom } from "../games/game-frame";
+import {
+  GAME_FRAME_ATTRIBUTES,
+  frameSandbox,
+  gameInRoom,
+} from "../games/game-frame";
 import type { useGameRoom } from "./use-room";
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -112,7 +116,8 @@ export function RoomGame({
       data-testid="room-game"
     >
       <iframe
-        allow="autoplay; fullscreen; gamepad"
+        {...GAME_FRAME_ATTRIBUTES}
+        allow="autoplay; gamepad"
         allowFullScreen
         className="absolute inset-0 h-full w-full border-0 bg-black"
         data-testid="room-game-frame"

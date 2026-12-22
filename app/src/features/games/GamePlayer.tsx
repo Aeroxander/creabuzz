@@ -8,7 +8,7 @@ import { Button, buttonClass } from "../../ui/button";
 import { cn } from "../../ui/cn";
 import type { Project } from "../project/project-record";
 import { GameArt } from "./GameArt";
-import { frameSandbox } from "./game-frame";
+import { GAME_FRAME_ATTRIBUTES, frameSandbox } from "./game-frame";
 import { playingWords } from "./game-words";
 
 function newSession(): string {
@@ -124,7 +124,8 @@ export function GamePlayer({
         {playing && sandbox ? (
           <>
             <iframe
-              allow="autoplay; fullscreen; gamepad"
+              {...GAME_FRAME_ATTRIBUTES}
+              allow="autoplay; gamepad"
               allowFullScreen
               className="absolute inset-0 h-full w-full border-0 bg-black"
               data-testid="game-frame"

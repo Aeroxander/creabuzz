@@ -140,6 +140,11 @@ not name the room service (or the page was built before the relay setting was ch
 the room does not open, look at the room service's log and the browser console (an origin refusal shows as a CORS
 error).
 
+The real relay serves the app with `Cross-Origin-Embedder-Policy: credentialless` (the app shell's isolation
+headers). The app puts every game iframe in the `credentialless` HTML attribute so an ordinary game page still loads.
+Do not judge this from the Vite preview: it sends none of those headers. A run against the real relay found that
+without the attribute the browser refused the game frame with `ERR_BLOCKED_BY_RESPONSE`; with it the same page loaded.
+
 To try the whole thing on one machine before a server:
 
 ```bash

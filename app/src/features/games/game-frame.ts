@@ -5,6 +5,17 @@
  * app's own origin is refused, because a same-origin document in a frame could read the app. (A frame from another
  * origin may keep its own storage through `allow-same-origin`; that still leaves it outside our origin.)
  */
+/**
+ * Attributes every game frame carries besides its sandbox. `credentialless` is a Chromium iframe attribute that lets
+ * a cross-origin game load into a document this app serves with `Cross-Origin-Embedder-Policy: credentialless`
+ * (which the relay sets for the app shell). Without it the browser refuses the frame with ERR_BLOCKED_BY_RESPONSE.
+ * Browsers that do not know the attribute ignore it; they also do not enforce the embedder policy in question.
+ * Spread because React's iframe type does not name the attribute yet.
+ */
+export const GAME_FRAME_ATTRIBUTES: Readonly<Record<string, string>> = {
+  credentialless: "",
+};
+
 export function frameSandbox(url: string): string | null {
   let target: URL;
   try {

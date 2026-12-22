@@ -162,3 +162,11 @@ Until 1–6, think "closed pilot of 10–20 invited makers and their friends", n
 Still open from the list above: per-connection reconnect and a grace seat, persistence, a game takedown tool, a
 public maker docs page and starter, metrics/log alerts, the real two-phone run. A proxy per-address `limit_req` is
 the current rate limit for room creation; the service itself still has only its 1,000-room process cap.
+
+- **A real local run, 2026-12-22:** a fresh Postgres test database, a real `buzz-relay` serving the app, the real
+  `buzz-game-rooms` service, Redis, and the Beacon example on a local HTTPS host (self-signed). Two Chromium contexts
+  each signed in with their own key set profiles, one published the game from Make a game, the other found it on
+  Play and opened a room, the first joined by the invite, both frames showed each other's names, 6 + 4 presses made
+  the same charge of 10 on both, chat went both ways, the host closed its tab and the other became host with the
+  charge still there. No console errors. The run caught one real bug — a cross-origin game iframe was refused by the
+  relay's COEP until the iframe got the `credentialless` attribute — now fixed in both game frames.

@@ -40,6 +40,14 @@ Load the SDK from the community's app origin and start only when the game is act
 `CreatonGame.inRoom` is true only when the game is framed by a Creaton room (the app adds `creatonRoom=<id>` to
 the game address). In an ordinary Play it is false; the game is then a single-player game and the SDK does nothing.
 
+## Hosting the game page
+
+The game page must be served over **https** and must **allow being framed** (no `X-Frame-Options: DENY`, no
+`Content-Security-Policy: frame-ancestors` that leaves this app out). Nothing else is needed: no CORS header, no
+COOP/COEP/CORP header. The app frames every game with the HTML `credentialless` attribute, which lets an ordinary
+cross-origin page load inside the app's cross-origin-isolated shell. A site that refuses to be framed still cannot be
+played in the game page; use a host that permits it.
+
 ## What it gives you
 
 | Call | What it does |
