@@ -20,8 +20,8 @@ function originOf(url: string): string {
 }
 
 /**
- * The game inside a room. It is framed like any other game, and the room is bridged to it over `postMessage`:
- * the app owns the one socket for this person, so they are one player, not two.
+ * The game inside a room. It is framed like any other game, and the Colyseus room is bridged to it over `postMessage`:
+ * the app owns the one connection for this person, so they are one player, not two.
  *
  * The game's SDK says `ready`; the app replies with who everybody is and the shared document; an update to either
  * goes out again. The game's `set` and `msg` go back through the same bridge. Only the game's own origin is trusted

@@ -124,6 +124,7 @@ crates/
 
 app/                  # Creaton app: phone-first React web app (@creaton/app), served by the relay
 packages/creaton-core # Shared app logic (@creaton/core)
+services/game-rooms   # Colyseus 0.18 room server for Play (shared document, presence, chat)
 contracts/pot/        # Money contracts (Foundry project)
 migrations/           # SQL migrations (auto-applied on relay startup)
 scripts/              # Dev tooling

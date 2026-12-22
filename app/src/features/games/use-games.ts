@@ -28,7 +28,7 @@ const GAME_LIST_READ = 200;
 const GAME_STAT_READ = 1_000;
 
 /** Every listed project that is playable, newest record first. Unlisted projects stay out, as everywhere. */
-export function useGameList() {
+function useGameList() {
   return useQuery({
     queryKey: ["games", "list"],
     staleTime: 30_000,
@@ -48,7 +48,7 @@ export function useGameList() {
  * Plays and people playing now for the given project coordinates, from the play records. One read for every game
  * on screen; a record past the page has no count beyond the newest thousand.
  */
-export function useGameStats(coordinates: readonly string[]) {
+function useGameStats(coordinates: readonly string[]) {
   const sorted = useMemo(() => [...new Set(coordinates)].sort(), [coordinates]);
   return useQuery({
     queryKey: ["games", "plays", sorted.join("|")],
@@ -67,7 +67,7 @@ export function useGameStats(coordinates: readonly string[]) {
 }
 
 /** Hearts for the given coordinates, each person's newest vote on the project's address. */
-export function useGameHearts(coordinates: readonly string[]) {
+function useGameHearts(coordinates: readonly string[]) {
   const { pubkey } = useAccount();
   const sorted = useMemo(() => [...new Set(coordinates)].sort(), [coordinates]);
   return useQuery({

@@ -18,8 +18,8 @@ function playerName(name: string | null): string {
 }
 
 /**
- * A lobby for playing a game with friends: the invite link, who is here, the host, and a short chat. The browser
- * connection is the same one the room service gives the game; messages are live only and are not stored.
+ * A lobby for playing a game with friends: the invite link, who is here, the host, and a short chat. The browser keeps
+ * the Colyseus connection and bridges its state and messages to the game; messages are live only and are not stored.
  */
 export function RoomPage({
   roomId,
@@ -153,13 +153,25 @@ export function RoomPage({
             </p>
           </Card>
 
-          {room.status === "open" && project?.game ? (
-            <RoomGame
-              frameRef={frameRef}
-              project={project}
-              room={room}
-              roomId={roomId}
-            />
+          {room.status === "reconnecting" ? (
+            <p
+              className="text-sm text-muted"
+              data-testid="room-reconnecting"
+              role="status"
+            >
+              Connection lost. Reconnecting…
+            </p>
+          ) : null}
+
+          {room.status === "open" || room.status === "reconnecting" ? (
+            project?.game ? (
+              <RoomGame
+                frameRef={frameRef}
+                project={project}
+                room={room}
+                roomId={roomId}
+              />
+            ) : null
           ) : null}
 
           {room.status === "connecting" ? (

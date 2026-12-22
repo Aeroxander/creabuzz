@@ -536,7 +536,7 @@ pub struct Config {
     /// unset) says nothing, and the web build's own switches decide, which are off unless a build turned them on.
     pub investing: Option<bool>,
 
-    /// The games room service's address (`BUZZ_GAME_ROOMS_URL`), an http(s) base with no trailing slash. Advertised in
+    /// The Play game server's address (`BUZZ_GAME_ROOMS_URL`), an http(s) base with no trailing slash. Advertised in
     /// the server's information document as `gameRooms` so the room button follows the operator's setting without a
     /// rebuild; `None` leaves rooms off.
     pub game_rooms_url: Option<String>,

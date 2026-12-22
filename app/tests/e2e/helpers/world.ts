@@ -89,7 +89,7 @@ export async function install(
     investing?: boolean;
     /** The server's own signing key, said in its information document (`self`): whose project numbers are believed. */
     relaySelf?: string;
-    /** The room service's http(s) base, said in the information document as `gameRooms`; unset means no rooms. */
+    /** The Play game server's http(s) base, said in the information document as `gameRooms`; unset means no rooms. */
     gameRooms?: string;
   } = {},
 ) {

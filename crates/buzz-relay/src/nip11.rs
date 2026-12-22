@@ -46,7 +46,7 @@ pub struct RelayInfo {
     /// nothing: the web build's own switches then decide.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub investing: Option<bool>,
-    /// The games room service's http(s) address (`BUZZ_GAME_ROOMS_URL`). Absent when the operator did not set one:
+    /// The Play game server's http(s) address (`BUZZ_GAME_ROOMS_URL`). Absent when the operator did not set one:
     /// the app then offers no room button.
     #[serde(default, rename = "gameRooms", skip_serializing_if = "Option::is_none")]
     pub game_rooms: Option<String>,

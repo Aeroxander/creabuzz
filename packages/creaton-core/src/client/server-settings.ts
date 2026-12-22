@@ -38,7 +38,7 @@ let currentSmartLinks: boolean | null = null;
 /** The operator's web push public key from the same document (`webPush.publicKey`), or null when push is not switched on. */
 let currentWebPush: string | null = null;
 
-/** The games room service's address (`gameRooms`), an http(s) base URL, or null when rooms are not switched on here. */
+/** The Play game server's address (`gameRooms`), an http(s) base URL, or null when rooms are not switched on here. */
 let currentGameRooms: string | null = null;
 
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -93,7 +93,7 @@ export function serverWebPushKey(): string | null {
 }
 
 /**
- * The games room service's address from the information document (`gameRooms`): an http or https address with no
+ * The Play game server's address from the information document (`gameRooms`): an http or https address with no
  * name, password, query or fragment. Anything else says nothing — a malformed value never makes the room button show.
  */
 export function gameRoomsUrlFromInfo(info: unknown): string | null {

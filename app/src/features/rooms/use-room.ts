@@ -1,5 +1,6 @@
+import { Client, ErrorCode, type Room as GameRoom } from "@colyseus/sdk";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { roomSocketUrl } from "./room-service";
+import { isRoomId, roomServiceBase } from "./room-service";
 
 export interface RoomPlayer {
   id: string;
@@ -12,29 +13,53 @@ export interface RoomMessage {
   text: string;
 }
 
-export type RoomStatus = "off" | "connecting" | "open" | "closed";
+export type RoomStatus =
+  | "off"
+  | "connecting"
+  | "open"
+  | "reconnecting"
+  | "closed";
 
 /** A message as the room service sends it. The fields are read defensively; nothing is trusted beyond its shape. */
 export type RoomServerMessage = Record<string, unknown>;
 
-function playersOf(value: unknown): RoomPlayer[] {
-  if (!Array.isArray(value)) return [];
+/** The PlayRoom schema as the client receives it. `doc` is a JSON string, because its keys belong to the game. */
+interface PlayState {
+  game: string;
+  host: string;
+  players: ArrayLike<{ id: string; name: string }>;
+  doc: string;
+  seq: number;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function playersOf(state: PlayState): RoomPlayer[] {
   const out: RoomPlayer[] = [];
-  for (const item of value) {
-    if (!item || typeof item !== "object") continue;
-    const player = item as Record<string, unknown>;
-    if (typeof player.id === "string") {
+  for (let index = 0; index < state.players.length; index += 1) {
+    const player = state.players[index];
+    if (player && typeof player.id === "string") {
       out.push({
         id: player.id,
-        name: typeof player.name === "string" ? player.name : null,
+        name:
+          typeof player.name === "string" && player.name !== ""
+            ? player.name
+            : null,
       });
     }
   }
   return out;
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+function docOf(raw: string): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return isObject(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
 }
 
 /** The text of the room's own chat messages; a game's messages carry other channels and are left to the game. */
@@ -44,13 +69,33 @@ function chatTextOf(value: unknown): string | null {
   return typeof text === "string" && text.trim() !== "" ? text : null;
 }
 
+function joinProblem(error: unknown): string {
+  const message =
+    error instanceof Error
+      ? error.message.toLowerCase()
+      : String(error).toLowerCase();
+  if (message.includes("full")) return "This room is full.";
+  const code =
+    isObject(error) && typeof error.code === "number" ? error.code : undefined;
+  if (
+    code === ErrorCode.MATCHMAKE_INVALID_ROOM_ID ||
+    code === ErrorCode.MATCHMAKE_EXPIRED ||
+    message.includes("not found") ||
+    message.includes("invalid room")
+  ) {
+    return "This room does not exist or has ended.";
+  }
+  return "The room could not be reached. Try again.";
+}
+
 /**
- * One live room connection for the room screen: welcome, presence, the shared document, and the small chat messages.
- * A closed socket is final for this screen; reloading joins again. It does not connect when the server has not
- * switched rooms on.
+ * One live Colyseus connection for the room screen: who is here, the host, the shared document, and short chat messages.
+ * The SDK retries a dropped connection by itself while the server holds the player's seat; the screen shows that as
+ * "reconnecting" and keeps the game mounted. A closed room is final for this screen; reloading joins again. It does
+ * not connect when the server has not switched rooms on.
  *
- * `onServerMessage` sees every message from the server before this hook handles it. The room screen uses it to pass
- * the game's messages into the game's frame; a callback kept in a ref, so changing it never reconnects.
+ * `onServerMessage` sees every game message from the server before this hook handles it. The room screen uses it to
+ * pass the game's messages into the game's frame; a callback kept in a ref, so changing it never reconnects.
  */
 export function useGameRoom(
   roomId: string,
@@ -65,10 +110,11 @@ export function useGameRoom(
   const [seq, setSeq] = useState(0);
   const [chat, setChat] = useState<RoomMessage[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
-  const wsRef = useRef<WebSocket | null>(null);
+  const roomRef = useRef<GameRoom<unknown, PlayState> | null>(null);
+  const openRef = useRef(false);
   const youRef = useRef<string | null>(null);
   const nameRef = useRef<string | null>(name);
-  const helloFor = useRef<string | null>(null);
+  const helloName = useRef<string | null>(null);
   const nextKey = useRef(0);
   const onServerMessageRef = useRef(onServerMessage);
 
@@ -80,22 +126,21 @@ export function useGameRoom(
     onServerMessageRef.current = onServerMessage;
   }, [onServerMessage]);
 
-  const sendHello = useCallback(() => {
-    const ws = wsRef.current;
-    const myName = nameRef.current;
-    if (!ws || ws.readyState !== WebSocket.OPEN || !myName) return;
-    if (helloFor.current === myName) return;
-    ws.send(JSON.stringify({ type: "hello", name: myName }));
-    helloFor.current = myName;
-  }, []);
-
   useEffect(() => {
-    const url = roomSocketUrl(roomId);
-    helloFor.current = null;
-    if (!url) {
+    const base = roomServiceBase();
+    if (!base) {
       setStatus("off");
       return;
     }
+    if (!isRoomId(roomId)) {
+      setStatus("closed");
+      setProblem("This room does not exist or has ended.");
+      return;
+    }
+
+    let cancelled = false;
+    let opened = false;
+    openRef.current = false;
     setStatus("connecting");
     setYou(null);
     youRef.current = null;
@@ -105,91 +150,104 @@ export function useGameRoom(
     setSeq(0);
     setChat([]);
     setProblem(null);
-    let welcomed = false;
-    let ws: WebSocket;
-    try {
-      ws = new WebSocket(url);
-    } catch {
-      setStatus("closed");
-      setProblem("The room could not be reached. Try again.");
-      return;
-    }
-    wsRef.current = ws;
-    ws.onmessage = (event) => {
-      let message: RoomServerMessage;
+    helloName.current = null;
+
+    const sync = (state: PlayState) => {
+      if (cancelled) return;
+      setYou(youRef.current);
+      setHost(state.host === "" ? null : state.host);
+      setPlayers(playersOf(state));
+      setDoc(docOf(state.doc));
+      setSeq(typeof state.seq === "number" ? state.seq : 0);
+      openRef.current = true;
+      setStatus("open");
+      setProblem(null);
+    };
+
+    void (async () => {
       try {
-        const parsed: unknown = JSON.parse(String(event.data));
-        if (!isObject(parsed)) return;
-        message = parsed;
-      } catch {
-        return;
-      }
-      onServerMessageRef.current?.(message);
-      if (message.type === "welcome") {
-        welcomed = true;
-        if (typeof message.you === "string") {
-          youRef.current = message.you;
-          setYou(message.you);
-        }
-        setHost(typeof message.host === "string" ? message.host : null);
-        setPlayers(playersOf(message.players));
-        setDoc(isObject(message.doc) ? message.doc : {});
-        setSeq(typeof message.seq === "number" ? message.seq : 0);
-        setStatus("open");
-        sendHello();
-      } else if (message.type === "presence") {
-        setHost(typeof message.host === "string" ? message.host : null);
-        setPlayers(playersOf(message.players));
-      } else if (message.type === "doc") {
-        setDoc((current) => {
-          const next = { ...current };
-          if (isObject(message.values)) Object.assign(next, message.values);
-          if (Array.isArray(message.deleted)) {
-            for (const key of message.deleted) {
-              if (typeof key === "string") delete next[key];
-            }
-          }
-          return next;
+        const client = new Client(base);
+        const room = await client.joinById<PlayState>(roomId, {
+          name: nameRef.current ?? undefined,
         });
-        if (typeof message.seq === "number") setSeq(message.seq);
-      } else if (message.type === "msg") {
-        const text = chatTextOf(message.data);
-        if (text === null) return;
-        const from = typeof message.from === "string" ? message.from : "";
-        const key = nextKey.current++;
-        setChat((current) => [...current, { key, from, text }]);
+        if (cancelled) {
+          void room.leave();
+          return;
+        }
+        room.reconnection.minUptime = 0;
+        roomRef.current = room;
+        youRef.current = room.sessionId;
+        setYou(room.sessionId);
+        opened = true;
+        helloName.current = nameRef.current;
+
+        room.onStateChange((state) => sync(state));
+        room.onMessage("msg", (payload: unknown) => {
+          if (cancelled || !isObject(payload)) return;
+          const from = typeof payload.from === "string" ? payload.from : "";
+          const data = payload.data;
+          onServerMessageRef.current?.({ type: "msg", from, data });
+          const text = chatTextOf(data);
+          if (text === null) return;
+          const key = nextKey.current++;
+          setChat((current) => [...current, { key, from, text }]);
+        });
+        room.onDrop(() => {
+          if (cancelled) return;
+          openRef.current = false;
+          setStatus("reconnecting");
+        });
+        room.onReconnect(() => {
+          if (cancelled) return;
+          openRef.current = true;
+          setStatus("open");
+        });
+        room.onLeave(() => {
+          if (cancelled) return;
+          openRef.current = false;
+          setStatus("closed");
+          setProblem(
+            opened
+              ? "The room closed. Reload to join again."
+              : "This room does not exist or has ended.",
+          );
+        });
+      } catch (error) {
+        if (cancelled) return;
+        openRef.current = false;
+        setStatus("closed");
+        setProblem(joinProblem(error));
       }
-    };
-    ws.onclose = () => {
-      if (wsRef.current === ws) wsRef.current = null;
-      setStatus("closed");
-      setProblem(
-        welcomed
-          ? "The room closed. Reload to join again."
-          : "This room does not exist or has ended.",
-      );
-    };
-    ws.onerror = () => {
-      // The close that follows says what happened.
-    };
+    })();
+
     return () => {
-      if (wsRef.current === ws) wsRef.current = null;
-      ws.onclose = null;
-      ws.close();
+      cancelled = true;
+      openRef.current = false;
+      const room = roomRef.current;
+      roomRef.current = null;
+      if (room) void room.leave();
     };
-  }, [roomId, sendHello]);
+  }, [roomId]);
 
   useEffect(() => {
-    if (status === "open" && name) sendHello();
-  }, [status, name, sendHello]);
+    const room = roomRef.current;
+    if (status !== "open" || !room || !name || name === helloName.current)
+      return;
+    try {
+      room.send("hello", { name });
+      helloName.current = name;
+    } catch {
+      // A dropped socket is handled by onDrop; the name goes out again when the room reopens.
+    }
+  }, [status, name]);
 
   /** Replace values in the shared document. The server echoes the new sequence to everybody. */
   const sendSet = useCallback(
     (values: Record<string, unknown>, deleted: string[] = []): boolean => {
-      const ws = wsRef.current;
-      if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+      const room = roomRef.current;
+      if (!room || !openRef.current) return false;
       try {
-        ws.send(JSON.stringify({ type: "set", values, delete: deleted }));
+        room.send("set", { values, delete: deleted });
         return true;
       } catch {
         return false;
@@ -200,10 +258,10 @@ export function useGameRoom(
 
   /** Pass an arbitrary message to the room. The game uses its own channel; chat uses `sendChat`. */
   const sendGameMessage = useCallback((data: unknown): boolean => {
-    const ws = wsRef.current;
-    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    const room = roomRef.current;
+    if (!room || !openRef.current) return false;
     try {
-      ws.send(JSON.stringify({ type: "msg", data }));
+      room.send("msg", data);
       return true;
     } catch {
       return false;
@@ -216,10 +274,8 @@ export function useGameRoom(
       if (text === "") return false;
       if (!sendGameMessage({ channel: "chat", text })) return false;
       const key = nextKey.current++;
-      setChat((current) => [
-        ...current,
-        { key, from: youRef.current ?? "", text },
-      ]);
+      const from = youRef.current ?? "";
+      setChat((current) => [...current, { key, from, text }]);
       return true;
     },
     [sendGameMessage],

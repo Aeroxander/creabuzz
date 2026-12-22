@@ -124,7 +124,7 @@ build-release:
     cargo build --workspace --release
 
 # Run repo lint, formatting, and repository policy checks
-check: fmt-check clippy web-check app-check app-deploy-check security-review-check file-size-check majeur-fork-check
+check: fmt-check clippy web-check app-check app-deploy-check game-rooms-check security-review-check file-size-check majeur-fork-check
 
 # The Majeur fork may differ from upstream only inside its marked patch
 # regions (docs/token-voting-design.md §7). Strip those and the copy must be
@@ -218,7 +218,7 @@ _ensure-migrations: _ensure-services
     ./scripts/seed-local-community.sh
 
 # Run all checks suitable for CI / pre-push (no infra needed)
-ci: check test-unit web-build app-test app-build
+ci: check test-unit web-build app-test app-build game-rooms-test
 
 # ─── Test ─────────────────────────────────────────────────────────────────────
 
@@ -577,6 +577,18 @@ app-build:
 # The deploy bundle's own check of the app's settings: no Docker, no network (stand-ins for both)
 app-deploy-check:
     bash deploy/compose/test-app-settings.sh
+
+# Run the Play game server (Colyseus): rooms, presence, shared document and chat for the app
+game-rooms:
+    cd services/game-rooms && pnpm start
+
+# Check the Play game server's TypeScript
+game-rooms-check:
+    cd services/game-rooms && pnpm check
+
+# Run the Play game server's tests (an in-process Colyseus server, no database or browser)
+game-rooms-test:
+    cd services/game-rooms && pnpm test
 
 # ─── Money contracts (contracts/pot, a separate Foundry project) ─────────────
 # Need Foundry on PATH and the pinned solc (scripts/ensure-solc.sh 0.8.37); the libraries are the submodules of contracts/lib.

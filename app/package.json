@@ -20,6 +20,7 @@
     "format": "biome format --write ."
   },
   "dependencies": {
+    "@colyseus/sdk": "^0.18.10",
     "@creaton/core": "workspace:*",
     "@fontsource-variable/geist": "^5.3.0",
     "@fontsource-variable/geist-mono": "^5.3.0",

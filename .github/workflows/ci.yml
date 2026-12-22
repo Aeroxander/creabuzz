@@ -92,6 +92,7 @@ jobs:
               - '.github/workflows/ci.yml'
             app:
               - 'app/**'
+              - 'services/game-rooms/**'
               - 'packages/**'
               - 'patches/**'
               - 'pnpm-lock.yaml'

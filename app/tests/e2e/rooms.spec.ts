@@ -1,14 +1,127 @@
-import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { type ChildProcess, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { resolve } from "node:path";
+import { ColyseusSDK, type Room as GameRoom } from "@colyseus/sdk";
 import { expectAccessible } from "../helpers/a11y";
 import { expectNoSidewaysScroll } from "../helpers/layout";
-import { coordOf, event, install, now, profile } from "./helpers/world";
+import { event, install, now, profile } from "./helpers/world";
 import { READER, READER_KEY } from "./helpers/social-world";
 import { createMockRelay } from "./mock-relay";
 
-const ROOM = "a".repeat(32);
-const ROOM_BASE = "https://rooms.test";
+/** The real Colyseus game server started for these tests, and the base URL the app is told to use. */
+let gameServer: ChildProcess | null = null;
+let gameRoomsBase = "";
+let gameServerLog = "";
+
+interface PlayState {
+  game: string;
+  host: string;
+  players: ArrayLike<{ id: string; name: string }>;
+  doc: string;
+  seq: number;
+}
+
+async function freePort(): Promise<number> {
+  return new Promise((resolvePort, reject) => {
+    const probe = createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const address = probe.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      probe.close(() => resolvePort(port));
+    });
+  });
+}
+
+async function waitForGameServer(base: string): Promise<void> {
+  const deadline = Date.now() + 20_000;
+  while (Date.now() < deadline) {
+    if (gameServer?.exitCode !== null) {
+      throw new Error(`the game server exited early:\n${gameServerLog}`);
+    }
+    try {
+      const response = await fetch(`${base}/health`);
+      if (response.ok) return;
+    } catch {
+      // It is still starting.
+    }
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 100));
+  }
+  throw new Error(`the game server did not start:\n${gameServerLog}`);
+}
+
+test.beforeAll(async () => {
+  const port = await freePort();
+  gameRoomsBase = `http://127.0.0.1:${port}`;
+  const serviceDir = resolve(process.cwd(), "../services/game-rooms");
+  gameServer = spawn(
+    resolve(serviceDir, "node_modules/.bin/tsx"),
+    ["src/index.ts"],
+    {
+      cwd: serviceDir,
+      env: {
+        ...process.env,
+        BUZZ_GAME_ROOMS_LISTEN: `127.0.0.1:${port}`,
+        BUZZ_GAME_ROOMS_ORIGINS: "*",
+        NODE_ENV: "test",
+        NO_COLOR: "1",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  gameServer.stdout?.on("data", (chunk) => {
+    gameServerLog += String(chunk);
+  });
+  gameServer.stderr?.on("data", (chunk) => {
+    gameServerLog += String(chunk);
+  });
+  await waitForGameServer(gameRoomsBase);
+});
+
+test.afterAll(async () => {
+  const server = gameServer;
+  gameServer = null;
+  if (!server || server.exitCode !== null) return;
+  server.kill("SIGTERM");
+  await new Promise<void>((resolveStop) => {
+    const timer = setTimeout(() => {
+      server.kill("SIGKILL");
+      resolveStop();
+    }, 3_000);
+    server.once("exit", () => {
+      clearTimeout(timer);
+      resolveStop();
+    });
+  });
+});
+
+async function joinAs(
+  base: string,
+  roomId: string,
+  name: string,
+): Promise<GameRoom<unknown, PlayState>> {
+  const sdk = new ColyseusSDK(base);
+  const room = (await sdk.joinById(roomId, { name })) as GameRoom<
+    unknown,
+    PlayState
+  >;
+  await new Promise<void>((resolveState) =>
+    room.onStateChange.once(() => resolveState()),
+  );
+  return room;
+}
+
+function stateOf(room: GameRoom<unknown, PlayState>): PlayState {
+  return room.state as unknown as PlayState;
+}
+
+function roomIdOf(page: Page): string {
+  const id = new URL(page.url()).pathname.split("/").pop() ?? "";
+  expect(id).toMatch(/^[A-Za-z0-9_-]+$/);
+  return id;
+}
 
 function raft() {
   return event(
@@ -58,10 +171,11 @@ async function serveGame(page: Page, sdk = false) {
         "    CreatonGame.onState(draw);",
         "    CreatonGame.onMessage(function (note) { document.getElementById('from-game').textContent = JSON.stringify(note.data); });",
         "    CreatonGame.set('charge', 1);",
-        "    CreatonGame.send({ hello: 'from game' });",
+        "    document.getElementById('send').onclick = function () { CreatonGame.send({ hello: 'from game' }); };",
         "  }).catch(function (error) { document.getElementById('status').textContent = 'error:' + error.message; });",
         "}",
         "</script>",
+        "<button id='send' type='button'>send</button>",
       ].join("")
     : "<!doctype html><meta charset='utf-8'><p>game</p>";
   await page.route("https://games.test/**", (route) =>
@@ -101,93 +215,49 @@ test("Play with a friend opens a room, invites, and talks", async ({
   const relay = createMockRelay();
   relay.seed(profile(READER, "Rae Reader"));
   relay.seed(raft());
-  const sent: Array<Record<string, unknown>> = [];
-  const roomsRequested: string[] = [];
-  await install(page, relay, READER_KEY, { gameRooms: ROOM_BASE });
+  await install(page, relay, READER_KEY, { gameRooms: gameRoomsBase });
   await serveGame(page);
-  await page.route("https://rooms.test/rooms", async (route) => {
-    const request = route.request();
-    const cors = {
-      "access-control-allow-origin": "*",
-      "access-control-allow-methods": "POST, OPTIONS",
-      "access-control-allow-headers": "content-type",
-    };
-    if (request.method() === "OPTIONS") {
-      await route.fulfill({ status: 204, headers: cors });
-      return;
-    }
-    roomsRequested.push(request.postData() ?? "");
-    await route.fulfill({
-      status: 201,
-      headers: { ...cors, "content-type": "application/json" },
-      body: JSON.stringify({ id: ROOM }),
-    });
-  });
-  let roomSocket: WebSocketRoute | null = null;
-  await page.routeWebSocket(/rooms\.test\/rooms\//, (ws) => {
-    roomSocket = ws;
-    ws.send(
-      JSON.stringify({
-        type: "welcome",
-        room: ROOM,
-        you: "p1",
-        host: "p1",
-        players: [{ id: "p1", name: "Rae Reader" }],
-        seq: 0,
-        doc: {},
-      }),
-    );
-    ws.send(
-      JSON.stringify({
-        type: "presence",
-        players: [{ id: "p1", name: "Rae Reader" }],
-        host: "p1",
-      }),
-    );
-    ws.onMessage((raw) => {
-      sent.push(JSON.parse(String(raw)) as Record<string, unknown>);
-    });
-  });
-  const speak = (message: unknown) => {
-    if (!roomSocket) throw new Error("the room socket is not connected yet");
-    roomSocket.send(JSON.stringify(message));
-  };
 
   await page.goto(raftRef);
   await expect(page.getByTestId("game-room-open")).toBeVisible();
   await page.getByTestId("game-room-open").click();
-  await expect(page).toHaveURL(new RegExp(`/room/${ROOM}`));
-  expect(roomsRequested[0]).toContain(coordOf(READER, "raft"));
+  await expect(page).toHaveURL(/\/room\/[A-Za-z0-9_-]+/);
+  const roomId = roomIdOf(page);
   await expect(page.getByTestId("room-page")).toBeVisible();
   await expect(page.getByTestId("room-here")).toContainText("Rae Reader");
   await expect(page.getByTestId("room-player")).toHaveCount(1);
 
-  // Another player arrives (the fake server's half of a presence update).
-  speak({
-    type: "presence",
-    players: [
-      { id: "p1", name: "Rae Reader" },
-      { id: "p2", name: "Fay" },
-    ],
-    host: "p1",
-  });
-  await expect(page.getByTestId("room-player")).toHaveCount(2);
-  await expect(page.getByTestId("room-here")).toContainText("Fay");
+  // Another player joins the real Colyseus room.
+  const fay = await joinAs(gameRoomsBase, roomId, "Fay");
+  try {
+    await expect(page.getByTestId("room-player")).toHaveCount(2);
+    await expect(page.getByTestId("room-here")).toContainText("Fay");
 
-  speak({ type: "msg", from: "p2", data: { channel: "chat", text: "ready?" } });
-  await expect(page.getByTestId("room-chat-log")).toContainText("ready?");
-  await page.getByLabel("Message").fill("coming");
-  await page.getByTestId("room-send").click();
-  await expect
-    .poll(() => sent.some((message) => message.type === "msg"))
-    .toBe(true);
-  await expect(page.getByTestId("room-chat-log")).toContainText("coming");
+    fay.send("msg", { channel: "chat", text: "ready?" });
+    await expect(page.getByTestId("room-chat-log")).toContainText("ready?");
+
+    const receivedByFay = new Promise<unknown>((resolveMessage) =>
+      fay.onMessage("msg", (payload: unknown) => resolveMessage(payload)),
+    );
+    await page.getByLabel("Message").fill("coming");
+    await page.getByTestId("room-send").click();
+    await expect(page.getByTestId("room-chat-log")).toContainText("coming");
+    const fromPage = (await receivedByFay) as {
+      from?: unknown;
+      data?: { channel?: unknown; text?: unknown };
+    };
+    expect(fromPage.data).toEqual({ channel: "chat", text: "coming" });
+    expect(typeof fromPage.from).toBe("string");
+    expect(fromPage.from).not.toBe(fay.sessionId);
+  } finally {
+    await fay.leave();
+  }
 
   await expect(page.getByTestId("room-invite")).toContainText(
     "Anyone with this link",
   );
   const invite = await page.getByLabel("Invite link").inputValue();
-  expect(invite).toContain(`/room/${ROOM}`);
+  expect(invite).toContain(`/room/${roomId}`);
   expect(invite).toContain("g=raft-");
 
   await expectNoSidewaysScroll(page, "the room");
@@ -212,87 +282,37 @@ test("the game in the room shares its document and messages through the SDK brid
   const relay = createMockRelay();
   relay.seed(profile(READER, "Rae Reader"));
   relay.seed(beacon());
-  await install(page, relay, READER_KEY, { gameRooms: ROOM_BASE });
+  await install(page, relay, READER_KEY, { gameRooms: gameRoomsBase });
   await serveGame(page, true);
-  await page.route("https://rooms.test/rooms", async (route) => {
-    const request = route.request();
-    const cors = {
-      "access-control-allow-origin": "*",
-      "access-control-allow-methods": "POST, OPTIONS",
-      "access-control-allow-headers": "content-type",
-    };
-    if (request.method() === "OPTIONS") {
-      await route.fulfill({ status: 204, headers: cors });
-      return;
-    }
-    await route.fulfill({
-      status: 201,
-      headers: { ...cors, "content-type": "application/json" },
-      body: JSON.stringify({ id: ROOM }),
-    });
-  });
-  let doc: Record<string, unknown> = {};
-  let seq = 0;
-  const fromApp: Array<Record<string, unknown>> = [];
-  const control: { socket: WebSocketRoute | null } = { socket: null };
-  await page.routeWebSocket(/rooms\.test\/rooms\//, (ws) => {
-    control.socket = ws;
-    ws.send(
-      JSON.stringify({
-        type: "welcome",
-        room: ROOM,
-        you: "p1",
-        host: "p1",
-        players: [{ id: "p1", name: "Rae Reader" }],
-        seq: 0,
-        doc: {},
-      }),
-    );
-    ws.onMessage((raw) => {
-      const message = JSON.parse(String(raw)) as Record<string, unknown>;
-      fromApp.push(message);
-      if (
-        message.type === "set" &&
-        message.values &&
-        typeof message.values === "object"
-      ) {
-        doc = { ...doc, ...(message.values as Record<string, unknown>) };
-        seq += 1;
-        ws.send(
-          JSON.stringify({
-            type: "doc",
-            seq,
-            values: message.values,
-            deleted: Array.isArray(message.delete) ? message.delete : [],
-          }),
-        );
-      }
-    });
-  });
 
   await page.goto(`/g/beacon-${READER.slice(0, 16)}`);
   await page.getByTestId("game-room-open").click();
+  await expect(page).toHaveURL(/\/room\/[A-Za-z0-9_-]+/);
+  const roomId = roomIdOf(page);
   const frame = page.frameLocator('[data-testid="room-game-frame"]');
   await expect(frame.locator("#status")).toContainText("connected:");
-  await expect(frame.locator("#charge")).toHaveText("1");
-  expect(
-    fromApp.some(
-      (message) =>
-        message.type === "set" &&
-        (message.values as Record<string, unknown> | undefined)?.charge === 1,
-    ),
-  ).toBe(true);
-  expect(
-    fromApp.some(
-      (message) =>
-        message.type === "msg" &&
-        (message.data as Record<string, unknown> | undefined)?.hello ===
-          "from game",
-    ),
-  ).toBe(true);
 
-  control.socket?.send(
-    JSON.stringify({ type: "msg", from: "p2", data: { ping: 42 } }),
-  );
-  await expect(frame.locator("#from-game")).toContainText('"ping":42');
+  // Join after opening so the second client sees the document the game writes.
+  const fay = await joinAs(gameRoomsBase, roomId, "Fay");
+  try {
+    await expect.poll(() => JSON.parse(stateOf(fay).doc).charge).toBe(1);
+    await expect(frame.locator("#charge")).toHaveText("1");
+
+    const fromGame = new Promise<unknown>((resolveMessage) =>
+      fay.onMessage("msg", (payload: unknown) => resolveMessage(payload)),
+    );
+    const browserSession = (
+      (await frame.locator("#status").textContent()) ?? ""
+    ).replace("connected:", "");
+    await frame.locator("#send").click();
+    expect(await fromGame).toEqual({
+      from: browserSession,
+      data: { hello: "from game" },
+    });
+
+    fay.send("msg", { ping: 42 });
+    await expect(frame.locator("#from-game")).toContainText('"ping":42');
+  } finally {
+    await fay.leave();
+  }
 });

@@ -57,6 +57,10 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: App lint, types, copy and size guards, unused exports
         run: just app-check
+      - name: Play game server checks
+        run: just game-rooms-check
+      - name: Play game server tests
+        run: just game-rooms-test
       - name: Deploy bundle settings for the app
         run: just app-deploy-check
       - name: App unit tests
