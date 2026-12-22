@@ -1,0 +1,102 @@
+# Game tokens: the v1 launch campaign
+
+Status: the v1 shape and the first implementation step, 2026-12-22. The pure launch-campaign state machine is in
+[`packages/creaton-core/src/game-token/launch-campaign.ts`](../packages/creaton-core/src/game-token/launch-campaign.ts)
+with tests beside it. No contract, relay record, app screen or deployment is wired to it yet.
+
+## The three instruments
+
+| Instrument | Job | Exit |
+|---|---|---|
+| Pot Shares | Backer ownership of the game project: the floor. | Take out at pot value any day, no vote. |
+| `$GAME` | The game's own token: the float and the price of items. No claim on the pot. | Trade on the `$GAME` / CREATE pool. |
+| `$CREATE` | Platform reserve and the quote asset for every `$GAME` pool. | Platform market, once one exists. |
+
+The pot is for raising and backing the project. `$GAME` is for the game's economy and upside. Keep the two claims
+separate: spending `$GAME` on an item does not spend a backer's pot share, and a failed token does not touch the floor.
+
+**v1 excludes Mosh and Doppler.** Mosh is a Bundle launch with locked agent capital, not a generic liquidity vault; it
+can be a later small sleeve for a few games. Doppler launches a new token through a price-discovery auction; it is not
+needed while the game token is offered in CCA rounds. [Doppler](https://docs.doppler.lol) can be revisited for CREATE's
+own sale or a flagship launch.
+
+## A game does not need a token to launch
+
+A game is published and playable with no token and no sale. A maker may open a token launch when they want one.
+If the game has no users, a round simply fails and refunds its bidders; the game is not paused, and it can try again.
+
+If an unlaunched game wants paid items before it has a token, price them in CREATE. Items switch to `$GAME` when the
+token's pool is live.
+
+## The weekly CCA campaign
+
+One round is one Uniswap Continuous Clearing Auction over the same `$GAME` token, quoting CREATE. There is a new CCA
+each round; the round's terms stay the same.
+
+- **Tranche:** a fixed small slice of `$GAME` per round (for example 2% of supply), from a fixed sale budget.
+- **Soft cap:** CCA's `requiredCurrencyRaised`, in CREATE. It is a demand threshold, not the project's raise; the pot
+  does the raising. Keep it low enough that a handful of genuine bidders can clear it.
+- **Window:** `roundBlocks` on the target chain (about one week). CCA uses block numbers, not timestamps, so the
+  controller works out the blocks per chain.
+- **Claim delay:** `claimDelayBlocks` after `endBlock`; CCA's `claimBlock` is `endBlock + claimDelayBlocks`.
+- **A failed round refunds every bid** and returns the unsold tokens to the campaign. The next round offers the same
+  tranche at the same soft cap and starts after the previous `endBlock`. The controller must have swept the previous
+  auction's unsold tokens before opening it.
+- **A round that reaches the soft cap graduates.** No further round is opened. The proceeds and sold tokens seed the
+  `$GAME` / CREATE Uniswap v4 pool; the CREATE facility may add protocol-owned liquidity to deepen it. The campaign
+  ends in `pool_live`.
+- **After `maxRounds` failed rounds the campaign is `exhausted`.** The game keeps running; a later launch is a new
+  campaign with fresh terms and a fresh tranche.
+
+The game and its maker can cancel before a round opens, or after a failed round; an open auction or a graduated
+campaign cannot be cancelled by this state machine.
+
+## States
+
+| Phase | Meaning | May open a round? |
+|---|---|---|
+| `draft` | Campaign exists; no CCA deployed. | Yes |
+| `round_open` | The current CCA is deployed and funded. | No, settle it first |
+| `round_failed` | The round finalized below the soft cap; bids refundable; tokens returned. | Yes (after the previous round's end block) |
+| `exhausted` | All `maxRounds` attempts failed. | No |
+| `graduated` | A round reached its soft cap; the pool is not recorded live yet. | No |
+| `pool_live` | The graduated auction's pool is live. Terminal, successful. | No |
+| `cancelled` | Stopped before an auction could start, or after a failed round. | No |
+
+The actions are `createGameTokenLaunch`, `planNextRound`, `openRound`, `settleRound`, `markPoolLive` and `cancelLaunch`.
+Each accepted action returns a new campaign; the old object is untouched.
+
+### What the state machine refuses
+
+- **A read before finalization.** `settleRound` with `finalized: false` changes nothing, so a stale read cannot turn an
+  open auction into a retry. The caller must have checkpointed the auction's end block before calling it finalized.
+- **A settlement for the wrong round.** The CCA address is fixed when the round opens; an old round's read cannot
+  settle a later one.
+- **Contradictory facts.** CCA's `isGraduated()` and `currencyRaised >= requiredCurrencyRaised` must agree; a mismatch
+  is refused rather than written into the campaign.
+- **A round that starts before the previous one ends, a second round while one is open, any round after graduation,
+  exhaustion or cancellation, or a pool before graduation.**
+
+## CREATE as the reserve
+
+The protocol's role after a round graduates is to provide `$GAME` / CREATE liquidity from its own reserve, not to hand
+CREATE to the team. The auction sets the first price; the facility adds depth and earns swap fees. Before graduation
+the facility need not spend anything.
+
+The CREATE facility still needs its own contract and policy: a fixed reserve or a capped issuance rule, a per-game
+cap, who owns the LP, the fee split and the wind-down path. That is the next decision after the campaign state machine.
+The same applies to where the first CREATE price and on-ramp come from; until then, use play dollars on testnet.
+
+## Not built yet
+
+- the launch controller that deploys each CCA through the factory, funds it, sweeps unsold tokens and calls
+  `settleRound` / `markPoolLive`
+- the `$GAME` token and its supply/vesting terms (the old apptoken rails and Limit Break libraries are still partly in
+  the tree; the old launch flow is not)
+- the CREATE facility contract and its fee/reserve policy
+- the relay record and app screens for a campaign, `$GAME` balances and item purchases
+- the item catalogue and its sink; item pricing in `$GAME` inherits the token's volatility
+- the CCA deployment and Liquidity Launcher wiring for `$GAME` / CREATE
+
+The next build step is the controller around this state machine, then one CCA round on a local chain: open, fail with
+zero bids, refund, retry, graduate with a small bid, and seed a v4 pool.
