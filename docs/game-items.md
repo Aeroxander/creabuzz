@@ -147,8 +147,10 @@ passkey account is available). The app only performs the wallet/passkey lookup w
 pay nothing. The handshake never reloads the frame. `readItemOwner()` also accepts a `creatonItemOwner` query parameter
 when the builder supplies the owner itself, and resolves `null` after its timeout if the game is not in a Play frame.
 
-**Showing ownership in the app.** The item shelf currently marks an item Bought in the page after a confirmed purchase;
-a persistent inventory list (reading balances back with the same SDK) is the next UI step.
+**Ownership in the app.** On load the item shelf asks the chosen sender for its account and reads each item's
+`balanceOf` through the sender's RPC, so an owned item shows **Owned** (and the count) after a reload, not only after a
+purchase in the current page. A failed read says nothing about ownership: the item stays buyable instead of being
+hidden. After a confirmed purchase the shelf updates immediately.
 
 ## Fees and the host share
 
@@ -162,8 +164,8 @@ a persistent inventory list (reading balances back with the same SDK) is the nex
 
 ## Not in this slice yet
 
-- In-game equip/use helpers and a persistent inventory UI; metadata/images, drops, bundles, refunds, royalties, order
-  history and a creator item dashboard.
+- In-game equip/use helpers and a standalone inventory screen beyond the shelf; metadata/images, drops, bundles,
+  refunds, royalties, order history and a creator item dashboard.
 - Host-share/fee ledger, CREATE token and game coin.
 - Audit: the contract has unit/fuzz tests, not an external audit. Start with the testnet and zero platform fee.
 
@@ -172,7 +174,12 @@ a persistent inventory list (reading balances back with the same SDK) is the nex
 ```bash
 cd contracts/pot && forge test --match-contract GameItemsTest   # 14
 node --test packages/creaton-core/src/play/game-items.test.mjs   # 6
-pnpm -C app exec vitest run src/features/games/GameItemShelf.test.tsx  # 4
+pnpm -C app exec vitest run src/features/games/GameItemShelf.test.tsx  # 5
 just play-items-sdk-test                                             # 5
 just app-check
 ```
+
+Local chain smoke (chain id 31337, Anvil): `forge script script/DeployGameItems.s.sol --rpc-url http://127.0.0.1:8549
+--broadcast` deployed the store, `setItem` registered `star-hat`, a second account's `buy` with 0.001 ETH minted one
+token (`balanceOf` = 1) and paid the creator 0.001 ETH (fee 0). That exercised the real deploy script, token-id formula
+and purchase on an EVM chain; a Robinhood Chain testnet/mainnet broadcast is still pending credentials and gas funds.

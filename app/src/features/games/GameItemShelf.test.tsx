@@ -12,12 +12,15 @@ import { GameItemShelf } from "./GameItemShelf";
 const PACKAGE =
   "e6cbc9e56411656ec6dd9db8dc63b481c11b75d8bd74bef4f4f5ab9786c261dc";
 const STORE = "0x1111111111111111111111111111111111111111";
+const OWNER = "0x2222222222222222222222222222222222222222";
 
 const mocks = vi.hoisted(() => ({
   sender: {
     kind: "passkey" as "passkey" | "wallet",
     isAvailable: (): boolean => true,
     sendCalls: vi.fn(),
+    connectedAddress: vi.fn(async (): Promise<string | null> => OWNER),
+    readCall: vi.fn(async (): Promise<string> => "0x0"),
   },
 }));
 
@@ -28,17 +31,16 @@ vi.mock("../../lib/use-require-account", () => ({
     return true;
   },
 }));
-vi.mock("./use-game-items", () => ({
-  useGameItems: () => [
-    {
-      sku: "star-hat",
-      name: "Star Hat",
-      description: "A small glowing hat.",
-      priceWei: "1000000000000000",
-      maxSupply: 100,
-    },
-  ],
-}));
+const ITEMS = [
+  {
+    sku: "star-hat",
+    name: "Star Hat",
+    description: "A small glowing hat.",
+    priceWei: "1000000000000000",
+    maxSupply: 100,
+  },
+];
+vi.mock("./use-game-items", () => ({ useGameItems: () => ITEMS }));
 
 function show() {
   return render(
@@ -57,6 +59,8 @@ beforeEach(() => {
     txHash: "0xabc",
     status: "confirmed",
   });
+  mocks.sender.connectedAddress.mockReset().mockResolvedValue(OWNER);
+  mocks.sender.readCall.mockReset().mockResolvedValue("0x0");
 });
 
 afterEach(() => {
@@ -91,12 +95,22 @@ describe("the game item shelf", () => {
       expect(
         (
           screen.getByRole("button", {
-            name: "Buy Star Hat for 0.001 ETH",
+            name: "Star Hat — owned",
           }) as HTMLButtonElement
         ).disabled,
       ).toBe(true),
     );
-    expect(screen.getByTestId("game-items").textContent).toContain("Bought");
+    expect(screen.getByTestId("game-items").textContent).toContain("Owned");
+  });
+
+  it("shows an item the account already owns from the store", async () => {
+    mocks.sender.readCall.mockResolvedValueOnce("0x2");
+    show();
+    const owned = await screen.findByRole("button", {
+      name: "Star Hat — owned",
+    });
+    expect((owned as HTMLButtonElement).disabled).toBe(true);
+    expect(owned.textContent).toBe("Owned ×2");
   });
 
   it("shows the sender's refusal without marking the item bought", async () => {
@@ -122,7 +136,7 @@ describe("the game item shelf", () => {
     expect(
       screen.getByRole("button", { name: "Buy Star Hat for 0.001 ETH" })
         .textContent,
-    ).not.toBe("Bought");
+    ).not.toBe("Owned");
   });
 
   it("cannot buy without an available wallet or passkey", async () => {

@@ -1,10 +1,12 @@
 import {
   buyItemCall,
   formatEthPrice,
+  gameItemTokenId,
+  itemBalanceCallData,
   itemPriceWei,
   itemStoreAddress,
 } from "@creaton/core/play/game-items.ts";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRequireAccount } from "../../lib/use-require-account";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
@@ -37,11 +39,48 @@ export function GameItemShelf({
   const requireAccount = useRequireAccount();
   const toast = useToast();
   const [buying, setBuying] = useState<string | null>(null);
-  const [bought, setBought] = useState<ReadonlySet<string>>(new Set());
+  const [owned, setOwned] = useState<ReadonlyMap<string, bigint>>(new Map());
+  const canSend = sender.isAvailable();
+
+  // What the account already owns comes from the store, so a reload keeps "Owned". A read that fails says nothing
+  // about ownership: the item stays buyable and the next visit can read it again.
+  useEffect(() => {
+    let cancelled = false;
+    if (!canSend || !store || !packageId || items.length === 0) {
+      setOwned(new Map());
+      return;
+    }
+    void (async () => {
+      let owner: string | null = null;
+      try {
+        owner = await sender.connectedAddress();
+      } catch {
+        return;
+      }
+      if (!owner || cancelled) return;
+      const next = new Map<string, bigint>();
+      for (const item of items) {
+        try {
+          const raw = await sender.readCall(
+            store,
+            itemBalanceCallData(owner, gameItemTokenId(packageId, item.sku)),
+          );
+          if (typeof raw === "string" && /^0x[0-9a-f]+$/i.test(raw)) {
+            next.set(item.sku, BigInt(raw));
+          }
+        } catch {
+          // Unknown balance for this item; leave it as not shown-owned.
+        }
+      }
+      if (!cancelled) setOwned(next);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [canSend, items, packageId, sender, store]);
 
   if (!packageId || items.length === 0 || !store || chainId === null)
     return null;
-  const canSend = sender.isAvailable();
 
   const buy = (
     sku: string,
@@ -60,7 +99,11 @@ export function GameItemShelf({
             [buyItemCall({ store, packageId, item })],
             chainId,
           );
-          setBought((all) => new Set(all).add(sku));
+          setOwned((all) => {
+            const next = new Map(all);
+            next.set(sku, (all.get(sku) ?? 0n) + 1n);
+            return next;
+          });
           toast(`${name} is yours.`, "done");
         } catch (error) {
           toast(
@@ -86,7 +129,8 @@ export function GameItemShelf({
       </div>
       <ul className="flex flex-col gap-2">
         {items.map((item) => {
-          const owned = bought.has(item.sku);
+          const count = owned.get(item.sku) ?? 0n;
+          const hasItem = count > 0n;
           const busy = buying === item.sku;
           return (
             <li
@@ -106,14 +150,22 @@ export function GameItemShelf({
                 ) : null}
               </div>
               <Button
-                aria-label={`Buy ${item.name} for ${formatEthPrice(itemPriceWei(item))}`}
-                disabled={!canSend || busy || owned}
+                aria-label={
+                  hasItem
+                    ? `${item.name} — owned`
+                    : busy
+                      ? `Buying ${item.name}`
+                      : `Buy ${item.name} for ${formatEthPrice(itemPriceWei(item))}`
+                }
+                disabled={!canSend || busy || hasItem}
                 onClick={() => buy(item.sku, item.name, item)}
                 size="sm"
-                variant={owned ? "secondary" : "primary"}
+                variant={hasItem ? "secondary" : "primary"}
               >
-                {owned
-                  ? "Bought"
+                {hasItem
+                  ? count > 1n
+                    ? `Owned ×${count}`
+                    : "Owned"
                   : busy
                     ? "Confirming…"
                     : `Buy · ${formatEthPrice(itemPriceWei(item))}`}
