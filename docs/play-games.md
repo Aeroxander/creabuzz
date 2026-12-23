@@ -1,5 +1,7 @@
 # Multiplayer games on Play
 
+Status and the decisions needed to go live: [play-ecosystem-status.md](play-ecosystem-status.md).
+
 This is the full Play multiplayer loop: a creator uploads a game package, the app opens a lobby, a verified match host
 runs the authoritative game room, and the game connects to it directly. The reference implementation is
 `games/arena-fps`, a 4v4/5v5 browser arena FPS. Items, payments and tokens are deliberately not part of this layer.
