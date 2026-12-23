@@ -16,7 +16,7 @@ SDK below.
 | --- | --- |
 | ERC-1155 item store (`buy`, supply caps, fee split, creator payout, transfers) | `contracts/pot/src/GameItems.sol` |
 | Deploy script | `contracts/pot/script/DeployGameItems.s.sol` |
-| Contract tests (25, including native + ERC-20, attributed purchases, attestation/self-service and a fuzz purchase test) | `contracts/pot/test/GameItems.t.sol` |
+| Contract tests (28, including native + ERC-20, attested host split, self-service and a fuzz purchase test) | `contracts/pot/test/GameItems.t.sol` |
 | Manifest item catalog (`game.json` → `items`) | `packages/creaton-core/src/project/game-package.ts` |
 | Token id, price, `buy` calldata and `balanceOf` helpers | `packages/creaton-core/src/play/game-items.ts` |
 | Item shelf + purchase confirmation in the app | `app/src/features/games/GameItemShelf.tsx` |
@@ -132,13 +132,20 @@ public item RPC (`VITE_CREATON_ITEM_RPC_URL`). If the earnings view becomes sett
 accessory rather than the bounded RPC window. `readItemSales` rejects on RPC failure (no partial total), skips
 malformed logs, and is capped at 200 log chunks. 4 core tests + 3 component tests.
 
-**Attributed purchases (A0).** `ItemBought` now carries `paymentToken` (zero = native) and `matchKey` (zero for an
-unattributed purchase). `buyForMatch(id, quantity, matchKey)` and `buyWithTokenForMatch(...)` are the attributed
-variants; a zero `matchKey` is refused there. `matchKey` is a claim, not proof: settlement must verify it against the
-signed match receipt (kind 37023), the package, unique use and the period. `itemBuyCalls({..., matchKey})` in the core
-item helpers picks the attributed variant and adds the key; `itemBuyCalls` without it stays unattributed. `ItemBought`
-is a changed event signature (not ABI-additive for log consumers); there is no live deployment yet, so indexers/earnings
-read the new fields directly.
+**Attributed purchases and split-at-purchase (A0/A3).** `ItemBought` carries `paymentToken` (zero = native),
+`matchKey` (zero for an unattributed purchase), `host`, `hostShareBps` and `hostShare`. An attributed purchase calls
+`buyForMatch(id, quantity, matchKey, host, hostShareBps, attestation)` or `buyWithTokenForMatch(...)`; a zero match key
+is refused. The host share is paid **at purchase**: `platformFee = paid × platformFeeBps / 10000`, then
+`hostShare = (paid - platformFee) × hostShareBps / 10000`, the remainder goes to the creator. The host address and share
+must be signed by `matchAttestor` under EIP-712 `MatchAttestation(bytes32 matchKey,bytes32 packageId,address host,
+uint16 hostShareBps)`, domain `CreatonGameItems` version `1` at the item store; the package in the payload must be the
+item's package. One signature can cover every purchase in the same match. `matchAttestor` is set to the item-store owner
+at construction and can be rotated by the owner (`setMatchAttestor`).
+
+`packages/creaton-core/src/play/match-attestation.ts` builds the exact EIP-712 digest and signs with the platform EVM
+key; `@creaton/play-items-sdk`/`itemBuyCalls({attribution})` builds the attested calls from `{ matchKey, host,
+hostShareBps, attestation }`. Game-rooms signing/response wiring is the next integration step. `ItemBought` is a
+changed event signature; there is no live deployment yet, so indexers/earnings read the new fields directly.
 
 The passkey path is the existing smart-account stack (`packages/creaton-core/src/aa/` and
 `app/src/features/money/passkey-sender.ts`). For Robinhood Chain mainnet use chain id **4663**, or **46630** for its
@@ -243,7 +250,7 @@ hidden. After a confirmed purchase the shelf updates immediately.
 ## Tests
 
 ```bash
-cd contracts/pot && forge test --match-contract GameItemsTest   # 25
+cd contracts/pot && forge test --match-contract GameItemsTest   # 28
 node --test packages/creaton-core/src/play/game-items.test.mjs   # 12
 pnpm -C app exec vitest run src/features/games/GameItemShelf.test.tsx  # 6
 just play-items-sdk-test                                             # 6

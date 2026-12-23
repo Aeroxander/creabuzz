@@ -134,6 +134,9 @@ export function CreatorEarnings({
                 {row.sales} {row.sales === 1 ? "sale" : "sales"} ·{" "}
                 {rowAmount(row, row.gross)} gross ·{" "}
                 {rowAmount(row, row.platformFee)} fee ·{" "}
+                {row.hostShare > 0n
+                  ? `${rowAmount(row, row.hostShare)} host share · `
+                  : ""}
                 {rowAmount(row, row.net)} net
               </p>
             </li>

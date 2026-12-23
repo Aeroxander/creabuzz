@@ -157,18 +157,23 @@ test("a creator registration batch encodes the manifest items as one registerIte
   assert.equal(creatorAttestationCallData(PACKAGE).slice(0, 10), "0x26678ee4"); // creatorAttestation(bytes32)
 });
 
-test("a match key selects the attributed purchase variants and zero keys are refused", () => {
-  const matchKey = `0x${"a".repeat(64)}`;
+test("a signed attribution selects the attested purchase variants and bad terms are refused", () => {
+  const attribution = {
+    matchKey: `0x${"a".repeat(64)}`,
+    host: "0x4444444444444444444444444444444444444444",
+    hostShareBps: 2500,
+    attestation: `0x${"ab".repeat(65)}`,
+  };
   const native = itemBuyCalls({
     store: STORE,
     packageId: PACKAGE,
     item: { sku: "star-hat", priceWei: "1000000000000000" },
     quantity: 2,
-    matchKey,
+    attribution,
   });
   assert.equal(native.length, 1);
-  assert.equal(native[0].data.slice(0, 10), "0x7ceeaef8"); // buyForMatch(uint256,uint256,bytes32)
-  assert.equal(native[0].data.length, 10 + 64 * 3);
+  assert.equal(native[0].data.slice(0, 10), "0xed7358df"); // buyForMatch(uint256,uint256,bytes32,address,uint16,bytes)
+  assert.ok(native[0].data.length > 10 + 64 * 6);
 
   const token = itemBuyCalls({
     store: STORE,
@@ -179,18 +184,18 @@ test("a match key selects the attributed purchase variants and zero keys are ref
       paymentToken: "0x3333333333333333333333333333333333333333",
       priceToken: "1000",
     },
-    matchKey,
+    attribution,
   });
   assert.equal(token.length, 2);
-  assert.equal(token[1].data.slice(0, 10), "0xd35625ba"); // buyWithTokenForMatch(uint256,uint256,bytes32)
-  assert.equal(token[1].data.length, 10 + 64 * 3);
+  assert.equal(token[1].data.slice(0, 10), "0xcf10d456"); // buyWithTokenForMatch(uint256,uint256,bytes32,address,uint16,bytes)
+  assert.equal(token[1].value, "0x0");
 
   assert.throws(() =>
     itemBuyCalls({
       store: STORE,
       packageId: PACKAGE,
       item: { sku: "x", priceWei: "1" },
-      matchKey: "0x0",
+      attribution: { ...attribution, matchKey: "0x0" },
     }),
   );
   assert.throws(() =>
@@ -198,7 +203,23 @@ test("a match key selects the attributed purchase variants and zero keys are ref
       store: STORE,
       packageId: PACKAGE,
       item: { sku: "x", priceWei: "1" },
-      matchKey: "0x" + "0".repeat(64),
+      attribution: { ...attribution, host: "0x" + "0".repeat(40) },
+    }),
+  );
+  assert.throws(() =>
+    itemBuyCalls({
+      store: STORE,
+      packageId: PACKAGE,
+      item: { sku: "x", priceWei: "1" },
+      attribution: { ...attribution, hostShareBps: 10001 },
+    }),
+  );
+  assert.throws(() =>
+    itemBuyCalls({
+      store: STORE,
+      packageId: PACKAGE,
+      item: { sku: "x", priceWei: "1" },
+      attribution: { ...attribution, attestation: "0x1234" },
     }),
   );
 });

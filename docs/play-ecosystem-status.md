@@ -22,6 +22,12 @@ Round 29+ additions (plan A2): creator-only earnings panel (recent `ItemBought` 
 `readItemSales` + `summarizeItemEarnings` core helpers with 4 tests, 3 component tests. Core 2550 (2548 pass, 2 skip);
 app 2162. The recent window is explicitly not complete history; settlement-grade use needs an indexer.
 
+Round 30+ additions (A3 split-at-purchase, contract/core): `ItemBought` adds `host`, `hostShareBps`, `hostShare`;
+`buyForMatch`/`buyWithTokenForMatch` take an EIP-712 `matchAttestor` attestation (package, match key, host, share) and
+split the host share from creator net at purchase; `matchAttestor` setter; core `match-attestation.ts` signer/digest;
+SDK `itemBuyCalls({attribution})`; earnings net now subtracts host share. GameItems 28 tests; core 2553. Game-rooms
+signing/response and SDK/frame wiring are next.
+
 Round 29+ additions (B1 spike): `services/game-host/src/isolation.ts` implements the Docker containment baseline
 (config validation refusing `process`, `dockerRunArgs`, `DockerRuntime`, `IsolationSupervisor` with cap/dedupe/start
 timeout/cleanup) and 5 tests; not wired into the live host yet. Game-host tests now 32. ADR updated.

@@ -6,6 +6,8 @@ import {ERC1155} from "oz5/token/ERC1155/ERC1155.sol";
 import {IERC20} from "oz5/token/ERC20/IERC20.sol";
 import {SafeERC20} from "oz5/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "oz5/utils/ReentrancyGuard.sol";
+import {ECDSA} from "oz5/utils/cryptography/ECDSA.sol";
+import {EIP712} from "oz5/utils/cryptography/EIP712.sol";
 
 /// @title GameItems
 /// @notice On-chain items for Creaton Play games: each item is an ERC-1155 token identified by its package digest and
@@ -13,11 +15,12 @@ import {ReentrancyGuard} from "oz5/utils/ReentrancyGuard.sol";
 /// buys it with one payable call (from a browser wallet or a passkey smart account). The platform's fee is taken from
 /// the sale and the rest goes straight to the game's creator.
 ///
-/// Host revenue share is intentionally not part of a sale yet: the agreed shape is a share of the creator's cut for
-/// matches a host served, which needs match receipts and a payout ledger. The sale splits only the platform fee and the
-/// creator here. An item is paid either in native ETH (`buy`) or in one configured ERC-20 (`setItemWithToken` and
-/// `buyWithToken`), such as a game's presale `$GAME`; the item id and ownership model are the same.
-contract GameItems is ERC1155, Ownable, ReentrancyGuard {
+/// An item is paid either in native ETH (`buy`) or in one configured ERC-20 (`setItemWithToken` and `buyWithToken`),
+/// such as a game's presale `$GAME`. An attributed purchase (`buyForMatch` / `buyWithTokenForMatch`) splits the
+/// creator's net revenue with the host: host share = hostShareBps of (paid - platform fee). The host address and share
+/// must be attested by the platform's EIP-712 `matchAttestor` over (match key, package, host, hostShareBps); the
+/// signature is reused for purchases in the same match and verified against the item's package.
+contract GameItems is ERC1155, Ownable, ReentrancyGuard, EIP712 {
     using SafeERC20 for IERC20;
 
     /// @notice A registered item. `maxSupply == 0` means unlimited.
@@ -51,6 +54,13 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard {
     /// @notice The most items in one self-service batch (matches the manifest item limit).
     uint256 public constant MAX_ITEM_BATCH = 50;
 
+    /// @notice The platform address whose EIP-712 signature attests a match's host share. Set at construction to the
+    /// owner; the owner can rotate it.
+    address public matchAttestor;
+
+    bytes32 private constant MATCH_ATTESTATION_TYPEHASH =
+        keccak256("MatchAttestation(bytes32 matchKey,bytes32 packageId,address host,uint16 hostShareBps)");
+
     /// @notice Where the platform fee is paid.
     address payable public treasury;
 
@@ -76,8 +86,8 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard {
     );
 
     /// @notice A player bought `quantity` copies of an item. `paymentToken` is zero for native ETH; `matchKey` is zero
-    /// for an unattributed purchase and otherwise names the match the purchase is attributed to (a claim settlement
-    /// verifies against the signed match receipt).
+    /// for an unattributed purchase and otherwise names the match; `host`, `hostShareBps` and `hostShare` record the
+    /// host split (zero for an unattributed purchase). `paid = platformFee + hostShare + creatorPaid`.
     event ItemBought(
         uint256 indexed tokenId,
         address indexed buyer,
@@ -86,7 +96,10 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard {
         address indexed creator,
         uint256 platformFee,
         address paymentToken,
-        bytes32 matchKey
+        bytes32 matchKey,
+        address host,
+        uint16 hostShareBps,
+        uint256 hostShare
     );
 
     /// @notice The platform attested a creator payout address for a package.
@@ -98,6 +111,8 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard {
 
     /// @notice The platform fee changed.
     event PlatformFeeSet(uint16 feeBps);
+    /// @notice The address that signs match host-share attestations changed.
+    event MatchAttestorSet(address indexed attestor);
     /// @notice The treasury changed.
     event TreasurySet(address indexed treasury);
 
@@ -113,15 +128,22 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard {
     error NotAttested();
     error BadBatch();
     error BadMatchKey();
+    error BadHostShare();
+    error BadAttestation();
 
     /// @param owner_ The platform address allowed to register items and change fees.
     /// @param treasury_ Where platform fees go. May be the zero address only when the fee is zero.
     /// @param platformFeeBps_ The platform's initial share in basis points (0–2000).
-    constructor(address owner_, address payable treasury_, uint16 platformFeeBps_) ERC1155("") Ownable(owner_) {
+    constructor(address owner_, address payable treasury_, uint16 platformFeeBps_)
+        ERC1155("")
+        Ownable(owner_)
+        EIP712("CreatonGameItems", "1")
+    {
         if (platformFeeBps_ > MAX_FEE_BPS) revert FeeTooHigh();
         if (treasury_ == address(0) && platformFeeBps_ != 0) revert ZeroAddress();
         treasury = treasury_;
         platformFeeBps = platformFeeBps_;
+        matchAttestor = owner_;
     }
 
     /// @notice The full item record for a token id (the generated getter returns a tuple; this returns the struct).
@@ -245,33 +267,92 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard {
     /// @dev The item is marked sold before the payouts; `nonReentrant` also guards a creator contract that tries to call
     /// back into `buy` from its receive function.
     function buy(uint256 id, uint256 quantity) external payable nonReentrant {
-        _buyNative(id, quantity, bytes32(0));
+        _buyNative(id, quantity, bytes32(0), address(0), 0, "", false);
     }
 
-    /// @notice Buy an item for a match; the purchase is attributed to `matchKey` in `ItemBought`.
-    /// @dev `matchKey` is a claim only: settlement verifies it against the signed match receipt and the purchase tx.
-    function buyForMatch(uint256 id, uint256 quantity, bytes32 matchKey) external payable nonReentrant {
-        if (matchKey == bytes32(0)) revert BadMatchKey();
-        _buyNative(id, quantity, matchKey);
+    /// @notice Buy an item attributed to a match; the host's share of the creator's net is paid to `host` immediately.
+    /// `attestation` is the platform matchAttestor's EIP-712 signature over
+    /// (matchKey, item.packageId, host, hostShareBps). The signature can be reused for purchases in the same match.
+    function buyForMatch(
+        uint256 id,
+        uint256 quantity,
+        bytes32 matchKey,
+        address host,
+        uint16 hostShareBps,
+        bytes calldata attestation
+    ) external payable nonReentrant {
+        _buyNative(id, quantity, matchKey, host, hostShareBps, attestation, true);
     }
 
     /// @notice Buy one or more copies of an item priced in its ERC-20; the buyer must have approved this store.
     /// @dev The item is marked sold before the token transfers; `nonReentrant` guards a token with callbacks.
     function buyWithToken(uint256 id, uint256 quantity) external nonReentrant {
-        _buyWithToken(id, quantity, bytes32(0));
+        _buyWithToken(id, quantity, bytes32(0), address(0), 0, "", false);
     }
 
-    /// @notice Buy a token-priced item for a match; the purchase is attributed to `matchKey` in `ItemBought`.
-    function buyWithTokenForMatch(uint256 id, uint256 quantity, bytes32 matchKey) external nonReentrant {
+    /// @notice Buy a token-priced item attributed to a match; the host share is paid in the item's ERC-20 immediately.
+    function buyWithTokenForMatch(
+        uint256 id,
+        uint256 quantity,
+        bytes32 matchKey,
+        address host,
+        uint16 hostShareBps,
+        bytes calldata attestation
+    ) external nonReentrant {
+        _buyWithToken(id, quantity, matchKey, host, hostShareBps, attestation, true);
+    }
+
+    /// @notice Rotate the platform address that signs match host-share attestations. Only the owner may do this.
+    function setMatchAttestor(address attestor) external onlyOwner {
+        if (attestor == address(0)) revert BadAttestation();
+        matchAttestor = attestor;
+        emit MatchAttestorSet(attestor);
+    }
+
+    function _verifyMatchAttestation(
+        bytes32 packageId,
+        bytes32 matchKey,
+        address host,
+        uint16 hostShareBps,
+        bytes memory attestation
+    ) internal view {
         if (matchKey == bytes32(0)) revert BadMatchKey();
-        _buyWithToken(id, quantity, matchKey);
+        if (host == address(0) || hostShareBps > 10_000) revert BadHostShare();
+        if (matchAttestor == address(0)) revert BadAttestation();
+        bytes32 structHash = keccak256(abi.encode(MATCH_ATTESTATION_TYPEHASH, matchKey, packageId, host, hostShareBps));
+        address signer = ECDSA.recover(_hashTypedDataV4(structHash), attestation);
+        if (signer != matchAttestor) revert BadAttestation();
     }
 
-    function _buyNative(uint256 id, uint256 quantity, bytes32 matchKey) internal {
+    /// @notice Split `total`: platform fee first, then `hostShareBps` of the remaining creator net to the host, remainder
+    /// to the creator. Rounds host share down so the creator never receives less than the exact integer share.
+    function _splitSale(uint256 total, uint16 hostShareBps)
+        internal
+        view
+        returns (uint256 platformFee, uint256 hostShare, uint256 creatorPaid)
+    {
+        platformFee = (total * platformFeeBps) / 10_000;
+        uint256 creatorNet = total - platformFee;
+        hostShare = (creatorNet * hostShareBps) / 10_000;
+        creatorPaid = creatorNet - hostShare;
+    }
+
+    function _buyNative(
+        uint256 id,
+        uint256 quantity,
+        bytes32 matchKey,
+        address host,
+        uint16 hostShareBps,
+        bytes memory attestation,
+        bool attributed
+    ) internal {
         if (quantity == 0 || quantity > 100) revert BadQuantity();
         Item storage item = items[id];
         if (!item.active) revert NotForSale();
         if (item.paymentToken != address(0)) revert NativeNotAccepted();
+        if (attributed) {
+            _verifyMatchAttestation(item.packageId, matchKey, host, hostShareBps, attestation);
+        }
         if (item.maxSupply != 0) {
             uint256 remaining = item.maxSupply - item.minted;
             if (quantity > remaining) revert SoldOut(remaining);
@@ -282,24 +363,50 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard {
         item.minted += quantity;
         _mint(msg.sender, id, quantity, "");
 
-        uint256 platformFee = (total * platformFeeBps) / 10_000;
+        (uint256 platformFee, uint256 hostShare, uint256 creatorPaid) = _splitSale(total, hostShareBps);
         if (platformFee != 0) {
             (bool feePaid,) = treasury.call{value: platformFee}("");
             if (!feePaid) revert ZeroAddress();
         }
-        uint256 creatorPaid = total - platformFee;
+        if (hostShare != 0) {
+            (bool hostPaid,) = host.call{value: hostShare}("");
+            if (!hostPaid) revert ZeroAddress();
+        }
         if (creatorPaid != 0) {
             (bool paid,) = item.creator.call{value: creatorPaid}("");
             if (!paid) revert ZeroAddress();
         }
-        emit ItemBought(id, msg.sender, quantity, total, item.creator, platformFee, address(0), matchKey);
+        emit ItemBought(
+            id,
+            msg.sender,
+            quantity,
+            total,
+            item.creator,
+            platformFee,
+            address(0),
+            matchKey,
+            host,
+            hostShareBps,
+            hostShare
+        );
     }
 
-    function _buyWithToken(uint256 id, uint256 quantity, bytes32 matchKey) internal {
+    function _buyWithToken(
+        uint256 id,
+        uint256 quantity,
+        bytes32 matchKey,
+        address host,
+        uint16 hostShareBps,
+        bytes memory attestation,
+        bool attributed
+    ) internal {
         if (quantity == 0 || quantity > 100) revert BadQuantity();
         Item storage item = items[id];
         if (!item.active) revert NotForSale();
         if (item.paymentToken == address(0)) revert TokenNotAccepted();
+        if (attributed) {
+            _verifyMatchAttestation(item.packageId, matchKey, host, hostShareBps, attestation);
+        }
         if (item.maxSupply != 0) {
             uint256 remaining = item.maxSupply - item.minted;
             if (quantity > remaining) revert SoldOut(remaining);
@@ -310,11 +417,23 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard {
         _mint(msg.sender, id, quantity, "");
 
         IERC20 token = IERC20(item.paymentToken);
-        uint256 platformFee = (total * platformFeeBps) / 10_000;
+        (uint256 platformFee, uint256 hostShare, uint256 creatorPaid) = _splitSale(total, hostShareBps);
         if (platformFee != 0) token.safeTransferFrom(msg.sender, treasury, platformFee);
-        uint256 creatorPaid = total - platformFee;
+        if (hostShare != 0) token.safeTransferFrom(msg.sender, host, hostShare);
         if (creatorPaid != 0) token.safeTransferFrom(msg.sender, item.creator, creatorPaid);
-        emit ItemBought(id, msg.sender, quantity, total, item.creator, platformFee, item.paymentToken, matchKey);
+        emit ItemBought(
+            id,
+            msg.sender,
+            quantity,
+            total,
+            item.creator,
+            platformFee,
+            item.paymentToken,
+            matchKey,
+            host,
+            hostShareBps,
+            hostShare
+        );
     }
 
     /// @notice Change the platform fee (at most 20%). Only the platform owner may do this.

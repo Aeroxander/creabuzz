@@ -15,8 +15,10 @@ const STORE = "0x1111111111111111111111111111111111111111";
 const CREATOR = "0x2222222222222222222222222222222222222222";
 const BUYER = "0x3333333333333333333333333333333333333333";
 const TOKEN = "0x4444444444444444444444444444444444444444";
+const HOST = "0x6666666666666666666666666666666666666666";
 const RPC = "https://rpc.example";
 const MATCH = `0x${"a".repeat(64)}`;
+const ZERO_ADDRESS = "0x" + "0".repeat(40);
 
 function topicAddress(address) {
   return `0x${"0".repeat(24)}${address.slice(2).toLowerCase()}`;
@@ -28,6 +30,9 @@ function logFor({
   fee,
   paymentToken,
   matchKey = MATCH,
+  host = ZERO_ADDRESS,
+  hostShareBps = 0,
+  hostShare = 0n,
   blockNumber = 100,
   logIndex = 0,
   signature = ITEM_BOUGHT_TOPIC,
@@ -41,8 +46,26 @@ function logFor({
       topicAddress(CREATOR),
     ],
     data: encodeParameters(
-      ["uint256", "uint256", "uint256", "address", "bytes32"],
-      [quantity, paid, fee, paymentToken, matchKey],
+      [
+        "uint256",
+        "uint256",
+        "uint256",
+        "address",
+        "bytes32",
+        "address",
+        "uint16",
+        "uint256",
+      ],
+      [
+        quantity,
+        paid,
+        fee,
+        paymentToken,
+        matchKey,
+        host,
+        BigInt(hostShareBps),
+        BigInt(hostShare),
+      ],
     ),
     blockNumber: `0x${blockNumber.toString(16)}`,
     transactionHash: `0x${"b".repeat(64)}`,
@@ -73,14 +96,14 @@ function rpcFetch(logs, latest = 200) {
   return { fetchImpl, calls };
 }
 
-test("the ItemBought topic is pinned and the reader decodes native and token sales", async () => {
+test("the ItemBought topic is pinned and the reader decodes native, token and host-split sales", async () => {
   assert.equal(
     ITEM_BOUGHT_SIGNATURE,
-    "ItemBought(uint256,address,uint256,uint256,address,uint256,address,bytes32)",
+    "ItemBought(uint256,address,uint256,uint256,address,uint256,address,bytes32,address,uint16,uint256)",
   );
   assert.equal(
     ITEM_BOUGHT_TOPIC,
-    "0x93178b46ab9c8da11e16d5b291db2c8071de99ed91ce1fe37198efc451f160b3",
+    "0x68cafc2aac05b7d481b810a188a16dca51834f9ee69d4cfa2f509b2b41ea54e3",
   );
   const logs = [
     logFor({
@@ -88,7 +111,10 @@ test("the ItemBought topic is pinned and the reader decodes native and token sal
       quantity: 2n,
       paid: 2n * 10n ** 18n,
       fee: 10n ** 17n,
-      paymentToken: "0x" + "0".repeat(40),
+      paymentToken: ZERO_ADDRESS,
+      host: HOST,
+      hostShareBps: 2500,
+      hostShare: 0.475e18,
       blockNumber: 100,
       logIndex: 2,
     }),
@@ -120,9 +146,13 @@ test("the ItemBought topic is pinned and the reader decodes native and token sal
   assert.equal(read.sales[0].quantity, 2n);
   assert.equal(read.sales[0].paid, 2n * 10n ** 18n);
   assert.equal(read.sales[0].platformFee, 10n ** 17n);
-  assert.equal(read.sales[0].paymentToken, "0x" + "0".repeat(40));
+  assert.equal(read.sales[0].paymentToken, ZERO_ADDRESS);
   assert.equal(read.sales[0].matchKey, MATCH);
+  assert.equal(read.sales[0].host, HOST);
+  assert.equal(read.sales[0].hostShareBps, 2500);
+  assert.equal(read.sales[0].hostShare, 475000000000000000n);
   assert.equal(read.sales[1].paymentToken, TOKEN);
+  assert.equal(read.sales[1].hostShare, 0n);
   assert.equal(calls.filter((call) => call.method === "eth_getLogs").length, 2);
   const filter = calls.find((call) => call.method === "eth_getLogs").params[0];
   assert.equal(filter.fromBlock, "0x5a");
@@ -201,17 +231,9 @@ test("reader failures reject instead of returning a partial total", async () => 
   );
 });
 
-test("earnings summarize per item and asset; unknown token ids are ignored", () => {
+test("earnings summarize general items, host shares and assets; unknown ids are ignored", () => {
   const items = [
-    {
-      sku: "hat",
-      name: "Hat",
-      priceWei: "1",
-      maxSupply: 10,
-      paymentToken: undefined,
-      paymentSymbol: undefined,
-      paymentDecimals: undefined,
-    },
+    { sku: "hat", name: "Hat", priceWei: "1", maxSupply: 10 },
     {
       sku: "pass",
       name: "Pass",
@@ -224,7 +246,7 @@ test("earnings summarize per item and asset; unknown token ids are ignored", () 
   ];
   const hatId = BigInt(gameItemTokenId(PACKAGE, "hat"));
   const passId = BigInt(gameItemTokenId(PACKAGE, "pass"));
-  const sale = (tokenId, paid, fee, paymentToken = "0x" + "0".repeat(40)) => ({
+  const sale = (tokenId, paid, fee, paymentToken, hostShare = 0n) => ({
     tokenId,
     buyer: BUYER,
     quantity: 1n,
@@ -232,6 +254,9 @@ test("earnings summarize per item and asset; unknown token ids are ignored", () 
     platformFee: fee,
     paymentToken,
     matchKey: "0x" + "0".repeat(64),
+    host: hostShare > 0n ? HOST : ZERO_ADDRESS,
+    hostShareBps: hostShare > 0n ? 2500 : 0,
+    hostShare,
     blockNumber: 1,
     transactionHash: "0x1",
     logIndex: 0,
@@ -240,10 +265,10 @@ test("earnings summarize per item and asset; unknown token ids are ignored", () 
     packageId: PACKAGE,
     items,
     sales: [
-      sale(hatId, 100n, 5n),
-      sale(hatId, 50n, 2n),
+      sale(hatId, 100n, 5n, ZERO_ADDRESS, 20n),
+      sale(hatId, 50n, 2n, ZERO_ADDRESS),
       sale(passId, 7n, 1n, TOKEN),
-      sale(12345n, 999n, 0n),
+      sale(12345n, 999n, 0n, ZERO_ADDRESS),
     ],
   });
   assert.equal(rows.length, 2);
@@ -251,7 +276,8 @@ test("earnings summarize per item and asset; unknown token ids are ignored", () 
   assert.equal(hat.sales, 2);
   assert.equal(hat.gross, 150n);
   assert.equal(hat.platformFee, 7n);
-  assert.equal(hat.net, 143n);
+  assert.equal(hat.hostShare, 20n);
+  assert.equal(hat.net, 123n);
   assert.equal(hat.symbol, "ETH");
   const pass = rows.find((row) => row.sku === "pass");
   assert.equal(pass.gross, 7n);

@@ -2,9 +2,10 @@
  * Creator earnings from `GameItems.ItemBought` logs.
  *
  * The event is `ItemBought(uint256 indexed tokenId, address indexed buyer, uint256 quantity, uint256 paid,
- * address indexed creator, uint256 platformFee, address paymentToken, bytes32 matchKey)`. We query by the indexed
- * creator topic, decode the non-indexed data, and aggregate per item in the current manifest. `paid` and
- * `platformFee` are in `paymentToken` base units (zero paymentToken = native ETH); net is paid minus the platform fee.
+ * address indexed creator, uint256 platformFee, address paymentToken, bytes32 matchKey, address host,
+ * uint16 hostShareBps, uint256 hostShare)`. We query by the indexed creator topic, decode the non-indexed data, and
+ * aggregate per item in the current manifest. `paid`, `platformFee` and `hostShare` are in `paymentToken` base units
+ * (zero paymentToken = native ETH); net is paid minus the platform fee and the host share actually paid at purchase.
  *
  * Public RPCs limit `eth_getLogs` ranges, so `readItemSales` walks a bounded window in chunks. A caller must be honest
  * about that window: this is not a complete history index.
@@ -14,7 +15,7 @@ import type { GameItemManifest } from "../project/game-package.ts";
 import { gameItemTokenId } from "./game-items.ts";
 
 export const ITEM_BOUGHT_SIGNATURE =
-  "ItemBought(uint256,address,uint256,uint256,address,uint256,address,bytes32)";
+  "ItemBought(uint256,address,uint256,uint256,address,uint256,address,bytes32,address,uint16,uint256)";
 
 function textTopic(signature: string): string {
   const hex = Array.from(new TextEncoder().encode(signature), (byte) =>
@@ -34,6 +35,11 @@ export interface ItemSale {
   platformFee: bigint;
   paymentToken: string;
   matchKey: string;
+  /** Host payout address for an attributed purchase; zero address for an unattributed one. */
+  host: string;
+  hostShareBps: number;
+  /** The part of `paid` sent to the host at purchase (zero for an unattributed purchase). */
+  hostShare: bigint;
   blockNumber: number;
   transactionHash: string;
   logIndex: number;
@@ -49,6 +55,7 @@ export interface ItemEarningRow {
   quantity: bigint;
   gross: bigint;
   platformFee: bigint;
+  hostShare: bigint;
   net: bigint;
 }
 
@@ -111,22 +118,50 @@ function parseSale(log: RpcLog): ItemSale | null {
   let data: ReturnType<typeof decodeParameters>;
   try {
     data = decodeParameters(
-      ["uint256", "uint256", "uint256", "address", "bytes32"],
+      [
+        "uint256",
+        "uint256",
+        "uint256",
+        "address",
+        "bytes32",
+        "address",
+        "uint16",
+        "uint256",
+      ],
       log.data,
     );
   } catch {
     return null;
   }
-  const [quantity, paid, platformFee, paymentToken, matchKey] = data;
+  const [
+    quantity,
+    paid,
+    platformFee,
+    paymentToken,
+    matchKey,
+    host,
+    hostShareBpsRaw,
+    hostShare,
+  ] = data;
   if (
     typeof quantity !== "bigint" ||
     typeof paid !== "bigint" ||
     typeof platformFee !== "bigint" ||
     typeof paymentToken !== "string" ||
-    typeof matchKey !== "string"
+    typeof matchKey !== "string" ||
+    typeof host !== "string" ||
+    typeof hostShareBpsRaw !== "bigint" ||
+    typeof hostShare !== "bigint"
   ) {
     return null;
   }
+  const hostShareBps = Number(hostShareBpsRaw);
+  if (
+    !Number.isInteger(hostShareBps) ||
+    hostShareBps < 0 ||
+    hostShareBps > 10_000
+  )
+    return null;
   const blockNumber = Number.parseInt(String(log.blockNumber ?? "0x0"), 16);
   const logIndex = Number.parseInt(String(log.logIndex ?? "0x0"), 16);
   if (!Number.isSafeInteger(blockNumber) || !Number.isSafeInteger(logIndex))
@@ -139,6 +174,9 @@ function parseSale(log: RpcLog): ItemSale | null {
     platformFee,
     paymentToken: paymentToken.toLowerCase(),
     matchKey,
+    host: host.toLowerCase(),
+    hostShareBps,
+    hostShare,
     blockNumber,
     transactionHash: String(log.transactionHash ?? ""),
     logIndex,
@@ -315,7 +353,8 @@ export function summarizeItemEarnings(input: {
       existing.quantity += sale.quantity;
       existing.gross += sale.paid;
       existing.platformFee += sale.platformFee;
-      existing.net += sale.paid - sale.platformFee;
+      existing.hostShare += sale.hostShare;
+      existing.net += sale.paid - sale.platformFee - sale.hostShare;
     } else {
       rows.set(item.sku, {
         sku: item.sku,
@@ -327,7 +366,8 @@ export function summarizeItemEarnings(input: {
         quantity: sale.quantity,
         gross: sale.paid,
         platformFee: sale.platformFee,
-        net: sale.paid - sale.platformFee,
+        hostShare: sale.hostShare,
+        net: sale.paid - sale.platformFee - sale.hostShare,
       });
     }
   }

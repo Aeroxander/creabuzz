@@ -12,12 +12,46 @@ contract GameItemsTest is Test {
     address payable internal creator = payable(address(0xC0FFEE));
     address internal player = address(0xB0B);
     address internal other = address(0xD00D);
+    address internal host = address(0xBEEF);
+    uint256 internal attestorKey = 0xA7705701;
+    address internal attestor;
     bytes32 internal constant PACKAGE = keccak256("orb-collect-package");
     string internal constant SKU = "star-hat";
 
     function setUp() public {
         store = new GameItems(owner, treasury, 500); // 5% platform fee
+        attestor = vm.addr(attestorKey);
+        vm.prank(owner);
+        store.setMatchAttestor(attestor);
         vm.deal(player, 100 ether);
+    }
+
+    function _attestation(bytes32 matchKey, bytes32 packageId, address host_, uint16 hostShareBps)
+        internal
+        view
+        returns (bytes memory)
+    {
+        bytes32 domainSeparator = keccak256(
+            abi.encode(
+                keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
+                keccak256("CreatonGameItems"),
+                keccak256("1"),
+                block.chainid,
+                address(store)
+            )
+        );
+        bytes32 structHash = keccak256(
+            abi.encode(
+                keccak256("MatchAttestation(bytes32 matchKey,bytes32 packageId,address host,uint16 hostShareBps)"),
+                matchKey,
+                packageId,
+                host_,
+                hostShareBps
+            )
+        );
+        bytes32 digest = keccak256(abi.encodePacked("\x19\x01", domainSeparator, structHash));
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(attestorKey, digest);
+        return abi.encodePacked(r, s, v);
     }
 
     function _list(uint256 price, uint256 maxSupply) internal returns (uint256 id) {
@@ -269,7 +303,7 @@ contract GameItemsTest is Test {
     function testItemBoughtCarriesThePaymentAssetAndZeroMatchKey() public {
         uint256 id = _list(1 ether, 10);
         vm.expectEmit(true, true, true, true);
-        emit GameItems.ItemBought(id, player, 1, 1 ether, creator, 0.05 ether, address(0), bytes32(0));
+        emit GameItems.ItemBought(id, player, 1, 1 ether, creator, 0.05 ether, address(0), bytes32(0), address(0), 0, 0);
         vm.prank(player);
         store.buy{value: 1 ether}(id, 1);
 
@@ -278,34 +312,113 @@ contract GameItemsTest is Test {
         vm.startPrank(player);
         token.approve(address(store), 2e18);
         vm.expectEmit(true, true, true, true);
-        emit GameItems.ItemBought(tokenId, player, 1, 2e18, creator, 0.1e18, address(token), bytes32(0));
+        emit GameItems.ItemBought(
+            tokenId, player, 1, 2e18, creator, 0.1e18, address(token), bytes32(0), address(0), 0, 0
+        );
         store.buyWithToken(tokenId, 1);
         vm.stopPrank();
     }
 
-    function testAttributedPurchasesEmitTheMatchKeyAndRefuseZero() public {
+    function testAttributedPurchasesSplitHostShareAndRequireAttestation() public {
         uint256 id = _list(1 ether, 10);
         bytes32 matchKey = keccak256("match-1");
+        bytes memory proof = _attestation(matchKey, PACKAGE, host, 2500);
+        uint256 hostBefore = host.balance;
+        uint256 creatorBefore = creator.balance;
+        // 5% platform fee leaves 0.95; host gets 25% = 0.2375; creator gets 0.7125.
         vm.expectEmit(true, true, true, true);
-        emit GameItems.ItemBought(id, player, 1, 1 ether, creator, 0.05 ether, address(0), matchKey);
+        emit GameItems.ItemBought(
+            id, player, 1, 1 ether, creator, 0.05 ether, address(0), matchKey, host, 2500, 0.2375 ether
+        );
         vm.prank(player);
-        store.buyForMatch{value: 1 ether}(id, 1, matchKey);
+        store.buyForMatch{value: 1 ether}(id, 1, matchKey, host, 2500, proof);
+        assertEq(host.balance - hostBefore, 0.2375 ether);
+        assertEq(creator.balance - creatorBefore, 0.7125 ether);
 
         GameToken token = new GameToken("Orb Collect", "ORB", player, 1000e18);
         uint256 tokenId = _tokenItem(token, 2e18, 10);
+        uint256 hostTokenBefore = token.balanceOf(host);
+        uint256 creatorTokenBefore = token.balanceOf(creator);
+        bytes memory tokenProof = _attestation(matchKey, PACKAGE, host, 2500);
         vm.startPrank(player);
         token.approve(address(store), 2e18);
         vm.expectEmit(true, true, true, true);
-        emit GameItems.ItemBought(tokenId, player, 1, 2e18, creator, 0.1e18, address(token), matchKey);
-        store.buyWithTokenForMatch(tokenId, 1, matchKey);
+        emit GameItems.ItemBought(
+            tokenId, player, 1, 2e18, creator, 0.1e18, address(token), matchKey, host, 2500, 0.475e18
+        );
+        store.buyWithTokenForMatch(tokenId, 1, matchKey, host, 2500, tokenProof);
         vm.stopPrank();
+        assertEq(token.balanceOf(host) - hostTokenBefore, 0.475e18);
+        assertEq(token.balanceOf(creator) - creatorTokenBefore, 1.425e18);
+        assertEq(token.balanceOf(treasury), 0.1e18);
+    }
+
+    function testAttributedPurchaseRefusesBadProofZeroKeyAndBadHostShare() public {
+        uint256 id = _list(1 ether, 10);
+        bytes32 matchKey = keccak256("match-1");
+        bytes memory good = _attestation(matchKey, PACKAGE, host, 2500);
 
         vm.prank(player);
         vm.expectRevert(GameItems.BadMatchKey.selector);
-        store.buyForMatch{value: 1 ether}(id, 1, bytes32(0));
+        store.buyForMatch{value: 1 ether}(id, 1, bytes32(0), host, 2500, good);
+
         vm.prank(player);
-        vm.expectRevert(GameItems.BadMatchKey.selector);
-        store.buyWithTokenForMatch(tokenId, 1, bytes32(0));
+        vm.expectRevert(GameItems.BadHostShare.selector);
+        store.buyForMatch{value: 1 ether}(id, 1, matchKey, address(0), 2500, good);
+
+        vm.prank(player);
+        vm.expectRevert(GameItems.BadHostShare.selector);
+        store.buyForMatch{value: 1 ether}(id, 1, matchKey, host, 10_001, good);
+
+        // The proof is for host/2500; changing the host, share or match key must fail.
+        vm.prank(player);
+        vm.expectRevert();
+        store.buyForMatch{value: 1 ether}(id, 1, matchKey, other, 2500, good);
+        vm.prank(player);
+        vm.expectRevert();
+        store.buyForMatch{value: 1 ether}(id, 1, matchKey, host, 2400, good);
+        vm.prank(player);
+        vm.expectRevert();
+        store.buyForMatch{value: 1 ether}(id, 1, keccak256("match-2"), host, 2500, good);
+        vm.prank(player);
+        vm.expectRevert();
+        store.buyForMatch{value: 1 ether}(id, 1, matchKey, host, 2500, hex"1234");
+    }
+
+    function testAttestationMustBeSignedByTheCurrentMatchAttestor() public {
+        uint256 id = _list(1 ether, 10);
+        bytes32 matchKey = keccak256("match-1");
+        bytes memory proof = _attestation(matchKey, PACKAGE, host, 2500);
+        // Rotate to another attestor: the old proof no longer works.
+        address otherAttestor = address(0xA7705702);
+        vm.prank(owner);
+        store.setMatchAttestor(otherAttestor);
+        assertEq(store.matchAttestor(), otherAttestor);
+        vm.prank(player);
+        vm.expectRevert();
+        store.buyForMatch{value: 1 ether}(id, 1, matchKey, host, 2500, proof);
+        vm.prank(other);
+        vm.expectRevert();
+        store.setMatchAttestor(other);
+        vm.prank(owner);
+        vm.expectRevert(GameItems.BadAttestation.selector);
+        store.setMatchAttestor(address(0));
+    }
+
+    function testZeroHostShareIsAllowedAndUnattributedBuysDoNotSplit() public {
+        uint256 id = _list(1 ether, 10);
+        bytes32 matchKey = keccak256("match-0");
+        bytes memory proof = _attestation(matchKey, PACKAGE, host, 0);
+        uint256 hostBefore = host.balance;
+        uint256 creatorBefore = creator.balance;
+        vm.prank(player);
+        store.buyForMatch{value: 1 ether}(id, 1, matchKey, host, 0, proof);
+        assertEq(host.balance, hostBefore);
+        assertEq(creator.balance - creatorBefore, 0.95 ether);
+
+        vm.prank(player);
+        store.buy{value: 1 ether}(id, 1);
+        assertEq(creator.balance - creatorBefore, 1.9 ether);
     }
 
     function _creatorInputs(bool tokenPriced, address token)
@@ -360,7 +473,7 @@ contract GameItemsTest is Test {
         vm.prank(player);
         token.approve(address(store), 5e18);
         vm.prank(player);
-        store.buyWithTokenForMatch(tokenId, 1, keccak256("m"));
+        store.buyWithToken(tokenId, 1);
         GameItems.ItemInput[] memory update = new GameItems.ItemInput[](1);
         update[0] = GameItems.ItemInput({
             sku: "game-pass",

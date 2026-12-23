@@ -15,10 +15,10 @@ import type { GameItemManifest } from "../project/game-package.ts";
 
 export const BUY_ITEM_SIGNATURE = "buy(uint256,uint256)";
 export const BUY_ITEM_FOR_MATCH_SIGNATURE =
-  "buyForMatch(uint256,uint256,bytes32)";
+  "buyForMatch(uint256,uint256,bytes32,address,uint16,bytes)";
 export const BUY_ITEM_WITH_TOKEN_SIGNATURE = "buyWithToken(uint256,uint256)";
 export const BUY_ITEM_WITH_TOKEN_FOR_MATCH_SIGNATURE =
-  "buyWithTokenForMatch(uint256,uint256,bytes32)";
+  "buyWithTokenForMatch(uint256,uint256,bytes32,address,uint16,bytes)";
 export const ERC20_APPROVE_SIGNATURE = "approve(address,uint256)";
 export const ITEM_TOKEN_ID_SIGNATURE = "tokenIdFor(bytes32,string)";
 export const ITEM_BALANCE_SIGNATURE = "balanceOf(address,uint256)";
@@ -40,8 +40,20 @@ export interface ItemBuyInput {
   >;
   /** How many copies; 1–100, matching the contract's cap. Defaults to 1. */
   quantity?: number;
-  /** Optional 32-byte match key: choose `buyForMatch`/`buyWithTokenForMatch` and emit the attribution. */
-  matchKey?: string;
+  /** Optional host attribution: choose the attested `buyForMatch`/`buyWithTokenForMatch` path. */
+  attribution?: MatchAttribution;
+}
+
+/** The signed match terms a host-split purchase needs (from the match response / receipt). */
+export interface MatchAttribution {
+  /** 32-byte id of the match (non-zero). */
+  matchKey: string;
+  /** The host payout address, attested with the match key and share. */
+  host: string;
+  /** Host share of creator net, in basis points (0–10000). */
+  hostShareBps: number;
+  /** EIP-712 signature from the platform match attestor, 65-byte r‖s‖v hex. */
+  attestation: string;
 }
 
 export interface ItemCall {
@@ -100,15 +112,34 @@ export function itemPriceToken(
   return BigInt(item.priceToken);
 }
 
-function checkedMatchKey(input: ItemBuyInput): string | null {
-  if (input.matchKey === undefined) return null;
+function checkedAttribution(input: ItemBuyInput): MatchAttribution | null {
+  const attribution = input.attribution;
+  if (attribution === undefined) return null;
   if (
-    !/^0x[0-9a-fA-F]{64}$/.test(input.matchKey) ||
-    /^0x0{64}$/.test(input.matchKey)
+    !/^0x[0-9a-fA-F]{64}$/.test(attribution.matchKey) ||
+    /^0x0{64}$/.test(attribution.matchKey)
   ) {
     throw new Error("A match key is a non-zero 32-byte hex value.");
   }
-  return input.matchKey;
+  if (
+    !/^0x[0-9a-fA-F]{40}$/.test(attribution.host) ||
+    /^0x0{40}$/.test(attribution.host)
+  ) {
+    throw new Error(
+      "A host payout address is required for an attributed purchase.",
+    );
+  }
+  if (
+    !Number.isInteger(attribution.hostShareBps) ||
+    attribution.hostShareBps < 0 ||
+    attribution.hostShareBps > 10_000
+  ) {
+    throw new Error("The host share must be between 0 and 10000 basis points.");
+  }
+  if (!/^0x[0-9a-fA-F]{130}$/.test(attribution.attestation)) {
+    throw new Error("A match attestation is a 65-byte hex signature.");
+  }
+  return attribution;
 }
 
 /** The purchase call for one item: `buy(tokenId, quantity)` (or `buyForMatch` when attributed) with exact native value. */
@@ -122,14 +153,21 @@ export function buyItemCall(input: ItemBuyInput): ItemCall {
   const total = itemPriceWei(input.item) * BigInt(quantity);
   if (total > 2n ** 256n - 1n) throw new Error("The item price is too large.");
   const tokenId = BigInt(gameItemTokenId(input.packageId, input.item.sku));
-  const matchKey = checkedMatchKey(input);
+  const attribution = checkedAttribution(input);
   return {
     to: store,
-    data: matchKey
+    data: attribution
       ? encodeFunctionData(
           BUY_ITEM_FOR_MATCH_SIGNATURE,
-          ["uint256", "uint256", "bytes32"],
-          [tokenId, BigInt(quantity), matchKey],
+          ["uint256", "uint256", "bytes32", "address", "uint16", "bytes"],
+          [
+            tokenId,
+            BigInt(quantity),
+            attribution.matchKey,
+            attribution.host,
+            BigInt(attribution.hostShareBps),
+            attribution.attestation,
+          ],
         )
       : encodeFunctionData(
           BUY_ITEM_SIGNATURE,
@@ -153,7 +191,7 @@ export function itemBuyCalls(input: ItemBuyInput): ItemCall[] {
     throw new Error("Item quantity must be between 1 and 100.");
   }
   const tokenId = BigInt(gameItemTokenId(input.packageId, input.item.sku));
-  const matchKey = checkedMatchKey(input);
+  const attribution = checkedAttribution(input);
   if (!isTokenItem(input.item)) {
     return [buyItemCall(input)];
   }
@@ -173,11 +211,18 @@ export function itemBuyCalls(input: ItemBuyInput): ItemCall[] {
     },
     {
       to: store,
-      data: matchKey
+      data: attribution
         ? encodeFunctionData(
             BUY_ITEM_WITH_TOKEN_FOR_MATCH_SIGNATURE,
-            ["uint256", "uint256", "bytes32"],
-            [tokenId, BigInt(quantity), matchKey],
+            ["uint256", "uint256", "bytes32", "address", "uint16", "bytes"],
+            [
+              tokenId,
+              BigInt(quantity),
+              attribution.matchKey,
+              attribution.host,
+              BigInt(attribution.hostShareBps),
+              attribution.attestation,
+            ],
           )
         : encodeFunctionData(
             BUY_ITEM_WITH_TOKEN_SIGNATURE,
