@@ -115,6 +115,13 @@ key) and `game-host` publishes/refreshes it through `POST /events`; a reader can
 the relay. The offer is discovery only: matchmaking still trusts the allowlist plus live registration/heartbeat, and the
 offer carries no credential, money or rights. Code: `services/game-host/src/offer.ts`; kind in `buzz-core`.
 
+With `BUZZ_GAME_HOST_NOSTR_RECEIPTS=1` (same relay/key plus the rooms URL), the host also copies the **platform-signed
+match receipts** it earned from `GET /hosts/:id/receipts` into its own signed events: kind `37023` (parameterized
+replaceable, `d` = match key, `t` = `creaton-play-receipt`), content carrying the receipt and its claims. The host
+verifies each platform receipt with the `/game-keys` public key and only republishes receipts for its own host id;
+receipts are published once per process and retried if the relay refuses. The platform receipt inside the event is the
+authority — the host's signature only says who published it. Code: `services/game-host/src/receipts.ts`.
+
 To make supply follow demand, game-rooms records failed match requests by package and exposes
 `GET /hosting/opportunities`: `{ packageId, wanted, lastWantedAt, onlineHosts, activeMatches }`, newest demand first.
 A hoster can see a game players are trying to play but nobody serves, add its digest, and start earning once hosting
@@ -261,9 +268,10 @@ person opens the invite link. For a creator/community host instead of the first-
   concurrent player tickets, disposed-room recreation, host token gate, hosting-demand board, creator hosting policy +
   host-share terms, fail-closed manifest lookup; the HTTP flow verifies the signed match receipt.
 - `just game-content-test` (9) — upload auth, idempotency, manifest/layout limits, unsafe zips, immutable serving.
-- `just game-host-test` (23) — package digest/import, ticket forgery/expiry/wrong match, class-field gate, maxPlayers/
+- `just game-host-test` (26) — package digest/import, ticket forgery/expiry/wrong match, class-field gate, maxPlayers/
   reconnect, lazy loading, external data dir, first-join room hold, tunnel HTTP/WS and reconnect, directory token,
-  signed Nostr host offer + publisher/config, demand-driven auto host (ordering, failures/retry, config).
+  signed Nostr host offer + publisher/config, demand-driven auto host (ordering, failures/retry, config), Nostr
+  match-receipt publisher (verify, dedupe, foreign/invalid skip, config).
 - `just game-gateway-test` (20) — HTTP/WS forwarding, path caps, per-host tokens, duplicate/silent hosts, timeouts,
   malformed frames.
 - `just arena-test` (7) — movement at the shared speed, clamped input, lag-compensated hit and score, fire cooldown,
@@ -279,8 +287,8 @@ person opens the invite link. For a creator/community host instead of the first-
   `just game-items-test`, `just play-items-sdk-test`.
 - Game coin groundwork: 4 `GameToken` Foundry tests and 5 launch-controller tests (open → wait → fail → sweep →
   retry → graduate → pool live, exhaustion, stale-fact refusal); `just game-token-test`.
-- Match receipts: 3 core tests (verify, tamper/wrong key, shape/domain); included in the core suite. Host offer kind
-  has a buzz-core kind test.
+- Match receipts: 3 core tests (verify, tamper/wrong key, shape/domain); included in the core suite. Host offer and
+  match-receipt kinds have buzz-core kind tests.
 - `pnpm install --frozen-lockfile`, `cargo fmt --all -- --check`, `cargo check --workspace --locked`.
 
 Not exercised automatically: real pointer-lock mouse look in a headed browser, prediction under artificial RTT/loss,

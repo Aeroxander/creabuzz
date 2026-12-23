@@ -2,6 +2,7 @@ import { hostConfigFromEnv } from "./config.js";
 import { HostDirectory, type HostDirectoryPayload } from "./directory.js";
 import { resolveMatchPublicKey } from "./keys.js";
 import { HostOfferPublisher } from "./offer.js";
+import { HostReceiptPublisher } from "./receipts.js";
 import { HostDemandWatcher } from "./opportunities.js";
 import { createGameHost } from "./server.js";
 import { TunnelClient } from "./tunnel.js";
@@ -48,6 +49,7 @@ async function main(): Promise<void> {
   let directory: HostDirectory | undefined;
   let demandWatcher: HostDemandWatcher | undefined;
   let offerPublisher: HostOfferPublisher | undefined;
+  let receiptPublisher: HostReceiptPublisher | undefined;
   let tunnel: TunnelClient | undefined;
   let stopping = false;
   const shutdown = async (signal: string): Promise<void> => {
@@ -57,6 +59,7 @@ async function main(): Promise<void> {
     directory?.stop();
     demandWatcher?.stop();
     offerPublisher?.stop();
+    receiptPublisher?.stop();
     tunnel?.stop();
     try {
       await host.close();
@@ -143,6 +146,28 @@ async function main(): Promise<void> {
     }
 
     if (config.offerRelayUrl && config.offerSecretKey) {
+      if (config.nostrReceipts && config.roomsUrl) {
+        receiptPublisher = new HostReceiptPublisher({
+          roomsUrl: config.roomsUrl,
+          hostId: config.hostId,
+          publicKey,
+          relayUrl: config.offerRelayUrl,
+          secretKey: config.offerSecretKey,
+          onPublished: (entry) =>
+            console.log(
+              `game-host: published Nostr receipt for match ${entry.matchKey}`,
+            ),
+          onError: (message, error) =>
+            console.warn(
+              message,
+              error instanceof Error ? error.message : (error ?? ""),
+            ),
+        });
+        receiptPublisher.start();
+        console.log(
+          `game-host: publishing signed match receipts (kind 37023) to ${config.offerRelayUrl}`,
+        );
+      }
       offerPublisher = new HostOfferPublisher({
         relayUrl: config.offerRelayUrl,
         host: hostPayload,
@@ -161,6 +186,7 @@ async function main(): Promise<void> {
   } catch (error) {
     tunnel?.stop();
     demandWatcher?.stop();
+    receiptPublisher?.stop();
     offerPublisher?.stop();
     directory?.stop();
     await host.close().catch(() => {});

@@ -55,6 +55,8 @@ export interface HostConfig {
   autoHost: boolean;
   /** Most packages one auto-host poll picks up. */
   autoLimit: number;
+  /** Opt-in: republish the host's signed match receipts as Nostr events (needs the Nostr relay/key and rooms URL). */
+  nostrReceipts: boolean;
 }
 
 function parsePort(raw: string, name: string): number {
@@ -286,6 +288,22 @@ export async function hostConfigFromEnv(
       "BUZZ_GAME_CONTENT_URL and BUZZ_GAME_ROOMS_URL are required when BUZZ_GAME_HOST_AUTO is on",
     );
   }
+  const rawReceipts = env.BUZZ_GAME_HOST_NOSTR_RECEIPTS?.trim() ?? "";
+  if (
+    rawReceipts !== "" &&
+    rawReceipts !== "1" &&
+    rawReceipts !== "0" &&
+    rawReceipts !== "true" &&
+    rawReceipts !== "false"
+  ) {
+    throw new Error("BUZZ_GAME_HOST_NOSTR_RECEIPTS must be 1/true or 0/false");
+  }
+  const nostrReceipts = rawReceipts === "1" || rawReceipts === "true";
+  if (nostrReceipts && (!offer || !roomsUrl)) {
+    throw new Error(
+      "BUZZ_GAME_HOST_NOSTR_RELAY, BUZZ_GAME_HOST_NOSTR_KEY and BUZZ_GAME_ROOMS_URL are required when BUZZ_GAME_HOST_NOSTR_RECEIPTS is on",
+    );
+  }
   return {
     hostId,
     hostName: name,
@@ -307,5 +325,6 @@ export async function hostConfigFromEnv(
       : {}),
     autoHost,
     autoLimit,
+    nostrReceipts,
   };
 }
