@@ -54,10 +54,26 @@ Add an `items` list to `game.json` (optional; up to 50 items):
   same vector in their tests.
 
 Uploading the package does not register items on-chain by itself. The platform owner registers each item from a
-manifest before its shelf can be bought:
+manifest before its shelf can be bought. The registration CLI reads the package's `game.json` (a local file or the
+content host) and sends `setItem` once per item with Foundry's `cast`:
 
 ```bash
-# From contracts/pot, with the store address and package digest
+node --experimental-strip-types scripts/register-game-items.mjs \
+  --package 0x<packageId> --store 0x<GameItems> --rpc "$ROBINHOOD_RPC_URL" \
+  --key "$ITEM_ADMIN_KEY" --creator 0x<creator payout address> \
+  --manifest starters/babylon-multiplayer/game.json
+  # or --content "$BUZZ_GAME_CONTENT_URL" instead of --manifest
+```
+
+Add `--dry-run` to print the commands without sending; `--uri-base` fills each item's metadata URI (otherwise empty).
+The CLI is in `scripts/register-game-items.mjs`; env fallbacks are `PACKAGE_ID`, `GAME_ITEMS_STORE`, `RPC_URL`,
+`ITEM_ADMIN_KEY`, `ITEM_CREATOR`, `BUZZ_GAME_CONTENT_URL` and `GAME_ITEMS_URI_BASE`. It was exercised on a local Anvil:
+the CLI registered the starter's `star-hat` and `getItem` returned the expected price, cap and creator. The owner key is
+only passed to `cast` for that command and is never printed.
+
+The raw call (if not using the CLI) is:
+
+```bash
 cast send "$ITEM_STORE" \
   "setItem(bytes32,string,uint256,uint256,address,string,bool)" \
   "0x<packageId>" "star-hat" 1000000000000000 100 "<creator payout address>" "" true \

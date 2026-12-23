@@ -227,6 +227,9 @@ passkey smart account or browser wallet as one `buy(tokenId, quantity)` call wit
 Tests: 14 contract tests, 6 core helper tests and 4 shelf tests. Full design, deployment and Robinhood Chain (4663)
 settings: [docs/game-items.md](game-items.md).
 
+The platform registers a manifest's items in the store with `scripts/register-game-items.mjs` (reads game.json or the
+content host, sends `setItem` per item, `--dry-run` available).
+
 The builder item SDK (`@creaton/play-items-sdk`, `/assets/creaton-items-sdk.v1.js`) reads an account's owned items
 through the store; the app puts `creatonItemStore`, `creatonItemRpc` and `creatonItemPackage` in the game frame and
 bridges the player's passkey/wallet address into a game that asks for it. The Babylon starter now uses this end to end:
