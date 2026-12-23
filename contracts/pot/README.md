@@ -22,9 +22,11 @@ deployment: 7 days on a real network, and on a test network any multiple of 168 
 | `src/PotMath.sol` | The integer formulas (price, Shares minted, cash paid, fee), shared by quotes and actions. Every division rounds toward those who stay, except the platform fee, which rounds up by at most one unit. |
 | `src/PlayDollar.sol` | The dollar of the test network: a faucet (1,000 once per account) and `transferAndCall`, so a join is one signature. The constructor refuses to deploy anywhere but a test chain. |
 | `src/GameItems.sol` | The Play item store: ERC-1155 items keyed by package + SKU, a single `buy` payable call with supply caps and a platform-fee/creator split, and owner-only listing. Separate from the pot economics; see `docs/game-items.md`. |
+| `src/GameToken.sol` | A game's fixed-supply `$GAME` ERC-20: minted once to a holder, no owner/mint/pause. Launch terms live in the campaign; see `docs/game-token-launch.md`. |
 | `src/RollingCap.sol` | Copied unchanged from `contracts/next`: a limit on use in any stretch of time (an agent's daily limit). |
 | `script/DeployPot.s.sol` | Deploys PlayDollar (or uses a given dollar), Parts and the Launcher. Reads no key. See `DEPLOYMENTS.md`. |
 | `script/DeployGameItems.s.sol` | Deploys the separate GameItems store for Play (no pot contracts involved). Needs `PRIVATE_KEY` and `GAME_ITEMS_TREASURY`; see `docs/game-items.md`. |
+| `script/DeployGameToken.s.sol` | Deploys a fixed-supply `$GAME` token (name, symbol, holder, supply from env); see `docs/game-token-launch.md`. |
 | `model/` | The exact-decimal reference model, its extension to what the contracts define, the vector generator and `vectors.json`. See `model/README.md`. |
 | `scripts/check-mutations.py`, `scripts/check-vectors.sh` | Break the contracts on purpose and see the tests notice; check the vector file is current. |
 

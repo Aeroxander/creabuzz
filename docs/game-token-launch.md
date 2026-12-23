@@ -1,8 +1,7 @@
 # Game tokens: the v1 launch campaign
 
-Status: the v1 shape and the first implementation step, 2026-12-22. The pure launch-campaign state machine is in
-[`packages/creaton-core/src/game-token/launch-campaign.ts`](../packages/creaton-core/src/game-token/launch-campaign.ts)
-with tests beside it. No contract, relay record, app screen or deployment is wired to it yet.
+Status: the v1 shape, the pure launch-campaign state machine, the fixed-supply `$GAME` token and the controller around
+the state machine are in place. No real CCA factory adapter, relay record, app screen or deployment is wired yet.
 
 ## The three instruments
 
@@ -87,16 +86,32 @@ The CREATE facility still needs its own contract and policy: a fixed reserve or 
 cap, who owns the LP, the fee split and the wind-down path. That is the next decision after the campaign state machine.
 The same applies to where the first CREATE price and on-ramp come from; until then, use play dollars on testnet.
 
+## What is built
+
+- **`GameToken`** (`contracts/pot/src/GameToken.sol`): a plain fixed-supply ERC-20, minted once to a holder at
+  construction; no owner, no later mint, no pause. It is the `$GAME` token, separate from pot Shares and from `$CREATE`.
+  Supply/vesting splits are the launch campaign's concern, not this contract's. 4 Foundry tests; deploy script
+  `script/DeployGameToken.s.sol`.
+- **The launch controller** (`packages/creaton-core/src/game-token/launch-controller.ts`): `advanceLaunch(campaign,
+  chain)` does the next safe step around the state machine — plans, deploys and funds the CCA and opens the round;
+  waits until the auction is finalized; settles a failed round and sweeps its unsold tokens; settles a graduated round,
+  seeds the pool and marks it live; resumes a seeding retry from `graduated`. The chain is a small `LaunchChain`
+  adapter (block number, deploy/fund CCA, read facts, sweep, seed). 5 tests exercise open → wait → fail → sweep →
+  retry → graduate → pool live, exhaustion and stale-fact refusal.
+- **The state machine** (`launch-campaign.ts`) and its tests, unchanged.
+
 ## Not built yet
 
-- the launch controller that deploys each CCA through the factory, funds it, sweeps unsold tokens and calls
-  `settleRound` / `markPoolLive`
-- the `$GAME` token and its supply/vesting terms (the old apptoken rails and Limit Break libraries are still partly in
-  the tree; the old launch flow is not)
+- a real `LaunchChain` adapter for the CCA factory, funding and pool seeding; then one CCA round on a local chain:
+  open, fail with zero bids, refund, retry, graduate with a small bid, and seed a v4 pool
+- supply/vesting/team terms for `$GAME` (the contract only fixes the mint-once supply)
 - the CREATE facility contract and its fee/reserve policy
 - the relay record and app screens for a campaign, `$GAME` balances and item purchases
-- the item catalogue and its sink; item pricing in `$GAME` inherits the token's volatility
-- the CCA deployment and Liquidity Launcher wiring for `$GAME` / CREATE
+- the item catalogue's `$GAME` sink; item prices stay in ETH until a pool is live
+- the Liquidity Launcher wiring for `$GAME` / CREATE
 
-The next build step is the controller around this state machine, then one CCA round on a local chain: open, fail with
-zero bids, refund, retry, graduate with a small bid, and seed a v4 pool.
+The next build step is the real `LaunchChain` adapter around the controller, then one CCA round on a local chain.
+
+Tests: `just game-token-test` (4 `GameToken` tests) and
+`node --test packages/creaton-core/src/game-token/launch-controller.test.mjs` (5 controller tests; the existing
+`launch-campaign.test.mjs` stays green).

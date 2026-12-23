@@ -259,6 +259,8 @@ person opens the invite link. For a creator/community host instead of the first-
 - Items: 14 `GameItems` Foundry tests (unit, fuzz, supply, fee split, transfers), 6 core item-helper tests, 5
   `GameItemShelf` tests (including ownership read after reload), 2 item-owner bridge tests, 5 item-SDK tests;
   `just game-items-test`, `just play-items-sdk-test`.
+- Game coin groundwork: 4 `GameToken` Foundry tests and 5 launch-controller tests (open → wait → fail → sweep →
+  retry → graduate → pool live, exhaustion, stale-fact refusal); `just game-token-test`.
 - `pnpm install --frozen-lockfile`, `cargo fmt --all -- --check`, `cargo check --workspace --locked`.
 
 Not exercised automatically: real pointer-lock mouse look in a headed browser, prediction under artificial RTT/loss,
@@ -271,5 +273,5 @@ and multi-region latency routing. Matchmaker region selection is metadata only t
 - Sandboxing of untrusted server packages. First-party hosts should run only reviewed digests; creator hosts run their
   own. A verified public host pool running arbitrary creators' code needs container isolation.
 - Latency/RTT-based host selection and multi-region matchmaking (the host carries a region label today).
-- Full item SDK/inventory/drops, a stablecoin payment path, host-share payouts, CREATE/game coin, and any token work
-  beyond the ERC-1155 item store.
+- Full inventory/drops, a stablecoin payment path, host-share payouts, and the game-token launch (a fixed-supply
+  `GameToken` and launch controller exist; the CCA/Liquidity Launcher wiring and any CREATE facility do not).

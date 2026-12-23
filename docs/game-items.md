@@ -5,8 +5,10 @@ in one ERC-1155 **GameItems** store on an EVM chain; a player buys an item with 
 wallet in their browser); the item is minted to that account. The game page shows the shelf and confirms the purchase
 with the person's chosen sender.
 
-It is intentionally a small first slice. No game coin, no CREATE token and no host-share payout yet; those are the next
-layers. Games can already read which items an account owns and act on them through the builder item SDK below.
+It is intentionally a small first slice. A fixed-supply `$GAME` token and the launch-campaign controller now exist
+separately ([docs/game-token-launch.md](game-token-launch.md)); no CCA launch or pool is wired yet, no CREATE facility
+and no host-share payout. Games can already read which items an account owns and act on them through the builder item
+SDK below.
 
 ## What exists
 

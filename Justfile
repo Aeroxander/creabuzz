@@ -628,6 +628,10 @@ game-gateway-test:
 game-items-test:
     cd contracts/pot && forge test --match-contract GameItemsTest
 
+# Run the game-token contract tests (Foundry); the launch controller is covered by core tests
+game-token-test:
+    cd contracts/pot && forge test --match-contract GameTokenTest
+
 # Build the reference arena FPS package (dist/arena-fps.zip, the uploadable game)
 arena-build:
     cd games/arena-fps && pnpm build
