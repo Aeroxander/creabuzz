@@ -6,10 +6,10 @@ the package a creator can build from.
 
 ## What is here
 
-- `game.json` — manifest v1 (`client/index.html`, server room `arena`, 30 Hz, max 8 players).
+- `game.json` — manifest v1 (`client/index.html`, server room `arena`, 60 Hz, max 8 players).
 - `src/shared` — constants, flat input/state schemas, deterministic movement/collision, hitscan
   geometry. Both the server and the predicting client import these same files.
-- `src/server` — `ArenaRoom`: fixed 30 Hz simulation, server-owned movement/health/ammo/respawn/
+- `src/server` — `ArenaRoom`: fixed 60 Hz simulation, server-owned movement/health/ammo/respawn/
   score/round clock, hitscan bullets with cooldown and reload, and Colyseus `Rewind` lag
   compensation via `allowRewindState()` + `rewind.lastSeenBy()`.
 - `src/client` — vanilla TypeScript + Three.js + `@colyseus/sdk`: pointer-lock FPS, `Predict`

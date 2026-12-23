@@ -35,7 +35,7 @@ server/index.js      optional authoritative Colyseus room, ESM; manifest.server.
   "format": 1,
   "name": "Arena",
   "entry": "client/index.html",
-  "server": { "entry": "server/index.js", "room": "arena", "tickRate": 30, "maxPlayers": 8 }
+  "server": { "entry": "server/index.js", "room": "arena", "tickRate": 60, "maxPlayers": 8 }
 }
 ```
 
@@ -204,7 +204,7 @@ enabled by this layer — a verified host runs the packages it lists.
 `games/arena-fps` is the vertical-slice proof. `pnpm --filter @creaton/arena-fps build` produces
 `dist/arena-fps.zip`, the exact upload package. It has:
 
-- A Colyseus 0.18 room at 30 Hz with a shared deterministic movement step, flat input schema, server-owned hitscan
+- A Colyseus 0.18 room at 60 Hz with a shared deterministic movement step, flat input schema, server-owned hitscan
   damage/ammo/respawn/score and round state, lag compensation (`allowRewindState` + rewind attachment), and a 30s
   reconnect grace.
 - A Three.js first-person client that joins directly with the ticket, uses `Predict` for movement reconciliation and

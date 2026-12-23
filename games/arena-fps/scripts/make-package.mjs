@@ -37,7 +37,7 @@ if (
   manifest.entry !== "client/index.html" ||
   typeof manifest.server?.entry !== "string" ||
   manifest.server.room !== "arena" ||
-  manifest.server.tickRate !== 30 ||
+  manifest.server.tickRate !== 60 ||
   manifest.server.maxPlayers !== 8
 ) {
   fail("game.json does not match the arena manifest");

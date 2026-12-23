@@ -1,6 +1,6 @@
 /** The one rulebook both the authoritative server and the predicting client read. */
 
-export const TICK_RATE = 30;
+export const TICK_RATE = 60;
 export const MAX_PLAYERS = 8;
 export const TEAM_COUNT = 2;
 

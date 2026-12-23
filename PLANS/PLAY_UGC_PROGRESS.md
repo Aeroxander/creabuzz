@@ -115,3 +115,14 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
 - **Trust limits:** short-lived 5-min proof, no automatic recheck after trade, no consume/rental semantics yet; a
   contract owner must answer ERC-1271. `VRM` is schema-accepted but the starter ships a glTF accessory.
 - Evidence: core 2559 (2557 pass, 2 skip); app 2168; game-host 40; starter 5; item SDK 6; builds/checks pass.
+
+
+## Game loop check: Arena FPS at 60 Hz
+
+- `games/arena-fps` already is a playable 4v4 authoritative FPS (hitscan + rewind lag compensation, client prediction,
+  respawn/rounds). Bumped `TICK_RATE`/manifest from 30 → 60 Hz (patch rate and fixed timestep follow), updated the
+  package manifest assertion and docs.
+- `pnpm --filter @creaton/arena-fps test`: 7/7 pass at 60 Hz; `check` + `build` pass; Playwright direct-host browser
+  e2e (`play-match.spec.ts` Arena direct regional host) passed at 60 Hz (3.7s).
+- Next direction: stop adding platform breadth; make Arena (or one new vertical game) carry the item/entitlement and
+  sharing UX end to end. 60 Hz is enough for a casual browser FPS; render rate is client-side/unthrottled.
