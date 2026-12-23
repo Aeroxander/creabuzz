@@ -91,6 +91,8 @@ export async function install(
     relaySelf?: string;
     /** The Play game server's http(s) base, said in the information document as `gameRooms`; unset means no rooms. */
     gameRooms?: string;
+    /** The Play game content host's http(s) base, said as `gameContent`; unset means uploads are off. */
+    gameContent?: string;
   } = {},
 ) {
   await relay.install(page);
@@ -100,7 +102,7 @@ export async function install(
       json: options.policy ?? {},
     }),
   );
-  if (options.investing || options.gameRooms)
+  if (options.investing || options.gameRooms || options.gameContent)
     await page.route("**/info", (route) =>
       route.fulfill({
         status: 200,
@@ -110,6 +112,7 @@ export async function install(
           ...(options.investing ? { investing: true } : {}),
           ...(options.relaySelf ? { self: options.relaySelf } : {}),
           ...(options.gameRooms ? { gameRooms: options.gameRooms } : {}),
+          ...(options.gameContent ? { gameContent: options.gameContent } : {}),
         }),
       }),
     );

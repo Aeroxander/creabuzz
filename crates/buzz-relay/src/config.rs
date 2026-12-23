@@ -541,6 +541,11 @@ pub struct Config {
     /// rebuild; `None` leaves rooms off.
     pub game_rooms_url: Option<String>,
 
+    /// The Play game content host's address (`BUZZ_GAME_CONTENT_URL`), an http(s) base with no trailing slash.
+    /// Advertised in the server's information document as `gameContent`: the app uploads packages here and opens a
+    /// hosted game from the URL the upload returns. `None` leaves uploads off.
+    pub game_content_url: Option<String>,
+
     /// How long an account counts as new (`BUZZ_NEW_ACCOUNT_HOURS`, default 24), measured from the first record this
     /// server received from it.
     pub new_account_hours: u32,
@@ -1324,6 +1329,23 @@ impl Config {
             }
             Err(_) => None,
         };
+        let game_content_url = match std::env::var("BUZZ_GAME_CONTENT_URL") {
+            Ok(raw) => {
+                let trimmed = raw.trim().trim_end_matches('/');
+                if trimmed.is_empty() {
+                    None
+                } else if trimmed.chars().any(char::is_whitespace)
+                    || !(trimmed.starts_with("https://") || trimmed.starts_with("http://"))
+                {
+                    return Err(ConfigError::InvalidValue(
+                        "BUZZ_GAME_CONTENT_URL must be an http:// or https:// address".to_owned(),
+                    ));
+                } else {
+                    Some(trimmed.to_owned())
+                }
+            }
+            Err(_) => None,
+        };
         let new_account_project_records_per_day =
             whole_number("BUZZ_NEW_ACCOUNT_PROJECT_RECORDS_PER_DAY", 60)?;
         let new_account_media_uploads = parse_bool("BUZZ_NEW_ACCOUNT_MEDIA_UPLOADS", true)?;
@@ -1894,6 +1916,7 @@ impl Config {
             new_account_media_uploads,
             investing,
             game_rooms_url,
+            game_content_url,
             new_account_hours,
             relay_operator_pubkeys,
             operator_listener_delivery_urls,

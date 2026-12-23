@@ -9,6 +9,7 @@
  */
 
 import { KIND_GAME_PLAY, KIND_LAUNCH_RECORD, KIND_REACTION } from "../kinds.ts";
+import { isGamePackageId } from "./game-package.ts";
 import type { EventTemplate } from "../social/feed/feed-events.ts";
 
 /** The card's colours. Kept as names: the app holds the palette, this file only validates the choice. */
@@ -40,6 +41,8 @@ export interface GameInfo {
   mark: string;
   /** A line of how to play (keys, mouse, touch), or "". */
   controls: string;
+  /** The content digest of an uploaded game package; absent for a game linked by URL. */
+  package?: string;
 }
 
 export const GAME_LIMITS = {
@@ -59,7 +62,12 @@ export function gameUrlProblem(value: string): string | null {
   } catch {
     return "That does not look like a link.";
   }
-  if (url.protocol !== "https:") {
+  const loopback =
+    url.hostname === "localhost" ||
+    url.hostname === "127.0.0.1" ||
+    url.hostname === "[::1]" ||
+    url.hostname === "::1";
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) {
     return "Use a link that starts with https://.";
   }
   if (url.username || url.password) {
@@ -83,7 +91,8 @@ function oneOf<T extends string>(
   list: readonly T[],
   fallback: T,
 ): T {
-  return typeof value === "string" && (list as readonly string[]).includes(value)
+  return typeof value === "string" &&
+    (list as readonly string[]).includes(value)
     ? (value as T)
     : fallback;
 }
@@ -102,12 +111,17 @@ export function parseGame(value: unknown): GameInfo | null {
     typeof raw.controls === "string"
       ? raw.controls.replace(/\s+/g, " ").trim().slice(0, GAME_LIMITS.controls)
       : "";
+  const packageId =
+    typeof raw.package === "string" && isGamePackageId(raw.package.trim())
+      ? raw.package.trim()
+      : undefined;
   return {
     url: raw.url.trim(),
     mode: oneOf(raw.mode, GAME_MODES, "solo"),
     color: oneOf(raw.color, GAME_COLORS, DEFAULT_GAME_COLOR),
     mark: cleanGameMark(raw.mark),
     controls,
+    ...(packageId ? { package: packageId } : {}),
   };
 }
 
@@ -128,13 +142,24 @@ export function gameBlock(
 ): GameInfo {
   const problem = gameUrlProblem(draft.url);
   if (problem) throw new Error(problem);
+  const packageId = draft.package?.trim();
+  if (
+    packageId !== undefined &&
+    packageId !== "" &&
+    !isGamePackageId(packageId)
+  ) {
+    throw new Error("That game package id is not valid.");
+  }
   return {
     url: draft.url.trim(),
     mode: oneOf(draft.mode, GAME_MODES, "solo"),
     color: oneOf(draft.color, GAME_COLORS, DEFAULT_GAME_COLOR),
     mark: cleanGameMark(draft.mark),
-    controls:
-      (draft.controls ?? "").replace(/\s+/g, " ").trim().slice(0, GAME_LIMITS.controls),
+    controls: (draft.controls ?? "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, GAME_LIMITS.controls),
+    ...(packageId ? { package: packageId } : {}),
   };
 }
 
@@ -257,8 +282,7 @@ export function gameHearts(
     if (!coordinate) continue;
     const content = (event.content ?? "").trim();
     if (content !== "+" && content !== "" && content !== "-") continue;
-    const votes =
-      byCoordinate.get(coordinate) ?? new Map<string, Vote>();
+    const votes = byCoordinate.get(coordinate) ?? new Map<string, Vote>();
     const was = votes.get(event.pubkey);
     if (
       !was ||

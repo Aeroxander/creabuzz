@@ -8,8 +8,10 @@ does *not* do yet.
 
 - `services/game-rooms` — a Node/TypeScript Colyseus service, package `@creaton/game-rooms`.
 - `app/src/features/rooms` — the lobby and chat screen, now connected with `@colyseus/sdk`.
-- `app/public/assets/creaton-game-sdk.v1.js` — unchanged game-side bridge. The app still owns the connection and passes
-  the shared state and messages to the game frame with `postMessage`, so existing games do not have to change.
+- `app/public/assets/creaton-game-sdk.v1.js` — the game-side bridge for shared-document games. The app owns that
+  connection and passes the shared state and messages to the game frame with `postMessage`.
+- `services/game-content`, `services/game-host` and `services/game-gateway` — the content host, authoritative match
+  host and tunnel gateway for uploaded games. See [play-games.md](play-games.md).
 
 ```
 browser: game iframe  <--postMessage-->  room screen (Colyseus SDK)  <--WebSocket-->  Colyseus service
@@ -67,6 +69,17 @@ On top of those the service adds:
   browser navigates to its lobby, as the old service did; the app then joins it with the Colyseus SDK. `400` for a bad
   body, `503` when this process already holds 1000 rooms.
 - `GET /health` → `{ "ok": true }`.
+- `GET /game-keys` → `{ "publicKey": "<base64url raw Ed25519 public key>" }`. Match hosts use this to verify join
+  tickets.
+- `POST /hosts/register` with a verified host's `{ id, name, region, url, packages, capacity }`, and
+  `POST /hosts/heartbeat` `{ id, packages?, capacity? }`. Both require `Authorization: Bearer <BUZZ_GAME_HOST_TOKEN>`
+  when that variable is set. A host must be in `BUZZ_GAME_HOST_ALLOWLIST` (comma-separated ids; empty allows none; `*`
+  is for local/dev). Heartbeats expire after 35 seconds; match assignments expire after four hours. `GET /hosts` lists
+  them with `online` and `activeMatches`.
+- `POST /matches` with `{ matchKey, packageId, name, player? }` → `200 { matchKey, endpoint, roomId, roomName,
+  packageId, ticket }`. The match key is the lobby room id; the lobby must still exist on this service (otherwise `404 lobby_not_found`). The matchmaker picks an online host that serves the package
+  and has capacity, asks `${host.url}/__host/matches` to open a room, remembers the assignment, and signs a fresh
+  ticket for this player. `503` when no eligible host is online; `502` when the host refuses or cannot be reached.
 
 Room ids are Colyseus's short URL-safe ids (`[A-Za-z0-9_-]+`), not the old 32-hex ids. The room link is still
 `/room/<id>?g=<project ref>`.
@@ -77,19 +90,46 @@ requests without an `Origin` header (server-to-server, tests) pass. Add the exac
 `http://127.0.0.1:5174` in local dev, to both the relay (`BUZZ_GAME_ROOMS_URL`) and this service. Keep the listener on
 loopback behind an HTTPS reverse proxy that forwards WebSocket upgrades.
 
+## Match hosts and tickets
+
+A game with an uploaded server package does not play through `PlayRoom`. The lobby stays on the generic room for
+invites, presence and chat; the game itself connects to an independent authoritative Colyseus room on a match host.
+
+1. The app calls `POST /matches` after the lobby opens. The matchmaker picks a verified host that advertises the
+   package, asks the host to open a room keyed by the lobby id (idempotent for the whole lobby), and signs an Ed25519
+   ticket `{ v, matchKey, roomId, name, player?, exp }` (two hours by default).
+2. The app passes `creatonMatchEndpoint`, `creatonMatchRoom` and `creatonMatchTicket` to the game frame. The game
+   connects with `@colyseus/sdk`, setting `sdk.http.authToken = ticket`, and joins directly.
+3. The host wraps the package room class so it — not the game — verifies the ticket in Colyseus's static `onAuth` and
+   checks that the ticket's `matchKey` and `roomId` match the room in `onJoin`. A valid ticket for another room is
+   refused. The verified claims arrive as `client.auth`.
+4. The host registers with the matchmaker and sends heartbeats. With `BUZZ_GAME_HOST_TOKEN` set, hosts prove they are
+   the operator's host; with the allowlist, only named hosts are eligible. A tunnel host registers its gateway URL
+   (`<gateway>/h/<hostId>`) as `url`; the matchmaker and players reach it through the tunnel without a public port.
+
+`BUZZ_GAME_MATCH_TICKET_SEED` (32 random bytes, base64url) is the signing seed on game-rooms. When it is unset the
+development seed is used; never do that in production. Hosts get the public key from `/game-keys` or from
+`BUZZ_GAME_MATCH_PUBLIC_KEY`.
+
 ## Running it
 
 ```bash
-# once, after pulling: root install wires the service and the app
+# once, after pulling: root install wires the services and the app
 pnpm install
 
 # room service, in its own process
-BUZZ_GAME_ROOMS_ORIGINS=http://127.0.0.1:5174 just game-rooms
+BUZZ_GAME_ROOMS_ORIGINS=http://127.0.0.1:5174 \
+BUZZ_GAME_HOST_ALLOWLIST=first-party-local \
+  just game-rooms
 
-# relay, with the room service advertised
-BUZZ_GAME_ROOMS_URL=http://127.0.0.1:3010 just relay
+# relay, with the room service and content host advertised
+BUZZ_GAME_ROOMS_URL=http://127.0.0.1:3010 \
+BUZZ_GAME_CONTENT_URL=http://127.0.0.1:3012 \
+  just relay
 
-# app (vite, separately)
+# content host, match host and app (vite) in their own processes — see play-games.md
+just game-content
+just game-host
 pnpm -C app dev
 ```
 
@@ -100,12 +140,12 @@ the rooms Playwright spec (`app/tests/e2e/rooms.spec.ts`) starts the real servic
 
 ## Netcode
 
-Colyseus 0.18 ships an authoritative fixed-timestep loop, input buffering, client-side prediction and reconciliation,
-remote interpolation and lag compensation, but those belong to a **game's own room class and server-side simulation**,
-not to this generic shared-document room. A fast game will ship a client and a server mini-game; the server runs the
-simulation and validates inputs, and the game connects with `@colyseus/sdk` directly instead of through the lobby bridge.
-That is the next layer, not something this migration pretends to have shipped. The current `play` room remains the
-casual co-op / lobby room.
+The `play` room remains the shared-document lobby; it does not run an action-game simulation. An authoritative game is
+its own Colyseus room class inside an uploaded package. `games/arena-fps` is the reference: a 4v4/5v5 arena FPS with a
+30 Hz fixed timestep, server-owned movement/health/shots/score, client prediction and reconciliation, remote
+interpolation, lag-compensated hits and reconnect. It connects to the host directly, with a signed ticket; the lobby's
+`postMessage` bridge is not involved in gameplay. See [play-games.md](play-games.md) for the package contract, host and
+tunnel details.
 
 ## Dependency note
 

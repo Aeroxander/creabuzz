@@ -1,0 +1,661 @@
+import assert from "node:assert/strict";
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
+import type { AddressInfo } from "node:net";
+import { after, before, beforeEach, test } from "node:test";
+import { ColyseusTestServer } from "@colyseus/testing";
+import {
+  DEV_MATCH_TICKET_SEED,
+  matchPublicKeyFromSeed,
+  verifyMatchTicket,
+} from "@creaton/core/play/match-ticket.ts";
+import { Matchmaker, type MatchmakerResult } from "../src/matchmaking.js";
+import { createGameServer } from "../src/server.js";
+
+const ORIGIN = "http://app.test";
+const PACKAGE = "a".repeat(64);
+const OTHER_PACKAGE = "b".repeat(64);
+
+async function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as AddressInfo;
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+async function readJson(
+  request: IncomingMessage,
+): Promise<Record<string, unknown>> {
+  let raw = "";
+  for await (const chunk of request) raw += chunk;
+  return JSON.parse(raw) as Record<string, unknown>;
+}
+
+function sendJson(
+  response: ServerResponse,
+  status: number,
+  body: unknown,
+): void {
+  response.writeHead(status, { "Content-Type": "application/json" });
+  response.end(JSON.stringify(body));
+}
+
+let hostCalls: Array<Record<string, unknown>> = [];
+let hostStatus = 200;
+let hostReply: Record<string, unknown> = {
+  roomId: "room-abc123",
+  roomName: "arena",
+};
+let fakeHost: ReturnType<typeof createServer>;
+let fakeHostUrl = "";
+
+before(async () => {
+  fakeHost = createServer(async (request, response) => {
+    if (request.method === "POST" && request.url === "/__host/matches") {
+      const body = await readJson(request);
+      hostCalls.push(body);
+      sendJson(response, hostStatus, hostReply);
+      return;
+    }
+    sendJson(response, 404, { error: "not_found" });
+  });
+  await new Promise<void>((resolve) =>
+    fakeHost.listen(0, "127.0.0.1", () => resolve()),
+  );
+  fakeHostUrl = `http://127.0.0.1:${(fakeHost.address() as AddressInfo).port}`;
+});
+
+after(async () => {
+  await new Promise<void>((resolve) => fakeHost.close(() => resolve()));
+});
+
+async function startServer(): Promise<{
+  base: string;
+  colyseus: ColyseusTestServer;
+}> {
+  const port = await freePort();
+  const server = createGameServer({
+    origins: [ORIGIN],
+    hostAllowlist: ["first-party", "creator-1"],
+    matchTicketSeed: DEV_MATCH_TICKET_SEED,
+  });
+  await server.listen(port, "127.0.0.1");
+  return {
+    base: `http://127.0.0.1:${port}`,
+    colyseus: new ColyseusTestServer(server),
+  };
+}
+
+beforeEach(() => {
+  hostCalls = [];
+  hostStatus = 200;
+  hostReply = { roomId: "room-abc123", roomName: "arena" };
+});
+
+test("Matchmaker registers only allowlisted hosts, heartbeats them and expires them", async () => {
+  let now = 10_000;
+  const matchmaker = new Matchmaker({
+    hostAllowlist: ["host-a"],
+    now: () => now,
+    fetchImpl: (async () => new Response("{}")) as typeof fetch,
+  });
+  assert.equal(
+    matchmaker.register({
+      id: "host-b",
+      name: "B",
+      region: "eu",
+      url: "http://127.0.0.1:1",
+      packages: [PACKAGE],
+    }).status,
+    403,
+  );
+  assert.equal(
+    matchmaker.register({
+      id: "host-a",
+      name: "A",
+      region: "eu",
+      url: "http://127.0.0.1:1/",
+      packages: [PACKAGE],
+      capacity: 2,
+    }).status,
+    200,
+  );
+  assert.equal(matchmaker.list()[0]?.url, "http://127.0.0.1:1");
+  assert.equal(matchmaker.heartbeat({ id: "host-a" }).status, 200);
+  assert.equal(matchmaker.heartbeat({ id: "missing" }).status, 404);
+  now += 40_000;
+  assert.equal(matchmaker.list().length, 0);
+});
+
+test("Matchmaker creates one room per lobby, signs a fresh ticket per player and enforces capacity", async () => {
+  const now = 100_000;
+  const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+  const rooms = new Set<string>();
+  const matchmaker = new Matchmaker({
+    hostAllowlist: ["host-a"],
+    now: () => now,
+    fetchImpl: (async (url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      calls.push({ url, body });
+      const key = String(body.matchKey);
+      if (!rooms.has(key)) {
+        if (rooms.size >= 1) {
+          return Response.json({ error: "at_capacity" }, { status: 503 });
+        }
+        rooms.add(key);
+      }
+      return Response.json({ roomId: "room-abc123", roomName: "arena" });
+    }) as typeof fetch,
+  });
+  matchmaker.register({
+    id: "host-a",
+    name: "A",
+    region: "eu",
+    url: "http://host-a",
+    packages: [PACKAGE],
+    capacity: 1,
+  });
+
+  const first = await matchmaker.createMatch({
+    matchKey: "lobby-1",
+    packageId: PACKAGE,
+    name: "Alice",
+    player: "c".repeat(64),
+  });
+  assert.equal(first.status, 200);
+  const firstBody = first.body as {
+    endpoint: string;
+    roomId: string;
+    ticket: string;
+  };
+  assert.equal(firstBody.endpoint, "http://host-a");
+  assert.equal(firstBody.roomId, "room-abc123");
+  assert.equal(calls.length, 1);
+  const alice = verifyMatchTicket(
+    firstBody.ticket,
+    matchmaker.publicKey(),
+    Math.floor(now / 1_000) + 1,
+  );
+  assert.equal(alice?.matchKey, "lobby-1");
+  assert.equal(alice?.name, "Alice");
+  assert.equal(alice?.player, "c".repeat(64));
+
+  const second = await matchmaker.createMatch({
+    matchKey: "lobby-1",
+    packageId: PACKAGE,
+    name: "Bob",
+  });
+  assert.equal(second.status, 200);
+  assert.equal(calls.length, 2);
+  const bob = verifyMatchTicket(
+    (second.body as { ticket: string }).ticket,
+    matchmaker.publicKey(),
+    Math.floor(now / 1_000) + 1,
+  );
+  assert.equal(bob?.name, "Bob");
+  assert.equal(bob?.roomId, "room-abc123");
+
+  // The host is at its one-room capacity, so another lobby has nowhere to go.
+  const third = await matchmaker.createMatch({
+    matchKey: "lobby-2",
+    packageId: PACKAGE,
+    name: "Cara",
+  });
+  assert.equal(third.status, 503);
+  assert.equal((third.body as { error: string }).error, "no_host");
+
+  // A different package is not served by this host at all.
+  const other = await matchmaker.createMatch({
+    matchKey: "lobby-3",
+    packageId: OTHER_PACKAGE,
+    name: "Dan",
+  });
+  assert.equal(other.status, 503);
+});
+
+test("concurrent match requests for one lobby get their own tickets", async () => {
+  let calls = 0;
+  const matchmaker = new Matchmaker({
+    hostAllowlist: ["*"],
+    fetchImpl: (async () => {
+      calls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return Response.json({ roomId: "room-shared", roomName: "arena" });
+    }) as typeof fetch,
+  });
+  matchmaker.register({
+    id: "host-a",
+    name: "A",
+    region: "eu",
+    url: "http://host-a",
+    packages: [PACKAGE, OTHER_PACKAGE],
+    capacity: 2,
+  });
+
+  const [aliceResult, bobResult] = await Promise.all([
+    matchmaker.createMatch({
+      matchKey: "lobby-concurrent",
+      packageId: PACKAGE,
+      name: "Alice",
+      player: "a".repeat(64),
+    }),
+    matchmaker.createMatch({
+      matchKey: "lobby-concurrent",
+      packageId: PACKAGE,
+      name: "Bob",
+      player: "b".repeat(64),
+    }),
+  ]);
+  assert.equal(aliceResult.status, 200);
+  assert.equal(bobResult.status, 200);
+  assert.equal(calls, 1);
+  const alice = verifyMatchTicket(
+    (aliceResult.body as { ticket: string }).ticket,
+    matchmaker.publicKey(),
+  );
+  const bob = verifyMatchTicket(
+    (bobResult.body as { ticket: string }).ticket,
+    matchmaker.publicKey(),
+  );
+  assert.equal(alice?.name, "Alice");
+  assert.equal(alice?.player, "a".repeat(64));
+  assert.equal(bob?.name, "Bob");
+  assert.equal(bob?.player, "b".repeat(64));
+  assert.notEqual(
+    (aliceResult.body as { ticket: string }).ticket,
+    (bobResult.body as { ticket: string }).ticket,
+  );
+  assert.equal(bob?.roomId, "room-shared");
+});
+
+test("a disposed room is recreated on the next match request, freeing capacity", async () => {
+  let calls = 0;
+  let disposed = false;
+  const rooms = new Map<string, string>();
+  const matchmaker = new Matchmaker({
+    hostAllowlist: ["*"],
+    fetchImpl: (async (_url: string, init?: RequestInit) => {
+      calls += 1;
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      const key = String(body.matchKey);
+      if (disposed) {
+        rooms.clear();
+        disposed = false;
+      }
+      if (rooms.size >= 1 && !rooms.has(key)) {
+        return Response.json({ error: "at_capacity" }, { status: 503 });
+      }
+      if (!rooms.has(key)) rooms.set(key, `room-${rooms.size + calls}`);
+      return Response.json({ roomId: rooms.get(key), roomName: "arena" });
+    }) as typeof fetch,
+  });
+  matchmaker.register({
+    id: "host-a",
+    name: "A",
+    region: "eu",
+    url: "http://host-a",
+    packages: ["*"],
+    capacity: 1,
+  });
+
+  const first = await matchmaker.createMatch({
+    matchKey: "lobby-old",
+    packageId: PACKAGE,
+    name: "Alice",
+  });
+  assert.equal(first.status, 200);
+  const firstRoom = (first.body as { roomId: string }).roomId;
+  disposed = true; // the host's room was disposed while the lobby stayed open
+  const second = await matchmaker.createMatch({
+    matchKey: "lobby-old",
+    packageId: PACKAGE,
+    name: "Bob",
+  });
+  assert.equal(second.status, 200);
+  const secondBody = second.body as { roomId: string; ticket: string };
+  assert.notEqual(secondBody.roomId, firstRoom);
+  assert.equal(
+    verifyMatchTicket(secondBody.ticket, matchmaker.publicKey())?.roomId,
+    secondBody.roomId,
+  );
+  // The host's capacity was released with the old room, so a new lobby can start too.
+  disposed = true;
+  const third = await matchmaker.createMatch({
+    matchKey: "lobby-new",
+    packageId: PACKAGE,
+    name: "Cara",
+  });
+  assert.equal(third.status, 200);
+  assert.ok(calls >= 3);
+});
+
+test("Matchmaker spreads lobbies across hosts that serve the package", async () => {
+  const calls: string[] = [];
+  const matchmaker = new Matchmaker({
+    hostAllowlist: ["*"],
+    fetchImpl: (async (url: string) => {
+      calls.push(url);
+      return Response.json({
+        roomId: `room-${calls.length}`,
+        roomName: "arena",
+      });
+    }) as typeof fetch,
+  });
+  matchmaker.register({
+    id: "host-a",
+    name: "A",
+    region: "eu",
+    url: "http://host-a",
+    packages: [PACKAGE],
+    capacity: 2,
+  });
+  matchmaker.register({
+    id: "host-b",
+    name: "B",
+    region: "us",
+    url: "http://host-b",
+    packages: ["*"],
+    capacity: 2,
+  });
+  const one = await matchmaker.createMatch({
+    matchKey: "lobby-a1",
+    packageId: PACKAGE,
+    name: "A",
+  });
+  const two = await matchmaker.createMatch({
+    matchKey: "lobby-b1",
+    packageId: PACKAGE,
+    name: "B",
+  });
+  assert.equal(one.status, 200);
+  assert.equal(two.status, 200);
+  assert.deepEqual(calls, [
+    "http://host-a/__host/matches",
+    "http://host-b/__host/matches",
+  ]);
+  const hosts = matchmaker.list();
+  assert.equal(hosts.find((host) => host.id === "host-a")?.activeMatches, 1);
+  assert.equal(hosts.find((host) => host.id === "host-b")?.activeMatches, 1);
+  // A package only host-a serves never goes to host-b.
+  matchmaker.register({
+    id: "host-a",
+    name: "A",
+    region: "eu",
+    url: "http://host-a",
+    packages: [OTHER_PACKAGE],
+    capacity: 2,
+  });
+  const three = await matchmaker.createMatch({
+    matchKey: "lobby-a2",
+    packageId: OTHER_PACKAGE,
+    name: "C",
+  });
+  assert.equal(three.status, 200);
+  assert.equal((three.body as { endpoint: string }).endpoint, "http://host-a");
+});
+
+test("Matchmaker keeps the room's host when it goes offline and reports a refused/unreachable host", async () => {
+  let now = 200_000;
+  let dead = false;
+  const matchmaker = new Matchmaker({
+    hostAllowlist: ["*"],
+    now: () => now,
+    fetchImpl: (async () => {
+      if (dead) throw new Error("connection refused");
+      return Response.json({ roomId: "room-dead1", roomName: "arena" });
+    }) as typeof fetch,
+  });
+  matchmaker.register({
+    id: "h",
+    name: "H",
+    region: "eu",
+    url: "http://h",
+    packages: ["*"],
+    capacity: 2,
+  });
+  const first = await matchmaker.createMatch({
+    matchKey: "lobby-x",
+    packageId: PACKAGE,
+    name: "A",
+  });
+  assert.equal(first.status, 200);
+  dead = true;
+  now += 40_000; // the host stopped heartbeating
+  const second = await matchmaker.createMatch({
+    matchKey: "lobby-y",
+    packageId: PACKAGE,
+    name: "B",
+  });
+  assert.equal(second.status, 503);
+
+  matchmaker.register({
+    id: "h",
+    name: "H",
+    region: "eu",
+    url: "http://h",
+    packages: ["*"],
+    capacity: 2,
+  });
+  const refused = await matchmaker.createMatch({
+    matchKey: "lobby-z",
+    packageId: PACKAGE,
+    name: "C",
+  });
+  assert.equal(refused.status, 502);
+  assert.equal((refused.body as { error: string }).error, "host_unreachable");
+});
+
+test("the HTTP match API registers a host, creates a match, and signs a valid ticket", async () => {
+  const { base, colyseus } = await startServer();
+  try {
+    const publicKey = matchPublicKeyFromSeed(DEV_MATCH_TICKET_SEED);
+    assert.deepEqual(await (await fetch(`${base}/game-keys`)).json(), {
+      publicKey,
+    });
+
+    const denied = await fetch(`${base}/hosts/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: "stranger",
+        name: "S",
+        region: "eu",
+        url: fakeHostUrl,
+        packages: [PACKAGE],
+      }),
+    });
+    assert.equal(denied.status, 403);
+
+    const registered = await fetch(`${base}/hosts/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: "first-party",
+        name: "First party",
+        region: "eu",
+        url: fakeHostUrl,
+        packages: [PACKAGE],
+        capacity: 2,
+      }),
+    });
+    assert.equal(registered.status, 200);
+    assert.equal(
+      (
+        (await (
+          await fetch(`${base}/hosts/heartbeat`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: "first-party" }),
+          })
+        ).json()) as { ok: boolean }
+      ).ok,
+      true,
+    );
+
+    const makeLobby = async (): Promise<string> => {
+      const reply = await fetch(`${base}/rooms`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ game: "raft" }),
+      });
+      assert.equal(reply.status, 201);
+      return ((await reply.json()) as { id: string }).id;
+    };
+    const lobby1 = await makeLobby();
+    const lobby2 = await makeLobby();
+    const lobby3 = await makeLobby();
+
+    const missingLobby = await fetch(`${base}/matches`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        matchKey: "no-such-lobby",
+        packageId: PACKAGE,
+        name: "Alice",
+      }),
+    });
+    assert.equal(missingLobby.status, 404);
+
+    const played = await fetch(`${base}/matches`, {
+      method: "POST",
+      headers: { Origin: ORIGIN, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        matchKey: lobby1,
+        packageId: PACKAGE,
+        name: "Alice",
+        player: "d".repeat(64),
+      }),
+    });
+    assert.equal(played.status, 200);
+    const body = (await played.json()) as {
+      endpoint: string;
+      roomId: string;
+      ticket: string;
+      packageId: string;
+    };
+    assert.equal(body.endpoint, fakeHostUrl);
+    assert.equal(body.roomId, "room-abc123");
+    assert.equal(body.packageId, PACKAGE);
+    assert.deepEqual(hostCalls, [{ matchKey: lobby1, packageId: PACKAGE }]);
+    const claims = verifyMatchTicket(
+      body.ticket,
+      publicKey,
+      Math.floor(Date.now() / 1000),
+    );
+    assert.equal(claims?.matchKey, lobby1);
+    assert.equal(claims?.name, "Alice");
+
+    const hosts = (await (await fetch(`${base}/hosts`)).json()) as {
+      hosts: Array<{ id: string; online: boolean; activeMatches: number }>;
+    };
+    assert.equal(
+      hosts.hosts.find((host) => host.id === "first-party")?.online,
+      true,
+    );
+    assert.equal(
+      hosts.hosts.find((host) => host.id === "first-party")?.activeMatches,
+      1,
+    );
+
+    const bad = await fetch(`${base}/matches`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        matchKey: lobby2,
+        packageId: OTHER_PACKAGE,
+        name: "Bob",
+      }),
+    });
+    assert.equal(bad.status, 503);
+
+    hostStatus = 500;
+    await fetch(`${base}/hosts/heartbeat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: "first-party" }),
+    });
+    const refused = await fetch(`${base}/matches`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        matchKey: lobby3,
+        packageId: PACKAGE,
+        name: "Cara",
+      }),
+    });
+    assert.equal(refused.status, 502);
+  } finally {
+    await colyseus.shutdown();
+  }
+});
+
+test("the host token gates registration and heartbeats when configured", async () => {
+  const port = await freePort();
+  const server = createGameServer({
+    origins: [ORIGIN],
+    hostAllowlist: ["first-party"],
+    hostToken: "host-secret",
+  });
+  await server.listen(port, "127.0.0.1");
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    const body = JSON.stringify({
+      id: "first-party",
+      name: "First",
+      region: "eu",
+      url: fakeHostUrl,
+      packages: [PACKAGE],
+    });
+    const denied = await fetch(`${base}/hosts/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+    assert.equal(denied.status, 401);
+    assert.equal(
+      (
+        await fetch(`${base}/hosts/register`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer host-secret",
+          },
+          body,
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await fetch(`${base}/hosts/heartbeat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: "first-party" }),
+        })
+      ).status,
+      401,
+    );
+    assert.equal(
+      (
+        await fetch(`${base}/hosts/heartbeat`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer host-secret",
+          },
+          body: JSON.stringify({ id: "first-party" }),
+        })
+      ).status,
+      200,
+    );
+  } finally {
+    await server.gracefullyShutdown(false);
+  }
+});

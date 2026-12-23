@@ -124,7 +124,11 @@ crates/
 
 app/                  # Creaton app: phone-first React web app (@creaton/app), served by the relay
 packages/creaton-core # Shared app logic (@creaton/core)
-services/game-rooms   # Colyseus 0.18 room server for Play (shared document, presence, chat)
+services/game-rooms   # Colyseus 0.18 Play lobby, verified-host directory, match tickets, gateway URLs
+services/game-content # Play package upload and immutable client/manifest hosting
+services/game-host    # Play authoritative match host (loads packages, verifies tickets, runs rooms)
+services/game-gateway # Play outbound host tunnel gateway (creator hosts without port forwarding)
+games/arena-fps       # Reference 4v4/5v5 authoritative arena FPS package for Play
 contracts/pot/        # Money contracts (Foundry project)
 migrations/           # SQL migrations (auto-applied on relay startup)
 scripts/              # Dev tooling

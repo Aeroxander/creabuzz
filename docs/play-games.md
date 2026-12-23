@@ -1,0 +1,197 @@
+# Multiplayer games on Play
+
+This is the full Play multiplayer loop: a creator uploads a game package, the app opens a lobby, a verified match host
+runs the authoritative game room, and the game connects to it directly. The reference implementation is
+`games/arena-fps`, a 4v4/5v5 browser arena FPS. Items, payments and tokens are deliberately not part of this layer.
+
+```
+creator ── upload zip ──► game-content  ── package by SHA-256 ──► game-host
+                                  │                                     ▲
+player app ── /matches ──► game-rooms (lobby, directory, tickets) ─────┘
+     │                                                               │
+     └─ game iframe ── endpoint + roomId + ticket ───────────────────┘
+                              (direct, or through game-gateway for a tunnel host)
+```
+
+## The package contract
+
+A package is a zip whose root is:
+
+```
+game.json            manifest (version 1)
+client/...           built browser client; manifest.entry names its HTML
+server/index.js      optional authoritative Colyseus room, ESM; manifest.server.entry names it
+```
+
+`game.json` (validated by `packages/creaton-core/src/project/game-package.ts`):
+
+```json
+{
+  "format": 1,
+  "name": "Arena",
+  "entry": "client/index.html",
+  "server": { "entry": "server/index.js", "room": "arena", "tickRate": 30, "maxPlayers": 8 }
+}
+```
+
+`server` is optional. Without it the package is a shared-document game: the app's `PlayRoom` lobby bridge still applies
+and no match host is needed. With it, the game has an independent authoritative room.
+
+The host provides `@colyseus/core`, `@colyseus/schema` and `@colyseus/ws-transport`; a package should not rely on other
+npm dependencies. Server code runs with the host's permissions — only run packages you trust (the host allowlist is
+the gate for a regional host). Everything in a package is public, including `server/`; no secrets.
+
+Limits: 64 MiB zip, 2,000 files, 32 MiB per file, 128 MiB total extracted, 64-char lower-case SHA-256 package id.
+
+## Content host (`services/game-content`)
+
+- `POST /packages` — raw zip body, `X-SHA-256`, `Authorization: Nostr <kind-24242 permit>`. A valid permit proves the
+  uploader's key; membership/ownership is not yet checked. Idempotent by digest. Responds
+  `{ id, url, packageUrl, manifestUrl, manifest }`.
+- `GET|HEAD /g/<id>/...` — public, immutable cached files plus `package.zip`. CORS `*`, cross-origin resource policy.
+- Env: `BUZZ_GAME_CONTENT_LISTEN` (default `127.0.0.1:3012`), `BUZZ_GAME_CONTENT_PUBLIC_URL`,
+  `BUZZ_GAME_CONTENT_DIR` (default `./.data/game-content`), `BUZZ_GAME_CONTENT_ORIGINS` (upload allowlist).
+- The relay advertises it as `gameContent` from `BUZZ_GAME_CONTENT_URL`; the app uses that for upload and manifest
+  lookup.
+
+`Make a game` has an upload control. A successful upload fills the record's `game.url` and `game.package`; the project
+record stays a normal kind 37001. `game.package` is required for the match path. Loopback `http://` links are allowed
+for local content hosts; a public game link still needs `https://`.
+
+## Match host (`services/game-host`)
+
+- Loads packages from the content host by digest (`GET /g/<id>/package.zip`), validates and extracts them under its own
+  data directory, imports the server entry and registers a wrapped Colyseus room type.
+- Wraps the room class: static `onAuth(token)` verifies the platform ticket (`@creaton/core/play/match-ticket.ts`) and
+  instance `onJoin` checks the ticket's `matchKey` and `roomId`. The package itself does not implement auth.
+- `GET /health` and `POST /__host/matches { matchKey, packageId }` (idempotent per lobby, returns
+  `{ roomId, roomName }`). Capacity is bounded; rooms are created at the package's manifest tick rate. When
+  `BUZZ_GAME_HOST_TOKEN` is configured the control endpoint requires the same bearer token, so a public host URL (or
+  tunnel path) cannot be used to consume its capacity.
+- Registers with game-rooms (`POST /hosts/register` + heartbeat). Only the allowlist's host ids are accepted;
+  `BUZZ_GAME_HOST_TOKEN`, when set on both sides, authenticates registration/heartbeat and the matchmaker's control
+  calls to `/__host/matches`.
+- Env: `BUZZ_GAME_HOST_ID`, `BUZZ_GAME_HOST_NAME`, `BUZZ_GAME_HOST_REGION`, `BUZZ_GAME_HOST_LISTEN`
+  (`127.0.0.1:3110`), `BUZZ_GAME_HOST_PUBLIC_URL` (direct mode), `BUZZ_GAME_HOST_PACKAGES` (comma-separated digests;
+  `*` allows lazy loading and is for local/dev), `BUZZ_GAME_HOST_CAPACITY`, `BUZZ_GAME_HOST_DATA_DIR`,
+  `BUZZ_GAME_CONTENT_URL`, `BUZZ_GAME_ROOMS_URL`, `BUZZ_GAME_HOST_TOKEN` (sent on register/heartbeat when set; must
+  match game-rooms) and `BUZZ_GAME_MATCH_PUBLIC_KEY` (optional; otherwise fetched from `/game-keys`).
+- `BUZZ_GAME_HOST_PACKAGES` is the host's trust boundary. A first-party host should list reviewed package digests, never
+  `*` in production. A creator host may list only its own packages.
+
+## Matchmaking and tickets (`services/game-rooms`)
+
+`POST /matches { matchKey, packageId, name, player? }` chooses an online, verified host that advertises the package and
+has capacity, calls its `/__host/matches`, remembers the lobby → host/room assignment, and signs a ticket:
+
+```
+payload: { v: 1, matchKey, roomId, name, player?, exp }   (Ed25519, 2h default)
+ticket:  base64url(payload).base64url(signature)
+```
+
+The app passes `creatonMatchEndpoint`, `creatonMatchRoom` and `creatonMatchTicket` to the game iframe. The game uses
+`new ColyseusSDK(endpoint)`, sets `sdk.http.authToken = ticket` and calls `joinById(roomId)`. A fresh ticket is signed
+per player; the same lobby always maps to the same host room while it exists. See
+[game-rooms.md](game-rooms.md) for the full endpoint list and env.
+
+`BUZZ_GAME_HOST_ALLOWLIST` and the optional `BUZZ_GAME_HOST_TOKEN` are the "verified host" gate. Hosts that are not
+allowlisted receive `403`; a host that stops heartbeating expires after 35s and is no longer scheduled. A host token
+prevents an unapproved process from claiming an allowlisted host id.
+
+## Creator hosts and the tunnel (`services/game-gateway`)
+
+Default creator-host mode is outbound-only; no router port forwarding or public certificate is needed:
+
+1. The creator runs `game-host` with `BUZZ_GAME_GATEWAY_URL`, `BUZZ_GAME_GATEWAY_PUBLIC_URL`, optional
+   `BUZZ_GAME_TUNNEL_TOKEN`, and the package ids they host.
+2. The host dials the gateway (`/__tunnel?hostId=...`), which maps that id to the tunnel and exposes the public base
+   `<gateway>/h/<hostId>`.
+3. The host registers that base as its `url`. The matchmaker calls `/h/<hostId>/__host/matches`; players connect to
+   `/h/<hostId>/matchmake/...` and `/h/<hostId>/<processId>/<roomId>`; the gateway forwards HTTP and WebSocket frames
+   over the tunnel to the local host. The host's local Colyseus server sees the normal paths.
+
+The gateway is a dumb forwarding path: it does not run game logic, read game state or issue tickets. It caps HTTP bodies
+(4 MiB) and WS frames (1 MiB), times out requests, drops silent tunnels, and rejects unknown host ids. TLS terminates at
+the reverse proxy. Credentials are **per host**: the gateway gets `BUZZ_GAME_TUNNEL_TOKENS=hostId:token,hostId:token2` and a host sends
+its own token as `BUZZ_GAME_TUNNEL_TOKEN` when dialling the tunnel. A host cannot present its token as another host and
+replace that host's tunnel. Env: `BUZZ_GAME_GATEWAY_LISTEN` (default `127.0.0.1:3120`),
+`BUZZ_GAME_GATEWAY_PUBLIC_URL`, `BUZZ_GAME_TUNNEL_TOKENS`, optional `BUZZ_GAME_GATEWAY_ADMIN_TOKEN` (gates
+`GET /__hosts`), optional `BUZZ_GAME_GATEWAY_REQUEST_TIMEOUT_MS`. On the host: `BUZZ_GAME_GATEWAY_URL`,
+`BUZZ_GAME_GATEWAY_PUBLIC_URL`, `BUZZ_GAME_TUNNEL_TOKEN` (its own host token).
+
+The tunnel adds a hop and shares the host's home upload capacity; it is the zero-config option. Direct mode (a public
+VPS host) remains the low-latency option for competitive rooms. Open public hosting of *other people's packages* is not
+enabled by this layer — a verified host runs the packages it lists.
+
+## Reference game: Arena
+
+`games/arena-fps` is the vertical-slice proof. `pnpm --filter @creaton/arena-fps build` produces
+`dist/arena-fps.zip`, the exact upload package. It has:
+
+- A Colyseus 0.18 room at 30 Hz with a shared deterministic movement step, flat input schema, server-owned hitscan
+  damage/ammo/respawn/score and round state, lag compensation (`allowRewindState` + rewind attachment), and a 30s
+  reconnect grace.
+- A Three.js first-person client that joins directly with the ticket, uses `Predict` for movement reconciliation and
+  interpolated remote players, and renders a small arena, HUD, roster and kill feed.
+- Server tests plus the Playwright flow: upload → publish → lobby → match host → game joins → a second ticket-holding
+  player joins the same authoritative room.
+
+## Run the whole loop locally
+
+```bash
+# 1. content host
+BUZZ_GAME_CONTENT_ORIGINS=http://127.0.0.1:5174 just game-content
+
+# 2. lobby / matchmaker (allow the local host id and a shared token)
+BUZZ_GAME_ROOMS_ORIGINS=http://127.0.0.1:5174 \
+BUZZ_GAME_HOST_ALLOWLIST=first-party-local \
+BUZZ_GAME_HOST_TOKEN=dev-host-token \
+  just game-rooms
+
+# 3. first-party match host (lazy-loads uploaded packages for this local try-out)
+BUZZ_GAME_HOST_ID=first-party-local \
+BUZZ_GAME_HOST_PACKAGES='*' \
+BUZZ_GAME_CONTENT_URL=http://127.0.0.1:3012 \
+BUZZ_GAME_ROOMS_URL=http://127.0.0.1:3010 \
+BUZZ_GAME_HOST_TOKEN=dev-host-token \
+  just game-host
+
+# 4. relay and app, advertising the content host and room service
+BUZZ_GAME_ROOMS_URL=http://127.0.0.1:3010 \
+BUZZ_GAME_CONTENT_URL=http://127.0.0.1:3012 \
+  just relay
+pnpm -C app dev
+```
+
+Build the Arena zip (`just arena-build`), open `/make`, upload
+`games/arena-fps/dist/arena-fps.zip`, save, open the game and choose **Play with a friend**. A second
+person opens the invite link. For a creator/community host instead of the first-party one, start
+`game-gateway`, then run `game-host` with `BUZZ_GAME_GATEWAY_URL`, `BUZZ_GAME_GATEWAY_PUBLIC_URL`,
+`BUZZ_GAME_TUNNEL_TOKEN` and the package id(s) it may run (see `services/game-host/README.md`).
+
+## Verified in this build
+
+- `just game-rooms-test` (20) — lobby, CORS/origin gates, host directory, capacity, multi-host spread, signed tickets,
+  concurrent player tickets, disposed-room recreation, host token gate.
+- `just game-content-test` (9) — upload auth, idempotency, manifest/layout limits, unsafe zips, immutable serving.
+- `just game-host-test` (14) — package digest/import, ticket forgery/expiry/wrong match, class-field gate, maxPlayers/
+  reconnect, lazy loading, external data dir, tunnel HTTP/WS and reconnect, directory token.
+- `just game-gateway-test` (20) — HTTP/WS forwarding, path caps, per-host tokens, duplicate/silent hosts, timeouts,
+  malformed frames.
+- `just arena-test` (7) — movement at the shared speed, clamped input, lag-compensated hit and score, fire cooldown,
+  reconnect; `arena-check` and `arena-build`.
+- `just app-test` (2138), `just app-check`, `just app-build`; Playwright: existing rooms/games plus upload, and the
+  Arena flow on both a direct host and a tunnel host with a second ticket-holding player (11 passed).
+- `pnpm install --frozen-lockfile`, `cargo fmt --all -- --check`, `cargo check --workspace --locked`.
+
+Not exercised automatically: real pointer-lock mouse look in a headed browser, prediction under artificial RTT/loss,
+and multi-region latency routing. Matchmaker region selection is metadata only today.
+
+## Still not in this layer
+
+- Match results/leaderboards, ratings, anti-cheat beyond server authority, replays, and moderation.
+- Community/key membership checks on package upload; per-key quotas and deletion/GC.
+- Sandboxing of untrusted server packages. First-party hosts should run only reviewed digests; creator hosts run their
+  own. A verified public host pool running arbitrary creators' code needs container isolation.
+- Latency/RTT-based host selection and multi-region matchmaking (the host carries a region label today).
+- Items, payments, tokens and NFTs.

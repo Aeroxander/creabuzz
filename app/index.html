@@ -34,11 +34,12 @@
     <meta name="apple-mobile-web-app-title" content="Creaton" />
     <!--
       Document policy, as web/ has it: no script from another origin runs, fonts come from this origin only.
-      `connect-src` stays open because the app may point at any relay.
+      `connect-src` stays open because the app may point at any relay. Frames are https, plus loopback http so a local
+      `game-content` host can be used while developing.
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self' http: https: ws: wss:; worker-src 'self'; manifest-src 'self'; frame-src https:; object-src 'none'; base-uri 'self'; form-action 'self'"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self' http: https: ws: wss:; worker-src 'self'; manifest-src 'self'; frame-src https: http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'self'; form-action 'self'"
     />
     <!-- The gradient's darkest colour before the bundle loads, so there is no white flash. -->
     <style>

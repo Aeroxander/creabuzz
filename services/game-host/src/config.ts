@@ -1,0 +1,234 @@
+import { randomBytes } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { dirname, join, resolve } from "node:path";
+
+/** The service directory, so the default data dir and package imports live under the installed host. */
+export const SERVICE_DIR = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+);
+export const DEFAULT_LISTEN = { hostname: "127.0.0.1", port: 3110 } as const;
+
+const HOST_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const PACKAGE_ID = /^[0-9a-f]{64}$/;
+
+export interface ListenAddress {
+  hostname: string;
+  port: number;
+}
+
+export interface HostConfig {
+  hostId: string;
+  hostName: string;
+  region: string;
+  capacity: number;
+  listen: ListenAddress;
+  dataDir: string;
+  contentUrl?: string;
+  /** Package ids to load at startup; `["*"]` allows lazy loading on the first match request. */
+  packages: string[];
+  roomsUrl?: string;
+  /** Shared secret for /hosts/register and /hosts/heartbeat, when the matchmaker requires one. */
+  hostToken?: string;
+  gatewayUrl?: string;
+  tunnelToken?: string;
+  /** The base players and the platform reach; direct by default, or `${gatewayPublicUrl}/h/${hostId}`. */
+  publicUrl: string;
+  matchPublicKey?: string;
+}
+
+function parsePort(raw: string, name: string): number {
+  const port = Number(raw);
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+    throw new Error(`${name} must be a port number between 1 and 65535`);
+  }
+  return port;
+}
+
+/** `BUZZ_GAME_HOST_LISTEN` (`host:port`) wins; otherwise HOST/PORT; otherwise loopback 3110. */
+export function listenAddress(
+  env: NodeJS.ProcessEnv = process.env,
+): ListenAddress {
+  const explicit = env.BUZZ_GAME_HOST_LISTEN?.trim();
+  if (explicit) {
+    const split = explicit.lastIndexOf(":");
+    if (split <= 0) throw new Error("BUZZ_GAME_HOST_LISTEN must be host:port");
+    return {
+      hostname: explicit.slice(0, split).replace(/^\[|\]$/g, ""),
+      port: parsePort(explicit.slice(split + 1), "BUZZ_GAME_HOST_LISTEN"),
+    };
+  }
+  const hostname = env.HOST?.trim() || DEFAULT_LISTEN.hostname;
+  const rawPort = env.PORT?.trim() || String(DEFAULT_LISTEN.port);
+  return { hostname, port: parsePort(rawPort, "PORT") };
+}
+
+function cleanUrl(
+  raw: string | undefined,
+  name: string,
+  protocols: string[],
+): string | undefined {
+  const value = (raw ?? "").trim().replace(/\/+$/, "");
+  if (value === "") return undefined;
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error(`${name} must be a URL`);
+  }
+  if (!protocols.includes(parsed.protocol)) {
+    throw new Error(`${name} must start with ${protocols.join(" or ")}`);
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new Error(
+      `${name} must not contain credentials, a query or a fragment`,
+    );
+  }
+  return value;
+}
+
+export function packageAllowlistFromEnv(raw: string | undefined): string[] {
+  const values = (raw ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter((value) => value !== "");
+  const out: string[] = [];
+  for (const value of values) {
+    if (value !== "*" && !PACKAGE_ID.test(value)) {
+      throw new Error(
+        `BUZZ_GAME_HOST_PACKAGES contains a non-package id: ${value.slice(0, 40)}`,
+      );
+    }
+    if (!out.includes(value)) out.push(value);
+  }
+  return out;
+}
+
+function urlHost(hostname: string): string {
+  return hostname.includes(":") ? `[${hostname}]` : hostname;
+}
+
+async function hostIdFor(
+  env: NodeJS.ProcessEnv,
+  dataDir: string,
+): Promise<string> {
+  const configured = env.BUZZ_GAME_HOST_ID?.trim();
+  if (configured) {
+    if (!HOST_ID.test(configured)) {
+      throw new Error(
+        "BUZZ_GAME_HOST_ID must be 1-64 letters, digits, '_' or '-'",
+      );
+    }
+    return configured;
+  }
+  const file = join(dataDir, "host-id");
+  try {
+    const stored = (await readFile(file, "utf8")).trim();
+    if (HOST_ID.test(stored)) return stored;
+  } catch {
+    // First run; generate one below.
+  }
+  const generated = randomBytes(12).toString("base64url");
+  await mkdir(dataDir, { recursive: true });
+  const temporary = `${file}.${process.pid}.${Date.now()}`;
+  await writeFile(temporary, `${generated}\n`, "utf8");
+  const { rename } = await import("node:fs/promises");
+  await rename(temporary, file);
+  return generated;
+}
+
+/**
+ * Read the host's settings. The host id is generated once and persisted under the data dir; the public URL is direct
+ * (`http://<listen>`) unless a gateway is configured, in which case it is the gateway's `/h/<hostId>` base.
+ */
+export async function hostConfigFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<HostConfig> {
+  const listen = listenAddress(env);
+  const rawDataDir = env.BUZZ_GAME_HOST_DATA_DIR?.trim();
+  const dataDir = rawDataDir
+    ? resolve(process.cwd(), rawDataDir)
+    : join(SERVICE_DIR, ".data", "game-host");
+  const hostId = await hostIdFor(env, dataDir);
+  const packages = packageAllowlistFromEnv(env.BUZZ_GAME_HOST_PACKAGES);
+  const contentUrl = cleanUrl(
+    env.BUZZ_GAME_CONTENT_URL,
+    "BUZZ_GAME_CONTENT_URL",
+    ["http:", "https:"],
+  );
+  if ((packages.length > 0 || packages.includes("*")) && !contentUrl) {
+    throw new Error(
+      "BUZZ_GAME_CONTENT_URL is required when BUZZ_GAME_HOST_PACKAGES is set",
+    );
+  }
+  const roomsUrl = cleanUrl(env.BUZZ_GAME_ROOMS_URL, "BUZZ_GAME_ROOMS_URL", [
+    "http:",
+    "https:",
+  ]);
+  const hostToken = env.BUZZ_GAME_HOST_TOKEN?.trim() || undefined;
+  const gatewayUrl = cleanUrl(
+    env.BUZZ_GAME_GATEWAY_URL,
+    "BUZZ_GAME_GATEWAY_URL",
+    ["ws:", "wss:"],
+  );
+  let gatewayPublicUrl = cleanUrl(
+    env.BUZZ_GAME_GATEWAY_PUBLIC_URL,
+    "BUZZ_GAME_GATEWAY_PUBLIC_URL",
+    ["http:", "https:"],
+  );
+  if (gatewayUrl && !gatewayPublicUrl) {
+    gatewayPublicUrl = gatewayUrl.replace(/^ws(s?):\/\//, "http$1://");
+  }
+  if (gatewayPublicUrl && !gatewayUrl) {
+    throw new Error(
+      "BUZZ_GAME_GATEWAY_URL is required when BUZZ_GAME_GATEWAY_PUBLIC_URL is set",
+    );
+  }
+  let publicUrl: string;
+  if (gatewayPublicUrl) {
+    publicUrl = `${gatewayPublicUrl}/h/${hostId}`;
+  } else {
+    const configured = cleanUrl(
+      env.BUZZ_GAME_HOST_PUBLIC_URL,
+      "BUZZ_GAME_HOST_PUBLIC_URL",
+      ["http:", "https:"],
+    );
+    const host =
+      listen.hostname === "0.0.0.0" || listen.hostname === "::"
+        ? "127.0.0.1"
+        : listen.hostname;
+    publicUrl = configured ?? `http://${urlHost(host)}:${listen.port}`;
+  }
+  const rawCapacity = env.BUZZ_GAME_HOST_CAPACITY?.trim();
+  const capacity =
+    rawCapacity === undefined || rawCapacity === "" ? 8 : Number(rawCapacity);
+  if (!Number.isInteger(capacity) || capacity < 1 || capacity > 64) {
+    throw new Error(
+      "BUZZ_GAME_HOST_CAPACITY must be a whole number between 1 and 64",
+    );
+  }
+  const name = (env.BUZZ_GAME_HOST_NAME?.trim() || "Creaton game host").slice(
+    0,
+    80,
+  );
+  const region = (env.BUZZ_GAME_HOST_REGION?.trim() || "local").slice(0, 32);
+  const tunnelToken = env.BUZZ_GAME_TUNNEL_TOKEN?.trim() || undefined;
+  const matchPublicKey = env.BUZZ_GAME_MATCH_PUBLIC_KEY?.trim() || undefined;
+  return {
+    hostId,
+    hostName: name,
+    region,
+    capacity,
+    listen,
+    dataDir,
+    ...(contentUrl ? { contentUrl } : {}),
+    packages,
+    ...(roomsUrl ? { roomsUrl } : {}),
+    ...(hostToken ? { hostToken } : {}),
+    ...(gatewayUrl ? { gatewayUrl } : {}),
+    ...(tunnelToken ? { tunnelToken } : {}),
+    publicUrl,
+    ...(matchPublicKey ? { matchPublicKey } : {}),
+  };
+}

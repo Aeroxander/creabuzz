@@ -3,6 +3,7 @@ import { parseProject } from "../project/project-record";
 import {
   EMPTY_GAME_DRAFT,
   editGameTemplate,
+  gameDraftFromProject,
   gameDraftProblems,
   newGameTemplate,
   topicsFromInput,
@@ -83,6 +84,31 @@ describe("the game draft", () => {
     expect(content.started).toBe(1000);
     expect(content.game.url).toBe("https://games.example/raft");
     expect(content.game.mode).toBe("solo");
+  });
+
+  it("keeps an uploaded package id through the draft and both record builders", () => {
+    const packageId = "a".repeat(64);
+    const made = newGameTemplate(
+      "raft",
+      draft({
+        url: "https://games.example/package/client/index.html",
+        package: packageId,
+      }),
+      1000,
+    );
+    expect(JSON.parse(made.content ?? "").game.package).toBe(packageId);
+    const project = parseProject({
+      ...record,
+      content: made.content,
+    });
+    if (!project) throw new Error("the fixture is not a project");
+    expect(gameDraftFromProject(project).package).toBe(packageId);
+    const edited = editGameTemplate(
+      project,
+      { ...gameDraftFromProject(project), name: "Renamed" },
+      101,
+    );
+    expect(JSON.parse(edited.content ?? "").game.package).toBe(packageId);
   });
 
   it("edits the record the founder already signed, keeping the team and the rest", () => {

@@ -12,6 +12,7 @@ import { GameBanner } from "../games/GameBanner";
 import { roomServiceBase } from "./room-service";
 import { RoomGame } from "./RoomGame";
 import { useGameRoom } from "./use-room";
+import { useGameMatch } from "./use-game-match";
 
 function playerName(name: string | null): string {
   return name && name.trim() !== "" ? name : "Someone";
@@ -61,6 +62,16 @@ export function RoomPage({
     [gameOrigin],
   );
   const room = useGameRoom(roomId, name, forwardToGame);
+  const packageId = project?.game?.package;
+  const match = useGameMatch(
+    roomId,
+    packageId,
+    name,
+    pubkey ?? undefined,
+    room.status === "open" || room.status === "reconnecting",
+  );
+  const gameReady =
+    !packageId || (match.resolved && (!match.needed || match.match !== null));
   const [text, setText] = useState("");
   const [copied, setCopied] = useState(false);
   const [sendProblem, setSendProblem] = useState(false);
@@ -165,12 +176,31 @@ export function RoomPage({
 
           {room.status === "open" || room.status === "reconnecting" ? (
             project?.game ? (
-              <RoomGame
-                frameRef={frameRef}
-                project={project}
-                room={room}
-                roomId={roomId}
-              />
+              gameReady ? (
+                <RoomGame
+                  frameRef={frameRef}
+                  match={match.match ?? undefined}
+                  project={project}
+                  room={room}
+                  roomId={roomId}
+                />
+              ) : match.error ? (
+                <Card className="flex flex-col gap-2">
+                  <p className="text-sm text-danger" role="alert">
+                    {match.error}
+                  </p>
+                  <Button onClick={match.retry} size="sm" variant="secondary">
+                    Try again
+                  </Button>
+                </Card>
+              ) : (
+                <Card className="flex flex-col gap-1 p-4">
+                  <p className="text-sm font-semibold">Starting the match…</p>
+                  <p className="text-xs text-muted">
+                    Finding a match server for this game.
+                  </p>
+                </Card>
+              )
             ) : null
           ) : null}
 

@@ -50,6 +50,13 @@ pub struct RelayInfo {
     /// the app then offers no room button.
     #[serde(default, rename = "gameRooms", skip_serializing_if = "Option::is_none")]
     pub game_rooms: Option<String>,
+    /// The Play game content host's http(s) address (`BUZZ_GAME_CONTENT_URL`). Absent when uploads are not switched on.
+    #[serde(
+        default,
+        rename = "gameContent",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub game_content: Option<String>,
     /// Web push: `{"publicKey": "<base64url, 65 bytes>"}`, the public half of the operator's own VAPID key, which an app
     /// subscribes with. Absent unless the operator turned push on (`BUZZ_WEB_PUSH_*`), and then nothing else about push is
     /// published.
@@ -310,6 +317,7 @@ impl RelayInfo {
             example_project: None,
             investing: None,
             game_rooms: None,
+            game_content: None,
             web_push: None,
             smart_account_links: None,
             read_state_snapshot: None,
@@ -380,6 +388,7 @@ pub(crate) async fn nip11_document(state: &crate::state::AppState, raw_host: &st
     );
     info.investing = state.config.investing;
     info.game_rooms = state.config.game_rooms_url.clone();
+    info.game_content = state.config.game_content_url.clone();
     info.web_push = state
         .config
         .web_push

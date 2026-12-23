@@ -25,8 +25,14 @@ test("a game block needs an https play address", () => {
   assert.equal(parseGame({ url: "javascript:alert(1)" }), null);
   assert.equal(parseGame({ url: "https://user:pass@games.example/x" }), null);
   assert.equal(parseGame({ url: "not a link" }), null);
+  assert.notEqual(parseGame({ url: "https://games.example/x?level=2" }), null);
+  // A loopback content host is fine for local development; a public game link still needs https.
   assert.notEqual(
-    parseGame({ url: "https://games.example/x?level=2" }),
+    parseGame({ url: "http://127.0.0.1:3012/g/abc/client/index.html" }),
+    null,
+  );
+  assert.notEqual(
+    parseGame({ url: "http://localhost:3012/g/abc/client/index.html" }),
     null,
   );
 });
@@ -56,8 +62,14 @@ test("the optional fields take their defaults and are cleaned", () => {
     },
   );
   // An unknown colour or mode is not a reason to lose the game.
-  assert.equal(parseGame({ url: "https://games.example/x", color: "x", mode: "x" }).color, "violet");
-  assert.equal(parseGame({ url: "https://games.example/x", color: "x", mode: "x" }).mode, "solo");
+  assert.equal(
+    parseGame({ url: "https://games.example/x", color: "x", mode: "x" }).color,
+    "violet",
+  );
+  assert.equal(
+    parseGame({ url: "https://games.example/x", color: "x", mode: "x" }).mode,
+    "solo",
+  );
 });
 
 test("the URL rule says why in words", () => {
@@ -65,7 +77,10 @@ test("the URL rule says why in words", () => {
   assert.match(gameUrlProblem("http://x.example"), /https/);
   assert.match(gameUrlProblem("nonsense"), /link/);
   assert.equal(gameUrlProblem("https://x.example/a"), null);
-  assert.equal(gameUrlProblem(`https://x.example/${"a".repeat(600)}`), "That link is too long.");
+  assert.equal(
+    gameUrlProblem(`https://x.example/${"a".repeat(600)}`),
+    "That link is too long.",
+  );
 });
 
 test("a game is read from the record content and nothing else", () => {
@@ -73,17 +88,32 @@ test("a game is read from the record content and nothing else", () => {
     pitch: "Keep the raft level.",
     game: { url: "https://games.example/raft", color: "cyan", mark: "🛟" },
   });
-  assert.equal(gameFromRecordContent(content)?.url, "https://games.example/raft");
+  assert.equal(
+    gameFromRecordContent(content)?.url,
+    "https://games.example/raft",
+  );
   assert.equal(gameFromRecordContent(content)?.color, "cyan");
   assert.equal(gameFromRecordContent("not json"), null);
-  assert.equal(gameFromRecordContent(JSON.stringify({ pitch: "not playable" })), null);
-  assert.equal(gameFromRecordContent(JSON.stringify({ game: { url: "http://x" } })), null);
+  assert.equal(
+    gameFromRecordContent(JSON.stringify({ pitch: "not playable" })),
+    null,
+  );
+  assert.equal(
+    gameFromRecordContent(JSON.stringify({ game: { url: "http://x" } })),
+    null,
+  );
 });
 
 test("gameBlock throws the words when the link is not playable", () => {
   assert.throws(() => gameBlock({ url: "http://x" }), /https/);
-  assert.deepEqual(gameBlock({ url: "https://x.example" }).mark, DEFAULT_GAME_MARK);
-  assert.equal(gameBlock({ url: "https://x.example", mode: "multi" }).mode, "multi");
+  assert.deepEqual(
+    gameBlock({ url: "https://x.example" }).mark,
+    DEFAULT_GAME_MARK,
+  );
+  assert.equal(
+    gameBlock({ url: "https://x.example", mode: "multi" }).mode,
+    "multi",
+  );
 });
 
 const NOW = 1_000_000;
@@ -127,7 +157,10 @@ test("one person's old play does not make them playing now", () => {
   const A = "a".repeat(64);
   const stats = gamePlayStats([play("p1", A, NOW - 301, "S")], NOW);
   assert.equal(stats.get(COORD)?.playing, 0);
-  assert.equal(gamePlayStats([play("p1", A, NOW - 300, "S")], NOW).get(COORD)?.playing, 1);
+  assert.equal(
+    gamePlayStats([play("p1", A, NOW - 300, "S")], NOW).get(COORD)?.playing,
+    1,
+  );
 });
 
 const FOUNDED = "37001:" + "f".repeat(64) + ":beacon";
@@ -175,8 +208,14 @@ test("a same-second tie is settled by id, not order", () => {
   const A = "a".repeat(64);
   const plus = react("a-plus", A, NOW, "+");
   const minus = react("z-minus", A, NOW, "-");
-  assert.deepEqual(gameHearts([minus, plus], A).get(FOUNDED), { hearts: 0, mine: null });
-  assert.deepEqual(gameHearts([plus, minus], A).get(FOUNDED), { hearts: 0, mine: null });
+  assert.deepEqual(gameHearts([minus, plus], A).get(FOUNDED), {
+    hearts: 0,
+    mine: null,
+  });
+  assert.deepEqual(gameHearts([plus, minus], A).get(FOUNDED), {
+    hearts: 0,
+    mine: null,
+  });
 });
 
 test("play and heart templates name the project and the sitting", () => {
@@ -189,7 +228,11 @@ test("play and heart templates name the project and the sitting", () => {
   ]);
   assert.equal(p.created_at, 1234);
   assert.equal(gamePlayTemplate(COORD, FOUNDER, "s").created_at, undefined);
-  const h = gameHeartTemplate({ coordinate: COORD, founder: FOUNDER, recordId: "record-1" });
+  const h = gameHeartTemplate({
+    coordinate: COORD,
+    founder: FOUNDER,
+    recordId: "record-1",
+  });
   assert.equal(h.kind, 7);
   assert.equal(h.content, "+");
   assert.deepEqual(h.tags, [
@@ -198,4 +241,25 @@ test("play and heart templates name the project and the sitting", () => {
     ["p", FOUNDER],
     ["k", "37001"],
   ]);
+});
+
+test("an uploaded game can name its package without losing its link", () => {
+  const digest = "a".repeat(64);
+  assert.equal(
+    parseGame({ url: "https://games.example/x", package: digest }).package,
+    digest,
+  );
+  assert.equal(
+    parseGame({ url: "https://games.example/x", package: "not-a-digest" })
+      .package,
+    undefined,
+  );
+  assert.equal(
+    gameBlock({ url: "https://games.example/x", package: digest }).package,
+    digest,
+  );
+  assert.throws(
+    () => gameBlock({ url: "https://games.example/x", package: "bad" }),
+    /package/,
+  );
 });

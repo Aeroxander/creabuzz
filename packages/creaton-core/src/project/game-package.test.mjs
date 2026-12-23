@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  GAME_PACKAGE_FORMAT,
+  isGamePackageId,
+  packagePath,
+  parseGameManifest,
+} from "./game-package.ts";
+
+const base = {
+  format: GAME_PACKAGE_FORMAT,
+  name: "Arena",
+  entry: "client/index.html",
+};
+
+test("a manifest needs a version, a name and a safe entry path", () => {
+  assert.deepEqual(parseGameManifest(base), {
+    format: 1,
+    name: "Arena",
+    entry: "client/index.html",
+  });
+  assert.equal(parseGameManifest({ ...base, format: 2 }), null);
+  assert.equal(parseGameManifest({ ...base, name: " " }), null);
+  assert.equal(parseGameManifest({ ...base, entry: "/index.html" }), null);
+  assert.equal(parseGameManifest({ ...base, entry: "../index.html" }), null);
+  assert.equal(parseGameManifest({ ...base, entry: "client//index.html" }), null);
+  assert.equal(parseGameManifest({ ...base, entry: "client\\index.html" }), null);
+  assert.equal(parseGameManifest({ ...base, entry: "index.html" }).entry, "index.html");
+});
+
+test("a server block is optional and takes safe defaults", () => {
+  assert.equal(parseGameManifest(base).server, undefined);
+  assert.deepEqual(
+    parseGameManifest({
+      ...base,
+      server: { entry: "server/index.js", room: "arena" },
+    }).server,
+    { entry: "server/index.js", room: "arena", tickRate: 30, maxPlayers: 8 },
+  );
+  assert.deepEqual(
+    parseGameManifest({
+      ...base,
+      server: { entry: "server/index.js", room: "arena_2", tickRate: 60, maxPlayers: 5 },
+    }).server,
+    { entry: "server/index.js", room: "arena_2", tickRate: 60, maxPlayers: 5 },
+  );
+  assert.equal(parseGameManifest({ ...base, server: { entry: "x.js", room: "Arena" } }), null);
+  assert.equal(parseGameManifest({ ...base, server: { entry: "x.js", room: "a", tickRate: 0 } }), null);
+  assert.equal(parseGameManifest({ ...base, server: { entry: "x.js", room: "a", maxPlayers: 1 } }), null);
+});
+
+test("package ids are lower-case SHA-256 digests and paths stay relative", () => {
+  assert.equal(isGamePackageId("a".repeat(64)), true);
+  assert.equal(isGamePackageId("A".repeat(64)), false);
+  assert.equal(isGamePackageId("a".repeat(63)), false);
+  assert.equal(packagePath("client/index.html"), "client/index.html");
+  assert.equal(packagePath("client/./index.html"), null);
+  assert.equal(packagePath("client/../index.html"), null);
+  assert.equal(packagePath(""), null);
+});

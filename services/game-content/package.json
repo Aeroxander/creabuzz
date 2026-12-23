@@ -1,0 +1,26 @@
+{
+  "name": "@creaton/game-content",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Creaton Play static game package host",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "test": "tsx --test test/*.test.ts",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@creaton/core": "workspace:*",
+    "express": "^5.3.0",
+    "fflate": "^0.8.4",
+    "nostr-tools": "^2.23.3"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.0.0",
+    "tsx": "^4.23.16",
+    "typescript": "~6.0.0"
+  }
+}

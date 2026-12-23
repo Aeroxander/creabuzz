@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   applyServerSettings,
+  gameContentUrlFromInfo,
   gameRoomsUrlFromInfo,
   parseServerSettings,
   relaySignerFromInfo,
+  serverGameContent,
   serverGameRooms,
   serverSmartAccountLinks,
   serverWebPushKey,
@@ -118,26 +120,67 @@ test("applying a document keeps its web push key; a document without one forgets
 });
 
 test("the games room address is an http(s) base with nothing secret in it", () => {
-  assert.equal(gameRoomsUrlFromInfo({ gameRooms: "https://rooms.example" }), "https://rooms.example");
-  assert.equal(gameRoomsUrlFromInfo({ gameRooms: " https://rooms.example/ " }), "https://rooms.example");
+  assert.equal(
+    gameRoomsUrlFromInfo({ gameRooms: "https://rooms.example" }),
+    "https://rooms.example",
+  );
+  assert.equal(
+    gameRoomsUrlFromInfo({ gameRooms: " https://rooms.example/ " }),
+    "https://rooms.example",
+  );
   assert.equal(
     gameRoomsUrlFromInfo({ gameRooms: "http://127.0.0.1:3010/base/" }),
     "http://127.0.0.1:3010/base",
   );
   // A websocket address, a password, a query or a fragment is not a usable base.
-  assert.equal(gameRoomsUrlFromInfo({ gameRooms: "wss://rooms.example" }), null);
-  assert.equal(gameRoomsUrlFromInfo({ gameRooms: "https://u:p@rooms.example" }), null);
-  assert.equal(gameRoomsUrlFromInfo({ gameRooms: "https://rooms.example/?key=x" }), null);
-  assert.equal(gameRoomsUrlFromInfo({ gameRooms: "https://rooms.example/#x" }), null);
+  assert.equal(
+    gameRoomsUrlFromInfo({ gameRooms: "wss://rooms.example" }),
+    null,
+  );
+  assert.equal(
+    gameRoomsUrlFromInfo({ gameRooms: "https://u:p@rooms.example" }),
+    null,
+  );
+  assert.equal(
+    gameRoomsUrlFromInfo({ gameRooms: "https://rooms.example/?key=x" }),
+    null,
+  );
+  assert.equal(
+    gameRoomsUrlFromInfo({ gameRooms: "https://rooms.example/#x" }),
+    null,
+  );
   assert.equal(gameRoomsUrlFromInfo({ gameRooms: "not a url" }), null);
   assert.equal(gameRoomsUrlFromInfo({ gameRooms: 7 }), null);
   assert.equal(gameRoomsUrlFromInfo({}), null);
   assert.equal(gameRoomsUrlFromInfo(null), null);
+  assert.equal(
+    gameContentUrlFromInfo({ gameContent: "https://content.example/" }),
+    "https://content.example",
+  );
+  assert.equal(
+    gameContentUrlFromInfo({ gameContent: "http://127.0.0.1:3012/" }),
+    "http://127.0.0.1:3012",
+  );
+  assert.equal(
+    gameContentUrlFromInfo({ gameContent: "ws://content.example" }),
+    null,
+  );
+  assert.equal(
+    gameContentUrlFromInfo({ gameContent: "https://content.example/?x=1" }),
+    null,
+  );
+  assert.equal(gameContentUrlFromInfo({}), null);
+  assert.equal(serverGameContent(), null);
 });
 
 test("applying a document with rooms turns them on; a document without turns them off", () => {
-  applyServerSettings({ investing: true, gameRooms: "https://rooms.example/" });
+  applyServerSettings({
+    investing: true,
+    gameRooms: "https://rooms.example/",
+    gameContent: "https://content.example/",
+  });
   assert.equal(serverGameRooms(), "https://rooms.example");
+  assert.equal(serverGameContent(), "https://content.example");
   applyServerSettings({ investing: true });
   assert.equal(serverGameRooms(), null);
   applyServerSettings(null);

@@ -124,7 +124,7 @@ build-release:
     cargo build --workspace --release
 
 # Run repo lint, formatting, and repository policy checks
-check: fmt-check clippy web-check app-check app-deploy-check game-rooms-check security-review-check file-size-check majeur-fork-check
+check: fmt-check clippy web-check app-check app-deploy-check game-rooms-check game-content-check game-host-check game-gateway-check arena-check security-review-check file-size-check majeur-fork-check
 
 # The Majeur fork may differ from upstream only inside its marked patch
 # regions (docs/token-voting-design.md §7). Strip those and the copy must be
@@ -218,7 +218,7 @@ _ensure-migrations: _ensure-services
     ./scripts/seed-local-community.sh
 
 # Run all checks suitable for CI / pre-push (no infra needed)
-ci: check test-unit web-build app-test app-build game-rooms-test
+ci: check test-unit web-build app-test app-build game-rooms-test game-content-test game-host-test game-gateway-test arena-test
 
 # ─── Test ─────────────────────────────────────────────────────────────────────
 
@@ -589,6 +589,46 @@ game-rooms-check:
 # Run the Play game server's tests (an in-process Colyseus server, no database or browser)
 game-rooms-test:
     cd services/game-rooms && pnpm test
+
+# Run the Play static game content host (upload packages, serve the client and manifest)
+game-content:
+    cd services/game-content && pnpm start
+
+game-content-check:
+    cd services/game-content && pnpm check
+
+game-content-test:
+    cd services/game-content && pnpm test
+
+# Run a Play match host (authoritative game rooms; registers with game-rooms)
+game-host:
+    cd services/game-host && pnpm start
+
+game-host-check:
+    cd services/game-host && pnpm check
+
+game-host-test:
+    cd services/game-host && pnpm test
+
+# Run the outbound host tunnel gateway (creator hosts behind a router)
+game-gateway:
+    cd services/game-gateway && pnpm start
+
+game-gateway-check:
+    cd services/game-gateway && pnpm check
+
+game-gateway-test:
+    cd services/game-gateway && pnpm test
+
+# Build the reference arena FPS package (dist/arena-fps.zip, the uploadable game)
+arena-build:
+    cd games/arena-fps && pnpm build
+
+arena-check:
+    cd games/arena-fps && pnpm check
+
+arena-test:
+    cd games/arena-fps && pnpm test
 
 # ─── Money contracts (contracts/pot, a separate Foundry project) ─────────────
 # Need Foundry on PATH and the pinned solc (scripts/ensure-solc.sh 0.8.37); the libraries are the submodules of contracts/lib.

@@ -6,6 +6,7 @@ import {
   gameInRoom,
 } from "../games/game-frame";
 import type { useGameRoom } from "./use-room";
+import type { GameMatch } from "./use-game-match";
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -32,16 +33,18 @@ export function RoomGame({
   roomId,
   frameRef,
   room,
+  match,
 }: {
   project: Project;
   roomId: string;
   frameRef: RefObject<HTMLIFrameElement | null>;
   room: ReturnType<typeof useGameRoom>;
+  match?: GameMatch;
 }) {
   const gameUrl = project.game?.url ?? "";
   const sandbox = project.game ? frameSandbox(gameUrl) : null;
   const gameOrigin = originOf(gameUrl);
-  const src = project.game ? gameInRoom(gameUrl, roomId) : "";
+  const src = project.game ? gameInRoom(gameUrl, roomId, match) : "";
   const latest = useRef({
     you: room.you,
     host: room.host,

@@ -34,14 +34,32 @@ export function frameSandbox(url: string): string | null {
   ].join(" ");
 }
 
+export interface GameMatchLink {
+  endpoint: string;
+  roomId: string;
+  ticket: string;
+}
+
 /**
  * The game's own address with the room's name added as `creatonRoom`. The game's SDK uses it to know it is inside a
  * room; the room's state still comes from the app over `postMessage`, never from this parameter.
+ *
+ * A game with an authoritative match also gets the host endpoint, its Colyseus room id and a short-lived ticket. The
+ * game connects to that room itself; the app's lobby connection stays separate.
  */
-export function gameInRoom(url: string, roomId: string): string {
+export function gameInRoom(
+  url: string,
+  roomId: string,
+  match?: GameMatchLink,
+): string {
   try {
     const target = new URL(url);
     target.searchParams.set("creatonRoom", roomId);
+    if (match) {
+      target.searchParams.set("creatonMatchEndpoint", match.endpoint);
+      target.searchParams.set("creatonMatchRoom", match.roomId);
+      target.searchParams.set("creatonMatchTicket", match.ticket);
+    }
     return target.toString();
   } catch {
     return url;

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Arena — Creaton Play</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="stage"></div>
+
+    <div id="overlay" class="overlay">
+      <div class="overlay-card">
+        <p class="eyebrow">Creaton Play</p>
+        <h1>Arena</h1>
+        <p id="status" class="status" role="status">Connecting to the match…</p>
+        <p id="hint" class="hint"></p>
+        <button id="enter" class="enter" type="button" hidden>Click to play</button>
+        <p class="overlay-help">WASD move · mouse look · click shoot · Esc release cursor</p>
+      </div>
+    </div>
+
+    <div id="hud" class="hud" hidden>
+      <div id="round-bar" class="round-bar">
+        <div class="team team-cyan">
+          <span class="team-name">Cyan</span>
+          <strong id="score-0">0</strong>
+        </div>
+        <div class="round-center">
+          <strong id="round-time">3:00</strong>
+          <span id="round-label">First to 25</span>
+        </div>
+        <div class="team team-orange">
+          <strong id="score-1">0</strong>
+          <span class="team-name">Orange</span>
+        </div>
+      </div>
+
+      <div id="crosshair" class="crosshair" aria-hidden="true">
+        <i></i><i></i><i></i><i></i><b></b>
+      </div>
+      <div id="hitmarker" class="hitmarker" aria-hidden="true">×</div>
+      <div id="banner" class="banner" role="status" hidden></div>
+      <div id="net-status" class="net-status" role="status" hidden></div>
+
+      <div class="vitals">
+        <div class="vital">
+          <span class="vital-label">Health</span>
+          <div class="health-track"><div id="health-fill" class="health-fill"></div></div>
+          <strong id="health">100</strong>
+        </div>
+        <div class="vital">
+          <span class="vital-label">Ammo</span>
+          <strong id="ammo">30 / 30</strong>
+        </div>
+      </div>
+
+      <div class="stats">
+        <span class="stat-label">Kills <strong id="kills">0</strong></span>
+        <span class="stat-label">Deaths <strong id="deaths">0</strong></span>
+      </div>
+
+      <div id="dead-note" class="dead-note" hidden>Eliminated — respawning…</div>
+      <div id="killfeed" class="killfeed" aria-live="polite"></div>
+      <div id="roster" class="roster" aria-label="Players"></div>
+    </div>
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

@@ -1,7 +1,8 @@
 # @creaton/game-rooms
 
-The Colyseus 0.18 server behind Play's "Play with a friend" rooms. See [docs/game-rooms.md](../../docs/game-rooms.md)
-for the contract, settings and why the old Rust room service was replaced.
+The Colyseus 0.18 lobby, verified-host directory, match-ticket minter and gateway URL directory for Play. See
+[docs/game-rooms.md](../../docs/game-rooms.md) and [docs/play-games.md](../../docs/play-games.md) for the contract,
+settings and why the old Rust room service was replaced.
 
 ```bash
 pnpm install

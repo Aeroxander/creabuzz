@@ -25,6 +25,8 @@ import { projectRef, type Project } from "../project/project-record";
 import { useProject } from "../project/use-project";
 import { projectId } from "../start/start-record";
 import { GAME_PALETTES } from "./GameArt";
+import { GamePackageUpload } from "./GamePackageUpload";
+import { gameContentBase } from "./upload-game";
 import { GAME_COLOR_LABEL, GAME_MODE_LABEL } from "./game-words";
 import {
   EMPTY_GAME_DRAFT,
@@ -196,6 +198,8 @@ function GameForm({ project }: { project: Project | null }) {
   }, [tried]);
   const set = <K extends keyof GameDraft>(field: K, value: GameDraft[K]) =>
     setDraft((current) => ({ ...current, [field]: value }));
+  const setUrl = (url: string) =>
+    setDraft((current) => ({ ...current, url, package: undefined }));
 
   const save = async () => {
     setSending(true);
@@ -294,13 +298,26 @@ function GameForm({ project }: { project: Project | null }) {
           autoCorrect="off"
           hint="The https link where the game runs. It opens in a frame on the game page; the site needs to allow that."
           label="Play link"
-          onChange={(event) => set("url", event.target.value)}
+          onChange={(event) => setUrl(event.target.value)}
           placeholder="https://"
           problem={problems.url}
           spellCheck={false}
           type="url"
           value={draft.url}
         />
+        {gameContentBase() ? (
+          <GamePackageUpload
+            onUploaded={(upload) =>
+              setDraft((current) => ({
+                ...current,
+                url: upload.url,
+                package: upload.id,
+                mode: upload.manifest.server ? "multi" : current.mode,
+              }))
+            }
+            packageId={draft.package}
+          />
+        ) : null}
         <Field
           autoComplete="off"
           hint="Up to five, separated by commas."

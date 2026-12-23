@@ -41,6 +41,9 @@ let currentWebPush: string | null = null;
 /** The Play game server's address (`gameRooms`), an http(s) base URL, or null when rooms are not switched on here. */
 let currentGameRooms: string | null = null;
 
+/** The Play game content host's address (`gameContent`), an http(s) base URL, or null when uploads are off. */
+let currentGameContent: string | null = null;
+
 const HEX64 = /^[0-9a-f]{64}$/;
 
 /**
@@ -92,13 +95,9 @@ export function serverWebPushKey(): string | null {
   return currentWebPush;
 }
 
-/**
- * The Play game server's address from the information document (`gameRooms`): an http or https address with no
- * name, password, query or fragment. Anything else says nothing — a malformed value never makes the room button show.
- */
-export function gameRoomsUrlFromInfo(info: unknown): string | null {
+function httpBaseFromInfo(info: unknown, key: string): string | null {
   if (!info || typeof info !== "object" || Array.isArray(info)) return null;
-  const raw = (info as { gameRooms?: unknown }).gameRooms;
+  const raw = (info as Record<string, unknown>)[key];
   if (typeof raw !== "string") return null;
   const text = raw.trim().replace(/\/+$/, "");
   if (text === "" || text.length > 2048) return null;
@@ -109,15 +108,38 @@ export function gameRoomsUrlFromInfo(info: unknown): string | null {
     return null;
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
-  if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "") {
+  if (
+    url.username !== "" ||
+    url.password !== "" ||
+    url.search !== "" ||
+    url.hash !== ""
+  ) {
     return null;
   }
   return text;
 }
 
+/**
+ * The Play game server's address from the information document (`gameRooms`): an http or https address with no
+ * name, password, query or fragment. Anything else says nothing — a malformed value never makes the room button show.
+ */
+export function gameRoomsUrlFromInfo(info: unknown): string | null {
+  return httpBaseFromInfo(info, "gameRooms");
+}
+
+/** The Play game content host's address from the same document (`gameContent`), or null when it says nothing. */
+export function gameContentUrlFromInfo(info: unknown): string | null {
+  return httpBaseFromInfo(info, "gameContent");
+}
+
 /** The games room service's address, or null when this server did not name one (rooms are off). */
 export function serverGameRooms(): string | null {
   return currentGameRooms;
+}
+
+/** The game content host's address, or null when this server did not name one (uploads are off). */
+export function serverGameContent(): string | null {
+  return currentGameContent;
 }
 
 /** The server's own signing key, or null when it said none (or has not been asked yet). */
@@ -155,6 +177,7 @@ export function applyServerSettings(info: unknown): void {
   currentSmartLinks = smartAccountLinksFromInfo(info);
   currentWebPush = webPushKeyFromInfo(info);
   currentGameRooms = gameRoomsUrlFromInfo(info);
+  currentGameContent = gameContentUrlFromInfo(info);
 }
 
 /**

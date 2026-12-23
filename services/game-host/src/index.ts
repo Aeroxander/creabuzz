@@ -1,0 +1,126 @@
+import { hostConfigFromEnv } from "./config.js";
+import { HostDirectory } from "./directory.js";
+import { resolveMatchPublicKey } from "./keys.js";
+import { createGameHost } from "./server.js";
+import { TunnelClient } from "./tunnel.js";
+
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+async function waitForTunnel(
+  client: TunnelClient,
+  timeoutMs = 10_000,
+): Promise<boolean> {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    if (client.connected) return true;
+    await sleep(50);
+  }
+  return client.connected;
+}
+
+async function main(): Promise<void> {
+  const config = await hostConfigFromEnv();
+  const publicKey = await resolveMatchPublicKey({
+    envKey: config.matchPublicKey,
+    roomsUrl: config.roomsUrl,
+  });
+  const host = await createGameHost({
+    hostId: config.hostId,
+    contentUrl: config.contentUrl,
+    packages: config.packages,
+    dataDir: config.dataDir,
+    publicKey,
+    capacity: config.capacity,
+    ...(config.hostToken ? { hostToken: config.hostToken } : {}),
+  });
+  let directory: HostDirectory | undefined;
+  let tunnel: TunnelClient | undefined;
+  let stopping = false;
+  const shutdown = async (signal: string): Promise<void> => {
+    if (stopping) return;
+    stopping = true;
+    console.log(`game-host: stopping (${signal})`);
+    directory?.stop();
+    tunnel?.stop();
+    try {
+      await host.close();
+    } catch (error) {
+      console.error("game-host: error while stopping", error);
+    }
+    process.exit(0);
+  };
+  process.once("SIGINT", () => void shutdown("SIGINT"));
+  process.once("SIGTERM", () => void shutdown("SIGTERM"));
+
+  try {
+    await host.listen(config.listen.port, config.listen.hostname);
+    console.log(
+      `game-host: ${config.hostId} (${config.region}) listening on http://${config.listen.hostname}:${config.listen.port}; packages: ${host.packages().join(", ") || "(none)"}`,
+    );
+
+    if (config.gatewayUrl) {
+      const localHost =
+        config.listen.hostname === "0.0.0.0"
+          ? "127.0.0.1"
+          : config.listen.hostname === "::"
+            ? "::1"
+            : config.listen.hostname;
+      tunnel = new TunnelClient({
+        gatewayUrl: config.gatewayUrl,
+        hostId: config.hostId,
+        token: config.tunnelToken,
+        localHost,
+        localPort: config.listen.port,
+        onError: (message, error) =>
+          console.warn(
+            message,
+            error instanceof Error ? error.message : (error ?? ""),
+          ),
+      });
+      tunnel.start();
+      const connected = await waitForTunnel(tunnel);
+      console.log(
+        connected
+          ? `game-host: tunnel connected; public URL ${config.publicUrl}`
+          : `game-host: tunnel not connected yet; will keep retrying; public URL ${config.publicUrl}`,
+      );
+    }
+
+    if (config.roomsUrl) {
+      directory = new HostDirectory({
+        roomsUrl: config.roomsUrl,
+        hostToken: config.hostToken,
+        host: () => ({
+          id: config.hostId,
+          name: config.hostName,
+          region: config.region,
+          url: config.publicUrl,
+          packages: host.packages(),
+          capacity: config.capacity,
+        }),
+        onError: (message, error) =>
+          console.warn(
+            message,
+            error instanceof Error ? error.message : (error ?? ""),
+          ),
+      });
+      directory.start();
+      console.log(`game-host: registering with ${config.roomsUrl} every 10s`);
+    } else {
+      console.log(
+        "game-host: BUZZ_GAME_ROOMS_URL is unset; registration skipped",
+      );
+    }
+  } catch (error) {
+    tunnel?.stop();
+    directory?.stop();
+    await host.close().catch(() => {});
+    throw error;
+  }
+}
+
+main().catch((error) => {
+  console.error("game-host: failed to start", error);
+  process.exitCode = 1;
+});

@@ -27,6 +27,8 @@ export default defineConfig({
         "**/smoke.spec.ts",
         "**/games.spec.ts",
         "**/rooms.spec.ts",
+        "**/play-upload.spec.ts",
+        "**/play-match.spec.ts",
         "**/join.spec.ts",
         "**/a11y.spec.ts",
         "**/passkey.spec.ts",

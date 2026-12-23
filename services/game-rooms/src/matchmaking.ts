@@ -1,0 +1,448 @@
+import {
+  DEV_MATCH_TICKET_SEED,
+  matchPublicKeyFromSeed,
+  signMatchTicket,
+} from "@creaton/core/play/match-ticket.ts";
+
+/**
+ * The Play matchmaker: a verified-host directory plus signed join tickets.
+ *
+ * Hosts run authoritative room servers (first-party or creator hosts). The lobby asks this service to find a host for
+ * a game package, has the host open a room keyed by the lobby id, and gets a short-lived signed ticket for the player.
+ * Players then connect directly to the host (or its tunnel) with that ticket.
+ */
+
+export const HOST_TTL_MS = 35_000;
+/** A match assignment older than this is not reused. The host still owns the room; this only bounds our directory. */
+export const MATCH_TTL_MS = 4 * 60 * 60 * 1_000;
+
+const ID = /^[A-Za-z0-9_-]{1,64}$/;
+const HEX64 = /^[0-9a-f]{64}$/;
+
+export interface HostRegistration {
+  id: string;
+  name: string;
+  region: string;
+  url: string;
+  packages: string[];
+  capacity: number;
+}
+
+export interface HostRecord extends HostRegistration {
+  lastSeen: number;
+}
+
+export interface MatchRecord {
+  matchKey: string;
+  hostId: string;
+  endpoint: string;
+  roomId: string;
+  roomName: string;
+  packageId: string;
+  createdAt: number;
+}
+
+export interface MatchRequest {
+  matchKey?: unknown;
+  packageId?: unknown;
+  name?: unknown;
+  player?: unknown;
+}
+
+export interface MatchResponse {
+  matchKey: string;
+  endpoint: string;
+  roomId: string;
+  roomName: string;
+  packageId: string;
+  ticket: string;
+}
+
+export interface MatchmakerOptions {
+  /** Host ids allowed to register; `*` allows any (local/dev only). Empty allows none. */
+  hostAllowlist: readonly string[];
+  /** Platform Ed25519 seed (base64url) for signed join tickets. */
+  ticketSeed?: string;
+  /** Shared bearer token sent on host control calls; absent for local/dev open hosts. */
+  hostToken?: string;
+  /** Injectable for tests. */
+  fetchImpl?: typeof fetch;
+  now?: () => number;
+}
+
+export interface MatchmakerResult {
+  status: number;
+  body: unknown;
+}
+
+/** The allowlist from `BUZZ_GAME_HOST_ALLOWLIST`: comma-separated host ids, or `*`. Empty means no host is trusted. */
+export function hostAllowlistFromEnv(raw: string | undefined): string[] {
+  return (raw ?? "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter((id) => id !== "");
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function cleanName(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 40);
+}
+
+function cleanPackages(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  if (value.length > 1_000) return null;
+  const packages: string[] = [];
+  for (const entry of value) {
+    if (entry === "*") {
+      packages.push("*");
+      continue;
+    }
+    if (typeof entry !== "string" || !HEX64.test(entry)) return null;
+    packages.push(entry);
+  }
+  return [...new Set(packages)];
+}
+
+function cleanUrl(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 500) return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (url.username || url.password || url.search || url.hash) return null;
+  return value.replace(/\/+$/, "");
+}
+
+export class Matchmaker {
+  private readonly hosts = new Map<string, HostRecord>();
+  private readonly matches = new Map<string, MatchRecord>();
+  private readonly creating = new Map<
+    string,
+    { packageId: string; promise: Promise<MatchmakerResult> }
+  >();
+  private readonly allowlist: Set<string>;
+  private readonly ticketSeed: string;
+  private readonly hostToken: string;
+  private readonly fetchImpl: typeof fetch;
+  private readonly now: () => number;
+
+  constructor(options: MatchmakerOptions) {
+    this.allowlist = new Set(options.hostAllowlist);
+    this.ticketSeed = options.ticketSeed ?? DEV_MATCH_TICKET_SEED;
+    this.hostToken = options.hostToken ?? "";
+    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.now = options.now ?? Date.now;
+  }
+
+  publicKey(): string {
+    return matchPublicKeyFromSeed(this.ticketSeed);
+  }
+
+  register(body: unknown): MatchmakerResult {
+    const registration = this.parseRegistration(body);
+    if (!registration) return { status: 400, body: { error: "bad_host" } };
+    if (!this.allowlist.has("*") && !this.allowlist.has(registration.id)) {
+      return { status: 403, body: { error: "host_not_verified" } };
+    }
+    // A fresh registration means a (re)started host: old rooms on it are gone. Forget the lobby assignments so the
+    // next /matches asks the host for a live room instead of handing out a dead room id.
+    for (const [matchKey, match] of this.matches) {
+      if (match.hostId === registration.id) this.matches.delete(matchKey);
+    }
+    this.hosts.set(registration.id, { ...registration, lastSeen: this.now() });
+    return { status: 200, body: { ok: true, id: registration.id } };
+  }
+
+  heartbeat(body: unknown): MatchmakerResult {
+    if (!isRecord(body) || typeof body.id !== "string" || !ID.test(body.id)) {
+      return { status: 400, body: { error: "bad_host" } };
+    }
+    const host = this.hosts.get(body.id);
+    if (!host) return { status: 404, body: { error: "host_not_registered" } };
+    host.lastSeen = this.now();
+    const packages =
+      body.packages === undefined ? null : cleanPackages(body.packages);
+    if (packages) host.packages = packages;
+    if (typeof body.capacity === "number" && Number.isInteger(body.capacity)) {
+      host.capacity = Math.min(64, Math.max(1, body.capacity));
+    }
+    return { status: 200, body: { ok: true, id: host.id } };
+  }
+
+  list(): Array<HostRecord & { online: boolean; activeMatches: number }> {
+    this.prune();
+    return [...this.hosts.values()].map((host) => ({
+      ...host,
+      online: this.now() - host.lastSeen <= HOST_TTL_MS,
+      activeMatches: this.activeMatches(host.id),
+    }));
+  }
+
+  /** Drop hosts that stopped heartbeating and match assignments past their bound. */
+  prune(): void {
+    const now = this.now();
+    for (const [id, host] of this.hosts) {
+      if (now - host.lastSeen > HOST_TTL_MS) this.hosts.delete(id);
+    }
+    for (const [matchKey, match] of this.matches) {
+      if (now - match.createdAt > MATCH_TTL_MS) this.matches.delete(matchKey);
+    }
+  }
+
+  async createMatch(body: unknown): Promise<MatchmakerResult> {
+    this.prune();
+    if (!isRecord(body)) return { status: 400, body: { error: "bad_match" } };
+    const matchKey = (body as MatchRequest).matchKey;
+    const packageId = (body as MatchRequest).packageId;
+    if (typeof matchKey !== "string" || !ID.test(matchKey)) {
+      return { status: 400, body: { error: "bad_match" } };
+    }
+    if (typeof packageId !== "string" || !HEX64.test(packageId)) {
+      return { status: 400, body: { error: "bad_package" } };
+    }
+    const name = cleanName((body as MatchRequest).name) || "Player";
+    const rawPlayer = (body as MatchRequest).player;
+    const player =
+      typeof rawPlayer === "string" && HEX64.test(rawPlayer)
+        ? rawPlayer
+        : undefined;
+
+    const existing = this.matches.get(matchKey);
+    if (existing && existing.packageId !== packageId) {
+      return { status: 409, body: { error: "match_conflict" } };
+    }
+
+    // Coalesce only the room creation; every player still gets a ticket with their own name and player key.
+    const pending = this.creating.get(matchKey);
+    if (pending) {
+      if (pending.packageId !== packageId) {
+        return { status: 409, body: { error: "match_conflict" } };
+      }
+      const result = await pending.promise;
+      if (result.status !== 200) return result;
+      const match = this.matches.get(matchKey);
+      if (!match || match.packageId !== packageId) {
+        return { status: 409, body: { error: "match_conflict" } };
+      }
+      return this.ticketFor(match, name, player);
+    }
+
+    const work = this.findOrCreate(matchKey, packageId, name, player);
+    const entry = { packageId, promise: work };
+    this.creating.set(matchKey, entry);
+    try {
+      return await work;
+    } finally {
+      if (this.creating.get(matchKey) === entry) this.creating.delete(matchKey);
+    }
+  }
+
+  private async findOrCreate(
+    matchKey: string,
+    packageId: string,
+    name: string,
+    player: string | undefined,
+  ): Promise<MatchmakerResult> {
+    const existing = this.matches.get(matchKey);
+    if (existing && existing.packageId !== packageId) {
+      return { status: 409, body: { error: "match_conflict" } };
+    }
+    if (existing) {
+      const host = this.hosts.get(existing.hostId);
+      if (host && this.now() - host.lastSeen <= HOST_TTL_MS) {
+        // The host is the source of truth: its ensure() is idempotent for a live room and recreates a disposed one.
+        const current = await this.askHost(host, matchKey, packageId);
+        if (current.status === 200) {
+          const body = current.body as { roomId: string; roomName: string };
+          existing.roomId = body.roomId;
+          existing.roomName = body.roomName;
+          return this.ticketFor(existing, name, player);
+        }
+      }
+      this.matches.delete(matchKey);
+    }
+
+    const hosts = this.chooseHosts(packageId);
+    if (hosts.length === 0) {
+      return { status: 503, body: { error: "no_host" } };
+    }
+    let last: MatchmakerResult = { status: 503, body: { error: "no_host" } };
+    for (const host of hosts) {
+      const created = await this.askHost(host, matchKey, packageId);
+      if (created.status !== 200) {
+        last = created;
+        continue;
+      }
+      const room = created.body as { roomId: string; roomName: string };
+      const match: MatchRecord = {
+        matchKey,
+        hostId: host.id,
+        endpoint: host.url,
+        roomId: room.roomId,
+        roomName: room.roomName,
+        packageId,
+        createdAt: this.now(),
+      };
+      this.matches.set(matchKey, match);
+      return this.ticketFor(match, name, player);
+    }
+    return last.status === 502
+      ? last
+      : { status: 503, body: { error: "no_host" } };
+  }
+
+  /** Ask a host to open or confirm the room for this lobby. The host enforces its own live-room capacity. */
+  private async askHost(
+    host: HostRecord,
+    matchKey: string,
+    packageId: string,
+  ): Promise<MatchmakerResult> {
+    let created: { roomId?: unknown; roomName?: unknown };
+    try {
+      const response = await this.fetchImpl(`${host.url}/__host/matches`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(this.hostToken
+            ? { Authorization: `Bearer ${this.hostToken}` }
+            : {}),
+        },
+        body: JSON.stringify({ matchKey, packageId }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) {
+        let code = "";
+        try {
+          const body: unknown = await response.json();
+          if (isRecord(body) && typeof body.error === "string") {
+            code = body.error;
+          }
+        } catch {
+          // A non-JSON refusal is still a refusal.
+        }
+        if (response.status === 503 || code === "at_capacity") {
+          return { status: 503, body: { error: "at_capacity" } };
+        }
+        return {
+          status: 502,
+          body: {
+            error:
+              code === "package_not_found" ? "host_no_package" : "host_refused",
+          },
+        };
+      }
+      created = (await response.json()) as {
+        roomId?: unknown;
+        roomName?: unknown;
+      };
+    } catch {
+      return { status: 502, body: { error: "host_unreachable" } };
+    }
+    if (
+      typeof created.roomId !== "string" ||
+      !ID.test(created.roomId) ||
+      typeof created.roomName !== "string" ||
+      created.roomName === ""
+    ) {
+      return { status: 502, body: { error: "host_bad_reply" } };
+    }
+    return {
+      status: 200,
+      body: { roomId: created.roomId, roomName: created.roomName },
+    };
+  }
+
+  private ticketFor(
+    match: MatchRecord,
+    name: string,
+    player: string | undefined,
+  ): MatchmakerResult {
+    const ticket = signMatchTicket(
+      {
+        matchKey: match.matchKey,
+        roomId: match.roomId,
+        name,
+        ...(player ? { player } : {}),
+      },
+      this.ticketSeed,
+      Math.floor(this.now() / 1_000),
+    );
+    return {
+      status: 200,
+      body: {
+        matchKey: match.matchKey,
+        endpoint: match.endpoint,
+        roomId: match.roomId,
+        roomName: match.roomName,
+        packageId: match.packageId,
+        ticket,
+      } satisfies MatchResponse,
+    };
+  }
+
+  private chooseHosts(packageId: string): HostRecord[] {
+    const now = this.now();
+    const candidates = [...this.hosts.values()]
+      .filter((host) => now - host.lastSeen <= HOST_TTL_MS)
+      .filter(
+        (host) =>
+          host.packages.includes("*") || host.packages.includes(packageId),
+      );
+    candidates.sort(
+      (a, b) =>
+        this.activeMatches(a.id) - this.activeMatches(b.id) ||
+        b.lastSeen - a.lastSeen ||
+        a.id.localeCompare(b.id),
+    );
+    return candidates;
+  }
+
+  private activeMatches(hostId: string): number {
+    let count = 0;
+    for (const match of this.matches.values()) {
+      if (match.hostId === hostId) count += 1;
+    }
+    return count;
+  }
+
+  private parseRegistration(body: unknown): HostRegistration | null {
+    if (!isRecord(body)) return null;
+    if (typeof body.id !== "string" || !ID.test(body.id)) return null;
+    if (typeof body.name !== "string" || body.name.trim() === "") return null;
+    if (typeof body.region !== "string" || body.region.trim() === "")
+      return null;
+    const url = cleanUrl(body.url);
+    if (url === null) return null;
+    const packages = cleanPackages(body.packages);
+    if (packages === null) return null;
+    const capacity =
+      body.capacity === undefined
+        ? 4
+        : typeof body.capacity === "number" &&
+            Number.isInteger(body.capacity) &&
+            body.capacity >= 1 &&
+            body.capacity <= 64
+          ? body.capacity
+          : Number.NaN;
+    if (Number.isNaN(capacity)) return null;
+    return {
+      id: body.id,
+      name: body.name.trim().slice(0, 80),
+      region: body.region.trim().slice(0, 32),
+      url,
+      packages,
+      capacity,
+    };
+  }
+}

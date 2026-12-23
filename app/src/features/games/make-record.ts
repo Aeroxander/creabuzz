@@ -27,6 +27,8 @@ export interface GameDraft {
   mode: GameMode;
   color: GameColor;
   mark: string;
+  /** Content digest of an uploaded package; empty for a game linked by URL. */
+  package?: string;
 }
 
 export const EMPTY_GAME_DRAFT: GameDraft = {
@@ -52,6 +54,7 @@ export function gameDraftFromProject(project: Project): GameDraft {
     mode: game?.mode ?? "solo",
     color: game?.color ?? "violet",
     mark: game?.mark ?? DEFAULT_GAME_MARK,
+    ...(game?.package ? { package: game.package } : {}),
   };
 }
 
@@ -95,6 +98,7 @@ function gameOf(draft: GameDraft): GameInfo {
     color: draft.color,
     mark: cleanGameMark(draft.mark),
     controls: draft.controls,
+    ...(draft.package ? { package: draft.package } : {}),
   });
 }
 

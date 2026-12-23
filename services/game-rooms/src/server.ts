@@ -13,10 +13,17 @@ import {
   normalizeGame,
 } from "./PlayRoom.js";
 import { originAllowed } from "./origins.js";
+import { Matchmaker, hostAllowlistFromEnv } from "./matchmaking.js";
 
 export interface GameServerOptions {
   /** Browser origins allowed to call this server. Empty means no browser origin; `*` is for local tests only. */
   origins?: readonly string[];
+  /** Host ids allowed to register; empty allows none, `*` is for local/dev only. Defaults to BUZZ_GAME_HOST_ALLOWLIST. */
+  hostAllowlist?: readonly string[];
+  /** Platform Ed25519 ticket seed (base64url). Defaults to BUZZ_GAME_MATCH_TICKET_SEED or the dev seed. */
+  matchTicketSeed?: string;
+  /** Shared bearer token hosts present when registering/heartbeating. Defaults to BUZZ_GAME_HOST_TOKEN; unset = open. */
+  hostToken?: string;
 }
 
 const PLAY_ROOM_NAME = "play";
@@ -32,6 +39,31 @@ const FORBIDDEN_ORIGIN = "https://invalid.invalid";
  */
 export function createGameServer(options: GameServerOptions = {}): Server {
   const origins = [...(options.origins ?? [])];
+  const matchTicketSeed =
+    options.matchTicketSeed ?? process.env.BUZZ_GAME_MATCH_TICKET_SEED;
+  if (process.env.NODE_ENV === "production" && !matchTicketSeed) {
+    throw new Error(
+      "BUZZ_GAME_MATCH_TICKET_SEED is required in production (never sign match tickets with the development seed)",
+    );
+  }
+  const hostToken = (
+    options.hostToken ??
+    process.env.BUZZ_GAME_HOST_TOKEN ??
+    ""
+  ).trim();
+  const hostAuthorized = (request: express.Request): boolean => {
+    if (hostToken === "") return true;
+    return request.get("authorization") === `Bearer ${hostToken}`;
+  };
+  const matchmaker = new Matchmaker({
+    hostAllowlist:
+      options.hostAllowlist ??
+      hostAllowlistFromEnv(process.env.BUZZ_GAME_HOST_ALLOWLIST),
+    ticketSeed: matchTicketSeed,
+    hostToken,
+  });
+  const pruneTimer = setInterval(() => matchmaker.prune(), 10_000);
+  pruneTimer.unref();
 
   // Colyseus's own matchmaking routes answer CORS; point that at our allowlist instead of reflecting every origin.
   matchMaker.controller.standardHttpStatus = true;
@@ -70,6 +102,51 @@ export function createGameServer(options: GameServerOptions = {}): Server {
 
       app.get("/health", (_request, response) => {
         response.json({ ok: true });
+      });
+
+      app.get("/game-keys", (_request, response) => {
+        response.json({ publicKey: matchmaker.publicKey() });
+      });
+
+      app.post("/hosts/register", (request, response) => {
+        if (!hostAuthorized(request)) {
+          response.status(401).json({ error: "host_auth" });
+          return;
+        }
+        const result = matchmaker.register(request.body);
+        response.status(result.status).json(result.body);
+      });
+
+      app.post("/hosts/heartbeat", (request, response) => {
+        if (!hostAuthorized(request)) {
+          response.status(401).json({ error: "host_auth" });
+          return;
+        }
+        const result = matchmaker.heartbeat(request.body);
+        response.status(result.status).json(result.body);
+      });
+
+      app.get("/hosts", (_request, response) => {
+        response.json({ hosts: matchmaker.list() });
+      });
+
+      app.post("/matches", async (request, response) => {
+        const matchKey =
+          request.body &&
+          typeof request.body === "object" &&
+          typeof (request.body as { matchKey?: unknown }).matchKey === "string"
+            ? (request.body as { matchKey: string }).matchKey
+            : null;
+        // A match is always attached to a live lobby: this stops a script from filling hosts with rooms no lobby owns.
+        if (
+          matchKey === null ||
+          matchMaker.getLocalRoomById(matchKey) === undefined
+        ) {
+          response.status(404).json({ error: "lobby_not_found" });
+          return;
+        }
+        const result = await matchmaker.createMatch(request.body);
+        response.status(result.status).json(result.body);
       });
 
       app.post("/rooms", async (request, response) => {

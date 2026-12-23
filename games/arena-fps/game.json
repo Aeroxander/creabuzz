@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "name": "Arena",
+  "entry": "client/index.html",
+  "server": {
+    "entry": "server/index.js",
+    "room": "arena",
+    "tickRate": 30,
+    "maxPlayers": 8
+  }
+}
