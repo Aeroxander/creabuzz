@@ -12,6 +12,7 @@ import {
   ChevronRight,
   EyeOff,
   KeyRound,
+  Gamepad2,
   LogOut,
   MessageSquare,
 } from "lucide-react";
@@ -137,6 +138,15 @@ function SignedIn({ me }: { me: string }) {
       >
         <Bookmark aria-hidden="true" className="text-mint-ink" size={20} />
         <span className="flex-1 font-semibold">Saved posts</span>
+        <ChevronRight aria-hidden="true" className="text-muted" size={20} />
+      </Link>
+      <Link
+        className="glass glass-text flex min-h-14 items-center gap-3 rounded-2xl px-4"
+        data-testid="you-studio"
+        to="/studio"
+      >
+        <Gamepad2 aria-hidden="true" className="text-mint-ink" size={20} />
+        <span className="flex-1 font-semibold">Developer console</span>
         <ChevronRight aria-hidden="true" className="text-muted" size={20} />
       </Link>
       {legacyScreensOn() ? (

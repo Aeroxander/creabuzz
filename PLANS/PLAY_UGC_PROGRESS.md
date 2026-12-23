@@ -148,3 +148,15 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
   `html.retro` (set on the document), with `app.css` only importing it. No component markup/copy changed.
 - Verified on `http://127.0.0.1:3000/` at 390px: no sideways scroll, retro class active, mono headline and 4px glass
   radius computed; app 2170, app-check/build and the existing smoke e2e still pass.
+
+
+## Open unofficial hosts + Developer console
+
+- `BUZZ_GAME_OPEN_HOSTS=1` (Matchmaker `openHosts`): community hosts register without an allowlist; first-party/official
+  host ids must still be explicitly allowlisted (`first_party_not_verified`). `/hosting` shows Official/Unofficial
+  labels and a "not vetted — play at your own risk" note. Still the in-process host model; a host operator chooses its
+  package digests; real Docker isolation/open arbitrary packages remains B1.
+- `/studio` Developer console: signed-in developers see their playable projects with cover, host coverage
+  (official/unofficial/none/linked), plays/hearts and links to game/store, edit, Make, Hosting and `/llms.txt`.
+  Reachable from the Home discover strip and You → Developer console.
+- game-rooms 26 tests; app 2174 (Studio 3 new), app-check/build pass; docs/env updated.

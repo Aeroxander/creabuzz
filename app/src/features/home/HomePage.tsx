@@ -136,6 +136,12 @@ export function HomePage() {
         <a className="text-muted hover:text-ink" href="#clips">
           Clips
         </a>
+        <span aria-hidden="true" className="text-muted/50">
+          ·
+        </span>
+        <Link className="text-muted hover:text-ink" to="/studio">
+          Studio
+        </Link>
       </nav>
 
       {pubkey ? <h1 className="sr-only">Home</h1> : null}

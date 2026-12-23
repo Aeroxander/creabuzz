@@ -88,6 +88,10 @@ const MakeGamePage = lazyRouteComponent(
   () => import("../features/games/MakeGamePage"),
   "MakeGamePage",
 );
+const StudioPage = lazyRouteComponent(
+  () => import("../features/studio/StudioPage"),
+  "StudioPage",
+);
 const RoomPage = lazyRouteComponent(
   () => import("../features/rooms/RoomPage"),
   "RoomPage",
@@ -128,6 +132,13 @@ const game = createRoute({
     const { ref } = game.useParams();
     return <GamePage gameRef={ref} key={ref} />;
   },
+});
+
+/** Developer console: your games, their host status, the store and publishing tools. */
+const studio = createRoute({
+  getParentRoute: () => root,
+  path: "/studio",
+  component: StudioPage,
 });
 
 /** Make a game, or change the one named by `?ref=` (the founder only). */
@@ -327,6 +338,7 @@ export function createAppRouter(
     play,
     hosting,
     game,
+    studio,
     make,
     room,
     project,

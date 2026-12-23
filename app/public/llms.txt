@@ -151,6 +151,13 @@ A game must verify ownership on its **server**: `POST <matchEndpoint>/__host/ite
 deadline, signature}`. The player signs the EIP-712 `ItemEntitlement` (the app's item-owner bridge answers an
 `item-entitlement` postMessage); the host verifies EOA/ERC-1271 and reads `balanceOf`. See `docs/play-games.md`.
 
+## Developer console and open hosts
+
+Sign in and open `/studio` for your games, host coverage (official/unofficial/none/linked), plays/hearts and links to
+the store, editor, Make, Hosting and this quickstart. `/hosting` lists official and unofficial hosts; with
+`BUZZ_GAME_OPEN_HOSTS=1` community hosts can register without an allowlist (first-party ids stay allowlisted). Set the
+host's `BUZZ_GAME_HOST_PACKAGES` to the digests it is willing to run.
+
 ## Agent publish (v0.1)
 
 One command uploads a game zip and publishes its project record, yielding the generated `/g/<id>-<pubkey-prefix>` store

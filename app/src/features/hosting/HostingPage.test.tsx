@@ -74,7 +74,10 @@ describe("the hosting page", () => {
     );
     render(<HostingPage />);
     expect(await screen.findByText("Host Alpha")).toBeTruthy();
-    expect(screen.getByText(/First-party/)).toBeTruthy();
+    expect(screen.getByText("Official")).toBeTruthy();
+    expect(screen.getByTestId("hosting-unofficial-note").textContent).toContain(
+      "not vetted",
+    );
     expect(screen.getByText(/2\/4\s+rooms in use/)).toBeTruthy();
     expect(screen.queryByText("Offline Host")).toBeNull();
     expect(await screen.findByText("Orb Collect")).toBeTruthy();

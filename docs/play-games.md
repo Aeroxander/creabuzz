@@ -285,7 +285,7 @@ person opens the invite link. For a creator/community host instead of the first-
 
 ## Verified in this build
 
-- `just game-rooms-test` (25) — lobby, CORS/origin gates, host directory, capacity, multi-host spread, signed tickets,
+- `just game-rooms-test` (26) — lobby, CORS/origin gates, host directory, capacity, multi-host spread, signed tickets,
   concurrent player tickets, disposed-room recreation, host token gate, hosting-demand board, creator hosting policy +
   host-share terms, fail-closed manifest lookup; the HTTP flow verifies the signed match receipt.
 - `just game-content-test` (9) — upload auth, idempotency, manifest/layout limits, unsafe zips, immutable serving.
@@ -309,7 +309,7 @@ person opens the invite link. For a creator/community host instead of the first-
 - `just play-sdk-test` (1, plus build) — query validation and browser SDK bundle; `just babylon-starter-test` (5) —
   join, movement, pickup, leave, and the starter package build; a headless Chromium smoke confirmed the Babylon client
   joins, moves, collects an orb and shows a second player in the leaderboard.
-- `just app-test` (2168), `just app-check`, `just app-build`; Playwright (13 passed): existing rooms/games plus upload,
+- `just app-test` (2174), `just app-check`, `just app-build`; Playwright (13 passed): existing rooms/games plus upload,
   the Arena flow on a direct host and a tunnel host, the Babylon starter with the Play SDK on a real host, and the
   `/hosting` page against the real game-rooms directory. Each match test joins a second ticket-holding player and
   checks the roster/leaderboard.
@@ -422,3 +422,19 @@ wallet's ERC-1271** to answer; a contract that rejects `isValidSignature` is tre
 playing/plays/hearts and creators, a top "Play · Projects · Clips" strip, and prominent "Make a game" CTAs. The
 existing project feed, seasons, project cards and posts live below the games. A game's optional `cover` is an HTTPS or
 local loopback image URL (`cleanGameCover`); Make a game can upload one, and `publish-game.mjs --cover` accepts one.
+
+
+## Open unofficial hosts (v0.2+)
+
+Host registration can be opened to community/unofficial hosts with `BUZZ_GAME_OPEN_HOSTS=1` on game-rooms. They do not
+need to be in `BUZZ_GAME_HOST_ALLOWLIST`; first-party (official) host ids still must be explicitly allowlisted
+(`first_party_not_verified` otherwise). The `/hosting` directory labels official vs unofficial hosts and says
+unofficial hosts are not vetted. This is still the **in-process** host model: a host operator chooses which packages
+to run (its digest list), so treat an unofficial host as running the game's server code with its own permissions.
+Docker isolation/open hosting of arbitrary untrusted packages remains the B1 step.
+
+## Developer console (`/studio`)
+
+Signed-in developers get a single page for their playable projects: cover/name, host status (official / unofficial /
+no host / linked game), plays and hearts, links to the game & store and editor, Make a game, hosting directory and the
+agent quickstart (`/llms.txt`). It uses the existing project/host reads; no new account or key.

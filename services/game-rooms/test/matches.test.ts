@@ -996,3 +996,40 @@ test("open registration can require hosts to report docker isolation", () => {
     403,
   );
 });
+
+test("open community host registration works without an allowlist, but first-party stays trusted", () => {
+  const matchmaker = new Matchmaker({
+    hostAllowlist: [],
+    openHosts: true,
+    fetchImpl: (async () => new Response("{}")) as typeof fetch,
+  });
+  const base = {
+    name: "Community host",
+    region: "eu",
+    url: "http://127.0.0.1:1",
+    packages: [PACKAGE],
+  };
+  const community = matchmaker.register({ ...base, id: "unofficial-1" });
+  assert.equal(community.status, 200);
+  assert.equal(matchmaker.list()[0]?.kind, "community");
+  const fakeOfficial = matchmaker.register({
+    ...base,
+    id: "fake-first-party",
+    kind: "first-party",
+  });
+  assert.equal(fakeOfficial.status, 403);
+  assert.deepEqual(fakeOfficial.body, { error: "first_party_not_verified" });
+  const trusted = new Matchmaker({
+    hostAllowlist: ["official-1"],
+    openHosts: true,
+    fetchImpl: (async () => new Response("{}")) as typeof fetch,
+  });
+  assert.equal(
+    trusted.register({ ...base, id: "official-1", kind: "first-party" }).status,
+    200,
+  );
+  assert.equal(
+    trusted.register({ ...base, id: "official-2", kind: "first-party" }).status,
+    403,
+  );
+});

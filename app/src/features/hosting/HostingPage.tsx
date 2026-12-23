@@ -133,6 +133,14 @@ export function HostingPage() {
         <>
           <section className="flex flex-col gap-2" data-testid="hosting-hosts">
             <h2 className="headline text-xl">Online hosts</h2>
+            <p
+              className="text-xs text-muted"
+              data-testid="hosting-unofficial-note"
+            >
+              Official hosts are run by Creaton. Unofficial hosts are run by
+              developers or the community and are not vetted — play at your own
+              risk.
+            </p>
             {onlineHosts.length === 0 ? (
               <p className="text-sm text-muted">No host is online right now.</p>
             ) : (
@@ -144,10 +152,17 @@ export function HostingPage() {
                         <p className="truncate text-sm font-semibold">
                           {host.name}
                         </p>
-                        <span className="shrink-0 rounded-full border border-white/15 px-2 py-0.5 text-2xs text-muted">
+                        <span
+                          className={
+                            host.kind === "first-party"
+                              ? "shrink-0 rounded-full border border-mint-ink/40 bg-mint/10 px-2 py-0.5 text-2xs text-mint-ink"
+                              : "shrink-0 rounded-full border border-warn/40 bg-warn/10 px-2 py-0.5 text-2xs text-warn"
+                          }
+                          data-testid="host-kind"
+                        >
                           {host.kind === "first-party"
-                            ? "First-party"
-                            : "Community"}
+                            ? "Official"
+                            : "Unofficial"}
                         </span>
                       </div>
                       <p className="text-xs text-muted">

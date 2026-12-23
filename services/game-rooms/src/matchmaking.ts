@@ -115,6 +115,8 @@ export interface MatchmakerOptions {
   contentUrl?: string;
   /** Open-registration guard: reject hosts that do not report `docker` isolation. */
   requireDockerIsolation?: boolean;
+  /** Allow community hosts to register without being on the allowlist. First-party hosts stay allowlisted. */
+  openHosts?: boolean;
   /** EVM key and item-store context for signing the host-share attestation returned with a match. */
   matchAttestation?: {
     /** 0x-prefixed 32-byte EVM secret; its address must be GameItems.matchAttestor. */
@@ -209,6 +211,7 @@ export class Matchmaker {
   private readonly now: () => number;
   private readonly matchAttestation?: MatchmakerOptions["matchAttestation"];
   private readonly requireDockerIsolation: boolean;
+  private readonly openHosts: boolean;
   private readonly hosting = new Map<
     string,
     { policy: GameHostingManifest; at: number }
@@ -223,6 +226,7 @@ export class Matchmaker {
     this.now = options.now ?? Date.now;
     this.matchAttestation = options.matchAttestation;
     this.requireDockerIsolation = options.requireDockerIsolation ?? false;
+    this.openHosts = options.openHosts ?? false;
   }
 
   publicKey(): string {
@@ -232,8 +236,17 @@ export class Matchmaker {
   register(body: unknown): MatchmakerResult {
     const registration = this.parseRegistration(body);
     if (!registration) return { status: 400, body: { error: "bad_host" } };
-    if (!this.allowlist.has("*") && !this.allowlist.has(registration.id)) {
+    const explicitlyAllowed = this.allowlist.has(registration.id);
+    if (!this.openHosts && !this.allowlist.has("*") && !explicitlyAllowed) {
       return { status: 403, body: { error: "host_not_verified" } };
+    }
+    if (
+      registration.kind === "first-party" &&
+      this.openHosts &&
+      !explicitlyAllowed
+    ) {
+      // Open registration admits community hosts only; an "official" badge must be granted by the operator.
+      return { status: 403, body: { error: "first_party_not_verified" } };
     }
     if (this.requireDockerIsolation && registration.isolation !== "docker") {
       return { status: 403, body: { error: "isolation_required" } };

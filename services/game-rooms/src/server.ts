@@ -33,6 +33,8 @@ export interface GameServerOptions {
   itemStore?: string;
   /** Open-registration guard: only hosts reporting docker isolation may register. */
   requireDockerIsolation?: boolean;
+  /** Allow community/unofficial hosts to register without an allowlist (defaults BUZZ_GAME_OPEN_HOSTS). */
+  openHosts?: boolean;
 }
 
 const PLAY_ROOM_NAME = "play";
@@ -90,6 +92,10 @@ export function createGameServer(options: GameServerOptions = {}): Server {
             );
           })()
         : undefined;
+  const openHosts =
+    options.openHosts ??
+    (process.env.BUZZ_GAME_OPEN_HOSTS === "1" ||
+      process.env.BUZZ_GAME_OPEN_HOSTS === "true");
   const requireDockerIsolation =
     options.requireDockerIsolation ??
     (process.env.BUZZ_GAME_REQUIRE_DOCKER_ISOLATION === "1" ||
@@ -103,6 +109,7 @@ export function createGameServer(options: GameServerOptions = {}): Server {
     contentUrl: options.contentUrl ?? process.env.BUZZ_GAME_CONTENT_URL,
     ...(matchAttestation ? { matchAttestation } : {}),
     ...(requireDockerIsolation ? { requireDockerIsolation } : {}),
+    ...(openHosts ? { openHosts } : {}),
   });
   const pruneTimer = setInterval(() => matchmaker.prune(), 10_000);
   pruneTimer.unref();
