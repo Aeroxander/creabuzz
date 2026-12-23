@@ -94,6 +94,11 @@ is the host's share of the creator's hosting-side revenue (default 2500 = 25%, t
 manifest from `BUZZ_GAME_CONTENT_URL` (cached 60 s) and fails closed for community hosts when it cannot; with no content
 URL every package defaults to community hosting. The match response records the terms at creation.
 
+`GET /hosts/:id/receipts` returns the signed match receipts for matches that host served, newest first:
+`{ hostId, receipts: [{ v, kind, matchKey, packageId, hostId, hostKind, hostShareBps, roomId, issuedAt, receipt }] }`.
+An unknown host id returns an empty list; a malformed id is `400`. This is the ledger input for a future host-share
+payout; nothing is paid yet.
+
 `GET /hosting/opportunities` lists packages players recently tried to start without a host:
 `{ packageId, wanted, lastWantedAt, onlineHosts, activeMatches }`, sorted by unmet demand. A hoster can add one of
 those package ids to `BUZZ_GAME_HOST_PACKAGES`; a lazy host with `*` already serves any package on demand.

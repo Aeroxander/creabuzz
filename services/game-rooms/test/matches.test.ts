@@ -736,6 +736,26 @@ test("the HTTP match API registers a host, creates a match, and signs a valid ti
     assert.equal(receipt?.hostKind, "community");
     assert.equal(receipt?.hostShareBps, 2500);
 
+    const ledger = (await (
+      await fetch(`${base}/hosts/first-party/receipts`)
+    ).json()) as {
+      hostId: string;
+      receipts: Array<{ receipt: string; matchKey: string; roomId: string }>;
+    };
+    assert.equal(ledger.hostId, "first-party");
+    assert.equal(ledger.receipts.length, 1);
+    assert.equal(
+      verifyMatchReceipt(ledger.receipts[0]?.receipt ?? "", publicKey)
+        ?.matchKey,
+      lobby1,
+    );
+    assert.equal(
+      (await (await fetch(`${base}/hosts/stranger/receipts`)).json()).receipts
+        .length,
+      0,
+    );
+    assert.equal((await fetch(`${base}/hosts/bad%20id/receipts`)).status, 400);
+
     const hosts = (await (await fetch(`${base}/hosts`)).json()) as {
       hosts: Array<{ id: string; online: boolean; activeMatches: number }>;
     };

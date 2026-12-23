@@ -1,4 +1,7 @@
-import { signMatchReceipt } from "@creaton/core/play/match-receipt.ts";
+import {
+  type MatchReceiptClaims,
+  signMatchReceipt,
+} from "@creaton/core/play/match-receipt.ts";
 import {
   DEV_MATCH_TICKET_SEED,
   matchPublicKeyFromSeed,
@@ -235,6 +238,17 @@ export class Matchmaker {
       online: this.now() - host.lastSeen <= HOST_TTL_MS,
       activeMatches: this.activeMatches(host.id),
     }));
+  }
+
+  /** The platform-signed receipts of the matches this host served (newest first), for its ledger. */
+  receiptsForHost(
+    hostId: string,
+  ): Array<{ receipt: string } & MatchReceiptClaims> {
+    this.prune();
+    return [...this.matches.values()]
+      .filter((match) => match.hostId === hostId)
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .map((match) => this.receiptFor(match));
   }
 
   /** Drop hosts that stopped heartbeating, stale assignments and old demand. */
@@ -486,18 +500,7 @@ export class Matchmaker {
       this.ticketSeed,
       Math.floor(this.now() / 1_000),
     );
-    const receipt = signMatchReceipt(
-      {
-        matchKey: match.matchKey,
-        packageId: match.packageId,
-        hostId: match.hostId,
-        hostKind: match.hostKind,
-        hostShareBps: match.hostShareBps,
-        roomId: match.roomId,
-        issuedAt: Math.floor(match.createdAt / 1_000),
-      },
-      this.ticketSeed,
-    );
+    const receipt = this.receiptFor(match).receipt;
     return {
       status: 200,
       body: {
@@ -516,6 +519,37 @@ export class Matchmaker {
 
   private hostEligible(host: HostRecord, policy: GameHostingManifest): boolean {
     return policy.community || host.kind === "first-party";
+  }
+
+  private receiptFor(
+    match: MatchRecord,
+  ): { receipt: string } & MatchReceiptClaims {
+    const claims: MatchReceiptClaims = {
+      v: 1,
+      kind: "match-receipt",
+      matchKey: match.matchKey,
+      packageId: match.packageId,
+      hostId: match.hostId,
+      hostKind: match.hostKind,
+      hostShareBps: match.hostShareBps,
+      roomId: match.roomId,
+      issuedAt: Math.floor(match.createdAt / 1_000),
+    };
+    return {
+      ...claims,
+      receipt: signMatchReceipt(
+        {
+          matchKey: match.matchKey,
+          packageId: match.packageId,
+          hostId: match.hostId,
+          hostKind: match.hostKind,
+          hostShareBps: match.hostShareBps,
+          roomId: match.roomId,
+          issuedAt: claims.issuedAt,
+        },
+        this.ticketSeed,
+      ),
+    };
   }
 
   private chooseHosts(

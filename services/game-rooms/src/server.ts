@@ -133,6 +133,18 @@ export function createGameServer(options: GameServerOptions = {}): Server {
         response.json({ hosts: matchmaker.list() });
       });
 
+      app.get("/hosts/:id/receipts", (request, response) => {
+        const hostId = request.params.id ?? "";
+        if (!/^[A-Za-z0-9_-]{1,64}$/.test(hostId)) {
+          response.status(400).json({ error: "bad_host" });
+          return;
+        }
+        response.json({
+          hostId,
+          receipts: matchmaker.receiptsForHost(hostId),
+        });
+      });
+
       app.get("/hosting/opportunities", (_request, response) => {
         response.json({ opportunities: matchmaker.opportunities() });
       });

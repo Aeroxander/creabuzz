@@ -105,7 +105,8 @@ isolation first.
 - `POST /matches` records the terms in force at creation in the response (`hostShareBps`, `hostKind`, and a signed
   `receipt`), and the response keeps those terms when the same lobby/match is re-confirmed. The receipt is Ed25519-signed
   by the same platform key as join tickets and verifiable with `/game-keys` and `verifyMatchReceipt`; it names the
-  lobby, package, host/host kind, share in bps and room. It is a ledger input, not a payment promise.
+  lobby, package, host/host kind, share in bps and room. It is a ledger input, not a payment promise. A host can get
+  all receipts for the matches it served from `GET /hosts/:id/receipts`.
 
 **Public host offers on Nostr.** A host can also publish a signed, durable offer: kind `37022` (parameterized
 replaceable, `d` = host id, `t` = `creaton-play-host`) whose content is `{v,hostId,name,region,url,kind,packages,
