@@ -1145,6 +1145,12 @@ pub const KIND_PROJECT_FOCUS: u32 = 37020;
 /// `season-entry`). Global-only. See `docs/next-version/ROOM-AND-SEASON-RECORDS.md`.
 pub const KIND_SEASON: u32 = 37021;
 
+/// NIP-PLAY: a Play match host's public offer (parameterized replaceable, `d` = host id). Signed by the host's Nostr
+/// key; content is a small JSON object with the host id, name, region, public URL, capacity, kind, package digests and
+/// any hosting terms. It is a discovery record, not a credential: matchmaking still trusts only the allowlist and the
+/// live registration/heartbeat, and this event carries no money or rights. Global-only. See `docs/play-games.md`.
+pub const KIND_GAME_HOST_OFFER: u32 = 37022;
+
 /// NIP-LP: work check run — one signed record of having run a claim's declared
 /// checks against a local artifact (regular, append-only; 47009 is retired).
 ///
@@ -1408,6 +1414,7 @@ pub const ALL_KINDS: &[u32] = &[
     KIND_WORK_TAKEN_ON,
     KIND_PROJECT_FOCUS,
     KIND_SEASON,
+    KIND_GAME_HOST_OFFER,
     KIND_WORK_CHECK_RUN,
     KIND_GAME_PLAY,
 ];
@@ -1566,10 +1573,11 @@ const _: () = assert!(is_parameterized_replaceable(KIND_DEPLOYMENT_RECORD)); // 
 const _: () = assert!(is_parameterized_replaceable(KIND_WORK_TAKEN_ON)); // 37019 ∈ 30000–39999
 const _: () = assert!(is_parameterized_replaceable(KIND_PROJECT_FOCUS)); // 37020 ∈ 30000–39999
 const _: () = assert!(is_parameterized_replaceable(KIND_SEASON)); // 37021 ∈ 30000–39999
-                                                                  // Work check runs are append-only regular events: every run is kept, the
-                                                                  // newest per (claim id, evidence hash) wins on the read side. There is
-                                                                  // deliberately NO `assert!(is_parameterized_replaceable(...))` — the record
-                                                                  // must not replace under a d-tag coordinate.
+const _: () = assert!(is_parameterized_replaceable(KIND_GAME_HOST_OFFER)); // 37022 ∈ 30000–39999
+                                                                           // Work check runs are append-only regular events: every run is kept, the
+                                                                           // newest per (claim id, evidence hash) wins on the read side. There is
+                                                                           // deliberately NO `assert!(is_parameterized_replaceable(...))` — the record
+                                                                           // must not replace under a d-tag coordinate.
 const _: () = assert!(!is_ephemeral(KIND_WORK_CHECK_RUN));
 const _: () = assert!(!is_replaceable(KIND_WORK_CHECK_RUN));
 const _: () = assert!(!is_parameterized_replaceable(KIND_WORK_CHECK_RUN));
@@ -1763,6 +1771,14 @@ mod tests {
         assert!(!is_relay_only_kind(KIND_WORK_CHECK_RUN));
         // Not a command / admin / gate-carrying kind: an ordinary member write.
         assert!(!gate_carrying_kind(KIND_WORK_CHECK_RUN));
+    }
+
+    #[test]
+    fn game_host_offer_is_a_parameterized_replaceable_registered_kind() {
+        assert_eq!(KIND_GAME_HOST_OFFER, 37022);
+        assert!(ALL_KINDS.contains(&KIND_GAME_HOST_OFFER));
+        assert!(is_parameterized_replaceable(KIND_GAME_HOST_OFFER));
+        assert!(!gate_carrying_kind(KIND_GAME_HOST_OFFER));
     }
 
     #[test]

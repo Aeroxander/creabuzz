@@ -1,6 +1,7 @@
 import { hostConfigFromEnv } from "./config.js";
-import { HostDirectory } from "./directory.js";
+import { HostDirectory, type HostDirectoryPayload } from "./directory.js";
 import { resolveMatchPublicKey } from "./keys.js";
+import { HostOfferPublisher } from "./offer.js";
 import { createGameHost } from "./server.js";
 import { TunnelClient } from "./tunnel.js";
 
@@ -34,7 +35,17 @@ async function main(): Promise<void> {
     capacity: config.capacity,
     ...(config.hostToken ? { hostToken: config.hostToken } : {}),
   });
+  const hostPayload = (): HostDirectoryPayload => ({
+    id: config.hostId,
+    name: config.hostName,
+    region: config.region,
+    url: config.publicUrl,
+    packages: host.packages(),
+    capacity: config.capacity,
+    kind: config.hostKind,
+  });
   let directory: HostDirectory | undefined;
+  let offerPublisher: HostOfferPublisher | undefined;
   let tunnel: TunnelClient | undefined;
   let stopping = false;
   const shutdown = async (signal: string): Promise<void> => {
@@ -42,6 +53,7 @@ async function main(): Promise<void> {
     stopping = true;
     console.log(`game-host: stopping (${signal})`);
     directory?.stop();
+    offerPublisher?.stop();
     tunnel?.stop();
     try {
       await host.close();
@@ -91,15 +103,7 @@ async function main(): Promise<void> {
       directory = new HostDirectory({
         roomsUrl: config.roomsUrl,
         hostToken: config.hostToken,
-        host: () => ({
-          id: config.hostId,
-          name: config.hostName,
-          region: config.region,
-          url: config.publicUrl,
-          packages: host.packages(),
-          capacity: config.capacity,
-          kind: config.hostKind,
-        }),
+        host: hostPayload,
         onError: (message, error) =>
           console.warn(
             message,
@@ -113,8 +117,26 @@ async function main(): Promise<void> {
         "game-host: BUZZ_GAME_ROOMS_URL is unset; registration skipped",
       );
     }
+
+    if (config.offerRelayUrl && config.offerSecretKey) {
+      offerPublisher = new HostOfferPublisher({
+        relayUrl: config.offerRelayUrl,
+        host: hostPayload,
+        secretKey: config.offerSecretKey,
+        onError: (message, error) =>
+          console.warn(
+            message,
+            error instanceof Error ? error.message : (error ?? ""),
+          ),
+      });
+      offerPublisher.start();
+      console.log(
+        `game-host: publishing a Nostr host offer (kind 37022) to ${config.offerRelayUrl}`,
+      );
+    }
   } catch (error) {
     tunnel?.stop();
+    offerPublisher?.stop();
     directory?.stop();
     await host.close().catch(() => {});
     throw error;

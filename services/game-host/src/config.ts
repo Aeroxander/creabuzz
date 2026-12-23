@@ -48,6 +48,9 @@ export interface HostConfig {
   /** The base players and the platform reach; direct by default, or `${gatewayPublicUrl}/h/${hostId}`. */
   publicUrl: string;
   matchPublicKey?: string;
+  /** Optional Nostr host offer: HTTP(S) relay base and the host's own secret key. Both or neither. */
+  offerRelayUrl?: string;
+  offerSecretKey?: string;
 }
 
 function parsePort(raw: string, name: string): number {
@@ -154,6 +157,30 @@ async function hostIdFor(
  * Read the host's settings. The host id is generated once and persisted under the data dir; the public URL is direct
  * (`http://<listen>`) unless a gateway is configured, in which case it is the gateway's `/h/<hostId>` base.
  */
+/**
+ * `BUZZ_GAME_HOST_NOSTR_RELAY` + `BUZZ_GAME_HOST_NOSTR_KEY`: an optional public host offer on Nostr. Both must be set
+ * together; the key never leaves this process except as a signature. Invalid keys are refused by the publisher.
+ */
+export function hostOfferFromEnv(env: NodeJS.ProcessEnv): {
+  relayUrl: string;
+  secretKey: string;
+} | null {
+  const rawRelay = env.BUZZ_GAME_HOST_NOSTR_RELAY?.trim() || "";
+  const rawKey = env.BUZZ_GAME_HOST_NOSTR_KEY?.trim() || "";
+  if (rawRelay === "" && rawKey === "") return null;
+  if (rawRelay === "" || rawKey === "") {
+    throw new Error(
+      "BUZZ_GAME_HOST_NOSTR_RELAY and BUZZ_GAME_HOST_NOSTR_KEY must be set together",
+    );
+  }
+  const relayUrl = cleanUrl(rawRelay, "BUZZ_GAME_HOST_NOSTR_RELAY", [
+    "http:",
+    "https:",
+  ]);
+  if (!relayUrl) throw new Error("BUZZ_GAME_HOST_NOSTR_RELAY is invalid");
+  return { relayUrl, secretKey: rawKey };
+}
+
 export async function hostConfigFromEnv(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<HostConfig> {
@@ -228,6 +255,7 @@ export async function hostConfigFromEnv(
   const hostKind = hostKindFromEnv(env.BUZZ_GAME_HOST_KIND);
   const tunnelToken = env.BUZZ_GAME_TUNNEL_TOKEN?.trim() || undefined;
   const matchPublicKey = env.BUZZ_GAME_MATCH_PUBLIC_KEY?.trim() || undefined;
+  const offer = hostOfferFromEnv(env);
   return {
     hostId,
     hostName: name,
@@ -244,5 +272,8 @@ export async function hostConfigFromEnv(
     ...(tunnelToken ? { tunnelToken } : {}),
     publicUrl,
     ...(matchPublicKey ? { matchPublicKey } : {}),
+    ...(offer
+      ? { offerRelayUrl: offer.relayUrl, offerSecretKey: offer.secretKey }
+      : {}),
   };
 }

@@ -49,6 +49,8 @@ The host sets `process.env.BUZZ_GAME_MATCH_PUBLIC_KEY` before importing package 
 | `BUZZ_GAME_HOST_NAME` / `BUZZ_GAME_HOST_REGION` | directory name and region, defaults `Creaton game host` / `local` |
 | `BUZZ_GAME_HOST_KIND` | `first-party` (may serve packages with `hosting.community=false`) or `community` (default) |
 | `BUZZ_GAME_HOST_CAPACITY` | max live/in-flight matches, default 8, 1–64 |
+| `BUZZ_GAME_HOST_NOSTR_RELAY` | optional HTTP(S) relay base; with the key set, publish a public kind-37022 host offer |
+| `BUZZ_GAME_HOST_NOSTR_KEY` | optional host Nostr secret key (hex or nsec); both offer env vars are set together |
 | `BUZZ_GAME_HOST_PUBLIC_URL` | public base in direct mode; defaults to the listen address |
 | `BUZZ_GAME_CONTENT_URL` | content host base (required when packages are configured) |
 | `BUZZ_GAME_HOST_PACKAGES` | package ids, or `*` |
