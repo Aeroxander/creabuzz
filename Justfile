@@ -636,6 +636,10 @@ game-token-test:
 game-token-presale-test:
     cd contracts/pot && forge test --match-contract GameTokenPresaleTest
 
+# Run the non-revocable game-token vesting tests (Foundry)
+game-vesting-test:
+    cd contracts/pot && forge test --match-contract GameTokenVestingTest
+
 # Run a real CCA game-token round on a throwaway local Anvil (needs anvil + built artifacts; DEV ONLY)
 game-token-round:
     node --experimental-strip-types scripts/local-game-token-round.mjs

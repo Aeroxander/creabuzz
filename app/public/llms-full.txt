@@ -669,8 +669,8 @@ person opens the invite link. For a creator/community host instead of the first-
 - Items: 19 `GameItems` Foundry tests (native + ERC-20 purchases, unit, fuzz, supply, fee split, transfers), 9 core item-helper tests, 6
   `GameItemShelf` tests (including ownership read after reload), 2 item-owner bridge tests, 3 item-frame tests, 6
   item-SDK tests; the starter's Star Hat uses them; `just game-items-test`, `just play-items-sdk-test`.
-- Game coin groundwork: 4 `GameToken` tests, 13 `GameTokenPresale` tests (`just game-token-test`,
-  `just game-token-presale-test`), 25 campaign/controller/presale-gate tests, 4 presale client-helper tests and 3
+- Game coin groundwork: 4 `GameToken` tests, 13 `GameTokenPresale` tests, 8 `GameTokenVesting` tests (`just
+  game-token-test`, `just game-token-presale-test`, `just game-vesting-test`), 25 campaign/controller/presale-gate tests, 4 presale client-helper tests and 3
   early-sale-card tests (fixed-price immediate-delivery presale; CCA only after sold out; floor = presale price + 10%
   default spread; retries keep the floor). `just game-token-round` ran a real CCA round on local Anvil; `just
   game-token-presale-round` ran the real CREATE presale → sold-out gate → CCA floor → Permit2 bid → graduation path
@@ -833,6 +833,18 @@ returns a new campaign; the old object is untouched.
   exhaustion or cancellation, or a pool before graduation.**
 - **A presale-gated round without a sold-out presale or without a positive floor.**
 
+## Vesting allocations
+
+`GameTokenVesting` (`contracts/pot/src/GameTokenVesting.sol`) is a simple **non-revocable linear vesting wallet** for a
+`$GAME` allocation (team, treasury or a grant): zero before `cliff`, linear from `start`, fully vested at
+`start + duration`, fixed beneficiary, no owner/pause, and anyone may call `release()` with tokens always going to the
+beneficiary. `fund()` pulls the allocation; deploy with `script/DeployGameTokenVesting.s.sol` (it approves and funds).
+The contract does not decide the supply split or who gets an allocation — those stay launch-holder terms. 8 Foundry
+tests cover schedule/cliff, repeated release, funding, fixed terms and the fuzz monotonic/cap property.
+
+A typical split to decide (illustrative only): presale tranche, CCA sale tranches, a liquidity reserve (for the
+standard Launcher pool), and team/treasury allocations held by one or more vesting wallets.
+
 ## Liquidity: standard Launcher, optional DAO proposal
 
 No custom per-game “CREATE facility”. The graduated auction's proceeds and the game's liquidity allocation seed the
@@ -849,6 +861,8 @@ not rebuild it as a game-specific facility.
 
 - **`GameToken`** (`contracts/pot/src/GameToken.sol`): a fixed-supply ERC-20, minted once to a holder; no owner, later
   mint or pause. Separate from pot Shares and `$CREATE`. 4 Foundry tests; `script/DeployGameToken.s.sol`.
+- **`GameTokenVesting`** (`contracts/pot/src/GameTokenVesting.sol`): 8 Foundry tests; deploy script
+  `script/DeployGameTokenVesting.s.sol`; `just game-vesting-test`.
 - **`GameTokenPresale`** (`contracts/pot/src/GameTokenPresale.sol`): custom whole-token price, owner price changes
   while open, immediate token delivery, cap/auto-close/early close, dust-safe ceiling quote, funding and unsold sweep;
   generic ERC-20 currency (CREATE or USDC). 13 Foundry tests; `script/DeployGameTokenPresale.s.sol`.
@@ -878,7 +892,8 @@ not rebuild it as a game-specific facility.
   against real CCA
 - registering token-priced items for a live game and the relay record for presale/CCA rounds (the contracts, early
   sale card and local presale → CCA round exist; a creator still configures the manifest by hand)
-- supply/vesting/team terms for `$GAME` (the contract only fixes the mint-once supply)
+- supply split and team/treasury terms for `$GAME` (the mint-once token and a vesting wallet exist; the allocation
+  numbers and beneficiaries are a holder/decision)
 - the relay record and app screens for presale, CCA rounds, `$GAME` balances and item purchases
 - the DAO proposal flow for optional extra CREATE liquidity
 

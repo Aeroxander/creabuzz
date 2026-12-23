@@ -305,8 +305,8 @@ person opens the invite link. For a creator/community host instead of the first-
 - Items: 19 `GameItems` Foundry tests (native + ERC-20 purchases, unit, fuzz, supply, fee split, transfers), 9 core item-helper tests, 6
   `GameItemShelf` tests (including ownership read after reload), 2 item-owner bridge tests, 3 item-frame tests, 6
   item-SDK tests; the starter's Star Hat uses them; `just game-items-test`, `just play-items-sdk-test`.
-- Game coin groundwork: 4 `GameToken` tests, 13 `GameTokenPresale` tests (`just game-token-test`,
-  `just game-token-presale-test`), 25 campaign/controller/presale-gate tests, 4 presale client-helper tests and 3
+- Game coin groundwork: 4 `GameToken` tests, 13 `GameTokenPresale` tests, 8 `GameTokenVesting` tests (`just
+  game-token-test`, `just game-token-presale-test`, `just game-vesting-test`), 25 campaign/controller/presale-gate tests, 4 presale client-helper tests and 3
   early-sale-card tests (fixed-price immediate-delivery presale; CCA only after sold out; floor = presale price + 10%
   default spread; retries keep the floor). `just game-token-round` ran a real CCA round on local Anvil; `just
   game-token-presale-round` ran the real CREATE presale → sold-out gate → CCA floor → Permit2 bid → graduation path
