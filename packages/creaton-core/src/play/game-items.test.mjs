@@ -198,6 +198,42 @@ test("a manifest can list a token-priced item and refuses incomplete payment fie
   );
 });
 
+test("a manifest can point at a token presale and refuses incomplete token blocks", () => {
+  const base = { format: 1, name: "Orb Collect", entry: "client/index.html" };
+  const token = {
+    address: "0x3333333333333333333333333333333333333333",
+    presale: "0x4444444444444444444444444444444444444444",
+    pack: "100000000000000000000",
+    symbol: "ORB",
+    paymentSymbol: "CREATE",
+    paymentDecimals: 18,
+  };
+  assert.deepEqual(parseGameManifest({ ...base, token }).token, token);
+  assert.equal(
+    parseGameManifest({ ...base, token: { ...token, pack: "0" } }),
+    null,
+  );
+  assert.equal(
+    parseGameManifest({ ...base, token: { ...token, symbol: "" } }),
+    null,
+  );
+  assert.equal(
+    parseGameManifest({ ...base, token: { ...token, paymentDecimals: 37 } }),
+    null,
+  );
+  assert.equal(
+    parseGameManifest({ ...base, token: { ...token, presale: "nope" } }),
+    null,
+  );
+  assert.equal(
+    parseGameManifest({
+      ...base,
+      token: { ...token, address: "0x" + "0".repeat(40) },
+    }),
+    null,
+  );
+});
+
 test("a manifest can list items and refuses bad ones", () => {
   const base = { format: 1, name: "Orb Collect", entry: "client/index.html" };
   const items = [

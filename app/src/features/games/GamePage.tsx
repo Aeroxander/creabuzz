@@ -20,6 +20,7 @@ import { useProject } from "../project/use-project";
 import { GameCard } from "./GameCard";
 import { GamePlayer } from "./GamePlayer";
 import { GameItemShelf } from "./GameItemShelf";
+import { GameTokenSale } from "./GameTokenSale";
 import { GameTalk } from "./GameTalk";
 import { HeartGame } from "./HeartGame";
 import { playsWords } from "./game-words";
@@ -260,6 +261,8 @@ function GameView({ project }: { project: Project }) {
           <p className="text-sm text-muted">{game.controls}</p>
         </Card>
       ) : null}
+
+      <GameTokenSale packageId={game.package} />
 
       <GameItemShelf packageId={game.package} />
 

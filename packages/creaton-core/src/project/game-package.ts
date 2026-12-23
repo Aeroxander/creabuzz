@@ -69,6 +69,22 @@ export interface GameItemManifest {
   paymentDecimals?: number;
 }
 
+/** Optional fixed-price token presale shown on the game page; the presale contract is the source of truth. */
+export interface GameTokenManifest {
+  /** The game's fixed-supply `$GAME` ERC-20. */
+  address: string;
+  /** The deployed `GameTokenPresale` that sells it. */
+  presale: string;
+  /** How many `$GAME` base units one click buys (a decimal string). */
+  pack: string;
+  /** Display symbol for `$GAME`, e.g. `ORB`. */
+  symbol: string;
+  /** Display symbol for the payment token (CREATE), e.g. `CREATE`. */
+  paymentSymbol: string;
+  /** Decimals of the payment token (0–36). */
+  paymentDecimals: number;
+}
+
 export interface GameManifest {
   format: 1;
   name: string;
@@ -80,6 +96,8 @@ export interface GameManifest {
   items?: GameItemManifest[];
   /** Optional community-hosting policy and host revenue-share term (terms only; no fee is paid yet). */
   hosting?: GameHostingManifest;
+  /** Optional early token sale card; address/symbol/pack only — price and sold count come from the contracts. */
+  token?: GameTokenManifest;
 }
 
 const ROOM_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
@@ -176,6 +194,47 @@ export function parseGameManifest(value: unknown): GameManifest | null {
     hosting = { community, hostShareBps };
   }
 
+  let token: GameTokenManifest | undefined;
+  if (raw.token !== undefined) {
+    if (!raw.token || typeof raw.token !== "object" || Array.isArray(raw.token))
+      return null;
+    const value = raw.token as Record<string, unknown>;
+    const address = (v: unknown): string | null =>
+      typeof v === "string" &&
+      /^0x[0-9a-fA-F]{40}$/.test(v) &&
+      !/^0x0{40}$/.test(v)
+        ? v
+        : null;
+    const tokenAddress = address(value.address);
+    const presaleAddress = address(value.presale);
+    if (!tokenAddress || !presaleAddress) return null;
+    if (
+      typeof value.pack !== "string" ||
+      !/^[0-9]{1,30}$/.test(value.pack) ||
+      value.pack === "0"
+    )
+      return null;
+    const symbolOk = (v: unknown): v is string =>
+      typeof v === "string" &&
+      /^[A-Za-z0-9._$ -]{1,12}$/.test(v) &&
+      v.trim() !== "";
+    if (!symbolOk(value.symbol) || !symbolOk(value.paymentSymbol)) return null;
+    if (
+      !Number.isInteger(value.paymentDecimals) ||
+      (value.paymentDecimals as number) < 0 ||
+      (value.paymentDecimals as number) > 36
+    )
+      return null;
+    token = {
+      address: tokenAddress,
+      presale: presaleAddress,
+      pack: value.pack,
+      symbol: value.symbol.trim(),
+      paymentSymbol: value.paymentSymbol.trim(),
+      paymentDecimals: value.paymentDecimals as number,
+    };
+  }
+
   let items: GameItemManifest[] | undefined;
   if (raw.items !== undefined) {
     if (!Array.isArray(raw.items) || raw.items.length > MAX_ITEMS) return null;
@@ -269,6 +328,7 @@ export function parseGameManifest(value: unknown): GameManifest | null {
     ...(server ? { server } : {}),
     ...(items ? { items } : {}),
     ...(hosting ? { hosting } : {}),
+    ...(token ? { token } : {}),
   };
 }
 

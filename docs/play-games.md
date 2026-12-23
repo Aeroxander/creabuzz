@@ -296,7 +296,7 @@ person opens the invite link. For a creator/community host instead of the first-
 - `just play-sdk-test` (1, plus build) — query validation and browser SDK bundle; `just babylon-starter-test` (5) —
   join, movement, pickup, leave, and the starter package build; a headless Chromium smoke confirmed the Babylon client
   joins, moves, collects an orb and shows a second player in the leaderboard.
-- `just app-test` (2153), `just app-check`, `just app-build`; Playwright (13 passed): existing rooms/games plus upload,
+- `just app-test` (2156), `just app-check`, `just app-build`; Playwright (13 passed): existing rooms/games plus upload,
   the Arena flow on a direct host and a tunnel host, the Babylon starter with the Play SDK on a real host, and the
   `/hosting` page against the real game-rooms directory. Each match test joins a second ticket-holding player and
   checks the roster/leaderboard.
@@ -304,10 +304,11 @@ person opens the invite link. For a creator/community host instead of the first-
   `GameItemShelf` tests (including ownership read after reload), 2 item-owner bridge tests, 3 item-frame tests, 6
   item-SDK tests; the starter's Star Hat uses them; `just game-items-test`, `just play-items-sdk-test`.
 - Game coin groundwork: 4 `GameToken` tests, 13 `GameTokenPresale` tests (`just game-token-test`,
-  `just game-token-presale-test`), and 25 core tests for the campaign, controller and presale math/gate (fixed-price
-  immediate-delivery presale; CCA only after sold out; floor = presale price + 10% default spread; retries keep the
-  floor). `just game-token-round` ran a real CCA round on local Anvil: round 1 (0.5 ETH < 1 ETH cap) failed and swept,
-  round 2 (1.2 ETH) graduated and swept to the pool marker (real v4 pool seeding still open).
+  `just game-token-presale-test`), 25 campaign/controller/presale-gate tests, 4 presale client-helper tests and 3
+  early-sale-card tests (fixed-price immediate-delivery presale; CCA only after sold out; floor = presale price + 10%
+  default spread; retries keep the floor). `just game-token-round` ran a real CCA round on local Anvil; `just
+  game-token-presale-round` ran the real CREATE presale → sold-out gate → CCA floor → Permit2 bid → graduation path
+  (real v4 pool seeding still open).
 - Match receipts: 3 core tests (verify, tamper/wrong key, shape/domain); included in the core suite. Host offer and
   match-receipt kinds have buzz-core kind tests.
 - `pnpm install --frozen-lockfile`, `cargo fmt --all -- --check`, `cargo check --workspace --locked`.

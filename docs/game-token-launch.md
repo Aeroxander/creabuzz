@@ -55,6 +55,13 @@ The contract is `contracts/pot/src/GameTokenPresale.sol`; deploy with `script/De
 `fund()`. It does not refund, does not hold proceeds, and cannot mint `$GAME` — the token is fixed-supply and minted
 once to its holder at construction.
 
+**Game page card.** A package can add an optional `token` block (`address`, `presale`, `pack`, `symbol`,
+`paymentSymbol`, `paymentDecimals`). The game page then shows an **Early sale** card whose price, sold count, currency
+and closed state are read live from the presale contract through the public `VITE_CREATON_ITEM_RPC_URL`. Buy sends
+exact `approve(currency, presale, cost)` + `buy(pack)` through the passkey/wallet sender; tokens arrive at once.
+`formatTokenPrice`/`presaleBuyCalls` are also available for a builder's own sale UI. The contract, not the manifest or
+frontend, is the authority for what a buyer pays.
+
 ## CCA starts only once the presale is sold out
 
 `presalePrice` is the floor for price discovery, with a configurable spread:
@@ -160,14 +167,17 @@ not rebuild it as a game-specific facility.
 - **The launch controller** (`launch-controller.ts`): open → wait → fail → sweep → retry → graduate → pool live,
   exhaustion, stale-fact refusal and the presale gate. The `LaunchChain` adapter is small (block number, optional
   presale read, deploy/fund CCA, read facts, sweep, seed).
+- **Early sale card** (`GameTokenSale.tsx`, `useGameToken.ts`): reads the presale contract through the public RPC,
+  shows sold/cap and the pack price, buys with an exact approval + `buy(amount)` via the sender, and shows sold out /
+  closed / read-failure states. Core helpers in `play/game-presale.ts`; 4 helper tests + 3 component tests.
 
 ## Not built yet
 
 - the production `LaunchChain` adapter for the target chain, and standard Liquidity Launcher/v4 pool seeding in
   `seedPool`; the local round proves the CCA factory, funding, native-ETH bids, checkpoint, sweeps and controller
   against real CCA
-- registering token-priced items for a live game and the presale app/relay screens (the contracts, SDK helpers and
-  shelf path exist, and the local presale → CCA round is scripted)
+- registering token-priced items for a live game and the relay record for presale/CCA rounds (the contracts, early
+  sale card and local presale → CCA round exist; a creator still configures the manifest by hand)
 - supply/vesting/team terms for `$GAME` (the contract only fixes the mint-once supply)
 - the relay record and app screens for presale, CCA rounds, `$GAME` balances and item purchases
 - the DAO proposal flow for optional extra CREATE liquidity

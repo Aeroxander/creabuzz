@@ -10,7 +10,12 @@ import { join } from "node:path";
 const BUDGET_BYTES = 450_000; // entry chunk, uncompressed
 const DIST = join(process.cwd(), "dist");
 const ASSETS = join(DIST, "assets");
-const ROOT_FILES_ALLOWED = new Set(["index.html", "sw.js", "assets", "llms.txt"]);
+const ROOT_FILES_ALLOWED = new Set([
+  "index.html",
+  "sw.js",
+  "assets",
+  "llms.txt",
+]);
 
 let failed = false;
 const js = readdirSync(ASSETS).filter((name) => name.endsWith(".js"));
