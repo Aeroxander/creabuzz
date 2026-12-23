@@ -4,7 +4,7 @@ extends RefCounted
 
 const SCENE = preload("res://assets/creaton/creaton-avatar.glb")
 const SCALE := 2.7
-const FOOT_OFFSET := -0.5
+const FOOT_OFFSET := 0.0
 
 static func build() -> Node3D:
 	var avatar := SCENE.instantiate() as Node3D

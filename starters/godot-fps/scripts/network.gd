@@ -11,6 +11,7 @@ var joined := false
 var avatars: Dictionary = {}
 var local_player: Node3D
 var send_accum := 0.0
+var own_spawned := false
 
 
 func _ready() -> void:
@@ -20,6 +21,13 @@ func _ready() -> void:
 	var ticket := _query("creatonMatchTicket")
 	if endpoint == "" or room_id == "" or ticket == "":
 		return
+	# Play passes the public http(s) host; the Godot Colyseus SDK needs the WebSocket scheme.
+	if endpoint.begins_with("http://"):
+		endpoint = "ws://" + endpoint.substr(7)
+	elif endpoint.begins_with("https://"):
+		endpoint = "wss://" + endpoint.substr(8)
+	endpoint = endpoint.rstrip("/")
+	print("Creaton: joining ", endpoint, " room ", room_id)
 	client = Colyseus.Client.new(endpoint)
 	client.auth.set_token(ticket)
 	room = client.join_by_id(room_id)
@@ -42,6 +50,7 @@ func _query(key: String) -> String:
 
 func _on_joined() -> void:
 	joined = true
+	print("Creaton: joined room ", room.get_id() if room != null else "?")
 
 
 func _on_state_changed() -> void:
@@ -53,6 +62,11 @@ func _on_state_changed() -> void:
 	var players: Variant = state.get("players", {})
 	if typeof(players) != TYPE_DICTIONARY:
 		return
+	var own: Variant = players.get(room.get_session_id())
+	if own != null and typeof(own) == TYPE_DICTIONARY and not own_spawned:
+		own_spawned = true
+		local_player.global_position = Vector3(float(own.get("x", 0)), float(own.get("y", -0.05)), float(own.get("z", 0)))
+		local_player.velocity = Vector3.ZERO
 	var seen: Dictionary = {}
 	for session_id in players.keys():
 		var player: Variant = players[session_id]
@@ -65,9 +79,22 @@ func _on_state_changed() -> void:
 		if avatar == null:
 			avatar = AvatarRig.build()
 			add_child(avatar)
+			var label := Label3D.new()
+			label.name = "Name"
+			label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			label.position = Vector3(0, 0.8, 0)
+			label.font_size = 48
+			label.pixel_size = 0.0018
+			label.outline_size = 12
+			label.outline_modulate = Color(0.02, 0.01, 0.06, 1)
+			label.modulate = Color(0.53, 0.84, 0.66, 1)
+			avatar.add_child(label)
 			avatars[session_id] = avatar
-		avatar.position = Vector3(float(player.get("x", 0)), float(player.get("y", 0.5)) - 0.5, float(player.get("z", 0)))
+		avatar.position = Vector3(float(player.get("x", 0)), float(player.get("y", 0.5)), float(player.get("z", 0)))
 		avatar.rotation.y = PI + float(player.get("yaw", 0))
+		var name_label := avatar.get_node_or_null("Name") as Label3D
+		if name_label != null:
+			name_label.text = str(player.get("name", "Player"))
 	for session_id in avatars.keys():
 		if not seen.has(str(session_id)):
 			avatars[session_id].queue_free()
@@ -86,7 +113,7 @@ func _process(delta: float) -> void:
 
 
 func _on_error(code: int, message: String) -> void:
-	push_warning("Colyseus room error %s: %s" % [code, message])
+	print("Creaton: room error ", code, ": ", message)
 
 
 func _on_left(_code: int, _reason: String) -> void:

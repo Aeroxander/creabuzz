@@ -475,4 +475,7 @@ Colyseus wasm is non-shared-memory (a threaded export fails with a wasm memory s
 was loaded in headless Chromium, and a Godot client joined a standalone room and sent move state; the server's room
 test is 1 test (join, clamped move, leave). Export is ~59 MB uncompressed / 15.6 MiB zipped (under the 64 MB package
 limit). `pnpm -C starters/godot-fps export && pnpm -C starters/godot-fps package`; local room:
-`pnpm -C starters/godot-fps dev:room`.
+`pnpm -C starters/godot-fps dev:room`. For two players, `pnpm -C starters/godot-fps dev:host` serves the client and a
+Colyseus room and prints `dev-Orb` / `dev-Nova` links; the client converts Play's `http(s)` match endpoint to `ws(s)`,
+sends the ticket via `client.auth.set_token`, joins by room id and places players at distinct spawn points. Remote
+players get the Creaton VRM plus a name label. Enemies/weapon hits remain local in this starter.

@@ -184,3 +184,17 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
   client joined a standalone Colyseus room via `client.auth.set_token(ticket)` + `join_by_id`, sent `move` and left
   cleanly; Godot room test passes. Web export uses Extensions Support + thread_support=false because the SDK wasm is
   non-shared-memory. The network starter syncs player positions only; enemies/hits remain local until extended.
+
+
+## Godot starter multiplayer loop
+
+- `scripts/dev-host.mjs` (`pnpm -C starters/godot-fps dev:host`): serves the exported Godot client at `/g/dev/client/`
+  and holds a Colyseus `godot_fps` room; prints player-1 and player-2 links (fake dev tickets `dev-Orb` / `dev-Nova`).
+- `scripts/network.gd` converts Play's `http(s)` endpoint to `ws(s)` for the Godot Colyseus SDK, sets the join ticket via
+  `client.auth.set_token`, joins by room id, and reads the player's own spawn position from state. Remote players are
+  VRM avatars with name labels; spawn points are distinct per player. The Godot room reads `client.auth.name` (host
+  auth) with options.name as fallback; the room holds itself open until the first join then auto-disposes.
+- Verified with two headless Chromium clients in a real dev Colyseus room: both joined, state contained Orb and Nova at
+  distinct spawns, both kept their names; the 3rd observer saw both. No page errors beyond the headless pointer-lock
+  warning. Still player-transform/VRM sync only: enemies and weapon hits are local; the real Play game-host path needs
+  an upload/host test (dev host uses fake tickets).

@@ -9,7 +9,8 @@
     "test": "node --test test/*.test.mjs",
     "check": "node --check server/index.js",
     "dev:room": "node scripts/dev-room.mjs",
-    "serve": "node scripts/serve.mjs"
+    "serve": "node scripts/serve.mjs",
+    "dev:host": "node scripts/dev-host.mjs"
   },
   "dependencies": {
     "@colyseus/core": "^0.18.30",

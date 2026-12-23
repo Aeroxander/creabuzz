@@ -38,6 +38,9 @@ godot --path starters/godot-fps
 # Standalone room for a local web test: prints ROOM_ID=...
 pnpm -C starters/godot-fps dev:room
 
+# Full local multiplayer: serves the exported web client + a held Colyseus room, prints two player links
+pnpm -C starters/godot-fps dev:host
+
 # Export the Godot web client, then zip the Play package
 pnpm -C starters/godot-fps export
 pnpm -C starters/godot-fps package
