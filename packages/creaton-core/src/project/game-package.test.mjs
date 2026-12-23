@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  DEFAULT_GAME_HOSTING,
   GAME_PACKAGE_FORMAT,
+  gameHostingTerms,
   isGamePackageId,
   packagePath,
   parseGameManifest,
@@ -57,4 +59,25 @@ test("package ids are lower-case SHA-256 digests and paths stay relative", () =>
   assert.equal(packagePath("client/./index.html"), null);
   assert.equal(packagePath("client/../index.html"), null);
   assert.equal(packagePath(""), null);
+});
+
+test("hosting policy and host-share terms are parsed, defaulted and validated", () => {
+  assert.deepEqual(parseGameManifest({ ...base, hosting: {} }).hosting, {
+    community: true,
+    hostShareBps: 2500,
+  });
+  assert.deepEqual(
+    parseGameManifest({ ...base, hosting: { community: false, hostShareBps: 0 } }).hosting,
+    { community: false, hostShareBps: 0 },
+  );
+  assert.deepEqual(
+    parseGameManifest({ ...base, hosting: { community: true, hostShareBps: 10000 } }).hosting,
+    { community: true, hostShareBps: 10000 },
+  );
+  assert.equal(parseGameManifest({ ...base, hosting: { community: "yes" } }), null);
+  assert.equal(parseGameManifest({ ...base, hosting: { hostShareBps: 10001 } }), null);
+  assert.equal(parseGameManifest({ ...base, hosting: { hostShareBps: 25.5 } }), null);
+  assert.equal(parseGameManifest({ ...base, hosting: [] }), null);
+  assert.deepEqual(gameHostingTerms(parseGameManifest(base)), DEFAULT_GAME_HOSTING);
+  assert.deepEqual(gameHostingTerms(undefined), DEFAULT_GAME_HOSTING);
 });

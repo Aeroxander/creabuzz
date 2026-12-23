@@ -33,6 +33,20 @@ export interface GameServerManifest {
   maxPlayers: number;
 }
 
+/** Who may host this game's matches, and the host's share of the creator's hosting-side revenue. */
+export interface GameHostingManifest {
+  /** True/omitted: any verified host may serve it. False: only a first-party host may. */
+  community: boolean;
+  /** The host's share of the creator's hosting-side revenue, in basis points (0–10000). Default 2500 (25%). */
+  hostShareBps: number;
+}
+
+/** The terms a package gets when it does not state its own: community hosting on, host share 25%. */
+export const DEFAULT_GAME_HOSTING: GameHostingManifest = {
+  community: true,
+  hostShareBps: 2500,
+};
+
 /** One item a game sells. The contract's token id is derived from the package digest and `sku`. */
 export interface GameItemManifest {
   /** Stable lower-case key unique within the package, e.g. `star-hat`. */
@@ -56,6 +70,8 @@ export interface GameManifest {
   server?: GameServerManifest;
   /** Optional item shelf. Each SKU is registered in the platform's GameItems contract by the platform. */
   items?: GameItemManifest[];
+  /** Optional community-hosting policy and host revenue-share term (terms only; no fee is paid yet). */
+  hosting?: GameHostingManifest;
 }
 
 const ROOM_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
@@ -135,6 +151,23 @@ export function parseGameManifest(value: unknown): GameManifest | null {
     };
   }
 
+  let hosting: GameHostingManifest | undefined;
+  if (raw.hosting !== undefined) {
+    if (
+      !raw.hosting ||
+      typeof raw.hosting !== "object" ||
+      Array.isArray(raw.hosting)
+    )
+      return null;
+    const rawHosting = raw.hosting as Record<string, unknown>;
+    const community =
+      rawHosting.community === undefined ? true : rawHosting.community;
+    if (typeof community !== "boolean") return null;
+    const hostShareBps = integerIn(rawHosting.hostShareBps, 0, 10_000, 2500);
+    if (Number.isNaN(hostShareBps)) return null;
+    hosting = { community, hostShareBps };
+  }
+
   let items: GameItemManifest[] | undefined;
   if (raw.items !== undefined) {
     if (!Array.isArray(raw.items) || raw.items.length > MAX_ITEMS) return null;
@@ -184,5 +217,13 @@ export function parseGameManifest(value: unknown): GameManifest | null {
     entry,
     ...(server ? { server } : {}),
     ...(items ? { items } : {}),
+    ...(hosting ? { hosting } : {}),
   };
+}
+
+/** The effective hosting terms: a manifest that doesn't say gets the community-friendly defaults. */
+export function gameHostingTerms(
+  manifest: Pick<GameManifest, "hosting"> | null | undefined,
+): GameHostingManifest {
+  return manifest?.hosting ?? { ...DEFAULT_GAME_HOSTING };
 }

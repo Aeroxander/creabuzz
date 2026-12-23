@@ -77,12 +77,22 @@ On top of those the service adds:
   is for local/dev). Heartbeats expire after 35 seconds; match assignments expire after four hours. `GET /hosts` lists
   them with `online` and `activeMatches`.
 - `POST /matches` with `{ matchKey, packageId, name, player? }` → `200 { matchKey, endpoint, roomId, roomName,
-  packageId, ticket }`. The match key is the lobby room id; the lobby must still exist on this service (otherwise `404 lobby_not_found`). The matchmaker picks an online host that serves the package
+  packageId, ticket, hostShareBps, hostKind }`. The match key is the lobby room id; the lobby must still exist on this service (otherwise `404 lobby_not_found`). The matchmaker picks an online host that serves the package
   and has capacity, asks `${host.url}/__host/matches` to open a room, remembers the assignment, and signs a fresh
   ticket for this player. `503` when no eligible host is online; `502` when the host refuses or cannot be reached.
 
 Room ids are Colyseus's short URL-safe ids (`[A-Za-z0-9_-]+`), not the old 32-hex ids. The room link is still
 `/room/<id>?g=<project ref>`.
+
+Host registration also takes `kind: "first-party" | "community"` (default `community`). Each package's manifest may
+set `hosting: { community, hostShareBps }`: when `community` is false only a first-party host is chosen; `hostShareBps`
+is the host's share of the creator's hosting-side revenue (default 2500 = 25%, terms only). game-rooms reads the
+manifest from `BUZZ_GAME_CONTENT_URL` (cached 60 s) and fails closed for community hosts when it cannot; with no content
+URL every package defaults to community hosting. The match response records the terms at creation.
+
+`GET /hosting/opportunities` lists packages players recently tried to start without a host:
+`{ packageId, wanted, lastWantedAt, onlineHosts, activeMatches }`, sorted by unmet demand. A hoster can add one of
+those package ids to `BUZZ_GAME_HOST_PACKAGES`; a lazy host with `*` already serves any package on demand.
 
 CORS and the WebSocket upgrade both use one allowlist, `BUZZ_GAME_ROOMS_ORIGINS` (comma separated, exact origins; a
 literal `*` is for local testing only). With the variable unset or empty, browser calls from another origin are refused;

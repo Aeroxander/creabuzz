@@ -3,7 +3,11 @@ import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { after, test } from "node:test";
 import { matchPublicKeyFromSeed } from "@creaton/core/play/match-ticket.ts";
-import { packageAllowlistFromEnv, listenAddress } from "../src/config.js";
+import {
+  hostKindFromEnv,
+  packageAllowlistFromEnv,
+  listenAddress,
+} from "../src/config.js";
 import { isMatchPublicKey, resolveMatchPublicKey } from "../src/keys.js";
 import { freePort } from "./helpers.js";
 
@@ -17,12 +21,25 @@ test("package allowlists accept ids and * but refuse other strings", () => {
   assert.deepEqual(packageAllowlistFromEnv(` ${id}, * ,${id}`), [id, "*"]);
   assert.deepEqual(packageAllowlistFromEnv(undefined), []);
   assert.throws(() => packageAllowlistFromEnv("not-a-package"));
-  assert.deepEqual(listenAddress({ BUZZ_GAME_HOST_LISTEN: "127.0.0.1:3210", PORT: "1" }), {
+  assert.deepEqual(
+    listenAddress({ BUZZ_GAME_HOST_LISTEN: "127.0.0.1:3210", PORT: "1" }),
+    {
+      hostname: "127.0.0.1",
+      port: 3210,
+    },
+  );
+  assert.deepEqual(listenAddress({ PORT: "3211" }), {
     hostname: "127.0.0.1",
-    port: 3210,
+    port: 3211,
   });
-  assert.deepEqual(listenAddress({ PORT: "3211" }), { hostname: "127.0.0.1", port: 3211 });
   assert.throws(() => listenAddress({ PORT: "nope" }));
+});
+
+test("the host kind defaults to community and accepts first-party explicitly", () => {
+  assert.equal(hostKindFromEnv(undefined), "community");
+  assert.equal(hostKindFromEnv(" community "), "community");
+  assert.equal(hostKindFromEnv("first-party"), "first-party");
+  assert.throws(() => hostKindFromEnv("official"));
 });
 
 test("the match public key comes from env or the rooms service", async () => {

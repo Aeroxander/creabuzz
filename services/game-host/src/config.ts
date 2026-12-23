@@ -18,9 +18,21 @@ export interface ListenAddress {
   port: number;
 }
 
+/** A host that can host a package whose creator turned community hosting off: only the platform's own host. */
+export type HostKind = "first-party" | "community";
+
+/** `BUZZ_GAME_HOST_KIND`: `first-party` or `community` (the default). */
+export function hostKindFromEnv(raw: string | undefined): HostKind {
+  const value = (raw ?? "").trim();
+  if (value === "") return "community";
+  if (value === "first-party" || value === "community") return value;
+  throw new Error("BUZZ_GAME_HOST_KIND must be first-party or community");
+}
+
 export interface HostConfig {
   hostId: string;
   hostName: string;
+  hostKind: HostKind;
   region: string;
   capacity: number;
   listen: ListenAddress;
@@ -213,11 +225,13 @@ export async function hostConfigFromEnv(
     80,
   );
   const region = (env.BUZZ_GAME_HOST_REGION?.trim() || "local").slice(0, 32);
+  const hostKind = hostKindFromEnv(env.BUZZ_GAME_HOST_KIND);
   const tunnelToken = env.BUZZ_GAME_TUNNEL_TOKEN?.trim() || undefined;
   const matchPublicKey = env.BUZZ_GAME_MATCH_PUBLIC_KEY?.trim() || undefined;
   return {
     hostId,
     hostName: name,
+    hostKind,
     region,
     capacity,
     listen,

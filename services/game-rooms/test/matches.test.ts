@@ -448,6 +448,131 @@ test("hosting opportunities show unmet demand and how many hosts serve it", asyn
   assert.deepEqual(matchmaker.opportunities(), []);
 });
 
+test("a package can require a first-party host and records its host-share terms", async () => {
+  let now = 300_000;
+  let community = false;
+  let hostShareBps = 4000;
+  const hostCalls: string[] = [];
+  const fetchImpl = (async (url: string) => {
+    const text = String(url);
+    if (text.endsWith("/game.json")) {
+      return Response.json({
+        format: 1,
+        name: "Official Game",
+        entry: "client/index.html",
+        hosting: { community, hostShareBps },
+      });
+    }
+    hostCalls.push(text);
+    return Response.json({
+      roomId: `room-${hostCalls.length}`,
+      roomName: "arena",
+    });
+  }) as typeof fetch;
+  const matchmaker = new Matchmaker({
+    hostAllowlist: ["*"],
+    contentUrl: "http://content",
+    now: () => now,
+    fetchImpl,
+  });
+  matchmaker.register({
+    id: "host-c",
+    name: "Community",
+    region: "eu",
+    url: "http://host-c",
+    packages: [PACKAGE],
+    capacity: 2,
+  });
+  matchmaker.register({
+    id: "host-f",
+    name: "First party",
+    region: "eu",
+    url: "http://host-f",
+    packages: [PACKAGE],
+    capacity: 2,
+    kind: "first-party",
+  });
+
+  const first = await matchmaker.createMatch({
+    matchKey: "lobby-official",
+    packageId: PACKAGE,
+    name: "Alice",
+  });
+  assert.equal(first.status, 200);
+  const firstBody = first.body as {
+    endpoint: string;
+    hostKind: string;
+    hostShareBps: number;
+  };
+  assert.equal(firstBody.endpoint, "http://host-f");
+  assert.equal(firstBody.hostKind, "first-party");
+  assert.equal(firstBody.hostShareBps, 4000);
+  assert.deepEqual(hostCalls, ["http://host-f/__host/matches"]);
+
+  // The creator opens the package to community hosts and sets a new host share; the 60s policy cache expires.
+  community = true;
+  hostShareBps = 2500;
+  now += 61_000;
+  matchmaker.heartbeat({ id: "host-c" });
+  matchmaker.heartbeat({ id: "host-f" });
+  const second = await matchmaker.createMatch({
+    matchKey: "lobby-community",
+    packageId: PACKAGE,
+    name: "Bob",
+  });
+  assert.equal(second.status, 200);
+  const secondBody = second.body as {
+    endpoint: string;
+    hostKind: string;
+    hostShareBps: number;
+  };
+  assert.equal(secondBody.endpoint, "http://host-c");
+  assert.equal(secondBody.hostKind, "community");
+  assert.equal(secondBody.hostShareBps, 2500);
+});
+
+test("an unreadable manifest fails closed for community hosts", async () => {
+  const matchmaker = new Matchmaker({
+    hostAllowlist: ["*"],
+    contentUrl: "http://content",
+    fetchImpl: (async (url: string) => {
+      if (String(url).endsWith("/game.json"))
+        return new Response("no", { status: 503 });
+      return Response.json({ roomId: "room-x", roomName: "arena" });
+    }) as typeof fetch,
+  });
+  matchmaker.register({
+    id: "host-c",
+    name: "Community",
+    region: "eu",
+    url: "http://host-c",
+    packages: ["*"],
+    capacity: 2,
+  });
+  const refused = await matchmaker.createMatch({
+    matchKey: "lobby-closed",
+    packageId: PACKAGE,
+    name: "Alice",
+  });
+  assert.equal(refused.status, 503);
+  matchmaker.register({
+    id: "host-f",
+    name: "First party",
+    region: "eu",
+    url: "http://host-f",
+    packages: ["*"],
+    capacity: 2,
+    kind: "first-party",
+  });
+  const allowed = await matchmaker.createMatch({
+    matchKey: "lobby-closed",
+    packageId: PACKAGE,
+    name: "Alice",
+  });
+  assert.equal(allowed.status, 200);
+  assert.equal((allowed.body as { hostKind: string }).hostKind, "first-party");
+});
+
 test("Matchmaker keeps the room's host when it goes offline and reports a refused/unreachable host", async () => {
   let now = 200_000;
   let dead = false;

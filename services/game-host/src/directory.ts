@@ -14,6 +14,8 @@ export interface HostDirectoryPayload {
   url: string;
   packages: string[];
   capacity: number;
+  /** Omitted means community; first-party hosts may serve official-only packages. */
+  kind?: "first-party" | "community";
 }
 
 export interface HostDirectoryOptions {

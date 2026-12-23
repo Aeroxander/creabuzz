@@ -24,6 +24,8 @@ export interface GameServerOptions {
   matchTicketSeed?: string;
   /** Shared bearer token hosts present when registering/heartbeating. Defaults to BUZZ_GAME_HOST_TOKEN; unset = open. */
   hostToken?: string;
+  /** Content host base for reading package hosting policy. Defaults to BUZZ_GAME_CONTENT_URL; unset = community allowed. */
+  contentUrl?: string;
 }
 
 const PLAY_ROOM_NAME = "play";
@@ -61,6 +63,7 @@ export function createGameServer(options: GameServerOptions = {}): Server {
       hostAllowlistFromEnv(process.env.BUZZ_GAME_HOST_ALLOWLIST),
     ticketSeed: matchTicketSeed,
     hostToken,
+    contentUrl: options.contentUrl ?? process.env.BUZZ_GAME_CONTENT_URL,
   });
   const pruneTimer = setInterval(() => matchmaker.prune(), 10_000);
   pruneTimer.unref();

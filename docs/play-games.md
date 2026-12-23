@@ -71,7 +71,8 @@ for local content hosts; a public game link still needs `https://`.
 - Registers with game-rooms (`POST /hosts/register` + heartbeat). Only the allowlist's host ids are accepted;
   `BUZZ_GAME_HOST_TOKEN`, when set on both sides, authenticates registration/heartbeat and the matchmaker's control
   calls to `/__host/matches`.
-- Env: `BUZZ_GAME_HOST_ID`, `BUZZ_GAME_HOST_NAME`, `BUZZ_GAME_HOST_REGION`, `BUZZ_GAME_HOST_LISTEN`
+- Env: `BUZZ_GAME_HOST_ID`, `BUZZ_GAME_HOST_NAME`, `BUZZ_GAME_HOST_KIND` (`first-party` or `community`, default
+  `community`), `BUZZ_GAME_HOST_REGION`, `BUZZ_GAME_HOST_LISTEN`
   (`127.0.0.1:3110`), `BUZZ_GAME_HOST_PUBLIC_URL` (direct mode), `BUZZ_GAME_HOST_PACKAGES` (comma-separated digests;
   `*` allows lazy loading and is for local/dev), `BUZZ_GAME_HOST_CAPACITY`, `BUZZ_GAME_HOST_DATA_DIR`,
   `BUZZ_GAME_CONTENT_URL`, `BUZZ_GAME_ROOMS_URL`, `BUZZ_GAME_HOST_TOKEN` (sent on register/heartbeat when set; must
@@ -81,22 +82,38 @@ for local content hosts; a public game link still needs `https://`.
 
 ## Community hosting
 
-Any verified host can host any creator's package. The technical path already supports it: a host lists package digests
-in `BUZZ_GAME_HOST_PACKAGES` (or uses `*` to lazy-load any package a lobby asks for), registers, and the matchmaker
-routes lobbies to the online host with the package and free capacity. A package runs in the host's process, so a host
-operator is choosing to run that code; first-party hosts should remain allowlisted to reviewed digests and automatic
-hosting of untrusted code needs container isolation first.
+Any verified host can host any creator's package. A host lists package digests in `BUZZ_GAME_HOST_PACKAGES` (or uses
+`*` to lazy-load any package a lobby asks for), registers, and the matchmaker routes lobbies to the online host with the
+package and free capacity. A package runs in the host's process, so a host operator is choosing to run that code;
+first-party hosts should remain allowlisted to reviewed digests and automatic hosting of untrusted code needs container
+isolation first.
+
+**Creator opt-in and terms live in `game.json`:**
+
+```json
+"hosting": { "community": true, "hostShareBps": 2500 }
+```
+
+- `community` defaults to true. Set it to false and only a host registered with `kind: "first-party"` may serve the
+  package; a community host is not chosen even if it advertises the digest.
+- `hostShareBps` is the host's share of the creator's hosting-side revenue, in basis points; default 2500 (25%).
+  Terms only: no fee, payout or token code exists yet.
+- game-rooms reads the manifest from the content host (`BUZZ_GAME_CONTENT_URL`) and caches it for 60 s. If the manifest
+  cannot be read it fails closed for community hosts (first-party only) rather than bypassing the creator's choice.
+- A host registers `kind: "first-party"` with `BUZZ_GAME_HOST_KIND=first-party`; ordinary/creator hosts are
+  `community` (the default). First-party identity is still subject to `BUZZ_GAME_HOST_ALLOWLIST`.
+- `POST /matches` records the terms in force at creation in the response (`hostShareBps`, `hostKind`), and the response
+  keeps those terms when the same lobby/match is re-confirmed.
 
 To make supply follow demand, game-rooms records failed match requests by package and exposes
 `GET /hosting/opportunities`: `{ packageId, wanted, lastWantedAt, onlineHosts, activeMatches }`, newest demand first.
 A hoster can see a game players are trying to play but nobody serves, add its digest, and start earning once hosting
-fees exist. Creators currently cannot opt a package out of community hosting; a manifest/record policy (`official` vs
-`community`) is the next small enforcement step before any payout.
+fees exist.
 
-Host revenue share is intentionally not computed in this phase. The agreed shape is: the host's share (for example
-25% of the creator's hosting-side revenue) is carved out of the creator's cut, never added on top of the player's
-price; it applies only to matches the host actually served, recorded in a match receipt. No fee, payout or token code
-exists yet.
+Host revenue share is intentionally not computed or paid in this phase. The agreed shape is the one above: the host's
+share (for example 25% of the creator's hosting-side revenue) is carved out of the creator's cut, never added on top of
+the player's price, and applies only to matches the host actually served, recorded in a match receipt. The terms are in
+the package manifest and match response; the ledger and payouts are next. CREATE and game coin do not exist yet.
 
 ## Matchmaking and tickets (`services/game-rooms`)
 
@@ -189,14 +206,16 @@ receipts exist.
 # 1. content host
 BUZZ_GAME_CONTENT_ORIGINS=http://127.0.0.1:5174 just game-content
 
-# 2. lobby / matchmaker (allow the local host id and a shared token)
+# 2. lobby / matchmaker (allow the local host id and a shared token; read hosting terms from content)
 BUZZ_GAME_ROOMS_ORIGINS=http://127.0.0.1:5174 \
 BUZZ_GAME_HOST_ALLOWLIST=first-party-local \
 BUZZ_GAME_HOST_TOKEN=dev-host-token \
+BUZZ_GAME_CONTENT_URL=http://127.0.0.1:3012 \
   just game-rooms
 
 # 3. first-party match host (lazy-loads uploaded packages for this local try-out)
 BUZZ_GAME_HOST_ID=first-party-local \
+BUZZ_GAME_HOST_KIND=first-party \
 BUZZ_GAME_HOST_PACKAGES='*' \
 BUZZ_GAME_CONTENT_URL=http://127.0.0.1:3012 \
 BUZZ_GAME_ROOMS_URL=http://127.0.0.1:3010 \
@@ -218,10 +237,11 @@ person opens the invite link. For a creator/community host instead of the first-
 
 ## Verified in this build
 
-- `just game-rooms-test` (21) — lobby, CORS/origin gates, host directory, capacity, multi-host spread, signed tickets,
-  concurrent player tickets, disposed-room recreation, host token gate, hosting-demand board.
+- `just game-rooms-test` (23) — lobby, CORS/origin gates, host directory, capacity, multi-host spread, signed tickets,
+  concurrent player tickets, disposed-room recreation, host token gate, hosting-demand board, creator hosting policy +
+  host-share terms, fail-closed manifest lookup.
 - `just game-content-test` (9) — upload auth, idempotency, manifest/layout limits, unsafe zips, immutable serving.
-- `just game-host-test` (15) — package digest/import, ticket forgery/expiry/wrong match, class-field gate, maxPlayers/
+- `just game-host-test` (16) — package digest/import, ticket forgery/expiry/wrong match, class-field gate, maxPlayers/
   reconnect, lazy loading, external data dir, first-join room hold, tunnel HTTP/WS and reconnect, directory token.
 - `just game-gateway-test` (20) — HTTP/WS forwarding, path caps, per-host tokens, duplicate/silent hosts, timeouts,
   malformed frames.

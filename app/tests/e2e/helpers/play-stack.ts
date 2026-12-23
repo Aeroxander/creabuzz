@@ -141,6 +141,7 @@ export async function startPlayStack(
       BUZZ_GAME_ROOMS_LISTEN: `127.0.0.1:${roomsPort}`,
       BUZZ_GAME_ROOMS_ORIGINS: "*",
       BUZZ_GAME_HOST_ALLOWLIST: "*",
+      BUZZ_GAME_CONTENT_URL: content.base,
       ...(token ? { BUZZ_GAME_HOST_TOKEN: token } : {}),
     },
     `http://127.0.0.1:${roomsPort}`,
@@ -163,6 +164,7 @@ export async function startPlayStack(
   const hostEnv: Record<string, string | undefined> = {
     BUZZ_GAME_HOST_ID: "first-party-e2e",
     BUZZ_GAME_HOST_NAME: "First-party e2e",
+    BUZZ_GAME_HOST_KIND: "first-party",
     BUZZ_GAME_HOST_REGION: "local",
     BUZZ_GAME_HOST_LISTEN: `127.0.0.1:${hostPort}`,
     BUZZ_GAME_HOST_PACKAGES: "*",

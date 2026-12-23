@@ -3,6 +3,11 @@ import {
   matchPublicKeyFromSeed,
   signMatchTicket,
 } from "@creaton/core/play/match-ticket.ts";
+import {
+  type GameHostingManifest,
+  gameHostingTerms,
+  parseGameManifest,
+} from "@creaton/core/project/game-package.ts";
 
 /**
  * The Play matchmaker: a verified-host directory plus signed join tickets.
@@ -17,6 +22,15 @@ export const HOST_TTL_MS = 35_000;
 export const MATCH_TTL_MS = 4 * 60 * 60 * 1_000;
 /** How long "players wanted this package but no host served it" stays on the hosting board. */
 export const DEMAND_TTL_MS = 60 * 60 * 1_000;
+/** How long a package's manifest hosting policy is cached before asking the content host again. */
+export const HOSTING_TTL_MS = 60_000;
+
+export type HostKind = "first-party" | "community";
+
+const DEFAULT_HOSTING: GameHostingManifest = {
+  community: true,
+  hostShareBps: 2500,
+};
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -28,6 +42,8 @@ export interface HostRegistration {
   url: string;
   packages: string[];
   capacity: number;
+  /** `first-party` may host a package whose creator turned community hosting off; `community` may not. */
+  kind: HostKind;
 }
 
 export interface HostRecord extends HostRegistration {
@@ -42,6 +58,9 @@ export interface MatchRecord {
   roomName: string;
   packageId: string;
   createdAt: number;
+  /** Terms recorded for this match, from the package manifest at creation time. */
+  hostShareBps: number;
+  hostKind: HostKind;
 }
 
 export interface MatchRequest {
@@ -58,6 +77,9 @@ export interface MatchResponse {
   roomName: string;
   packageId: string;
   ticket: string;
+  /** The host's share of the creator's hosting-side revenue, in basis points; terms only, no payout yet. */
+  hostShareBps: number;
+  hostKind: HostKind;
 }
 
 export interface MatchmakerOptions {
@@ -67,6 +89,8 @@ export interface MatchmakerOptions {
   ticketSeed?: string;
   /** Shared bearer token sent on host control calls; absent for local/dev open hosts. */
   hostToken?: string;
+  /** Content host base for reading package hosting policy; unset defaults every package to community hosting. */
+  contentUrl?: string;
   /** Injectable for tests. */
   fetchImpl?: typeof fetch;
   now?: () => number;
@@ -149,13 +173,19 @@ export class Matchmaker {
   private readonly allowlist: Set<string>;
   private readonly ticketSeed: string;
   private readonly hostToken: string;
+  private readonly contentUrl: string;
   private readonly fetchImpl: typeof fetch;
   private readonly now: () => number;
+  private readonly hosting = new Map<
+    string,
+    { policy: GameHostingManifest; at: number }
+  >();
 
   constructor(options: MatchmakerOptions) {
     this.allowlist = new Set(options.hostAllowlist);
     this.ticketSeed = options.ticketSeed ?? DEV_MATCH_TICKET_SEED;
     this.hostToken = options.hostToken ?? "";
+    this.contentUrl = (options.contentUrl ?? "").replace(/\/+$/, "");
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.now = options.now ?? Date.now;
   }
@@ -322,13 +352,18 @@ export class Matchmaker {
     name: string,
     player: string | undefined,
   ): Promise<MatchmakerResult> {
+    const policy = await this.policyFor(packageId);
     const existing = this.matches.get(matchKey);
     if (existing && existing.packageId !== packageId) {
       return { status: 409, body: { error: "match_conflict" } };
     }
     if (existing) {
       const host = this.hosts.get(existing.hostId);
-      if (host && this.now() - host.lastSeen <= HOST_TTL_MS) {
+      if (
+        host &&
+        this.now() - host.lastSeen <= HOST_TTL_MS &&
+        this.hostEligible(host, policy)
+      ) {
         // The host is the source of truth: its ensure() is idempotent for a live room and recreates a disposed one.
         const current = await this.askHost(host, matchKey, packageId);
         if (current.status === 200) {
@@ -341,7 +376,7 @@ export class Matchmaker {
       this.matches.delete(matchKey);
     }
 
-    const hosts = this.chooseHosts(packageId);
+    const hosts = this.chooseHosts(packageId, policy);
     if (hosts.length === 0) {
       return { status: 503, body: { error: "no_host" } };
     }
@@ -361,6 +396,8 @@ export class Matchmaker {
         roomName: room.roomName,
         packageId,
         createdAt: this.now(),
+        hostShareBps: policy.hostShareBps,
+        hostKind: host.kind,
       };
       this.matches.set(matchKey, match);
       return this.ticketFor(match, name, player);
@@ -455,18 +492,28 @@ export class Matchmaker {
         roomName: match.roomName,
         packageId: match.packageId,
         ticket,
+        hostShareBps: match.hostShareBps,
+        hostKind: match.hostKind,
       } satisfies MatchResponse,
     };
   }
 
-  private chooseHosts(packageId: string): HostRecord[] {
+  private hostEligible(host: HostRecord, policy: GameHostingManifest): boolean {
+    return policy.community || host.kind === "first-party";
+  }
+
+  private chooseHosts(
+    packageId: string,
+    policy: GameHostingManifest,
+  ): HostRecord[] {
     const now = this.now();
     const candidates = [...this.hosts.values()]
       .filter((host) => now - host.lastSeen <= HOST_TTL_MS)
       .filter(
         (host) =>
           host.packages.includes("*") || host.packages.includes(packageId),
-      );
+      )
+      .filter((host) => this.hostEligible(host, policy));
     candidates.sort(
       (a, b) =>
         this.activeMatches(a.id) - this.activeMatches(b.id) ||
@@ -504,6 +551,13 @@ export class Matchmaker {
           ? body.capacity
           : Number.NaN;
     if (Number.isNaN(capacity)) return null;
+    const kind =
+      body.kind === undefined
+        ? "community"
+        : body.kind === "first-party" || body.kind === "community"
+          ? body.kind
+          : null;
+    if (kind === null) return null;
     return {
       id: body.id,
       name: body.name.trim().slice(0, 80),
@@ -511,6 +565,33 @@ export class Matchmaker {
       url,
       packages,
       capacity,
+      kind,
     };
+  }
+
+  /** Read a package's hosting policy from its manifest. No content URL or an unavailable host fails closed for community hosts. */
+  private async policyFor(packageId: string): Promise<GameHostingManifest> {
+    const cached = this.hosting.get(packageId);
+    if (cached && this.now() - cached.at < HOSTING_TTL_MS) return cached.policy;
+    if (this.contentUrl === "") {
+      const policy = { ...DEFAULT_HOSTING };
+      this.hosting.set(packageId, { policy, at: this.now() });
+      return policy;
+    }
+    try {
+      const response = await this.fetchImpl(
+        `${this.contentUrl}/g/${packageId}/game.json`,
+        { signal: AbortSignal.timeout(5_000) },
+      );
+      if (!response.ok) throw new Error("manifest unavailable");
+      const manifest = parseGameManifest(await response.json());
+      if (!manifest) throw new Error("manifest invalid");
+      const policy = gameHostingTerms(manifest);
+      this.hosting.set(packageId, { policy, at: this.now() });
+      return policy;
+    } catch {
+      // An unreadable manifest must not bypass a creator's choice: only a first-party host may serve it until it is readable.
+      return cached ? cached.policy : { community: false, hostShareBps: 2500 };
+    }
   }
 }

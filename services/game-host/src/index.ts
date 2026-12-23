@@ -98,6 +98,7 @@ async function main(): Promise<void> {
           url: config.publicUrl,
           packages: host.packages(),
           capacity: config.capacity,
+          kind: config.hostKind,
         }),
         onError: (message, error) =>
           console.warn(
