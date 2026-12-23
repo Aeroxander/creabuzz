@@ -217,6 +217,13 @@ export function PlayPage() {
       </header>
       <div className="-mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
         <p>Games made by people here.</p>
+        <Link
+          className="text-mint-ink hover:underline"
+          data-testid="play-hosting"
+          to="/hosting"
+        >
+          Hosting
+        </Link>
         {playingNow > 0 ? (
           <p className="inline-flex items-center gap-1.5 text-mint-ink">
             <span aria-hidden="true" className="h-2 w-2 rounded-full bg-mint" />

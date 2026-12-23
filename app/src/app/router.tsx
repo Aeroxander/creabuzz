@@ -93,6 +93,11 @@ const RoomPage = lazyRouteComponent(
   "RoomPage",
 );
 
+const HostingPage = lazyRouteComponent(
+  () => import("../features/hosting/HostingPage"),
+  "HostingPage",
+);
+
 const root = createRootRoute({ component: Shell });
 
 const home = createRoute({
@@ -106,6 +111,13 @@ const play = createRoute({
   getParentRoute: () => root,
   path: "/play",
   component: PlayPage,
+});
+
+/** Who is hosting Play matches now, and which games players are waiting for. */
+const hosting = createRoute({
+  getParentRoute: () => root,
+  path: "/hosting",
+  component: HostingPage,
 });
 
 /** One game, on its own page: play it, heart it, follow the maker, talk about it. */
@@ -313,6 +325,7 @@ export function createAppRouter(
   const routeTree = root.addChildren([
     home,
     play,
+    hosting,
     game,
     make,
     room,

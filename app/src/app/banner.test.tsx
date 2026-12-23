@@ -55,6 +55,7 @@ const concrete = (path: string) => path.replace(/\$[A-Za-z]+/g, "x");
 const SHELL_DRAWS: Record<string, 0 | 1> = {
   "/": 1,
   "/play": 1,
+  "/hosting": 1,
   "/g/$ref": 1,
   "/make": 1,
   "/room/$id": 1,

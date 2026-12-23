@@ -127,6 +127,11 @@ To make supply follow demand, game-rooms records failed match requests by packag
 A hoster can see a game players are trying to play but nobody serves, add its digest, and start earning once hosting
 fees exist.
 
+**Hosting page.** The app's `/hosting` screen (linked from Play) reads the same directory and demand board: who is
+online (name, first-party/community, region, rooms in use, how many games they serve) and which games players tried to
+start without a host (`wanted`, hosts online). It is a read-only view for people deciding whether to run a host; auto
+hosting below is still configured on the host agent.
+
 **Demand-driven auto hosting (opt-in).** Run a host with `BUZZ_GAME_HOST_AUTO=1` (and the content/rooms URLs); it polls
 `/hosting/opportunities` every 15 s, loads up to `BUZZ_GAME_HOST_AUTO_LIMIT` (default 3) of the most wanted packages it
 does not serve yet — unmet demand first — and its next heartbeat advertises them. Already-loaded packages are not
@@ -270,6 +275,7 @@ person opens the invite link. For a creator/community host instead of the first-
   concurrent player tickets, disposed-room recreation, host token gate, hosting-demand board, creator hosting policy +
   host-share terms, fail-closed manifest lookup; the HTTP flow verifies the signed match receipt.
 - `just game-content-test` (9) — upload auth, idempotency, manifest/layout limits, unsafe zips, immutable serving.
+- App hosting page: 3 tests (online hosts + demand rows, hosting off, read failure); counted in the app suite.
 - `just game-host-test` (26) — package digest/import, ticket forgery/expiry/wrong match, class-field gate, maxPlayers/
   reconnect, lazy loading, external data dir, first-join room hold, tunnel HTTP/WS and reconnect, directory token,
   signed Nostr host offer + publisher/config, demand-driven auto host (ordering, failures/retry, config), Nostr
@@ -281,7 +287,7 @@ person opens the invite link. For a creator/community host instead of the first-
 - `just play-sdk-test` (1, plus build) — query validation and browser SDK bundle; `just babylon-starter-test` (5) —
   join, movement, pickup, leave, and the starter package build; a headless Chromium smoke confirmed the Babylon client
   joins, moves, collects an orb and shows a second player in the leaderboard.
-- `just app-test` (2147), `just app-check`, `just app-build`; Playwright (12 passed): existing rooms/games plus upload,
+- `just app-test` (2151), `just app-check`, `just app-build`; Playwright (12 passed): existing rooms/games plus upload,
   the Arena flow on a direct host and a tunnel host, and the Babylon starter with the Play SDK on a real host. Each
   match test joins a second ticket-holding player and checks the roster/leaderboard.
 - Items: 14 `GameItems` Foundry tests (unit, fuzz, supply, fee split, transfers), 6 core item-helper tests, 5
