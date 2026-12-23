@@ -150,10 +150,13 @@ not rebuild it as a game-specific facility.
 - **Presale gate + floor in the launch campaign/controller**: `presale_open` waits for the sold-out presale; the
   controller reads the presale, derives the Q96 floor from its current price and passes it to `deployAuction`; retries
   keep the same floor. 10 new campaign/controller tests (25 tests total across campaign, controller and presale).
-- **A real CCA round on a local chain** (`scripts/local-game-token-round.mjs`): deploys `GameToken`, the real CCA
-  factory and `ContinuousClearingAuction` with native ETH on a throwaway Anvil; drives `advanceLaunch` through round 1
-  failed → sweep → round 2 graduated → sweep → `pool_live`. The adapter's `seedPool` is still a marker (auction
-  address); the presale is not yet part of this local script.
+- **Real local rounds script**: `scripts/local-game-token-round.mjs` runs the native-ETH CCA campaign (round 1 failed
+  → sweep → round 2 graduated → sweep → `pool_live`). `scripts/local-game-token-presale-round.mjs` runs the whole
+  presale → CCA path against real contracts: a mock CREATE ERC-20 and canonical Permit2 (etched on the throwaway
+  chain), `GameTokenPresale` selling its 1000-token cap at 0.01 CREATE/whole token, the campaign waiting in
+  `presale_open`, the presale selling out, CCA round 1 opening at the 0.011 CREATE Q96 floor, one 12 CREATE bid
+  (Permit2 allowance flow) clearing the 10 CREATE soft cap, graduation and sweep to the marker. The adapter's
+  `seedPool` is still a marker (auction address) — the standard Liquidity Launcher pool is the next integration.
 - **The launch controller** (`launch-controller.ts`): open → wait → fail → sweep → retry → graduate → pool live,
   exhaustion, stale-fact refusal and the presale gate. The `LaunchChain` adapter is small (block number, optional
   presale read, deploy/fund CCA, read facts, sweep, seed).
@@ -164,15 +167,16 @@ not rebuild it as a game-specific facility.
   `seedPool`; the local round proves the CCA factory, funding, native-ETH bids, checkpoint, sweeps and controller
   against real CCA
 - registering token-priced items for a live game and the presale app/relay screens (the contracts, SDK helpers and
-  shelf path exist; the local presale-to-CCA round is not yet a single end-to-end script)
+  shelf path exist, and the local presale → CCA round is scripted)
 - supply/vesting/team terms for `$GAME` (the contract only fixes the mint-once supply)
 - the relay record and app screens for presale, CCA rounds, `$GAME` balances and item purchases
 - the DAO proposal flow for optional extra CREATE liquidity
 
-Try the local CCA round after building artifacts (`just pot-build` and root `forge build`):
+Try the local rounds after building artifacts (`just pot-build` and root `forge build`):
 
 ```bash
-just game-token-round
+just game-token-round           # native-ETH CCA: fail -> sweep -> retry -> graduate -> pool_marker
+just game-token-presale-round   # CREATE presale sold out -> CCA floor -> Permit2 bid -> graduate
 ```
 
 Tests: `just game-token-test` (4 `GameToken` tests), `forge test --match-contract GameTokenPresaleTest` (13),

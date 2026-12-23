@@ -20,7 +20,9 @@ Anvil.
 
 Round 21+ additions: `GameTokenPresale` (13 Foundry tests) and presale price/floor math + presale gate in the launch
 campaign/controller; `GameItems` ERC-20 per-item payments (`setItemWithToken` / `buyWithToken`, 19 Foundry tests), core
-item helpers + SDK bundle, app shelf token path. Core now 2535 (2533 pass, 2 skip); app 2153; GameItems 19; item SDK 6.
+item helpers + SDK bundle, app shelf token path; `just game-token-presale-round` runs a real CREATE-quoted presale →
+sold-out gate → CCA floor → Permit2 bid → graduation on local Anvil. Core now 2535 (2533 pass, 2 skip); app 2153;
+GameItems 19; item SDK 6.
 The agreed presale shape is a creator-priced fixed sale with immediate token delivery, no refunds; the CCA opens only
 after it sells out, with floor = presale price + spread (default 10%). Decisions already made: no custom CREATE
 facility (standard Liquidity Launcher pool + optional DAO proposal), price is per-game and owner-editable while the

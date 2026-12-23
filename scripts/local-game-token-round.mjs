@@ -169,7 +169,7 @@ async function main() {
         return Number(await rpc("eth_blockNumber")) + 1;
       },
       async deployAuction({ token: saleToken, plan: roundPlan }) {
-        const config = encodeParameters(
+        const configBody = encodeParameters(
           [
             "address",
             "address",
@@ -197,6 +197,8 @@ async function main() {
             "0x0f4240000000000a", // abi.encodePacked(uint24(1_000_000), uint40(10)) — 10M mps over 10 blocks
           ],
         );
+        // abi.decode(configData, (AuctionParameters)) expects one dynamic tuple: offset 0x20 + the 11 fields.
+        const config = `0x${"0".repeat(62)}20${configBody.slice(2)}`;
         const salt = `0x${roundPlan.number.toString(16).padStart(64, "0")}`;
         const createData = encodeFunctionData(
           "create(address,uint256,bytes,bytes32)",

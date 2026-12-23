@@ -640,6 +640,10 @@ game-token-presale-test:
 game-token-round:
     node --experimental-strip-types scripts/local-game-token-round.mjs
 
+# Run a real presale (CREATE) -> CCA round with Permit2 and the presale floor, on a throwaway local Anvil
+game-token-presale-round:
+    node --experimental-strip-types scripts/local-game-token-presale-round.mjs
+
 # Build the reference arena FPS package (dist/arena-fps.zip, the uploadable game)
 arena-build:
     cd games/arena-fps && pnpm build
