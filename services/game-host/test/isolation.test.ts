@@ -214,3 +214,26 @@ test("a stopped container is restarted, and stopAll clears everything", async ()
   await supervisor.stopAll();
   assert.deepEqual(supervisor.names(), []);
 });
+
+test("idle containers are stopped after idleMs unless touched", async () => {
+  const runtime = new FakeRuntime();
+  let now = 10_000;
+  const supervisor = new IsolationSupervisor(
+    dockerConfig({ idleMs: 1_000 }),
+    runtime,
+    PACKAGE_ROOT,
+    "host-a",
+    {},
+    () => now,
+  );
+  const first = await supervisor.ensure(PACKAGE_ID);
+  now = 10_500;
+  assert.equal(supervisor.touch(PACKAGE_ID), true);
+  assert.deepEqual(await supervisor.sweepIdle(11_200), []);
+  assert.deepEqual(supervisor.names(), [first.name]);
+  now = 11_501;
+  assert.deepEqual(await supervisor.sweepIdle(), [PACKAGE_ID]);
+  assert.deepEqual(supervisor.names(), []);
+  assert.deepEqual(runtime.stops, [first.name]);
+  assert.equal(supervisor.touch(PACKAGE_ID), false);
+});

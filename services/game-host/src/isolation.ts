@@ -314,6 +314,7 @@ export class IsolationError extends Error {
 interface RunningContainer {
   name: string;
   startedAt: number;
+  lastUsedAt: number;
 }
 
 /**
@@ -330,6 +331,7 @@ export class IsolationSupervisor {
     private readonly packageRoot: string,
     private readonly hostId: string,
     private readonly publicEnv: Record<string, string> = {},
+    private readonly now: () => number = Date.now,
   ) {
     if (config.mode !== "docker")
       throw new IsolationError(
@@ -349,8 +351,10 @@ export class IsolationSupervisor {
       throw new IsolationError("invalid", "packageId is not a 64-hex digest");
     const existing = this.containers.get(packageId);
     if (existing) {
-      if ((await this.runtime.inspect(existing.name)) === "running")
+      if ((await this.runtime.inspect(existing.name)) === "running") {
+        existing.lastUsedAt = this.now();
         return { name: existing.name };
+      }
       this.containers.delete(packageId);
     }
     if (this.containers.size >= this.config.maxContainers) {
@@ -395,8 +399,35 @@ export class IsolationSupervisor {
     } finally {
       if (timer !== undefined) clearTimeout(timer);
     }
-    this.containers.set(packageId, { name, startedAt: Date.now() });
+    this.containers.set(packageId, {
+      name,
+      startedAt: this.now(),
+      lastUsedAt: this.now(),
+    });
     return { name };
+  }
+
+  /** Record that a routed connection or room still uses this container; prevents idle reaping. */
+  touch(packageId: string): boolean {
+    const entry = this.containers.get(packageId);
+    if (!entry) return false;
+    entry.lastUsedAt = this.now();
+    return true;
+  }
+
+  /** Stop containers that have had no use for `idleMs`; returns their package ids. */
+  async sweepIdle(now = this.now()): Promise<string[]> {
+    const idle: string[] = [];
+    for (const [packageId, entry] of this.containers) {
+      if (now - entry.lastUsedAt >= this.config.idleMs) idle.push(packageId);
+    }
+    for (const packageId of idle) {
+      const entry = this.containers.get(packageId);
+      if (!entry) continue;
+      this.containers.delete(packageId);
+      await this.runtime.stop(entry.name).catch(() => {});
+    }
+    return idle;
   }
 
   async stop(packageId: string): Promise<void> {

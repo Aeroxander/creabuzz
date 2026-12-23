@@ -123,6 +123,12 @@ contract/flow is described in docs/game-token-launch.md; no live token sale is d
 `scripts/configure-game-token.mjs --manifest game.json --presale 0x… --pack 100 --rpc <url>` after the presale is
 deployed and funded (it verifies the chain and derives symbols/decimals; `--dry-run` prints the block).
 
+## Hosting isolation (B1)
+
+`BUZZ_GAME_HOST_ISOLATE=off` stays for trusted hosts; docker is the approved mode for open registration (one
+container per package, no external network). The supervisor/containment contract and edge ticket-admission rule are
+implemented and tested with a fake runtime; real Docker execution/proxying is not wired yet.
+
 ## Per-game package admin
 
 The platform owner (custom address at deployment) can `setPackageAdmin(packageId, wallet)` for a builder passkey or

@@ -106,9 +106,11 @@ Do **not** claim a test proves sandbox escape impossible; the test is the superv
 `services/game-host/src/isolation.ts` now fixes the containment contract as testable code: `isolationConfigFromEnv`
 (refuses `process`), `dockerRunArgs` (read-only root, non-root UID, cap-drop, no-new-privileges, bounded
 memory/CPU/PIDs/logs, `--network none` default, read-only package mount, allowlisted public env only),
-`DockerRuntime` and `IsolationSupervisor` (cap, dedupe, start timeout, cleanup after failure). Five tests cover the
-Docker argument baseline and supervisor mechanics with a fake runtime; real Docker execution is not yet wired into the
-host and no daemon was available in this environment. 32 game-host tests pass.
+`DockerRuntime` and `IsolationSupervisor` (cap, dedupe, start timeout, cleanup after failure). Seven tests cover the Docker argument baseline, supervisor mechanics, idle reaping and the edge ticket-admission
+contract with a fake runtime. `edge-admission.ts` now fixes the edge rule: only a host-created room route, bound to its
+package, may be forwarded, and only with a valid platform ticket for that same room/match (read from a Bearer header or
+`token` query). Real Docker execution/proxying is not yet wired into the host and no daemon was available in this
+environment. 35 game-host tests pass.
 
 ## Not in this ADR
 
