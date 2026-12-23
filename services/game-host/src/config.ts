@@ -43,6 +43,8 @@ export interface HostConfig {
   roomsUrl?: string;
   /** Shared secret for /hosts/register and /hosts/heartbeat, when the matchmaker requires one. */
   hostToken?: string;
+  /** EVM address that receives this host's share of attributed item sales (BUZZ_GAME_HOST_PAYOUT). */
+  payout?: string;
   gatewayUrl?: string;
   tunnelToken?: string;
   /** The base players and the platform reach; direct by default, or `${gatewayPublicUrl}/h/${hostId}`. */
@@ -212,6 +214,13 @@ export async function hostConfigFromEnv(
     "https:",
   ]);
   const hostToken = env.BUZZ_GAME_HOST_TOKEN?.trim() || undefined;
+  const payout = env.BUZZ_GAME_HOST_PAYOUT?.trim() || undefined;
+  if (
+    payout !== undefined &&
+    (!/^0x[0-9a-fA-F]{40}$/.test(payout) || /^0x0{40}$/.test(payout))
+  ) {
+    throw new Error("BUZZ_GAME_HOST_PAYOUT must be a non-zero EVM address");
+  }
   const gatewayUrl = cleanUrl(
     env.BUZZ_GAME_GATEWAY_URL,
     "BUZZ_GAME_GATEWAY_URL",
@@ -316,6 +325,7 @@ export async function hostConfigFromEnv(
     packages,
     ...(roomsUrl ? { roomsUrl } : {}),
     ...(hostToken ? { hostToken } : {}),
+    ...(payout ? { payout } : {}),
     ...(gatewayUrl ? { gatewayUrl } : {}),
     ...(tunnelToken ? { tunnelToken } : {}),
     publicUrl,

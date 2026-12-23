@@ -32,3 +32,31 @@ test("match parameters are read and validated from the frame query", () => {
   );
   assert.match(PLAY_SDK_VERSION, /^\d+\.\d+\.\d+$/);
 });
+
+test("a match response's host-share attribution is validated from the frame query", () => {
+  const matchKey = `0x${"a".repeat(64)}`;
+  const host = "0x4444444444444444444444444444444444444444";
+  const attestation = `0x${"ab".repeat(65)}`;
+  const query = `${base}&creatonMatchKey=${matchKey}&creatonMatchHostPayout=${host}&creatonMatchHostShareBps=2500&creatonMatchAttestation=${attestation}`;
+  assert.deepEqual(matchParamsFromSearch(`?${query}`)?.attribution, {
+    matchKey,
+    host,
+    hostShareBps: 2500,
+    attestation,
+  });
+  assert.equal(
+    matchParamsFromSearch(
+      `?${query.replace("creatonMatchHostShareBps=2500", "creatonMatchHostShareBps=10001")}`,
+    ),
+    null,
+  );
+  assert.equal(
+    matchParamsFromSearch(`?${query.replace(attestation, "0x1234")}`),
+    null,
+  );
+  // Partial attribution params are refused rather than silently dropping the host split.
+  assert.equal(
+    matchParamsFromSearch(`?${base}&creatonMatchKey=${matchKey}`),
+    null,
+  );
+});

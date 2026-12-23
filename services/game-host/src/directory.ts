@@ -16,6 +16,8 @@ export interface HostDirectoryPayload {
   capacity: number;
   /** Omitted means community; first-party hosts may serve official-only packages. */
   kind?: "first-party" | "community";
+  /** EVM payout address for the host's share of attributed item sales. */
+  payout?: string;
 }
 
 export interface HostDirectoryOptions {
@@ -93,7 +95,12 @@ export class HostDirectory {
     const host = this.host();
     return this.post(
       "/hosts/heartbeat",
-      { id: host.id, packages: host.packages, capacity: host.capacity },
+      {
+        id: host.id,
+        packages: host.packages,
+        capacity: host.capacity,
+        ...(host.payout ? { payout: host.payout } : {}),
+      },
       "heartbeat",
     );
   }

@@ -45,6 +45,7 @@ async function main(): Promise<void> {
     packages: host.packages(),
     capacity: config.capacity,
     kind: config.hostKind,
+    ...(config.payout ? { payout: config.payout } : {}),
   });
   let directory: HostDirectory | undefined;
   let demandWatcher: HostDemandWatcher | undefined;

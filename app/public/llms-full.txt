@@ -10,6 +10,10 @@
 
 # Play builder SDK
 
+> Match responses can carry host-share attribution. The frame passes `creatonMatchKey`, `creatonMatchHostPayout`,
+> `creatonMatchHostShareBps` and `creatonMatchAttestation`; `connectMatch()` exposes them as `connection.attribution`
+> (`{ matchKey, host, hostShareBps, attestation }`), ready for `itemBuyCalls({ attribution })`.
+
 > Agent fast path: `/llms.txt` in the app is a compact start-to-finish guide (package, SDK, items, hosting).
 
 The Play package contract is engine-agnostic, and the app starts an authoritative match by loading a game with three
@@ -277,8 +281,11 @@ at construction and can be rotated by the owner (`setMatchAttestor`).
 
 `packages/creaton-core/src/play/match-attestation.ts` builds the exact EIP-712 digest and signs with the platform EVM
 key; `@creaton/play-items-sdk`/`itemBuyCalls({attribution})` builds the attested calls from `{ matchKey, host,
-hostShareBps, attestation }`. Game-rooms signing/response wiring is the next integration step. `ItemBought` is a
-changed event signature; there is no live deployment yet, so indexers/earnings read the new fields directly.
+hostShareBps, attestation }`. `game-rooms` signs one attestation per match when it has `BUZZ_GAME_MATCH_ATTESTOR_KEY`,
+`BUZZ_GAME_CHAIN_ID` and `BUZZ_GAME_ITEM_STORE`; the host registers `BUZZ_GAME_HOST_PAYOUT`; the match response carries
+`hostPayout` and `attestation`, and the app frame/Play SDK expose `connection.attribution` (`matchKey` is the hashed
+32-byte key). `GameItems.matchAttestor` must be the attestor key's address. `ItemBought` is a changed event signature;
+there is no live deployment yet, so indexers/earnings read the new fields directly.
 
 The passkey path is the existing smart-account stack (`packages/creaton-core/src/aa/` and
 `app/src/features/money/passkey-sender.ts`). For Robinhood Chain mainnet use chain id **4663**, or **46630** for its
@@ -684,7 +691,7 @@ person opens the invite link. For a creator/community host instead of the first-
 
 ## Verified in this build
 
-- `just game-rooms-test` (23) — lobby, CORS/origin gates, host directory, capacity, multi-host spread, signed tickets,
+- `just game-rooms-test` (24) — lobby, CORS/origin gates, host directory, capacity, multi-host spread, signed tickets,
   concurrent player tickets, disposed-room recreation, host token gate, hosting-demand board, creator hosting policy +
   host-share terms, fail-closed manifest lookup; the HTTP flow verifies the signed match receipt.
 - `just game-content-test` (9) — upload auth, idempotency, manifest/layout limits, unsafe zips, immutable serving.
@@ -700,7 +707,7 @@ person opens the invite link. For a creator/community host instead of the first-
 - `just play-sdk-test` (1, plus build) — query validation and browser SDK bundle; `just babylon-starter-test` (5) —
   join, movement, pickup, leave, and the starter package build; a headless Chromium smoke confirmed the Babylon client
   joins, moves, collects an orb and shows a second player in the leaderboard.
-- `just app-test` (2156), `just app-check`, `just app-build`; Playwright (13 passed): existing rooms/games plus upload,
+- `just app-test` (2162), `just app-check`, `just app-build`; Playwright (13 passed): existing rooms/games plus upload,
   the Arena flow on a direct host and a tunnel host, the Babylon starter with the Play SDK on a real host, and the
   `/hosting` page against the real game-rooms directory. Each match test joins a second ticket-holding player and
   checks the roster/leaderboard.

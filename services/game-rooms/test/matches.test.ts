@@ -13,6 +13,11 @@ import {
   verifyMatchTicket,
 } from "@creaton/core/play/match-ticket.ts";
 import { verifyMatchReceipt } from "@creaton/core/play/match-receipt.ts";
+import {
+  matchAttestorAddress,
+  matchKeyToBytes32,
+  signMatchAttestation,
+} from "@creaton/core/play/match-attestation.ts";
 import { Matchmaker, type MatchmakerResult } from "../src/matchmaking.js";
 import { createGameServer } from "../src/server.js";
 
@@ -77,7 +82,9 @@ after(async () => {
   await new Promise<void>((resolve) => fakeHost.close(() => resolve()));
 });
 
-async function startServer(): Promise<{
+async function startServer(
+  extra: Parameters<typeof createGameServer>[0] = {},
+): Promise<{
   base: string;
   colyseus: ColyseusTestServer;
 }> {
@@ -86,6 +93,7 @@ async function startServer(): Promise<{
     origins: [ORIGIN],
     hostAllowlist: ["first-party", "creator-1"],
     matchTicketSeed: DEV_MATCH_TICKET_SEED,
+    ...extra,
   });
   await server.listen(port, "127.0.0.1");
   return {
@@ -874,4 +882,84 @@ test("the host token gates registration and heartbeats when configured", async (
   } finally {
     await server.gracefullyShutdown(false);
   }
+});
+
+test("a registered host payout yields a signed match attestation for split-at-purchase", async () => {
+  const KEY =
+    "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+  const HOST = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+  const STORE = "0x1111111111111111111111111111111111111111";
+  const { base, colyseus } = await startServer({
+    matchAttestorKey: KEY,
+    chainId: 31337,
+    itemStore: STORE,
+  });
+  assert.equal(
+    matchAttestorAddress(KEY),
+    "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+  );
+
+  const registered = await fetch(`${base}/hosts/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      id: "first-party",
+      name: "First-party",
+      region: "eu",
+      url: fakeHostUrl,
+      packages: [PACKAGE],
+      capacity: 4,
+      kind: "first-party",
+      payout: HOST,
+    }),
+  });
+  assert.equal(registered.status, 200);
+  const lobbyReply = await fetch(`${base}/rooms`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ game: "raft" }),
+  });
+  assert.equal(lobbyReply.status, 201);
+  const matchKey = ((await lobbyReply.json()) as { id: string }).id;
+  const matched = await fetch(`${base}/matches`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ matchKey, packageId: PACKAGE, name: "Ada" }),
+  });
+  assert.equal(matched.status, 200, await matched.clone().text());
+  const body = (await matched.json()) as {
+    hostPayout?: string;
+    hostShareBps: number;
+    attestation?: string;
+  };
+  assert.equal(body.hostPayout, HOST);
+  assert.equal(body.hostShareBps, 2500);
+  const expected = signMatchAttestation(
+    {
+      chainId: 31337,
+      itemStore: STORE,
+      matchKey: matchKeyToBytes32(matchKey),
+      packageId: PACKAGE,
+      host: HOST,
+      hostShareBps: 2500,
+    },
+    KEY,
+  );
+  assert.equal(body.attestation, expected);
+
+  // A malformed payout is refused at registration; a host without payout still gets ordinary matches (no attestation).
+  const bad = await fetch(`${base}/hosts/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      id: "creator-1",
+      name: "Creator",
+      region: "eu",
+      url: fakeHostUrl,
+      packages: [PACKAGE],
+      payout: "not-an-address",
+    }),
+  });
+  assert.equal(bad.status, 400);
+  await colyseus.shutdown();
 });

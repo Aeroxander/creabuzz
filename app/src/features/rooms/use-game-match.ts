@@ -10,6 +10,10 @@ export interface GameMatch {
   roomName: string;
   packageId: string;
   ticket: string;
+  matchKey?: string;
+  hostShareBps?: number;
+  hostPayout?: string;
+  attestation?: string;
 }
 
 interface State {
@@ -155,6 +159,19 @@ export function useGameMatch(
                   roomName: body.roomName,
                   packageId: body.packageId,
                   ticket: body.ticket,
+                  ...(typeof body.matchKey === "string"
+                    ? { matchKey: body.matchKey }
+                    : {}),
+                  ...(typeof body.hostShareBps === "number" &&
+                  Number.isInteger(body.hostShareBps)
+                    ? { hostShareBps: body.hostShareBps }
+                    : {}),
+                  ...(typeof body.hostPayout === "string"
+                    ? { hostPayout: body.hostPayout }
+                    : {}),
+                  ...(typeof body.attestation === "string"
+                    ? { attestation: body.attestation }
+                    : {}),
                 },
                 error: null,
                 resolved: true,

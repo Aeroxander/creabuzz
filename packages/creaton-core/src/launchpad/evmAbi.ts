@@ -239,8 +239,10 @@ function encodeArgsBlock(
   for (const t of types) headBytes += headWords(t) * 32;
   let tailBytes = headBytes;
   for (let i = 0; i < types.length; i++) {
-    const { head, tail } = encodeValue(types[i], values[i]);
-    if (isDynamicType(types[i])) {
+    const type = types[i]!;
+    const value = values[i]!;
+    const { head, tail } = encodeValue(type, value);
+    if (isDynamicType(type)) {
       heads.push(word(BigInt(tailBytes)));
       tails.push(tail);
       tailBytes += tail.length / 2;
@@ -331,7 +333,7 @@ function decodeValue(
       const signed = /^int(\d+)$/.exec(t);
       const raw = readWord(hex, headOffset);
       if (signed) {
-        const bits = BigInt(signed[1]);
+        const bits = BigInt(signed[1]!);
         const negative = raw >= 1n << 255n;
         const value = negative ? raw - (1n << 256n) : raw;
         if (value < -(1n << (bits - 1n)) || value >= 1n << (bits - 1n))
@@ -340,7 +342,8 @@ function decodeValue(
       }
       const m = /^uint(\d+)$/.exec(t);
       if (!m) throw new Error(`unsupported ABI type: ${t}`);
-      if (raw >= 1n << BigInt(m[1])) throw new Error(`${t} value out of range`);
+      if (raw >= 1n << BigInt(m[1]!))
+        throw new Error(`${t} value out of range`);
       return raw;
     }
   }

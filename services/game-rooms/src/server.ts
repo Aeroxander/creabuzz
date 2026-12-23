@@ -26,6 +26,11 @@ export interface GameServerOptions {
   hostToken?: string;
   /** Content host base for reading package hosting policy. Defaults to BUZZ_GAME_CONTENT_URL; unset = community allowed. */
   contentUrl?: string;
+  /** Optional EVM key that signs each match's host-share attestation (BUZZ_GAME_MATCH_ATTESTOR_KEY). */
+  matchAttestorKey?: string;
+  /** The chain id and item store for the attestation domain (BUZZ_GAME_CHAIN_ID / BUZZ_GAME_ITEM_STORE). */
+  chainId?: number;
+  itemStore?: string;
 }
 
 const PLAY_ROOM_NAME = "play";
@@ -57,6 +62,32 @@ export function createGameServer(options: GameServerOptions = {}): Server {
     if (hostToken === "") return true;
     return request.get("authorization") === `Bearer ${hostToken}`;
   };
+  const attestorKey = (
+    options.matchAttestorKey ??
+    process.env.BUZZ_GAME_MATCH_ATTESTOR_KEY ??
+    ""
+  ).trim();
+  const attestationChainId =
+    options.chainId ?? Number(process.env.BUZZ_GAME_CHAIN_ID ?? "0");
+  const attestationStore = (
+    options.itemStore ??
+    process.env.BUZZ_GAME_ITEM_STORE ??
+    ""
+  ).trim();
+  const matchAttestation =
+    attestorKey && attestationChainId > 0 && attestationStore
+      ? {
+          key: attestorKey,
+          chainId: attestationChainId,
+          itemStore: attestationStore,
+        }
+      : attestorKey || attestationChainId > 0 || attestationStore
+        ? (() => {
+            throw new Error(
+              "BUZZ_GAME_MATCH_ATTESTOR_KEY, BUZZ_GAME_CHAIN_ID and BUZZ_GAME_ITEM_STORE must be set together",
+            );
+          })()
+        : undefined;
   const matchmaker = new Matchmaker({
     hostAllowlist:
       options.hostAllowlist ??
@@ -64,6 +95,7 @@ export function createGameServer(options: GameServerOptions = {}): Server {
     ticketSeed: matchTicketSeed,
     hostToken,
     contentUrl: options.contentUrl ?? process.env.BUZZ_GAME_CONTENT_URL,
+    ...(matchAttestation ? { matchAttestation } : {}),
   });
   const pruneTimer = setInterval(() => matchmaker.prune(), 10_000);
   pruneTimer.unref();

@@ -1,3 +1,5 @@
+import { matchKeyToBytes32 } from "@creaton/core/play/match-attestation.ts";
+
 /**
  * How a game's link is put in a frame, and how a room is named to the game inside it.
  *
@@ -38,6 +40,11 @@ export interface GameMatchLink {
   endpoint: string;
   roomId: string;
   ticket: string;
+  /** Optional host-share attribution: the match key (lobby id), host payout, bps and signed attestation. */
+  matchKey?: string;
+  hostShareBps?: number;
+  hostPayout?: string;
+  attestation?: string;
 }
 
 /**
@@ -59,6 +66,24 @@ export function gameInRoom(
       target.searchParams.set("creatonMatchEndpoint", match.endpoint);
       target.searchParams.set("creatonMatchRoom", match.roomId);
       target.searchParams.set("creatonMatchTicket", match.ticket);
+      if (
+        match.matchKey &&
+        match.hostPayout &&
+        match.attestation &&
+        match.hostShareBps !== undefined
+      ) {
+        // The item SDK wants the 32-byte match key the contract and attestation use.
+        target.searchParams.set(
+          "creatonMatchKey",
+          matchKeyToBytes32(match.matchKey),
+        );
+        target.searchParams.set(
+          "creatonMatchHostShareBps",
+          String(match.hostShareBps),
+        );
+        target.searchParams.set("creatonMatchHostPayout", match.hostPayout);
+        target.searchParams.set("creatonMatchAttestation", match.attestation);
+      }
     }
     return target.toString();
   } catch {

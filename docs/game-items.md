@@ -144,8 +144,11 @@ at construction and can be rotated by the owner (`setMatchAttestor`).
 
 `packages/creaton-core/src/play/match-attestation.ts` builds the exact EIP-712 digest and signs with the platform EVM
 key; `@creaton/play-items-sdk`/`itemBuyCalls({attribution})` builds the attested calls from `{ matchKey, host,
-hostShareBps, attestation }`. Game-rooms signing/response wiring is the next integration step. `ItemBought` is a
-changed event signature; there is no live deployment yet, so indexers/earnings read the new fields directly.
+hostShareBps, attestation }`. `game-rooms` signs one attestation per match when it has `BUZZ_GAME_MATCH_ATTESTOR_KEY`,
+`BUZZ_GAME_CHAIN_ID` and `BUZZ_GAME_ITEM_STORE`; the host registers `BUZZ_GAME_HOST_PAYOUT`; the match response carries
+`hostPayout` and `attestation`, and the app frame/Play SDK expose `connection.attribution` (`matchKey` is the hashed
+32-byte key). `GameItems.matchAttestor` must be the attestor key's address. `ItemBought` is a changed event signature;
+there is no live deployment yet, so indexers/earnings read the new fields directly.
 
 The passkey path is the existing smart-account stack (`packages/creaton-core/src/aa/` and
 `app/src/features/money/passkey-sender.ts`). For Robinhood Chain mainnet use chain id **4663**, or **46630** for its

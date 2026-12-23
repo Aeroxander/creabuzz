@@ -22,7 +22,11 @@ Round 29+ additions (plan A2): creator-only earnings panel (recent `ItemBought` 
 `readItemSales` + `summarizeItemEarnings` core helpers with 4 tests, 3 component tests. Core 2550 (2548 pass, 2 skip);
 app 2162. The recent window is explicitly not complete history; settlement-grade use needs an indexer.
 
-Round 30+ additions (A3 split-at-purchase, contract/core): `ItemBought` adds `host`, `hostShareBps`, `hostShare`;
+Round 30+ additions (A3 split-at-purchase, end-to-end): game-rooms signs one EIP-712 attestation per match when
+`BUZZ_GAME_MATCH_ATTESTOR_KEY`/`BUZZ_GAME_CHAIN_ID`/`BUZZ_GAME_ITEM_STORE` are set; host registers
+`BUZZ_GAME_HOST_PAYOUT`; match response carries `hostPayout` + `attestation`; app frame and Play SDK expose
+`connection.attribution`; item SDK builds the attested calls. Game-rooms 24 tests, Play SDK 2, host 32.
+ `ItemBought` adds `host`, `hostShareBps`, `hostShare`;
 `buyForMatch`/`buyWithTokenForMatch` take an EIP-712 `matchAttestor` attestation (package, match key, host, share) and
 split the host share from creator net at purchase; `matchAttestor` setter; core `match-attestation.ts` signer/digest;
 SDK `itemBuyCalls({attribution})`; earnings net now subtracts host share. GameItems 28 tests; core 2553. Game-rooms

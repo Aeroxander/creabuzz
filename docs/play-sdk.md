@@ -1,5 +1,9 @@
 # Play builder SDK
 
+> Match responses can carry host-share attribution. The frame passes `creatonMatchKey`, `creatonMatchHostPayout`,
+> `creatonMatchHostShareBps` and `creatonMatchAttestation`; `connectMatch()` exposes them as `connection.attribution`
+> (`{ matchKey, host, hostShareBps, attestation }`), ready for `itemBuyCalls({ attribution })`.
+
 > Agent fast path: `/llms.txt` in the app is a compact start-to-finish guide (package, SDK, items, hosting).
 
 The Play package contract is engine-agnostic, and the app starts an authoritative match by loading a game with three

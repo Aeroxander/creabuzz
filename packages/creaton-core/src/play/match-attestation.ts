@@ -34,6 +34,23 @@ function textKeccak(text: string): string {
   return keccak256Hex(hex);
 }
 
+/** Turn the match's text key (a lobby id/UUID) into the 32-byte key the item store and attestation use. */
+export function matchKeyToBytes32(matchKey: string): string {
+  if (
+    typeof matchKey !== "string" ||
+    matchKey.length === 0 ||
+    matchKey.length > 256
+  ) {
+    throw new Error(
+      "A match key must be a non-empty string up to 256 characters.",
+    );
+  }
+  const hex = Array.from(new TextEncoder().encode(matchKey), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  return keccak256Hex(hex);
+}
+
 export interface MatchAttestationInput {
   chainId: bigint | number;
   itemStore: string;
@@ -128,7 +145,7 @@ export function signMatchAttestation(
     format: "recovered",
   });
   const rs = signed.slice(1);
-  return `0x${bytesToHex(rs)}${(27 + signed[0]).toString(16).padStart(2, "0")}`;
+  return `0x${bytesToHex(rs)}${(27 + signed[0]!).toString(16).padStart(2, "0")}`;
 }
 
 /** The address of a 0x-prefixed EVM private key; useful for configuring GameItems.matchAttestor. */

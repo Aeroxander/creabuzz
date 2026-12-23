@@ -11,10 +11,23 @@ import { ColyseusSDK, type Room as MatchRoom } from "@colyseus/sdk";
 
 export const PLAY_SDK_VERSION = "1.0.0";
 
+export interface MatchAttribution {
+  /** 32-byte id the item store and host-share attestation use (the lobby's text key hashed). */
+  matchKey: string;
+  /** Host payout address, from the platform-signed match response. */
+  host: string;
+  /** Host share of creator net, in basis points. */
+  hostShareBps: number;
+  /** EIP-712 signature from the platform match attestor, 65-byte r‖s‖v hex. */
+  attestation: string;
+}
+
 export interface MatchParams {
   endpoint: string;
   roomId: string;
   ticket: string;
+  /** Present when the match carries host-share terms; pass it to the item SDK's attributed purchase helpers. */
+  attribution?: MatchAttribution;
 }
 
 export interface ConnectMatchOptions extends Partial<MatchParams> {
@@ -56,7 +69,39 @@ export function matchParamsFromSearch(search: string): MatchParams | null {
   ) {
     return null;
   }
-  return { endpoint: endpoint.replace(/\/+$/, ""), roomId, ticket };
+  const rawAttribution = [
+    params.get("creatonMatchKey"),
+    params.get("creatonMatchHostPayout"),
+    params.get("creatonMatchHostShareBps"),
+    params.get("creatonMatchAttestation"),
+  ];
+  let attribution: MatchAttribution | undefined;
+  if (rawAttribution.some((value) => value !== null)) {
+    const [matchKey, host, bpsRaw, attestation] = rawAttribution;
+    const bps = Number(bpsRaw);
+    if (
+      !matchKey ||
+      !/^0x[0-9a-fA-F]{64}$/.test(matchKey) ||
+      /^0x0{64}$/.test(matchKey) ||
+      !host ||
+      !/^0x[0-9a-fA-F]{40}$/.test(host) ||
+      /^0x0{40}$/.test(host) ||
+      !Number.isInteger(bps) ||
+      bps < 0 ||
+      bps > 10_000 ||
+      !attestation ||
+      !/^0x[0-9a-fA-F]{130}$/.test(attestation)
+    ) {
+      return null;
+    }
+    attribution = { matchKey, host, hostShareBps: bps, attestation };
+  }
+  return {
+    endpoint: endpoint.replace(/\/+$/, ""),
+    roomId,
+    ticket,
+    ...(attribution ? { attribution } : {}),
+  };
 }
 
 /** The match parameters of the current game frame, or null when this is not an authoritative match. */
@@ -79,6 +124,8 @@ export interface MatchConnection {
   onMessage(type: string, listener: (message: unknown) => void): void;
   /** Send an input/chat/command message; false when the socket is not open. */
   send(type: string, data?: unknown): boolean;
+  /** Host-share attribution terms, when the match response carried them; pass to itemBuyCalls. */
+  attribution?: MatchAttribution;
   /** Leave the match on purpose. */
   leave(): Promise<number>;
 }
@@ -94,6 +141,7 @@ export async function connectMatch(
   const endpoint = paramValue(options.endpoint) ?? fromUrl?.endpoint ?? null;
   const roomId = paramValue(options.roomId) ?? fromUrl?.roomId ?? null;
   const ticket = paramValue(options.ticket) ?? fromUrl?.ticket ?? null;
+  const attribution = options.attribution ?? fromUrl?.attribution;
   if (!endpoint || !roomId || !ticket) {
     throw new Error(
       "This match link is missing its connection details. Start a match from a Play room.",
@@ -120,6 +168,7 @@ export async function connectMatch(
   const connection: MatchConnection = {
     room,
     sessionId: room.sessionId,
+    ...(attribution ? { attribution } : {}),
     get state() {
       return room.state;
     },

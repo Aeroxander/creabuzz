@@ -3,6 +3,10 @@ import {
   signMatchReceipt,
 } from "@creaton/core/play/match-receipt.ts";
 import {
+  matchKeyToBytes32,
+  signMatchAttestation,
+} from "@creaton/core/play/match-attestation.ts";
+import {
   DEV_MATCH_TICKET_SEED,
   matchPublicKeyFromSeed,
   signMatchTicket,
@@ -48,6 +52,8 @@ export interface HostRegistration {
   capacity: number;
   /** `first-party` may host a package whose creator turned community hosting off; `community` may not. */
   kind: HostKind;
+  /** EVM address that receives the host's share of attributed item sales. */
+  payout?: string;
 }
 
 export interface HostRecord extends HostRegistration {
@@ -65,6 +71,8 @@ export interface MatchRecord {
   /** Terms recorded for this match, from the package manifest at creation time. */
   hostShareBps: number;
   hostKind: HostKind;
+  /** The host's EVM payout address, when registered. */
+  hostPayout?: string;
 }
 
 export interface MatchRequest {
@@ -81,11 +89,15 @@ export interface MatchResponse {
   roomName: string;
   packageId: string;
   ticket: string;
-  /** The host's share of the creator's hosting-side revenue, in basis points; terms only, no payout yet. */
+  /** The host's share of the creator's hosting-side revenue, in basis points; split at attributed purchase when attested. */
   hostShareBps: number;
   hostKind: HostKind;
   /** A platform-signed receipt of this match and the terms; verify with verifyMatchReceipt and the /game-keys public key. */
   receipt: string;
+  /** The host's EVM payout address (present when the host registered one). */
+  hostPayout?: string;
+  /** EIP-712 signature from matchAttestor over the match key, package, hostPayout and hostShareBps; pass to item purchases. */
+  attestation?: string;
 }
 
 export interface MatchmakerOptions {
@@ -97,6 +109,13 @@ export interface MatchmakerOptions {
   hostToken?: string;
   /** Content host base for reading package hosting policy; unset defaults every package to community hosting. */
   contentUrl?: string;
+  /** EVM key and item-store context for signing the host-share attestation returned with a match. */
+  matchAttestation?: {
+    /** 0x-prefixed 32-byte EVM secret; its address must be GameItems.matchAttestor. */
+    key: string;
+    chainId: number;
+    itemStore: string;
+  };
   /** Injectable for tests. */
   fetchImpl?: typeof fetch;
   now?: () => number;
@@ -182,6 +201,7 @@ export class Matchmaker {
   private readonly contentUrl: string;
   private readonly fetchImpl: typeof fetch;
   private readonly now: () => number;
+  private readonly matchAttestation?: MatchmakerOptions["matchAttestation"];
   private readonly hosting = new Map<
     string,
     { policy: GameHostingManifest; at: number }
@@ -194,6 +214,7 @@ export class Matchmaker {
     this.contentUrl = (options.contentUrl ?? "").replace(/\/+$/, "");
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.now = options.now ?? Date.now;
+    this.matchAttestation = options.matchAttestation;
   }
 
   publicKey(): string {
@@ -227,6 +248,16 @@ export class Matchmaker {
     if (packages) host.packages = packages;
     if (typeof body.capacity === "number" && Number.isInteger(body.capacity)) {
       host.capacity = Math.min(64, Math.max(1, body.capacity));
+    }
+    if (body.payout !== undefined) {
+      if (
+        typeof body.payout !== "string" ||
+        !/^0x[0-9a-fA-F]{40}$/.test(body.payout) ||
+        /^0x0{40}$/.test(body.payout)
+      ) {
+        return { status: 400, body: { error: "bad_host" } };
+      }
+      host.payout = body.payout;
     }
     return { status: 200, body: { ok: true, id: host.id } };
   }
@@ -387,6 +418,7 @@ export class Matchmaker {
           const body = current.body as { roomId: string; roomName: string };
           existing.roomId = body.roomId;
           existing.roomName = body.roomName;
+          existing.hostPayout = host.payout;
           return this.ticketFor(existing, name, player);
         }
       }
@@ -415,6 +447,7 @@ export class Matchmaker {
         createdAt: this.now(),
         hostShareBps: policy.hostShareBps,
         hostKind: host.kind,
+        ...(host.payout ? { hostPayout: host.payout } : {}),
       };
       this.matches.set(matchKey, match);
       return this.ticketFor(match, name, player);
@@ -501,6 +534,7 @@ export class Matchmaker {
       Math.floor(this.now() / 1_000),
     );
     const receipt = this.receiptFor(match).receipt;
+    const attestation = this.attestationFor(match);
     return {
       status: 200,
       body: {
@@ -513,8 +547,36 @@ export class Matchmaker {
         hostShareBps: match.hostShareBps,
         hostKind: match.hostKind,
         receipt,
+        ...(match.hostPayout ? { hostPayout: match.hostPayout } : {}),
+        ...(attestation ? { attestation } : {}),
       } satisfies MatchResponse,
     };
+  }
+
+  /** Sign one match's host-share attestation when the host has a payout and the store/attestor are configured. */
+  private attestationFor(match: MatchRecord): string | undefined {
+    if (
+      !this.matchAttestation ||
+      !match.hostPayout ||
+      match.hostShareBps > 10_000
+    )
+      return undefined;
+    try {
+      return signMatchAttestation(
+        {
+          chainId: this.matchAttestation.chainId,
+          itemStore: this.matchAttestation.itemStore,
+          matchKey: matchKeyToBytes32(match.matchKey),
+          packageId: match.packageId,
+          host: match.hostPayout,
+          hostShareBps: match.hostShareBps,
+        },
+        this.matchAttestation.key,
+      );
+    } catch {
+      // A malformed attestor config must not break matchmaking; no attestation means purchases stay unattributed.
+      return undefined;
+    }
   }
 
   private hostEligible(host: HostRecord, policy: GameHostingManifest): boolean {
@@ -608,6 +670,17 @@ export class Matchmaker {
           ? body.kind
           : null;
     if (kind === null) return null;
+    let payout: string | undefined;
+    if (body.payout !== undefined) {
+      if (
+        typeof body.payout !== "string" ||
+        !/^0x[0-9a-fA-F]{40}$/.test(body.payout) ||
+        /^0x0{40}$/.test(body.payout)
+      ) {
+        return null;
+      }
+      payout = body.payout;
+    }
     return {
       id: body.id,
       name: body.name.trim().slice(0, 80),
@@ -616,6 +689,7 @@ export class Matchmaker {
       packages,
       capacity,
       kind,
+      ...(payout ? { payout } : {}),
     };
   }
 
