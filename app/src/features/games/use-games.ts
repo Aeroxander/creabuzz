@@ -219,3 +219,23 @@ export function useShareMoment() {
       }),
   });
 }
+
+/** Search playable games across the relay's full-text index (NIP-50), not just the pages already loaded. */
+export function useGameSearch(query: string) {
+  const text = query.trim();
+  return useQuery({
+    queryKey: ["games", "search", text],
+    enabled: text.length > 0,
+    staleTime: 15_000,
+    queryFn: async () => {
+      const events = await read({
+        kinds: [KIND_LAUNCH_RECORD],
+        search: text,
+        limit: GAME_LIST_READ,
+      });
+      return latestProjects(events).filter(
+        (project) => project.game !== null && !project.unlisted,
+      );
+    },
+  });
+}

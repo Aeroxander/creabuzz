@@ -131,8 +131,9 @@ attestor and other packages stay with the global owner. CLI `--set-package-admin
 
 ## Play discovery
 
-The Play page pages launch records (200 at a time) with "Load more" and filters the loaded games by name/pitch. This is
-a client-side first slice; global search and a durable relay directory are still future work.
+The Play page pages launch records (200 at a time) with "Load more". A non-empty search box queries the relay's NIP-50
+full-text index for matching launch records across the whole store, falling back to loaded games if search fails. A
+purpose-built relay directory/ranking is still future work.
 
 ## Game moments
 

@@ -7,7 +7,7 @@ import {
 } from "@creaton/core/project/game.ts";
 import { Link } from "@tanstack/react-router";
 import { Gamepad2, Heart, Play, Plus, Users } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { useAccount } from "../../lib/account";
 import { useFollows } from "../../lib/follows";
 import { nameOf, pictureOf, useProfiles } from "../../lib/profiles";
@@ -27,7 +27,7 @@ import {
   type GameSort,
 } from "./game-words";
 import { sortGames } from "./play-sort";
-import { useGameBoard } from "./use-games";
+import { useGameBoard, useGameSearch } from "./use-games";
 
 const NO_STATS: ReadonlyMap<string, GamePlayStats> = new Map();
 const NO_HEARTS: ReadonlyMap<string, GameHeart> = new Map();
@@ -164,17 +164,30 @@ export function PlayPage() {
   const follows = useFollows();
   const [sort, setSort] = useState<GameSort>("hot");
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
+  const needle = deferredQuery.trim().toLowerCase();
+  const search = useGameSearch(deferredQuery);
   const allGames = board.games;
-  const games = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return needle === ""
-      ? allGames
-      : allGames.filter(
-          (game) =>
-            game.name.toLowerCase().includes(needle) ||
-            game.pitch.toLowerCase().includes(needle),
-        );
-  }, [allGames, query]);
+  const localMatches = useMemo(
+    () =>
+      needle === ""
+        ? allGames
+        : allGames.filter(
+            (game) =>
+              game.name.toLowerCase().includes(needle) ||
+              game.pitch.toLowerCase().includes(needle),
+          ),
+    [allGames, needle],
+  );
+  const searching = needle !== "";
+  const searchPending = searching && search.isPending;
+  const searchFailed = searching && search.isError;
+  // If the relay search fails, fall back to the pages already loaded rather than showing nothing.
+  const games = searching
+    ? searchFailed
+      ? localMatches
+      : (search.data ?? [])
+    : allGames;
   const profiles = useProfiles(games.map((game) => game.author)).data;
   const followed = useMemo(
     () => ({
@@ -243,9 +256,13 @@ export function PlayPage() {
         ) : null}
       </div>
 
-      {board.list.isPending ? (
+      {board.list.isPending && !searching ? (
         <SkeletonGrid />
-      ) : board.list.isError ? (
+      ) : searchPending ? (
+        <p className="text-sm text-muted" data-testid="play-search-loading">
+          Searching games…
+        </p>
+      ) : board.list.isError && !searching ? (
         <EmptyState
           action={
             <RetryAction
@@ -292,13 +309,23 @@ export function PlayPage() {
               className="w-full bg-transparent text-sm text-ink outline-none placeholder:text-muted"
               data-testid="play-search"
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search games"
+              placeholder="Search all games"
               type="search"
               value={query}
             />
           </label>
 
-          {games.length === 0 && query.trim() !== "" ? (
+          {searchFailed ? (
+            <p
+              className="text-xs text-muted"
+              data-testid="play-search-fallback"
+            >
+              Search is unavailable right now; showing matches from loaded
+              games.
+            </p>
+          ) : null}
+
+          {games.length === 0 && searching && !searchPending ? (
             <EmptyState
               icon={<Gamepad2 size={28} />}
               testId="play-search-empty"
@@ -363,7 +390,7 @@ export function PlayPage() {
             </section>
           ) : null}
 
-          {board.hasMore ? (
+          {!searching && board.hasMore ? (
             <Button
               block
               data-testid="play-load-more"

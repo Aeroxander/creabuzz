@@ -22,6 +22,10 @@ Round 29+ additions (plan A2): creator-only earnings panel (recent `ItemBought` 
 `readItemSales` + `summarizeItemEarnings` core helpers with 4 tests, 3 component tests. Core 2550 (2548 pass, 2 skip);
 app 2162. The recent window is explicitly not complete history; settlement-grade use needs an indexer.
 
+Round 37+ additions (C1 search): Play's search box now queries the relay's NIP-50 full-text index for kind 37001
+globally, with local fallback if search fails; "Load more" paging remains for the unfiltered list. No purpose-built
+relay directory yet.
+
 Round 36+ additions: GameItems packageAdmin role for per-game builder/DAO wallets (owner sets it; the admin can manage
 only its own creator attestation); registration CLI `--set-package-admin`; 29 GameItems tests. Owner key answer now
 has a concrete per-game path: a builder passkey or DAO multisig can administer its package without holding the global

@@ -334,10 +334,11 @@ and multi-region latency routing. Matchmaker region selection is metadata only t
 
 ## Play discovery slice (C1)
 
-Play now loads game records in pages: the first 200, then a "Load more games" button using the oldest `updatedAt` as the
-`until` cursor (deduped by coordinate). A search box filters loaded games by name/pitch. This is the first client-side
-slice, not the relay-derived directory: search still only covers loaded pages, and the durable relay index/global search
-remains the next C1 step.
+Play loads game records in pages: the first 200, then a "Load more games" button using the oldest `updatedAt` as the
+`until` cursor (deduped by coordinate). A non-empty search box now asks the relay's **NIP-50 full-text index** for
+matching launch records (`kinds: [37001], search`) across the whole store, not just loaded pages; if search fails it
+falls back to filtering loaded games and says so. This is still not a purpose-built relay directory (no ranked
+playable-only index, no search-result cursor), which remains the next C1 step.
 
 
 ## Game moments slice (C2 first slice)
