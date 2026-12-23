@@ -43,6 +43,8 @@ const DEFAULT_HOSTING: GameHostingManifest = {
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 
+export type HostIsolation = "off" | "docker";
+
 export interface HostRegistration {
   id: string;
   name: string;
@@ -54,6 +56,8 @@ export interface HostRegistration {
   kind: HostKind;
   /** EVM address that receives the host's share of attributed item sales. */
   payout?: string;
+  /** Which execution boundary the host reports; `off` is trusted-only, `docker` is the open-registration mode. */
+  isolation?: HostIsolation;
 }
 
 export interface HostRecord extends HostRegistration {
@@ -109,6 +113,8 @@ export interface MatchmakerOptions {
   hostToken?: string;
   /** Content host base for reading package hosting policy; unset defaults every package to community hosting. */
   contentUrl?: string;
+  /** Open-registration guard: reject hosts that do not report `docker` isolation. */
+  requireDockerIsolation?: boolean;
   /** EVM key and item-store context for signing the host-share attestation returned with a match. */
   matchAttestation?: {
     /** 0x-prefixed 32-byte EVM secret; its address must be GameItems.matchAttestor. */
@@ -202,6 +208,7 @@ export class Matchmaker {
   private readonly fetchImpl: typeof fetch;
   private readonly now: () => number;
   private readonly matchAttestation?: MatchmakerOptions["matchAttestation"];
+  private readonly requireDockerIsolation: boolean;
   private readonly hosting = new Map<
     string,
     { policy: GameHostingManifest; at: number }
@@ -215,6 +222,7 @@ export class Matchmaker {
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.now = options.now ?? Date.now;
     this.matchAttestation = options.matchAttestation;
+    this.requireDockerIsolation = options.requireDockerIsolation ?? false;
   }
 
   publicKey(): string {
@@ -226,6 +234,9 @@ export class Matchmaker {
     if (!registration) return { status: 400, body: { error: "bad_host" } };
     if (!this.allowlist.has("*") && !this.allowlist.has(registration.id)) {
       return { status: 403, body: { error: "host_not_verified" } };
+    }
+    if (this.requireDockerIsolation && registration.isolation !== "docker") {
+      return { status: 403, body: { error: "isolation_required" } };
     }
     // A fresh registration means a (re)started host: old rooms on it are gone. Forget the lobby assignments so the
     // next /matches asks the host for a live room instead of handing out a dead room id.
@@ -248,6 +259,12 @@ export class Matchmaker {
     if (packages) host.packages = packages;
     if (typeof body.capacity === "number" && Number.isInteger(body.capacity)) {
       host.capacity = Math.min(64, Math.max(1, body.capacity));
+    }
+    if (body.isolation !== undefined) {
+      if (body.isolation !== "off" && body.isolation !== "docker") {
+        return { status: 400, body: { error: "bad_host" } };
+      }
+      host.isolation = body.isolation;
     }
     if (body.payout !== undefined) {
       if (
@@ -670,6 +687,11 @@ export class Matchmaker {
           ? body.kind
           : null;
     if (kind === null) return null;
+    let isolation: HostIsolation | undefined;
+    if (body.isolation !== undefined) {
+      if (body.isolation !== "off" && body.isolation !== "docker") return null;
+      isolation = body.isolation;
+    }
     let payout: string | undefined;
     if (body.payout !== undefined) {
       if (
@@ -690,6 +712,7 @@ export class Matchmaker {
       capacity,
       kind,
       ...(payout ? { payout } : {}),
+      ...(isolation ? { isolation } : {}),
     };
   }
 

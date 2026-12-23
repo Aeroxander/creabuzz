@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
+import { type IsolationConfig, isolationConfigFromEnv } from "./isolation.js";
 
 /** The service directory, so the default data dir and package imports live under the installed host. */
 export const SERVICE_DIR = resolve(
@@ -59,6 +60,8 @@ export interface HostConfig {
   autoLimit: number;
   /** Opt-in: republish the host's signed match receipts as Nostr events (needs the Nostr relay/key and rooms URL). */
   nostrReceipts: boolean;
+  /** B1 execution mode; `docker` is the approved mode for open/community registration. */
+  isolation: IsolationConfig;
 }
 
 function parsePort(raw: string, name: string): number {
@@ -268,6 +271,7 @@ export async function hostConfigFromEnv(
   );
   const region = (env.BUZZ_GAME_HOST_REGION?.trim() || "local").slice(0, 32);
   const hostKind = hostKindFromEnv(env.BUZZ_GAME_HOST_KIND);
+  const isolation = isolationConfigFromEnv(env);
   const tunnelToken = env.BUZZ_GAME_TUNNEL_TOKEN?.trim() || undefined;
   const matchPublicKey = env.BUZZ_GAME_MATCH_PUBLIC_KEY?.trim() || undefined;
   const offer = hostOfferFromEnv(env);
@@ -336,5 +340,6 @@ export async function hostConfigFromEnv(
     autoHost,
     autoLimit,
     nostrReceipts,
+    isolation,
   };
 }

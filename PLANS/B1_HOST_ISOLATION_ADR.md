@@ -109,8 +109,10 @@ memory/CPU/PIDs/logs, `--network none` default, read-only package mount, allowli
 `DockerRuntime` and `IsolationSupervisor` (cap, dedupe, start timeout, cleanup after failure). Seven tests cover the Docker argument baseline, supervisor mechanics, idle reaping and the edge ticket-admission
 contract with a fake runtime. `edge-admission.ts` now fixes the edge rule: only a host-created room route, bound to its
 package, may be forwarded, and only with a valid platform ticket for that same room/match (read from a Bearer header or
-`token` query). Real Docker execution/proxying is not yet wired into the host and no daemon was available in this
-environment. 35 game-host tests pass.
+`token` query). The host now registers its claimed `isolation` mode (`off`/`docker`) and game-rooms can require `docker` for
+registration (`BUZZ_GAME_REQUIRE_DOCKER_ISOLATION=1` -> `403 isolation_required`). Real Docker execution/proxying is
+not yet wired into the host and no daemon was available in this environment. 35 game-host tests and 25 game-rooms tests
+pass.
 
 ## Not in this ADR
 

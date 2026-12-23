@@ -282,12 +282,12 @@ person opens the invite link. For a creator/community host instead of the first-
 
 ## Verified in this build
 
-- `just game-rooms-test` (24) — lobby, CORS/origin gates, host directory, capacity, multi-host spread, signed tickets,
+- `just game-rooms-test` (25) — lobby, CORS/origin gates, host directory, capacity, multi-host spread, signed tickets,
   concurrent player tickets, disposed-room recreation, host token gate, hosting-demand board, creator hosting policy +
   host-share terms, fail-closed manifest lookup; the HTTP flow verifies the signed match receipt.
 - `just game-content-test` (9) — upload auth, idempotency, manifest/layout limits, unsafe zips, immutable serving.
 - App hosting page: 3 tests (online hosts + demand rows, hosting off, read failure); counted in the app suite.
-- `just game-host-test` (32) — package digest/import, ticket forgery/expiry/wrong match, class-field gate, maxPlayers/
+- `just game-host-test` (35) — package digest/import, ticket forgery/expiry/wrong match, class-field gate, maxPlayers/
   reconnect, lazy loading, external data dir, first-join room hold, tunnel HTTP/WS and reconnect, directory token,
   signed Nostr host offer + publisher/config, demand-driven auto host (ordering, failures/retry, config), Nostr
   match-receipt publisher (verify, dedupe, foreign/invalid skip, config, 100-per-pass backlog).
@@ -351,3 +351,12 @@ moment has the existing report path (`ReportSheet`). Home shows a "Moments from 
 moments (content, author, a picture, and a link back to the game), hidden when there are none or the read fails. The relay accepts `KIND_GAME_MOMENT` under the normal
 MessagesWrite scope as a channel-less global kind and enforces **10 moments per author per community per minute**
 (in-memory per relay process); a 429-style refusal comes back as `rate-limited: game moment quota exceeded`. The full project feed does not merge moments yet; Home's section is the first cross-game surface.
+
+
+## Isolation registration claim (B1/B2 bridge)
+
+`game-host` now parses `BUZZ_GAME_HOST_ISOLATE*` into `HostConfig.isolation` and registers its mode (`off`/`docker`)
+with the matchmaker. `game-rooms` accepts an optional `isolation` claim on register/heartbeat and, with
+`BUZZ_GAME_REQUIRE_DOCKER_ISOLATION=1` (or `requireDockerIsolation: true`), refuses hosts that do not report
+`docker` with `403 isolation_required`. `off` remains trusted/first-party only; real container execution/proxying is
+still the next B1 step.

@@ -963,3 +963,36 @@ test("a registered host payout yields a signed match attestation for split-at-pu
   assert.equal(bad.status, 400);
   await colyseus.shutdown();
 });
+
+test("open registration can require hosts to report docker isolation", () => {
+  const matchmaker = new Matchmaker({
+    hostAllowlist: ["*"],
+    requireDockerIsolation: true,
+  });
+  const base = {
+    name: "Host",
+    region: "eu",
+    url: "http://127.0.0.1:1",
+    packages: [PACKAGE],
+  };
+  const off = matchmaker.register({ ...base, id: "community-off" });
+  assert.equal(off.status, 403);
+  assert.deepEqual(off.body, { error: "isolation_required" });
+  const docker = matchmaker.register({
+    ...base,
+    id: "community-docker",
+    isolation: "docker",
+  });
+  assert.equal(docker.status, 200);
+  assert.equal(matchmaker.list()[0]?.isolation, "docker");
+  assert.equal(
+    new Matchmaker({
+      hostAllowlist: ["*"],
+      requireDockerIsolation: true,
+    }).register({
+      ...base,
+      id: "community-default",
+    }).status,
+    403,
+  );
+});

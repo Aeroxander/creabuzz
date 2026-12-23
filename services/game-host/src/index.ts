@@ -46,6 +46,7 @@ async function main(): Promise<void> {
     capacity: config.capacity,
     kind: config.hostKind,
     ...(config.payout ? { payout: config.payout } : {}),
+    isolation: config.isolation.mode,
   });
   let directory: HostDirectory | undefined;
   let demandWatcher: HostDemandWatcher | undefined;

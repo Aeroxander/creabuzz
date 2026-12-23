@@ -18,6 +18,8 @@ export interface HostDirectoryPayload {
   kind?: "first-party" | "community";
   /** EVM payout address for the host's share of attributed item sales. */
   payout?: string;
+  /** Which execution boundary this host is running: `off` (trusted) or `docker` (open registration). */
+  isolation?: "off" | "docker";
 }
 
 export interface HostDirectoryOptions {
@@ -100,6 +102,7 @@ export class HostDirectory {
         packages: host.packages,
         capacity: host.capacity,
         ...(host.payout ? { payout: host.payout } : {}),
+        ...(host.isolation ? { isolation: host.isolation } : {}),
       },
       "heartbeat",
     );

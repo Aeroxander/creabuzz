@@ -127,7 +127,9 @@ deployed and funded (it verifies the chain and derives symbols/decimals; `--dry-
 
 `BUZZ_GAME_HOST_ISOLATE=off` stays for trusted hosts; docker is the approved mode for open registration (one
 container per package, no external network). The supervisor/containment contract and edge ticket-admission rule are
-implemented and tested with a fake runtime; real Docker execution/proxying is not wired yet.
+implemented and tested with a fake runtime; real Docker execution/proxying is not wired yet. Hosts register their
+claimed `isolation` mode; setting BUZZ_GAME_REQUIRE_DOCKER_ISOLATION=1 makes game-rooms refuse non-docker hosts with
+403 isolation_required.
 
 ## Per-game package admin
 
