@@ -346,5 +346,7 @@ A game page now has a **Moments** card: a short note (max 280 chars) naming the 
 regular kind `KIND_GAME_MOMENT = 47012` (`useGameMoments`) and shared through `publishAsUser` (`useShareMoment`). A
 moment can carry one optional picture: the file is cleaned/re-encoded with `cleanPicture`, uploaded to this server's
 Blossom store (`uploadPicture`), written as NIP-92 `imeta` tags and drawn only when its URL is on this server. Each
-moment has the existing report path (`ReportSheet`). Not yet: main-feed inclusion and a dedicated server-side rate
-limit (existing relay rules still apply).
+moment has the existing report path (`ReportSheet`). The relay accepts `KIND_GAME_MOMENT` under the normal
+MessagesWrite scope as a channel-less global kind and enforces **10 moments per author per community per minute**
+(in-memory per relay process); a 429-style refusal comes back as `rate-limited: game moment quota exceeded`. Not yet:
+main-feed inclusion.

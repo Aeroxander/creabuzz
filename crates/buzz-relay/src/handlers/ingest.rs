@@ -19,8 +19,8 @@ use buzz_core::kind::{
     KIND_CONTRIBUTION_RECORD, KIND_DELETION, KIND_DEPLOYMENT_RECORD, KIND_DM_ADD_MEMBER,
     KIND_DM_HIDE, KIND_DM_OPEN, KIND_DM_RELAY_LIST, KIND_EMOJI_LIST, KIND_EMOJI_SET,
     KIND_EVENT_REMINDER, KIND_EVM_BINDING, KIND_FOLLOW_SET, KIND_FORECAST, KIND_FORUM_COMMENT,
-    KIND_FORUM_POST, KIND_FORUM_VOTE, KIND_GAME_PLAY, KIND_GENERIC_REPOST, KIND_GIFT_WRAP,
-    KIND_GIT_ISSUE, KIND_GIT_PATCH, KIND_GIT_PR_UPDATE, KIND_GIT_PULL_REQUEST,
+    KIND_FORUM_POST, KIND_FORUM_VOTE, KIND_GAME_MOMENT, KIND_GAME_PLAY, KIND_GENERIC_REPOST,
+    KIND_GIFT_WRAP, KIND_GIT_ISSUE, KIND_GIT_PATCH, KIND_GIT_PR_UPDATE, KIND_GIT_PULL_REQUEST,
     KIND_GIT_REPO_ANNOUNCEMENT, KIND_GIT_REPO_STATE, KIND_GIT_STATUS_CLOSED, KIND_GIT_STATUS_DRAFT,
     KIND_GIT_STATUS_MERGED, KIND_GIT_STATUS_OPEN, KIND_HIGHLIGHT, KIND_HUDDLE_ENDED,
     KIND_HUDDLE_GUIDELINES, KIND_HUDDLE_PARTICIPANT_JOINED, KIND_HUDDLE_PARTICIPANT_LEFT,
@@ -622,7 +622,8 @@ fn required_scope_for_kind(kind: u32, event: &Event) -> Result<Scope, &'static s
         | KIND_WORK_CHECK_RUN
         // A play names its project in an `a` tag: an ordinary member statement,
         // no money and no rights, only a displayed count.
-        | KIND_GAME_PLAY => Ok(Scope::MessagesWrite),
+        | KIND_GAME_PLAY
+        | KIND_GAME_MOMENT => Ok(Scope::MessagesWrite),
         // NIP-ORG: org nodes, grants, and budgets are ordinary member writes
         // (same model as forum posts). Structural authorization (grant chains,
         // budget limits) is layered on top; the relay validates envelopes and
@@ -900,6 +901,8 @@ pub(crate) fn is_global_only_kind(kind: u32) -> bool {
             | KIND_WORK_CHECK_RUN
             // A play names its project in an `a` tag and belongs to no channel.
             | KIND_GAME_PLAY
+            // A moment names its project in an `a` tag and belongs to no channel.
+            | KIND_GAME_MOMENT
             // NIP-ORG: the org graph is a community-level object, addressed by
             // (pubkey, kind, d_tag) exactly like a project (30621) or a launch
             // record (37001). One org belongs to the whole community, not to a
@@ -4193,6 +4196,33 @@ pub(crate) async fn enforce_write_restriction(
 /// `return Err(...)` from having to emit explicitly. See
 /// `crates/buzz-relay/src/conformance/mod.rs` and
 /// `docs/spec/MultiTenantRelay.tla`.
+/// A player may share at most this many game moments in one minute. Moments are short social posts; a small bound
+/// keeps one key from filling the game page while leaving ordinary conversation well under the cap.
+const GAME_MOMENT_RATE_MAX: u32 = 10;
+const GAME_MOMENT_RATE_WINDOW_SECS: u64 = 60;
+
+fn game_moment_rate_limited(
+    state: &AppState,
+    community_id: CommunityId,
+    author_key: [u8; 32],
+) -> bool {
+    let now = std::time::Instant::now();
+    let mut entry = state
+        .game_moment_rate_limiter
+        .entry((community_id, author_key))
+        .or_insert((0, now));
+    let (count, window_start) = entry.value_mut();
+    if now.duration_since(*window_start).as_secs() >= GAME_MOMENT_RATE_WINDOW_SECS {
+        *count = 1;
+        *window_start = now;
+        false
+    } else {
+        *count += 1;
+        *count > GAME_MOMENT_RATE_MAX
+    }
+}
+
+/// Ingest a signed Nostr event through the full validation pipeline (shared by WebSocket and HTTP).
 pub async fn ingest_event(
     state: &Arc<AppState>,
     tenant: &TenantContext,
@@ -4202,10 +4232,18 @@ pub async fn ingest_event(
     // Captured before `event` moves into the inner fn: the stored-events
     // counter below is emitted at this shared seam so WebSocket and HTTP
     // transports are counted identically.
-    let kind_label = super::event::bounded_kind_label(event_kind_u32(&event));
+    let incoming_kind = event_kind_u32(&event);
+    let kind_label = super::event::bounded_kind_label(incoming_kind);
     // Classify the authenticated principal, not the event envelope signer:
     // NIP-59 gift wraps deliberately use an unrelated ephemeral pubkey.
     let author_pubkey_bytes = auth.principal_pubkey_bytes();
+    if incoming_kind == KIND_GAME_MOMENT
+        && game_moment_rate_limited(state, tenant.community(), auth.pubkey().to_bytes())
+    {
+        return Err(IngestError::Rejected(
+            "rate-limited: game moment quota exceeded".to_string(),
+        ));
+    }
 
     let abstract_state = state_for_request(tenant, auth.pubkey());
     let (_guard, tracer) = EmitGuard::arm(

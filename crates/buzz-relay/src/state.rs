@@ -1152,6 +1152,8 @@ pub struct AppState {
     pub observer_rate_limiter: Arc<ScopedRateLimiter>,
     /// Per-author publish budget for wiki live-sync events (kind:20003).
     pub wiki_sync_rate_limiter: Arc<ScopedRateLimiter>,
+    /// Per-author publish budget for game moments (kind:47012), keyed by (community, author).
+    pub game_moment_rate_limiter: Arc<ScopedRateLimiter>,
     /// Per-uploader sliding-window rate limiter for media upload starts.
     /// Key: (community_id, uploader pubkey bytes). Value: (count, window_start).
     pub media_upload_rate_limiter: Arc<ScopedRateLimiter>,
@@ -1427,6 +1429,7 @@ impl AppState {
             admission_rate_limiter,
             observer_rate_limiter: Arc::new(DashMap::new()),
             wiki_sync_rate_limiter: Arc::new(DashMap::new()),
+            game_moment_rate_limiter: Arc::new(DashMap::new()),
             media_upload_rate_limiter: Arc::new(DashMap::new()),
             invite_claim_rate_limiter: Arc::new(
                 moka::sync::Cache::builder()

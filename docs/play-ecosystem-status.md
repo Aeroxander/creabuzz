@@ -22,6 +22,10 @@ Round 29+ additions (plan A2): creator-only earnings panel (recent `ItemBought` 
 `readItemSales` + `summarizeItemEarnings` core helpers with 4 tests, 3 component tests. Core 2550 (2548 pass, 2 skip);
 app 2162. The recent window is explicitly not complete history; settlement-grade use needs an indexer.
 
+Round 35+ additions (C2 limits): relay write-scope/global-kind allowlists include KIND_GAME_MOMENT (the first slice
+would have been refused without this) and a per-author, per-community 10/minute rate limit is enforced in shared
+ingest_event (WS and HTTP). Per relay process; no main-feed inclusion yet.
+
 Round 34+ additions: Moments can attach one cleaned Blossom picture (imeta tags; displayed only from this server).
 Still text+one picture, game-page only, no main-feed inclusion or dedicated rate limit.
 
