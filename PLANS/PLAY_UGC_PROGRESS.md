@@ -172,3 +172,15 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
 - `scripts/play-analytics-report.mjs` + `just analytics-report` prints distinct-visitor funnel, D1/D7, per-game opens/
   plays/clip opens/clips, item funnel and creator activation via psql. Local smoke: 8 events accepted, bad id 400,
   report rendered; synthetic rows deleted. App 2176; game-rooms 26. No dashboard/third-party script.
+
+
+## Godot web-export starter + Creaton VRM
+
+- New `starters/godot-fps`: Kenney Starter Kit FPS (MIT/CC0) as a Godot 4.6 web-export starter, with the Creaton VRM
+  avatar (canonical `.vrm` + `.glb` import copy; `V` third-person toggle; remote players use the same VRM),
+  the Colyseus Godot SDK addon (macOS + Web; v0.18.10), and a small Colyseus `godot_fps` room package that relays
+  player transforms (8 players, 20 Hz). `game.json` + export/package scripts; export 59 MB / zip 15.6 MiB.
+- Verified: Godot 4.6.3 headless import/export; web build loads in Chromium (canvas; only pointer-lock error); a Godot
+  client joined a standalone Colyseus room via `client.auth.set_token(ticket)` + `join_by_id`, sent `move` and left
+  cleanly; Godot room test passes. Web export uses Extensions Support + thread_support=false because the SDK wasm is
+  non-shared-memory. The network starter syncs player positions only; enemies/hits remain local until extended.

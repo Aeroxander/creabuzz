@@ -228,3 +228,4 @@ accepts kind 47012 as a channel-less MessagesWrite kind and rate-limits it to 10
 - docs/game-token-launch.md — game-token/CCA plan (not live).
 - games/arena-fps — advanced FPS netcode reference.
 - starters/babylon-multiplayer — simplest working starter.
+- starters/godot-fps — Godot 4.6 web-export FPS (Kenney kit) with the Creaton VRM avatar + Colyseus Godot SDK/player-sync room.

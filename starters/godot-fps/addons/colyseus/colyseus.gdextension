@@ -1,0 +1,11 @@
+[configuration]
+entry_symbol = "colyseus_sdk_init"
+compatibility_minimum = "4.1"
+
+[libraries]
+; Trimmed starter: macOS and Web builds are included; see README for the full SDK.
+macos.debug = "bin/libcolyseus_godot.macos.debug.dylib"
+macos.release = "bin/libcolyseus_godot.macos.release.dylib"
+; Web (WASM) requires dlink-enabled export templates.
+web.debug.wasm32 = "bin/libcolyseus_godot.web.wasm32.debug.wasm"
+web.release.wasm32 = "bin/libcolyseus_godot.web.wasm32.release.wasm"

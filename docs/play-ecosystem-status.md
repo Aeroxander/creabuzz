@@ -24,6 +24,8 @@ app 2162. The recent window is explicitly not complete history; settlement-grade
 
 Round 45 (analytics): first-party anonymous funnel endpoint `POST /api/analytics` (public via NIP-FI exemption; allowlisted events, bounded ids/props, no PII/content) + `play_analytics` migration/table/store; app `analytics.ts` queues visitor/session events, respects DNT + You opt-out, and instruments visit/game_open/play_start/clip_open/clip_share/share_click/item_shelf_view/buy_started/buy_confirmed/publish_succeeded. `scripts/play-analytics-report.mjs`/`just analytics-report` prints funnel, D1/D7, clip and item metrics. Tested locally: 8 events accepted, invalid rejected 400, report rendered; test rows removed. App 2176; game-rooms 26.
 
+Round 45 (Godot starter): `starters/godot-fps` — Kenney FPS web export + Creaton VRM + Colyseus Godot SDK + `godot_fps` player-sync room; Godot room test 1, web export loads in Chromium, Godot client joined/sent move. See `docs/play-games.md`.
+
 Round 44 (open hosts + studio): `BUZZ_GAME_OPEN_HOSTS=1` allows community/unofficial host registration without an allowlist (first-party ids still explicitly allowlisted); `/hosting` labels Official/Unofficial with a not-vetted note. New `/studio` Developer console shows a developer's games, host status, plays/hearts and links to store/edit/make/hosting/agent quickstart. game-rooms 26, app tests + Studio.
 
 Round 43 (game2 branch): retro arcade skin — gradient kept, CRT grid/scanlines/vignette, hard pixel shadows, 4px corners, uppercase Geist Mono headings/buttons/tabbar, neon primary button; `retro.css` scoped to `html.retro`. App 2170, app-check/build and Home smoke pass.

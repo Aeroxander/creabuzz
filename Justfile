@@ -124,7 +124,7 @@ build-release:
     cargo build --workspace --release
 
 # Run repo lint, formatting, and repository policy checks
-check: fmt-check clippy web-check app-check app-deploy-check game-rooms-check game-content-check game-host-check game-gateway-check arena-check play-sdk-check play-items-sdk-check babylon-starter-check security-review-check file-size-check majeur-fork-check
+check: fmt-check clippy web-check app-check app-deploy-check game-rooms-check game-content-check game-host-check game-gateway-check arena-check play-sdk-check play-items-sdk-check babylon-starter-check godot-starter-check security-review-check file-size-check majeur-fork-check
 
 # The Majeur fork may differ from upstream only inside its marked patch
 # regions (docs/token-voting-design.md §7). Strip those and the copy must be
@@ -218,7 +218,7 @@ _ensure-migrations: _ensure-services
     ./scripts/seed-local-community.sh
 
 # Run all checks suitable for CI / pre-push (no infra needed)
-ci: check test-unit web-build app-test app-build game-rooms-test game-content-test game-host-test game-gateway-test arena-test play-sdk-test play-items-sdk-test babylon-starter-test
+ci: check test-unit web-build app-test app-build game-rooms-test game-content-test game-host-test game-gateway-test arena-test play-sdk-test play-items-sdk-test babylon-starter-test godot-starter-test
 
 # ─── Test ─────────────────────────────────────────────────────────────────────
 
@@ -699,6 +699,19 @@ babylon-starter-check:
 
 babylon-starter-test:
     cd starters/babylon-multiplayer && pnpm test
+
+# Godot 4.6 starter: check the room JS and run its room tests (export needs Godot + web templates)
+godot-starter-check:
+    cd starters/godot-fps && pnpm check
+
+godot-starter-test:
+    cd starters/godot-fps && pnpm test
+
+godot-starter-build:
+    cd starters/godot-fps && pnpm export && pnpm package
+
+godot-starter-serve:
+    cd starters/godot-fps && pnpm serve
 
 # ─── Money contracts (contracts/pot, a separate Foundry project) ─────────────
 # Need Foundry on PATH and the pinned solc (scripts/ensure-solc.sh 0.8.37); the libraries are the submodules of contracts/lib.

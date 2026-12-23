@@ -454,3 +454,24 @@ clip_open on a Home clip; clip_share on publish; share_click in the share sheet;
 publish_succeeded after Make saves. Run `just analytics-report` (needs `DATABASE_URL`, uses `psql`) for
 funnel visitors, D1/D7, clip opens/shares, item purchase and creator activation, plus a per-game table. There is no
 dashboard and no third-party analytics script.
+
+
+## Godot web-export starter (`starters/godot-fps`)
+
+A second builder starter uses **Godot 4.6 Web Export** + the official **Colyseus Godot SDK** (GDScript GDExtension,
+v0.18.10). It is based on Kenney's Starter Kit FPS (MIT code, CC0 assets) and ships the **Creaton VRM** avatar:
+`objects/player.gd` adds it as the local third-person body (press **V**; first-person remains the default), and
+`scripts/network.gd` uses it for remote players. `scripts/network.gd` reads the Play frame's
+`creatonMatchEndpoint` / `creatonMatchRoom` / `creatonMatchTicket` params, calls `client.auth.set_token(ticket)`, joins
+by id and sends `move` at 20 Hz; state is read as an untyped Dictionary (no schema codegen). The Node package
+`server/index.js` exports a small `godot_fps` Colyseus room (8 players; players map + clamped move relay) — not the
+Arena authoritative combat loop. `game.json` is the normal Play manifest with `client/index.html` and `server/index.js`.
+
+Godot does not import `.vrm` by extension; the starter keeps `assets/creaton/creaton.vrm` as the source and a
+byte-identical `.glb` for Godot's glTF importer. The Godot SDK addon is trimmed to macOS + Web; full native binaries
+come from the `colyseus/native-sdk` release. Web export needs Extensions Support; `thread_support=false` because the
+Colyseus wasm is non-shared-memory (a threaded export fails with a wasm memory shared-state mismatch). The web build
+was loaded in headless Chromium, and a Godot client joined a standalone room and sent move state; the server's room
+test is 1 test (join, clamped move, leave). Export is ~59 MB uncompressed / 15.6 MiB zipped (under the 64 MB package
+limit). `pnpm -C starters/godot-fps export && pnpm -C starters/godot-fps package`; local room:
+`pnpm -C starters/godot-fps dev:room`.
