@@ -198,3 +198,6 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
   distinct spawns, both kept their names; the 3rd observer saw both. No page errors beyond the headless pointer-lock
   warning. Still player-transform/VRM sync only: enemies and weapon hits are local; the real Play game-host path needs
   an upload/host test (dev host uses fake tickets).
+
+
+- Godot starter sync raised from 20 Hz to 60 Hz: client `SEND_INTERVAL = 1/60`, room `patchRate = 1000/60`, manifest tickRate 60. This is still a player-transform relay (no server simulation); Arena remains the authoritative 60 Hz combat reference.

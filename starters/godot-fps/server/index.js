@@ -51,6 +51,8 @@ export class GodotFpsRoom extends Room {
   state = new GodotFpsState();
 
   onCreate() {
+    // FPS state sync at 60 patches a second; the manifest tickRate is 60 too.
+    this.patchRate = 1000 / 60;
     // Standalone dev-host: hold the room until the first player arrives; after that, empty rooms dispose.
     this.autoDispose = false;
     this.onMessage("move", (client, message) => {

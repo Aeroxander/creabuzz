@@ -65,7 +65,7 @@ client.auth.set_token(ticket)        # our join ticket is a Bearer token
 room = client.join_by_id(room_id)
 ```
 
-Then every 20 Hz it sends `move` `{x, y, z, yaw}`. State is read as an untyped Dictionary snapshot
+Then every 60 Hz it sends `move` `{x, y, z, yaw}`; the room patches state at 60 Hz. State is read as an untyped Dictionary snapshot
 (`room.get_state()`), so no schema codegen is needed for this starter. Remote players get the VRM avatar; the local
 player is first-person by default and `V` shows the local VRM in third person.
 

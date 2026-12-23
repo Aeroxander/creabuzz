@@ -464,7 +464,7 @@ v0.18.10). It is based on Kenney's Starter Kit FPS (MIT code, CC0 assets) and sh
 `scripts/creaton_npc.gd` puts a friendly Creaton NPC on the main platform: it patrols a short path, faces its direction of travel, uses a procedural VRM walk cycle (legs, knees and lowered swinging arms), can be shot and respawns, and
 `scripts/network.gd` uses it for remote players. `scripts/network.gd` reads the Play frame's
 `creatonMatchEndpoint` / `creatonMatchRoom` / `creatonMatchTicket` params, calls `client.auth.set_token(ticket)`, joins
-by id and sends `move` at 20 Hz; state is read as an untyped Dictionary (no schema codegen). The Node package
+by id and sends `move` at 60 Hz; state is read as an untyped Dictionary (no schema codegen). It patches state at 60 Hz (manifest tickRate 60). The Node package
 `server/index.js` exports a small `godot_fps` Colyseus room (8 players; players map + clamped move relay) — not the
 Arena authoritative combat loop. `game.json` is the normal Play manifest with `client/index.html` and `server/index.js`.
 

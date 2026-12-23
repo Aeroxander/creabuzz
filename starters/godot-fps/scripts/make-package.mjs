@@ -38,7 +38,7 @@ if (
   manifest?.format !== 1 ||
   manifest.entry !== "client/index.html" ||
   manifest.server?.room !== "godot_fps" ||
-  manifest.server.tickRate !== 20 ||
+  manifest.server.tickRate !== 60 ||
   manifest.server.maxPlayers !== 8
 ) {
   fail("game.json does not match the starter manifest");

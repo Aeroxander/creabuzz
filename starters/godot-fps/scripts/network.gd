@@ -3,7 +3,7 @@ extends Node
 ## Remote players are drawn with the Creaton VRM. Enemies and weapon hits remain local in this starter.
 
 const AvatarRig = preload("res://scripts/creaton_avatar.gd")
-const SEND_INTERVAL := 0.05
+const SEND_INTERVAL := 1.0 / 60.0
 
 var client: Colyseus.Client
 var room: Colyseus.Room
