@@ -103,6 +103,17 @@ export function createGameServer(options: GameServerOptions = {}): Server {
     express: (app) => {
       app.use(express.json({ limit: "8kb" }));
 
+      // Colyseus's own controller CORS does not cover these custom routes; the app's hosting page reads them from
+      // another origin. Answer only for an allowlisted origin (or a server-to-server call without one).
+      app.use((request, response, next) => {
+        const origin = request.get("origin");
+        if (origin && originAllowed(origin, origins)) {
+          response.setHeader("Access-Control-Allow-Origin", origin);
+          response.setHeader("Vary", "Origin");
+        }
+        next();
+      });
+
       app.get("/health", (_request, response) => {
         response.json({ ok: true });
       });

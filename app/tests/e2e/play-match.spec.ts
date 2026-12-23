@@ -200,6 +200,28 @@ test("the Babylon starter runs end to end with the Play SDK", async ({
   await runArenaFlow(page, directStack, false, STARTER_FLOW);
 });
 
+test("the hosting page lists the online first-party host from game-rooms", async ({
+  page,
+}) => {
+  test.setTimeout(30_000);
+  const relay = createMockRelay();
+  relay.seed(profile(READER, "Rae Reader"));
+  await install(page, relay, READER_KEY, {
+    gameRooms: directStack.rooms.base,
+    gameContent: directStack.content.base,
+  });
+  await page.goto("/hosting");
+  await expect(page.getByTestId("hosting-page")).toBeVisible();
+  await expect(page.getByTestId("hosting-hosts")).toContainText(
+    "First-party e2e",
+    { timeout: 15_000 },
+  );
+  await expect(page.getByTestId("hosting-hosts")).toContainText("First-party");
+  await expect(page.getByTestId("hosting-opportunities")).toContainText(
+    "No game is waiting for a host right now.",
+  );
+});
+
 test("Arena runs end to end through the creator host tunnel", async ({
   page,
 }) => {

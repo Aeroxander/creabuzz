@@ -130,7 +130,9 @@ fees exist.
 **Hosting page.** The app's `/hosting` screen (linked from Play) reads the same directory and demand board: who is
 online (name, first-party/community, region, rooms in use, how many games they serve) and which games players tried to
 start without a host (`wanted`, hosts online). It is a read-only view for people deciding whether to run a host; auto
-hosting below is still configured on the host agent.
+hosting below is still configured on the host agent. Custom game-rooms routes answer CORS only for allowlisted app
+origins (a server-to-server call without an Origin is unchanged); a Playwright test opens the page against the real
+game-rooms stack and sees the online first-party host.
 
 **Demand-driven auto hosting (opt-in).** Run a host with `BUZZ_GAME_HOST_AUTO=1` (and the content/rooms URLs); it polls
 `/hosting/opportunities` every 15 s, loads up to `BUZZ_GAME_HOST_AUTO_LIMIT` (default 3) of the most wanted packages it
@@ -287,9 +289,10 @@ person opens the invite link. For a creator/community host instead of the first-
 - `just play-sdk-test` (1, plus build) — query validation and browser SDK bundle; `just babylon-starter-test` (5) —
   join, movement, pickup, leave, and the starter package build; a headless Chromium smoke confirmed the Babylon client
   joins, moves, collects an orb and shows a second player in the leaderboard.
-- `just app-test` (2151), `just app-check`, `just app-build`; Playwright (12 passed): existing rooms/games plus upload,
-  the Arena flow on a direct host and a tunnel host, and the Babylon starter with the Play SDK on a real host. Each
-  match test joins a second ticket-holding player and checks the roster/leaderboard.
+- `just app-test` (2151), `just app-check`, `just app-build`; Playwright (13 passed): existing rooms/games plus upload,
+  the Arena flow on a direct host and a tunnel host, the Babylon starter with the Play SDK on a real host, and the
+  `/hosting` page against the real game-rooms directory. Each match test joins a second ticket-holding player and
+  checks the roster/leaderboard.
 - Items: 14 `GameItems` Foundry tests (unit, fuzz, supply, fee split, transfers), 6 core item-helper tests, 5
   `GameItemShelf` tests (including ownership read after reload), 2 item-owner bridge tests, 2 item-frame tests, 6
   item-SDK tests; the starter's Star Hat uses them; `just game-items-test`, `just play-items-sdk-test`.

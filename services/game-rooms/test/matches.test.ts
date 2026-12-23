@@ -736,6 +736,18 @@ test("the HTTP match API registers a host, creates a match, and signs a valid ti
     assert.equal(receipt?.hostKind, "community");
     assert.equal(receipt?.hostShareBps, 2500);
 
+    const cors = await fetch(`${base}/hosts`, {
+      headers: { Origin: ORIGIN },
+    });
+    assert.equal(cors.headers.get("access-control-allow-origin"), ORIGIN);
+    const noCors = await fetch(`${base}/hosting/opportunities`, {
+      headers: { Origin: "https://stranger.example" },
+    });
+    assert.equal(
+      noCors.headers.get("access-control-allow-origin"),
+      "https://invalid.invalid",
+    );
+
     const ledger = (await (
       await fetch(`${base}/hosts/first-party/receipts`)
     ).json()) as {
