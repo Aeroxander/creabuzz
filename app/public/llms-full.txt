@@ -285,7 +285,9 @@ hostShareBps, attestation }`. `game-rooms` signs one attestation per match when 
 `BUZZ_GAME_CHAIN_ID` and `BUZZ_GAME_ITEM_STORE`; the host registers `BUZZ_GAME_HOST_PAYOUT`; the match response carries
 `hostPayout` and `attestation`, and the app frame/Play SDK expose `connection.attribution` (`matchKey` is the hashed
 32-byte key). `GameItems.matchAttestor` must be the attestor key's address. `ItemBought` is a changed event signature;
-there is no live deployment yet, so indexers/earnings read the new fields directly.
+there is no live deployment yet, so indexers/earnings read the new fields directly. `just host-share-round` verifies the
+whole JS signature → real `GameItems.buyForMatch` path on local Anvil: 1 ETH splits into 0.05 fee / 0.2375 host /
+0.7125 creator and the buyer owns one item.
 
 The passkey path is the existing smart-account stack (`packages/creaton-core/src/aa/` and
 `app/src/features/money/passkey-sender.ts`). For Robinhood Chain mainnet use chain id **4663**, or **46630** for its
@@ -720,7 +722,8 @@ person opens the invite link. For a creator/community host instead of the first-
   default spread; retries keep the floor). `just game-token-round` ran a real CCA round on local Anvil; `just
   game-token-presale-round` ran the real CREATE presale → sold-out gate → CCA floor → Permit2 bid → graduation path
   (real v4 pool seeding still open). Supply planning: `allocateGameTokenSupply` (basis points, dust to treasury);
-  `scripts/configure-game-token.mjs` verifies a presale and writes the manifest token block.
+  `scripts/configure-game-token.mjs` verifies a presale and writes the manifest token block. `just host-share-round`
+  exercises the JS-signed EIP-712 host-share attestation through real `GameItems.buyForMatch` on local Anvil.
 - Match receipts: 3 core tests (verify, tamper/wrong key, shape/domain); included in the core suite. Host offer and
   match-receipt kinds have buzz-core kind tests.
 - `pnpm install --frozen-lockfile`, `cargo fmt --all -- --check`, `cargo check --workspace --locked`.

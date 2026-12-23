@@ -311,7 +311,8 @@ person opens the invite link. For a creator/community host instead of the first-
   default spread; retries keep the floor). `just game-token-round` ran a real CCA round on local Anvil; `just
   game-token-presale-round` ran the real CREATE presale → sold-out gate → CCA floor → Permit2 bid → graduation path
   (real v4 pool seeding still open). Supply planning: `allocateGameTokenSupply` (basis points, dust to treasury);
-  `scripts/configure-game-token.mjs` verifies a presale and writes the manifest token block.
+  `scripts/configure-game-token.mjs` verifies a presale and writes the manifest token block. `just host-share-round`
+  exercises the JS-signed EIP-712 host-share attestation through real `GameItems.buyForMatch` on local Anvil.
 - Match receipts: 3 core tests (verify, tamper/wrong key, shape/domain); included in the core suite. Host offer and
   match-receipt kinds have buzz-core kind tests.
 - `pnpm install --frozen-lockfile`, `cargo fmt --all -- --check`, `cargo check --workspace --locked`.

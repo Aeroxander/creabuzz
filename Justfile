@@ -648,6 +648,10 @@ game-token-round:
 game-token-presale-round:
     node --experimental-strip-types scripts/local-game-token-presale-round.mjs
 
+# Sign a host-share attestation in JS and buy through real GameItems on a throwaway local Anvil
+host-share-round:
+    node --experimental-strip-types scripts/local-host-share-round.mjs
+
 # Rebuild the single-file agent reference at /llms-full.txt from the Play docs
 llms-full:
     node scripts/build-llms-full.mjs

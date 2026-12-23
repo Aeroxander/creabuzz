@@ -148,7 +148,9 @@ hostShareBps, attestation }`. `game-rooms` signs one attestation per match when 
 `BUZZ_GAME_CHAIN_ID` and `BUZZ_GAME_ITEM_STORE`; the host registers `BUZZ_GAME_HOST_PAYOUT`; the match response carries
 `hostPayout` and `attestation`, and the app frame/Play SDK expose `connection.attribution` (`matchKey` is the hashed
 32-byte key). `GameItems.matchAttestor` must be the attestor key's address. `ItemBought` is a changed event signature;
-there is no live deployment yet, so indexers/earnings read the new fields directly.
+there is no live deployment yet, so indexers/earnings read the new fields directly. `just host-share-round` verifies the
+whole JS signature → real `GameItems.buyForMatch` path on local Anvil: 1 ETH splits into 0.05 fee / 0.2375 host /
+0.7125 creator and the buyer owns one item.
 
 The passkey path is the existing smart-account stack (`packages/creaton-core/src/aa/` and
 `app/src/features/money/passkey-sender.ts`). For Robinhood Chain mainnet use chain id **4663**, or **46630** for its
