@@ -22,6 +22,9 @@ Round 29+ additions (plan A2): creator-only earnings panel (recent `ItemBought` 
 `readItemSales` + `summarizeItemEarnings` core helpers with 4 tests, 3 component tests. Core 2550 (2548 pass, 2 skip);
 app 2162. The recent window is explicitly not complete history; settlement-grade use needs an indexer.
 
+Round 32+ additions (C1 first slice): Play pages launch records 200 at a time with a cursor (Load more) and filters
+loaded games by name/pitch. Not yet the relay-derived directory/global search. App 2162; Playwright games 5 passed.
+
 Round 31+ additions: `just host-share-round` verifies a JS-signed EIP-712 host-share attestation through a real
 `GameItems.buyForMatch` deployment on Anvil (0.05 fee / 0.2375 host / 0.7125 creator, item minted).
 

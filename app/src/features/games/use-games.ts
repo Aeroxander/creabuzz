@@ -16,31 +16,47 @@ import {
   type GamePlayStats,
 } from "@creaton/core/project/game.ts";
 import { inAnyRoom, parseNote } from "@creaton/core/social/feed/feed-events.ts";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useAccount } from "../../lib/account";
 import { type NostrEvent, publishAsUser, read } from "../../lib/relay";
 import { latestProjects, type Project } from "../project/project-record";
 
-/** How many project records Play reads. A bounded first screen; paging comes when there are more games than this. */
+/** How many project records one Play page reads. A cursor (the oldest updatedAt) asks for the next page. */
 const GAME_LIST_READ = 200;
 /** One read for plays across the games on screen (the relay's largest page). The count is a display count. */
 const GAME_STAT_READ = 1_000;
 
 /** Every listed project that is playable, newest record first. Unlisted projects stay out, as everywhere. */
 function useGameList() {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: ["games", "list"],
     staleTime: 30_000,
-    queryFn: async () => {
+    initialPageParam: null as number | null,
+    queryFn: async ({ pageParam }) => {
       const events = await read({
         kinds: [KIND_LAUNCH_RECORD],
         limit: GAME_LIST_READ,
+        ...(pageParam !== null ? { until: pageParam } : {}),
       });
-      return latestProjects(events).filter(
+      const projects = latestProjects(events).filter(
         (project) => project.game !== null && !project.unlisted,
       );
+      const oldest = projects[projects.length - 1]?.updatedAt;
+      return {
+        projects,
+        next:
+          projects.length === GAME_LIST_READ && oldest !== undefined
+            ? Math.max(0, oldest - 1)
+            : null,
+      };
     },
+    getNextPageParam: (last) => last.next ?? undefined,
   });
 }
 
@@ -88,13 +104,34 @@ function useGameHearts(coordinates: readonly string[]) {
 /** The list and both counts, for a screen that shows more than one game (Play, and More to play). */
 export function useGameBoard() {
   const list = useGameList();
+  const games = useMemo(() => {
+    const seen = new Set<string>();
+    const projects: Project[] = [];
+    for (const page of list.data?.pages ?? []) {
+      for (const project of page.projects) {
+        if (seen.has(project.coordinate)) continue;
+        seen.add(project.coordinate);
+        projects.push(project);
+      }
+    }
+    return projects;
+  }, [list.data]);
   const coordinates = useMemo(
-    () => (list.data ?? []).map((project) => project.coordinate),
-    [list.data],
+    () => games.map((project) => project.coordinate),
+    [games],
   );
   const stats = useGameStats(coordinates);
   const hearts = useGameHearts(coordinates);
-  return { list, stats, hearts, coordinates };
+  return {
+    list,
+    games,
+    stats,
+    hearts,
+    coordinates,
+    hasMore: list.hasNextPage,
+    loadingMore: list.isFetchingNextPage,
+    loadMore: () => void list.fetchNextPage(),
+  };
 }
 
 /** Heart a game once. The heart is a `+` reaction on the project's address and the current record's id. */

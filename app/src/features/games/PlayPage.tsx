@@ -12,7 +12,7 @@ import { useAccount } from "../../lib/account";
 import { useFollows } from "../../lib/follows";
 import { nameOf, pictureOf, useProfiles } from "../../lib/profiles";
 import { Avatar } from "../../ui/avatar";
-import { ButtonLink, buttonClass } from "../../ui/button";
+import { Button, ButtonLink, buttonClass } from "../../ui/button";
 import { EmptyState } from "../../ui/empty-state";
 import { RetryAction } from "../account/RetryAction";
 import { projectRef, type Project } from "../project/project-record";
@@ -163,7 +163,18 @@ export function PlayPage() {
   const board = useGameBoard();
   const follows = useFollows();
   const [sort, setSort] = useState<GameSort>("hot");
-  const games = board.list.data ?? [];
+  const [query, setQuery] = useState("");
+  const allGames = board.games;
+  const games = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return needle === ""
+      ? allGames
+      : allGames.filter(
+          (game) =>
+            game.name.toLowerCase().includes(needle) ||
+            game.pitch.toLowerCase().includes(needle),
+        );
+  }, [allGames, query]);
   const profiles = useProfiles(games.map((game) => game.author)).data;
   const followed = useMemo(
     () => ({
@@ -275,6 +286,28 @@ export function PlayPage() {
             ))}
           </fieldset>
 
+          <label className="flex items-center gap-2 rounded-xl border border-white/15 bg-white/5 px-3 py-2">
+            <span className="sr-only">Search games</span>
+            <input
+              className="w-full bg-transparent text-sm text-ink outline-none placeholder:text-muted"
+              data-testid="play-search"
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search games"
+              type="search"
+              value={query}
+            />
+          </label>
+
+          {games.length === 0 && query.trim() !== "" ? (
+            <EmptyState
+              icon={<Gamepad2 size={28} />}
+              testId="play-search-empty"
+              title="No matching games"
+            >
+              Try another word, or clear the search.
+            </EmptyState>
+          ) : null}
+
           {board.stats.isError || board.hearts.isError ? (
             <div
               className="glass glass-text flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs text-muted"
@@ -302,7 +335,7 @@ export function PlayPage() {
               project={hero}
               stats={stats.get(hero.coordinate) ?? NO_PLAY_STATS}
             />
-          ) : (
+          ) : query.trim() === "" ? (
             <EmptyState
               icon={<Users size={28} />}
               testId="play-following-empty"
@@ -310,7 +343,7 @@ export function PlayPage() {
             >
               Follow makers on their profiles and their games show up here.
             </EmptyState>
-          )}
+          ) : null}
 
           {rest.length > 0 ? (
             <section className="flex flex-col gap-3" data-testid="play-more">
@@ -328,6 +361,18 @@ export function PlayPage() {
                 ))}
               </ul>
             </section>
+          ) : null}
+
+          {board.hasMore ? (
+            <Button
+              block
+              data-testid="play-load-more"
+              disabled={board.loadingMore}
+              onClick={board.loadMore}
+              variant="secondary"
+            >
+              {board.loadingMore ? "Loading…" : "Load more games"}
+            </Button>
           ) : null}
         </>
       )}

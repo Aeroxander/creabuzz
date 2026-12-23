@@ -117,7 +117,7 @@ function GameView({ project }: { project: Project }) {
   const stats = board.stats.data?.get(project.coordinate) ?? NO_PLAY_STATS;
   const heart = board.hearts.data?.get(project.coordinate) ?? NO_GAME_HEART;
   const more = useMemo(() => {
-    const others = (board.list.data ?? []).filter(
+    const others = board.games.filter(
       (other) => other.coordinate !== project.coordinate,
     );
     const related = others.filter(
@@ -127,7 +127,7 @@ function GameView({ project }: { project: Project }) {
     );
     const rest = others.filter((other) => !related.includes(other));
     return [...related, ...rest].slice(0, 4);
-  }, [board.list.data, project]);
+  }, [board.games, project]);
   const profiles = useProfiles([
     project.author,
     ...more.map((other) => other.author),
