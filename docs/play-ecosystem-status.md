@@ -67,3 +67,16 @@ just game-token-test   # 4 Foundry tests
 
 No live-chain transaction has been sent from this session. Do not treat a local Anvil result or the marker pool as a
 mainnet deployment.
+
+
+## Final verification at round 27
+
+- Services: game-rooms 23, game-content 9, game-host 27, game-gateway 20, arena 7, play SDK 1, play-items SDK 6,
+  Babylon starter 5.
+- Contracts: GameToken 4, GameTokenPresale 13, GameTokenVesting 8, GameItems 19.
+- Core 2544 (2542 pass, 2 skip); app 2156; Playwright 13 passed.
+- Local rounds: native-ETH CCA fail/retry/graduate and CREATE/Permit2 presale → sold-out gate → CCA floor →
+  graduation both reach `pool_live` (pool is still the marker).
+- `cargo fmt --all -- --check` and `cargo check -p buzz-relay --locked` pass.
+- Not done: live Robinhood Chain (4663/46630) deployment; standard Liquidity Launcher/v4 pool seeding; relay launch
+  record; host payout flow (fees deferred); real supply split/vesting beneficiaries; optional DAO proposal flow.
