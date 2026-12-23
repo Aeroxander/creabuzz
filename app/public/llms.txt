@@ -112,7 +112,9 @@ The card reads `GameTokenPresale` through the public `VITE_CREATON_ITEM_RPC_URL`
 `approve(currency, presale, cost)` + `buy(pack)` through the player's sender, and delivers `$GAME` in the same
 transaction. Core helpers are `readPresaleState`, `presaleBuyCalls`, `presalePackCost`, `formatTokenPrice` in
 `@creaton/core/play/game-presale.ts` / `game-items.ts`; a builder's own sale UI can use the same helpers. The presale
-contract/flow is described in docs/game-token-launch.md; no live token sale is deployed yet.
+contract/flow is described in docs/game-token-launch.md; no live token sale is deployed yet. Write the block with
+`scripts/configure-game-token.mjs --manifest game.json --presale 0x… --pack 100 --rpc <url>` after the presale is
+deployed and funded (it verifies the chain and derives symbols/decimals; `--dry-run` prints the block).
 
 ## Hosting
 

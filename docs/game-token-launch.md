@@ -143,7 +143,27 @@ The contract does not decide the supply split or who gets an allocation — thos
 tests cover schedule/cliff, repeated release, funding, fixed terms and the fuzz monotonic/cap property.
 
 A typical split to decide (illustrative only): presale tranche, CCA sale tranches, a liquidity reserve (for the
-standard Launcher pool), and team/treasury allocations held by one or more vesting wallets.
+standard Launcher pool), and team/treasury allocations held by one or more vesting wallets. The pure planner
+`allocateGameTokenSupply(supply, bps)` in `packages/creaton-core/src/game-token/allocation.ts` turns basis-point shares
+(they must total 10,000) into base-unit buckets and puts rounding dust in the treasury; 4 tests. `formatTokenAmount`
+is the matching display helper. The example split (5% presale, 20% CCA, 20% liquidity, 35% team, 20% treasury) is only
+an illustration.
+
+## Configuring the game page
+
+Once the presale is deployed and funded, write the manifest's `token` block from the chain instead of hand-copying
+addresses:
+
+```bash
+node --experimental-strip-types scripts/configure-game-token.mjs \
+  --manifest starters/babylon-multiplayer/game.json \
+  --presale 0x<GameTokenPresale> --pack 100 --rpc "$ROBINHOOD_RPC_URL"
+```
+
+`--pack` is a whole-token amount (e.g. `100` or `12.5`). With `--rpc` the script reads the presale and both ERC-20s and
+derives the token address, symbols, decimals and cap check from the chain; without `--rpc` pass `--token`, `--symbol`,
+`--payment-symbol`, `--payment-decimals` (and optionally `--token-decimals`). `--dry-run` prints the block without
+writing; the script never changes the price or sends a transaction.
 
 ## Liquidity: standard Launcher, optional DAO proposal
 
@@ -161,6 +181,10 @@ not rebuild it as a game-specific facility.
 
 - **`GameToken`** (`contracts/pot/src/GameToken.sol`): a fixed-supply ERC-20, minted once to a holder; no owner, later
   mint or pause. Separate from pot Shares and `$CREATE`. 4 Foundry tests; `script/DeployGameToken.s.sol`.
+- **Supply planner** (`packages/creaton-core/src/game-token/allocation.ts`): `allocateGameTokenSupply` (basis-point
+  shares, dust to treasury), `formatTokenAmount`; 4 tests.
+- **Token-config CLI** (`scripts/configure-game-token.mjs`): verifies a deployed presale and writes the manifest `token`
+  block (or `--dry-run`).
 - **`GameTokenVesting`** (`contracts/pot/src/GameTokenVesting.sol`): 8 Foundry tests; deploy script
   `script/DeployGameTokenVesting.s.sol`; `just game-vesting-test`.
 - **`GameTokenPresale`** (`contracts/pot/src/GameTokenPresale.sol`): custom whole-token price, owner price changes
