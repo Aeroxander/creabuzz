@@ -3,6 +3,7 @@ pragma solidity 0.8.37;
 
 import {Test} from "forge-std/Test.sol";
 import {GameItems} from "../src/GameItems.sol";
+import {GameToken} from "../src/GameToken.sol";
 
 contract GameItemsTest is Test {
     GameItems internal store;
@@ -174,5 +175,93 @@ contract GameItemsTest is Test {
         store.buy{value: p * q}(id, q);
         assertEq(store.balanceOf(player, id), q);
         assertEq(creator.balance - creatorBefore + treasury.balance, p * q);
+    }
+
+    function _tokenItem(GameToken token, uint256 price, uint256 maxSupply) internal returns (uint256 id) {
+        vm.prank(owner);
+        id = store.setItemWithToken(PACKAGE, "game-token-hat", price, maxSupply, creator, "", true, address(token));
+    }
+
+    function testItemCanBePricedInAGameTokenAndBoughtImmediately() public {
+        GameToken token = new GameToken("Orb Collect", "ORB", player, 1000e18);
+        uint256 id = _tokenItem(token, 2e18, 10);
+        assertEq(store.getItem(id).paymentToken, address(token));
+        assertEq(store.getItem(id).price, 2e18);
+
+        vm.startPrank(player);
+        token.approve(address(store), 6e18);
+        store.buyWithToken(id, 3);
+        vm.stopPrank();
+
+        assertEq(store.balanceOf(player, id), 3);
+        assertEq(store.getItem(id).minted, 3);
+        assertEq(token.balanceOf(player), 994e18);
+        assertEq(token.balanceOf(treasury), 0.3e18); // 5% of 6
+        assertEq(token.balanceOf(creator), 5.7e18);
+        assertEq(token.balanceOf(address(store)), 0);
+    }
+
+    function testNativeAndTokenBuyAreNotInterchangeable() public {
+        GameToken token = new GameToken("Orb Collect", "ORB", player, 1000e18);
+        uint256 tokenItem = _tokenItem(token, 2e18, 0);
+        uint256 ethItem = _list(1 ether, 0);
+
+        vm.prank(player);
+        vm.expectRevert(GameItems.NativeNotAccepted.selector);
+        store.buy{value: 2 ether}(tokenItem, 1);
+
+        vm.prank(player);
+        vm.expectRevert(GameItems.TokenNotAccepted.selector);
+        store.buyWithToken(ethItem, 1);
+    }
+
+    function testTokenBuyNeedsApprovalAndRespectsSupply() public {
+        GameToken token = new GameToken("Orb Collect", "ORB", player, 1000e18);
+        uint256 id = _tokenItem(token, 2e18, 2);
+        vm.prank(player);
+        vm.expectRevert();
+        store.buyWithToken(id, 1); // no allowance
+
+        vm.startPrank(player);
+        token.approve(address(store), type(uint256).max);
+        store.buyWithToken(id, 2);
+        vm.expectRevert(abi.encodeWithSelector(GameItems.SoldOut.selector, 0));
+        store.buyWithToken(id, 1);
+        vm.stopPrank();
+
+        vm.prank(player);
+        vm.expectRevert(GameItems.BadQuantity.selector);
+        store.buyWithToken(id, 0);
+    }
+
+    function testOwnerCanSwitchAnItemBetweenNativeAndToken() public {
+        GameToken token = new GameToken("Orb Collect", "ORB", player, 1000e18);
+        uint256 id = _list(1 ether, 0);
+        vm.prank(player);
+        store.buy{value: 1 ether}(id, 1);
+
+        // setItemWithToken may update an existing item; its minted count is preserved and it now takes the token.
+        vm.prank(owner);
+        store.setItemWithToken(PACKAGE, SKU, 2e18, 0, creator, "", true, address(token));
+        assertEq(store.getItem(id).minted, 1);
+        assertEq(store.getItem(id).paymentToken, address(token));
+
+        // Switching back with setItem returns it to native ETH.
+        vm.prank(owner);
+        store.setItem(PACKAGE, SKU, 1 ether, 0, creator, "", true);
+        assertEq(store.getItem(id).paymentToken, address(0));
+        vm.prank(player);
+        store.buy{value: 1 ether}(id, 1);
+        assertEq(store.balanceOf(player, id), 2);
+    }
+
+    function testSetItemWithTokenRejectsZeroTokenAndNonOwner() public {
+        vm.prank(owner);
+        vm.expectRevert(GameItems.ZeroAddress.selector);
+        store.setItemWithToken(PACKAGE, SKU, 1e18, 0, creator, "", true, address(0));
+        GameToken token = new GameToken("Orb Collect", "ORB", player, 1000e18);
+        vm.prank(player);
+        vm.expectRevert();
+        store.setItemWithToken(PACKAGE, SKU, 1e18, 0, creator, "", true, address(token));
     }
 }

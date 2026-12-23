@@ -1,11 +1,15 @@
 import {
-  buyItemCall,
   formatEthPrice,
+  formatTokenPrice,
   gameItemTokenId,
+  isTokenItem,
   itemBalanceCallData,
+  itemBuyCalls,
+  itemPriceToken,
   itemPriceWei,
   itemStoreAddress,
 } from "@creaton/core/play/game-items.ts";
+import type { GameItemManifest } from "@creaton/core/project/game-package.ts";
 import { useEffect, useState } from "react";
 import { useRequireAccount } from "../../lib/use-require-account";
 import { Button } from "../../ui/button";
@@ -20,6 +24,18 @@ function itemStoreFromEnv(): string | null {
 function itemChainFromEnv(): number | null {
   const chainId = Number(import.meta.env.VITE_CREATON_CHAIN_ID);
   return Number.isSafeInteger(chainId) && chainId > 0 ? chainId : null;
+}
+
+/** The shelf's price label: ETH for a native item, or the item's own token amount and symbol. */
+function priceLabel(item: GameItemManifest): string {
+  if (isTokenItem(item)) {
+    return formatTokenPrice(
+      itemPriceToken(item),
+      item.paymentDecimals ?? 18,
+      item.paymentSymbol ?? "tokens",
+    );
+  }
+  return formatEthPrice(itemPriceWei(item));
 }
 
 /**
@@ -96,7 +112,7 @@ export function GameItemShelf({
         setBuying(sku);
         try {
           await sender.sendCalls(
-            [buyItemCall({ store, packageId, item })],
+            itemBuyCalls({ store, packageId, item }),
             chainId,
           );
           setOwned((all) => {
@@ -132,6 +148,7 @@ export function GameItemShelf({
           const count = owned.get(item.sku) ?? 0n;
           const hasItem = count > 0n;
           const busy = buying === item.sku;
+          const price = priceLabel(item);
           return (
             <li
               className="flex items-start justify-between gap-3 rounded-xl border border-white/10 p-3"
@@ -155,7 +172,7 @@ export function GameItemShelf({
                     ? `${item.name} — owned`
                     : busy
                       ? `Buying ${item.name}`
-                      : `Buy ${item.name} for ${formatEthPrice(itemPriceWei(item))}`
+                      : `Buy ${item.name} for ${price}`
                 }
                 disabled={!canSend || busy || hasItem}
                 onClick={() => buy(item.sku, item.name, item)}
@@ -168,7 +185,7 @@ export function GameItemShelf({
                     : "Owned"
                   : busy
                     ? "Confirming…"
-                    : `Buy · ${formatEthPrice(itemPriceWei(item))}`}
+                    : `Buy · ${price}`}
               </Button>
             </li>
           );

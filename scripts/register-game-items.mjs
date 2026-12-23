@@ -3,7 +3,7 @@
  * Register the items of a game package in the GameItems store, as the platform owner.
  *
  * Reads the package's `game.json` (from a local file or the content host), then calls
- * `setItem(bytes32,string,uint256,uint256,address,string,bool)` once per item with `cast send`. The owner key is only
+ * `setItem`/`setItemWithToken` once per item with `cast send`. The owner key is only
  * passed to cast for that command; never printed. A dry run prints the commands without sending.
  *
  * Usage:
@@ -72,23 +72,29 @@ const items = manifest.items ?? [];
 if (items.length === 0) fail("the manifest lists no items");
 if (items.length > 50) fail("the manifest lists too many items");
 
-const signature = "setItem(bytes32,string,uint256,uint256,address,string,bool)";
 console.log(
   `Registering ${items.length} item(s) for package 0x${pkg} in ${store}`,
 );
 for (const item of items) {
   const uri = uriBase ? `${uriBase}/${encodeURIComponent(item.sku)}.json` : "";
+  // A token-priced item (paymentToken/priceToken) uses setItemWithToken and pays in that ERC-20; other items stay native.
+  const tokenPriced = typeof item.paymentToken === "string";
+  const signature = tokenPriced
+    ? "setItemWithToken(bytes32,string,uint256,uint256,address,string,bool,address)"
+    : "setItem(bytes32,string,uint256,uint256,address,string,bool)";
+  const price = tokenPriced ? item.priceToken : item.priceWei;
   const args = [
     "send",
     store,
     signature,
     `0x${pkg}`,
     item.sku,
-    item.priceWei,
+    price,
     String(item.maxSupply),
     creator,
     uri,
     "true",
+    ...(tokenPriced ? [item.paymentToken] : []),
     "--rpc-url",
     rpc,
   ];
@@ -115,8 +121,11 @@ for (const item of items) {
   }
   if (String(receipt.status) !== "0x1")
     fail(`${item.sku}: transaction was not successful`);
+  const unit = tokenPriced
+    ? `${price} base units of ${item.paymentToken}`
+    : `${price} wei`;
   console.log(
-    `  ${item.sku}: set — ${item.priceWei} wei, maxSupply ${item.maxSupply}, creator ${creator} (${receipt.transactionHash})`,
+    `  ${item.sku}: set — ${unit}, maxSupply ${item.maxSupply}, creator ${creator} (${receipt.transactionHash})`,
   );
 }
 console.log(

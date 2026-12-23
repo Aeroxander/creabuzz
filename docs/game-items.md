@@ -16,7 +16,7 @@ SDK below.
 | --- | --- |
 | ERC-1155 item store (`buy`, supply caps, fee split, creator payout, transfers) | `contracts/pot/src/GameItems.sol` |
 | Deploy script | `contracts/pot/script/DeployGameItems.s.sol` |
-| Contract tests (14, including a fuzz purchase test) | `contracts/pot/test/GameItems.t.sol` |
+| Contract tests (19, including native + ERC-20 purchases and a fuzz purchase test) | `contracts/pot/test/GameItems.t.sol` |
 | Manifest item catalog (`game.json` → `items`) | `packages/creaton-core/src/project/game-package.ts` |
 | Token id, price, `buy` calldata and `balanceOf` helpers | `packages/creaton-core/src/play/game-items.ts` |
 | Item shelf + purchase confirmation in the app | `app/src/features/games/GameItemShelf.tsx` |
@@ -52,10 +52,14 @@ Add an `items` list to `game.json` (optional; up to 50 items):
 - `maxSupply` defaults to 0, meaning unlimited.
 - The token id is `keccak256(abi.encode(bytes32(packageId), string(sku)))`; the app and the contract are pinned to the
   same vector in their tests.
+- **Optional ERC-20 pricing** (for example a game's presale `$GAME`): add `paymentToken` (20-byte address),
+  `priceToken` (price in that token's base units), `paymentSymbol` (e.g. `GAME`) and `paymentDecimals`. `priceWei` stays
+  required for manifest compatibility but is ignored for a token-priced item (use `"0"`). Without `paymentToken` the
+  item is priced in native ETH. A token item needs all four fields; a partial set is rejected.
 
 Uploading the package does not register items on-chain by itself. The platform owner registers each item from a
 manifest before its shelf can be bought. The registration CLI reads the package's `game.json` (a local file or the
-content host) and sends `setItem` once per item with Foundry's `cast`:
+content host) and sends `setItem` for ETH items or `setItemWithToken` for token-priced items with Foundry's `cast`:
 
 ```bash
 node --experimental-strip-types scripts/register-game-items.mjs \
@@ -87,16 +91,23 @@ flag; a cap cannot be lowered below what has already been minted.
 ## Buying
 
 The game page (below **How to play**) renders an **Items** shelf when the package lists items and the build sets both
-`VITE_CREATON_ITEM_STORE` and `VITE_CREATON_CHAIN_ID`. Pressing **Buy** sends one call through the existing sender
+`VITE_CREATON_ITEM_STORE` and `VITE_CREATON_CHAIN_ID`. Pressing **Buy** sends calls through the existing sender
 choice — the same passkey account with a sponsored fee, or the wallet in the browser:
 
-- `to`: the GameItems store
-- `value`: `priceWei × quantity` (native value; the call helper sets the hex)
-- `data`: `buy(tokenId, quantity)`
+- **Native ETH item:** one call to the store, `value = priceWei × quantity`, `data = buy(tokenId, quantity)`.
+- **Token-priced item:** two calls in one sender batch — `approve(store, priceToken × quantity)` on the payment token,
+  then `buyWithToken(tokenId, quantity)` on the store, both with zero native value. The approval is exact (never
+  unlimited) and is followed immediately by the purchase.
 
 The contract takes the platform fee from the sale, pays the rest to the item's creator, and mints the ERC-1155 item to
 the buyer. The shelf marks the item Bought and says "… is yours."; a sender refusal is shown in a toast and the item is
-not marked bought. The item stays in the buyer's account and can be transferred.
+not marked bought. The item stays in the buyer's account and can be transferred. The shelf displays the token price
+using `paymentSymbol`/`paymentDecimals`; `buyExpression`/`itemBuyCalls` in `@creaton/core/play/game-items.ts` builds
+the same calls for a builder's own store UI (`itemBuyCalls` returns one or two calls, `value` included).
+
+`GameItems` stores the payment token per item (`paymentToken`, zero means native ETH); `setItem` resets it to native,
+`setItemWithToken` sets an ERC-20. `buy` rejects token-priced items and `buyWithToken` rejects native items. Token
+buyers must approve the store first; the sale split is the same (platform fee + creator) in the token's base units.
 
 The passkey path is the existing smart-account stack (`packages/creaton-core/src/aa/` and
 `app/src/features/money/passkey-sender.ts`). For Robinhood Chain mainnet use chain id **4663**, or **46630** for its
@@ -163,7 +174,8 @@ three parameters itself when running a game outside a Play room. The starter sho
 player's avatar.
 
 `ownedItems` calls `balanceOf(owner, tokenId)` on the store through JSON-RPC and returns
-`{ sku, name, description?, tokenId, balance, priceWei }[]` for balances above zero. The order follows the manifest. A
+`{ sku, name, description?, tokenId, balance, priceWei, paymentToken?, priceToken?, paymentSymbol?, paymentDecimals? }[]`
+for balances above zero. The order follows the manifest. A
 failed RPC read rejects; it never pretends the account owns nothing. Also exported: `itemBalance(...)`,
 `gameItemTokenId(...)`, `itemPriceWei(...)`, `formatEthPrice(...)`, `buyItemCall(...)` and `itemStoreAddress(...)`.
 
@@ -186,7 +198,8 @@ hidden. After a confirmed purchase the shelf updates immediately.
 - The agreed **host share is not taken in this contract yet**. It belongs to the creator's hosting-side cut, not added
   on top of the item price; it needs match receipts and a payout ledger so only a host that actually served a match
   earns it. Do not turn on a host share before that exists.
-- A stablecoin/USDG payment path (so prices don't move with ETH) and CREATE/game coin are later. The item id and
+- Native ETH remains the default item asset; ERC-20 pricing is available for `$GAME` (presale) or any token. Stablecoin
+  pricing (e.g. USDC) can use the same path once the token has a price; the item id and
   ownership model do not depend on the payment asset.
 
 ## Not in this slice yet
@@ -199,9 +212,9 @@ hidden. After a confirmed purchase the shelf updates immediately.
 ## Tests
 
 ```bash
-cd contracts/pot && forge test --match-contract GameItemsTest   # 14
-node --test packages/creaton-core/src/play/game-items.test.mjs   # 6
-pnpm -C app exec vitest run src/features/games/GameItemShelf.test.tsx  # 5
+cd contracts/pot && forge test --match-contract GameItemsTest   # 19
+node --test packages/creaton-core/src/play/game-items.test.mjs   # 9
+pnpm -C app exec vitest run src/features/games/GameItemShelf.test.tsx  # 6
 just play-items-sdk-test                                             # 6
 just app-check
 ```

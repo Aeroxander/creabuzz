@@ -26,8 +26,9 @@ A game is published and playable with no token and no sale. A maker may open a t
 If the game has no users, a round simply fails and refunds its bidders; the game is not paused, and it can try again.
 
 Before a token exists, items can be priced in CREATE. From the presale onward, items can be priced in `$GAME` so the
-presale token is usable immediately rather than only after a pool exists. (The app's `$GAME` item payment path is on
-the build list below; today `GameItems` takes native ETH.)
+presale token is usable immediately rather than only after a pool exists. `GameItems` now supports one ERC-20 payment
+token per item (`setItemWithToken` / `buyWithToken`), and the item SDK/shelf build an exact approval + purchase for
+token-priced items (see docs/game-items.md).
 
 ## The fixed-price presale
 
@@ -162,7 +163,8 @@ not rebuild it as a game-specific facility.
 - the production `LaunchChain` adapter for the target chain, and standard Liquidity Launcher/v4 pool seeding in
   `seedPool`; the local round proves the CCA factory, funding, native-ETH bids, checkpoint, sweeps and controller
   against real CCA
-- the `$GAME` item-payment path in `GameItems`, the item SDK and the app shelf (immediate token use needs this)
+- registering token-priced items for a live game and the presale app/relay screens (the contracts, SDK helpers and
+  shelf path exist; the local presale-to-CCA round is not yet a single end-to-end script)
 - supply/vesting/team terms for `$GAME` (the contract only fixes the mint-once supply)
 - the relay record and app screens for presale, CCA rounds, `$GAME` balances and item purchases
 - the DAO proposal flow for optional extra CREATE liquidity

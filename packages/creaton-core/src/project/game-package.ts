@@ -55,10 +55,18 @@ export interface GameItemManifest {
   name: string;
   /** Optional one-line description. */
   description?: string;
-  /** Price in wei of the chain's native ETH, as a decimal string. */
+  /** Price in wei of the chain's native ETH, as a decimal string. Ignored when `paymentToken` is set (use "0"). */
   priceWei: string;
   /** Most copies that may ever be sold. 0 means unlimited. */
   maxSupply: number;
+  /** Optional ERC-20 payment token (for example a game's presale $GAME); absent means native ETH. */
+  paymentToken?: string;
+  /** Price in `paymentToken` base units as a decimal string; required with `paymentToken`. */
+  priceToken?: string;
+  /** Display symbol for the payment token (e.g. GAME); required with `paymentToken`. */
+  paymentSymbol?: string;
+  /** Decimals of the payment token (0–36); required with `paymentToken`. */
+  paymentDecimals?: number;
 }
 
 export interface GameManifest {
@@ -178,7 +186,8 @@ export function parseGameManifest(value: unknown): GameManifest | null {
         if (!value || typeof value !== "object" || Array.isArray(value))
           return null;
         const item = value as Record<string, unknown>;
-        if (typeof item.sku !== "string" || !ITEM_SKU.test(item.sku)) return null;
+        if (typeof item.sku !== "string" || !ITEM_SKU.test(item.sku))
+          return null;
         if (seen.has(item.sku)) return null;
         seen.add(item.sku);
         if (typeof item.name !== "string") return null;
@@ -199,12 +208,54 @@ export function parseGameManifest(value: unknown): GameManifest | null {
           return null;
         const maxSupply = integerIn(item.maxSupply, 0, 1_000_000_000, 0);
         if (Number.isNaN(maxSupply)) return null;
+        let paymentToken: string | undefined;
+        let priceToken: string | undefined;
+        let paymentSymbol: string | undefined;
+        let paymentDecimals: number | undefined;
+        if (item.paymentToken !== undefined) {
+          if (
+            typeof item.paymentToken !== "string" ||
+            !/^0x[0-9a-fA-F]{40}$/.test(item.paymentToken) ||
+            /^0x0{40}$/.test(item.paymentToken)
+          )
+            return null;
+          if (
+            typeof item.priceToken !== "string" ||
+            !PRICE_WEI.test(item.priceToken)
+          )
+            return null;
+          if (
+            typeof item.paymentSymbol !== "string" ||
+            !/^[A-Za-z0-9._$ -]{1,12}$/.test(item.paymentSymbol) ||
+            item.paymentSymbol.trim() === ""
+          )
+            return null;
+          if (
+            !Number.isInteger(item.paymentDecimals) ||
+            (item.paymentDecimals as number) < 0 ||
+            (item.paymentDecimals as number) > 36
+          )
+            return null;
+          paymentToken = item.paymentToken;
+          priceToken = item.priceToken;
+          paymentSymbol = item.paymentSymbol.trim();
+          paymentDecimals = item.paymentDecimals as number;
+        } else if (
+          item.priceToken !== undefined ||
+          item.paymentSymbol !== undefined ||
+          item.paymentDecimals !== undefined
+        ) {
+          return null;
+        }
         parsed.push({
           sku: item.sku,
           name: itemName,
           ...(description ? { description } : {}),
           priceWei: item.priceWei,
           maxSupply,
+          ...(paymentToken
+            ? { paymentToken, priceToken, paymentSymbol, paymentDecimals }
+            : {}),
         });
       }
       items = parsed;

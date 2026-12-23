@@ -519,7 +519,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
                             return Ok(with_spa_coi(service_worker(&worker).await));
                         }
                     }
-                    if path.starts_with("/assets/") {
+                    if path.starts_with("/assets/") || path == "/llms.txt" {
                         return files
                             .oneshot(req)
                             .await
@@ -2142,6 +2142,27 @@ mod tests {
         assert_eq!(response.status(), StatusCode::NOT_FOUND, "never the page");
         assert!(is_exempt("/sw.js"), "the worker is public");
         assert!(!is_exempt("/sw.json"), "only the exact path");
+    }
+
+    #[tokio::test]
+    async fn the_public_bundle_serves_llms_txt() {
+        let admin_dir = tempfile::tempdir().expect("admin bundle dir");
+        let web_dir = tempfile::tempdir().expect("public bundle dir");
+        write_bundle(web_dir.path());
+        std::fs::write(web_dir.path().join("llms.txt"), "# Play agent guide\n").expect("llms.txt");
+        let state = spa_state(admin_dir.path(), web_dir.path()).await;
+
+        let response = spa_response(state, "public.example", "/llms.txt").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.starts_with("text/plain")));
+        let body = axum::body::to_bytes(response.into_body(), 1 << 16)
+            .await
+            .expect("body");
+        assert_eq!(&body[..], b"# Play agent guide\n");
     }
 
     #[tokio::test]

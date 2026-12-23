@@ -84,11 +84,14 @@ address arrives over a small postMessage bridge. The item SDK is `/assets/creato
 </script>
 ```
 
-`CreatonItems` also exports `itemBalance`, `gameItemTokenId`, `itemPriceWei`, `formatEthPrice`, `itemStoreAddress` and
-`buyItemCall`. A failed read rejects; never treat it as "owns nothing". Registration of manifest items is a platform
-operator step (`scripts/register-game-items.mjs`), not something the game does. Items are ERC-1155 tokens in the
-`GameItems` store; a buyer owns them on the chain of `rpcUrl`. Item purchase is ETH-priced today; the `$GAME` pricing
-and pre-sale design are not live yet.
+`CreatonItems` also exports `itemBalance`, `gameItemTokenId`, `itemPriceWei`, `itemPriceToken`, `formatEthPrice`,
+`formatTokenPrice`, `itemStoreAddress`, `itemBuyCalls` (one native `buy` call, or exact `approve` + `buyWithToken` for a
+token-priced item), `buyItemCall` and `isTokenItem`. A failed read rejects; never treat it as "owns nothing".
+Registration of manifest items is a platform operator step (`scripts/register-game-items.mjs`), not something the game
+does. Items are ERC-1155 tokens in the `GameItems` store; each item is priced in native ETH or one manifest
+`paymentToken` (with `priceToken`/`paymentSymbol`/`paymentDecimals`), e.g. a game's presale `$GAME`. For a builder's own
+store UI, send `itemBuyCalls()` through the sender (the approval is exact, never unlimited). A live `$GAME` presale and
+pool are not deployed yet.
 
 ## Hosting
 

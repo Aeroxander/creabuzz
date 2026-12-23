@@ -10,7 +10,7 @@ external inputs or product decisions that block the remaining steps.
 | Community hosting | allowlisted hosts, first-party/community kind, creator `hosting.community` opt-in, `hostShareBps` terms (default 2500), demand board, demand-driven auto host, signed match receipts per host ledger, public Nostr host offers (37022) and receipts (37023), `/hosting` page | `services/game-rooms`, `services/game-host`, `app/src/features/hosting`, `docs/game-host` / `play-games` |
 | Match transport | signed join tickets, live-room re-confirm, first-join room hold, outbound tunnel with per-host credentials, direct + tunnel e2e | `services/game-rooms`, `services/game-host`, `services/game-gateway` |
 | Builder SDK | `@creaton/play-sdk` (`connectMatch`), browser bundle, Babylon.js Orb Collect starter, first-party-only/community host flow | `packages/play-sdk`, `starters/babylon-multiplayer` |
-| Items + passkey | `GameItems` ERC-1155 (ERC-1155, supply caps, exact-payment, fee/creator split), manifest `items`, item shelf with passkey/wallet checkout and chain ownership read, `@creaton/play-items-sdk` (owned items, owner/settings bridge), Star Hat in-game use, item registration CLI, local Anvil deployment + purchase smoke | `contracts/pot/src/GameItems.sol`, `packages/play-items-sdk`, `app/src/features/games`, `scripts/register-game-items.mjs`, `docs/game-items.md` |
+| Items + passkey | `GameItems` ERC-1155 (native ETH or one ERC-20 per item, supply caps, exact payment, fee/creator split), manifest `items`, item shelf with passkey/wallet checkout (native or exact approve + `buyWithToken`) and chain ownership read, `@creaton/play-items-sdk` (owned items, owner/settings bridge, `itemBuyCalls`), Star Hat in-game use, item registration CLI, local Anvil deployment + purchase smoke | `contracts/pot/src/GameItems.sol`, `packages/play-items-sdk`, `app/src/features/games`, `scripts/register-game-items.mjs`, `docs/game-items.md` |
 | Game coin | fixed-supply `GameToken`; fixed-price `GameTokenPresale` (custom price, immediate delivery, sold-out gate); presale floor → CCA campaign/controller; real CCA round on local Anvil (fail → sweep → retry → graduate → sweep → `pool_live`); deploy scripts | `contracts/pot/src/GameToken.sol`, `contracts/pot/src/GameTokenPresale.sol`, `packages/creaton-core/src/game-token`, `scripts/local-game-token-round.mjs`, `docs/game-token-launch.md` |
 
 Verification at round 20: game-rooms 23, game-content 9, game-host 27, game-gateway 20, arena 7, play SDK 1,
@@ -19,10 +19,12 @@ CCA round 8/8 consecutive runs reached `pool_live`. Item registration CLI and `G
 Anvil.
 
 Round 21+ additions: `GameTokenPresale` (13 Foundry tests) and presale price/floor math + presale gate in the launch
-campaign/controller (core now 2532: 2530 pass, 2 skip). The agreed presale shape is a creator-priced fixed sale with
-immediate token delivery, no refunds; the CCA opens only after it sells out, with floor = presale price + spread
-(default 10%). Decisions already made: no custom CREATE facility (standard Liquidity Launcher pool + optional DAO
-proposal), price is per-game and owner-editable while the presale is open.
+campaign/controller; `GameItems` ERC-20 per-item payments (`setItemWithToken` / `buyWithToken`, 19 Foundry tests), core
+item helpers + SDK bundle, app shelf token path. Core now 2535 (2533 pass, 2 skip); app 2153; GameItems 19; item SDK 6.
+The agreed presale shape is a creator-priced fixed sale with immediate token delivery, no refunds; the CCA opens only
+after it sells out, with floor = presale price + spread (default 10%). Decisions already made: no custom CREATE
+facility (standard Liquidity Launcher pool + optional DAO proposal), price is per-game and owner-editable while the
+presale is open.
 
 ## Blocked on external inputs
 

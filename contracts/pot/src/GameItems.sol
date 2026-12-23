@@ -3,6 +3,8 @@ pragma solidity 0.8.37;
 
 import {Ownable} from "oz5/access/Ownable.sol";
 import {ERC1155} from "oz5/token/ERC1155/ERC1155.sol";
+import {IERC20} from "oz5/token/ERC20/IERC20.sol";
+import {SafeERC20} from "oz5/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "oz5/utils/ReentrancyGuard.sol";
 
 /// @title GameItems
@@ -13,9 +15,11 @@ import {ReentrancyGuard} from "oz5/utils/ReentrancyGuard.sol";
 ///
 /// Host revenue share is intentionally not part of a sale yet: the agreed shape is a share of the creator's cut for
 /// matches a host served, which needs match receipts and a payout ledger. The sale splits only the platform fee and the
-/// creator here. ETH is the first payment asset on Robinhood Chain; a stablecoin/payment-token path can be added
-/// alongside without changing the item id or ownership model.
+/// creator here. An item is paid either in native ETH (`buy`) or in one configured ERC-20 (`setItemWithToken` and
+/// `buyWithToken`), such as a game's presale `$GAME`; the item id and ownership model are the same.
 contract GameItems is ERC1155, Ownable, ReentrancyGuard {
+    using SafeERC20 for IERC20;
+
     /// @notice A registered item. `maxSupply == 0` means unlimited.
     struct Item {
         bytes32 packageId;
@@ -26,6 +30,8 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard {
         address payable creator;
         bool active;
         string uri;
+        /// @notice The ERC-20 accepted for this item; zero means native ETH.
+        address paymentToken;
     }
 
     /// @notice The most the platform fee may ever be set to, in basis points (20%).
@@ -74,6 +80,8 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard {
     error BadItem();
     error FeeTooHigh();
     error ZeroAddress();
+    error NativeNotAccepted();
+    error TokenNotAccepted();
 
     /// @param owner_ The platform address allowed to register items and change fees.
     /// @param treasury_ Where platform fees go. May be the zero address only when the fee is zero.
@@ -119,6 +127,37 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard {
         item.creator = creator;
         item.active = active;
         item.uri = uri_;
+        item.paymentToken = address(0);
+        emit ItemSet(id, packageId, sku, price, maxSupply, creator, active, uri_);
+    }
+
+    /// @notice Register or update an item priced in an ERC-20 (for example a game's presale `$GAME`).
+    /// @dev Same rules as `setItem`; `paymentToken` must not be zero. The price is in `paymentToken` base units.
+    function setItemWithToken(
+        bytes32 packageId,
+        string calldata sku,
+        uint256 price,
+        uint256 maxSupply,
+        address payable creator,
+        string calldata uri_,
+        bool active,
+        address paymentToken
+    ) external onlyOwner returns (uint256 id) {
+        if (paymentToken == address(0)) revert ZeroAddress();
+        if (creator == address(0) || bytes(sku).length == 0 || bytes(sku).length > 64) {
+            revert BadItem();
+        }
+        id = tokenIdFor(packageId, sku);
+        Item storage item = items[id];
+        if (maxSupply != 0 && maxSupply < item.minted) revert BadItem();
+        item.packageId = packageId;
+        item.sku = sku;
+        item.price = price;
+        item.maxSupply = maxSupply;
+        item.creator = creator;
+        item.active = active;
+        item.uri = uri_;
+        item.paymentToken = paymentToken;
         emit ItemSet(id, packageId, sku, price, maxSupply, creator, active, uri_);
     }
 
@@ -129,6 +168,7 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard {
         if (quantity == 0 || quantity > 100) revert BadQuantity();
         Item storage item = items[id];
         if (!item.active) revert NotForSale();
+        if (item.paymentToken != address(0)) revert NativeNotAccepted();
         if (item.maxSupply != 0) {
             uint256 remaining = item.maxSupply - item.minted;
             if (quantity > remaining) revert SoldOut(remaining);
@@ -149,6 +189,30 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard {
             (bool paid,) = item.creator.call{value: creatorPaid}("");
             if (!paid) revert ZeroAddress();
         }
+        emit ItemBought(id, msg.sender, quantity, total, item.creator, platformFee);
+    }
+
+    /// @notice Buy one or more copies of an item priced in its ERC-20; the buyer must have approved this store.
+    /// @dev The item is marked sold before the token transfers; `nonReentrant` guards a token with callbacks.
+    function buyWithToken(uint256 id, uint256 quantity) external nonReentrant {
+        if (quantity == 0 || quantity > 100) revert BadQuantity();
+        Item storage item = items[id];
+        if (!item.active) revert NotForSale();
+        if (item.paymentToken == address(0)) revert TokenNotAccepted();
+        if (item.maxSupply != 0) {
+            uint256 remaining = item.maxSupply - item.minted;
+            if (quantity > remaining) revert SoldOut(remaining);
+        }
+        uint256 total = item.price * quantity;
+
+        item.minted += quantity;
+        _mint(msg.sender, id, quantity, "");
+
+        IERC20 token = IERC20(item.paymentToken);
+        uint256 platformFee = (total * platformFeeBps) / 10_000;
+        if (platformFee != 0) token.safeTransferFrom(msg.sender, treasury, platformFee);
+        uint256 creatorPaid = total - platformFee;
+        if (creatorPaid != 0) token.safeTransferFrom(msg.sender, item.creator, creatorPaid);
         emit ItemBought(id, msg.sender, quantity, total, item.creator, platformFee);
     }
 

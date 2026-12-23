@@ -6,6 +6,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GameItemManifest } from "@creaton/core/project/game-package.ts";
 import { ToastProvider } from "../../ui/toast";
 import { GameItemShelf } from "./GameItemShelf";
 
@@ -31,7 +32,7 @@ vi.mock("../../lib/use-require-account", () => ({
     return true;
   },
 }));
-const ITEMS = [
+const NATIVE_ITEMS = [
   {
     sku: "star-hat",
     name: "Star Hat",
@@ -40,6 +41,7 @@ const ITEMS = [
     maxSupply: 100,
   },
 ];
+let ITEMS: GameItemManifest[] = NATIVE_ITEMS;
 vi.mock("./use-game-items", () => ({ useGameItems: () => ITEMS }));
 
 function show() {
@@ -53,6 +55,7 @@ function show() {
 beforeEach(() => {
   vi.stubEnv("VITE_CREATON_CHAIN_ID", "4663");
   vi.stubEnv("VITE_CREATON_ITEM_STORE", STORE);
+  ITEMS = NATIVE_ITEMS;
   mocks.sender.kind = "passkey";
   mocks.sender.isAvailable = () => true;
   mocks.sender.sendCalls.mockReset().mockResolvedValue({
@@ -101,6 +104,44 @@ describe("the game item shelf", () => {
       ).toBe(true),
     );
     expect(screen.getByTestId("game-items").textContent).toContain("Owned");
+  });
+
+  it("buys a $GAME-priced item with an exact approval then buyWithToken", async () => {
+    const TOKEN = "0x3333333333333333333333333333333333333333";
+    ITEMS = [
+      {
+        sku: "orb-pass",
+        name: "Orb Pass",
+        priceWei: "0",
+        maxSupply: 0,
+        paymentToken: TOKEN,
+        priceToken: "2500000000000000000",
+        paymentSymbol: "GAME",
+        paymentDecimals: 18,
+      },
+    ];
+    show();
+    const button = await screen.findByRole("button", {
+      name: "Buy Orb Pass for 2.5 GAME",
+    });
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(mocks.sender.sendCalls).toHaveBeenCalledTimes(1),
+    );
+    const [calls] = mocks.sender.sendCalls.mock.calls[0] as [
+      Array<{ to: string; data: string; value: string }>,
+      number,
+    ];
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.to).toBe(TOKEN);
+    expect(calls[0]?.data.slice(0, 10)).toBe("0x095ea7b3"); // approve
+    expect(calls[0]?.value).toBe("0x0");
+    expect(calls[1]?.to).toBe(STORE);
+    expect(calls[1]?.data.slice(0, 10)).toBe("0x3089448a"); // buyWithToken
+    expect(calls[1]?.value).toBe("0x0");
+    expect(calls[0]?.data.toLowerCase()).toContain(
+      STORE.slice(2).toLowerCase(),
+    );
   });
 
   it("shows an item the account already owns from the store", async () => {

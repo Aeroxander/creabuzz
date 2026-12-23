@@ -13,8 +13,12 @@
 import {
   buyItemCall,
   formatEthPrice,
+  formatTokenPrice,
   gameItemTokenId,
+  isTokenItem,
   itemBalanceCallData,
+  itemBuyCalls,
+  itemPriceToken,
   itemPriceWei,
   itemStoreAddress,
   type ItemBuyInput,
@@ -25,7 +29,11 @@ import type { GameItemManifest } from "@creaton/core/project/game-package.ts";
 export {
   buyItemCall,
   formatEthPrice,
+  formatTokenPrice,
   gameItemTokenId,
+  isTokenItem,
+  itemBuyCalls,
+  itemPriceToken,
   itemPriceWei,
   itemStoreAddress,
 };
@@ -51,6 +59,11 @@ export interface OwnedItem {
   /** How many copies this account owns (usually 0 or 1). */
   balance: bigint;
   priceWei: string;
+  /** Set when the item is priced in an ERC-20 instead of native ETH. */
+  paymentToken?: string;
+  priceToken?: string;
+  paymentSymbol?: string;
+  paymentDecimals?: number;
 }
 
 export interface ReadOwnedOptions {
@@ -88,7 +101,9 @@ function validRpc(value: unknown): string {
     url.password ||
     url.hash
   ) {
-    throw new Error("The item RPC URL must be an http(s) URL without credentials or a fragment.");
+    throw new Error(
+      "The item RPC URL must be an http(s) URL without credentials or a fragment.",
+    );
   }
   return value;
 }
@@ -137,10 +152,9 @@ export function readItemSettings(search?: string): ItemSettings | null {
  * postMessage and resolves with the address (or null when the game is not in a Play frame or the person has no account
  * available yet). Safe to call more than once.
  */
-export function readItemOwner(options: {
-  search?: string;
-  timeoutMs?: number;
-} = {}): Promise<string | null> {
+export function readItemOwner(
+  options: { search?: string; timeoutMs?: number } = {},
+): Promise<string | null> {
   const direct = itemOwnerFromSearch(
     options.search ??
       (typeof window !== "undefined" ? window.location.search : ""),
@@ -167,8 +181,13 @@ export function readItemOwner(options: {
       if (event.source !== window.parent) return;
       const data: unknown = event.data;
       if (!data || typeof data !== "object") return;
-      const message = data as { source?: unknown; type?: unknown; owner?: unknown };
-      if (message.source !== "creaton-room" || message.type !== "item-owner") return;
+      const message = data as {
+        source?: unknown;
+        type?: unknown;
+        owner?: unknown;
+      };
+      if (message.source !== "creaton-room" || message.type !== "item-owner")
+        return;
       finish(
         typeof message.owner === "string" && ADDRESS.test(message.owner)
           ? message.owner
@@ -178,7 +197,10 @@ export function readItemOwner(options: {
     const timer = window.setTimeout(() => finish(null), timeoutMs);
     window.addEventListener("message", onMessage);
     try {
-      window.parent.postMessage({ source: "creaton-items", type: "ready" }, "*");
+      window.parent.postMessage(
+        { source: "creaton-items", type: "ready" },
+        "*",
+      );
     } catch {
       finish(null);
     }
@@ -202,7 +224,10 @@ async function readBalance(
         jsonrpc: "2.0",
         id: 1,
         method: "eth_call",
-        params: [{ to: store, data: itemBalanceCallData(owner, tokenId) }, "latest"],
+        params: [
+          { to: store, data: itemBalanceCallData(owner, tokenId) },
+          "latest",
+        ],
       }),
       signal: AbortSignal.timeout(timeoutMs),
     });
@@ -267,7 +292,9 @@ export async function itemBalance(
  * the chain of `rpcUrl`; the order follows `items`. A failed read rejects — never returns an empty inventory as if the
  * account owned nothing.
  */
-export async function ownedItems(options: ReadOwnedOptions): Promise<OwnedItem[]> {
+export async function ownedItems(
+  options: ReadOwnedOptions,
+): Promise<OwnedItem[]> {
   const rpcUrl = validRpc(options.rpcUrl);
   const store = itemStoreAddress(options.store);
   if (!store) throw new Error("The item store address is not set.");
@@ -275,7 +302,8 @@ export async function ownedItems(options: ReadOwnedOptions): Promise<OwnedItem[]
     throw new Error("A package id is 64 lower-case hex characters.");
   }
   const owner = validOwner(options.owner);
-  if (!Array.isArray(options.items)) throw new Error("The game's item list is required.");
+  if (!Array.isArray(options.items))
+    throw new Error("The game's item list is required.");
   const fetchImpl = options.fetchImpl ?? fetch;
   const timeoutMs = Math.max(100, options.timeoutMs ?? 8_000);
   const rows: OwnedItem[] = [];
@@ -297,6 +325,14 @@ export async function ownedItems(options: ReadOwnedOptions): Promise<OwnedItem[]
         tokenId,
         balance,
         priceWei: item.priceWei,
+        ...(item.paymentToken
+          ? {
+              paymentToken: item.paymentToken,
+              priceToken: item.priceToken,
+              paymentSymbol: item.paymentSymbol,
+              paymentDecimals: item.paymentDecimals,
+            }
+          : {}),
       });
     }
   }
