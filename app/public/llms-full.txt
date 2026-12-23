@@ -786,16 +786,16 @@ falls back to filtering loaded games and says so. This is still not a purpose-bu
 playable-only index, no search-result cursor), which remains the next C1 step.
 
 
-## Game moments slice (C2 first slice)
+## Game clips slice (C2 first slice)
 
-A game page now has a **Moments** card: a short note (max 280 chars) naming the game coordinate, read from the new
-regular kind `KIND_GAME_MOMENT = 47012` (`useGameMoments`) and shared through `publishAsUser` (`useShareMoment`). A
-moment can carry one optional picture: the file is cleaned/re-encoded with `cleanPicture`, uploaded to this server's
+A game page now has a **Clips** card: a short note (max 280 chars) naming the game coordinate, read from the new
+regular kind `KIND_GAME_CLIP = 47012` (`useGameClips`) and shared through `publishAsUser` (`useShareClip`). A
+clip can carry one optional picture: the file is cleaned/re-encoded with `cleanPicture`, uploaded to this server's
 Blossom store (`uploadPicture`), written as NIP-92 `imeta` tags and drawn only when its URL is on this server. Each
-moment has the existing report path (`ReportSheet`). Home shows a "Moments from games" section with the four newest
-moments (content, author, a picture, and a link back to the game), hidden when there are none or the read fails. The relay accepts `KIND_GAME_MOMENT` under the normal
-MessagesWrite scope as a channel-less global kind and enforces **10 moments per author per community per minute**
-(in-memory per relay process); a 429-style refusal comes back as `rate-limited: game moment quota exceeded`. The full project feed does not merge moments yet; Home's section is the first cross-game surface.
+clip has the existing report path (`ReportSheet`). Home shows a "Clips from games" section with the four newest
+clips (content, author, a picture, and a link back to the game), hidden when there are none or the read fails. The relay accepts `KIND_GAME_CLIP` under the normal
+MessagesWrite scope as a channel-less global kind and enforces **10 clips per author per community per minute**
+(in-memory per relay process); a 429-style refusal comes back as `rate-limited: game clip quota exceeded`. The full project feed does not merge clips yet; Home's section is the first cross-game surface.
 
 
 ## Isolation registration claim (B1/B2 bridge)
@@ -853,7 +853,7 @@ wallet's ERC-1271** to answer; a contract that rejects `isValidSignature` is tre
 ## Front-page v1
 
 `/` is now game-first: a featured game hero (cover image optional, gradient + mark fallback), a six-card grid with
-playing/plays/hearts and creators, a top "Play · Projects · Moments" strip, and prominent "Make a game" CTAs. The
+playing/plays/hearts and creators, a top "Play · Projects · Clips" strip, and prominent "Make a game" CTAs. The
 existing project feed, seasons, project cards and posts live below the games. A game's optional `cover` is an HTTPS or
 local loopback image URL (`cleanGameCover`); Make a game can upload one, and `publish-game.mjs --cover` accepts one.
 

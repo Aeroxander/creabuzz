@@ -8,7 +8,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "../project/project-record";
 import { ToastProvider } from "../../ui/toast";
-import { GameMoments } from "./GameMoments";
+import { GameClips } from "./GameClips";
 
 const PROJECT = {
   id: "raft-1",
@@ -17,7 +17,7 @@ const PROJECT = {
   name: "Raft",
   pitch: "Build a raft.",
 } as Project;
-const MOMENTS = [
+const CLIPS = [
   {
     id: "m".repeat(64),
     pubkey: "b".repeat(64),
@@ -30,11 +30,11 @@ const MOMENTS = [
 ];
 const mocks = vi.hoisted(() => ({
   share: { isPending: false, mutateAsync: vi.fn() },
-  moments: { data: [] as unknown[], isPending: false, isError: false },
+  clips: { data: [] as unknown[], isPending: false, isError: false },
 }));
 vi.mock("./use-games", () => ({
-  useGameMoments: () => mocks.moments,
-  useShareMoment: () => mocks.share,
+  useGameClips: () => mocks.clips,
+  useShareClip: () => mocks.share,
 }));
 vi.mock("../../lib/use-require-account", () => ({
   useRequireAccount: () => (action: () => void) => {
@@ -51,14 +51,14 @@ vi.mock("../../lib/profiles", () => ({
 function show() {
   return render(
     <ToastProvider>
-      <GameMoments project={PROJECT} />
+      <GameClips project={PROJECT} />
     </ToastProvider>,
   );
 }
 
 beforeEach(() => {
   mocks.share.isPending = false;
-  mocks.moments = { data: [], isPending: false, isError: false };
+  mocks.clips = { data: [], isPending: false, isError: false };
   mocks.share.mutateAsync.mockReset().mockResolvedValue({});
 });
 
@@ -66,14 +66,14 @@ afterEach(() => {
   cleanup();
 });
 
-describe("the game moments card", () => {
-  it("shows shared moments and lets a player share a new one", async () => {
+describe("the game clips card", () => {
+  it("shows shared clips and lets a player share a new one", async () => {
     show();
-    expect(screen.getByTestId("game-moments-empty")).toBeTruthy();
-    fireEvent.change(screen.getByTestId("game-moment-input"), {
+    expect(screen.getByTestId("game-clips-empty")).toBeTruthy();
+    fireEvent.change(screen.getByTestId("game-clip-input"), {
       target: { value: "  First win!  " },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Share a moment" }));
+    fireEvent.click(screen.getByRole("button", { name: "Share a clip" }));
     await waitFor(() =>
       expect(mocks.share.mutateAsync).toHaveBeenCalledTimes(1),
     );
@@ -84,24 +84,22 @@ describe("the game moments card", () => {
       recordId: PROJECT.id,
     });
     expect(
-      (screen.getByTestId("game-moment-input") as HTMLTextAreaElement).value,
+      (screen.getByTestId("game-clip-input") as HTMLTextAreaElement).value,
     ).toBe("");
   });
 
-  it("renders existing moments with their author and content", () => {
-    mocks.moments = { data: MOMENTS, isPending: false, isError: false };
+  it("renders existing clips with their author and content", () => {
+    mocks.clips = { data: CLIPS, isPending: false, isError: false };
     show();
-    expect(screen.getByTestId("game-moments").textContent).toContain(
+    expect(screen.getByTestId("game-clips").textContent).toContain(
       "That last round was wild.",
     );
-    expect(screen.getByTestId("game-moments").textContent).toContain(
-      "Name bbbb",
-    );
-    expect(screen.queryByTestId("game-moments-empty")).toBeNull();
+    expect(screen.getByTestId("game-clips").textContent).toContain("Name bbbb");
+    expect(screen.queryByTestId("game-clips-empty")).toBeNull();
   });
 
   it("shows an honest read failure", () => {
-    mocks.moments = { data: [], isPending: false, isError: true };
+    mocks.clips = { data: [], isPending: false, isError: true };
     show();
     expect(screen.getByText(/could not be read/)).toBeTruthy();
   });

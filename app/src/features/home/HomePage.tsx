@@ -24,7 +24,7 @@ import {
 import { useVisibleRows } from "../safety/use-hidden";
 import { SeasonBand } from "../season/SeasonBand";
 import { HomeGames } from "./HomeGames";
-import { HomeMoments } from "./HomeMoments";
+import { HomeClips } from "./HomeClips";
 import { ProjectCard } from "./ProjectCard";
 import { RankedSection } from "./RankedSection";
 import { Section } from "./Section";
@@ -133,8 +133,8 @@ export function HomePage() {
         <span aria-hidden="true" className="text-muted/50">
           ·
         </span>
-        <a className="text-muted hover:text-ink" href="#moments">
-          Moments
+        <a className="text-muted hover:text-ink" href="#clips">
+          Clips
         </a>
       </nav>
 
@@ -161,7 +161,7 @@ export function HomePage() {
       )}
 
       <HomeGames />
-      <HomeMoments />
+      <HomeClips />
 
       <SeasonBand />
 

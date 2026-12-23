@@ -9,7 +9,7 @@
  */
 
 import {
-  KIND_GAME_MOMENT,
+  KIND_GAME_CLIP,
   KIND_GAME_PLAY,
   KIND_LAUNCH_RECORD,
   KIND_REACTION,
@@ -359,13 +359,13 @@ export function gamePlayTemplate(
 }
 
 /** The most characters a shared moment may carry. */
-export const GAME_MOMENT_MAX = 280;
+export const GAME_CLIP_MAX = 280;
 
 /**
- * A moment shared about a playable project: a short note naming the game coordinate. It is a social post, not a claim
+ * A clip shared about a playable project: a short note naming the game coordinate. It is a social post, not a claim
  * on the game or a payment. An optional record id lets a reader connect it to the current project record.
  */
-export function gameMomentTemplate(input: {
+export function gameClipTemplate(input: {
   coordinate: string;
   founder: string;
   content: string;
@@ -375,11 +375,11 @@ export function gameMomentTemplate(input: {
   at?: number;
 }): EventTemplate {
   const content = input.content.replace(/\s+/g, " ").trim();
-  if (content === "" || [...content].length > GAME_MOMENT_MAX) {
-    throw new Error(`A moment needs 1–${GAME_MOMENT_MAX} characters.`);
+  if (content === "" || [...content].length > GAME_CLIP_MAX) {
+    throw new Error(`A moment needs 1–${GAME_CLIP_MAX} characters.`);
   }
   return {
-    kind: KIND_GAME_MOMENT,
+    kind: KIND_GAME_CLIP,
     tags: [
       ["a", input.coordinate],
       ["p", input.founder],

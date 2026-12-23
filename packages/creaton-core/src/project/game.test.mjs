@@ -264,17 +264,17 @@ test("an uploaded game can name its package without losing its link", () => {
   );
 });
 
-test("a game moment is a short note naming the game coordinate", async () => {
-  const { gameMomentTemplate, GAME_MOMENT_MAX } = await import("./game.ts");
-  const { KIND_GAME_MOMENT } = await import("../kinds.ts");
-  const moment = gameMomentTemplate({
+test("a game clip is a short note naming the game coordinate", async () => {
+  const { gameClipTemplate, GAME_CLIP_MAX } = await import("./game.ts");
+  const { KIND_GAME_CLIP } = await import("../kinds.ts");
+  const moment = gameClipTemplate({
     coordinate: "37001:abc:raft",
     founder: "abc",
     content: "  The   last round was wild. ",
     recordId: "0001",
     at: 123,
   });
-  assert.equal(moment.kind, KIND_GAME_MOMENT);
+  assert.equal(moment.kind, KIND_GAME_CLIP);
   assert.deepEqual(moment.tags, [
     ["a", "37001:abc:raft"],
     ["p", "abc"],
@@ -284,13 +284,13 @@ test("a game moment is a short note naming the game coordinate", async () => {
   assert.equal(moment.content, "The last round was wild.");
   assert.equal(moment.created_at, 123);
   assert.throws(() =>
-    gameMomentTemplate({ coordinate: "x", founder: "a", content: "   " }),
+    gameClipTemplate({ coordinate: "x", founder: "a", content: "   " }),
   );
   assert.throws(() =>
-    gameMomentTemplate({
+    gameClipTemplate({
       coordinate: "x",
       founder: "a",
-      content: "x".repeat(GAME_MOMENT_MAX + 1),
+      content: "x".repeat(GAME_CLIP_MAX + 1),
     }),
   );
 });

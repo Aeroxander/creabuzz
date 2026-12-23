@@ -1,10 +1,10 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HomeMoments } from "./HomeMoments";
+import { HomeClips } from "./HomeClips";
 
-const mocks = vi.hoisted(() => ({ moments: { data: [] as unknown[] } }));
+const mocks = vi.hoisted(() => ({ clips: { data: [] as unknown[] } }));
 vi.mock("../games/use-games", () => ({
-  useRecentGameMoments: () => mocks.moments,
+  useRecentGameClips: () => mocks.clips,
 }));
 vi.mock("../../lib/profiles", () => ({
   useProfiles: () => ({ data: {} }),
@@ -23,10 +23,10 @@ vi.mock("@tanstack/react-router", () => ({
 
 afterEach(() => cleanup());
 
-describe("the Home moments section", () => {
-  it("shows recent moments and links back to their game", () => {
+describe("the Home clips section", () => {
+  it("shows recent clips and links back to their game", () => {
     const author = "b".repeat(64);
-    mocks.moments = {
+    mocks.clips = {
       data: [
         {
           id: "m".repeat(64),
@@ -39,17 +39,17 @@ describe("the Home moments section", () => {
         },
       ],
     };
-    render(<HomeMoments />);
-    expect(screen.getByTestId("home-moments").textContent).toContain(
+    render(<HomeClips />);
+    expect(screen.getByTestId("home-clips").textContent).toContain(
       "That last round was wild.",
     );
     const link = screen.getByRole("link", { name: "Open game" });
     expect(link.getAttribute("href")).toBe(`/g/raft-1-${author.slice(0, 16)}`);
   });
 
-  it("hides itself when there are no moments", () => {
-    mocks.moments = { data: [] };
-    render(<HomeMoments />);
-    expect(screen.queryByTestId("home-moments")).toBeNull();
+  it("hides itself when there are no clips", () => {
+    mocks.clips = { data: [] };
+    render(<HomeClips />);
+    expect(screen.queryByTestId("home-clips")).toBeNull();
   });
 });

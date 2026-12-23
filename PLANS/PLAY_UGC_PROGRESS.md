@@ -35,7 +35,7 @@ listed in the sections above and in `PLANS/B1_HOST_ISOLATION_ADR.md`.
 1. **A3**: fee base (proposed hostShareBps × creator net after platform fee), payout asset (ETH / $GAME / CREATE / same
    as sale), enforcement model (statement vs reserve vs split-at-purchase vs bond), or keep host fees deferred.
 2. **B1**: approve docker-only for open registration, one container per package, and no external network by default.
-3. **C1/C2**: relay-derived directory + search beyond top-N; Blossom moments with report/limits; or defer social work.
+3. **C1/C2**: relay-derived directory + search beyond top-N; Blossom clips with report/limits; or defer social work.
 4. **A1 owner key**: move the item-store owner to a multisig/timelock.
 
 
@@ -56,16 +56,16 @@ The four decision gates from round 30 were answered and implemented:
   `BUZZ_GAME_REQUIRE_DOCKER_ISOLATION=1` registration guard. **Real Docker execution, package worker and edge proxy are
   still not wired**; docker mode fails closed at startup so it cannot falsely claim isolation. **36 game-host tests,
   25 game-rooms tests.**
-- **C1/C2 — directory first, then Moments**: Play pages launch records (200/cursor), global search uses the relay's
-  NIP-50 full-text index (with loaded-page fallback), **no purpose-built relay directory/ranking yet**. Moments: new
+- **C1/C2 — directory first, then Clips**: Play pages launch records (200/cursor), global search uses the relay's
+  NIP-50 full-text index (with loaded-page fallback), **no purpose-built relay directory/ranking yet**. Clips: new
   regular kind 47012, game-page composer/list with one optional cleaned Blossom picture and report path, relay
-  write-scope/global-kind allowlists + per-author 10/min limit, Home "Moments from games" section. **The project feed
-  does not merge moments yet.** Core 2554 (2552 pass, 2 skip); app 2167; buzz-core kind tests 31.
+  write-scope/global-kind allowlists + per-author 10/min limit, Home "Clips from games" section. **The project feed
+  does not merge clips yet.** Core 2554 (2552 pass, 2 skip); app 2167; buzz-core kind tests 31.
 - **Owner key — custom builder/DAO wallet** (`e5cb1e524`): store owner is a deploy-time custom address; optional
   per-package admin lets a builder passkey / DAO multisig manage only its own creator attestation (CLI
   `--set-package-admin`). Global fees/treasury/matchAttestor stay with the owner.
 
-Still open: real B1 container worker + edge proxy; relay-maintained directory/ranking; Moments in the project feed;
+Still open: real B1 container worker + edge proxy; relay-maintained directory/ranking; Clips in the project feed;
 CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
 
 
@@ -130,11 +130,11 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
 
 ## Front-page v1 (game-first Home)
 
-- `/` now leads with a game-first Home: top "Play · Projects · Moments" strip, a featured game hero using a real cover
+- `/` now leads with a game-first Home: top "Play · Projects · Clips" strip, a featured game hero using a real cover
   when present (gradient + mark fallback), a six-card grid with playing/plays/hearts/creator, and prominent Make CTAs.
 - Optional `game.cover` URL added to `GameInfo`/record helpers (HTTPS or local loopback; validated/cleaned). `GameArt`
   renders the cover with `loading=lazy` + `no-referrer`, otherwise the old colour/mark art.
 - Make a game can upload a cover (cleanPicture → uploadPicture → preview/remove). `publish-game.mjs` accepts `--cover`.
-- Existing project feed, seasons, project cards, posts and HomeMoments remain below the games; all existing Home
+- Existing project feed, seasons, project cards, posts and HomeClips remain below the games; all existing Home
   test ids (`home-welcome`, `home-projects`, `home-search`, `home-compose`) preserved. App 2170, core 2560 (2558 pass,
   2 skip); Home smoke e2e passes.

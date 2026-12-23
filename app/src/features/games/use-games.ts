@@ -3,7 +3,7 @@
  * small Nostr events that name that project's `a` coordinate (so they survive the founder editing the record).
  */
 import {
-  KIND_GAME_MOMENT,
+  KIND_GAME_CLIP,
   KIND_GAME_PLAY,
   KIND_LAUNCH_RECORD,
   KIND_REACTION,
@@ -12,7 +12,7 @@ import {
 import {
   gameHeartTemplate,
   gameHearts,
-  gameMomentTemplate,
+  gameClipTemplate,
   gamePlayStats,
   type GameHeart,
   type GamePlayStats,
@@ -182,15 +182,15 @@ export function useGameTalk(coordinate: string) {
   });
 }
 
-/** The newest moments shared about a game. Game-page only for this first slice; the main feed is a later surface. */
-export function useGameMoments(coordinate: string) {
+/** The newest clips shared about a game. Game-page only for this first slice; the main feed is a later surface. */
+export function useGameClips(coordinate: string) {
   return useQuery({
-    queryKey: ["games", "moments", coordinate],
+    queryKey: ["games", "clips", coordinate],
     staleTime: 15_000,
     queryFn: async (): Promise<NostrEvent[]> =>
       (
         await read({
-          kinds: [KIND_GAME_MOMENT],
+          kinds: [KIND_GAME_CLIP],
           "#a": [coordinate],
           limit: 20,
         })
@@ -198,8 +198,8 @@ export function useGameMoments(coordinate: string) {
   });
 }
 
-/** Share a short moment about a game. The event names the game coordinate and founder; the relay persists it. */
-export function useShareMoment() {
+/** Share a short clip about a game. The event names the game coordinate and founder; the relay persists it. */
+export function useShareClip() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: {
@@ -210,12 +210,12 @@ export function useShareMoment() {
       pictures?: readonly PostPicture[];
     }) =>
       publishAsUser(
-        gameMomentTemplate(input),
-        "Your moment was not shared. Try again.",
+        gameClipTemplate(input),
+        "Your clip was not shared. Try again.",
       ),
     onSettled: (_data, _error, variables) =>
       queryClient.invalidateQueries({
-        queryKey: ["games", "moments", variables.coordinate],
+        queryKey: ["games", "clips", variables.coordinate],
       }),
   });
 }
@@ -240,15 +240,15 @@ export function useGameSearch(query: string) {
   });
 }
 
-/** Recent moments across all games, for the Home surface. A failed read leaves the rest of Home untouched. */
-export function useRecentGameMoments() {
+/** Recent clips across all games, for the Home surface. A failed read leaves the rest of Home untouched. */
+export function useRecentGameClips() {
   return useQuery({
-    queryKey: ["games", "moments", "recent"],
+    queryKey: ["games", "clips", "recent"],
     staleTime: 15_000,
     queryFn: async (): Promise<NostrEvent[]> =>
       (
         await read({
-          kinds: [KIND_GAME_MOMENT],
+          kinds: [KIND_GAME_CLIP],
           limit: 12,
         })
       ).sort((a, b) => b.created_at - a.created_at || (a.id < b.id ? 1 : -1)),
