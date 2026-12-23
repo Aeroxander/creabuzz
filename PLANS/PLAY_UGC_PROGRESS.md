@@ -81,3 +81,16 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
   should be multisig/HSM and is rotatable.
 - **Plan trimmed:** round-30/40 checkpoints moved here; plan keeps thesis/scope/decisions. It explicitly says
   "permissionless" is the direction and open host supply is not enabled yet (B1 real isolation still unwired).
+
+
+## v0.1 combined publish + sale round
+
+- `publish-game.mjs` now registers manifest items in the same command when `--store`/`--rpc` are given:
+  owner/admin path (`--attest-key` + `--creator-address`) or creator self-service (`--creator-key`, optional
+  `--attest-key` once). `--no-register-items` keeps publish-only; no store still publishes and prints the next step.
+- `scripts/local-publish-sale-round.mjs` / `just local-publish-sale-round` proves the metric on throwaway Anvil +
+  local game-content + fake relay: upload → record POST → owner registers `star-hat` → buyer calls `buy` → creator
+  balance +0.00095 ETH (5% fee on 0.001 ETH) → buyer owns 1 item. Run passed.
+- Still needing real infra: relay NIP-98 against live Redis/Postgres relay (fake relay exercised the request only) and
+  a browser check of the generated store page after that publish. Self-service EVM path uses the existing tested
+  register script; the round exercises the owner/admin path.

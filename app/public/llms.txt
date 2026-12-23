@@ -155,8 +155,12 @@ node --experimental-strip-types scripts/publish-game.mjs --package <game.zip> \
 ```
 
 The zip must contain `game.json`, `client/` and optional `server/`. `--name`, `--pitch`, `--controls`, `--mode`,
-`--color`, `--mark`, `--topics` and `--id` shape the record. The script needs `BUZZ_GAME_CONTENT_URL` for uploads and a
-relay URL; it does not register items for you (`scripts/register-game-items.mjs`). See `docs/play-games.md`.
+`--color`, `--mark`, `--topics` and `--id` shape the record. Add `--store <GameItems> --rpc <RPC>` to register the
+manifest's items in the same command: `--attest-key` (owner/admin key) + `--creator-address <EVM address>` uses the
+owner path, or `--creator-key <EVM payout key>` uses creator self-service (add `--attest-key` once if not attested).
+The Nostr signing key (`--key`) and EVM payout key are different. `--no-register-items` publishes only; a manifest with
+items and no store prints the next step. `just local-publish-sale-round` proves the full local flow. See
+`docs/play-games.md`.
 
 ## Game moments
 

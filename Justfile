@@ -652,6 +652,10 @@ game-token-presale-round:
 host-share-round:
     node --experimental-strip-types scripts/local-host-share-round.mjs
 
+# v0.1 metric: one publish command + item registration + local buy → creator paid
+local-publish-sale-round:
+    node --experimental-strip-types scripts/local-publish-sale-round.mjs
+
 # Rebuild the single-file agent reference at /llms-full.txt from the Play docs
 llms-full:
     node scripts/build-llms-full.mjs

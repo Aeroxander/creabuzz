@@ -22,6 +22,8 @@ Round 29+ additions (plan A2): creator-only earnings panel (recent `ItemBought` 
 `readItemSales` + `summarizeItemEarnings` core helpers with 4 tests, 3 component tests. Core 2550 (2548 pass, 2 skip);
 app 2162. The recent window is explicitly not complete history; settlement-grade use needs an indexer.
 
+Round 40 follow-up 2 (v0.1 metric): `publish-game.mjs` folds item registration into the same command (`--store/--rpc`; owner path `--attest-key/--creator-address`, or creator self-service `--creator-key`). `just local-publish-sale-round` starts throwaway Anvil + game-content + fake relay and proves publish → register star-hat → buy → creator +950000000000000 wei (5% fee) / buyer owns 1 item. Real relay NIP-98 remains the infra test (Redis down).
+
 Round 40 follow-up (v0.1 wedge): agent one-command publish (`scripts/publish-game.mjs`) uploads a package with a
 kind-24242 permit, builds the kind-37001 record from `agentGameRecordTemplate` (core; 2 tests) and posts it to `/events`
 with NIP-98; the existing `/g/<ref>` page is the generated store page. Verified against local game-content + a fake

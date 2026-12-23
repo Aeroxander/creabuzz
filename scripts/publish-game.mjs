@@ -12,21 +12,31 @@
  * reads the record and manifest and shows the game, its controls and its item shelf. Nothing about items or tokens is
  * required; a game with no items still publishes and plays.
  *
+ * **Items in one command.** If the manifest lists items and `--store` + `--rpc` are given, the same command registers
+ * them too. Supply `--attest-key` (owner or package-admin key) + `--creator-address` to register through the owner/admin
+ * path, or `--creator-key` (the creator's EVM payout key) for self-service; with both, the owner/admin attests the
+ * creator and the creator key registers. The Nostr signing key (--key) and the EVM payout key are different keys.
+ *
  * Args: --package <zip> (required), --name, --pitch, --controls, --mode solo|multi, --color, --mark (1–2 chars),
  * --topics "a, b", --id <record id>, --key (hex or nsec; env BUZZ_PRIVATE_KEY), --relay (env BUZZ_RELAY_URL),
- * --content (env BUZZ_GAME_CONTENT_URL), --app (env BUZZ_APP_URL, for the printed full store link), --dry-run.
+ * --content (env BUZZ_GAME_CONTENT_URL), --app (env BUZZ_APP_URL, for the printed full store link),
+ * --store (env GAME_ITEMS_STORE), --rpc (env RPC_URL), --attest-key (env ITEM_ADMIN_KEY; owner or package admin),
+ * --creator-key (env ITEM_CREATOR_KEY; EVM payout key for self-service), --creator-address (env ITEM_CREATOR; EVM
+ * payout address when using --attest-key without the creator key), --no-register-items, --dry-run.
  * DEV/agent use: the key is only used to sign locally and is never printed. Exit 1 on any refusal.
  */
+import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { KIND_LAUNCH_RECORD } from "../packages/creaton-core/src/kinds.ts";
+import { fileURLToPath } from "node:url";
 import {
   gameBlock,
   gameUrlProblem,
   GAME_COLORS,
   GAME_MODES,
 } from "../packages/creaton-core/src/project/game.ts";
+import { matchAttestorAddress } from "../packages/creaton-core/src/play/match-attestation.ts";
 import { parseGameManifest } from "../packages/creaton-core/src/project/game-package.ts";
 import {
   agentGameId,
@@ -102,7 +112,7 @@ function optionsOf() {
 
 if (has("help") || args.length === 0) {
   console.log(
-    "Usage: node --experimental-strip-types scripts/publish-game.mjs --package dist/game.zip --name Name --pitch 'One line' --key <hex|nsec> --relay <http://host:3000> --content <http://host:4300> [--dry-run]",
+    "Usage: node --experimental-strip-types scripts/publish-game.mjs --package dist/game.zip --name Name --pitch 'One line' --key <hex|nsec> --relay <http://host:3000> --content <http://host:4300> [--store <GameItems> --rpc <RPC> (--creator-key <EVM key> | --attest-key <owner/admin key> --creator-address <EVM address>)] [--dry-run]",
   );
   process.exit(0);
 }
@@ -120,6 +130,16 @@ const contentBase = httpBase(
   "--content (or BUZZ_GAME_CONTENT_URL)",
 );
 const appBase = (arg("app", "BUZZ_APP_URL") ?? "").replace(/\/+$/, "");
+const store = (arg("store", "GAME_ITEMS_STORE") ?? "").trim();
+const rpc = (arg("rpc", "RPC_URL") ?? "").trim();
+const attestKey = (arg("attest-key", "ITEM_ADMIN_KEY") ?? "").trim();
+const evmCreatorKey = (arg("creator-key", "ITEM_CREATOR_KEY") ?? "").trim();
+const creatorAddress = (arg("creator-address", "ITEM_CREATOR") ?? "").trim();
+const skipItems = has("no-register-items");
+if (store && !/^0x[0-9a-fA-F]{40}$/.test(store))
+  fail("--store must be a GameItems address");
+if (creatorAddress && !/^0x[0-9a-fA-F]{40}$/.test(creatorAddress))
+  fail("--creator-address must be an EVM address");
 const options = optionsOf();
 
 let bytes;
@@ -130,6 +150,9 @@ try {
 }
 if (bytes.byteLength === 0) fail("the package zip is empty");
 const digest = sha256(bytes);
+const registerPath = fileURLToPath(
+  new URL("./register-game-items.mjs", import.meta.url),
+);
 let manifest;
 try {
   const files = unzipSync(bytes);
@@ -150,6 +173,17 @@ if (pitch.length === 0 || [...pitch].length > 140)
   fail("--pitch must be 1–140 characters");
 const now = Math.floor(Date.now() / 1000);
 const recordId = (arg("id", "GAME_ID") ?? agentGameId(name, digest)).trim();
+const itemCount = manifest.items?.length ?? 0;
+if (itemCount > 0 && !skipItems && store && !rpc)
+  fail("--rpc (or RPC_URL) is required to register the manifest's items");
+if (itemCount > 0 && !skipItems && store) {
+  if (evmCreatorKey && !/^(0x)?[0-9a-fA-F]{64}$/.test(evmCreatorKey))
+    fail("--creator-key must be a 32-byte EVM key (hex)");
+  if (!evmCreatorKey && (!attestKey || !creatorAddress))
+    fail(
+      "to register items pass either --creator-key (creator EVM key) or --attest-key + --creator-address (owner/admin key)",
+    );
+}
 
 console.log(`publish-game: ${manifest.name} · package ${digest}`);
 if (has("dry-run")) {
@@ -159,6 +193,17 @@ if (has("dry-run")) {
   console.log(
     `Would generate store path: /g/${recordId}-${pubkey.slice(0, 16)}`,
   );
+  if (itemCount > 0 && !skipItems) {
+    if (store) {
+      console.log(
+        `Would register ${itemCount} manifest item(s) in ${store} via ${registerPath}${evmCreatorKey ? " (creator self-service)" : " (owner/admin path)"}`,
+      );
+    } else {
+      console.log(
+        `Manifest lists ${itemCount} item(s); pass --store/--rpc (and typically --attest-key) to register them in the same command.`,
+      );
+    }
+  }
   process.exit(0);
 }
 
@@ -286,3 +331,60 @@ console.log(
 );
 console.log(`Project page: ${appBase ? `${appBase}/p/${ref}` : `/p/${ref}`}`);
 console.log(`Event: nostr:${signed.id}`);
+
+// 4. Items in the same command when the manifest lists them and a store is configured. Publishing alone never fails
+// just because no store was given; a manifest with items and no store prints the next command to run.
+if (itemCount > 0 && !skipItems) {
+  if (!store) {
+    console.log(
+      `publish-game: manifest lists ${itemCount} item(s); no --store given. To register them: node --experimental-strip-types scripts/register-game-items.mjs --package ${digest} --creator-key <creator key> --store <GameItems> --rpc <RPC> --content ${contentBase}${attestKey ? ` --key <owner/admin key> --attest-creator ${pubkey}` : ""}`,
+    );
+  } else {
+    if (!rpc)
+      fail("--rpc (or RPC_URL) is required to register the manifest's items");
+    const registerArgs = [
+      registerPath,
+      "--package",
+      digest,
+      "--store",
+      store,
+      "--rpc",
+      rpc,
+      "--content",
+      contentBase,
+    ];
+    if (evmCreatorKey) {
+      let creator = creatorAddress;
+      try {
+        creator = matchAttestorAddress(evmCreatorKey);
+      } catch {
+        fail("--creator-key is not a valid EVM key");
+      }
+      if (
+        creatorAddress &&
+        creatorAddress.toLowerCase() !== creator.toLowerCase()
+      )
+        fail("--creator-address does not match --creator-key");
+      registerArgs.push("--creator-key", evmCreatorKey);
+      if (attestKey)
+        registerArgs.push("--key", attestKey, "--attest-creator", creator);
+    } else {
+      // Owner/admin path: the key holder registers the manifest's items with this creator payout.
+      registerArgs.push("--key", attestKey, "--creator", creatorAddress);
+    }
+    console.log(`publish-game: registering ${itemCount} manifest item(s)…`);
+    const result = spawnSync(
+      process.execPath,
+      ["--experimental-strip-types", ...registerArgs],
+      { stdio: "inherit", env: process.env },
+    );
+    if (result.status !== 0) {
+      fail(
+        "item registration failed; the game is published. Fix the item error and rerun, or run scripts/register-game-items.mjs directly. For self-service pass --creator-key (and --attest-key if not yet attested).",
+      );
+    }
+    console.log(
+      `publish-game: ${itemCount} item(s) registered for creator ${pubkey.slice(0, 16)}…`,
+    );
+  }
+}
