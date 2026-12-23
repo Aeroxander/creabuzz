@@ -164,3 +164,33 @@ listed in the sections above and in `PLANS/B1_HOST_ISOLATION_ADR.md`.
 2. **B1**: approve docker-only for open registration, one container per package, and no external network by default.
 3. **C1/C2**: relay-derived directory + search beyond top-N; Blossom moments with report/limits; or defer social work.
 4. **A1 owner key**: move the item-store owner to a multisig/timelock.
+
+
+## Progress checkpoint (round 40)
+
+The four decision gates from round 30 were answered and implemented:
+
+- **A3 — split at purchase** (`0ea3b67d1`, `e75f1271b`): `GameItems` verifies an EIP-712 `MatchAttestation` from
+  `matchAttestor` over (match key, package, host payout, hostShareBps), then pays platform fee → `hostShareBps` of
+  creator net to the host → creator remainder in the same native/ERC-20 purchase. `ItemBought` carries host/hostShare;
+  game-rooms signs one attestation per match; host registers `BUZZ_GAME_HOST_PAYOUT`; app frame + Play SDK expose
+  `connection.attribution`; item SDK builds the attested calls; earnings net subtracts host share. JS-signed purchase
+  verified through real GameItems on local Anvil (`just host-share-round`): 0.05 fee / 0.2375 host / 0.7125 creator.
+  **29 GameItems tests.** Platform fee is still taken on the full sale before the host share.
+- **B1 — docker-only / per-package / no egress** (`db84731a8`, `9f83f8d3f`, `d7c4833dc`, `81ed92992`, `65f4f04d2`):
+  ADR + containment contract + supervisor (cap, startup timeout, idle reaping), edge route table and ticket admission
+  (Bearer/token query; wrong room/match/foreign package refused), host isolation config + registration claim,
+  `BUZZ_GAME_REQUIRE_DOCKER_ISOLATION=1` registration guard. **Real Docker execution, package worker and edge proxy are
+  still not wired**; docker mode fails closed at startup so it cannot falsely claim isolation. **36 game-host tests,
+  25 game-rooms tests.**
+- **C1/C2 — directory first, then Moments**: Play pages launch records (200/cursor), global search uses the relay's
+  NIP-50 full-text index (with loaded-page fallback), **no purpose-built relay directory/ranking yet**. Moments: new
+  regular kind 47012, game-page composer/list with one optional cleaned Blossom picture and report path, relay
+  write-scope/global-kind allowlists + per-author 10/min limit, Home "Moments from games" section. **The project feed
+  does not merge moments yet.** Core 2554 (2552 pass, 2 skip); app 2167; buzz-core kind tests 31.
+- **Owner key — custom builder/DAO wallet** (`e5cb1e524`): store owner is a deploy-time custom address; optional
+  per-package admin lets a builder passkey / DAO multisig manage only its own creator attestation (CLI
+  `--set-package-admin`). Global fees/treasury/matchAttestor stay with the owner.
+
+Still open: real B1 container worker + edge proxy; relay-maintained directory/ranking; Moments in the project feed;
+CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
