@@ -2,8 +2,8 @@
  * A project can be playable. Its record (kind 37001) carries a small `game` block in the content it already has, so a
  * game keeps the project's team, updates, posts, follows and page: nothing about it is a second kind of object.
  *
- * The block says where the game runs and how its card looks. A cover is not a URL: the card is drawn from the game's
- * colour and mark on this device, so opening the game list never makes the phone fetch a picture from another website.
+ * The block says where the game runs and how its card looks. A game may carry a cover URL; without one the card is
+ * drawn from the game's colour and mark on this device. Covers are fetched with no referrer and lazy loading.
  *
  * Pure and alias-free: `game.test.mjs` drives it under `node --test`.
  */
@@ -49,13 +49,28 @@ export interface GameInfo {
   controls: string;
   /** The content digest of an uploaded game package; absent for a game linked by URL. */
   package?: string;
+  /** Optional wide cover image: HTTPS or a local dev URL. Cards fall back to the colour + mark. */
+  cover?: string;
 }
 
 export const GAME_LIMITS = {
   url: 500,
   mark: 2,
   controls: 120,
+  cover: 500,
 } as const;
+
+/** A cover image URL that is safe to put on a card: HTTPS, or a loopback URL for local development. */
+export function cleanGameCover(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  if (text === "" || [...text].length > GAME_LIMITS.cover || /\s/.test(text))
+    return null;
+  return /^https:\/\/[^\s]+$/i.test(text) ||
+    /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/[^\s]*$/i.test(text)
+    ? text
+    : null;
+}
 
 /** Why `value` cannot be a game's play address, or null when it can. */
 export function gameUrlProblem(value: string): string | null {
@@ -121,6 +136,7 @@ export function parseGame(value: unknown): GameInfo | null {
     typeof raw.package === "string" && isGamePackageId(raw.package.trim())
       ? raw.package.trim()
       : undefined;
+  const cover = cleanGameCover(raw.cover);
   return {
     url: raw.url.trim(),
     mode: oneOf(raw.mode, GAME_MODES, "solo"),
@@ -128,6 +144,7 @@ export function parseGame(value: unknown): GameInfo | null {
     mark: cleanGameMark(raw.mark),
     controls,
     ...(packageId ? { package: packageId } : {}),
+    ...(cover ? { cover } : {}),
   };
 }
 
@@ -156,6 +173,7 @@ export function gameBlock(
   ) {
     throw new Error("That game package id is not valid.");
   }
+  const cover = cleanGameCover(draft.cover);
   return {
     url: draft.url.trim(),
     mode: oneOf(draft.mode, GAME_MODES, "solo"),
@@ -166,6 +184,7 @@ export function gameBlock(
       .trim()
       .slice(0, GAME_LIMITS.controls),
     ...(packageId ? { package: packageId } : {}),
+    ...(cover ? { cover } : {}),
   };
 }
 

@@ -39,40 +39,53 @@ export function GameArt({
       className={cn("relative isolate overflow-hidden bg-night", className)}
       data-game-art={game.color}
     >
-      <div
-        aria-hidden="true"
-        className="absolute inset-0"
-        style={{
-          background: `radial-gradient(90% 80% at 14% 0%, ${palette.glow} 0%, transparent 58%), linear-gradient(145deg, ${palette.from} 0%, ${palette.to} 100%)`,
-        }}
-      />
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 opacity-25"
-        style={{
-          backgroundImage:
-            "radial-gradient(circle at 1px 1px, rgba(255,255,255,0.9) 1px, transparent 1.6px)",
-          backgroundSize: "22px 22px",
-        }}
-      />
-      <span
-        aria-hidden="true"
-        className={cn(
-          "absolute -right-3 -bottom-5 -rotate-12 leading-none opacity-35 select-none",
-          large ? "text-9xl" : "text-8xl",
-        )}
-      >
-        {game.mark}
-      </span>
-      <span
-        aria-hidden="true"
-        className={cn(
-          "absolute -top-5 -left-3 rotate-12 leading-none opacity-25 select-none",
-          large ? "text-8xl" : "text-6xl",
-        )}
-      >
-        {game.mark}
-      </span>
+      {game.cover ? (
+        <img
+          alt=""
+          className="absolute inset-0 h-full w-full object-cover"
+          decoding="async"
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          src={game.cover}
+        />
+      ) : (
+        <>
+          <div
+            aria-hidden="true"
+            className="absolute inset-0"
+            style={{
+              background: `radial-gradient(90% 80% at 14% 0%, ${palette.glow} 0%, transparent 58%), linear-gradient(145deg, ${palette.from} 0%, ${palette.to} 100%)`,
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 opacity-25"
+            style={{
+              backgroundImage:
+                "radial-gradient(circle at 1px 1px, rgba(255,255,255,0.9) 1px, transparent 1.6px)",
+              backgroundSize: "22px 22px",
+            }}
+          />
+          <span
+            aria-hidden="true"
+            className={cn(
+              "absolute -right-3 -bottom-5 -rotate-12 leading-none opacity-35 select-none",
+              large ? "text-9xl" : "text-8xl",
+            )}
+          >
+            {game.mark}
+          </span>
+          <span
+            aria-hidden="true"
+            className={cn(
+              "absolute -top-5 -left-3 rotate-12 leading-none opacity-25 select-none",
+              large ? "text-8xl" : "text-6xl",
+            )}
+          >
+            {game.mark}
+          </span>
+        </>
+      )}
       {children}
     </div>
   );

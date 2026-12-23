@@ -414,3 +414,11 @@ the GLB; direct play outside a match keeps the local read for preview only. Host
 `BUZZ_GAME_ITEM_RPC_URL`, `BUZZ_GAME_CHAIN_ID`. The proof lasts at most 5 minutes; a trade after the check is not
 re-validated automatically, and consumables/rentals are still future work. The host endpoint needs a **contract
 wallet's ERC-1271** to answer; a contract that rejects `isValidSignature` is treated as not owning.
+
+
+## Front-page v1
+
+`/` is now game-first: a featured game hero (cover image optional, gradient + mark fallback), a six-card grid with
+playing/plays/hearts and creators, a top "Play · Projects · Moments" strip, and prominent "Make a game" CTAs. The
+existing project feed, seasons, project cards and posts live below the games. A game's optional `cover` is an HTTPS or
+local loopback image URL (`cleanGameCover`); Make a game can upload one, and `publish-game.mjs --cover` accepts one.

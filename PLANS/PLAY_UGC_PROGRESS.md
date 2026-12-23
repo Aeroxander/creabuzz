@@ -114,7 +114,7 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
   play retains a client preview read.
 - **Trust limits:** short-lived 5-min proof, no automatic recheck after trade, no consume/rental semantics yet; a
   contract owner must answer ERC-1271. `VRM` is schema-accepted but the starter ships a glTF accessory.
-- Evidence: core 2559 (2557 pass, 2 skip); app 2168; game-host 40; starter 5; item SDK 6; builds/checks pass.
+- Evidence: core 2559 (2557 pass, 2 skip); app 2170; game-host 40; starter 5; item SDK 6; builds/checks pass.
 
 
 ## Game loop check: Arena FPS at 60 Hz
@@ -126,3 +126,15 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
   e2e (`play-match.spec.ts` Arena direct regional host) passed at 60 Hz (3.7s).
 - Next direction: stop adding platform breadth; make Arena (or one new vertical game) carry the item/entitlement and
   sharing UX end to end. 60 Hz is enough for a casual browser FPS; render rate is client-side/unthrottled.
+
+
+## Front-page v1 (game-first Home)
+
+- `/` now leads with a game-first Home: top "Play · Projects · Moments" strip, a featured game hero using a real cover
+  when present (gradient + mark fallback), a six-card grid with playing/plays/hearts/creator, and prominent Make CTAs.
+- Optional `game.cover` URL added to `GameInfo`/record helpers (HTTPS or local loopback; validated/cleaned). `GameArt`
+  renders the cover with `loading=lazy` + `no-referrer`, otherwise the old colour/mark art.
+- Make a game can upload a cover (cleanPicture → uploadPicture → preview/remove). `publish-game.mjs` accepts `--cover`.
+- Existing project feed, seasons, project cards, posts and HomeMoments remain below the games; all existing Home
+  test ids (`home-welcome`, `home-projects`, `home-search`, `home-compose`) preserved. App 2170, core 2560 (2558 pass,
+  2 skip); Home smoke e2e passes.

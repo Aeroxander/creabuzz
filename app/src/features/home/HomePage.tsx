@@ -1,5 +1,6 @@
 import { readFailureWords } from "@creaton/core/client/readable-error.ts";
 import { APP_NAME } from "@creaton/core/brand.ts";
+import { Link } from "@tanstack/react-router";
 import { PenLine, Search, Sprout } from "lucide-react";
 import { lazy, Suspense, useMemo, useState } from "react";
 import { Mark } from "../../app/Mark";
@@ -22,6 +23,7 @@ import {
 } from "../posts/use-posts";
 import { useVisibleRows } from "../safety/use-hidden";
 import { SeasonBand } from "../season/SeasonBand";
+import { HomeGames } from "./HomeGames";
 import { HomeMoments } from "./HomeMoments";
 import { ProjectCard } from "./ProjectCard";
 import { RankedSection } from "./RankedSection";
@@ -88,6 +90,10 @@ export function HomePage() {
           </span>
         </div>
         <div className="flex items-center gap-2">
+          <ButtonLink data-testid="home-make" size="sm" to="/make">
+            <PenLine aria-hidden="true" size={16} />
+            Make
+          </ButtonLink>
           <ButtonLink
             aria-label="Search"
             data-testid="home-search"
@@ -110,22 +116,52 @@ export function HomePage() {
         </div>
       </header>
 
+      <nav
+        aria-label="Discover"
+        className="-mt-3 flex items-center gap-1 text-sm font-semibold"
+        data-testid="home-discover"
+      >
+        <Link className="text-mint-ink" to="/">
+          Play
+        </Link>
+        <span aria-hidden="true" className="text-muted/50">
+          ·
+        </span>
+        <a className="text-muted hover:text-ink" href="#projects">
+          Projects
+        </a>
+        <span aria-hidden="true" className="text-muted/50">
+          ·
+        </span>
+        <a className="text-muted hover:text-ink" href="#moments">
+          Moments
+        </a>
+      </nav>
+
       {pubkey ? <h1 className="sr-only">Home</h1> : null}
       {pubkey ? null : (
         <section className="flex flex-col gap-4" data-testid="home-welcome">
           <h1 className="headline text-4xl">
-            Real projects,{" "}
-            <span className="text-mint-ink">built in the open.</span>
+            Games made here.{" "}
+            <span className="text-mint-ink">Play one — or make your own.</span>
           </h1>
           <p className="text-muted">
-            Every project says what it will do, posts what it did each week, and
-            shows whether it kept its word.
+            Browser games from people on this server: open one and play, or
+            publish your own in a minute.
           </p>
-          <ButtonLink block data-testid="home-start" to="/start">
-            Start a project
-          </ButtonLink>
+          <div className="flex flex-wrap gap-2">
+            <ButtonLink data-testid="home-start" to="/make">
+              Make a game
+            </ButtonLink>
+            <ButtonLink to="/play" variant="secondary">
+              Browse games
+            </ButtonLink>
+          </div>
         </section>
       )}
+
+      <HomeGames />
+      <HomeMoments />
 
       <SeasonBand />
 
@@ -196,7 +232,7 @@ export function HomePage() {
         )}
       </Section>
 
-      <HomeMoments />
+      <div id="projects" />
 
       <Section
         testId="home-posts"

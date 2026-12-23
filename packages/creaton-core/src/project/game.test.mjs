@@ -294,3 +294,20 @@ test("a game moment is a short note naming the game coordinate", async () => {
     }),
   );
 });
+
+test("a game cover is optional and only an HTTPS or loopback URL", async () => {
+  const { gameBlock, parseGame, cleanGameCover } = await import("./game.ts");
+  const base = gameBlock({
+    url: "https://game.test/index.html",
+    cover: "https://media.example/cover.webp",
+  });
+  assert.equal(base.cover, "https://media.example/cover.webp");
+  assert.equal(parseGame(base)?.cover, "https://media.example/cover.webp");
+  assert.equal(
+    cleanGameCover("http://127.0.0.1:4340/media/cover.jpg"),
+    "http://127.0.0.1:4340/media/cover.jpg",
+  );
+  assert.equal(cleanGameCover("javascript:alert(1)"), null);
+  assert.equal(cleanGameCover("http://evil.example/cover.jpg"), null);
+  assert.equal(gameBlock({ url: "https://game.test/" }).cover, undefined);
+});

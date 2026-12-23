@@ -27,6 +27,7 @@ export interface GameDraft {
   mode: GameMode;
   color: GameColor;
   mark: string;
+  cover: string;
   /** Content digest of an uploaded package; empty for a game linked by URL. */
   package?: string;
 }
@@ -40,6 +41,7 @@ export const EMPTY_GAME_DRAFT: GameDraft = {
   mode: "solo",
   color: "violet",
   mark: DEFAULT_GAME_MARK,
+  cover: "",
 };
 
 /** The draft a founder's edit starts from. */
@@ -54,6 +56,7 @@ export function gameDraftFromProject(project: Project): GameDraft {
     mode: game?.mode ?? "solo",
     color: game?.color ?? "violet",
     mark: game?.mark ?? DEFAULT_GAME_MARK,
+    cover: game?.cover ?? "",
     ...(game?.package ? { package: game.package } : {}),
   };
 }
@@ -99,6 +102,7 @@ function gameOf(draft: GameDraft): GameInfo {
     mark: cleanGameMark(draft.mark),
     controls: draft.controls,
     ...(draft.package ? { package: draft.package } : {}),
+    ...(draft.cover ? { cover: draft.cover } : {}),
   });
 }
 

@@ -18,7 +18,7 @@
  * creator and the creator key registers. The Nostr signing key (--key) and the EVM payout key are different keys.
  *
  * Args: --package <zip> (required), --name, --pitch, --controls, --mode solo|multi, --color, --mark (1–2 chars),
- * --topics "a, b", --id <record id>, --key (hex or nsec; env BUZZ_PRIVATE_KEY), --relay (env BUZZ_RELAY_URL),
+ * --topics "a, b", --id <record id>, --cover <https URL>, --key (hex or nsec; env BUZZ_PRIVATE_KEY), --relay (env BUZZ_RELAY_URL),
  * --content (env BUZZ_GAME_CONTENT_URL), --app (env BUZZ_APP_URL, for the printed full store link),
  * --store (env GAME_ITEMS_STORE), --rpc (env RPC_URL), --attest-key (env ITEM_ADMIN_KEY; owner or package admin),
  * --creator-key (env ITEM_CREATOR_KEY; EVM payout key for self-service), --creator-address (env ITEM_CREATOR; EVM
@@ -31,6 +31,7 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import {
+  cleanGameCover,
   gameBlock,
   gameUrlProblem,
   GAME_COLORS,
@@ -135,6 +136,9 @@ const rpc = (arg("rpc", "RPC_URL") ?? "").trim();
 const attestKey = (arg("attest-key", "ITEM_ADMIN_KEY") ?? "").trim();
 const evmCreatorKey = (arg("creator-key", "ITEM_CREATOR_KEY") ?? "").trim();
 const creatorAddress = (arg("creator-address", "ITEM_CREATOR") ?? "").trim();
+const coverInput = (arg("cover", "GAME_COVER") ?? "").trim();
+if (coverInput && !cleanGameCover(coverInput))
+  fail("--cover must be an HTTPS URL (or a local loopback URL in dev)");
 const skipItems = has("no-register-items");
 if (store && !/^0x[0-9a-fA-F]{40}$/.test(store))
   fail("--store must be a GameItems address");
@@ -267,6 +271,7 @@ const game = gameBlock({
   mark: options.mark,
   controls: options.controls,
   package: uploaded.id,
+  ...(coverInput ? { cover: coverInput } : {}),
 });
 const record = agentGameRecordTemplate({
   id: recordId,

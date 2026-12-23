@@ -14,6 +14,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { BackHeader } from "../../app/BackHeader";
 import { useAccount } from "../../lib/account";
 import { publishAsUser, read } from "../../lib/relay";
+import { uploadPicture } from "../../lib/upload";
 import { useRequireAccount } from "../../lib/use-require-account";
 import { Button, ButtonLink } from "../../ui/button";
 import { Card } from "../../ui/card";
@@ -26,6 +27,7 @@ import { useProject } from "../project/use-project";
 import { projectId } from "../start/start-record";
 import { GAME_PALETTES } from "./GameArt";
 import { GamePackageUpload } from "./GamePackageUpload";
+import { cleanPicture } from "../pictures/clean-picture";
 import { gameContentBase } from "./upload-game";
 import { GAME_COLOR_LABEL, GAME_MODE_LABEL } from "./game-words";
 import {
@@ -183,6 +185,8 @@ function GameForm({ project }: { project: Project | null }) {
   const [tried, setTried] = useState(0);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [coverBusy, setCoverBusy] = useState(false);
+  const [coverProblem, setCoverProblem] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -200,6 +204,23 @@ function GameForm({ project }: { project: Project | null }) {
     setDraft((current) => ({ ...current, [field]: value }));
   const setUrl = (url: string) =>
     setDraft((current) => ({ ...current, url, package: undefined }));
+  const pickCover = async (file: File): Promise<void> => {
+    setCoverBusy(true);
+    setCoverProblem(null);
+    try {
+      const clean = await cleanPicture(file);
+      const uploaded = await uploadPicture(clean.bytes, clean.mime);
+      set("cover", uploaded.url);
+    } catch (error) {
+      setCoverProblem(
+        error instanceof Error
+          ? error.message
+          : "That cover could not be uploaded. Try another image.",
+      );
+    } finally {
+      setCoverBusy(false);
+    }
+  };
 
   const save = async () => {
     setSending(true);
@@ -318,6 +339,55 @@ function GameForm({ project }: { project: Project | null }) {
             packageId={draft.package}
           />
         ) : null}
+        <fieldset className="flex flex-col gap-2">
+          <legend className="text-sm font-semibold text-ink">
+            Cover image
+          </legend>
+          {draft.cover ? (
+            <img
+              alt=""
+              className="aspect-[16/10] w-full rounded-2xl object-cover"
+              src={draft.cover}
+            />
+          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="button-secondary inline-flex min-h-10 cursor-pointer items-center rounded-xl border border-white/20 bg-white/5 px-3 text-sm font-semibold text-ink hover:bg-white/10">
+              <input
+                accept="image/*"
+                className="sr-only"
+                data-testid="game-cover-input"
+                disabled={coverBusy || sending}
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (file) void pickCover(file);
+                }}
+                type="file"
+              />
+              {coverBusy
+                ? "Uploading…"
+                : draft.cover
+                  ? "Change cover"
+                  : "Choose cover"}
+            </label>
+            {draft.cover ? (
+              <button
+                className="text-xs font-semibold text-muted underline-offset-2 hover:text-ink hover:underline"
+                onClick={() => set("cover", "")}
+                type="button"
+              >
+                Remove cover
+              </button>
+            ) : null}
+          </div>
+          {coverProblem ? (
+            <p className="text-xs text-danger">{coverProblem}</p>
+          ) : null}
+          <p className="text-xs text-muted">
+            Optional. A wide image for Play cards; without one, your colour and
+            mark draw the card.
+          </p>
+        </fieldset>
         <Field
           autoComplete="off"
           hint="Up to five, separated by commas."

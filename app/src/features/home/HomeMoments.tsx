@@ -22,7 +22,11 @@ export function HomeMoments() {
   const profiles = useProfiles(list.map((moment) => moment.pubkey)).data;
   if (list.length === 0) return null;
   return (
-    <section className="flex flex-col gap-3" data-testid="home-moments">
+    <section
+      className="flex flex-col gap-3"
+      data-testid="home-moments"
+      id="moments"
+    >
       <h2 className="headline text-xl">Moments from games</h2>
       <ul className="flex flex-col gap-2">
         {list.map((moment) => {
