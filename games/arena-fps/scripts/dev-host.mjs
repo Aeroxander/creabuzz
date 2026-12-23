@@ -96,6 +96,9 @@ await new Promise((resolveListen) =>
 );
 
 const match = await matchMaker.createRoom("arena", {});
+// A dev link is handed out before anyone has joined; keep the empty room alive so the link does not go stale.
+const localRoom = matchMaker.getLocalRoomById(match.roomId);
+if (localRoom) localRoom.autoDispose = false;
 const link = new URL(`http://127.0.0.1:${clientPort}/g/dev/client/index.html`);
 link.searchParams.set("creatonMatchEndpoint", `http://127.0.0.1:${gamePort}`);
 link.searchParams.set("creatonMatchRoom", match.roomId);
