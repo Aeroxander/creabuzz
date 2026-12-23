@@ -92,6 +92,11 @@ The same applies to where the first CREATE price and on-ramp come from; until th
   construction; no owner, no later mint, no pause. It is the `$GAME` token, separate from pot Shares and from `$CREATE`.
   Supply/vesting splits are the launch campaign's concern, not this contract's. 4 Foundry tests; deploy script
   `script/DeployGameToken.s.sol`.
+- **A real CCA round on a local chain** (`scripts/local-game-token-round.mjs`): deploys `GameToken`, the real CCA
+  factory (zero protocol-fee controller) and `ContinuousClearingAuction` with native ETH on a throwaway Anvil; drives
+  `advanceLaunch` through the real chain: round 1 bids 0.5 ETH against a 1 ETH soft cap → failed, unsold swept; round 2
+  bids 1.2 ETH → graduated, currency + unsold tokens swept, pool marked. The adapter's `seedPool` is only a marker
+  (the auction address) — a real `$GAME`/CREATE v4 pool and the CREATE facility remain the next build.
 - **The launch controller** (`packages/creaton-core/src/game-token/launch-controller.ts`): `advanceLaunch(campaign,
   chain)` does the next safe step around the state machine — plans, deploys and funds the CCA and opens the round;
   waits until the auction is finalized; settles a failed round and sweeps its unsold tokens; settles a graduated round,
@@ -102,15 +107,22 @@ The same applies to where the first CREATE price and on-ramp come from; until th
 
 ## Not built yet
 
-- a real `LaunchChain` adapter for the CCA factory, funding and pool seeding; then one CCA round on a local chain:
-  open, fail with zero bids, refund, retry, graduate with a small bid, and seed a v4 pool
+- the production `LaunchChain` adapter for the target chain (and a real v4 pool / CREATE facility in `seedPool`); the
+  local round proves the CCA factory, funding, native-ETH bids, checkpoint, sweeps and controller against real CCA
 - supply/vesting/team terms for `$GAME` (the contract only fixes the mint-once supply)
 - the CREATE facility contract and its fee/reserve policy
 - the relay record and app screens for a campaign, `$GAME` balances and item purchases
 - the item catalogue's `$GAME` sink; item prices stay in ETH until a pool is live
 - the Liquidity Launcher wiring for `$GAME` / CREATE
 
-The next build step is the real `LaunchChain` adapter around the controller, then one CCA round on a local chain.
+The next build step is the production `LaunchChain` adapter (target-chain factory, funding and real pool seeding) and
+then the CREATE facility.
+
+Try the local round after building artifacts (`just pot-build` and root `forge build`):
+
+```bash
+just game-token-round
+```
 
 Tests: `just game-token-test` (4 `GameToken` tests) and
 `node --test packages/creaton-core/src/game-token/launch-controller.test.mjs` (5 controller tests; the existing

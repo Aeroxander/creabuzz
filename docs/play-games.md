@@ -297,7 +297,9 @@ person opens the invite link. For a creator/community host instead of the first-
   `GameItemShelf` tests (including ownership read after reload), 2 item-owner bridge tests, 2 item-frame tests, 6
   item-SDK tests; the starter's Star Hat uses them; `just game-items-test`, `just play-items-sdk-test`.
 - Game coin groundwork: 4 `GameToken` Foundry tests and 5 launch-controller tests (open → wait → fail → sweep →
-  retry → graduate → pool live, exhaustion, stale-fact refusal); `just game-token-test`.
+  retry → graduate → pool live, exhaustion, stale-fact refusal); `just game-token-test`. `just game-token-round` ran a
+  real CCA round on local Anvil: round 1 (0.5 ETH < 1 ETH cap) failed and swept, round 2 (1.2 ETH) graduated and
+  swept to the pool marker (real v4 pool seeding still open).
 - Match receipts: 3 core tests (verify, tamper/wrong key, shape/domain); included in the core suite. Host offer and
   match-receipt kinds have buzz-core kind tests.
 - `pnpm install --frozen-lockfile`, `cargo fmt --all -- --check`, `cargo check --workspace --locked`.
@@ -312,5 +314,6 @@ and multi-region latency routing. Matchmaker region selection is metadata only t
 - Sandboxing of untrusted server packages. First-party hosts should run only reviewed digests; creator hosts run their
   own. A verified public host pool running arbitrary creators' code needs container isolation.
 - Latency/RTT-based host selection and multi-region matchmaking (the host carries a region label today).
-- Full inventory/drops, a stablecoin payment path, host-share payouts, and the game-token launch (a fixed-supply
-  `GameToken` and launch controller exist; the CCA/Liquidity Launcher wiring and any CREATE facility do not).
+- Full inventory/drops, a stablecoin payment path, host-share payouts, and the production game-token launch (a
+  fixed-supply `GameToken`, launch controller and a real-CCA local round exist; the target-chain adapter, real v4 pool
+  seeding, Liquidity Launcher wiring and any CREATE facility do not).

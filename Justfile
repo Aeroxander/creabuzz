@@ -632,6 +632,10 @@ game-items-test:
 game-token-test:
     cd contracts/pot && forge test --match-contract GameTokenTest
 
+# Run a real CCA game-token round on a throwaway local Anvil (needs anvil + built artifacts; DEV ONLY)
+game-token-round:
+    node --experimental-strip-types scripts/local-game-token-round.mjs
+
 # Build the reference arena FPS package (dist/arena-fps.zip, the uploadable game)
 arena-build:
     cd games/arena-fps && pnpm build
