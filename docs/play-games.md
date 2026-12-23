@@ -287,7 +287,7 @@ person opens the invite link. For a creator/community host instead of the first-
   host-share terms, fail-closed manifest lookup; the HTTP flow verifies the signed match receipt.
 - `just game-content-test` (9) — upload auth, idempotency, manifest/layout limits, unsafe zips, immutable serving.
 - App hosting page: 3 tests (online hosts + demand rows, hosting off, read failure); counted in the app suite.
-- `just game-host-test` (35) — package digest/import, ticket forgery/expiry/wrong match, class-field gate, maxPlayers/
+- `just game-host-test` (36) — package digest/import, ticket forgery/expiry/wrong match, class-field gate, maxPlayers/
   reconnect, lazy loading, external data dir, first-join room hold, tunnel HTTP/WS and reconnect, directory token,
   signed Nostr host offer + publisher/config, demand-driven auto host (ordering, failures/retry, config), Nostr
   match-receipt publisher (verify, dedupe, foreign/invalid skip, config, 100-per-pass backlog).
@@ -358,5 +358,6 @@ MessagesWrite scope as a channel-less global kind and enforces **10 moments per 
 `game-host` now parses `BUZZ_GAME_HOST_ISOLATE*` into `HostConfig.isolation` and registers its mode (`off`/`docker`)
 with the matchmaker. `game-rooms` accepts an optional `isolation` claim on register/heartbeat and, with
 `BUZZ_GAME_REQUIRE_DOCKER_ISOLATION=1` (or `requireDockerIsolation: true`), refuses hosts that do not report
-`docker` with `403 isolation_required`. `off` remains trusted/first-party only; real container execution/proxying is
-still the next B1 step.
+`docker` with `403 isolation_required`. `off` remains trusted/first-party only. Because real container execution/proxying is not wired yet, starting the live
+host with `BUZZ_GAME_HOST_ISOLATE=docker` now **fails closed** (`isolationStartupError`) instead of registering a
+`docker` claim while running package code in-process; this is the next B1 step.

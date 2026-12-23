@@ -6,6 +6,7 @@ import {
   IsolationError,
   IsolationSupervisor,
   isolationConfigFromEnv,
+  isolationStartupError,
   type ContainerRuntime,
   type ContainerState,
   type IsolationConfig,
@@ -83,6 +84,19 @@ test("docker isolation is explicit; process is refused; limits are bounded", () 
   assert.equal(config.memoryMb, 512);
   assert.equal(config.maxContainers, 4);
   assert.equal(config.network, "none");
+});
+
+test("docker mode refuses to start until container execution is wired; off stays allowed", () => {
+  assert.equal(isolationStartupError(isolationConfigFromEnv({})), null);
+  assert.match(
+    isolationStartupError(
+      isolationConfigFromEnv({
+        BUZZ_GAME_HOST_ISOLATE: "docker",
+        BUZZ_GAME_HOST_ISOLATE_IMAGE: "img:1",
+      }),
+    ) ?? "",
+    /not wired into the live host/,
+  );
 });
 
 test("the Docker invocation contains the containment baseline and no host environment", () => {

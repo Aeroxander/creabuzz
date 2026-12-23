@@ -22,6 +22,9 @@ Round 29+ additions (plan A2): creator-only earnings panel (recent `ItemBought` 
 `readItemSales` + `summarizeItemEarnings` core helpers with 4 tests, 3 component tests. Core 2550 (2548 pass, 2 skip);
 app 2162. The recent window is explicitly not complete history; settlement-grade use needs an indexer.
 
+Round 39+ safety: docker host mode now fails closed at startup (`isolationStartupError`) until container execution and
+proxying are wired; it no longer claims docker while running packages in-process. host 36 tests.
+
 Round 40+ additions (B1/B2 bridge): HostConfig parses BUZZ_GAME_HOST_ISOLATE into isolation and registers off/docker;
 game-rooms stores the isolation claim (registration/heartbeat) and can require docker for registration
 (BUZZ_GAME_REQUIRE_DOCKER_ISOLATION=1 -> 403 isolation_required). game-rooms 25 tests, host 35. Real Docker execution

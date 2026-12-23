@@ -145,6 +145,16 @@ export function isolationConfigFromEnv(
   };
 }
 
+/**
+ * The live host still imports packages in-process. Until the container worker + edge proxy are wired, starting with
+ * `BUZZ_GAME_HOST_ISOLATE=docker` must fail closed instead of registering a `docker` claim while running package code in
+ * the host process. `off` stays allowed for explicitly trusted hosts.
+ */
+export function isolationStartupError(config: IsolationConfig): string | null {
+  if (config.mode === "off") return null;
+  return "BUZZ_GAME_HOST_ISOLATE=docker is not wired into the live host yet; refusing to start rather than run package code in-process (use off only for explicitly trusted hosts)";
+}
+
 export function containerName(hostId: string, packageId: string): string {
   const safeHost = hostId.replace(NAME_SAFE, "_").slice(0, 32) || "host";
   return `buzz-game-${safeHost}-${packageId.slice(0, 24)}`;

@@ -1,4 +1,5 @@
 import { hostConfigFromEnv } from "./config.js";
+import { isolationStartupError } from "./isolation.js";
 import { HostDirectory, type HostDirectoryPayload } from "./directory.js";
 import { resolveMatchPublicKey } from "./keys.js";
 import { HostOfferPublisher } from "./offer.js";
@@ -24,6 +25,8 @@ async function waitForTunnel(
 
 async function main(): Promise<void> {
   const config = await hostConfigFromEnv();
+  const isolationError = isolationStartupError(config.isolation);
+  if (isolationError) throw new Error(isolationError);
   const publicKey = await resolveMatchPublicKey({
     envKey: config.matchPublicKey,
     roomsUrl: config.roomsUrl,
