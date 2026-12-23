@@ -91,6 +91,10 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
 - `scripts/local-publish-sale-round.mjs` / `just local-publish-sale-round` proves the metric on throwaway Anvil +
   local game-content + fake relay: upload → record POST → owner registers `star-hat` → buyer calls `buy` → creator
   balance +0.00095 ETH (5% fee on 0.001 ETH) → buyer owns 1 item. Run passed.
-- Still needing real infra: relay NIP-98 against live Redis/Postgres relay (fake relay exercised the request only) and
-  a browser check of the generated store page after that publish. Self-service EVM path uses the existing tested
-  register script; the round exercises the owner/admin path.
+- **Real relay check passed** (local Postgres + Redis): started `buzz-relay`, published via NIP-98 with
+  `scripts/publish-game.mjs` (record accepted), served `BUZZ_WEB_DIR=./app/dist` (the default `.env` pointed at stale
+  `web/dist`), rebuilt the app with local `VITE_CREATON_ITEM_STORE`/`VITE_CREATON_CHAIN_ID`/`VITE_CREATON_ITEM_RPC_URL`,
+  and opened `/g/v01-real-orb-cfdf723a8d749877` in headless Chromium. The store page rendered Orb Collect, pitch,
+  manifest game URL, and the **Items / Star Hat / 0.001 ETH** shelf with no console errors. This closes the
+  real-relay + browser store-page check for v0.1. The local publish-sale round still covers the on-chain buy/payout;
+  the real-relay check did not register an item on chain (no live Anvil store in that run).

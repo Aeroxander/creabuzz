@@ -715,8 +715,12 @@ person opens the invite link. For a creator/community host instead of the first-
   host-share terms, fail-closed manifest lookup; the HTTP flow verifies the signed match receipt.
 - `just game-content-test` (9) — upload auth, idempotency, manifest/layout limits, unsafe zips, immutable serving.
 - Agent publish: `scripts/publish-game.mjs` dry-run + local game-content upload + fake-relay record POST were run;
-  core `game-publish` helpers have 2 tests (core 2556 total: 2554 pass, 2 skip). A real relay NIP-98 publish is still
-  to be exercised against a live relay.
+  core `game-publish` helpers have 2 tests (core 2556 total: 2554 pass, 2 skip).
+- **Real relay + browser check passed:** with Redis up and the relay serving `BUZZ_WEB_DIR=./app/dist`, `publish-game.mjs`
+  published the starter through the Rust NIP-98 `/events` bridge. Rebuilding the app with local item-store env and
+  opening `/g/v01-real-orb-cfdf723a8d749877` in headless Chromium rendered the record, manifest URL and
+  **Items / Star Hat / 0.001 ETH** shelf with no console errors. Note: `.env`'s `BUZZ_WEB_DIR=./web/dist` is stale and
+  serves the old app; override it for local Play checks.
 - App hosting page: 3 tests (online hosts + demand rows, hosting off, read failure); counted in the app suite.
 - `just game-host-test` (36) — package digest/import, ticket forgery/expiry/wrong match, class-field gate, maxPlayers/
   reconnect, lazy loading, external data dir, first-join room hold, tunnel HTTP/WS and reconnect, directory token,

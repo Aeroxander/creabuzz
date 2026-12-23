@@ -159,7 +159,9 @@ The zip must contain `game.json`, `client/` and optional `server/`. `--name`, `-
 manifest's items in the same command: `--attest-key` (owner/admin key) + `--creator-address <EVM address>` uses the
 owner path, or `--creator-key <EVM payout key>` uses creator self-service (add `--attest-key` once if not attested).
 The Nostr signing key (`--key`) and EVM payout key are different. `--no-register-items` publishes only; a manifest with
-items and no store prints the next step. `just local-publish-sale-round` proves the full local flow. See
+items and no store prints the next step. `just local-publish-sale-round` proves the full local flow (publish → register → buy → creator paid). With Redis up
+and the relay serving `BUZZ_WEB_DIR=./app/dist` (the default `.env` points at stale `web/dist`), the same publish works
+through the real NIP-98 `/events` bridge; the `/g/<ref>` store page renders the record and manifest item shelf. See
 `docs/play-games.md`.
 
 ## Game moments
