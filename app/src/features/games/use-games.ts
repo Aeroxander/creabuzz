@@ -17,6 +17,7 @@ import {
   type GameHeart,
   type GamePlayStats,
 } from "@creaton/core/project/game.ts";
+import type { PostPicture } from "@creaton/core/social/pictures.ts";
 import { inAnyRoom, parseNote } from "@creaton/core/social/feed/feed-events.ts";
 import {
   useInfiniteQuery,
@@ -206,6 +207,7 @@ export function useShareMoment() {
       founder: string;
       content: string;
       recordId?: string;
+      pictures?: readonly PostPicture[];
     }) =>
       publishAsUser(
         gameMomentTemplate(input),

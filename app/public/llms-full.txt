@@ -754,9 +754,11 @@ remains the next C1 step.
 ## Game moments slice (C2 first slice)
 
 A game page now has a **Moments** card: a short note (max 280 chars) naming the game coordinate, read from the new
-regular kind `KIND_GAME_MOMENT = 47012` (`useGameMoments`) and shared through `publishAsUser` (`useShareMoment`). Each
-moment has the existing report path (`ReportSheet`); no media upload yet, no main-feed inclusion yet, and no server-side
-rate limit beyond the existing relay rules. These are the next C2 steps.
+regular kind `KIND_GAME_MOMENT = 47012` (`useGameMoments`) and shared through `publishAsUser` (`useShareMoment`). A
+moment can carry one optional picture: the file is cleaned/re-encoded with `cleanPicture`, uploaded to this server's
+Blossom store (`uploadPicture`), written as NIP-92 `imeta` tags and drawn only when its URL is on this server. Each
+moment has the existing report path (`ReportSheet`). Not yet: main-feed inclusion and a dedicated server-side rate
+limit (existing relay rules still apply).
 
 
 ---

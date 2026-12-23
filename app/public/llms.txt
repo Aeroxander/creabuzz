@@ -131,8 +131,9 @@ a client-side first slice; global search and a durable relay directory are still
 ## Game moments
 
 A game page has a **Moments** card: short notes (max 280 chars) using the regular Nostr kind 47012, tagged with the game
-coordinate and founder; each has the existing report path. Text-only and game-page-only for now; media/main-feed are
-later. Core template: `gameMomentTemplate`; app hooks `useGameMoments` / `useShareMoment`.
+coordinate and founder; each has the existing report path. One optional cleaned Blossom picture per moment (NIP-92
+`imeta`); the app only displays media hosted on this server. Game-page-only; main-feed inclusion and dedicated rate
+limits are later. Core template: `gameMomentTemplate`; app hooks `useGameMoments` / `useShareMoment`.
 
 ## Hosting
 

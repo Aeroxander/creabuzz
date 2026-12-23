@@ -15,6 +15,7 @@ import {
   KIND_REACTION,
 } from "../kinds.ts";
 import { isGamePackageId } from "./game-package.ts";
+import { type PostPicture, pictureTags } from "../social/pictures.ts";
 import type { EventTemplate } from "../social/feed/feed-events.ts";
 
 /** The card's colours. Kept as names: the app holds the palette, this file only validates the choice. */
@@ -350,6 +351,8 @@ export function gameMomentTemplate(input: {
   founder: string;
   content: string;
   recordId?: string;
+  /** Optional Blossom pictures (first slice: the app sends at most one). */
+  pictures?: readonly PostPicture[];
   at?: number;
 }): EventTemplate {
   const content = input.content.replace(/\s+/g, " ").trim();
@@ -367,6 +370,7 @@ export function gameMomentTemplate(input: {
             ["k", String(KIND_LAUNCH_RECORD)],
           ]
         : []),
+      ...pictureTags(input.pictures ?? []),
     ],
     content,
     ...(input.at === undefined ? {} : { created_at: input.at }),

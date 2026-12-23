@@ -1,5 +1,9 @@
-import { lazy, Suspense, useState } from "react";
+import { relayHttpBaseUrl } from "@creaton/core/client/relay-url.ts";
+import { type PostPicture, picturesOf } from "@creaton/core/social/pictures.ts";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { uploadPicture } from "../../lib/upload";
 import { useRequireAccount } from "../../lib/use-require-account";
+import { type CleanPicture, cleanPicture } from "../pictures/clean-picture";
 import { nameOf, pictureOf, useProfiles } from "../../lib/profiles";
 import { Avatar } from "../../ui/avatar";
 import { Button } from "../../ui/button";
@@ -24,8 +28,43 @@ export function GameMoments({ project }: { project: Project }) {
   const [text, setText] = useState("");
   const [reporting, setReporting] = useState<ReportTarget | null>(null);
   const [reportStarted, setReportStarted] = useState(false);
+  const [picture, setPicture] = useState<{
+    clean: CleanPicture;
+    preview: string;
+  } | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const [pictureProblem, setPictureProblem] = useState<string | null>(null);
   const list = moments.data ?? [];
   const profiles = useProfiles(list.map((moment) => moment.pubkey)).data;
+
+  useEffect(() => {
+    return () => {
+      if (picture) URL.revokeObjectURL(picture.preview);
+    };
+  }, [picture]);
+
+  const choosePicture = async (file: File): Promise<void> => {
+    setPreparing(true);
+    setPictureProblem(null);
+    try {
+      const clean = await cleanPicture(file);
+      const preview = URL.createObjectURL(
+        new Blob([clean.bytes as BlobPart], { type: clean.mime }),
+      );
+      setPicture((previous) => {
+        if (previous) URL.revokeObjectURL(previous.preview);
+        return { clean, preview };
+      });
+    } catch (error) {
+      setPictureProblem(
+        error instanceof Error
+          ? error.message
+          : "That picture could not be used. Try another one.",
+      );
+    } finally {
+      setPreparing(false);
+    }
+  };
 
   const submit = (): void => {
     requireAccount(() => {
@@ -33,13 +72,35 @@ export function GameMoments({ project }: { project: Project }) {
       if (content === "" || share.isPending) return;
       void (async () => {
         try {
+          let pictures: PostPicture[] | undefined;
+          if (picture) {
+            const uploaded = await uploadPicture(
+              picture.clean.bytes,
+              picture.clean.mime,
+            );
+            pictures = [
+              {
+                url: uploaded.url,
+                alt: "",
+                mime: uploaded.type,
+                sha256: uploaded.sha256,
+                width: picture.clean.width,
+                height: picture.clean.height,
+              },
+            ];
+          }
           await share.mutateAsync({
             coordinate: project.coordinate,
             founder: project.author,
             content,
             recordId: project.id,
+            ...(pictures ? { pictures } : {}),
           });
           setText("");
+          setPicture((previous) => {
+            if (previous) URL.revokeObjectURL(previous.preview);
+            return null;
+          });
           toast("Moment shared.", "done");
         } catch (error) {
           toast(
@@ -72,7 +133,43 @@ export function GameMoments({ project }: { project: Project }) {
           placeholder="What happened in your last round?"
           value={text}
         />
+        {picture ? (
+          <div className="flex items-start gap-2">
+            <img
+              alt=""
+              className="h-24 w-24 rounded-xl object-cover"
+              src={picture.preview}
+            />
+            <button
+              className="text-xs font-semibold text-muted underline-offset-2 hover:text-ink hover:underline"
+              onClick={() =>
+                setPicture((previous) => {
+                  if (previous) URL.revokeObjectURL(previous.preview);
+                  return null;
+                })
+              }
+              type="button"
+            >
+              Remove picture
+            </button>
+          </div>
+        ) : null}
         <div className="flex items-center justify-between gap-2">
+          <label className="text-xs font-semibold text-muted underline-offset-2 hover:text-ink hover:underline">
+            <input
+              accept="image/*"
+              className="sr-only"
+              data-testid="game-moment-picture"
+              disabled={preparing || share.isPending}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (file) void choosePicture(file);
+              }}
+              type="file"
+            />
+            {preparing ? "Preparing picture…" : "Add a picture"}
+          </label>
           <span className="text-2xs text-muted">{text.trim().length}/280</span>
           <Button
             data-testid="game-moment-share"
@@ -84,6 +181,9 @@ export function GameMoments({ project }: { project: Project }) {
             {share.isPending ? "Sharing…" : "Share a moment"}
           </Button>
         </div>
+        {pictureProblem ? (
+          <p className="text-xs text-danger">{pictureProblem}</p>
+        ) : null}
       </div>
       {moments.isPending ? (
         <p className="text-xs text-muted">Reading moments…</p>
@@ -129,6 +229,16 @@ export function GameMoments({ project }: { project: Project }) {
                 <p className="whitespace-pre-wrap pt-2 text-sm">
                   {moment.content}
                 </p>
+                {picturesOf(moment, (url) =>
+                  url.startsWith(relayHttpBaseUrl()),
+                ).map((shown) => (
+                  <img
+                    alt={shown.alt}
+                    className="mt-2 max-h-64 w-full rounded-xl object-cover"
+                    key={shown.url}
+                    src={shown.url}
+                  />
+                ))}
               </li>
             );
           })}
