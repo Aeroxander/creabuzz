@@ -716,7 +716,7 @@ person opens the invite link. For a creator/community host instead of the first-
 - `just play-sdk-test` (1, plus build) — query validation and browser SDK bundle; `just babylon-starter-test` (5) —
   join, movement, pickup, leave, and the starter package build; a headless Chromium smoke confirmed the Babylon client
   joins, moves, collects an orb and shows a second player in the leaderboard.
-- `just app-test` (2165), `just app-check`, `just app-build`; Playwright (13 passed): existing rooms/games plus upload,
+- `just app-test` (2167), `just app-check`, `just app-build`; Playwright (13 passed): existing rooms/games plus upload,
   the Arena flow on a direct host and a tunnel host, the Babylon starter with the Play SDK on a real host, and the
   `/hosting` page against the real game-rooms directory. Each match test joins a second ticket-holding player and
   checks the roster/leaderboard.
@@ -765,10 +765,10 @@ A game page now has a **Moments** card: a short note (max 280 chars) naming the 
 regular kind `KIND_GAME_MOMENT = 47012` (`useGameMoments`) and shared through `publishAsUser` (`useShareMoment`). A
 moment can carry one optional picture: the file is cleaned/re-encoded with `cleanPicture`, uploaded to this server's
 Blossom store (`uploadPicture`), written as NIP-92 `imeta` tags and drawn only when its URL is on this server. Each
-moment has the existing report path (`ReportSheet`). The relay accepts `KIND_GAME_MOMENT` under the normal
+moment has the existing report path (`ReportSheet`). Home shows a "Moments from games" section with the four newest
+moments (content, author, a picture, and a link back to the game), hidden when there are none or the read fails. The relay accepts `KIND_GAME_MOMENT` under the normal
 MessagesWrite scope as a channel-less global kind and enforces **10 moments per author per community per minute**
-(in-memory per relay process); a 429-style refusal comes back as `rate-limited: game moment quota exceeded`. Not yet:
-main-feed inclusion.
+(in-memory per relay process); a 429-style refusal comes back as `rate-limited: game moment quota exceeded`. The full project feed does not merge moments yet; Home's section is the first cross-game surface.
 
 
 ---

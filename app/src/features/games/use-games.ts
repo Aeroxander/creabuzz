@@ -239,3 +239,18 @@ export function useGameSearch(query: string) {
     },
   });
 }
+
+/** Recent moments across all games, for the Home surface. A failed read leaves the rest of Home untouched. */
+export function useRecentGameMoments() {
+  return useQuery({
+    queryKey: ["games", "moments", "recent"],
+    staleTime: 15_000,
+    queryFn: async (): Promise<NostrEvent[]> =>
+      (
+        await read({
+          kinds: [KIND_GAME_MOMENT],
+          limit: 12,
+        })
+      ).sort((a, b) => b.created_at - a.created_at || (a.id < b.id ? 1 : -1)),
+  });
+}

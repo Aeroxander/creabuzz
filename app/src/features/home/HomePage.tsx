@@ -22,6 +22,7 @@ import {
 } from "../posts/use-posts";
 import { useVisibleRows } from "../safety/use-hidden";
 import { SeasonBand } from "../season/SeasonBand";
+import { HomeMoments } from "./HomeMoments";
 import { ProjectCard } from "./ProjectCard";
 import { RankedSection } from "./RankedSection";
 import { Section } from "./Section";
@@ -194,6 +195,8 @@ export function HomePage() {
           ))
         )}
       </Section>
+
+      <HomeMoments />
 
       <Section
         testId="home-posts"
