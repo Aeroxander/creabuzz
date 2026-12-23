@@ -644,6 +644,10 @@ game-token-round:
 game-token-presale-round:
     node --experimental-strip-types scripts/local-game-token-presale-round.mjs
 
+# Rebuild the single-file agent reference at /llms-full.txt from the Play docs
+llms-full:
+    node scripts/build-llms-full.mjs
+
 # Build the reference arena FPS package (dist/arena-fps.zip, the uploadable game)
 arena-build:
     cd games/arena-fps && pnpm build

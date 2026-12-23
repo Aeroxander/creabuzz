@@ -1,0 +1,894 @@
+# Creaton Play — full agent reference
+
+> Generated from the repository's Play docs by `scripts/build-llms-full.mjs`. The short quickstart is /llms.txt.
+> Docs describe the current tree; things marked 'not built yet' or 'no live deployment' are not available yet.
+
+
+---
+
+<!-- docs/play-sdk.md -->
+
+# Play builder SDK
+
+> Agent fast path: `/llms.txt` in the app is a compact start-to-finish guide (package, SDK, items, hosting).
+
+The Play package contract is engine-agnostic, and the app starts an authoritative match by loading a game with three
+query parameters:
+
+- `creatonMatchEndpoint` — the match host base URL (`https://…` in production, loopback for local dev)
+- `creatonMatchRoom` — the Colyseus room id created for this lobby
+- `creatonMatchTicket` — a short-lived Ed25519 ticket bound to that match, room and player
+
+`@creaton/play-sdk` turns those into a connected room, so a game does not have to handle ticket headers, Colyseus
+connection setup or building failures.
+
+## Install or load
+
+The source package is `packages/play-sdk` (`@creaton/play-sdk`, `workspace:*` in this repo). Vite/TypeScript games can
+import it directly:
+
+```ts
+import { connectMatch, type MatchConnection } from "@creaton/play-sdk";
+```
+
+Games without a bundler can load the generated script, served by the app at `/assets/creaton-play-sdk.v1.js`:
+
+```html
+<script src="https://<your-play-app>/assets/creaton-play-sdk.v1.js"></script>
+<script type="module">
+  const match = await CreatonPlay.connectMatch();
+</script>
+```
+
+The bundle includes the Colyseus 0.18 browser SDK. Build it with `just play-sdk-build` (it writes both `dist/` and
+`app/public/assets/creaton-play-sdk.v1.js`); test with `just play-sdk-test`.
+
+## Use it
+
+```ts
+import { connectMatch } from "@creaton/play-sdk";
+
+const match = await connectMatch();      // reads the three query parameters from the game frame
+match.onStateChange((state) => {
+  // state is the Colyseus state your server defines; render it
+});
+match.onMessage("chat", (message) => { /* ... */ });
+match.send("move", { x: 0, z: 1 });      // returns false if the socket is not open
+// On purpose: match.leave()
+```
+
+`connectMatch()` throws a readable error when the link is missing its details or the host refuses the ticket; show
+that to the player with a way back to the room. The connection exposes:
+
+| member | meaning |
+| --- | --- |
+| `room` | the underlying Colyseus room (`onError`, `onLeave`, schema, etc.) |
+| `sessionId` | this player's room session id |
+| `state` | last received state (getter) |
+| `onStateChange(listener)` | state snapshots, including the initial sync |
+| `onMessage(type, listener)` | server message types you send with `this.onMessage` |
+| `send(type, data?)` | send a message; returns false when the socket is not open |
+| `leave()` | leave on purpose |
+
+For local development, pass explicit values instead of a URL:
+`connectMatch({ endpoint: "http://127.0.0.1:3110", roomId, ticket })`. The ticket is sensitive while valid — do not log
+it or put it in analytics. It expires after two hours and is only accepted by the host for the bound match and room.
+
+## Server side
+
+A package needs `game.json` with a `server` block and a server entry exporting its Colyseus room class as `room` or
+the default export:
+
+```json
+{
+  "format": 1,
+  "name": "My Game",
+  "entry": "client/index.html",
+  "server": { "entry": "server/index.js", "room": "my_room", "tickRate": 20, "maxPlayers": 8 }
+}
+```
+
+The host wraps the room: static `onAuth` verifies the ticket, and the join gate checks that the ticket's `matchKey` and
+`roomId` match this room and that `maxPlayers` is respected. The package should **not** implement ticket auth itself.
+The host sets `client.auth = { name, ... }` before `onJoin`, so read the display name from there (fall back to
+`options.name` for standalone tests). Export the room class:
+
+```ts
+import { Room } from "@colyseus/core";
+export class MyRoom extends Room { /* ... */ }
+export const room = MyRoom;
+```
+
+No extra npm packages are installed for a game: `@colyseus/core`, `@colyseus/schema` and `@colyseus/ws-transport` are
+provided by the host. Bundle everything else into `client/` and `server/`.
+
+## Starter: Babylon.js
+
+[starters/babylon-multiplayer](../starters/babylon-multiplayer/README.md) is a small **Orb Collect** game that uses
+this SDK and Babylon.js: join, WASD movement, server-owned orbs/scores, leaders, two-player tested. It builds
+`dist/babylon-starter.zip`, uploads in **Make a game**, and is the best file to fork when adding a casual multiplayer
+game. `games/arena-fps` is the advanced reference for prediction, lag compensation, reconnection and a first-person
+client.
+
+## Items
+
+The companion [item SDK](game-items.md#reading-items-in-a-game-builder-item-sdk) (`@creaton/play-items-sdk`, served at
+`/assets/creaton-items-sdk.v1.js`) reads which items the player's passkey account or wallet owns and exposes the exact
+`buy` call. The app's item shelf handles purchases.
+
+## Notes and limits
+
+- Match connectivity is separate from the item SDK; an authoritative game can load both scripts.
+- Shared-document lobby games still use the existing `creaton-game-sdk.v1.js` bridge (`CreatonGame`); authoritative
+  games use `connectMatch()`.
+- The SDK does not send analytics or store the ticket. Reconnection/retry UX is the game's responsibility; the room
+  and its `onLeave`/`onError` hooks are exposed for it.
+- The starter is 20 Hz state sync. If your game needs immediate movement, use prediction/reconciliation as Arena does;
+  the host/ticket contract is identical.
+
+
+---
+
+<!-- docs/game-items.md -->
+
+# Game items and passkey checkout
+
+This is the first item/payments layer for Play. A game lists items in its package manifest; the platform registers them
+in one ERC-1155 **GameItems** store on an EVM chain; a player buys an item with their **passkey smart account** (or the
+wallet in their browser); the item is minted to that account. The game page shows the shelf and confirms the purchase
+with the person's chosen sender.
+
+It is intentionally a small first slice. A fixed-supply `$GAME` token and the launch-campaign controller now exist
+separately ([docs/game-token-launch.md](game-token-launch.md)); no CCA launch or pool is wired yet, no CREATE facility
+and no host-share payout. Games can already read which items an account owns and act on them through the builder item
+SDK below.
+
+## What exists
+
+| Piece | Where |
+| --- | --- |
+| ERC-1155 item store (`buy`, supply caps, fee split, creator payout, transfers) | `contracts/pot/src/GameItems.sol` |
+| Deploy script | `contracts/pot/script/DeployGameItems.s.sol` |
+| Contract tests (19, including native + ERC-20 purchases and a fuzz purchase test) | `contracts/pot/test/GameItems.t.sol` |
+| Manifest item catalog (`game.json` → `items`) | `packages/creaton-core/src/project/game-package.ts` |
+| Token id, price, `buy` calldata and `balanceOf` helpers | `packages/creaton-core/src/play/game-items.ts` |
+| Item shelf + purchase confirmation in the app | `app/src/features/games/GameItemShelf.tsx` |
+| Owner address bridge from the app frame into a game | `app/src/features/games/use-item-owner.ts` |
+| Builder item/entitlement SDK (RPC reads + buy call helpers) | `packages/play-items-sdk`, served at `/assets/creaton-items-sdk.v1.js` |
+| Tests | `contracts/pot/test/GameItems.t.sol`, `packages/creaton-core/src/play/game-items.test.mjs`, `app/src/features/games/GameItemShelf.test.tsx`, `app/src/features/games/use-item-owner.test.tsx`, `app/src/features/games/item-frame.test.ts`, `packages/play-items-sdk/test/items.test.ts` |
+
+## A game's manifest
+
+Add an `items` list to `game.json` (optional; up to 50 items):
+
+```json
+{
+  "format": 1,
+  "name": "Orb Collect",
+  "entry": "client/index.html",
+  "server": { "entry": "server/index.js", "room": "orbs", "tickRate": 20, "maxPlayers": 8 },
+  "items": [
+    {
+      "sku": "star-hat",
+      "name": "Star Hat",
+      "description": "A small glowing hat.",
+      "priceWei": "1000000000000000",
+      "maxSupply": 100
+    }
+  ]
+}
+```
+
+- `sku` is a stable lower-case key (letters, digits, `_`, `-`, up to 32), unique in the package.
+- `priceWei` is the price in **wei of the chain's native ETH**, as a decimal string (for example `1000000000000000`
+  is 0.001 ETH).
+- `maxSupply` defaults to 0, meaning unlimited.
+- The token id is `keccak256(abi.encode(bytes32(packageId), string(sku)))`; the app and the contract are pinned to the
+  same vector in their tests.
+- **Optional ERC-20 pricing** (for example a game's presale `$GAME`): add `paymentToken` (20-byte address),
+  `priceToken` (price in that token's base units), `paymentSymbol` (e.g. `GAME`) and `paymentDecimals`. `priceWei` stays
+  required for manifest compatibility but is ignored for a token-priced item (use `"0"`). Without `paymentToken` the
+  item is priced in native ETH. A token item needs all four fields; a partial set is rejected.
+
+Uploading the package does not register items on-chain by itself. The platform owner registers each item from a
+manifest before its shelf can be bought. The registration CLI reads the package's `game.json` (a local file or the
+content host) and sends `setItem` for ETH items or `setItemWithToken` for token-priced items with Foundry's `cast`:
+
+```bash
+node --experimental-strip-types scripts/register-game-items.mjs \
+  --package 0x<packageId> --store 0x<GameItems> --rpc "$ROBINHOOD_RPC_URL" \
+  --key "$ITEM_ADMIN_KEY" --creator 0x<creator payout address> \
+  --manifest starters/babylon-multiplayer/game.json
+  # or --content "$BUZZ_GAME_CONTENT_URL" instead of --manifest
+```
+
+Add `--dry-run` to print the commands without sending; `--uri-base` fills each item's metadata URI (otherwise empty).
+The CLI is in `scripts/register-game-items.mjs`; env fallbacks are `PACKAGE_ID`, `GAME_ITEMS_STORE`, `RPC_URL`,
+`ITEM_ADMIN_KEY`, `ITEM_CREATOR`, `BUZZ_GAME_CONTENT_URL` and `GAME_ITEMS_URI_BASE`. It was exercised on a local Anvil:
+the CLI registered the starter's `star-hat` and `getItem` returned the expected price, cap and creator. The owner key is
+only passed to `cast` for that command and is never printed.
+
+The raw call (if not using the CLI) is:
+
+```bash
+cast send "$ITEM_STORE" \
+  "setItem(bytes32,string,uint256,uint256,address,string,bool)" \
+  "0x<packageId>" "star-hat" 1000000000000000 100 "<creator payout address>" "" true \
+  --rpc-url "$ROBINHOOD_RPC_URL" --private-key "$ITEM_ADMIN_KEY"
+```
+
+The item's `uri` (last string argument) can stay empty; the app's shelf reads name/description from the manifest. Pass
+a metadata URL if you want standard ERC-1155 metadata too. `setItem` can later change the price, cap, creator or active
+flag; a cap cannot be lowered below what has already been minted.
+
+## Buying
+
+The game page (below **How to play**) renders an **Items** shelf when the package lists items and the build sets both
+`VITE_CREATON_ITEM_STORE` and `VITE_CREATON_CHAIN_ID`. Pressing **Buy** sends calls through the existing sender
+choice — the same passkey account with a sponsored fee, or the wallet in the browser:
+
+- **Native ETH item:** one call to the store, `value = priceWei × quantity`, `data = buy(tokenId, quantity)`.
+- **Token-priced item:** two calls in one sender batch — `approve(store, priceToken × quantity)` on the payment token,
+  then `buyWithToken(tokenId, quantity)` on the store, both with zero native value. The approval is exact (never
+  unlimited) and is followed immediately by the purchase.
+
+The contract takes the platform fee from the sale, pays the rest to the item's creator, and mints the ERC-1155 item to
+the buyer. The shelf marks the item Bought and says "… is yours."; a sender refusal is shown in a toast and the item is
+not marked bought. The item stays in the buyer's account and can be transferred. The shelf displays the token price
+using `paymentSymbol`/`paymentDecimals`; `buyExpression`/`itemBuyCalls` in `@creaton/core/play/game-items.ts` builds
+the same calls for a builder's own store UI (`itemBuyCalls` returns one or two calls, `value` included).
+
+`GameItems` stores the payment token per item (`paymentToken`, zero means native ETH); `setItem` resets it to native,
+`setItemWithToken` sets an ERC-20. `buy` rejects token-priced items and `buyWithToken` rejects native items. Token
+buyers must approve the store first; the sale split is the same (platform fee + creator) in the token's base units.
+
+The passkey path is the existing smart-account stack (`packages/creaton-core/src/aa/` and
+`app/src/features/money/passkey-sender.ts`). For Robinhood Chain mainnet use chain id **4663**, or **46630** for its
+testnet; both support ERC-4337 and ZeroDev. Example build settings for the app (see `app/.env.example`):
+
+```bash
+VITE_CREATON_PASSKEY_ACCOUNT=1
+VITE_CREATON_CHAIN_ID=4663
+VITE_CREATON_RPC_URL=https://robinhood-mainnet.g.alchemy.com/v2/<key>
+VITE_CREATON_BUNDLER_URL=<bundler URL from ZeroDev/Alchemy for chain 4663>
+# Optional when the fee service is separate from the bundler
+VITE_CREATON_SPONSOR_URL=
+VITE_CREATON_ITEM_STORE=0x<deployed GameItems address>
+# Public RPC for reads inside game frames (not the keyed app RPC)
+VITE_CREATON_ITEM_RPC_URL=https://rpc.testnet.chain.robinhood.com
+```
+
+`knownSendTargets()` includes the item store so a passkey send to it is allowed; the send still refuses any target
+that is not known. Browser wallets use the same call and must be on the item chain.
+
+### Deploying the store
+
+```bash
+cd contracts/pot
+export PRIVATE_KEY=0x…                 # deployer key; keep it out of this repo
+export GAME_ITEMS_TREASURY=0x…        # platform treasury (may be zero only when the fee is zero)
+export GAME_ITEMS_FEE_BPS=0            # start at 0 until fees are agreed; max 2000 (20%)
+export GAME_ITEMS_OWNER=0x…            # optional; defaults to the deployer
+forge script script/DeployGameItems.s.sol \
+  --rpc-url https://rpc.testnet.chain.robinhood.com --broadcast
+```
+
+Use the public RPC only for a try; Alchemy/Chainstack/QuickNode endpoints are recommended for anything real (see the
+[Robinhood Chain docs](https://docs.robinhood.com/chain/connecting/)). The store is owned by the platform; owner can
+set items, change the fee, and change the treasury.
+
+## Reading items in a game (builder item SDK)
+
+A game can ask which of its items the player owns and draw/equip them. Load the SDK script (or import
+`@creaton/play-items-sdk` in a bundled game) and read the manifest's `items`:
+
+```html
+<script src="https://<your-play-app>/assets/creaton-items-sdk.v1.js"></script>
+<script type="module">
+  const settings = CreatonItems.readItemSettings(); // store, RPC and package from the Play frame
+  const owner = await CreatonItems.readItemOwner(); // the player's passkey account or wallet
+  const owned = settings && owner
+    ? await CreatonItems.ownedItems({
+        ...settings, // store, rpcUrl, packageId
+        owner,
+        items: manifest.items, // the same list from your game.json
+      })
+    : [];
+  const hats = owned.filter((item) => item.sku.startsWith("hat-"));
+</script>
+```
+
+The Play app adds `creatonItemStore`, `creatonItemRpc` and `creatonItemPackage` to a game frame when the build has
+`VITE_CREATON_ITEM_STORE` and a **public** `VITE_CREATON_ITEM_RPC_URL`; `readItemSettings()` validates them and returns
+`{ store, rpcUrl, packageId }` or null. The item RPC URL is given to untrusted game code, so it must be a public
+endpoint — the app's own keyed `VITE_CREATON_RPC_URL` is deliberately not used here. A builder can also pass those
+three parameters itself when running a game outside a Play room. The starter shows the whole flow: its manifest sells a
+**Star Hat** and its Babylon client calls the SDK after connecting; if the account owns it, a gold ring appears on the
+player's avatar.
+
+`ownedItems` calls `balanceOf(owner, tokenId)` on the store through JSON-RPC and returns
+`{ sku, name, description?, tokenId, balance, priceWei, paymentToken?, priceToken?, paymentSymbol?, paymentDecimals? }[]`
+for balances above zero. The order follows the manifest. A
+failed RPC read rejects; it never pretends the account owns nothing. Also exported: `itemBalance(...)`,
+`gameItemTokenId(...)`, `itemPriceWei(...)`, `formatEthPrice(...)`, `buyItemCall(...)` and `itemStoreAddress(...)`.
+
+**How the game learns the owner.** The app's room and game-page frames answer a small postMessage handshake: the item
+SDK posts `{ source: "creaton-items", type: "ready" }` to its parent, and the app replies to the frame's own origin with
+`{ source: "creaton-room", type: "item-owner", owner }` (a public address, not a credential; `null` when no wallet or
+passkey account is available). The app only performs the wallet/passkey lookup when a game asks, so games without items
+pay nothing. The handshake never reloads the frame. `readItemOwner()` also accepts a `creatonItemOwner` query parameter
+when the builder supplies the owner itself, and resolves `null` after its timeout if the game is not in a Play frame.
+
+**Ownership in the app.** On load the item shelf asks the chosen sender for its account and reads each item's
+`balanceOf` through the sender's RPC, so an owned item shows **Owned** (and the count) after a reload, not only after a
+purchase in the current page. A failed read says nothing about ownership: the item stays buyable instead of being
+hidden. After a confirmed purchase the shelf updates immediately.
+
+## Fees and the host share
+
+- The sale split today is **platform fee + creator payout**. The platform fee is set at deployment/owner and is 0 unless
+  configured; the creator receives the rest directly from the contract.
+- The agreed **host share is not taken in this contract yet**. It belongs to the creator's hosting-side cut, not added
+  on top of the item price; it needs match receipts and a payout ledger so only a host that actually served a match
+  earns it. Do not turn on a host share before that exists.
+- Native ETH remains the default item asset; ERC-20 pricing is available for `$GAME` (presale) or any token. Stablecoin
+  pricing (e.g. USDC) can use the same path once the token has a price; the item id and
+  ownership model do not depend on the payment asset.
+
+## Not in this slice yet
+
+- In-game equip/use helpers and a standalone inventory screen beyond the shelf; metadata/images, drops, bundles,
+  refunds, royalties, order history and a creator item dashboard.
+- Host-share/fee ledger, CREATE token and game coin.
+- Audit: the contract has unit/fuzz tests, not an external audit. Start with the testnet and zero platform fee.
+
+## Tests
+
+```bash
+cd contracts/pot && forge test --match-contract GameItemsTest   # 19
+node --test packages/creaton-core/src/play/game-items.test.mjs   # 9
+pnpm -C app exec vitest run src/features/games/GameItemShelf.test.tsx  # 6
+just play-items-sdk-test                                             # 6
+just app-check
+```
+
+Local chain smoke (chain id 31337, Anvil): `forge script script/DeployGameItems.s.sol --rpc-url http://127.0.0.1:8549
+--broadcast` deployed the store, `setItem` registered `star-hat`, a second account's `buy` with 0.001 ETH minted one
+token (`balanceOf` = 1) and paid the creator 0.001 ETH (fee 0). That exercised the real deploy script, token-id formula
+and purchase on an EVM chain; a Robinhood Chain testnet/mainnet broadcast is still pending credentials and gas funds.
+
+
+---
+
+<!-- docs/play-games.md -->
+
+# Multiplayer games on Play
+
+Status and the decisions needed to go live: [play-ecosystem-status.md](play-ecosystem-status.md).
+Agent-facing quickstart (served at `/llms.txt`): [app/public/llms.txt](../app/public/llms.txt). Full single-file
+reference (served at `/llms-full.txt`, regenerated by `just llms-full` from play-sdk, game-items, play-games and
+game-token-launch): [app/public/llms-full.txt](../app/public/llms-full.txt).
+
+This is the full Play multiplayer loop: a creator uploads a game package, the app opens a lobby, a verified match host
+runs the authoritative game room, and the game connects to it directly. The reference implementation is
+`games/arena-fps`, a 4v4/5v5 browser arena FPS. Items, payments and tokens are deliberately not part of this layer.
+
+```
+creator ── upload zip ──► game-content  ── package by SHA-256 ──► game-host
+                                  │                                     ▲
+player app ── /matches ──► game-rooms (lobby, directory, tickets) ─────┘
+     │                                                               │
+     └─ game iframe ── endpoint + roomId + ticket ───────────────────┘
+                              (direct, or through game-gateway for a tunnel host)
+```
+
+## The package contract
+
+A package is a zip whose root is:
+
+```
+game.json            manifest (version 1)
+client/...           built browser client; manifest.entry names its HTML
+server/index.js      optional authoritative Colyseus room, ESM; manifest.server.entry names it
+```
+
+`game.json` (validated by `packages/creaton-core/src/project/game-package.ts`):
+
+```json
+{
+  "format": 1,
+  "name": "Arena",
+  "entry": "client/index.html",
+  "server": { "entry": "server/index.js", "room": "arena", "tickRate": 30, "maxPlayers": 8 }
+}
+```
+
+`server` is optional. Without it the package is a shared-document game: the app's `PlayRoom` lobby bridge still applies
+and no match host is needed. With it, the game has an independent authoritative room.
+
+The host provides `@colyseus/core`, `@colyseus/schema` and `@colyseus/ws-transport`; a package should not rely on other
+npm dependencies. Server code runs with the host's permissions — only run packages you trust (the host allowlist is
+the gate for a regional host). Everything in a package is public, including `server/`; no secrets.
+
+Limits: 64 MiB zip, 2,000 files, 32 MiB per file, 128 MiB total extracted, 64-char lower-case SHA-256 package id.
+
+## Content host (`services/game-content`)
+
+- `POST /packages` — raw zip body, `X-SHA-256`, `Authorization: Nostr <kind-24242 permit>`. A valid permit proves the
+  uploader's key; membership/ownership is not yet checked. Idempotent by digest. Responds
+  `{ id, url, packageUrl, manifestUrl, manifest }`.
+- `GET|HEAD /g/<id>/...` — public, immutable cached files plus `package.zip`. CORS `*`, cross-origin resource policy.
+- Env: `BUZZ_GAME_CONTENT_LISTEN` (default `127.0.0.1:3012`), `BUZZ_GAME_CONTENT_PUBLIC_URL`,
+  `BUZZ_GAME_CONTENT_DIR` (default `./.data/game-content`), `BUZZ_GAME_CONTENT_ORIGINS` (upload allowlist).
+- The relay advertises it as `gameContent` from `BUZZ_GAME_CONTENT_URL`; the app uses that for upload and manifest
+  lookup.
+
+`Make a game` has an upload control. A successful upload fills the record's `game.url` and `game.package`; the project
+record stays a normal kind 37001. `game.package` is required for the match path. Loopback `http://` links are allowed
+for local content hosts; a public game link still needs `https://`.
+
+## Match host (`services/game-host`)
+
+- Loads packages from the content host by digest (`GET /g/<id>/package.zip`), validates and extracts them under its own
+  data directory, imports the server entry and registers a wrapped Colyseus room type.
+- Wraps the room class: static `onAuth(token)` verifies the platform ticket (`@creaton/core/play/match-ticket.ts`) and
+  instance `onJoin` checks the ticket's `matchKey` and `roomId`. The package itself does not implement auth.
+- `GET /health` and `POST /__host/matches { matchKey, packageId }` (idempotent per lobby, returns
+  `{ roomId, roomName }`). Capacity is bounded; rooms are created at the package's manifest tick rate. When
+  `BUZZ_GAME_HOST_TOKEN` is configured the control endpoint requires the same bearer token, so a public host URL (or
+  tunnel path) cannot be used to consume its capacity.
+- Registers with game-rooms (`POST /hosts/register` + heartbeat). Only the allowlist's host ids are accepted;
+  `BUZZ_GAME_HOST_TOKEN`, when set on both sides, authenticates registration/heartbeat and the matchmaker's control
+  calls to `/__host/matches`.
+- Env: `BUZZ_GAME_HOST_ID`, `BUZZ_GAME_HOST_NAME`, `BUZZ_GAME_HOST_KIND` (`first-party` or `community`, default
+  `community`), `BUZZ_GAME_HOST_REGION`, `BUZZ_GAME_HOST_LISTEN`
+  (`127.0.0.1:3110`), `BUZZ_GAME_HOST_PUBLIC_URL` (direct mode), `BUZZ_GAME_HOST_PACKAGES` (comma-separated digests;
+  `*` allows lazy loading and is for local/dev), `BUZZ_GAME_HOST_CAPACITY`, `BUZZ_GAME_HOST_DATA_DIR`,
+  `BUZZ_GAME_CONTENT_URL`, `BUZZ_GAME_ROOMS_URL`, `BUZZ_GAME_HOST_TOKEN` (sent on register/heartbeat when set; must
+  match game-rooms) and `BUZZ_GAME_MATCH_PUBLIC_KEY` (optional; otherwise fetched from `/game-keys`).
+- `BUZZ_GAME_HOST_PACKAGES` is the host's trust boundary. A first-party host should list reviewed package digests, never
+  `*` in production. A creator host may list only its own packages.
+
+## Community hosting
+
+Any verified host can host any creator's package. A host lists package digests in `BUZZ_GAME_HOST_PACKAGES` (or uses
+`*` to lazy-load any package a lobby asks for), registers, and the matchmaker routes lobbies to the online host with the
+package and free capacity. A package runs in the host's process, so a host operator is choosing to run that code;
+first-party hosts should remain allowlisted to reviewed digests and automatic hosting of untrusted code needs container
+isolation first.
+
+**Creator opt-in and terms live in `game.json`:**
+
+```json
+"hosting": { "community": true, "hostShareBps": 2500 }
+```
+
+- `community` defaults to true. Set it to false and only a host registered with `kind: "first-party"` may serve the
+  package; a community host is not chosen even if it advertises the digest.
+- `hostShareBps` is the host's share of the creator's hosting-side revenue, in basis points; default 2500 (25%).
+  Terms only: no fee, payout or token code exists yet.
+- game-rooms reads the manifest from the content host (`BUZZ_GAME_CONTENT_URL`) and caches it for 60 s. If the manifest
+  cannot be read it fails closed for community hosts (first-party only) rather than bypassing the creator's choice.
+- A host registers `kind: "first-party"` with `BUZZ_GAME_HOST_KIND=first-party`; ordinary/creator hosts are
+  `community` (the default). First-party identity is still subject to `BUZZ_GAME_HOST_ALLOWLIST`.
+- `POST /matches` records the terms in force at creation in the response (`hostShareBps`, `hostKind`, and a signed
+  `receipt`), and the response keeps those terms when the same lobby/match is re-confirmed. The receipt is Ed25519-signed
+  by the same platform key as join tickets and verifiable with `/game-keys` and `verifyMatchReceipt`; it names the
+  lobby, package, host/host kind, share in bps and room. It is a ledger input, not a payment promise. A host can get
+  all receipts for the matches it served from `GET /hosts/:id/receipts`.
+
+**Public host offers on Nostr.** A host can also publish a signed, durable offer: kind `37022` (parameterized
+replaceable, `d` = host id, `t` = `creaton-play-host`) whose content is `{v,hostId,name,region,url,kind,packages,
+capacity}`. Set `BUZZ_GAME_HOST_NOSTR_RELAY` (HTTP(S) relay base) and `BUZZ_GAME_HOST_NOSTR_KEY` (the host's own secret
+key) and `game-host` publishes/refreshes it through `POST /events`; a reader can list the latest offer per host from
+the relay. The offer is discovery only: matchmaking still trusts the allowlist plus live registration/heartbeat, and the
+offer carries no credential, money or rights. Code: `services/game-host/src/offer.ts`; kind in `buzz-core`.
+
+With `BUZZ_GAME_HOST_NOSTR_RECEIPTS=1` (same relay/key plus the rooms URL), the host also copies the **platform-signed
+match receipts** it earned from `GET /hosts/:id/receipts` into its own signed events: kind `37023` (parameterized
+replaceable, `d` = match key, `t` = `creaton-play-receipt`), content carrying the receipt and its claims. The host
+verifies each platform receipt with the `/game-keys` public key and only republishes receipts for its own host id;
+receipts are published once per process and retried if the relay refuses. The platform receipt inside the event is the
+authority — the host's signature only says who published it. Code: `services/game-host/src/receipts.ts`.
+
+To make supply follow demand, game-rooms records failed match requests by package and exposes
+`GET /hosting/opportunities`: `{ packageId, wanted, lastWantedAt, onlineHosts, activeMatches }`, newest demand first.
+A hoster can see a game players are trying to play but nobody serves, add its digest, and start earning once hosting
+fees exist.
+
+**Hosting page.** The app's `/hosting` screen (linked from Play) reads the same directory and demand board: who is
+online (name, first-party/community, region, rooms in use, how many games they serve) and which games players tried to
+start without a host (`wanted`, hosts online). Demand rows show the game's manifest name when the content host is
+reachable (the package digest underneath), so a hoster can recognise the game. It is a read-only view for people deciding whether to run a host; auto
+hosting below is still configured on the host agent. Custom game-rooms routes answer CORS only for allowlisted app
+origins (a server-to-server call without an Origin is unchanged); a Playwright test opens the page against the real
+game-rooms stack and sees the online first-party host.
+
+**Demand-driven auto hosting (opt-in).** Run a host with `BUZZ_GAME_HOST_AUTO=1` (and the content/rooms URLs); it polls
+`/hosting/opportunities` every 15 s, loads up to `BUZZ_GAME_HOST_AUTO_LIMIT` (default 3) of the most wanted packages it
+does not serve yet — unmet demand first — and its next heartbeat advertises them. Already-loaded packages are not
+reloaded; a failed digest/package is skipped for 5 minutes. This is off by default because loading a package runs that
+creator's server code in the host process: turn it on only on a machine you are willing to give that code to (a
+sandbox/isolated host for an open pool). `HostDemandWatcher` is in `services/game-host/src/opportunities.ts`.
+
+Host revenue share is intentionally not computed or paid in this phase. The agreed shape is the one above: the host's
+share (for example 25% of the creator's hosting-side revenue) is carved out of the creator's cut, never added on top of
+the player's price, and applies only to matches the host actually served, recorded in a match receipt. The terms are in
+the package manifest and match response; the ledger and payouts are next. CREATE and game coin do not exist yet.
+
+## Matchmaking and tickets (`services/game-rooms`)
+
+`POST /matches { matchKey, packageId, name, player? }` chooses an online, verified host that advertises the package and
+has capacity, calls its `/__host/matches`, remembers the lobby → host/room assignment, and signs a ticket:
+
+```
+payload: { v: 1, matchKey, roomId, name, player?, exp }   (Ed25519, 2h default)
+ticket:  base64url(payload).base64url(signature)
+```
+
+The app passes `creatonMatchEndpoint`, `creatonMatchRoom` and `creatonMatchTicket` to the game iframe. The game uses
+`new ColyseusSDK(endpoint)`, sets `sdk.http.authToken = ticket` and calls `joinById(roomId)`. A fresh ticket is signed
+per player; the same lobby always maps to the same host room while it exists. See
+[game-rooms.md](game-rooms.md) for the full endpoint list and env.
+
+`BUZZ_GAME_HOST_ALLOWLIST` and the optional `BUZZ_GAME_HOST_TOKEN` are the "verified host" gate. Hosts that are not
+allowlisted receive `403`; a host that stops heartbeating expires after 35s and is no longer scheduled. A host token
+prevents an unapproved process from claiming an allowlisted host id.
+
+## Creator hosts and the tunnel (`services/game-gateway`)
+
+Default creator-host mode is outbound-only; no router port forwarding or public certificate is needed:
+
+1. The creator runs `game-host` with `BUZZ_GAME_GATEWAY_URL`, `BUZZ_GAME_GATEWAY_PUBLIC_URL`, optional
+   `BUZZ_GAME_TUNNEL_TOKEN`, and the package ids they host.
+2. The host dials the gateway (`/__tunnel?hostId=...`), which maps that id to the tunnel and exposes the public base
+   `<gateway>/h/<hostId>`.
+3. The host registers that base as its `url`. The matchmaker calls `/h/<hostId>/__host/matches`; players connect to
+   `/h/<hostId>/matchmake/...` and `/h/<hostId>/<processId>/<roomId>`; the gateway forwards HTTP and WebSocket frames
+   over the tunnel to the local host. The host's local Colyseus server sees the normal paths.
+
+The gateway is a dumb forwarding path: it does not run game logic, read game state or issue tickets. It caps HTTP bodies
+(4 MiB) and WS frames (1 MiB), times out requests, drops silent tunnels, and rejects unknown host ids. TLS terminates at
+the reverse proxy. Credentials are **per host**: the gateway gets `BUZZ_GAME_TUNNEL_TOKENS=hostId:token,hostId:token2` and a host sends
+its own token as `BUZZ_GAME_TUNNEL_TOKEN` when dialling the tunnel. A host cannot present its token as another host and
+replace that host's tunnel. Env: `BUZZ_GAME_GATEWAY_LISTEN` (default `127.0.0.1:3120`),
+`BUZZ_GAME_GATEWAY_PUBLIC_URL`, `BUZZ_GAME_TUNNEL_TOKENS`, optional `BUZZ_GAME_GATEWAY_ADMIN_TOKEN` (gates
+`GET /__hosts`), optional `BUZZ_GAME_GATEWAY_REQUEST_TIMEOUT_MS`. On the host: `BUZZ_GAME_GATEWAY_URL`,
+`BUZZ_GAME_GATEWAY_PUBLIC_URL`, `BUZZ_GAME_TUNNEL_TOKEN` (its own host token).
+
+The tunnel adds a hop and shares the host's home upload capacity; it is the zero-config option. Direct mode (a public
+VPS host) remains the low-latency option for competitive rooms. Open public hosting of *other people's packages* is not
+enabled by this layer — a verified host runs the packages it lists.
+
+## Reference game: Arena
+
+`games/arena-fps` is the vertical-slice proof. `pnpm --filter @creaton/arena-fps build` produces
+`dist/arena-fps.zip`, the exact upload package. It has:
+
+- A Colyseus 0.18 room at 30 Hz with a shared deterministic movement step, flat input schema, server-owned hitscan
+  damage/ammo/respawn/score and round state, lag compensation (`allowRewindState` + rewind attachment), and a 30s
+  reconnect grace.
+- A Three.js first-person client that joins directly with the ticket, uses `Predict` for movement reconciliation and
+  interpolated remote players, and renders a small arena, HUD, roster and kill feed.
+- Server tests plus the Playwright flow: upload → publish → lobby → match host → game joins → a second ticket-holding
+  player joins the same authoritative room.
+
+## Builder SDK and starter
+
+`@creaton/play-sdk` (`packages/play-sdk`, [docs/play-sdk.md](play-sdk.md)) is the browser-side builder SDK for an
+authoritative match. The app puts the match endpoint, room id and signed ticket in the game frame's query string;
+`connectMatch()` reads them, sets the ticket on the Colyseus connection and returns a small connection object
+(`room`, `sessionId`, `state`, `onStateChange`, `onMessage`, `send`, `leave`). Games without a bundler load the generated
+script from the app at `/assets/creaton-play-sdk.v1.js` and call `CreatonPlay.connectMatch()`.
+
+`starters/babylon-multiplayer` is the Babylon.js starter: **Orb Collect**, a small 8-player arena where glowing avatars
+walk with WASD and collect orbs. The server owns positions, pickups and scores at 20 Hz; the client uses Babylon's
+WebGL engine, tree-shaken meshes and the Play SDK. It builds `dist/babylon-starter.zip` for upload in **Make a game**,
+has room tests, and is the simplest thing to fork into a casual multiplayer game. `games/arena-fps` stays the advanced
+reference (prediction, lag compensation, reconnect, FPS client); the ticket/host contract is identical. The starter's
+README covers changing the arena, adding messages/state and switching to Babylon's WebGPU engine.
+
+## Items and checkout (first slice)
+
+A game can list items in `game.json`; the platform registers them in an ERC-1155 `GameItems` contract (owner-only
+listing, supply caps, platform fee + creator payout, ERC-1155 transferable). The game page shows an **Items** shelf
+when the build sets `VITE_CREATON_ITEM_STORE` and `VITE_CREATON_CHAIN_ID`, and the Buy press goes through the existing
+passkey smart account or browser wallet as one `buy(tokenId, quantity)` call with the item price as its native value.
+Tests: 19 contract tests, 9 core helper tests and 6 shelf tests. Items can be priced in native ETH or one ERC-20 per item (for example a presale `$GAME`); see docs/game-items.md. Full design, deployment and Robinhood Chain (4663)
+settings: [docs/game-items.md](game-items.md).
+
+The platform registers a manifest's items in the store with `scripts/register-game-items.mjs` (reads game.json or the
+content host, sends `setItem` per item, `--dry-run` available).
+
+The builder item SDK (`@creaton/play-items-sdk`, `/assets/creaton-items-sdk.v1.js`) reads an account's owned items
+through the store; the app puts `creatonItemStore`, `creatonItemRpc` and `creatonItemPackage` in the game frame and
+bridges the player's passkey/wallet address into a game that asks for it. The Babylon starter now uses this end to end:
+it sells a **Star Hat** in its manifest and puts a gold ring on the avatar when the account owns one. See
+[docs/game-items.md](game-items.md#reading-items-in-a-game-builder-item-sdk).
+
+Not yet: inventory/equip UI, drops, host-share ledger, stablecoin pricing, CREATE or game coin. The contract splits
+only platform fee + creator today; a host share must come out of the creator's cut once match receipts exist.
+
+## Run the whole loop locally
+
+```bash
+# 1. content host
+BUZZ_GAME_CONTENT_ORIGINS=http://127.0.0.1:5174 just game-content
+
+# 2. lobby / matchmaker (allow the local host id and a shared token; read hosting terms from content)
+BUZZ_GAME_ROOMS_ORIGINS=http://127.0.0.1:5174 \
+BUZZ_GAME_HOST_ALLOWLIST=first-party-local \
+BUZZ_GAME_HOST_TOKEN=dev-host-token \
+BUZZ_GAME_CONTENT_URL=http://127.0.0.1:3012 \
+  just game-rooms
+
+# 3. first-party match host (lazy-loads uploaded packages for this local try-out)
+BUZZ_GAME_HOST_ID=first-party-local \
+BUZZ_GAME_HOST_KIND=first-party \
+BUZZ_GAME_HOST_PACKAGES='*' \
+BUZZ_GAME_CONTENT_URL=http://127.0.0.1:3012 \
+BUZZ_GAME_ROOMS_URL=http://127.0.0.1:3010 \
+BUZZ_GAME_HOST_TOKEN=dev-host-token \
+  just game-host
+
+# 4. relay and app, advertising the content host and room service
+BUZZ_GAME_ROOMS_URL=http://127.0.0.1:3010 \
+BUZZ_GAME_CONTENT_URL=http://127.0.0.1:3012 \
+  just relay
+pnpm -C app dev
+```
+
+Build a game package (`just arena-build` or `just babylon-starter-build`), open `/make`, upload
+`games/arena-fps/dist/arena-fps.zip` or `starters/babylon-multiplayer/dist/babylon-starter.zip`, save, open the game and choose **Play with a friend**. A second
+person opens the invite link. For a creator/community host instead of the first-party one, start
+`game-gateway`, then run `game-host` with `BUZZ_GAME_GATEWAY_URL`, `BUZZ_GAME_GATEWAY_PUBLIC_URL`,
+`BUZZ_GAME_TUNNEL_TOKEN` and the package id(s) it may run (see `services/game-host/README.md`).
+
+## Verified in this build
+
+- `just game-rooms-test` (23) — lobby, CORS/origin gates, host directory, capacity, multi-host spread, signed tickets,
+  concurrent player tickets, disposed-room recreation, host token gate, hosting-demand board, creator hosting policy +
+  host-share terms, fail-closed manifest lookup; the HTTP flow verifies the signed match receipt.
+- `just game-content-test` (9) — upload auth, idempotency, manifest/layout limits, unsafe zips, immutable serving.
+- App hosting page: 3 tests (online hosts + demand rows, hosting off, read failure); counted in the app suite.
+- `just game-host-test` (27) — package digest/import, ticket forgery/expiry/wrong match, class-field gate, maxPlayers/
+  reconnect, lazy loading, external data dir, first-join room hold, tunnel HTTP/WS and reconnect, directory token,
+  signed Nostr host offer + publisher/config, demand-driven auto host (ordering, failures/retry, config), Nostr
+  match-receipt publisher (verify, dedupe, foreign/invalid skip, config, 100-per-pass backlog).
+- `just game-gateway-test` (20) — HTTP/WS forwarding, path caps, per-host tokens, duplicate/silent hosts, timeouts,
+  malformed frames.
+- `just arena-test` (7) — movement at the shared speed, clamped input, lag-compensated hit and score, fire cooldown,
+  reconnect; `arena-check` and `arena-build`.
+- `just play-sdk-test` (1, plus build) — query validation and browser SDK bundle; `just babylon-starter-test` (5) —
+  join, movement, pickup, leave, and the starter package build; a headless Chromium smoke confirmed the Babylon client
+  joins, moves, collects an orb and shows a second player in the leaderboard.
+- `just app-test` (2156), `just app-check`, `just app-build`; Playwright (13 passed): existing rooms/games plus upload,
+  the Arena flow on a direct host and a tunnel host, the Babylon starter with the Play SDK on a real host, and the
+  `/hosting` page against the real game-rooms directory. Each match test joins a second ticket-holding player and
+  checks the roster/leaderboard.
+- Items: 19 `GameItems` Foundry tests (native + ERC-20 purchases, unit, fuzz, supply, fee split, transfers), 9 core item-helper tests, 6
+  `GameItemShelf` tests (including ownership read after reload), 2 item-owner bridge tests, 3 item-frame tests, 6
+  item-SDK tests; the starter's Star Hat uses them; `just game-items-test`, `just play-items-sdk-test`.
+- Game coin groundwork: 4 `GameToken` tests, 13 `GameTokenPresale` tests (`just game-token-test`,
+  `just game-token-presale-test`), 25 campaign/controller/presale-gate tests, 4 presale client-helper tests and 3
+  early-sale-card tests (fixed-price immediate-delivery presale; CCA only after sold out; floor = presale price + 10%
+  default spread; retries keep the floor). `just game-token-round` ran a real CCA round on local Anvil; `just
+  game-token-presale-round` ran the real CREATE presale → sold-out gate → CCA floor → Permit2 bid → graduation path
+  (real v4 pool seeding still open).
+- Match receipts: 3 core tests (verify, tamper/wrong key, shape/domain); included in the core suite. Host offer and
+  match-receipt kinds have buzz-core kind tests.
+- `pnpm install --frozen-lockfile`, `cargo fmt --all -- --check`, `cargo check --workspace --locked`.
+
+Not exercised automatically: real pointer-lock mouse look in a headed browser, prediction under artificial RTT/loss,
+and multi-region latency routing. Matchmaker region selection is metadata only today.
+
+## Still not in this layer
+
+- Match results/leaderboards, ratings, anti-cheat beyond server authority, replays, and moderation.
+- Community/key membership checks on package upload; per-key quotas and deletion/GC.
+- Sandboxing of untrusted server packages. First-party hosts should run only reviewed digests; creator hosts run their
+  own. A verified public host pool running arbitrary creators' code needs container isolation.
+- Latency/RTT-based host selection and multi-region matchmaking (the host carries a region label today).
+- Full inventory/drops, a stablecoin payment path, host-share payouts, and the production game-token launch (a
+  fixed-supply `GameToken`, launch controller and a real-CCA local round exist; the target-chain adapter, real v4 pool
+  seeding, Liquidity Launcher wiring and any CREATE facility do not).
+
+
+---
+
+<!-- docs/game-token-launch.md -->
+
+# Game tokens: presale, CCA rounds and the pool
+
+Status: the fixed-price presale contract, the presale/CCA launch gate, the pure launch-campaign state machine, the
+fixed-supply `$GAME` token and the controller around the state machine are in place. No target-chain factory adapter,
+relay record, app sale screen or live deployment is wired yet.
+
+## The three instruments
+
+| Instrument | Job | Exit |
+|---|---|---|
+| Pot Shares | Backer ownership of the game project: the floor. | Take out at pot value any day, no vote. |
+| `$GAME` | The game's own token: the float and the price of items. No claim on the pot. | Trade on the `$GAME` / CREATE pool. |
+| `$CREATE` | Platform reserve and the quote asset for every `$GAME` pool. | Platform market, once one exists. |
+
+The pot is for raising and backing the project. `$GAME` is for the game's economy and upside. Keep the two claims
+separate: spending `$GAME` on an item does not spend a backer's pot share, and a failed token does not touch the floor.
+
+**v1 excludes Mosh and Doppler.** Mosh is a Bundle launch with locked agent capital, not a generic liquidity vault; it
+can be a later small sleeve for a few games. Doppler launches a new token through a price-discovery auction; it is not
+needed while the game token is offered in CCA rounds. [Doppler](https://docs.doppler.lol) can be revisited for CREATE's
+own sale or a flagship launch.
+
+## A game does not need a token to launch
+
+A game is published and playable with no token and no sale. A maker may open a token launch when they want one.
+If the game has no users, a round simply fails and refunds its bidders; the game is not paused, and it can try again.
+
+Before a token exists, items can be priced in CREATE. From the presale onward, items can be priced in `$GAME` so the
+presale token is usable immediately rather than only after a pool exists. `GameItems` now supports one ERC-20 payment
+token per item (`setItemWithToken` / `buyWithToken`), and the item SDK/shelf build an exact approval + purchase for
+token-priced items (see docs/game-items.md).
+
+## The fixed-price presale
+
+One sale per campaign, before any CCA. It exists to give the game a real early price and let buyers use the token
+before price discovery.
+
+- **Price:** the creator sets a price per **whole `$GAME` token** in `currency` base units (CREATE, or another ERC-20
+  such as USDC — the contract is generic). There is no global “1 CREATE = 1 GAME” rule. The frontend displays the
+  launch config; the contract is the source of truth for what a buyer pays.
+- **Custom and editable:** the owner (the creator/operator) can call `setPrice` while the sale is open and not sold out.
+  The new price applies to new purchases only; earlier purchases keep the price they paid and every purchase emits it.
+  A zero price is refused. The price is read from the contract, not trusted from the frontend.
+- **Immediate tokens, no refunds:** `buy(amount)` transfers `$GAME` to the buyer in the same transaction; the buyer can
+  spend it right away. There is no escrow and no refund path.
+- **Cap and close:** the creator sets a cap in `$GAME` base units. Reaching the cap closes the sale automatically. The
+  owner may also `close` it early; sold tokens stay with buyers and unsold tokens can be swept back after close.
+- **Cost rounding:** cost is `ceil(amount * price / 10**tokenDecimals)`, so a dust-sized purchase always costs at least
+  one currency base unit. `quote(amount)` returns the same cost the contract uses.
+- **Funding:** the owner approves the presale and calls `fund()` to move the `$GAME` allocation into it; funding tops
+  up only the unsold allocation.
+- **Proceeds:** paid directly to the configured `proceedsRecipient` (the game's launch/treasury address).
+
+The contract is `contracts/pot/src/GameTokenPresale.sol`; deploy with `script/DeployGameTokenPresale.s.sol`, then
+`fund()`. It does not refund, does not hold proceeds, and cannot mint `$GAME` — the token is fixed-supply and minted
+once to its holder at construction.
+
+**Game page card.** A package can add an optional `token` block (`address`, `presale`, `pack`, `symbol`,
+`paymentSymbol`, `paymentDecimals`). The game page then shows an **Early sale** card whose price, sold count, currency
+and closed state are read live from the presale contract through the public `VITE_CREATON_ITEM_RPC_URL`. Buy sends
+exact `approve(currency, presale, cost)` + `buy(pack)` through the passkey/wallet sender; tokens arrive at once.
+`formatTokenPrice`/`presaleBuyCalls` are also available for a builder's own sale UI. The contract, not the manifest or
+frontend, is the authority for what a buyer pays.
+
+## CCA starts only once the presale is sold out
+
+`presalePrice` is the floor for price discovery, with a configurable spread:
+
+- **`ccaFloor = presalePrice × (1 + spreadBps)`**, default **10%** (`1000` bps), max 50% (`5000` bps).
+- The CCA cannot open while the presale is open, and a presale closed **without selling out** does not open it either.
+  The campaign waits in `presale_open` until the presale's `sold == cap`; the controller then moves the campaign to
+  `draft` and opens round 1 with the computed Q96 floor.
+- The state machine refuses to plan a presale-gated round without a positive floor; the adapter receives the floor in
+  `plan.floorPriceQ96`.
+- In Q96 terms: `ceil(ceil(price × (1 + spread)) × 2**96 / 10**tokenDecimals)`. The same nominal price the presale
+  quoted is the CCA's floor.
+
+The sale is therefore **presale → CCA → pool**:
+
+1. **Presale open** — fixed price, custom by creator, tokens delivered immediately. Sale runs until sold out (or the
+   creator closes it; a closed-unsold presale cannot start the CCA).
+2. **CCA rounds** — one tranche per round, quoting CREATE, floor set from the presale price + spread.
+3. **Graduation** — the first round that reaches its soft cap graduates; the pool is seeded through the standard
+   Liquidity Launcher/LBP path.
+
+## The CCA campaign
+
+One round is one Uniswap Continuous Clearing Auction over `$GAME`, quoting CREATE. There is a new CCA each round; the
+round's terms stay the same.
+
+- **Tranche:** a fixed small slice of `$GAME` per round (for example 2% of supply), from a fixed sale budget.
+- **Soft cap:** CCA's `requiredCurrencyRaised`, in CREATE. It is a demand threshold, not the project's raise; the pot
+  does the raising. Keep it low enough that a handful of genuine bidders can clear it.
+- **Floor:** the presale price plus the campaign spread, passed into the CCA as `floorPriceQ96`.
+- **Window:** `roundBlocks` on the target chain (about one week). CCA uses block numbers, not timestamps.
+- **Claim delay:** `claimDelayBlocks` after `endBlock`; CCA's `claimBlock` is `endBlock + claimDelayBlocks`.
+- **A failed round refunds every bid** and returns the unsold tokens to the campaign. The next round offers the same
+  tranche at the same soft cap and the same floor, and starts after the previous `endBlock`. The controller sweeps the
+  previous auction's unsold tokens before opening it.
+- **A round that reaches the soft cap graduates.** No further round is opened. The pool is seeded from the round (see
+  “Liquidity”) and the campaign ends in `pool_live`.
+- **After `maxRounds` failed rounds the campaign is `exhausted`.** The game keeps running; a later launch is a new
+  campaign with fresh terms and a fresh tranche. A post-graduation CCA tranche is also a new campaign.
+- **The game and its maker can cancel** before a round opens (`presale_open`, `draft` or after a failed round); an
+  open auction or a graduated campaign cannot be cancelled by this state machine.
+
+## States
+
+| Phase | Meaning | May open a round? |
+|---|---|---|
+| `presale_open` | The fixed-price presale is the gate; waiting for it to sell out. | No |
+| `draft` | No presale (or the presale just sold out and the first CCA is next); no CCA deployed. | Yes |
+| `round_open` | The current CCA is deployed and funded. | No, settle it first |
+| `round_failed` | The round finalized below the soft cap; bids refundable; tokens returned. | Yes (after the previous round's end block) |
+| `exhausted` | All `maxRounds` attempts failed. | No |
+| `graduated` | A round reached its soft cap; the pool is not recorded live yet. | No |
+| `pool_live` | The graduated auction's pool is live. Terminal, successful. | No |
+| `cancelled` | Stopped before an auction could start, or after a failed round. | No |
+
+The actions are `createGameTokenLaunch`, `planNextRound`, `openRound`, `settleRound`, `markPoolLive`, `cancelLaunch`
+and (for a presale) `presaleSoldOut`; the controller calls the last one after the chain read. Each accepted action
+returns a new campaign; the old object is untouched.
+
+### What the state machine refuses
+
+- **A read before finalization.** `settleRound` with `finalized: false` changes nothing, so a stale read cannot turn an
+  open auction into a retry. The caller must have checkpointed the auction's end block before calling it finalized.
+- **A settlement for the wrong round.** The CCA address is fixed when the round opens; an old round's read cannot
+  settle a later one.
+- **Contradictory facts.** CCA's `isGraduated()` and `currencyRaised >= requiredCurrencyRaised` must agree; a mismatch
+  is refused rather than written into the campaign.
+- **A round that starts before the previous one ends, a second round while one is open, any round after graduation,
+  exhaustion or cancellation, or a pool before graduation.**
+- **A presale-gated round without a sold-out presale or without a positive floor.**
+
+## Liquidity: standard Launcher, optional DAO proposal
+
+No custom per-game “CREATE facility”. The graduated auction's proceeds and the game's liquidity allocation seed the
+`$GAME` / CREATE v4 pool through the standard **Liquidity Launcher / LBP strategy** path (the controller's `seedPool`
+step). Extra depth from protocol CREATE is optional later work: a **DAO proposal** (game treasury or the platform
+CREATE treasury, whichever holds the reserve) approves a CREATE contribution to the standard pool, with the position
+owned by the treasury/DAO or a time-locked recipient. That is governance, not a new facility contract. Before
+graduation nothing is spent.
+
+The old per-project `Finisher`/Launcher pattern is the precedent for a project pool step and treasury accounting; do
+not rebuild it as a game-specific facility.
+
+## What is built
+
+- **`GameToken`** (`contracts/pot/src/GameToken.sol`): a fixed-supply ERC-20, minted once to a holder; no owner, later
+  mint or pause. Separate from pot Shares and `$CREATE`. 4 Foundry tests; `script/DeployGameToken.s.sol`.
+- **`GameTokenPresale`** (`contracts/pot/src/GameTokenPresale.sol`): custom whole-token price, owner price changes
+  while open, immediate token delivery, cap/auto-close/early close, dust-safe ceiling quote, funding and unsold sweep;
+  generic ERC-20 currency (CREATE or USDC). 13 Foundry tests; `script/DeployGameTokenPresale.s.sol`.
+- **Presale price math** (`packages/creaton-core/src/game-token/presale.ts`): `presaleCost`,
+  `ccaFloorPerWholeToken`, `presaleCcaFloorQ96`, `canOpenFirstCcaRound`; 5 tests.
+- **Presale gate + floor in the launch campaign/controller**: `presale_open` waits for the sold-out presale; the
+  controller reads the presale, derives the Q96 floor from its current price and passes it to `deployAuction`; retries
+  keep the same floor. 10 new campaign/controller tests (25 tests total across campaign, controller and presale).
+- **Real local rounds script**: `scripts/local-game-token-round.mjs` runs the native-ETH CCA campaign (round 1 failed
+  → sweep → round 2 graduated → sweep → `pool_live`). `scripts/local-game-token-presale-round.mjs` runs the whole
+  presale → CCA path against real contracts: a mock CREATE ERC-20 and canonical Permit2 (etched on the throwaway
+  chain), `GameTokenPresale` selling its 1000-token cap at 0.01 CREATE/whole token, the campaign waiting in
+  `presale_open`, the presale selling out, CCA round 1 opening at the 0.011 CREATE Q96 floor, one 12 CREATE bid
+  (Permit2 allowance flow) clearing the 10 CREATE soft cap, graduation and sweep to the marker. The adapter's
+  `seedPool` is still a marker (auction address) — the standard Liquidity Launcher pool is the next integration.
+- **The launch controller** (`launch-controller.ts`): open → wait → fail → sweep → retry → graduate → pool live,
+  exhaustion, stale-fact refusal and the presale gate. The `LaunchChain` adapter is small (block number, optional
+  presale read, deploy/fund CCA, read facts, sweep, seed).
+- **Early sale card** (`GameTokenSale.tsx`, `useGameToken.ts`): reads the presale contract through the public RPC,
+  shows sold/cap and the pack price, buys with an exact approval + `buy(amount)` via the sender, and shows sold out /
+  closed / read-failure states. Core helpers in `play/game-presale.ts`; 4 helper tests + 3 component tests.
+
+## Not built yet
+
+- the production `LaunchChain` adapter for the target chain, and standard Liquidity Launcher/v4 pool seeding in
+  `seedPool`; the local round proves the CCA factory, funding, native-ETH bids, checkpoint, sweeps and controller
+  against real CCA
+- registering token-priced items for a live game and the relay record for presale/CCA rounds (the contracts, early
+  sale card and local presale → CCA round exist; a creator still configures the manifest by hand)
+- supply/vesting/team terms for `$GAME` (the contract only fixes the mint-once supply)
+- the relay record and app screens for presale, CCA rounds, `$GAME` balances and item purchases
+- the DAO proposal flow for optional extra CREATE liquidity
+
+Try the local rounds after building artifacts (`just pot-build` and root `forge build`):
+
+```bash
+just game-token-round           # native-ETH CCA: fail -> sweep -> retry -> graduate -> pool_marker
+just game-token-presale-round   # CREATE presale sold out -> CCA floor -> Permit2 bid -> graduate
+```
+
+Tests: `just game-token-test` (4 `GameToken` tests), `forge test --match-contract GameTokenPresaleTest` (13),
+`just game-token-presale-test` (13), and the core tests `node --experimental-strip-types --test
+packages/creaton-core/src/game-token/*.test.mjs` (25).

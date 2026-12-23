@@ -519,7 +519,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
                             return Ok(with_spa_coi(service_worker(&worker).await));
                         }
                     }
-                    if path.starts_with("/assets/") || path == "/llms.txt" {
+                    if path.starts_with("/assets/")
+                        || path == "/llms.txt"
+                        || path == "/llms-full.txt"
+                    {
                         return files
                             .oneshot(req)
                             .await
@@ -2150,19 +2153,26 @@ mod tests {
         let web_dir = tempfile::tempdir().expect("public bundle dir");
         write_bundle(web_dir.path());
         std::fs::write(web_dir.path().join("llms.txt"), "# Play agent guide\n").expect("llms.txt");
+        std::fs::write(web_dir.path().join("llms-full.txt"), "# Play full guide\n")
+            .expect("llms-full.txt");
         let state = spa_state(admin_dir.path(), web_dir.path()).await;
 
-        let response = spa_response(state, "public.example", "/llms.txt").await;
-        assert_eq!(response.status(), StatusCode::OK);
-        assert!(response
-            .headers()
-            .get(header::CONTENT_TYPE)
-            .and_then(|value| value.to_str().ok())
-            .is_some_and(|value| value.starts_with("text/plain")));
-        let body = axum::body::to_bytes(response.into_body(), 1 << 16)
-            .await
-            .expect("body");
-        assert_eq!(&body[..], b"# Play agent guide\n");
+        for (path, expected) in [
+            ("/llms.txt", b"# Play agent guide\n".as_slice()),
+            ("/llms-full.txt", b"# Play full guide\n".as_slice()),
+        ] {
+            let response = spa_response(state.clone(), "public.example", path).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            assert!(response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .is_some_and(|value| value.starts_with("text/plain")));
+            let body = axum::body::to_bytes(response.into_body(), 1 << 16)
+                .await
+                .expect("body");
+            assert_eq!(&body[..], expected);
+        }
     }
 
     #[tokio::test]

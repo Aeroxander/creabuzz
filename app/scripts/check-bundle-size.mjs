@@ -15,6 +15,7 @@ const ROOT_FILES_ALLOWED = new Set([
   "sw.js",
   "assets",
   "llms.txt",
+  "llms-full.txt",
 ]);
 
 let failed = false;

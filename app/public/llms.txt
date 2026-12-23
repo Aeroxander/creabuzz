@@ -1,7 +1,8 @@
 # Creaton Play — agent quickstart
 
 > Build a browser game with an authoritative multiplayer room, publish it as a package, and put it on Play.
-> This is the shortest path. Read docs/play-sdk.md and docs/game-items.md for the complete API.
+> This is the shortest path. The complete docs are served at **/llms-full.txt**; the short links below name the
+> repository files they come from.
 
 ## The fastest path
 
