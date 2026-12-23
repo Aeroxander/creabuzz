@@ -110,6 +110,7 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 \i tables/public/_operator_global_tables.sql
 \i tables/public/git_repo_names.sql
 \i tables/public/parameterized_event_watermarks.sql
+\i tables/public/play_analytics.sql
 \i tables/public/product_feedback.sql
 \i tables/public/push_leases.sql
 \i tables/public/push_wake_outbox.sql

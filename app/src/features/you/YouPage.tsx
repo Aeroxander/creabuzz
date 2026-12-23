@@ -19,6 +19,7 @@ import {
 import { lazy, Suspense, useState } from "react";
 import { ScreenHeader } from "../../app/BackHeader";
 import { useAccount } from "../../lib/account";
+import { setAnalyticsOptOut } from "../../lib/analytics";
 import { nameOf, useProfiles } from "../../lib/profiles";
 import { saveProfile } from "../../lib/profile-save";
 import { useMutes } from "../../lib/mutes";
@@ -101,6 +102,13 @@ function SignedOut() {
 function SignedIn({ me }: { me: string }) {
   const [tab, setTab] = useState("notifications");
   const [editing, setEditing] = useState(false);
+  const [analyticsOff, setAnalyticsOff] = useState(() => {
+    try {
+      return window.localStorage.getItem("creaton.analytics.optout") === "1";
+    } catch {
+      return false;
+    }
+  });
   const projects = useProjectsBy(me).data ?? [];
   const profiles = useProfiles([me]).data;
   return (
@@ -149,6 +157,25 @@ function SignedIn({ me }: { me: string }) {
         <span className="flex-1 font-semibold">Developer console</span>
         <ChevronRight aria-hidden="true" className="text-muted" size={20} />
       </Link>
+      <div className="glass glass-text flex min-h-14 items-center gap-3 rounded-2xl px-4">
+        <span className="flex-1 text-sm">
+          Anonymous Play analytics{" "}
+          <span className="text-muted">(no wallet or content)</span>
+        </span>
+        <Button
+          aria-pressed={analyticsOff}
+          data-testid="analytics-optout"
+          onClick={() => {
+            const next = !analyticsOff;
+            setAnalyticsOptOut(next);
+            setAnalyticsOff(next);
+          }}
+          size="sm"
+          variant="secondary"
+        >
+          {analyticsOff ? "On" : "Off"}
+        </Button>
+      </div>
       {legacyScreensOn() ? (
         <Suspense fallback={null}>
           <LegacyReceipts />

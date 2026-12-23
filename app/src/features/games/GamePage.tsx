@@ -2,7 +2,7 @@ import { readFailureWords } from "@creaton/core/client/readable-error.ts";
 import { NO_GAME_HEART, NO_PLAY_STATS } from "@creaton/core/project/game.ts";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Users } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BackHeader } from "../../app/BackHeader";
 import { useAccount } from "../../lib/account";
 import { useFollowPerson, useFollows } from "../../lib/follows";
@@ -13,6 +13,7 @@ import { Button, ButtonLink } from "../../ui/button";
 import { Card } from "../../ui/card";
 import { EmptyState } from "../../ui/empty-state";
 import { useToast } from "../../ui/toast";
+import { track } from "../../lib/analytics";
 import { RetryAction } from "../account/RetryAction";
 import { createGameRoom, roomServiceBase } from "../rooms/room-service";
 import { projectRef, type Project } from "../project/project-record";
@@ -106,6 +107,9 @@ export function GamePage({ gameRef }: { gameRef: string }) {
 
 function GameView({ project }: { project: Project }) {
   const game = project.game;
+  useEffect(() => {
+    track("game_open", { game: project.coordinate });
+  }, [project.coordinate]);
   const { pubkey } = useAccount();
   const board = useGameBoard();
   const follows = useFollows().data;

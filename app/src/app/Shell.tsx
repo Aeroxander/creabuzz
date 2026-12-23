@@ -1,10 +1,11 @@
 import { serverWebPushKey } from "@creaton/core/client/server-settings.ts";
 import { Outlet, useRouterState } from "@tanstack/react-router";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { RecoveryOfferHost } from "../features/account/RecoveryKeySheet";
 import { TermsAgainHost } from "../features/account/TermsAgainHost";
 import { UnlockBar } from "../features/account/UnlockBar";
 import { useUnseenCount } from "../features/notifications/use-notifications";
+import { track } from "../lib/analytics";
 import { ChunkBoundary } from "../ui/chunk-boundary";
 import { WithMoneyBanner } from "./MoneyBanner";
 import { TabBar } from "./TabBar";
@@ -17,6 +18,9 @@ export function Shell() {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const signUp = path === "/welcome";
   const unseen = useUnseenCount();
+  useEffect(() => {
+    track("visit", { surface: path });
+  }, [path]);
   return (
     <>
       <div aria-hidden="true" className="app-bg" />

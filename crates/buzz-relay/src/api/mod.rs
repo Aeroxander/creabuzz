@@ -20,6 +20,8 @@ pub mod media;
 pub mod nip05;
 pub mod nip_fi;
 pub mod operator;
+/// Anonymous first-party Play funnel events (`POST /api/analytics`).
+pub mod play_analytics;
 pub(crate) mod public_read;
 pub mod self_serve;
 /// The sponsored-fee limit: `POST /sponsor`, off unless the operator names an upstream.

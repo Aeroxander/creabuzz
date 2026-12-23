@@ -160,3 +160,15 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
   (official/unofficial/none/linked), plays/hearts and links to game/store, edit, Make, Hosting and `/llms.txt`.
   Reachable from the Home discover strip and You → Developer console.
 - game-rooms 26 tests; app 2174 (Studio 3 new), app-check/build pass; docs/env updated.
+
+
+## Minimal Play analytics slice
+
+- First-party anonymous `POST /api/analytics` (relay API), `play_analytics` table (migration 0077; schema snapshot +
+  manifest) and `Db::record_play_analytics`; NIP-FI exempt; 1–20 events; allowlisted names; IDs 8–64; flat props ≤2 KiB.
+- App `src/lib/analytics.ts`: random visitor/session ids in local storage, batched fetch, DNT + local opt-out, no-op in
+  unit tests unless a sink is set. Instrumented visits, game open, play start, clip open/share, share click, item shelf
+  view, buy start/confirm and publish success. You page has an "Anonymous Play analytics" opt-out.
+- `scripts/play-analytics-report.mjs` + `just analytics-report` prints distinct-visitor funnel, D1/D7, per-game opens/
+  plays/clip opens/clips, item funnel and creator activation via psql. Local smoke: 8 events accepted, bad id 400,
+  report rendered; synthetic rows deleted. App 2176; game-rooms 26. No dashboard/third-party script.

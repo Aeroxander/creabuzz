@@ -27,6 +27,7 @@ import {
 } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useAccount } from "../../lib/account";
+import { track } from "../../lib/analytics";
 import { type NostrEvent, publishAsUser, read } from "../../lib/relay";
 import { latestProjects, type Project } from "../project/project-record";
 
@@ -202,17 +203,20 @@ export function useGameClips(coordinate: string) {
 export function useShareClip() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: {
+    mutationFn: async (input: {
       coordinate: string;
       founder: string;
       content: string;
       recordId?: string;
       pictures?: readonly PostPicture[];
-    }) =>
-      publishAsUser(
+    }) => {
+      const event = await publishAsUser(
         gameClipTemplate(input),
         "Your clip was not shared. Try again.",
-      ),
+      );
+      track("clip_share", { game: input.coordinate });
+      return event;
+    },
     onSettled: (_data, _error, variables) =>
       queryClient.invalidateQueries({
         queryKey: ["games", "clips", variables.coordinate],

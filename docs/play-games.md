@@ -438,3 +438,19 @@ Docker isolation/open hosting of arbitrary untrusted packages remains the B1 ste
 Signed-in developers get a single page for their playable projects: cover/name, host status (official / unofficial /
 no host / linked game), plays and hearts, links to the game & store and editor, Make a game, hosting directory and the
 agent quickstart (`/llms.txt`). It uses the existing project/host reads; no new account or key.
+
+
+## Play analytics (first-party, anonymous)
+
+`POST /api/analytics` is a public, bounded, first-party funnel endpoint. It stores no wallet, pubkey, IP or content: the
+app uses random `visitor`/`session` ids in local storage and sends allowlisted event names with flat props. Allowed
+events: `visit`, `game_open`, `play_start`, `clip_open`, `clip_share`, `share_click`, `item_shelf_view`, `buy_started`,
+`buy_confirmed`, `publish_succeeded`. Max 20 events per request; ids 8–64 chars; props flat and <=2 KiB. Rows land in
+`play_analytics` (migration 0077). `site` reads respect Do Not Track; You → "Anonymous Play analytics" toggles a local
+opt-out (`creaton.analytics.optout`).
+
+Instrumented surfaces: route visit in Shell; game_open on the game page; play_start after a play event is accepted;
+clip_open on a Home clip; clip_share on publish; share_click in the share sheet; item shelf/buy events in the item shelf;
+publish_succeeded after Make saves. Run `just analytics-report` (needs `DATABASE_URL`, uses `psql`) for
+funnel visitors, D1/D7, clip opens/shares, item purchase and creator activation, plus a per-game table. There is no
+dashboard and no third-party analytics script.

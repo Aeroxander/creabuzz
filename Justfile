@@ -920,3 +920,7 @@ _release-pr lane version:
         echo "Release PR opened: ${PR_URL}"
     fi
     echo "Merge it to trigger the release build."
+
+# Print the minimal anonymous Play analytics report (needs DATABASE_URL; uses psql)
+analytics-report:
+    node scripts/play-analytics-report.mjs

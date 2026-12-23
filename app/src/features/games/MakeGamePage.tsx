@@ -13,6 +13,7 @@ import { LogIn } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { BackHeader } from "../../app/BackHeader";
 import { useAccount } from "../../lib/account";
+import { track } from "../../lib/analytics";
 import { publishAsUser, read } from "../../lib/relay";
 import { uploadPicture } from "../../lib/upload";
 import { useRequireAccount } from "../../lib/use-require-account";
@@ -232,6 +233,7 @@ function GameForm({ project }: { project: Project | null }) {
           editGameTemplate(project, draft, now),
           "Your changes were not saved. Try again.",
         );
+        track("publish_succeeded", { game: project.coordinate });
         await queryClient.invalidateQueries();
         void navigate({
           to: "/g/$ref",
@@ -255,6 +257,7 @@ function GameForm({ project }: { project: Project | null }) {
         newGameTemplate(id, draft, now),
         "Your game was not saved. Try again.",
       );
+      track("publish_succeeded", { game: id });
       await queryClient.invalidateQueries();
       void navigate({
         to: "/g/$ref",

@@ -68,9 +68,9 @@ pub use store::{
     admin_moderation, allowlist, api_token, archived_identities, artifact, board_moderation,
     budget, channel, channel_members, community, deletion, dm, event, feed, git_repo,
     home_moderation, moderation, operator_listener, org_graph, partition, personal_read,
-    product_feedback, reaction, read_state, relay_admin_actions, relay_invite, relay_members,
-    relay_operators, reminder, replaceable, storage_accounting, thread, thread_window, usage, user,
-    workflow,
+    play_analytics, product_feedback, reaction, read_state, relay_admin_actions, relay_invite,
+    relay_members, relay_operators, reminder, replaceable, storage_accounting, thread,
+    thread_window, usage, user, workflow,
 };
 
 pub use allowlist::AllowlistEntry;
@@ -83,6 +83,7 @@ pub use community::{
 pub use error::{DbError, Result};
 pub use event::{ChannelHeadPrecondition, ChannelHeadWriteStatus};
 pub use event::{EventQuery, DEFAULT_MAX_PAGE_LIMIT};
+pub use play_analytics::PlayAnalyticsEvent;
 pub use reaction::ReactionEventInsertOutcome;
 pub use reminder::DueReminder;
 pub use usage::UsageMetricsLeader;

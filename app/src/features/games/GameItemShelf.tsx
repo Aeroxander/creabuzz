@@ -11,6 +11,7 @@ import {
 } from "@creaton/core/play/game-items.ts";
 import type { GameItemManifest } from "@creaton/core/project/game-package.ts";
 import { useEffect, useState } from "react";
+import { track } from "../../lib/analytics";
 import { useRequireAccount } from "../../lib/use-require-account";
 import { Button } from "../../ui/button";
 import { Card } from "../../ui/card";
@@ -57,6 +58,12 @@ export function GameItemShelf({
   const [buying, setBuying] = useState<string | null>(null);
   const [owned, setOwned] = useState<ReadonlyMap<string, bigint>>(new Map());
   const canSend = sender.isAvailable();
+
+  useEffect(() => {
+    if (store && packageId && items.length > 0) {
+      track("item_shelf_view", { game: packageId });
+    }
+  }, [store, packageId, items.length]);
 
   // What the account already owns comes from the store, so a reload keeps "Owned". A read that fails says nothing
   // about ownership: the item stays buyable and the next visit can read it again.
@@ -110,11 +117,13 @@ export function GameItemShelf({
           return;
         }
         setBuying(sku);
+        track("buy_started", { game: packageId ?? "", sku });
         try {
           await sender.sendCalls(
             itemBuyCalls({ store, packageId, item }),
             chainId,
           );
+          track("buy_confirmed", { game: packageId ?? "", sku });
           setOwned((all) => {
             const next = new Map(all);
             next.set(sku, (all.get(sku) ?? 0n) + 1n);

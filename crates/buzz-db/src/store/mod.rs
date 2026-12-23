@@ -40,6 +40,8 @@ pub mod org_graph;
 pub mod partition;
 /// Private signer-owned accessory read progress.
 pub mod personal_read;
+/// First-party anonymous Play analytics event storage.
+pub mod play_analytics;
 /// Buzz product-feedback sidecar persistence.
 pub mod product_feedback;
 /// Reaction persistence.

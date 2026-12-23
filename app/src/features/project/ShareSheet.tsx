@@ -6,6 +6,7 @@
 import { APP_NAME } from "@creaton/core/brand.ts";
 import { useEffect, useState } from "react";
 import { BannerText } from "../../app/MoneyBanner";
+import { track } from "../../lib/analytics";
 import { Button } from "../../ui/button";
 import { Field } from "../../ui/field";
 import { Sheet } from "../../ui/sheet";
@@ -89,6 +90,7 @@ export function ShareSheet({
     try {
       await navigator.clipboard.writeText(link);
       setSaid(SHARE_WORDS.copied);
+      track("share_click", { game: project.coordinate, surface: "copy" });
     } catch {
       setSaid(SHARE_WORDS.copyFailed);
     }
@@ -100,6 +102,7 @@ export function ShareSheet({
         text: `${card.name} on ${APP_NAME}`,
         url: link,
       });
+      track("share_click", { game: project.coordinate, surface: "native" });
     } catch {
       // The person closed the share pane: nothing to say.
     }
@@ -123,6 +126,7 @@ export function ShareSheet({
           title: card.name,
           text: `${card.name} on ${APP_NAME}`,
         });
+        track("share_click", { game: project.coordinate, surface: "picture" });
       } catch {
         // The person closed the share pane.
       }

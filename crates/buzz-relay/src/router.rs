@@ -416,6 +416,8 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/invites/list", post(api::invites::list_invites))
         .route("/api/invites/revoke", post(api::invites::revoke_invite))
         .route("/api/join-policy", get(api::invites::join_policy))
+        // Anonymous first-party Play analytics (allowlisted events; see api/play_analytics.rs).
+        .route("/api/analytics", post(api::play_analytics::record))
         // Policy documents as standalone pages — desktop opens these in the
         // system browser instead of rendering the Markdown in-app.
         .route(
@@ -3596,6 +3598,7 @@ mod tests {
         assert!(is_exempt("/api/join-policy"));
         assert!(is_exempt("/api/join-policy/terms"));
         assert!(is_exempt("/api/join-policy/privacy"));
+        assert!(is_exempt("/api/analytics"));
 
         // A live video's own key signs the piece and head uploads; nothing else of the live route is exempt
         assert!(is_exempt("/api/live-up/abc/head"));

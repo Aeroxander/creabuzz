@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Expand, ExternalLink, Play, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useAccount } from "../../lib/account";
+import { track } from "../../lib/analytics";
 import { publishAsUser } from "../../lib/relay";
 import { Button, buttonClass } from "../../ui/button";
 import { cn } from "../../ui/cn";
@@ -32,6 +33,7 @@ function usePlayBeacon(
   const { pubkey } = useAccount();
   const queryClient = useQueryClient();
   const [problem, setProblem] = useState(false);
+  const trackedPlay = useRef<string | null>(null);
   useEffect(() => {
     if (!playing || !pubkey || !session) return;
     let stopped = false;
@@ -47,6 +49,10 @@ function usePlayBeacon(
           ),
           "Your play could not be counted.",
         );
+        if (trackedPlay.current !== session) {
+          trackedPlay.current = session;
+          track("play_start", { game: project.coordinate });
+        }
         if (stopped) return;
         lastSent = Date.now();
         setProblem(false);

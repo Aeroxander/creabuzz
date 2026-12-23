@@ -1,6 +1,7 @@
 import { relayHttpBaseUrl } from "@creaton/core/client/relay-url.ts";
 import { picturesOf } from "@creaton/core/social/pictures.ts";
 import { Link } from "@tanstack/react-router";
+import { track } from "../../lib/analytics";
 import { nameOf, pictureOf, useProfiles } from "../../lib/profiles";
 import type { NostrEvent } from "../../lib/relay";
 import { Avatar } from "../../ui/avatar";
@@ -31,6 +32,7 @@ export function HomeClips() {
       <ul className="flex flex-col gap-2">
         {list.map((clip) => {
           const ref = gameRefOf(clip);
+          const coordinate = clip.tags.find((tag) => tag[0] === "a")?.[1];
           const shown = picturesOf(clip, (url) =>
             url.startsWith(relayHttpBaseUrl()),
           );
@@ -63,6 +65,9 @@ export function HomeClips() {
                 {ref ? (
                   <Link
                     className="mt-2 inline-block text-xs font-semibold text-mint-ink underline-offset-2 hover:underline"
+                    onClick={() => {
+                      if (coordinate) track("clip_open", { game: coordinate });
+                    }}
                     params={{ ref }}
                     to="/g/$ref"
                   >
