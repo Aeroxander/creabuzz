@@ -119,6 +119,13 @@ To make supply follow demand, game-rooms records failed match requests by packag
 A hoster can see a game players are trying to play but nobody serves, add its digest, and start earning once hosting
 fees exist.
 
+**Demand-driven auto hosting (opt-in).** Run a host with `BUZZ_GAME_HOST_AUTO=1` (and the content/rooms URLs); it polls
+`/hosting/opportunities` every 15 s, loads up to `BUZZ_GAME_HOST_AUTO_LIMIT` (default 3) of the most wanted packages it
+does not serve yet — unmet demand first — and its next heartbeat advertises them. Already-loaded packages are not
+reloaded; a failed digest/package is skipped for 5 minutes. This is off by default because loading a package runs that
+creator's server code in the host process: turn it on only on a machine you are willing to give that code to (a
+sandbox/isolated host for an open pool). `HostDemandWatcher` is in `services/game-host/src/opportunities.ts`.
+
 Host revenue share is intentionally not computed or paid in this phase. The agreed shape is the one above: the host's
 share (for example 25% of the creator's hosting-side revenue) is carved out of the creator's cut, never added on top of
 the player's price, and applies only to matches the host actually served, recorded in a match receipt. The terms are in
@@ -253,9 +260,9 @@ person opens the invite link. For a creator/community host instead of the first-
   concurrent player tickets, disposed-room recreation, host token gate, hosting-demand board, creator hosting policy +
   host-share terms, fail-closed manifest lookup; the HTTP flow verifies the signed match receipt.
 - `just game-content-test` (9) — upload auth, idempotency, manifest/layout limits, unsafe zips, immutable serving.
-- `just game-host-test` (19) — package digest/import, ticket forgery/expiry/wrong match, class-field gate, maxPlayers/
+- `just game-host-test` (23) — package digest/import, ticket forgery/expiry/wrong match, class-field gate, maxPlayers/
   reconnect, lazy loading, external data dir, first-join room hold, tunnel HTTP/WS and reconnect, directory token,
-  signed Nostr host offer + publisher/config.
+  signed Nostr host offer + publisher/config, demand-driven auto host (ordering, failures/retry, config).
 - `just game-gateway-test` (20) — HTTP/WS forwarding, path caps, per-host tokens, duplicate/silent hosts, timeouts,
   malformed frames.
 - `just arena-test` (7) — movement at the shared speed, clamped input, lag-compensated hit and score, fire cooldown,

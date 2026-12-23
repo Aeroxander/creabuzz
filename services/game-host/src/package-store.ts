@@ -231,6 +231,15 @@ export class PackageStore {
     );
   }
 
+  /** Let this host run one more package by digest (used by demand-driven, explicitly opted-in auto hosting). */
+  allow(packageId: string): boolean {
+    if (!isGamePackageId(packageId)) return false;
+    if (!this.wildcard && !this.allowlist.includes(packageId)) {
+      this.allowlist.push(packageId);
+    }
+    return true;
+  }
+
   /** What this host can run right now (or `["*", ...loaded]` for a lazy host). Used by /health and registration. */
   availablePackages(): string[] {
     if (this.wildcard) return ["*", ...this.loaded.keys()];

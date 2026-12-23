@@ -57,6 +57,8 @@ The host sets `process.env.BUZZ_GAME_MATCH_PUBLIC_KEY` before importing package 
 | `BUZZ_GAME_HOST_DATA_DIR` | data dir; default `services/game-host/.data/game-host` |
 | `BUZZ_GAME_ROOMS_URL` | matchmaker base; registration is skipped when unset |
 | `BUZZ_GAME_HOST_TOKEN` | if set, required on `/__host/matches` and sent as `Authorization: Bearer <token>` on register and heartbeat |
+| `BUZZ_GAME_HOST_AUTO` | opt-in `1`/`true`: poll `/hosting/opportunities`, load and advertise wanted packages; off by default |
+| `BUZZ_GAME_HOST_AUTO_LIMIT` | most packages one auto-host poll loads, default 3, 1–20 |
 | `BUZZ_GAME_MATCH_PUBLIC_KEY` | base64url raw 32-byte Ed25519 public key; otherwise fetched from `/game-keys` |
 | `BUZZ_GAME_GATEWAY_URL` | gateway tunnel base (`ws://` or `wss://`), enables the outbound tunnel |
 | `BUZZ_GAME_GATEWAY_PUBLIC_URL` | gateway public base; default derives from the gateway URL |

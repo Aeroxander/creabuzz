@@ -2,6 +2,7 @@ import { hostConfigFromEnv } from "./config.js";
 import { HostDirectory, type HostDirectoryPayload } from "./directory.js";
 import { resolveMatchPublicKey } from "./keys.js";
 import { HostOfferPublisher } from "./offer.js";
+import { HostDemandWatcher } from "./opportunities.js";
 import { createGameHost } from "./server.js";
 import { TunnelClient } from "./tunnel.js";
 
@@ -45,6 +46,7 @@ async function main(): Promise<void> {
     kind: config.hostKind,
   });
   let directory: HostDirectory | undefined;
+  let demandWatcher: HostDemandWatcher | undefined;
   let offerPublisher: HostOfferPublisher | undefined;
   let tunnel: TunnelClient | undefined;
   let stopping = false;
@@ -53,6 +55,7 @@ async function main(): Promise<void> {
     stopping = true;
     console.log(`game-host: stopping (${signal})`);
     directory?.stop();
+    demandWatcher?.stop();
     offerPublisher?.stop();
     tunnel?.stop();
     try {
@@ -118,6 +121,27 @@ async function main(): Promise<void> {
       );
     }
 
+    if (config.autoHost && config.roomsUrl) {
+      demandWatcher = new HostDemandWatcher({
+        roomsUrl: config.roomsUrl,
+        store: host.store,
+        limit: config.autoLimit,
+        onLoaded: (packageId) =>
+          console.log(
+            `game-host: picked up demanded package ${packageId.slice(0, 12)}…`,
+          ),
+        onError: (message, error) =>
+          console.warn(
+            message,
+            error instanceof Error ? error.message : (error ?? ""),
+          ),
+      });
+      demandWatcher.start();
+      console.log(
+        `game-host: demand-driven hosting is on; polling opportunities (up to ${config.autoLimit} per poll)`,
+      );
+    }
+
     if (config.offerRelayUrl && config.offerSecretKey) {
       offerPublisher = new HostOfferPublisher({
         relayUrl: config.offerRelayUrl,
@@ -136,6 +160,7 @@ async function main(): Promise<void> {
     }
   } catch (error) {
     tunnel?.stop();
+    demandWatcher?.stop();
     offerPublisher?.stop();
     directory?.stop();
     await host.close().catch(() => {});

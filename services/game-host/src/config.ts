@@ -51,6 +51,10 @@ export interface HostConfig {
   /** Optional Nostr host offer: HTTP(S) relay base and the host's own secret key. Both or neither. */
   offerRelayUrl?: string;
   offerSecretKey?: string;
+  /** Opt-in: pick up packages players are waiting for from game-rooms and load them. */
+  autoHost: boolean;
+  /** Most packages one auto-host poll picks up. */
+  autoLimit: number;
 }
 
 function parsePort(raw: string, name: string): number {
@@ -256,6 +260,32 @@ export async function hostConfigFromEnv(
   const tunnelToken = env.BUZZ_GAME_TUNNEL_TOKEN?.trim() || undefined;
   const matchPublicKey = env.BUZZ_GAME_MATCH_PUBLIC_KEY?.trim() || undefined;
   const offer = hostOfferFromEnv(env);
+  const rawAuto = env.BUZZ_GAME_HOST_AUTO?.trim() ?? "";
+  if (
+    rawAuto !== "" &&
+    rawAuto !== "1" &&
+    rawAuto !== "0" &&
+    rawAuto !== "true" &&
+    rawAuto !== "false"
+  ) {
+    throw new Error("BUZZ_GAME_HOST_AUTO must be 1/true or 0/false");
+  }
+  const autoHost = rawAuto === "1" || rawAuto === "true";
+  const rawAutoLimit = env.BUZZ_GAME_HOST_AUTO_LIMIT?.trim();
+  const autoLimit =
+    rawAutoLimit === undefined || rawAutoLimit === ""
+      ? 3
+      : Number(rawAutoLimit);
+  if (!Number.isInteger(autoLimit) || autoLimit < 1 || autoLimit > 20) {
+    throw new Error(
+      "BUZZ_GAME_HOST_AUTO_LIMIT must be a whole number between 1 and 20",
+    );
+  }
+  if (autoHost && (!contentUrl || !roomsUrl)) {
+    throw new Error(
+      "BUZZ_GAME_CONTENT_URL and BUZZ_GAME_ROOMS_URL are required when BUZZ_GAME_HOST_AUTO is on",
+    );
+  }
   return {
     hostId,
     hostName: name,
@@ -275,5 +305,7 @@ export async function hostConfigFromEnv(
     ...(offer
       ? { offerRelayUrl: offer.relayUrl, offerSecretKey: offer.secretKey }
       : {}),
+    autoHost,
+    autoLimit,
   };
 }
