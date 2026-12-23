@@ -138,3 +138,13 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
 - Existing project feed, seasons, project cards, posts and HomeClips remain below the games; all existing Home
   test ids (`home-welcome`, `home-projects`, `home-search`, `home-compose`) preserved. App 2170, core 2560 (2558 pass,
   2 skip); Home smoke e2e passes.
+
+
+## game2 — retro arcade skin
+
+- Branch `game2`: kept the gradient background; added a CRT layer (faint 36px grid, scanlines, vignette), hard pixel shadows
+  and chunky 4px corners (Tailwind radius vars), uppercase Geist Mono headings/buttons/chips/tab bar, terminal-style
+  fields/sheets, brighter neon primary button, and a yellow selection. Implemented in `app/src/styles/retro.css`, scoped to
+  `html.retro` (set on the document), with `app.css` only importing it. No component markup/copy changed.
+- Verified on `http://127.0.0.1:3000/` at 390px: no sideways scroll, retro class active, mono headline and 4px glass
+  radius computed; app 2170, app-check/build and the existing smoke e2e still pass.

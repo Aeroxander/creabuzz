@@ -1,0 +1,216 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+ * game2 — retro arcade skin. The gradient stays; CRT scanlines, a faint grid,
+ * hard pixel shadows, chunky terminals and uppercase mono headings do the rest.
+ * Scoped to html.retro so it can be switched without rewriting component classes.
+ * ───────────────────────────────────────────────────────────────────────────── */
+html.retro {
+  --radius-3xl: 0.5rem;
+  --radius-2xl: 0.375rem;
+  --radius-xl: 0.25rem;
+  --radius-lg: 0.25rem;
+  --retro-yellow: #ffe066;
+  --retro-pink: #ff8be0;
+  --retro-edge: rgb(134 214 168 / 0.42);
+  --retro-drop: rgb(3 0 12 / 0.72);
+}
+
+html.retro .app-bg::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgb(134 214 168 / 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(134 214 168 / 0.07) 1px, transparent 1px);
+  background-size:
+    36px 36px,
+    36px 36px;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    #000 35%,
+    #000 100%
+  );
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 35%, #000 100%);
+  opacity: 0.75;
+}
+
+html.retro .app-bg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(
+      180deg,
+      rgb(0 0 0 / 0.2) 0 1px,
+      transparent 1px 3px
+    ),
+    radial-gradient(ellipse at center, transparent 52%, rgb(3 0 12 / 0.5) 100%);
+  opacity: 0.48;
+}
+
+html.retro .headline,
+html.retro h1,
+html.retro h2,
+html.retro h3 {
+  font-family: var(--font-mono);
+  letter-spacing: 0.015em;
+}
+
+html.retro .headline {
+  text-transform: uppercase;
+  text-shadow:
+    2px 2px 0 var(--retro-drop),
+    0 0 22px rgb(134 214 168 / 0.24);
+}
+
+html.retro .glass,
+html.retro .plain {
+  border: 1px solid var(--retro-edge);
+  border-radius: 4px;
+  box-shadow:
+    4px 4px 0 var(--retro-drop),
+    inset 0 1px 0 rgb(255 255 255 / 0.18);
+}
+
+html.retro .btn {
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border-radius: 4px;
+  border: 2px solid rgb(255 255 255 / 0.24);
+  box-shadow: 3px 3px 0 var(--retro-drop);
+  text-shadow: 0 1px 0 rgb(0 0 0 / 0.45);
+  transition:
+    transform 0.1s ease,
+    box-shadow 0.1s ease,
+    filter 0.15s ease,
+    background 0.15s ease;
+}
+
+html.retro .btn:hover,
+html.retro .btn-primary:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 var(--retro-drop);
+  filter: brightness(1.08);
+}
+
+html.retro .btn:active,
+html.retro .btn.is-pressed,
+html.retro .btn-primary:active,
+html.retro .btn-primary.is-pressed {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 var(--retro-drop);
+}
+
+html.retro .btn-primary {
+  border-color: rgb(255 255 255 / 0.55);
+  background: linear-gradient(180deg, #7ee0a4 0%, #63c88e 48%, #3c9a67 100%);
+  box-shadow:
+    3px 3px 0 var(--retro-drop),
+    inset 0 1px 0 rgb(255 255 255 / 0.55),
+    inset 0 -6px 0 rgb(20 80 50 / 0.35);
+}
+
+html.retro .btn-secondary {
+  background: linear-gradient(
+    180deg,
+    rgb(255 255 255 / 0.19),
+    rgb(255 255 255 / 0.08)
+  );
+  border-color: rgb(134 214 168 / 0.35);
+}
+
+html.retro .btn-ghost {
+  border-color: transparent;
+  box-shadow: none;
+  background: transparent;
+}
+
+html.retro .chip {
+  border-radius: 4px;
+  border: 1px solid var(--retro-edge);
+  background: rgb(3 0 12 / 0.3);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+html.retro .field {
+  border-radius: 4px;
+  border: 2px solid rgb(255 255 255 / 0.2);
+  background: rgb(6 2 18 / 0.5);
+  font-family: var(--font-mono);
+  box-shadow: inset 2px 2px 0 rgb(0 0 0 / 0.4);
+}
+
+html.retro .field:focus-visible {
+  border-color: var(--color-mint-ink);
+  box-shadow:
+    inset 2px 2px 0 rgb(0 0 0 / 0.4),
+    0 0 0 3px rgb(134 214 168 / 0.28),
+    3px 3px 0 var(--retro-drop);
+}
+
+html.retro .tabbar {
+  border-top: 2px solid rgb(134 214 168 / 0.5);
+  background: hsl(266 65% 6% / 0.98);
+  box-shadow: 0 -4px 0 rgb(3 0 12 / 0.45);
+}
+
+html.retro .tabbar a {
+  font-family: var(--font-mono);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+html.retro .sheet {
+  border: 2px solid var(--retro-edge);
+  border-radius: 4px;
+  box-shadow:
+    6px 6px 0 var(--retro-drop),
+    0 -20px 48px -24px rgb(0 0 0 / 0.8);
+}
+
+html.retro .overlay {
+  background:
+    repeating-linear-gradient(
+      180deg,
+      rgb(0 0 0 / 0.25) 0 1px,
+      transparent 1px 3px
+    ),
+    rgb(10 2 26 / 0.72);
+}
+
+html.retro .link {
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+html.retro .check {
+  border-radius: 3px;
+  border-width: 2px;
+}
+
+html.retro [data-testid="home-game-hero"],
+html.retro [data-testid="play-hero"] {
+  border-radius: 6px;
+  outline: 1px solid rgb(134 214 168 / 0.35);
+  outline-offset: 3px;
+  box-shadow: 5px 5px 0 var(--retro-drop);
+}
+
+html.retro .screen > header h1 {
+  text-shadow:
+    2px 2px 0 var(--retro-drop),
+    0 0 18px rgb(134 214 168 / 0.3);
+}
+
+html.retro ::selection {
+  background: rgb(255 224 102 / 0.85);
+  color: #13051f;
+}

@@ -22,6 +22,8 @@ Round 29+ additions (plan A2): creator-only earnings panel (recent `ItemBought` 
 `readItemSales` + `summarizeItemEarnings` core helpers with 4 tests, 3 component tests. Core 2550 (2548 pass, 2 skip);
 app 2162. The recent window is explicitly not complete history; settlement-grade use needs an indexer.
 
+Round 43 (game2 branch): retro arcade skin — gradient kept, CRT grid/scanlines/vignette, hard pixel shadows, 4px corners, uppercase Geist Mono headings/buttons/tabbar, neon primary button; `retro.css` scoped to `html.retro`. App 2170, app-check/build and Home smoke pass.
+
 Round 42 (front page): game-first Home hero + grid with optional cover art, top Play·Projects·Clips strip, Make CTAs; project feed moved below (old Home ids kept). App 2170, core 2560; Home smoke e2e passes.
 
 Round 41+ (v0.2 item utility): optional `asset` block for glTF/VRM in item manifests; starter Star Hat is a real GLB;

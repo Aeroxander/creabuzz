@@ -4,6 +4,7 @@
  * Text sizes are rem tokens only (pnpm check:px-text).
  */
 @import "tailwindcss";
+@import "./retro.css";
 
 @theme {
   --font-sans:
