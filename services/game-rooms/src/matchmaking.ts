@@ -1,3 +1,4 @@
+import { signMatchReceipt } from "@creaton/core/play/match-receipt.ts";
 import {
   DEV_MATCH_TICKET_SEED,
   matchPublicKeyFromSeed,
@@ -80,6 +81,8 @@ export interface MatchResponse {
   /** The host's share of the creator's hosting-side revenue, in basis points; terms only, no payout yet. */
   hostShareBps: number;
   hostKind: HostKind;
+  /** A platform-signed receipt of this match and the terms; verify with verifyMatchReceipt and the /game-keys public key. */
+  receipt: string;
 }
 
 export interface MatchmakerOptions {
@@ -483,6 +486,18 @@ export class Matchmaker {
       this.ticketSeed,
       Math.floor(this.now() / 1_000),
     );
+    const receipt = signMatchReceipt(
+      {
+        matchKey: match.matchKey,
+        packageId: match.packageId,
+        hostId: match.hostId,
+        hostKind: match.hostKind,
+        hostShareBps: match.hostShareBps,
+        roomId: match.roomId,
+        issuedAt: Math.floor(match.createdAt / 1_000),
+      },
+      this.ticketSeed,
+    );
     return {
       status: 200,
       body: {
@@ -494,6 +509,7 @@ export class Matchmaker {
         ticket,
         hostShareBps: match.hostShareBps,
         hostKind: match.hostKind,
+        receipt,
       } satisfies MatchResponse,
     };
   }

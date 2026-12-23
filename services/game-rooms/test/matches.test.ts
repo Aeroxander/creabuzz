@@ -12,6 +12,7 @@ import {
   matchPublicKeyFromSeed,
   verifyMatchTicket,
 } from "@creaton/core/play/match-ticket.ts";
+import { verifyMatchReceipt } from "@creaton/core/play/match-receipt.ts";
 import { Matchmaker, type MatchmakerResult } from "../src/matchmaking.js";
 import { createGameServer } from "../src/server.js";
 
@@ -711,6 +712,9 @@ test("the HTTP match API registers a host, creates a match, and signs a valid ti
       roomId: string;
       ticket: string;
       packageId: string;
+      hostKind: string;
+      hostShareBps: number;
+      receipt: string;
     };
     assert.equal(body.endpoint, fakeHostUrl);
     assert.equal(body.roomId, "room-abc123");
@@ -723,6 +727,14 @@ test("the HTTP match API registers a host, creates a match, and signs a valid ti
     );
     assert.equal(claims?.matchKey, lobby1);
     assert.equal(claims?.name, "Alice");
+
+    const receipt = verifyMatchReceipt(body.receipt, publicKey);
+    assert.equal(receipt?.matchKey, lobby1);
+    assert.equal(receipt?.packageId, PACKAGE);
+    assert.equal(receipt?.hostId, "first-party");
+    assert.equal(receipt?.roomId, "room-abc123");
+    assert.equal(receipt?.hostKind, "community");
+    assert.equal(receipt?.hostShareBps, 2500);
 
     const hosts = (await (await fetch(`${base}/hosts`)).json()) as {
       hosts: Array<{ id: string; online: boolean; activeMatches: number }>;

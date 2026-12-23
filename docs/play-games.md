@@ -102,8 +102,10 @@ isolation first.
   cannot be read it fails closed for community hosts (first-party only) rather than bypassing the creator's choice.
 - A host registers `kind: "first-party"` with `BUZZ_GAME_HOST_KIND=first-party`; ordinary/creator hosts are
   `community` (the default). First-party identity is still subject to `BUZZ_GAME_HOST_ALLOWLIST`.
-- `POST /matches` records the terms in force at creation in the response (`hostShareBps`, `hostKind`), and the response
-  keeps those terms when the same lobby/match is re-confirmed.
+- `POST /matches` records the terms in force at creation in the response (`hostShareBps`, `hostKind`, and a signed
+  `receipt`), and the response keeps those terms when the same lobby/match is re-confirmed. The receipt is Ed25519-signed
+  by the same platform key as join tickets and verifiable with `/game-keys` and `verifyMatchReceipt`; it names the
+  lobby, package, host/host kind, share in bps and room. It is a ledger input, not a payment promise.
 
 To make supply follow demand, game-rooms records failed match requests by package and exposes
 `GET /hosting/opportunities`: `{ packageId, wanted, lastWantedAt, onlineHosts, activeMatches }`, newest demand first.
@@ -242,7 +244,7 @@ person opens the invite link. For a creator/community host instead of the first-
 
 - `just game-rooms-test` (23) — lobby, CORS/origin gates, host directory, capacity, multi-host spread, signed tickets,
   concurrent player tickets, disposed-room recreation, host token gate, hosting-demand board, creator hosting policy +
-  host-share terms, fail-closed manifest lookup.
+  host-share terms, fail-closed manifest lookup; the HTTP flow verifies the signed match receipt.
 - `just game-content-test` (9) — upload auth, idempotency, manifest/layout limits, unsafe zips, immutable serving.
 - `just game-host-test` (16) — package digest/import, ticket forgery/expiry/wrong match, class-field gate, maxPlayers/
   reconnect, lazy loading, external data dir, first-join room hold, tunnel HTTP/WS and reconnect, directory token.
@@ -261,6 +263,7 @@ person opens the invite link. For a creator/community host instead of the first-
   `just game-items-test`, `just play-items-sdk-test`.
 - Game coin groundwork: 4 `GameToken` Foundry tests and 5 launch-controller tests (open → wait → fail → sweep →
   retry → graduate → pool live, exhaustion, stale-fact refusal); `just game-token-test`.
+- Match receipts: 3 core tests (verify, tamper/wrong key, shape/domain); included in the core suite.
 - `pnpm install --frozen-lockfile`, `cargo fmt --all -- --check`, `cargo check --workspace --locked`.
 
 Not exercised automatically: real pointer-lock mouse look in a headed browser, prediction under artificial RTT/loss,

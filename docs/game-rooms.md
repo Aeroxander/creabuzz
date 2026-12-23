@@ -84,6 +84,10 @@ On top of those the service adds:
 Room ids are Colyseus's short URL-safe ids (`[A-Za-z0-9_-]+`), not the old 32-hex ids. The room link is still
 `/room/<id>?g=<project ref>`.
 
+The `receipt` is an Ed25519-signed match receipt (`v:1, kind:"match-receipt", matchKey, packageId, hostId, hostKind,
+hostShareBps, roomId, issuedAt`) signed by the platform key; verify it with `verifyMatchReceipt(receipt, publicKey)`
+using `GET /game-keys`. It records the terms; it does not pay the host.
+
 Host registration also takes `kind: "first-party" | "community"` (default `community`). Each package's manifest may
 set `hosting: { community, hostShareBps }`: when `community` is false only a first-party host is chosen; `hostShareBps`
 is the host's share of the creator's hosting-side revenue (default 2500 = 25%, terms only). game-rooms reads the
