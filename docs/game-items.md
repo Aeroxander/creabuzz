@@ -5,8 +5,8 @@ in one ERC-1155 **GameItems** store on an EVM chain; a player buys an item with 
 wallet in their browser); the item is minted to that account. The game page shows the shelf and confirms the purchase
 with the person's chosen sender.
 
-It is intentionally a small first slice. No game coin, no CREATE token, no host-share payout and no item SDK for game
-code yet — those are the next layers.
+It is intentionally a small first slice. No game coin, no CREATE token and no host-share payout yet; those are the next
+layers. Games can already read which items an account owns and act on them through the builder item SDK below.
 
 ## What exists
 
@@ -18,7 +18,9 @@ code yet — those are the next layers.
 | Manifest item catalog (`game.json` → `items`) | `packages/creaton-core/src/project/game-package.ts` |
 | Token id, price, `buy` calldata and `balanceOf` helpers | `packages/creaton-core/src/play/game-items.ts` |
 | Item shelf + purchase confirmation in the app | `app/src/features/games/GameItemShelf.tsx` |
-| Tests | `contracts/pot/test/GameItems.t.sol`, `packages/creaton-core/src/play/game-items.test.mjs`, `app/src/features/games/GameItemShelf.test.tsx` |
+| Owner address bridge from the app frame into a game | `app/src/features/games/use-item-owner.ts` |
+| Builder item/entitlement SDK (RPC reads + buy call helpers) | `packages/play-items-sdk`, served at `/assets/creaton-items-sdk.v1.js` |
+| Tests | `contracts/pot/test/GameItems.t.sol`, `packages/creaton-core/src/play/game-items.test.mjs`, `app/src/features/games/GameItemShelf.test.tsx`, `app/src/features/games/use-item-owner.test.tsx`, `packages/play-items-sdk/test/items.test.ts` |
 
 ## A game's manifest
 
@@ -111,6 +113,43 @@ Use the public RPC only for a try; Alchemy/Chainstack/QuickNode endpoints are re
 [Robinhood Chain docs](https://docs.robinhood.com/chain/connecting/)). The store is owned by the platform; owner can
 set items, change the fee, and change the treasury.
 
+## Reading items in a game (builder item SDK)
+
+A game can ask which of its items the player owns and draw/equip them. Load the SDK script (or import
+`@creaton/play-items-sdk` in a bundled game) and read the manifest's `items`:
+
+```html
+<script src="https://<your-play-app>/assets/creaton-items-sdk.v1.js"></script>
+<script type="module">
+  const owner = await CreatonItems.readItemOwner(); // the player's passkey account or wallet, from the Play frame
+  const owned = owner
+    ? await CreatonItems.ownedItems({
+        rpcUrl: "https://rpc.testnet.chain.robinhood.com", // or an Alchemy/ZeroDev endpoint
+        store: "0x<GameItems address>",
+        packageId: "<64-hex package digest>",
+        owner,
+        items: manifest.items, // the same list from your game.json
+      })
+    : [];
+  const hats = owned.filter((item) => item.sku.startsWith("hat-"));
+</script>
+```
+
+`ownedItems` calls `balanceOf(owner, tokenId)` on the store through JSON-RPC and returns
+`{ sku, name, description?, tokenId, balance, priceWei }[]` for balances above zero. The order follows the manifest. A
+failed RPC read rejects; it never pretends the account owns nothing. Also exported: `itemBalance(...)`,
+`gameItemTokenId(...)`, `itemPriceWei(...)`, `formatEthPrice(...)`, `buyItemCall(...)` and `itemStoreAddress(...)`.
+
+**How the game learns the owner.** The app's room and game-page frames answer a small postMessage handshake: the item
+SDK posts `{ source: "creaton-items", type: "ready" }` to its parent, and the app replies to the frame's own origin with
+`{ source: "creaton-room", type: "item-owner", owner }` (a public address, not a credential; `null` when no wallet or
+passkey account is available). The app only performs the wallet/passkey lookup when a game asks, so games without items
+pay nothing. The handshake never reloads the frame. `readItemOwner()` also accepts a `creatonItemOwner` query parameter
+when the builder supplies the owner itself, and resolves `null` after its timeout if the game is not in a Play frame.
+
+**Showing ownership in the app.** The item shelf currently marks an item Bought in the page after a confirmed purchase;
+a persistent inventory list (reading balances back with the same SDK) is the next UI step.
+
 ## Fees and the host share
 
 - The sale split today is **platform fee + creator payout**. The platform fee is set at deployment/owner and is 0 unless
@@ -123,9 +162,8 @@ set items, change the fee, and change the treasury.
 
 ## Not in this slice yet
 
-- **Item SDK for game code** (read owned items/equip/use inside a game) — the pure helpers and ERC-1155 contract are
-  ready, but the browser/game bridge is next.
-- Inventory UI, metadata/images, drops, bundles, refunds, royalties, order history and a creator item dashboard.
+- In-game equip/use helpers and a persistent inventory UI; metadata/images, drops, bundles, refunds, royalties, order
+  history and a creator item dashboard.
 - Host-share/fee ledger, CREATE token and game coin.
 - Audit: the contract has unit/fuzz tests, not an external audit. Start with the testnet and zero platform fee.
 
@@ -135,5 +173,6 @@ set items, change the fee, and change the treasury.
 cd contracts/pot && forge test --match-contract GameItemsTest   # 14
 node --test packages/creaton-core/src/play/game-items.test.mjs   # 6
 pnpm -C app exec vitest run src/features/games/GameItemShelf.test.tsx  # 4
+just play-items-sdk-test                                             # 5
 just app-check
 ```

@@ -196,9 +196,12 @@ passkey smart account or browser wallet as one `buy(tokenId, quantity)` call wit
 Tests: 14 contract tests, 6 core helper tests and 4 shelf tests. Full design, deployment and Robinhood Chain (4663)
 settings: [docs/game-items.md](game-items.md).
 
-Not yet: item SDK/ownership inside game code, inventory/drops, host-share ledger, stablecoin pricing, CREATE or game
-coin. The contract splits only platform fee + creator today; a host share must come out of the creator's cut once match
-receipts exist.
+The builder item SDK (`@creaton/play-items-sdk`, `/assets/creaton-items-sdk.v1.js`) reads an account's owned items
+through the store and the app bridges the player's passkey/wallet address into a game that asks for it — see
+[docs/game-items.md](game-items.md#reading-items-in-a-game-builder-item-sdk).
+
+Not yet: inventory/equip UI, drops, host-share ledger, stablecoin pricing, CREATE or game coin. The contract splits
+only platform fee + creator today; a host share must come out of the creator's cut once match receipts exist.
 
 ## Run the whole loop locally
 
@@ -250,11 +253,11 @@ person opens the invite link. For a creator/community host instead of the first-
 - `just play-sdk-test` (1, plus build) — query validation and browser SDK bundle; `just babylon-starter-test` (5) —
   join, movement, pickup, leave, and the starter package build; a headless Chromium smoke confirmed the Babylon client
   joins, moves, collects an orb and shows a second player in the leaderboard.
-- `just app-test` (2142), `just app-check`, `just app-build`; Playwright (12 passed): existing rooms/games plus upload,
+- `just app-test` (2144), `just app-check`, `just app-build`; Playwright (12 passed): existing rooms/games plus upload,
   the Arena flow on a direct host and a tunnel host, and the Babylon starter with the Play SDK on a real host. Each
   match test joins a second ticket-holding player and checks the roster/leaderboard.
-- Items first slice: 14 `GameItems` Foundry tests (unit, fuzz, supply, fee split, transfers), 6 core item-helper tests,
-  4 `GameItemShelf` tests; `just game-items-test`.
+- Items: 14 `GameItems` Foundry tests (unit, fuzz, supply, fee split, transfers), 6 core item-helper tests, 4
+  `GameItemShelf` tests, 2 item-owner bridge tests, 5 item-SDK tests; `just game-items-test`, `just play-items-sdk-test`.
 - `pnpm install --frozen-lockfile`, `cargo fmt --all -- --check`, `cargo check --workspace --locked`.
 
 Not exercised automatically: real pointer-lock mouse look in a headed browser, prediction under artificial RTT/loss,

@@ -98,9 +98,15 @@ this SDK and Babylon.js: join, WASD movement, server-owned orbs/scores, leaders,
 game. `games/arena-fps` is the advanced reference for prediction, lag compensation, reconnection and a first-person
 client.
 
+## Items
+
+The companion [item SDK](game-items.md#reading-items-in-a-game-builder-item-sdk) (`@creaton/play-items-sdk`, served at
+`/assets/creaton-items-sdk.v1.js`) reads which items the player's passkey account or wallet owns and exposes the exact
+`buy` call. The app's item shelf handles purchases.
+
 ## Notes and limits
 
-- This is match connectivity, not an item or payments SDK yet. Item purchases/entitlements are the next layer.
+- Match connectivity is separate from the item SDK; an authoritative game can load both scripts.
 - Shared-document lobby games still use the existing `creaton-game-sdk.v1.js` bridge (`CreatonGame`); authoritative
   games use `connectMatch()`.
 - The SDK does not send analytics or store the ticket. Reconnection/retry UX is the game's responsibility; the room

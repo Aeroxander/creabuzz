@@ -130,6 +130,7 @@ services/game-host    # Play authoritative match host (loads packages, verifies 
 services/game-gateway # Play outbound host tunnel gateway (creator hosts without port forwarding)
 games/arena-fps       # Reference 4v4/5v5 authoritative arena FPS package for Play
 packages/play-sdk     # Browser SDK for joining Play authoritative matches (also served as /assets/creaton-play-sdk.v1.js)
+packages/play-items-sdk # Browser SDK for reading owned Play items and building item purchases (also at /assets/creaton-items-sdk.v1.js)
 starters/babylon-multiplayer # Babylon.js Orb Collect starter package for Play
 contracts/pot/        # Money contracts and the ERC-1155 GameItems store (Foundry project)
 migrations/           # SQL migrations (auto-applied on relay startup)

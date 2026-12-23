@@ -10,6 +10,7 @@ import type { Project } from "../project/project-record";
 import { GameArt } from "./GameArt";
 import { GAME_FRAME_ATTRIBUTES, frameSandbox } from "./game-frame";
 import { playingWords } from "./game-words";
+import { useItemOwnerBridge } from "./use-item-owner";
 
 function newSession(): string {
   if (
@@ -97,7 +98,16 @@ export function GamePlayer({
   const [session, setSession] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const shell = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
   const problem = usePlayBeacon(project, session, playing);
+  const gameOrigin = (() => {
+    try {
+      return game ? new URL(game.url).origin : "";
+    } catch {
+      return "";
+    }
+  })();
+  useItemOwnerBridge(frameRef, gameOrigin);
   if (!game) return null;
 
   const sandbox = frameSandbox(game.url);
@@ -130,6 +140,7 @@ export function GamePlayer({
               className="absolute inset-0 h-full w-full border-0 bg-black"
               data-testid="game-frame"
               onLoad={() => setLoaded(true)}
+              ref={frameRef}
               referrerPolicy="no-referrer"
               sandbox={sandbox}
               src={game.url}

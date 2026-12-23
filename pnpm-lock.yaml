@@ -221,6 +221,25 @@ importers:
         specifier: ^2.23.3
         version: 2.23.12(typescript@6.0.3)
 
+  packages/play-items-sdk:
+    dependencies:
+      '@creaton/core':
+        specifier: workspace:*
+        version: link:../creaton-core
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.8
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      tsx:
+        specifier: ^4.23.16
+        version: 4.23.16
+      typescript:
+        specifier: ~6.0.0
+        version: 6.0.3
+
   packages/play-sdk:
     dependencies:
       '@colyseus/sdk':

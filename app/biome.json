@@ -1,6 +1,10 @@
 {
   "extends": ["../biome.json"],
   "files": {
-    "includes": ["**", "!public/assets/creaton-play-sdk.v1.js"]
+    "includes": [
+      "**",
+      "!public/assets/creaton-play-sdk.v1.js",
+      "!public/assets/creaton-items-sdk.v1.js"
+    ]
   }
 }
