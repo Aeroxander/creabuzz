@@ -44,6 +44,7 @@ export function wrapRoomClass(
   class AuthoritativeRoom extends Base {
     declare matchKey: string;
     declare hostPackageId: string;
+    private holdTimer: ReturnType<typeof setTimeout> | undefined;
 
     static async onAuth(
       token: string,
@@ -114,6 +115,13 @@ export function wrapRoomClass(
         if (this.clients.length > limit) {
           throw new ServerError(ErrorCode.APPLICATION_ERROR, "room is full");
         }
+        // The first real join turns ordinary empty-room disposal back on. Until then the room is held so a player
+        // loading a large game bundle after POST /__host/matches cannot arrive to find its room already disposed.
+        if (this.holdTimer !== undefined) {
+          clearTimeout(this.holdTimer);
+          this.holdTimer = undefined;
+        }
+        this.autoDispose = true;
       };
       Object.defineProperty(this, "onJoin", {
         configurable: false,

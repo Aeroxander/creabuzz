@@ -221,6 +221,25 @@ importers:
         specifier: ^2.23.3
         version: 2.23.12(typescript@6.0.3)
 
+  packages/play-sdk:
+    dependencies:
+      '@colyseus/sdk':
+        specifier: ^0.18.10
+        version: 0.18.10(@colyseus/core@0.18.30)(typescript@6.0.3)(zod@4.6.7)
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.8
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      tsx:
+        specifier: ^4.23.16
+        version: 4.23.16
+      typescript:
+        specifier: ~6.0.0
+        version: 6.0.3
+
   services/game-content:
     dependencies:
       '@creaton/core':
@@ -356,6 +375,46 @@ importers:
       typescript:
         specifier: ~6.0.0
         version: 6.0.3
+
+  starters/babylon-multiplayer:
+    dependencies:
+      '@babylonjs/core':
+        specifier: ^9.40.0
+        version: 9.40.0
+      '@colyseus/core':
+        specifier: ^0.18.30
+        version: 0.18.30(@colyseus/better-call@1.3.4(zod@4.6.7))(@colyseus/schema@5.0.53(typescript@6.0.3))(@colyseus/ws-transport@0.18.5)(@pm2/io@6.1.0)(express@5.3.0)(zod@4.6.7)
+      '@colyseus/schema':
+        specifier: ^5.0.53
+        version: 5.0.53(typescript@6.0.3)
+      '@creaton/play-sdk':
+        specifier: workspace:*
+        version: link:../../packages/play-sdk
+    devDependencies:
+      '@colyseus/testing':
+        specifier: ^0.18.6
+        version: 0.18.6(@colyseus/core@0.18.30)(@colyseus/sdk@0.18.10(@colyseus/core@0.18.30)(typescript@6.0.3)(zod@4.6.7))(@colyseus/tools@0.18.12(@colyseus/core@0.18.30)(@colyseus/ws-transport@0.18.5))
+      '@colyseus/ws-transport':
+        specifier: ^0.18.5
+        version: 0.18.5(@colyseus/core@0.18.30)(express@5.3.0)
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.8
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      fflate:
+        specifier: ^0.8.4
+        version: 0.8.4
+      tsx:
+        specifier: ^4.23.16
+        version: 4.23.16
+      typescript:
+        specifier: ~6.0.0
+        version: 6.0.3
+      vite:
+        specifier: ^8.0.0
+        version: 8.0.16(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.16)(yaml@2.9.1)
 
   web:
     dependencies:
@@ -615,6 +674,9 @@ packages:
   '@babel/types@7.29.0':
     resolution: {integrity: sha512-LwdZHpScM4Qz8Xw2iKSzS+cfglZzJGvofQICy7W7v4caru4EaAmyUuO6BGrbyQ2mYV11W0U8j5mBhd14dd3B0A==}
     engines: {node: '>=6.9.0'}
+
+  '@babylonjs/core@9.40.0':
+    resolution: {integrity: sha512-XWjjp31lrA7Oer6OmMdgoQ8Fs1Zwd9NJFhz8m4J/BX84oJ+gmzPaMQbjl2n5bQR0zwk11CFEyAleBonMw8GF3w==}
 
   '@better-auth/utils@0.5.3':
     resolution: {integrity: sha512-UnfEmnnjA7guhVS3Z4R4y1yOA1AZPoST/4W/BVTSQK3cEjnnmh7QEStC7cGMkV2J3jRS1EoyfnnohzatpC/nTw==}
@@ -3726,10 +3788,6 @@ packages:
     resolution: {integrity: sha512-V7+vQEJ06Z+c5tSye8S+nHUfI51xoXIXjHQ99cQtKUkQqqO1kO/KCJUfZXuB47h/YBlDhah2H3hdUGXn8ie0oA==}
     engines: {node: '>=8.6'}
 
-  picomatch@4.0.5:
-    resolution: {integrity: sha512-RvwwcruNjI1ncT5xRakeyS9Lf8lcItv34KD+aif+VH9kduAyfYBipGh12274xtenIPZ119/R9BdTBa8gAwSh0A==}
-    engines: {node: '>=12'}
-
   picomatch@4.0.7:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
@@ -3755,10 +3813,6 @@ packages:
   postcss-selector-parser@6.0.10:
     resolution: {integrity: sha512-IQ7TZdoaqbT+LCpShg46jnZVlhWD2w6iQYAcYXfHARZ7X1t/UGhhceQDs5X0cGqKvYlHNOuv7Oa1xmb0oQuA3w==}
     engines: {node: '>=4'}
-
-  postcss@8.5.19:
-    resolution: {integrity: sha512-Mz8SaolMd8nB+G13WkORcxQKHZ/NE4xXevtkJHVuG+guo9/wYKlIMTKAqGdEmYOXR2ijPjTYNHssizdaVSUNdQ==}
-    engines: {node: ^10 || ^12 || >=14}
 
   postcss@8.5.26:
     resolution: {integrity: sha512-u82N74LFzG8ca+dD8puPnplTXoGH4fTPpVGuIbt36G3qvNlkvfD0lEAZSxaly3KX8TS/L1A1gsCEmvKmBcVbkQ==}
@@ -4766,6 +4820,8 @@ snapshots:
       '@babel/helper-string-parser': 7.27.1
       '@babel/helper-validator-identifier': 7.28.5
 
+  '@babylonjs/core@9.40.0': {}
+
   '@better-auth/utils@0.5.3':
     dependencies:
       '@noble/hashes': 2.4.0
@@ -4850,7 +4906,7 @@ snapshots:
       '@colyseus/shared-types': 0.18.3
       msgpackr: 2.1.4
       tslib: 2.8.1
-      ws: 8.21.1
+      ws: 8.23.4
     optionalDependencies:
       '@colyseus/core': 0.18.30(@colyseus/better-call@1.3.4(zod@4.6.7))(@colyseus/schema@5.0.53(typescript@6.0.3))(@colyseus/ws-transport@0.18.5)(@pm2/io@6.1.0)(express@5.3.0)(zod@4.6.7)
     transitivePeerDependencies:
@@ -4888,7 +4944,7 @@ snapshots:
       '@colyseus/core': 0.18.30(@colyseus/better-call@1.3.4(zod@4.6.7))(@colyseus/schema@5.0.53(typescript@6.0.3))(@colyseus/ws-transport@0.18.5)(@pm2/io@6.1.0)(express@5.3.0)(zod@4.6.7)
       '@types/ws': 8.18.2
       express: 5.3.0
-      ws: 8.21.1
+      ws: 8.23.4
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -7964,8 +8020,6 @@ snapshots:
 
   picomatch@2.3.2: {}
 
-  picomatch@4.0.5: {}
-
   picomatch@4.0.7: {}
 
   pify@4.0.1: {}
@@ -7984,12 +8038,6 @@ snapshots:
     dependencies:
       cssesc: 3.0.0
       util-deprecate: 1.0.2
-
-  postcss@8.5.19:
-    dependencies:
-      nanoid: 3.3.17
-      picocolors: 1.1.1
-      source-map-js: 1.2.1
 
   postcss@8.5.26:
     dependencies:
@@ -8754,8 +8802,8 @@ snapshots:
   vite@8.0.16(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.16)(yaml@2.9.1):
     dependencies:
       lightningcss: 1.32.0
-      picomatch: 4.0.5
-      postcss: 8.5.19
+      picomatch: 4.0.7
+      postcss: 8.5.26
       rolldown: 1.0.3
       tinyglobby: 0.2.17
     optionalDependencies:
@@ -8770,8 +8818,8 @@ snapshots:
   vite@8.0.16(@types/node@25.6.0)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.16)(yaml@2.9.1):
     dependencies:
       lightningcss: 1.32.0
-      picomatch: 4.0.5
-      postcss: 8.5.19
+      picomatch: 4.0.7
+      postcss: 8.5.26
       rolldown: 1.0.3
       tinyglobby: 0.2.17
     optionalDependencies:

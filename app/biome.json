@@ -1,3 +1,6 @@
 {
-  "extends": ["../biome.json"]
+  "extends": ["../biome.json"],
+  "files": {
+    "includes": ["**", "!public/assets/creaton-play-sdk.v1.js"]
+  }
 }

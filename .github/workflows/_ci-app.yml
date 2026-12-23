@@ -58,11 +58,13 @@ jobs:
       - name: App lint, types, copy and size guards, unused exports
         run: just app-check
       - name: Play services checks
-        run: just game-rooms-check game-content-check game-host-check game-gateway-check arena-check
+        run: just game-rooms-check game-content-check game-host-check game-gateway-check arena-check play-sdk-check babylon-starter-check
       - name: Play services tests
-        run: just game-rooms-test game-content-test game-host-test game-gateway-test arena-test
+        run: just game-rooms-test game-content-test game-host-test game-gateway-test arena-test play-sdk-test babylon-starter-test
       - name: Reference game package build
         run: just arena-build
+      - name: Babylon starter package build
+        run: just babylon-starter-build
       - name: Deploy bundle settings for the app
         run: just app-deploy-check
       - name: App unit tests

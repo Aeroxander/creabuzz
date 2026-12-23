@@ -155,6 +155,21 @@ enabled by this layer — a verified host runs the packages it lists.
 - Server tests plus the Playwright flow: upload → publish → lobby → match host → game joins → a second ticket-holding
   player joins the same authoritative room.
 
+## Builder SDK and starter
+
+`@creaton/play-sdk` (`packages/play-sdk`, [docs/play-sdk.md](play-sdk.md)) is the browser-side builder SDK for an
+authoritative match. The app puts the match endpoint, room id and signed ticket in the game frame's query string;
+`connectMatch()` reads them, sets the ticket on the Colyseus connection and returns a small connection object
+(`room`, `sessionId`, `state`, `onStateChange`, `onMessage`, `send`, `leave`). Games without a bundler load the generated
+script from the app at `/assets/creaton-play-sdk.v1.js` and call `CreatonPlay.connectMatch()`.
+
+`starters/babylon-multiplayer` is the Babylon.js starter: **Orb Collect**, a small 8-player arena where glowing avatars
+walk with WASD and collect orbs. The server owns positions, pickups and scores at 20 Hz; the client uses Babylon's
+WebGL engine, tree-shaken meshes and the Play SDK. It builds `dist/babylon-starter.zip` for upload in **Make a game**,
+has room tests, and is the simplest thing to fork into a casual multiplayer game. `games/arena-fps` stays the advanced
+reference (prediction, lag compensation, reconnect, FPS client); the ticket/host contract is identical. The starter's
+README covers changing the arena, adding messages/state and switching to Babylon's WebGPU engine.
+
 ## Run the whole loop locally
 
 ```bash
@@ -182,8 +197,8 @@ BUZZ_GAME_CONTENT_URL=http://127.0.0.1:3012 \
 pnpm -C app dev
 ```
 
-Build the Arena zip (`just arena-build`), open `/make`, upload
-`games/arena-fps/dist/arena-fps.zip`, save, open the game and choose **Play with a friend**. A second
+Build a game package (`just arena-build` or `just babylon-starter-build`), open `/make`, upload
+`games/arena-fps/dist/arena-fps.zip` or `starters/babylon-multiplayer/dist/babylon-starter.zip`, save, open the game and choose **Play with a friend**. A second
 person opens the invite link. For a creator/community host instead of the first-party one, start
 `game-gateway`, then run `game-host` with `BUZZ_GAME_GATEWAY_URL`, `BUZZ_GAME_GATEWAY_PUBLIC_URL`,
 `BUZZ_GAME_TUNNEL_TOKEN` and the package id(s) it may run (see `services/game-host/README.md`).
@@ -193,14 +208,18 @@ person opens the invite link. For a creator/community host instead of the first-
 - `just game-rooms-test` (21) — lobby, CORS/origin gates, host directory, capacity, multi-host spread, signed tickets,
   concurrent player tickets, disposed-room recreation, host token gate, hosting-demand board.
 - `just game-content-test` (9) — upload auth, idempotency, manifest/layout limits, unsafe zips, immutable serving.
-- `just game-host-test` (14) — package digest/import, ticket forgery/expiry/wrong match, class-field gate, maxPlayers/
-  reconnect, lazy loading, external data dir, tunnel HTTP/WS and reconnect, directory token.
+- `just game-host-test` (15) — package digest/import, ticket forgery/expiry/wrong match, class-field gate, maxPlayers/
+  reconnect, lazy loading, external data dir, first-join room hold, tunnel HTTP/WS and reconnect, directory token.
 - `just game-gateway-test` (20) — HTTP/WS forwarding, path caps, per-host tokens, duplicate/silent hosts, timeouts,
   malformed frames.
 - `just arena-test` (7) — movement at the shared speed, clamped input, lag-compensated hit and score, fire cooldown,
   reconnect; `arena-check` and `arena-build`.
-- `just app-test` (2138), `just app-check`, `just app-build`; Playwright: existing rooms/games plus upload, and the
-  Arena flow on both a direct host and a tunnel host with a second ticket-holding player (11 passed).
+- `just play-sdk-test` (1, plus build) — query validation and browser SDK bundle; `just babylon-starter-test` (5) —
+  join, movement, pickup, leave, and the starter package build; a headless Chromium smoke confirmed the Babylon client
+  joins, moves, collects an orb and shows a second player in the leaderboard.
+- `just app-test` (2138), `just app-check`, `just app-build`; Playwright (12 passed): existing rooms/games plus upload,
+  the Arena flow on a direct host and a tunnel host, and the Babylon starter with the Play SDK on a real host. Each
+  match test joins a second ticket-holding player and checks the roster/leaderboard.
 - `pnpm install --frozen-lockfile`, `cargo fmt --all -- --check`, `cargo check --workspace --locked`.
 
 Not exercised automatically: real pointer-lock mouse look in a headed browser, prediction under artificial RTT/loss,

@@ -71,7 +71,10 @@ async function openMatch(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ matchKey, packageId }),
   });
-  return { status: response.status, body: (await response.json()) as MatchReply & { error?: string } };
+  return {
+    status: response.status,
+    body: (await response.json()) as MatchReply & { error?: string },
+  };
 }
 
 function ticketFor(
@@ -81,7 +84,12 @@ function ticketFor(
   options: { seed?: string; exp?: number } = {},
 ): string {
   return signMatchTicket(
-    { matchKey, roomId, name, ...(options.exp === undefined ? {} : { exp: options.exp }) },
+    {
+      matchKey,
+      roomId,
+      name,
+      ...(options.exp === undefined ? {} : { exp: options.exp }),
+    },
     options.seed ?? seed,
   );
 }
@@ -95,7 +103,10 @@ function sdkWithTicket(ticket?: string): ColyseusSDK {
 async function joinWith(sdk: ColyseusSDK, roomId: string): Promise<ClientRoom> {
   const room = await sdk.joinById(roomId, {});
   await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("timed out waiting for initial state")), 3_000);
+    const timer = setTimeout(
+      () => reject(new Error("timed out waiting for initial state")),
+      3_000,
+    );
     room.onStateChange.once(() => {
       clearTimeout(timer);
       resolve();
@@ -105,8 +116,12 @@ async function joinWith(sdk: ColyseusSDK, roomId: string): Promise<ClientRoom> {
 }
 
 function stateOf(room: ClientRoom): { matchKey: string; players: string[] } {
-  const state = room.state as unknown as { toJSON?: () => { matchKey: string; players: string[] } };
-  return state.toJSON ? state.toJSON() : (room.state as unknown as { matchKey: string; players: string[] });
+  const state = room.state as unknown as {
+    toJSON?: () => { matchKey: string; players: string[] };
+  };
+  return state.toJSON
+    ? state.toJSON()
+    : (room.state as unknown as { matchKey: string; players: string[] });
 }
 
 test("health reports the loaded package set", async () => {
@@ -152,30 +167,50 @@ test("valid ticket joins; forged, expired, and wrong-match tickets are rejected"
   const roomId = created.body.roomId;
   const other = await openMatch("match-auth-other");
 
-  const valid = await joinWith(sdkWithTicket(ticketFor(roomId, "match-auth", "Alice")), roomId);
+  const valid = await joinWith(
+    sdkWithTicket(ticketFor(roomId, "match-auth", "Alice")),
+    roomId,
+  );
   assert.equal(stateOf(valid).matchKey, "match-auth");
   assert.deepEqual(stateOf(valid).players, ["Alice"]);
 
-  const forged = sdkWithTicket(ticketFor(roomId, "match-auth", "Eve", { seed: WRONG_SEED }));
-  await assert.rejects(forged.joinById(roomId, {}), /match ticket|invalid|expired|AUTH/i);
+  const forged = sdkWithTicket(
+    ticketFor(roomId, "match-auth", "Eve", { seed: WRONG_SEED }),
+  );
+  await assert.rejects(
+    forged.joinById(roomId, {}),
+    /match ticket|invalid|expired|AUTH/i,
+  );
 
   const noTicket = sdkWithTicket();
   await assert.rejects(noTicket.joinById(roomId, {}));
 
   const expired = sdkWithTicket(
-    ticketFor(roomId, "match-auth", "Old", { exp: Math.floor(Date.now() / 1000) - 10 }),
+    ticketFor(roomId, "match-auth", "Old", {
+      exp: Math.floor(Date.now() / 1000) - 10,
+    }),
   );
-  await assert.rejects(expired.joinById(roomId, {}), /match ticket|invalid|expired|AUTH/i);
+  await assert.rejects(
+    expired.joinById(roomId, {}),
+    /match ticket|invalid|expired|AUTH/i,
+  );
 
   // A correctly signed ticket for another match (and another room) must not enter this one.
-  const wrongMatch = sdkWithTicket(ticketFor(other.body.roomId, "match-auth-other", "Bob"));
+  const wrongMatch = sdkWithTicket(
+    ticketFor(other.body.roomId, "match-auth-other", "Bob"),
+  );
   await assert.rejects(wrongMatch.joinById(roomId, {}), /match ticket|AUTH/i);
 
-  const wrongRoom = sdkWithTicket(ticketFor("some-other-room", "match-auth", "Bob"));
+  const wrongRoom = sdkWithTicket(
+    ticketFor("some-other-room", "match-auth", "Bob"),
+  );
   await assert.rejects(wrongRoom.joinById(roomId, {}), /match ticket|AUTH/i);
 
   // Rejections must not poison the room: a valid player can still join.
-  const second = await joinWith(sdkWithTicket(ticketFor(roomId, "match-auth", "Bob")), roomId);
+  const second = await joinWith(
+    sdkWithTicket(ticketFor(roomId, "match-auth", "Bob")),
+    roomId,
+  );
   await waitFor(() => stateOf(second).players.includes("Bob"), "Bob in state");
   assert.deepEqual([...stateOf(second).players].sort(), ["Alice", "Bob"]);
 
@@ -189,7 +224,10 @@ test("manifest maxPlayers caps the room and reconnection keeps the seat", async 
   const clients: ClientRoom[] = [];
   for (let index = 0; index < 4; index += 1) {
     clients.push(
-      await joinWith(sdkWithTicket(ticketFor(roomId, "match-cap", `P${index}`)), roomId),
+      await joinWith(
+        sdkWithTicket(ticketFor(roomId, "match-cap", `P${index}`)),
+        roomId,
+      ),
     );
   }
   const fifth = sdkWithTicket(ticketFor(roomId, "match-cap", "P4"));
@@ -204,11 +242,17 @@ test("manifest maxPlayers caps the room and reconnection keeps the seat", async 
   const reconnected = new Promise<void>((resolve, reject) => {
     first.onReconnect.once(() => resolve());
     first.onLeave.once(() => reject(new Error("left instead of reconnecting")));
-    setTimeout(() => reject(new Error("timed out waiting for reconnection")), 4_000);
+    setTimeout(
+      () => reject(new Error("timed out waiting for reconnection")),
+      4_000,
+    );
   });
   transport.ws?.close?.(4010);
   await reconnected;
-  await waitFor(() => stateOf(first).players.length === 4, "the reconnected state");
+  await waitFor(
+    () => stateOf(first).players.length === 4,
+    "the reconnected state",
+  );
 
   for (const client of clients) await client.leave();
 });
@@ -221,11 +265,33 @@ test("a gone room is recreated for the same match key", async () => {
     firstId,
   );
   await room.leave();
-  await waitFor(() => matchMaker.getLocalRoomById(firstId) === undefined, "room disposal", 5_000);
+  await waitFor(
+    () => matchMaker.getLocalRoomById(firstId) === undefined,
+    "room disposal",
+    5_000,
+  );
 
   const second = await openMatch("match-recreate");
   assert.equal(second.status, 201);
   assert.notEqual(second.body.roomId, firstId);
+});
+
+test("a freshly opened room is held until the first client arrives", async () => {
+  const opened = await openMatch("match-hold");
+  assert.equal(opened.status, 201);
+  // Empty Colyseus rooms normally dispose after one second. A game bundle may take longer than that to load after
+  // the matchmaker handed out the room id, so the host holds a not-yet-joined room before enabling normal disposal.
+  await new Promise((resolve) => setTimeout(resolve, 1_600));
+  assert.ok(
+    matchMaker.getLocalRoomById(opened.body.roomId),
+    "the room should still be joinable",
+  );
+  const room = await joinWith(
+    sdkWithTicket(ticketFor(opened.body.roomId, "match-hold", "Slow")),
+    opened.body.roomId,
+  );
+  assert.equal(stateOf(room).players.length, 1);
+  await room.leave();
 });
 
 test("wildcard host lazy-loads a package and rejects bad bytes or unsafe zips", async () => {
@@ -276,7 +342,10 @@ test("wildcard host lazy-loads a package and rejects bad bytes or unsafe zips", 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ matchKey, packageId }),
       });
-      return { status: response.status, body: (await response.json()) as MatchReply & { error?: string } };
+      return {
+        status: response.status,
+        body: (await response.json()) as MatchReply & { error?: string },
+      };
     };
     const opened = await call("lazy-match", lazyPackage.id);
     assert.equal(opened.status, 201);

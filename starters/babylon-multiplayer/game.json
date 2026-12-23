@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "name": "Orb Collect",
+  "entry": "client/index.html",
+  "server": {
+    "entry": "server/index.js",
+    "room": "orbs",
+    "tickRate": 20,
+    "maxPlayers": 8
+  }
+}

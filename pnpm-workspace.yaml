@@ -2,6 +2,7 @@ packages:
   - "packages/*"
   - "services/*"
   - "games/*"
+  - "starters/*"
   - "web"
   - "app"
   - "admin-web"

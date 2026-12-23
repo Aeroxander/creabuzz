@@ -124,7 +124,7 @@ build-release:
     cargo build --workspace --release
 
 # Run repo lint, formatting, and repository policy checks
-check: fmt-check clippy web-check app-check app-deploy-check game-rooms-check game-content-check game-host-check game-gateway-check arena-check security-review-check file-size-check majeur-fork-check
+check: fmt-check clippy web-check app-check app-deploy-check game-rooms-check game-content-check game-host-check game-gateway-check arena-check play-sdk-check babylon-starter-check security-review-check file-size-check majeur-fork-check
 
 # The Majeur fork may differ from upstream only inside its marked patch
 # regions (docs/token-voting-design.md §7). Strip those and the copy must be
@@ -218,7 +218,7 @@ _ensure-migrations: _ensure-services
     ./scripts/seed-local-community.sh
 
 # Run all checks suitable for CI / pre-push (no infra needed)
-ci: check test-unit web-build app-test app-build game-rooms-test game-content-test game-host-test game-gateway-test arena-test
+ci: check test-unit web-build app-test app-build game-rooms-test game-content-test game-host-test game-gateway-test arena-test play-sdk-test babylon-starter-test
 
 # ─── Test ─────────────────────────────────────────────────────────────────────
 
@@ -633,6 +633,26 @@ arena-check:
 
 arena-test:
     cd games/arena-fps && pnpm test
+
+# Build the builder SDK and refresh app/public/assets/creaton-play-sdk.v1.js
+play-sdk-build:
+    cd packages/play-sdk && pnpm build
+
+play-sdk-check:
+    cd packages/play-sdk && pnpm check
+
+play-sdk-test:
+    cd packages/play-sdk && pnpm test
+
+# Build the Babylon.js Orb Collect starter package (dist/babylon-starter.zip)
+babylon-starter-build:
+    cd starters/babylon-multiplayer && pnpm build
+
+babylon-starter-check:
+    cd starters/babylon-multiplayer && pnpm check
+
+babylon-starter-test:
+    cd starters/babylon-multiplayer && pnpm test
 
 # ─── Money contracts (contracts/pot, a separate Foundry project) ─────────────
 # Need Foundry on PATH and the pinned solc (scripts/ensure-solc.sh 0.8.37); the libraries are the submodules of contracts/lib.

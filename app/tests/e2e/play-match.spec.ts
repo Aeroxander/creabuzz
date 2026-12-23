@@ -10,11 +10,24 @@ import { READER, READER_KEY } from "./helpers/social-world";
 import { createMockRelay } from "./mock-relay";
 
 let directStack: PlayStack;
-const zipPath = resolve(process.cwd(), "../games/arena-fps/dist/arena-fps.zip");
+const arenaZip = resolve(
+  process.cwd(),
+  "../games/arena-fps/dist/arena-fps.zip",
+);
+const starterZip = resolve(
+  process.cwd(),
+  "../starters/babylon-multiplayer/dist/babylon-starter.zip",
+);
 
 test.beforeAll(async () => {
-  if (!existsSync(zipPath)) {
+  if (!existsSync(arenaZip)) {
     execFileSync("pnpm", ["--filter", "@creaton/arena-fps", "build"], {
+      cwd: resolve(process.cwd(), ".."),
+      stdio: "pipe",
+    });
+  }
+  if (!existsSync(starterZip)) {
+    execFileSync("pnpm", ["--filter", "@creaton/babylon-starter", "build"], {
       cwd: resolve(process.cwd(), ".."),
       stdio: "pipe",
     });
@@ -38,10 +51,43 @@ async function waitForState(room: SdkRoom): Promise<void> {
   );
 }
 
+interface GameFlow {
+  zipPath: string;
+  manifestName: string;
+  madeName: string;
+  slug: string;
+  uploadFile: string;
+  /** The frame text that means the game has joined its match. */
+  joinedText: string;
+  /** Where the roster of joined players is rendered. */
+  roster: string;
+}
+
+const ARENA_FLOW: GameFlow = {
+  zipPath: arenaZip,
+  manifestName: "Arena",
+  madeName: "Arena E2E",
+  slug: "arena-e2e",
+  uploadFile: "arena-fps.zip",
+  joinedText: "Click to enter the arena",
+  roster: "#roster",
+};
+
+const STARTER_FLOW: GameFlow = {
+  zipPath: starterZip,
+  manifestName: "Orb Collect",
+  madeName: "Orb Starter E2E",
+  slug: "orb-starter-e2e",
+  uploadFile: "babylon-starter.zip",
+  joinedText: "Connected — move with WASD",
+  roster: "#leaderboard",
+};
+
 async function runArenaFlow(
   page: Page,
   stack: PlayStack,
   tunnel: boolean,
+  flow: GameFlow = ARENA_FLOW,
 ): Promise<void> {
   test.setTimeout(90_000);
   const relay = createMockRelay();
@@ -51,26 +97,29 @@ async function runArenaFlow(
     gameContent: stack.content.base,
   });
 
-  const zip = readFileSync(zipPath);
+  const zip = readFileSync(flow.zipPath);
   const digest = createHash("sha256").update(zip).digest("hex");
 
   await page.goto("/make");
-  await page.getByLabel("Name").fill("Arena E2E");
-  await page.getByLabel("What is it?").fill("A test arena.");
-  await page.getByLabel("Topics").fill("fps, arena");
+  await page.getByLabel("Name").fill(flow.madeName);
+  await page.getByLabel("What is it?").fill("A test game.");
+  await page.getByLabel("Topics").fill("multiplayer");
   await page.getByTestId("game-upload").setInputFiles({
-    name: "arena-fps.zip",
+    name: flow.uploadFile,
     mimeType: "application/zip",
     buffer: zip,
   });
-  await expect(page.getByTestId("game-upload-done")).toContainText("Arena", {
-    timeout: 15_000,
-  });
+  await expect(page.getByTestId("game-upload-done")).toContainText(
+    flow.manifestName,
+    {
+      timeout: 15_000,
+    },
+  );
   await expect(page.getByLabel("Play link")).toHaveValue(
     new RegExp(`/g/${digest}/client/index\\.html$`),
   );
   await page.getByTestId("game-save").click();
-  await expect(page).toHaveURL(/\/g\/arena-e2e-/);
+  await expect(page).toHaveURL(new RegExp(`/g/${flow.slug}-`));
 
   const made = relay.events.find(
     (published) => published.kind === 37001 && published.pubkey === READER,
@@ -97,10 +146,9 @@ async function runArenaFlow(
       /creatonMatchEndpoint=.*%2Fh%2Ffirst-party-e2e/,
     );
   }
-  await expect(frame.locator("#status")).toContainText(
-    "Click to enter the arena",
-    { timeout: 30_000 },
-  );
+  await expect(frame.locator("#status")).toContainText(flow.joinedText, {
+    timeout: 30_000,
+  });
 
   // A second player joins the same authoritative room with a signed ticket for the same lobby.
   const matchReply = await fetch(`${stack.rooms.base}/matches`, {
@@ -125,10 +173,10 @@ async function runArenaFlow(
   const fay = await sdk.joinById(match.roomId);
   try {
     await waitForState(fay);
-    await expect(frame.locator("#roster")).toContainText("Fay", {
+    await expect(frame.locator(flow.roster)).toContainText("Fay", {
       timeout: 15_000,
     });
-    await expect(frame.locator("#roster")).toContainText("Rae Reader");
+    await expect(frame.locator(flow.roster)).toContainText("Rae Reader");
     await expect
       .poll(() => {
         const state = fay.state as unknown as {
@@ -144,6 +192,12 @@ async function runArenaFlow(
 
 test("Arena runs end to end on the direct regional host", async ({ page }) => {
   await runArenaFlow(page, directStack, false);
+});
+
+test("the Babylon starter runs end to end with the Play SDK", async ({
+  page,
+}) => {
+  await runArenaFlow(page, directStack, false, STARTER_FLOW);
 });
 
 test("Arena runs end to end through the creator host tunnel", async ({

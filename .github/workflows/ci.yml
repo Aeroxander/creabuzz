@@ -97,6 +97,7 @@ jobs:
               - 'services/game-host/**'
               - 'services/game-gateway/**'
               - 'games/**'
+              - 'starters/**'
               - 'packages/**'
               - 'patches/**'
               - 'pnpm-lock.yaml'
