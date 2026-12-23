@@ -1034,6 +1034,18 @@ export const KIND_PROJECT_FOCUS = 37020;
 /// `season-entry`). Global-only. See `docs/next-version/ROOM-AND-SEASON-RECORDS.md`.
 export const KIND_SEASON = 37021;
 
+/// NIP-PLAY: a Play match host's public offer (parameterized replaceable, `d` = host id). Signed by the host's Nostr
+/// key; content is a small JSON object with the host id, name, region, public URL, capacity, kind, package digests and
+/// any hosting terms. It is a discovery record, not a credential: matchmaking still trusts only the allowlist and the
+/// live registration/heartbeat, and this event carries no money or rights. Global-only. See `docs/play-games.md`.
+export const KIND_GAME_HOST_OFFER = 37022;
+
+/// NIP-PLAY: a host-published copy of a match receipt (parameterized replaceable, `d` = match key). Signed by the
+/// host's Nostr key; content carries the platform-signed match receipt and its claims (matchKey, packageId, hostId,
+/// hostKind, hostShareBps, roomId, issuedAt). The platform receipt is the authority; the host event makes it public.
+/// Global-only. See `docs/play-games.md`.
+export const KIND_GAME_MATCH_RECEIPT = 37023;
+
 /// NIP-LP: work check run — one signed record of having run a claim's declared
 /// checks against a local artifact (regular, append-only; 47009 is retired).
 ///
