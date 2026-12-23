@@ -3,7 +3,8 @@
 A **Godot 4.6 web-export FPS** for Creaton Play, based on Kenney's [Starter Kit FPS](https://github.com/KenneyNL/Starter-Kit-FPS)
 (MIT code; CC0 3D/2D assets), extended with:
 
-- the **Creaton VRM** avatar — a third-person body for the local player (`V` toggles it) and the avatar for other players;
+- the **Creaton VRM** avatar — a third-person body for the local player (`V` toggles it), the avatar for other players,
+  and a friendly **Creaton NPC** standing in the arena (shoot it to test hits; it respawns after 2 seconds);
 - a **Colyseus Godot SDK** client that joins the Play match room and syncs player positions;
 - a small Colyseus **room package** (`server/index.js`) with `players` state and a `move` message for a template starter.
 
@@ -15,6 +16,7 @@ hits are still the local single-player simulation. Replace the room with an auth
 ```
 project.godot              Godot project (main scene: scenes/main.tscn)
 objects/player.gd          Kenney FPS player + VRM body / V toggle
+scripts/creaton_npc.gd     friendly Creaton NPC target: VRM, label, hit shape, respawn
 scripts/network.gd         Colyseus join + player position sync (reads Play frame query params)
 scripts/creaton_avatar.gd  builds the scaled Creaton VRM instance
 assets/creaton/            creaton.vrm (canonical), creaton-avatar.glb (Godot-importable copy), textures
