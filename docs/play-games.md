@@ -461,7 +461,7 @@ dashboard and no third-party analytics script.
 A second builder starter uses **Godot 4.6 Web Export** + the official **Colyseus Godot SDK** (GDScript GDExtension,
 v0.18.10). It is based on Kenney's Starter Kit FPS (MIT code, CC0 assets) and ships the **Creaton VRM** avatar:
 `objects/player.gd` adds it as the local third-person body (press **V**; first-person remains the default),
-`scripts/creaton_npc.gd` places a friendly Creaton NPC in the arena (shoot it to test hits; it respawns), and
+`scripts/creaton_npc.gd` puts a friendly Creaton NPC on the main platform: it patrols a short path, faces its direction of travel, uses a procedural VRM walk cycle (legs, knees and lowered swinging arms), can be shot and respawns, and
 `scripts/network.gd` uses it for remote players. `scripts/network.gd` reads the Play frame's
 `creatonMatchEndpoint` / `creatonMatchRoom` / `creatonMatchTicket` params, calls `client.auth.set_token(ticket)`, joins
 by id and sends `move` at 20 Hz; state is read as an untyped Dictionary (no schema codegen). The Node package
