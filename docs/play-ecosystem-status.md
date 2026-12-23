@@ -18,6 +18,10 @@ play-items SDK 6, starter 5, GameToken 4, core 2522, app 2152, Playwright 13; `c
 CCA round 8/8 consecutive runs reached `pool_live`. Item registration CLI and `GameItems` purchase verified on local
 Anvil.
 
+Round 29+ additions (plan A2): creator-only earnings panel (recent `ItemBought` window, per item/asset gross/fee/net),
+`readItemSales` + `summarizeItemEarnings` core helpers with 4 tests, 3 component tests. Core 2550 (2548 pass, 2 skip);
+app 2162. The recent window is explicitly not complete history; settlement-grade use needs an indexer.
+
 Round 28+ additions (permissionless UGC plan A0/A1): `ItemBought` now carries `paymentToken` and `matchKey`;
 `buyForMatch` / `buyWithTokenForMatch` add attributed purchases; `itemBuyCalls({matchKey})` uses them. `GameItems` gets
 owner-only `attestCreator` / `unattestCreator` and creator self-service `registerItems` (batch ≤50, duplicates refused,
