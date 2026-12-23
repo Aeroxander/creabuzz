@@ -17,8 +17,10 @@ import {
   markPoolLive,
   openRound,
   planNextRound,
+  presaleSoldOut,
   settleRound,
 } from "./launch-campaign.ts";
+import { presaleCcaFloorQ96 } from "./presale.ts";
 
 /** What a settled CCA says after its end block has been checkpointed. */
 export interface AuctionFacts {
@@ -31,9 +33,20 @@ export interface AuctionFacts {
 }
 
 /** The chain operations the controller needs. Everything else (fees, token transfers inside the CCA) is the adapter's. */
+export interface PresaleFacts {
+  /** True once the presale has sold its whole cap. A closed-but-unsold presale does not open the CCA. */
+  soldOut: boolean;
+  /** The current whole-token price in currency base units. */
+  price: bigint;
+  /** The `$GAME` decimals, used to turn the whole-token price into the CCA's Q96 floor. */
+  tokenDecimals: number;
+}
+
 export interface LaunchChain {
   /** The target chain's current block number. */
   blockNumber(): Promise<number>;
+  /** Read the deployed presale, when the campaign has one. */
+  readPresale?(presale: string): Promise<PresaleFacts>;
   /** Deploy the round's CCA for the plan and return its address. It must still be funded before opening the round. */
   deployAuction(input: {
     token: string;
@@ -51,6 +64,54 @@ export interface LaunchChain {
   sweepUnsoldTokens(auction: string): Promise<void>;
   /** Seed the graduated auction's `$GAME`/CREATE pool and return the pool address. */
   seedPool(auction: string): Promise<{ pool: string }>;
+}
+
+/** Deploy, fund and open the next CCA round, with an optional Q96 floor from the sold-out presale. */
+async function openNextRound(
+  campaign: GameTokenLaunch,
+  chain: LaunchChain,
+  floorPriceQ96?: bigint,
+): Promise<GameTokenLaunch> {
+  const now = await chain.blockNumber();
+  const previous = campaign.rounds[campaign.rounds.length - 1];
+  const startBlock = Math.max(now + 1, previous ? previous.endBlock + 1 : 0);
+  const plan = planNextRound(campaign, startBlock, floorPriceQ96);
+  const { auction } = await chain.deployAuction({
+    token: campaign.token,
+    plan,
+  });
+  await chain.fundAuction({
+    auction,
+    token: campaign.token,
+    amount: plan.tokenAmount,
+  });
+  return openRound(campaign, { startBlock, auction, floorPriceQ96 });
+}
+
+/** The Q96 floor for a presale campaign. Reads the live presale; refuses to open if it has not sold out. */
+async function presaleFloor(
+  campaign: GameTokenLaunch,
+  chain: LaunchChain,
+  previousFloor?: bigint,
+): Promise<{ ready: boolean; floor?: bigint }> {
+  const presale = campaign.policy.presale;
+  if (!presale) return { ready: true, floor: previousFloor };
+  if (previousFloor !== undefined) return { ready: true, floor: previousFloor };
+  if (!chain.readPresale) {
+    throw new Error(
+      "The launch adapter cannot read the presale, so the CCA cannot be gated.",
+    );
+  }
+  const facts = await chain.readPresale(presale.address);
+  if (!facts.soldOut) return { ready: false };
+  return {
+    ready: true,
+    floor: presaleCcaFloorQ96(
+      facts.price,
+      facts.tokenDecimals,
+      presale.spreadBps,
+    ),
+  };
 }
 
 /**
@@ -71,25 +132,21 @@ export async function advanceLaunch(
   chain: LaunchChain,
 ): Promise<GameTokenLaunch> {
   switch (campaign.phase) {
+    case "presale_open": {
+      const { ready, floor } = await presaleFloor(campaign, chain);
+      if (!ready) return campaign;
+      return openNextRound(presaleSoldOut(campaign), chain, floor);
+    }
     case "draft":
     case "round_failed": {
-      const now = await chain.blockNumber();
       const previous = campaign.rounds[campaign.rounds.length - 1];
-      const startBlock = Math.max(
-        now + 1,
-        previous ? previous.endBlock + 1 : 0,
+      const { ready, floor } = await presaleFloor(
+        campaign,
+        chain,
+        campaign.phase === "round_failed" ? previous?.floorPriceQ96 : undefined,
       );
-      const plan = planNextRound(campaign, startBlock);
-      const { auction } = await chain.deployAuction({
-        token: campaign.token,
-        plan,
-      });
-      await chain.fundAuction({
-        auction,
-        token: campaign.token,
-        amount: plan.tokenAmount,
-      });
-      return openRound(campaign, { startBlock, auction });
+      if (!ready) return campaign;
+      return openNextRound(campaign, chain, floor);
     }
     case "round_open": {
       const current = campaign.rounds[campaign.rounds.length - 1];

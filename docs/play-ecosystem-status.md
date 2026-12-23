@@ -11,12 +11,18 @@ external inputs or product decisions that block the remaining steps.
 | Match transport | signed join tickets, live-room re-confirm, first-join room hold, outbound tunnel with per-host credentials, direct + tunnel e2e | `services/game-rooms`, `services/game-host`, `services/game-gateway` |
 | Builder SDK | `@creaton/play-sdk` (`connectMatch`), browser bundle, Babylon.js Orb Collect starter, first-party-only/community host flow | `packages/play-sdk`, `starters/babylon-multiplayer` |
 | Items + passkey | `GameItems` ERC-1155 (ERC-1155, supply caps, exact-payment, fee/creator split), manifest `items`, item shelf with passkey/wallet checkout and chain ownership read, `@creaton/play-items-sdk` (owned items, owner/settings bridge), Star Hat in-game use, item registration CLI, local Anvil deployment + purchase smoke | `contracts/pot/src/GameItems.sol`, `packages/play-items-sdk`, `app/src/features/games`, `scripts/register-game-items.mjs`, `docs/game-items.md` |
-| Game coin | fixed-supply `GameToken`, launch-campaign state machine, `advanceLaunch` controller, real CCA round on local Anvil (fail → sweep → retry → graduate → sweep → `pool_live`), deploy scripts | `contracts/pot/src/GameToken.sol`, `packages/creaton-core/src/game-token`, `scripts/local-game-token-round.mjs`, `docs/game-token-launch.md` |
+| Game coin | fixed-supply `GameToken`; fixed-price `GameTokenPresale` (custom price, immediate delivery, sold-out gate); presale floor → CCA campaign/controller; real CCA round on local Anvil (fail → sweep → retry → graduate → sweep → `pool_live`); deploy scripts | `contracts/pot/src/GameToken.sol`, `contracts/pot/src/GameTokenPresale.sol`, `packages/creaton-core/src/game-token`, `scripts/local-game-token-round.mjs`, `docs/game-token-launch.md` |
 
 Verification at round 20: game-rooms 23, game-content 9, game-host 27, game-gateway 20, arena 7, play SDK 1,
 play-items SDK 6, starter 5, GameToken 4, core 2522, app 2152, Playwright 13; `cargo fmt`/`buzz-relay check`; local
 CCA round 8/8 consecutive runs reached `pool_live`. Item registration CLI and `GameItems` purchase verified on local
 Anvil.
+
+Round 21+ additions: `GameTokenPresale` (13 Foundry tests) and presale price/floor math + presale gate in the launch
+campaign/controller (core now 2532: 2530 pass, 2 skip). The agreed presale shape is a creator-priced fixed sale with
+immediate token delivery, no refunds; the CCA opens only after it sells out, with floor = presale price + spread
+(default 10%). Decisions already made: no custom CREATE facility (standard Liquidity Launcher pool + optional DAO
+proposal), price is per-game and owner-editable while the presale is open.
 
 ## Blocked on external inputs
 
@@ -27,12 +33,13 @@ Anvil.
      session's desktop is locked. No deployer key or funded address was available.
    - Once available: `DeployGameItems.s.sol`, `DeployGameToken.s.sol`, then set `VITE_CREATON_ITEM_STORE`,
      `VITE_CREATON_ITEM_RPC_URL`, `VITE_CREATON_CHAIN_ID=4663` (or 46630), the RPC/bundler/sponsor envs.
-2. **Real `$GAME` / CREATE v4 pool and CREATE facility.**
+2. **Real `$GAME` / CREATE v4 pool.**
    - The local round's `seedPool` is a marker only (returns the auction address after sweeping currency + unsold
-     tokens). A real v4 pool needs the target chain's PoolManager/PositionManager + LBP strategy (vendored under
-     `contracts/lib/continuous-clearing-auction/lib/liquidity-launcher`) or the project's chosen Liquidity Launcher.
-   - CREATE facility policy is not specified: reserve size/cap per game, who owns the LP, fee split, wind-down, and
-     how the first CREATE price/on-ramp is set. These are product/treasury decisions, not code defaults.
+     tokens). A real v4 pool needs the target chain's PoolManager/PositionManager + standard Liquidity Launcher / LBP
+     strategy (vendored under `contracts/lib/continuous-clearing-auction/lib/liquidity-launcher`).
+   - There is **no custom CREATE facility**: extra CREATE depth is optional later work for a DAO proposal (game
+     treasury or platform CREATE treasury, whichever holds the reserve) to fund a standard pool position. The
+     facility-specific policy questions are no longer blockers.
 3. **Host revenue-share payouts (intentionally later).**
    - Terms, receipts, host ledger endpoint and Nostr receipts exist; no fee is calculated or paid.
    - Needs a decision on the host share base (e.g. 25% of the creator's hosting-side net item revenue), how item sales

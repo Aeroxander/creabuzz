@@ -175,3 +175,73 @@ test("a settlement for facts from another auction is refused", async () => {
   await assert.rejects(advanceLaunch(opened, chain), /end block/);
   assert.equal(chain.seeds.length, 0);
 });
+
+function presaleCampaign(maxRounds = 2) {
+  return createGameTokenLaunch({
+    game: GAME,
+    token: TOKEN,
+    policy: {
+      trancheTokens: 100n * 10n ** 18n,
+      requiredCurrencyRaised: 10n * 10n ** 18n,
+      maxRounds,
+      roundBlocks: 100,
+      claimDelayBlocks: 10,
+      presale: { address: `0x${"7".repeat(40)}`, spreadBps: 1000 },
+    },
+  });
+}
+
+test("the CCA does not open until the presale sells out; the floor is presale + spread", async () => {
+  const chain = new FakeChain();
+  const presale = { soldOut: false, price: 10n ** 16n, tokenDecimals: 18 };
+  chain.readPresale = async () => presale;
+  const waiting = await advanceLaunch(presaleCampaign(), chain);
+  assert.equal(waiting.phase, "presale_open");
+  assert.equal(chain.auctions.length, 0);
+  // Closed without selling out still does not open the CCA.
+  presale.soldOut = false;
+  assert.equal((await advanceLaunch(waiting, chain)).phase, "presale_open");
+  assert.equal(chain.auctions.length, 0);
+
+  presale.soldOut = true;
+  const opened = await advanceLaunch(waiting, chain);
+  assert.equal(opened.phase, "round_open");
+  assert.equal(chain.auctions.length, 1);
+  const expectedFloor = (11n * (1n << 96n) + 999n) / 1000n;
+  assert.equal(chain.auctions[0].plan.floorPriceQ96, expectedFloor);
+  assert.equal(opened.rounds[0].floorPriceQ96, expectedFloor);
+});
+
+test("a retry after a failed presale-gated round keeps the same floor", async () => {
+  const chain = new FakeChain();
+  chain.readPresale = async () => ({
+    soldOut: true,
+    price: 10n ** 16n,
+    tokenDecimals: 18,
+  });
+  const opened = await advanceLaunch(presaleCampaign(2), chain);
+  const round = opened.rounds[0];
+  const floor = round.floorPriceQ96;
+  chain.settled.set(round.auction, {
+    endBlock: round.endBlock,
+    finalized: true,
+    currencyRaised: 0n,
+    graduated: false,
+  });
+  const failed = await advanceLaunch(opened, chain);
+  assert.equal(failed.phase, "round_failed");
+  const retried = await advanceLaunch(failed, chain);
+  assert.equal(retried.phase, "round_open");
+  assert.equal(retried.rounds[1].floorPriceQ96, floor);
+  assert.equal(chain.auctions[1].plan.floorPriceQ96, floor);
+  assert.equal(chain.sweeps.length, 1);
+});
+
+test("a presale campaign refuses to guess a floor without a presale reader", async () => {
+  const chain = new FakeChain();
+  await assert.rejects(
+    advanceLaunch(presaleCampaign(), chain),
+    /cannot read the presale/,
+  );
+  assert.equal(chain.auctions.length, 0);
+});

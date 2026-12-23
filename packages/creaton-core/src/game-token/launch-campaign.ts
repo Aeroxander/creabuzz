@@ -20,6 +20,8 @@
  * from its `tokensRecipient`. This state machine tracks the auction result, not token custody.
  */
 
+import { MAX_CCA_SPREAD_BPS } from "./presale.ts";
+
 export const GAME_TOKEN_LAUNCH_VERSION = 1 as const;
 
 /** A campaign is at most a year of weekly rounds. A longer one is a new campaign with fresh terms. */
@@ -40,9 +42,17 @@ export interface LaunchPolicy {
   roundBlocks: number;
   /** Blocks after endBlock before the round can be claimed (CCA's claimBlock = endBlock + claimDelayBlocks). */
   claimDelayBlocks: number;
+  /** Optional fixed-price presale that must sell out before the first CCA round. */
+  presale?: {
+    /** The deployed GameTokenPresale contract. */
+    address: string;
+    /** The CCA floor sits this many basis points above the presale price (0–5000). */
+    spreadBps: number;
+  };
 }
 
 export type LaunchPhase =
+  | "presale_open"
   | "draft"
   | "round_open"
   | "round_failed"
@@ -63,6 +73,8 @@ export interface LaunchRound {
   tokenAmount: bigint;
   /** The soft cap this round had to reach, copied from the policy. */
   requiredCurrencyRaised: bigint;
+  /** The CCA's Q96 floor when the campaign has a presale; absent for a campaign without one. */
+  floorPriceQ96?: bigint;
   /** The CCA contract deployed for this round. */
   auction: string;
   result: RoundResult;
@@ -93,6 +105,8 @@ export interface LaunchRoundPlan {
   claimBlock: number;
   tokenAmount: bigint;
   requiredCurrencyRaised: bigint;
+  /** The CCA's Q96 floor when the campaign has a presale; absent for a campaign without one. */
+  floorPriceQ96?: bigint;
 }
 
 /** What a caller reads from a CCA after making sure its end block has been checkpointed. */
@@ -180,7 +194,24 @@ function checkPolicy(policy: LaunchPolicy): LaunchPolicy {
   }
   positiveBlock(policy.roundBlocks, "The bidding window");
   positiveBlock(policy.claimDelayBlocks, "The claim delay");
-  return { ...policy };
+  let presale: LaunchPolicy["presale"];
+  if (policy.presale) {
+    if (!isAddress(policy.presale.address)) {
+      throw fail("invalid-input", "The presale must be an EVM address.");
+    }
+    if (
+      !Number.isInteger(policy.presale.spreadBps) ||
+      policy.presale.spreadBps < 0 ||
+      policy.presale.spreadBps > MAX_CCA_SPREAD_BPS
+    ) {
+      throw fail(
+        "invalid-input",
+        `The CCA spread must be between 0 and ${MAX_CCA_SPREAD_BPS} basis points.`,
+      );
+    }
+    presale = { ...policy.presale };
+  }
+  return { ...policy, ...(presale ? { presale } : {}) };
 }
 
 /** Start a campaign in `draft`: no round has been deployed yet. */
@@ -200,11 +231,22 @@ export function createGameTokenLaunch(input: {
     game,
     token,
     policy: checkPolicy(input.policy),
-    phase: "draft",
+    phase: input.policy.presale ? "presale_open" : "draft",
     rounds: [],
     pool: null,
     cancelReason: null,
   };
+}
+
+/** A presale campaign whose sale sold out may now open its first CCA round. */
+export function presaleSoldOut(campaign: GameTokenLaunch): GameTokenLaunch {
+  if (campaign.phase !== "presale_open" || !campaign.policy.presale) {
+    throw fail(
+      "invalid-state",
+      "Only a campaign waiting on a sold-out presale can open the CCA.",
+    );
+  }
+  return { ...campaign, phase: "draft" };
 }
 
 /** Whether this campaign may open another round now. */
@@ -219,6 +261,7 @@ export function canOpenRound(campaign: GameTokenLaunch): boolean {
 export function planNextRound(
   campaign: GameTokenLaunch,
   startBlock: number,
+  floorPriceQ96?: bigint,
 ): LaunchRoundPlan {
   if (!canOpenRound(campaign)) {
     throw fail(
@@ -237,6 +280,14 @@ export function planNextRound(
       `The next round must start after the previous round ended at block ${previous.endBlock}.`,
     );
   }
+  if (campaign.policy.presale) {
+    if (typeof floorPriceQ96 !== "bigint" || floorPriceQ96 <= 0n) {
+      throw fail(
+        "invalid-input",
+        "A presale campaign needs a positive CCA floor in Q96.",
+      );
+    }
+  }
   const endBlock = startBlock + campaign.policy.roundBlocks;
   const claimBlock = endBlock + campaign.policy.claimDelayBlocks;
   if (!Number.isSafeInteger(endBlock) || !Number.isSafeInteger(claimBlock)) {
@@ -249,6 +300,7 @@ export function planNextRound(
     claimBlock,
     tokenAmount: campaign.policy.trancheTokens,
     requiredCurrencyRaised: campaign.policy.requiredCurrencyRaised,
+    ...(floorPriceQ96 !== undefined ? { floorPriceQ96 } : {}),
   };
 }
 
@@ -258,7 +310,7 @@ export function planNextRound(
  */
 export function openRound(
   campaign: GameTokenLaunch,
-  input: { startBlock: number; auction: string },
+  input: { startBlock: number; auction: string; floorPriceQ96?: bigint },
 ): GameTokenLaunch {
   if (campaign.phase === "round_open") {
     throw fail(
@@ -266,7 +318,7 @@ export function openRound(
       "A round is already open. Settle it before opening another.",
     );
   }
-  const plan = planNextRound(campaign, input.startBlock);
+  const plan = planNextRound(campaign, input.startBlock, input.floorPriceQ96);
   const auction = input.auction.trim();
   if (!isAddress(auction)) {
     throw fail("invalid-input", "The auction must be an EVM address.");
@@ -366,7 +418,11 @@ export function cancelLaunch(
   campaign: GameTokenLaunch,
   reason = "",
 ): GameTokenLaunch {
-  if (campaign.phase !== "draft" && campaign.phase !== "round_failed") {
+  if (
+    campaign.phase !== "presale_open" &&
+    campaign.phase !== "draft" &&
+    campaign.phase !== "round_failed"
+  ) {
     throw fail(
       "invalid-state",
       "A launch can only be cancelled before a round opens, or after a failed round.",

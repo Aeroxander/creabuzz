@@ -632,6 +632,10 @@ game-items-test:
 game-token-test:
     cd contracts/pot && forge test --match-contract GameTokenTest
 
+# Run the fixed-price game-token presale tests (Foundry)
+game-token-presale-test:
+    cd contracts/pot && forge test --match-contract GameTokenPresaleTest
+
 # Run a real CCA game-token round on a throwaway local Anvil (needs anvil + built artifacts; DEV ONLY)
 game-token-round:
     node --experimental-strip-types scripts/local-game-token-round.mjs

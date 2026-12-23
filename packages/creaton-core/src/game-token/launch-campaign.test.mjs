@@ -296,3 +296,45 @@ test("bad policy, addresses and round timing are refused before any state change
   const graduated = settled(open(c), 1, CAP, true);
   refuses(() => markPoolLive(graduated, "not-an-address"), "invalid-input");
 });
+
+test("a presale campaign waits in presale_open and carries the CCA floor into its first round", () => {
+  const policy = {
+    ...POLICY,
+    presale: { address: `0x${"7".repeat(40)}`, spreadBps: 1000 },
+  };
+  const c = campaign(policy);
+  assert.equal(c.phase, "presale_open");
+  assert.equal(canOpenRound(c), false);
+  refuses(() => planNextRound(c, START), "invalid-state");
+  // Even though the phase blocks it, an explicitly opened round with a presale must include a floor.
+  const draft = { ...c, phase: "draft" };
+  refuses(() => planNextRound(draft, START), "invalid-input");
+  const floor = (11n * (1n << 96n)) / 1000n;
+  const plan = planNextRound(draft, START, floor);
+  assert.equal(plan.floorPriceQ96, floor);
+  const opened = openRound(draft, {
+    startBlock: START,
+    auction: AUCTIONS[0],
+    floorPriceQ96: floor,
+  });
+  assert.equal(opened.phase, "round_open");
+  assert.equal(opened.rounds[0].floorPriceQ96, floor);
+  // A campaign without a presale still accepts the old shape and has no floor field.
+  assert.equal("floorPriceQ96" in planNextRound(campaign(), START), false);
+  const cancelled = cancelLaunch(c);
+  assert.equal(cancelled.phase, "cancelled");
+});
+
+test("a presale policy must be an address with a bounded spread", () => {
+  for (const presale of [
+    { address: "not-an-address", spreadBps: 1000 },
+    { address: `0x${"7".repeat(40)}`, spreadBps: -1 },
+    { address: `0x${"7".repeat(40)}`, spreadBps: 5001 },
+  ]) {
+    assert.throws(
+      () => campaign({ ...POLICY, presale }),
+      (error) =>
+        error instanceof LaunchCampaignError && error.code === "invalid-input",
+    );
+  }
+});

@@ -1,7 +1,8 @@
-# Game tokens: the v1 launch campaign
+# Game tokens: presale, CCA rounds and the pool
 
-Status: the v1 shape, the pure launch-campaign state machine, the fixed-supply `$GAME` token and the controller around
-the state machine are in place. No real CCA factory adapter, relay record, app screen or deployment is wired yet.
+Status: the fixed-price presale contract, the presale/CCA launch gate, the pure launch-campaign state machine, the
+fixed-supply `$GAME` token and the controller around the state machine are in place. No target-chain factory adapter,
+relay record, app sale screen or live deployment is wired yet.
 
 ## The three instruments
 
@@ -24,37 +25,83 @@ own sale or a flagship launch.
 A game is published and playable with no token and no sale. A maker may open a token launch when they want one.
 If the game has no users, a round simply fails and refunds its bidders; the game is not paused, and it can try again.
 
-If an unlaunched game wants paid items before it has a token, price them in CREATE. Items switch to `$GAME` when the
-token's pool is live.
+Before a token exists, items can be priced in CREATE. From the presale onward, items can be priced in `$GAME` so the
+presale token is usable immediately rather than only after a pool exists. (The app's `$GAME` item payment path is on
+the build list below; today `GameItems` takes native ETH.)
 
-## The weekly CCA campaign
+## The fixed-price presale
 
-One round is one Uniswap Continuous Clearing Auction over the same `$GAME` token, quoting CREATE. There is a new CCA
-each round; the round's terms stay the same.
+One sale per campaign, before any CCA. It exists to give the game a real early price and let buyers use the token
+before price discovery.
+
+- **Price:** the creator sets a price per **whole `$GAME` token** in `currency` base units (CREATE, or another ERC-20
+  such as USDC — the contract is generic). There is no global “1 CREATE = 1 GAME” rule. The frontend displays the
+  launch config; the contract is the source of truth for what a buyer pays.
+- **Custom and editable:** the owner (the creator/operator) can call `setPrice` while the sale is open and not sold out.
+  The new price applies to new purchases only; earlier purchases keep the price they paid and every purchase emits it.
+  A zero price is refused. The price is read from the contract, not trusted from the frontend.
+- **Immediate tokens, no refunds:** `buy(amount)` transfers `$GAME` to the buyer in the same transaction; the buyer can
+  spend it right away. There is no escrow and no refund path.
+- **Cap and close:** the creator sets a cap in `$GAME` base units. Reaching the cap closes the sale automatically. The
+  owner may also `close` it early; sold tokens stay with buyers and unsold tokens can be swept back after close.
+- **Cost rounding:** cost is `ceil(amount * price / 10**tokenDecimals)`, so a dust-sized purchase always costs at least
+  one currency base unit. `quote(amount)` returns the same cost the contract uses.
+- **Funding:** the owner approves the presale and calls `fund()` to move the `$GAME` allocation into it; funding tops
+  up only the unsold allocation.
+- **Proceeds:** paid directly to the configured `proceedsRecipient` (the game's launch/treasury address).
+
+The contract is `contracts/pot/src/GameTokenPresale.sol`; deploy with `script/DeployGameTokenPresale.s.sol`, then
+`fund()`. It does not refund, does not hold proceeds, and cannot mint `$GAME` — the token is fixed-supply and minted
+once to its holder at construction.
+
+## CCA starts only once the presale is sold out
+
+`presalePrice` is the floor for price discovery, with a configurable spread:
+
+- **`ccaFloor = presalePrice × (1 + spreadBps)`**, default **10%** (`1000` bps), max 50% (`5000` bps).
+- The CCA cannot open while the presale is open, and a presale closed **without selling out** does not open it either.
+  The campaign waits in `presale_open` until the presale's `sold == cap`; the controller then moves the campaign to
+  `draft` and opens round 1 with the computed Q96 floor.
+- The state machine refuses to plan a presale-gated round without a positive floor; the adapter receives the floor in
+  `plan.floorPriceQ96`.
+- In Q96 terms: `ceil(ceil(price × (1 + spread)) × 2**96 / 10**tokenDecimals)`. The same nominal price the presale
+  quoted is the CCA's floor.
+
+The sale is therefore **presale → CCA → pool**:
+
+1. **Presale open** — fixed price, custom by creator, tokens delivered immediately. Sale runs until sold out (or the
+   creator closes it; a closed-unsold presale cannot start the CCA).
+2. **CCA rounds** — one tranche per round, quoting CREATE, floor set from the presale price + spread.
+3. **Graduation** — the first round that reaches its soft cap graduates; the pool is seeded through the standard
+   Liquidity Launcher/LBP path.
+
+## The CCA campaign
+
+One round is one Uniswap Continuous Clearing Auction over `$GAME`, quoting CREATE. There is a new CCA each round; the
+round's terms stay the same.
 
 - **Tranche:** a fixed small slice of `$GAME` per round (for example 2% of supply), from a fixed sale budget.
 - **Soft cap:** CCA's `requiredCurrencyRaised`, in CREATE. It is a demand threshold, not the project's raise; the pot
   does the raising. Keep it low enough that a handful of genuine bidders can clear it.
-- **Window:** `roundBlocks` on the target chain (about one week). CCA uses block numbers, not timestamps, so the
-  controller works out the blocks per chain.
+- **Floor:** the presale price plus the campaign spread, passed into the CCA as `floorPriceQ96`.
+- **Window:** `roundBlocks` on the target chain (about one week). CCA uses block numbers, not timestamps.
 - **Claim delay:** `claimDelayBlocks` after `endBlock`; CCA's `claimBlock` is `endBlock + claimDelayBlocks`.
 - **A failed round refunds every bid** and returns the unsold tokens to the campaign. The next round offers the same
-  tranche at the same soft cap and starts after the previous `endBlock`. The controller must have swept the previous
-  auction's unsold tokens before opening it.
-- **A round that reaches the soft cap graduates.** No further round is opened. The proceeds and sold tokens seed the
-  `$GAME` / CREATE Uniswap v4 pool; the CREATE facility may add protocol-owned liquidity to deepen it. The campaign
-  ends in `pool_live`.
+  tranche at the same soft cap and the same floor, and starts after the previous `endBlock`. The controller sweeps the
+  previous auction's unsold tokens before opening it.
+- **A round that reaches the soft cap graduates.** No further round is opened. The pool is seeded from the round (see
+  “Liquidity”) and the campaign ends in `pool_live`.
 - **After `maxRounds` failed rounds the campaign is `exhausted`.** The game keeps running; a later launch is a new
-  campaign with fresh terms and a fresh tranche.
-
-The game and its maker can cancel before a round opens, or after a failed round; an open auction or a graduated
-campaign cannot be cancelled by this state machine.
+  campaign with fresh terms and a fresh tranche. A post-graduation CCA tranche is also a new campaign.
+- **The game and its maker can cancel** before a round opens (`presale_open`, `draft` or after a failed round); an
+  open auction or a graduated campaign cannot be cancelled by this state machine.
 
 ## States
 
 | Phase | Meaning | May open a round? |
 |---|---|---|
-| `draft` | Campaign exists; no CCA deployed. | Yes |
+| `presale_open` | The fixed-price presale is the gate; waiting for it to sell out. | No |
+| `draft` | No presale (or the presale just sold out and the first CCA is next); no CCA deployed. | Yes |
 | `round_open` | The current CCA is deployed and funded. | No, settle it first |
 | `round_failed` | The round finalized below the soft cap; bids refundable; tokens returned. | Yes (after the previous round's end block) |
 | `exhausted` | All `maxRounds` attempts failed. | No |
@@ -62,8 +109,9 @@ campaign cannot be cancelled by this state machine.
 | `pool_live` | The graduated auction's pool is live. Terminal, successful. | No |
 | `cancelled` | Stopped before an auction could start, or after a failed round. | No |
 
-The actions are `createGameTokenLaunch`, `planNextRound`, `openRound`, `settleRound`, `markPoolLive` and `cancelLaunch`.
-Each accepted action returns a new campaign; the old object is untouched.
+The actions are `createGameTokenLaunch`, `planNextRound`, `openRound`, `settleRound`, `markPoolLive`, `cancelLaunch`
+and (for a presale) `presaleSoldOut`; the controller calls the last one after the chain read. Each accepted action
+returns a new campaign; the old object is untouched.
 
 ### What the state machine refuses
 
@@ -75,55 +123,56 @@ Each accepted action returns a new campaign; the old object is untouched.
   is refused rather than written into the campaign.
 - **A round that starts before the previous one ends, a second round while one is open, any round after graduation,
   exhaustion or cancellation, or a pool before graduation.**
+- **A presale-gated round without a sold-out presale or without a positive floor.**
 
-## CREATE as the reserve
+## Liquidity: standard Launcher, optional DAO proposal
 
-The protocol's role after a round graduates is to provide `$GAME` / CREATE liquidity from its own reserve, not to hand
-CREATE to the team. The auction sets the first price; the facility adds depth and earns swap fees. Before graduation
-the facility need not spend anything.
+No custom per-game “CREATE facility”. The graduated auction's proceeds and the game's liquidity allocation seed the
+`$GAME` / CREATE v4 pool through the standard **Liquidity Launcher / LBP strategy** path (the controller's `seedPool`
+step). Extra depth from protocol CREATE is optional later work: a **DAO proposal** (game treasury or the platform
+CREATE treasury, whichever holds the reserve) approves a CREATE contribution to the standard pool, with the position
+owned by the treasury/DAO or a time-locked recipient. That is governance, not a new facility contract. Before
+graduation nothing is spent.
 
-The CREATE facility still needs its own contract and policy: a fixed reserve or a capped issuance rule, a per-game
-cap, who owns the LP, the fee split and the wind-down path. That is the next decision after the campaign state machine.
-The same applies to where the first CREATE price and on-ramp come from; until then, use play dollars on testnet.
+The old per-project `Finisher`/Launcher pattern is the precedent for a project pool step and treasury accounting; do
+not rebuild it as a game-specific facility.
 
 ## What is built
 
-- **`GameToken`** (`contracts/pot/src/GameToken.sol`): a plain fixed-supply ERC-20, minted once to a holder at
-  construction; no owner, no later mint, no pause. It is the `$GAME` token, separate from pot Shares and from `$CREATE`.
-  Supply/vesting splits are the launch campaign's concern, not this contract's. 4 Foundry tests; deploy script
-  `script/DeployGameToken.s.sol`.
+- **`GameToken`** (`contracts/pot/src/GameToken.sol`): a fixed-supply ERC-20, minted once to a holder; no owner, later
+  mint or pause. Separate from pot Shares and `$CREATE`. 4 Foundry tests; `script/DeployGameToken.s.sol`.
+- **`GameTokenPresale`** (`contracts/pot/src/GameTokenPresale.sol`): custom whole-token price, owner price changes
+  while open, immediate token delivery, cap/auto-close/early close, dust-safe ceiling quote, funding and unsold sweep;
+  generic ERC-20 currency (CREATE or USDC). 13 Foundry tests; `script/DeployGameTokenPresale.s.sol`.
+- **Presale price math** (`packages/creaton-core/src/game-token/presale.ts`): `presaleCost`,
+  `ccaFloorPerWholeToken`, `presaleCcaFloorQ96`, `canOpenFirstCcaRound`; 5 tests.
+- **Presale gate + floor in the launch campaign/controller**: `presale_open` waits for the sold-out presale; the
+  controller reads the presale, derives the Q96 floor from its current price and passes it to `deployAuction`; retries
+  keep the same floor. 10 new campaign/controller tests (25 tests total across campaign, controller and presale).
 - **A real CCA round on a local chain** (`scripts/local-game-token-round.mjs`): deploys `GameToken`, the real CCA
-  factory (zero protocol-fee controller) and `ContinuousClearingAuction` with native ETH on a throwaway Anvil; drives
-  `advanceLaunch` through the real chain: round 1 bids 0.5 ETH against a 1 ETH soft cap → failed, unsold swept; round 2
-  bids 1.2 ETH → graduated, currency + unsold tokens swept, pool marked. The adapter's `seedPool` is only a marker
-  (the auction address) — a real `$GAME`/CREATE v4 pool and the CREATE facility remain the next build.
-- **The launch controller** (`packages/creaton-core/src/game-token/launch-controller.ts`): `advanceLaunch(campaign,
-  chain)` does the next safe step around the state machine — plans, deploys and funds the CCA and opens the round;
-  waits until the auction is finalized; settles a failed round and sweeps its unsold tokens; settles a graduated round,
-  seeds the pool and marks it live; resumes a seeding retry from `graduated`. The chain is a small `LaunchChain`
-  adapter (block number, deploy/fund CCA, read facts, sweep, seed). 5 tests exercise open → wait → fail → sweep →
-  retry → graduate → pool live, exhaustion and stale-fact refusal.
-- **The state machine** (`launch-campaign.ts`) and its tests, unchanged.
+  factory and `ContinuousClearingAuction` with native ETH on a throwaway Anvil; drives `advanceLaunch` through round 1
+  failed → sweep → round 2 graduated → sweep → `pool_live`. The adapter's `seedPool` is still a marker (auction
+  address); the presale is not yet part of this local script.
+- **The launch controller** (`launch-controller.ts`): open → wait → fail → sweep → retry → graduate → pool live,
+  exhaustion, stale-fact refusal and the presale gate. The `LaunchChain` adapter is small (block number, optional
+  presale read, deploy/fund CCA, read facts, sweep, seed).
 
 ## Not built yet
 
-- the production `LaunchChain` adapter for the target chain (and a real v4 pool / CREATE facility in `seedPool`); the
-  local round proves the CCA factory, funding, native-ETH bids, checkpoint, sweeps and controller against real CCA
+- the production `LaunchChain` adapter for the target chain, and standard Liquidity Launcher/v4 pool seeding in
+  `seedPool`; the local round proves the CCA factory, funding, native-ETH bids, checkpoint, sweeps and controller
+  against real CCA
+- the `$GAME` item-payment path in `GameItems`, the item SDK and the app shelf (immediate token use needs this)
 - supply/vesting/team terms for `$GAME` (the contract only fixes the mint-once supply)
-- the CREATE facility contract and its fee/reserve policy
-- the relay record and app screens for a campaign, `$GAME` balances and item purchases
-- the item catalogue's `$GAME` sink; item prices stay in ETH until a pool is live
-- the Liquidity Launcher wiring for `$GAME` / CREATE
+- the relay record and app screens for presale, CCA rounds, `$GAME` balances and item purchases
+- the DAO proposal flow for optional extra CREATE liquidity
 
-The next build step is the production `LaunchChain` adapter (target-chain factory, funding and real pool seeding) and
-then the CREATE facility.
-
-Try the local round after building artifacts (`just pot-build` and root `forge build`):
+Try the local CCA round after building artifacts (`just pot-build` and root `forge build`):
 
 ```bash
 just game-token-round
 ```
 
-Tests: `just game-token-test` (4 `GameToken` tests) and
-`node --test packages/creaton-core/src/game-token/launch-controller.test.mjs` (5 controller tests; the existing
-`launch-campaign.test.mjs` stays green).
+Tests: `just game-token-test` (4 `GameToken` tests), `forge test --match-contract GameTokenPresaleTest` (13),
+`just game-token-presale-test` (13), and the core tests `node --experimental-strip-types --test
+packages/creaton-core/src/game-token/*.test.mjs` (25).
