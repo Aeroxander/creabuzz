@@ -18,6 +18,13 @@ play-items SDK 6, starter 5, GameToken 4, core 2522, app 2152, Playwright 13; `c
 CCA round 8/8 consecutive runs reached `pool_live`. Item registration CLI and `GameItems` purchase verified on local
 Anvil.
 
+Round 28+ additions (permissionless UGC plan A0/A1): `ItemBought` now carries `paymentToken` and `matchKey`;
+`buyForMatch` / `buyWithTokenForMatch` add attributed purchases; `itemBuyCalls({matchKey})` uses them. `GameItems` gets
+owner-only `attestCreator` / `unattestCreator` and creator self-service `registerItems` (batch ≤50, duplicates refused,
+creator = msg.sender); the item CLI has owner, attest and `--creator-key` modes; the game page shows a Register items
+card to the attested creator. Verified on local Anvil: attest + self-service register + `getItem` creator. GameItems 25
+tests, core 2546 (2544 pass, 2 skip), app 2159, Playwright pending re-run.
+
 Round 21+ additions: `GameTokenPresale` (13 Foundry tests) and presale price/floor math + presale gate in the launch
 campaign/controller; `GameItems` ERC-20 per-item payments (`setItemWithToken` / `buyWithToken`, 19 Foundry tests), core
 item helpers + SDK bundle, app shelf token path; `just game-token-presale-round` runs a real CREATE-quoted presale →

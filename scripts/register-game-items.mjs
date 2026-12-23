@@ -1,18 +1,29 @@
 #!/usr/bin/env node
 /**
- * Register the items of a game package in the GameItems store, as the platform owner.
+ * Register a game package's items in the GameItems store.
  *
- * Reads the package's `game.json` (from a local file or the content host), then calls
- * `setItem`/`setItemWithToken` once per item with `cast send`. The owner key is only
- * passed to cast for that command; never printed. A dry run prints the commands without sending.
+ * Two paths:
+ *  - platform owner: `--key` (ITEM_ADMIN_KEY) or `--attest-creator <address>` calls the owner-only
+ *    setItem/setItemWithToken or attestCreator;
+ *  - attested creator: `--creator-key` (ITEM_CREATOR_KEY) calls registerItems for its own package, so the creator's
+ *    payout address is msg.sender for every item. The owner must have attested that package once.
+ *
+ * Reads the package's game.json (local file or content host). Keys are only passed to `cast` for the send and are never
+ * printed. --dry-run prints the commands without sending.
  *
  * Usage:
  *   node --experimental-strip-types scripts/register-game-items.mjs \
- *     --package <64-hex digest> --store 0x… --rpc https://… --key 0x… --creator 0x… \
- *     [--content http://127.0.0.1:3012] [--manifest path/to/game.json] [--uri-base https://…] [--dry-run]
+ *     --package 0x<digest> --store 0x… --rpc https://… --key 0x… --creator 0x… \
+ *     [--content https://… | --manifest path/to/game.json] [--uri-base https://…] [--dry-run]
  *
- * Env fallbacks: PACKAGE_ID, GAME_ITEMS_STORE, RPC_URL, ITEM_ADMIN_KEY, ITEM_CREATOR,
- * BUZZ_GAME_CONTENT_URL, GAME_ITEMS_URI_BASE. Requires the Foundry `cast` binary.
+ *   # one owner call, then creator self-service
+ *   node --experimental-strip-types scripts/register-game-items.mjs --package … --store … --rpc … \
+ *     --key <owner key> --attest-creator <creator payout address>
+ *   node --experimental-strip-types scripts/register-game-items.mjs --package … --store … --rpc … \
+ *     --creator-key <creator key> [--dry-run]
+ *
+ * Env fallbacks: PACKAGE_ID, GAME_ITEMS_STORE, RPC_URL, ITEM_ADMIN_KEY, ITEM_CREATOR, ITEM_CREATOR_KEY,
+ * ITEM_ATTEST_CREATOR, BUZZ_GAME_CONTENT_URL, GAME_ITEMS_URI_BASE. Requires Foundry `cast`.
  */
 import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
@@ -20,34 +31,99 @@ import { parseGameManifest } from "../packages/creaton-core/src/project/game-pac
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const PACKAGE = /^[0-9a-f]{64}$/;
+const ZERO = "0x0000000000000000000000000000000000000000";
+const REGISTER_SIGNATURE =
+  "registerItems(bytes32,(string,uint256,uint256,string,bool,address)[])";
 
-function arg(name, fallback) {
+function arg(name, fallback = "") {
   const index = process.argv.indexOf(`--${name}`);
-  if (index >= 0) return process.argv[index + 1];
-  return process.env[fallback ?? ""] ?? "";
+  return index >= 0 ? process.argv[index + 1] : (process.env[fallback] ?? "");
+}
+function fail(message) {
+  console.error(`register-game-items: ${message}`);
+  process.exit(1);
 }
 
 const dryRun = process.argv.includes("--dry-run");
 const pkg = arg("package", "PACKAGE_ID").replace(/^0x/i, "");
 const store = arg("store", "GAME_ITEMS_STORE");
 const rpc = arg("rpc", "RPC_URL");
-const key = arg("key", "ITEM_ADMIN_KEY");
+const ownerKey = arg("key", "ITEM_ADMIN_KEY");
+const creatorKey = arg("creator-key", "ITEM_CREATOR_KEY");
 const creator = arg("creator", "ITEM_CREATOR");
+const attestTo = arg("attest-creator", "ITEM_ATTEST_CREATOR");
 const content = arg("content", "BUZZ_GAME_CONTENT_URL").replace(/\/+$/, "");
 const manifestPath = arg("manifest");
 const uriBase = arg("uri-base", "GAME_ITEMS_URI_BASE").replace(/\/+$/, "");
 
-function fail(message) {
-  console.error(`register-game-items: ${message}`);
-  process.exit(1);
-}
 if (!PACKAGE.test(pkg)) fail("--package must be a 64-hex package digest");
 if (!ADDRESS.test(store)) fail("--store must be the GameItems address");
-if (!ADDRESS.test(creator))
-  fail("--creator must be the creator payout address");
 if (!rpc) fail("--rpc (or RPC_URL) is required");
-if (!dryRun && !key)
-  fail("--key (or ITEM_ADMIN_KEY) is required unless --dry-run");
+if (attestTo && !ADDRESS.test(attestTo))
+  fail("--attest-creator must be an address");
+if (!dryRun && !ownerKey && !creatorKey)
+  fail("--key (owner) or --creator-key is required unless --dry-run");
+if (!creatorKey && !attestTo && !ADDRESS.test(creator))
+  fail("--creator must be the creator payout address");
+if (!attestTo && !creatorKey && !ownerKey && !dryRun)
+  fail("owner registration needs --key");
+// Creator self-service does not need the owner key (unless it is also attesting).
+
+function castSend(args, key, label) {
+  let result;
+  try {
+    result = spawnSync("cast", [...args, "--private-key", key, "--json"], {
+      encoding: "utf8",
+    });
+  } catch (error) {
+    fail(
+      `${label}: could not run cast: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  if (result.status !== 0) {
+    fail(
+      `${label}: ${(result.stderr || result.stdout || "cast failed").trim().slice(0, 400)}`,
+    );
+  }
+  let receipt;
+  try {
+    receipt = JSON.parse(result.stdout);
+  } catch {
+    fail(`${label}: cast did not return a receipt`);
+  }
+  if (String(receipt.status) !== "0x1")
+    fail(`${label}: transaction was not successful`);
+  return receipt.transactionHash;
+}
+
+// Attestation is an optional owner-only step; with --creator-key the script continues into creator registration.
+if (attestTo) {
+  const args = [
+    "send",
+    store,
+    "attestCreator(bytes32,address)",
+    `0x${pkg}`,
+    attestTo,
+    "--rpc-url",
+    rpc,
+  ];
+  console.log(`Attesting creator ${attestTo} for package 0x${pkg}`);
+  if (dryRun) {
+    console.log(`  cast ${args.join(" ")} --private-key <owner key>`);
+    if (!creatorKey) {
+      console.log("Dry run only; nothing was sent.");
+      process.exit(0);
+    }
+  } else {
+    if (!ownerKey) fail("--key (owner) is required to attest a creator");
+    const hash = castSend(args, ownerKey, "attestCreator");
+    console.log(`  attested (${hash})`);
+    if (!creatorKey) {
+      console.log("Done. The creator can now register its own items.");
+      process.exit(0);
+    }
+  }
+}
 
 let manifest;
 try {
@@ -72,60 +148,83 @@ const items = manifest.items ?? [];
 if (items.length === 0) fail("the manifest lists no items");
 if (items.length > 50) fail("the manifest lists too many items");
 
-console.log(
-  `Registering ${items.length} item(s) for package 0x${pkg} in ${store}`,
-);
-for (const item of items) {
-  const uri = uriBase ? `${uriBase}/${encodeURIComponent(item.sku)}.json` : "";
-  // A token-priced item (paymentToken/priceToken) uses setItemWithToken and pays in that ERC-20; other items stay native.
+const inputItems = items.map((item) => {
   const tokenPriced = typeof item.paymentToken === "string";
-  const signature = tokenPriced
+  return {
+    sku: item.sku,
+    price: tokenPriced ? item.priceToken : item.priceWei,
+    maxSupply: item.maxSupply,
+    uri: uriBase ? `${uriBase}/${encodeURIComponent(item.sku)}.json` : "",
+    tokenPriced,
+    paymentToken: tokenPriced ? item.paymentToken : ZERO,
+  };
+});
+
+if (creatorKey) {
+  // Creator self-service: one atomic registerItems batch, creator = the signing key.
+  const quote = (value) =>
+    `"${String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+  const tuple = (item) =>
+    `(${quote(item.sku)},${item.price},${item.maxSupply},${quote(item.uri)},true,${item.paymentToken})`;
+  const args = [
+    "send",
+    store,
+    REGISTER_SIGNATURE,
+    `0x${pkg}`,
+    `[${inputItems.map(tuple).join(",")}]`,
+    "--rpc-url",
+    rpc,
+  ];
+  console.log(
+    `Registering ${items.length} item(s) for package 0x${pkg} as its attested creator`,
+  );
+  if (dryRun) {
+    console.log(`  cast ${args.join(" ")} --private-key <creator key>`);
+    console.log("Dry run only; nothing was sent.");
+    process.exit(0);
+  }
+  const hash = castSend(args, creatorKey, "registerItems");
+  console.log(`  registered ${items.length} item(s) (${hash})`);
+  console.log(
+    "Done. The game page will show these items when the build has the item store configured.",
+  );
+  process.exit(0);
+}
+
+console.log(
+  `Registering ${items.length} item(s) for package 0x${pkg} in ${store} as owner`,
+);
+for (const item of inputItems) {
+  const signature = item.tokenPriced
     ? "setItemWithToken(bytes32,string,uint256,uint256,address,string,bool,address)"
     : "setItem(bytes32,string,uint256,uint256,address,string,bool)";
-  const price = tokenPriced ? item.priceToken : item.priceWei;
   const args = [
     "send",
     store,
     signature,
     `0x${pkg}`,
     item.sku,
-    price,
+    item.price,
     String(item.maxSupply),
     creator,
-    uri,
+    item.uri,
     "true",
-    ...(tokenPriced ? [item.paymentToken] : []),
+    ...(item.tokenPriced ? [item.paymentToken] : []),
     "--rpc-url",
     rpc,
   ];
-  const shown = [...args, "--key", "<owner key>"];
   if (dryRun) {
     console.log(
-      `  ${item.sku}: cast ${shown.filter((part) => part !== "--key" && part !== "<owner key>").join(" ")}`,
+      `  ${item.sku}: cast ${args.join(" ")} --private-key <owner key>`,
     );
     continue;
   }
-  const result = spawnSync("cast", [...args, "--private-key", key, "--json"], {
-    encoding: "utf8",
-  });
-  if (result.status !== 0) {
-    fail(
-      `${item.sku}: ${(result.stderr || result.stdout || "cast failed").trim().slice(0, 400)}`,
-    );
-  }
-  let receipt;
-  try {
-    receipt = JSON.parse(result.stdout);
-  } catch {
-    fail(`${item.sku}: cast did not return a receipt`);
-  }
-  if (String(receipt.status) !== "0x1")
-    fail(`${item.sku}: transaction was not successful`);
-  const unit = tokenPriced
-    ? `${price} base units of ${item.paymentToken}`
-    : `${price} wei`;
+  const hash = castSend(args, ownerKey, item.sku);
+  const unit = item.tokenPriced
+    ? `${item.price} base units of ${item.paymentToken}`
+    : `${item.price} wei`;
   console.log(
-    `  ${item.sku}: set — ${unit}, maxSupply ${item.maxSupply}, creator ${creator} (${receipt.transactionHash})`,
+    `  ${item.sku}: set — ${unit}, maxSupply ${item.maxSupply}, creator ${creator} (${hash})`,
   );
 }
 console.log(

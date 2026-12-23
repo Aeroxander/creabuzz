@@ -34,8 +34,22 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard {
         address paymentToken;
     }
 
+    /// @notice One item a creator registers in a self-service batch.
+    struct ItemInput {
+        string sku;
+        uint256 price;
+        uint256 maxSupply;
+        string uri;
+        bool active;
+        /// @notice The ERC-20 accepted for this item; zero means native ETH.
+        address paymentToken;
+    }
+
     /// @notice The most the platform fee may ever be set to, in basis points (20%).
     uint16 public constant MAX_FEE_BPS = 2000;
+
+    /// @notice The most items in one self-service batch (matches the manifest item limit).
+    uint256 public constant MAX_ITEM_BATCH = 50;
 
     /// @notice Where the platform fee is paid.
     address payable public treasury;
@@ -45,6 +59,9 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard {
 
     /// @notice The item registered for each token id.
     mapping(uint256 tokenId => Item) public items;
+
+    /// @notice The payout address the platform has attested for a package; zero means not attested.
+    mapping(bytes32 packageId => address creator) public creatorAttestation;
 
     /// @notice One item was registered or changed.
     event ItemSet(
@@ -58,15 +75,26 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard {
         string uri
     );
 
-    /// @notice A player bought `quantity` copies of an item.
+    /// @notice A player bought `quantity` copies of an item. `paymentToken` is zero for native ETH; `matchKey` is zero
+    /// for an unattributed purchase and otherwise names the match the purchase is attributed to (a claim settlement
+    /// verifies against the signed match receipt).
     event ItemBought(
         uint256 indexed tokenId,
         address indexed buyer,
         uint256 quantity,
         uint256 paid,
         address indexed creator,
-        uint256 platformFee
+        uint256 platformFee,
+        address paymentToken,
+        bytes32 matchKey
     );
+
+    /// @notice The platform attested a creator payout address for a package.
+    event CreatorAttested(bytes32 indexed packageId, address indexed creator, address indexed by);
+    /// @notice The platform removed a package's creator attestation.
+    event CreatorUnattested(bytes32 indexed packageId, address indexed creator, address indexed by);
+    /// @notice An attested creator registered or updated a batch of items.
+    event ItemsRegistered(bytes32 indexed packageId, address indexed creator, uint256 count);
 
     /// @notice The platform fee changed.
     event PlatformFeeSet(uint16 feeBps);
@@ -82,6 +110,9 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard {
     error ZeroAddress();
     error NativeNotAccepted();
     error TokenNotAccepted();
+    error NotAttested();
+    error BadBatch();
+    error BadMatchKey();
 
     /// @param owner_ The platform address allowed to register items and change fees.
     /// @param treasury_ Where platform fees go. May be the zero address only when the fee is zero.
@@ -101,6 +132,55 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard {
     /// @notice The ERC-1155 id for an item: a hash of its package digest and SKU.
     function tokenIdFor(bytes32 packageId, string calldata sku) public pure returns (uint256) {
         return uint256(keccak256(abi.encode(packageId, sku)));
+    }
+
+    /// @notice Attest `creator` as the self-service operator for `packageId`. Only the platform owner may do this.
+    /// @dev Re-attesting replaces the address (e.g. when a creator's EVM binding changes); existing items keep the creator
+    /// recorded on them until updated.
+    function attestCreator(bytes32 packageId, address creator) external onlyOwner {
+        if (packageId == bytes32(0) || creator == address(0)) revert BadItem();
+        creatorAttestation[packageId] = creator;
+        emit CreatorAttested(packageId, creator, msg.sender);
+    }
+
+    /// @notice Remove a package's creator attestation. Only the platform owner may do this.
+    function unattestCreator(bytes32 packageId) external onlyOwner {
+        address previous = creatorAttestation[packageId];
+        if (previous == address(0)) revert NotAttested();
+        delete creatorAttestation[packageId];
+        emit CreatorUnattested(packageId, previous, msg.sender);
+    }
+
+    /// @notice Register or update one batch of items for a package the caller is attested for.
+    /// @dev Each item is validated like `setItem`/`setItemWithToken`: non-empty SKU up to 64 bytes, `maxSupply` not below
+    /// what was already minted, token items carry a non-zero payment token (price is in that token's base units), and
+    /// `creator` is always `msg.sender`. A zero price is allowed and means a free item, matching the owner path.
+    /// Duplicate SKUs in one batch are refused. The platform-owner `setItem` path remains available for migration.
+    function registerItems(bytes32 packageId, ItemInput[] calldata inputs) external {
+        if (creatorAttestation[packageId] != msg.sender) revert NotAttested();
+        uint256 count = inputs.length;
+        if (count == 0 || count > MAX_ITEM_BATCH) revert BadBatch();
+        for (uint256 i = 0; i < count; ++i) {
+            ItemInput calldata input = inputs[i];
+            uint256 skuLength = bytes(input.sku).length;
+            if (skuLength == 0 || skuLength > 64) revert BadItem();
+            for (uint256 j = 0; j < i; ++j) {
+                if (keccak256(bytes(inputs[j].sku)) == keccak256(bytes(input.sku))) revert BadItem();
+            }
+            uint256 id = tokenIdFor(packageId, input.sku);
+            Item storage item = items[id];
+            if (input.maxSupply != 0 && input.maxSupply < item.minted) revert BadItem();
+            item.packageId = packageId;
+            item.sku = input.sku;
+            item.price = input.price;
+            item.maxSupply = input.maxSupply;
+            item.creator = payable(msg.sender);
+            item.active = input.active;
+            item.uri = input.uri;
+            item.paymentToken = input.paymentToken;
+            emit ItemSet(id, packageId, input.sku, input.price, input.maxSupply, msg.sender, input.active, input.uri);
+        }
+        emit ItemsRegistered(packageId, msg.sender, count);
     }
 
     /// @notice Register or update an item. Only the platform owner may do this.
@@ -165,6 +245,29 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard {
     /// @dev The item is marked sold before the payouts; `nonReentrant` also guards a creator contract that tries to call
     /// back into `buy` from its receive function.
     function buy(uint256 id, uint256 quantity) external payable nonReentrant {
+        _buyNative(id, quantity, bytes32(0));
+    }
+
+    /// @notice Buy an item for a match; the purchase is attributed to `matchKey` in `ItemBought`.
+    /// @dev `matchKey` is a claim only: settlement verifies it against the signed match receipt and the purchase tx.
+    function buyForMatch(uint256 id, uint256 quantity, bytes32 matchKey) external payable nonReentrant {
+        if (matchKey == bytes32(0)) revert BadMatchKey();
+        _buyNative(id, quantity, matchKey);
+    }
+
+    /// @notice Buy one or more copies of an item priced in its ERC-20; the buyer must have approved this store.
+    /// @dev The item is marked sold before the token transfers; `nonReentrant` guards a token with callbacks.
+    function buyWithToken(uint256 id, uint256 quantity) external nonReentrant {
+        _buyWithToken(id, quantity, bytes32(0));
+    }
+
+    /// @notice Buy a token-priced item for a match; the purchase is attributed to `matchKey` in `ItemBought`.
+    function buyWithTokenForMatch(uint256 id, uint256 quantity, bytes32 matchKey) external nonReentrant {
+        if (matchKey == bytes32(0)) revert BadMatchKey();
+        _buyWithToken(id, quantity, matchKey);
+    }
+
+    function _buyNative(uint256 id, uint256 quantity, bytes32 matchKey) internal {
         if (quantity == 0 || quantity > 100) revert BadQuantity();
         Item storage item = items[id];
         if (!item.active) revert NotForSale();
@@ -189,12 +292,10 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard {
             (bool paid,) = item.creator.call{value: creatorPaid}("");
             if (!paid) revert ZeroAddress();
         }
-        emit ItemBought(id, msg.sender, quantity, total, item.creator, platformFee);
+        emit ItemBought(id, msg.sender, quantity, total, item.creator, platformFee, address(0), matchKey);
     }
 
-    /// @notice Buy one or more copies of an item priced in its ERC-20; the buyer must have approved this store.
-    /// @dev The item is marked sold before the token transfers; `nonReentrant` guards a token with callbacks.
-    function buyWithToken(uint256 id, uint256 quantity) external nonReentrant {
+    function _buyWithToken(uint256 id, uint256 quantity, bytes32 matchKey) internal {
         if (quantity == 0 || quantity > 100) revert BadQuantity();
         Item storage item = items[id];
         if (!item.active) revert NotForSale();
@@ -213,7 +314,7 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard {
         if (platformFee != 0) token.safeTransferFrom(msg.sender, treasury, platformFee);
         uint256 creatorPaid = total - platformFee;
         if (creatorPaid != 0) token.safeTransferFrom(msg.sender, item.creator, creatorPaid);
-        emit ItemBought(id, msg.sender, quantity, total, item.creator, platformFee);
+        emit ItemBought(id, msg.sender, quantity, total, item.creator, platformFee, item.paymentToken, matchKey);
     }
 
     /// @notice Change the platform fee (at most 20%). Only the platform owner may do this.

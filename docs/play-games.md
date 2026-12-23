@@ -302,7 +302,7 @@ person opens the invite link. For a creator/community host instead of the first-
   the Arena flow on a direct host and a tunnel host, the Babylon starter with the Play SDK on a real host, and the
   `/hosting` page against the real game-rooms directory. Each match test joins a second ticket-holding player and
   checks the roster/leaderboard.
-- Items: 19 `GameItems` Foundry tests (native + ERC-20 purchases, unit, fuzz, supply, fee split, transfers), 9 core item-helper tests, 6
+- Items: 25 `GameItems` Foundry tests (native + ERC-20, attributed purchases, attestation/self-service, unit, fuzz, supply, fee split, transfers), 12 core item-helper tests, 6
   `GameItemShelf` tests (including ownership read after reload), 2 item-owner bridge tests, 3 item-frame tests, 6
   item-SDK tests; the starter's Star Hat uses them; `just game-items-test`, `just play-items-sdk-test`.
 - Game coin groundwork: 4 `GameToken` tests, 13 `GameTokenPresale` tests, 8 `GameTokenVesting` tests (`just

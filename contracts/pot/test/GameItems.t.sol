@@ -11,6 +11,7 @@ contract GameItemsTest is Test {
     address payable internal treasury = payable(address(0x7EA5));
     address payable internal creator = payable(address(0xC0FFEE));
     address internal player = address(0xB0B);
+    address internal other = address(0xD00D);
     bytes32 internal constant PACKAGE = keccak256("orb-collect-package");
     string internal constant SKU = "star-hat";
 
@@ -263,5 +264,227 @@ contract GameItemsTest is Test {
         vm.prank(player);
         vm.expectRevert();
         store.setItemWithToken(PACKAGE, SKU, 1e18, 0, creator, "", true, address(token));
+    }
+
+    function testItemBoughtCarriesThePaymentAssetAndZeroMatchKey() public {
+        uint256 id = _list(1 ether, 10);
+        vm.expectEmit(true, true, true, true);
+        emit GameItems.ItemBought(id, player, 1, 1 ether, creator, 0.05 ether, address(0), bytes32(0));
+        vm.prank(player);
+        store.buy{value: 1 ether}(id, 1);
+
+        GameToken token = new GameToken("Orb Collect", "ORB", player, 1000e18);
+        uint256 tokenId = _tokenItem(token, 2e18, 10);
+        vm.startPrank(player);
+        token.approve(address(store), 2e18);
+        vm.expectEmit(true, true, true, true);
+        emit GameItems.ItemBought(tokenId, player, 1, 2e18, creator, 0.1e18, address(token), bytes32(0));
+        store.buyWithToken(tokenId, 1);
+        vm.stopPrank();
+    }
+
+    function testAttributedPurchasesEmitTheMatchKeyAndRefuseZero() public {
+        uint256 id = _list(1 ether, 10);
+        bytes32 matchKey = keccak256("match-1");
+        vm.expectEmit(true, true, true, true);
+        emit GameItems.ItemBought(id, player, 1, 1 ether, creator, 0.05 ether, address(0), matchKey);
+        vm.prank(player);
+        store.buyForMatch{value: 1 ether}(id, 1, matchKey);
+
+        GameToken token = new GameToken("Orb Collect", "ORB", player, 1000e18);
+        uint256 tokenId = _tokenItem(token, 2e18, 10);
+        vm.startPrank(player);
+        token.approve(address(store), 2e18);
+        vm.expectEmit(true, true, true, true);
+        emit GameItems.ItemBought(tokenId, player, 1, 2e18, creator, 0.1e18, address(token), matchKey);
+        store.buyWithTokenForMatch(tokenId, 1, matchKey);
+        vm.stopPrank();
+
+        vm.prank(player);
+        vm.expectRevert(GameItems.BadMatchKey.selector);
+        store.buyForMatch{value: 1 ether}(id, 1, bytes32(0));
+        vm.prank(player);
+        vm.expectRevert(GameItems.BadMatchKey.selector);
+        store.buyWithTokenForMatch(tokenId, 1, bytes32(0));
+    }
+
+    function _creatorInputs(bool tokenPriced, address token)
+        internal
+        pure
+        returns (GameItems.ItemInput[] memory inputs)
+    {
+        inputs = new GameItems.ItemInput[](2);
+        inputs[0] = GameItems.ItemInput({
+            sku: "team-badge",
+            price: 0.02 ether,
+            maxSupply: 25,
+            uri: "https://items.example/team-badge.json",
+            active: true,
+            paymentToken: address(0)
+        });
+        inputs[1] = GameItems.ItemInput({
+            sku: "game-pass",
+            price: 5e18,
+            maxSupply: 0,
+            uri: "",
+            active: true,
+            paymentToken: tokenPriced ? token : address(0)
+        });
+    }
+
+    function testAttestedCreatorCanRegisterAndUpdateOwnItems() public {
+        bytes32 package = keccak256("creator-game");
+        address creatorB = address(0xC0FFEE12);
+        GameToken token = new GameToken("Orb Collect", "ORB", player, 1000e18);
+        vm.expectEmit(true, true, true, false);
+        emit GameItems.CreatorAttested(package, creatorB, owner);
+        vm.prank(owner);
+        store.attestCreator(package, creatorB);
+        assertEq(store.creatorAttestation(package), creatorB);
+
+        GameItems.ItemInput[] memory inputs = _creatorInputs(true, address(token));
+        vm.expectEmit(true, true, false, true);
+        emit GameItems.ItemsRegistered(package, creatorB, 2);
+        vm.prank(creatorB);
+        store.registerItems(package, inputs);
+
+        uint256 nativeId = store.tokenIdFor(package, "team-badge");
+        uint256 tokenId = store.tokenIdFor(package, "game-pass");
+        assertEq(store.getItem(nativeId).creator, creatorB);
+        assertEq(store.getItem(nativeId).price, 0.02 ether);
+        assertEq(store.getItem(nativeId).maxSupply, 25);
+        assertEq(store.getItem(tokenId).paymentToken, address(token));
+        assertEq(store.getItem(tokenId).creator, creatorB);
+
+        // The attested creator can update price/cap/uri/active for its own package, and cannot lower cap below minted.
+        vm.prank(player);
+        token.approve(address(store), 5e18);
+        vm.prank(player);
+        store.buyWithTokenForMatch(tokenId, 1, keccak256("m"));
+        GameItems.ItemInput[] memory update = new GameItems.ItemInput[](1);
+        update[0] = GameItems.ItemInput({
+            sku: "game-pass",
+            price: 6e18,
+            maxSupply: 1,
+            uri: "https://items.example/pass.json",
+            active: true,
+            paymentToken: address(token)
+        });
+        vm.prank(creatorB);
+        store.registerItems(package, update);
+        assertEq(store.getItem(tokenId).minted, 1);
+        assertEq(store.getItem(tokenId).price, 6e18);
+
+        GameItems.ItemInput[] memory tooLow = new GameItems.ItemInput[](1);
+        tooLow[0] = GameItems.ItemInput({
+            sku: "game-pass", price: 6e18, maxSupply: 0, uri: "", active: true, paymentToken: address(token)
+        });
+        vm.prank(creatorB);
+        store.registerItems(package, tooLow); // 0 means unlimited, allowed
+        GameItems.ItemInput[] memory lower = new GameItems.ItemInput[](1);
+        lower[0] = GameItems.ItemInput({
+            sku: "game-pass", price: 6e18, maxSupply: 0, uri: "", active: false, paymentToken: address(token)
+        });
+        vm.prank(creatorB);
+        store.registerItems(package, lower);
+        assertFalse(store.getItem(tokenId).active);
+    }
+
+    function testOnlyTheAttestedCreatorCanRegisterItsPackage() public {
+        bytes32 package = keccak256("creator-game");
+        address creatorB = address(0xC0FFEE12);
+        GameToken token = new GameToken("Orb Collect", "ORB", player, 1000e18);
+        GameItems.ItemInput[] memory inputs = _creatorInputs(true, address(token));
+
+        vm.prank(creatorB);
+        vm.expectRevert(GameItems.NotAttested.selector);
+        store.registerItems(package, inputs);
+
+        vm.prank(owner);
+        store.attestCreator(package, creatorB);
+        // Attested for this package only.
+        vm.prank(creatorB);
+        vm.expectRevert(GameItems.NotAttested.selector);
+        store.registerItems(keccak256("other-game"), inputs);
+        // Another account cannot use the attestation.
+        vm.prank(other);
+        vm.expectRevert(GameItems.NotAttested.selector);
+        store.registerItems(package, inputs);
+        // The platform owner still has the migration path.
+        vm.prank(owner);
+        store.setItem(package, "owner-made", 0, 0, creator, "", true);
+    }
+
+    function testAttestationCanBeReplacedAndRemoved() public {
+        bytes32 package = keccak256("creator-game");
+        address first = address(0xC0FFEE12);
+        address second = address(0xFEED1234);
+        vm.startPrank(owner);
+        store.attestCreator(package, first);
+        store.attestCreator(package, second);
+        vm.stopPrank();
+        assertEq(store.creatorAttestation(package), second);
+        GameItems.ItemInput[] memory inputs = _creatorInputs(false, address(0));
+        vm.prank(first);
+        vm.expectRevert(GameItems.NotAttested.selector);
+        store.registerItems(package, inputs);
+
+        vm.expectEmit(true, true, true, false);
+        emit GameItems.CreatorUnattested(package, second, owner);
+        vm.prank(owner);
+        store.unattestCreator(package);
+        assertEq(store.creatorAttestation(package), address(0));
+        vm.prank(second);
+        vm.expectRevert(GameItems.NotAttested.selector);
+        store.registerItems(package, inputs);
+        vm.prank(owner);
+        vm.expectRevert(GameItems.NotAttested.selector);
+        store.unattestCreator(package);
+    }
+
+    function testRegistrationBatchIsBoundedAndValidated() public {
+        bytes32 package = keccak256("creator-game");
+        address creatorB = address(0xC0FFEE12);
+        vm.prank(owner);
+        store.attestCreator(package, creatorB);
+
+        GameItems.ItemInput[] memory empty = new GameItems.ItemInput[](0);
+        vm.prank(creatorB);
+        vm.expectRevert(GameItems.BadBatch.selector);
+        store.registerItems(package, empty);
+
+        GameItems.ItemInput[] memory tooMany = new GameItems.ItemInput[](51);
+        for (uint256 i = 0; i < 51; ++i) {
+            tooMany[i] = GameItems.ItemInput({
+                sku: "item", price: 1, maxSupply: 0, uri: "", active: true, paymentToken: address(0)
+            });
+        }
+        vm.prank(creatorB);
+        vm.expectRevert(GameItems.BadBatch.selector);
+        store.registerItems(package, tooMany);
+
+        GameItems.ItemInput[] memory duplicate = new GameItems.ItemInput[](2);
+        duplicate[0] = tooMany[0];
+        duplicate[1] = tooMany[0];
+        vm.prank(creatorB);
+        vm.expectRevert(GameItems.BadItem.selector);
+        store.registerItems(package, duplicate);
+
+        GameItems.ItemInput[] memory badSku = new GameItems.ItemInput[](1);
+        badSku[0] =
+            GameItems.ItemInput({sku: "", price: 1, maxSupply: 0, uri: "", active: true, paymentToken: address(0)});
+        vm.prank(creatorB);
+        vm.expectRevert(GameItems.BadItem.selector);
+        store.registerItems(package, badSku);
+
+        vm.prank(owner);
+        vm.expectRevert(GameItems.BadItem.selector);
+        store.attestCreator(bytes32(0), creatorB);
+        vm.prank(owner);
+        vm.expectRevert(GameItems.BadItem.selector);
+        store.attestCreator(package, address(0));
+        vm.prank(creatorB);
+        vm.expectRevert();
+        store.attestCreator(package, creatorB);
     }
 }

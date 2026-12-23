@@ -14,10 +14,17 @@ import {
 import type { GameItemManifest } from "../project/game-package.ts";
 
 export const BUY_ITEM_SIGNATURE = "buy(uint256,uint256)";
+export const BUY_ITEM_FOR_MATCH_SIGNATURE =
+  "buyForMatch(uint256,uint256,bytes32)";
 export const BUY_ITEM_WITH_TOKEN_SIGNATURE = "buyWithToken(uint256,uint256)";
+export const BUY_ITEM_WITH_TOKEN_FOR_MATCH_SIGNATURE =
+  "buyWithTokenForMatch(uint256,uint256,bytes32)";
 export const ERC20_APPROVE_SIGNATURE = "approve(address,uint256)";
 export const ITEM_TOKEN_ID_SIGNATURE = "tokenIdFor(bytes32,string)";
 export const ITEM_BALANCE_SIGNATURE = "balanceOf(address,uint256)";
+export const REGISTER_ITEMS_SIGNATURE =
+  "registerItems(bytes32,(string,uint256,uint256,string,bool,address)[])";
+export const CREATOR_ATTESTATION_SIGNATURE = "creatorAttestation(bytes32)";
 
 const PACKAGE_ID = /^[0-9a-f]{64}$/;
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
@@ -33,6 +40,8 @@ export interface ItemBuyInput {
   >;
   /** How many copies; 1–100, matching the contract's cap. Defaults to 1. */
   quantity?: number;
+  /** Optional 32-byte match key: choose `buyForMatch`/`buyWithTokenForMatch` and emit the attribution. */
+  matchKey?: string;
 }
 
 export interface ItemCall {
@@ -91,7 +100,18 @@ export function itemPriceToken(
   return BigInt(item.priceToken);
 }
 
-/** The purchase call for one item: `buy(tokenId, quantity)` with the exact native value. */
+function checkedMatchKey(input: ItemBuyInput): string | null {
+  if (input.matchKey === undefined) return null;
+  if (
+    !/^0x[0-9a-fA-F]{64}$/.test(input.matchKey) ||
+    /^0x0{64}$/.test(input.matchKey)
+  ) {
+    throw new Error("A match key is a non-zero 32-byte hex value.");
+  }
+  return input.matchKey;
+}
+
+/** The purchase call for one item: `buy(tokenId, quantity)` (or `buyForMatch` when attributed) with exact native value. */
 export function buyItemCall(input: ItemBuyInput): ItemCall {
   const store = itemStoreAddress(input.store);
   if (!store) throw new Error("The item store address is not set.");
@@ -101,16 +121,21 @@ export function buyItemCall(input: ItemBuyInput): ItemCall {
   }
   const total = itemPriceWei(input.item) * BigInt(quantity);
   if (total > 2n ** 256n - 1n) throw new Error("The item price is too large.");
+  const tokenId = BigInt(gameItemTokenId(input.packageId, input.item.sku));
+  const matchKey = checkedMatchKey(input);
   return {
     to: store,
-    data: encodeFunctionData(
-      BUY_ITEM_SIGNATURE,
-      ["uint256", "uint256"],
-      [
-        BigInt(gameItemTokenId(input.packageId, input.item.sku)),
-        BigInt(quantity),
-      ],
-    ),
+    data: matchKey
+      ? encodeFunctionData(
+          BUY_ITEM_FOR_MATCH_SIGNATURE,
+          ["uint256", "uint256", "bytes32"],
+          [tokenId, BigInt(quantity), matchKey],
+        )
+      : encodeFunctionData(
+          BUY_ITEM_SIGNATURE,
+          ["uint256", "uint256"],
+          [tokenId, BigInt(quantity)],
+        ),
     value: `0x${total.toString(16)}`,
   };
 }
@@ -128,6 +153,7 @@ export function itemBuyCalls(input: ItemBuyInput): ItemCall[] {
     throw new Error("Item quantity must be between 1 and 100.");
   }
   const tokenId = BigInt(gameItemTokenId(input.packageId, input.item.sku));
+  const matchKey = checkedMatchKey(input);
   if (!isTokenItem(input.item)) {
     return [buyItemCall(input)];
   }
@@ -147,14 +173,93 @@ export function itemBuyCalls(input: ItemBuyInput): ItemCall[] {
     },
     {
       to: store,
-      data: encodeFunctionData(
-        BUY_ITEM_WITH_TOKEN_SIGNATURE,
-        ["uint256", "uint256"],
-        [tokenId, BigInt(quantity)],
-      ),
+      data: matchKey
+        ? encodeFunctionData(
+            BUY_ITEM_WITH_TOKEN_FOR_MATCH_SIGNATURE,
+            ["uint256", "uint256", "bytes32"],
+            [tokenId, BigInt(quantity), matchKey],
+          )
+        : encodeFunctionData(
+            BUY_ITEM_WITH_TOKEN_SIGNATURE,
+            ["uint256", "uint256"],
+            [tokenId, BigInt(quantity)],
+          ),
       value: "0x0",
     },
   ];
+}
+
+/** `creatorAttestation(bytes32)` calldata: the attested payout address for a package (zero when none). */
+export function creatorAttestationCallData(packageId: string): string {
+  if (!PACKAGE_ID.test(packageId)) {
+    throw new Error("A package id is 64 lower-case hex characters.");
+  }
+  return encodeFunctionData(
+    CREATOR_ATTESTATION_SIGNATURE,
+    ["bytes32"],
+    [packageId],
+  );
+}
+
+/**
+ * The self-service `registerItems(packageId, ItemInput[])` call for an attested creator: one batch for the manifest's
+ * items, with `creator` set to the caller on-chain. Send it through the attested creator's sender (no native value).
+ */
+export function registerItemsCall(input: {
+  store: string;
+  packageId: string;
+  items: readonly Pick<
+    GameItemManifest,
+    "sku" | "priceWei" | "maxSupply" | "paymentToken" | "priceToken"
+  >[];
+}): ItemCall {
+  const store = itemStoreAddress(input.store);
+  if (!store) throw new Error("The item store address is not set.");
+  if (!PACKAGE_ID.test(input.packageId)) {
+    throw new Error("A package id is 64 lower-case hex characters.");
+  }
+  if (input.items.length === 0 || input.items.length > 50) {
+    throw new Error("A registration batch needs between 1 and 50 items.");
+  }
+  const tuples = input.items.map((item) => {
+    const tokenPriced = isTokenItem(item);
+    const paymentToken = tokenPriced
+      ? itemStoreAddress(item.paymentToken)
+      : "0x0000000000000000000000000000000000000000";
+    if (!paymentToken)
+      throw new Error("An item payment token is not an address.");
+    return [
+      item.sku,
+      tokenPriced ? itemPriceToken(item) : itemPriceWei(item),
+      BigInt(item.maxSupply),
+      "",
+      true,
+      paymentToken,
+    ] as const;
+  });
+  return {
+    to: store,
+    data: encodeFunctionData(
+      REGISTER_ITEMS_SIGNATURE,
+      [
+        "bytes32",
+        {
+          array: {
+            tuple: [
+              "string",
+              "uint256",
+              "uint256",
+              "string",
+              "bool",
+              "address",
+            ],
+          },
+        },
+      ],
+      [input.packageId, tuples],
+    ),
+    value: "0x0",
+  };
 }
 
 /** A short token price for a shelf: e.g. "2 GAME" or "0.001 GAME"; `decimals` is the payment token's. */

@@ -11,6 +11,8 @@ import {
   itemPriceToken,
   itemPriceWei,
   itemStoreAddress,
+  registerItemsCall,
+  creatorAttestationCallData,
 } from "./game-items.ts";
 import { parseGameManifest } from "../project/game-package.ts";
 
@@ -121,6 +123,84 @@ test("a $GAME-priced item buys with an exact approve then buyWithToken", () => {
   assert.equal(calls[1].to, STORE);
   assert.equal(calls[1].data.slice(0, 10), "0x3089448a"); // buyWithToken(uint256,uint256)
   assert.equal(calls[1].value, "0x0");
+});
+
+test("a creator registration batch encodes the manifest items as one registerItems call", () => {
+  const call = registerItemsCall({
+    store: STORE,
+    packageId: PACKAGE,
+    items: [
+      { sku: "star-hat", priceWei: "1000000000000000", maxSupply: 100 },
+      {
+        sku: "orb-pass",
+        priceWei: "0",
+        maxSupply: 0,
+        paymentToken: "0x3333333333333333333333333333333333333333",
+        priceToken: "2500000000000000000",
+      },
+    ],
+  });
+  assert.equal(call.to, STORE);
+  assert.equal(call.data.slice(0, 10), "0xbd1d5a97"); // registerItems(bytes32,(string,uint256,uint256,string,bool,address)[])
+  assert.equal(call.value, "0x0");
+  assert.ok(call.data.length > 10 + 64 * 2);
+  assert.throws(() =>
+    registerItemsCall({ store: STORE, packageId: PACKAGE, items: [] }),
+  );
+  assert.throws(() =>
+    registerItemsCall({
+      store: STORE,
+      packageId: PACKAGE,
+      items: new Array(51).fill({ sku: "x", priceWei: "1", maxSupply: 0 }),
+    }),
+  );
+  assert.equal(creatorAttestationCallData(PACKAGE).slice(0, 10), "0x26678ee4"); // creatorAttestation(bytes32)
+});
+
+test("a match key selects the attributed purchase variants and zero keys are refused", () => {
+  const matchKey = `0x${"a".repeat(64)}`;
+  const native = itemBuyCalls({
+    store: STORE,
+    packageId: PACKAGE,
+    item: { sku: "star-hat", priceWei: "1000000000000000" },
+    quantity: 2,
+    matchKey,
+  });
+  assert.equal(native.length, 1);
+  assert.equal(native[0].data.slice(0, 10), "0x7ceeaef8"); // buyForMatch(uint256,uint256,bytes32)
+  assert.equal(native[0].data.length, 10 + 64 * 3);
+
+  const token = itemBuyCalls({
+    store: STORE,
+    packageId: PACKAGE,
+    item: {
+      sku: "star-hat",
+      priceWei: "0",
+      paymentToken: "0x3333333333333333333333333333333333333333",
+      priceToken: "1000",
+    },
+    matchKey,
+  });
+  assert.equal(token.length, 2);
+  assert.equal(token[1].data.slice(0, 10), "0xd35625ba"); // buyWithTokenForMatch(uint256,uint256,bytes32)
+  assert.equal(token[1].data.length, 10 + 64 * 3);
+
+  assert.throws(() =>
+    itemBuyCalls({
+      store: STORE,
+      packageId: PACKAGE,
+      item: { sku: "x", priceWei: "1" },
+      matchKey: "0x0",
+    }),
+  );
+  assert.throws(() =>
+    itemBuyCalls({
+      store: STORE,
+      packageId: PACKAGE,
+      item: { sku: "x", priceWei: "1" },
+      matchKey: "0x" + "0".repeat(64),
+    }),
+  );
 });
 
 test("native items keep their one-call purchase and token prices format plainly", () => {

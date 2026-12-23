@@ -91,8 +91,10 @@ token-priced item), `buyItemCall` and `isTokenItem`. A failed read rejects; neve
 Registration of manifest items is a platform operator step (`scripts/register-game-items.mjs`), not something the game
 does. Items are ERC-1155 tokens in the `GameItems` store; each item is priced in native ETH or one manifest
 `paymentToken` (with `priceToken`/`paymentSymbol`/`paymentDecimals`), e.g. a game's presale `$GAME`. For a builder's own
-store UI, send `itemBuyCalls()` through the sender (the approval is exact, never unlimited). A live `$GAME` presale and
-pool are not deployed yet.
+store UI, send `itemBuyCalls()` through the sender (the approval is exact, never unlimited); pass a `matchKey` to use
+`buyForMatch` / `buyWithTokenForMatch` for host-revenue attribution. `ItemBought` carries `paymentToken` and `matchKey`.
+Items can be registered by the attested creator (`attestCreator` then `registerItems`; CLI `--creator-key`), or by the
+platform owner (`--key`). A live `$GAME` presale and pool are not deployed yet.
 
 ## Early token sale (optional)
 

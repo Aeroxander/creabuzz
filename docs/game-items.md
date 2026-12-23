@@ -16,7 +16,7 @@ SDK below.
 | --- | --- |
 | ERC-1155 item store (`buy`, supply caps, fee split, creator payout, transfers) | `contracts/pot/src/GameItems.sol` |
 | Deploy script | `contracts/pot/script/DeployGameItems.s.sol` |
-| Contract tests (19, including native + ERC-20 purchases and a fuzz purchase test) | `contracts/pot/test/GameItems.t.sol` |
+| Contract tests (25, including native + ERC-20, attributed purchases, attestation/self-service and a fuzz purchase test) | `contracts/pot/test/GameItems.t.sol` |
 | Manifest item catalog (`game.json` → `items`) | `packages/creaton-core/src/project/game-package.ts` |
 | Token id, price, `buy` calldata and `balanceOf` helpers | `packages/creaton-core/src/play/game-items.ts` |
 | Item shelf + purchase confirmation in the app | `app/src/features/games/GameItemShelf.tsx` |
@@ -57,9 +57,15 @@ Add an `items` list to `game.json` (optional; up to 50 items):
   required for manifest compatibility but is ignored for a token-priced item (use `"0"`). Without `paymentToken` the
   item is priced in native ETH. A token item needs all four fields; a partial set is rejected.
 
-Uploading the package does not register items on-chain by itself. The platform owner registers each item from a
-manifest before its shelf can be bought. The registration CLI reads the package's `game.json` (a local file or the
-content host) and sends `setItem` for ETH items or `setItemWithToken` for token-priced items with Foundry's `cast`:
+Uploading the package does not register items on-chain by itself. The platform owner can register each item from a
+manifest before its shelf can be bought; once a package is attested, its creator can register and update its own items.
+The registration CLI reads the package's `game.json` (a local file or the content host) and uses Foundry's `cast`:
+
+- **owner mode** (`--key` + `--creator`) sends `setItem` for ETH items or `setItemWithToken` for token-priced items;
+- **attest once** (`--key` + `--attest-creator 0x…`) calls the owner-only `attestCreator(packageId, creator)`;
+- **creator self-service** (`--creator-key`) sends one `registerItems(packageId, ItemInput[])` batch; the attested
+  creator becomes `msg.sender` for every item. Batches are capped at 50, duplicate SKUs are refused, and a cap cannot
+  be lowered below what was already minted.
 
 ```bash
 node --experimental-strip-types scripts/register-game-items.mjs \
@@ -71,9 +77,10 @@ node --experimental-strip-types scripts/register-game-items.mjs \
 
 Add `--dry-run` to print the commands without sending; `--uri-base` fills each item's metadata URI (otherwise empty).
 The CLI is in `scripts/register-game-items.mjs`; env fallbacks are `PACKAGE_ID`, `GAME_ITEMS_STORE`, `RPC_URL`,
-`ITEM_ADMIN_KEY`, `ITEM_CREATOR`, `BUZZ_GAME_CONTENT_URL` and `GAME_ITEMS_URI_BASE`. It was exercised on a local Anvil:
-the CLI registered the starter's `star-hat` and `getItem` returned the expected price, cap and creator. The owner key is
-only passed to `cast` for that command and is never printed.
+`ITEM_ADMIN_KEY`, `ITEM_CREATOR`, `ITEM_CREATOR_KEY`, `ITEM_ATTEST_CREATOR`, `BUZZ_GAME_CONTENT_URL` and
+`GAME_ITEMS_URI_BASE`. The owner key is only passed to `cast` for that command and is never printed. Owner mode was
+exercised on a local Anvil (the starter's `star-hat` registered and read back); the creator mode's calldata was checked
+with `cast calldata` and the contract path is covered by the Foundry suite.
 
 The raw call (if not using the CLI) is:
 
@@ -87,6 +94,13 @@ cast send "$ITEM_STORE" \
 The item's `uri` (last string argument) can stay empty; the app's shelf reads name/description from the manifest. Pass
 a metadata URL if you want standard ERC-1155 metadata too. `setItem` can later change the price, cap, creator or active
 flag; a cap cannot be lowered below what has already been minted.
+
+**Self-service trust anchor.** `attestCreator(packageId, creator)` and `unattestCreator(packageId)` are owner-only;
+`creatorAttestation(packageId)` is public. The owner is expected to verify the project author and their EVM binding
+(kind 37017), and should be a multisig/timelock rather than a hot key. The owner path stays available for migration and
+legacy items. Re-attesting replaces the attested address; existing items keep the creator recorded on them until updated.
+A zero price is a free item, as in the owner path; there is no separate zero-price refusal. The owner still controls
+the platform fee/treasury.
 
 ## Buying
 
@@ -108,6 +122,14 @@ the same calls for a builder's own store UI (`itemBuyCalls` returns one or two c
 `GameItems` stores the payment token per item (`paymentToken`, zero means native ETH); `setItem` resets it to native,
 `setItemWithToken` sets an ERC-20. `buy` rejects token-priced items and `buyWithToken` rejects native items. Token
 buyers must approve the store first; the sale split is the same (platform fee + creator) in the token's base units.
+
+**Attributed purchases (A0).** `ItemBought` now carries `paymentToken` (zero = native) and `matchKey` (zero for an
+unattributed purchase). `buyForMatch(id, quantity, matchKey)` and `buyWithTokenForMatch(...)` are the attributed
+variants; a zero `matchKey` is refused there. `matchKey` is a claim, not proof: settlement must verify it against the
+signed match receipt (kind 37023), the package, unique use and the period. `itemBuyCalls({..., matchKey})` in the core
+item helpers picks the attributed variant and adds the key; `itemBuyCalls` without it stays unattributed. `ItemBought`
+is a changed event signature (not ABI-additive for log consumers); there is no live deployment yet, so indexers/earnings
+read the new fields directly.
 
 The passkey path is the existing smart-account stack (`packages/creaton-core/src/aa/` and
 `app/src/features/money/passkey-sender.ts`). For Robinhood Chain mainnet use chain id **4663**, or **46630** for its
@@ -212,8 +234,8 @@ hidden. After a confirmed purchase the shelf updates immediately.
 ## Tests
 
 ```bash
-cd contracts/pot && forge test --match-contract GameItemsTest   # 19
-node --test packages/creaton-core/src/play/game-items.test.mjs   # 9
+cd contracts/pot && forge test --match-contract GameItemsTest   # 25
+node --test packages/creaton-core/src/play/game-items.test.mjs   # 12
 pnpm -C app exec vitest run src/features/games/GameItemShelf.test.tsx  # 6
 just play-items-sdk-test                                             # 6
 just app-check
