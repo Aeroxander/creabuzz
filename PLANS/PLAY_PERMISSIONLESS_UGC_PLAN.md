@@ -20,6 +20,10 @@ This is a re-prioritization of the existing platform build-out, not a rewrite. T
 (A0 event schema, A1 self-service items, A2 asset-aware earnings, A3 as a decision gate, B1 isolation spike, C1
 derived directory, D Foundry-in-CI) are kept; the headline, the token stance, and the order change.
 
+**Status:** implementation progress and remaining gaps live in `PLANS/PLAY_UGC_PROGRESS.md` (moved out of this plan so
+it stays a plan). **"Permissionless" is the direction, not yet true for host supply:** v0.1/v0.2 use trusted/curated and
+creator-run hosts; open registration waits for real container isolation (B1/B2).
+
 ## The thesis, stated plainly
 
 - **Agent-native publishing + monetization is the product.** One-command/agent publish via `llms.txt` (not editing
@@ -38,7 +42,7 @@ derived directory, D Foundry-in-CI) are kept; the headline, the token stance, an
 
 | Gate | Today | v0.1 target |
 |---|---|---|
-| Publish | Open upload via app UI; agent quickstart exists (`llms.txt`) | Agent/one-command publish; generated store page |
+| Publish | Open upload via app UI; agent quickstart exists (`llms.txt`) | Agent/one-command publish; generated store page (now `scripts/publish-game.mjs` + the existing `/g/<ref>` page) |
 | Play lobby | Open | Keep |
 | Item registration | Platform-owner only | Creator/agent self-service, attested once |
 | Creator revenue | Direct payout; no visibility; event lacks asset | Asset-aware earnings, honest window |
@@ -68,6 +72,10 @@ Work items (keeps the plan's strong parts, adds the agent-native surface):
   UI" (`llms.txt`). Make it truly agent-native: a one-command/HTTP publish, and a store page auto-generated from the
   manifest + a few creator answers (name, description, art, price). `MakeGamePage.tsx` has the upload control; the
   generated-store and agent-publish surface is the new work.
+  **Implemented:** `scripts/publish-game.mjs` uploads a zip (signed kind-24242 permit), signs one kind-37001 record
+  and posts it to `/events` with NIP-98 (tags `u/method/payload/nonce`). The existing `/g/<id>-<pubkey-prefix>` page
+  reads that record + manifest and is the generated store page (game, controls, item shelf). The item shelf still
+  needs the creator's item registration; publishing alone does not attest items.
 
 ## v0.2 — Games that spread
 
@@ -95,10 +103,15 @@ Work items (keeps the plan's strong parts, adds the agent-native surface):
 
 ## Kept workstreams (technical detail, re-layered)
 
-- **A3 settlement** stays an explicit decision gate (fee base, asset + conversion, statement vs enforced), with
-  attribution validation (verify receipt 37023, purchase tx, package match, unique `matchKey` use, period boundary;
-  define many-buys-per-key aggregation). Review-Proven: one period = one atomic event (rule 5); durable retry
-  (rule 1); generation fence (rule 2).
+- **A3 settlement** (implemented as split-at-purchase) has an explicit trust model: **game-rooms is the attribution
+  oracle.** It signs one EIP-712 `MatchAttestation(matchKey, packageId, host, hostShareBps)` per match with
+  `matchAttestor`; the contract verifies only that signature. A compromised/misconfigured oracle can misattribute
+  purchases or pay the wrong host, and one signature can be reused for every purchase in that match. Hosts must set
+  `BUZZ_GAME_HOST_PAYOUT` or they earn nothing; the platform fee is taken on the full sale before the host share.
+  The oracle key belongs in a multisig/HSM and is rotatable via `setMatchAttestor`; the signed package, host and share
+  cannot be changed by a buyer or game. The platform Ed25519 match receipt is not verified on-chain; it remains a
+  separate claim document. Review-Proven: one period = one atomic event (rule 5); durable retry (rule 1); generation
+  fence (rule 2).
 - **B1/B2** as above; **B3** trust surface documented plainly in `docs/play-games.md`.
 - **C1** derived directory: rebuild/idempotency, update triggers (publish/edit/milestone/deletion), ranking
   semantics, beyond-top-N search.
@@ -110,14 +123,16 @@ Work items (keeps the plan's strong parts, adds the agent-native surface):
   human confirmation; new kinds in `crates/buzz-core/src/kind.rs` first; no `unsafe`/`unwrap` in production; doc
   comments on new public API.
 
-## Decisions needed from you
+## Decisions (answered after round 30)
 
-1. **v0.1 scope confirm:** agent publish flow + generated store page are the new surface; A0/A1/A2 are the contract
-   work. Confirm this is v0.1.
-2. **A3 gate (decide in v0.2):** fee base, payout asset, statement vs enforced.
-3. **Owner-key custody (A1):** multisig/timelock (recommended) vs single key.
-4. **Earnings history (A2):** state the window, or add a relay/indexer accessory (recommended).
-5. **Open hosting trigger (v0.3):** what capacity demand / reputation bar unlocks B2.
+- **A3 — split at purchase.** The host share is `hostShareBps` of creator net after the platform fee, paid in the same
+  native/ERC-20 purchase. Details and the trust model are in `docs/game-items.md`.
+- **B1 — docker-only, one container per package, no external network by default.** Open registration remains gated
+  on the isolation architecture; `off` is for trusted hosts only.
+- **C1/C2 — directory first, then Moments.** A client paging/search slice and Moments (text + one Blossom picture,
+  report path, relay rate limit, Home surface) are in; a purpose-built relay directory and project-feed merge remain.
+- **Owner key — custom builder passkey / DAO multisig.** The store owner is a deploy-time custom address; a per-package
+  admin role lets a builder/DAO wallet manage only its own creator attestation.
 
 ## Explicitly out of scope
 
@@ -136,61 +151,3 @@ accessory, sharing lives in the existing feed, the directory is a derived access
 store. Copy rules apply to every new surface. The reframing sharpens the product intent: the platform's job is to
 make vibecoded creation → instant storefront → instant payout feel magic, with tokens and open hosting available but
 optional.
-
-## Progress checkpoint (round 30)
-
-Done and verified locally:
-
-- **A0** (`6f43a6b5e`): `ItemBought` carries `paymentToken` and `matchKey`; `buyForMatch` / `buyWithTokenForMatch`
-  and `itemBuyCalls({matchKey})`; 25 GameItems tests.
-- **A1** (`6f43a6b5e`): owner-only `attestCreator`/`unattestCreator`, creator `registerItems` (batch ≤50, duplicate SKU
-  refusal, cap/minted rule), CLI owner/attest/`--creator-key` modes, game-page Register items card; local Anvil
-  attest → register flow passed.
-- **A2** (`8c144b46c`): bounded-window `ItemBought` log reader + per-item/asset earnings summary; creator-only
-  earnings panel; 4 core + 3 component tests. Current window is 100k blocks and is explicitly not history.
-- **B1 ADR + spike** (`db84731a8`, `9f83f8d3f`): Docker-only/per-package/no-egress design and a tested containment
-  contract (`services/game-host/src/isolation.ts`; 5 tests). Not wired into the host yet; no Docker daemon was
-  available to run a real container.
-- Core 2550 (2548 pass, 2 skip); app 2162; game-host 32; `app-check`/`app-build` pass; check the latest commits for
-  docs and test counts.
-
-Waiting on the decision gates below before A3 settlement, B2, C1 and C2 implementation. The recommended defaults are
-listed in the sections above and in `PLANS/B1_HOST_ISOLATION_ADR.md`.
-
-### Decision summary needed now
-
-1. **A3**: fee base (proposed hostShareBps × creator net after platform fee), payout asset (ETH / $GAME / CREATE / same
-   as sale), enforcement model (statement vs reserve vs split-at-purchase vs bond), or keep host fees deferred.
-2. **B1**: approve docker-only for open registration, one container per package, and no external network by default.
-3. **C1/C2**: relay-derived directory + search beyond top-N; Blossom moments with report/limits; or defer social work.
-4. **A1 owner key**: move the item-store owner to a multisig/timelock.
-
-
-## Progress checkpoint (round 40)
-
-The four decision gates from round 30 were answered and implemented:
-
-- **A3 — split at purchase** (`0ea3b67d1`, `e75f1271b`): `GameItems` verifies an EIP-712 `MatchAttestation` from
-  `matchAttestor` over (match key, package, host payout, hostShareBps), then pays platform fee → `hostShareBps` of
-  creator net to the host → creator remainder in the same native/ERC-20 purchase. `ItemBought` carries host/hostShare;
-  game-rooms signs one attestation per match; host registers `BUZZ_GAME_HOST_PAYOUT`; app frame + Play SDK expose
-  `connection.attribution`; item SDK builds the attested calls; earnings net subtracts host share. JS-signed purchase
-  verified through real GameItems on local Anvil (`just host-share-round`): 0.05 fee / 0.2375 host / 0.7125 creator.
-  **29 GameItems tests.** Platform fee is still taken on the full sale before the host share.
-- **B1 — docker-only / per-package / no egress** (`db84731a8`, `9f83f8d3f`, `d7c4833dc`, `81ed92992`, `65f4f04d2`):
-  ADR + containment contract + supervisor (cap, startup timeout, idle reaping), edge route table and ticket admission
-  (Bearer/token query; wrong room/match/foreign package refused), host isolation config + registration claim,
-  `BUZZ_GAME_REQUIRE_DOCKER_ISOLATION=1` registration guard. **Real Docker execution, package worker and edge proxy are
-  still not wired**; docker mode fails closed at startup so it cannot falsely claim isolation. **36 game-host tests,
-  25 game-rooms tests.**
-- **C1/C2 — directory first, then Moments**: Play pages launch records (200/cursor), global search uses the relay's
-  NIP-50 full-text index (with loaded-page fallback), **no purpose-built relay directory/ranking yet**. Moments: new
-  regular kind 47012, game-page composer/list with one optional cleaned Blossom picture and report path, relay
-  write-scope/global-kind allowlists + per-author 10/min limit, Home "Moments from games" section. **The project feed
-  does not merge moments yet.** Core 2554 (2552 pass, 2 skip); app 2167; buzz-core kind tests 31.
-- **Owner key — custom builder/DAO wallet** (`e5cb1e524`): store owner is a deploy-time custom address; optional
-  per-package admin lets a builder passkey / DAO multisig manage only its own creator attestation (CLI
-  `--set-package-admin`). Global fees/treasury/matchAttestor stay with the owner.
-
-Still open: real B1 container worker + edge proxy; relay-maintained directory/ranking; Moments in the project feed;
-CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.

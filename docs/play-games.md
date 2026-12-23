@@ -59,6 +59,8 @@ Limits: 64 MiB zip, 2,000 files, 32 MiB per file, 128 MiB total extracted, 64-ch
 - The relay advertises it as `gameContent` from `BUZZ_GAME_CONTENT_URL`; the app uses that for upload and manifest
   lookup.
 
+**Agent publish.** `node --experimental-strip-types scripts/publish-game.mjs --package <zip> --name "…" --pitch "…" --key <hex|nsec> --relay <http://…> --content <http://…>` uploads the package (signed kind-24242 permit, same contract as the app), signs one kind-37001 record and posts it to `/events` with NIP-98. It prints the generated `/g/<id>-<pubkey-prefix>` store page and `/p/…` project page. `--dry-run` validates the zip/manifest and prints the plan without network. This is the agent-native v0.1 publish path; the store page is the existing game page (record + manifest + item shelf) and the creator still attests/registers items separately.
+
 `Make a game` has an upload control. A successful upload fills the record's `game.url` and `game.package`; the project
 record stays a normal kind 37001. `game.package` is required for the match path. Loopback `http://` links are allowed
 for local content hosts; a public game link still needs `https://`.
@@ -286,6 +288,9 @@ person opens the invite link. For a creator/community host instead of the first-
   concurrent player tickets, disposed-room recreation, host token gate, hosting-demand board, creator hosting policy +
   host-share terms, fail-closed manifest lookup; the HTTP flow verifies the signed match receipt.
 - `just game-content-test` (9) — upload auth, idempotency, manifest/layout limits, unsafe zips, immutable serving.
+- Agent publish: `scripts/publish-game.mjs` dry-run + local game-content upload + fake-relay record POST were run;
+  core `game-publish` helpers have 2 tests (core 2556 total: 2554 pass, 2 skip). A real relay NIP-98 publish is still
+  to be exercised against a live relay.
 - App hosting page: 3 tests (online hosts + demand rows, hosting off, read failure); counted in the app suite.
 - `just game-host-test` (36) — package digest/import, ticket forgery/expiry/wrong match, class-field gate, maxPlayers/
   reconnect, lazy loading, external data dir, first-join room hold, tunnel HTTP/WS and reconnect, directory token,

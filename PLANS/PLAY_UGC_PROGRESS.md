@@ -1,0 +1,83 @@
+---
+title: "Permissionless UGC Play — implementation progress"
+tags: [play, games, items, hosting, economy]
+status: living
+type: progress-log
+---
+
+# Permissionless UGC Play — implementation progress
+
+This log was split out of `PLANS/PLAY_PERMISSIONLESS_UGC_PLAN.md` to keep the plan a plan. The plan holds the thesis,
+v0.1–v0.4 scope and decision gates; this file records rounds 30–40 and the remaining gaps.
+
+## Round 30 checkpoint
+
+Done and verified locally:
+
+- **A0** (`6f43a6b5e`): `ItemBought` carries `paymentToken` and `matchKey`; `buyForMatch` / `buyWithTokenForMatch`
+  and `itemBuyCalls({matchKey})`; 25 GameItems tests.
+- **A1** (`6f43a6b5e`): owner-only `attestCreator`/`unattestCreator`, creator `registerItems` (batch ≤50, duplicate SKU
+  refusal, cap/minted rule), CLI owner/attest/`--creator-key` modes, game-page Register items card; local Anvil
+  attest → register flow passed.
+- **A2** (`8c144b46c`): bounded-window `ItemBought` log reader + per-item/asset earnings summary; creator-only
+  earnings panel; 4 core + 3 component tests. Current window is 100k blocks and is explicitly not history.
+- **B1 ADR + spike** (`db84731a8`, `9f83f8d3f`): Docker-only/per-package/no-egress design and a tested containment
+  contract (`services/game-host/src/isolation.ts`; 5 tests). Not wired into the host yet; no Docker daemon was
+  available to run a real container.
+- Core 2550 (2548 pass, 2 skip); app 2162; game-host 32; `app-check`/`app-build` pass; check the latest commits for
+  docs and test counts.
+
+Waiting on the decision gates below before A3 settlement, B2, C1 and C2 implementation. The recommended defaults are
+listed in the sections above and in `PLANS/B1_HOST_ISOLATION_ADR.md`.
+
+### Decision summary needed now
+
+1. **A3**: fee base (proposed hostShareBps × creator net after platform fee), payout asset (ETH / $GAME / CREATE / same
+   as sale), enforcement model (statement vs reserve vs split-at-purchase vs bond), or keep host fees deferred.
+2. **B1**: approve docker-only for open registration, one container per package, and no external network by default.
+3. **C1/C2**: relay-derived directory + search beyond top-N; Blossom moments with report/limits; or defer social work.
+4. **A1 owner key**: move the item-store owner to a multisig/timelock.
+
+
+## Round 40 checkpoint
+
+The four decision gates from round 30 were answered and implemented:
+
+- **A3 — split at purchase** (`0ea3b67d1`, `e75f1271b`): `GameItems` verifies an EIP-712 `MatchAttestation` from
+  `matchAttestor` over (match key, package, host payout, hostShareBps), then pays platform fee → `hostShareBps` of
+  creator net to the host → creator remainder in the same native/ERC-20 purchase. `ItemBought` carries host/hostShare;
+  game-rooms signs one attestation per match; host registers `BUZZ_GAME_HOST_PAYOUT`; app frame + Play SDK expose
+  `connection.attribution`; item SDK builds the attested calls; earnings net subtracts host share. JS-signed purchase
+  verified through real GameItems on local Anvil (`just host-share-round`): 0.05 fee / 0.2375 host / 0.7125 creator.
+  **29 GameItems tests.** Platform fee is still taken on the full sale before the host share.
+- **B1 — docker-only / per-package / no egress** (`db84731a8`, `9f83f8d3f`, `d7c4833dc`, `81ed92992`, `65f4f04d2`):
+  ADR + containment contract + supervisor (cap, startup timeout, idle reaping), edge route table and ticket admission
+  (Bearer/token query; wrong room/match/foreign package refused), host isolation config + registration claim,
+  `BUZZ_GAME_REQUIRE_DOCKER_ISOLATION=1` registration guard. **Real Docker execution, package worker and edge proxy are
+  still not wired**; docker mode fails closed at startup so it cannot falsely claim isolation. **36 game-host tests,
+  25 game-rooms tests.**
+- **C1/C2 — directory first, then Moments**: Play pages launch records (200/cursor), global search uses the relay's
+  NIP-50 full-text index (with loaded-page fallback), **no purpose-built relay directory/ranking yet**. Moments: new
+  regular kind 47012, game-page composer/list with one optional cleaned Blossom picture and report path, relay
+  write-scope/global-kind allowlists + per-author 10/min limit, Home "Moments from games" section. **The project feed
+  does not merge moments yet.** Core 2554 (2552 pass, 2 skip); app 2167; buzz-core kind tests 31.
+- **Owner key — custom builder/DAO wallet** (`e5cb1e524`): store owner is a deploy-time custom address; optional
+  per-package admin lets a builder passkey / DAO multisig manage only its own creator attestation (CLI
+  `--set-package-admin`). Global fees/treasury/matchAttestor stay with the owner.
+
+Still open: real B1 container worker + edge proxy; relay-maintained directory/ranking; Moments in the project feed;
+CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
+
+
+## Round 40 follow-up (agent feedback)
+
+- **v0.1 agent publish + store surface:** added `scripts/publish-game.mjs` (one command: upload zip with kind-24242
+  permit, build/sign kind-37001, POST `/events` with NIP-98, print `/g/<ref>` store page) and the tested core
+  `agentGameRecordTemplate`/`agentGameId`/`agentGameRef`/`agentGameTopics` helpers. Verified locally against
+  game-content + a fake relay (upload → record POST); a real relay run still validates NIP-98 against the Rust bridge.
+  The generated store page is the existing `/g/<ref>` game page; item attestation/registration remains separate.
+- **A3 trust model documented** in `docs/game-items.md` and the plan: game-rooms is the attribution oracle; compromised
+  key/mis-signing can misattribute; hosts need `BUZZ_GAME_HOST_PAYOUT`; fee is on the full sale before host share; key
+  should be multisig/HSM and is rotatable.
+- **Plan trimmed:** round-30/40 checkpoints moved here; plan keeps thesis/scope/decisions. It explicitly says
+  "permissionless" is the direction and open host supply is not enabled yet (B1 real isolation still unwired).

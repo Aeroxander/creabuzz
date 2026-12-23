@@ -22,6 +22,12 @@ Round 29+ additions (plan A2): creator-only earnings panel (recent `ItemBought` 
 `readItemSales` + `summarizeItemEarnings` core helpers with 4 tests, 3 component tests. Core 2550 (2548 pass, 2 skip);
 app 2162. The recent window is explicitly not complete history; settlement-grade use needs an indexer.
 
+Round 40 follow-up (v0.1 wedge): agent one-command publish (`scripts/publish-game.mjs`) uploads a package with a
+kind-24242 permit, builds the kind-37001 record from `agentGameRecordTemplate` (core; 2 tests) and posts it to `/events`
+with NIP-98; the existing `/g/<ref>` page is the generated store page. Verified against local game-content + a fake
+relay (upload → record POST); real relay NIP-98 verification remains for a live run. Core 2556 (2554 pass, 2 skip).
+The A3 oracle trust model and the "permissionless is aspirational for host supply" caveat are now written down.
+
 Round 39+ safety: docker host mode now fails closed at startup (`isolationStartupError`) until container execution and
 proxying are wired; it no longer claims docker while running packages in-process. host 36 tests.
 

@@ -149,6 +149,13 @@ hostShareBps, attestation }`. `game-rooms` signs one attestation per match when 
 `hostPayout` and `attestation`, and the app frame/Play SDK expose `connection.attribution` (`matchKey` is the hashed
 32-byte key). `GameItems.matchAttestor` must be the attestor key's address.
 
+**A3 trust model.** `game-rooms` is the attribution oracle: it signs one attestation per match with `matchAttestor`, and
+the contract trusts only that signature. A compromised or misconfigured oracle can misattribute purchases or pay the
+wrong host, and one signature can be reused for every purchase in that match. Hosts that do not set
+`BUZZ_GAME_HOST_PAYOUT` earn nothing from attributed sales. The platform fee is taken on the full sale **before** the
+host share. The oracle key should live in a multisig/HSM; the owner can rotate it with `setMatchAttestor`. The platform
+Ed25519 match receipt is a separate claim document, not verified on-chain.
+
 **Builder/DAO package admin.** The store has one platform owner (a custom address at deployment, so it can be a builder
 passkey or DAO multisig). For per-game ownership, the owner can set `packageAdmin[packageId]` to another wallet with
 `setPackageAdmin(packageId, admin)`; that wallet may then `attestCreator` / `unattestCreator` only for its own package
