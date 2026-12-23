@@ -9,6 +9,9 @@ vi.mock("../rooms/room-service", () => ({ roomServiceBase: () => mocks.base }));
 vi.mock("../../app/BackHeader", () => ({
   BackHeader: ({ title }: { title: string }) => <h2>{title}</h2>,
 }));
+vi.mock("../games/upload-game", () => ({
+  gameContentBase: () => "http://content.test",
+}));
 
 const PACKAGE =
   "e6cbc9e56411656ec6dd9db8dc63b481c11b75d8bd74bef4f4f5ab9786c261dc";
@@ -50,6 +53,13 @@ describe("the hosting page", () => {
             ],
           });
         }
+        if (url.endsWith("/game.json")) {
+          return Response.json({
+            format: 1,
+            name: "Orb Collect",
+            entry: "client/index.html",
+          });
+        }
         return Response.json({
           opportunities: [
             {
@@ -67,6 +77,7 @@ describe("the hosting page", () => {
     expect(screen.getByText(/First-party/)).toBeTruthy();
     expect(screen.getByText(/2\/4\s+rooms in use/)).toBeTruthy();
     expect(screen.queryByText("Offline Host")).toBeNull();
+    expect(await screen.findByText("Orb Collect")).toBeTruthy();
     expect(screen.getByText("7 waiting")).toBeTruthy();
     expect(screen.getByText(/0 hosts online/)).toBeTruthy();
   });

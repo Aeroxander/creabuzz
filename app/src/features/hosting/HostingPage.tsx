@@ -1,6 +1,8 @@
+import { parseGameManifest } from "@creaton/core/project/game-package.ts";
 import { useEffect, useState } from "react";
 import { BackHeader } from "../../app/BackHeader";
 import { Card } from "../../ui/card";
+import { gameContentBase } from "../games/upload-game";
 import { roomServiceBase } from "../rooms/room-service";
 
 interface HostRow {
@@ -36,6 +38,34 @@ export function HostingPage() {
     null,
   );
   const [problem, setProblem] = useState(false);
+  const [gameNames, setGameNames] = useState<ReadonlyMap<string, string>>(
+    new Map(),
+  );
+
+  // Demand rows carry a package digest; the content host's manifest gives the name players know it by.
+  useEffect(() => {
+    if (!opportunities || opportunities.length === 0) return;
+    const base = gameContentBase();
+    if (!base) return;
+    const abort = new AbortController();
+    void (async () => {
+      const names = new Map<string, string>();
+      for (const row of opportunities.slice(0, 20)) {
+        try {
+          const response = await fetch(`${base}/g/${row.packageId}/game.json`, {
+            signal: abort.signal,
+          });
+          if (!response.ok) continue;
+          const manifest = parseGameManifest(await response.json());
+          if (manifest) names.set(row.packageId, manifest.name);
+        } catch {
+          // The digest is still shown if a name cannot be read.
+        }
+      }
+      if (!abort.signal.aborted && names.size > 0) setGameNames(names);
+    })();
+    return () => abort.abort();
+  }, [opportunities]);
 
   useEffect(() => {
     if (!base) return;
@@ -149,7 +179,11 @@ export function HostingPage() {
                   <li key={row.packageId}>
                     <Card className="flex items-center justify-between gap-3 p-3">
                       <div className="min-w-0">
-                        <p className="truncate font-mono text-xs">
+                        <p className="truncate text-sm font-semibold">
+                          {gameNames.get(row.packageId) ??
+                            shortDigest(row.packageId)}
+                        </p>
+                        <p className="truncate font-mono text-2xs text-muted">
                           {shortDigest(row.packageId)}
                         </p>
                         <p className="text-xs text-muted">

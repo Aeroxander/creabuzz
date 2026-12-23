@@ -129,7 +129,8 @@ fees exist.
 
 **Hosting page.** The app's `/hosting` screen (linked from Play) reads the same directory and demand board: who is
 online (name, first-party/community, region, rooms in use, how many games they serve) and which games players tried to
-start without a host (`wanted`, hosts online). It is a read-only view for people deciding whether to run a host; auto
+start without a host (`wanted`, hosts online). Demand rows show the game's manifest name when the content host is
+reachable (the package digest underneath), so a hoster can recognise the game. It is a read-only view for people deciding whether to run a host; auto
 hosting below is still configured on the host agent. Custom game-rooms routes answer CORS only for allowlisted app
 origins (a server-to-server call without an Origin is unchanged); a Playwright test opens the page against the real
 game-rooms stack and sees the online first-party host.
