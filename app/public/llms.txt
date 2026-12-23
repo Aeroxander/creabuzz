@@ -1,0 +1,124 @@
+# Creaton Play — agent quickstart
+
+> Build a browser game with an authoritative multiplayer room, publish it as a package, and put it on Play.
+> This is the shortest path. Read docs/play-sdk.md and docs/game-items.md for the complete API.
+
+## The fastest path
+
+Fork `starters/babylon-multiplayer` (Babylon.js, 8-player Orb Collect). It already has:
+`game.json`, an authoritative Colyseus room, a Play SDK client, a local dev host and a build that emits the upload zip.
+
+```bash
+pnpm install
+pnpm -C starters/babylon-multiplayer build     # dist/babylon-starter.zip
+pnpm -C starters/babylon-multiplayer dev:host  # open the printed link; add ?ticket=dev-Name for a second player
+```
+
+Upload the zip in the app's **Make a game**, then open the game → **Play with a friend**.
+For the advanced netcode reference (prediction, reconciliation, lag-compensated hits, reconnect, FPS client) read
+`games/arena-fps`.
+
+## Package contract
+
+A package is a zip containing `game.json`, `client/` and (for multiplayer) `server/`:
+
+```json
+{
+  "format": 1,
+  "name": "My Game",
+  "entry": "client/index.html",
+  "server": { "entry": "server/index.js", "room": "my_room", "tickRate": 20, "maxPlayers": 8 },
+  "items": [
+    { "sku": "star-hat", "name": "Star Hat", "description": "A small glowing hat.", "priceWei": "1000000000000000", "maxSupply": 100 }
+  ],
+  "hosting": { "community": true, "hostShareBps": 2500 }
+}
+```
+
+- `server/index.js` is an ESM module exporting the Colyseus room class as `room` or default; it must extend
+  `@colyseus/core`'s `Room`. The host provides `@colyseus/core`, `@colyseus/schema` and `@colyseus/ws-transport`;
+  do not add extra server npm packages. Bundle everything else.
+- Do **not** implement join-ticket auth. The host verifies the ticket and sets `client.auth = { name, … }` before
+  `onJoin`; read the display name from there (fall back to `options.name` for local tests). It also enforces
+  `maxPlayers` and the ticket's match/room binding.
+- The client is a static web build. `client/index.html` is the entry. Limits: zip ≤ 64 MiB, ≤ 2000 files,
+  ≤ 32 MiB per file, ≤ 128 MiB total; paths are relative and must stay inside `client/`/`server/`.
+
+## Client SDK: join the authoritative match
+
+The app loads your game with three query parameters: `creatonMatchEndpoint`, `creatonMatchRoom`,
+`creatonMatchTicket`. `@creaton/play-sdk` turns them into a connected room and handles the ticket. A built browser
+script is served by the app at `/assets/creaton-play-sdk.v1.js` (global `CreatonPlay`):
+
+```html
+<script src="https://<your-play-app>/assets/creaton-play-sdk.v1.js"></script>
+<script type="module">
+  const match = await CreatonPlay.connectMatch();
+  match.onStateChange((state) => render(state));   // state is your room's schema
+  match.onMessage("chat", (message) => { /* … */ });
+  match.send("move", { x: 0, z: 1 });              // false if the socket is not open
+  // match.room, match.sessionId, match.leave()
+</script>
+```
+
+Bundled games can `import { connectMatch } from "@creaton/play-sdk"` instead. `connectMatch({ endpoint, roomId, ticket })`
+also works for local development. The ticket expires after two hours; do not log it.
+
+## Items (builder convenience; optional)
+
+A game can list items in `game.json` and let players buy them from the app's game page (passkey smart account or
+browser wallet); or implement its own store UI and only read ownership.
+
+Frame settings arrive as `creatonItemStore`, `creatonItemRpc` and `creatonItemPackage`; the player's item-account
+address arrives over a small postMessage bridge. The item SDK is `/assets/creaton-items-sdk.v1.js` (global
+`CreatonItems`) or `@creaton/play-items-sdk`:
+
+```html
+<script src="https://<your-play-app>/assets/creaton-items-sdk.v1.js"></script>
+<script type="module">
+  const settings = CreatonItems.readItemSettings();       // { store, rpcUrl, packageId } or null
+  const owner = await CreatonItems.readItemOwner();       // passkey account or wallet, or null
+  const owned = settings && owner
+    ? await CreatonItems.ownedItems({ ...settings, owner, items: manifest.items })
+    : [];                                                 // [{ sku, name, tokenId, balance, priceWei }]
+</script>
+```
+
+`CreatonItems` also exports `itemBalance`, `gameItemTokenId`, `itemPriceWei`, `formatEthPrice`, `itemStoreAddress` and
+`buyItemCall`. A failed read rejects; never treat it as "owns nothing". Registration of manifest items is a platform
+operator step (`scripts/register-game-items.mjs`), not something the game does. Items are ERC-1155 tokens in the
+`GameItems` store; a buyer owns them on the chain of `rpcUrl`. Item purchase is ETH-priced today; the `$GAME` pricing
+and pre-sale design are not live yet.
+
+## Hosting
+
+- Run a host agent: `services/game-host`. It registers with game-rooms, verifies tickets, runs package rooms.
+  Key env: `BUZZ_GAME_HOST_PACKAGES` (comma-separated 64-hex digests; `*` lazy-loads any package for local/dev only),
+  `BUZZ_GAME_HOST_KIND` (`first-party` or `community`), `BUZZ_GAME_HOST_TOKEN`, `BUZZ_GAME_CONTENT_URL`,
+  `BUZZ_GAME_ROOMS_URL`.
+- A creator's `hosting.community: false` means only a first-party host may serve it; `hostShareBps` is the host's share
+  of the creator's hosting-side revenue (terms only, no payout yet).
+- Demand: `GET <game-rooms>/hosting/opportunities` lists packages players tried to start with no host. A host can add a
+  digest to its package list; `BUZZ_GAME_HOST_AUTO=1` picks up wanted packages automatically (opt-in: this runs
+  creator server code in the host process).
+- Host discovery/status: the app's `/hosting` page. Match receipts are signed by the platform; a host can read its
+  ledger at `GET <game-rooms>/hosts/<hostId>/receipts`. Public locations: game-rooms `/hosts`.
+
+## Do / don't
+
+- **Do** make the client render from server state; the server is authoritative. Keep simulation deterministic.
+- **Do** send input as small messages; test with a second client and a reconnect.
+- **Do** keep local `game.json` valid; run `pnpm -C <game> check` / `test` / `build` before uploading.
+- **Don't** trust client state, put secrets in the client, or use the app's keyed RPC URL (it is not given to games).
+- **Don't** enable `*` or `BUZZ_GAME_HOST_AUTO` on a host you are not willing to give creator code access to.
+- **Don't** add auth to your room; the host owns ticket verification.
+- **Don't** assume `$GAME`/CREATE pool pricing, pre-sale, or host payouts exist yet — see docs/game-token-launch.md.
+
+## Reference
+
+- docs/play-games.md — architecture, hosting, verification.
+- docs/play-sdk.md — connectMatch API and server contract.
+- docs/game-items.md — item manifest, GameItems contract, item SDK and owner bridge.
+- docs/game-token-launch.md — game-token/CCA plan (not live).
+- games/arena-fps — advanced FPS netcode reference.
+- starters/babylon-multiplayer — simplest working starter.

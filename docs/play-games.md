@@ -1,6 +1,7 @@
 # Multiplayer games on Play
 
 Status and the decisions needed to go live: [play-ecosystem-status.md](play-ecosystem-status.md).
+Agent-facing quickstart (served by the app at `/llms.txt`): [app/public/llms.txt](../app/public/llms.txt).
 
 This is the full Play multiplayer loop: a creator uploads a game package, the app opens a lobby, a verified match host
 runs the authoritative game room, and the game connects to it directly. The reference implementation is
