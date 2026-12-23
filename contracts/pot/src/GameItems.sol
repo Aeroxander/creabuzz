@@ -73,6 +73,11 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard, EIP712 {
     /// @notice The payout address the platform has attested for a package; zero means not attested.
     mapping(bytes32 packageId => address creator) public creatorAttestation;
 
+    /// @notice Optional per-package admin (a builder passkey or DAO multisig); zero means only the platform owner.
+    /// A package admin may attest or remove that package's creator payout address, but cannot change fees, treasury or
+    /// the match attestor.
+    mapping(bytes32 packageId => address admin) public packageAdmin;
+
     /// @notice One item was registered or changed.
     event ItemSet(
         uint256 indexed tokenId,
@@ -106,6 +111,8 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard, EIP712 {
     event CreatorAttested(bytes32 indexed packageId, address indexed creator, address indexed by);
     /// @notice The platform removed a package's creator attestation.
     event CreatorUnattested(bytes32 indexed packageId, address indexed creator, address indexed by);
+    /// @notice A package's admin role changed; zero clears it.
+    event PackageAdminSet(bytes32 indexed packageId, address indexed admin, address indexed by);
     /// @notice An attested creator registered or updated a batch of items.
     event ItemsRegistered(bytes32 indexed packageId, address indexed creator, uint256 count);
 
@@ -130,6 +137,7 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard, EIP712 {
     error BadMatchKey();
     error BadHostShare();
     error BadAttestation();
+    error NotPackageAdmin();
 
     /// @param owner_ The platform address allowed to register items and change fees.
     /// @param treasury_ Where platform fees go. May be the zero address only when the fee is zero.
@@ -156,17 +164,32 @@ contract GameItems is ERC1155, Ownable, ReentrancyGuard, EIP712 {
         return uint256(keccak256(abi.encode(packageId, sku)));
     }
 
-    /// @notice Attest `creator` as the self-service operator for `packageId`. Only the platform owner may do this.
-    /// @dev Re-attesting replaces the address (e.g. when a creator's EVM binding changes); existing items keep the creator
-    /// recorded on them until updated.
-    function attestCreator(bytes32 packageId, address creator) external onlyOwner {
+    /// @notice Set or clear a package's admin (a builder passkey or DAO multisig). Only the platform owner may do this.
+    /// A zero address clears the role, returning control to the platform owner.
+    function setPackageAdmin(bytes32 packageId, address admin) external onlyOwner {
+        if (packageId == bytes32(0)) revert BadItem();
+        packageAdmin[packageId] = admin;
+        emit PackageAdminSet(packageId, admin, msg.sender);
+    }
+
+    /// @dev The platform owner or this package's admin may manage the package's creator attestation.
+    function _onlyPackageAdmin(bytes32 packageId) internal view {
+        if (msg.sender != owner() && msg.sender != packageAdmin[packageId]) revert NotPackageAdmin();
+    }
+
+    /// @notice Attest `creator` as the self-service operator for `packageId`. The platform owner or that package's
+    /// admin (the builder passkey / DAO multisig) may do this. Re-attesting replaces the address; existing items keep
+    /// the creator recorded on them until updated.
+    function attestCreator(bytes32 packageId, address creator) external {
+        _onlyPackageAdmin(packageId);
         if (packageId == bytes32(0) || creator == address(0)) revert BadItem();
         creatorAttestation[packageId] = creator;
         emit CreatorAttested(packageId, creator, msg.sender);
     }
 
-    /// @notice Remove a package's creator attestation. Only the platform owner may do this.
-    function unattestCreator(bytes32 packageId) external onlyOwner {
+    /// @notice Remove a package's creator attestation. The platform owner or that package's admin may do this.
+    function unattestCreator(bytes32 packageId) external {
+        _onlyPackageAdmin(packageId);
         address previous = creatorAttestation[packageId];
         if (previous == address(0)) revert NotAttested();
         delete creatorAttestation[packageId];

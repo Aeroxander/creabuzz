@@ -123,6 +123,12 @@ contract/flow is described in docs/game-token-launch.md; no live token sale is d
 `scripts/configure-game-token.mjs --manifest game.json --presale 0x… --pack 100 --rpc <url>` after the presale is
 deployed and funded (it verifies the chain and derives symbols/decimals; `--dry-run` prints the block).
 
+## Per-game package admin
+
+The platform owner (custom address at deployment) can `setPackageAdmin(packageId, wallet)` for a builder passkey or
+DAO multisig. That wallet may then attest/unattest only that package's creator payout address; fees, treasury, match
+attestor and other packages stay with the global owner. CLI `--set-package-admin`.
+
 ## Play discovery
 
 The Play page pages launch records (200 at a time) with "Load more" and filters the loaded games by name/pitch. This is

@@ -16,7 +16,7 @@ SDK below.
 | --- | --- |
 | ERC-1155 item store (`buy`, supply caps, fee split, creator payout, transfers) | `contracts/pot/src/GameItems.sol` |
 | Deploy script | `contracts/pot/script/DeployGameItems.s.sol` |
-| Contract tests (28, including native + ERC-20, attested host split, self-service and a fuzz purchase test) | `contracts/pot/test/GameItems.t.sol` |
+| Contract tests (29, including native + ERC-20, attested host split, self-service, package admin and a fuzz purchase test) | `contracts/pot/test/GameItems.t.sol` |
 | Manifest item catalog (`game.json` → `items`) | `packages/creaton-core/src/project/game-package.ts` |
 | Token id, price, `buy` calldata and `balanceOf` helpers | `packages/creaton-core/src/play/game-items.ts` |
 | Item shelf + purchase confirmation in the app | `app/src/features/games/GameItemShelf.tsx` |
@@ -147,7 +147,14 @@ key; `@creaton/play-items-sdk`/`itemBuyCalls({attribution})` builds the attested
 hostShareBps, attestation }`. `game-rooms` signs one attestation per match when it has `BUZZ_GAME_MATCH_ATTESTOR_KEY`,
 `BUZZ_GAME_CHAIN_ID` and `BUZZ_GAME_ITEM_STORE`; the host registers `BUZZ_GAME_HOST_PAYOUT`; the match response carries
 `hostPayout` and `attestation`, and the app frame/Play SDK expose `connection.attribution` (`matchKey` is the hashed
-32-byte key). `GameItems.matchAttestor` must be the attestor key's address. `ItemBought` is a changed event signature;
+32-byte key). `GameItems.matchAttestor` must be the attestor key's address.
+
+**Builder/DAO package admin.** The store has one platform owner (a custom address at deployment, so it can be a builder
+passkey or DAO multisig). For per-game ownership, the owner can set `packageAdmin[packageId]` to another wallet with
+`setPackageAdmin(packageId, admin)`; that wallet may then `attestCreator` / `unattestCreator` only for its own package
+(not fees, treasury, match attestor, or other packages). Clearing the admin with zero returns control to the owner.
+CLI: `--set-package-admin <wallet>` (owner key, or `--dry-run`); an admin wallet uses `--key <admin key>
+--attest-creator <address>`. `ItemBought` is a changed event signature;
 there is no live deployment yet, so indexers/earnings read the new fields directly. `just host-share-round` verifies the
 whole JS signature → real `GameItems.buyForMatch` path on local Anvil: 1 ETH splits into 0.05 fee / 0.2375 host /
 0.7125 creator and the buyer owns one item.
@@ -255,7 +262,7 @@ hidden. After a confirmed purchase the shelf updates immediately.
 ## Tests
 
 ```bash
-cd contracts/pot && forge test --match-contract GameItemsTest   # 28
+cd contracts/pot && forge test --match-contract GameItemsTest   # 29
 node --test packages/creaton-core/src/play/game-items.test.mjs   # 12
 pnpm -C app exec vitest run src/features/games/GameItemShelf.test.tsx  # 6
 just play-items-sdk-test                                             # 6

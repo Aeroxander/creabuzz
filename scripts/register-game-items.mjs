@@ -7,6 +7,8 @@
  *    setItem/setItemWithToken or attestCreator;
  *  - attested creator: `--creator-key` (ITEM_CREATOR_KEY) calls registerItems for its own package, so the creator's
  *    payout address is msg.sender for every item. The owner must have attested that package once.
+ *  - package admin: the owner can `--set-package-admin <wallet>` (builder passkey or DAO multisig); that wallet may
+ *    then call attestCreator/unattestCreator for its own package using `--key` (admin key) and `--attest-creator`.
  *
  * Reads the package's game.json (local file or content host). Keys are only passed to `cast` for the send and are never
  * printed. --dry-run prints the commands without sending.
@@ -52,6 +54,7 @@ const ownerKey = arg("key", "ITEM_ADMIN_KEY");
 const creatorKey = arg("creator-key", "ITEM_CREATOR_KEY");
 const creator = arg("creator", "ITEM_CREATOR");
 const attestTo = arg("attest-creator", "ITEM_ATTEST_CREATOR");
+const packageAdmin = arg("set-package-admin", "ITEM_PACKAGE_ADMIN");
 const content = arg("content", "BUZZ_GAME_CONTENT_URL").replace(/\/+$/, "");
 const manifestPath = arg("manifest");
 const uriBase = arg("uri-base", "GAME_ITEMS_URI_BASE").replace(/\/+$/, "");
@@ -61,9 +64,11 @@ if (!ADDRESS.test(store)) fail("--store must be the GameItems address");
 if (!rpc) fail("--rpc (or RPC_URL) is required");
 if (attestTo && !ADDRESS.test(attestTo))
   fail("--attest-creator must be an address");
+if (packageAdmin && !ADDRESS.test(packageAdmin))
+  fail("--set-package-admin must be an address");
 if (!dryRun && !ownerKey && !creatorKey)
   fail("--key (owner) or --creator-key is required unless --dry-run");
-if (!creatorKey && !attestTo && !ADDRESS.test(creator))
+if (!creatorKey && !attestTo && !packageAdmin && !ADDRESS.test(creator))
   fail("--creator must be the creator payout address");
 if (!attestTo && !creatorKey && !ownerKey && !dryRun)
   fail("owner registration needs --key");
@@ -96,7 +101,38 @@ function castSend(args, key, label) {
   return receipt.transactionHash;
 }
 
-// Attestation is an optional owner-only step; with --creator-key the script continues into creator registration.
+// Optional owner step: hand creator-attestation management for this package to a builder wallet or DAO multisig.
+if (packageAdmin) {
+  const args = [
+    "send",
+    store,
+    "setPackageAdmin(bytes32,address)",
+    `0x${pkg}`,
+    packageAdmin,
+    "--rpc-url",
+    rpc,
+  ];
+  console.log(`Setting package admin ${packageAdmin} for package 0x${pkg}`);
+  if (dryRun) {
+    console.log(`  cast ${args.join(" ")} --private-key <owner key>`);
+    if (!creatorKey && !attestTo) {
+      console.log("Dry run only; nothing was sent.");
+      process.exit(0);
+    }
+  } else {
+    if (!ownerKey) fail("--key (owner) is required to set a package admin");
+    const hash = castSend(args, ownerKey, "setPackageAdmin");
+    console.log(`  package admin set (${hash})`);
+    if (!creatorKey && !attestTo) {
+      console.log(
+        "Done. The admin wallet can now attest this package's creator.",
+      );
+      process.exit(0);
+    }
+  }
+}
+
+// Attestation is an optional step (owner or package admin); with --creator-key the script continues into creator registration.
 if (attestTo) {
   const args = [
     "send",
@@ -115,7 +151,8 @@ if (attestTo) {
       process.exit(0);
     }
   } else {
-    if (!ownerKey) fail("--key (owner) is required to attest a creator");
+    if (!ownerKey)
+      fail("--key (owner or package admin) is required to attest a creator");
     const hash = castSend(args, ownerKey, "attestCreator");
     console.log(`  attested (${hash})`);
     if (!creatorKey) {

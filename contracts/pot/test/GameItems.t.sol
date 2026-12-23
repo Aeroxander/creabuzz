@@ -600,4 +600,63 @@ contract GameItemsTest is Test {
         vm.expectRevert();
         store.attestCreator(package, creatorB);
     }
+
+    function testPackageAdminCanManageOnlyItsOwnCreatorAttestation() public {
+        bytes32 package = keccak256("dao-game");
+        bytes32 otherPackage = keccak256("other-game");
+        address admin = address(0xDA0);
+        address creatorB = address(0xC0FFEE12);
+
+        vm.expectEmit(true, true, true, true);
+        emit GameItems.PackageAdminSet(package, admin, owner);
+        vm.prank(owner);
+        store.setPackageAdmin(package, admin);
+        assertEq(store.packageAdmin(package), admin);
+
+        // A stranger and another package's admin cannot manage this package.
+        vm.prank(other);
+        vm.expectRevert(GameItems.NotPackageAdmin.selector);
+        store.attestCreator(package, creatorB);
+        vm.prank(owner);
+        store.setPackageAdmin(otherPackage, other);
+        vm.prank(other);
+        vm.expectRevert(GameItems.NotPackageAdmin.selector);
+        store.attestCreator(package, creatorB);
+
+        // The builder's admin wallet may attest itself and register its items.
+        vm.prank(admin);
+        store.attestCreator(package, admin);
+        assertEq(store.creatorAttestation(package), admin);
+        GameItems.ItemInput[] memory inputs = _creatorInputs(false, address(0));
+        vm.prank(admin);
+        store.registerItems(package, inputs);
+        assertEq(store.getItem(store.tokenIdFor(package, "team-badge")).creator, admin);
+
+        // The admin cannot change the package's admin, another package, or global settings.
+        vm.prank(admin);
+        vm.expectRevert();
+        store.setPackageAdmin(package, other);
+        vm.prank(admin);
+        vm.expectRevert(GameItems.NotPackageAdmin.selector);
+        store.unattestCreator(otherPackage);
+        vm.prank(admin);
+        vm.expectRevert();
+        store.setPlatformFeeBps(0);
+
+        // It can unattest its own package; clearing the role returns control to the owner.
+        vm.prank(admin);
+        store.unattestCreator(package);
+        vm.prank(owner);
+        store.setPackageAdmin(package, address(0));
+        vm.prank(admin);
+        vm.expectRevert(GameItems.NotPackageAdmin.selector);
+        store.attestCreator(package, creatorB);
+        vm.prank(owner);
+        store.attestCreator(package, creatorB);
+        assertEq(store.creatorAttestation(package), creatorB);
+
+        vm.prank(owner);
+        vm.expectRevert(GameItems.BadItem.selector);
+        store.setPackageAdmin(bytes32(0), admin);
+    }
 }
