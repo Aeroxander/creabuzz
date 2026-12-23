@@ -7,7 +7,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 export default defineConfig({
   root: resolve(root, "src/client"),
   base: "./",
-  publicDir: false,
+  publicDir: resolve(root, "src/client/public"),
   build: {
     outDir: resolve(root, "dist/client"),
     emptyOutDir: true,

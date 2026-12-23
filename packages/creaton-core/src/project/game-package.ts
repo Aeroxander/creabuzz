@@ -47,6 +47,28 @@ export const DEFAULT_GAME_HOSTING: GameHostingManifest = {
   hostShareBps: 2500,
 };
 
+/** How an item looks in a 3D engine: a glTF/VRM file plus the attachment and presentation hints the game reads. */
+export interface GameItemAsset {
+  /** `gltf` for props/accessories/scenes; `vrm` for humanoid avatars (VRM 1.0 or 0.x glTF extensions). */
+  format: "gltf" | "vrm";
+  /** HTTPS URL, or a path relative to the package root (for example `client/assets/star-hat.glb`). */
+  url: string;
+  /** Optional SHA-256 of the file (lower-case 64 hex); loaders should verify it before rendering. */
+  sha256?: string;
+  /** Suggested MIME type, e.g. `model/gltf-binary`. */
+  mime?: string;
+  /** Where it attaches: `avatar`, `head`, `hand`, `back`, `weapon`, `pet`, or a game-defined slot. */
+  slot?: string;
+  /** Optional bone/anchor name the game should attach it to. */
+  attachBone?: string;
+  /** Uniform scale hint (0.05–10). */
+  scale?: number;
+  /** Optional preview image: HTTPS URL or package-relative path. */
+  preview?: string;
+  /** Optional animation clip names the game knows how to play. */
+  animations?: string[];
+}
+
 /** One item a game sells. The contract's token id is derived from the package digest and `sku`. */
 export interface GameItemManifest {
   /** Stable lower-case key unique within the package, e.g. `star-hat`. */
@@ -67,6 +89,8 @@ export interface GameItemManifest {
   paymentSymbol?: string;
   /** Decimals of the payment token (0–36); required with `paymentToken`. */
   paymentDecimals?: number;
+  /** Optional 3D asset (VRM/glTF) and attachment hints. The manifest is the runtime catalog; the token URI can mirror it. */
+  asset?: GameItemAsset;
 }
 
 /** Optional fixed-price token presale shown on the game page; the presale contract is the source of truth. */
@@ -141,6 +165,89 @@ function integerIn(
 }
 
 /** The manifest from its parsed JSON value, or null when it is not a valid version-1 manifest. */
+function assetUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const url = value.trim();
+  if (/^https:\/\/[^\s]+$/i.test(url) && url.length <= 500) return url;
+  if (
+    /^[A-Za-z0-9][A-Za-z0-9._/-]{0,255}$/.test(url) &&
+    !url.split("/").includes("..") &&
+    !url.includes("//")
+  )
+    return url;
+  return null;
+}
+
+function itemAssetOf(value: unknown): GameItemAsset | null | "bad" {
+  if (value === undefined) return null;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return "bad";
+  const raw = value as Record<string, unknown>;
+  if (raw.format !== "gltf" && raw.format !== "vrm") return "bad";
+  const url = assetUrl(raw.url);
+  if (url === null) return "bad";
+  const out: GameItemAsset = { format: raw.format, url };
+  if (raw.sha256 !== undefined) {
+    if (typeof raw.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(raw.sha256))
+      return "bad";
+    out.sha256 = raw.sha256;
+  }
+  if (raw.mime !== undefined) {
+    if (
+      typeof raw.mime !== "string" ||
+      !/^(model\/(gltf-binary|gltf\+json|vrm)|application\/octet-stream)$/i.test(
+        raw.mime,
+      )
+    )
+      return "bad";
+    out.mime = raw.mime;
+  }
+  if (raw.slot !== undefined) {
+    if (
+      typeof raw.slot !== "string" ||
+      !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(raw.slot)
+    )
+      return "bad";
+    out.slot = raw.slot;
+  }
+  if (raw.attachBone !== undefined) {
+    if (
+      typeof raw.attachBone !== "string" ||
+      !/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/.test(raw.attachBone)
+    )
+      return "bad";
+    out.attachBone = raw.attachBone;
+  }
+  if (raw.scale !== undefined) {
+    if (
+      typeof raw.scale !== "number" ||
+      !Number.isFinite(raw.scale) ||
+      raw.scale < 0.05 ||
+      raw.scale > 10
+    )
+      return "bad";
+    out.scale = raw.scale;
+  }
+  if (raw.preview !== undefined) {
+    const preview = assetUrl(raw.preview);
+    if (preview === null) return "bad";
+    out.preview = preview;
+  }
+  if (raw.animations !== undefined) {
+    if (!Array.isArray(raw.animations) || raw.animations.length > 16)
+      return "bad";
+    if (
+      raw.animations.some(
+        (name) =>
+          typeof name !== "string" ||
+          !/^[A-Za-z0-9_][A-Za-z0-9_ -]{0,63}$/.test(name),
+      )
+    )
+      return "bad";
+    out.animations = raw.animations as string[];
+  }
+  return out;
+}
+
 export function parseGameManifest(value: unknown): GameManifest | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const raw = value as Record<string, unknown>;
@@ -271,6 +378,8 @@ export function parseGameManifest(value: unknown): GameManifest | null {
         let priceToken: string | undefined;
         let paymentSymbol: string | undefined;
         let paymentDecimals: number | undefined;
+        const asset = itemAssetOf(item.asset);
+        if (asset === "bad") return null;
         if (item.paymentToken !== undefined) {
           if (
             typeof item.paymentToken !== "string" ||
@@ -315,6 +424,7 @@ export function parseGameManifest(value: unknown): GameManifest | null {
           ...(paymentToken
             ? { paymentToken, priceToken, paymentSymbol, paymentDecimals }
             : {}),
+          ...(asset ? { asset } : {}),
         });
       }
       items = parsed;

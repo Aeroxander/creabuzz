@@ -14,6 +14,8 @@ import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { ImportMeshAsync } from "@babylonjs/core/Loading/sceneLoader";
+import "@babylonjs/loaders/glTF/glTFFileLoader";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import "@babylonjs/core/Meshes/Builders/boxBuilder";
 import "@babylonjs/core/Meshes/Builders/capsuleBuilder";
@@ -23,6 +25,7 @@ import "@babylonjs/core/Meshes/Builders/torusBuilder";
 import { Scene } from "@babylonjs/core/scene";
 import {
   ownedItems,
+  readItemEntitlement,
   readItemOwner,
   readItemSettings,
 } from "@creaton/play-items-sdk";
@@ -160,7 +163,7 @@ for (let i = 0; i < 8; i += 1) {
 
 const playerViews = new Map<
   string,
-  { root: TransformNode; ring: Mesh | null; hat: Mesh | null }
+  { root: TransformNode; ring: Mesh | null; hat: TransformNode | null }
 >();
 let wearsStarHat = false;
 const STAR_HAT = [
@@ -169,6 +172,13 @@ const STAR_HAT = [
     name: "Star Hat",
     priceWei: "1000000000000000",
     maxSupply: 100,
+    asset: {
+      format: "gltf" as const,
+      url: "client/assets/star-hat.glb",
+      slot: "head",
+      attachBone: "Head",
+      scale: 1,
+    },
   },
 ];
 const orbViews = new Map<
@@ -176,8 +186,10 @@ const orbViews = new Map<
   { mesh: Mesh; phase: number; material: StandardMaterial }
 >();
 
-function attachStarHat(view: { root: TransformNode; hat: Mesh | null }): void {
-  if (view.hat) return;
+/** The fallback keeps older item builds working if the GLB is missing or cannot be parsed. */
+function attachFallbackStarHat(
+  view: { root: TransformNode; hat: TransformNode | null },
+): void {
   const hat = MeshBuilder.CreateTorus(
     `star-hat-${view.root.name}`,
     { diameter: 0.82, thickness: 0.17, tessellation: 28 },
@@ -194,11 +206,44 @@ function attachStarHat(view: { root: TransformNode; hat: Mesh | null }): void {
   view.hat = hat;
 }
 
+/**
+ * The Star Hat's real GLB from the package manifest. The manifest URL is relative to the package root
+ * (`client/assets/star-hat.glb`), while the entry is `client/index.html`, so resolve one level up.
+ */
+async function attachStarHat(view: {
+  root: TransformNode;
+  hat: TransformNode | null;
+}): Promise<void> {
+  if (view.hat) return;
+  const asset = STAR_HAT[0]?.asset;
+  if (!asset) {
+    attachFallbackStarHat(view);
+    return;
+  }
+  const root = new TransformNode(`star-hat-root-${view.root.name}`, scene);
+  root.parent = view.root;
+  root.position.y = 2.23;
+  root.scaling.setAll(asset.scale ?? 1);
+  view.hat = root;
+  try {
+    const url = new URL(`../${asset.url}`, window.location.href).toString();
+    const result = await ImportMeshAsync(url, scene);
+    for (const mesh of result.meshes) {
+      if (!mesh.parent) mesh.parent = root;
+      mesh.isPickable = false;
+    }
+  } catch {
+    root.dispose(false, true);
+    view.hat = null;
+    attachFallbackStarHat(view);
+  }
+}
+
 function makePlayer(
   id: string,
   colorIndex: number,
   local: boolean,
-): { root: TransformNode; ring: Mesh | null; hat: Mesh | null } {
+): { root: TransformNode; ring: Mesh | null; hat: TransformNode | null } {
   const root = new TransformNode(`player-${id}`, scene);
   const tone = colorOf(colorIndex);
   const bodyMat = new StandardMaterial(`player-body-${id}`, scene);
@@ -314,7 +359,7 @@ function syncState(): void {
       view = makePlayer(id, player.color, id === localId);
       playerViews.set(id, view);
     }
-    if (id === localId && wearsStarHat) attachStarHat(view);
+    if (id === localId && wearsStarHat) void attachStarHat(view);
     view.root.position.set(player.x, 0, player.z);
   });
   for (const [id, view] of playerViews) {
@@ -460,24 +505,64 @@ engine.runRenderLoop(() => {
 
 window.addEventListener("resize", () => engine.resize());
 
-/** If the Play frame supplied item settings and the player owns `star-hat`, put it on their avatar. */
+/**
+ * Ask the trusted host to check ownership: the player's wallet signs an ItemEntitlement proof, the host verifies it
+ * (ERC-1271 for smart accounts) and reads the ERC-1155 balance. Returns null when this is not a match frame, true only
+ * when the host confirms the item, and false when a proof was required but refused/unavailable.
+ */
+async function hostVerifiesStarHat(): Promise<boolean | null> {
+  const params = new URLSearchParams(window.location.search);
+  const endpoint = params.get("creatonMatchEndpoint");
+  const ticket = params.get("creatonMatchTicket");
+  if (!endpoint || !ticket) return null;
+  const proof = await readItemEntitlement({ skus: ["star-hat"] });
+  if (!proof) return false;
+  try {
+    const response = await fetch(
+      `${endpoint.replace(/\/+$/, "")}/__host/items/check`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ticket,
+          owner: proof.owner,
+          skus: ["star-hat"],
+          deadline: proof.deadline,
+          signature: proof.signature,
+        }),
+      },
+    );
+    if (!response.ok) return false;
+    const body = (await response.json()) as {
+      items?: Array<{ sku?: unknown; owned?: unknown }>;
+    };
+    return Boolean(
+      body.items?.some((item) => item.sku === "star-hat" && item.owned === true),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** If the frame has item settings and the player owns `star-hat`, put the real GLB on their avatar. */
 async function wearOwnedStarHat(connection: MatchConnection): Promise<void> {
   const settings = readItemSettings();
   if (!settings) return;
   try {
     const owner = await readItemOwner();
     if (!owner) return;
-    const owned = await ownedItems({
-      ...settings,
-      owner,
-      items: STAR_HAT,
-    });
-    if (!owned.some((item) => item.sku === "star-hat")) return;
+    const server = await hostVerifiesStarHat();
+    if (server === false) return;
+    if (server === null) {
+      // Direct play outside a match has no host to ask; keep the local read for the single-player preview.
+      const owned = await ownedItems({ ...settings, owner, items: STAR_HAT });
+      if (!owned.some((item) => item.sku === "star-hat")) return;
+    }
     wearsStarHat = true;
     const view = playerViews.get(connection.sessionId);
-    if (view) attachStarHat(view);
+    if (view) await attachStarHat(view);
   } catch {
-    // A cosmetic read that fails never stops the game; the player simply plays without the hat.
+    // A cosmetic check that fails never stops the game; the player simply plays without the hat.
   }
 }
 

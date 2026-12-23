@@ -66,6 +66,97 @@ export interface OwnedItem {
   paymentDecimals?: number;
 }
 
+/** A short-lived EIP-712 proof the Play parent signs for a game: bind owner, match, package, SKUs and deadline. */
+export interface ItemEntitlementProof {
+  owner: string;
+  signature: string;
+  deadline: number;
+}
+
+export interface ReadEntitlementOptions {
+  /** SKUs the game is about to use. */
+  skus: readonly string[];
+  /** Unix seconds; defaults to two minutes from now. The host accepts at most five minutes ahead. */
+  deadline?: number;
+  /** How long to wait for the parent app to answer; defaults to 5 s. */
+  timeoutMs?: number;
+}
+
+/**
+ * Ask the Play parent to sign an ItemEntitlement proof with the player's wallet/passkey account. Returns null outside
+ * a Play frame, when the game has no match/package context, or if the person cannot sign right now. The game sends the
+ * proof to the host's `/__host/items/check`; never trust an owner address without it.
+ */
+export function readItemEntitlement(
+  options: ReadEntitlementOptions,
+): Promise<ItemEntitlementProof | null> {
+  if (
+    typeof window === "undefined" ||
+    !window.parent ||
+    window.parent === window
+  )
+    return Promise.resolve(null);
+  const deadline = options.deadline ?? Math.floor(Date.now() / 1000) + 120;
+  const timeoutMs = Math.max(50, options.timeoutMs ?? 5_000);
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (proof: ItemEntitlementProof | null): void => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(timer);
+      window.removeEventListener("message", onMessage);
+      resolve(proof);
+    };
+    const onMessage = (event: MessageEvent): void => {
+      if (event.source !== window.parent) return;
+      const data = event.data;
+      if (!data || typeof data !== "object") return;
+      const message = data as {
+        source?: unknown;
+        type?: unknown;
+        owner?: unknown;
+        signature?: unknown;
+        deadline?: unknown;
+      };
+      if (
+        message.source !== "creaton-room" ||
+        message.type !== "item-entitlement"
+      )
+        return;
+      if (
+        typeof message.owner === "string" &&
+        ADDRESS.test(message.owner) &&
+        typeof message.signature === "string" &&
+        /^0x[0-9a-fA-F]+$/.test(message.signature) &&
+        message.deadline === deadline
+      ) {
+        finish({
+          owner: message.owner,
+          signature: message.signature,
+          deadline,
+        });
+      } else {
+        finish(null);
+      }
+    };
+    const timer = window.setTimeout(() => finish(null), timeoutMs);
+    window.addEventListener("message", onMessage);
+    try {
+      window.parent.postMessage(
+        {
+          source: "creaton-items",
+          type: "item-entitlement",
+          skus: [...options.skus],
+          deadline,
+        },
+        "*",
+      );
+    } catch {
+      finish(null);
+    }
+  });
+}
+
 export interface ReadOwnedOptions {
   /** An HTTP(S) JSON-RPC endpoint on the item chain (Robinhood Chain 4663 / testnet 46630). */
   rpcUrl: string;

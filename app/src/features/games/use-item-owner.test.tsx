@@ -5,8 +5,12 @@ import { useItemOwnerBridge } from "./use-item-owner";
 const OWNER = "0x2222222222222222222222222222222222222222";
 const GAME_ORIGIN = "https://game.example";
 
+const SIGNATURE = `0x${"ab".repeat(65)}`;
 const mocks = vi.hoisted(() => ({
-  sender: { connectedAddress: vi.fn(async () => OWNER as string | null) },
+  sender: {
+    connectedAddress: vi.fn(async () => OWNER as string | null),
+    signTypedData: vi.fn(async () => `0x${"ab".repeat(65)}`),
+  },
 }));
 vi.mock("../money/sender", () => ({ useSender: () => mocks.sender }));
 
@@ -20,10 +24,17 @@ function eventFrom(
 
 beforeEach(() => {
   mocks.sender.connectedAddress.mockClear();
+  mocks.sender.signTypedData.mockClear();
+  vi.stubEnv(
+    "VITE_CREATON_ITEM_STORE",
+    "0x1111111111111111111111111111111111111111",
+  );
+  vi.stubEnv("VITE_CREATON_CHAIN_ID", "31337");
 });
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -61,6 +72,56 @@ describe("the item owner bridge", () => {
     await waitFor(() => expect(postMessage).toHaveBeenCalledTimes(1));
     expect(postMessage).toHaveBeenCalledWith(
       { source: "creaton-room", type: "item-owner", owner: OWNER },
+      GAME_ORIGIN,
+    );
+  });
+
+  it("signs an item entitlement proof for the requested SKUs and deadline", async () => {
+    const postMessage = vi
+      .spyOn(window, "postMessage")
+      .mockImplementation(() => {});
+    const frameRef = {
+      current: { contentWindow: window } as unknown as HTMLIFrameElement,
+    };
+    renderHook(() =>
+      useItemOwnerBridge(frameRef, GAME_ORIGIN, {
+        matchKey: "lobby-1",
+        packageId: "a".repeat(64),
+      }),
+    );
+    act(() => {
+      window.dispatchEvent(
+        eventFrom(window, {
+          source: "creaton-items",
+          type: "item-entitlement",
+          skus: ["star-hat"],
+          deadline: 1_900_000_000,
+        }),
+      );
+    });
+    await waitFor(() =>
+      expect(mocks.sender.signTypedData).toHaveBeenCalledTimes(1),
+    );
+    expect(mocks.sender.signTypedData).toHaveBeenCalledWith(
+      OWNER,
+      expect.objectContaining({
+        primaryType: "ItemEntitlement",
+        message: expect.objectContaining({
+          owner: OWNER,
+          deadline: "1900000000",
+          skusHash: expect.any(String),
+        }),
+      }),
+    );
+    await waitFor(() => expect(postMessage).toHaveBeenCalledTimes(1));
+    expect(postMessage).toHaveBeenCalledWith(
+      {
+        source: "creaton-room",
+        type: "item-entitlement",
+        owner: OWNER,
+        signature: SIGNATURE,
+        deadline: 1_900_000_000,
+      },
       GAME_ORIGIN,
     );
   });

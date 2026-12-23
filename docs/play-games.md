@@ -297,10 +297,11 @@ person opens the invite link. For a creator/community host instead of the first-
   **Items / Star Hat / 0.001 ETH** shelf with no console errors. Note: `.env`'s `BUZZ_WEB_DIR=./web/dist` is stale and
   serves the old app; override it for local Play checks.
 - App hosting page: 3 tests (online hosts + demand rows, hosting off, read failure); counted in the app suite.
-- `just game-host-test` (36) — package digest/import, ticket forgery/expiry/wrong match, class-field gate, maxPlayers/
+- `just game-host-test` (40) — package digest/import, ticket forgery/expiry/wrong match, class-field gate, maxPlayers/
   reconnect, lazy loading, external data dir, first-join room hold, tunnel HTTP/WS and reconnect, directory token,
   signed Nostr host offer + publisher/config, demand-driven auto host (ordering, failures/retry, config), Nostr
-  match-receipt publisher (verify, dedupe, foreign/invalid skip, config, 100-per-pass backlog).
+  match-receipt publisher (verify, dedupe, foreign/invalid skip, config, 100-per-pass backlog), entitlement item-read
+  and `/__host/items/check` (ticket + EIP-712 proof + balance).
 - `just game-gateway-test` (20) — HTTP/WS forwarding, path caps, per-host tokens, duplicate/silent hosts, timeouts,
   malformed frames.
 - `just arena-test` (7) — movement at the shared speed, clamped input, lag-compensated hit and score, fire cooldown,
@@ -308,7 +309,7 @@ person opens the invite link. For a creator/community host instead of the first-
 - `just play-sdk-test` (1, plus build) — query validation and browser SDK bundle; `just babylon-starter-test` (5) —
   join, movement, pickup, leave, and the starter package build; a headless Chromium smoke confirmed the Babylon client
   joins, moves, collects an orb and shows a second player in the leaderboard.
-- `just app-test` (2167), `just app-check`, `just app-build`; Playwright (13 passed): existing rooms/games plus upload,
+- `just app-test` (2168), `just app-check`, `just app-build`; Playwright (13 passed): existing rooms/games plus upload,
   the Arena flow on a direct host and a tunnel host, the Babylon starter with the Play SDK on a real host, and the
   `/hosting` page against the real game-rooms directory. Each match test joins a second ticket-holding player and
   checks the roster/leaderboard.
@@ -371,3 +372,45 @@ with the matchmaker. `game-rooms` accepts an optional `isolation` claim on regis
 `docker` with `403 isolation_required`. `off` remains trusted/first-party only. Because real container execution/proxying is not wired yet, starting the live
 host with `BUZZ_GAME_HOST_ISOLATE=docker` now **fails closed** (`isolationStartupError`) instead of registering a
 `docker` claim while running package code in-process; this is the next B1 step.
+
+
+## 3D item assets and server-side ownership (v0.2 slice)
+
+**Manifest asset block.** `GameItemManifest.asset` is optional and validated by `parseGameManifest`:
+
+```json
+"asset": {
+  "format": "gltf",                 // or "vrm" (humanoid)
+  "url": "client/assets/star-hat.glb", // HTTPS or package-relative path
+  "sha256": "e50e…", "mime": "model/gltf-binary",
+  "slot": "head", "attachBone": "Head", "scale": 1
+}
+```
+
+The manifest is the runtime catalog; the token URI can carry the same metadata later. URLs are relative to the package
+root (`client/assets/…`), so no deployment URL is baked in. The starter's `Star Hat` is now a real 2.2k-triangle GLB
+(`client/assets/star-hat.glb`, built into the zip); the client loads it with Babylon's glTF loader and falls back to the
+old torus only if the asset fails. VRM (`format: "vrm"`) is accepted in the schema; the starter currently ships a glTF
+accessory.
+
+**The host checks ownership, not the client.** `game-host` has `POST /__host/items/check`:
+
+```json
+{
+  "ticket": "<match ticket>", "owner": "0x…", "skus": ["star-hat"],
+  "deadline": 1900000000, "signature": "<EIP-712 signature>"
+}
+```
+
+1. It verifies the match ticket and derives `packageId` from the host's own match registry (never from the request).
+2. It verifies the player's **EIP-712 `ItemEntitlement`** proof over `(owner, matchKey, packageId, skusHash, deadline)`
+   — EOA recovery for ordinary wallets, ERC-1271 `isValidSignature` for passkey smart accounts.
+3. Only then it reads `balanceOf(owner, tokenId)` from the configured `GameItems` store over JSON-RPC and returns
+   `{items:[{sku, tokenId, balance, owned}]}`.
+
+The app's item-owner bridge answers the game's `item-entitlement` request by asking the chosen wallet/passkey sender to
+sign the typed data; the Play items SDK exposes `readItemEntitlement`. The Babylon starter asks the host before wearing
+the GLB; direct play outside a match keeps the local read for preview only. Host env: `BUZZ_GAME_ITEM_STORE`,
+`BUZZ_GAME_ITEM_RPC_URL`, `BUZZ_GAME_CHAIN_ID`. The proof lasts at most 5 minutes; a trade after the check is not
+re-validated automatically, and consumables/rentals are still future work. The host endpoint needs a **contract
+wallet's ERC-1271** to answer; a contract that rejects `isValidSignature` is treated as not owning.

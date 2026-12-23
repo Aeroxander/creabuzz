@@ -57,6 +57,11 @@ export class MatchRegistry {
     this.capacity = Math.max(1, options.capacity ?? 8);
   }
 
+  /** The live match record for a lobby, or null when this host has not opened that room. */
+  get(matchKey: string): MatchRecord | null {
+    return this.matches.get(matchKey) ?? null;
+  }
+
   async ensure(matchKey: string, packageId: string): Promise<MatchHandle> {
     if (typeof matchKey !== "string" || !MATCH_KEY.test(matchKey)) {
       throw new MatchError(400, "bad_match");

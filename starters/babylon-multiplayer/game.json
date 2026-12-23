@@ -14,7 +14,16 @@
       "name": "Star Hat",
       "description": "A small glowing hat for your avatar.",
       "priceWei": "1000000000000000",
-      "maxSupply": 100
+      "maxSupply": 100,
+      "asset": {
+        "format": "gltf",
+        "url": "client/assets/star-hat.glb",
+        "sha256": "e50e67db426d58e19a9cd812780182e1ffd22725aa2aa00ab4c00694569dcd82",
+        "mime": "model/gltf-binary",
+        "slot": "head",
+        "attachBone": "Head",
+        "scale": 1
+      }
     }
   ]
 }

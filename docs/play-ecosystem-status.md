@@ -22,6 +22,10 @@ Round 29+ additions (plan A2): creator-only earnings panel (recent `ItemBought` 
 `readItemSales` + `summarizeItemEarnings` core helpers with 4 tests, 3 component tests. Core 2550 (2548 pass, 2 skip);
 app 2162. The recent window is explicitly not complete history; settlement-grade use needs an indexer.
 
+Round 41+ (v0.2 item utility): optional `asset` block for glTF/VRM in item manifests; starter Star Hat is a real GLB;
+EIP-712 ItemEntitlement proof + game-host `POST /__host/items/check` (ticket + EOA/ERC-1271 proof + ERC-1155
+balanceOf); app bridge signs; starter requires host confirmation in a match. Host 40, core 2559, app 2168; docs updated.
+
 Round 40 follow-up 3 (v0.1 real relay): with Redis started and Postgres already up, `scripts/publish-game.mjs` published
 the starter through the real relay's NIP-98 `POST /events` (accepted). With the relay serving `BUZZ_WEB_DIR=./app/dist`
 and the app rebuilt with local item-store env, headless Chromium rendered `/g/v01-real-orb-cfdf723a8d749877` with the

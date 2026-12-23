@@ -46,7 +46,10 @@ export function RoomGame({
   const gameUrl = project.game?.url ?? "";
   const sandbox = project.game ? frameSandbox(gameUrl) : null;
   const gameOrigin = originOf(gameUrl);
-  useItemOwnerBridge(frameRef, gameOrigin);
+  useItemOwnerBridge(frameRef, gameOrigin, {
+    ...(match?.matchKey ? { matchKey: match.matchKey } : {}),
+    ...(project.game?.package ? { packageId: project.game.package } : {}),
+  });
   const src = project.game
     ? withItemFrameSettings(
         gameInRoom(gameUrl, roomId, match),

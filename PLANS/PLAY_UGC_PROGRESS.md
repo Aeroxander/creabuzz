@@ -98,3 +98,20 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
   manifest game URL, and the **Items / Star Hat / 0.001 ETH** shelf with no console errors. This closes the
   real-relay + browser store-page check for v0.1. The local publish-sale round still covers the on-chain buy/payout;
   the real-relay check did not register an item on chain (no live Anvil store in that run).
+
+
+## v0.2 item utility slice (VRM/GLB + server ownership)
+
+- **Item metadata v2:** optional `asset` block on `GameItemManifest` (gltf/vrm, package-relative or HTTPS URL, sha256,
+  mime, slot, attachBone, scale, preview, animations); parser validation + 5 manifest tests. Starter `game.json` has a
+  real 19.5 KB `star-hat.glb` (sha256 pinned) and the client loads it with Babylon's glTF loader, keeping the torus only
+  as fallback. Vite publicDir copies the GLB into the package.
+- **Server-side ownership:** core `play/item-entitlement.ts` defines the EIP-712 `ItemEntitlement` proof (2 tests);
+  game-host `POST /__host/items/check` verifies the match ticket + proof (EOA or ERC-1271) and reads ERC-1155
+  balances; it derives package from the match registry. `entitlements.ts` tests and a host integration test exercise
+  the endpoint (host 40). App item-owner bridge signs the proof through the wallet/passkey sender (new bridge test);
+  Play items SDK adds `readItemEntitlement`. Starter asks the host in a match and only then attaches the GLB; direct
+  play retains a client preview read.
+- **Trust limits:** short-lived 5-min proof, no automatic recheck after trade, no consume/rental semantics yet; a
+  contract owner must answer ERC-1271. `VRM` is schema-accepted but the starter ships a glTF accessory.
+- Evidence: core 2559 (2557 pass, 2 skip); app 2168; game-host 40; starter 5; item SDK 6; builds/checks pass.

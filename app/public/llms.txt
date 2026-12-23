@@ -143,6 +143,14 @@ The Play page pages launch records (200 at a time) with "Load more". A non-empty
 full-text index for matching launch records across the whole store, falling back to loaded games if search fails. A
 purpose-built relay directory/ranking is still future work.
 
+## 3D items and server ownership (v0.2)
+
+Item manifests may carry `asset: { format: "gltf" | "vrm", url, sha256?, mime?, slot?, attachBone?, scale?, preview?,
+animations? }`; `url` is HTTPS or package-relative (`client/assets/star-hat.glb`). The starter loads a real Star Hat GLB.
+A game must verify ownership on its **server**: `POST <matchEndpoint>/__host/items/check` with `{ticket, owner, skus,
+deadline, signature}`. The player signs the EIP-712 `ItemEntitlement` (the app's item-owner bridge answers an
+`item-entitlement` postMessage); the host verifies EOA/ERC-1271 and reads `balanceOf`. See `docs/play-games.md`.
+
 ## Agent publish (v0.1)
 
 One command uploads a game zip and publishes its project record, yielding the generated `/g/<id>-<pubkey-prefix>` store

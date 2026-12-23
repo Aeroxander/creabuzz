@@ -280,3 +280,12 @@ Local chain smoke (chain id 31337, Anvil): `forge script script/DeployGameItems.
 --broadcast` deployed the store, `setItem` registered `star-hat`, a second account's `buy` with 0.001 ETH minted one
 token (`balanceOf` = 1) and paid the creator 0.001 ETH (fee 0). That exercised the real deploy script, token-id formula
 and purchase on an EVM chain; a Robinhood Chain testnet/mainnet broadcast is still pending credentials and gas funds.
+
+
+## 3D item assets and ownership proofs (v0.2 slice)
+
+`GameItemManifest.asset` carries an optional glTF/VRM file and attachment hints (`format`, `url`, `sha256`, `slot`,
+`attachBone`, `scale`, `preview`, `animations`); see `docs/play-games.md`. The game host's `POST /__host/items/check`
+verifies an EIP-712 `ItemEntitlement` proof (EOA or ERC-1271 smart account) and reads `balanceOf` before a game uses an
+item. The app signs the proof through its wallet/passkey sender; the starter loads a real `star-hat.glb` only after the
+host confirms ownership in a match.
