@@ -130,6 +130,10 @@ export function createGameServer(options: GameServerOptions = {}): Server {
         response.json({ hosts: matchmaker.list() });
       });
 
+      app.get("/hosting/opportunities", (_request, response) => {
+        response.json({ opportunities: matchmaker.opportunities() });
+      });
+
       app.post("/matches", async (request, response) => {
         const matchKey =
           request.body &&

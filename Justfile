@@ -600,6 +600,10 @@ game-content-check:
 game-content-test:
     cd services/game-content && pnpm test
 
+# Show games players are trying to play without a host (from a running game-rooms)
+hosting-opportunities:
+    curl -fsS "$${BUZZ_GAME_ROOMS_URL:-http://127.0.0.1:3010}/hosting/opportunities"
+
 # Run a Play match host (authoritative game rooms; registers with game-rooms)
 game-host:
     cd services/game-host && pnpm start

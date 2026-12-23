@@ -79,6 +79,25 @@ for local content hosts; a public game link still needs `https://`.
 - `BUZZ_GAME_HOST_PACKAGES` is the host's trust boundary. A first-party host should list reviewed package digests, never
   `*` in production. A creator host may list only its own packages.
 
+## Community hosting
+
+Any verified host can host any creator's package. The technical path already supports it: a host lists package digests
+in `BUZZ_GAME_HOST_PACKAGES` (or uses `*` to lazy-load any package a lobby asks for), registers, and the matchmaker
+routes lobbies to the online host with the package and free capacity. A package runs in the host's process, so a host
+operator is choosing to run that code; first-party hosts should remain allowlisted to reviewed digests and automatic
+hosting of untrusted code needs container isolation first.
+
+To make supply follow demand, game-rooms records failed match requests by package and exposes
+`GET /hosting/opportunities`: `{ packageId, wanted, lastWantedAt, onlineHosts, activeMatches }`, newest demand first.
+A hoster can see a game players are trying to play but nobody serves, add its digest, and start earning once hosting
+fees exist. Creators currently cannot opt a package out of community hosting; a manifest/record policy (`official` vs
+`community`) is the next small enforcement step before any payout.
+
+Host revenue share is intentionally not computed in this phase. The agreed shape is: the host's share (for example
+25% of the creator's hosting-side revenue) is carved out of the creator's cut, never added on top of the player's
+price; it applies only to matches the host actually served, recorded in a match receipt. No fee, payout or token code
+exists yet.
+
 ## Matchmaking and tickets (`services/game-rooms`)
 
 `POST /matches { matchKey, packageId, name, player? }` chooses an online, verified host that advertises the package and
@@ -171,8 +190,8 @@ person opens the invite link. For a creator/community host instead of the first-
 
 ## Verified in this build
 
-- `just game-rooms-test` (20) — lobby, CORS/origin gates, host directory, capacity, multi-host spread, signed tickets,
-  concurrent player tickets, disposed-room recreation, host token gate.
+- `just game-rooms-test` (21) — lobby, CORS/origin gates, host directory, capacity, multi-host spread, signed tickets,
+  concurrent player tickets, disposed-room recreation, host token gate, hosting-demand board.
 - `just game-content-test` (9) — upload auth, idempotency, manifest/layout limits, unsafe zips, immutable serving.
 - `just game-host-test` (14) — package digest/import, ticket forgery/expiry/wrong match, class-field gate, maxPlayers/
   reconnect, lazy loading, external data dir, tunnel HTTP/WS and reconnect, directory token.

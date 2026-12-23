@@ -15,6 +15,8 @@ import {
 export const HOST_TTL_MS = 35_000;
 /** A match assignment older than this is not reused. The host still owns the room; this only bounds our directory. */
 export const MATCH_TTL_MS = 4 * 60 * 60 * 1_000;
+/** How long "players wanted this package but no host served it" stays on the hosting board. */
+export const DEMAND_TTL_MS = 60 * 60 * 1_000;
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -75,6 +77,15 @@ export interface MatchmakerResult {
   body: unknown;
 }
 
+export interface HostingOpportunity {
+  packageId: string;
+  /** Failed match requests for this package in the last hour. */
+  wanted: number;
+  lastWantedAt: number;
+  onlineHosts: number;
+  activeMatches: number;
+}
+
 /** The allowlist from `BUZZ_GAME_HOST_ALLOWLIST`: comma-separated host ids, or `*`. Empty means no host is trusted. */
 export function hostAllowlistFromEnv(raw: string | undefined): string[] {
   return (raw ?? "")
@@ -127,6 +138,10 @@ function cleanUrl(value: unknown): string | null {
 export class Matchmaker {
   private readonly hosts = new Map<string, HostRecord>();
   private readonly matches = new Map<string, MatchRecord>();
+  private readonly wanted = new Map<
+    string,
+    { wanted: number; lastWantedAt: number }
+  >();
   private readonly creating = new Map<
     string,
     { packageId: string; promise: Promise<MatchmakerResult> }
@@ -189,7 +204,7 @@ export class Matchmaker {
     }));
   }
 
-  /** Drop hosts that stopped heartbeating and match assignments past their bound. */
+  /** Drop hosts that stopped heartbeating, stale assignments and old demand. */
   prune(): void {
     const now = this.now();
     for (const [id, host] of this.hosts) {
@@ -197,6 +212,54 @@ export class Matchmaker {
     }
     for (const [matchKey, match] of this.matches) {
       if (now - match.createdAt > MATCH_TTL_MS) this.matches.delete(matchKey);
+    }
+    for (const [packageId, entry] of this.wanted) {
+      if (now - entry.lastWantedAt > DEMAND_TTL_MS)
+        this.wanted.delete(packageId);
+    }
+  }
+
+  /** Games players have recently tried to start without finding a host, for community hosters to pick up. */
+  opportunities(): HostingOpportunity[] {
+    this.prune();
+    const now = this.now();
+    const online = [...this.hosts.values()].filter(
+      (host) => now - host.lastSeen <= HOST_TTL_MS,
+    );
+    const rows: HostingOpportunity[] = [];
+    for (const [packageId, entry] of this.wanted) {
+      const hosts = online.filter(
+        (host) =>
+          host.packages.includes("*") || host.packages.includes(packageId),
+      ).length;
+      let activeMatches = 0;
+      for (const match of this.matches.values()) {
+        if (match.packageId === packageId) activeMatches += 1;
+      }
+      rows.push({
+        packageId,
+        wanted: entry.wanted,
+        lastWantedAt: entry.lastWantedAt,
+        onlineHosts: hosts,
+        activeMatches,
+      });
+    }
+    rows.sort(
+      (a, b) =>
+        b.wanted - a.wanted ||
+        a.onlineHosts - b.onlineHosts ||
+        b.lastWantedAt - a.lastWantedAt,
+    );
+    return rows;
+  }
+
+  private recordWanted(packageId: string): void {
+    const entry = this.wanted.get(packageId);
+    if (entry) {
+      entry.wanted += 1;
+      entry.lastWantedAt = this.now();
+    } else {
+      this.wanted.set(packageId, { wanted: 1, lastWantedAt: this.now() });
     }
   }
 
@@ -230,7 +293,10 @@ export class Matchmaker {
         return { status: 409, body: { error: "match_conflict" } };
       }
       const result = await pending.promise;
-      if (result.status !== 200) return result;
+      if (result.status !== 200) {
+        if (result.status === 503) this.recordWanted(packageId);
+        return result;
+      }
       const match = this.matches.get(matchKey);
       if (!match || match.packageId !== packageId) {
         return { status: 409, body: { error: "match_conflict" } };
@@ -242,7 +308,9 @@ export class Matchmaker {
     const entry = { packageId, promise: work };
     this.creating.set(matchKey, entry);
     try {
-      return await work;
+      const result = await work;
+      if (result.status === 503) this.recordWanted(packageId);
+      return result;
     } finally {
       if (this.creating.get(matchKey) === entry) this.creating.delete(matchKey);
     }

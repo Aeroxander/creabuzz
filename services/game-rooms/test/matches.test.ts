@@ -401,6 +401,53 @@ test("Matchmaker spreads lobbies across hosts that serve the package", async () 
   assert.equal((three.body as { endpoint: string }).endpoint, "http://host-a");
 });
 
+test("hosting opportunities show unmet demand and how many hosts serve it", async () => {
+  let now = 50_000;
+  const matchmaker = new Matchmaker({
+    hostAllowlist: ["*"],
+    now: () => now,
+    fetchImpl: (async () =>
+      Response.json({ roomId: "room-op", roomName: "arena" })) as typeof fetch,
+  });
+  const unmet = await matchmaker.createMatch({
+    matchKey: "lobby-unmet",
+    packageId: PACKAGE,
+    name: "Alice",
+  });
+  assert.equal(unmet.status, 503);
+  const before = matchmaker.opportunities();
+  assert.deepEqual(before, [
+    {
+      packageId: PACKAGE,
+      wanted: 1,
+      lastWantedAt: 50_000,
+      onlineHosts: 0,
+      activeMatches: 0,
+    },
+  ]);
+
+  matchmaker.register({
+    id: "host-a",
+    name: "A",
+    region: "eu",
+    url: "http://host-a",
+    packages: [PACKAGE],
+    capacity: 2,
+  });
+  await matchmaker.createMatch({
+    matchKey: "lobby-served",
+    packageId: PACKAGE,
+    name: "Bob",
+  });
+  const after = matchmaker.opportunities();
+  assert.equal(after[0]?.onlineHosts, 1);
+  assert.equal(after[0]?.activeMatches, 1);
+  assert.equal(after[0]?.wanted, 1);
+
+  now += 60 * 60 * 1_000 + 1; // demand expires after an hour; the live match does not
+  assert.deepEqual(matchmaker.opportunities(), []);
+});
+
 test("Matchmaker keeps the room's host when it goes offline and reports a refused/unreachable host", async () => {
   let now = 200_000;
   let dead = false;
