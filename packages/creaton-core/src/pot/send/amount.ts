@@ -5,7 +5,7 @@
 import type { PotCall } from "../pot-calls.ts";
 import { DOLLAR } from "../record/numbers.ts";
 
-/** One call for the wallet: always carries a zero native value. */
+/** One call for the wallet: pot calls carry a zero native value; item purchases may carry value. */
 export type MoneyCall = PotCall;
 
 /**

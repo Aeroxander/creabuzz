@@ -15,5 +15,6 @@ export function knownSendTargets(
     env.VITE_CREATON_LAUNCHER,
     env.VITE_CREATON_DOLLAR,
     env.VITE_CREATON_ROUTER,
+    env.VITE_CREATON_ITEM_STORE,
   ]);
 }

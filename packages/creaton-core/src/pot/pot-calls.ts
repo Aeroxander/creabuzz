@@ -23,7 +23,8 @@ import { type Abi, encodeCall } from "./abi-codec.ts";
 export interface PotCall {
   to: string;
   data: string;
-  value: "0x0";
+  /** Native value as a hex quantity, e.g. "0x0" (pot calls) or an item's price in wei. */
+  value: string;
 }
 
 /** The zero address: "the payer" in a Back's `to`, and "nobody" elsewhere. */

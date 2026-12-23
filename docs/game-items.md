@@ -1,0 +1,139 @@
+# Game items and passkey checkout
+
+This is the first item/payments layer for Play. A game lists items in its package manifest; the platform registers them
+in one ERC-1155 **GameItems** store on an EVM chain; a player buys an item with their **passkey smart account** (or the
+wallet in their browser); the item is minted to that account. The game page shows the shelf and confirms the purchase
+with the person's chosen sender.
+
+It is intentionally a small first slice. No game coin, no CREATE token, no host-share payout and no item SDK for game
+code yet — those are the next layers.
+
+## What exists
+
+| Piece | Where |
+| --- | --- |
+| ERC-1155 item store (`buy`, supply caps, fee split, creator payout, transfers) | `contracts/pot/src/GameItems.sol` |
+| Deploy script | `contracts/pot/script/DeployGameItems.s.sol` |
+| Contract tests (14, including a fuzz purchase test) | `contracts/pot/test/GameItems.t.sol` |
+| Manifest item catalog (`game.json` → `items`) | `packages/creaton-core/src/project/game-package.ts` |
+| Token id, price, `buy` calldata and `balanceOf` helpers | `packages/creaton-core/src/play/game-items.ts` |
+| Item shelf + purchase confirmation in the app | `app/src/features/games/GameItemShelf.tsx` |
+| Tests | `contracts/pot/test/GameItems.t.sol`, `packages/creaton-core/src/play/game-items.test.mjs`, `app/src/features/games/GameItemShelf.test.tsx` |
+
+## A game's manifest
+
+Add an `items` list to `game.json` (optional; up to 50 items):
+
+```json
+{
+  "format": 1,
+  "name": "Orb Collect",
+  "entry": "client/index.html",
+  "server": { "entry": "server/index.js", "room": "orbs", "tickRate": 20, "maxPlayers": 8 },
+  "items": [
+    {
+      "sku": "star-hat",
+      "name": "Star Hat",
+      "description": "A small glowing hat.",
+      "priceWei": "1000000000000000",
+      "maxSupply": 100
+    }
+  ]
+}
+```
+
+- `sku` is a stable lower-case key (letters, digits, `_`, `-`, up to 32), unique in the package.
+- `priceWei` is the price in **wei of the chain's native ETH**, as a decimal string (for example `1000000000000000`
+  is 0.001 ETH).
+- `maxSupply` defaults to 0, meaning unlimited.
+- The token id is `keccak256(abi.encode(bytes32(packageId), string(sku)))`; the app and the contract are pinned to the
+  same vector in their tests.
+
+Uploading the package does not register items on-chain by itself. The platform owner registers each item from a
+manifest before its shelf can be bought:
+
+```bash
+# From contracts/pot, with the store address and package digest
+cast send "$ITEM_STORE" \
+  "setItem(bytes32,string,uint256,uint256,address,string,bool)" \
+  "0x<packageId>" "star-hat" 1000000000000000 100 "<creator payout address>" "" true \
+  --rpc-url "$ROBINHOOD_RPC_URL" --private-key "$ITEM_ADMIN_KEY"
+```
+
+The item's `uri` (last string argument) can stay empty; the app's shelf reads name/description from the manifest. Pass
+a metadata URL if you want standard ERC-1155 metadata too. `setItem` can later change the price, cap, creator or active
+flag; a cap cannot be lowered below what has already been minted.
+
+## Buying
+
+The game page (below **How to play**) renders an **Items** shelf when the package lists items and the build sets both
+`VITE_CREATON_ITEM_STORE` and `VITE_CREATON_CHAIN_ID`. Pressing **Buy** sends one call through the existing sender
+choice — the same passkey account with a sponsored fee, or the wallet in the browser:
+
+- `to`: the GameItems store
+- `value`: `priceWei × quantity` (native value; the call helper sets the hex)
+- `data`: `buy(tokenId, quantity)`
+
+The contract takes the platform fee from the sale, pays the rest to the item's creator, and mints the ERC-1155 item to
+the buyer. The shelf marks the item Bought and says "… is yours."; a sender refusal is shown in a toast and the item is
+not marked bought. The item stays in the buyer's account and can be transferred.
+
+The passkey path is the existing smart-account stack (`packages/creaton-core/src/aa/` and
+`app/src/features/money/passkey-sender.ts`). For Robinhood Chain mainnet use chain id **4663**, or **46630** for its
+testnet; both support ERC-4337 and ZeroDev. Example build settings for the app (see `app/.env.example`):
+
+```bash
+VITE_CREATON_PASSKEY_ACCOUNT=1
+VITE_CREATON_CHAIN_ID=4663
+VITE_CREATON_RPC_URL=https://robinhood-mainnet.g.alchemy.com/v2/<key>
+VITE_CREATON_BUNDLER_URL=<bundler URL from ZeroDev/Alchemy for chain 4663>
+# Optional when the fee service is separate from the bundler
+VITE_CREATON_SPONSOR_URL=
+VITE_CREATON_ITEM_STORE=0x<deployed GameItems address>
+```
+
+`knownSendTargets()` includes the item store so a passkey send to it is allowed; the send still refuses any target
+that is not known. Browser wallets use the same call and must be on the item chain.
+
+### Deploying the store
+
+```bash
+cd contracts/pot
+export PRIVATE_KEY=0x…                 # deployer key; keep it out of this repo
+export GAME_ITEMS_TREASURY=0x…        # platform treasury (may be zero only when the fee is zero)
+export GAME_ITEMS_FEE_BPS=0            # start at 0 until fees are agreed; max 2000 (20%)
+export GAME_ITEMS_OWNER=0x…            # optional; defaults to the deployer
+forge script script/DeployGameItems.s.sol \
+  --rpc-url https://rpc.testnet.chain.robinhood.com --broadcast
+```
+
+Use the public RPC only for a try; Alchemy/Chainstack/QuickNode endpoints are recommended for anything real (see the
+[Robinhood Chain docs](https://docs.robinhood.com/chain/connecting/)). The store is owned by the platform; owner can
+set items, change the fee, and change the treasury.
+
+## Fees and the host share
+
+- The sale split today is **platform fee + creator payout**. The platform fee is set at deployment/owner and is 0 unless
+  configured; the creator receives the rest directly from the contract.
+- The agreed **host share is not taken in this contract yet**. It belongs to the creator's hosting-side cut, not added
+  on top of the item price; it needs match receipts and a payout ledger so only a host that actually served a match
+  earns it. Do not turn on a host share before that exists.
+- A stablecoin/USDG payment path (so prices don't move with ETH) and CREATE/game coin are later. The item id and
+  ownership model do not depend on the payment asset.
+
+## Not in this slice yet
+
+- **Item SDK for game code** (read owned items/equip/use inside a game) — the pure helpers and ERC-1155 contract are
+  ready, but the browser/game bridge is next.
+- Inventory UI, metadata/images, drops, bundles, refunds, royalties, order history and a creator item dashboard.
+- Host-share/fee ledger, CREATE token and game coin.
+- Audit: the contract has unit/fuzz tests, not an external audit. Start with the testnet and zero platform fee.
+
+## Tests
+
+```bash
+cd contracts/pot && forge test --match-contract GameItemsTest   # 14
+node --test packages/creaton-core/src/play/game-items.test.mjs   # 6
+pnpm -C app exec vitest run src/features/games/GameItemShelf.test.tsx  # 4
+just app-check
+```

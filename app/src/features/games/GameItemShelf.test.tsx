@@ -1,0 +1,145 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ToastProvider } from "../../ui/toast";
+import { GameItemShelf } from "./GameItemShelf";
+
+const PACKAGE =
+  "e6cbc9e56411656ec6dd9db8dc63b481c11b75d8bd74bef4f4f5ab9786c261dc";
+const STORE = "0x1111111111111111111111111111111111111111";
+
+const mocks = vi.hoisted(() => ({
+  sender: {
+    kind: "passkey" as "passkey" | "wallet",
+    isAvailable: (): boolean => true,
+    sendCalls: vi.fn(),
+  },
+}));
+
+vi.mock("../money/sender", () => ({ useSender: () => mocks.sender }));
+vi.mock("../../lib/use-require-account", () => ({
+  useRequireAccount: () => (action: () => void) => {
+    action();
+    return true;
+  },
+}));
+vi.mock("./use-game-items", () => ({
+  useGameItems: () => [
+    {
+      sku: "star-hat",
+      name: "Star Hat",
+      description: "A small glowing hat.",
+      priceWei: "1000000000000000",
+      maxSupply: 100,
+    },
+  ],
+}));
+
+function show() {
+  return render(
+    <ToastProvider>
+      <GameItemShelf packageId={PACKAGE} />
+    </ToastProvider>,
+  );
+}
+
+beforeEach(() => {
+  vi.stubEnv("VITE_CREATON_CHAIN_ID", "4663");
+  vi.stubEnv("VITE_CREATON_ITEM_STORE", STORE);
+  mocks.sender.kind = "passkey";
+  mocks.sender.isAvailable = () => true;
+  mocks.sender.sendCalls.mockReset().mockResolvedValue({
+    txHash: "0xabc",
+    status: "confirmed",
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllEnvs();
+});
+
+describe("the game item shelf", () => {
+  it("buys an item with the passkey account's send call at the item's price", async () => {
+    show();
+    const button = await screen.findByRole("button", {
+      name: "Buy Star Hat for 0.001 ETH",
+    });
+    expect(screen.getByTestId("game-items").textContent).toContain(
+      "At most 100 made",
+    );
+    fireEvent.click(button);
+
+    await waitFor(() =>
+      expect(mocks.sender.sendCalls).toHaveBeenCalledTimes(1),
+    );
+    const [calls, chainId] = mocks.sender.sendCalls.mock.calls[0] as [
+      Array<{ to: string; data: string; value: string }>,
+      number,
+    ];
+    expect(chainId).toBe(4663);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.to).toBe(STORE);
+    expect(calls[0]?.value).toBe("0x38d7ea4c68000"); // 0.001 ETH
+    expect(calls[0]?.data.slice(0, 10)).toBe("0xd6febde8"); // buy(uint256,uint256)
+    await waitFor(() =>
+      expect(
+        (
+          screen.getByRole("button", {
+            name: "Buy Star Hat for 0.001 ETH",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(true),
+    );
+    expect(screen.getByTestId("game-items").textContent).toContain("Bought");
+  });
+
+  it("shows the sender's refusal without marking the item bought", async () => {
+    mocks.sender.sendCalls.mockRejectedValueOnce(
+      new Error("The passkey is on another network."),
+    );
+    show();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Buy Star Hat for 0.001 ETH" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("toast").textContent).toContain(
+        "another network",
+      ),
+    );
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Buy Star Hat for 0.001 ETH",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+    expect(
+      screen.getByRole("button", { name: "Buy Star Hat for 0.001 ETH" })
+        .textContent,
+    ).not.toBe("Bought");
+  });
+
+  it("cannot buy without an available wallet or passkey", async () => {
+    mocks.sender.isAvailable = () => false;
+    show();
+    const button = screen.getByRole("button", {
+      name: "Buy Star Hat for 0.001 ETH",
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(screen.getByTestId("game-items").textContent).toContain(
+      "Add a wallet or unlock your passkey",
+    );
+  });
+
+  it("stays hidden when the build has no item store", async () => {
+    vi.stubEnv("VITE_CREATON_ITEM_STORE", "");
+    show();
+    expect(screen.queryByTestId("game-items")).toBeNull();
+  });
+});

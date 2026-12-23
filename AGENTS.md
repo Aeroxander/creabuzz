@@ -131,7 +131,7 @@ services/game-gateway # Play outbound host tunnel gateway (creator hosts without
 games/arena-fps       # Reference 4v4/5v5 authoritative arena FPS package for Play
 packages/play-sdk     # Browser SDK for joining Play authoritative matches (also served as /assets/creaton-play-sdk.v1.js)
 starters/babylon-multiplayer # Babylon.js Orb Collect starter package for Play
-contracts/pot/        # Money contracts (Foundry project)
+contracts/pot/        # Money contracts and the ERC-1155 GameItems store (Foundry project)
 migrations/           # SQL migrations (auto-applied on relay startup)
 scripts/              # Dev tooling
 .env.example          # Config template — copy to .env before running

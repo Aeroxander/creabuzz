@@ -33,6 +33,20 @@ export interface GameServerManifest {
   maxPlayers: number;
 }
 
+/** One item a game sells. The contract's token id is derived from the package digest and `sku`. */
+export interface GameItemManifest {
+  /** Stable lower-case key unique within the package, e.g. `star-hat`. */
+  sku: string;
+  /** What players see. */
+  name: string;
+  /** Optional one-line description. */
+  description?: string;
+  /** Price in wei of the chain's native ETH, as a decimal string. */
+  priceWei: string;
+  /** Most copies that may ever be sold. 0 means unlimited. */
+  maxSupply: number;
+}
+
 export interface GameManifest {
   format: 1;
   name: string;
@@ -40,10 +54,15 @@ export interface GameManifest {
   entry: string;
   /** Present when this game has an authoritative multiplayer match. */
   server?: GameServerManifest;
+  /** Optional item shelf. Each SKU is registered in the platform's GameItems contract by the platform. */
+  items?: GameItemManifest[];
 }
 
 const ROOM_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
+const ITEM_SKU = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+const PRICE_WEI = /^[0-9]{1,30}$/;
+const MAX_ITEMS = 50;
 
 /** Whether `value` is a content digest: lower-case SHA-256, 64 hex characters. */
 export function isGamePackageId(value: string): boolean {
@@ -116,10 +135,54 @@ export function parseGameManifest(value: unknown): GameManifest | null {
     };
   }
 
+  let items: GameItemManifest[] | undefined;
+  if (raw.items !== undefined) {
+    if (!Array.isArray(raw.items) || raw.items.length > MAX_ITEMS) return null;
+    if (raw.items.length > 0) {
+      const seen = new Set<string>();
+      const parsed: GameItemManifest[] = [];
+      for (const value of raw.items) {
+        if (!value || typeof value !== "object" || Array.isArray(value))
+          return null;
+        const item = value as Record<string, unknown>;
+        if (typeof item.sku !== "string" || !ITEM_SKU.test(item.sku)) return null;
+        if (seen.has(item.sku)) return null;
+        seen.add(item.sku);
+        if (typeof item.name !== "string") return null;
+        const itemName = item.name.replace(/\s+/g, " ").trim();
+        if (itemName === "" || [...itemName].length > GAME_PACKAGE_LIMITS.name)
+          return null;
+        if (
+          item.description !== undefined &&
+          (typeof item.description !== "string" ||
+            [...item.description.trim()].length > 280)
+        )
+          return null;
+        const description =
+          typeof item.description === "string"
+            ? item.description.replace(/\s+/g, " ").trim()
+            : "";
+        if (typeof item.priceWei !== "string" || !PRICE_WEI.test(item.priceWei))
+          return null;
+        const maxSupply = integerIn(item.maxSupply, 0, 1_000_000_000, 0);
+        if (Number.isNaN(maxSupply)) return null;
+        parsed.push({
+          sku: item.sku,
+          name: itemName,
+          ...(description ? { description } : {}),
+          priceWei: item.priceWei,
+          maxSupply,
+        });
+      }
+      items = parsed;
+    }
+  }
+
   return {
     format: GAME_PACKAGE_FORMAT,
     name,
     entry,
     ...(server ? { server } : {}),
+    ...(items ? { items } : {}),
   };
 }

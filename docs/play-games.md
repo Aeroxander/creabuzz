@@ -170,6 +170,19 @@ has room tests, and is the simplest thing to fork into a casual multiplayer game
 reference (prediction, lag compensation, reconnect, FPS client); the ticket/host contract is identical. The starter's
 README covers changing the arena, adding messages/state and switching to Babylon's WebGPU engine.
 
+## Items and checkout (first slice)
+
+A game can list items in `game.json`; the platform registers them in an ERC-1155 `GameItems` contract (owner-only
+listing, supply caps, platform fee + creator payout, ERC-1155 transferable). The game page shows an **Items** shelf
+when the build sets `VITE_CREATON_ITEM_STORE` and `VITE_CREATON_CHAIN_ID`, and the Buy press goes through the existing
+passkey smart account or browser wallet as one `buy(tokenId, quantity)` call with the item price as its native value.
+Tests: 14 contract tests, 6 core helper tests and 4 shelf tests. Full design, deployment and Robinhood Chain (4663)
+settings: [docs/game-items.md](game-items.md).
+
+Not yet: item SDK/ownership inside game code, inventory/drops, host-share ledger, stablecoin pricing, CREATE or game
+coin. The contract splits only platform fee + creator today; a host share must come out of the creator's cut once match
+receipts exist.
+
 ## Run the whole loop locally
 
 ```bash
@@ -217,9 +230,11 @@ person opens the invite link. For a creator/community host instead of the first-
 - `just play-sdk-test` (1, plus build) — query validation and browser SDK bundle; `just babylon-starter-test` (5) —
   join, movement, pickup, leave, and the starter package build; a headless Chromium smoke confirmed the Babylon client
   joins, moves, collects an orb and shows a second player in the leaderboard.
-- `just app-test` (2138), `just app-check`, `just app-build`; Playwright (12 passed): existing rooms/games plus upload,
+- `just app-test` (2142), `just app-check`, `just app-build`; Playwright (12 passed): existing rooms/games plus upload,
   the Arena flow on a direct host and a tunnel host, and the Babylon starter with the Play SDK on a real host. Each
   match test joins a second ticket-holding player and checks the roster/leaderboard.
+- Items first slice: 14 `GameItems` Foundry tests (unit, fuzz, supply, fee split, transfers), 6 core item-helper tests,
+  4 `GameItemShelf` tests; `just game-items-test`.
 - `pnpm install --frozen-lockfile`, `cargo fmt --all -- --check`, `cargo check --workspace --locked`.
 
 Not exercised automatically: real pointer-lock mouse look in a headed browser, prediction under artificial RTT/loss,
@@ -232,4 +247,5 @@ and multi-region latency routing. Matchmaker region selection is metadata only t
 - Sandboxing of untrusted server packages. First-party hosts should run only reviewed digests; creator hosts run their
   own. A verified public host pool running arbitrary creators' code needs container isolation.
 - Latency/RTT-based host selection and multi-region matchmaking (the host carries a region label today).
-- Items, payments, tokens and NFTs.
+- Full item SDK/inventory/drops, a stablecoin payment path, host-share payouts, CREATE/game coin, and any token work
+  beyond the ERC-1155 item store.

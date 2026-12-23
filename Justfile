@@ -624,6 +624,10 @@ game-gateway-check:
 game-gateway-test:
     cd services/game-gateway && pnpm test
 
+# Run the game-items contract tests (Foundry)
+game-items-test:
+    cd contracts/pot && forge test --match-contract GameItemsTest
+
 # Build the reference arena FPS package (dist/arena-fps.zip, the uploadable game)
 arena-build:
     cd games/arena-fps && pnpm build
