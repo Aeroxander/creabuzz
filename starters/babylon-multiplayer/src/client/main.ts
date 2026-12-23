@@ -21,6 +21,11 @@ import "@babylonjs/core/Meshes/Builders/groundBuilder";
 import "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import "@babylonjs/core/Meshes/Builders/torusBuilder";
 import { Scene } from "@babylonjs/core/scene";
+import {
+  ownedItems,
+  readItemOwner,
+  readItemSettings,
+} from "@creaton/play-items-sdk";
 import { connectMatch, type MatchConnection } from "@creaton/play-sdk";
 import { ARENA_HALF, COLORS, ORB_RADIUS } from "../shared/constants.js";
 
@@ -155,18 +160,45 @@ for (let i = 0; i < 8; i += 1) {
 
 const playerViews = new Map<
   string,
-  { root: TransformNode; ring: Mesh | null }
+  { root: TransformNode; ring: Mesh | null; hat: Mesh | null }
 >();
+let wearsStarHat = false;
+const STAR_HAT = [
+  {
+    sku: "star-hat",
+    name: "Star Hat",
+    priceWei: "1000000000000000",
+    maxSupply: 100,
+  },
+];
 const orbViews = new Map<
   string,
   { mesh: Mesh; phase: number; material: StandardMaterial }
 >();
 
+function attachStarHat(view: { root: TransformNode; hat: Mesh | null }): void {
+  if (view.hat) return;
+  const hat = MeshBuilder.CreateTorus(
+    `star-hat-${view.root.name}`,
+    { diameter: 0.82, thickness: 0.17, tessellation: 28 },
+    scene,
+  );
+  hat.position.y = 2.23;
+  hat.rotation.x = 0.18;
+  hat.parent = view.root;
+  const hatMat = new StandardMaterial(`star-hat-mat-${view.root.name}`, scene);
+  hatMat.emissiveColor = colorOf(0xfacc15).scale(1.05);
+  hatMat.diffuseColor = colorOf(0xfacc15);
+  hatMat.disableLighting = true;
+  hat.material = hatMat;
+  view.hat = hat;
+}
+
 function makePlayer(
   id: string,
   colorIndex: number,
   local: boolean,
-): { root: TransformNode; ring: Mesh | null } {
+): { root: TransformNode; ring: Mesh | null; hat: Mesh | null } {
   const root = new TransformNode(`player-${id}`, scene);
   const tone = colorOf(colorIndex);
   const bodyMat = new StandardMaterial(`player-body-${id}`, scene);
@@ -206,7 +238,7 @@ function makePlayer(
     ringMat.disableLighting = true;
     localRing.material = ringMat;
   }
-  return { root, ring: localRing };
+  return { root, ring: localRing, hat: null };
 }
 
 function makeOrb(
@@ -282,6 +314,7 @@ function syncState(): void {
       view = makePlayer(id, player.color, id === localId);
       playerViews.set(id, view);
     }
+    if (id === localId && wearsStarHat) attachStarHat(view);
     view.root.position.set(player.x, 0, player.z);
   });
   for (const [id, view] of playerViews) {
@@ -427,6 +460,27 @@ engine.runRenderLoop(() => {
 
 window.addEventListener("resize", () => engine.resize());
 
+/** If the Play frame supplied item settings and the player owns `star-hat`, put it on their avatar. */
+async function wearOwnedStarHat(connection: MatchConnection): Promise<void> {
+  const settings = readItemSettings();
+  if (!settings) return;
+  try {
+    const owner = await readItemOwner();
+    if (!owner) return;
+    const owned = await ownedItems({
+      ...settings,
+      owner,
+      items: STAR_HAT,
+    });
+    if (!owned.some((item) => item.sku === "star-hat")) return;
+    wearsStarHat = true;
+    const view = playerViews.get(connection.sessionId);
+    if (view) attachStarHat(view);
+  } catch {
+    // A cosmetic read that fails never stops the game; the player simply plays without the hat.
+  }
+}
+
 async function start(): Promise<void> {
   setStatus("Connecting to the match…");
   try {
@@ -448,6 +502,7 @@ async function start(): Promise<void> {
     });
     setStatus("Connected — move with WASD");
     syncState();
+    void wearOwnedStarHat(connection);
   } catch (error) {
     setStatus(
       error instanceof Error ? error.message : "Could not join the match.",

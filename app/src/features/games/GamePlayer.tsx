@@ -10,6 +10,7 @@ import type { Project } from "../project/project-record";
 import { GameArt } from "./GameArt";
 import { GAME_FRAME_ATTRIBUTES, frameSandbox } from "./game-frame";
 import { playingWords } from "./game-words";
+import { withItemFrameSettings } from "./item-frame";
 import { useItemOwnerBridge } from "./use-item-owner";
 
 function newSession(): string {
@@ -143,7 +144,7 @@ export function GamePlayer({
               ref={frameRef}
               referrerPolicy="no-referrer"
               sandbox={sandbox}
-              src={game.url}
+              src={withItemFrameSettings(game.url, game.package)}
               title={`${project.name}, playable game`}
             />
             {!loaded ? (

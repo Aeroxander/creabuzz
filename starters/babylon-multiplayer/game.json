@@ -7,5 +7,14 @@
     "room": "orbs",
     "tickRate": 20,
     "maxPlayers": 8
-  }
+  },
+  "items": [
+    {
+      "sku": "star-hat",
+      "name": "Star Hat",
+      "description": "A small glowing hat for your avatar.",
+      "priceWei": "1000000000000000",
+      "maxSupply": 100
+    }
+  ]
 }

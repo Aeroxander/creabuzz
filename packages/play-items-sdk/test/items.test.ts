@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { itemOwnerFromSearch, ownedItems, readItemOwner } from "../src/index.ts";
+import {
+  itemOwnerFromSearch,
+  itemSettingsFromSearch,
+  ownedItems,
+  readItemOwner,
+} from "../src/index.ts";
 
 const PACKAGE = "e6cbc9e56411656ec6dd9db8dc63b481c11b75d8bd74bef4f4f5ab9786c261dc";
 const STORE = "0x1111111111111111111111111111111111111111";
@@ -115,4 +120,17 @@ test("readItemOwner asks the Play parent over the item bridge and resolves its r
   } finally {
     (globalThis as { window?: unknown }).window = original;
   }
+});
+
+test("item settings come from the frame query only when store, RPC and package are valid", () => {
+  const base = `creatonItemStore=${STORE}&creatonItemRpc=${encodeURIComponent("https://rpc.example")}&creatonItemPackage=${PACKAGE}`;
+  assert.deepEqual(itemSettingsFromSearch(`?${base}`), {
+    store: STORE,
+    rpcUrl: "https://rpc.example",
+    packageId: PACKAGE,
+  });
+  assert.equal(itemSettingsFromSearch("?creatonItemStore=" + STORE), null);
+  assert.equal(itemSettingsFromSearch(`?${base.replace("https", "ftp")}`), null);
+  assert.equal(itemSettingsFromSearch(`?${base.replace(PACKAGE, "short")}`), null);
+  assert.equal(itemSettingsFromSearch(`?${base.replace(STORE, "nope")}`), null);
 });

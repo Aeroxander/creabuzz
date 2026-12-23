@@ -22,7 +22,7 @@ SDK below.
 | Item shelf + purchase confirmation in the app | `app/src/features/games/GameItemShelf.tsx` |
 | Owner address bridge from the app frame into a game | `app/src/features/games/use-item-owner.ts` |
 | Builder item/entitlement SDK (RPC reads + buy call helpers) | `packages/play-items-sdk`, served at `/assets/creaton-items-sdk.v1.js` |
-| Tests | `contracts/pot/test/GameItems.t.sol`, `packages/creaton-core/src/play/game-items.test.mjs`, `app/src/features/games/GameItemShelf.test.tsx`, `app/src/features/games/use-item-owner.test.tsx`, `packages/play-items-sdk/test/items.test.ts` |
+| Tests | `contracts/pot/test/GameItems.t.sol`, `packages/creaton-core/src/play/game-items.test.mjs`, `app/src/features/games/GameItemShelf.test.tsx`, `app/src/features/games/use-item-owner.test.tsx`, `app/src/features/games/item-frame.test.ts`, `packages/play-items-sdk/test/items.test.ts` |
 
 ## A game's manifest
 
@@ -123,12 +123,11 @@ A game can ask which of its items the player owns and draw/equip them. Load the 
 ```html
 <script src="https://<your-play-app>/assets/creaton-items-sdk.v1.js"></script>
 <script type="module">
-  const owner = await CreatonItems.readItemOwner(); // the player's passkey account or wallet, from the Play frame
-  const owned = owner
+  const settings = CreatonItems.readItemSettings(); // store, RPC and package from the Play frame
+  const owner = await CreatonItems.readItemOwner(); // the player's passkey account or wallet
+  const owned = settings && owner
     ? await CreatonItems.ownedItems({
-        rpcUrl: "https://rpc.testnet.chain.robinhood.com", // or an Alchemy/ZeroDev endpoint
-        store: "0x<GameItems address>",
-        packageId: "<64-hex package digest>",
+        ...settings, // store, rpcUrl, packageId
         owner,
         items: manifest.items, // the same list from your game.json
       })
@@ -136,6 +135,12 @@ A game can ask which of its items the player owns and draw/equip them. Load the 
   const hats = owned.filter((item) => item.sku.startsWith("hat-"));
 </script>
 ```
+
+The Play app adds `creatonItemStore`, `creatonItemRpc` and `creatonItemPackage` to a game frame when the build has
+`VITE_CREATON_ITEM_STORE` and `VITE_CREATON_RPC_URL`; `readItemSettings()` validates them and returns
+`{ store, rpcUrl, packageId }` or null. A builder can also pass those three parameters itself when running a game
+outside a Play room. The starter shows the whole flow: its manifest sells a **Star Hat** and its Babylon client calls the
+SDK after connecting; if the account owns it, a gold ring appears on the player's avatar.
 
 `ownedItems` calls `balanceOf(owner, tokenId)` on the store through JSON-RPC and returns
 `{ sku, name, description?, tokenId, balance, priceWei }[]` for balances above zero. The order follows the manifest. A
@@ -177,7 +182,7 @@ hidden. After a confirmed purchase the shelf updates immediately.
 cd contracts/pot && forge test --match-contract GameItemsTest   # 14
 node --test packages/creaton-core/src/play/game-items.test.mjs   # 6
 pnpm -C app exec vitest run src/features/games/GameItemShelf.test.tsx  # 5
-just play-items-sdk-test                                             # 5
+just play-items-sdk-test                                             # 6
 just app-check
 ```
 

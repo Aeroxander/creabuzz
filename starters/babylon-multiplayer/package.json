@@ -15,7 +15,8 @@
     "@babylonjs/core": "^9.40.0",
     "@colyseus/core": "^0.18.30",
     "@colyseus/schema": "^5.0.53",
-    "@creaton/play-sdk": "workspace:*"
+    "@creaton/play-sdk": "workspace:*",
+    "@creaton/play-items-sdk": "workspace:*"
   },
   "devDependencies": {
     "@colyseus/testing": "^0.18.6",

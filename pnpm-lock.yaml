@@ -406,6 +406,9 @@ importers:
       '@colyseus/schema':
         specifier: ^5.0.53
         version: 5.0.53(typescript@6.0.3)
+      '@creaton/play-items-sdk':
+        specifier: workspace:*
+        version: link:../../packages/play-items-sdk
       '@creaton/play-sdk':
         specifier: workspace:*
         version: link:../../packages/play-sdk

@@ -221,7 +221,9 @@ Tests: 14 contract tests, 6 core helper tests and 4 shelf tests. Full design, de
 settings: [docs/game-items.md](game-items.md).
 
 The builder item SDK (`@creaton/play-items-sdk`, `/assets/creaton-items-sdk.v1.js`) reads an account's owned items
-through the store and the app bridges the player's passkey/wallet address into a game that asks for it — see
+through the store; the app puts `creatonItemStore`, `creatonItemRpc` and `creatonItemPackage` in the game frame and
+bridges the player's passkey/wallet address into a game that asks for it. The Babylon starter now uses this end to end:
+it sells a **Star Hat** in its manifest and puts a gold ring on the avatar when the account owns one. See
 [docs/game-items.md](game-items.md#reading-items-in-a-game-builder-item-sdk).
 
 Not yet: inventory/equip UI, drops, host-share ledger, stablecoin pricing, CREATE or game coin. The contract splits
@@ -279,12 +281,12 @@ person opens the invite link. For a creator/community host instead of the first-
 - `just play-sdk-test` (1, plus build) — query validation and browser SDK bundle; `just babylon-starter-test` (5) —
   join, movement, pickup, leave, and the starter package build; a headless Chromium smoke confirmed the Babylon client
   joins, moves, collects an orb and shows a second player in the leaderboard.
-- `just app-test` (2145), `just app-check`, `just app-build`; Playwright (12 passed): existing rooms/games plus upload,
+- `just app-test` (2147), `just app-check`, `just app-build`; Playwright (12 passed): existing rooms/games plus upload,
   the Arena flow on a direct host and a tunnel host, and the Babylon starter with the Play SDK on a real host. Each
   match test joins a second ticket-holding player and checks the roster/leaderboard.
 - Items: 14 `GameItems` Foundry tests (unit, fuzz, supply, fee split, transfers), 6 core item-helper tests, 5
-  `GameItemShelf` tests (including ownership read after reload), 2 item-owner bridge tests, 5 item-SDK tests;
-  `just game-items-test`, `just play-items-sdk-test`.
+  `GameItemShelf` tests (including ownership read after reload), 2 item-owner bridge tests, 2 item-frame tests, 6
+  item-SDK tests; the starter's Star Hat uses them; `just game-items-test`, `just play-items-sdk-test`.
 - Game coin groundwork: 4 `GameToken` Foundry tests and 5 launch-controller tests (open → wait → fail → sweep →
   retry → graduate → pool live, exhaustion, stale-fact refusal); `just game-token-test`.
 - Match receipts: 3 core tests (verify, tamper/wrong key, shape/domain); included in the core suite. Host offer and

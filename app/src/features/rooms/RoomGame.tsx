@@ -5,6 +5,7 @@ import {
   frameSandbox,
   gameInRoom,
 } from "../games/game-frame";
+import { withItemFrameSettings } from "../games/item-frame";
 import { useItemOwnerBridge } from "../games/use-item-owner";
 import type { useGameRoom } from "./use-room";
 import type { GameMatch } from "./use-game-match";
@@ -46,7 +47,12 @@ export function RoomGame({
   const sandbox = project.game ? frameSandbox(gameUrl) : null;
   const gameOrigin = originOf(gameUrl);
   useItemOwnerBridge(frameRef, gameOrigin);
-  const src = project.game ? gameInRoom(gameUrl, roomId, match) : "";
+  const src = project.game
+    ? withItemFrameSettings(
+        gameInRoom(gameUrl, roomId, match),
+        project.game.package,
+      )
+    : "";
   const latest = useRef({
     you: room.you,
     host: room.host,

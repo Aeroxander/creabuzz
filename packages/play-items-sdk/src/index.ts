@@ -33,6 +33,15 @@ export type { ItemBuyInput, ItemCall };
 
 export const PLAY_ITEMS_SDK_VERSION = "1.0.0";
 
+export interface ItemSettings {
+  /** The deployed GameItems store address (from the app frame's `creatonItemStore`). */
+  store: string;
+  /** The item chain's JSON-RPC URL (from `creatonItemRpc`). */
+  rpcUrl: string;
+  /** The game package digest (from `creatonItemPackage`), for computing token ids. */
+  packageId: string;
+}
+
 export interface OwnedItem {
   sku: string;
   name: string;
@@ -95,6 +104,32 @@ function validOwner(value: unknown): string {
 export function itemOwnerFromSearch(search: string): string | null {
   const owner = new URLSearchParams(search).get("creatonItemOwner");
   return owner !== null && ADDRESS.test(owner) ? owner : null;
+}
+
+/**
+ * The item settings the Play app puts in a game frame: store address, RPC URL and package digest, or null when any is
+ * missing or invalid. A builder can also pass these itself when running a game outside a Play room.
+ */
+export function itemSettingsFromSearch(search: string): ItemSettings | null {
+  const params = new URLSearchParams(search);
+  const store = itemStoreAddress(params.get("creatonItemStore"));
+  const rpc = params.get("creatonItemRpc");
+  const packageId = params.get("creatonItemPackage");
+  if (!store || !rpc || !packageId) return null;
+  try {
+    validRpc(rpc);
+  } catch {
+    return null;
+  }
+  if (!PACKAGE_ID.test(packageId)) return null;
+  return { store, rpcUrl: rpc, packageId };
+}
+
+/** Read `itemSettingsFromSearch` from the current frame (or an explicit query string). */
+export function readItemSettings(search?: string): ItemSettings | null {
+  return itemSettingsFromSearch(
+    search ?? (typeof window !== "undefined" ? window.location.search : ""),
+  );
 }
 
 /**
