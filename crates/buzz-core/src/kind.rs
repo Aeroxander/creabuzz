@@ -1226,6 +1226,12 @@ pub const KIND_WORK_CHECK_RUN: u32 = 47010;
 /// count may depend on it.
 pub const KIND_GAME_PLAY: u32 = 47011;
 
+/// A moment shared about a playable project: a short note naming the game coordinate, with optional media.
+///
+/// Regular, append-only member event, stored globally. `a` names the project; `p` names its author so a reader can show
+/// the founder; an optional `e` names the play record it came from. It is a social post, not a right or a payment.
+pub const KIND_GAME_MOMENT: u32 = 47012;
+
 /// All registered kind constants — used for duplicate detection and iteration.
 pub const ALL_KINDS: &[u32] = &[
     KIND_PROFILE,
@@ -1424,6 +1430,7 @@ pub const ALL_KINDS: &[u32] = &[
     KIND_GAME_MATCH_RECEIPT,
     KIND_WORK_CHECK_RUN,
     KIND_GAME_PLAY,
+    KIND_GAME_MOMENT,
 ];
 
 /// Returns `true` if `kind` is in the ephemeral range (20000–29999).
@@ -1809,6 +1816,17 @@ mod tests {
         assert!(!is_parameterized_replaceable(KIND_GAME_PLAY));
         assert!(!is_relay_only_kind(KIND_GAME_PLAY));
         assert!(!gate_carrying_kind(KIND_GAME_PLAY));
+    }
+
+    #[test]
+    fn game_moment_is_a_regular_registered_kind() {
+        assert_eq!(KIND_GAME_MOMENT, 47012);
+        assert!(ALL_KINDS.contains(&KIND_GAME_MOMENT));
+        assert!(!is_ephemeral(KIND_GAME_MOMENT));
+        assert!(!is_replaceable(KIND_GAME_MOMENT));
+        assert!(!is_parameterized_replaceable(KIND_GAME_MOMENT));
+        assert!(!is_relay_only_kind(KIND_GAME_MOMENT));
+        assert!(!gate_carrying_kind(KIND_GAME_MOMENT));
     }
 
     fn gate_carrying_kind(kind: u32) -> bool {

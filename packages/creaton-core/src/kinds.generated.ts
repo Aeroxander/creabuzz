@@ -1114,3 +1114,9 @@ export const KIND_WORK_CHECK_RUN = 47010;
 /// rights and no score; a client could lie about it, so nothing but a displayed
 /// count may depend on it.
 export const KIND_GAME_PLAY = 47011;
+
+/// A moment shared about a playable project: a short note naming the game coordinate, with optional media.
+///
+/// Regular, append-only member event, stored globally. `a` names the project; `p` names its author so a reader can show
+/// the founder; an optional `e` names the play record it came from. It is a social post, not a right or a payment.
+export const KIND_GAME_MOMENT = 47012;

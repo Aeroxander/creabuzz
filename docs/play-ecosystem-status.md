@@ -22,6 +22,10 @@ Round 29+ additions (plan A2): creator-only earnings panel (recent `ItemBought` 
 `readItemSales` + `summarizeItemEarnings` core helpers with 4 tests, 3 component tests. Core 2550 (2548 pass, 2 skip);
 app 2162. The recent window is explicitly not complete history; settlement-grade use needs an indexer.
 
+Round 33+ additions (C2 first slice): new `KIND_GAME_MOMENT = 47012` regular kind; game-page Moments card (share a
+short note, list recent, report link). Text-only, game-page-only; no media upload/main-feed yet. Core 2554 (2552 pass, 2
+skip); app 2165; buzz-core kind tests 31.
+
 Round 32+ additions (C1 first slice): Play pages launch records 200 at a time with a cursor (Load more) and filters
 loaded games by name/pitch. Not yet the relay-derived directory/global search. App 2162; Playwright games 5 passed.
 

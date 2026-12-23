@@ -263,3 +263,34 @@ test("an uploaded game can name its package without losing its link", () => {
     /package/,
   );
 });
+
+test("a game moment is a short note naming the game coordinate", async () => {
+  const { gameMomentTemplate, GAME_MOMENT_MAX } = await import("./game.ts");
+  const { KIND_GAME_MOMENT } = await import("../kinds.ts");
+  const moment = gameMomentTemplate({
+    coordinate: "37001:abc:raft",
+    founder: "abc",
+    content: "  The   last round was wild. ",
+    recordId: "0001",
+    at: 123,
+  });
+  assert.equal(moment.kind, KIND_GAME_MOMENT);
+  assert.deepEqual(moment.tags, [
+    ["a", "37001:abc:raft"],
+    ["p", "abc"],
+    ["e", "0001"],
+    ["k", "37001"],
+  ]);
+  assert.equal(moment.content, "The last round was wild.");
+  assert.equal(moment.created_at, 123);
+  assert.throws(() =>
+    gameMomentTemplate({ coordinate: "x", founder: "a", content: "   " }),
+  );
+  assert.throws(() =>
+    gameMomentTemplate({
+      coordinate: "x",
+      founder: "a",
+      content: "x".repeat(GAME_MOMENT_MAX + 1),
+    }),
+  );
+});

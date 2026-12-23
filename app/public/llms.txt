@@ -128,6 +128,12 @@ deployed and funded (it verifies the chain and derives symbols/decimals; `--dry-
 The Play page pages launch records (200 at a time) with "Load more" and filters the loaded games by name/pitch. This is
 a client-side first slice; global search and a durable relay directory are still future work.
 
+## Game moments
+
+A game page has a **Moments** card: short notes (max 280 chars) using the regular Nostr kind 47012, tagged with the game
+coordinate and founder; each has the existing report path. Text-only and game-page-only for now; media/main-feed are
+later. Core template: `gameMomentTemplate`; app hooks `useGameMoments` / `useShareMoment`.
+
 ## Hosting
 
 - Run a host agent: `services/game-host`. It registers with game-rooms, verifies tickets, runs package rooms.

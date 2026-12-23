@@ -3,6 +3,7 @@
  * small Nostr events that name that project's `a` coordinate (so they survive the founder editing the record).
  */
 import {
+  KIND_GAME_MOMENT,
   KIND_GAME_PLAY,
   KIND_LAUNCH_RECORD,
   KIND_REACTION,
@@ -11,6 +12,7 @@ import {
 import {
   gameHeartTemplate,
   gameHearts,
+  gameMomentTemplate,
   gamePlayStats,
   type GameHeart,
   type GamePlayStats,
@@ -176,5 +178,42 @@ export function useGameTalk(coordinate: string) {
         )
         .sort((a, b) => b.created_at - a.created_at || (a.id < b.id ? 1 : -1));
     },
+  });
+}
+
+/** The newest moments shared about a game. Game-page only for this first slice; the main feed is a later surface. */
+export function useGameMoments(coordinate: string) {
+  return useQuery({
+    queryKey: ["games", "moments", coordinate],
+    staleTime: 15_000,
+    queryFn: async (): Promise<NostrEvent[]> =>
+      (
+        await read({
+          kinds: [KIND_GAME_MOMENT],
+          "#a": [coordinate],
+          limit: 20,
+        })
+      ).sort((a, b) => b.created_at - a.created_at || (a.id < b.id ? 1 : -1)),
+  });
+}
+
+/** Share a short moment about a game. The event names the game coordinate and founder; the relay persists it. */
+export function useShareMoment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      coordinate: string;
+      founder: string;
+      content: string;
+      recordId?: string;
+    }) =>
+      publishAsUser(
+        gameMomentTemplate(input),
+        "Your moment was not shared. Try again.",
+      ),
+    onSettled: (_data, _error, variables) =>
+      queryClient.invalidateQueries({
+        queryKey: ["games", "moments", variables.coordinate],
+      }),
   });
 }

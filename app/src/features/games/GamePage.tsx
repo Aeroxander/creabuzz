@@ -23,6 +23,7 @@ import { GameItemShelf } from "./GameItemShelf";
 import { GameTokenSale } from "./GameTokenSale";
 import { GameItemRegistration } from "./GameItemRegistration";
 import { CreatorEarnings } from "./CreatorEarnings";
+import { GameMoments } from "./GameMoments";
 import { GameTalk } from "./GameTalk";
 import { HeartGame } from "./HeartGame";
 import { playsWords } from "./game-words";
@@ -271,6 +272,8 @@ function GameView({ project }: { project: Project }) {
       <CreatorEarnings packageId={game.package} />
 
       <GameItemShelf packageId={game.package} />
+
+      <GameMoments project={project} />
 
       <GameTalk project={project} />
 

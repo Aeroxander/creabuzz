@@ -709,7 +709,7 @@ person opens the invite link. For a creator/community host instead of the first-
 - `just play-sdk-test` (1, plus build) — query validation and browser SDK bundle; `just babylon-starter-test` (5) —
   join, movement, pickup, leave, and the starter package build; a headless Chromium smoke confirmed the Babylon client
   joins, moves, collects an orb and shows a second player in the leaderboard.
-- `just app-test` (2162), `just app-check`, `just app-build`; Playwright (13 passed): existing rooms/games plus upload,
+- `just app-test` (2165), `just app-check`, `just app-build`; Playwright (13 passed): existing rooms/games plus upload,
   the Arena flow on a direct host and a tunnel host, the Babylon starter with the Play SDK on a real host, and the
   `/hosting` page against the real game-rooms directory. Each match test joins a second ticket-holding player and
   checks the roster/leaderboard.
@@ -749,6 +749,14 @@ Play now loads game records in pages: the first 200, then a "Load more games" bu
 `until` cursor (deduped by coordinate). A search box filters loaded games by name/pitch. This is the first client-side
 slice, not the relay-derived directory: search still only covers loaded pages, and the durable relay index/global search
 remains the next C1 step.
+
+
+## Game moments slice (C2 first slice)
+
+A game page now has a **Moments** card: a short note (max 280 chars) naming the game coordinate, read from the new
+regular kind `KIND_GAME_MOMENT = 47012` (`useGameMoments`) and shared through `publishAsUser` (`useShareMoment`). Each
+moment has the existing report path (`ReportSheet`); no media upload yet, no main-feed inclusion yet, and no server-side
+rate limit beyond the existing relay rules. These are the next C2 steps.
 
 
 ---
