@@ -73,6 +73,15 @@ async function main() {
     return body.result;
   }
   const call = async (to, data) => rpc("eth_call", [{ to, data }, "latest"]);
+  async function receiptOf(hash) {
+    // Anvil's automine is asynchronous: a hash can be returned just before its receipt exists.
+    for (let i = 0; i < 500; i += 1) {
+      const receipt = await rpc("eth_getTransactionReceipt", [hash]);
+      if (receipt) return receipt;
+      await sleep(10);
+    }
+    throw new Error(`no receipt for ${hash}`);
+  }
   const word = (value) => BigInt(value);
   async function send(to, data, value = 0n) {
     const hash = await rpc("eth_sendTransaction", [
@@ -84,7 +93,7 @@ async function main() {
         gas: GAS,
       },
     ]);
-    const receipt = await rpc("eth_getTransactionReceipt", [hash]);
+    const receipt = await receiptOf(hash);
     if (!receipt || receipt.status !== "0x1") {
       let trace = "";
       try {
@@ -103,7 +112,7 @@ async function main() {
         gas: GAS,
       },
     ]);
-    const receipt = await rpc("eth_getTransactionReceipt", [hash]);
+    const receipt = await receiptOf(hash);
     if (!receipt || receipt.status !== "0x1" || !receipt.contractAddress) {
       throw new Error(
         `contract deployment failed: ${JSON.stringify(receipt).slice(0, 400)}`,
@@ -156,7 +165,8 @@ async function main() {
     const auctions = new Map();
     const chain = {
       async blockNumber() {
-        return Number(await rpc("eth_blockNumber"));
+        // Plan the round one block ahead so the CCA is deployed before its start block even if extra blocks mine.
+        return Number(await rpc("eth_blockNumber")) + 1;
       },
       async deployAuction({ token: saleToken, plan: roundPlan }) {
         const config = encodeParameters(
