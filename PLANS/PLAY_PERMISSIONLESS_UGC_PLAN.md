@@ -136,3 +136,31 @@ accessory, sharing lives in the existing feed, the directory is a derived access
 store. Copy rules apply to every new surface. The reframing sharpens the product intent: the platform's job is to
 make vibecoded creation → instant storefront → instant payout feel magic, with tokens and open hosting available but
 optional.
+
+## Progress checkpoint (round 30)
+
+Done and verified locally:
+
+- **A0** (`6f43a6b5e`): `ItemBought` carries `paymentToken` and `matchKey`; `buyForMatch` / `buyWithTokenForMatch`
+  and `itemBuyCalls({matchKey})`; 25 GameItems tests.
+- **A1** (`6f43a6b5e`): owner-only `attestCreator`/`unattestCreator`, creator `registerItems` (batch ≤50, duplicate SKU
+  refusal, cap/minted rule), CLI owner/attest/`--creator-key` modes, game-page Register items card; local Anvil
+  attest → register flow passed.
+- **A2** (`8c144b46c`): bounded-window `ItemBought` log reader + per-item/asset earnings summary; creator-only
+  earnings panel; 4 core + 3 component tests. Current window is 100k blocks and is explicitly not history.
+- **B1 ADR + spike** (`db84731a8`, `9f83f8d3f`): Docker-only/per-package/no-egress design and a tested containment
+  contract (`services/game-host/src/isolation.ts`; 5 tests). Not wired into the host yet; no Docker daemon was
+  available to run a real container.
+- Core 2550 (2548 pass, 2 skip); app 2162; game-host 32; `app-check`/`app-build` pass; check the latest commits for
+  docs and test counts.
+
+Waiting on the decision gates below before A3 settlement, B2, C1 and C2 implementation. The recommended defaults are
+listed in the sections above and in `PLANS/B1_HOST_ISOLATION_ADR.md`.
+
+### Decision summary needed now
+
+1. **A3**: fee base (proposed hostShareBps × creator net after platform fee), payout asset (ETH / $GAME / CREATE / same
+   as sale), enforcement model (statement vs reserve vs split-at-purchase vs bond), or keep host fees deferred.
+2. **B1**: approve docker-only for open registration, one container per package, and no external network by default.
+3. **C1/C2**: relay-derived directory + search beyond top-N; Blossom moments with report/limits; or defer social work.
+4. **A1 owner key**: move the item-store owner to a multisig/timelock.
