@@ -287,7 +287,7 @@ person opens the invite link. For a creator/community host instead of the first-
   host-share terms, fail-closed manifest lookup; the HTTP flow verifies the signed match receipt.
 - `just game-content-test` (9) — upload auth, idempotency, manifest/layout limits, unsafe zips, immutable serving.
 - App hosting page: 3 tests (online hosts + demand rows, hosting off, read failure); counted in the app suite.
-- `just game-host-test` (27) — package digest/import, ticket forgery/expiry/wrong match, class-field gate, maxPlayers/
+- `just game-host-test` (32) — package digest/import, ticket forgery/expiry/wrong match, class-field gate, maxPlayers/
   reconnect, lazy loading, external data dir, first-join room hold, tunnel HTTP/WS and reconnect, directory token,
   signed Nostr host offer + publisher/config, demand-driven auto host (ordering, failures/retry, config), Nostr
   match-receipt publisher (verify, dedupe, foreign/invalid skip, config, 100-per-pass backlog).

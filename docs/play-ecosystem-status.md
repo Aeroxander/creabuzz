@@ -22,6 +22,10 @@ Round 29+ additions (plan A2): creator-only earnings panel (recent `ItemBought` 
 `readItemSales` + `summarizeItemEarnings` core helpers with 4 tests, 3 component tests. Core 2550 (2548 pass, 2 skip);
 app 2162. The recent window is explicitly not complete history; settlement-grade use needs an indexer.
 
+Round 29+ additions (B1 spike): `services/game-host/src/isolation.ts` implements the Docker containment baseline
+(config validation refusing `process`, `dockerRunArgs`, `DockerRuntime`, `IsolationSupervisor` with cap/dedupe/start
+timeout/cleanup) and 5 tests; not wired into the live host yet. Game-host tests now 32. ADR updated.
+
 Round 28+ additions (permissionless UGC plan A0/A1): `ItemBought` now carries `paymentToken` and `matchKey`;
 `buyForMatch` / `buyWithTokenForMatch` add attributed purchases; `itemBuyCalls({matchKey})` uses them. `GameItems` gets
 owner-only `attestCreator` / `unattestCreator` and creator self-service `registerItems` (batch ≤50, duplicates refused,
