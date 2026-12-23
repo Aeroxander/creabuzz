@@ -6,7 +6,7 @@ const PACKAGE =
 const STORE = "0x1111111111111111111111111111111111111111";
 const ENV = {
   VITE_CREATON_ITEM_STORE: STORE,
-  VITE_CREATON_RPC_URL: "https://rpc.example",
+  VITE_CREATON_ITEM_RPC_URL: "https://rpc.example",
 };
 
 describe("item frame settings", () => {
@@ -30,7 +30,7 @@ describe("item frame settings", () => {
     expect(
       withItemFrameSettings("https://game.example/", PACKAGE, {
         ...ENV,
-        VITE_CREATON_RPC_URL: "not a url",
+        VITE_CREATON_ITEM_RPC_URL: "not a url",
       }),
     ).toBe("https://game.example/");
     expect(withItemFrameSettings("https://game.example/", undefined, ENV)).toBe(
@@ -43,6 +43,15 @@ describe("item frame settings", () => {
       withItemFrameSettings("https://game.example/", PACKAGE, {
         ...ENV,
         VITE_CREATON_ITEM_STORE: "nope",
+      }),
+    ).toBe("https://game.example/");
+  });
+
+  it("never hands the app's keyed RPC URL to a game frame", () => {
+    expect(
+      withItemFrameSettings("https://game.example/", PACKAGE, {
+        VITE_CREATON_ITEM_STORE: STORE,
+        VITE_CREATON_RPC_URL: "https://keyed-rpc.example/v2/secret",
       }),
     ).toBe("https://game.example/");
   });

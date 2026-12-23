@@ -3,12 +3,15 @@ import { itemStoreAddress } from "@creaton/core/play/game-items.ts";
 /**
  * The item settings the app gives a game frame. The game's item SDK reads `creatonItemStore`, `creatonItemRpc` and
  * `creatonItemPackage` to read what the player owns; the owner address arrives separately over the item-owner bridge.
- * Only a build with both an item store and an RPC URL (and a package digest) adds them.
+ * Only a build with an item store and a **public** item RPC (and a package digest) adds them.
+ *
+ * The RPC URL is handed to an untrusted game frame, so it must be a public endpoint: never use the app's own keyed
+ * `VITE_CREATON_RPC_URL` here. A key in that URL belongs to the app, not to every game it frames.
  */
 function rpcFromEnv(env: Record<string, unknown>): string | null {
   const raw =
-    typeof env.VITE_CREATON_RPC_URL === "string"
-      ? env.VITE_CREATON_RPC_URL.trim()
+    typeof env.VITE_CREATON_ITEM_RPC_URL === "string"
+      ? env.VITE_CREATON_ITEM_RPC_URL.trim()
       : "";
   if (raw === "") return null;
   try {

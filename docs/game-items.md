@@ -110,6 +110,8 @@ VITE_CREATON_BUNDLER_URL=<bundler URL from ZeroDev/Alchemy for chain 4663>
 # Optional when the fee service is separate from the bundler
 VITE_CREATON_SPONSOR_URL=
 VITE_CREATON_ITEM_STORE=0x<deployed GameItems address>
+# Public RPC for reads inside game frames (not the keyed app RPC)
+VITE_CREATON_ITEM_RPC_URL=https://rpc.testnet.chain.robinhood.com
 ```
 
 `knownSendTargets()` includes the item store so a passkey send to it is allowed; the send still refuses any target
@@ -153,10 +155,12 @@ A game can ask which of its items the player owns and draw/equip them. Load the 
 ```
 
 The Play app adds `creatonItemStore`, `creatonItemRpc` and `creatonItemPackage` to a game frame when the build has
-`VITE_CREATON_ITEM_STORE` and `VITE_CREATON_RPC_URL`; `readItemSettings()` validates them and returns
-`{ store, rpcUrl, packageId }` or null. A builder can also pass those three parameters itself when running a game
-outside a Play room. The starter shows the whole flow: its manifest sells a **Star Hat** and its Babylon client calls the
-SDK after connecting; if the account owns it, a gold ring appears on the player's avatar.
+`VITE_CREATON_ITEM_STORE` and a **public** `VITE_CREATON_ITEM_RPC_URL`; `readItemSettings()` validates them and returns
+`{ store, rpcUrl, packageId }` or null. The item RPC URL is given to untrusted game code, so it must be a public
+endpoint — the app's own keyed `VITE_CREATON_RPC_URL` is deliberately not used here. A builder can also pass those
+three parameters itself when running a game outside a Play room. The starter shows the whole flow: its manifest sells a
+**Star Hat** and its Babylon client calls the SDK after connecting; if the account owns it, a gold ring appears on the
+player's avatar.
 
 `ownedItems` calls `balanceOf(owner, tokenId)` on the store through JSON-RPC and returns
 `{ sku, name, description?, tokenId, balance, priceWei }[]` for balances above zero. The order follows the manifest. A

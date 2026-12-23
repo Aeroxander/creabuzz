@@ -164,7 +164,9 @@ export class HostReceiptPublisher {
       return [];
     }
     const published: string[] = [];
-    for (const row of rows.slice(0, 100)) {
+    for (const row of rows) {
+      // Cap the work per pass after skipping receipts already seen, so a long ledger is not starved by its newest 100.
+      if (published.length >= 100) break;
       const token =
         row && typeof row === "object"
           ? (row as { receipt?: unknown }).receipt

@@ -143,6 +143,58 @@ test("the publisher verifies receipts, publishes new ones once and skips invalid
   publisher.stop();
 });
 
+test("a long ledger publishes in capped batches rather than starving older receipts", async () => {
+  const rows = Array.from({ length: 102 }, (_, index) => ({
+    receipt: receiptFor(`lobby-batch-${index}`),
+  }));
+  let posts = 0;
+  const server = createServer((request, response) => {
+    if (
+      request.method === "GET" &&
+      request.url === `/hosts/${HOST_ID}/receipts`
+    ) {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ hostId: HOST_ID, receipts: rows }));
+      return;
+    }
+    if (request.method === "POST" && request.url === "/events") {
+      request.resume();
+      request.on("end", () => {
+        posts += 1;
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end("{}");
+      });
+      return;
+    }
+    response.writeHead(404).end();
+  });
+  const port = await freePort();
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", resolve);
+  });
+  cleanups.push(
+    () =>
+      new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections?.();
+      }),
+  );
+  const publisher = new HostReceiptPublisher({
+    roomsUrl: `http://127.0.0.1:${port}`,
+    hostId: HOST_ID,
+    publicKey: PUBLIC_KEY,
+    relayUrl: `http://127.0.0.1:${port}`,
+    secretKey: HOST_KEY,
+    onError: () => {},
+  });
+  assert.equal((await publisher.publishNew()).length, 100);
+  assert.equal(posts, 100);
+  assert.equal((await publisher.publishNew()).length, 2);
+  assert.equal(posts, 102);
+  publisher.stop();
+});
+
 test("publishing receipts requires the Nostr relay/key and rooms URL", async () => {
   const dir = await import("node:fs/promises").then((fs) =>
     fs.mkdtemp("/tmp/nostr-receipts-"),
