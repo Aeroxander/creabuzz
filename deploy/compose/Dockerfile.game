@@ -1,0 +1,27 @@
+# syntax=docker/dockerfile:1.7
+# The Play game services (game-content, game-rooms, game-host) share one Node 24 image. Each compose service picks its
+# start command; the image carries only @creaton/core and the three services, not the web app or Rust relay.
+ARG NODE_VERSION=24
+ARG DEBIAN_VERSION=bookworm
+FROM node:${NODE_VERSION}-${DEBIAN_VERSION}-slim
+
+ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH
+RUN npm install -g pnpm@11.4.0
+
+WORKDIR /app
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches/ patches/
+COPY packages/creaton-core/package.json packages/creaton-core/
+COPY services/game-content/package.json services/game-content/
+COPY services/game-rooms/package.json services/game-rooms/
+COPY services/game-host/package.json services/game-host/
+RUN pnpm install --frozen-lockfile --filter "@creaton/game-content..." --filter "@creaton/game-rooms..." --filter "@creaton/game-host..."
+
+COPY packages/creaton-core/ packages/creaton-core/
+COPY services/game-content/ services/game-content/
+COPY services/game-rooms/ services/game-rooms/
+COPY services/game-host/ services/game-host/
+
+ENV NODE_ENV=production
+EXPOSE 3010 3012 3110
+CMD ["pnpm", "-C", "services/game-content", "start"]

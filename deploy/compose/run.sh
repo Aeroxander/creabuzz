@@ -528,6 +528,8 @@ case "${1:-help}" in
     export_deployments_settings
     check_bundle_settings
     BUZZ_SOURCE_SHA="$(git -C ../.. rev-parse --short HEAD 2>/dev/null || echo unknown)" compose build relay
+    # The Play services share one Node image, built separately from the Rust relay image.
+    compose build game-content
     if tls_on; then compose build caddy; fi
     ;;
   upgrade)

@@ -1,6 +1,18 @@
 {$BUZZ_DOMAIN} {
   encode zstd gzip
 
+  # Play game services: the relay advertises these same-origin path bases in /info. handle_path strips the prefix before
+  # proxying; the host matcher also accepts the bare endpoint the Colyseus client may use without a trailing slash.
+  handle_path /play-rooms/* {
+    reverse_proxy game-rooms:3010
+  }
+  handle_path /play-content/* {
+    reverse_proxy game-content:3012
+  }
+  handle_path /play-host* {
+    reverse_proxy game-host:3110
+  }
+
   reverse_proxy relay:3000
 }
 

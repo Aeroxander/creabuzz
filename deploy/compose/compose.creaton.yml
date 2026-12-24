@@ -78,9 +78,89 @@ services:
       BUZZ_RATE_LIMIT_HUMAN_MESSAGES_PER_MIN: ${BUZZ_RATE_LIMIT_HUMAN_MESSAGES_PER_MIN:-300}
       # Every path the server does not own opens the web app (its own routes, and invites on every community address).
       BUZZ_WEB_SPA: full
+      # Public bases the app reads from /info; Caddy routes the three paths to the game services on the same host.
+      BUZZ_GAME_ROOMS_URL: https://${BUZZ_DOMAIN}/play-rooms
+      BUZZ_GAME_CONTENT_URL: https://${BUZZ_DOMAIN}/play-content
       # Shown at sign-up. run.sh fills these from BUZZ_TERMS_FILE and BUZZ_PRIVACY_FILE, and refuses a file that still
       # has a draft's [placeholders]. Empty shows none.
       BUZZ_TERMS_OF_SERVICE_MARKDOWN: ${BUZZ_TERMS_OF_SERVICE_MARKDOWN:-}
       BUZZ_PRIVACY_POLICY_MARKDOWN: ${BUZZ_PRIVACY_POLICY_MARKDOWN:-}
       # The "I am 18 years of age or older" box at sign-up. On unless .env says false, so an older .env gets it too.
       BUZZ_AGE_ATTESTATION_REQUIRED: ${BUZZ_AGE_ATTESTATION_REQUIRED:-true}
+
+
+  # ─── Play game services (public paths routed by Caddy) ──────────────────────
+  # All three use the same Node image; Caddy sends /play-content, /play-rooms and /play-host here after stripping the
+  # prefix. The host is the first-party match host; its content mount persists uploaded packages.
+  game-content:
+    image: creaton-game:local
+    build:
+      context: ../..
+      dockerfile: deploy/compose/Dockerfile.game
+    command: ["pnpm", "-C", "services/game-content", "start"]
+    environment:
+      BUZZ_GAME_CONTENT_LISTEN: 0.0.0.0:3012
+      BUZZ_GAME_CONTENT_DIR: /data
+      BUZZ_GAME_CONTENT_PUBLIC_URL: https://${BUZZ_DOMAIN}/play-content
+      BUZZ_GAME_CONTENT_ORIGINS: https://${BUZZ_DOMAIN}
+    volumes:
+      - creaton-game-content-data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3012/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+    networks:
+      - buzz-net
+
+  game-rooms:
+    image: creaton-game:local
+    command: ["pnpm", "-C", "services/game-rooms", "start"]
+    environment:
+      BUZZ_GAME_ROOMS_LISTEN: 0.0.0.0:3010
+      BUZZ_GAME_ROOMS_ORIGINS: https://${BUZZ_DOMAIN}
+      BUZZ_GAME_HOST_ALLOWLIST: ${BUZZ_GAME_HOST_ALLOWLIST:-first-party-local}
+      BUZZ_GAME_HOST_TOKEN: ${BUZZ_GAME_HOST_TOKEN:?set BUZZ_GAME_HOST_TOKEN}
+      BUZZ_GAME_MATCH_TICKET_SEED: ${BUZZ_GAME_MATCH_TICKET_SEED:?set BUZZ_GAME_MATCH_TICKET_SEED}
+      BUZZ_GAME_CONTENT_URL: http://game-content:3012
+    depends_on:
+      game-content:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3010/hosts').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+    networks:
+      - buzz-net
+
+  game-host:
+    image: creaton-game:local
+    command: ["pnpm", "-C", "services/game-host", "start"]
+    environment:
+      BUZZ_GAME_HOST_LISTEN: 0.0.0.0:3110
+      BUZZ_GAME_HOST_ID: ${BUZZ_GAME_HOST_ID:-first-party-local}
+      BUZZ_GAME_HOST_KIND: ${BUZZ_GAME_HOST_KIND:-first-party}
+      BUZZ_GAME_HOST_PACKAGES: "${BUZZ_GAME_HOST_PACKAGES:-*}"
+      BUZZ_GAME_CONTENT_URL: http://game-content:3012
+      BUZZ_GAME_ROOMS_URL: http://game-rooms:3010
+      BUZZ_GAME_HOST_TOKEN: ${BUZZ_GAME_HOST_TOKEN:?set BUZZ_GAME_HOST_TOKEN}
+      BUZZ_GAME_HOST_PUBLIC_URL: https://${BUZZ_DOMAIN}/play-host
+    depends_on:
+      game-rooms:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3110/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+    networks:
+      - buzz-net
+
+volumes:
+  creaton-game-content-data:
+    labels:
+      com.buzz.volume: creaton-game-content-data

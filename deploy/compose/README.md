@@ -146,6 +146,30 @@ $EDITOR .env               # every CHANGE_ME; the Creaton part says what each se
 - Taking down a post and its pictures, illegal content, and a person's request to see or delete their data:
   [docs/operator-takedown-and-data-requests.md](../../docs/operator-takedown-and-data-requests.md).
 
+### Play game services
+
+`compose.creaton.yml` also runs the three Play services on the same host behind Caddy paths, so the app can advertise
+`https://<host>/play-rooms` and `https://<host>/play-content` from `/info`:
+
+- `game-content` (`/play-content`, persistent `creaton-game-content-data` volume);
+- `game-rooms` (`/play-rooms`; matchmaker and the host directory);
+- `game-host` (`/play-host`; the first-party match host).
+
+They share the `creaton-game:local` Node image (`deploy/compose/Dockerfile.game`); `./run.sh build` builds it after the
+relay. The host is allowlisted as `first-party-local` and serves only the package digests named by
+`BUZZ_GAME_HOST_PACKAGES`. Set before the first start:
+
+```bash
+BUZZ_GAME_HOST_TOKEN=<32-byte random token>
+BUZZ_GAME_MATCH_TICKET_SEED=<32 random bytes, base64url without padding>
+BUZZ_GAME_HOST_PACKAGES=<sha256 digest of the published game package>
+```
+
+The Caddyfile routes `/play-rooms/*`, `/play-content/*` and `/play-host*` to the services; the content upload path is
+the normal `/packages` route behind `/play-content`. Publish a package (created by `scripts/publish-game.mjs`) to
+`https://<host>` after adding the publishing pubkey as a member (`./run.sh add-member <pubkey>`). Home features the
+newest/first game automatically; publish the FPS package as the sole game to make it the default.
+
 ### AI helpers (optional, no rebuild)
 
 The AI work check, the check-note draft and the newcomer interviewer call the server's own `/llm/chat/completions`, which
