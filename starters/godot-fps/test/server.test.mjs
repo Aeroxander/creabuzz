@@ -104,6 +104,9 @@ test("Sky Run mode generates platforms and enemies and scores a kill", async () 
   assert.ok(room.state.enemies.size >= 3);
   const shooter = room.state.players.get(client.sessionId);
   const enemy = [...room.state.enemies.values()][0];
+  const startEnemy = [enemy.x, enemy.y, enemy.z];
+  await wait(350);
+  assert.notDeepEqual([enemy.x, enemy.y, enemy.z], startEnemy);
   const aim = {
     x: enemy.x - shooter.x,
     y: enemy.y - (shooter.y + 1.55),

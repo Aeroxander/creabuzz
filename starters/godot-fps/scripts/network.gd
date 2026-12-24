@@ -294,6 +294,7 @@ func _update_sky(next_mode: int, enemies_value: Variant) -> void:
 			sky_root.add_child(enemy_node)
 			sky_enemy_nodes[enemy_id] = enemy_node
 		enemy_node.position = Vector3(float(enemy.get("x", 0)), float(enemy.get("y", 1)) + sin(Time.get_ticks_msec() / 420.0 + float(enemy.get("z", 0))) * 0.12, float(enemy.get("z", 0)))
+		enemy_node.rotation.y = float(enemy.get("yaw", 0))
 	for enemy_id in sky_enemy_nodes.keys():
 		if not seen_enemies.has(str(enemy_id)):
 			sky_enemy_nodes[enemy_id].queue_free()

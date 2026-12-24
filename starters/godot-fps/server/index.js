@@ -49,6 +49,7 @@ const SkyEnemy = schema(
     z: t.float64().default(0),
     hp: t.int32().default(50),
     platformId: t.int32().default(0),
+    yaw: t.float64().default(0),
   },
   "GodotSkyEnemy",
 );
@@ -116,6 +117,7 @@ export class GodotFpsRoom extends Room {
     this.skyNextEnemy = 0;
     this.skyRunId = 0;
     this.enemyNextShot = new Map();
+    this.enemyMotion = new Map();
     // Sky Run is the default mode; `mode` 0 remains the arena / PvP mode.
     this.state.mode = 1;
     this.startSky();
@@ -298,12 +300,21 @@ export class GodotFpsRoom extends Room {
     enemy.id = `e${this.skyNextEnemy++}`;
     // Float off the side of the platform rather than on the player's landing surface.
     const side = this.skyNextEnemy % 2 === 0 ? -1 : 1;
-    enemy.x = platform.x + side * (platform.w / 2 + 0.9);
-    enemy.y = platform.y + 1.2;
-    enemy.z = platform.z;
+    const originX = platform.x + side * (platform.w / 2 + 1.1);
+    const originY = platform.y + 1.25;
+    const originZ = platform.z;
+    enemy.x = originX;
+    enemy.y = originY;
+    enemy.z = originZ;
     enemy.hp = 50;
     enemy.platformId = platform.id;
     this.state.enemies.set(enemy.id, enemy);
+    this.enemyMotion.set(enemy.id, {
+      x: originX,
+      y: originY,
+      z: originZ,
+      phase: this.skyNextEnemy * 1.7,
+    });
     this.enemyNextShot.set(enemy.id, Date.now() + 2_000);
   }
 
@@ -320,7 +331,15 @@ export class GodotFpsRoom extends Room {
   stepSkyEnemies() {
     if (this.state.mode !== 1) return;
     const now = Date.now();
+    const seconds = now / 1000;
     for (const [enemyId, enemy] of this.state.enemies) {
+      const motion = this.enemyMotion.get(enemyId);
+      if (motion) {
+        const phase = motion.phase + seconds * 0.85;
+        enemy.x = motion.x + Math.cos(phase) * 0.75;
+        enemy.z = motion.z + Math.sin(phase) * 1.05;
+        enemy.y = motion.y + Math.sin(phase * 2) * 0.22;
+      }
       if ((this.enemyNextShot.get(enemyId) ?? 0) > now) continue;
       const candidates = [];
       for (const [sessionId, player] of this.state.players) {
@@ -496,6 +515,8 @@ export class GodotFpsRoom extends Room {
       enemy.hp = Math.max(0, enemy.hp - weapon.damage);
       if (enemy.hp === 0) {
         this.state.enemies.delete(hitEnemyId);
+        this.enemyMotion.delete(hitEnemyId);
+        this.enemyNextShot.delete(hitEnemyId);
         this.scheduleSkyEnemyRespawn(enemy.platformId);
         shooter.score = (shooter.score ?? 0) + 1;
         this.broadcast("combat", {

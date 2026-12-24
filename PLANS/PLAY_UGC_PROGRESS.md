@@ -293,3 +293,10 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
 
 
 - Found the cause of the invisible enemy fire: the Godot Colyseus SDK has no `room.on_message(name, cb)` helper; that call never registered, so `shot`/`combat` handlers never ran even though health state was dropping. Switched to `room.message_received.connect(_on_message)`, dispatching `combat`/`shot` by type. Enemy shots now draw red tracers (0.10 wide, 0.32 s) + muzzle flash and a red HUD damage flash; damage softened to 3 per 2 s. Verified the Godot console received 15 enemy-shot callbacks in 11 s; tests 6; rebuilt.
+
+
+- Sky enemies now move in server-authoritative orbits/bob around their platform side (server updates x/y/z every 60 Hz tick; client
+  renders state positions); no more stationary shooters. Test asserts enemy position changes; docs updated; 6 tests.
+
+
+- Sky enemies now receive a server-computed `yaw` toward the player they shoot; the Godot client applies it to the enemy model, so they visibly aim at the target instead of always facing the same way. Combined with orbiting motion and shot traces.
