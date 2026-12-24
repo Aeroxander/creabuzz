@@ -446,7 +446,7 @@ agent quickstart (`/llms.txt`). It uses the existing project/host reads; no new 
 app uses random `visitor`/`session` ids in local storage and sends allowlisted event names with flat props. Allowed
 events: `visit`, `game_open`, `play_start`, `clip_open`, `clip_share`, `share_click`, `item_shelf_view`, `buy_started`,
 `buy_confirmed`, `publish_succeeded`. Max 20 events per request; ids 8–64 chars; props flat and <=2 KiB. Rows land in
-`play_analytics` (migration 0077). `site` reads respect Do Not Track; You → "Anonymous Play analytics" toggles a local
+`play_analytics` (migration 0078). `site` reads respect Do Not Track; You → "Anonymous Play analytics" toggles a local
 opt-out (`creaton.analytics.optout`).
 
 Instrumented surfaces: route visit in Shell; game_open on the game page; play_start after a play event is accepted;

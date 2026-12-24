@@ -164,7 +164,7 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
 
 ## Minimal Play analytics slice
 
-- First-party anonymous `POST /api/analytics` (relay API), `play_analytics` table (migration 0077; schema snapshot +
+- First-party anonymous `POST /api/analytics` (relay API), `play_analytics` table (migration 0078; schema snapshot +
   manifest) and `Db::record_play_analytics`; NIP-FI exempt; 1–20 events; allowlisted names; IDs 8–64; flat props ≤2 KiB.
 - App `src/lib/analytics.ts`: random visitor/session ids in local storage, batched fetch, DNT + local opt-out, no-op in
   unit tests unless a sink is set. Instrumented visits, game open, play start, clip open/share, share click, item shelf
