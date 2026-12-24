@@ -245,3 +245,12 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
   held W in the Godot frame moved the server body from z=0 to z=-2.83 in ~0.9 s while the other player stayed put.
 - Limits explicit: flat-floor/approximate wall model, no full 3D platform collision, no shot lag compensation or map
   occlusion yet.
+
+
+## Unofficial hosting v1 (one-go slice)
+
+- Open hosts: with `BUZZ_GAME_OPEN_HOSTS=1`, community hosts register/heartbeat without the shared host token; first-party/allowlisted ids still require the token (route auth + tests). Host offers are public: kind 37022 can be posted with NIP-98 without relay membership, and ingest accepts 37022/37023.
+- Game page: `useGameHosts` reads `/hosts` immediately and merges signed 37022 offers separately; shows Official/Unofficial, region, room load and "signed offer". Each online host has "Play here"; `?host=<id>` is threaded through RoomPage/useGameMatch as `preferredHostId`, and game-rooms routes to that live eligible host or returns `preferred_host_unavailable`.
+- Host offer/receipt publishers now sign NIP-98 with the host key (they previously posted unauthenticated to /events).
+- Production: open hosts enabled; community seed host at `https://community.creaton.io` (kind community, no host token, own offer key) is live alongside first-party; game page shows both and choosing community host produced a room on `wss://community.creaton.io` with COI/canvas.
+- Not in this slice: player upvotes (needs a per-player participation proof; current match receipts lack player identity), B1 Docker isolation.
