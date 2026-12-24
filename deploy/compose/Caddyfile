@@ -1,8 +1,14 @@
 {$BUZZ_DOMAIN} {
   encode zstd gzip
 
-  # Play game services: the relay advertises these same-origin path bases in /info. handle_path strips the prefix before
-  # proxying; the host matcher also accepts the bare endpoint the Colyseus client may use without a trailing slash.
+  reverse_proxy relay:3000
+}
+
+# Play runs on its own origin so a game frame cannot read the app's storage (the app refuses to frame same-origin
+# game URLs). The wildcard DNS for *.creaton.io already points here; Caddy gets a certificate for this host.
+play.{$BUZZ_DOMAIN} {
+  encode zstd gzip
+
   handle_path /play-rooms/* {
     reverse_proxy game-rooms:3010
   }
@@ -12,8 +18,6 @@
   handle_path /play-host* {
     reverse_proxy game-host:3110
   }
-
-  reverse_proxy relay:3000
 }
 
 # Optional extra sites (the admin dashboard host, the self-serve communities' wildcard): every caddy.d/*.caddy file is

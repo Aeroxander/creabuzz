@@ -78,9 +78,9 @@ services:
       BUZZ_RATE_LIMIT_HUMAN_MESSAGES_PER_MIN: ${BUZZ_RATE_LIMIT_HUMAN_MESSAGES_PER_MIN:-300}
       # Every path the server does not own opens the web app (its own routes, and invites on every community address).
       BUZZ_WEB_SPA: full
-      # Public bases the app reads from /info; Caddy routes the three paths to the game services on the same host.
-      BUZZ_GAME_ROOMS_URL: https://${BUZZ_DOMAIN}/play-rooms
-      BUZZ_GAME_CONTENT_URL: https://${BUZZ_DOMAIN}/play-content
+      # Public bases the app reads from /info. Play is a separate origin (see Caddyfile) so game frames are cross-origin.
+      BUZZ_GAME_ROOMS_URL: https://play.${BUZZ_DOMAIN}/play-rooms
+      BUZZ_GAME_CONTENT_URL: https://play.${BUZZ_DOMAIN}/play-content
       # Shown at sign-up. run.sh fills these from BUZZ_TERMS_FILE and BUZZ_PRIVACY_FILE, and refuses a file that still
       # has a draft's [placeholders]. Empty shows none.
       BUZZ_TERMS_OF_SERVICE_MARKDOWN: ${BUZZ_TERMS_OF_SERVICE_MARKDOWN:-}
@@ -101,7 +101,7 @@ services:
     environment:
       BUZZ_GAME_CONTENT_LISTEN: 0.0.0.0:3012
       BUZZ_GAME_CONTENT_DIR: /data
-      BUZZ_GAME_CONTENT_PUBLIC_URL: https://${BUZZ_DOMAIN}/play-content
+      BUZZ_GAME_CONTENT_PUBLIC_URL: https://play.${BUZZ_DOMAIN}/play-content
       BUZZ_GAME_CONTENT_ORIGINS: https://${BUZZ_DOMAIN}
     volumes:
       - creaton-game-content-data:/data
@@ -147,7 +147,7 @@ services:
       BUZZ_GAME_CONTENT_URL: http://game-content:3012
       BUZZ_GAME_ROOMS_URL: http://game-rooms:3010
       BUZZ_GAME_HOST_TOKEN: ${BUZZ_GAME_HOST_TOKEN:?set BUZZ_GAME_HOST_TOKEN}
-      BUZZ_GAME_HOST_PUBLIC_URL: https://${BUZZ_DOMAIN}/play-host
+      BUZZ_GAME_HOST_PUBLIC_URL: https://play.${BUZZ_DOMAIN}/play-host
     depends_on:
       game-rooms:
         condition: service_healthy
