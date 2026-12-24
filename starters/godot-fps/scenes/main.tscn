@@ -61,6 +61,17 @@ text = "100%"
 label_settings = SubResource("LabelSettings_fpmwk")
 vertical_alignment = 2
 
+[node name="Score" type="Label" parent="HUD" unique_id=1299444137]
+offset_left = 48.0
+offset_top = 575.0
+offset_right = 320.0
+offset_bottom = 620.0
+size_flags_horizontal = 0
+size_flags_vertical = 8
+text = "SCORE 0"
+label_settings = SubResource("LabelSettings_fpmwk")
+vertical_alignment = 2
+
 [node name="Enemies" type="Node" parent="." unique_id=2021581775]
 
 [node name="enemy-flying" parent="Enemies" unique_id=532550342 node_paths=PackedStringArray("player") instance=ExtResource("8_7ty2f")]
@@ -156,6 +167,7 @@ transform = Transform3D(1.73205, 0, 1, 0, 2, 0, -1, 0, 1.73205, -30.1261, 2.4268
 transform = Transform3D(1.12202, 1.39419, -2.40776, 1.53922, 1.85165, 1.78946, 2.31773, -1.90463, -0.0227883, -0.881504, 13.0297, -30.1859)
 
 [connection signal="health_updated" from="Player" to="HUD" method="_on_health_updated"]
+[connection signal="score_updated" from="Player" to="HUD" method="_on_score_updated"]
 
 [node name="Network" type="Node" parent="."]
 script = ExtResource("11_network")

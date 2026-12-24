@@ -6,10 +6,14 @@ A **Godot 4.6 web-export FPS** for Creaton Play, based on Kenney's [Starter Kit 
 - the **Creaton VRM** avatar — a third-person body for the local player (`V` toggles it), the avatar for other players,
   and a friendly **Creaton NPC** patrolling the arena with a procedural arm/leg walk cycle (shoot it to test hits; it respawns after 2 seconds);
 - a **Colyseus Godot SDK** client that joins the Play match room and syncs player positions;
-- a small Colyseus **room package** (`server/index.js`) with `players` state and a `move` message for a template starter.
+- a small Colyseus **room package** (`server/index.js`) with `players` state and a `move` message; **server-owned PvP combat**
+  is the starter slice: the server checks fire cooldown, aim rays, player hit spheres, health (100), weapon damage
+  (25/10), score, death and a 2 s respawn, then broadcasts `hit`/`kill`/`respawn` for crosshair feedback.
 
-This is a *starter*, not a finished networked game. The server syncs player transforms; enemies and weapon
-hits are still the local single-player simulation. Replace the room with an authoritative game loop when you extend it.
+This is a *starter*, not a finished networked game. Player-vs-player combat is server-authoritative, while movement is
+still client-reported and clamped (no server physics/prediction), and the local NPC/enemies remain single-player
+targets. The server ray test does not yet consult map geometry, so shots can pass through walls; add a shared collision
+map when extending it.
 
 ## Layout
 

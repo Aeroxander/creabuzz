@@ -22,6 +22,9 @@ var rotation_target: Vector3
 var input_mouse: Vector2
 
 var health: int = 100
+var score: int = 0
+var server_dead := false
+var network: Node = null
 var gravity := 0.0
 
 var previously_floored := false
@@ -33,6 +36,7 @@ var container_offset = Vector3(1.2, -1.1, -2.75)
 var tween: Tween
 
 signal health_updated
+signal score_updated
 
 @onready var head = $Head
 @onready var camera = $Head/Camera
@@ -52,6 +56,7 @@ var avatar: Node3D
 # Functions
 
 func _ready():
+	network = get_node_or_null("../Network")
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	
 	weapon = weapons[weapon_index] # Weapon must never be nil
@@ -62,6 +67,9 @@ func _ready():
 	avatar.visible = false
 
 func _process(delta):
+	if server_dead:
+		velocity = Vector3.ZERO
+		return
 	handle_view_toggle()
 	# Handle functions
 	handle_controls(delta)
@@ -214,6 +222,8 @@ func action_shoot():
 		
 		# Shoot the weapon, amount based on shot count
 		
+		if network != null and network.get("joined") == true:
+			network.send_fire(-camera.global_transform.basis.z, weapon_index)
 		for n in weapon.shot_count:
 			raycast.target_position.x = randf_range(-weapon.spread, weapon.spread)
 			raycast.target_position.y = randf_range(-weapon.spread, weapon.spread)
@@ -298,11 +308,47 @@ func change_weapon():
 	crosshair.texture = weapon.crosshair
 
 func damage(amount):
+	if network != null and network.get("joined") == true:
+		return # Server owns health in a Play match.
 	health -= amount
 	health_updated.emit(health) # Update health on HUD
 	
 	if health < 0:
 		get_tree().reload_current_scene() # Reset when out of health
+
+
+## Apply the server's authoritative combat state to the local player and HUD.
+func apply_server_state(server_health: int, server_score: int, alive: bool) -> void:
+	if health != server_health:
+		health = server_health
+		health_updated.emit(health)
+	if score != server_score:
+		score = server_score
+		score_updated.emit(score)
+	var dead := not alive
+	if server_dead != dead:
+		server_dead = dead
+		print("Creaton: ", "down — waiting for respawn" if dead else "respawned")
+		if crosshair != null:
+			crosshair.visible = alive
+	if dead:
+		velocity = Vector3.ZERO
+
+
+## Move the local player to a server-selected respawn without waiting for a client move message.
+func teleport(to: Vector3) -> void:
+	global_position = to
+	velocity = Vector3.ZERO
+	gravity = 0.0
+
+
+## Brief crosshair flash when the server confirms the local player's shot hit (red for a kill, gold otherwise).
+func show_hit_confirmation(lethal: bool) -> void:
+	if crosshair == null or not crosshair.visible:
+		return
+	crosshair.modulate = Color(1.0, 0.2, 0.2) if lethal else Color(1.0, 0.85, 0.35)
+	var flash := create_tween()
+	flash.tween_property(crosshair, "modulate", Color.WHITE, 0.24)
 
 # Create a random knockback vector
 static func random_vec2(_min: Vector2, _max: Vector2) -> Vector2:

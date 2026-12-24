@@ -60,3 +60,39 @@ test("the Godot room joins a player and relays clamped moves", async () => {
   await new Promise((resolve) => setTimeout(resolve, 60));
   assert.equal(room.state.players.get(client.sessionId), undefined);
 });
+
+test("the room owns hits, health, score and respawn", async () => {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const room = await colyseus.sdk.create("godot_fps", { name: "Ada" });
+  const ada = await colyseus.connectTo(room, { name: "Ada" });
+  const bob = await colyseus.connectTo(room, { name: "Bob" });
+  await wait(80);
+  const shooter = room.state.players.get(ada.sessionId);
+  const target = room.state.players.get(bob.sessionId);
+  assert.equal(target.health, 100);
+  assert.equal(target.alive, true);
+  const spawn = { x: target.x, y: target.y, z: target.z };
+  // Aim from the shooter's server-side eye to the target's hit centre; the test server's initial seat shifts spawn indices.
+  const aim = {
+    x: target.x - shooter.x,
+    y: target.y + 0.9 - (shooter.y + 1.55),
+    z: target.z - shooter.z,
+    weapon: 0,
+  };
+  ada.send("fire", aim);
+  await wait(300);
+  assert.equal(target.health, 75);
+  for (let i = 0; i < 3; i += 1) {
+    ada.send("fire", aim);
+    await wait(300);
+  }
+  assert.equal(target.health, 0);
+  assert.equal(target.alive, false);
+  assert.equal(shooter.score, 1);
+  await wait(2_200);
+  assert.equal(target.health, 100);
+  assert.equal(target.alive, true);
+  assert.deepEqual([target.x, target.y, target.z], [spawn.x, spawn.y, spawn.z]);
+  ada.leave();
+  bob.leave();
+});

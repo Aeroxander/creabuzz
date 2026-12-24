@@ -1,6 +1,6 @@
 extends Node
-## Joins the Colyseus room named by the Play frame URL and synchronises player positions.
-## Remote players are drawn with the Creaton VRM. Enemies and weapon hits remain local in this starter.
+## Joins the Colyseus room named by the Play frame URL and synchronises player positions and server-owned combat.
+## Remote players are drawn with the Creaton VRM. The local NPC and its enemies remain local single-player targets.
 
 const AvatarRig = preload("res://scripts/creaton_avatar.gd")
 const SEND_INTERVAL := 1.0 / 60.0
@@ -12,6 +12,7 @@ var avatars: Dictionary = {}
 var local_player: Node3D
 var send_accum := 0.0
 var own_spawned := false
+var was_alive := true
 
 
 func _ready() -> void:
@@ -33,6 +34,7 @@ func _ready() -> void:
 	room = client.join_by_id(room_id)
 	room.joined.connect(_on_joined)
 	room.state_changed.connect(_on_state_changed)
+	room.on_message("combat", _on_combat)
 	room.error.connect(_on_error)
 	room.left.connect(_on_left)
 
@@ -63,10 +65,17 @@ func _on_state_changed() -> void:
 	if typeof(players) != TYPE_DICTIONARY:
 		return
 	var own: Variant = players.get(room.get_session_id())
-	if own != null and typeof(own) == TYPE_DICTIONARY and not own_spawned:
-		own_spawned = true
-		local_player.global_position = Vector3(float(own.get("x", 0)), float(own.get("y", -0.05)), float(own.get("z", 0)))
-		local_player.velocity = Vector3.ZERO
+	if own != null and typeof(own) == TYPE_DICTIONARY:
+		if not own_spawned:
+			own_spawned = true
+			local_player.global_position = Vector3(float(own.get("x", 0)), float(own.get("y", -0.05)), float(own.get("z", 0)))
+			local_player.velocity = Vector3.ZERO
+		var own_alive := bool(own.get("alive", true))
+		if local_player.has_method("apply_server_state"):
+			local_player.apply_server_state(int(own.get("health", 100)), int(own.get("score", 0)), own_alive)
+		if own_alive and not was_alive:
+			local_player.teleport(Vector3(float(own.get("x", 0)), float(own.get("y", 0.5)), float(own.get("z", 0))))
+		was_alive = own_alive
 	var seen: Dictionary = {}
 	for session_id in players.keys():
 		var player: Variant = players[session_id]
@@ -90,15 +99,32 @@ func _on_state_changed() -> void:
 			label.modulate = Color(0.53, 0.84, 0.66, 1)
 			avatar.add_child(label)
 			avatars[session_id] = avatar
+		var alive := bool(player.get("alive", true))
+		avatar.visible = alive
 		avatar.position = Vector3(float(player.get("x", 0)), float(player.get("y", 0.5)), float(player.get("z", 0)))
 		avatar.rotation.y = PI + float(player.get("yaw", 0))
 		var name_label := avatar.get_node_or_null("Name") as Label3D
 		if name_label != null:
-			name_label.text = str(player.get("name", "Player"))
+			name_label.text = "%s  %d%%" % [str(player.get("name", "Player")), int(player.get("health", 100))]
 	for session_id in avatars.keys():
 		if not seen.has(str(session_id)):
 			avatars[session_id].queue_free()
 			avatars.erase(session_id)
+
+
+func send_fire(direction: Vector3, weapon: int) -> void:
+	if not joined or room == null or direction.length() < 0.001:
+		return
+	room.send_message("fire", {"x": direction.x, "y": direction.y, "z": direction.z, "weapon": weapon})
+
+
+func _on_combat(data: Variant) -> void:
+	if room == null or typeof(data) != TYPE_DICTIONARY:
+		return
+	var kind := str(data.get("kind", ""))
+	if (kind == "hit" or kind == "kill") and str(data.get("by", "")) == str(room.get_session_id()):
+		if local_player != null and local_player.has_method("show_hit_confirmation"):
+			local_player.show_hit_confirmation(kind == "kill")
 
 
 func _process(delta: float) -> void:

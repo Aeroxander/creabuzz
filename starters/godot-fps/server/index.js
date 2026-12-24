@@ -1,7 +1,7 @@
 import { Room } from "@colyseus/core";
 import { schema, t } from "@colyseus/schema";
 
-/** One player's transform, relayed to every connected Godot client. */
+/** One player's transform and authoritative combat state. */
 const GodotFpsPlayer = schema(
   {
     name: t.string().default(""),
@@ -9,6 +9,9 @@ const GodotFpsPlayer = schema(
     y: t.float64().default(0.5),
     z: t.float64().default(0),
     yaw: t.float64().default(0),
+    health: t.int32().default(100),
+    score: t.int32().default(0),
+    alive: t.boolean().default(true),
   },
   "GodotFpsPlayer",
 );
@@ -41,10 +44,21 @@ const SPAWNS = [
   [0, 0.5, -2.1],
 ];
 
+const MAX_HEALTH = 100;
+const RESPAWN_MS = 2_000;
+const EYE_HEIGHT = 1.55;
+const HIT_CENTER = 0.9;
+const HIT_RADIUS = 0.55;
+/** Server-owned weapon table; the client sends only its weapon index. */
+const WEAPONS = [
+  { damage: 25, cooldownMs: 250 },
+  { damage: 10, cooldownMs: 100 },
+];
+
 /**
- * A deliberately small starter room: it syncs player positions and yaw, not the FPS
- * simulation. Enemies, weapons and hits are local to the current single-player
- * starter; replace this room with authoritative gameplay when extending it.
+ * Starter room: player positions are client-reported and clamped, while the
+ * server owns firing, player-vs-player hit detection, health, score and
+ * respawn. Enemies and the NPC remain local single-player targets.
  */
 export class GodotFpsRoom extends Room {
   maxClients = 8;
@@ -53,8 +67,11 @@ export class GodotFpsRoom extends Room {
   onCreate() {
     // FPS state sync at 60 patches a second; the manifest tickRate is 60 too.
     this.patchRate = 1000 / 60;
+    this.lastShotAt = new Map();
+    this.spawnIndex = new Map();
     // Standalone dev-host: hold the room until the first player arrives; after that, empty rooms dispose.
     this.autoDispose = false;
+    this.onMessage("fire", (client, message) => this.fire(client, message));
     this.onMessage("move", (client, message) => {
       const player = this.state.players.get(client.sessionId);
       if (!player || !message || typeof message !== "object") return;
@@ -76,15 +93,105 @@ export class GodotFpsRoom extends Room {
         : "";
     const optionName = typeof options?.name === "string" ? options.name : "";
     player.name = (authName || optionName).trim().slice(0, 40) || "Player";
-    const spawn = SPAWNS[this.state.players.size % SPAWNS.length];
+    const index = this.state.players.size % SPAWNS.length;
+    const spawn = SPAWNS[index];
     player.x = spawn[0];
     player.y = spawn[1];
     player.z = spawn[2];
+    player.health = MAX_HEALTH;
+    player.score = 0;
+    player.alive = true;
+    this.spawnIndex.set(client.sessionId, index);
     this.state.players.set(client.sessionId, player);
   }
 
   onLeave(client) {
     this.state.players.delete(client.sessionId);
+    this.lastShotAt.delete(client.sessionId);
+    this.spawnIndex.delete(client.sessionId);
+  }
+
+  /**
+   * Server-authoritative shot. `message` is { x, y, z, weapon } where the vector is the client's aim direction.
+   * Origin comes from the server's player position; the weapon index selects fixed server-side damage/cooldown.
+   * A ray/sphere test picks the nearest living player; walls and the local NPC are not part of this starter slice.
+   */
+  fire(client, message) {
+    const shooter = this.state.players.get(client.sessionId);
+    if (!shooter || !shooter.alive || !message || typeof message !== "object")
+      return;
+    const dx = number(message.x);
+    const dy = number(message.y);
+    const dz = number(message.z);
+    const length = Math.hypot(dx, dy, dz);
+    if (length < 0.001) return;
+    const wx = dx / length;
+    const wy = dy / length;
+    const wz = dz / length;
+    const weaponIndex = clamp(
+      Math.trunc(number(message.weapon)),
+      0,
+      WEAPONS.length - 1,
+    );
+    const weapon = WEAPONS[weaponIndex];
+    const now = Date.now();
+    if (now - (this.lastShotAt.get(client.sessionId) ?? 0) < weapon.cooldownMs)
+      return;
+    this.lastShotAt.set(client.sessionId, now);
+    const ox = shooter.x;
+    const oy = shooter.y + EYE_HEIGHT;
+    const oz = shooter.z;
+    let hitId = null;
+    let hitDistance = Infinity;
+    for (const [sessionId, target] of this.state.players) {
+      if (sessionId === client.sessionId || !target.alive) continue;
+      const lx = target.x - ox;
+      const ly = target.y + HIT_CENTER - oy;
+      const lz = target.z - oz;
+      const along = lx * wx + ly * wy + lz * wz;
+      if (along <= 0) continue;
+      const d2 = lx * lx + ly * ly + lz * lz - along * along;
+      if (d2 <= HIT_RADIUS * HIT_RADIUS && along < hitDistance) {
+        hitDistance = along;
+        hitId = sessionId;
+      }
+    }
+    if (hitId === null) return;
+    const target = this.state.players.get(hitId);
+    if (!target) return;
+    target.health = Math.max(0, target.health - weapon.damage);
+    if (target.health === 0) {
+      target.alive = false;
+      shooter.score = (shooter.score ?? 0) + 1;
+      this.broadcast("combat", {
+        kind: "kill",
+        by: client.sessionId,
+        target: hitId,
+        damage: weapon.damage,
+        health: target.health,
+      });
+      this.clock.setTimeout(() => this.respawn(hitId), RESPAWN_MS);
+    } else {
+      this.broadcast("combat", {
+        kind: "hit",
+        by: client.sessionId,
+        target: hitId,
+        damage: weapon.damage,
+        health: target.health,
+      });
+    }
+  }
+
+  respawn(sessionId) {
+    const player = this.state.players.get(sessionId);
+    if (!player || player.alive) return;
+    const spawn = SPAWNS[(this.spawnIndex.get(sessionId) ?? 0) % SPAWNS.length];
+    player.x = spawn[0];
+    player.y = spawn[1];
+    player.z = spawn[2];
+    player.health = MAX_HEALTH;
+    player.alive = true;
+    this.broadcast("combat", { kind: "respawn", target: sessionId });
   }
 }
 

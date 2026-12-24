@@ -213,3 +213,19 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
   the ~41 MB GDExtension side.wasm; starter zip 15.6 MiB.
 - Verified: published package ddd58dac… as record 1b7653c8…; real Play match via game-host; iframe
   `crossOriginIsolated=true`; two Godot clients joined the same 60 Hz room through a Play invite link.
+
+
+## Authoritative PvP combat in the Godot FPS starter
+
+- Server (`starters/godot-fps/server/index.js`) now owns PvP: adds health/score/alive to the schema; `fire` message
+  with aim direction + weapon index; server-side fixed weapon damage/cooldown, ray/sphere hit test against living
+  players, hit/kill `combat` broadcasts and 2 s respawn at the original spawn. 60 Hz state patches retained.
+- Client (`scripts/network.gd`, `objects/player.gd`, HUD): sends fire with camera forward + weapon index; applies
+  server health/score/alive to local HUD, crosshair flash on confirmed hit, hides crosshair when down, teleports on
+  respawn; remote avatars follow alive/health and show a health label. Local enemies/NPC remain single-player targets.
+- Limits kept explicit: movement is still client-reported/clamped, no server physics/prediction, and the server ray
+  test has no map-geometry occlusion yet. Arena remains the 60 Hz movement/prediction reference.
+- Verified: Godot room tests 2 pass (two-client shots: health 75 -> 0, score 1, respawn back to 100/alive at the spawn);
+  Godot Web export compiles; published package 3b781605 as record d71979a7; real Play match, iframe COI true; a
+  Colyseus observer shot the Godot client four times -> server state 0/dead, observer score 1, Godot log "down — waiting
+  for respawn", then 2 s later 100/alive and log "respawned".

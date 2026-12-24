@@ -464,9 +464,14 @@ v0.18.10). It is based on Kenney's Starter Kit FPS (MIT code, CC0 assets) and sh
 `scripts/creaton_npc.gd` puts a friendly Creaton NPC on the main platform: it patrols a short path, faces its direction of travel, uses a procedural VRM walk cycle (legs, knees and lowered swinging arms), can be shot and respawns, and
 `scripts/network.gd` uses it for remote players. `scripts/network.gd` reads the Play frame's
 `creatonMatchEndpoint` / `creatonMatchRoom` / `creatonMatchTicket` params, calls `client.auth.set_token(ticket)`, joins
-by id and sends `move` at 60 Hz; state is read as an untyped Dictionary (no schema codegen). It patches state at 60 Hz (manifest tickRate 60). The Node package
-`server/index.js` exports a small `godot_fps` Colyseus room (8 players; players map + clamped move relay) — not the
-Arena authoritative combat loop. `game.json` is the normal Play manifest with `client/index.html` and `server/index.js`.
+by id and sends `move` at 60 Hz; state is read as an untyped Dictionary (no schema codegen). It patches state at 60 Hz
+(manifest tickRate 60). The Node package `server/index.js` exports a small `godot_fps` Colyseus room (8 players) with
+**server-authoritative PvP combat**: the client sends `fire` with its aim direction and weapon index; the server owns a
+250 ms/100 ms cooldown, a ray/sphere hit test against living players, damage (25/10), health (100), score, death,
+`combat` hit/kill messages and a 2 s respawn. The Godot HUD shows server health/score, hides the crosshair while down and
+flashes on a confirmed hit; remote avatars follow alive/health state. Movement is still client-reported and clamped (no
+server physics or prediction), map walls are not in the server ray test yet, and the NPC/enemies remain local.
+`game.json` is the normal Play manifest with `client/index.html` and `server/index.js`.
 
 **Play frame / isolation (verified):** game-content serves `/g/` with `COOP: same-origin` and
 `COEP: credentialless` (matching the app shell's credentialless policy), and both Play iframes delegate
@@ -482,9 +487,9 @@ byte-identical `.glb` for Godot's glTF importer. The Godot SDK addon is trimmed 
 come from the `colyseus/native-sdk` release. Web export needs Extensions Support; `thread_support=false` because the
 Colyseus wasm is non-shared-memory (a threaded export fails with a wasm memory shared-state mismatch). The web build
 was loaded in headless Chromium, and a Godot client joined a standalone room and sent move state; the server's room
-test is 1 test (join, clamped move, leave). Export is ~59 MB uncompressed / 15.6 MiB zipped; one GDExtension wasm is
+tests are 2 (join/clamped move/leave; two-client fire -> health 75 -> 0, score 1, 2 s respawn to spawn). Export is ~59 MB uncompressed / 15.6 MiB zipped; one GDExtension wasm is
 ~41 MB, so the per-file package limit is 64 MiB. `pnpm -C starters/godot-fps export && pnpm -C starters/godot-fps package`; local room:
 `pnpm -C starters/godot-fps dev:room`. For two players, `pnpm -C starters/godot-fps dev:host` serves the client and a
 Colyseus room and prints `dev-Orb` / `dev-Nova` links; the client converts Play's `http(s)` match endpoint to `ws(s)`,
 sends the ticket via `client.auth.set_token`, joins by room id and places players at distinct spawn points. Remote
-players get the Creaton VRM plus a name label. Enemies/weapon hits remain local in this starter.
+players get the Creaton VRM plus a name/health label. Enemies and the NPC remain local in this starter.
