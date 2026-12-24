@@ -20,6 +20,13 @@ play.{$BUZZ_DOMAIN} {
   reverse_proxy game-host:3110
 }
 
+# One seed community host. It runs game-host with kind=community, no shared host token and its own Nostr offer key; a
+# community operator would run the same host agent on their own machine and point this hostname (or their own URL) at it.
+community.{$BUZZ_DOMAIN} {
+  encode zstd gzip
+  reverse_proxy game-host-community:3111
+}
+
 # Optional extra sites (the admin dashboard host, the self-serve communities' wildcard): every caddy.d/*.caddy file is
 # added here. See caddy.d/README.md. With none there, this line does nothing.
 import /etc/caddy/conf.d/*.caddy
