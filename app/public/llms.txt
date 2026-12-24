@@ -162,6 +162,10 @@ item_shelf_view, buy_started, buy_confirmed, publish_succeeded.
 
 Community hosts can register without the shared token when BUZZ_GAME_OPEN_HOSTS=1 (first-party ids stay allowlisted/token-gated). A host may publish a signed kind-37022 offer to the relay; the game page merges those offers with the live `/hosts` list, labels Official/Unofficial, and lets a player choose an online host (`?host=<id>`). The matchmaker routes to that `preferredHostId` or refuses with `preferred_host_unavailable`. Host offers are public discovery only, never a match credential.
 
+## Host vouches
+
+A host wrapper reports verified ticket joins to game-rooms; only a reported participant can vouch once per player per host/game (`POST /hosts/:id/vouches` with the ticket). `/hosts` exposes `vouches` and `trustedVouches` (seed pubkeys or first-party participants are trusted); the game page shows counts and Room has "Vouch for this host". Rows persist on the game-rooms volume. This is a seeded-trust prototype, not a Trustgraphs ZK proof yet.
+
 ## Developer console and open hosts
 
 Sign in and open `/studio` for your games, host coverage (official/unofficial/none/linked), plays/hearts and links to

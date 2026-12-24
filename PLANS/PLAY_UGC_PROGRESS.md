@@ -254,3 +254,11 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
 - Host offer/receipt publishers now sign NIP-98 with the host key (they previously posted unauthenticated to /events).
 - Production: open hosts enabled; community seed host at `https://community.creaton.io` (kind community, no host token, own offer key) is live alongside first-party; game page shows both and choosing community host produced a room on `wss://community.creaton.io` with COI/canvas.
 - Not in this slice: player upvotes (needs a per-player participation proof; current match receipts lack player identity), B1 Docker isolation.
+
+
+## Host vouches + seeded reputation (v1/v2 first slice)
+
+- Participation: host room wrapper reports verified ticket joins to `POST /matches/:matchKey/participants`; game-rooms keeps per-match participants, returns `hostId` in the match response, and only a reported participant ticket can vouch.
+- Vouches: `POST /hosts/:id/vouches` with the ticket (never the raw ticket in public events) — one per player per host/game; persisted to `/data/host-vouches.json` on the game-rooms volume. `/hosts` exposes `vouches` and `trustedVouches`; game page shows them and Room has a "Vouch for this host" control.
+- Counts are idempotent; trusted = operator seed set (`BUZZ_GAME_TRUST_SEEDS`) or a player who joined a first-party host. This is a two-step seeded-trust prototype; it is not yet a Trustgraphs ZK proof or PageRank. The vouch rows are the edges a Trustgraphs program can consume later.
+- Verified in production: choosing community host, joining, clicking vouch -> 1 vouch / 1 trusted; `/hosts` shows community-host 1/1 and first-party 0/0. game-rooms 30 tests, game-host 40, app 2176.
