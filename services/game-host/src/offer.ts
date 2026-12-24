@@ -12,6 +12,7 @@ import {
   signNostrEvent,
 } from "@creaton/core/storage/node-media.ts";
 import type { HostDirectoryPayload } from "./directory.js";
+import { nip98Authorization } from "./nip98.js";
 
 /** The registered Buzz kind for a Play host offer. Kept in sync with crates/buzz-core/src/kind.rs. */
 export const GAME_HOST_OFFER_KIND = 37022;
@@ -133,11 +134,16 @@ export class HostOfferPublisher {
   /** One publish attempt. Returns whether the relay accepted the signed event. */
   async publish(): Promise<boolean> {
     const event = hostOfferEvent(this.host(), this.secretKey);
+    const url = `${this.relayUrl}/events`;
+    const body = JSON.stringify(event);
     try {
-      const response = await this.fetchImpl(`${this.relayUrl}/events`, {
+      const response = await this.fetchImpl(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(event),
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: nip98Authorization(url, "POST", body, this.secretKey),
+        },
+        body,
         signal: AbortSignal.timeout(10_000),
       });
       if (!response.ok) {

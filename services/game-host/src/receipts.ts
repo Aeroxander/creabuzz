@@ -14,6 +14,7 @@ import {
   nostrKeyFromText,
   signNostrEvent,
 } from "@creaton/core/storage/node-media.ts";
+import { nip98Authorization } from "./nip98.js";
 
 /** Kept in sync with crates/buzz-core/src/kind.rs. */
 export const GAME_MATCH_RECEIPT_KIND = 37023;
@@ -182,10 +183,20 @@ export class HostReceiptPublisher {
       const entry: HostReceiptEntry = { ...claims, receipt: token };
       const event = hostReceiptEvent(entry, this.secretKey);
       try {
-        const response = await this.fetchImpl(`${this.relayUrl}/events`, {
+        const url = `${this.relayUrl}/events`;
+        const body = JSON.stringify(event);
+        const response = await this.fetchImpl(url, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(event),
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: nip98Authorization(
+              url,
+              "POST",
+              body,
+              this.secretKey,
+            ),
+          },
+          body,
           signal: AbortSignal.timeout(10_000),
         });
         if (!response.ok) {
