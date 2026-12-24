@@ -22,6 +22,8 @@ Round 29+ additions (plan A2): creator-only earnings panel (recent `ItemBought` 
 `readItemSales` + `summarizeItemEarnings` core helpers with 4 tests, 3 component tests. Core 2550 (2548 pass, 2 skip);
 app 2162. The recent window is explicitly not complete history; settlement-grade use needs an indexer.
 
+Round 46 (Godot Play): Godot 4.6 + Colyseus starter at 60 Hz; fixed dev-host static onAuth; content host sends COOP/COEP (same-origin + credentialless) and Play iframes allow cross-origin-isolated; fileBytes 32->64 MiB for the ~41 MB GDExtension side.wasm. Published Godot FPS package and verified real Play match through game-host: iframe crossOriginIsolated=true, two Godot clients joined the same 60 Hz room via invite link. game-content 9, godot starter 1; app 2176.
+
 Round 45 (analytics): first-party anonymous funnel endpoint `POST /api/analytics` (public via NIP-FI exemption; allowlisted events, bounded ids/props, no PII/content) + `play_analytics` migration/table/store; app `analytics.ts` queues visitor/session events, respects DNT + You opt-out, and instruments visit/game_open/play_start/clip_open/clip_share/share_click/item_shelf_view/buy_started/buy_confirmed/publish_succeeded. `scripts/play-analytics-report.mjs`/`just analytics-report` prints funnel, D1/D7, clip and item metrics. Tested locally: 8 events accepted, invalid rejected 400, report rendered; test rows removed. App 2176; game-rooms 26.
 
 Round 45 (Godot starter): `starters/godot-fps` — Kenney FPS web export + Creaton VRM + Colyseus Godot SDK + `godot_fps` player-sync room; Godot room test 1, web export loads in Chromium, Godot client joined/sent move. See `docs/play-games.md`.

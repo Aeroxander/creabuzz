@@ -113,6 +113,11 @@ function setUploadCors(
 function setPublicCors(res: Response): void {
   res.setHeader(CORS_ORIGIN, "*");
   res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+  // Godot Web exports with GDExtension support (and other threaded WASM) need a cross-origin isolated document.
+  // The app shell uses COEP: credentialless, and a nested frame must match it to be isolated; every /g/ response
+  // carries the same contract. `Cross-Origin-Resource-Policy: cross-origin` above still lets it load as a subresource.
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+  res.setHeader("Cross-Origin-Embedder-Policy", "credentialless");
 }
 
 function notFound(res: Response): void {

@@ -201,3 +201,15 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
 
 
 - Godot starter sync raised from 20 Hz to 60 Hz: client `SEND_INTERVAL = 1/60`, room `patchRate = 1000/60`, manifest tickRate 60. This is still a player-transform relay (no server simulation); Arena remains the authoritative 60 Hz combat reference.
+
+
+
+## Godot FPS + Play e2e (60 Hz)
+
+- Godot 4.6 Web export starter (`starters/godot-fps`) now has 60 Hz transform sync and a two-player dev host.
+- Play integration fixes: `scripts/dev-host.mjs` onAuth must be **static** in Colyseus 0.18 (instance onAuth produced
+  "Invalid seat reservation: missing name"); content host sends COOP/COEP (`same-origin` + `credentialless`, matching
+  app) and both Play iframes delegate `cross-origin-isolated`; `GAME_PACKAGE_LIMITS.fileBytes` raised 32 -> 64 MiB for
+  the ~41 MB GDExtension side.wasm; starter zip 15.6 MiB.
+- Verified: published package ddd58dac… as record 1b7653c8…; real Play match via game-host; iframe
+  `crossOriginIsolated=true`; two Godot clients joined the same 60 Hz room through a Play invite link.

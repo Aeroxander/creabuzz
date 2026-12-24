@@ -46,7 +46,7 @@ The host provides `@colyseus/core`, `@colyseus/schema` and `@colyseus/ws-transpo
 npm dependencies. Server code runs with the host's permissions — only run packages you trust (the host allowlist is
 the gate for a regional host). Everything in a package is public, including `server/`; no secrets.
 
-Limits: 64 MiB zip, 2,000 files, 32 MiB per file, 128 MiB total extracted, 64-char lower-case SHA-256 package id.
+Limits: 64 MiB zip, 2,000 files, 64 MiB per file (Godot Web exports have a ~41 MB GDExtension wasm), 128 MiB total extracted, 64-char lower-case SHA-256 package id.
 
 ## Content host (`services/game-content`)
 
@@ -468,13 +468,22 @@ by id and sends `move` at 60 Hz; state is read as an untyped Dictionary (no sche
 `server/index.js` exports a small `godot_fps` Colyseus room (8 players; players map + clamped move relay) — not the
 Arena authoritative combat loop. `game.json` is the normal Play manifest with `client/index.html` and `server/index.js`.
 
+**Play frame / isolation (verified):** game-content serves `/g/` with `COOP: same-origin` and
+`COEP: credentialless` (matching the app shell's credentialless policy), and both Play iframes delegate
+`cross-origin-isolated` in their `allow` attribute. In the real Play room the Godot frame reports
+`crossOriginIsolated=true`; two Godot clients joined the same `game-host` room through a Play invite link and the 60 Hz
+`godot_fps` room. `dev-host` uses a static `onAuth` (Colyseus 0.18 calls static onAuth during matchmaking) so
+`dev-Orb`/`dev-Nova` names are seated; before that fix the Godot SDK failed with "Invalid seat reservation: missing name".
+Godot Web exports need a ~41 MB `index.side.wasm`; `GAME_PACKAGE_LIMITS.fileBytes` is now 64 MiB (zip limit 64 MiB,
+total uncompressed 128 MiB), and the starter zip is ~15.6 MiB.
+
 Godot does not import `.vrm` by extension; the starter keeps `assets/creaton/creaton.vrm` as the source and a
 byte-identical `.glb` for Godot's glTF importer. The Godot SDK addon is trimmed to macOS + Web; full native binaries
 come from the `colyseus/native-sdk` release. Web export needs Extensions Support; `thread_support=false` because the
 Colyseus wasm is non-shared-memory (a threaded export fails with a wasm memory shared-state mismatch). The web build
 was loaded in headless Chromium, and a Godot client joined a standalone room and sent move state; the server's room
-test is 1 test (join, clamped move, leave). Export is ~59 MB uncompressed / 15.6 MiB zipped (under the 64 MB package
-limit). `pnpm -C starters/godot-fps export && pnpm -C starters/godot-fps package`; local room:
+test is 1 test (join, clamped move, leave). Export is ~59 MB uncompressed / 15.6 MiB zipped; one GDExtension wasm is
+~41 MB, so the per-file package limit is 64 MiB. `pnpm -C starters/godot-fps export && pnpm -C starters/godot-fps package`; local room:
 `pnpm -C starters/godot-fps dev:room`. For two players, `pnpm -C starters/godot-fps dev:host` serves the client and a
 Colyseus room and prints `dev-Orb` / `dev-Nova` links; the client converts Play's `http(s)` match endpoint to `ws(s)`,
 sends the ticket via `client.auth.set_token`, joins by room id and places players at distinct spawn points. Remote

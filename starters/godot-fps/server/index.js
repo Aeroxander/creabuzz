@@ -88,4 +88,4 @@ export class GodotFpsRoom extends Room {
   }
 }
 
-export { GodotFpsRoom as room, GodotFpsRoom as default };
+export { GodotFpsRoom as room };

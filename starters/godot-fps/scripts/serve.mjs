@@ -30,6 +30,9 @@ http
       response.writeHead(200, {
         "content-type": types[extname(pathname)] ?? "application/octet-stream",
         "cache-control": "no-store",
+        "cross-origin-opener-policy": "same-origin",
+        "cross-origin-embedder-policy": "require-corp",
+        "cross-origin-resource-policy": "cross-origin",
       });
       response.end(body);
     } catch {

@@ -28,7 +28,7 @@ const BaseRoom = mod.room;
 const HostRoom = class extends BaseRoom {
   // Colyseus calls onAuth from two places (the join handshake and the room).
   // A real Play host verifies the signed join ticket here instead.
-  onAuth(first, _options, context) {
+  static onAuth(first, _options, context) {
     const token =
       typeof first === "string"
         ? first
@@ -90,6 +90,9 @@ const web = createServer((request, response) => {
   response.writeHead(200, {
     "Content-Type": types[extname(file)] ?? "application/octet-stream",
     "Cache-Control": "no-store",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Embedder-Policy": "require-corp",
+    "Cross-Origin-Resource-Policy": "cross-origin",
   });
   createReadStream(file).pipe(response);
 });

@@ -14,8 +14,8 @@ export const GAME_PACKAGE_LIMITS = {
   bytes: 64 * 1024 * 1024,
   /** The most files one package may hold. */
   files: 2_000,
-  /** The longest one extracted client file may be. */
-  fileBytes: 32 * 1024 * 1024,
+  /** The longest one extracted client file may be. A Godot Web export's GDExtension side.wasm is ~41 MB. */
+  fileBytes: 64 * 1024 * 1024,
   /** The longest one relative path in a manifest. */
   path: 200,
   /** The longest game name in a manifest. */

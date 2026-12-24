@@ -131,7 +131,7 @@ export function RoomGame({
     >
       <iframe
         {...GAME_FRAME_ATTRIBUTES}
-        allow="autoplay; gamepad"
+        allow="autoplay; gamepad; cross-origin-isolated"
         allowFullScreen
         className="absolute inset-0 h-full w-full border-0 bg-black"
         data-testid="room-game-frame"

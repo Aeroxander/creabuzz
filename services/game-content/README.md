@@ -43,7 +43,7 @@ URL. Game hosts download the zip by package id; this service does not run game s
 - If `server` is present, `server.entry` must be a file under `server/`; server files without a `server` manifest are
   refused. No other top-level files or directories are allowed.
 - Limits: zip ≤ `GAME_PACKAGE_LIMITS.bytes` (64 MiB); ≤ 2,000 files (directories counted separately); each file
-  ≤ 32 MiB; total uncompressed ≤ 128 MiB. The archive is only inflated through fflate's per-entry filter, after the
+  ≤ 64 MiB (Godot Web exports carry a ~41 MB GDExtension wasm); total uncompressed ≤ 128 MiB. The archive is only inflated through fflate's per-entry filter, after the
   path/size checks.
 - Rejected: absolute paths, backslashes, control characters, `.`/`..` segments, dotfiles, duplicate/case-colliding paths,
   a file used as a parent directory, and symlink/special Unix file modes.
@@ -95,3 +95,11 @@ pnpm --filter @creaton/game-content check
 pnpm --filter @creaton/game-content test
 pnpm --filter @creaton/game-content build
 ```
+
+
+## Cross-origin isolation
+
+Every `/g/` response sends `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: credentialless`
+(matching the app shell, so a nested game frame becomes cross-origin isolated) and `Cross-Origin-Resource-Policy:
+cross-origin`. This is what lets Godot Web exports with GDExtension support (and other threaded wasm) run in a Play
+iframe; the app delegates `cross-origin-isolated` on its game iframes.

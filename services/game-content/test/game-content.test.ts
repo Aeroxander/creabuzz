@@ -85,6 +85,11 @@ test("health responds and a valid package is stored and served", async () => {
     html.headers.get("cross-origin-resource-policy"),
     "cross-origin",
   );
+  assert.equal(html.headers.get("cross-origin-opener-policy"), "same-origin");
+  assert.equal(
+    html.headers.get("cross-origin-embedder-policy"),
+    "credentialless",
+  );
   assert.equal(await html.text(), String(files["client/index.html"]));
 
   const js = await fetch(`${base}/g/${id}/client/app.js`);

@@ -53,7 +53,8 @@ test("too many files is refused", async () => {
 
 test("a file over GAME_PACKAGE_LIMITS.fileBytes is refused", async () => {
   const { files } = packageFiles({ name: "Big file" });
-  files["client/big.bin"] = randomBytes(GAME_PACKAGE_LIMITS.fileBytes + 1);
+  // Zero-filled so the archive stays small while the extracted file is just over the per-file limit.
+  files["client/big.bin"] = new Uint8Array(GAME_PACKAGE_LIMITS.fileBytes + 1);
   const zip = zipOf(files);
   assert.ok(zip.length < GAME_PACKAGE_LIMITS.bytes);
   const response = await upload(zip, { event: sign(zip) });
