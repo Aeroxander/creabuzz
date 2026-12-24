@@ -1,0 +1,22 @@
+# Keep the game-image context to the three services and @creaton/core. The repository's root .dockerignore excludes
+# services/ for the Rust relay image; this per-Dockerfile ignore file lets the game image see them without sending the
+# whole checkout (web/app/assets/.git) to the daemon.
+**
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!patches
+!patches/**
+!packages
+!packages/creaton-core
+!packages/creaton-core/**
+!services
+!services/game-content
+!services/game-content/**
+!services/game-rooms
+!services/game-rooms/**
+!services/game-host
+!services/game-host/**
+**/node_modules
+**/dist
+**/target
