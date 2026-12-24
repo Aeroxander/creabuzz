@@ -48,6 +48,7 @@ const SkyEnemy = schema(
     y: t.float64().default(1),
     z: t.float64().default(0),
     hp: t.int32().default(50),
+    platformId: t.int32().default(0),
   },
   "GodotSkyEnemy",
 );
@@ -113,6 +114,7 @@ export class GodotFpsRoom extends Room {
     this.tick = 0;
     this.skyNextPlatform = 0;
     this.skyNextEnemy = 0;
+    this.skyRunId = 0;
     this.enemyNextShot = new Map();
     // Sky Run is the default mode; `mode` 0 remains the arena / PvP mode.
     this.state.mode = 1;
@@ -300,19 +302,27 @@ export class GodotFpsRoom extends Room {
     enemy.y = platform.y + 1.2;
     enemy.z = platform.z;
     enemy.hp = 50;
+    enemy.platformId = platform.id;
     this.state.enemies.set(enemy.id, enemy);
     this.enemyNextShot.set(enemy.id, Date.now() + 1_200);
   }
 
-  /** Sky enemies periodically shoot the nearest living player; the server owns the damage and health. */
+  scheduleSkyEnemyRespawn(platformId) {
+    const runId = this.skyRunId;
+    this.clock.setTimeout(() => {
+      if (this.state.mode !== 1 || this.skyRunId !== runId) return;
+      const platform = this.state.platforms.find((p) => p.id === platformId);
+      if (platform) this.addSkyEnemy(platform);
+    }, 2_500);
+  }
+
+  /** Sky enemies periodically shoot living players (rotating targets so both players get fire); damage is server-owned. */
   stepSkyEnemies() {
     if (this.state.mode !== 1) return;
     const now = Date.now();
     for (const [enemyId, enemy] of this.state.enemies) {
       if ((this.enemyNextShot.get(enemyId) ?? 0) > now) continue;
-      let targetSession = null;
-      let target = null;
-      let best = 14;
+      const candidates = [];
       for (const [sessionId, player] of this.state.players) {
         if (!player.alive) continue;
         const distance = Math.hypot(
@@ -320,13 +330,16 @@ export class GodotFpsRoom extends Room {
           player.y + 0.9 - enemy.y,
           player.z - enemy.z,
         );
-        if (distance < best) {
-          best = distance;
-          targetSession = sessionId;
-          target = player;
-        }
+        if (distance < 14) candidates.push({ sessionId, player });
       }
-      if (!target) continue;
+      if (candidates.length === 0) continue;
+      // Each enemy rotates through the living players in range, so one player is not the sole target forever.
+      const ordinal = Math.max(
+        0,
+        Number.parseInt(String(enemyId).replace(/\D/g, ""), 10) || 0,
+      );
+      const { sessionId: targetSession, player: target } =
+        candidates[ordinal % candidates.length];
       this.enemyNextShot.set(enemyId, now + 1_200);
       target.health = Math.max(0, target.health - 5);
       this.broadcast("shot", {
@@ -483,6 +496,7 @@ export class GodotFpsRoom extends Room {
       enemy.hp = Math.max(0, enemy.hp - weapon.damage);
       if (enemy.hp === 0) {
         this.state.enemies.delete(hitEnemyId);
+        this.scheduleSkyEnemyRespawn(enemy.platformId);
         shooter.score = (shooter.score ?? 0) + 1;
         this.broadcast("combat", {
           kind: "kill",

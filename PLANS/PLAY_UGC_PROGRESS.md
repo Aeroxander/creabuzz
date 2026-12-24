@@ -285,3 +285,8 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
   sides of the platform, and are server-owned shooters (nearest living player in 14 m, 5 damage every 1.2 s, clipped
   shot trace). Verified in Chromium: default mode 1, 3 enemies, player health dropped to 15 after 2.8 s, no page errors;
   Godot tests 6.
+
+
+- Sky Run enemy fire was effectively sticking to the nearest player; it now rotates across living players in range so both
+  players take fire. Killed enemies respawn on their platform after 2.5 s (skyRunId-guarded timer, stopped by mode/reset).
+  Test verifies respawn; live two-Godot check: Orb 75, Nova 45, Observer 90 health after 2.8 s.

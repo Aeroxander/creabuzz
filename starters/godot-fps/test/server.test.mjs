@@ -117,6 +117,9 @@ test("Sky Run mode generates platforms and enemies and scores a kill", async () 
   await wait(300);
   assert.equal(shooter.score, 1);
   assert.equal(room.state.enemies.has(enemy.id), false);
+  const countAfterKill = room.state.enemies.size;
+  await wait(2_700);
+  assert.equal(room.state.enemies.size, countAfterKill + 1);
   client.leave();
   await wait(60);
 });
