@@ -84,6 +84,8 @@ export interface MatchRequest {
   packageId?: unknown;
   name?: unknown;
   player?: unknown;
+  /** A host the player picked in the game-page host list; it must be live and eligible. */
+  preferredHostId?: unknown;
 }
 
 export interface MatchResponse {
@@ -383,6 +385,11 @@ export class Matchmaker {
       return { status: 400, body: { error: "bad_package" } };
     }
     const name = cleanName((body as MatchRequest).name) || "Player";
+    const rawPreferred = (body as MatchRequest).preferredHostId;
+    const preferredHostId =
+      typeof rawPreferred === "string" && ID.test(rawPreferred)
+        ? rawPreferred
+        : undefined;
     const rawPlayer = (body as MatchRequest).player;
     const player =
       typeof rawPlayer === "string" && HEX64.test(rawPlayer)
@@ -412,7 +419,13 @@ export class Matchmaker {
       return this.ticketFor(match, name, player);
     }
 
-    const work = this.findOrCreate(matchKey, packageId, name, player);
+    const work = this.findOrCreate(
+      matchKey,
+      packageId,
+      name,
+      player,
+      preferredHostId,
+    );
     const entry = { packageId, promise: work };
     this.creating.set(matchKey, entry);
     try {
@@ -429,6 +442,7 @@ export class Matchmaker {
     packageId: string,
     name: string,
     player: string | undefined,
+    preferredHostId?: string,
   ): Promise<MatchmakerResult> {
     const policy = await this.policyFor(packageId);
     const existing = this.matches.get(matchKey);
@@ -455,9 +469,16 @@ export class Matchmaker {
       this.matches.delete(matchKey);
     }
 
-    const hosts = this.chooseHosts(packageId, policy);
+    const hosts = this.chooseHosts(packageId, policy, preferredHostId);
     if (hosts.length === 0) {
-      return { status: 503, body: { error: "no_host" } };
+      return {
+        status: 503,
+        body: {
+          error: preferredHostId
+            ? "preferred_host_unavailable"
+            : "no_host",
+        },
+      };
     }
     let last: MatchmakerResult = { status: 503, body: { error: "no_host" } };
     for (const host of hosts) {
@@ -647,6 +668,7 @@ export class Matchmaker {
   private chooseHosts(
     packageId: string,
     policy: GameHostingManifest,
+    preferredHostId?: string,
   ): HostRecord[] {
     const now = this.now();
     const candidates = [...this.hosts.values()]
@@ -656,6 +678,10 @@ export class Matchmaker {
           host.packages.includes("*") || host.packages.includes(packageId),
       )
       .filter((host) => this.hostEligible(host, policy));
+    if (preferredHostId) {
+      const preferred = candidates.filter((host) => host.id === preferredHostId);
+      return preferred;
+    }
     candidates.sort(
       (a, b) =>
         this.activeMatches(a.id) - this.activeMatches(b.id) ||

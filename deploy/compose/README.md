@@ -166,6 +166,8 @@ BUZZ_GAME_MATCH_TICKET_SEED=<32 random bytes, base64url without padding>
 BUZZ_GAME_HOST_PACKAGES=<sha256 digest of the published game package>
 ```
 
+Set `BUZZ_GAME_OPEN_HOSTS=1` to admit tokenless community hosts (first-party ids still require `BUZZ_GAME_HOST_TOKEN` and remain allowlisted); `./hosting` labels them Unofficial. A community host runs `game-host` with its own host id, `BUZZ_GAME_HOST_PACKAGES=<digest>`, its own public root URL, and no shared host token; it may publish a signed kind-37022 offer (host offers are public and do not require relay membership), which the game page merges with the live `/hosts` directory. The game page lets a player choose an online host; the room's `?host=<id>` preference is sent to game-rooms as `preferredHostId` and the chosen host is used or the match is refused with `preferred_host_unavailable`.
+
 The Caddyfile routes `/play-rooms/*`, `/play-content/*` and the root (matchmake/WebSocket) on `play.<host>` to the services; `*.creaton.io`
 DNS already points at the server, so Caddy obtains the certificate for the Play origin. Publish a package (created by
 `scripts/publish-game.mjs`) to `https://<host>` with `--content https://play.<host>/play-content` after adding the

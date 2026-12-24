@@ -158,6 +158,10 @@ content; You → Anonymous Play analytics opts out). Reports: `just analytics-re
 D1/D7, clips, items, creator activation. Events: visit, game_open, play_start, clip_open, clip_share, share_click,
 item_shelf_view, buy_started, buy_confirmed, publish_succeeded.
 
+## Unofficial hosts and offers
+
+Community hosts can register without the shared token when BUZZ_GAME_OPEN_HOSTS=1 (first-party ids stay allowlisted/token-gated). A host may publish a signed kind-37022 offer to the relay; the game page merges those offers with the live `/hosts` list, labels Official/Unofficial, and lets a player choose an online host (`?host=<id>`). The matchmaker routes to that `preferredHostId` or refuses with `preferred_host_unavailable`. Host offers are public discovery only, never a match credential.
+
 ## Developer console and open hosts
 
 Sign in and open `/studio` for your games, host coverage (official/unofficial/none/linked), plays/hearts and links to

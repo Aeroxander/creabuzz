@@ -1033,3 +1033,119 @@ test("open community host registration works without an allowlist, but first-par
     403,
   );
 });
+
+test("open hosts let community hosts register without the host token but keep official ids gated", async () => {
+  const port = await freePort();
+  const server = createGameServer({
+    origins: [ORIGIN],
+    hostAllowlist: ["first-party"],
+    hostToken: "host-secret",
+    openHosts: true,
+  });
+  await server.listen(port, "127.0.0.1");
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    const post = (path: string, body: unknown, token?: string) =>
+      fetch(`${base}${path}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify(body),
+      });
+    const community = {
+      id: "community-1",
+      name: "Community",
+      region: "eu",
+      url: fakeHostUrl,
+      packages: [PACKAGE],
+      kind: "community",
+    };
+    assert.equal((await post("/hosts/register", community)).status, 200);
+    assert.equal(
+      (await post("/hosts/heartbeat", { id: community.id })).status,
+      200,
+    );
+    // An official id cannot be claimed without the shared token, even in a community-shaped body.
+    assert.equal(
+      (
+        await post("/hosts/register", {
+          ...community,
+          id: "first-party",
+        })
+      ).status,
+      401,
+    );
+    assert.equal(
+      (
+        await post("/hosts/register", {
+          ...community,
+          id: "community-official",
+          kind: "first-party",
+        })
+      ).status,
+      401,
+    );
+    assert.equal(
+      (await post("/hosts/heartbeat", { id: "first-party" })).status,
+      401,
+    );
+    assert.equal(
+      (
+        await post(
+          "/hosts/register",
+          { ...community, id: "first-party" },
+          "host-secret",
+        )
+      ).status,
+      200,
+    );
+  } finally {
+    await server.gracefullyShutdown(false);
+  }
+});
+
+test("a preferred host is chosen when eligible, and an unavailable preference is refused", async () => {
+  const calls: string[] = [];
+  const matchmaker = new Matchmaker({
+    hostAllowlist: ["*"],
+    fetchImpl: (async (url: string) => {
+      calls.push(url);
+      return Response.json({ roomId: "room-pref", roomName: "arena" });
+    }) as typeof fetch,
+  });
+  for (const [id, url] of [
+    ["host-a", "http://host-a"],
+    ["host-b", "http://host-b"],
+  ] as const) {
+    matchmaker.register({
+      id,
+      name: id,
+      region: "eu",
+      url,
+      packages: [PACKAGE],
+      capacity: 2,
+    });
+  }
+  const preferred = await matchmaker.createMatch({
+    matchKey: "lobby-preferred",
+    packageId: PACKAGE,
+    name: "Ada",
+    preferredHostId: "host-b",
+  });
+  assert.equal(preferred.status, 200);
+  assert.equal(
+    (preferred.body as { endpoint: string }).endpoint,
+    "http://host-b",
+  );
+  assert.deepEqual(calls, ["http://host-b/__host/matches"]);
+  const unavailable = await matchmaker.createMatch({
+    matchKey: "lobby-missing-host",
+    packageId: PACKAGE,
+    name: "Ada",
+    preferredHostId: "host-gone",
+  });
+  assert.equal(unavailable.status, 503);
+  assert.deepEqual(unavailable.body, { error: "preferred_host_unavailable" });
+});

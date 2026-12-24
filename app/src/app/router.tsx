@@ -159,14 +159,21 @@ const make = createRoute({
 const room = createRoute({
   getParentRoute: () => root,
   path: "/room/$id",
-  validateSearch: (search: Record<string, unknown>): { g?: string } =>
-    typeof search.g === "string" && search.g !== ""
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { g?: string; host?: string } => ({
+    ...(typeof search.g === "string" && search.g !== ""
       ? { g: search.g.slice(0, 200) }
-      : {},
+      : {}),
+    ...(typeof search.host === "string" &&
+    /^[A-Za-z0-9_-]{1,64}$/.test(search.host)
+      ? { host: search.host }
+      : {}),
+  }),
   component: function RoomRoute() {
     const { id } = room.useParams();
-    const { g } = room.useSearch();
-    return <RoomPage gameRef={g} key={id} roomId={id} />;
+    const { g, host } = room.useSearch();
+    return <RoomPage gameRef={g} hostId={host} key={id} roomId={id} />;
   },
 });
 

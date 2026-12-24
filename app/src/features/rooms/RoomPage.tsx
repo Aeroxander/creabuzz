@@ -25,9 +25,11 @@ function playerName(name: string | null): string {
 export function RoomPage({
   roomId,
   gameRef,
+  hostId,
 }: {
   roomId: string;
   gameRef?: string;
+  hostId?: string;
 }) {
   const { pubkey } = useAccount();
   const profiles = useProfiles(pubkey ? [pubkey] : []).data;
@@ -69,6 +71,7 @@ export function RoomPage({
     name,
     pubkey ?? undefined,
     room.status === "open" || room.status === "reconnecting",
+    hostId,
   );
   const gameReady =
     !packageId || (match.resolved && (!match.needed || match.match !== null));

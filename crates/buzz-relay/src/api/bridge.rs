@@ -1159,6 +1159,11 @@ async fn submit_event_authed(
         }
     };
 
+    // Host offers are a public directory signal: a community host that is not a relay member must be able to publish
+    // its signed offer so the game page can show it. Everything else still goes through membership with NIP-OA
+    // fallback. The offer cannot create a match by itself (game-rooms registration is the authority).
+    let kind_u32 = buzz_core::kind::event_kind_u32(&event);
+    let public_host_offer = kind_u32 == buzz_core::kind::KIND_GAME_HOST_OFFER;
     // Enforce relay membership (with NIP-OA fallback via x-auth-tag header).
     let auth_tag = super::relay_members::extract_auth_tag_header(headers);
     // "Open" is this community's own setting as well as the server's; a failed read counts as closed.
@@ -1166,38 +1171,41 @@ async fn submit_event_authed(
         .membership_required(tenant.community(), false)
         .await
         .unwrap_or(true);
-    let nip_oa_owner = match super::relay_members::enforce_relay_membership(
-        state,
-        tenant.community(),
-        &pubkey_bytes,
-        auth_tag,
-        signed_auth_created_at,
-    )
-    .await
-    {
-        Ok(owner) => owner.or_else(|| {
-            if community_is_open {
-                super::relay_members::extract_nip_oa_owner(
-                    &pubkey_bytes,
-                    auth_tag,
-                    signed_auth_created_at,
-                )
-            } else {
-                None
+    let nip_oa_owner = if public_host_offer {
+        None
+    } else {
+        match super::relay_members::enforce_relay_membership(
+            state,
+            tenant.community(),
+            &pubkey_bytes,
+            auth_tag,
+            signed_auth_created_at,
+        )
+        .await
+        {
+            Ok(owner) => owner.or_else(|| {
+                if community_is_open {
+                    super::relay_members::extract_nip_oa_owner(
+                        &pubkey_bytes,
+                        auth_tag,
+                        signed_auth_created_at,
+                    )
+                } else {
+                    None
+                }
+            }),
+            Err(e) => {
+                return SubmitOutcome::Err {
+                    status: e.0,
+                    response: e,
+                };
             }
-        }),
-        Err(e) => {
-            return SubmitOutcome::Err {
-                status: e.0,
-                response: e,
-            };
         }
     };
     if let Some(owner) = nip_oa_owner {
         super::relay_members::materialize_nip_oa_owner(state, tenant, &pubkey, &owner).await;
     }
 
-    let kind_u32 = buzz_core::kind::event_kind_u32(&event);
     let auth = IngestAuth::Http {
         pubkey,
         scopes: buzz_auth::Scope::all_known(), // Pure Nostr: full scopes, channel access via membership

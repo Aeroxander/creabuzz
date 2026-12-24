@@ -62,6 +62,9 @@ function problemOf(value: unknown): string | null {
   if (value.error === "host_refused" || value.error === "host_unreachable") {
     return "The match server could not start the game. Try again.";
   }
+  if (value.error === "preferred_host_unavailable") {
+    return "That host is not available right now. Choose another host, or play with the best available host.";
+  }
   return null;
 }
 
@@ -75,6 +78,7 @@ export function useGameMatch(
   name: string | null,
   player: string | undefined,
   enabled: boolean,
+  preferredHostId?: string,
 ) {
   const [state, setState] = useState<State>(IDLE);
   const nameRef = useRef(name);
@@ -136,6 +140,7 @@ export function useGameMatch(
               packageId,
               name: nameRef.current ?? "Player",
               ...(playerRef.current ? { player: playerRef.current } : {}),
+              ...(preferredHostId ? { preferredHostId } : {}),
             }),
             timeoutMs: 15_000,
           }).catch(() => null);
@@ -224,7 +229,7 @@ export function useGameMatch(
       cancelled = true;
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [enabled, packageId, roomId, retryTick]);
+  }, [enabled, packageId, roomId, retryTick, preferredHostId]);
 
   const current =
     packageId && state.forPackage !== packageId

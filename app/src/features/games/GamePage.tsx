@@ -15,6 +15,7 @@ import { EmptyState } from "../../ui/empty-state";
 import { useToast } from "../../ui/toast";
 import { track } from "../../lib/analytics";
 import { RetryAction } from "../account/RetryAction";
+import { useGameHosts } from "../hosting/use-game-hosts";
 import { createGameRoom, roomServiceBase } from "../rooms/room-service";
 import { projectRef, type Project } from "../project/project-record";
 import { useProject } from "../project/use-project";
@@ -118,6 +119,7 @@ function GameView({ project }: { project: Project }) {
   const toast = useToast();
   const navigate = useNavigate();
   const roomsOn = roomServiceBase() !== null;
+  const hostChoices = useGameHosts(game?.package).data ?? [];
   const [openingRoom, setOpeningRoom] = useState(false);
   const stats = board.stats.data?.get(project.coordinate) ?? NO_PLAY_STATS;
   const heart = board.hearts.data?.get(project.coordinate) ?? NO_GAME_HEART;
@@ -138,7 +140,7 @@ function GameView({ project }: { project: Project }) {
     ...more.map((other) => other.author),
   ]).data;
   if (!game) return null;
-  const openRoom = () =>
+  const openRoom = (hostId?: string) =>
     requireAccount(() => {
       setOpeningRoom(true);
       void (async () => {
@@ -147,7 +149,9 @@ function GameView({ project }: { project: Project }) {
           void navigate({
             to: "/room/$id",
             params: { id },
-            search: { g: projectRef(project) },
+            search: hostId
+              ? { g: projectRef(project), host: hostId }
+              : { g: projectRef(project) },
           });
         } catch (error) {
           setOpeningRoom(false);
@@ -237,12 +241,62 @@ function GameView({ project }: { project: Project }) {
             block
             data-testid="game-room-open"
             disabled={openingRoom}
-            onClick={openRoom}
+            onClick={() => openRoom()}
             variant="secondary"
           >
             <Users aria-hidden="true" size={18} />
             {openingRoom ? "Opening a room…" : "Play with a friend"}
           </Button>
+        ) : null}
+        {roomsOn && hostChoices.length > 0 ? (
+          <Card className="flex flex-col gap-2 p-3" data-testid="game-hosts">
+            <div>
+              <h2 className="text-sm font-semibold">Hosts</h2>
+              <p className="text-xs text-muted">
+                Pick who runs your match. Official hosts are run by Creaton;
+                unofficial hosts are community-run and not vetted.
+              </p>
+            </div>
+            <ul className="flex flex-col gap-2">
+              {hostChoices.map((choice) => (
+                <li
+                  className="flex items-center justify-between gap-2"
+                  key={choice.id}
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold">
+                      {choice.name}{" "}
+                      <span
+                        className={
+                          choice.kind === "first-party"
+                            ? "text-xs font-normal text-mint-ink"
+                            : "text-xs font-normal text-warn"
+                        }
+                      >
+                        {choice.kind === "first-party"
+                          ? "Official"
+                          : "Unofficial"}
+                      </span>
+                    </p>
+                    <p className="text-2xs text-muted">
+                      {choice.region || "region unknown"} ·{" "}
+                      {choice.activeMatches}/{choice.capacity} rooms in use
+                      {choice.offerSigned ? " · signed offer" : ""}
+                    </p>
+                  </div>
+                  <Button
+                    data-testid={`game-host-${choice.id}`}
+                    disabled={openingRoom || !choice.online}
+                    onClick={() => openRoom(choice.id)}
+                    size="sm"
+                    variant="secondary"
+                  >
+                    {choice.online ? "Play here" : "Offline"}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </Card>
         ) : null}
         {project.topics.length > 0 ? (
           <ul className="flex flex-wrap gap-1.5" aria-label="Topics">

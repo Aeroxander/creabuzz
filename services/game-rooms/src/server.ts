@@ -62,9 +62,23 @@ export function createGameServer(options: GameServerOptions = {}): Server {
     process.env.BUZZ_GAME_HOST_TOKEN ??
     ""
   ).trim();
-  const hostAuthorized = (request: express.Request): boolean => {
-    if (hostToken === "") return true;
-    return request.get("authorization") === `Bearer ${hostToken}`;
+  const allowlist =
+    options.hostAllowlist ??
+    hostAllowlistFromEnv(process.env.BUZZ_GAME_HOST_ALLOWLIST);
+  const trustedHostIds = new Set(allowlist.filter((id) => id !== "*"));
+  const hostAuthorized = (request: express.Request): boolean =>
+    hostToken === "" || request.get("authorization") === `Bearer ${hostToken}`;
+  // Open registration admits community hosts without the shared host token, except for allowlisted (official) ids.
+  // The token remains required for those ids and for every host when open registration is off.
+  const communityAuthorized = (
+    request: express.Request,
+    kind: unknown,
+    id: unknown,
+  ): boolean => {
+    if (hostAuthorized(request)) return true;
+    if (!openHosts) return false;
+    if (kind === "first-party") return false;
+    return typeof id === "string" && !trustedHostIds.has(id);
   };
   const attestorKey = (
     options.matchAttestorKey ??
@@ -101,9 +115,7 @@ export function createGameServer(options: GameServerOptions = {}): Server {
     (process.env.BUZZ_GAME_REQUIRE_DOCKER_ISOLATION === "1" ||
       process.env.BUZZ_GAME_REQUIRE_DOCKER_ISOLATION === "true");
   const matchmaker = new Matchmaker({
-    hostAllowlist:
-      options.hostAllowlist ??
-      hostAllowlistFromEnv(process.env.BUZZ_GAME_HOST_ALLOWLIST),
+    hostAllowlist: allowlist,
     ticketSeed: matchTicketSeed,
     hostToken,
     contentUrl: options.contentUrl ?? process.env.BUZZ_GAME_CONTENT_URL,
@@ -169,20 +181,44 @@ export function createGameServer(options: GameServerOptions = {}): Server {
       });
 
       app.post("/hosts/register", (request, response) => {
-        if (!hostAuthorized(request)) {
+        const body = request.body;
+        const kind =
+          body && typeof body === "object" && !Array.isArray(body)
+            ? (body as { kind?: unknown }).kind
+            : undefined;
+        const id =
+          body && typeof body === "object" && !Array.isArray(body)
+            ? (body as { id?: unknown }).id
+            : undefined;
+        if (!communityAuthorized(request, kind ?? "community", id)) {
           response.status(401).json({ error: "host_auth" });
           return;
         }
-        const result = matchmaker.register(request.body);
+        const result = matchmaker.register(body);
         response.status(result.status).json(result.body);
       });
 
       app.post("/hosts/heartbeat", (request, response) => {
-        if (!hostAuthorized(request)) {
+        const body = request.body;
+        const id =
+          body && typeof body === "object" && !Array.isArray(body)
+            ? (body as { id?: unknown }).id
+            : undefined;
+        const existing =
+          typeof id === "string"
+            ? matchmaker.list().find((host) => host.id === id)
+            : undefined;
+        if (
+          !communityAuthorized(
+            request,
+            existing?.kind ?? "community",
+            id,
+          )
+        ) {
           response.status(401).json({ error: "host_auth" });
           return;
         }
-        const result = matchmaker.heartbeat(request.body);
+        const result = matchmaker.heartbeat(body);
         response.status(result.status).json(result.body);
       });
 
