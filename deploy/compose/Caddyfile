@@ -15,9 +15,9 @@ play.{$BUZZ_DOMAIN} {
   handle_path /play-content/* {
     reverse_proxy game-content:3012
   }
-  handle_path /play-host* {
-    reverse_proxy game-host:3110
-  }
+  # The Godot Colyseus SDK drops an endpoint path from its matchmake/WebSocket URLs, so the host is the root of the
+  # Play origin; content and rooms are claimed by the two handle_path blocks above.
+  reverse_proxy game-host:3110
 }
 
 # Optional extra sites (the admin dashboard host, the self-serve communities' wildcard): every caddy.d/*.caddy file is

@@ -147,7 +147,7 @@ services:
       BUZZ_GAME_CONTENT_URL: http://game-content:3012
       BUZZ_GAME_ROOMS_URL: http://game-rooms:3010
       BUZZ_GAME_HOST_TOKEN: ${BUZZ_GAME_HOST_TOKEN:?set BUZZ_GAME_HOST_TOKEN}
-      BUZZ_GAME_HOST_PUBLIC_URL: https://play.${BUZZ_DOMAIN}/play-host
+      BUZZ_GAME_HOST_PUBLIC_URL: https://play.${BUZZ_DOMAIN}
     depends_on:
       game-rooms:
         condition: service_healthy

@@ -154,7 +154,7 @@ frame can never read the app's storage):
 
 - `game-content` (`play.<host>/play-content`, persistent `creaton-game-content-data` volume);
 - `game-rooms` (`play.<host>/play-rooms`; matchmaker and the host directory);
-- `game-host` (`play.<host>/play-host`; the first-party match host).
+- `game-host` (`play.<host>` root; the first-party match host — the Godot SDK drops an endpoint path from matchmake/WS URLs).
 
 They share the `creaton-game:local` Node image (`deploy/compose/Dockerfile.game`); `./run.sh build` builds it after the
 relay. The host is allowlisted as `first-party-local` and serves only the package digests named by
@@ -166,7 +166,7 @@ BUZZ_GAME_MATCH_TICKET_SEED=<32 random bytes, base64url without padding>
 BUZZ_GAME_HOST_PACKAGES=<sha256 digest of the published game package>
 ```
 
-The Caddyfile routes `/play-rooms/*`, `/play-content/*` and `/play-host*` on `play.<host>` to the services; `*.creaton.io`
+The Caddyfile routes `/play-rooms/*`, `/play-content/*` and the root (matchmake/WebSocket) on `play.<host>` to the services; `*.creaton.io`
 DNS already points at the server, so Caddy obtains the certificate for the Play origin. Publish a package (created by
 `scripts/publish-game.mjs`) to `https://<host>` with `--content https://play.<host>/play-content` after adding the
 publishing pubkey as a member (`./run.sh add-member <pubkey>`). Home features the newest/first game automatically; publish
