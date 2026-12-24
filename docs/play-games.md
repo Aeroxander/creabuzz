@@ -500,4 +500,4 @@ respawn to spawn; Sky Run mode generates platforms/enemies and scores a kill). E
 Colyseus room and prints `dev-Orb` / `dev-Nova` links; the client converts Play's `http(s)` match endpoint to `ws(s)`,
 sends the ticket via `client.auth.set_token`, joins by room id and places players at distinct spawn points. Remote
 players get the Creaton VRM plus a name/health label. The arena's local Kenney enemies are freed on network join; the
-old NPC is gone. Press `G` in a match for Sky Run.
+old NPC is gone. Sky Run is the default; press `G` or use the HUD button to switch to the arena.

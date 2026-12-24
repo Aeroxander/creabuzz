@@ -57,7 +57,7 @@ const GodotFpsState = schema(
   {
     players: t.map(GodotFpsPlayer),
     tick: t.uint32().default(0),
-    mode: t.uint8().default(0),
+    mode: t.uint8().default(1),
     platforms: t.array(SkyPlatform),
     enemies: t.map(SkyEnemy),
   },
@@ -113,6 +113,9 @@ export class GodotFpsRoom extends Room {
     this.tick = 0;
     this.skyNextPlatform = 0;
     this.skyNextEnemy = 0;
+    // Sky Run is the default mode; `mode` 0 remains the arena / PvP mode.
+    this.state.mode = 1;
+    this.startSky();
     this.setSimulationInterval(() => this.stepMovement(), 1000 / 60);
     this.onMessage("mode", (client, message) => {
       if (!message || typeof message !== "object") return;

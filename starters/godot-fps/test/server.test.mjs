@@ -36,7 +36,9 @@ after(async () => {
 test("the Godot room accepts sequenced input and ignores client positions", async () => {
   const room = await colyseus.sdk.create("godot_fps", { name: "Ada" });
   const client = await colyseus.connectTo(room, { name: "Ada" });
-  await new Promise((resolve) => setTimeout(resolve, 80));
+  // Sky Run is the default; arena tests explicitly switch to the arena.
+  client.send("mode", { mode: 0 });
+  await new Promise((resolve) => setTimeout(resolve, 100));
   const player = room.state.players.get(client.sessionId);
   assert.equal(player?.name, "Ada");
   const startX = player.x;
@@ -58,7 +60,8 @@ test("the room owns hits, health, score and respawn", async () => {
   const room = await colyseus.sdk.create("godot_fps", { name: "Ada" });
   const ada = await colyseus.connectTo(room, { name: "Ada" });
   const bob = await colyseus.connectTo(room, { name: "Bob" });
-  await wait(80);
+  ada.send("mode", { mode: 0 });
+  await wait(100);
   const shooter = room.state.players.get(ada.sessionId);
   const target = room.state.players.get(bob.sessionId);
   assert.equal(target.health, 100);

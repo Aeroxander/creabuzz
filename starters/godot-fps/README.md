@@ -13,8 +13,8 @@ A **Godot 4.6 web-export FPS** for Creaton Play, based on Kenney's [Starter Kit 
 This is a *starter*, not a finished networked game. The arena is a deliberate **flat floor with four wall boxes**
 (the raised Kenney platforms were removed so server movement and visible collision agree); `server/movement.js` and
 `scripts/movement.gd` mirror each other. The server ray test uses the same wall boxes, so shots stop at walls. Local
-Kenney enemies are removed when a Play match joins; the local NPC is gone. **Sky Run** (press `G` in a match) is the
-second, endless mode: the server generates a chain of platforms, the client jumps between them, floating enemy targets
+Kenney enemies are removed when a Play match joins; the local NPC is gone. **Sky Run** is the default endless
+mode (press `G` in a match to toggle the arena): the server generates a chain of platforms, the client jumps between them, floating enemy targets
 appear on new platforms, and a top-right scoreboard ranks players by kills + platforms reached.
 
 ### Movement authority and prediction
@@ -34,7 +34,7 @@ targets up to one second (simple lag compensation). It broadcasts a clipped `sho
 
 ### Sky Run (`G`)
 
-While connected, press **G** to switch the room between the arena and **Sky Run** (press again to return).
+Sky Run is the default. While connected, press **G** (or use the HUD **Arena / Sky Run** button) to switch between Sky Run and the arena (press again to return).
 Sky Run starts with four generated platforms and one floating enemy on each new platform; every landing on the newest
 platform generates the next. Landing on a higher platform and killing an enemy add a point; the scoreboard sorts all
 players in the room. Fall off and you return to the last platform reached. The server owns the platforms, enemies,

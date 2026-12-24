@@ -276,3 +276,6 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
   platform is reached, scoreboard label, platform/enemy meshes. Arena hidden in Sky Run; level returns on toggle.
 - Verified: Godot room tests 6 (added Sky Run generation + enemy kill); Godot import/run parse clean; web export built;
   two Godot Chromium clients saw `mode=1`, 4 platforms, 3 enemies after observer switched; no page errors. 
+
+
+- Sky Run is now the **default mode** on new Godot rooms (`mode` default 1, `startSky()` in `onCreate`); the room starts with generated platforms. Added a HUD **Arena / Sky Run** button, plus G handling with `physical_keycode`, so the toggle no longer depends on keyboard focus; input is consumed once. Godot room tests 6 (arena tests explicitly switch to mode 0); web export rebuilt; a new Chromium player measured state mode 1, 4 platforms, 3 enemies.
