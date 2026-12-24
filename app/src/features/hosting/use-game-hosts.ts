@@ -15,6 +15,8 @@ export interface GameHost {
   capacity: number;
   online: boolean;
   activeMatches: number;
+  vouches?: number;
+  trustedVouches?: number;
   lastSeen?: number;
   isolation?: "off" | "docker";
   /** True when a signed kind-37022 offer for this host+URL is on the relay. */
@@ -88,6 +90,10 @@ function merge(
       online: raw.online,
       activeMatches:
         typeof raw.activeMatches === "number" ? raw.activeMatches : 0,
+      ...(typeof raw.vouches === "number" ? { vouches: raw.vouches } : {}),
+      ...(typeof raw.trustedVouches === "number"
+        ? { trustedVouches: raw.trustedVouches }
+        : {}),
       ...(typeof raw.lastSeen === "number" ? { lastSeen: raw.lastSeen } : {}),
       ...(raw.isolation === "docker" ? { isolation: "docker" as const } : {}),
       offerSigned: signed,

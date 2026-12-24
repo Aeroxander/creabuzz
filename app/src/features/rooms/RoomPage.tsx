@@ -75,9 +75,46 @@ export function RoomPage({
   );
   const gameReady =
     !packageId || (match.resolved && (!match.needed || match.match !== null));
+  const vouchHost = async () => {
+    const current = match.match;
+    const rooms = roomServiceBase();
+    if (!current?.hostId || !current.ticket || !rooms || vouch === "sending") {
+      return;
+    }
+    setVouch("sending");
+    try {
+      const reply = await fetch(
+        `${rooms}/hosts/${encodeURIComponent(current.hostId)}/vouches`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ticket: current.ticket }),
+        },
+      );
+      if (!reply.ok) throw new Error("vouch failed");
+      const body = (await reply.json()) as {
+        vouches?: number;
+        trustedVouches?: number;
+      };
+      setVouchCount({
+        vouches: body.vouches ?? 0,
+        trustedVouches: body.trustedVouches ?? 0,
+      });
+      setVouch("done");
+    } catch {
+      setVouch("error");
+    }
+  };
   const [text, setText] = useState("");
   const [copied, setCopied] = useState(false);
   const [sendProblem, setSendProblem] = useState(false);
+  const [vouch, setVouch] = useState<"idle" | "sending" | "done" | "error">(
+    "idle",
+  );
+  const [vouchCount, setVouchCount] = useState<{
+    vouches: number;
+    trustedVouches: number;
+  } | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const inviteUrl = useMemo(() => {
     if (typeof window === "undefined") return "";
@@ -205,6 +242,44 @@ export function RoomPage({
                 </Card>
               )
             ) : null
+          ) : null}
+
+          {match.match?.hostId && room.status === "open" ? (
+            <Card className="flex flex-col gap-2 p-3" data-testid="room-vouch">
+              <p className="text-xs text-muted">
+                Played here? Vouch for this host. One vouch per player per game;
+                seeded or official-host players count as trusted.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  data-testid="room-vouch-host"
+                  disabled={vouch === "sending" || vouch === "done"}
+                  onClick={() => void vouchHost()}
+                  size="sm"
+                  variant="secondary"
+                >
+                  {vouch === "done"
+                    ? "Vouched for this host"
+                    : vouch === "sending"
+                      ? "Sending…"
+                      : "Vouch for this host"}
+                </Button>
+                {vouchCount ? (
+                  <span className="text-xs text-muted">
+                    {vouchCount.vouches}{" "}
+                    {vouchCount.vouches === 1 ? "vouch" : "vouches"}
+                    {vouchCount.trustedVouches > 0
+                      ? ` · ${vouchCount.trustedVouches} trusted`
+                      : ""}
+                  </span>
+                ) : null}
+                {vouch === "error" ? (
+                  <span className="text-xs text-danger">
+                    Could not vouch just now. Try again.
+                  </span>
+                ) : null}
+              </div>
+            </Card>
           ) : null}
 
           {room.status === "connecting" ? (

@@ -282,6 +282,9 @@ function GameView({ project }: { project: Project }) {
                       {choice.region || "region unknown"} ·{" "}
                       {choice.activeMatches}/{choice.capacity} rooms in use
                       {choice.offerSigned ? " · signed offer" : ""}
+                      {choice.vouches
+                        ? ` · ${choice.vouches} ${choice.vouches === 1 ? "vouch" : "vouches"}${choice.trustedVouches ? ` (${choice.trustedVouches} trusted)` : ""}`
+                        : ""}
                     </p>
                   </div>
                   <Button

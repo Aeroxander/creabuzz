@@ -39,6 +39,7 @@ async function main(): Promise<void> {
     publicKey,
     capacity: config.capacity,
     ...(config.hostToken ? { hostToken: config.hostToken } : {}),
+    ...(config.roomsUrl ? { roomsUrl: config.roomsUrl } : {}),
   });
   const hostPayload = (): HostDirectoryPayload => ({
     id: config.hostId,

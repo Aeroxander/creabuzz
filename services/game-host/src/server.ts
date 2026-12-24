@@ -23,6 +23,8 @@ export interface GameHostOptions {
   capacity?: number;
   /** Shared bearer token for `/__host/matches`; also sent with registration when configured. */
   hostToken?: string;
+  /** game-rooms base; when set, verified joins are reported there for participation-gated host vouches. */
+  roomsUrl?: string;
   /** GameItems store and RPC used by POST /__host/items/check (env BUZZ_GAME_ITEM_STORE / BUZZ_GAME_ITEM_RPC_URL). */
   itemStore?: string;
   itemRpcUrl?: string;
@@ -55,12 +57,32 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export async function createGameHost(
   options: GameHostOptions,
 ): Promise<GameHost> {
+  const roomsUrl = (options.roomsUrl ?? "").trim().replace(/\/+$/, "");
+  const fetchImpl = options.fetchImpl ?? fetch;
   const store = new PackageStore({
     contentUrl: options.contentUrl,
     allowlist: options.packages,
     dataDir: options.dataDir,
     publicKey: options.publicKey,
     fetchImpl: options.fetchImpl,
+    ...(roomsUrl
+      ? {
+          onJoinParticipant: (input) => {
+            void fetchImpl(
+              `${roomsUrl}/matches/${encodeURIComponent(input.matchKey)}/participants`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  ticket: input.ticket,
+                  hostId: options.hostId,
+                }),
+                signal: AbortSignal.timeout(5_000),
+              },
+            ).catch(() => {});
+          },
+        }
+      : {}),
   });
   await store.loadInitial();
   const matches = new MatchRegistry({ store, capacity: options.capacity });

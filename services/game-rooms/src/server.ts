@@ -14,6 +14,7 @@ import {
 } from "./PlayRoom.js";
 import { originAllowed } from "./origins.js";
 import { Matchmaker, hostAllowlistFromEnv } from "./matchmaking.js";
+import { HostReputation, trustSeedsFromEnv } from "./reputation.js";
 
 export interface GameServerOptions {
   /** Browser origins allowed to call this server. Empty means no browser origin; `*` is for local tests only. */
@@ -114,6 +115,10 @@ export function createGameServer(options: GameServerOptions = {}): Server {
     options.requireDockerIsolation ??
     (process.env.BUZZ_GAME_REQUIRE_DOCKER_ISOLATION === "1" ||
       process.env.BUZZ_GAME_REQUIRE_DOCKER_ISOLATION === "true");
+  const reputation = new HostReputation({
+    file: process.env.BUZZ_GAME_VOUCH_FILE?.trim() || undefined,
+    seeds: trustSeedsFromEnv(process.env.BUZZ_GAME_TRUST_SEEDS),
+  });
   const matchmaker = new Matchmaker({
     hostAllowlist: allowlist,
     ticketSeed: matchTicketSeed,
@@ -223,7 +228,56 @@ export function createGameServer(options: GameServerOptions = {}): Server {
       });
 
       app.get("/hosts", (_request, response) => {
-        response.json({ hosts: matchmaker.list() });
+        response.json({
+          hosts: matchmaker
+            .list()
+            .map((host) => ({ ...host, ...reputation.stats(host.id) })),
+        });
+      });
+
+      // The host greens a join after its room wrapper verified the ticket. Only a reported participant can vouch.
+      app.post("/matches/:matchKey/participants", (request, response) => {
+        const body = request.body;
+        const ticket =
+          body && typeof body === "object" && !Array.isArray(body)
+            ? (body as { ticket?: unknown }).ticket
+            : undefined;
+        const hostId =
+          body && typeof body === "object" && !Array.isArray(body)
+            ? (body as { hostId?: unknown }).hostId
+            : undefined;
+        const result = matchmaker.recordParticipant(
+          request.params.matchKey ?? "",
+          ticket,
+          hostId,
+        );
+        response.status(result.status).json(result.body);
+      });
+
+      app.post("/hosts/:id/vouches", (request, response) => {
+        const hostId = request.params.id ?? "";
+        const body = request.body;
+        const ticket =
+          body && typeof body === "object" && !Array.isArray(body)
+            ? (body as { ticket?: unknown }).ticket
+            : undefined;
+        const target = matchmaker.vouchTarget(ticket, hostId);
+        if (!target) {
+          response.status(403).json({ error: "not_a_participant" });
+          return;
+        }
+        const trusted = reputation.isTrusted(
+          target.player,
+          matchmaker.hasFirstPartyParticipation(target.player),
+        );
+        const stats = reputation.vouch({
+          hostId,
+          gameId: target.match.packageId,
+          player: target.player,
+          matchKey: target.match.matchKey,
+          trusted,
+        });
+        response.json({ ok: true, ...stats });
       });
 
       app.get("/hosts/:id/receipts", (request, response) => {

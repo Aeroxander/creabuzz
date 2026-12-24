@@ -125,6 +125,10 @@ services:
       BUZZ_GAME_HOST_TOKEN: ${BUZZ_GAME_HOST_TOKEN:?set BUZZ_GAME_HOST_TOKEN}
       BUZZ_GAME_MATCH_TICKET_SEED: ${BUZZ_GAME_MATCH_TICKET_SEED:?set BUZZ_GAME_MATCH_TICKET_SEED}
       BUZZ_GAME_CONTENT_URL: http://game-content:3012
+      BUZZ_GAME_VOUCH_FILE: /data/host-vouches.json
+      BUZZ_GAME_TRUST_SEEDS: ${BUZZ_GAME_TRUST_SEEDS:-}
+    volumes:
+      - creaton-game-rooms-data:/data
     depends_on:
       game-content:
         condition: service_healthy
@@ -193,3 +197,6 @@ volumes:
   creaton-game-content-data:
     labels:
       com.buzz.volume: creaton-game-content-data
+  creaton-game-rooms-data:
+    labels:
+      com.buzz.volume: creaton-game-rooms-data

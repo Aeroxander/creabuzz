@@ -5,6 +5,7 @@ import { roomServiceBase } from "./room-service";
 import { gameContentBase } from "../games/upload-game";
 
 export interface GameMatch {
+  hostId?: string;
   endpoint: string;
   roomId: string;
   roomName: string;
@@ -159,6 +160,9 @@ export function useGameMatch(
                 needed: true,
                 waiting: false,
                 match: {
+                  ...(typeof body.hostId === "string"
+                    ? { hostId: body.hostId }
+                    : {}),
                   endpoint: body.endpoint,
                   roomId: body.roomId,
                   roomName: body.roomName,

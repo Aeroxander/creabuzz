@@ -53,6 +53,8 @@ export interface LoadedPackage {
 }
 
 export interface PackageStoreOptions {
+  /** Report a verified join to game-rooms so the player can later vouch for this host. */
+  onJoinParticipant?: (input: { matchKey: string; roomId: string; ticket: string }) => void;
   contentUrl?: string;
   /** Comma-separated ids, or `["*"]` for local/dev lazy loading. */
   allowlist: readonly string[];
@@ -207,8 +209,14 @@ export class PackageStore {
   private readonly loaded = new Map<string, LoadedPackage>();
   private readonly loading = new Map<string, Promise<LoadedPackage>>();
   private readonly roomOwners = new Map<string, string>();
+  private readonly onJoinParticipant?: (input: {
+    matchKey: string;
+    roomId: string;
+    ticket: string;
+  }) => void;
 
   constructor(options: PackageStoreOptions) {
+    this.onJoinParticipant = options.onJoinParticipant;
     this.contentUrl = options.contentUrl?.replace(/\/+$/, "");
     this.allowlist = [...options.allowlist].filter((id) => id !== "*");
     this.wildcard = options.allowlist.includes("*");
@@ -478,6 +486,7 @@ export class PackageStore {
       publicKey: this.publicKey,
       packageId,
       manifest,
+      ...(this.onJoinParticipant ? { onJoinParticipant: this.onJoinParticipant } : {}),
     });
     try {
       matchMaker.defineRoomType(roomName, Wrapped);

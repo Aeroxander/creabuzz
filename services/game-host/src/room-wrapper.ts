@@ -17,6 +17,8 @@ export interface WrapRoomOptions {
   publicKey: string;
   packageId: string;
   manifest: GameManifest & { server: NonNullable<GameManifest["server"]> };
+  /** Best-effort report of an actually joined player (ticket still verified); game-rooms records participation. */
+  onJoinParticipant?: (input: { matchKey: string; roomId: string; ticket: string }) => void;
 }
 
 export interface HostRoom {
@@ -39,7 +41,7 @@ export function wrapRoomClass(
   Base: typeof Room,
   options: WrapRoomOptions,
 ): typeof Room {
-  const { publicKey, packageId, manifest } = options;
+  const { publicKey, packageId, manifest, onJoinParticipant } = options;
 
   class AuthoritativeRoom extends Base {
     declare matchKey: string;
@@ -58,7 +60,9 @@ export function wrapRoomClass(
           "invalid or expired match ticket",
         );
       }
-      return claims;
+      // Keep the verified raw ticket only on the server-side auth object; onJoin reports it so game-rooms can record
+      // participation. It is never put in room state or sent to the game client.
+      return { ...claims, ticket: token };
     }
 
     async onCreate(roomOptions: unknown): Promise<void> {
@@ -132,6 +136,20 @@ export function wrapRoomClass(
           auth: unknown,
         ): Promise<void> => {
           enforce(client);
+          const joined = client.auth as
+            | (MatchTicketClaims & { ticket?: string })
+            | undefined;
+          if (onJoinParticipant && joined?.player && joined.ticket) {
+            try {
+              onJoinParticipant({
+                matchKey: this.matchKey,
+                roomId: this.roomId,
+                ticket: joined.ticket,
+              });
+            } catch {
+              // Participation is best-effort; a reporting failure must not block the join itself.
+            }
+          }
           if (typeof packageOnJoin === "function") {
             await packageOnJoin.call(this, client, joinOptions, auth);
           }

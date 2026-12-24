@@ -10,6 +10,7 @@ import {
   DEV_MATCH_TICKET_SEED,
   matchPublicKeyFromSeed,
   signMatchTicket,
+  verifyMatchTicket,
 } from "@creaton/core/play/match-ticket.ts";
 import {
   type GameHostingManifest,
@@ -90,6 +91,7 @@ export interface MatchRequest {
 
 export interface MatchResponse {
   matchKey: string;
+  hostId: string;
   endpoint: string;
   roomId: string;
   roomName: string;
@@ -205,6 +207,10 @@ export class Matchmaker {
     string,
     { packageId: string; promise: Promise<MatchmakerResult> }
   >();
+  /** Players the host reported actually joining a match: matchKey → player pubkey → joined time. */
+  private readonly participants = new Map<string, Map<string, number>>();
+  /** Players who have joined a first-party host at least once (used as a seed signal for host vouches). */
+  private readonly firstPartyPlayers = new Set<string>();
   private readonly allowlist: Set<string>;
   private readonly ticketSeed: string;
   private readonly hostToken: string;
@@ -569,6 +575,79 @@ export class Matchmaker {
     };
   }
 
+  /**
+   * Record the host's confirmation that a ticket holder actually joined its room. The ticket signature is the
+   * platform's proof; the ticket is never echoed back or published. Idempotent per match + player.
+   */
+  recordParticipant(
+    matchKey: string,
+    ticket: unknown,
+    hostId?: unknown,
+  ): MatchmakerResult {
+    if (typeof ticket !== "string" || ticket === "") {
+      return { status: 400, body: { error: "bad_ticket" } };
+    }
+    const nowSeconds = Math.floor(this.now() / 1_000);
+    const claims = verifyMatchTicket(ticket, this.publicKey(), nowSeconds);
+    if (!claims || claims.matchKey !== matchKey) {
+      return { status: 403, body: { error: "invalid_ticket" } };
+    }
+    const match = this.matches.get(matchKey);
+    if (!match) return { status: 404, body: { error: "match_not_found" } };
+    if (claims.roomId !== match.roomId) {
+      return { status: 403, body: { error: "invalid_ticket" } };
+    }
+    if (hostId !== undefined && hostId !== match.hostId) {
+      return { status: 403, body: { error: "wrong_host" } };
+    }
+    if (!claims.player) {
+      return { status: 400, body: { error: "participation_requires_player" } };
+    }
+    let joined = this.participants.get(matchKey);
+    if (!joined) {
+      joined = new Map();
+      this.participants.set(matchKey, joined);
+    }
+    joined.set(claims.player.toLowerCase(), nowSeconds * 1_000);
+    if (match.hostKind === "first-party") {
+      this.firstPartyPlayers.add(claims.player.toLowerCase());
+    }
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        player: claims.player.toLowerCase(),
+        hostId: match.hostId,
+        packageId: match.packageId,
+      },
+    };
+  }
+
+  /** Resolve a ticket to a host-vouch target only when this player was reported joined to that exact host. */
+  vouchTarget(
+    ticket: unknown,
+    hostId: string,
+  ): { match: MatchRecord; player: string } | null {
+    if (typeof ticket !== "string" || ticket === "") return null;
+    const claims = verifyMatchTicket(
+      ticket,
+      this.publicKey(),
+      Math.floor(this.now() / 1_000),
+    );
+    if (!claims || !claims.player) return null;
+    const match = this.matches.get(claims.matchKey);
+    if (!match || match.hostId !== hostId || claims.roomId !== match.roomId) {
+      return null;
+    }
+    const player = claims.player.toLowerCase();
+    if (!this.participants.get(claims.matchKey)?.has(player)) return null;
+    return { match, player };
+  }
+
+  hasFirstPartyParticipation(player: string): boolean {
+    return this.firstPartyPlayers.has(player.toLowerCase());
+  }
+
   private ticketFor(
     match: MatchRecord,
     name: string,
@@ -590,6 +669,7 @@ export class Matchmaker {
       status: 200,
       body: {
         matchKey: match.matchKey,
+        hostId: match.hostId,
         endpoint: match.endpoint,
         roomId: match.roomId,
         roomName: match.roomName,
