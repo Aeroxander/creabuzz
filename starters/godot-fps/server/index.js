@@ -304,7 +304,7 @@ export class GodotFpsRoom extends Room {
     enemy.hp = 50;
     enemy.platformId = platform.id;
     this.state.enemies.set(enemy.id, enemy);
-    this.enemyNextShot.set(enemy.id, Date.now() + 1_200);
+    this.enemyNextShot.set(enemy.id, Date.now() + 2_000);
   }
 
   scheduleSkyEnemyRespawn(platformId) {
@@ -340,8 +340,8 @@ export class GodotFpsRoom extends Room {
       );
       const { sessionId: targetSession, player: target } =
         candidates[ordinal % candidates.length];
-      this.enemyNextShot.set(enemyId, now + 1_200);
-      target.health = Math.max(0, target.health - 5);
+      this.enemyNextShot.set(enemyId, now + 2_000);
+      target.health = Math.max(0, target.health - 3);
       this.broadcast("shot", {
         by: enemyId,
         ox: enemy.x,
@@ -357,7 +357,7 @@ export class GodotFpsRoom extends Room {
         kind: "enemy_hit",
         by: enemyId,
         target: targetSession,
-        damage: 5,
+        damage: 3,
         health: target.health,
       });
       if (target.health === 0) {

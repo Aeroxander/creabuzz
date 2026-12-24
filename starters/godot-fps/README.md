@@ -38,7 +38,7 @@ Sky Run is the default. While connected, press **G** (or use the HUD **Arena / S
 Sky Run starts with four generated platforms and one floating **Kenney flying enemy** (the same character model that
 shot at the player in single-player, not a placeholder orb) hovering just off alternating sides of each new platform;
 every landing on the newest platform generates the next. Enemies periodically shoot living players in range from the
-server (5 damage every 1.2 s, rotating targets so both players get fire) and respawn on their platform 2.5 s after
+server (3 damage every 2 s, rotating targets so both players get fire) and respawn on their platform 2.5 s after
 being killed; landing on a higher platform and killing an enemy add a point; the scoreboard sorts all players in the room. Fall off and you return to the last platform reached. The server owns the platforms, enemies,
 positions, bullets and scores; the client mirrors the step for prediction and draws the platforms/enemies under the
 main camera. This is a small template mode — the platforms are stylized boxes, and the arena's local enemies are gone

@@ -29,6 +29,7 @@ var sky_enemy_nodes: Dictionary = {}
 var scoreboard: Label
 var mode_hint: Label
 var mode_button: Button
+var damage_flash: ColorRect
 
 
 func _ready() -> void:
@@ -57,6 +58,11 @@ func _ready() -> void:
 		mode_button.focus_mode = Control.FOCUS_NONE
 		mode_button.pressed.connect(_on_mode_button)
 		hud.add_child(mode_button)
+		damage_flash = ColorRect.new()
+		damage_flash.color = Color(1.0, 0.1, 0.12, 0.0)
+		damage_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		damage_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
+		hud.add_child(damage_flash)
 	var endpoint := _query("creatonMatchEndpoint")
 	var room_id := _query("creatonMatchRoom")
 	var ticket := _query("creatonMatchTicket")
@@ -74,8 +80,7 @@ func _ready() -> void:
 	room = client.join_by_id(room_id)
 	room.joined.connect(_on_joined)
 	room.state_changed.connect(_on_state_changed)
-	room.on_message("combat", _on_combat)
-	room.on_message("shot", _on_shot)
+	room.message_received.connect(_on_message)
 	room.error.connect(_on_error)
 	room.left.connect(_on_left)
 
@@ -301,6 +306,14 @@ func send_fire(direction: Vector3, weapon: int) -> void:
 	room.send_message("fire", {"x": direction.x, "y": direction.y, "z": direction.z, "weapon": weapon, "viewTick": server_tick})
 
 
+func _on_message(type: Variant, data: Variant) -> void:
+	match str(type):
+		"combat":
+			_on_combat(data)
+		"shot":
+			_on_shot(data)
+
+
 func _on_combat(data: Variant) -> void:
 	if room == null or typeof(data) != TYPE_DICTIONARY:
 		return
@@ -308,6 +321,9 @@ func _on_combat(data: Variant) -> void:
 	if (kind == "hit" or kind == "kill") and str(data.get("by", "")) == str(room.get_session_id()):
 		if local_player != null and local_player.has_method("show_hit_confirmation"):
 			local_player.show_hit_confirmation(kind == "kill")
+	if kind == "enemy_hit" and str(data.get("target", "")) == str(room.get_session_id()) and damage_flash != null:
+		damage_flash.color = Color(1.0, 0.1, 0.12, 0.28)
+		create_tween().tween_property(damage_flash, "color", Color(1.0, 0.1, 0.12, 0.0), 0.35)
 
 
 func _input(event: InputEvent) -> void:
@@ -345,16 +361,17 @@ func _on_shot(data: Variant) -> void:
 	var distance := from.distance_to(to)
 	if distance < 0.05:
 		return
+	var enemy_shot := str(data.get("by", "")).begins_with("e")
 	var tracer := MeshInstance3D.new()
 	var box := BoxMesh.new()
-	box.size = Vector3(0.035, 0.035, distance)
+	box.size = Vector3(0.10 if enemy_shot else 0.05, 0.10 if enemy_shot else 0.05, distance)
 	tracer.mesh = box
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.albedo_color = Color(1.0, 0.82, 0.35)
+	material.albedo_color = Color(1.0, 0.25, 0.22) if enemy_shot else Color(1.0, 0.82, 0.35)
 	material.emission_enabled = true
-	material.emission = Color(1.0, 0.62, 0.2)
-	material.emission_energy_multiplier = 2.0
+	material.emission = Color(1.0, 0.18, 0.12) if enemy_shot else Color(1.0, 0.62, 0.2)
+	material.emission_energy_multiplier = 3.0
 	tracer.material_override = material
 	tracer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(tracer)
@@ -362,7 +379,23 @@ func _on_shot(data: Variant) -> void:
 	var forward := (to - from).normalized()
 	var up_axis := Vector3.UP if absf(forward.dot(Vector3.UP)) < 0.98 else Vector3.RIGHT
 	tracer.look_at(to, up_axis)
-	get_tree().create_timer(0.16).timeout.connect(tracer.queue_free)
+	get_tree().create_timer(0.32 if enemy_shot else 0.18).timeout.connect(tracer.queue_free)
+	if enemy_shot:
+		var flash := MeshInstance3D.new()
+		var flash_mesh := SphereMesh.new()
+		flash_mesh.radius = 0.24
+		flash_mesh.height = 0.48
+		flash.mesh = flash_mesh
+		var flash_material := StandardMaterial3D.new()
+		flash_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		flash_material.albedo_color = Color(1.0, 0.55, 0.2)
+		flash_material.emission_enabled = true
+		flash_material.emission = Color(1.0, 0.35, 0.1)
+		flash_material.emission_energy_multiplier = 4.0
+		flash.material_override = flash_material
+		add_child(flash)
+		flash.global_position = from
+		get_tree().create_timer(0.14).timeout.connect(flash.queue_free)
 
 
 func _on_error(code: int, message: String) -> void:

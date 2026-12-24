@@ -290,3 +290,6 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
 - Sky Run enemy fire was effectively sticking to the nearest player; it now rotates across living players in range so both
   players take fire. Killed enemies respawn on their platform after 2.5 s (skyRunId-guarded timer, stopped by mode/reset).
   Test verifies respawn; live two-Godot check: Orb 75, Nova 45, Observer 90 health after 2.8 s.
+
+
+- Found the cause of the invisible enemy fire: the Godot Colyseus SDK has no `room.on_message(name, cb)` helper; that call never registered, so `shot`/`combat` handlers never ran even though health state was dropping. Switched to `room.message_received.connect(_on_message)`, dispatching `combat`/`shot` by type. Enemy shots now draw red tracers (0.10 wide, 0.32 s) + muzzle flash and a red HUD damage flash; damage softened to 3 per 2 s. Verified the Godot console received 15 enemy-shot callbacks in 11 s; tests 6; rebuilt.
