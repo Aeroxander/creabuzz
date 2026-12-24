@@ -7,6 +7,7 @@ extends Node
 
 const AvatarRig = preload("res://scripts/creaton_avatar.gd")
 const Movement = preload("res://scripts/movement.gd")
+const SkyEnemyScene = preload("res://models/enemy-flying.glb")
 
 var client: Colyseus.Client
 var room: Colyseus.Room
@@ -282,19 +283,9 @@ func _update_sky(next_mode: int, enemies_value: Variant) -> void:
 		if typeof(enemy) != TYPE_DICTIONARY:
 			continue
 		seen_enemies[str(enemy_id)] = true
-		var enemy_node: MeshInstance3D = sky_enemy_nodes.get(enemy_id)
+		var enemy_node: Node3D = sky_enemy_nodes.get(enemy_id)
 		if enemy_node == null:
-			enemy_node = MeshInstance3D.new()
-			var sphere := SphereMesh.new()
-			sphere.radius = 0.42
-			sphere.height = 0.84
-			enemy_node.mesh = sphere
-			var enemy_material := StandardMaterial3D.new()
-			enemy_material.albedo_color = Color(1.0, 0.25, 0.35)
-			enemy_material.emission_enabled = true
-			enemy_material.emission = Color(0.7, 0.08, 0.12)
-			enemy_material.emission_energy_multiplier = 1.4
-			enemy_node.material_override = enemy_material
+			enemy_node = SkyEnemyScene.instantiate() as Node3D
 			sky_root.add_child(enemy_node)
 			sky_enemy_nodes[enemy_id] = enemy_node
 		enemy_node.position = Vector3(float(enemy.get("x", 0)), float(enemy.get("y", 1)) + sin(Time.get_ticks_msec() / 420.0 + float(enemy.get("z", 0))) * 0.12, float(enemy.get("z", 0)))

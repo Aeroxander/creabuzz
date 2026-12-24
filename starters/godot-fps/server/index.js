@@ -113,6 +113,7 @@ export class GodotFpsRoom extends Room {
     this.tick = 0;
     this.skyNextPlatform = 0;
     this.skyNextEnemy = 0;
+    this.enemyNextShot = new Map();
     // Sky Run is the default mode; `mode` 0 remains the arena / PvP mode.
     this.state.mode = 1;
     this.startSky();
@@ -209,7 +210,10 @@ export class GodotFpsRoom extends Room {
         player.lastProcessedSeq = command.seq;
       }
     }
-    if (this.state.mode === 1) this.extendSky();
+    if (this.state.mode === 1) {
+      this.extendSky();
+      this.stepSkyEnemies();
+    }
     // Keep one second of authoritative bodies for lag-compensated aim. The client sends the state tick it saw.
     this.tick += 1;
     this.state.tick = this.tick;
@@ -290,11 +294,66 @@ export class GodotFpsRoom extends Room {
   addSkyEnemy(platform) {
     const enemy = new SkyEnemy();
     enemy.id = `e${this.skyNextEnemy++}`;
-    enemy.x = platform.x;
-    enemy.y = platform.y + 1.1;
+    // Float off the side of the platform rather than on the player's landing surface.
+    const side = this.skyNextEnemy % 2 === 0 ? -1 : 1;
+    enemy.x = platform.x + side * (platform.w / 2 + 0.9);
+    enemy.y = platform.y + 1.2;
     enemy.z = platform.z;
     enemy.hp = 50;
     this.state.enemies.set(enemy.id, enemy);
+    this.enemyNextShot.set(enemy.id, Date.now() + 1_200);
+  }
+
+  /** Sky enemies periodically shoot the nearest living player; the server owns the damage and health. */
+  stepSkyEnemies() {
+    if (this.state.mode !== 1) return;
+    const now = Date.now();
+    for (const [enemyId, enemy] of this.state.enemies) {
+      if ((this.enemyNextShot.get(enemyId) ?? 0) > now) continue;
+      let targetSession = null;
+      let target = null;
+      let best = 14;
+      for (const [sessionId, player] of this.state.players) {
+        if (!player.alive) continue;
+        const distance = Math.hypot(
+          player.x - enemy.x,
+          player.y + 0.9 - enemy.y,
+          player.z - enemy.z,
+        );
+        if (distance < best) {
+          best = distance;
+          targetSession = sessionId;
+          target = player;
+        }
+      }
+      if (!target) continue;
+      this.enemyNextShot.set(enemyId, now + 1_200);
+      target.health = Math.max(0, target.health - 5);
+      this.broadcast("shot", {
+        by: enemyId,
+        ox: enemy.x,
+        oy: enemy.y,
+        oz: enemy.z,
+        ex: target.x,
+        ey: target.y + 1.0,
+        ez: target.z,
+        hit: targetSession,
+        weapon: 1,
+      });
+      this.broadcast("combat", {
+        kind: "enemy_hit",
+        by: enemyId,
+        target: targetSession,
+        damage: 5,
+        health: target.health,
+      });
+      if (target.health === 0) {
+        target.alive = false;
+        target.vy = 0;
+        this.inputQueues.get(targetSession)?.splice(0);
+        this.clock.setTimeout(() => this.respawn(targetSession), RESPAWN_MS);
+      }
+    }
   }
 
   extendSky() {

@@ -279,3 +279,9 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
 
 
 - Sky Run is now the **default mode** on new Godot rooms (`mode` default 1, `startSky()` in `onCreate`); the room starts with generated platforms. Added a HUD **Arena / Sky Run** button, plus G handling with `physical_keycode`, so the toggle no longer depends on keyboard focus; input is consumed once. Godot room tests 6 (arena tests explicitly switch to mode 0); web export rebuilt; a new Chromium player measured state mode 1, 4 platforms, 3 enemies.
+
+
+- Sky Run enemies now use the original Kenney `enemy-flying.glb` character (not an orange sphere), float off alternating
+  sides of the platform, and are server-owned shooters (nearest living player in 14 m, 5 damage every 1.2 s, clipped
+  shot trace). Verified in Chromium: default mode 1, 3 enemies, player health dropped to 15 after 2.8 s, no page errors;
+  Godot tests 6.
