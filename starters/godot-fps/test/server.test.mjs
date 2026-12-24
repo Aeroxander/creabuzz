@@ -45,7 +45,7 @@ test("the Godot room accepts sequenced input and ignores client positions", asyn
   client.send("input", { seq: 1, moveX: 1, moveZ: 0, yaw: 0, jump: true });
   await new Promise((resolve) => setTimeout(resolve, 140));
   assert.ok(player.x > startX);
-  assert.ok(player.y > 0.5);
+  assert.ok(player.y > 0);
   assert.equal(player.yaw, 0);
   assert.equal(player.lastProcessedSeq, 1);
   client.leave();
@@ -87,4 +87,33 @@ test("the room owns hits, health, score and respawn", async () => {
   assert.deepEqual([target.x, target.y, target.z], [spawn.x, spawn.y, spawn.z]);
   ada.leave();
   bob.leave();
+});
+
+test("Sky Run mode generates platforms and enemies and scores a kill", async () => {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const room = await colyseus.sdk.create("godot_fps", { name: "Runner" });
+  const client = await colyseus.connectTo(room, { name: "Runner" });
+  await wait(60);
+  client.send("mode", { mode: 1 });
+  await wait(120);
+  assert.equal(room.state.mode, 1);
+  assert.ok(room.state.platforms.length >= 4);
+  assert.ok(room.state.enemies.size >= 3);
+  const shooter = room.state.players.get(client.sessionId);
+  const enemy = [...room.state.enemies.values()][0];
+  const aim = {
+    x: enemy.x - shooter.x,
+    y: enemy.y - (shooter.y + 1.55),
+    z: enemy.z - shooter.z,
+    weapon: 0,
+  };
+  client.send("fire", aim);
+  await wait(300);
+  assert.equal(enemy.hp, 25);
+  client.send("fire", aim);
+  await wait(300);
+  assert.equal(shooter.score, 1);
+  assert.equal(room.state.enemies.has(enemy.id), false);
+  client.leave();
+  await wait(60);
 });

@@ -460,23 +460,23 @@ dashboard and no third-party analytics script.
 
 A second builder starter uses **Godot 4.6 Web Export** + the official **Colyseus Godot SDK** (GDScript GDExtension,
 v0.18.10). It is based on Kenney's Starter Kit FPS (MIT code, CC0 assets) and ships the **Creaton VRM** avatar:
-`objects/player.gd` adds it as the local third-person body (press **V**; first-person remains the default),
-`scripts/creaton_npc.gd` puts a friendly Creaton NPC on the main platform: it patrols a short path, faces its direction of travel, uses a procedural VRM walk cycle (legs, knees and lowered swinging arms), can be shot and respawns, and
-`scripts/network.gd` uses it for remote players. `scripts/network.gd` reads the Play frame's
+`objects/player.gd` adds it as the local third-person body (press **V**; first-person remains the default) and
+`scripts/network.gd` uses it for remote players (the old Creaton NPC has been removed). `scripts/network.gd` reads the Play frame's
 `creatonMatchEndpoint` / `creatonMatchRoom` / `creatonMatchTicket` params, calls `client.auth.set_token(ticket)`, joins
 by id; state is read as an untyped Dictionary (no schema codegen), and it patches state at 60 Hz (manifest tickRate 60).
 Movement is now **server-authoritative with client prediction**: the client sends sequenced inputs `{seq, moveX, moveZ,
 yaw, jump}` at 60 Hz; the Node package `server/index.js` consumes up to four buffered inputs per 60 Hz tick, runs the
 shared deterministic step (`server/movement.js` mirrored by `scripts/movement.gd`), publishes `x/y/z/yaw/vy/jumps` and
 `lastProcessedSeq`; the client predicts the same step and reconciles by replaying inputs after the ack. The model is a
-flat floor at y=0.5 with bounds ±14, radius 0.42, 5 m/s movement, gravity 20, double jump at 8 m/s and four approximated
-wall footprints — not full 3D platform collision; the local NPC/enemies remain local.
+flat floor at y=0.0 with bounds ±10, radius 0.42, 5 m/s movement, gravity 20, double jump at 8 m/s and four wall boxes
+with heights; the raised Kenney platforms are removed and local Kenney enemies are freed when a Play match joins. Sky Run (`G`) uses generated platforms and enemies with a top-right scoreboard.
 
-PvP combat is also server-owned: the client sends `fire` with aim direction and weapon index; the server checks a
-250 ms/100 ms cooldown, a ray/sphere hit test against living players, damage (25/10), health (100), score, death,
-`combat` hit/kill messages and a 2 s respawn. The Godot HUD shows server health/score, hides the crosshair while down and
-flashes on a confirmed hit; remote avatars follow alive/health state and are smoothed toward snapshots. Shot lag
-compensation and map-geometry occlusion are still to come. `game.json` is the normal Play manifest with
+PvP combat is also server-owned: the client sends `fire` with aim direction, weapon index and the state tick it saw;
+the server checks a 250 ms/100 ms cooldown, rewinds living players up to one second (history snapshots),
+ray/sphere hits them against the wall boxes and floor, applies damage (25/10), health (100), score, death, `combat`
+hit/kill messages and a 2 s respawn. Every accepted shot broadcasts a clipped **shot trace** so everyone can see where
+fire came from. The Godot HUD shows server health/score, hides the crosshair while down and flashes on a confirmed hit;
+remote avatars follow alive/health state and are smoothed toward snapshots. `game.json` is the normal Play manifest with
 `client/index.html` and `server/index.js`.
 
 **Play frame / isolation (verified):** game-content serves `/g/` with `COOP: same-origin` and
@@ -493,10 +493,11 @@ byte-identical `.glb` for Godot's glTF importer. The Godot SDK addon is trimmed 
 come from the `colyseus/native-sdk` release. Web export needs Extensions Support; `thread_support=false` because the
 Colyseus wasm is non-shared-memory (a threaded export fails with a wasm memory shared-state mismatch). The web build
 was loaded in headless Chromium, and a Godot client joined a standalone room and sent move state; the server's room
-tests are 5 (three shared-movement unit tests; sequenced input/jump; two-client fire -> health 75 -> 0, score 1, 2 s
-respawn to spawn). Export is ~59 MB uncompressed / 15.6 MiB zipped; one GDExtension wasm is
+tests are 6 (three shared-movement unit tests; sequenced input/jump; two-client fire -> health 75 -> 0, score 1, 2 s
+respawn to spawn; Sky Run mode generates platforms/enemies and scores a kill). Export is ~59 MB uncompressed / 15.6 MiB zipped; one GDExtension wasm is
 ~41 MB, so the per-file package limit is 64 MiB. `pnpm -C starters/godot-fps export && pnpm -C starters/godot-fps package`; local room:
 `pnpm -C starters/godot-fps dev:room`. For two players, `pnpm -C starters/godot-fps dev:host` serves the client and a
 Colyseus room and prints `dev-Orb` / `dev-Nova` links; the client converts Play's `http(s)` match endpoint to `ws(s)`,
 sends the ticket via `client.auth.set_token`, joins by room id and places players at distinct spawn points. Remote
-players get the Creaton VRM plus a name/health label. Enemies and the NPC remain local in this starter.
+players get the Creaton VRM plus a name/health label. The arena's local Kenney enemies are freed on network join; the
+old NPC is gone. Press `G` in a match for Sky Run.

@@ -1,6 +1,13 @@
 import { Room } from "@colyseus/core";
 import { schema, t } from "@colyseus/schema";
-import { DT, FLOOR_Y, MAX_JUMPS, applyMovement } from "./movement.js";
+import {
+  DT,
+  FLOOR_Y,
+  MAX_JUMPS,
+  applyMovement,
+  applySkyMovement,
+  rayWorldDistance,
+} from "./movement.js";
 
 /** One player's transform and authoritative combat state. */
 const GodotFpsPlayer = schema(
@@ -16,14 +23,43 @@ const GodotFpsPlayer = schema(
     vy: t.float64().default(0),
     jumps: t.int32().default(2),
     lastProcessedSeq: t.int32().default(0),
+    platform: t.int32().default(0),
+    maxPlatform: t.int32().default(0),
   },
   "GodotFpsPlayer",
+);
+
+const SkyPlatform = schema(
+  {
+    id: t.int32().default(0),
+    x: t.float64().default(0),
+    y: t.float64().default(0),
+    z: t.float64().default(0),
+    w: t.float64().default(3),
+    d: t.float64().default(3),
+  },
+  "GodotSkyPlatform",
+);
+
+const SkyEnemy = schema(
+  {
+    id: t.string().default(""),
+    x: t.float64().default(0),
+    y: t.float64().default(1),
+    z: t.float64().default(0),
+    hp: t.int32().default(50),
+  },
+  "GodotSkyEnemy",
 );
 
 /** The room's public state: a map of session id → player. */
 const GodotFpsState = schema(
   {
     players: t.map(GodotFpsPlayer),
+    tick: t.uint32().default(0),
+    mode: t.uint8().default(0),
+    platforms: t.array(SkyPlatform),
+    enemies: t.map(SkyEnemy),
   },
   "GodotFpsState",
 );
@@ -38,14 +74,14 @@ function clamp(value, min, max) {
 
 /** Opposite sides of the main platform first, then around it; avoids spawning players on the same spot. */
 const SPAWNS = [
-  [-1.5, 0.5, 0],
-  [1.5, 0.5, 0],
-  [-1.5, 0.5, 2],
-  [1.5, 0.5, 2],
-  [-1.5, 0.5, -2],
-  [1.5, 0.5, -2],
-  [0, 0.5, 2.1],
-  [0, 0.5, -2.1],
+  [-1.5, 0, 0],
+  [1.5, 0, 0],
+  [-1.5, 0, 2],
+  [1.5, 0, 2],
+  [-1.5, 0, -2],
+  [1.5, 0, -2],
+  [0, 0, 2.1],
+  [0, 0, -2.1],
 ];
 
 const MAX_HEALTH = 100;
@@ -60,9 +96,8 @@ const WEAPONS = [
 ];
 
 /**
- * Starter room: player positions are client-reported and clamped, while the
- * server owns firing, player-vs-player hit detection, health, score and
- * respawn. Enemies and the NPC remain local single-player targets.
+ * Starter room: the server owns movement (sequenced inputs), firing, hit detection,
+ * health, score and respawn. Local Kenney enemies are not part of a Play match.
  */
 export class GodotFpsRoom extends Room {
   maxClients = 8;
@@ -74,7 +109,17 @@ export class GodotFpsRoom extends Room {
     this.lastShotAt = new Map();
     this.spawnIndex = new Map();
     this.inputQueues = new Map();
+    this.history = new Map();
+    this.tick = 0;
+    this.skyNextPlatform = 0;
+    this.skyNextEnemy = 0;
     this.setSimulationInterval(() => this.stepMovement(), 1000 / 60);
+    this.onMessage("mode", (client, message) => {
+      if (!message || typeof message !== "object") return;
+      const mode = Math.trunc(number(message.mode));
+      if ((mode === 0 || mode === 1) && mode !== this.state.mode)
+        this.setMode(mode);
+    });
     // Standalone dev-host: hold the room until the first player arrives; after that, empty rooms dispose.
     this.autoDispose = false;
     this.onMessage("fire", (client, message) => this.fire(client, message));
@@ -106,8 +151,12 @@ export class GodotFpsRoom extends Room {
     player.vy = 0;
     player.jumps = MAX_JUMPS;
     player.lastProcessedSeq = 0;
+    player.platform = 0;
+    player.maxPlatform = 0;
     this.inputQueues.set(client.sessionId, []);
+    this.history.set(client.sessionId, []);
     this.state.players.set(client.sessionId, player);
+    if (this.state.mode === 1) this.placeOnSkyPlatform(player);
   }
 
   onLeave(client) {
@@ -115,6 +164,7 @@ export class GodotFpsRoom extends Room {
     this.lastShotAt.delete(client.sessionId);
     this.spawnIndex.delete(client.sessionId);
     this.inputQueues.delete(client.sessionId);
+    this.history.delete(client.sessionId);
   }
 
   /** Queue one unreliable input; the 60 Hz simulation consumes up to four per tick to catch up. */
@@ -150,16 +200,132 @@ export class GodotFpsRoom extends Room {
       const count = Math.min(queue.length, 4);
       for (let index = 0; index < count; index += 1) {
         const command = queue.shift();
-        applyMovement(player, command, DT);
+        if (this.state.mode === 1)
+          applySkyMovement(player, command, this.state.platforms, DT);
+        else applyMovement(player, command, DT);
         player.lastProcessedSeq = command.seq;
       }
     }
+    if (this.state.mode === 1) this.extendSky();
+    // Keep one second of authoritative bodies for lag-compensated aim. The client sends the state tick it saw.
+    this.tick += 1;
+    this.state.tick = this.tick;
+    for (const [sessionId, player] of this.state.players) {
+      let rows = this.history.get(sessionId);
+      if (!rows) {
+        rows = [];
+        this.history.set(sessionId, rows);
+      }
+      rows.push({
+        tick: this.tick,
+        x: player.x,
+        y: player.y,
+        z: player.z,
+        alive: player.alive,
+      });
+      if (rows.length > 90) rows.splice(0, rows.length - 90);
+    }
+  }
+
+  setMode(mode) {
+    this.state.mode = mode;
+    this.state.tick = 0;
+    this.tick = 0;
+    this.history.clear();
+    for (const queue of this.inputQueues.values()) queue.splice(0);
+    if (mode === 1) this.startSky();
+    for (const [sessionId, player] of this.state.players) {
+      player.health = MAX_HEALTH;
+      player.score = 0;
+      player.alive = true;
+      player.vy = 0;
+      player.jumps = MAX_JUMPS;
+      player.lastProcessedSeq = 0;
+      player.platform = 0;
+      player.maxPlatform = 0;
+      if (mode === 1) this.placeOnSkyPlatform(player);
+      else {
+        const spawn =
+          SPAWNS[(this.spawnIndex.get(sessionId) ?? 0) % SPAWNS.length];
+        [player.x, player.y, player.z] = spawn;
+      }
+      this.history.set(sessionId, []);
+    }
+    this.broadcast("mode", { mode });
+  }
+
+  startSky() {
+    while (this.state.platforms.length > 0) this.state.platforms.shift();
+    for (const id of [...this.state.enemies.keys()])
+      this.state.enemies.delete(id);
+    this.skyNextPlatform = 0;
+    this.skyNextEnemy = 0;
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    for (let index = 0; index < 4; index += 1) {
+      const platform = this.addSkyPlatform(x, y, z);
+      if (index > 0) this.addSkyEnemy(platform);
+      x += (index % 2 === 0 ? 1 : -1) * 0.9;
+      y += 0.85;
+      z -= 3.2;
+    }
+  }
+
+  addSkyPlatform(x, y, z) {
+    const platform = new SkyPlatform();
+    platform.id = this.skyNextPlatform++;
+    platform.x = x;
+    platform.y = y;
+    platform.z = z;
+    platform.w = 3;
+    platform.d = 2.8;
+    this.state.platforms.push(platform);
+    return platform;
+  }
+
+  addSkyEnemy(platform) {
+    const enemy = new SkyEnemy();
+    enemy.id = `e${this.skyNextEnemy++}`;
+    enemy.x = platform.x;
+    enemy.y = platform.y + 1.1;
+    enemy.z = platform.z;
+    enemy.hp = 50;
+    this.state.enemies.set(enemy.id, enemy);
+  }
+
+  extendSky() {
+    const platforms = this.state.platforms;
+    if (platforms.length === 0) return;
+    const last = platforms[platforms.length - 1];
+    let reached = false;
+    for (const player of this.state.players.values()) {
+      if (player.alive && player.platform === last.id) {
+        reached = true;
+        break;
+      }
+    }
+    if (!reached) return;
+    const nextX = clamp(last.x + (Math.random() * 2 - 1) * 1.2, -3, 3);
+    const platform = this.addSkyPlatform(nextX, last.y + 0.85, last.z - 3.2);
+    this.addSkyEnemy(platform);
+  }
+
+  placeOnSkyPlatform(player) {
+    const platform = this.state.platforms[0];
+    if (!platform) return;
+    const index = this.state.players.size;
+    player.x = platform.x + ((index % 3) - 1) * 0.45;
+    player.y = platform.y;
+    player.z = platform.z;
+    player.vy = 0;
+    player.jumps = MAX_JUMPS;
   }
 
   /**
-   * Server-authoritative shot. `message` is { x, y, z, weapon } where the vector is the client's aim direction.
-   * Origin comes from the server's player position; the weapon index selects fixed server-side damage/cooldown.
-   * A ray/sphere test picks the nearest living player; walls and the local NPC are not part of this starter slice.
+   * Server-authoritative shot. `message` is { x, y, z, weapon, viewTick } where the vector is the client's aim
+   * direction and viewTick is the state tick it was aiming at. The server rewinds targets up to one second, applies the
+   * fixed weapon damage/cooldown, clips the trace against walls and reports every shot as a broadcast.
    */
   fire(client, message) {
     const shooter = this.state.players.get(client.sessionId);
@@ -186,13 +352,26 @@ export class GodotFpsRoom extends Room {
     const ox = shooter.x;
     const oy = shooter.y + EYE_HEIGHT;
     const oz = shooter.z;
+    const viewTick = clamp(
+      Math.trunc(number(message.viewTick, this.tick)),
+      this.tick - 90,
+      this.tick,
+    );
     let hitId = null;
     let hitDistance = Infinity;
     for (const [sessionId, target] of this.state.players) {
-      if (sessionId === client.sessionId || !target.alive) continue;
-      const lx = target.x - ox;
-      const ly = target.y + HIT_CENTER - oy;
-      const lz = target.z - oz;
+      if (sessionId === client.sessionId) continue;
+      let body = target;
+      const rows = this.history.get(sessionId);
+      if (rows && rows.length > 0) {
+        let snapshot = null;
+        for (const row of rows) if (row.tick <= viewTick) snapshot = row;
+        if (snapshot) body = snapshot;
+      }
+      if (!body.alive) continue;
+      const lx = body.x - ox;
+      const ly = body.y + HIT_CENTER - oy;
+      const lz = body.z - oz;
       const along = lx * wx + ly * wy + lz * wz;
       if (along <= 0) continue;
       const d2 = lx * lx + ly * ly + lz * lz - along * along;
@@ -200,6 +379,66 @@ export class GodotFpsRoom extends Room {
         hitDistance = along;
         hitId = sessionId;
       }
+    }
+    let hitEnemyId = null;
+    if (this.state.mode === 1) {
+      for (const [enemyId, enemy] of this.state.enemies) {
+        const lx = enemy.x - ox;
+        const ly = enemy.y - oy;
+        const lz = enemy.z - oz;
+        const along = lx * wx + ly * wy + lz * wz;
+        if (along <= 0 || along >= hitDistance) continue;
+        const d2 = lx * lx + ly * ly + lz * lz - along * along;
+        if (d2 <= 0.6 * 0.6) {
+          hitDistance = along;
+          hitId = null;
+          hitEnemyId = enemyId;
+        }
+      }
+    }
+    const wallDistance =
+      this.state.mode === 1 ? 60 : rayWorldDistance(ox, oy, oz, wx, wy, wz, 60);
+    if (hitId !== null && hitDistance >= wallDistance) hitId = null;
+    if (hitEnemyId !== null && hitDistance >= wallDistance) hitEnemyId = null;
+    const endDistance =
+      hitEnemyId !== null || hitId !== null
+        ? Math.min(hitDistance, wallDistance)
+        : wallDistance;
+    this.broadcast("shot", {
+      by: client.sessionId,
+      ox,
+      oy,
+      oz,
+      ex: ox + wx * endDistance,
+      ey: oy + wy * endDistance,
+      ez: oz + wz * endDistance,
+      hit: hitId ?? hitEnemyId,
+      weapon: weaponIndex,
+    });
+    if (hitEnemyId !== null) {
+      const enemy = this.state.enemies.get(hitEnemyId);
+      if (!enemy) return;
+      enemy.hp = Math.max(0, enemy.hp - weapon.damage);
+      if (enemy.hp === 0) {
+        this.state.enemies.delete(hitEnemyId);
+        shooter.score = (shooter.score ?? 0) + 1;
+        this.broadcast("combat", {
+          kind: "kill",
+          by: client.sessionId,
+          target: hitEnemyId,
+          damage: weapon.damage,
+          health: 0,
+        });
+      } else {
+        this.broadcast("combat", {
+          kind: "hit",
+          by: client.sessionId,
+          target: hitEnemyId,
+          damage: weapon.damage,
+          health: enemy.hp,
+        });
+      }
+      return;
     }
     if (hitId === null) return;
     const target = this.state.players.get(hitId);
@@ -232,6 +471,13 @@ export class GodotFpsRoom extends Room {
   respawn(sessionId) {
     const player = this.state.players.get(sessionId);
     if (!player || player.alive) return;
+    if (this.state.mode === 1) {
+      this.placeOnSkyPlatform(player);
+      player.health = MAX_HEALTH;
+      player.alive = true;
+      this.broadcast("combat", { kind: "respawn", target: sessionId });
+      return;
+    }
     const spawn = SPAWNS[(this.spawnIndex.get(sessionId) ?? 0) % SPAWNS.length];
     player.x = spawn[0];
     player.y = spawn[1];

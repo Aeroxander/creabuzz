@@ -5,8 +5,8 @@ const TICK_RATE := 60
 const DT := 1.0 / 60.0
 const MOVE_SPEED := 5.0
 const PLAYER_RADIUS := 0.42
-const WORLD_HALF := 14.0
-const FLOOR_Y := 0.5
+const WORLD_HALF := 10.0
+const FLOOR_Y := 0.0
 const GRAVITY := 20.0
 const JUMP_SPEED := 8.0
 const MAX_JUMPS := 2
@@ -96,6 +96,69 @@ static func apply_movement(player: Dictionary, command: Dictionary, dt: float = 
 		vy = 0.0
 		jumps = MAX_JUMPS
 	player["y"] = y
+	player["vy"] = vy
+	player["jumps"] = jumps
+	return player
+
+
+## Sky Run movement: same walk/jump constants, but only generated platform tops are ground.
+static func apply_sky_movement(player: Dictionary, command: Dictionary, platforms: Array, dt: float = DT) -> Dictionary:
+	var yaw: float = float(command.get("yaw", player.get("yaw", 0.0)))
+	player["yaw"] = yaw
+	var move_x := clampf(float(command.get("moveX", 0.0)), -1.0, 1.0)
+	var move_z := clampf(float(command.get("moveZ", 0.0)), -1.0, 1.0)
+	var length := sqrt(move_x * move_x + move_z * move_z)
+	if length > 1.0:
+		move_x /= length
+		move_z /= length
+	var yaw_sin := sin(yaw)
+	var yaw_cos := cos(yaw)
+	var x := clampf(float(player.get("x", 0.0)) + (yaw_cos * move_x + yaw_sin * move_z) * MOVE_SPEED * dt, -20.0, 20.0)
+	var z := clampf(float(player.get("z", 0.0)) + (-yaw_sin * move_x + yaw_cos * move_z) * MOVE_SPEED * dt, -20.0, 20.0)
+	var y := float(player.get("y", FLOOR_Y))
+	var vy := float(player.get("vy", 0.0))
+	var jumps := int(player.get("jumps", MAX_JUMPS))
+	if bool(command.get("jump", false)) and jumps > 0:
+		vy = JUMP_SPEED
+		jumps -= 1
+	vy -= GRAVITY * dt
+	y += vy * dt
+	var previous_y := float(player.get("y", FLOOR_Y))
+	for platform in platforms:
+		var px := float(platform.get("x", 0.0))
+		var pz := float(platform.get("z", 0.0))
+		var half_w := float(platform.get("w", 3.0)) * 0.5
+		var half_d := float(platform.get("d", 3.0)) * 0.5
+		if absf(x - px) > half_w or absf(z - pz) > half_d:
+			continue
+		var top := float(platform.get("y", 0.0))
+		if previous_y >= top - 0.2 and y <= top and vy <= 0.0:
+			y = top
+			vy = 0.0
+			jumps = MAX_JUMPS
+			var platform_id := int(platform.get("id", 0))
+			player["platform"] = platform_id
+			if platform_id > int(player.get("maxPlatform", 0)):
+				player["maxPlatform"] = platform_id
+				player["score"] = int(player.get("score", 0)) + 1
+			break
+	if y < -10.0:
+		var fallback := {}
+		for platform in platforms:
+			if int(platform.get("id", 0)) == int(player.get("platform", 0)):
+				fallback = platform
+				break
+		if fallback.is_empty() and not platforms.is_empty():
+			fallback = platforms[0]
+		if not fallback.is_empty():
+			x = float(fallback.get("x", 0.0))
+			y = float(fallback.get("y", FLOOR_Y))
+			z = float(fallback.get("z", 0.0))
+			vy = 0.0
+			jumps = MAX_JUMPS
+	player["x"] = x
+	player["y"] = y
+	player["z"] = z
 	player["vy"] = vy
 	player["jumps"] = jumps
 	return player

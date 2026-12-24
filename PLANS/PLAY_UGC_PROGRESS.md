@@ -262,3 +262,17 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
 - Vouches: `POST /hosts/:id/vouches` with the ticket (never the raw ticket in public events) — one per player per host/game; persisted to `/data/host-vouches.json` on the game-rooms volume. `/hosts` exposes `vouches` and `trustedVouches`; game page shows them and Room has a "Vouch for this host" control.
 - Counts are idempotent; trusted = operator seed set (`BUZZ_GAME_TRUST_SEEDS`) or a player who joined a first-party host. This is a two-step seeded-trust prototype; it is not yet a Trustgraphs ZK proof or PageRank. The vouch rows are the edges a Trustgraphs program can consume later.
 - Verified in production: choosing community host, joining, clicking vouch -> 1 vouch / 1 trusted; `/hosts` shows community-host 1/1 and first-party 0/0. game-rooms 30 tests, game-host 40, app 2176.
+
+
+## Godot arena fixes + Sky Run
+
+- Arena collision parity: removed the raised Kenney platforms, scaled the main grass floor to 20.8 m, set the shared
+  `FLOOR_Y=0` and `WORLD_HALF=10`; server walls now carry top heights and `rayWorldDistance` blocks shots by the same
+  boxes + floor. Removed the Creaton NPC script/node; local Kenney enemies are freed when a Play match joins.
+- Shot feedback: `fire` sends `viewTick`; server keeps 90 ticks of body history and rewinds targets (lag compensation).
+  Every accepted shot broadcasts `shot` with origin and clipped endpoint; client draws a short emissive tracer.
+- Sky Run (`G`): server `mode` 0/1, generated platforms/enemies in state, `applySkyMovement` shared JS/GDScript (platform
+  landing, fall respawn to last platform, maxPlatform score), infinite next-platform/enemy generation when the last
+  platform is reached, scoreboard label, platform/enemy meshes. Arena hidden in Sky Run; level returns on toggle.
+- Verified: Godot room tests 6 (added Sky Run generation + enemy kill); Godot import/run parse clean; web export built;
+  two Godot Chromium clients saw `mode=1`, 4 platforms, 3 enemies after observer switched; no page errors. 

@@ -3,23 +3,24 @@
 A **Godot 4.6 web-export FPS** for Creaton Play, based on Kenney's [Starter Kit FPS](https://github.com/KenneyNL/Starter-Kit-FPS)
 (MIT code; CC0 3D/2D assets), extended with:
 
-- the **Creaton VRM** avatar — a third-person body for the local player (`V` toggles it), the avatar for other players,
-  and a friendly **Creaton NPC** patrolling the arena with a procedural arm/leg walk cycle (shoot it to test hits; it respawns after 2 seconds);
+- the **Creaton VRM** avatar — a third-person body for the local player (`V` toggles it) and the avatar for other players;
 - a **Colyseus Godot SDK** client that predicts local movement from sequenced inputs and reconciles against the server;
 - a small Colyseus **room package** (`server/index.js`) that runs **server-authoritative movement at 60 Hz** and **PvP
   combat**: fixed-tick input simulation with shared collision rules, fire cooldown, aim rays, player hit spheres, health
   (100), weapon damage (25/10), score, death and a 2 s respawn, then broadcasts `hit`/`kill`/`respawn` for crosshair
   feedback.
 
-This is a *starter*, not a finished networked game. Movement is a deterministic **flat-floor** model with four wall
-footprints (not the full 3D platform collision), so walking off elevated geometry is not represented server-side; the
-local NPC/enemies remain single-player targets, and the server ray test does not consult map geometry, so shots can
-pass through walls. Add a shared 3D collision map and shot occlusion when extending it.
+This is a *starter*, not a finished networked game. The arena is a deliberate **flat floor with four wall boxes**
+(the raised Kenney platforms were removed so server movement and visible collision agree); `server/movement.js` and
+`scripts/movement.gd` mirror each other. The server ray test uses the same wall boxes, so shots stop at walls. Local
+Kenney enemies are removed when a Play match joins; the local NPC is gone. **Sky Run** (press `G` in a match) is the
+second, endless mode: the server generates a chain of platforms, the client jumps between them, floating enemy targets
+appear on new platforms, and a top-right scoreboard ranks players by kills + platforms reached.
 
 ### Movement authority and prediction
 
-`scripts/movement.gd` mirrors `server/movement.js` exactly: 5 m/s XZ movement, bounds ±14, player radius 0.42, floor at
-0.5, gravity 20, double jump at 8 m/s, and four axis-aligned wall footprints. The client sends only an input command per
+`scripts/movement.gd` mirrors `server/movement.js` exactly: 5 m/s XZ movement, bounds ±10, player radius 0.42, floor at
+0.0, gravity 20, double jump at 8 m/s, and four axis-aligned wall footprints with heights. The client sends only an input command per
 60 Hz physics tick: `{seq, moveX, moveZ, yaw, jump}`. The server consumes up to four buffered inputs per tick, updates
 the authoritative `x/y/z/yaw/vy/jumps`, records `lastProcessedSeq`, and patches state at 60 Hz.
 
@@ -27,27 +28,39 @@ The client predicts the same step immediately, keeps unacknowledged inputs, and 
 body then replays inputs after `lastProcessedSeq` (reconciliation). Remote avatars are smoothed toward the latest
 snapshot; death clears pending inputs, and respawn teleports to the server state. This removes client-reported
 positions: a client can rotate/aim and send inputs, but it cannot move itself past the server's step.
+The room stores one second of body snapshots; `fire` carries the state tick the client saw, and hit tests rewind
+targets up to one second (simple lag compensation). It broadcasts a clipped `shot` trace for every accepted shot and
+`hit`/`kill` combat messages. The trace shows where a shot came from even when it misses.
+
+### Sky Run (`G`)
+
+While connected, press **G** to switch the room between the arena and **Sky Run** (press again to return).
+Sky Run starts with four generated platforms and one floating enemy on each new platform; every landing on the newest
+platform generates the next. Landing on a higher platform and killing an enemy add a point; the scoreboard sorts all
+players in the room. Fall off and you return to the last platform reached. The server owns the platforms, enemies,
+positions, bullets and scores; the client mirrors the step for prediction and draws the platforms/enemies under the
+main camera. This is a small template mode — the platforms are stylized boxes, and the arena's local enemies are gone
+once you join a Play match.
 
 ## Layout
 
 ```
 project.godot              Godot project (main scene: scenes/main.tscn)
 objects/player.gd          Kenney FPS player + VRM body / V toggle
-scripts/creaton_npc.gd     friendly Creaton NPC: VRM, patrol + limb walk cycle, hit shape, respawn
 scripts/network.gd         Colyseus join, input prediction/reconciliation, remote smoothing, fire/combat
 scripts/movement.gd        deterministic movement step mirrored from server/movement.js
 scripts/creaton_avatar.gd  builds the scaled Creaton VRM instance
 assets/creaton/            creaton.vrm (canonical), creaton-avatar.glb (Godot-importable copy), textures
 addons/colyseus/           Godot SDK v0.18.10, trimmed to macOS + Web builds
 server/index.js            Colyseus room: authoritative movement + PvP combat
-server/movement.js         shared deterministic movement rules (server side)
+server/movement.js         shared deterministic movement + wall occlusion + Sky Run step
 game.json                  Play package manifest: client + server, room godot_fps, 8 players
 export_presets.cfg         Web preset: Extensions Support on, threads off (the SDK wasm is non-shared)
 ```
 
 ## Run it
 
-Install Godot 4.6.3 with web export templates (or the `web_dlink_*` templates selected by Extensions Support).
+Press **G** after joining to try Sky Run. Install Godot 4.6.3 with web export templates (or the `web_dlink_*` templates selected by Extensions Support).
 The SDK binaries for other platforms are in the full `colyseus/native-sdk` release; this repo ships macOS + Web.
 
 ```bash
