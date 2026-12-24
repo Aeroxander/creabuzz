@@ -229,3 +229,19 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
   Godot Web export compiles; published package 3b781605 as record d71979a7; real Play match, iframe COI true; a
   Colyseus observer shot the Godot client four times -> server state 0/dead, observer score 1, Godot log "down — waiting
   for respawn", then 2 s later 100/alive and log "respawned".
+
+
+## Godot movement authority + client prediction
+
+- Shared deterministic movement: `server/movement.js` + mirrored `scripts/movement.gd` — 60 Hz fixed step, 5 m/s XZ
+  movement, bounds ±14, radius 0.42, flat floor y=0.5, gravity 20, double jump at 8 m/s, four approximated wall
+  footprints. Server consumes sequenced `input` messages (up to 4 per tick, queue bounded 32, ack via
+  `lastProcessedSeq`); client reports no positions.
+- Godot client predicts every 60 Hz `_physics_process`, stores pending inputs, reconciles on each server snapshot by
+  resetting to the server body and replaying unacked inputs; remote avatars are smoothed toward snapshots; death clears
+  pending inputs and respawn teleports to the server position. Old single-player physics still runs when not in a Play
+  match; local NPC/enemies remain local.
+- Tests: Godot starter 5 (3 movement + sequenced input/jump + combat/respawn). Live Play e2e: two clients, COI iframe,
+  held W in the Godot frame moved the server body from z=0 to z=-2.83 in ~0.9 s while the other player stayed put.
+- Limits explicit: flat-floor/approximate wall model, no full 3D platform collision, no shot lag compensation or map
+  occlusion yet.

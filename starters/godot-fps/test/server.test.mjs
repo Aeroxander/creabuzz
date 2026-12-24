@@ -33,31 +33,23 @@ after(async () => {
   await colyseus?.shutdown();
 });
 
-test("the Godot room joins a player and relays clamped moves", async () => {
+test("the Godot room accepts sequenced input and ignores client positions", async () => {
   const room = await colyseus.sdk.create("godot_fps", { name: "Ada" });
   const client = await colyseus.connectTo(room, { name: "Ada" });
-  await new Promise((resolve) => setTimeout(resolve, 60));
-  let player = room.state.players.get(client.sessionId);
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  const player = room.state.players.get(client.sessionId);
   assert.equal(player?.name, "Ada");
-  client.send("move", { x: 3, y: 1.5, z: -2, yaw: 0.5 });
-  await new Promise((resolve) => setTimeout(resolve, 60));
-  player = room.state.players.get(client.sessionId);
-  assert.equal(player.x, 3);
-  assert.equal(player.z, -2);
-  assert.equal(player.yaw, 0.5);
-  client.send("move", {
-    x: Number.POSITIVE_INFINITY,
-    y: -1000,
-    z: 9999,
-    yaw: "nope",
-  });
-  await new Promise((resolve) => setTimeout(resolve, 60));
-  assert.equal(player.x, 0);
-  assert.equal(player.y, -100);
-  assert.equal(player.z, 500);
+  const startX = player.x;
+  const startZ = player.z;
+  // An input moves through the server simulation (and can jump); client-supplied positions are not part of it.
+  client.send("input", { seq: 1, moveX: 1, moveZ: 0, yaw: 0, jump: true });
+  await new Promise((resolve) => setTimeout(resolve, 140));
+  assert.ok(player.x > startX);
+  assert.ok(player.y > 0.5);
   assert.equal(player.yaw, 0);
+  assert.equal(player.lastProcessedSeq, 1);
   client.leave();
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  await new Promise((resolve) => setTimeout(resolve, 80));
   assert.equal(room.state.players.get(client.sessionId), undefined);
 });
 

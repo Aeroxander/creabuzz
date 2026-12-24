@@ -71,8 +71,11 @@ func _process(delta):
 		velocity = Vector3.ZERO
 		return
 	handle_view_toggle()
+	var server_movement: bool = network != null and network.get("joined") == true
 	# Handle functions
-	handle_controls(delta)
+	handle_controls(delta, server_movement)
+	if server_movement:
+		return
 	handle_gravity(delta)
 	
 	# Movement
@@ -130,11 +133,13 @@ func handle_view_toggle():
 	third_person_down = down
 
 func _input(event):
+	if server_dead:
+		return
 	if event is InputEventMouseMotion and mouse_captured:
 		input_mouse = event.relative / mouse_sensitivity
 		handle_rotation(event.relative.x, event.relative.y, false)
 
-func handle_controls(delta):
+func handle_controls(delta: float, server_movement: bool = false) -> void:
 	# Mouse capture
 	if Input.is_action_just_pressed("mouse_capture"):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -146,9 +151,10 @@ func handle_controls(delta):
 		
 		input_mouse = Vector2.ZERO
 	
-	# Movement
-	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	movement_velocity = Vector3(input.x, 0, input.y).normalized() * movement_speed
+	# Movement (the server-owned predictor reads the same input in network.gd)
+	if not server_movement:
+		var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+		movement_velocity = Vector3(input.x, 0, input.y).normalized() * movement_speed
 	
 	# Handle Controller Rotation
 	var rotation_input := Input.get_vector("camera_right", "camera_left", "camera_down", "camera_up")
@@ -159,15 +165,21 @@ func handle_controls(delta):
 	
 	action_shoot()
 	
-	# Jumping
+	# Jumping (server movement sends the jump bit with the next sequenced input)
 	
-	if Input.is_action_just_pressed("jump"):
+	if not server_movement and Input.is_action_just_pressed("jump"):
 		if jumps_remaining:
 			action_jump()
 		
 	# Weapon switching
 	
 	action_weapon_toggle()
+
+## The input read by network.gd once per 60 Hz physics tick. moveZ is forward-negative, like Input.get_vector.
+func read_move_command() -> Dictionary:
+	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	return {"moveX": input.x, "moveZ": input.y, "yaw": rotation.y, "jump": Input.is_action_just_pressed("jump")}
+
 
 # Camera rotation
 

@@ -1,5 +1,6 @@
 import { Room } from "@colyseus/core";
 import { schema, t } from "@colyseus/schema";
+import { DT, FLOOR_Y, MAX_JUMPS, applyMovement } from "./movement.js";
 
 /** One player's transform and authoritative combat state. */
 const GodotFpsPlayer = schema(
@@ -12,6 +13,9 @@ const GodotFpsPlayer = schema(
     health: t.int32().default(100),
     score: t.int32().default(0),
     alive: t.boolean().default(true),
+    vy: t.float64().default(0),
+    jumps: t.int32().default(2),
+    lastProcessedSeq: t.int32().default(0),
   },
   "GodotFpsPlayer",
 );
@@ -69,17 +73,14 @@ export class GodotFpsRoom extends Room {
     this.patchRate = 1000 / 60;
     this.lastShotAt = new Map();
     this.spawnIndex = new Map();
+    this.inputQueues = new Map();
+    this.setSimulationInterval(() => this.stepMovement(), 1000 / 60);
     // Standalone dev-host: hold the room until the first player arrives; after that, empty rooms dispose.
     this.autoDispose = false;
     this.onMessage("fire", (client, message) => this.fire(client, message));
-    this.onMessage("move", (client, message) => {
-      const player = this.state.players.get(client.sessionId);
-      if (!player || !message || typeof message !== "object") return;
-      player.x = clamp(number(message.x), -500, 500);
-      player.y = clamp(number(message.y, 0.5), -100, 500);
-      player.z = clamp(number(message.z), -500, 500);
-      player.yaw = number(message.yaw);
-    });
+    this.onMessage("input", (client, message) =>
+      this.enqueueInput(client, message),
+    );
   }
 
   onJoin(client, options) {
@@ -102,6 +103,10 @@ export class GodotFpsRoom extends Room {
     player.score = 0;
     player.alive = true;
     this.spawnIndex.set(client.sessionId, index);
+    player.vy = 0;
+    player.jumps = MAX_JUMPS;
+    player.lastProcessedSeq = 0;
+    this.inputQueues.set(client.sessionId, []);
     this.state.players.set(client.sessionId, player);
   }
 
@@ -109,6 +114,46 @@ export class GodotFpsRoom extends Room {
     this.state.players.delete(client.sessionId);
     this.lastShotAt.delete(client.sessionId);
     this.spawnIndex.delete(client.sessionId);
+    this.inputQueues.delete(client.sessionId);
+  }
+
+  /** Queue one unreliable input; the 60 Hz simulation consumes up to four per tick to catch up. */
+  enqueueInput(client, message) {
+    const player = this.state.players.get(client.sessionId);
+    const queue = this.inputQueues.get(client.sessionId);
+    if (
+      !player ||
+      !player.alive ||
+      !queue ||
+      !message ||
+      typeof message !== "object"
+    )
+      return;
+    const seq = Math.trunc(number(message.seq));
+    if (seq <= 0 || seq <= player.lastProcessedSeq) return;
+    if (queue.some((item) => item.seq === seq)) return;
+    queue.push({
+      seq,
+      moveX: number(message.moveX),
+      moveZ: number(message.moveZ),
+      yaw: number(message.yaw),
+      jump: message.jump === true,
+    });
+    if (queue.length > 32) queue.splice(0, queue.length - 32);
+  }
+
+  stepMovement() {
+    for (const [sessionId, player] of this.state.players) {
+      if (!player.alive) continue;
+      const queue = this.inputQueues.get(sessionId);
+      if (!queue || queue.length === 0) continue;
+      const count = Math.min(queue.length, 4);
+      for (let index = 0; index < count; index += 1) {
+        const command = queue.shift();
+        applyMovement(player, command, DT);
+        player.lastProcessedSeq = command.seq;
+      }
+    }
   }
 
   /**
@@ -162,6 +207,8 @@ export class GodotFpsRoom extends Room {
     target.health = Math.max(0, target.health - weapon.damage);
     if (target.health === 0) {
       target.alive = false;
+      target.vy = 0;
+      this.inputQueues.get(hitId)?.splice(0);
       shooter.score = (shooter.score ?? 0) + 1;
       this.broadcast("combat", {
         kind: "kill",
@@ -189,6 +236,8 @@ export class GodotFpsRoom extends Room {
     player.x = spawn[0];
     player.y = spawn[1];
     player.z = spawn[2];
+    player.vy = 0;
+    player.jumps = MAX_JUMPS;
     player.health = MAX_HEALTH;
     player.alive = true;
     this.broadcast("combat", { kind: "respawn", target: sessionId });
