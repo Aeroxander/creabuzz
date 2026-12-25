@@ -39,6 +39,7 @@ after(async () => {
 test("the Godot room accepts sequenced input and ignores client positions", async () => {
   const room = await colyseus.sdk.create("godot_arena", { name: "Ada" });
   const client = await colyseus.connectTo(room, { name: "Ada" });
+  await new Promise((resolve) => setTimeout(resolve, 100));
   const player = room.state.players.get(client.sessionId);
   assert.equal(player?.name, "Ada");
   const startX = player.x;

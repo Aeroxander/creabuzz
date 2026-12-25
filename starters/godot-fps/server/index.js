@@ -96,6 +96,8 @@ const WEAPONS = [
   { damage: 25, cooldownMs: 250 },
   { damage: 10, cooldownMs: 100 },
 ];
+const SKY_ENEMY_DAMAGE = 2;
+const SKY_ENEMY_MISS_CHANCE = 0.5;
 
 /**
  * Starter room: the server owns movement (sequenced inputs), firing, hit detection,
@@ -354,24 +356,31 @@ export class GodotFpsRoom extends Room {
       );
       const { sessionId: targetSession, player: target } =
         candidates[ordinal % candidates.length];
+      // The Kenney enemy model faces +Z (its original look_at(..., true) uses the model front), so use plain atan2.
+      enemy.yaw = Math.atan2(target.x - enemy.x, target.z - enemy.z);
       this.enemyNextShot.set(enemyId, now + 2_000);
-      target.health = Math.max(0, target.health - 3);
+      const missed = Math.random() < SKY_ENEMY_MISS_CHANCE;
+      const endX = target.x + (missed ? (Math.random() * 2 - 1) * 1.1 : 0);
+      const endY = target.y + 1.0 + (missed ? Math.random() * 0.8 - 0.4 : 0);
+      const endZ = target.z + (missed ? (Math.random() * 2 - 1) * 1.1 : 0);
       this.broadcast("shot", {
         by: enemyId,
         ox: enemy.x,
         oy: enemy.y,
         oz: enemy.z,
-        ex: target.x,
-        ey: target.y + 1.0,
-        ez: target.z,
-        hit: targetSession,
+        ex: endX,
+        ey: endY,
+        ez: endZ,
+        hit: missed ? null : targetSession,
         weapon: 1,
       });
+      if (missed) continue;
+      target.health = Math.max(0, target.health - SKY_ENEMY_DAMAGE);
       this.broadcast("combat", {
         kind: "enemy_hit",
         by: enemyId,
         target: targetSession,
-        damage: 3,
+        damage: SKY_ENEMY_DAMAGE,
         health: target.health,
       });
       if (target.health === 0) {

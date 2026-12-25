@@ -6,7 +6,7 @@ A **Godot 4.6 web-export FPS starter** for Creaton Play, based on Kenney's [Star
 - **Creaton Arena** — `game.arena.json`, room `godot_arena`: flat-floor 8-player PvP. Server-authoritative movement with
   client prediction, lag-compensated hits, wall occlusion, red/yellow shot traces, health, score, death and 2 s respawn.
 - **Creaton Sky Run** — `game.sky.json`, room `godot_sky`: endless generated-platform climb. Jump platform to platform,
-  kill floating Kenney flying enemies, they shoot back (3 damage every 2 s, rotating targets) and respawn on their
+  kill floating Kenney flying enemies, they shoot back (2 damage every 2 s, 50% miss, rotating targets) and respawn on their
   platform after 2.5 s. Top-right scoreboard ranks kills + platforms reached.
 
 Both share the **Creaton VRM** avatar (local `V` third-person toggle + remote players), the same Godot client export, and
