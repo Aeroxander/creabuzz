@@ -14,9 +14,26 @@ import { WebSocketTransport } from "@colyseus/ws-transport";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const clientRoot = join(root, "dist/client");
-const serverEntry = join(root, "server/index.js");
-const gamePort = Number(process.env.GODOT_GAME_PORT || 3131);
-const clientPort = Number(process.env.GODOT_CLIENT_PORT || 4186);
+const specs = {
+  arena: {
+    title: "Creaton Arena",
+    server: "server/arena.js",
+    room: "godot_arena",
+    gamePort: 3131,
+    clientPort: 4186,
+  },
+  sky: {
+    title: "Creaton Sky Run",
+    server: "server/sky.js",
+    room: "godot_sky",
+    gamePort: 3132,
+    clientPort: 4187,
+  },
+};
+const spec = specs[process.argv[2] === "sky" ? "sky" : "arena"];
+const serverEntry = join(root, spec.server);
+const gamePort = Number(process.env.GODOT_GAME_PORT || spec.gamePort);
+const clientPort = Number(process.env.GODOT_CLIENT_PORT || spec.clientPort);
 
 if (!existsSync(serverEntry) || !existsSync(join(clientRoot, "index.html"))) {
   console.error("Run `pnpm -C starters/godot-fps export` first.");
@@ -54,7 +71,7 @@ const transport = new WebSocketTransport({
 });
 const game = defineServer({
   greet: false,
-  rooms: { godot_fps: defineRoom(HostRoom) },
+  rooms: { [spec.room]: defineRoom(HostRoom) },
   transport,
 });
 await game.listen(gamePort, "127.0.0.1");
@@ -100,7 +117,7 @@ await new Promise((resolveListen) =>
   web.listen(clientPort, "127.0.0.1", resolveListen),
 );
 
-const match = await matchMaker.createRoom("godot_fps", {});
+const match = await matchMaker.createRoom(spec.room, {});
 const link = new URL(`http://127.0.0.1:${clientPort}/g/dev/client/index.html`);
 link.searchParams.set("creatonMatchEndpoint", `http://127.0.0.1:${gamePort}`);
 link.searchParams.set("creatonMatchRoom", match.roomId);
@@ -108,7 +125,7 @@ link.searchParams.set("creatonMatchTicket", "dev-Orb");
 const other = new URL(link);
 other.searchParams.set("creatonMatchTicket", "dev-Nova");
 console.log(
-  `Godot FPS dev host\n  player 1: ${link.href}\n  player 2: ${other.href}`,
+  `${spec.title} dev host\n  player 1: ${link.href}\n  player 2: ${other.href}`,
 );
 console.log(`  room: ${match.roomId} · endpoint: http://127.0.0.1:${gamePort}`);
 

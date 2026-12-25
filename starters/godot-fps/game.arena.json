@@ -1,10 +1,10 @@
 {
   "format": 1,
-  "name": "Creaton FPS (Godot)",
+  "name": "Creaton Arena",
   "entry": "client/index.html",
   "server": {
-    "entry": "server/index.js",
-    "room": "godot_fps",
+    "entry": "server/arena.js",
+    "room": "godot_arena",
     "tickRate": 60,
     "maxPlayers": 8
   }

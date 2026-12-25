@@ -27,8 +27,6 @@ var sky_root: Node3D
 var sky_platform_nodes: Dictionary = {}
 var sky_enemy_nodes: Dictionary = {}
 var scoreboard: Label
-var mode_hint: Label
-var mode_button: Button
 var damage_flash: ColorRect
 
 
@@ -46,18 +44,6 @@ func _ready() -> void:
 		scoreboard.add_theme_font_size_override("font_size", 20)
 		scoreboard.visible = false
 		hud.add_child(scoreboard)
-		mode_hint = Label.new()
-		mode_hint.text = "Sky Run (default) — Arena"
-		mode_hint.position = Vector2(16, 16)
-		mode_hint.add_theme_font_size_override("font_size", 14)
-		mode_hint.modulate = Color(1, 1, 1, 0.72)
-		hud.add_child(mode_hint)
-		mode_button = Button.new()
-		mode_button.text = "Arena / Sky Run"
-		mode_button.position = Vector2(16, 40)
-		mode_button.focus_mode = Control.FOCUS_NONE
-		mode_button.pressed.connect(_on_mode_button)
-		hud.add_child(mode_button)
 		damage_flash = ColorRect.new()
 		damage_flash.color = Color(1.0, 0.1, 0.12, 0.0)
 		damage_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -325,21 +311,6 @@ func _on_combat(data: Variant) -> void:
 	if kind == "enemy_hit" and str(data.get("target", "")) == str(room.get_session_id()) and damage_flash != null:
 		damage_flash.color = Color(1.0, 0.1, 0.12, 0.28)
 		create_tween().tween_property(damage_flash, "color", Color(1.0, 0.1, 0.12, 0.0), 0.35)
-
-
-func _input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_G or event.physical_keycode == KEY_G) and joined and room != null:
-		_toggle_mode()
-		get_viewport().set_input_as_handled()
-
-
-func _on_mode_button() -> void:
-	_toggle_mode()
-
-
-func _toggle_mode() -> void:
-	if joined and room != null:
-		room.send_message("mode", {"mode": 1 - mode})
 
 
 func _process(delta: float) -> void:

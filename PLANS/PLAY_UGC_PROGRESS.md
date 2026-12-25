@@ -300,3 +300,17 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
 
 
 - Sky enemies now receive a server-computed `yaw` toward the player they shoot; the Godot client applies it to the enemy model, so they visibly aim at the target instead of always facing the same way. Combined with orbiting motion and shot traces.
+
+
+## Split Arena and Sky Run into two games
+
+- `GodotFpsRoom` now has subclasses `GodotArenaRoom` (mode 0) and `GodotSkyRoom` (mode 1). `server/arena.js` and
+  `server/sky.js` export them as the `room`; the room-name manifests are `godot_arena` and `godot_sky`.
+  New `game.arena.json` → "Creaton Arena"; `game.sky.json` → "Creaton Sky Run"; old `game.json` removed.
+- Removed the in-game mode message, G handling and HUD Arena/Sky Run button. The shared Godot client still adapts from
+  server state (mode/platforms/enemies), but each room is locked to its game.
+- `make-package.mjs` writes `dist/godot-arena.zip` and `dist/godot-sky.zip` (19 files each, 15.6 MiB); old
+  `godot-fps-starter.zip` no longer produced. `dev-host.mjs <arena|sky>`; scripts `dev:host:arena` (4186/3131) and
+  `dev:host:sky` (4187/3132). Removed the unused dev-room script/package script.
+- Tests 6 pass with the two room names; live check: Arena state mode 0/no platforms, Sky state mode 1/platforms 4/enemies 3,
+  no page errors.

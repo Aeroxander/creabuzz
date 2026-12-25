@@ -7,10 +7,10 @@
     "export": "mkdir -p dist/client && godot --headless --path . --export-release Web dist/client/index.html",
     "package": "node scripts/make-package.mjs",
     "test": "node --test test/*.test.mjs",
-    "check": "node --check server/index.js",
-    "dev:room": "node scripts/dev-room.mjs",
+    "check": "node --check server/index.js && node --check server/arena.js && node --check server/sky.js",
     "serve": "node scripts/serve.mjs",
-    "dev:host": "node scripts/dev-host.mjs"
+    "dev:host:arena": "node scripts/dev-host.mjs arena",
+    "dev:host:sky": "node scripts/dev-host.mjs sky"
   },
   "dependencies": {
     "@colyseus/core": "^0.18.30",

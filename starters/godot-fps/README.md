@@ -1,21 +1,19 @@
 # Creaton FPS — Godot starter
 
-A **Godot 4.6 web-export FPS** for Creaton Play, based on Kenney's [Starter Kit FPS](https://github.com/KenneyNL/Starter-Kit-FPS)
-(MIT code; CC0 3D/2D assets), extended with:
+A **Godot 4.6 web-export FPS starter** for Creaton Play, based on Kenney's [Starter Kit FPS](https://github.com/KenneyNL/Starter-Kit-FPS)
+(MIT code; CC0 3D/2D assets). The one project now ships **two separate Play games**, each with its own manifest and Colyseus room:
 
-- the **Creaton VRM** avatar — a third-person body for the local player (`V` toggles it) and the avatar for other players;
-- a **Colyseus Godot SDK** client that predicts local movement from sequenced inputs and reconciles against the server;
-- a small Colyseus **room package** (`server/index.js`) that runs **server-authoritative movement at 60 Hz** and **PvP
-  combat**: fixed-tick input simulation with shared collision rules, fire cooldown, aim rays, player hit spheres, health
-  (100), weapon damage (25/10), score, death and a 2 s respawn, then broadcasts `hit`/`kill`/`respawn` for crosshair
-  feedback.
+- **Creaton Arena** — `game.arena.json`, room `godot_arena`: flat-floor 8-player PvP. Server-authoritative movement with
+  client prediction, lag-compensated hits, wall occlusion, red/yellow shot traces, health, score, death and 2 s respawn.
+- **Creaton Sky Run** — `game.sky.json`, room `godot_sky`: endless generated-platform climb. Jump platform to platform,
+  kill floating Kenney flying enemies, they shoot back (3 damage every 2 s, rotating targets) and respawn on their
+  platform after 2.5 s. Top-right scoreboard ranks kills + platforms reached.
 
-This is a *starter*, not a finished networked game. The arena is a deliberate **flat floor with four wall boxes**
-(the raised Kenney platforms were removed so server movement and visible collision agree); `server/movement.js` and
-`scripts/movement.gd` mirror each other. The server ray test uses the same wall boxes, so shots stop at walls. Local
-Kenney enemies are removed when a Play match joins; the local NPC is gone. **Sky Run** is the default endless
-mode (press `G` in a match to toggle the arena): the server generates a chain of platforms, the client jumps between them, floating enemy targets
-appear on new platforms, and a top-right scoreboard ranks players by kills + platforms reached.
+Both share the **Creaton VRM** avatar (local `V` third-person toggle + remote players), the same Godot client export, and
+shared deterministic movement files (`server/movement.js` ≤/≥ `scripts/movement.gd`). Each room locks itself to its game:
+there is no mode toggle. Arena uses a flat 20.8 m floor with four wall boxes (the raised Kenney platforms are removed);
+Sky Run hides the arena and draws server-generated platform boxes. The local Creaton NPC is gone; Kenney enemies are
+freed when an Arena match joins and replaced by server-owned Sky enemies in Sky Run.
 
 ### Movement authority and prediction
 
@@ -32,17 +30,14 @@ The room stores one second of body snapshots; `fire` carries the state tick the 
 targets up to one second (simple lag compensation). It broadcasts a clipped `shot` trace for every accepted shot and
 `hit`/`kill` combat messages. The trace shows where a shot came from even when it misses.
 
-### Sky Run (`G`)
+### Sky Run
 
-Sky Run is the default. While connected, press **G** (or use the HUD **Arena / Sky Run** button) to switch between Sky Run and the arena (press again to return).
-Sky Run starts with four generated platforms and one floating **Kenney flying enemy** (the same character model that
-shot at the player in single-player, not a placeholder orb) hovering just off alternating sides of each new platform;
-every landing on the newest platform generates the next. Enemies periodically shoot living players in range from the
-server (3 damage every 2 s, rotating targets so both players get fire) and respawn on their platform 2.5 s after
-being killed; landing on a higher platform and killing an enemy add a point; the scoreboard sorts all players in the room. Fall off and you return to the last platform reached. The server owns the platforms, enemies,
-positions, bullets and scores; the client mirrors the step for prediction and draws the platforms/enemies under the
-main camera. This is a small template mode — the platforms are stylized boxes, and the arena's local enemies are gone
-once you join a Play match.
+`server/sky.js` exports the Sky Run room (`godot_sky`); it starts with four generated platforms and one floating
+**Kenney flying enemy** just off alternating sides of each platform, moving in a small server-authoritative orbit and
+turning toward the player it shoots. Every landing on the newest platform generates the next platform and its enemy;
+killed enemies respawn on their platform after 2.5 s. Enemy shots use red tracers, muzzle flashes and a red HUD damage
+flash. Landing on a higher platform and killing an enemy add a point; falling returns you to the last platform reached.
+The scoreboard sorts everyone in the room. Platforms/enemy meshes are deliberately simple starter visuals.
 
 ## Layout
 
@@ -54,39 +49,40 @@ scripts/movement.gd        deterministic movement step mirrored from server/move
 scripts/creaton_avatar.gd  builds the scaled Creaton VRM instance
 assets/creaton/            creaton.vrm (canonical), creaton-avatar.glb (Godot-importable copy), textures
 addons/colyseus/           Godot SDK v0.18.10, trimmed to macOS + Web builds
-server/index.js            Colyseus room: authoritative movement + PvP combat
+server/index.js            base GodotFpsRoom: movement, PvP, Sky Run enemies/platforms
+server/arena.js            exports GodotArenaRoom as `room` (godot_arena)
+server/sky.js              exports GodotSkyRoom as `room` (godot_sky)
 server/movement.js         shared deterministic movement + wall occlusion + Sky Run step
-game.json                  Play package manifest: client + server, room godot_fps, 8 players
+game.arena.json            Play manifest: Creaton Arena (room godot_arena)
+game.sky.json              Play manifest: Creaton Sky Run (room godot_sky)
 export_presets.cfg         Web preset: Extensions Support on, threads off (the SDK wasm is non-shared)
 ```
 
 ## Run it
 
-Press **G** after joining to try Sky Run. Install Godot 4.6.3 with web export templates (or the `web_dlink_*` templates selected by Extensions Support).
+Install Godot 4.6.3 with web export templates (or the `web_dlink_*` templates selected by Extensions Support).
 The SDK binaries for other platforms are in the full `colyseus/native-sdk` release; this repo ships macOS + Web.
 
 ```bash
 # Edit / play locally (V toggles the Creaton VRM third-person view)
 godot --path starters/godot-fps
 
-# Standalone room for a local web test: prints ROOM_ID=...
-pnpm -C starters/godot-fps dev:room
+# Full local multiplayer, one game at a time: each serves the client + a held room and prints two player links
+pnpm -C starters/godot-fps dev:host:arena   # http://127.0.0.1:4186, room godot_arena
+pnpm -C starters/godot-fps dev:host:sky     # http://127.0.0.1:4187, room godot_sky
 
-# Full local multiplayer: serves the exported web client + a held Colyseus room, prints two player links
-pnpm -C starters/godot-fps dev:host
-
-# Export the Godot web client, then zip the Play package
+# Export the Godot web client, then zip both Play packages
 pnpm -C starters/godot-fps export
 pnpm -C starters/godot-fps package
-# → starters/godot-fps/dist/godot-fps-starter.zip (~15.6 MiB)
+# → starters/godot-fps/dist/godot-arena.zip · godot-sky.zip (~15.6 MiB each)
 
 # Serve the exported game exactly as the browser gets it (127.0.0.1:4181)
 pnpm -C starters/godot-fps serve
 ```
 
 `export` needs `dist/client/` to exist and the Godot web export templates. The output is about 59 MB uncompressed
-(the 64 MB Play package limit leaves room for small additions, not a large asset pack). `package` validates
-`game.json`, `client/index.html` and `server/index.js` before writing the zip.
+(the 64 MB Play package limit leaves room for small additions, not a large asset pack). `package` writes a zip for each
+manifest and validates `game.json` (copied from `game.arena.json` / `game.sky.json`), its client entry and server entry.
 
 ## Play match flow
 
@@ -106,17 +102,9 @@ after `lastProcessedSeq`. State is read as an untyped Dictionary snapshot (`room
 needed for this starter. Remote players get the VRM avatar and are smoothed toward snapshots; the local player is
 first-person by default and `V` shows the local VRM in third person.
 
-The room is `godot_fps`, max 8 players. To test without the Play host:
-
-```bash
-pnpm -C starters/godot-fps dev:room
-# open the exported web build with:
-# index.html?creatonMatchEndpoint=ws://127.0.0.1:2568&creatonMatchRoom=<ROOM_ID>&creatonMatchTicket=dev
-```
-
-The server does not verify tickets by itself; the Play `game-host` wrapper does that before the room is registered.
-Movement here is the flat-floor starter model and combat is a small PvP slice, not a full 3D character controller or the
-Arena map. It is deliberately small and readable as a Godot + Colyseus starting point.
+The rooms are `godot_arena` and `godot_sky`, max 8 players each. `dev:host:arena` / `dev:host:sky` are the local test
+harnesses; the Play `game-host` wrapper verifies tickets before a room is registered. Arena is a flat-floor PvP starter,
+not a full 3D character controller or the original Kenney platform map; Sky Run is a simple generated-platform mode.
 
 ## Web export / browser notes
 

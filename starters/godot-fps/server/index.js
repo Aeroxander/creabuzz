@@ -104,6 +104,8 @@ const WEAPONS = [
 export class GodotFpsRoom extends Room {
   maxClients = 8;
   state = new GodotFpsState();
+  /** Subclasses set this; Arena = 0, Sky Run = 1. */
+  defaultMode = 1;
 
   onCreate() {
     // FPS state sync at 60 patches a second; the manifest tickRate is 60 too.
@@ -118,16 +120,9 @@ export class GodotFpsRoom extends Room {
     this.skyRunId = 0;
     this.enemyNextShot = new Map();
     this.enemyMotion = new Map();
-    // Sky Run is the default mode; `mode` 0 remains the arena / PvP mode.
-    this.state.mode = 1;
-    this.startSky();
+    this.state.mode = this.defaultMode;
+    if (this.defaultMode === 1) this.startSky();
     this.setSimulationInterval(() => this.stepMovement(), 1000 / 60);
-    this.onMessage("mode", (client, message) => {
-      if (!message || typeof message !== "object") return;
-      const mode = Math.trunc(number(message.mode));
-      if ((mode === 0 || mode === 1) && mode !== this.state.mode)
-        this.setMode(mode);
-    });
     // Standalone dev-host: hold the room until the first player arrives; after that, empty rooms dispose.
     this.autoDispose = false;
     this.onMessage("fire", (client, message) => this.fire(client, message));
@@ -585,6 +580,16 @@ export class GodotFpsRoom extends Room {
     player.alive = true;
     this.broadcast("combat", { kind: "respawn", target: sessionId });
   }
+}
+
+/** Creaton Arena: the flat PvP arena only. */
+export class GodotArenaRoom extends GodotFpsRoom {
+  defaultMode = 0;
+}
+
+/** Creaton Sky Run: the generated-platform climb mode only. */
+export class GodotSkyRoom extends GodotFpsRoom {
+  defaultMode = 1;
 }
 
 export { GodotFpsRoom as room };

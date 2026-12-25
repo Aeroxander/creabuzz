@@ -476,14 +476,13 @@ the server checks a 250 ms/100 ms cooldown, rewinds living players up to one sec
 ray/sphere hits them against the wall boxes and floor, applies damage (25/10), health (100), score, death, `combat`
 hit/kill messages and a 2 s respawn. Every accepted shot broadcasts a clipped **shot trace** so everyone can see where
 fire came from. The Godot HUD shows server health/score, hides the crosshair while down and flashes on a confirmed hit;
-remote avatars follow alive/health state and are smoothed toward snapshots. `game.json` is the normal Play manifest with
-`client/index.html` and `server/index.js`.
+remote avatars follow alive/health state and are smoothed toward snapshots. Two manifests: `game.arena.json` (`server/arena.js`, room `godot_arena`) and `game.sky.json` (`server/sky.js`, room `godot_sky`); each has `client/index.html` and its own server entry.
 
 **Play frame / isolation (verified):** game-content serves `/g/` with `COOP: same-origin` and
 `COEP: credentialless` (matching the app shell's credentialless policy), and both Play iframes delegate
 `cross-origin-isolated` in their `allow` attribute. In the real Play room the Godot frame reports
 `crossOriginIsolated=true`; two Godot clients joined the same `game-host` room through a Play invite link and the 60 Hz
-`godot_fps` room. `dev-host` uses a static `onAuth` (Colyseus 0.18 calls static onAuth during matchmaking) so
+`godot_arena` / `godot_sky` rooms. `dev-host` uses a static `onAuth` (Colyseus 0.18 calls static onAuth during matchmaking) so
 `dev-Orb`/`dev-Nova` names are seated; before that fix the Godot SDK failed with "Invalid seat reservation: missing name".
 Godot Web exports need a ~41 MB `index.side.wasm`; `GAME_PACKAGE_LIMITS.fileBytes` is now 64 MiB (zip limit 64 MiB,
 total uncompressed 128 MiB), and the starter zip is ~15.6 MiB.
@@ -496,8 +495,8 @@ was loaded in headless Chromium, and a Godot client joined a standalone room and
 tests are 6 (three shared-movement unit tests; sequenced input/jump; two-client fire -> health 75 -> 0, score 1, 2 s
 respawn to spawn; Sky Run mode generates platforms/enemies and scores a kill). Export is ~59 MB uncompressed / 15.6 MiB zipped; one GDExtension wasm is
 ~41 MB, so the per-file package limit is 64 MiB. `pnpm -C starters/godot-fps export && pnpm -C starters/godot-fps package`; local room:
-`pnpm -C starters/godot-fps dev:room`. For two players, `pnpm -C starters/godot-fps dev:host` serves the client and a
-Colyseus room and prints `dev-Orb` / `dev-Nova` links; the client converts Play's `http(s)` match endpoint to `ws(s)`,
+`pnpm -C starters/godot-fps dev:host:arena` / `dev:host:sky` each serve the client and a
+Colyseus room and print `dev-Orb` / `dev-Nova` links; the client converts Play's `http(s)` match endpoint to `ws(s)`,
 sends the ticket via `client.auth.set_token`, joins by room id and places players at distinct spawn points. Remote
 players get the Creaton VRM plus a name/health label. The arena's local Kenney enemies are freed on network join; the
-old NPC is gone. Sky Run is the default; press `G` or use the HUD button to switch to the arena.
+old NPC is gone. Arena (`godot_arena`) and Sky Run (`godot_sky`) are separate room packages; there is no mode toggle.

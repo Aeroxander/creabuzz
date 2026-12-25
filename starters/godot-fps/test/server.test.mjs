@@ -4,7 +4,7 @@ import { createServer } from "node:net";
 import { defineRoom, defineServer } from "@colyseus/core";
 import { ColyseusTestServer } from "@colyseus/testing";
 import { WebSocketTransport } from "@colyseus/ws-transport";
-import { GodotFpsRoom } from "../server/index.js";
+import { GodotArenaRoom, GodotFpsRoom, GodotSkyRoom } from "../server/index.js";
 
 let colyseus;
 
@@ -24,7 +24,10 @@ before(async () => {
   const server = defineServer({
     greet: false,
     transport: new WebSocketTransport(),
-    rooms: { godot_fps: defineRoom(GodotFpsRoom) },
+    rooms: {
+      godot_arena: defineRoom(GodotArenaRoom),
+      godot_sky: defineRoom(GodotSkyRoom),
+    },
   });
   await server.listen(port, "127.0.0.1");
   colyseus = new ColyseusTestServer(server);
@@ -34,11 +37,8 @@ after(async () => {
 });
 
 test("the Godot room accepts sequenced input and ignores client positions", async () => {
-  const room = await colyseus.sdk.create("godot_fps", { name: "Ada" });
+  const room = await colyseus.sdk.create("godot_arena", { name: "Ada" });
   const client = await colyseus.connectTo(room, { name: "Ada" });
-  // Sky Run is the default; arena tests explicitly switch to the arena.
-  client.send("mode", { mode: 0 });
-  await new Promise((resolve) => setTimeout(resolve, 100));
   const player = room.state.players.get(client.sessionId);
   assert.equal(player?.name, "Ada");
   const startX = player.x;
@@ -57,10 +57,9 @@ test("the Godot room accepts sequenced input and ignores client positions", asyn
 
 test("the room owns hits, health, score and respawn", async () => {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const room = await colyseus.sdk.create("godot_fps", { name: "Ada" });
+  const room = await colyseus.sdk.create("godot_arena", { name: "Ada" });
   const ada = await colyseus.connectTo(room, { name: "Ada" });
   const bob = await colyseus.connectTo(room, { name: "Bob" });
-  ada.send("mode", { mode: 0 });
   await wait(100);
   const shooter = room.state.players.get(ada.sessionId);
   const target = room.state.players.get(bob.sessionId);
@@ -94,10 +93,8 @@ test("the room owns hits, health, score and respawn", async () => {
 
 test("Sky Run mode generates platforms and enemies and scores a kill", async () => {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const room = await colyseus.sdk.create("godot_fps", { name: "Runner" });
+  const room = await colyseus.sdk.create("godot_sky", { name: "Runner" });
   const client = await colyseus.connectTo(room, { name: "Runner" });
-  await wait(60);
-  client.send("mode", { mode: 1 });
   await wait(120);
   assert.equal(room.state.mode, 1);
   assert.ok(room.state.platforms.length >= 4);

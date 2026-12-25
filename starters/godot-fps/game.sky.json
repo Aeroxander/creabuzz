@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "name": "Creaton Sky Run",
+  "entry": "client/index.html",
+  "server": {
+    "entry": "server/sky.js",
+    "room": "godot_sky",
+    "tickRate": 60,
+    "maxPlayers": 8
+  }
+}
