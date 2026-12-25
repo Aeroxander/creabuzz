@@ -74,6 +74,13 @@ function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
 
+/** Shortest signed angle from -π..π; used for slow enemy aim tracking. */
+function wrapAngle(angle) {
+  let a = (angle + Math.PI) % (2 * Math.PI);
+  if (a < 0) a += 2 * Math.PI;
+  return a - Math.PI;
+}
+
 /** Opposite sides of the main platform first, then around it; avoids spawning players on the same spot. */
 const SPAWNS = [
   [-1.5, 0, 0],
@@ -97,7 +104,8 @@ const WEAPONS = [
   { damage: 10, cooldownMs: 100 },
 ];
 const SKY_ENEMY_DAMAGE = 2;
-const SKY_ENEMY_MISS_CHANCE = 0.5;
+const SKY_ENEMY_MISS_CHANCE = 0.25;
+const SKY_ENEMY_TURN_RATE = 1.1;
 
 /**
  * Starter room: the server owns movement (sequenced inputs), firing, hit detection,
@@ -337,7 +345,6 @@ export class GodotFpsRoom extends Room {
         enemy.z = motion.z + Math.sin(phase) * 1.05;
         enemy.y = motion.y + Math.sin(phase * 2) * 0.22;
       }
-      if ((this.enemyNextShot.get(enemyId) ?? 0) > now) continue;
       const candidates = [];
       for (const [sessionId, player] of this.state.players) {
         if (!player.alive) continue;
@@ -349,20 +356,35 @@ export class GodotFpsRoom extends Room {
         if (distance < 14) candidates.push({ sessionId, player });
       }
       if (candidates.length === 0) continue;
-      // Each enemy rotates through the living players in range, so one player is not the sole target forever.
       const ordinal = Math.max(
         0,
         Number.parseInt(String(enemyId).replace(/\D/g, ""), 10) || 0,
       );
       const { sessionId: targetSession, player: target } =
         candidates[ordinal % candidates.length];
-      // The Kenney enemy model faces +Z (its original look_at(..., true) uses the model front), so use plain atan2.
-      enemy.yaw = Math.atan2(target.x - enemy.x, target.z - enemy.z);
+      const dx = target.x - enemy.x;
+      const dz = target.z - enemy.z;
+      const horizontal = Math.max(0.001, Math.hypot(dx, dz));
+      // Kenney's enemy model has +Z as its front (look_at(..., true) in the original script).
+      const desiredYaw = Math.atan2(dx, dz);
+      const turn = clamp(
+        wrapAngle(desiredYaw - enemy.yaw),
+        -SKY_ENEMY_TURN_RATE * DT,
+        SKY_ENEMY_TURN_RATE * DT,
+      );
+      enemy.yaw = wrapAngle(enemy.yaw + turn);
+      if ((this.enemyNextShot.get(enemyId) ?? 0) > now) continue;
       this.enemyNextShot.set(enemyId, now + 2_000);
-      const missed = Math.random() < SKY_ENEMY_MISS_CHANCE;
-      const endX = target.x + (missed ? (Math.random() * 2 - 1) * 1.1 : 0);
+      // A slow turn can leave the enemy pointing beside the player. Shots follow the current facing and miss in that case.
+      const offAim =
+        Math.abs(wrapAngle(desiredYaw - enemy.yaw)) >
+        Math.atan2(0.7, horizontal);
+      const missed = offAim || Math.random() < SKY_ENEMY_MISS_CHANCE;
+      const aimedX = enemy.x + Math.sin(enemy.yaw) * horizontal;
+      const aimedZ = enemy.z + Math.cos(enemy.yaw) * horizontal;
+      const endX = missed ? aimedX + (Math.random() * 2 - 1) * 1.1 : target.x;
       const endY = target.y + 1.0 + (missed ? Math.random() * 0.8 - 0.4 : 0);
-      const endZ = target.z + (missed ? (Math.random() * 2 - 1) * 1.1 : 0);
+      const endZ = missed ? aimedZ + (Math.random() * 2 - 1) * 1.1 : target.z;
       this.broadcast("shot", {
         by: enemyId,
         ox: enemy.x,

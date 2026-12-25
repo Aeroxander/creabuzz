@@ -314,3 +314,8 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
   `dev:host:sky` (4187/3132). Removed the unused dev-room script/package script.
 - Tests 6 pass with the two room names; live check: Arena state mode 0/no platforms, Sky state mode 1/platforms 4/enemies 3,
   no page errors.
+
+
+- Sky enemy aim now tracks the rotating target with a 1.1 rad/s turn-rate clamp instead of snapping to the target when
+  firing. Shots fire along current yaw; if the off-aim angle exceeds the hit cone the shot misses (and if not, a 25%
+  random miss still applies). Damage 2 per hit every 2 s; slow aim makes strafing players naturally produce misses.
