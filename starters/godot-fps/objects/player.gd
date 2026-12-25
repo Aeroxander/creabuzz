@@ -75,6 +75,8 @@ func _process(delta):
 	# Handle functions
 	handle_controls(delta, server_movement)
 	if server_movement:
+		# Recover the weapon viewmodel after shot knockback even though the server owns movement.
+		container.position = container.position.lerp(container_offset, delta * 10)
 		return
 	handle_gravity(delta)
 	
