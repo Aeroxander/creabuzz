@@ -162,6 +162,8 @@ export interface SoftImportOptions {
   sourceManifest?: SignedWorldManifest;
   now?: number;
   maxAgeSeconds?: number;
+  /** Optional world-specific validation of the resulting soft map; return a failure reason or null. */
+  validate?: (state: SoftState) => string | null;
 }
 
 export interface SoftImportSuccess {
@@ -239,6 +241,10 @@ export class SoftStateImporter {
       }
     }
 
+    if (options.validate) {
+      const invalidReason = options.validate(state);
+      if (invalidReason) return { ok: false, reason: invalidReason };
+    }
     if (!this.ledger.consumeExport(options.envelope.exportId)) {
       return { ok: false, reason: "export_replayed" };
     }

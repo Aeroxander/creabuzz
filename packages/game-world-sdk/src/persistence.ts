@@ -77,6 +77,11 @@ export class JsonFileStore<T> implements SnapshotStore<T> {
     return write;
   }
 
+  /** Wait until every queued write has settled. Used by host shutdown before releasing locks. */
+  async whenIdle(): Promise<void> {
+    await this.queue;
+  }
+
   private async writeAtomic(serialized: string): Promise<void> {
     await mkdir(path.dirname(this.filePath), { recursive: true });
     const temporary = `${this.filePath}.${process.pid}.${randomUUID()}.tmp`;

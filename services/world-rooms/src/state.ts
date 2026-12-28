@@ -1,0 +1,200 @@
+import type { JsonValue } from "@creaton/game-framework";
+import type { SoftState, TransferLedgerSnapshot } from "@creaton/game-world-sdk";
+import type { WorldKind } from "./config.js";
+
+export const SAVE_FORMAT_VERSION = 1;
+
+export interface StoredPlayer {
+  pubkey: string;
+  name: string;
+  x: number;
+  z: number;
+  yaw: number;
+  inventory: Record<string, number>;
+  /** Non-reserved portable soft fields imported from another host. */
+  profile: Record<string, JsonValue>;
+  updatedAt: number;
+}
+
+export interface ClaimRecord {
+  plotId: string;
+  owner: string;
+  bounds: { x: number; z: number; width: number; depth: number };
+  claimedAt: number;
+}
+
+export interface CropRecord {
+  crop: string;
+  plantedAt: number;
+  watered: boolean;
+}
+
+export interface WorldClockData {
+  seed: string;
+  tickRateHz: number;
+  elapsedSeconds: number;
+  tick: number;
+}
+
+/**
+ * Everything persisted for one live shard. Plaza saves no claims/crops because
+ * its optional feature module is absent; Garden uses the same save shape.
+ */
+export interface WorldSave {
+  formatVersion: typeof SAVE_FORMAT_VERSION;
+  worldId: string;
+  shardId: string;
+  kind: WorldKind;
+  rulesetHash: string;
+  clock: WorldClockData;
+  players: Record<string, StoredPlayer>;
+  claims: Record<string, ClaimRecord>;
+  crops: Record<string, CropRecord>;
+  ledger: TransferLedgerSnapshot;
+}
+
+export function emptyWorldSave(worldId: string, shardId: string, kind: WorldKind, rulesetHash: string, seed: string, tickRateHz: number): WorldSave {
+  return {
+    formatVersion: SAVE_FORMAT_VERSION,
+    worldId,
+    shardId,
+    kind,
+    rulesetHash,
+    clock: { seed, tickRateHz, elapsedSeconds: 0, tick: 0 },
+    players: {},
+    claims: {},
+    crops: {},
+    ledger: { portalNonces: [], usedExports: [] },
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** Structural validation for snapshots read from disk. Semantic checks happen in the runtime. */
+export function validateWorldSave(value: unknown): value is WorldSave {
+  if (!isRecord(value)) return false;
+  if (value.formatVersion !== SAVE_FORMAT_VERSION) return false;
+  if (typeof value.worldId !== "string" || typeof value.shardId !== "string") return false;
+  if (value.kind !== "plaza" && value.kind !== "garden") return false;
+  if (typeof value.rulesetHash !== "string") return false;
+  if (!isRecord(value.clock) || typeof value.clock.seed !== "string") return false;
+  if (!isRecord(value.players) || !isRecord(value.claims) || !isRecord(value.crops) || !isRecord(value.ledger)) return false;
+  if (!Array.isArray(value.ledger.portalNonces) || !Array.isArray(value.ledger.usedExports)) return false;
+  for (const player of Object.values(value.players)) {
+    if (!isRecord(player)) return false;
+    if (typeof player.pubkey !== "string" || typeof player.name !== "string") return false;
+    if (typeof player.x !== "number" || !Number.isFinite(player.x) || typeof player.z !== "number" || !Number.isFinite(player.z)) {
+      return false;
+    }
+    if (!isRecord(player.inventory) || !isRecord(player.profile)) return false;
+  }
+  for (const crop of Object.values(value.crops)) {
+    if (!isRecord(crop) || typeof crop.crop !== "string" || typeof crop.plantedAt !== "number" || typeof crop.watered !== "boolean") {
+      return false;
+    }
+  }
+  for (const claim of Object.values(value.claims)) {
+    if (!isRecord(claim) || typeof claim.owner !== "string" || typeof claim.plotId !== "string" || !isRecord(claim.bounds)) return false;
+  }
+  return true;
+}
+
+/** Get or create a stored player. Names are only set when storing a new player. */
+export function ensureStoredPlayer(save: WorldSave, pubkey: string, name: string, now: number): StoredPlayer {
+  const existing = save.players[pubkey];
+  if (existing) return existing;
+  const player: StoredPlayer = {
+    pubkey,
+    name,
+    x: 0,
+    z: 0,
+    yaw: 0,
+    inventory: {},
+    profile: {},
+    updatedAt: now,
+  };
+  save.players[pubkey] = player;
+  return player;
+}
+
+/**
+ * Portable soft view of one player: display name, inventory counts and imported
+ * profile fields. Claims, plots and crops are deliberately absent.
+ */
+export function softStateOf(player: StoredPlayer | undefined): SoftState {
+  if (!player) return {};
+  const state: SoftState = {};
+  if (player.name) state.displayName = player.name;
+  for (const [crop, count] of Object.entries(player.inventory)) {
+    if (count > 0) state[`inventory.${crop}`] = count;
+  }
+  for (const [key, value] of Object.entries(player.profile)) state[key] = value;
+  return state;
+}
+
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/g;
+
+export function cleanDisplayName(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  return raw.replace(CONTROL_CHARS, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+}
+
+/**
+ * Validate a soft-state map before it is applied. Returns null when valid or a
+ * machine-readable reason. The protocol guarantees soft classification; this
+ * checks the reference host's profile schema.
+ */
+export function validateSoftStateMap(state: SoftState): string | null {
+  try {
+    for (const [key, value] of Object.entries(state)) {
+      if (key === "displayName") {
+        if (typeof value !== "string" || value.length > 40) return "invalid_display_name";
+      } else if (key.startsWith("inventory.")) {
+        if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || !Number.isInteger(value)) {
+          return "invalid_inventory_count";
+        }
+        if (key.length <= "inventory.".length) return "invalid_inventory_key";
+      } else if (key.length > 128) {
+        return "profile_key_too_long";
+      }
+    }
+    return null;
+  } catch {
+    return "invalid_soft_state";
+  }
+}
+
+/** Apply a validated soft-state map onto a stored player. */
+export function applySoftState(player: StoredPlayer, state: SoftState): void {
+  for (const key of Object.keys(player.profile)) {
+    if (!(key in state)) delete player.profile[key];
+  }
+  player.inventory = {};
+  for (const [key, value] of Object.entries(state)) {
+    if (key === "displayName") {
+      player.name = cleanDisplayName(value);
+    } else if (key.startsWith("inventory.")) {
+      player.inventory[key.slice("inventory.".length)] = value as number;
+    } else {
+      player.profile[key] = value;
+    }
+  }
+}
+
+/** Rectangle overlap check (touching edges do not overlap). */
+export function rectanglesOverlap(
+  a: { x: number; z: number; width: number; depth: number },
+  b: { x: number; z: number; width: number; depth: number },
+): boolean {
+  const ax0 = a.x - a.width / 2;
+  const ax1 = a.x + a.width / 2;
+  const az0 = a.z - a.depth / 2;
+  const az1 = a.z + a.depth / 2;
+  const bx0 = b.x - b.width / 2;
+  const bx1 = b.x + b.width / 2;
+  const bz0 = b.z - b.depth / 2;
+  const bz1 = b.z + b.depth / 2;
+  return ax0 < bx1 && ax1 > bx0 && az0 < bz1 && az1 > bz0;
+}

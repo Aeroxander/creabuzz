@@ -116,6 +116,7 @@ export class CommandRouter<S> {
   private readonly handlers = new Map<string, CommandHandler<S>>();
   private readonly config: CommandRouterConfig;
   private readonly cache: IdempotencyCache;
+  private fallback?: CommandHandler<S>;
 
   constructor(config: CommandRouterConfig, cache: IdempotencyCache = new IdempotencyCache()) {
     this.config = config;
@@ -131,6 +132,15 @@ export class CommandRouter<S> {
   /** Whether a command type has a handler. */
   has(type: string): boolean {
     return this.handlers.has(type);
+  }
+
+  /**
+   * Register a handler used for command types without a specific handler. The
+   * world service uses this to route optional feature-module commands through
+   * the same validation and idempotency path as core commands.
+   */
+  setFallback(handler: CommandHandler<S>): void {
+    this.fallback = handler;
   }
 
   /** Validate, de-duplicate and execute one command. */
@@ -155,7 +165,7 @@ export class CommandRouter<S> {
     const cached = this.cache.get(command.playerPubkey, command.commandId);
     if (cached) return { ...cached, duplicate: true };
 
-    const handler = this.handlers.get(command.type);
+    const handler = this.handlers.get(command.type) ?? this.fallback;
     if (!handler) return { ok: false, error: "unknown_command", code: "unknown_command" };
 
     const result = await handler({ state, command, now });

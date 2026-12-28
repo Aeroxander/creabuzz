@@ -1,0 +1,668 @@
+import { randomUUID } from "node:crypto";
+import path from "node:path";
+import {
+  createExportEnvelope,
+  manifestHash,
+  verifyManifest,
+  type CommandEnvelope,
+  type ExportEnvelope,
+  type JsonValue,
+  type PortalTicket,
+  type SignedWorldManifest,
+  type VerificationResult,
+} from "@creaton/game-framework";
+import {
+  buildHostHealth,
+  CommandRouter,
+  consumePortalTicket,
+  createHostManifest,
+  FeatureRegistry,
+  IdempotencyCache,
+  InstanceLock,
+  InterestGrid,
+  JsonFileStore,
+  SoftStateImporter,
+  TransferLedger,
+  WorldClock,
+  type CommandResult,
+  type FeatureContext,
+  type HostHealth,
+  type InterestEntity,
+  type SoftImportResult,
+  type SoftState,
+  type WorldEvent,
+} from "@creaton/game-world-sdk";
+import type { GardenPlotDefinition, ResolvedHostConfig, ResolvedWorldDefinition, RuntimeSettings } from "./config.js";
+import { runtimeSettings } from "./config.js";
+import { createGardenModule, gardenPlotView, plotEntityId, type GardenPlotView } from "./garden.js";
+import {
+  applySoftState,
+  cleanDisplayName,
+  emptyWorldSave,
+  ensureStoredPlayer,
+  softStateOf,
+  validateSoftStateMap,
+  validateWorldSave,
+  type StoredPlayer,
+  type WorldSave,
+} from "./state.js";
+
+const PUBKEY_RE = /^[0-9a-f]{64}$/;
+const COMMAND_CONTROL = /[\u0000-\u001f\u007f]/g;
+const EMOTES = new Set(["wave", "sparkle", "dance", "heart"]);
+
+export interface SessionTransport {
+  /** Send a named message to this client only. */
+  send(type: "world:interest" | "world:event", payload: unknown): void;
+}
+
+interface SessionRecord {
+  sessionId: string;
+  pubkey: string;
+  transport: SessionTransport;
+  lastMoveAt?: number;
+  lastChatAt?: number;
+}
+
+interface GridEntity extends InterestEntity {
+  kind: "player" | "plot";
+  pubkey?: string;
+  plotId?: string;
+}
+
+export interface PlayerView {
+  pubkey: string;
+  name: string;
+  x: number;
+  z: number;
+  yaw: number;
+}
+
+export interface InterestPayload {
+  tick: number;
+  worldTimeSeconds: number;
+  serverTime: number;
+  worldId: string;
+  shardId: string;
+  self: { pubkey: string; x: number; z: number };
+  players: PlayerView[];
+  plots: GardenPlotView[];
+}
+
+export interface JoinSessionOptions {
+  pubkey: string;
+  name?: string;
+}
+
+export type JoinResult = { ok: true } | { ok: false; reason: string };
+
+export interface ImportOptions {
+  envelope: ExportEnvelope;
+  mode: "new-character" | "visitor-snapshot" | "merge";
+  sourceManifest: SignedWorldManifest;
+  now?: number;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function worldSeed(rules: JsonValue, worldId: string): string {
+  if (isRecord(rules) && typeof rules.worldSeed === "string" && rules.worldSeed.length > 0) return rules.worldSeed;
+  return worldId;
+}
+
+/**
+ * Runtime for one live world shard: authoritative state, persistence, interest
+ * filtering, commands, transfers and optional feature modules. Colyseus is the
+ * transport around it; all mutations still go through this runtime.
+ */
+export class WorldRuntime {
+  readonly world: ResolvedWorldDefinition;
+  readonly config: ResolvedHostConfig;
+  readonly manifest: SignedWorldManifest;
+  readonly rulesetHash: string;
+  readonly manifestHash: string;
+  readonly settings: RuntimeSettings;
+  readonly clock: WorldClock;
+  readonly state: WorldSave;
+  readonly ledger: TransferLedger;
+  readonly grid: InterestGrid<GridEntity>;
+  readonly router: CommandRouter<WorldSave>;
+  readonly features: FeatureRegistry<WorldSave>;
+  readonly startedAt: number;
+  readonly lockPath: string;
+  readonly storePath: string;
+
+  roomId?: string;
+  private readonly store: JsonFileStore<WorldSave>;
+  private readonly lock: InstanceLock;
+  private readonly sessions = new Map<string, SessionRecord>();
+  private readonly sessionsByPubkey = new Map<string, string>();
+  private readonly plotMap = new Map<string, GardenPlotDefinition>();
+  private readonly now: () => number;
+  private dirty = false;
+  private saving: Promise<void> | null = null;
+  private lastSaveAttemptAt = 0;
+  private disposed = false;
+
+  private constructor(params: {
+    world: ResolvedWorldDefinition;
+    config: ResolvedHostConfig;
+    manifest: SignedWorldManifest;
+    store: JsonFileStore<WorldSave>;
+    lock: InstanceLock;
+    state: WorldSave;
+    clock: WorldClock;
+    now: () => number;
+  }) {
+    this.world = params.world;
+    this.config = params.config;
+    this.manifest = params.manifest;
+    this.rulesetHash = params.manifest.rulesetHash;
+    this.manifestHash = manifestHash(params.manifest);
+    this.settings = runtimeSettings(params.config.ruleset.rules);
+    this.state = params.state;
+    this.clock = params.clock;
+    this.ledger = TransferLedger.fromJSON(params.state.ledger);
+    this.startedAt = Math.floor(params.now() / 1000);
+    this.now = params.now;
+    this.store = params.store;
+    this.lock = params.lock;
+    this.lockPath = params.lock.lockPath;
+    this.storePath = params.store.filePath;
+    this.grid = new InterestGrid<GridEntity>({
+      enterRadius: this.settings.interest.enterRadius,
+      exitRadius: this.settings.interest.exitRadius,
+      cellSize: this.settings.interest.cellSize,
+    });
+    this.features = new FeatureRegistry<WorldSave>();
+    if (this.world.kind === "garden" && this.world.garden) {
+      const garden = this.world.garden;
+      this.features.register(createGardenModule(garden));
+      for (const plot of garden.plots) {
+        this.plotMap.set(plot.plotId, plot);
+        this.grid.upsert({ id: plotEntityId(plot.plotId), kind: "plot", plotId: plot.plotId, x: plot.x, z: plot.z });
+      }
+    }
+    this.router = new CommandRouter<WorldSave>(
+      { worldId: this.world.worldId, shardId: this.world.shardId, rulesetHash: this.rulesetHash },
+      new IdempotencyCache(),
+    );
+    this.router.register("move", (context) => this.handleMove(context));
+    this.router.register("chat", (context) => this.handleChat(context));
+    this.router.register("emote", (context) => this.handleEmote(context));
+    this.router.setFallback(async (context) => {
+      const handled = await this.features.command(this.featureContext(context.now), context.command);
+      return handled ?? { ok: false, error: "Unknown command.", code: "unknown_command" };
+    });
+  }
+
+  /**
+   * Open one world shard: take the single-writer lock, load and validate the
+   * snapshot, and check it belongs to this world/ruleset. A ruleset change must
+   * start a new namespace rather than silently reading old state.
+   */
+  static async create(params: {
+    world: ResolvedWorldDefinition;
+    config: ResolvedHostConfig;
+    manifest: SignedWorldManifest;
+    now?: () => number;
+  }): Promise<WorldRuntime> {
+    const { world, config, manifest } = params;
+    const now = params.now ?? (() => Date.now());
+    const worldDir = path.join(config.dataDir, "worlds");
+    const store = new JsonFileStore<WorldSave>(path.join(worldDir, `${world.worldId}.json`), { validate: validateWorldSave });
+    const lock = new InstanceLock(path.join(worldDir, `${world.worldId}.lock`));
+    await lock.acquire();
+    try {
+      const snapshot = await store.load();
+      const settings = runtimeSettings(config.ruleset.rules);
+      if (snapshot) {
+        if (snapshot.worldId !== world.worldId || snapshot.shardId !== world.shardId || snapshot.kind !== world.kind) {
+          throw new Error(`world-host: data for ${world.worldId} belongs to a different world/shard/kind; refusing to load`);
+        }
+        if (snapshot.rulesetHash !== manifest.rulesetHash) {
+          throw new Error(
+            `world-host: stored state for ${world.worldId} uses ruleset ${snapshot.rulesetHash}, but this host runs ${manifest.rulesetHash}; start a new world/data dir`,
+          );
+        }
+      }
+      const state =
+        snapshot ??
+        emptyWorldSave(
+          world.worldId,
+          world.shardId,
+          world.kind,
+          manifest.rulesetHash,
+          worldSeed(config.ruleset.rules, world.worldId),
+          settings.tickRateHz,
+        );
+      const clock = WorldClock.fromSnapshot(state.clock);
+      return new WorldRuntime({ world, config, manifest, store, lock, state, clock, now });
+    } catch (error) {
+      await lock.release().catch(() => undefined);
+      throw error;
+    }
+  }
+
+  get roomType(): string {
+    return this.world.roomType;
+  }
+
+  get playerCount(): number {
+    return this.sessions.size;
+  }
+
+  get activePubkeys(): string[] {
+    return [...this.sessionsByPubkey.keys()].sort();
+  }
+
+  private nowSeconds(): number {
+    return this.now() / 1000;
+  }
+
+  private session(pubkey: string): SessionRecord | undefined {
+    const sessionId = this.sessionsByPubkey.get(pubkey);
+    return sessionId ? this.sessions.get(sessionId) : undefined;
+  }
+
+  private featureContext(now: number): FeatureContext<WorldSave> {
+    return {
+      state: this.state,
+      worldId: this.world.worldId,
+      shardId: this.world.shardId,
+      rulesetHash: this.rulesetHash,
+      now,
+      tick: this.clock.tick,
+      emit: (event: WorldEvent) => this.broadcastEvent(event),
+    };
+  }
+
+  markDirty(): void {
+    this.dirty = true;
+  }
+
+  /**
+   * Persist the current snapshot atomically. Failed writes keep the dirty flag
+   * set, so the next tick/command retries instead of silently losing state.
+   */
+  async flush(): Promise<void> {
+    if (this.saving) {
+      await this.saving;
+      if (this.dirty) return this.flush();
+      return;
+    }
+    if (!this.dirty) return;
+    this.dirty = false;
+    this.state.ledger = this.ledger.toJSON();
+    this.state.clock = this.clock.snapshot();
+    const write = this.store.save(this.state);
+    this.saving = (async () => {
+      try {
+        await write;
+        this.lastSaveAttemptAt = this.now();
+      } catch (error) {
+        this.dirty = true;
+        console.error(`world-rooms: failed to persist ${this.world.worldId}; will retry`, error);
+        throw error;
+      } finally {
+        this.saving = null;
+      }
+    })();
+    return this.saving;
+  }
+
+  private scheduleFlush(): void {
+    void this.flush().catch(() => undefined);
+  }
+
+  async joinSession(sessionId: string, transport: SessionTransport, options: JoinSessionOptions): Promise<JoinResult> {
+    if (this.disposed) return { ok: false, reason: "host_closed" };
+    if (!PUBKEY_RE.test(options.pubkey ?? "")) return { ok: false, reason: "invalid_player_pubkey" };
+    if (this.sessions.has(sessionId) || this.sessionsByPubkey.has(options.pubkey)) return { ok: false, reason: "already_joined" };
+    if (this.sessions.size >= this.world.playerCapacity) return { ok: false, reason: "world_full" };
+
+    const now = this.nowSeconds();
+    const cleaned = cleanDisplayName(options.name);
+    const fallbackName = `Traveler ${options.pubkey.slice(0, 6)}`;
+    const player = ensureStoredPlayer(this.state, options.pubkey, cleaned || fallbackName, now);
+    if (!player.name) player.name = cleaned || fallbackName;
+    player.updatedAt = now;
+    const session: SessionRecord = { sessionId, pubkey: options.pubkey, transport };
+    this.sessions.set(sessionId, session);
+    this.sessionsByPubkey.set(options.pubkey, sessionId);
+    this.grid.upsert({ id: `player:${options.pubkey}`, kind: "player", pubkey: options.pubkey, x: player.x, z: player.z });
+    this.markDirty();
+    await this.features.join(this.featureContext(now), { pubkey: player.pubkey, name: player.name });
+    this.sendInterest(session);
+    return { ok: true };
+  }
+
+  async leaveSession(sessionId: string): Promise<void> {
+    const session = this.sessions.get(sessionId);
+    if (!session) return;
+    this.sessions.delete(sessionId);
+    this.sessionsByPubkey.delete(session.pubkey);
+    this.grid.remove(`player:${session.pubkey}`);
+    this.grid.removeObserver(`player:${session.pubkey}`);
+    const player = this.state.players[session.pubkey];
+    this.markDirty();
+    await this.features.leave(this.featureContext(this.nowSeconds()), {
+      pubkey: session.pubkey,
+      ...(player?.name ? { name: player.name } : {}),
+    });
+  }
+
+  private broadcastEvent(event: WorldEvent): void {
+    for (const session of this.sessions.values()) {
+      try {
+        session.transport.send("world:event", event);
+      } catch (error) {
+        console.error(`world-rooms: failed to send event to ${session.sessionId}`, error);
+      }
+    }
+  }
+
+  private sendInterest(session: SessionRecord): void {
+    const player = this.state.players[session.pubkey];
+    if (!player) return;
+    const now = this.nowSeconds();
+    const visible = this.grid.updateObserver(`player:${session.pubkey}`, { x: player.x, z: player.z });
+    const players: PlayerView[] = [];
+    const plots: GardenPlotView[] = [];
+    for (const entity of visible.visible) {
+      if (entity.kind === "player" && entity.pubkey) {
+        const other = this.state.players[entity.pubkey];
+        if (!other) continue;
+        // Only currently connected players are interest-bearing; disconnected state stays local.
+        if (!this.sessionsByPubkey.has(entity.pubkey)) continue;
+        players.push({ pubkey: other.pubkey, name: other.name, x: other.x, z: other.z, yaw: other.yaw });
+      } else if (entity.kind === "plot" && entity.plotId && this.world.garden) {
+        const plot = this.plotMap.get(entity.plotId);
+        if (plot) plots.push(gardenPlotView(this.state, plot, this.world.garden, now));
+      }
+    }
+    const payload: InterestPayload = {
+      tick: this.clock.tick,
+      worldTimeSeconds: this.clock.elapsedSeconds,
+      serverTime: now,
+      worldId: this.world.worldId,
+      shardId: this.world.shardId,
+      self: { pubkey: session.pubkey, x: player.x, z: player.z },
+      players,
+      plots,
+    };
+    try {
+      session.transport.send("world:interest", payload);
+    } catch (error) {
+      console.error(`world-rooms: failed to send interest to ${session.sessionId}`, error);
+    }
+  }
+
+  /**
+   * Advance the world one tick: clock, interest snapshots and a rate-limited
+   * atomic save. Called by the Colyseus room's simulation interval.
+   */
+  tick(dtMs: number): void {
+    if (this.disposed) return;
+    const dt = Math.min(Math.max(dtMs / 1000, 0), 1);
+    if (dt <= 0) return;
+    this.clock.advance(dt);
+    this.state.clock = this.clock.snapshot();
+    for (const session of this.sessions.values()) this.sendInterest(session);
+    this.markDirty();
+    if (this.now() - this.lastSaveAttemptAt >= 1000) this.scheduleFlush();
+  }
+
+  private handleMove(context: { state: WorldSave; command: CommandEnvelope; now: number }): CommandResult {
+    const payload = context.command.payload;
+    if (!isRecord(payload) || typeof payload.x !== "number" || typeof payload.z !== "number") {
+      return { ok: false, error: "Move needs a finite x/z target.", code: "invalid_move" };
+    }
+    if (!Number.isFinite(payload.x) || !Number.isFinite(payload.z)) {
+      return { ok: false, error: "Move needs a finite x/z target.", code: "invalid_move" };
+    }
+    const session = this.session(context.command.playerPubkey);
+    const player = context.state.players[context.command.playerPubkey];
+    if (!session || !player) return { ok: false, error: "Join the world before moving.", code: "not_joined" };
+
+    // Server-authoritative movement: clamp to the arena and to a bounded step since the last accepted move.
+    const half = this.settings.boundsHalfExtent;
+    const targetX = Math.max(-half, Math.min(half, payload.x));
+    const targetZ = Math.max(-half, Math.min(half, payload.z));
+    const last = session.lastMoveAt ?? context.now - 0.2;
+    const dt = Math.min(Math.max(context.now - last, 0.05), 1);
+    const maxStep = this.settings.moveSpeed * dt + 0.75;
+    let dx = targetX - player.x;
+    let dz = targetZ - player.z;
+    const distance = Math.hypot(dx, dz);
+    if (distance > maxStep && distance > 0) {
+      const scale = maxStep / distance;
+      dx *= scale;
+      dz *= scale;
+    }
+    player.x = Math.max(-half, Math.min(half, player.x + dx));
+    player.z = Math.max(-half, Math.min(half, player.z + dz));
+    player.yaw = typeof payload.yaw === "number" && Number.isFinite(payload.yaw) ? payload.yaw : player.yaw;
+    player.updatedAt = context.now;
+    session.lastMoveAt = context.now;
+    this.grid.upsert({ id: `player:${player.pubkey}`, kind: "player", pubkey: player.pubkey, x: player.x, z: player.z });
+    return { ok: true, result: { x: player.x, z: player.z, yaw: player.yaw } };
+  }
+
+  private handleChat(context: { state: WorldSave; command: CommandEnvelope; now: number }): CommandResult {
+    const payload = context.command.payload;
+    if (!isRecord(payload) || typeof payload.text !== "string") {
+      return { ok: false, error: "Chat needs text.", code: "invalid_chat" };
+    }
+    const text = payload.text.replace(COMMAND_CONTROL, " ").replace(/\s+/g, " ").trim();
+    if (!text) return { ok: false, error: "Chat cannot be empty.", code: "invalid_chat" };
+    if (text.length > this.settings.chat.maxLength) {
+      return { ok: false, error: "Chat message is too long.", code: "chat_too_long" };
+    }
+    const session = this.session(context.command.playerPubkey);
+    const player = context.state.players[context.command.playerPubkey];
+    if (!session || !player) return { ok: false, error: "Join the world before chatting.", code: "not_joined" };
+    if (session.lastChatAt !== undefined && context.now - session.lastChatAt < this.settings.chat.minIntervalMs / 1000) {
+      return { ok: false, error: "Slow down a little before sending another message.", code: "chat_rate_limited" };
+    }
+    session.lastChatAt = context.now;
+    this.broadcastEvent({ type: "chat", data: { from: player.pubkey, name: player.name, text, at: context.now } });
+    return { ok: true, result: { sent: true, at: context.now } };
+  }
+
+  private handleEmote(context: { state: WorldSave; command: CommandEnvelope; now: number }): CommandResult {
+    const payload = context.command.payload;
+    const emote = isRecord(payload) && typeof payload.emote === "string" ? payload.emote : "";
+    if (!EMOTES.has(emote)) return { ok: false, error: "Unknown emote.", code: "unknown_emote" };
+    const player = context.state.players[context.command.playerPubkey];
+    if (!player) return { ok: false, error: "Join the world before emoting.", code: "not_joined" };
+    this.broadcastEvent({ type: "emote", data: { from: player.pubkey, name: player.name, emote, at: context.now } });
+    return { ok: true, result: { emote, at: context.now } };
+  }
+
+  /** Run one client command through validation, per-player idempotency and feature modules. */
+  async handleCommand(sessionId: string, raw: unknown): Promise<CommandResult & { commandId?: string }> {
+    const commandId = isRecord(raw) && typeof raw.commandId === "string" ? raw.commandId : undefined;
+    const session = this.sessions.get(sessionId);
+    if (!session) {
+      return { ok: false, error: "Join the world before sending commands.", code: "not_joined", ...(commandId === undefined ? {} : { commandId }) };
+    }
+    try {
+      const result = await this.router.handle(this.state, raw as CommandEnvelope, {
+        now: this.nowSeconds(),
+        authenticatedPlayerPubkey: session.pubkey,
+      });
+      if (result.ok) this.markDirty();
+      return { ...result, ...(commandId === undefined ? {} : { commandId }) };
+    } catch (error) {
+      console.error(`world-rooms: command handler failed for ${session.pubkey} (${commandId ?? "no-id"})`, error);
+      // State may be partially mutated; persist it and return failure so the client can retry deliberately.
+      this.markDirty();
+      return { ok: false, error: "The command failed on the host.", code: "internal_error", ...(commandId === undefined ? {} : { commandId }) };
+    }
+  }
+
+  /** Issue a signed soft export of the player's portable profile state. */
+  createPlayerExport(playerPubkey: string, now = this.nowSeconds()): ExportEnvelope {
+    const player = this.state.players[playerPubkey];
+    if (!player) throw new Error("player_not_found");
+    const soft: SoftState = softStateOf(player);
+    const entries = Object.entries(soft).map(([key, value]) => ({
+      key,
+      valueClass: "soft" as const,
+      kind: key === "displayName" ? "profile-name" : key.startsWith("inventory.") ? "inventory-count" : "profile",
+      value: value as JsonValue,
+    }));
+    return createExportEnvelope(
+      {
+        exportId: randomUUID(),
+        playerPubkey,
+        sourceServerId: this.config.serverId,
+        sourceServerPubkey: this.config.keypair.pubkey,
+        rulesetHash: this.rulesetHash,
+        exportedAt: now,
+        payload: { schema: "creaton.world.soft.v1", schemaVersion: 1, entries },
+      },
+      this.config.keypair.secretKey,
+    );
+  }
+
+  /**
+   * Import a signed soft export under explicit mode semantics. Claim/land keys
+   * are refused by the SDK importer; this host additionally validates the
+   * profile shape before consuming the export id.
+   */
+  importSoft(options: ImportOptions): SoftImportResult {
+    const existing = softStateOf(this.state.players[options.envelope.playerPubkey]);
+    const importer = new SoftStateImporter(this.ledger);
+    const result = importer.apply({
+      envelope: options.envelope,
+      mode: options.mode,
+      existing,
+      expectedPlayerPubkey: options.envelope.playerPubkey,
+      expectedRulesetHash: this.rulesetHash,
+      sourceManifest: options.sourceManifest,
+      ...(options.now === undefined ? {} : { now: options.now }),
+      maxAgeSeconds: this.config.maxExportAgeSeconds,
+      validate: validateSoftStateMap,
+    });
+    if (!result.ok) return result;
+    this.markDirty();
+    if (result.mode === "visitor-snapshot") return result;
+    const now = this.nowSeconds();
+    const player = ensureStoredPlayer(
+      this.state,
+      options.envelope.playerPubkey,
+      cleanDisplayName(result.state.displayName) || `Traveler ${options.envelope.playerPubkey.slice(0, 6)}`,
+      now,
+    );
+    applySoftState(player, result.state);
+    player.updatedAt = now;
+    return result;
+  }
+
+  /** Verify and consume a portal ticket on this target world. */
+  acceptPortal(ticket: PortalTicket, sourceManifest: SignedWorldManifest, now = this.nowSeconds()): VerificationResult {
+    const result = consumePortalTicket(ticket, {
+      ledger: this.ledger,
+      sourceManifest,
+      targetRulesetHash: this.rulesetHash,
+      targetWorldId: this.world.worldId,
+      targetShardId: this.world.shardId,
+      now,
+    });
+    if (result.ok) this.markDirty();
+    return result;
+  }
+
+  health(now = this.nowSeconds()): HostHealth {
+    return buildHostHealth({
+      serverId: this.config.serverId,
+      worldId: this.world.worldId,
+      shardId: this.world.shardId,
+      rulesetHash: this.rulesetHash,
+      manifestHash: this.manifestHash,
+      manifestExpiresAt: this.manifest.expiresAt,
+      startedAt: this.startedAt,
+      now,
+      tick: this.clock.tick,
+      players: this.sessions.size,
+      capacity: this.world.playerCapacity,
+    });
+  }
+
+  /** Verify that this runtime's manifest is still valid and matches the config key. */
+  validateManifest(now = this.nowSeconds()): VerificationResult {
+    return verifyManifest(this.manifest, { now, expectedServerPubkey: this.config.keypair.pubkey });
+  }
+
+  /** Last-resort view for tests/admin: no transport or session data. */
+  snapshotSummary(): { worldId: string; shardId: string; players: number; claims: number; crops: number; tick: number } {
+    return {
+      worldId: this.world.worldId,
+      shardId: this.world.shardId,
+      players: Object.keys(this.state.players).length,
+      claims: Object.keys(this.state.claims).length,
+      crops: Object.keys(this.state.crops).length,
+      tick: this.clock.tick,
+    };
+  }
+
+  /** Persist and release the single-writer lock. Safe to call twice. */
+  async dispose(): Promise<void> {
+    if (this.disposed) return;
+    this.disposed = true;
+    try {
+      await this.flush();
+    } catch {
+      // flush already logged; release the lock regardless.
+    }
+    try {
+      if (this.saving) await this.saving;
+      await this.store.whenIdle();
+    } catch {
+      // Already logged by flush; do not block lock release on a broken disk.
+    }
+    await this.lock.release();
+  }
+}
+
+/** Build the signed manifest for one world of a resolved host config. */
+export function manifestForWorld(config: ResolvedHostConfig, world: ResolvedWorldDefinition, now?: number): SignedWorldManifest {
+  const manifestConfig = {
+      serverId: config.serverId,
+      worldId: world.worldId,
+      name: world.name,
+      ...(world.description === undefined ? {} : { description: world.description }),
+      url: config.url,
+      ...(config.region === undefined ? {} : { region: config.region }),
+      capacity: world.playerCapacity,
+      features: world.features,
+      gameId: config.ruleset.gameId,
+      engine: config.ruleset.engine,
+      engineVersion: config.ruleset.engineVersion,
+      stateSchemaVersion: config.ruleset.stateSchemaVersion,
+      assetSchemaVersion: config.ruleset.assetSchemaVersion,
+      economyMode: config.ruleset.economyMode,
+      rules: config.ruleset.rules,
+      shards: [
+        {
+          shardId: world.shardId,
+          live: true,
+          roomType: world.roomType,
+          playerCapacity: world.playerCapacity,
+        },
+      ],
+      manifestTtlSeconds: config.manifestTtlSeconds,
+  };
+  return createHostManifest(
+    manifestConfig,
+    {
+      keypair: config.keypair,
+      ...(config.operatorKeypair === undefined ? {} : { operatorKeypair: config.operatorKeypair }),
+    },
+    now === undefined ? {} : { now },
+  );
+}

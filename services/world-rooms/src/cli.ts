@@ -1,0 +1,132 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { loadOrCreateServerKeypair } from "@creaton/game-world-sdk";
+import { DEFAULT_HOST_ORIGINS, type WorldDefinition, type WorldHostConfig } from "./config.js";
+import { createWorldHost } from "./server.js";
+
+interface Args {
+  config?: string;
+  port?: number;
+  host?: string;
+  dataDir?: string;
+  url?: string;
+  serverId?: string;
+  keyFile?: string;
+}
+
+function parseArgs(argv: string[]): Args {
+  const args: Args = {};
+  for (let index = 0; index < argv.length; index += 1) {
+    const flag = argv[index];
+    const value = argv[index + 1];
+    if (!flag?.startsWith("--")) throw new Error(`world-host: unexpected argument ${flag ?? ""}`);
+    if (value === undefined || value.startsWith("--")) throw new Error(`world-host: ${flag} needs a value`);
+    index += 1;
+    switch (flag) {
+      case "--config":
+        args.config = value;
+        break;
+      case "--port": {
+        const port = Number(value);
+        if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("world-host: --port must be 0..65535");
+        args.port = port;
+        break;
+      }
+      case "--host":
+        args.host = value;
+        break;
+      case "--data-dir":
+        args.dataDir = value;
+        break;
+      case "--url":
+        args.url = value;
+        break;
+      case "--server-id":
+        args.serverId = value;
+        break;
+      case "--key-file":
+        args.keyFile = value;
+        break;
+      default:
+        throw new Error(`world-host: unknown flag ${flag}`);
+    }
+  }
+  return args;
+}
+
+const DEFAULT_WORLDS: WorldDefinition[] = [
+  { worldId: "plaza", name: "Creaton Plaza", kind: "plaza", description: "No claims: presence, chat, emotes and portals." },
+  {
+    worldId: "garden",
+    name: "Claim Garden",
+    kind: "garden",
+    description: "Optional claims, plots and simple crops on the same protocol.",
+    garden: { growSeconds: 20 },
+  },
+];
+
+async function main(): Promise<void> {
+  let args: Args;
+  try {
+    args = parseArgs(process.argv.slice(2));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 2;
+    return;
+  }
+  const configPath = args.config ?? process.env.WORLD_HOST_CONFIG;
+  const raw: Partial<WorldHostConfig> = configPath
+    ? (JSON.parse(await readFile(path.resolve(process.cwd(), configPath), "utf8")) as Partial<WorldHostConfig>)
+    : {};
+  const port = args.port ?? Number(process.env.PORT ?? raw.url?.match(/:(\d+)/)?.[1] ?? 4200);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("world-host: invalid port");
+  const hostname = args.host ?? process.env.HOST ?? "127.0.0.1";
+  const dataDir = path.resolve(process.cwd(), args.dataDir ?? process.env.WORLD_HOST_DATA_DIR ?? raw.dataDir ?? ".data/world-host");
+  const url = args.url ?? raw.url ?? `http://localhost:${port}`;
+  const serverId = args.serverId ?? raw.serverId ?? "local-host";
+  const keyFile = args.keyFile ?? path.join(dataDir, "server.key");
+  const keypair = await loadOrCreateServerKeypair(keyFile);
+  const host = await createWorldHost({
+    ...raw,
+    serverId,
+    url,
+    dataDir,
+    keypair,
+    origins: raw.origins ?? DEFAULT_HOST_ORIGINS,
+    worlds: raw.worlds ?? DEFAULT_WORLDS,
+  });
+  try {
+    // Resolve configured peer manifests before advertising this host; federation configs fail fast if a source is down.
+    await host.refreshTrustedSources();
+    await host.listen(port, hostname);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    await host.shutdown().catch(() => undefined);
+    process.exitCode = 1;
+    return;
+  }
+  console.log(`world-rooms: ${serverId} listening on http://${hostname}:${port} (public ${url})`);
+  for (const runtime of host.runtimes.values()) {
+    console.log(
+      `world-rooms: ${runtime.world.worldId} (${runtime.world.kind}) room=${runtime.roomId ?? "?"} ruleset=${runtime.rulesetHash.slice(0, 12)}… manifest=/.well-known/creaton-worlds/${runtime.world.worldId}.json`,
+    );
+  }
+  console.log("world-rooms: directory=/.well-known/creaton-worlds.json offers=/offers health=/health");
+  console.log("world-rooms: v0 trusts the playerPubkey supplied on join; do not expose this host to untrusted players yet.");
+
+  let shuttingDown = false;
+  const shutdown = async (signal: string): Promise<void> => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`world-rooms: ${signal}, flushing state…`);
+    await host.shutdown();
+    process.exit(0);
+  };
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
+}
+
+main().catch((error: unknown) => {
+  console.error("world-rooms: failed to start", error);
+  process.exitCode = 1;
+});

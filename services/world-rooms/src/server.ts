@@ -1,0 +1,515 @@
+import express, { type NextFunction, type Request, type Response } from "express";
+import {
+  defineRoom,
+  defineServer,
+  matchMaker,
+  type Server,
+} from "@colyseus/core";
+import { WebSocketTransport } from "@colyseus/ws-transport";
+import {
+  buildWorldOfferEvent,
+  createPortalTicketWithConsent,
+  PROTOCOL_VERSION,
+  verifyManifest,
+  type ExportEnvelope,
+  type ImportMode,
+  type PortalTicket,
+  type ServerKeypair,
+  type SignedWorldManifest,
+} from "@creaton/game-framework";
+import {
+  DEFAULT_HOST_ORIGINS,
+  resolveHostConfig,
+  type WorldHostConfig,
+  type ResolvedHostConfig,
+} from "./config.js";
+import { createWorldRoomClass, type WorldRoomClass } from "./room.js";
+import { manifestForWorld, WorldRuntime } from "./runtime.js";
+
+const FORBIDDEN_ORIGIN = "https://invalid.invalid";
+const MAX_PORTAL_LIFETIME_SECONDS = 600;
+
+export interface WorldHost {
+  readonly server: Server;
+  readonly config: ResolvedHostConfig;
+  readonly serverId: string;
+  readonly keypair: ServerKeypair;
+  /** Live runtime per worldId. */
+  readonly runtimes: Map<string, WorldRuntime>;
+  /** Signed manifest per worldId. */
+  readonly manifests: Map<string, SignedWorldManifest>;
+  /** Register a verified source manifest for incoming portals/imports. */
+  addTrustedSource(manifest: SignedWorldManifest): void;
+  /** Fetch manifests from configured trustedSourceUrls. Throws if any cannot be fetched or verified. */
+  refreshTrustedSources(): Promise<void>;
+  /** Start listening and pre-create the one live room per world. */
+  listen(port: number, hostname?: string): Promise<void>;
+  /** Shut down rooms, flush state and release single-writer locks. */
+  shutdown(): Promise<void>;
+}
+
+function originAllowed(origin: string, origins: readonly string[]): boolean {
+  return origins.includes("*") || origins.includes(origin);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function normalizeOrigins(value: readonly string[] | undefined): string[] {
+  return (value ?? DEFAULT_HOST_ORIGINS).map((origin) => origin.trim()).filter((origin) => origin.length > 0);
+}
+
+function boolString(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+/**
+ * Create a reference world host: one Colyseus service, one persistent room per
+ * configured world, signed manifests/offers and the portal/export HTTP surface.
+ * Call `listen` to start it; use `shutdown` to flush and release locks.
+ */
+export async function createWorldHost(configInput: WorldHostConfig, options: { now?: () => number } = {}): Promise<WorldHost> {
+  const config = resolveHostConfig({ ...configInput, origins: normalizeOrigins(configInput.origins) });
+  const nowMs = options.now ?? (() => Date.now());
+  const nowSec = () => Math.floor(nowMs() / 1000);
+  const keypair = config.keypair;
+  const manifests = new Map<string, SignedWorldManifest>();
+  const runtimes = new Map<string, WorldRuntime>();
+  const trusted = new Map<string, SignedWorldManifest[]>();
+
+  const addTrustedSource = (manifest: SignedWorldManifest): void => {
+    const check = verifyManifest(manifest, { now: nowSec() });
+    if (!check.ok) throw new Error(`world-host: trusted source manifest invalid (${check.reason})`);
+    const candidates = trusted.get(manifest.serverId) ?? [];
+    const existingIndex = candidates.findIndex((candidate) => candidate.worldId === manifest.worldId);
+    if (existingIndex >= 0) candidates[existingIndex] = manifest;
+    else candidates.push(manifest);
+    trusted.set(manifest.serverId, candidates);
+  };
+
+  const cleanup = async (): Promise<void> => {
+    for (const runtime of runtimes.values()) await runtime.dispose().catch(() => undefined);
+  };
+
+  try {
+    for (const world of config.worlds) {
+      const manifest = manifestForWorld(config, world, nowSec());
+      const runtime = await WorldRuntime.create({ world, config, manifest, now: nowMs });
+      runtimes.set(world.worldId, runtime);
+      manifests.set(world.worldId, manifest);
+      // A host trusts its own worlds as portal/export sources.
+      addTrustedSource(manifest);
+    }
+    for (const manifest of config.trustedSourceManifests) addTrustedSource(manifest);
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
+
+  const rooms: Record<string, ReturnType<typeof defineRoom>> = {};
+  for (const runtime of runtimes.values()) {
+    rooms[runtime.roomType] = defineRoom(createWorldRoomClass(runtime) as WorldRoomClass);
+  }
+
+  const origins = config.origins;
+  const transport = new WebSocketTransport({
+    beforeUpgrade: (request) => {
+      const origin = request.headers.get("origin");
+      if (origin && !originAllowed(origin, origins)) return new Response("Origin not allowed", { status: 403 });
+      return undefined;
+    },
+    maxPayload: 64 * 1024,
+    pingInterval: 20_000,
+    pingMaxRetries: 3,
+  });
+
+  const server = defineServer({
+    greet: false,
+    rooms,
+    transport,
+    express: (app) => {
+      app.use(express.json({ limit: "512kb" }));
+      app.use((request, response, next) => {
+        const origin = request.get("origin");
+        if (origin && originAllowed(origin, origins)) {
+          response.setHeader("Access-Control-Allow-Origin", origin);
+          response.setHeader("Vary", "Origin");
+          response.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-World-Admin-Token");
+          response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+        }
+        if (request.method === "OPTIONS") {
+          if (origin && !originAllowed(origin, origins)) {
+            response.status(403).end();
+            return;
+          }
+          response.status(204).end();
+          return;
+        }
+        next();
+      });
+
+      const pickRuntime = (worldId: unknown): WorldRuntime | undefined => {
+        if (typeof worldId === "string") return runtimes.get(worldId);
+        if (runtimes.size === 1) return [...runtimes.values()][0];
+        return undefined;
+      };
+
+      const adminAllowed = (request: Request): boolean => {
+        if (!config.adminToken) return true;
+        const header = request.get("x-world-admin-token") ?? "";
+        const bearer = (request.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+        return header === config.adminToken || bearer === config.adminToken;
+      };
+
+      const requireAdmin = (request: Request, response: Response): boolean => {
+        if (adminAllowed(request)) return true;
+        response.status(401).json({ ok: false, error: "admin_required" });
+        return false;
+      };
+
+      app.get("/health", (_request, response) => {
+        const worlds = [...runtimes.values()].map((runtime) => runtime.health(nowSec()));
+        response.json({
+          ok: worlds.length > 0 && worlds.every((world) => world.ok),
+          serverId: config.serverId,
+          url: config.url,
+          protocolVersion: PROTOCOL_VERSION,
+          worlds,
+        });
+      });
+
+      app.get("/.well-known/creaton-worlds.json", (_request, response) => {
+        response.json({
+          protocolVersion: PROTOCOL_VERSION,
+          serverId: config.serverId,
+          manifests: [...manifests.values()],
+        });
+      });
+
+      app.get("/.well-known/creaton-worlds/:worldId.json", (request, response) => {
+        const manifest = manifests.get(request.params.worldId ?? "");
+        if (!manifest) {
+          response.status(404).json({ ok: false, error: "world_not_found" });
+          return;
+        }
+        response.json(manifest);
+      });
+
+      app.get("/worlds", (_request, response) => {
+        response.json({
+          serverId: config.serverId,
+          worlds: [...runtimes.values()].map((runtime) => ({
+            worldId: runtime.world.worldId,
+            name: runtime.world.name,
+            kind: runtime.world.kind,
+            roomType: runtime.roomType,
+            shardId: runtime.world.shardId,
+            roomId: runtime.roomId ?? null,
+            url: config.url,
+            players: runtime.playerCount,
+            capacity: runtime.world.playerCapacity,
+            rulesetHash: runtime.rulesetHash,
+            manifestHash: runtime.manifestHash,
+            manifest: runtime.manifest,
+          })),
+        });
+      });
+
+      app.get("/offers", (_request, response) => {
+        try {
+          const offers = [...runtimes.values()].map((runtime) =>
+            buildWorldOfferEvent(runtime.manifest, runtime.world.shardId, keypair.secretKey, { now: nowSec() }),
+          );
+          response.json({ kind: 37025, offers });
+        } catch (error) {
+          response.status(503).json({
+            ok: false,
+            error: "offer_unavailable",
+            detail: error instanceof Error ? error.message : "manifest expired?",
+          });
+        }
+      });
+
+      /** Player + source co-sign a portal ticket. The player's secret never reaches the host. */
+      app.post("/portals/issue", (request, response) => {
+        const body = request.body;
+        if (!isRecord(body)) {
+          response.status(400).json({ ok: false, error: "bad_request" });
+          return;
+        }
+        const targetManifest = body.targetManifest as SignedWorldManifest | undefined;
+        if (!isRecord(targetManifest)) {
+          response.status(400).json({ ok: false, error: "target_manifest_required" });
+          return;
+        }
+        const targetCheck = verifyManifest(targetManifest, { now: nowSec() });
+        if (!targetCheck.ok) {
+          response.status(400).json({ ok: false, error: "target_manifest_invalid", reason: targetCheck.reason });
+          return;
+        }
+        const localRulesetHash = [...runtimes.values()][0]?.rulesetHash;
+        if (!localRulesetHash || targetManifest.rulesetHash !== localRulesetHash) {
+          response.status(409).json({ ok: false, error: "ruleset_mismatch" });
+          return;
+        }
+        const playerPubkey = boolString(body.playerPubkey);
+        const playerConsentSignature = boolString(body.playerConsentSignature);
+        const nonce = boolString(body.nonce);
+        const issuedAt = body.issuedAt;
+        const expiresAt = body.expiresAt;
+        if (!playerPubkey || !playerConsentSignature || !nonce || typeof issuedAt !== "number" || typeof expiresAt !== "number") {
+          response.status(400).json({ ok: false, error: "bad_request" });
+          return;
+        }
+        const now = nowSec();
+        if (!Number.isFinite(issuedAt) || !Number.isFinite(expiresAt) || expiresAt <= now || issuedAt > now + 60) {
+          response.status(400).json({ ok: false, error: "invalid_ticket_times" });
+          return;
+        }
+        if (expiresAt - issuedAt > MAX_PORTAL_LIFETIME_SECONDS) {
+          response.status(400).json({ ok: false, error: "ticket_lifetime_too_long" });
+          return;
+        }
+        try {
+          const targetShardId = typeof body.targetShardId === "string" ? body.targetShardId : undefined;
+          const exportId = typeof body.exportId === "string" ? body.exportId : undefined;
+          const ticket = createPortalTicketWithConsent(
+            {
+              rulesetHash: targetManifest.rulesetHash,
+              playerPubkey,
+              sourceServerId: config.serverId,
+              targetWorldId: targetManifest.worldId,
+              ...(targetShardId === undefined ? {} : { targetShardId }),
+              nonce,
+              ...(exportId === undefined ? {} : { exportId }),
+              issuedAt,
+              expiresAt,
+            },
+            keypair.secretKey,
+            playerConsentSignature,
+          );
+          response.status(201).json({ ok: true, ticket });
+        } catch (error) {
+          response.status(400).json({ ok: false, error: "invalid_portal_request", detail: error instanceof Error ? error.message : "invalid" });
+        }
+      });
+
+      /** Target accepts a single-use ticket for one of this host's worlds. */
+      app.post("/portals/accept", async (request, response) => {
+        const body = request.body;
+        const ticket = isRecord(body) ? (body.ticket as PortalTicket | undefined) : undefined;
+        if (!isRecord(ticket)) {
+          response.status(400).json({ ok: false, error: "ticket_required" });
+          return;
+        }
+        const targetWorldId = boolString(ticket.targetWorldId);
+        const runtime = runtimes.get(targetWorldId);
+        if (!runtime) {
+          response.status(404).json({ ok: false, error: "target_world_not_found" });
+          return;
+        }
+        const candidates = trusted.get(boolString(ticket.sourceServerId)) ?? [];
+        if (candidates.length === 0) {
+          response.status(403).json({ ok: false, error: "source_not_trusted" });
+          return;
+        }
+        const sourceManifest =
+          candidates.find((candidate) => candidate.serverPubkey === ticket.sourceServerPubkey && candidate.rulesetHash === ticket.rulesetHash) ??
+          candidates.find((candidate) => candidate.serverPubkey === ticket.sourceServerPubkey) ??
+          candidates[0]!;
+        const verified = runtime.acceptPortal(ticket, sourceManifest, nowSec());
+        if (!verified.ok) {
+          response.status(400).json({ ok: false, error: verified.reason });
+          return;
+        }
+        try {
+          // The replay ledger must be durable before we tell the player to travel.
+          await runtime.flush();
+        } catch {
+          response.status(503).json({ ok: false, error: "accept_not_durable" });
+          return;
+        }
+        response.json({
+          ok: true,
+          playerPubkey: ticket.playerPubkey,
+          worldId: runtime.world.worldId,
+          shardId: runtime.world.shardId,
+          roomType: runtime.roomType,
+          targetUrl: config.url,
+          targetServerId: config.serverId,
+        });
+      });
+
+      /** Source issues a signed soft export of one player's portable profile. */
+      app.post("/exports", async (request, response) => {
+        if (!requireAdmin(request, response)) return;
+        const body = request.body;
+        if (!isRecord(body)) {
+          response.status(400).json({ ok: false, error: "bad_request" });
+          return;
+        }
+        const runtime = pickRuntime(body.worldId);
+        if (!runtime) {
+          response.status(400).json({ ok: false, error: "world_required" });
+          return;
+        }
+        const playerPubkey = boolString(body.playerPubkey);
+        if (!playerPubkey) {
+          response.status(400).json({ ok: false, error: "player_pubkey_required" });
+          return;
+        }
+        try {
+          const envelope = runtime.createPlayerExport(playerPubkey, nowSec());
+          response.status(201).json({ ok: true, worldId: runtime.world.worldId, envelope });
+        } catch (error) {
+          if (error instanceof Error && error.message === "player_not_found") {
+            response.status(404).json({ ok: false, error: "player_not_found" });
+            return;
+          }
+          response.status(500).json({ ok: false, error: "export_failed" });
+        }
+      });
+
+      /** Target imports a signed soft export into one of its worlds. */
+      app.post("/imports", async (request, response) => {
+        if (!requireAdmin(request, response)) return;
+        const body = request.body;
+        if (!isRecord(body)) {
+          response.status(400).json({ ok: false, error: "bad_request" });
+          return;
+        }
+        const runtime = pickRuntime(body.worldId);
+        if (!runtime) {
+          response.status(400).json({ ok: false, error: "world_required" });
+          return;
+        }
+        const envelope = body.envelope as ExportEnvelope | undefined;
+        const mode = body.mode as ImportMode | undefined;
+        if (!isRecord(envelope) || (mode !== "new-character" && mode !== "visitor-snapshot" && mode !== "merge")) {
+          response.status(400).json({ ok: false, error: "bad_request" });
+          return;
+        }
+        const candidates = trusted.get(boolString(envelope.sourceServerId)) ?? [];
+        if (candidates.length === 0) {
+          response.status(403).json({ ok: false, error: "source_not_trusted" });
+          return;
+        }
+        const sourceManifest =
+          candidates.find(
+            (candidate) => candidate.serverPubkey === envelope.sourceServerPubkey && candidate.rulesetHash === envelope.rulesetHash,
+          ) ??
+          candidates.find((candidate) => candidate.serverPubkey === envelope.sourceServerPubkey) ??
+          candidates[0]!;
+        let result;
+        try {
+          result = runtime.importSoft({ envelope, mode, sourceManifest, now: nowSec() });
+        } catch {
+          response.status(500).json({ ok: false, error: "import_failed" });
+          return;
+        }
+        if (!result.ok) {
+          response.status(400).json(result);
+          return;
+        }
+        try {
+          await runtime.flush();
+        } catch {
+          response.status(503).json({ ok: false, error: "import_not_durable" });
+          return;
+        }
+        response.json(result);
+      });
+
+      app.use((error: unknown, _request: Request, response: Response, next: NextFunction) => {
+        if (response.headersSent) {
+          next(error);
+          return;
+        }
+        const status = isRecord(error) && typeof error.status === "number" ? error.status : 500;
+        response.status(status >= 400 && status < 600 ? status : 500).json({ ok: false, error: status === 400 ? "bad_json" : "server_error" });
+      });
+    },
+  });
+
+  // Colyseus's own matchmaking routes should use the same allowlist as the custom routes.
+  matchMaker.controller.standardHttpStatus = true;
+  matchMaker.controller.getCorsHeaders = (headers: Headers) => {
+    const origin = headers.get("origin");
+    if (origin === null || origin === "") return { "Access-Control-Allow-Origin": "*" };
+    return { "Access-Control-Allow-Origin": originAllowed(origin, origins) ? origin : FORBIDDEN_ORIGIN };
+  };
+
+  let started = false;
+  let stopped = false;
+
+  const host: WorldHost = {
+    server,
+    config,
+    serverId: config.serverId,
+    keypair,
+    runtimes,
+    manifests,
+    addTrustedSource,
+    async refreshTrustedSources(): Promise<void> {
+      if (config.trustedSourceUrls.length === 0) return;
+      const failures: string[] = [];
+      for (const url of config.trustedSourceUrls) {
+        try {
+          const response = await fetch(url, { signal: AbortSignal.timeout(5000), headers: { accept: "application/json" } });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const payload: unknown = await response.json();
+          const candidates: SignedWorldManifest[] = [];
+          if (isRecord(payload) && Array.isArray(payload.manifests)) {
+            candidates.push(...(payload.manifests as SignedWorldManifest[]));
+          } else if (isRecord(payload) && typeof payload.worldId === "string") {
+            candidates.push(payload as unknown as SignedWorldManifest);
+          } else {
+            throw new Error("not a manifest or manifests payload");
+          }
+          for (const manifest of candidates) {
+            const check = verifyManifest(manifest, { now: nowSec() });
+            if (!check.ok) {
+              failures.push(`${url}: ${check.reason}`);
+              continue;
+            }
+            addTrustedSource(manifest);
+          }
+        } catch (error) {
+          failures.push(`${url}: ${error instanceof Error ? error.message : "fetch failed"}`);
+        }
+      }
+      if (failures.length > 0) throw new Error(`world-host: trusted source refresh failed: ${failures.join("; ")}`);
+    },
+    async listen(port: number, hostname = "127.0.0.1"): Promise<void> {
+      if (started) throw new Error("world-host: already listening");
+      await server.listen(port, hostname);
+      started = true;
+      try {
+        for (const runtime of runtimes.values()) {
+          const created = await matchMaker.createRoom(runtime.roomType, {});
+          runtime.roomId = created.roomId;
+        }
+      } catch (error) {
+        await server.gracefullyShutdown(false).catch(() => undefined);
+        started = false;
+        await cleanup();
+        throw error;
+      }
+    },
+    async shutdown(): Promise<void> {
+      if (stopped) return;
+      stopped = true;
+      if (started) {
+        await server.gracefullyShutdown(false).catch((error: unknown) => {
+          console.error("world-host: graceful shutdown failed", error);
+        });
+        started = false;
+      }
+      await cleanup();
+    },
+  };
+  return host;
+}
+
+export { originAllowed };

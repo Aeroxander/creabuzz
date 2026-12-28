@@ -67,17 +67,41 @@ export function createPortalTicket(
   sourceSecretKey: Uint8Array,
   playerSecretKey: Uint8Array,
 ): PortalTicket {
+  const consent = signPortalConsent(input, playerSecretKey);
+  return createPortalTicketWithConsent(input, sourceSecretKey, consent);
+}
+
+/**
+ * Player-side half of the handshake. A client signs this over the journey it
+ * is willing to make, then sends the signature to the source host to co-sign.
+ */
+export function signPortalConsent(input: PortalTicketInput, playerSecretKey: Uint8Array): string {
   if (serverPublicKey(playerSecretKey) !== input.playerPubkey) {
     throw new Error("portal: player secret key does not match playerPubkey");
   }
+  return signDomain(DOMAINS.playerConsent, portalConsentPayload(input), playerSecretKey);
+}
+
+/**
+ * Source-host half of the handshake: co-sign a journey for which the player
+ * already supplied a valid consent signature. The player's secret key never
+ * reaches the host.
+ */
+export function createPortalTicketWithConsent(
+  input: PortalTicketInput,
+  sourceSecretKey: Uint8Array,
+  playerConsentSignature: string,
+): PortalTicket {
   if (!input.nonce || input.nonce.length > 256) throw new Error("portal: nonce must be non-empty and bounded");
   if (!Number.isFinite(input.issuedAt) || !Number.isFinite(input.expiresAt) || input.expiresAt <= input.issuedAt) {
     throw new Error("portal: invalid issue/expiry times");
   }
+  if (!verifyDomain(DOMAINS.playerConsent, portalConsentPayload(input), playerConsentSignature, input.playerPubkey)) {
+    throw new Error("portal: player consent signature is invalid");
+  }
   const sourceServerPubkey = serverPublicKey(sourceSecretKey);
   const unsigned: PortalTicketInput & { sourceServerPubkey: string } = { ...input, sourceServerPubkey };
   const sourceSignature = signDomain(DOMAINS.portal, portalTicketSigningPayload(unsigned), sourceSecretKey);
-  const playerConsentSignature = signDomain(DOMAINS.playerConsent, portalConsentPayload(input), playerSecretKey);
   return {
     ...input,
     protocolVersion: PROTOCOL_VERSION,
