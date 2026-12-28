@@ -215,6 +215,15 @@ test("world host serves manifests/offers, syncs interest in Plaza and same proto
     assert.equal(worlds.worlds.length, 2);
     assert.ok(worlds.worlds.every((world: any) => typeof world.roomId === "string" && world.roomId.length > 0));
 
+    const seedDirectory = (await (await fetch(`${base}/directory`)).json()) as any;
+    assert.equal(seedDirectory.serverId, "host-integration");
+    assert.deepEqual(seedDirectory.hosts.map((host: any) => host.serverId), ["host-integration"]);
+    assert.deepEqual(
+      seedDirectory.hosts[0].manifests.map((manifest: any) => manifest.worldId).sort(),
+      ["garden", "plaza"],
+    );
+    assert.deepEqual(seedDirectory.errors, []);
+
     // CORS answers allowlisted browser origins and omits the header for others.
     const corsAllowed = await fetch(`${base}/health`, { headers: { Origin: "http://localhost:3100" } });
     assert.equal(corsAllowed.headers.get("access-control-allow-origin"), "http://localhost:3100");

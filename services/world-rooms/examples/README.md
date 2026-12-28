@@ -24,6 +24,8 @@ pnpm exec tsx src/cli.ts --config examples/federation/b.json --port 4211
 Both configs omit `ruleset`, so they use the same default ruleset and therefore the same ruleset hash. A serves
 `plaza`; B serves `garden` and trusts A's manifest from
 `http://127.0.0.1:4210/.well-known/creaton-worlds/plaza.json`.
+A also lists B in `directoryPeerUrls`, so A's `/directory` lazily discovers B for the world lab's directory without
+granting B trust for incoming portals. B learns A through its trusted source manifest.
 
 Joins, portal acceptance, exports and imports are auth-gated. The One Game world lab signs kind-27000 session proofs
 automatically. A curl/script client must create a fresh proof per request with

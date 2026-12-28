@@ -71,6 +71,8 @@ export interface WorldHostConfig {
   trustedSourceManifests?: SignedWorldManifest[];
   /** Manifest URLs fetched at host start (for example a peer's /.well-known/creaton-worlds/<worldId>.json). */
   trustedSourceUrls?: string[];
+  /** Manifest URLs fetched lazily for the seed-host /directory view only; they do not grant portal trust. */
+  directoryPeerUrls?: string[];
   /** Soft imports older than this are refused. Defaults to one hour. */
   maxExportAgeSeconds?: number;
   worlds: WorldDefinition[];
@@ -101,6 +103,7 @@ export interface ResolvedHostConfig {
   adminToken?: string;
   trustedSourceManifests: SignedWorldManifest[];
   trustedSourceUrls: string[];
+  directoryPeerUrls: string[];
   maxExportAgeSeconds: number;
   worlds: ResolvedWorldDefinition[];
 }
@@ -233,6 +236,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
     ...(config.adminToken === undefined ? {} : { adminToken: config.adminToken }),
     trustedSourceManifests: config.trustedSourceManifests ?? [],
     trustedSourceUrls: config.trustedSourceUrls ?? [],
+    directoryPeerUrls: config.directoryPeerUrls ?? [],
     maxExportAgeSeconds: Math.max(1, Math.floor(config.maxExportAgeSeconds ?? 3600)),
     worlds,
   };

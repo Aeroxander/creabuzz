@@ -16,7 +16,8 @@ The generic v0 plan below is implemented on `gameframework`:
   one-writer lock, clock, transfer ledgers (portal nonces, export ids, auth proof ids), explicit soft-import modes,
   host builders and feature modules.
 - **Reference host:** `services/world-rooms` — Plaza (no claims) and Garden (optional claims/crops) on the same
-  protocol/client, with manifests, offers, health, auth-gated portals/exports/imports and a one-command CLI.
+  protocol/client, with manifests, offers, health, seed-host `/directory`, auth-gated portals/exports/imports and a
+  one-command CLI.
 - **Reference client:** `gameweb` `/lab/world` — world-agnostic One Game client with signed joins, interest rendering,
   movement, chat, emotes, Garden actions, **browser portal travel across hosts** and WebGPU fallback; `/lab/one-game`
   remains.

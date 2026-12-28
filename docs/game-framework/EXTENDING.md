@@ -89,6 +89,9 @@ Spatial proximity still comes from the host's grid; Colyseus carries the hot sta
 
 - Add kind 37025 to the relay kind registry/allowlist and publish offers from a host or directory service.
 - Build a client-side directory with manifest verification, expiry/stale hiding, ranking, hides/reports and block/mute.
+- The reference host now has a seed-host `GET /directory` (own + trusted manifests + lazily fetched `directoryPeerUrls`)
+  and the One Game lab lists/uses those entries. That is a stepping stone for local/known-peer discovery, **not** a
+  public relay directory.
 - Do not treat offers as join credentials; they are signed advertisements.
 - A portable profile should be an interface with a Nostr implementation and a local fallback; an eventual social graph
   follows the player across worlds without copying world-specific relationships/claims.
@@ -199,8 +202,9 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    NIP-07/passkey-only signers, and optionally bind the ticket id into the target join.
 2. **Host ergonomics.** Manifest refresh/rotation (with rotation record), operator key files, graceful restart/backup
    helper, logs/metrics, Postgres snapshot adapter, moderation hooks and a deployment story. Keep one-writer semantics.
-3. **Discovery/social.** Publish offers (relay kind allowlist), client directory with stale/verify/rank/hide, portable
-   profile fields, invites and town channels on Nostr. Never use Nostr for fine-grained spatial interest.
+3. **Discovery/social.** Build on the seed-host `/directory` by publishing offers (relay kind allowlist) and adding a
+   client directory with stale/verify/rank/hide, portable profile fields, invites and town channels on Nostr. Never use
+   Nostr for fine-grained spatial interest.
 4. **Creator template + second genre.** A small template package and a non-Plaza/non-Garden world (gallery or tag)
    built on the same SDK; this is the real genericity test beyond the reference two.
 5. **One hard asset class on an L2** with a provider interface, wallets/passkeys, host-read-only ownership and explicit

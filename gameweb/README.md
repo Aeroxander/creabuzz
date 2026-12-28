@@ -113,7 +113,8 @@ world). The page:
   `world:interest`;
 - sends `world:command` envelopes for `move` (WASD, 10 Hz, server clamps speed and bounds), `chat`, `emote` and the
   optional Garden `claim` / `plant` / `water` / `harvest` commands;
-- has a **portal travel** panel: discover another host/world, export the soft profile, sign player consent, request
+- has a **portal travel** panel: see the host's seed directory (own + trusted + configured peers), discover another
+  host/world, export the soft profile, sign player consent, request
   the source co-signature, consume the ticket at the target with a fresh auth proof, optionally import the soft
   profile (`new-character` / `merge` / `visitor-snapshot`), then switch and join the target;
 - shows a clear WebGPU fallback message while keeping the HUD and controls usable;

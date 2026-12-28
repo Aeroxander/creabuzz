@@ -160,6 +160,8 @@ test("two independent hosts federate: consent portal, rule mismatch refusal, sof
     dataDir: dirA,
     ruleset,
     origins: ["http://localhost:3100"],
+    // Directory-only discovery of B; A does not trust B for incoming portals.
+    directoryPeerUrls: [`${urlB}/.well-known/creaton-worlds/garden.json`],
     worlds: [{ worldId: "plaza", name: "Federation Plaza", kind: "plaza", playerCapacity: 8 }],
   };
   const configB = {
@@ -465,6 +467,13 @@ test("two independent hosts federate: consent portal, rule mismatch refusal, sof
       assert.equal(parsed.kind, 37025);
       assert.equal(parsed.pubkey, url === urlA ? keyA.pubkey : manifestB.serverPubkey);
       assert.ok(parsed.tags.some((tag: string[]) => tag[0] === "t" && tag[1] === "creaton-world-server"));
+    }
+
+    // Seed-host directories converge: A learns B through its directory peer URL, B through trust.
+    for (const url of [urlA, urlB]) {
+      const directory = (await (await fetch(`${url}/directory`)).json()) as any;
+      assert.deepEqual(directory.hosts.map((host: any) => host.serverId).sort(), ["host-a", "host-b"]);
+      assert.deepEqual(directory.errors, []);
     }
   } finally {
     await roomB?.leave().catch(() => undefined);

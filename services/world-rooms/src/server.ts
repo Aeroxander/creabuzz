@@ -9,6 +9,7 @@ import { WebSocketTransport } from "@colyseus/ws-transport";
 import {
   buildWorldOfferEvent,
   createPortalTicketWithConsent,
+  manifestHash,
   PROTOCOL_VERSION,
   verifyPlayerSessionProofEvent,
   verifyManifest,
@@ -90,6 +91,24 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
     else candidates.push(manifest);
     trusted.set(manifest.serverId, candidates);
   };
+
+  /** Fetch a URL that returns one signed manifest or `{ manifests: [...] }`; verifies nothing yet. */
+  const fetchManifestUrl = async (url: string): Promise<SignedWorldManifest[]> => {
+    const response = await fetch(url, { signal: AbortSignal.timeout(5000), headers: { accept: "application/json" } });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const payload: unknown = await response.json();
+    if (isRecord(payload) && Array.isArray(payload.manifests)) {
+      return payload.manifests as SignedWorldManifest[];
+    }
+    if (isRecord(payload) && typeof payload.worldId === "string") {
+      return [payload as unknown as SignedWorldManifest];
+    }
+    throw new Error("not a manifest or manifests payload");
+  };
+
+  // Seed-directory cache: /directory is a convenience view, not a trust source. Entries are re-fetched after 60s.
+  const directoryCache = new Map<string, { manifests: SignedWorldManifest[]; fetchedAt: number }>();
+  const DIRECTORY_CACHE_MS = 60_000;
 
   const cleanup = async (): Promise<void> => {
     for (const runtime of runtimes.values()) await runtime.dispose().catch(() => undefined);
@@ -255,6 +274,63 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
             manifestHash: runtime.manifestHash,
             manifest: runtime.manifest,
           })),
+        });
+      });
+
+      /**
+       * Seed-host directory: own manifests, manifests this host already trusts for portals, and lazily fetched
+       * directory-only peers. It does not grant portal/import trust. Clients must still verify manifests and hide
+       * expired ones; `errors` lists peer URLs that could not be fetched/verified on this request.
+       */
+      app.get("/directory", async (_request, response) => {
+        const now = nowSec();
+        const errors: Array<{ url: string; error: string }> = [];
+        const byServer = new Map<string, { serverId: string; url: string; manifests: SignedWorldManifest[] }>();
+        const seenHashes = new Set<string>();
+        const addDirectoryManifest = (manifest: SignedWorldManifest): void => {
+          if (!isRecord(manifest)) return;
+          const check = verifyManifest(manifest, { now });
+          if (!check.ok) return;
+          const hash = manifestHash(manifest);
+          if (seenHashes.has(hash)) return;
+          seenHashes.add(hash);
+          const entry = byServer.get(manifest.serverId) ?? { serverId: manifest.serverId, url: manifest.url, manifests: [] };
+          entry.manifests.push(manifest);
+          byServer.set(manifest.serverId, entry);
+        };
+
+        for (const manifest of manifests.values()) addDirectoryManifest(manifest);
+        for (const candidates of trusted.values()) for (const manifest of candidates) addDirectoryManifest(manifest);
+        for (const url of config.directoryPeerUrls) {
+          try {
+            const cached = directoryCache.get(url);
+            let candidates: SignedWorldManifest[];
+            if (cached && now * 1000 - cached.fetchedAt < DIRECTORY_CACHE_MS) {
+              candidates = cached.manifests;
+            } else {
+              candidates = await fetchManifestUrl(url);
+              directoryCache.set(url, { manifests: candidates, fetchedAt: now * 1000 });
+            }
+            for (const manifest of candidates) {
+              const check = verifyManifest(manifest, { now });
+              if (!check.ok) {
+                errors.push({ url, error: check.reason });
+                continue;
+              }
+              addDirectoryManifest(manifest);
+            }
+          } catch (error) {
+            // Not a durable failure: the directory is recomputed on the next request (and the fetch is retried).
+            errors.push({ url, error: error instanceof Error ? error.message : "fetch failed" });
+          }
+        }
+
+        response.json({
+          protocolVersion: PROTOCOL_VERSION,
+          serverId: config.serverId,
+          generatedAt: now,
+          hosts: [...byServer.values()].sort((a, b) => a.serverId.localeCompare(b.serverId)),
+          errors,
         });
       });
 
@@ -531,17 +607,7 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
       const failures: string[] = [];
       for (const url of config.trustedSourceUrls) {
         try {
-          const response = await fetch(url, { signal: AbortSignal.timeout(5000), headers: { accept: "application/json" } });
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          const payload: unknown = await response.json();
-          const candidates: SignedWorldManifest[] = [];
-          if (isRecord(payload) && Array.isArray(payload.manifests)) {
-            candidates.push(...(payload.manifests as SignedWorldManifest[]));
-          } else if (isRecord(payload) && typeof payload.worldId === "string") {
-            candidates.push(payload as unknown as SignedWorldManifest);
-          } else {
-            throw new Error("not a manifest or manifests payload");
-          }
+          const candidates = await fetchManifestUrl(url);
           for (const manifest of candidates) {
             const check = verifyManifest(manifest, { now: nowSec() });
             if (!check.ok) {

@@ -12,6 +12,7 @@ Two small worlds share the same protocol/client to prove genericity:
 One live shard per world in v0, atomic JSON snapshots, a single-writer lock, persisted portal-nonce/export-id ledgers,
 signed manifests and offers, plus HTTP portal/export/import routes. Joins, portal acceptance, exports and imports
 require single-use signed kind-27000 player session proofs (the One Game world lab signs them locally).
+`GET /directory` is a seed-host discovery view over own worlds, trusted manifests and optional `directoryPeerUrls`.
 
 ## Run
 

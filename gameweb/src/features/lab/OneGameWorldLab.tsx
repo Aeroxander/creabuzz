@@ -33,6 +33,20 @@ interface WorldInfo {
   manifest: Record<string, unknown>;
 }
 
+interface DirectoryWorld {
+  worldId: string;
+  name: string;
+  kind?: string;
+  url: string;
+  serverId: string;
+}
+
+interface DirectoryHost {
+  serverId: string;
+  url: string;
+  manifests: DirectoryWorld[];
+}
+
 interface PlayerView {
   pubkey: string;
   name: string;
@@ -129,6 +143,7 @@ export function OneGameWorldLab() {
   const [targetHostServerId, setTargetHostServerId] = useState<string | null>(null);
   const [targetWorlds, setTargetWorlds] = useState<WorldInfo[]>([]);
   const [targetWorldId, setTargetWorldId] = useState<string | null>(null);
+  const [directoryHosts, setDirectoryHosts] = useState<DirectoryHost[]>([]);
   const [importMode, setImportMode] = useState<"new-character" | "merge" | "visitor-snapshot">("new-character");
   const [travelStatus, setTravelStatus] = useState<string | null>(null);
   const [travelError, setTravelError] = useState<string | null>(null);
@@ -254,6 +269,25 @@ export function OneGameWorldLab() {
       cancelled = true;
     };
   }, [hostUrl, refreshToken, queryReady]);
+
+  // Seed-host directory: this host may lazily know peers beyond those it trusts for portals. Discovery is not trust.
+  useEffect(() => {
+    if (!hostServerId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch(`${hostUrl}/directory`, { cache: "no-store" });
+        if (!response.ok) return;
+        const payload = (await response.json()) as { hosts?: DirectoryHost[] };
+        if (!cancelled) setDirectoryHosts(Array.isArray(payload.hosts) ? payload.hosts : []);
+      } catch {
+        if (!cancelled) setDirectoryHosts([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [hostUrl, hostServerId, refreshToken]);
 
   // Default the travel panel to the current host and the other world on it, so a local portal demo works immediately.
   useEffect(() => {
@@ -543,8 +577,8 @@ export function OneGameWorldLab() {
     setRefreshToken((value) => value + 1);
   };
 
-  const discoverTarget = async () => {
-    const normalized = (targetHostInput.trim() || hostUrl).replace(/\/+$/, "");
+  const discoverTarget = async (urlOverride?: string, preferredWorldId?: string) => {
+    const normalized = (urlOverride || targetHostInput.trim() || hostUrl).replace(/\/+$/, "");
     setTargetHostInput(normalized);
     setTargetHostUrl(normalized);
     setTravelError(null);
@@ -558,7 +592,8 @@ export function OneGameWorldLab() {
       const manifestServerId = list[0]?.manifest?.serverId;
       setTargetHostServerId(payload.serverId ?? (typeof manifestServerId === "string" ? manifestServerId : null));
       setTargetWorlds(list);
-      setTargetWorldId(list.find((world) => world.worldId !== activeWorld?.worldId)?.worldId ?? list[0]!.worldId);
+      const preferred = preferredWorldId ? list.find((world) => world.worldId === preferredWorldId) : undefined;
+      setTargetWorldId(preferred?.worldId ?? list.find((world) => world.worldId !== activeWorld?.worldId)?.worldId ?? list[0]!.worldId);
     } catch (error) {
       setTargetWorlds([]);
       setTargetWorldId(null);
@@ -865,6 +900,34 @@ export function OneGameWorldLab() {
             <p className="mt-2 text-xs text-danger" data-testid="world-lab-travel-error">
               {travelError}
             </p>
+          ) : null}
+          {directoryHosts.length > 0 ? (
+            <div className="mt-3 border-t border-white/10 pt-3" data-testid="world-lab-directory">
+              <p className="text-xs font-semibold text-muted">
+                Seed directory from {hostServerId ? shortKey(hostServerId) : "this host"}
+              </p>
+              <div className="mt-2 flex flex-col gap-1.5">
+                {directoryHosts.map((directoryHost) => (
+                  <div className="flex flex-wrap items-center gap-2" key={directoryHost.serverId}>
+                    <span className="font-mono text-2xs text-muted">{directoryHost.serverId}</span>
+                    {directoryHost.manifests.map((directoryWorld) => (
+                      <button
+                        className="rounded-full bg-white/10 px-2.5 py-1 text-xs font-semibold text-ink hover:bg-white/20"
+                        data-testid={`world-lab-directory-${directoryHost.serverId}-${directoryWorld.worldId}`}
+                        key={`${directoryHost.serverId}-${directoryWorld.worldId}`}
+                        onClick={() => void discoverTarget(directoryWorld.url || directoryHost.url, directoryWorld.worldId)}
+                        type="button"
+                      >
+                        {directoryWorld.name} · {directoryWorld.worldId}
+                      </button>
+                    ))}
+                  </div>
+                ))}
+              </div>
+              <p className="mt-2 text-2xs text-muted">
+                Discovery is not trust: portals still require the target to trust the source manifest.
+              </p>
+            </div>
           ) : null}
         </section>
 

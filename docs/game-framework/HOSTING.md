@@ -56,6 +56,7 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   "adminToken": "optional shared secret for /exports and /imports",
   "trustedSourceManifests": [],         // or use trustedSourceUrls
   "trustedSourceUrls": ["http://127.0.0.1:4210/.well-known/creaton-worlds/plaza.json"],
+  "directoryPeerUrls": ["http://127.0.0.1:4211/.well-known/creaton-worlds/garden.json"], // /directory only, not trust
   "maxExportAgeSeconds": 3600,
   "worlds": [
     {
@@ -135,6 +136,7 @@ the same allowlist.
 | GET | `/.well-known/creaton-worlds.json` | `{ protocolVersion, serverId, manifests: SignedWorldManifest[] }` |
 | GET | `/.well-known/creaton-worlds/:worldId.json` | one signed manifest, or 404 |
 | GET | `/worlds` | live directory: world metadata, manifest, runtime `roomId` (ephemeral), player count |
+| GET | `/directory` | seed-host directory: own worlds + trusted manifests + lazily fetched `directoryPeerUrls`; returns `{hosts, errors}` |
 | GET | `/offers` | signed NIP-01 kind-37025 world offers, one per world/shard; 503 if a manifest expired |
 | POST | `/portals/issue` | source host co-signs a player-consented ticket (player secret never sent) |
 | POST | `/portals/accept` | target verifies player auth + ticket and consumes it; returns join target info |
@@ -158,6 +160,9 @@ the same allowlist.
   consumed.
 - `/portals/accept` requires a trusted source manifest for the ticket's `sourceServerId`, consumes the ticket nonce
   once, and consumes the player auth proof once.
+- `/directory` is discovery only. Listing a peer/URL there (or in `trustedSourceUrls`) does **not** grant portal/import
+  trust for a peer that is only in `directoryPeerUrls`; accepting tickets still requires `trustedSourceManifests` /
+  `trustedSourceUrls`.
 - **Still missing for public hosting:** NIP-42/relay login and account recovery UX, per-account revocation/rate limits,
   and raw-message portal consent for NIP-07/passkey-only signers. The reference host is now correctly verifying key
   possession, but it is not a hardened public service. See [THREAT_MODEL.md](THREAT_MODEL.md).
@@ -188,6 +193,15 @@ A target needs to resolve the source host before accepting its portal or import.
 
 Trust is explicit configuration in v0; no public directory or registry is consulted. Restart the target (or refetch)
 after a source host reissues/rotates its manifest.
+
+### Seed-host directory (`directoryPeerUrls` / `GET /directory`)
+
+A host may advertise a small seed-directory view in addition to its own worlds and its trusted peers. Config
+`directoryPeerUrls` is fetched lazily on `/directory` (5s timeout, 60s success cache) and returned with expiry/signature
+verification; failures are listed in `errors` and retried on the next request. It is **not** a portal trust list and is
+not a global registry. The response groups valid manifests by `serverId`, and clients must still verify manifests and
+hide expired ones. The world lab displays these entries in its Portal travel panel and can use one as a target.
+The automated federation test checks that both hosts' `/directory` converge on `host-a` + `host-b`.
 
 ### POST `/portals/issue`
 
