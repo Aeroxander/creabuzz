@@ -1,0 +1,30 @@
+# Example host configs
+
+Run these from `services/world-rooms`. Data (snapshots + generated `server.key`) goes under `.data/`, which is
+gitignored.
+
+## Local: Plaza + Garden on one host
+
+```sh
+pnpm exec tsx src/cli.ts --config examples/local.json --port 4200
+```
+
+Open `http://localhost:3100/lab/world` or
+`http://localhost:3100/lab/world?host=http://127.0.0.1:4200&world=garden`.
+
+## Federation: two independent hosts, same ruleset
+
+Start A, then B (B reads A's manifest at startup):
+
+```sh
+pnpm exec tsx src/cli.ts --config examples/federation/a.json --port 4210
+pnpm exec tsx src/cli.ts --config examples/federation/b.json --port 4211
+```
+
+Both configs omit `ruleset`, so they use the same default ruleset and therefore the same ruleset hash. A serves
+`plaza`; B serves `garden` and trusts A's manifest from
+`http://127.0.0.1:4210/.well-known/creaton-worlds/plaza.json`.
+
+You can point the world lab at either host. The automated end-to-end proof (consent portal, ruleset mismatch refusal,
+soft export/import, replay/overwrite refusal) is in `test/federation.test.ts`; it starts its own ephemeral hosts and
+does not use these example data directories. See [docs/game-framework/HOSTING.md](../../../docs/game-framework/HOSTING.md).

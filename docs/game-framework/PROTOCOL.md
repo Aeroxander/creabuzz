@@ -1,0 +1,323 @@
+# Protocol envelope — v0.1
+
+This is the wire-level description of what [`@creaton/game-framework`](../../packages/game-framework)
+and [`@creaton/game-world-sdk`](../../packages/game-world-sdk) implement. The code is small enough to read; this
+document is the contract the world host and future hosts should match.
+
+- **Protocol version:** `creaton-game-world/0.1`
+- **Time:** Unix **seconds** for every `issuedAt`, `createdAt`, `expiresAt`, `cutOverAt` and `exportedAt`.
+- **JSON:** RFC 8785 JCS. Object keys sort by UTF-16 code units; arrays keep order; numbers use ECMAScript
+  serialization; non-finite numbers, non-plain objects, cycles and lone surrogates are rejected.
+- **Hashes/signatures:** SHA-256 hex; BIP-340 Schnorr over SHA-256 with a Nostr secp256k1 key; **x-only public keys** and
+  signatures are lowercase hex (64 and 128 chars). `sha256`/`domainHash` are lowercase hex.
+- **Domain separation:** `hash = SHA-256(UTF-8(domain + "\n" + JCS(payload)))`. Signatures sign the same 32-byte digest.
+- **Clock skew:** objects more than 60 seconds in the future are treated as not yet valid.
+
+## Domains and value classes
+
+```text
+creaton-game-world-manifest-v1          manifest server signature + manifest hash
+creaton-game-world-manifest-v1:ruleset  (in code: DOMAINS.ruleset) ruleset hash
+creaton-game-world-portal-v1            source-server signature on a portal ticket
+creaton-game-world-player-consent-v1    player signature consenting to that journey
+creaton-game-world-export-v1            export signature
+creaton-game-world-export-v1:payload    payload hash
+creaton-game-world-rotation-v1          old-key signature on a key rotation record
+creaton-game-world-operator-binding-v1  operator signature binding a delegated server key
+creaton-game-world-offer-v1             reserved metadata domain (NIP-01 signs offers; see below)
+```
+
+Value classes are declarations: `soft`, `hard`, `reputation`, `IOU`.
+
+> **Hard invariant:** soft value must never convert into hard value directly or indirectly. If a soft item can be sold
+> for hard currency, or can buy something that can, it is not soft. Any off-chain item with an on-chain exit is an
+> **IOU** with issuer/bond terms. v0 exports allow only `soft`.
+
+## IDs
+
+| ID | Meaning | Lifetime |
+| --- | --- | --- |
+| `worldId` | persistent world identity | long-lived, chosen by operator |
+| `shardId` | live instance of a world | v0: one live shard per world (`main` by default) |
+| `serverId` | host identity | operator-chosen |
+| `roomId` | Colyseus runtime room id | ephemeral, never in a manifest |
+| `serverPubkey` | host signing key | rotated with a rotation record |
+| `operatorPubkey` | operator/owner key | may equal `serverPubkey` in v0 |
+
+A **manifest describes one world** and its currently offered shards; a host configured with two worlds serves two
+manifests with the same `serverId`/key. A portal targets `targetWorldId` and optionally `targetShardId`; a directory
+or client resolves which host currently serves it. Colyseus room names are **types**, not world IDs; the host maps
+a world to a unique room type and clients join that type.
+
+## Ruleset
+
+A ruleset is a compatibility **declaration**, not proof that two hosts run identical code.
+
+```ts
+interface RulesetDescriptor {
+  protocolVersion: string;        // "creaton-game-world/0.1"
+  gameId: string;
+  engine: string;                 // e.g. "creaton-world-sdk"
+  engineVersion: string;
+  stateSchemaVersion: number;     // non-negative integer
+  assetSchemaVersion: number;     // non-negative integer
+  economyMode: string;            // e.g. "none" in v0; not a guarantee about code
+  rules: JsonValue;               // canonical game/world parameters
+  rulesetHash: string;            // hash over all fields above except rulesetHash
+}
+```
+
+`rulesetHash = domainHash(creaton-game-world-manifest-v1:ruleset, { protocolVersion, gameId, engine,
+engineVersion, stateSchemaVersion, assetSchemaVersion, economyMode, rules })`.
+
+- Same `rulesetHash` → protocol-compatible federation namespace.
+- Changed rules → new hash and a separate namespace; no automatic asset/soft-state portability.
+- Real code equivalence needs a separate `engineCodeDigest` and/or `attestationRef` in the manifest, plus
+  attestation or reputation. Those fields are optional and are not checked by v0.
+
+`rulesetsCompatible(a, b)` compares only hashes. The host rejects state snapshots whose stored ruleset differs from the
+host's current ruleset (start a new world/data directory to change rules).
+
+## World manifest
+
+```ts
+interface WorldManifest {
+  protocolVersion: "creaton-game-world/0.1";
+  serverId: string;
+  serverPubkey: string;           // x-only hex
+  operatorPubkey: string;         // x-only hex
+  operatorSignature?: string;     // required when operatorPubkey !== serverPubkey
+  worldId: string;
+  name: string;
+  description?: string;
+  ruleset: RulesetDescriptor;
+  rulesetHash: string;            // must equal ruleset.rulesetHash
+  engineCodeDigest?: string;
+  attestationRef?: string;
+  shards: Array<{ shardId: string; live?: boolean; roomType?: string; playerCapacity?: number }>;
+  observers?: Array<{ observerId: string; url: string; region?: string }>;
+  url: string;                    // public base URL of the host
+  region?: string;
+  capacity?: number;
+  features: string[];             // e.g. ["presence","chat","emotes","portals"] or + ["claims","garden"]
+  issuedAt: number;
+  expiresAt: number;
+}
+// SignedWorldManifest = WorldManifest & { signature: string }
+```
+
+- `manifestSigningPayload` is the manifest with only `signature` removed; all other fields (including
+  `operatorSignature`, if present) are covered. Unknown extra fields are covered too.
+- `manifestHash = domainHash(creaton-game-world-manifest-v1, manifestSigningPayload(manifest))`; it is not stored
+  inside the manifest. Nostr tags/directories reference it.
+- **Operator binding:** `operatorSignature = signDomain(creaton-game-world-operator-binding-v1, { serverId, serverPubkey,
+  operatorPubkey, worldId, rulesetHash })` by the operator key. Required when keys differ. A server key is
+  `serverPubkey`; it can be rotated separately from the operator key.
+- **Verification** (`verifyManifest`): protocol version, required fields/format, shard list has a live shard, feature
+  list, timestamp ordering, descriptor/hash consistency, server signature, optional `expectedServerPubkey`, operator
+  binding when required (or if a self-binding signature is present), and expiry (`now < expiresAt`; issued not more
+  than 60s ahead). `checkExpiry: false` exists for historical/directory checks.
+- **Key rotation:** `KeyRotationRecord { protocolVersion, serverId, previousServerPubkey, newServerPubkey, cutOverAt,
+  issuedAt, reason? }`, signed by the previous key under the rotation domain. `verifyKeyRotation` checks the previous
+  key, timestamps and that the keys differ. v0 defines the record and verification; automatic client key-history
+  resolution/hot cut-over is not wired into the reference host yet. Old manifests/tickets must still expire.
+
+`manifestHash` and offers are only proofs of what a host **claims** and signs. A host can still run modified code under
+the declared ruleset; TEE/attestation or reputation is how that risk is addressed later.
+
+## Portal ticket
+
+A portal ticket is a single-use, player-consented route from a trusted source host to a target world.
+
+```ts
+interface PortalTicket {
+  protocolVersion: "creaton-game-world/0.1";
+  rulesetHash: string;             // must match both source manifest and target
+  playerPubkey: string;
+  sourceServerId: string;
+  targetWorldId: string;
+  targetShardId?: string;
+  nonce: string;                   // required, 1..256 chars, single-use
+  exportId?: string;               // optional link to a soft export
+  issuedAt: number;
+  expiresAt: number;
+  sourceServerPubkey: string;
+  sourceSignature: string;         // DOMAINS.portal
+  playerConsentSignature: string;  // DOMAINS.playerConsent
+}
+```
+
+The **source signature** covers:
+
+```
+{ protocolVersion, rulesetHash, playerPubkey, sourceServerId, targetWorldId,
+  targetShardId?, nonce, exportId?, issuedAt, expiresAt, sourceServerPubkey }
+```
+
+The **player consent signature** covers the same object **without** `sourceServerPubkey`, signed by the player key.
+The player's secret never needs to reach a host: the client signs consent locally (`signPortalConsent`) and sends it
+to the source host, which verifies it and adds its signature (`createPortalTicketWithConsent`). A helper
+`createPortalTicket` does both with both keys for tests/tools.
+
+Target verification (`verifyPortalTicket`) requires:
+
+1. protocol version and required string/time fields; ticket has **no** asset/payload fields (`assets`, `hardAssets`,
+   `items`, `payload`, `valueClass` are rejected if present);
+2. source manifest exists, is valid and unexpired (via `verifyManifest`);
+3. `sourceServerId` / `sourceServerPubkey` / `rulesetHash` match that manifest;
+4. `rulesetHash` equals the target's ruleset hash;
+5. `targetWorldId` matches; if a `targetShardId` is supplied to the verifier and present on the ticket they match;
+6. not expired and not >60s in the future;
+7. `nonce` is not in the target's used-nonce ledger;
+8. source signature by the source manifest key and player consent signature by `playerPubkey`.
+
+Tickets never carry hard assets. The target should consume the nonce atomically with successful verification
+(`consumePortalTicket`); the reference host flushes the ledger before returning HTTP success so a crash cannot silently
+forget it. Tickets are single-use even if they carry the same `exportId` as another ticket. A ticket is a route
+authorisation, **not** a login credential; v0 join identity is a separate, currently unauthenticated, limitation.
+
+## Soft export and import
+
+```ts
+interface SoftExportEntry { key: string; valueClass: "soft"; kind: string; value: JsonValue }
+interface SoftExportPayload { schema: string; schemaVersion: number; entries: SoftExportEntry[] }
+
+interface ExportEnvelope {
+  protocolVersion: "creaton-game-world/0.1";
+  formatVersion: "1";
+  exportId: string;
+  playerPubkey: string;
+  sourceServerId: string;
+  sourceServerPubkey: string;
+  rulesetHash: string;
+  exportedAt: number;
+  valueClass: "soft";
+  payload: SoftExportPayload;
+  payloadHash: string;             // domainHash(creaton-game-world-export-v1:payload, payload)
+  signature: string;               // DOMAINS.export over all fields above except signature
+}
+```
+
+Validation (`validateSoftPayload` / `verifyExportEnvelope`):
+
+- payload has a non-empty `schema`, non-negative integer `schemaVersion`, and an array `entries` with unique non-empty
+  keys and non-empty kinds;
+- every entry has `valueClass === "soft"`;
+- **recursively**, no nested object may have a `valueClass` other than `"soft"` (hard/IOU/reputation values are
+  rejected inside `value`);
+- canonical payload at most **256 KiB** (`MAX_EXPORT_BYTES`);
+- all values must be valid JSON (JCS-valid);
+- envelope `valueClass` is `"soft"`, `payloadHash` matches, signature verifies by `sourceServerPubkey`;
+- optional checks: source manifest identity/ruleset, expected ruleset, expected player, `exportedAt` not >60s in the
+  future, and `maxAgeSeconds` (host default 3600s).
+
+The reference host builds entries as `displayName` (kind `profile-name`), `inventory.<crop>` (kind `inventory-count`)
+and imported non-reserved profile keys (kind `profile`). Claims, plots and crops are not in the payload.
+
+**Import modes** (SDK `SoftStateImporter`; host selects one explicitly):
+
+| Mode | Semantics |
+| --- | --- |
+| `new-character` | Only allowed when the target soft map for that player is empty; otherwise `profile_exists`. Never overwrites. |
+| `visitor-snapshot` | Never mutates local state; returns `visitor: { exportId, state }` for a temporary view. The export id is still consumed. |
+| `merge` | Adds keys; if an existing key has a different JCS value the **whole** import is refused (`merge_conflict`), no partial write. Equal values are fine. |
+
+A successful import consumes the `exportId` in the target's `TransferLedger`; replay returns `export_replayed`.
+Claim/land keys (`claims`, `claim`, `land`, `deed`, `deeds` with separators; or kinds `claim`/`land`/`deed`) are always
+refused (`claim_not_portable`). Soft state is copied, not moved: the source keeps its copy. Copying soft state is
+acceptable only because it is non-transferable; claims/land are world-local.
+
+The reference host additionally validates the resulting soft map (`displayName` ≤40 chars; `inventory.<crop>` finite
+non-negative integers; profile keys ≤128 chars) **before** consuming the export id.
+
+## Command envelope
+
+```ts
+interface CommandEnvelope<P = JsonValue> {
+  protocolVersion: "creaton-game-world/0.1";
+  commandId: string;               // 1..256 chars; unique per player for replay protection
+  playerPubkey: string;
+  worldId: string;
+  shardId: string;
+  rulesetHash: string;
+  type: string;
+  payload: P;                      // object/JSON, schema owned by the world/module
+  issuedAt: number;
+  expiresAt?: number;
+}
+```
+
+`validateCommandEnvelope` checks protocol version, required strings, command id length, matching world/shard/ruleset,
+timestamps (not expired, not >60s ahead), and a non-null object payload. There is **no command signature** in v0:
+identity comes from the room connection; the world SDK rejects a command when its `playerPubkey` differs from the
+authenticated session's. This is only as strong as the (currently demo-grade) join identity.
+
+`CommandRouter` validates, checks identity, then the per-player idempotency cache; a cached successful command returns
+the original result with `duplicate: true` and does **not** run the handler again. Failures are not cached. The default
+cache is TTL 10 minutes with at most 256 entries per player. Handlers validate their own payloads and mutate
+authoritative state; clients never send final state.
+
+Reference-handler specifics (not kernel protocol): `move` clamps to `±boundsHalfExtent`, limits each accepted step to
+`moveSpeed * dt + 0.75` units with `dt` clamped to 0.05..1s, and returns the accepted `{x,z,yaw}`. Chat strips control
+characters and enforces length/rate rules from the ruleset. Garden actions check plot ownership, overlap and crop stage.
+
+## Interest
+
+The kernel declares the contract; the world SDK owns the grid.
+
+- Ground-plane 2D (`x`,`z`) grid; bucket size, `enterRadius` and `exitRadius` come from the ruleset's
+  `interest` block (reference defaults: 12/16/8, hysteresis 16/12).
+- An entity enters visibility inside `enterRadius` and remains until farther than `exitRadius`; this prevents edge
+  flicker.
+- Only players connected right now are interest-bearing. Disconnected players stay in the host snapshot but are not
+  sent. Garden plots are static interest entities; crops/claims are views over authoritative state.
+- The reference host does **not** sync entities through Colyseus schema. Synced room state only carries tiny metadata
+  (`worldId`, `shardId`, `rulesetHash`, `tick`, `time`, `playerCount`). Each client receives a grouped
+  `world:interest` message per tick with only its visible entities:
+
+```ts
+interface InterestPayload {
+  tick: number;
+  worldTimeSeconds: number;
+  serverTime: number;              // Unix seconds
+  worldId: string;
+  shardId: string;
+  self: { pubkey: string; x: number; z: number };   // self is not repeated in players
+  players: Array<{ pubkey: string; name: string; x: number; z: number; yaw: number }>;
+  plots: Array<{ plotId: string; x: number; z: number; width: number; depth: number; owner: string | null;
+                 crop: { crop: string; plantedAt: number; watered: boolean; stage: 0|1|2|3; readyAt: number } | null }>;
+}
+```
+
+The host sends `world:interest` and `world:event` to clients and receives `world:command`; results go back on
+`world:command-result` with the originating `commandId`. Chat/emote and Garden events are broadcast as
+`world:event { type, data }`. Colyseus schema is the room metadata channel; interest is the entity channel.
+
+Confidence in an entity's position depends on the host and the room tick; this is a reference interest filter, not a
+large-scale MMO interest architecture.
+
+## Nostr world offer (kind 37025)
+
+Proposed distinct parameterized replaceable kind **37025** (not Play's host offer 37022). This repository does not
+register it in the relay or publish it yet; `buildWorldOfferEvent` returns a complete signed NIP-01 event ready for a
+publisher. The host's `GET /offers` returns these events.
+
+- `kind`: 37025; `created_at`: now; `pubkey`: server key (or bound operator key); content: JCS of the signed manifest.
+- Tags: `["d", "worldId:shardId:serverId"]`, `["t","creaton-world-server"]`, `["world", worldId]`,
+  `["shard", shardId]`, `["server", serverId]`, `["ruleset", rulesetHash]`, `["manifest", manifestHash]`,
+  `["expiration", String(manifest.expiresAt)]`, `["protocol", protocolVersion]`.
+- Verification (`parseWorldOfferEvent`): NIP-01 event signature via nostr-tools, kind, tag set, `d` consistency,
+  manifest signature/expiry (unless disabled), event pubkey is server or operator pubkey, world/server/ruleset tags,
+  live shard, manifest hash tag, expiration tag equal to manifest expiry. Expired/unparseable offers return
+  `{ ok: false, reason: "stale_offer" }` etc.; directory clients hide them.
+- **Directory only:** an offer is never a join credential. Joining still requires the room's player identity (and, in a
+  production host, authentication) and a portal ticket for cross-host travel.
+
+Discovery/ranking/reputation and relay publication are the next layer, not v0.
+
+## Compatibility and change policy
+
+v0 is an experimental protocol with one reference implementation. Any change to canonicalization, signed fields,
+domains, import semantics or the manifest preimage must bump `PROTOCOL_VERSION` and/or the relevant domain; existing
+hashes change. Ruleset changes only create a new ruleset namespace. Tests are the executable reference for every
+verification path listed above.

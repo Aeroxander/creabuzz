@@ -244,6 +244,10 @@ export class SoftStateImporter {
     if (options.validate) {
       const invalidReason = options.validate(state);
       if (invalidReason) return { ok: false, reason: invalidReason };
+      if (options.mode === "visitor-snapshot") {
+        const invalidVisitor = options.validate(incoming);
+        if (invalidVisitor) return { ok: false, reason: invalidVisitor };
+      }
     }
     if (!this.ledger.consumeExport(options.envelope.exportId)) {
       return { ok: false, reason: "export_replayed" };

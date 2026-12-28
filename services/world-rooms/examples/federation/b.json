@@ -1,0 +1,16 @@
+{
+  "serverId": "host-b",
+  "url": "http://127.0.0.1:4211",
+  "dataDir": ".data/federation/b",
+  "origins": ["http://localhost:3100", "http://127.0.0.1:3100"],
+  "trustedSourceUrls": ["http://127.0.0.1:4210/.well-known/creaton-worlds/plaza.json"],
+  "worlds": [
+    {
+      "worldId": "garden",
+      "name": "Federation Garden",
+      "kind": "garden",
+      "playerCapacity": 16,
+      "garden": { "growSeconds": 20 }
+    }
+  ]
+}

@@ -390,6 +390,58 @@ test("world host serves manifests/offers, syncs interest in Plaza and same proto
     });
     assert.equal(mismatchIssue.status, 409);
     assert.deepEqual(await mismatchIssue.json(), { ok: false, error: "ruleset_mismatch" });
+
+    // A ticket cannot target a shard the target does not advertise, nor outlive the target manifest.
+    const deadShard = await fetch(`${base}/portals/issue`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        targetManifest: gardenManifest,
+        targetShardId: "missing-shard",
+        playerPubkey: playerKeys.pubkey,
+        playerConsentSignature: "00".repeat(64),
+        nonce: "dead-shard-issue",
+        issuedAt: now,
+        expiresAt: now + 120,
+      }),
+    });
+    assert.equal(deadShard.status, 400);
+    assert.deepEqual(await deadShard.json(), { ok: false, error: "target_shard_not_live" });
+
+    const shortLived = createHostManifest(
+      {
+        serverId: "short-lived-target",
+        worldId: "garden",
+        name: "Short-lived target",
+        url: "http://127.0.0.1:4997",
+        features: ["portals"],
+        gameId: host.config.ruleset.gameId,
+        engine: host.config.ruleset.engine,
+        engineVersion: host.config.ruleset.engineVersion,
+        stateSchemaVersion: host.config.ruleset.stateSchemaVersion,
+        assetSchemaVersion: host.config.ruleset.assetSchemaVersion,
+        economyMode: host.config.ruleset.economyMode,
+        rules: host.config.ruleset.rules,
+        shards: [{ shardId: "main", live: true, roomType: "world:garden" }],
+      },
+      { keypair: otherKeypair },
+      { now, ttlSeconds: 60 },
+    );
+    const outlives = await fetch(`${base}/portals/issue`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        targetManifest: shortLived,
+        targetShardId: "main",
+        playerPubkey: playerKeys.pubkey,
+        playerConsentSignature: "00".repeat(64),
+        nonce: "outlives-issue",
+        issuedAt: now,
+        expiresAt: now + 120,
+      }),
+    });
+    assert.equal(outlives.status, 400);
+    assert.deepEqual(await outlives.json(), { ok: false, error: "ticket_outlives_target_manifest" });
   } finally {
     await gardenClient?.room.leave().catch(() => undefined);
     await a?.room.leave().catch(() => undefined);

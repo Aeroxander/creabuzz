@@ -253,6 +253,14 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
           response.status(409).json({ ok: false, error: "ruleset_mismatch" });
           return;
         }
+        const targetShardId = typeof body.targetShardId === "string" ? body.targetShardId : undefined;
+        if (targetShardId !== undefined) {
+          const targetShard = targetManifest.shards.find((shard) => shard.shardId === targetShardId);
+          if (!targetShard || targetShard.live === false) {
+            response.status(400).json({ ok: false, error: "target_shard_not_live" });
+            return;
+          }
+        }
         const playerPubkey = boolString(body.playerPubkey);
         const playerConsentSignature = boolString(body.playerConsentSignature);
         const nonce = boolString(body.nonce);
@@ -271,8 +279,11 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
           response.status(400).json({ ok: false, error: "ticket_lifetime_too_long" });
           return;
         }
+        if (expiresAt > targetManifest.expiresAt) {
+          response.status(400).json({ ok: false, error: "ticket_outlives_target_manifest" });
+          return;
+        }
         try {
-          const targetShardId = typeof body.targetShardId === "string" ? body.targetShardId : undefined;
           const exportId = typeof body.exportId === "string" ? body.exportId : undefined;
           const ticket = createPortalTicketWithConsent(
             {

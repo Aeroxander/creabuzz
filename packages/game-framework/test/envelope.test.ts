@@ -6,6 +6,7 @@ import {
   buildWorldOfferEvent,
   createExportEnvelope,
   createPortalTicket,
+  createPortalTicketWithConsent,
   DOMAINS,
   generateServerKeypair,
   isHardValueClass,
@@ -18,6 +19,7 @@ import {
   signKeyRotation,
   signManifest,
   signOperatorBinding,
+  signPortalConsent,
   validateCommandEnvelope,
   validateSoftPayload,
   verifyExportEnvelope,
@@ -200,6 +202,35 @@ test("portal ticket requires both server and player signatures and checks expiry
       ),
     /player secret key/,
   );
+});
+
+test("player consent can be signed separately and co-signed by the source host", () => {
+  const source = fixture();
+  const player = generateServerKeypair();
+  const input = {
+    rulesetHash: source.manifest.rulesetHash,
+    playerPubkey: player.pubkey,
+    sourceServerId: source.manifest.serverId,
+    targetWorldId: "garden",
+    targetShardId: "main",
+    nonce: "consent-nonce",
+    issuedAt: NOW,
+    expiresAt: NOW + 120,
+  };
+  const consent = signPortalConsent(input, player.secretKey);
+  const ticket = createPortalTicketWithConsent(input, source.secretKey, consent);
+  const base = {
+    sourceManifest: source.manifest,
+    targetRulesetHash: source.manifest.rulesetHash,
+    targetWorldId: "garden",
+    targetShardId: "main",
+    now: NOW,
+  };
+  assert.equal(verifyPortalTicket(ticket, base).ok, true);
+  assert.equal(ticket.playerConsentSignature, consent);
+
+  assert.throws(() => createPortalTicketWithConsent(input, source.secretKey, "00".repeat(64)), /consent signature is invalid/);
+  assert.throws(() => signPortalConsent(input, source.secretKey), /player secret key/);
 });
 
 function softPayload(): SoftExportPayload {

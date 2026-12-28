@@ -1,6 +1,7 @@
 import { signDomain, verifyDomain } from "./crypto.js";
 import { serverPublicKey } from "./crypto.js";
 import { DOMAINS, PROTOCOL_VERSION, invalid, VALID, type VerificationResult } from "./constants.js";
+import type { JsonValue } from "./canonical.js";
 
 /**
  * A key rotation record is signed by the PREVIOUS server key and names the
@@ -22,7 +23,7 @@ export interface SignedKeyRotation extends KeyRotationRecord {
   signature: string;
 }
 
-function signingPayload(record: KeyRotationRecord): Record<string, unknown> {
+function signingPayload(record: KeyRotationRecord): JsonValue {
   return {
     protocolVersion: record.protocolVersion,
     serverId: record.serverId,
@@ -45,7 +46,7 @@ export function signKeyRotation(record: KeyRotationRecord, previousSecretKey: Ui
   if (record.protocolVersion !== PROTOCOL_VERSION) {
     throw new Error("rotation: unsupported protocol version");
   }
-  const signature = signDomain(DOMAINS.rotation, signingPayload(record) as never, previousSecretKey);
+  const signature = signDomain(DOMAINS.rotation, signingPayload(record), previousSecretKey);
   return { ...record, signature };
 }
 
@@ -66,7 +67,7 @@ export function verifyKeyRotation(
     return invalid("rotation_wrong_previous_key");
   }
   if (record.issuedAt > (options.now ?? Date.now() / 1000) + 60) return invalid("rotation_not_yet_valid");
-  if (!verifyDomain(DOMAINS.rotation, signingPayload(record) as never, record.signature, record.previousServerPubkey)) {
+  if (!verifyDomain(DOMAINS.rotation, signingPayload(record), record.signature, record.previousServerPubkey)) {
     return invalid("rotation_bad_signature");
   }
   return VALID;

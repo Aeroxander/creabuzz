@@ -89,6 +89,10 @@ web/tests/e2e-real/.social-fixture.json
 # Local orchestration state (not product source)
 .slim/deepwork/
 
+# Reference world host state (snapshots and server keys)
+services/world-rooms/.data/
+services/world-rooms/build/
+
 # Foundry cache written at the repo root when a run does not name its own
 /cache/
 

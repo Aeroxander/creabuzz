@@ -5,6 +5,25 @@ Branch: `gameframework` (from `gameweb`)
 Honest label for v0: **a federated game-world protocol and reference world SDK** with player-chosen hosting and
 consenting portals — not yet a metaverse, and not yet a full developer framework.
 
+## Implementation status (v0.1)
+
+The generic v0 plan below is implemented on `gameframework`:
+
+- **Protocol kernel:** `packages/game-framework` — JCS/SHA-256 + domain separation, Nostr secp256k1/BIP-340 identity,
+  ruleset/manifest/operator binding/rotation, player-consented portal tickets, typed soft exports, commands, value
+  classes and kind-37025 offers.
+- **World SDK:** `packages/game-world-sdk` — interest grid, idempotent command router, atomic JSON persistence,
+  one-writer lock, clock, transfer ledgers, explicit soft-import modes, host builders and feature modules.
+- **Reference host:** `services/world-rooms` — Plaza (no claims) and Garden (optional claims/crops) on the same
+  protocol/client, with manifests, offers, health, portals, exports, imports and a one-command CLI.
+- **Reference client:** `gameweb` `/lab/world` — world-agnostic One Game client with interest rendering, movement,
+  chat, emotes, Garden actions and WebGPU fallback; `/lab/one-game` remains.
+- **Federation proof:** two independent CLI hosts in `services/world-rooms/test/federation.test.ts`.
+
+See [docs/game-framework/README.md](../docs/game-framework/README.md) for what is verified and what is not done
+(production auth/hosting, relay publication, social/discovery, hard assets, creator pipeline, farm game, and optional
+Trustgraphs/TEE/WAVS/ZK/Jev layers). The rest of this file remains the scope plan.
+
 ## Why generic first
 
 The protocol must be useful for more than a farm. A Harvest Moon / Animal Crossing MMO is the **first game to build on

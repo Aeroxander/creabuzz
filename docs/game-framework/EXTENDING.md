@@ -1,0 +1,197 @@
+# Extending the framework
+
+This page is for the next layer: a different world, a farm game, a portable profile/social layer, hard assets, trust
+providers or NPC intelligence. The kernel is intentionally small; most of these are **optional modules**, not new
+core primitives.
+
+Read [PROTOCOL.md](PROTOCOL.md) and [THREAT_MODEL.md](THREAT_MODEL.md) first. The scope guardrail still holds: do not
+build all nine missing framework pieces at once. Add one layer when a concrete world/claim needs it, with tests.
+
+## 1. Add a feature module to a world
+
+The protocol has no claims, plots, crops, social features or NPCs. The reference service's Garden uses a
+`WorldFeatureModule<WorldSave>` registered only for Garden; the Plaza registers none. Core commands (`move`, `chat`,
+`emote`) are ordinary handlers on `CommandRouter`.
+
+```ts
+import type { CommandEnvelope } from "@creaton/game-framework";
+import type { CommandResult, FeatureContext, WorldFeatureModule } from "@creaton/game-world-sdk";
+
+export function createGalleryModule(): WorldFeatureModule<MyWorldSave> {
+  return {
+    id: "gallery",
+    onJoin(ctx, player) { /* optional */ },
+    onTick(ctx, dtSeconds) { /* optional, keep bounded */ },
+    onCommand(ctx, command) {
+      if (command.type !== "frame") return undefined; // let the router/next module handle it
+      // Validate command.payload fully, check permissions, mutate ctx.state, ctx.emit(...)
+      return { ok: true, result: { framed: true } };
+    },
+  };
+}
+```
+
+- Register the module in your host/runtime (`FeatureRegistry.register`). Modules are ordered; the first non-`undefined`
+  command result wins. All modules receive join/leave/tick hooks.
+- The reference runtime routes unknown command types to `FeatureRegistry.command` through `CommandRouter.setFallback`,
+  so module commands still get envelope validation, identity checks and the same per-player idempotency cache.
+  **Return `undefined` for commands you do not own**; returning success for unknown commands would poison the cache.
+- `onTick` is for small, bounded work. Do not scan the whole world per player per tick; use the [`InterestGrid`](../../packages/game-world-sdk/src/interest.ts)
+  for proximity work.
+- Modules own their persisted fields. Add them to the world snapshot with a schema/version and a validator; the runtime's
+  `validateWorldSave` is structural and will need to know about them. A ruleset change/new schema version should start a
+  new world namespace, not silently reinterpret old state.
+- Claims are a good example of what stays out of the kernel: fixed rectangles, explicit owner checks, overlap checks,
+  idempotent commands, no claim export. The Garden implementation is in [`services/world-rooms/src/garden.ts`](../../services/world-rooms/src/garden.ts).
+  A future co-op towns layer should add claim lifecycle (inactivity/reclaim, transfer, inherited roles, per-action
+  permissions) **inside its module**, not in `@creaton/game-framework`.
+
+## 2. Add a new world or game on the same protocol
+
+A world is a persistent `worldId` plus one live shard in v0. Its host chooses:
+
+- a `ruleset` (same hash needed for federation), including engine/engine-version/state-schema/asset-schema/economy-mode
+  and canonical rules;
+- a `roomType` and server-side runtime/modules;
+- a manifest `name`, `features`, `shards`, `capacity` and business URL.
+
+The protocol is engine-agnostic: a Godot, Unity, canvas or another web client can speak the same envelopes/room
+messages. `one/game` is only the reference client. For a world in `services/world-rooms`, the runtime currently maps
+`kind: "plaza"` to core-only and `kind: "garden"` to core + garden module. To add a different genre cleanly, create a
+new runtime/module factory instead of adding genre flags to the kernel, or build your own host using
+`@creaton/game-world-sdk` while keeping the protocol envelopes.
+
+Federation compatibility is by ruleset hash. A modded world should use a new hash/world namespace; same-ruleset hosts
+can later exchange soft state and portals. Do not assume asset portability across changed rulesets.
+
+## 3. Portable soft profile and social layer
+
+v0's reference soft map is deliberately small:
+
+- `displayName` (string ≤40 chars)
+- `inventory.<crop>` (finite non-negative integer counts)
+- other imported profile keys (string keys ≤128 chars, JSON values) stored under `player.profile`
+
+The generic importer returns a `SoftState = Record<string, JsonValue>` and only guarantees soft classification and
+claim/land exclusion. The reference host additionally calls `validateSoftStateMap` and `applySoftState` from
+[`services/world-rooms/src/state.ts`](../../services/world-rooms/src/state.ts). For a new schema:
+
+1. bump `payload.schema`/`schemaVersion` in exports;
+2. extend validation before consuming the export id (SDK `SoftImportOptions.validate`);
+3. decide how each key maps onto local state for `new-character`, `visitor-snapshot`, `merge`;
+4. keep claims/land and world-specific state out;
+5. add round-trip, tamper, replay, conflict and cross-ruleset tests.
+
+**Social/discovery next layer.** The protocol already defines Nostr keys, manifests and kind-37025 offers. A social
+standard would add Nostr profile/follow/group records, town/topic channels, invites and moderation policy. Keep the
+distinction: **Nostr is messages/directory/social discovery, not spatial interest or authoritative world state.**
+Spatial proximity still comes from the host's grid; Colyseus carries the hot state; Postgres is the durability path.
+
+- Add kind 37025 to the relay kind registry/allowlist and publish offers from a host or directory service.
+- Build a client-side directory with manifest verification, expiry/stale hiding, ranking, hides/reports and block/mute.
+- Do not treat offers as join credentials; they are signed advertisements.
+- A portable profile should be an interface with a Nostr implementation and a local fallback; an eventual social graph
+  follows the player across worlds without copying world-specific relationships/claims.
+
+## 4. Asset and inventory standard
+
+Kernel seams: `AssetProvider` and `valueClass` (`soft`, `hard`, `reputation`, `IOU`) in
+[`extensions.ts`](../../packages/game-framework/src/extensions.ts) / [`export.ts`](../../packages/game-framework/src/export.ts).
+Nothing in v0 reads a chain.
+
+When adding value:
+
+- Hard currency/items/deeds come from a **shared registry/L2** the host cannot mint. The host reads ownership and
+  validates use; it never holds the player's signing key. See the value tiers in [THREAT_MODEL.md](THREAT_MODEL.md).
+- Hard assets never enter `ExportEnvelope`, `PortalTicket` or the soft map. Extend tests to prove a hard value cannot
+  be smuggled through plain values or bridged through trades/redeemables.
+- If an off-chain item can be sold for hard value, it is an **IOU** with issuer, reserve/bond, redemption and dispute
+  terms — or it must be on the registry from issuance. Do not allow a soft→hard conversion path.
+- Define asset IDs, ownership reads, use/consumption (escrow/lock) and transfer semantics separately from soft
+  inventory counts. A host can grant a temporary local copy for play without granting ownership.
+- Start with one hard asset class; don't put crops/turnips on-chain.
+
+## 5. Trust, moderation and reputation
+
+Kernel seams: `TrustProvider` (advisory scores with signals) and the existing host-vouch patterns in Play.
+Trustgraphs is a pattern for deterministic graph programs over committed inputs with proofs of correct computation.
+It is useful for Sybil/collusion resistance, host/player ranking, jury/allocation proofs and reward weighting; it does
+not prove the inputs happened or prevent speedhacks.
+
+A concrete first use: signed participation/portal receipts + host/player vouches + report outcomes → a seeded
+Trustgraphs-style program → a host/player trust root; show raw counts and the graph, never ban from one score alone;
+keep appeals and per-community inputs/seeds. Add proofs with the program when a community actually needs third-party
+verification; an operator-computed trust score is still a trust assumption.
+
+Moderation hooks: a feature module or host middleware can observe commands/events and reject/flag. v0 has no moderation
+console, mute/ban persistence or appeals workflow; those are product surfaces to design, not kernel concerns.
+
+## 6. NPCs: scripts, Jev and LLMs
+
+Kernel seam: `NpcDecisionProvider` with bounded `facts`, `allowedActions`, server-chosen `seed` and optional dialogue.
+Recommended layering (from the earlier design discussion):
+
+1. story/schedule scripts — birthdays, festivals, shop hours, relationship thresholds, quests; deterministic/testable;
+2. needs/utility — hunger, energy, work, social, weather, season; most choices need no model;
+3. Jev/typed decision model — bounded ambiguous choices (which approved activity, gift appropriateness, warmth, festival
+   participation), returning choices/scores/probabilities, not prose;
+4. LLM — dialogue/diaries/rumors/reflection, called on conversation/reflection cadence, prompted with bounded facts and
+   short memories, validated/capped, template fallback;
+5. memory — structured facts + recent-event summaries, not the whole transcript.
+
+Run shared NPC decisions **server-side**; browser Jev is for solo/offline/previews, not canonical shared NPC state.
+Never let a model mutate crops, inventory, currency or quests directly. It proposes; a validated command (or server
+script) changes state. Batch decisions, cache and fall back to rules; do not run per NPC per frame. WAVS exact-match
+aggregation is a poor fit for live non-deterministic NPC dialogue; deterministic epoch settlement is a better fit.
+
+## 7. Execution proof, settlement and host accountability
+
+Targeted use only, after a concrete claim exists:
+
+- **TEE:** prove a premium host ran the expected binary; fast stateful execution; trust hardware/attestation. Does not
+  prove fair inputs/collusion resistance.
+- **WAVS:** deterministic epoch computation (rewards, rent, season settlement, host payout, marketplace fees) with an
+  operator set, submitted on-chain. Not a realtime MMO runtime, and not a correctness proof of fabricated inputs.
+- **ZK:** narrow claims (reward calculation, private withdrawal, trade validity), not “prove the whole MMO.”
+- **On-chain contracts:** hard value, marketplace, bonds/slashing, payout execution.
+- Host accountability evolves from reputation → bonds → TEE/attestation → operator-verified settlement, in order of
+  need. Do not make all four prerequisites for a cozy prototype.
+
+## 8. What follows a player between worlds (product promise)
+
+| Thing | Follows in v0? | Mechanism / plan |
+| --- | --- | --- |
+| Identity pubkey | Yes, by key | Nostr key; v0 auth is a claim, production needs login proof |
+| Display name / soft profile / soft inventory counts | Optional, same ruleset | Signed `ExportEnvelope` + explicit target import mode; copy not move; never claims/land |
+| Hard currency/assets | Not implemented | Future shared registry/L2; never in exports or tickets |
+| Claims, land, crops, plots, houses | **No** | World-local; optional modules; never exported; later co-op town rules only |
+| Social graph / friends / groups | Not in v0 | Nostr social standard later; follows identity, not a host |
+| Chat / presence | Ephemeral | Colyseus events in v0; Nostr town/group chat later for durable social |
+| Appearance/avatar | Not standard yet | Portable profile field + creator/client convention; hosts may override for world style |
+| Reputation/achievements | Not in v0 | Signed claims + `reputation` value class; future Trustgraphs weighting |
+| NPC relationships / quest flags | Not portable by default | World-specific; only explicitly soft schema keys if a world chooses, and target mode decides |
+
+Portal = consent boundary and handshake. A player chooses to visit another town/host; being someone's neighbor is not
+the default. The northern-star game shape remains **Homestead → public town → portal**, with claims optional in co-op
+towns and never on the public town by default.
+
+## 9. Suggested next milestones
+
+1. **Host auth + real portal join binding.** Nostr login/NIP-42 or signed join; authenticate exports/imports; bind a
+   consumed ticket to the joining player; add tests for stolen/replayed ticket use and spoofed join.
+2. **Host ergonomics.** Manifest refresh/rotation (with rotation record), operator key files, graceful restart/backup
+   helper, logs/metrics, Postgres snapshot adapter, moderation hooks and a deployment story. Keep one-writer semantics.
+3. **Discovery/social.** Publish offers (relay kind allowlist), client directory with stale/verify/rank/hide, portable
+   profile fields, invites and town channels on Nostr. Never use Nostr for fine-grained spatial interest.
+4. **Creator template + second genre.** A small template package and a non-Plaza/non-Garden world (gallery or tag)
+   built on the same SDK; this is the real genericity test beyond the reference two.
+5. **One hard asset class on an L2** with a provider interface, wallets/passkeys, host-read-only ownership and explicit
+   IOU policy. No soft→hard bridge. Add threat tests and an audit before value.
+6. **Farm MMO as first game.** Homestead + town + portal, claims as optional module, offline growth timestamps,
+   scripts/needs first, then Jev for bounded decisions, optional LLM dialogue; measure latency/cost at 16–32 players.
+7. **Optional trust/execution layers.** Trustgraphs for host/player trust and moderation weighting; TEE for premium
+   hosts; WAVS for deterministic season/payout settlement if there is a real multi-operator need; ZK only for a narrow
+   high-value claim. In that order of necessity, with tests for the exact claim each proves.
+
+If you add something here, update the protocol version/domain when signed data changes, add a test that fails without
+the guard, update the threat model and hosting guide, and keep the honest label up to date.

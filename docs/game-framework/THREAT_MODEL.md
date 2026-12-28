@@ -1,0 +1,141 @@
+# Threat model and trust boundaries (v0)
+
+**Short version:** this layer makes host choice, consenting travel, soft-state portability and value separation explicit.
+It does **not** make a game server trustless. A host is still trusted for the soft gameplay state it owns, and v0 has
+placeholder-level player authentication. Hard assets are deliberately absent instead of being protected badly.
+
+If you take one rule from this document: **soft value must never convert into hard value, directly or indirectly.**
+Any off-chain item with an on-chain exit is an **IOU**, not soft value, and needs an issuer/bond/reserve design.
+
+## Assets and actors
+
+| Actor/asset | Trust position in v0 |
+| --- | --- |
+| Player Nostr key / pubkey | The player's identity. Portal consent and export signatures use it. v0 room join merely *claims* a pubkey; no login proof is required. |
+| Host server key | Signs manifests, offers, portal tickets and soft exports. Its compromise lets an attacker impersonate that host for everything except another key's signatures. Stored in `server.key` (0600). |
+| Operator key | Optional key that binds a delegated server key via `operatorSignature`. May equal the server key. Key rotation records are signed by the previous key. |
+| Ruleset hash | A signed **compatibility declaration**. Same hash = same declared rules; it does not prove the host runs matching code. |
+| Soft state (names, inventory counts, imported profile fields, crops, claims) | Owned and mutable by the host. Portable only as signed soft export; non-transferable; never redeemable for hard value. |
+| Hard assets (future) | Not implemented. Must live in a shared ledger/contract the host cannot mint. Never in an export envelope or portal ticket. |
+| Trusted source manifests | Explicit configuration on a target host. No public registry yet. |
+| Portal nonce/export-id ledgers | Persisted in the target snapshot; prevent replay on that target. |
+
+## What is actually enforced (with evidence)
+
+These are enforced by the kernel/host and covered by tests:
+
+| Property | Enforcement |
+| --- | --- |
+| Canonical hash/signature integrity | RFC 8785 JCS; SHA-256 over `domain\nJCS`; BIP-340. `test/canonical-ruleset.test.ts`, `test/envelope.test.ts` |
+| Forged/tampered manifests and wrong keys are rejected | `verifyManifest`; optional operator binding; expiry and future-skew checks. Tests tamper name, key, signature, operator binding, expiry. |
+| Ruleset compatibility | `rulesetsCompatible` compares hashes only; target rejects portal/export ruleset mismatch; source refuses to issue to a different-ruleset target; host refuses a snapshot from another ruleset. |
+| Portal requires player consent *and* source signature | Two independent signatures over the journey. Tampering either, expiry, wrong target world/shard, wrong ruleset, invalid source manifest or nonce replay fails. |
+| Tickets never carry value | Token shape has no assets/payload; asset-like fields are explicitly rejected. |
+| Soft exports reject hard/IOU/reputation values | Runtime validation rejects any entry or nested object with a non-soft `valueClass`; 256 KiB cap; payload hash + signature + optional source/ruleset/player/age checks. |
+| Claims/land never travel | Export payload builder excludes claims; SDK importer rejects claim/land keys and kinds; tests assert claim data absent and `claim_not_portable`. |
+| No silent overwrite | Explicit `new-character` (empty profile only), `visitor-snapshot` (no local mutation), `merge` (whole-import refusal on conflict). Replay/overwrite scenarios tested. |
+| Duplicate commands do not re-execute | Per-player bounded idempotency cache returns cached success with `duplicate: true`; failures are not cached. |
+| Unauthorized Garden actions | Claim ownership checked for plant/water/harvest/unclaim; double claim and overlapping rectangles refused; tests cover non-owner actions. |
+| One writer per shard | Advisory pid lock; second runtime refuses while live; stale locks reclaimed once. |
+| Restart persistence | Atomic fsync+rename JSON snapshots; clock, players, claims/crops and ledgers survive restart. A failed save keeps the dirty flag and retries; shutdown waits for queued writes before releasing the lock. |
+| Interest is filtered | Spatial grid with radius/hysteresis; two-client runtime + browser tests show a far player is not sent; self is not duplicated in the player list. |
+| Server-authoritative movement/action | Clients send intentions; host clamps bounds/step, checks ownership and timing, and owns inventory/claim state. |
+
+## What a host can still do
+
+The host is the authority for its shard. That is the v0 trust assumption, not a bug being hidden.
+
+- **Reshape soft state:** give itself or a friend crops, inventory, names, relationships or claims, or alter history.
+- **Run modified code while claiming the same ruleset hash.** The hash is a declaration; code equivalence needs
+  attestation or reputation. Nothing on-chain or in the kernel proves what binary executed.
+- **Censor, kick, shadow-modify or blackhole players**, or stop serving. Host choice and exit are the mitigation.
+- **Select which trusted sources it accepts** and which exports it imports. Target policy is configuration, not
+  consensus.
+- **Fabricate soft exports** for players on its own shard, because it controls their source state and signs as source.
+  This is why exports are non-transferable and carry no hard value.
+- **Lie in offers** (name, capacity, features, player count), publish stale/misleading manifests, or run many hosts.
+  Discovery/ranking/reputation is the next layer; do not treat an unverified offer as trustworthy.
+- **Collude with players, use bots, or fake participation logs.** No fraud proof is generated by this layer.
+- **Issue a portal ticket for an unwilling player?** No: it needs that player's consent signature. It can refuse to
+  issue one, or issue a ticket to a different target the player signed for. A third party who obtains a ticket could
+  currently use it because v0 join auth is not bound to the ticket; see the next section.
+- **Replay an export on a different target** unless that target enforces its own nonce/export ledger; v0 reference
+  hosts do, but another implementation may not.
+
+## Authentication gap in v0 (important)
+
+The reference host treats the `playerPubkey` sent in Colyseus join options as the session identity. Commands are
+checked against that session pubkey, so a client cannot send a command labelled as another *connected* player; but:
+
+- anyone can join claiming any pubkey (including one they do not control);
+- a portal ticket's signature proves player consent and source endorsement, but the join/export/import HTTP calls are
+  not authenticated as that player;
+- HTTP demo routes are open unless `adminToken` is set, and an admin token is a shared secret, not a player login;
+- a stolen portal ticket is a bearer token until join is bound to the ticket/identity.
+
+**Do not expose this host publicly.** The next auth step should add Nostr login/NIP-42 (or signed join commands with
+nonce binding), bind accepted portal tickets to the authenticated player, and authenticate export requests as the
+player or an authorised client. That is a deliberate v0 boundary, not an oversight to paper over.
+
+## Threat scenarios and current posture
+
+| Scenario | v0 posture |
+| --- | --- |
+| Player edits an export payload to add currency/items | Payload hash/signature fail; value-class validation rejects hard/IOU/reputation; target requires trusted source. |
+| Player copies a soft export to another same-ruleset host | Allowed by design; copy is non-transferable and carries no claims. Target must choose an explicit mode. |
+| Player replays a portal ticket or export id | Target's persisted ledger rejects (`portal_nonce_replayed` / `export_replayed`). |
+| Host mints soft money then sells it for hard currency | **Forbidden invariant.** Soft must have no exit. If a host issues an exit-capable item, it must be an IOU or a registry-issued hard asset, with issuer/bond terms. v0 implements no such exit. |
+| Host changes a rule to benefit itself | New ruleset hash = separate namespace; other hosts/players need to accept that hash. Same hash still does not prove code. |
+| Source host key stolen | Attacker can sign manifests/offers/tickets/exports as that host. Rotate with the old key or revoke; trusted peers/players must drop old manifest. Losing the old key means you must restart trust explicitly. |
+| Target host lies about accepting a portal | It simply does not accept; the player cannot force entry. Portal is consent from both sides. |
+| Sybil hosts/players farm reputation | No reputation system in v0. Later Trustgraphs (or equivalent) can weight graph inputs; inputs still need truth. |
+| Speedhack/teleport/aimbot on a fair host | Host-side bounds/step checks, authority, and game-specific anti-cheat. The protocol does not stop a modified host. |
+| Host fabricates a play log to claim rewards | Possible; WAVS/operators verify computation over the inputs, not the truth of inputs. Use client-signed receipts, witnesses, TEE, bonds or restrict rewards to verifiable events. |
+| Player PII/data handling | Avoid putting sensitive data in snapshots/chat. Chat is ephemeral broadcast in v0; snapshots include pubkeys, names and profile/inventory. Offers/manifests are meant to be public. |
+
+## Where the optional layers belong
+
+Do not combine these into a subconscious “trustless MMO stack.” Each proves or enforces a different sentence.
+
+| Layer | Appropriate job | What it does not solve |
+| --- | --- | --- |
+| On-chain/L2 assets, bonds, marketplace | Ownership/transfer, host cannot mint hard value, bond-backed disputes, creator/host payout rails | Fairness of soft gameplay, who really played, host code correctness |
+| TEE-attested host | “This process ran the expected binary/measurement,” confidential or stateful execution; host attestation | Fairness, collusion, input fabrication, hardware/attestation trust |
+| WAVS | Multi-operator deterministic off-chain computation + on-chain settlement for epochs/payouts/rewards/rent | Realtime MMO state, non-deterministic dialogue, input truth |
+| ZK | Narrow mathematical claims (e.g. a reward calculation, private withdrawal, valid trade settlement) | Realtime game simulation, true inputs, game design fairness |
+| Trustgraphs | Deterministic graph programs over committed records for Sybil/collusion resistance, host/player trust scoring, juries, allocation proofs | Speedhacks, modified server code, fabricated facts, bad seed/governance choice |
+| Scripts/rules + Jev/LLM NPCs | Story/schedules/utility decisions live in server-owned scripts; Jev for bounded typed decisions; LLM for capped dialogue/reflection | Authority or value. LLM output must never directly mutate crops/inventory/currency/quest state. |
+
+A realistic later stack for **value and accountability**:
+
+1. hard assets/currency on an L2 or shared registry; hosts only read ownership;
+2. optional host bond and reputation/Trustgraphs for discovery and disputes;
+3. TEE-attested hosts for premium worlds once “the host ran the right code” is a real claim to make;
+4. WAVS or a simpler operator set for deterministic season/reward settlement with independently verifiable inputs;
+5. ZK only for narrow high-value claims where the circuit is tractable.
+
+Input truth remains the hard problem: if a host controls the input log, validators can faithfully verify a fabricated
+history. Fixes are client-signed actions/receipts, independent witnesses, TEE, bonds/slashing and limits on what can
+be rewarded.
+
+## Soft/hard policy checklist for the next layer
+
+Before shipping any token, item, currency or redeemable thing:
+
+- [ ] Can a host create it? If yes, it cannot be hard value or have an on-chain exit.
+- [ ] Can soft A buy/sell/trade into an item with an exit? If yes, A is not soft; relabel or redesign.
+- [ ] Does an off-chain item have an on-chain sale path? Then it is an IOU or registry-backed asset; document issuer,
+      reserve/bond, redemption and dispute semantics.
+- [ ] Can an export/portal carry it? Both envelopes must structurally reject it; tests must cover nested/bridged paths.
+- [ ] Is the launch explicitly **not** a token/speculation design? The v0 plan says yes; keep that line until the
+      economic design is deliberate.
+
+## Residual risks / next security work
+
+- Add player authentication (Nostr login/NIP-42/signed join) and make portal joins single-use and bound to the player.
+- Authenticate export/import endpoints as the player or an authorized client; rate limits, abuse controls.
+- Add automatic manifest refresh/rotation with a rotation record and old-key trust window.
+- Publish offers to a relay (kind 37025 allowlist) and build a directory/ranking/moderation layer with stale handling.
+- Harden persistence for horizontal scaling (Postgres/advisory locks), backups, audit logs and metrics.
+- Define hard-asset registry/provider contracts and IOU rules before any value-bearing launch.
+- Choose a concrete execution-trust mechanism only when a specific risk justifies it; add tests for that claim.

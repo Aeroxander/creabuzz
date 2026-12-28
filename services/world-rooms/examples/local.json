@@ -1,0 +1,23 @@
+{
+  "serverId": "local-host",
+  "url": "http://localhost:4200",
+  "dataDir": ".data/local",
+  "origins": ["http://localhost:3100", "http://127.0.0.1:3100"],
+  "worlds": [
+    {
+      "worldId": "plaza",
+      "name": "Creaton Plaza",
+      "kind": "plaza",
+      "description": "No claims: presence, chat, emotes and portals.",
+      "playerCapacity": 32
+    },
+    {
+      "worldId": "garden",
+      "name": "Claim Garden",
+      "kind": "garden",
+      "description": "Optional claims, plots and simple crops on the same protocol.",
+      "playerCapacity": 32,
+      "garden": { "growSeconds": 20 }
+    }
+  ]
+}

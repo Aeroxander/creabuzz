@@ -1,0 +1,9 @@
+{
+  "serverId": "host-a",
+  "url": "http://127.0.0.1:4210",
+  "dataDir": ".data/federation/a",
+  "origins": ["http://localhost:3100", "http://127.0.0.1:3100"],
+  "worlds": [
+    { "worldId": "plaza", "name": "Federation Plaza", "kind": "plaza", "playerCapacity": 16 }
+  ]
+}
