@@ -1,0 +1,30 @@
+{
+  "name": "@creaton/gameweb",
+  "private": true,
+  "scripts": {
+    "dev": "one dev",
+    "check": "one check",
+    "build": "one build",
+    "test": "one test",
+    "serve": "one serve"
+  },
+  "dependencies": {
+    "@colyseus/sdk": "^0.18.11",
+    "@fontsource-variable/geist": "^6.0.1",
+    "@fontsource-variable/geist-mono": "^6.0.1",
+    "@noble/curves": "^2.4.0",
+    "@noble/hashes": "^2.2.0",
+    "@noble/post-quantum": "0.7.1",
+    "@tanstack/react-query": "^5.109.0",
+    "lucide-react": "^1.96.0",
+    "nostr-tools": "^2.27.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.0",
+    "@types/node": "^25",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "postcss": "^8.5.8",
+    "tailwindcss": "^4.3.0"
+  }
+}

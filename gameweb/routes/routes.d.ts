@@ -1,0 +1,38 @@
+// deno-lint-ignore-file
+/* eslint-disable */
+// biome-ignore: needed import
+import type { OneRouter } from 'one'
+
+declare module 'one' {
+  export namespace OneRouter {
+    export interface __routes<T extends string = string> extends Record<string, unknown> {
+      StaticRoutes:
+        | `/`
+        | `/hosting`
+        | `/make`
+        | `/play`
+        | `/studio`
+        | `/welcome`
+        | `/you`
+      DynamicRoutes:
+        | `/g/${OneRouter.SingleRoutePart<T>}`
+        | `/room/${OneRouter.SingleRoutePart<T>}`
+        | `/u/${OneRouter.SingleRoutePart<T>}`
+      DynamicRouteTemplate:
+        | `/g/[ref]`
+        | `/room/[id]`
+        | `/u/[pubkey]`
+      IsTyped: true
+      RouteTypes: {
+        "/g/[ref]": RouteInfo<{ "ref": string }, "/g/[ref]">
+        "/room/[id]": RouteInfo<{ "id": string }, "/room/[id]">
+        "/u/[pubkey]": RouteInfo<{ "pubkey": string }, "/u/[pubkey]">
+      }
+    }
+  }
+}
+
+type RouteInfo<Params extends object, Path extends string> = {
+  Params: Params
+  LoaderProps: import('one').LoaderProps<Params, OneRouter.LoaderSearchParams<Path>>
+}

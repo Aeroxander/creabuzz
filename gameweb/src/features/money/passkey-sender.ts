@@ -1,0 +1,97 @@
+/**
+ * The passkey account as a sender: the person's own account, made from the passkey they signed in with, sending their
+ * money steps with the network fee paid by the server. This file is the small part that stays in the first download
+ * (settings, availability, the choice of network); the sender itself is shared with the web app
+ * (`@creaton/core/aa/passkey-money-sender.ts`), and everything that sends, signs or reads the chain is loaded only when a
+ * passkey send or read is made.
+ *
+ * It needs three settings the person running the site gives it (see `app/.env.example`): the chain's address to read,
+ * and where to send the signed step and ask for the fee to be paid. Without them it says it is not switched on, in
+ * plain words, and the browser-wallet path is unchanged.
+ */
+import {
+  createPasskeySender as coreCreatePasskeySender,
+  type PasskeyDeps as CorePasskeyDeps,
+  type PasskeyProbe,
+  type PasskeySettings,
+} from "../../core/aa/passkey-money-sender.ts";
+import {
+  passkeyCredentialId,
+  passkeyIdentity,
+} from "../../core/account/passkey-identity.ts";
+import { knownSendTargets } from "./send-targets";
+import type { MoneyWallet } from "./wallet";
+
+export type {
+  PasskeyImpl,
+  PasskeyProbe,
+  PasskeySettings,
+} from "../../core/aa/passkey-money-sender.ts";
+
+/** Whether the build turned passkey sending on (`VITE_CREATON_PASSKEY_ACCOUNT=1`). */
+export function passkeySendingOn(
+  env: Record<string, unknown> = import.meta.env,
+): boolean {
+  return env.VITE_CREATON_PASSKEY_ACCOUNT === "1";
+}
+
+/**
+ * A setting that is an address, or null. An address that carries a name and password, or a key in its query, is refused:
+ * every setting ends up in the page each visitor downloads, so a key must sit in a proxy, never in the address.
+ */
+const url = (value: unknown): string | null => {
+  if (typeof value !== "string" || !/^https?:\/\/\S+$/.test(value.trim()))
+    return null;
+  try {
+    const parsed = new URL(value.trim());
+    if (parsed.username || parsed.password) return null;
+    for (const name of parsed.searchParams.keys())
+      if (/key|token|secret|auth|password/i.test(name)) return null;
+  } catch {
+    return null;
+  }
+  return value.trim();
+};
+
+/** The build's settings, or null when any of the three is missing (so nothing is half-set). */
+export function passkeySettings(
+  env: Record<string, unknown> = import.meta.env,
+): PasskeySettings | null {
+  const chainId = Number(env.VITE_CREATON_CHAIN_ID);
+  const rpcUrl = url(env.VITE_CREATON_RPC_URL);
+  const bundlerUrl = url(env.VITE_CREATON_BUNDLER_URL);
+  const sponsorUrl = url(env.VITE_CREATON_SPONSOR_URL);
+  // A sponsor address that was set but is not usable is never quietly dropped: the fee would then be asked at the bundler.
+  const sponsorSet =
+    typeof env.VITE_CREATON_SPONSOR_URL === "string" &&
+    env.VITE_CREATON_SPONSOR_URL.trim() !== "";
+  if (
+    !Number.isSafeInteger(chainId) ||
+    chainId <= 0 ||
+    !rpcUrl ||
+    !bundlerUrl ||
+    (sponsorSet && !sponsorUrl)
+  )
+    return null;
+  return { chainId, rpcUrl, bundlerUrl, ...(sponsorUrl ? { sponsorUrl } : {}) };
+}
+
+const browserProbe: PasskeyProbe = {
+  credentialId: passkeyCredentialId,
+  ownerKey: () => passkeyIdentity()?.evmOwner.r1UncompressedHex ?? null,
+};
+
+/** Everything a test may replace; what it leaves out is this app's own: its passkey and the contracts it knows. */
+export type PasskeyDeps = Partial<CorePasskeyDeps>;
+
+/** The passkey sender for this app: `settings` null means the build did not set it up. */
+export function createPasskeySender(
+  settings: PasskeySettings | null,
+  deps: PasskeyDeps = {},
+): MoneyWallet {
+  return coreCreatePasskeySender(settings, {
+    ...deps,
+    probe: deps.probe ?? browserProbe,
+    knownTargets: deps.knownTargets ?? (() => knownSendTargets()),
+  });
+}

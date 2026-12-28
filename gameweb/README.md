@@ -1,0 +1,67 @@
+# Creaton Gameweb — One port
+
+This is the One-framework port of Creaton's game surface, on the `gameweb` branch. It is a game-focused port of the
+current Creaton app: the screens people use to find, play, host and publish games. The social/project/money/launchpad
+screens of the old app are intentionally left out.
+
+## What is ported
+
+| Route | Screen |
+| --- | --- |
+| `/` and `/play` | Play: featured game, full game list, sort/search |
+| `/g/[ref]` | Game page: player, creator, play button, host picker (official/unofficial, host vouch counts, signed offers) |
+| `/room/[id]` | Game room: Colyseus room, presence, chat, invite link, vouch-for-host, Godot iframe |
+| `/hosting` | Host directory, host demand board, hosting guidance |
+| `/studio` | Developer console |
+| `/make` | Make/edit a game (upload package, record, cover, actions) |
+| `/welcome` | Sign in / create an account (passkey, browser key, recovery key) |
+| `/you` | Current account and sign out |
+| `/u/[pubkey]` | Simple maker profile with their games |
+
+## Stack
+
+- One 3.27 (web target), React 19, Tailwind CSS 4, React Query 5, lucide icons
+- Existing `@creaton/core` browser logic localized under `src/core` (identity, relay, game records, account/passkey)
+- `@colyseus/sdk` for matchmaking/room joins
+- Existing Godot Web export in an iframe, unchanged
+- `src/ui`, `src/app`, `src/lib` and the selected feature screens are ported from `app/src` and keep the same Tailwind classes and design tokens (`src/styles/app.css` + `retro.css`). A small TanStack Router shim lives in `compat/tanstack-router.tsx`.
+
+## Why some features were left out
+
+Play and hosting are the product this branch is testing. The old social feed, project/backing/launchpad flows, money/trading,
+tasks, season, messages, notifications, team/brain and admin screens are not part of `gameweb`. Game-page clips, talk,
+item purchases, token sale and creator earnings are also out for this pass; the game page keeps the player, host picker,
+heart, report and play flow.
+
+## Run
+
+```sh
+cd gameweb
+bun install
+one check
+one test
+one build
+one serve --port 3100
+```
+
+`one dev` serves on port 3000. The app talks to the relay at the page origin by default (as the old app does); the
+production relay/Play CORS origins only allow `https://creaton.io`. For a local smoke test against production, the
+harness sets `localStorage["buzz.relayUrl"] = "wss://creaton.io"`, proxies `/info` and the join-policy request, and adds
+the temporary origin to game-rooms' allowlist. None of that is in the app code.
+
+## Verified on the One web build
+
+- Signed in with a recovery key and loaded Play/game/hosting/studio/make/you/maker routes.
+- Game page listed both hosts, including the community host's signed offer and 1 trusted vouch.
+- **Play here** on the community host opened `/room/...`, the Godot iframe loaded with
+  `crossOriginIsolated=true` and `SharedArrayBuffer` available, and the game joined `wss://community.creaton.io`.
+- `one check`: 0 errors. `one build`: succeeds.
+
+## Not done in this pass
+
+- `native: false` — this is the One **web** target. Native iOS/Android targets, and the native `one/game` engine, are the
+  next experiment; Tailwind/Radix/DOM-specific code and this Godot iframe path will need native-specific work.
+- This is not deployed to production; the current `creaton.io` app is untouched.
+- `one/game` + Colyseus was not exercised. The port proves the One app + Colyseus client + existing Godot game path.
+- No Tamagui: the port keeps the current Tailwind/CSS design system and uses One's own HTML/CSS + Link/router; Tamagui
+  would be a second styling system and would need the React Native compatibility host on native.
