@@ -1,0 +1,2 @@
+// Moved to `@creaton/core/pot/record/numbers.ts` so the web app and this app share one copy; this shim keeps the old imports compiling.
+export * from "../../core/pot/record/numbers.ts";

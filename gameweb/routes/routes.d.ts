@@ -16,15 +16,18 @@ declare module 'one' {
         | `/you`
       DynamicRoutes:
         | `/g/${OneRouter.SingleRoutePart<T>}`
+        | `/post/${OneRouter.SingleRoutePart<T>}`
         | `/room/${OneRouter.SingleRoutePart<T>}`
         | `/u/${OneRouter.SingleRoutePart<T>}`
       DynamicRouteTemplate:
         | `/g/[ref]`
+        | `/post/[id]`
         | `/room/[id]`
         | `/u/[pubkey]`
       IsTyped: true
       RouteTypes: {
         "/g/[ref]": RouteInfo<{ "ref": string }, "/g/[ref]">
+        "/post/[id]": RouteInfo<{ "id": string }, "/post/[id]">
         "/room/[id]": RouteInfo<{ "id": string }, "/room/[id]">
         "/u/[pubkey]": RouteInfo<{ "pubkey": string }, "/u/[pubkey]">
       }

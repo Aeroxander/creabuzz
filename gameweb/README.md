@@ -8,7 +8,9 @@ screens of the old app are intentionally left out.
 
 | Route | Screen |
 | --- | --- |
-| `/` and `/play` | Play: featured game, full game list, sort/search |
+| `/` | Home: the Twitter-style recent/following feed, composer, post links |
+| `/post/[id]` | Post detail and replies |
+| `/play` | Play: featured game, full game list, sort/search |
 | `/g/[ref]` | Game page: player, creator, play button, host picker (official/unofficial, host vouch counts, signed offers) |
 | `/room/[id]` | Game room: Colyseus room, presence, chat, invite link, vouch-for-host, Godot iframe |
 | `/hosting` | Host directory, host demand board, hosting guidance |
@@ -28,10 +30,21 @@ screens of the old app are intentionally left out.
 
 ## Why some features were left out
 
-Play and hosting are the product this branch is testing. The old social feed, project/backing/launchpad flows, money/trading,
-tasks, season, messages, notifications, team/brain and admin screens are not part of `gameweb`. Game-page clips, talk,
-item purchases, token sale and creator earnings are also out for this pass; the game page keeps the player, host picker,
-heart, report and play flow.
+The social **feed, composer and post detail are ported** because the feed is a core part of the product. Projects/backing/
+launchpad flows, money/trading, tasks, season, messages, notifications, team/brain and admin screens are not part of
+`gameweb`. Game-page clips, talk, item purchases, token sale and creator earnings are also out for this pass; the game
+page keeps the player, host picker, heart, report and play flow.
+
+## Visual + One UI split
+
+The Creaton look stays the source of truth: `src/styles/app.css` and `retro.css`, the `html.retro` root and Tailwind
+classes remain unchanged. One UI is used selectively for shared interactive plumbing, not for the visual language:
+
+- `src/ui/sheet.tsx` now wraps **One UI Dialog** (`presentation="sheet"` / `"card"`) instead of Radix Dialog, keeping the
+  same retro classes and API. This covers the composer, post "More" sheet, and room sheets.
+- Navigation/layout, cards, buttons, inputs, feed and game UI remain semantic HTML + Tailwind, so the retro treatment is
+  preserved.
+- No Tamagui; no platform-native button skin is imposed on the custom UI.
 
 ## Run
 
@@ -63,7 +76,8 @@ removed from production after the review.
 
 ## Verified on the One web build
 
-- Signed in with a recovery key and loaded Play/game/hosting/studio/make/you/maker routes.
+- Signed in with a recovery key and loaded Home/feed, post detail, Play/game/hosting/studio/make/you/maker routes.
+- Home feed loads posts, composer opens in the One UI sheet with the retro styling, and a post opens at `/post/[id]`.
 - Game page listed both hosts, including the community host's signed offer and 1 trusted vouch.
 - **Play here** on the community host opened `/room/...`, the Godot iframe loaded with
   `crossOriginIsolated=true` and `SharedArrayBuffer` available, and the game joined `wss://community.creaton.io`.
