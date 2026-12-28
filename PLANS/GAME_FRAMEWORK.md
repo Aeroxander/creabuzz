@@ -53,49 +53,47 @@ The framework must make it possible to:
 
 A dependency-light TypeScript package with pure, testable primitives:
 
-- **Ruleset descriptor and hash**
-  - `protocol`, `gameId`, `engine`, `rules` (canonical rule parameters), `assetSchema`, `economyMode`.
-  - A deterministic `rulesetHash`; same hash means federation-compatible.
-  - Changing a rule creates a new hash/namespace; no automatic asset portability.
-- **World server manifest**
-  - `serverId`, `worldId`, `name`, `region`, `url`, `operator` identity, `capacity`, `ruleset`, `features`
-    (portals, visitors, claims, soft export), `expiresAt`, optional asset registry reference.
-  - Signed by the server; clients verify before joining.
-  - `manifestHash` for directory records and offers.
-- **World offer on Nostr**
-  - Parameterized replaceable event carrying the manifest + signature, tagged for discovery.
-  - The offer is a directory record; it is never a join credential.
-- **Portal ticket / world export**
-  - Short-lived signed portal ticket: player → target world, only for a matching ruleset.
-  - Server-signed export: player's soft state (crops, quest flags, soft currency) + ruleset hash.
-  - Accept only when the target world's ruleset matches; hard/value assets are never in an export.
-  - Add an export hash and an explicit "local-only / non-transferable" value marker.
-- **Claim model**
-  - Grid or polygon bounds, owner, roles (`owner`, `co-owner`, `trusted`, `visitor`).
-  - Server-side `can(actor, action, point)` checks: build/plant/water/harvest/use/enter.
-  - Non-overlap, bounds, add/remove/grant/revoke; no global land scarcity.
-  - Claims live in world storage, not Nostr.
-- **Value policy types**
-  - `hard` (on-chain/shared ledger, host cannot mint) vs `soft` (host-local, non-transferable) vs `reputation`.
-  - Consumers must declare which class an asset/currency belongs to.
-- **Trust / NPC extension interfaces**
-  - Small interfaces only: a trust provider and an NPC decision provider; no implementation in v0.
+### 0a. Protocol envelope decisions (locked before code)
 
-Tests: canonical hashing, manifest sign/verify + expiry, portal rules, export compatibility, claim permissions/overlap,
-offer template round-trip.
+These are the cheap-to-fix-now details; do not leave them to the first two servers.
 
-### 1. Reference world service (`services/world-rooms`)
-
-Minimal persistent shared town, enough to prove the framework:
-
-- Colyseus room named by `worldId`; one room per town shard.
-- World state: players, positions, plots, claims, day/time, world seed.
-- Messages: join/intro, move input with server checks, claim, plant, water, harvest, portal/export request.
-- Persist claims, plots, roles and soft state to a local store; reload on restart.
-- Serve the signed world manifest and Nostr offer draft.
-- Server authority for claims/actions; clients never send final inventory/claim state.
-- Tests: two clients see the same claim; unauthorized action rejected; overlap rejected; export/import; server restart
-  reloads.
+- **Canonical hashing:** RFC 8785 JSON Canonicalization Scheme (JCS). Hashes are SHA-256 over
+  `domain-separated bytes || JCS(payload)`. Every signed object names its own domain:
+  `creaton-game-world-manifest-v1`, `creaton-game-world-portal-v1`, `creaton-game-world-export-v1`, etc.
+- **One server key for v0:** a Nostr secp256k1 key. `serverPubkey` is its x-only pubkey. All protocol signatures are
+  BIP-340 over the domain-separated SHA-256 above; Nostr offers are NIP-01 events signed with the same key. No
+  Ed25519 + secp256k1 dual-key scheme in v0.
+- **Server identity vs operator identity:** the manifest carries both `serverPubkey` and `operatorPubkey`, plus an
+  optional `operatorSignature` binding. v0 may use the same key for both; a delegated server key is bound by the
+  operator. The operator entry is what a registry/reputation system knows.
+- **Key rotation:** the old key signs a rotation record (or cross-signs the new manifest) naming the new key and a
+  cut-over time; new-key manifests are only accepted after that. Old tickets expire; a compromised key is revoked and
+  any tickets/offers under it are treated as suspect.
+- **Ruleset preimage:** `protocolVersion`, `gameId`, `engine`, `engineVersion`, `stateSchemaVersion`,
+  `assetSchemaVersion`, `economyMode`, and the canonical `rules` parameters. `rulesetHash` is a **compatibility
+  declaration**, not proof of equivalent code. `engineCodeDigest` and `attestationRef` are separate optional manifest
+  fields; actual code equivalence needs attestation or reputation. Changing a rule rehashes the ruleset.
+- **IDs:** `worldId` = persistent world, `shardId` = live instance of that world, `roomId` = Colyseus runtime room.
+  A manifest describes a world and the shards currently offered; one live shard per world in v0. A portal targets a
+  world and optionally a shard; the directory/routing layer resolves a live server.
+- **Interest management:** one spatial grid/chunk per shard; an explicit interest radius with hysteresis. Send nearby
+  players, NPCs, crops and claim boundaries — never the whole world. Tests assert entities outside the radius are
+  absent for a client.
+- **Portal ticket:** `protocolVersion`, `rulesetHash`, `playerPubkey`, `sourceServerId`, `targetWorldId`,
+  optional `targetShardId`, `exportId`/nonce, `issuedAt`, `expiresAt`, **source-server signature and player consent
+  signature**. Target verifies the source key against a trusted manifest, expiry, matching ruleset, single-use nonce,
+  and that the ticket belongs to that player. A ticket from an unresolvable source is rejected. Source-issued portal
+  tickets never carry hard assets.
+- **Export envelope:** structurally typed `soft` payload only (crops, quest flags, soft currency), with `formatVersion`,
+  `exportId`, `playerPubkey`, source identity, `rulesetHash`, `exportedAt`, size cap and hash. A hard asset in the
+  payload is rejected by type. Import modes are explicit: `new-homestead`, `visitor-snapshot`, or `merge`; never
+  silently overwrite an existing farm. Target stores used export IDs to stop replay. Copying soft state is allowed
+  because it is non-transferable; the plan must say so and never copy claims/land.
+- **Nostr world offer:** a distinct parameterized replaceable kind (proposed **37025**, not Play's 37022), `t` =
+  `creaton-world-server`, `d` = `worldId:shardId:serverId`; tags carry `ruleset`, `world`, `manifest` hash and
+  `expiry`; content carries the signed manifest. Directory only — never a join credential. Clients refresh; stale or
+  expired offers are hidden.
+- **Claim ownership is world-local** in v0. It must not appear in a portal export or be transferable as a hard asset.
 
 ### 2. One Game world lab (in `gameweb`)
 
@@ -123,6 +121,9 @@ Two reference servers, same ruleset:
 
 ## Trust and anti-cheat boundaries (important)
 
+- **Hard invariant:** soft value must never convert into hard value, directly or indirectly. If a soft item can be
+  sold for hard currency, or used to buy something that can, it is not soft. Any off-chain item with an on-chain exit
+  is labelled **IOU** with issuer/bond terms, not soft.
 - Hosts are trusted for **soft** gameplay state. That is acceptable only while soft value cannot exit.
 - **Hard assets/currency** live on a shared ledger/contract; hosts read ownership and cannot mint.
 - Off-chain items with an on-chain sale must be backed/issued by the shared registry, or explicitly labelled an IOU.
@@ -133,14 +134,14 @@ Two reference servers, same ruleset:
 
 ## Open design decisions before implementation
 
-1. **Server identity keys:** one Nostr secp256k1 key for directory + protocol signatures, or an Ed25519 protocol key
-   bound to a Nostr operator pubkey. Recommendation: decide after a small signature spike; avoid two unrelated keys
-   silently.
+1. **Ruleset preimage details:** settle the exact JCS field ordering and which rule parameters are hashed; those are
+   part of the v0 protocol and cannot drift after servers launch.
 2. **Persistence for the reference service:** file-backed JSON first for speed, then Postgres; do not let the v0
    service pretend to be production-safe.
-3. **Exact claim shape:** rectangular grid first; polygons later. Keep claim ownership off-chain.
-4. **Soft export content:** opaque plugin-defined JSON with size cap; core only guarantees ruleset/hash/signature.
-5. **Portal flow:** source server signs ticket; target server verifies target/ruleset/expiry. Whether the platform also
+3. **Exact claim shape:** rectangular grid first; polygons later. Keep claim ownership off-chain and world-local.
+4. **Soft export payload:** plugin-defined **typed** schema inside the fixed envelope; the core validates envelope,
+   format version, size cap, value class, no claims and replay. Not an opaque arbitrary bag.
+5. **Platform co-signing:** source server + player signatures are required in v0; whether a platform/registry also
    co-signs is a later policy choice.
 
 ## First implementation order
@@ -157,4 +158,7 @@ Two reference servers, same ruleset:
 - `world-rooms` tests pass: claims, permissions, persistence, export/import; two clients sync.
 - One Game lab joins the world room and renders players/claims.
 - A portal between two same-ruleset servers works; a different ruleset is refused.
+- Tests cover forged signer / wrong key, expired manifest + ticket, portal replay, ruleset mismatch, hard asset in
+  export rejected, import replay/overwrite refusal, duplicate command, simultaneous claim conflict, unauthorized
+  action, restart persistence, and interest-radius filtering.
 - A clear document states what is trusted, what is host-local, and what must be on-chain later.
