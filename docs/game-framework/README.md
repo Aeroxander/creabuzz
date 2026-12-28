@@ -18,6 +18,7 @@ implemented and verified.
 | --- | --- | --- |
 | Protocol kernel | [`packages/game-framework`](../../packages/game-framework) | JCS + SHA-256 hashing with domain separation, Nostr secp256k1/BIP-340 server identity, ruleset descriptors, signed world manifests, operator binding, key-rotation records, **signed player session proofs (kind 27000)**, player-consented portal tickets, typed soft-export envelopes, command envelopes, value classes, Nostr world-offer template (kind 37025), extension interfaces |
 | Generic world SDK | [`packages/game-world-sdk`](../../packages/game-world-sdk) | Spatial interest grid with radius hysteresis, idempotent command router with bounded per-player cache, atomic JSON snapshots, single-writer instance lock, world clock + seeded PRNG, transfer replay ledgers (portal nonces, export ids, auth proof ids), explicit soft-import modes, host manifest/offer/health builders, optional feature-module hooks |
+| Optional claims module | [`packages/game-claims`](../../packages/game-claims) | Pure land-claim primitives for future co-op towns: centered x/z rectangles, overlap/point queries, roles (owner/co-owner/trusted/visitor) and permissions, role grants, transfer, owner exit/promotion, inactivity/absolute reclaim. **Not yet wired into the reference host.** |
 | Reference world host | [`services/world-rooms`](../../services/world-rooms) | Colyseus host with **Plaza** (presence, chat, emotes, portals, no claims) and **Garden** (same protocol + optional claims/plots/plant/water/harvest). Signed manifests, `/offers`, `/health`, **seed-host `/directory`**, auth-gated portal accept and soft export/import, portal issue, CLI |
 | Reference client | [`gameweb` `/lab/world`](../../gameweb/src/features/lab/OneGameWorldLab.tsx) | World-agnostic One Game client: discovers worlds, signs player session proofs, joins a shard, renders interest-filtered players and plots, WASD movement via commands, chat, emotes, Garden actions, **portal travel UI** (seed directory → export → consent → ticket → accept → optional soft import → join another host), WebGPU fallback. The FPS lab at `/lab/one-game` remains |
 | Two-host federation proof | [`services/world-rooms/test/federation.test.ts`](../../services/world-rooms/test/federation.test.ts) | Two independent CLI processes, same ruleset; signed auth for join/accept/export/import; player-consented portal A→B; replay and ruleset-mismatch refusal; soft export A→B with overwrite/replay refusal; claims stay local |
@@ -188,8 +189,8 @@ Yes, the core loop can now start on this foundation:
 
 Still to build **before or during** that game (framework/product work, not blockers to starting):
 
-1. reusable claim lifecycle/roles module (owner/co-owner/trusted/visitor, inactivity/reclaim, transfer) beyond the
-   fixed Garden fixture;
+1. wire the new `@creaton/game-claims` lifecycle/roles primitives into a co-op town module and prove them through the
+   host/client (the pure module is built and tested; the reference Garden still uses its simpler owner-only fixture);
 2. portable social/profile layer and a published offer directory/ranking (Nostr relays, moderation, block/mute);
 3. host module registration so a new game world is config/plugin rather than editing the reference service;
 4. hard-asset/economy work only when a concrete value feature and legal/economic design exist;

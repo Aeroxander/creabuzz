@@ -44,7 +44,10 @@ export function createGalleryModule(): WorldFeatureModule<MyWorldSave> {
 - Claims are a good example of what stays out of the kernel: fixed rectangles, explicit owner checks, overlap checks,
   idempotent commands, no claim export. The Garden implementation is in [`services/world-rooms/src/garden.ts`](../../services/world-rooms/src/garden.ts).
   A future co-op towns layer should add claim lifecycle (inactivity/reclaim, transfer, inherited roles, per-action
-  permissions) **inside its module**, not in `@creaton/game-framework`.
+  permissions) **inside its module**, not in `@creaton/game-framework`. The optional
+  [`@creaton/game-claims`](../../packages/game-claims) package now provides those pure primitives (role hierarchy,
+  per-action permissions, transfer, owner exit/promotion, inactivity/absolute reclaim) and tests; it is **not yet
+  integrated** into the reference host or Garden.
 
 ## 2. Add a new world or game on the same protocol
 

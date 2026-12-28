@@ -15,6 +15,8 @@ The generic v0 plan below is implemented on `gameframework`:
 - **World SDK:** `packages/game-world-sdk` — interest grid, idempotent command router, atomic JSON persistence,
   one-writer lock, clock, transfer ledgers (portal nonces, export ids, auth proof ids), explicit soft-import modes,
   host builders and feature modules.
+- **Optional claims module:** `packages/game-claims` — pure claim/permission/lifecycle primitives (roles, transfer,
+  owner exit, inactivity/absolute reclaim) for a future co-op town module; not yet wired into the reference host.
 - **Reference host:** `services/world-rooms` — Plaza (no claims) and Garden (optional claims/crops) on the same
   protocol/client, with manifests, offers, health, seed-host `/directory`, auth-gated portals/exports/imports and a
   one-command CLI.

@@ -1,0 +1,22 @@
+{
+  "name": "@creaton/game-claims",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Optional Creaton world feature module primitives for land claims: rectangular bounds, role-based permissions, transfer and inactivity reclaim",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "tsx --test test/*.test.ts",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@creaton/game-framework": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.23.16",
+    "typescript": "~6.0.0"
+  }
+}
