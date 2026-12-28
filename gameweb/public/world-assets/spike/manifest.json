@@ -1,0 +1,722 @@
+{
+  "schema": "creaton.world-assets.spike/1",
+  "spike": {
+    "id": "creaton-world-assets-spike",
+    "title": "Creaton world asset spike — Harvest Moon-style farm set",
+    "summary": "A small, self-contained 3D asset spike proving the agent -> Baku (Psychoscript) -> glTF binary -> EEVEE preview pipeline for Creaton. All geometry is original procedural low-poly work; no third-party art packs are included.",
+    "branch": "gameframework",
+    "generatorScripts": "scripts/world-assets/spike/",
+    "assetsDir": "gameweb/public/world-assets/spike/",
+    "previewsDir": "gameweb/public/world-assets/spike/previews/"
+  },
+  "tooling": {
+    "name": "Baku",
+    "version": "0.7.5",
+    "testedVersion": "0.7.5",
+    "install": "curl -fsSL https://anoma.ly/release/baku/cli/stable/install | sh",
+    "runtime": "Baku-bundled Blender 5.3.0 (in-process bpy), EEVEE on Apple Silicon (Metal) GPU",
+    "language": "Psychoscript (Baku JavaScript dialect of Blender bpy)",
+    "source": "https://github.com/anomalyco/baku",
+    "license": "GPL-3.0-or-later — build-time tool only; Baku/Blender code is not linked into the generated assets.",
+    "render": {
+      "engine": "BLENDER_EEVEE",
+      "viewTransform": "Standard",
+      "look": "None",
+      "exposure": 0,
+      "previewSize": "1024x768 (turnip stage close-ups 512x512)",
+      "lighting": "procedural gradient world sky + warm key sun + cool shadowless fill sun"
+    }
+  },
+  "license": {
+    "assets": "Original procedural work created for Creaton. No third-party art assets, textures, fonts or models are included.",
+    "attribution": "Procedurally generated for Creaton by the scripts in scripts/world-assets/spike/ (Baku / Psychoscript), December 2026.",
+    "thirdPartyAssets": "None. No Quaternius or other asset packs were downloaded or converted for this spike.",
+    "tooling": "Baku 0.7.5 is GPL-3.0-or-later and is a build-time tool only. Blender is a trademark of the Blender Foundation."
+  },
+  "conventions": {
+    "units": "metres",
+    "up": "+Y (glTF 2.0 convention; Blender source is +Z up, converted by the exporter)",
+    "front": "assets face -Y in Blender = +Z in glTF (front of the café, front of the menu board)",
+    "origin": "ground/base at y = 0, centred on x/z (see per-asset originNote)",
+    "shading": "flat-shaded low-poly; Principled BSDF base colours only (no textures, no UVs, no normal maps)",
+    "materials": "named Principled materials, one per colour family; all export doubleSided=true (Blender backface culling off)",
+    "gltfExtensions": "KHR_materials_specular (optional; specular factor on the Principled materials). Windows use the standard core emissiveFactor, no extension required.",
+    "animations": "none — static meshes only",
+    "lod": "none — single LOD per asset"
+  },
+  "palette": {
+    "foliage": [
+      "#3F6B3C",
+      "#57873F",
+      "#7BA64B",
+      "#D79A3C",
+      "#C47B33"
+    ],
+    "bark": [
+      "#553824",
+      "#6B4A33",
+      "#86613F"
+    ],
+    "apple": [
+      "#C93F2E",
+      "#E06A44"
+    ],
+    "turnip": {
+      "bulb": [
+        "#F2E7CE",
+        "#A55D9B",
+        "#84437E",
+        "#633462"
+      ],
+      "leaves": [
+        "#4E803F",
+        "#74A146",
+        "#3C6938"
+      ],
+      "soil": [
+        "#573A27",
+        "#6A4A32",
+        "#7E5A3C"
+      ]
+    },
+    "cafe": {
+      "plaster": "#F2E2C4",
+      "timber": [
+        "#5A3D2A",
+        "#7B573A",
+        "#8A5F3C"
+      ],
+      "roof": [
+        "#C25B36",
+        "#9E4428",
+        "#A65E45"
+      ],
+      "awning": [
+        "#C25B36",
+        "#F4E4C6"
+      ],
+      "door": "#4F7770",
+      "windowGlow": "#FFC46A",
+      "stone": [
+        "#B7A88F",
+        "#9C8D76",
+        "#C6B79E"
+      ],
+      "planters": [
+        "#C06A45",
+        "#E07852",
+        "#EFBB45",
+        "#F6EBD2",
+        "#D57A92"
+      ]
+    }
+  },
+  "assets": [
+    {
+      "id": "tree",
+      "file": "tree.glb",
+      "category": "vegetation",
+      "intendedUse": "Orchard / farmstead tree for field edges, farm plots and village outskirts. A harvest apple tree with green canopy, golden accents, red apples and a few fallen apples at its base.",
+      "dimensions": {
+        "units": "m",
+        "width": 5.43,
+        "height": 6.57,
+        "depth": 4.6915,
+        "axes": "glTF world axes: X width, Y height (up), Z depth"
+      },
+      "boundsYUp": {
+        "min": [
+          -2.5775,
+          0,
+          -2.2877
+        ],
+        "max": [
+          2.8525,
+          6.57,
+          2.4038
+        ],
+        "size": [
+          5.43,
+          6.57,
+          4.6915
+        ]
+      },
+      "origin": {
+        "groundY": 0,
+        "note": "Trunk base ring at y = 0, tree centred on x/z."
+      },
+      "triangles": 2630,
+      "vertices": 7275,
+      "bytes": 199452,
+      "meshes": 1,
+      "meshNodes": 1,
+      "nodes": 1,
+      "materials": 10,
+      "accessors": 30,
+      "gltfVersion": "2.0",
+      "generator": "scripts/world-assets/spike/tree.js (Baku 0.7.5 / Psychoscript)",
+      "license": "Original procedural work for Creaton — no third-party assets",
+      "attribution": "Procedurally generated for Creaton by the scripts in scripts/world-assets/spike/ (Baku / Psychoscript), December 2026.",
+      "preview": "previews/tree.png",
+      "notes": "Single mesh node \"Tree\". 10 materials. Lumpy icosphere canopy clusters (80 tris each), tapered tube branches, lathed trunk with root buttresses. Apples are embedded in the foliage (not floating). Includes 2 fallen apples and one fallen leaf as part of the asset. No rig, LOD or collision mesh."
+    },
+    {
+      "id": "crop-turnip-stage-1",
+      "file": "crop-turnip-stage-1.glb",
+      "category": "crop",
+      "stage": 1,
+      "stageLabel": "Sprout",
+      "intendedUse": "Planted / freshly sprouted state of a turnip crop, stage 1 of 5. For planted field tiles and early growth feedback.",
+      "dimensions": {
+        "units": "m",
+        "width": 0.3282,
+        "height": 0.2017,
+        "depth": 0.331,
+        "axes": "glTF world axes: X width, Y height (up), Z depth"
+      },
+      "boundsYUp": {
+        "min": [
+          -0.1618,
+          0,
+          -0.1647
+        ],
+        "max": [
+          0.1664,
+          0.2017,
+          0.1663
+        ],
+        "size": [
+          0.3282,
+          0.2017,
+          0.331
+        ]
+      },
+      "origin": {
+        "groundY": 0,
+        "note": "Soil line at y = 0, centred on the mound."
+      },
+      "triangles": 276,
+      "vertices": 627,
+      "bytes": 24040,
+      "meshes": 1,
+      "meshNodes": 1,
+      "nodes": 1,
+      "materials": 8,
+      "accessors": 24,
+      "gltfVersion": "2.0",
+      "generator": "scripts/world-assets/spike/crop-turnip.js (Baku 0.7.5 / Psychoscript)",
+      "license": "Original procedural work for Creaton — no third-party assets",
+      "attribution": "Procedurally generated for Creaton by the scripts in scripts/world-assets/spike/ (Baku / Psychoscript), December 2026.",
+      "preview": "previews/crop-turnip-stage-1.png",
+      "notes": "Two arching seed leaves on a short green stem above a soil mound with four pebbles. No bulb visible yet."
+    },
+    {
+      "id": "crop-turnip-stage-2",
+      "file": "crop-turnip-stage-2.glb",
+      "category": "crop",
+      "stage": 2,
+      "stageLabel": "Seedling",
+      "intendedUse": "Turnip crop growth stage 2 of 5 — four leaves and a tiny purple-shouldered bulb breaking the soil.",
+      "dimensions": {
+        "units": "m",
+        "width": 0.349,
+        "height": 0.3152,
+        "depth": 0.3422,
+        "axes": "glTF world axes: X width, Y height (up), Z depth"
+      },
+      "boundsYUp": {
+        "min": [
+          -0.1748,
+          0,
+          -0.1695
+        ],
+        "max": [
+          0.1742,
+          0.3152,
+          0.1727
+        ],
+        "size": [
+          0.349,
+          0.3152,
+          0.3422
+        ]
+      },
+      "origin": {
+        "groundY": 0,
+        "note": "Soil line at y = 0, centred on the mound."
+      },
+      "triangles": 480,
+      "vertices": 1073,
+      "bytes": 38616,
+      "meshes": 1,
+      "meshNodes": 1,
+      "nodes": 1,
+      "materials": 11,
+      "accessors": 33,
+      "gltfVersion": "2.0",
+      "generator": "scripts/world-assets/spike/crop-turnip.js (Baku 0.7.5 / Psychoscript)",
+      "license": "Original procedural work for Creaton — no third-party assets",
+      "attribution": "Procedurally generated for Creaton by the scripts in scripts/world-assets/spike/ (Baku / Psychoscript), December 2026.",
+      "preview": "previews/crop-turnip-stage-2.png",
+      "notes": "Four leaves (one outer), small bulb (radius 5 cm) with cream belly and purple top, soil mound and pebbles."
+    },
+    {
+      "id": "crop-turnip-stage-3",
+      "file": "crop-turnip-stage-3.glb",
+      "category": "crop",
+      "stage": 3,
+      "stageLabel": "Young",
+      "intendedUse": "Turnip crop growth stage 3 of 5 — fuller rosette, clearly visible bulb.",
+      "dimensions": {
+        "units": "m",
+        "width": 0.3588,
+        "height": 0.4546,
+        "depth": 0.3633,
+        "axes": "glTF world axes: X width, Y height (up), Z depth"
+      },
+      "boundsYUp": {
+        "min": [
+          -0.1794,
+          0,
+          -0.1856
+        ],
+        "max": [
+          0.1795,
+          0.4546,
+          0.1777
+        ],
+        "size": [
+          0.3588,
+          0.4546,
+          0.3633
+        ]
+      },
+      "origin": {
+        "groundY": 0,
+        "note": "Soil line at y = 0, centred on the mound."
+      },
+      "triangles": 556,
+      "vertices": 1229,
+      "bytes": 42812,
+      "meshes": 1,
+      "meshNodes": 1,
+      "nodes": 1,
+      "materials": 11,
+      "accessors": 33,
+      "gltfVersion": "2.0",
+      "generator": "scripts/world-assets/spike/crop-turnip.js (Baku 0.7.5 / Psychoscript)",
+      "license": "Original procedural work for Creaton — no third-party assets",
+      "attribution": "Procedurally generated for Creaton by the scripts in scripts/world-assets/spike/ (Baku / Psychoscript), December 2026.",
+      "preview": "previews/crop-turnip-stage-3.png",
+      "notes": "Six leaves, bulb radius 7.5 cm, soil mound and pebbles."
+    },
+    {
+      "id": "crop-turnip-stage-4",
+      "file": "crop-turnip-stage-4.glb",
+      "category": "crop",
+      "stage": 4,
+      "stageLabel": "Bulbing",
+      "intendedUse": "Turnip crop growth stage 4 of 5 — large bulb and broad leaves, almost harvest-ready.",
+      "dimensions": {
+        "units": "m",
+        "width": 0.4624,
+        "height": 0.5606,
+        "depth": 0.4514,
+        "axes": "glTF world axes: X width, Y height (up), Z depth"
+      },
+      "boundsYUp": {
+        "min": [
+          -0.2388,
+          0,
+          -0.2193
+        ],
+        "max": [
+          0.2235,
+          0.5606,
+          0.2321
+        ],
+        "size": [
+          0.4624,
+          0.5606,
+          0.4514
+        ]
+      },
+      "origin": {
+        "groundY": 0,
+        "note": "Soil line at y = 0, centred on the mound."
+      },
+      "triangles": 616,
+      "vertices": 1353,
+      "bytes": 46148,
+      "meshes": 1,
+      "meshNodes": 1,
+      "nodes": 1,
+      "materials": 11,
+      "accessors": 33,
+      "gltfVersion": "2.0",
+      "generator": "scripts/world-assets/spike/crop-turnip.js (Baku 0.7.5 / Psychoscript)",
+      "license": "Original procedural work for Creaton — no third-party assets",
+      "attribution": "Procedurally generated for Creaton by the scripts in scripts/world-assets/spike/ (Baku / Psychoscript), December 2026.",
+      "preview": "previews/crop-turnip-stage-4.png",
+      "notes": "Eight leaves, bulb radius 9.5 cm, soil mound and pebbles."
+    },
+    {
+      "id": "crop-turnip-stage-5",
+      "file": "crop-turnip-stage-5.glb",
+      "category": "crop",
+      "stage": 5,
+      "stageLabel": "Mature",
+      "intendedUse": "Harvest-ready turnip crop, stage 5 of 5 — fullest rosette and largest bulb for the harvest interaction.",
+      "dimensions": {
+        "units": "m",
+        "width": 0.5163,
+        "height": 0.6581,
+        "depth": 0.5257,
+        "axes": "glTF world axes: X width, Y height (up), Z depth"
+      },
+      "boundsYUp": {
+        "min": [
+          -0.2573,
+          0,
+          -0.267
+        ],
+        "max": [
+          0.259,
+          0.6581,
+          0.2586
+        ],
+        "size": [
+          0.5163,
+          0.6581,
+          0.5257
+        ]
+      },
+      "origin": {
+        "groundY": 0,
+        "note": "Soil line at y = 0, centred on the mound."
+      },
+      "triangles": 716,
+      "vertices": 1557,
+      "bytes": 51644,
+      "meshes": 1,
+      "meshNodes": 1,
+      "nodes": 1,
+      "materials": 11,
+      "accessors": 33,
+      "gltfVersion": "2.0",
+      "generator": "scripts/world-assets/spike/crop-turnip.js (Baku 0.7.5 / Psychoscript)",
+      "license": "Original procedural work for Creaton — no third-party assets",
+      "attribution": "Procedurally generated for Creaton by the scripts in scripts/world-assets/spike/ (Baku / Psychoscript), December 2026.",
+      "preview": "previews/crop-turnip-stage-5.png",
+      "notes": "Ten leaves in two rings, bulb radius 11.5 cm (~0.66 m tall overall), soil mound and pebbles. Harvest particles / pickup animation are out of scope."
+    },
+    {
+      "id": "crop-turnip-stages",
+      "file": "crop-turnip-stages.glb",
+      "category": "crop",
+      "intendedUse": "Convenience/overview file: all five turnip growth stages in one GLB, laid out along +X for a quick lineup or preview. Use the individual stage files for gameplay swapping.",
+      "dimensions": {
+        "units": "m",
+        "width": 3.6208,
+        "height": 0.6581,
+        "depth": 0.5257,
+        "axes": "glTF world axes: X width, Y height (up), Z depth"
+      },
+      "boundsYUp": {
+        "min": [
+          -1.7618,
+          0,
+          -0.267
+        ],
+        "max": [
+          1.859,
+          0.6581,
+          0.2586
+        ],
+        "size": [
+          3.6208,
+          0.6581,
+          0.5257
+        ]
+      },
+      "origin": {
+        "groundY": 0,
+        "note": "Each stage origin sits on the soil line at y = 0; group centred on x = 0."
+      },
+      "triangles": 2644,
+      "vertices": 5839,
+      "bytes": 190732,
+      "meshes": 5,
+      "meshNodes": 5,
+      "nodes": 5,
+      "materials": 12,
+      "accessors": 154,
+      "gltfVersion": "2.0",
+      "generator": "scripts/world-assets/spike/crop-turnip.js (Baku 0.7.5 / Psychoscript)",
+      "license": "Original procedural work for Creaton — no third-party assets",
+      "attribution": "Procedurally generated for Creaton by the scripts in scripts/world-assets/spike/ (Baku / Psychoscript), December 2026.",
+      "preview": "previews/crop-turnip-stages.png",
+      "notes": "Exactly five mesh nodes, \"Turnip_Stage_1\" … \"Turnip_Stage_5\", translated along X at -1.6, -0.8, 0, 0.8 and 1.6 m (0.8 m spacing; W = 3.62 m overall). Geometry is identical to the individual stage GLBs."
+    },
+    {
+      "id": "cafe-set",
+      "file": "cafe-set.glb",
+      "category": "building-set",
+      "intendedUse": "Cozy café / bakery set for the village square: cream plaster kiosk with terracotta roof, timber frame, glowing serving window + side window, teal door, striped scalloped awning, hanging coffee-cup sign, counter shelf with espresso machine / cups / pastries, two pedestal tables with four bistro chairs, cups, a pastry plate, a flower vase, an A-frame chalkboard menu and two terracotta planters.",
+      "dimensions": {
+        "units": "m",
+        "width": 7.2157,
+        "height": 4.3925,
+        "depth": 4.985,
+        "axes": "glTF world axes: X width, Y height (up), Z depth"
+      },
+      "boundsYUp": {
+        "min": [
+          -3.44,
+          0,
+          -2.62
+        ],
+        "max": [
+          3.7757,
+          4.3925,
+          2.365
+        ],
+        "size": [
+          7.2157,
+          4.3925,
+          4.985
+        ]
+      },
+      "origin": {
+        "groundY": 0,
+        "note": "Ground/build line at y = 0; bounds x ∈ [-3.44, 3.78], z ∈ [-2.62, 2.37] (7.22 x 4.99 m footprint)."
+      },
+      "triangles": 7292,
+      "vertices": 15524,
+      "bytes": 451136,
+      "meshes": 1,
+      "meshNodes": 1,
+      "nodes": 1,
+      "materials": 43,
+      "accessors": 120,
+      "gltfVersion": "2.0",
+      "generator": "scripts/world-assets/spike/cafe-set.js (Baku 0.7.5 / Psychoscript)",
+      "license": "Original procedural work for Creaton — no third-party assets",
+      "attribution": "Procedurally generated for Creaton by the scripts in scripts/world-assets/spike/ (Baku / Psychoscript), December 2026.",
+      "preview": "previews/cafe-set.png",
+      "notes": "One mesh node \"CafeSet\" (7,292 triangles) made of many box/lathe/ico/tube primitives. 43 materials. Windows are warm emissive panels (emission strength 0.55). No readable text on the sign or chalkboard (icon + chalk lines only). No interior, no collision mesh, no rig. Preview-only grass, patio and background shrubs are NOT part of the GLB."
+    }
+  ],
+  "previews": [
+    {
+      "file": "previews/tree.png",
+      "assetId": "tree",
+      "role": "hero preview",
+      "title": "Harvest apple tree — 3/4 preview with preview-only grass dressing",
+      "width": 1024,
+      "height": 768,
+      "bytes": 711780,
+      "colorType": "RGB",
+      "luminance": {
+        "mean": 0.632,
+        "std": 0.139,
+        "min": 0.208,
+        "max": 0.872,
+        "clippedPct": 0,
+        "blank": false,
+        "source": "Baku render report"
+      }
+    },
+    {
+      "file": "previews/crop-turnip-stage-1.png",
+      "assetId": "crop-turnip-stage-1",
+      "role": "stage close-up",
+      "title": "Turnip stage 1 (Sprout) close-up",
+      "width": 512,
+      "height": 512,
+      "bytes": 238004,
+      "colorType": "RGB",
+      "luminance": {
+        "mean": 0.508,
+        "std": 0.106,
+        "min": 0.195,
+        "max": 0.833,
+        "clippedPct": 0,
+        "blank": false,
+        "source": "Baku render report"
+      }
+    },
+    {
+      "file": "previews/crop-turnip-stage-2.png",
+      "assetId": "crop-turnip-stage-2",
+      "role": "stage close-up",
+      "title": "Turnip stage 2 (Seedling) close-up",
+      "width": 512,
+      "height": 512,
+      "bytes": 243453,
+      "colorType": "RGB",
+      "luminance": {
+        "mean": 0.492,
+        "std": 0.123,
+        "min": 0.199,
+        "max": 0.989,
+        "clippedPct": 0,
+        "blank": false,
+        "source": "Baku render report"
+      }
+    },
+    {
+      "file": "previews/crop-turnip-stage-3.png",
+      "assetId": "crop-turnip-stage-3",
+      "role": "stage close-up",
+      "title": "Turnip stage 3 (Young) close-up",
+      "width": 512,
+      "height": 512,
+      "bytes": 239583,
+      "colorType": "RGB",
+      "luminance": {
+        "mean": 0.509,
+        "std": 0.117,
+        "min": 0.199,
+        "max": 0.991,
+        "clippedPct": 0,
+        "blank": false,
+        "source": "Baku render report"
+      }
+    },
+    {
+      "file": "previews/crop-turnip-stage-4.png",
+      "assetId": "crop-turnip-stage-4",
+      "role": "stage close-up",
+      "title": "Turnip stage 4 (Bulbing) close-up",
+      "width": 512,
+      "height": 512,
+      "bytes": 240571,
+      "colorType": "RGB",
+      "luminance": {
+        "mean": 0.519,
+        "std": 0.107,
+        "min": 0.199,
+        "max": 0.991,
+        "clippedPct": 0,
+        "blank": false,
+        "source": "Baku render report"
+      }
+    },
+    {
+      "file": "previews/crop-turnip-stage-5.png",
+      "assetId": "crop-turnip-stage-5",
+      "role": "stage close-up",
+      "title": "Turnip stage 5 (Mature) close-up",
+      "width": 512,
+      "height": 512,
+      "bytes": 240343,
+      "colorType": "RGB",
+      "luminance": {
+        "mean": 0.524,
+        "std": 0.105,
+        "min": 0.199,
+        "max": 0.99,
+        "clippedPct": 0,
+        "blank": false,
+        "source": "Baku render report"
+      }
+    },
+    {
+      "file": "previews/crop-turnip-stages.png",
+      "assetId": "crop-turnip-stages",
+      "role": "growth-stage sheet",
+      "title": "Five-stage turnip growth sheet (Baku contact sheet, labelled Stage 1–5)",
+      "width": 2048,
+      "height": 460,
+      "bytes": 652917,
+      "colorType": "RGB",
+      "luminance": {
+        "mean": 0.443,
+        "std": 0.201,
+        "min": 0.02,
+        "max": 0.991,
+        "clippedPct": 0,
+        "blank": false,
+        "source": "Baku render report"
+      }
+    },
+    {
+      "file": "previews/cafe-set.png",
+      "assetId": "cafe-set",
+      "role": "hero preview",
+      "title": "Café set — 3/4 preview with preview-only stone patio and background shrubs",
+      "width": 1024,
+      "height": 768,
+      "bytes": 776961,
+      "colorType": "RGB",
+      "luminance": {
+        "mean": 0.62,
+        "std": 0.163,
+        "min": 0.209,
+        "max": 0.994,
+        "clippedPct": 0,
+        "blank": false,
+        "source": "Baku render report"
+      }
+    },
+    {
+      "file": "previews/contact-sheet.png",
+      "assetId": null,
+      "role": "overview contact sheet",
+      "title": "Contact sheet: tree, turnip stages and café set (Baku render.contact_sheet, --detail true)",
+      "width": 2440,
+      "height": 730,
+      "bytes": 915192,
+      "colorType": "RGB",
+      "luminance": {
+        "mean": 0.401,
+        "std": 0.308,
+        "min": 0.02,
+        "max": 0.992,
+        "clippedPct": 0,
+        "blank": false,
+        "source": "Baku render report"
+      }
+    }
+  ],
+  "contactSheet": {
+    "file": "previews/contact-sheet.png",
+    "master": "previews/tree.png, previews/crop-turnip-stages.png, previews/cafe-set.png",
+    "layout": "3 tiles, 800x600 each, 3 columns, with title and labels",
+    "generatedWith": "Baku render.contact_sheet (--detail true)"
+  },
+  "totals": {
+    "glbFiles": 8,
+    "glbBytes": 1044580,
+    "triangles": 15210,
+    "vertices": 34477,
+    "previews": 9
+  },
+  "validation": {
+    "writtenBy": "scripts/world-assets/spike/validate.mjs (run via scripts/world-assets/spike/run.sh)",
+    "checks": [
+      "GLB magic \"glTF\", container version 2, header length matches file size, JSON + BIN chunks present",
+      "JSON chunk parses; asset.version is 2.0; generator is the Blender/Baku glTF exporter",
+      "all buffers are embedded (no .uri), so every GLB is self-contained; no textures/images/animations/skins",
+      "node transforms walked from the default scene; dimensions measured from world-space POSITION accessor bounds",
+      "scale ranges, base at y = 0 (tolerance 0.03 m), triangle and file-size budgets",
+      "single-mesh assets have one node with identity transform; crop-turnip-stages.glb has exactly Turnip_Stage_1..5 translated only along X",
+      "on-disk bytes, triangle counts and bounds equal Baku's export report for the same run",
+      "every preview PNG has a valid signature/IHDR/IEND, expected dimensions and Baku non-blank luminance statistics (mean, std, clipped %, is_blank)",
+      "combined-file stage nodes are 0.8 m apart and each individual stage file matches its stage geometry (shared generator)"
+    ],
+    "bakuReports": {
+      "found": [
+        "tree.json",
+        "crop.json",
+        "cafe.json",
+        "sheet.json"
+      ],
+      "missing": [],
+      "note": "Baku reports live in the build dir (default /tmp/creaton-world-assets-build), not in git"
+    },
+    "externalGltfValidator": "Khronos glTF-Validator (npm gltf-validator) run manually on this build: all 8 GLBs reported 0 errors, 0 warnings, 0 infos and 0 hints. Not part of run.sh; see README \"Optional extra validation\".",
+    "result": "pass"
+  }
+}

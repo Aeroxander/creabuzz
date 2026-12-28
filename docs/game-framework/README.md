@@ -22,6 +22,7 @@ implemented and verified.
 | Reference world host | [`services/world-rooms`](../../services/world-rooms) | Colyseus host with **Plaza** (presence, chat, emotes, portals, no claims) and **Garden** (same protocol + optional claims/plots/plant/water/harvest). Signed manifests, `/offers`, `/health`, **seed-host `/directory`**, auth-gated portal accept and soft export/import, portal issue, **admin ban/mute/kick moderation**, CLI |
 | Reference client | [`gameweb` `/lab/world`](../../gameweb/src/features/lab/OneGameWorldLab.tsx) | World-agnostic One Game client: discovers worlds, signs player session proofs and portal consent events, joins a shard, renders interest-filtered players and plots, WASD movement via commands, chat, emotes, Garden actions, **portal travel UI** (seed directory → export → consent → ticket → accept → optional soft import → join another host), **Friends & Safety** (mutual NIP-02 follows, invite link, private NIP-51 mutes), WebGPU fallback. The FPS lab at `/lab/one-game` remains |
 | Two-host federation proof | [`services/world-rooms/test/federation.test.ts`](../../services/world-rooms/test/federation.test.ts) | Two independent CLI processes, same ruleset; signed auth for join/accept/export/import; player-consented portal A→B; replay and ruleset-mismatch refusal; soft export A→B with overwrite/replay refusal; claims stay local |
+| 3D asset pipeline spike | [`gameweb` `/lab/assets`](../../gameweb/src/features/lab/OneGameAssetLab.tsx) + [`scripts/world-assets/spike`](../../scripts/world-assets/spike/README.md) | Baku headless-Blender/Psychoscript generates an original low-poly tree, five turnip growth stages and a café set; GLBs load into a live One Game world and Baku previews/contact sheet are shown. Procedural only (no packs converted yet); 8 GLBs, 15,210 tris, ~1.0 MB, glTF Validator clean |
 | Docs | this directory | Protocol envelope, hosting guide, threat model, extension points |
 
 ## What is intentionally not done yet
@@ -158,6 +159,9 @@ What the tests cover, mapped to the acceptance list:
   and replay/overwrite refusal, imported profile name used when joining the target, offers from both hosts, and fresh
   signed session proofs for each join/accept/export/import (missing/invalid/replayed proofs rejected; admin bypass only
   when a token is configured and correct), and both hosts' seed directories converging on the two manifests.
+- **Asset spike:** Baku 0.7.5/Blender EEVEE produced 8 GLBs and 9 previews; manifest validation and Khronos
+  glTF-Validator report zero errors/warnings; Chromium loaded 7/7 scene GLBs in One Game (tree, café, 5 crop stages) and
+  all previews decoded. The art still needs human visual approval.
 
 Browser evidence is recorded in [gameweb/README.md](../../gameweb/README.md#one-game-world-lab). Chromium with WebGPU
 joined a live host with two authenticated clients; chat, emotes, Garden claim/plant/water/harvest, interest removal on

@@ -107,6 +107,13 @@ Kernel seams: `AssetProvider` and `valueClass` (`soft`, `hard`, `reputation`, `I
 [`extensions.ts`](../../packages/game-framework/src/extensions.ts) / [`export.ts`](../../packages/game-framework/src/export.ts).
 Nothing in v0 reads a chain.
 
+**Content pipeline today:** `scripts/world-assets/spike` is the first reproducible Baku (headless Blender) pipeline:
+Psychoscript generates an original tree, five turnip stages and a café set, exports GLB, renders previews/contact sheets
+and validates them; `gameweb` `/lab/assets` loads the GLBs into One Game. It is procedural-only and static (no rigs,
+animations, LODs, colliders or textures). The next asset step is converting/curating licensed Quaternius (nature/crops)
+and KayKit (interior/food props) packs through the same Baku step, choosing one coherent style, and adding asset
+manifest fields for colliders/LODs/animation clips. No third-party packs were downloaded for the spike.
+
 When adding value:
 
 - Hard currency/items/deeds come from a **shared registry/L2** the host cannot mint. The host reads ownership and

@@ -21,6 +21,7 @@ screens of the old app are intentionally left out.
 | `/u/[pubkey]` | Simple maker profile with their games |
 | `/lab/one-game` | One Game lab: a one/game WebGPU scene reading a live Colyseus FPS room |
 | `/lab/world` | One Game world lab: joins a `world-rooms` host and renders interest-filtered players and plots |
+| `/lab/assets` | One Game asset lab: loads the Baku-generated GLB spike into a `one/game` scene and shows previews |
 
 ## Stack
 
@@ -142,6 +143,32 @@ legacy raw signature path remains accepted by the host for compatibility. The ho
 [docs/game-framework/HOSTING.md](../docs/game-framework/HOSTING.md) and
 [THREAT_MODEL.md](../docs/game-framework/THREAT_MODEL.md) for the remaining public-login/revocation work.
 `one check`, `one test` and `one build` pass.
+
+## 3D asset pipeline spike
+
+`/lab/assets` is the runtime proof for the Baku asset pipeline. It reads
+`/world-assets/spike/manifest.json`, loads the generated GLBs into a `one/game` `World` with `Scene.glb`, and shows the
+Baku preview renders beside it:
+
+- tree (2,630 tris), five turnip growth stages (276–716 tris each), and a café set (7,292 tris)
+- 8 GLBs / 15,210 tris / ~1.0 MB total; originals, procedural, no third-party packs in this run
+- previews are static Baku/EEVEE renders; the live scene is WebGPU with the same fallback/error path as the other labs
+- focused on pipeline validation, not final art: no rigs/animations/LODs/colliders/textures yet, and the café set is one
+  mesh with many materials
+
+The generated files live in [`public/world-assets/spike/`](public/world-assets/spike/), and the reproducible generator
+scripts are in [`scripts/world-assets/spike/`](../scripts/world-assets/spike/README.md). Rebuild with the Baku CLI
+installed (`~/.local/bin/ba`):
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+. ../bin/activate-hermit
+bash scripts/world-assets/spike/run.sh
+```
+
+Baku (headless Blender for agents) does the modeling, materials, GLB export and preview renders. License/attribution
+and validation details are in the spike manifest and script README. The user should eyeball the generated
+[contact sheet](public/world-assets/spike/previews/contact-sheet.png) before treating the style as approved.
 
 ## Verified on the One web build
 

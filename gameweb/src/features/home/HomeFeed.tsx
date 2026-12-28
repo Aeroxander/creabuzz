@@ -76,6 +76,8 @@ export function HomeFeed() {
         <Link className="text-mint-ink" href="/lab/one-game">One Game lab</Link>
         <span aria-hidden="true" className="text-muted/50">·</span>
         <Link className="text-mint-ink" href="/lab/world">World lab</Link>
+        <span aria-hidden="true" className="text-muted/50">·</span>
+        <Link className="text-mint-ink" href="/lab/assets">Asset lab</Link>
       </nav>
       <section className="flex flex-col gap-3" data-testid="home-posts">
         <div className="flex items-center justify-between gap-2">

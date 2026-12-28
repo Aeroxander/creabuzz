@@ -9,6 +9,7 @@ declare module 'one' {
       StaticRoutes:
         | `/`
         | `/hosting`
+        | `/lab/assets`
         | `/lab/one-game`
         | `/lab/world`
         | `/make`

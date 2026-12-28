@@ -28,6 +28,8 @@ The generic v0 plan below is implemented on `gameframework`:
 - **Kind registry:** `crates/buzz-core/src/kind.rs` registers `KIND_WORLD_OFFER` (37025, parameterized replaceable) and
   the ephemeral `KIND_PLAYER_SESSION_PROOF` (27000). Relay ingest/publication for world offers is not wired yet;
   `/offers` remains directory-only JSON.
+- **Pre-game next steps:** event-based portal consent (NIP-07/passkey compatible), mutual-follow friends/private mutes
+  in the client, host-wide admin ban/mute/kick, and a Baku-generated 3D asset spike loaded into One Game.
 
 See [docs/game-framework/README.md](../docs/game-framework/README.md) for what is verified and what is not done
 (public login/recovery/revocation, relay publication, social/discovery, hard assets,
