@@ -41,7 +41,7 @@
     "shading": "flat-shaded low-poly; Principled BSDF base colours only (no textures, no UVs, no normal maps)",
     "materials": "named Principled materials, one per colour family; all export doubleSided=true (Blender backface culling off)",
     "gltfExtensions": "KHR_materials_specular (optional; specular factor on the Principled materials). Windows use the standard core emissiveFactor, no extension required.",
-    "animations": "none — static meshes only",
+    "animations": "sprout.glb is skinned and carries five clips (Idle, Walk, Run, Jump, Use); every other asset is a static mesh without animations or skins",
     "lod": "none — single LOD per asset"
   },
   "palette": {
@@ -505,6 +505,92 @@
       "attribution": "Procedurally generated for Creaton by the scripts in scripts/world-assets/spike/ (Baku / Psychoscript), December 2026.",
       "preview": "previews/cafe-set.png",
       "notes": "One mesh node \"CafeSet\" (7,292 triangles) made of many box/lathe/ico/tube primitives. 43 materials. Windows are warm emissive panels (emission strength 0.55). No readable text on the sign or chalkboard (icon + chalk lines only). No interior, no collision mesh, no rig. Preview-only grass, patio and background shrubs are NOT part of the GLB."
+    },
+    {
+      "id": "sprout",
+      "file": "sprout.glb",
+      "category": "character",
+      "intendedUse": "Animated sprout avatar for the One Game gameplay lab: a cute low-poly seedling with a round cream head, blush, leaf arms and a leaf crown. Import with Scene.prefab and select clips with Animation.clip({ glb, animation: \"<name>\" }).",
+      "dimensions": {
+        "units": "m",
+        "width": 0.9662,
+        "height": 2.0308,
+        "depth": 0.6513,
+        "axes": "glTF world axes: X width, Y height (up), Z depth"
+      },
+      "boundsYUp": {
+        "min": [
+          -0.4831,
+          0,
+          -0.3188
+        ],
+        "max": [
+          0.4831,
+          2.0308,
+          0.3325
+        ],
+        "size": [
+          0.9662,
+          2.0308,
+          0.6513
+        ]
+      },
+      "origin": {
+        "groundY": 0,
+        "note": "Root feet and stem base sit at y = 0; character centred on x/z and facing +Z."
+      },
+      "triangles": 896,
+      "vertices": 1964,
+      "bytes": 108124,
+      "meshes": 1,
+      "meshNodes": 1,
+      "nodes": 4,
+      "materials": 8,
+      "accessors": 66,
+      "skins": 1,
+      "animations": [
+        {
+          "name": "Idle",
+          "duration": 2,
+          "loop": true,
+          "channels": 4,
+          "keys": 5
+        },
+        {
+          "name": "Walk",
+          "duration": 1,
+          "loop": true,
+          "channels": 4,
+          "keys": 9
+        },
+        {
+          "name": "Run",
+          "duration": 0.7,
+          "loop": true,
+          "channels": 4,
+          "keys": 9
+        },
+        {
+          "name": "Jump",
+          "duration": 0.5,
+          "loop": false,
+          "channels": 4,
+          "keys": 7
+        },
+        {
+          "name": "Use",
+          "duration": 0.6,
+          "loop": false,
+          "channels": 4,
+          "keys": 6
+        }
+      ],
+      "gltfVersion": "2.0",
+      "generator": "scripts/world-assets/spike/sprout.mjs (Node.js, procedural glTF 2.0)",
+      "license": "Original procedural work for Creaton — no third-party assets",
+      "attribution": "Procedurally generated for Creaton by scripts/world-assets/spike/sprout.mjs (Node.js), December 2026.",
+      "preview": "previews/sprout.png",
+      "notes": "One skinned mesh node \"SproutBody\" on a two-joint rig, RigRoot → Root (joint 0, ground pivot) → Tip (joint 1, y = 0.5 pivot), the same hierarchy as the engine-spike avatar. Flat-shaded, hard-weighted low-poly geometry: 8 materials, two root feet, tapered stem, cream head with eyes/highlights/blush/mouth, leafy collar, two leaf arms, a sprout stalk and three crown leaves. Five clips: Idle (2.0 s, loop), Walk (1.0 s, loop), Run (0.7 s, loop), Jump (0.5 s, one-shot), Use (0.6 s, one-shot). Root animates rotation/translation/scale; Tip animates rotation. Idle/Walk/Run start and end on identical keys; Jump/Use start and end on the rest pose. No textures, no morph targets."
     }
   ],
   "previews": [
@@ -661,6 +747,25 @@
       }
     },
     {
+      "file": "previews/sprout.png",
+      "assetId": "sprout",
+      "role": "hero preview",
+      "title": "Sprout avatar — Baku preview of the imported sprout.glb, holding the Idle clip with preview-only grass and stones",
+      "width": 1024,
+      "height": 768,
+      "bytes": 697580,
+      "colorType": "RGB",
+      "luminance": {
+        "mean": 0.736,
+        "std": 0.112,
+        "min": 0.342,
+        "max": 1,
+        "clippedPct": 0.009999999776482582,
+        "blank": false,
+        "source": "Baku render report"
+      }
+    },
+    {
       "file": "previews/contact-sheet.png",
       "assetId": null,
       "role": "overview contact sheet",
@@ -687,21 +792,22 @@
     "generatedWith": "Baku render.contact_sheet (--detail true)"
   },
   "totals": {
-    "glbFiles": 8,
-    "glbBytes": 1044580,
-    "triangles": 15210,
-    "vertices": 34477,
-    "previews": 9
+    "glbFiles": 9,
+    "glbBytes": 1152704,
+    "triangles": 16106,
+    "vertices": 36441,
+    "previews": 10
   },
   "validation": {
     "writtenBy": "scripts/world-assets/spike/validate.mjs (run via scripts/world-assets/spike/run.sh)",
     "checks": [
       "GLB magic \"glTF\", container version 2, header length matches file size, JSON + BIN chunks present",
-      "JSON chunk parses; asset.version is 2.0; generator is the Blender/Baku glTF exporter",
-      "all buffers are embedded (no .uri), so every GLB is self-contained; no textures/images/animations/skins",
+      "JSON chunk parses; asset.version is 2.0; generator is the Blender/Baku exporter for the Baku assets, or the declared custom generator for sprout.glb",
+      "all buffers are embedded (no .uri), so every GLB is self-contained; no textures or images; static assets have no animations or skins",
       "node transforms walked from the default scene; dimensions measured from world-space POSITION accessor bounds",
       "scale ranges, base at y = 0 (tolerance 0.03 m), triangle and file-size budgets",
       "single-mesh assets have one node with identity transform; crop-turnip-stages.glb has exactly Turnip_Stage_1..5 translated only along X",
+      "sprout.glb: one skinned mesh on a 2-joint skeleton with inverse bind matrices; clips Idle/Walk/Run/Jump/Use with expected names and durations, strictly increasing key times, loop clips start/end match and one-shot clips start/end on the rest pose",
       "on-disk bytes, triangle counts and bounds equal Baku's export report for the same run",
       "every preview PNG has a valid signature/IHDR/IEND, expected dimensions and Baku non-blank luminance statistics (mean, std, clipped %, is_blank)",
       "combined-file stage nodes are 0.8 m apart and each individual stage file matches its stage geometry (shared generator)"
@@ -711,12 +817,13 @@
         "tree.json",
         "crop.json",
         "cafe.json",
+        "sprout.json",
         "sheet.json"
       ],
       "missing": [],
       "note": "Baku reports live in the build dir (default /tmp/creaton-world-assets-build), not in git"
     },
-    "externalGltfValidator": "Khronos glTF-Validator (npm gltf-validator) run manually on this build: all 8 GLBs reported 0 errors, 0 warnings, 0 infos and 0 hints. Not part of run.sh; see README \"Optional extra validation\".",
+    "externalGltfValidator": "Khronos glTF-Validator (npm gltf-validator) run manually on this build: all 9 GLBs reported 0 errors, 0 warnings, 0 infos and 0 hints, including sprout.glb with its skin and five animations. Not part of run.sh; see README \"Optional extra validation\".",
     "result": "pass"
   }
 }

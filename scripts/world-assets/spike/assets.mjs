@@ -49,7 +49,7 @@ export const CONVENTIONS = {
   shading: 'flat-shaded low-poly; Principled BSDF base colours only (no textures, no UVs, no normal maps)',
   materials: 'named Principled materials, one per colour family; all export doubleSided=true (Blender backface culling off)',
   gltfExtensions: 'KHR_materials_specular (optional; specular factor on the Principled materials). Windows use the standard core emissiveFactor, no extension required.',
-  animations: 'none — static meshes only',
+  animations: 'sprout.glb is skinned and carries five clips (Idle, Walk, Run, Jump, Use); every other asset is a static mesh without animations or skins',
   lod: 'none — single LOD per asset',
 };
 
@@ -209,6 +209,30 @@ export const ASSETS = [
     originNote: 'Ground/build line at y = 0; bounds x ∈ [-3.44, 3.78], z ∈ [-2.62, 2.37] (7.22 x 4.99 m footprint).',
     limits: { bytes: [100_000, 2_000_000], triangles: [3000, 20000], width: [6.0, 10.0], height: [3.0, 6.0], depth: [3.0, 7.0], minY: 0.03 },
   },
+  {
+    id: 'sprout',
+    file: 'sprout.glb',
+    category: 'character',
+    intendedUse:
+      'Animated sprout avatar for the One Game gameplay lab: a cute low-poly seedling with a round cream head, blush, leaf arms and a leaf crown. Import with Scene.prefab and select clips with Animation.clip({ glb, animation: "<name>" }).',
+    generator: 'scripts/world-assets/spike/sprout.mjs (Node.js, procedural glTF 2.0)',
+    gltfGenerator: 'scripts/world-assets/spike/sprout.mjs (procedural glTF 2.0)',
+    license: ORIGINAL,
+    attribution: 'Procedurally generated for Creaton by scripts/world-assets/spike/sprout.mjs (Node.js), December 2026.',
+    preview: 'previews/sprout.png',
+    notes:
+      'One skinned mesh node "SproutBody" on a two-joint rig, RigRoot → Root (joint 0, ground pivot) → Tip (joint 1, y = 0.5 pivot), the same hierarchy as the engine-spike avatar. Flat-shaded, hard-weighted low-poly geometry: 8 materials, two root feet, tapered stem, cream head with eyes/highlights/blush/mouth, leafy collar, two leaf arms, a sprout stalk and three crown leaves. Five clips: Idle (2.0 s, loop), Walk (1.0 s, loop), Run (0.7 s, loop), Jump (0.5 s, one-shot), Use (0.6 s, one-shot). Root animates rotation/translation/scale; Tip animates rotation. Idle/Walk/Run start and end on identical keys; Jump/Use start and end on the rest pose. No textures, no morph targets.',
+    originNote: 'Root feet and stem base sit at y = 0; character centred on x/z and facing +Z.',
+    expectedClipNames: ['Idle', 'Walk', 'Run', 'Jump', 'Use'],
+    expectedClips: {
+      Idle: { duration: [1.8, 2.2], loop: true },
+      Walk: { duration: [0.9, 1.1], loop: true },
+      Run: { duration: [0.6, 0.75], loop: true },
+      Jump: { duration: [0.4, 0.6], loop: false },
+      Use: { duration: [0.5, 0.7], loop: false },
+    },
+    limits: { bytes: [30_000, 400_000], triangles: [400, 2000], width: [0.8, 1.5], height: [1.8, 2.2], depth: [0.4, 0.8], minY: 0.03 },
+  },
 ];
 
 // ---------------------------------------------------------------- previews --
@@ -297,6 +321,16 @@ export const PREVIEWS = [
     width: 1024,
     height: 768,
     title: 'Café set — 3/4 preview with preview-only stone patio and background shrubs',
+  },
+  {
+    file: 'previews/sprout.png',
+    assetId: 'sprout',
+    role: 'hero preview',
+    report: 'sprout.json',
+    statsPath: 'result.render.stats',
+    width: 1024,
+    height: 768,
+    title: 'Sprout avatar — Baku preview of the imported sprout.glb, holding the Idle clip with preview-only grass and stones',
   },
   {
     file: 'previews/contact-sheet.png',

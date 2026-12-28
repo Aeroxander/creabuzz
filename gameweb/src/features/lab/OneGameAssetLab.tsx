@@ -190,7 +190,8 @@ export function OneGameAssetLab() {
           ) : null}
           <p className="mt-2 text-2xs text-muted">
             Scene placement: tree at left, café at right, turnip stages 1–5 in the foreground scaled 2.6× for visibility.
-            GLBs are true-scale; no animations or LODs are in this spike.
+            These scene GLBs are true-scale and static; the skinned, five-clip sprout avatar is loaded by the gameplay lab
+            at <Link href="/lab/play">/lab/play</Link>. No LODs yet.
           </p>
         </section>
 

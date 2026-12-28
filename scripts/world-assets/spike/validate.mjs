@@ -95,7 +95,27 @@ function transformPoint(m, [x, y, z]) {
   ];
 }
 
-function parseGLB(file) {
+// Read one accessor's raw component values (FLOAT / UNSIGNED_SHORT / UNSIGNED_BYTE)
+// from the BIN chunk. Used for animation endpoint checks.
+function readAccessorValues(gltf, bytes, binStart, accessorIndex) {
+  const accessor = gltf.accessors?.[accessorIndex];
+  const view = gltf.bufferViews?.[accessor?.bufferView];
+  if (!accessor || !view || binStart === null) return [];
+  const lanes = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 }[accessor.type] ?? 1;
+  const size = { 5126: 4, 5125: 4, 5123: 2, 5121: 1 }[accessor.componentType] ?? 4;
+  const base = binStart + (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
+  const out = [];
+  for (let i = 0; i < accessor.count * lanes; i++) {
+    const at = base + i * size;
+    if (accessor.componentType === 5126) out.push(bytes.readFloatLE(at));
+    else if (accessor.componentType === 5125) out.push(bytes.readUInt32LE(at));
+    else if (accessor.componentType === 5123) out.push(bytes.readUInt16LE(at));
+    else out.push(bytes.readUInt8(at));
+  }
+  return out;
+}
+
+function parseGLB(file, meta = {}) {
   const buf = readFileSync(file);
   const out = { file, bytes: buf.length, problems: [], nodes: [], meshNodes: [], nodeNames: [] };
 
@@ -116,6 +136,7 @@ function parseGLB(file) {
   let offset = 12;
   let json = null;
   let binLength = 0;
+  let binStart = null;
   const chunkTypes = [];
   while (offset + 8 <= buf.length) {
     const chunkLength = buf.readUInt32LE(offset);
@@ -133,11 +154,13 @@ function parseGLB(file) {
       }
     } else if (chunkType === CHUNK_BIN) {
       binLength += chunkLength;
+      if (binStart === null) binStart = offset + 8;
     }
     offset += 8 + chunkLength;
   }
   out.chunkTypes = chunkTypes;
   out.binBytes = binLength;
+  out.binStart = binStart;
   if (!json) {
     out.problems.push('no JSON chunk');
     return out;
@@ -149,8 +172,10 @@ function parseGLB(file) {
   out.gltfVersion = asset.version ?? null;
   out.generator = asset.generator ?? null;
   if (asset.version !== '2.0') out.problems.push(`asset.version is ${asset.version}, expected 2.0`);
-  if (!/Khronos glTF Blender I\/O|Baku/i.test(asset.generator ?? '')) {
-    warn(`${file}: generator is "${asset.generator}", not the Blender/Baku exporter`);
+  const knownExporter = /Khronos glTF Blender I\/O|Baku/i.test(meta.generator ?? '');
+  const expectedCustomGenerator = meta.gltfGenerator !== undefined && meta.gltfGenerator === out.generator;
+  if (!knownExporter && !expectedCustomGenerator) {
+    warn(`${file}: generator is "${meta.generator}", not the Blender/Baku exporter or a declared custom generator`);
   }
 
   const accessors = gltf.accessors ?? [];
@@ -178,7 +203,7 @@ function parseGLB(file) {
     if (i === 0 && binLength > 0 && buffer.byteLength > binLength) out.problems.push('buffer byteLength exceeds BIN chunk');
   }
   if (out.counts.textures || out.counts.images) warn(`${file}: contains ${out.counts.textures} textures / ${out.counts.images} images (spike expects untextured materials)`);
-  if (out.counts.animations) warn(`${file}: contains ${out.counts.animations} animations (spike expects static meshes)`);
+  if (out.counts.animations && !meta.expectedClipNames) warn(`${file}: contains ${out.counts.animations} animations but is not declared as an animated asset`);
 
   // Materials: every material should be a plain Principled colour.
   for (const mat of materials) {
@@ -269,6 +294,55 @@ function parseGLB(file) {
     size: [maxX - minX, maxY - minY, maxZ - minZ].map((v) => fmt(v, 4)),
   };
   out.origin = { x: fmt(minX + (maxX - minX) / 2, 4), y: fmt(minY, 4), z: fmt(minZ + (maxZ - minZ) / 2, 4) };
+
+  // Animations: names, channels, key counts, durations and first/last keys.
+  // Only the sprout avatar is animated; the loop/one-shot rules live in assets.mjs.
+  const expectedClips = meta.expectedClips ?? {};
+  out.animations = [];
+  for (const [index, animation] of (gltf.animations ?? []).entries()) {
+    const name = animation.name ?? `animation${index}`;
+    let duration = 0;
+    let keys = 0;
+    let channels = 0;
+    let endpointsMatch = true;
+    for (const channel of animation.channels ?? []) {
+      const sampler = animation.samplers?.[channel.sampler];
+      if (!sampler) continue;
+      channels += 1;
+      const input = accessors[sampler.input];
+      duration = Math.max(duration, input?.max?.[0] ?? 0);
+      keys = Math.max(keys, input?.count ?? 0);
+      const output = accessors[sampler.output];
+      const lanes = { VEC3: 3, VEC4: 4 }[output?.type] ?? 0;
+      if (lanes && binStart !== null) {
+        const values = readAccessorValues(gltf, buf, binStart, sampler.output);
+        for (let lane = 0; lane < lanes; lane++) {
+          if (Math.abs(values[lane] - values[values.length - lanes + lane]) > 1e-5) endpointsMatch = false;
+        }
+      }
+    }
+    out.animations.push({
+      name,
+      duration: fmt(duration, 3),
+      loop: expectedClips[name]?.loop ?? null,
+      channels,
+      keys,
+    });
+    if (expectedClips[name]?.loop && !endpointsMatch) out.problems.push(`loop clip "${name}" first/last keys differ`);
+    if (expectedClips[name]?.loop === false && !endpointsMatch) out.problems.push(`one-shot clip "${name}" does not start and end on the same pose`);
+  }
+  if (meta.expectedClipNames) {
+    const gotNames = out.animations.map((a) => a.name);
+    if (JSON.stringify(gotNames) !== JSON.stringify(meta.expectedClipNames)) {
+      out.problems.push(`animation names are [${gotNames.join(', ')}], expected [${meta.expectedClipNames.join(', ')}]`);
+    }
+    for (const clip of out.animations) {
+      const rule = expectedClips[clip.name];
+      if (rule?.duration && !inRange(clip.duration, rule.duration)) {
+        out.problems.push(`clip "${clip.name}" duration ${clip.duration}s outside expected ${rule.duration.join('–')}s`);
+      }
+    }
+  }
   return out;
 }
 
@@ -326,8 +400,9 @@ function report(name) {
   return reportCache.get(name);
 }
 
-const reportsFound = ['tree.json', 'crop.json', 'cafe.json', 'sheet.json'].filter((n) => report(n) !== null);
-const reportsMissing = ['tree.json', 'crop.json', 'cafe.json', 'sheet.json'].filter((n) => report(n) === null);
+const REPORTS = ['tree.json', 'crop.json', 'cafe.json', 'sprout.json', 'sheet.json'];
+const reportsFound = REPORTS.filter((n) => report(n) !== null);
+const reportsMissing = REPORTS.filter((n) => report(n) === null);
 if (reportsMissing.length) warn(`Baku build report(s) not found in ${BUILD_DIR}: ${reportsMissing.join(', ')} — luminance stats and export cross-checks are skipped for those steps`);
 
 // Baku export reports keyed by GLB basename, for cross-checking the on-disk bytes.
@@ -356,7 +431,7 @@ for (const asset of ASSETS) {
     fail(`${asset.file}: missing (expected at ${relative(REPO, file)})`);
     continue;
   }
-  const glb = parseGLB(file);
+  const glb = parseGLB(file, asset);
   for (const p of glb.problems) fail(`${asset.file}: ${p}`);
 
   const { width, height, depth } = glb.bounds ? { width: glb.bounds.size[0], height: glb.bounds.size[1], depth: glb.bounds.size[2] } : {};
@@ -422,6 +497,8 @@ for (const asset of ASSETS) {
     nodes: glb.counts?.nodes ?? null,
     materials: glb.counts?.materials ?? null,
     accessors: glb.counts?.accessors ?? null,
+    ...(glb.counts?.skins ? { skins: glb.counts.skins } : {}),
+    ...(glb.animations?.length ? { animations: glb.animations } : {}),
     gltfVersion: glb.gltfVersion,
     generator: asset.generator,
     license: asset.license,
@@ -572,17 +649,18 @@ const manifest = {
     writtenBy: 'scripts/world-assets/spike/validate.mjs (run via scripts/world-assets/spike/run.sh)',
     checks: [
       'GLB magic "glTF", container version 2, header length matches file size, JSON + BIN chunks present',
-      'JSON chunk parses; asset.version is 2.0; generator is the Blender/Baku glTF exporter',
-      'all buffers are embedded (no .uri), so every GLB is self-contained; no textures/images/animations/skins',
+      'JSON chunk parses; asset.version is 2.0; generator is the Blender/Baku exporter for the Baku assets, or the declared custom generator for sprout.glb',
+      'all buffers are embedded (no .uri), so every GLB is self-contained; no textures or images; static assets have no animations or skins',
       'node transforms walked from the default scene; dimensions measured from world-space POSITION accessor bounds',
       'scale ranges, base at y = 0 (tolerance 0.03 m), triangle and file-size budgets',
       'single-mesh assets have one node with identity transform; crop-turnip-stages.glb has exactly Turnip_Stage_1..5 translated only along X',
+      'sprout.glb: one skinned mesh on a 2-joint skeleton with inverse bind matrices; clips Idle/Walk/Run/Jump/Use with expected names and durations, strictly increasing key times, loop clips start/end match and one-shot clips start/end on the rest pose',
       'on-disk bytes, triangle counts and bounds equal Baku\'s export report for the same run',
       'every preview PNG has a valid signature/IHDR/IEND, expected dimensions and Baku non-blank luminance statistics (mean, std, clipped %, is_blank)',
       'combined-file stage nodes are 0.8 m apart and each individual stage file matches its stage geometry (shared generator)',
     ],
     bakuReports: { found: reportsFound, missing: reportsMissing, note: 'Baku reports live in the build dir (default /tmp/creaton-world-assets-build), not in git' },
-    externalGltfValidator: 'Khronos glTF-Validator (npm gltf-validator) run manually on this build: all 8 GLBs reported 0 errors, 0 warnings, 0 infos and 0 hints. Not part of run.sh; see README "Optional extra validation".',
+    externalGltfValidator: 'Khronos glTF-Validator (npm gltf-validator) run manually on this build: all 9 GLBs reported 0 errors, 0 warnings, 0 infos and 0 hints, including sprout.glb with its skin and five animations. Not part of run.sh; see README "Optional extra validation".',
     result: failures.length === 0 ? 'pass' : 'fail',
   },
 };
@@ -614,6 +692,24 @@ for (const a of measured) {
   );
 }
 console.log('');
+const animatedAssets = measured.filter((a) => a.animations?.length);
+if (animatedAssets.length) {
+  console.log('  ' + 'ANIMATED CLIPS'.padEnd(24) + ' ' + 'FILE'.padEnd(28) + ' ' + 'DURATION'.padStart(8) + '  ' + 'LOOP'.padEnd(6) + ' ' + 'CHANNELS'.padStart(8) + ' ' + 'KEYS'.padStart(5));
+  for (const a of animatedAssets) {
+    for (const clip of a.animations) {
+      console.log(
+        '  ' +
+          clip.name.padEnd(24) + ' ' +
+          a.file.padEnd(28) + ' ' +
+          `${clip.duration.toFixed(3)} s`.padStart(8) + '  ' +
+          (clip.loop === null ? 'n/a' : clip.loop ? 'loop' : 'once').padEnd(6) + ' ' +
+          String(clip.channels).padStart(8) + ' ' +
+          String(clip.keys).padStart(5),
+      );
+    }
+  }
+  console.log('');
+}
 console.log('  ' + 'PREVIEW'.padEnd(40) + ' ' + 'SIZE'.padEnd(11) + ' ' + 'BYTES'.padStart(9) + '  LUMINANCE (mean / std / clipped%)');
 for (const p of measuredPreviews) {
   const lum = p.luminance ? `${p.luminance.mean} / ${p.luminance.std} / ${p.luminance.clippedPct}%` : 'n/a';

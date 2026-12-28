@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Rebuild the World Assets spike from scratch: 3 Baku generator sessions,
-# Baku contact sheet, then validation + manifest.
+# Rebuild the World Assets spike from scratch: 3 Baku asset generators, the
+# Node sprout generator, a Baku preview of the sprout GLB, the Baku contact
+# sheet, then validation + manifest.
 #
 #   bash scripts/world-assets/spike/run.sh
 #
@@ -26,6 +27,7 @@ export PATH="$HOME/.local/bin:$PATH"
 S_TREE="$PREFIX-tree"
 S_CROP="$PREFIX-crop"
 S_CAFE="$PREFIX-cafe"
+S_SPROUT="$PREFIX-sprout"
 S_SHEET="$PREFIX-sheet"
 
 if ! command -v ba >/dev/null 2>&1; then
@@ -60,7 +62,7 @@ echo ""
 
 cleanup() {
   # Close only the sessions this script owns; ignore "already closed".
-  for s in "$S_TREE" "$S_CROP" "$S_CAFE" "$S_SHEET"; do
+  for s in "$S_TREE" "$S_CROP" "$S_CAFE" "$S_SPROUT" "$S_SHEET"; do
     ba --session "$s" session.shutdown >/dev/null 2>&1 || true
   done
 }
@@ -86,6 +88,11 @@ run_asset() {
 run_asset tree tree.js "$S_TREE" tree.json
 run_asset crop crop-turnip.js "$S_CROP" crop.json
 run_asset cafe cafe-set.js "$S_CAFE" cafe.json
+
+# 4. sprout avatar: Node generator (glTF bytes, no Baku export) + Baku preview.
+echo "[sprout] generating sprout.glb ..."
+node "$SPIKE_DIR/sprout.mjs"
+run_asset sprout sprout-preview.js "$S_SPROUT" sprout.json
 
 # Main contact sheet: tile the three hero previews, no GPU needed.
 echo "[sheet] composing previews/contact-sheet.png ..."

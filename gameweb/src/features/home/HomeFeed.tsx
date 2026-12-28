@@ -81,6 +81,8 @@ export function HomeFeed() {
         <span aria-hidden="true" className="text-muted/50">·</span>
         <Link className="text-mint-ink" href="/lab/engine">Engine lab</Link>
         <span aria-hidden="true" className="text-muted/50">·</span>
+        <Link className="text-mint-ink" href="/lab/play">Play lab</Link>
+        <span aria-hidden="true" className="text-muted/50">·</span>
         <Link className="text-mint-ink" href="/lab/moderation">Moderation</Link>
       </nav>
       <section className="flex flex-col gap-3" data-testid="home-posts">

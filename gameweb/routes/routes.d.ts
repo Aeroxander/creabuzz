@@ -13,6 +13,7 @@ declare module 'one' {
         | `/lab/engine`
         | `/lab/moderation`
         | `/lab/one-game`
+        | `/lab/play`
         | `/lab/world`
         | `/make`
         | `/play`

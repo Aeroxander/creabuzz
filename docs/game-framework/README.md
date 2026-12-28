@@ -22,8 +22,9 @@ implemented and verified.
 | Reference world host | [`services/world-rooms`](../../services/world-rooms) | Colyseus host with **Plaza** (presence, chat, emotes, portals, no claims) and **Garden** (same protocol + optional claims/plots/plant/water/harvest). Signed manifests, `/offers`, `/health`, **seed-host `/directory`**, relay offer publish/query, auth-gated portal accept and soft export/import, portal issue, **host-local private social graph** (friend requests, directed blocks, invite-only/open groups with roles), player reports with **admin resolution**, **admin ban/mute/kick moderation**, CLI |
 | Reference client | [`gameweb` `/lab/world`](../../gameweb/src/features/lab/OneGameWorldLab.tsx) | World-agnostic One Game client: discovers worlds, signs player session proofs and portal consent events, joins a shard, renders interest-filtered players and plots, WASD movement via commands, chat, emotes, Garden actions, **portal travel UI** (seed directory → export → consent → ticket → accept → optional soft import → join another host), **Friends & Safety** (mutual NIP-02 follows, invite link, private NIP-51 mutes), **Private social & groups** (host-local friends/blocks/groups/reports), WebGPU fallback. `/lab/moderation` is the operator report/moderation lab; `/lab/one-game`, `/lab/assets` and `/lab/engine` remain |
 | Two-host federation proof | [`services/world-rooms/test/federation.test.ts`](../../services/world-rooms/test/federation.test.ts) | Two independent CLI processes, same ruleset; signed auth for join/accept/export/import; player-consented portal A→B; replay and ruleset-mismatch refusal; soft export A→B with overwrite/replay refusal; claims stay local |
-| 3D asset pipeline spike | [`gameweb` `/lab/assets`](../../gameweb/src/features/lab/OneGameAssetLab.tsx) + [`scripts/world-assets/spike`](../../scripts/world-assets/spike/README.md) | Baku headless-Blender/Psychoscript generates an original low-poly tree, five turnip growth stages and a café set; GLBs load into a live One Game world and Baku previews/contact sheet are shown. Procedural only (no packs converted yet); 8 GLBs, 15,210 tris, ~1.0 MB, glTF Validator clean |
+| 3D asset pipeline spike | [`gameweb` `/lab/assets`](../../gameweb/src/features/lab/OneGameAssetLab.tsx) + [`scripts/world-assets/spike`](../../scripts/world-assets/spike/README.md) | Baku headless-Blender/Psychoscript generates an original low-poly tree, five turnip growth stages and a café set (8 static GLBs); a Node-generated, Baku-previewed skinned **sprout** adds five clips (Idle/Walk/Run/Jump/Use). GLBs load into live One Game labs and Baku previews/contact sheet are shown. Procedural only (no packs converted yet); 9 GLBs, 16,106 tris, ~1.1 MB, glTF Validator clean |
 | One Game capability spike | [`gameweb` `/lab/engine`](../../gameweb/src/features/lab/OneGameEngineLab.tsx) + [ONE_GAME_CAPABILITY.md](ONE_GAME_CAPABILITY.md) | Proven in Chromium: skinned GLB clips + crossfade, custom character controller with circle/AABB collision and wall sliding, pointer ray-picking, proximity/`E` interaction, Web Audio. Gaps: no built-in character controller, animation state machine/IK, nav/terrain, streaming music; Jolt ships in the One runtime but `one/game/physics` does not resolve in the web build (One 3.27.1 bundler defect); WebGPU only. Verdict: viable web client with a custom gameplay layer. **One Game is the single planned client; Godot is only a decision-trigger fallback, not a parallel client** |
+| One Game gameplay layer | [`gameweb/src/gameplay`](../../gameweb/src/gameplay) + [`/lab/play`](../../gameweb/src/features/lab/OneGamePlayLab.tsx) + [ONE_GAME_GAMEPLAY.md](ONE_GAME_GAMEPLAY.md) | Pure, tested modules: XZ collision with wall sliding, character controller (walk/run/jump/gravity/grounding/events), five-state animation machine with real Idle/Walk/Run/Jump/Use clips, proximity interaction, grid A* + waypoint follower, and a local till→plant→water→grow→harvest farm loop. Playable Sprout Hollow lab with Baku tree/café/crops, an NPC walking A* legs, follow/orbit camera and HUD; browser-verified controller, collision, animation, farm loop, NPC and audio. Not yet wired to the host protocol |
 | Docs | this directory | Protocol envelope, hosting guide, threat model, extension points |
 
 ## What is intentionally not done yet
@@ -54,6 +55,10 @@ implemented and verified.
   player moderator roles, report audit/appeals, cross-host moderation lists, rate limits/spam controls, global ranking,
   creator pipeline, real asset packs beyond the Baku spike, and the farm game itself. `/directory` aggregates own,
   trusted, configured peer and relay-discovered offers. `docs/` and the interfaces reserve those seams.
+- The **gameplay layer is a solo lab**, not yet part of the multiplayer world: `/lab/world` still uses host-clamped 2D
+  bounds movement with box avatars, and collision/navigation/farm state is not shared with or enforced by the host.
+  The controller is flat-ground (with a height seam), animation is a simple five-state machine, and navigation is a
+  static grid; slopes/steps, Jolt rigid bodies, save/load and villager behaviours are future work.
 
 ## Architecture at a glance
 
@@ -168,12 +173,18 @@ What the tests cover, mapped to the acceptance list:
   and replay/overwrite refusal, imported profile name used when joining the target, offers from both hosts, and fresh
   signed session proofs for each join/accept/export/import (missing/invalid/replayed proofs rejected; admin bypass only
   when a token is configured and correct), and both hosts' seed directories converging on the two manifests.
-- **Asset spike:** Baku 0.7.5/Blender EEVEE produced 8 GLBs and 9 previews; manifest validation and Khronos
-  glTF-Validator report zero errors/warnings; Chromium loaded 7/7 scene GLBs in One Game (tree, café, 5 crop stages) and
-  all previews decoded. The art still needs human visual approval.
+- **Asset spike:** Baku 0.7.5/Blender EEVEE produced 8 static GLBs and 9 previews; a Node-generated skinned sprout adds
+  a 9th GLB with five clips (and a Baku preview), for 9 GLBs / 10 previews / 16,106 tris total. Manifest validation and
+  Khronos glTF-Validator report zero errors/warnings; Chromium loaded 7/7 scene GLBs in One Game (tree, café, 5 crop
+  stages), the gameplay lab loads the skinned sprout, and all previews decoded. The art still needs human visual approval.
 - **Engine spike:** `/lab/engine` verified skinned GLB animation/crossfade, a custom controller (jump/grounding/AABB+circle
   collision/sliding), pointer picking, interaction and Web Audio in Chromium/WebGPU; the report records the missing
   built-in physics/controller and architecture recommendation.
+- **Gameplay layer:** 55 new unit tests cover collision (substeps, sliding, bounds, circles), character movement
+  (walk/run acceleration, jump/no-double-jump/landing, ground-height seam, collision events, yaw), animation state
+  transitions/use lock/playback, interaction nearest/range/dynamic updates, A* routing/no-corner-cutting/unreachable/
+  `PathFollower`, and the full farm lifecycle/inventory/failures. Chromium/WebGPU browser evidence covers Idle/Walk/Run/
+  Jump/Use clips, crate collision, till→plant→water→grow→harvest, the café chime and an NPC walking A* waypoints.
 - **Account UX:** passkey/local/recovery-key and NIP-07 browser-extension sign-in tests cover precedence, explicit
   extension choice, reload restore, missing-extension blocking, sign-out and recovery-key switching (13 tests).
 
@@ -196,7 +207,7 @@ The kernel is now a working **federated world MVP**, not merely a catalogue of p
 | Consenting travel | Player-signed portal ticket, source co-sign, target single-use consumption and auth |
 | Portable soft state | Signed typed exports; explicit import modes; replay/overwrite/claim refusals |
 | Generic worlds on one protocol | No-claims Plaza + optional Garden claims/crops + same One Game client |
-| Reference client | `/lab/world` with movement, chat, garden actions, portal travel; `/lab/one-game` FPS lab retained |
+| Reference client | `/lab/world` with movement, chat, garden actions, portal travel, private social/moderation; `/lab/play` playable gameplay layer (controller, real clips, farm loop, A* NPC); `/lab/one-game` FPS lab retained |
 | Public discovery/social | **Partial** — `/directory` discovers own/trusted/configured peers + verified offers queried from configured relays; hosts can publish 37025 offers (production relay needs redeploy); One Game lab has mutual-follow friends, invite links and private mutes; host has host-local private friend requests/blocks, groups/towns with roles, player reports and admin resolution plus ban/mute/kick with persistence. No global ranking, portable/cross-host social graph, player moderator roles, audit/appeals or cross-host moderation network |
 | Hard value/economy | **Not yet** — deliberately soft-only; asset provider seam and IOU policy are documented, not implemented |
 | Production operations | **Not yet** — JSON storage, static manifests, no automatic key rotation/deployment/horizontal scaling |
@@ -215,11 +226,11 @@ Yes, the core loop can now start on this foundation:
 - add persistent world state beyond the reference player/inventory shape as a module with explicit versions;
 - reuse auth, manifests, portals, soft exports/imports, interest, command idempotency, persistence and the One Game
   client;
-- build the web client on One Game with an app-level gameplay layer (the engine spike verified skinned animation,
-  custom collision/controller, pointer interaction and audio; no built-in character controller/state machine, and
-  Jolt does not currently resolve in the web build). Keep the protocol engine-agnostic, but plan one primary client;
-  if native reach or richer physics become hard requirements, decide then whether to pivot rather than run Godot in
-  parallel;
+- reuse and extend the gameplay layer in `gameweb/src/gameplay` (XZ collision/controller, real-clip Idle/Walk/Run/Jump/
+  Use state machine, proximity interaction, A* navigation and a farm loop; `/lab/play` exercises them) and connect it
+  to the host protocol next. No built-in character controller/state machine exists in One, and Jolt does not currently
+  resolve in the web build. Keep the protocol engine-agnostic, but plan one primary client; if native reach or richer
+  physics become hard requirements, decide then whether to pivot rather than run Godot in parallel;
 - use the Baku asset pipeline as the starting point (procedural spike now; convert/curate the Quaternius/KayKit CC0
   packs next and add colliders/LODs/animation clips).
 - build the Homestead → town → portal product shape with the existing consent boundary.
