@@ -130,6 +130,7 @@ export class GodotFpsRoom extends Room {
     this.skyRunId = 0;
     this.enemyNextShot = new Map();
     this.enemyMotion = new Map();
+    this.skyLastActivity = 0;
     this.state.mode = this.defaultMode;
     if (this.defaultMode === 1) this.startSky();
     this.setSimulationInterval(() => this.stepMovement(), 1000 / 60);
@@ -169,7 +170,10 @@ export class GodotFpsRoom extends Room {
     this.inputQueues.set(client.sessionId, []);
     this.history.set(client.sessionId, []);
     this.state.players.set(client.sessionId, player);
-    if (this.state.mode === 1) this.placeOnSkyPlatform(player);
+    if (this.state.mode === 1) {
+      this.placeOnSkyPlatform(player);
+      this.skyLastActivity = Date.now();
+    }
   }
 
   onLeave(client) {
@@ -195,10 +199,19 @@ export class GodotFpsRoom extends Room {
     const seq = Math.trunc(number(message.seq));
     if (seq <= 0 || seq <= player.lastProcessedSeq) return;
     if (queue.some((item) => item.seq === seq)) return;
+    const moveX = number(message.moveX);
+    const moveZ = number(message.moveZ);
+    if (
+      this.state.mode === 1 &&
+      (Math.abs(moveX) > 0.05 ||
+        Math.abs(moveZ) > 0.05 ||
+        message.jump === true)
+    )
+      this.skyLastActivity = Date.now();
     queue.push({
       seq,
-      moveX: number(message.moveX),
-      moveZ: number(message.moveZ),
+      moveX,
+      moveZ,
       yaw: number(message.yaw),
       jump: message.jump === true,
     });
@@ -274,28 +287,58 @@ export class GodotFpsRoom extends Room {
     while (this.state.platforms.length > 0) this.state.platforms.shift();
     for (const id of [...this.state.enemies.keys()])
       this.state.enemies.delete(id);
+    this.enemyMotion.clear();
+    this.enemyNextShot.clear();
     this.skyNextPlatform = 0;
     this.skyNextEnemy = 0;
-    let x = 0;
-    let y = 0;
-    let z = 0;
-    for (let index = 0; index < 4; index += 1) {
-      const platform = this.addSkyPlatform(x, y, z);
-      if (index > 0) this.addSkyEnemy(platform);
-      x += (index % 2 === 0 ? 1 : -1) * 0.9;
-      y += 0.85;
-      z -= 3.2;
+    this.skyLastActivity = Date.now();
+    let previous = this.addSkyPlatform(0, 0, 0);
+    for (let index = 1; index < 4; index += 1) {
+      previous = this.nextSkyPlatform(previous);
+      this.addSkyEnemy(previous);
     }
   }
 
-  addSkyPlatform(x, y, z) {
+  /**
+   * A reachable random next platform: any compass direction, sometimes higher, often a jump down. Reject candidates
+   * that overlap an existing platform; the jump (double jump + 5 m/s) can reach every accepted delta.
+   */
+  nextSkyPlatform(previous) {
+    const platforms = this.state.platforms;
+    for (let attempt = 0; attempt < 32; attempt += 1) {
+      const angle = Math.random() * Math.PI * 2;
+      const drop = Math.random() < 0.55;
+      const dy = drop
+        ? -(0.4 + Math.random() * 1.6)
+        : 0.15 + Math.random() * 0.8;
+      const distance = drop
+        ? 3.3 + Math.random() * 1.9
+        : 2.9 + Math.random() * 1.0;
+      const x = previous.x + Math.sin(angle) * distance;
+      const z = previous.z + Math.cos(angle) * distance;
+      if (Math.abs(x) > 70 || Math.abs(z) > 70) continue;
+      if (platforms.some((p) => Math.hypot(p.x - x, p.z - z) < 2.8)) continue;
+      const w = 2.4 + Math.random() * 1.1;
+      const d = 2.4 + Math.random() * 1.1;
+      return this.addSkyPlatform(x, previous.y + dy, z, w, d);
+    }
+    // Vanishingly rare: a fixed reachable fallback to the next 4 compass points, still a jump-down.
+    const fallbackAngle = (this.skyNextPlatform % 4) * (Math.PI / 2);
+    return this.addSkyPlatform(
+      previous.x + Math.sin(fallbackAngle) * 3.4,
+      previous.y - 0.8,
+      previous.z + Math.cos(fallbackAngle) * 3.4,
+    );
+  }
+
+  addSkyPlatform(x, y, z, w = 3, d = 2.8) {
     const platform = new SkyPlatform();
     platform.id = this.skyNextPlatform++;
     platform.x = x;
     platform.y = y;
     platform.z = z;
-    platform.w = 3;
-    platform.d = 2.8;
+    platform.w = w;
+    platform.d = d;
     this.state.platforms.push(platform);
     return platform;
   }
@@ -336,11 +379,13 @@ export class GodotFpsRoom extends Room {
   stepSkyEnemies() {
     if (this.state.mode !== 1) return;
     const now = Date.now();
-    const seconds = now / 1000;
+    // Superhot pacing: enemies orbit, aim and shoot only while somebody has moved recently.
+    if (now - this.skyLastActivity > 1_200) return;
     for (const [enemyId, enemy] of this.state.enemies) {
       const motion = this.enemyMotion.get(enemyId);
       if (motion) {
-        const phase = motion.phase + seconds * 0.85;
+        motion.phase += DT * 0.85;
+        const phase = motion.phase;
         enemy.x = motion.x + Math.cos(phase) * 0.75;
         enemy.z = motion.z + Math.sin(phase) * 1.05;
         enemy.y = motion.y + Math.sin(phase * 2) * 0.22;
@@ -426,13 +471,11 @@ export class GodotFpsRoom extends Room {
       }
     }
     if (!reached) return;
-    const nextX = clamp(last.x + (Math.random() * 2 - 1) * 1.2, -3, 3);
-    const platform = this.addSkyPlatform(nextX, last.y + 0.85, last.z - 3.2);
+    const platform = this.nextSkyPlatform(last);
     this.addSkyEnemy(platform);
   }
 
-  placeOnSkyPlatform(player) {
-    const platform = this.state.platforms[0];
+  placeOnSkyPlatform(player, platform = this.state.platforms[0]) {
     if (!platform) return;
     const index = this.state.players.size;
     player.x = platform.x + ((index % 3) - 1) * 0.45;
@@ -595,7 +638,11 @@ export class GodotFpsRoom extends Room {
     const player = this.state.players.get(sessionId);
     if (!player || player.alive) return;
     if (this.state.mode === 1) {
-      this.placeOnSkyPlatform(player);
+      const lastReached =
+        this.state.platforms.find(
+          (platform) => platform.id === player.platform,
+        ) ?? this.state.platforms[0];
+      this.placeOnSkyPlatform(player, lastReached);
       player.health = MAX_HEALTH;
       player.alive = true;
       this.broadcast("combat", { kind: "respawn", target: sessionId });

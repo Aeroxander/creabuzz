@@ -105,6 +105,12 @@ test("Sky Run mode generates platforms and enemies and scores a kill", async () 
   const startEnemy = [enemy.x, enemy.y, enemy.z];
   await wait(350);
   assert.notDeepEqual([enemy.x, enemy.y, enemy.z], startEnemy);
+  // Freeze enemy motion for the deterministic shot assertions below and keep only the chosen target
+  // (random platforms can put another enemy in front of it).
+  room.skyLastActivity = 0;
+  for (const [otherId, other] of [...room.state.enemies]) {
+    if (otherId !== enemy.id) room.state.enemies.delete(otherId);
+  }
   const aim = {
     x: enemy.x - shooter.x,
     y: enemy.y - (shooter.y + 1.55),
@@ -121,6 +127,22 @@ test("Sky Run mode generates platforms and enemies and scores a kill", async () 
   const countAfterKill = room.state.enemies.size;
   await wait(2_700);
   assert.equal(room.state.enemies.size, countAfterKill + 1);
+  client.leave();
+  await wait(60);
+});
+
+test("Sky enemies move only after the player moves (Superhot pacing)", async () => {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const room = await colyseus.sdk.create("godot_sky", { name: "Runner" });
+  const client = await colyseus.connectTo(room, { name: "Runner" });
+  await wait(1_350);
+  const enemy = [...room.state.enemies.values()][0];
+  const still = [enemy.x, enemy.y, enemy.z];
+  await wait(300);
+  assert.deepEqual([enemy.x, enemy.y, enemy.z], still);
+  client.send("input", { seq: 1, moveX: 1, moveZ: 0, yaw: 0, jump: false });
+  await wait(300);
+  assert.notDeepEqual([enemy.x, enemy.y, enemy.z], still);
   client.leave();
   await wait(60);
 });

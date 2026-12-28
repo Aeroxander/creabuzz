@@ -319,3 +319,16 @@ CREATE/live-chain work (out of scope for local-only rounds); A2 history indexer.
 - Sky enemy aim now tracks the rotating target with a 1.1 rad/s turn-rate clamp instead of snapping to the target when
   firing. Shots fire along current yaw; if the off-aim angle exceeds the hit cone the shot misses (and if not, a 25%
   random miss still applies). Damage 2 per hit every 2 s; slow aim makes strafing players naturally produce misses.
+
+
+## Sky Run audit + Superhot pass
+
+- Bug: fixed `y < -10` fall limit would respawn on legitimately descending platform chains; fall limit is now 8 m below
+  the last reached platform (JS + GDScript mirrored). Kill-respawn now returns to the player's last platform rather than
+  platform 0. Sky x/z bounds widened to ±60 for random walks.
+- Platform generator: next platform is now random in any direction; 55% drop (0.4–2.0 m down) / 45% rise (0.15–0.8 m
+  up), distance 2.9–5.2 m depending on rise/drop, random sizes 2.4–3.5 m, rejects overlaps; initial 4-platform chain uses
+  the same generator. 
+- Superhot feel: enemy orbit/aim/fire pause after 1.2 s without player movement and resume on an input; scoreboard says
+  TIME MOVES WHEN YOU MOVE; platforms now stark white/ice slabs with a faint glow.
+- Tests 7 (new pause/resume test; Sky hit test made deterministic by freezing and removing intervening enemies).

@@ -172,13 +172,13 @@ export function applySkyMovement(player, command, platforms, dt = DT) {
   const cos = Math.cos(yaw);
   const x = clamp(
     player.x + (cos * moveX + sin * moveZ) * MOVE_SPEED * dt,
-    -20,
-    20,
+    -60,
+    60,
   );
   const z = clamp(
     player.z + (-sin * moveX + cos * moveZ) * MOVE_SPEED * dt,
-    -20,
-    20,
+    -60,
+    60,
   );
   const previousY = player.y;
   let y = player.y;
@@ -207,21 +207,16 @@ export function applySkyMovement(player, command, platforms, dt = DT) {
       break;
     }
   }
-  if (y < -10) {
-    const platform =
-      platforms.find((p) => p.id === (player.platform ?? 0)) ?? platforms[0];
-    if (platform) {
-      y = platform.y;
-      vy = 0;
-      jumps = MAX_JUMPS;
-      return Object.assign(player, {
-        x: platform.x,
-        y,
-        z: platform.z,
-        vy,
-        jumps,
-      });
-    }
+  const fallbackPlatform =
+    platforms.find((p) => p.id === (player.platform ?? 0)) ?? platforms[0];
+  if (fallbackPlatform && y < fallbackPlatform.y - 8) {
+    return Object.assign(player, {
+      x: fallbackPlatform.x,
+      y: fallbackPlatform.y,
+      z: fallbackPlatform.z,
+      vy: 0,
+      jumps: MAX_JUMPS,
+    });
   }
   player.x = x;
   player.y = y;

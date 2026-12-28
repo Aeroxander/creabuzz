@@ -32,12 +32,16 @@ targets up to one second (simple lag compensation). It broadcasts a clipped `sho
 
 ### Sky Run
 
-`server/sky.js` exports the Sky Run room (`godot_sky`); it starts with four generated platforms and one floating
-**Kenney flying enemy** just off alternating sides of each platform, moving in a small server-authoritative orbit and
-turning toward the player it shoots. Every landing on the newest platform generates the next platform and its enemy;
-killed enemies respawn on their platform after 2.5 s. Enemy shots use red tracers, muzzle flashes and a red HUD damage
-flash. Landing on a higher platform and killing an enemy add a point; falling returns you to the last platform reached.
-The scoreboard sorts everyone in the room. Platforms/enemy meshes are deliberately simple starter visuals.
+`server/sky.js` exports the Sky Run room (`godot_sky`). It starts with a platform and generates a **random next
+platform in any compass direction**, sometimes higher and often a jump down; each is checked to be reachable (3.3–5.2 m
+away, 0.15–0.8 m up or 0.4–2.0 m down) and not overlap an existing slab. One floating **Kenney flying enemy** sits off
+alternating sides of each new platform, orbits server-authoritatively, turns slowly toward its target (1.1 rad/s) and
+shoots red-tracer shots with a 25% miss chance plus off-aim misses. Killed enemies respawn on their platform after
+2.5 s. **Superhot pacing:** enemy movement, aim and firing stop after ~1.2 s without player movement and resume as soon
+as you move; the scoreboard says “TIME MOVES WHEN YOU MOVE”. Landing on a higher platform and killing an enemy add a
+point; falling returns you to the last platform reached, using a fall limit relative to that platform (so descend
+platforms work). The scoreboard sorts everyone in the room. Platforms are stark white slabs; enemy meshes are the
+original Kenney flying models.
 
 ## Layout
 

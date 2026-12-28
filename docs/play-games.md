@@ -469,7 +469,7 @@ yaw, jump}` at 60 Hz; the Node package `server/index.js` consumes up to four buf
 shared deterministic step (`server/movement.js` mirrored by `scripts/movement.gd`), publishes `x/y/z/yaw/vy/jumps` and
 `lastProcessedSeq`; the client predicts the same step and reconciles by replaying inputs after the ack. The model is a
 flat floor at y=0.0 with bounds ±10, radius 0.42, 5 m/s movement, gravity 20, double jump at 8 m/s and four wall boxes
-with heights; the raised Kenney platforms are removed and local Kenney enemies are freed when a Play match joins. Sky Run (`G`) uses generated platforms and enemies with a top-right scoreboard.
+with heights; the raised Kenney platforms are removed and local Kenney enemies are freed when a Play match joins. Sky Run (`godot_sky`) uses randomly directed/reachable platforms that can go down as well as up, orbiting enemies with slow aim tracking and 25% misses, Superhot-style enemy pause while nobody moves, and a top-right scoreboard.
 
 PvP combat is also server-owned: the client sends `fire` with aim direction, weapon index and the state tick it saw;
 the server checks a 250 ms/100 ms cooldown, rewinds living players up to one second (history snapshots),
@@ -493,7 +493,7 @@ come from the `colyseus/native-sdk` release. Web export needs Extensions Support
 Colyseus wasm is non-shared-memory (a threaded export fails with a wasm memory shared-state mismatch). The web build
 was loaded in headless Chromium, and a Godot client joined a standalone room and sent move state; the server's room
 tests are 6 (three shared-movement unit tests; sequenced input/jump; two-client fire -> health 75 -> 0, score 1, 2 s
-respawn to spawn; Sky Run mode generates platforms/enemies and scores a kill). Export is ~59 MB uncompressed / 15.6 MiB zipped; one GDExtension wasm is
+respawn to spawn; Sky Run generates platforms/enemies and scores a kill; a seventh test proves enemies wait for player movement). Export is ~59 MB uncompressed / 15.6 MiB zipped; one GDExtension wasm is
 ~41 MB, so the per-file package limit is 64 MiB. `pnpm -C starters/godot-fps export && pnpm -C starters/godot-fps package`; local room:
 `pnpm -C starters/godot-fps dev:host:arena` / `dev:host:sky` each serve the client and a
 Colyseus room and print `dev-Orb` / `dev-Nova` links; the client converts Play's `http(s)` match endpoint to `ws(s)`,

@@ -224,7 +224,7 @@ func _scoreboard_text(players: Dictionary) -> String:
 		if typeof(player) == TYPE_DICTIONARY:
 			rows.append({"name": str(player.get("name", "Player")), "score": int(player.get("score", 0)), "platform": int(player.get("maxPlatform", 0))})
 	rows.sort_custom(func(a, b): return int(a.score) > int(b.score))
-	var lines := PackedStringArray(["SKY RUN — SCOREBOARD"])
+	var lines := PackedStringArray(["SKY RUN — SCOREBOARD", "TIME MOVES WHEN YOU MOVE"])
 	for row in rows.slice(0, 8):
 		lines.append("%s  %d pts  ·  platform %d" % [row.name, row.score, row.platform])
 	return "\n".join(lines)
@@ -255,8 +255,12 @@ func _update_sky(next_mode: int, enemies_value: Variant) -> void:
 			var box := BoxMesh.new()
 			mesh_node.mesh = box
 			var platform_material := StandardMaterial3D.new()
-			platform_material.albedo_color = Color(0.32, 0.58, 0.42) if id % 2 == 0 else Color(0.45, 0.36, 0.7)
-			platform_material.roughness = 0.9
+			# Stark white / pale-ice slabs with a faint cool glow: Superhot-ish against the red enemies.
+			platform_material.albedo_color = Color(0.94, 0.97, 1.0) if id % 2 == 0 else Color(0.78, 0.9, 1.0)
+			platform_material.roughness = 0.75
+			platform_material.emission_enabled = true
+			platform_material.emission = Color(0.35, 0.55, 0.8)
+			platform_material.emission_energy_multiplier = 0.12
 			mesh_node.material_override = platform_material
 			sky_root.add_child(mesh_node)
 			sky_platform_nodes[id] = mesh_node

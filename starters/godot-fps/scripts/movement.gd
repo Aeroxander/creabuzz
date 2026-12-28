@@ -113,8 +113,8 @@ static func apply_sky_movement(player: Dictionary, command: Dictionary, platform
 		move_z /= length
 	var yaw_sin := sin(yaw)
 	var yaw_cos := cos(yaw)
-	var x := clampf(float(player.get("x", 0.0)) + (yaw_cos * move_x + yaw_sin * move_z) * MOVE_SPEED * dt, -20.0, 20.0)
-	var z := clampf(float(player.get("z", 0.0)) + (-yaw_sin * move_x + yaw_cos * move_z) * MOVE_SPEED * dt, -20.0, 20.0)
+	var x := clampf(float(player.get("x", 0.0)) + (yaw_cos * move_x + yaw_sin * move_z) * MOVE_SPEED * dt, -60.0, 60.0)
+	var z := clampf(float(player.get("z", 0.0)) + (-yaw_sin * move_x + yaw_cos * move_z) * MOVE_SPEED * dt, -60.0, 60.0)
 	var y := float(player.get("y", FLOOR_Y))
 	var vy := float(player.get("vy", 0.0))
 	var jumps := int(player.get("jumps", MAX_JUMPS))
@@ -142,20 +142,19 @@ static func apply_sky_movement(player: Dictionary, command: Dictionary, platform
 				player["maxPlatform"] = platform_id
 				player["score"] = int(player.get("score", 0)) + 1
 			break
-	if y < -10.0:
-		var fallback := {}
-		for platform in platforms:
-			if int(platform.get("id", 0)) == int(player.get("platform", 0)):
-				fallback = platform
-				break
-		if fallback.is_empty() and not platforms.is_empty():
-			fallback = platforms[0]
-		if not fallback.is_empty():
-			x = float(fallback.get("x", 0.0))
-			y = float(fallback.get("y", FLOOR_Y))
-			z = float(fallback.get("z", 0.0))
-			vy = 0.0
-			jumps = MAX_JUMPS
+	var fallback := {}
+	for platform in platforms:
+		if int(platform.get("id", 0)) == int(player.get("platform", 0)):
+			fallback = platform
+			break
+	if fallback.is_empty() and not platforms.is_empty():
+		fallback = platforms[0]
+	if not fallback.is_empty() and y < float(fallback.get("y", FLOOR_Y)) - 8.0:
+		x = float(fallback.get("x", 0.0))
+		y = float(fallback.get("y", FLOOR_Y))
+		z = float(fallback.get("z", 0.0))
+		vy = 0.0
+		jumps = MAX_JUMPS
 	player["x"] = x
 	player["y"] = y
 	player["z"] = z
