@@ -126,6 +126,8 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
 
   const server = defineServer({
     greet: false,
+    // The CLI owns SIGINT/SIGTERM so it can flush runtimes and release locks exactly once.
+    gracefullyShutdown: false,
     rooms,
     transport,
     express: (app) => {
