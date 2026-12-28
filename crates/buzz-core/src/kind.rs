@@ -1232,6 +1232,20 @@ pub const KIND_GAME_PLAY: u32 = 47011;
 /// the founder; an optional `e` names the play record it came from. It is a social post, not a right or a payment.
 pub const KIND_GAME_CLIP: u32 = 47012;
 
+/// Creaton Game Framework: a world server's public offer (parameterized replaceable, `d` =
+/// `worldId:shardId:serverId`). Signed by the host's Nostr key; content is the JCS signed world manifest, with tags for
+/// world, shard, server, ruleset, manifest hash and expiry. It is a directory record, never a join credential.
+///
+/// Registered for the protocol, but **relay ingest/publication is not wired yet**: hosts currently serve offers as
+/// directory-only JSON from `GET /offers`. See `docs/game-framework/PROTOCOL.md`.
+pub const KIND_WORLD_OFFER: u32 = 37025;
+
+/// Creaton Game Framework: an ephemeral player-session proof (kind 27000) used locally between a player client and a
+/// world host to prove control of a Nostr key for a single join, portal acceptance, export or import. It is never
+/// published to a relay and must not be stored. See `packages/game-framework/src/auth.ts` and
+/// `docs/game-framework/PROTOCOL.md`.
+pub const KIND_PLAYER_SESSION_PROOF: u32 = 27000;
+
 /// All registered kind constants — used for duplicate detection and iteration.
 pub const ALL_KINDS: &[u32] = &[
     KIND_PROFILE,
@@ -1431,6 +1445,8 @@ pub const ALL_KINDS: &[u32] = &[
     KIND_WORK_CHECK_RUN,
     KIND_GAME_PLAY,
     KIND_GAME_CLIP,
+    KIND_WORLD_OFFER,
+    KIND_PLAYER_SESSION_PROOF,
 ];
 
 /// Returns `true` if `kind` is in the ephemeral range (20000–29999).
@@ -1589,10 +1605,18 @@ const _: () = assert!(is_parameterized_replaceable(KIND_PROJECT_FOCUS)); // 3702
 const _: () = assert!(is_parameterized_replaceable(KIND_SEASON)); // 37021 ∈ 30000–39999
 const _: () = assert!(is_parameterized_replaceable(KIND_GAME_HOST_OFFER)); // 37022 ∈ 30000–39999
 const _: () = assert!(is_parameterized_replaceable(KIND_GAME_MATCH_RECEIPT)); // 37023 ∈ 30000–39999
-                                                                              // Work check runs are append-only regular events: every run is kept, the
-                                                                              // newest per (claim id, evidence hash) wins on the read side. There is
-                                                                              // deliberately NO `assert!(is_parameterized_replaceable(...))` — the record
-                                                                              // must not replace under a d-tag coordinate.
+const _: () = assert!(is_parameterized_replaceable(KIND_WORLD_OFFER)); // 37025 ∈ 30000–39999
+const _: () = assert!(!is_ephemeral(KIND_WORLD_OFFER));
+const _: () = assert!(KIND_WORLD_OFFER <= u16::MAX as u32);
+// Player-session proofs are ephemeral host-auth events (27000 ∈ 20000–29999): never stored or replaced.
+const _: () = assert!(is_ephemeral(KIND_PLAYER_SESSION_PROOF));
+const _: () = assert!(!is_replaceable(KIND_PLAYER_SESSION_PROOF));
+const _: () = assert!(!is_parameterized_replaceable(KIND_PLAYER_SESSION_PROOF));
+const _: () = assert!(KIND_PLAYER_SESSION_PROOF <= u16::MAX as u32);
+// Work check runs are append-only regular events: every run is kept, the
+// newest per (claim id, evidence hash) wins on the read side. There is
+// deliberately NO `assert!(is_parameterized_replaceable(...))` — the record
+// must not replace under a d-tag coordinate.
 const _: () = assert!(!is_ephemeral(KIND_WORK_CHECK_RUN));
 const _: () = assert!(!is_replaceable(KIND_WORK_CHECK_RUN));
 const _: () = assert!(!is_parameterized_replaceable(KIND_WORK_CHECK_RUN));
@@ -1802,6 +1826,30 @@ mod tests {
         assert!(ALL_KINDS.contains(&KIND_GAME_MATCH_RECEIPT));
         assert!(is_parameterized_replaceable(KIND_GAME_MATCH_RECEIPT));
         assert!(!gate_carrying_kind(KIND_GAME_MATCH_RECEIPT));
+    }
+
+    #[test]
+    fn world_offer_is_a_parameterized_replaceable_registered_kind() {
+        assert_eq!(KIND_WORLD_OFFER, 37025);
+        assert!(ALL_KINDS.contains(&KIND_WORLD_OFFER));
+        assert!(is_parameterized_replaceable(KIND_WORLD_OFFER));
+        assert!(!is_ephemeral(KIND_WORLD_OFFER));
+        assert!(!is_relay_only_kind(KIND_WORLD_OFFER));
+        assert!(!gate_carrying_kind(KIND_WORLD_OFFER));
+    }
+
+    #[test]
+    fn player_session_proof_is_an_ephemeral_registered_kind() {
+        // Session proofs (27000) are local host-auth events, never published:
+        // registered so the kind number is owned and duplicate-checked, but
+        // they must not be replaceable or stored.
+        assert_eq!(KIND_PLAYER_SESSION_PROOF, 27000);
+        assert!(ALL_KINDS.contains(&KIND_PLAYER_SESSION_PROOF));
+        assert!(is_ephemeral(KIND_PLAYER_SESSION_PROOF));
+        assert!(!is_replaceable(KIND_PLAYER_SESSION_PROOF));
+        assert!(!is_parameterized_replaceable(KIND_PLAYER_SESSION_PROOF));
+        assert!(!is_relay_only_kind(KIND_PLAYER_SESSION_PROOF));
+        assert!(!gate_carrying_kind(KIND_PLAYER_SESSION_PROOF));
     }
 
     #[test]

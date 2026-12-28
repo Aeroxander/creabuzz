@@ -137,7 +137,7 @@ the same allowlist.
 | GET | `/.well-known/creaton-worlds/:worldId.json` | one signed manifest, or 404 |
 | GET | `/worlds` | live directory: world metadata, manifest, runtime `roomId` (ephemeral), player count |
 | GET | `/directory` | seed-host directory: own worlds + trusted manifests + lazily fetched `directoryPeerUrls`; returns `{hosts, errors}` |
-| GET | `/offers` | signed NIP-01 kind-37025 world offers, one per world/shard; 503 if a manifest expired |
+| GET | `/offers` | signed NIP-01 kind-37025 world offers as **directory-only JSON**, one per world/shard; 503 if a manifest expired. The kind is registered in `buzz-core`; no relay publication/ingest path is wired yet. |
 | POST | `/portals/issue` | source host co-signs a player-consented ticket (player secret never sent) |
 | POST | `/portals/accept` | target verifies player auth + ticket and consumes it; returns join target info |
 | POST | `/exports` | source host creates a signed soft export for an authenticated player |

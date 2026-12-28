@@ -90,7 +90,9 @@ standard would add Nostr profile/follow/group records, town/topic channels, invi
 distinction: **Nostr is messages/directory/social discovery, not spatial interest or authoritative world state.**
 Spatial proximity still comes from the host's grid; Colyseus carries the hot state; Postgres is the durability path.
 
-- Add kind 37025 to the relay kind registry/allowlist and publish offers from a host or directory service.
+- Kind 37025 is registered in `buzz-core` (`KIND_WORLD_OFFER`, `ALL_KINDS`) and kind 27000 as the ephemeral
+  `KIND_PLAYER_SESSION_PROOF`; next wire relay ingest/allowlist/publication and publish offers from a host or directory
+  service. Today `/offers` is directory-only JSON.
 - Build a client-side directory with manifest verification, expiry/stale hiding, ranking, hides/reports and block/mute.
 - The reference host now has a seed-host `GET /directory` (own + trusted manifests + lazily fetched `directoryPeerUrls`)
   and the One Game lab lists/uses those entries. That is a stepping stone for local/known-peer discovery, **not** a
@@ -205,9 +207,9 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    NIP-07/passkey-only signers, and optionally bind the ticket id into the target join.
 2. **Host ergonomics.** Manifest refresh/rotation (with rotation record), operator key files, graceful restart/backup
    helper, logs/metrics, Postgres snapshot adapter, moderation hooks and a deployment story. Keep one-writer semantics.
-3. **Discovery/social.** Build on the seed-host `/directory` by publishing offers (relay kind allowlist) and adding a
-   client directory with stale/verify/rank/hide, portable profile fields, invites and town channels on Nostr. Never use
-   Nostr for fine-grained spatial interest.
+3. **Discovery/social.** Build on the seed-host `/directory` by wiring relay ingest/publication for the registered
+   kind-37025 offers, and add a client directory with stale/verify/rank/hide, portable profile fields, invites and town
+   channels on Nostr. Never use Nostr for fine-grained spatial interest.
 4. **Creator template + second genre.** A small template package and a non-Plaza/non-Garden world (gallery or tag)
    built on the same SDK; this is the real genericity test beyond the reference two.
 5. **One hard asset class on an L2** with a provider interface, wallets/passkeys, host-read-only ownership and explicit

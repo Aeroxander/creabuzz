@@ -39,8 +39,11 @@ implemented and verified.
   UX, revocation/rate limiting, and raw-signature portal consent for NIP-07/passkey-only signers (the lab's portal
   consent currently needs a local stored key). `/portals/issue` remains protected by the player's consent signature
   only. Do not treat the reference host as hardened production infrastructure.
-- The Nostr world-offer template exists and is tested, but kind **37025** has not been added to the relay's kind
-  registry/allowlist and the host does not publish to a relay. `/offers` returns signed events ready for a publisher.
+- Kind **37025** is now registered as `KIND_WORLD_OFFER` in `crates/buzz-core/src/kind.rs` (and `ALL_KINDS`), and
+  kind **27000** as the ephemeral `KIND_PLAYER_SESSION_PROOF`. **Registration is not relay handling:** there is no
+  relay ingest/storage/publication/allowlist path for world offers yet, and the host does not publish to a relay.
+  `/offers` remains directory-only signed JSON ready for a future publisher. Session proofs (27000) are local
+  host-auth events and are never meant to be published or stored.
 - No full social graph, public relay-backed discovery/ranking, moderation UI, creator pipeline, asset indexer, farm game,
   seasons, NPCs or art. A seed-host `/directory` (own + trusted + configured directory peers) exists as a discovery
   stepping stone; kind-37025 offers are not published/ranked on the relay yet. `docs/` and the interfaces reserve those

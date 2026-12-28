@@ -161,7 +161,9 @@ Before shipping any token, item, currency or redeemable thing:
   NIP-07/passkey signers; consider binding portal ticket ids into the target join.
 - Add abuse controls and operator monitoring; keep admin tokens out of client bundles.
 - Add automatic manifest refresh/rotation with a rotation record and old-key trust window.
-- Publish offers to a relay (kind 37025 allowlist) and build a directory/ranking/moderation layer with stale handling.
+- The kind-37025 world offer and kind-27000 session proof are registered in `buzz-core`; still add relay ingest/storage/
+  publication handling for offers and build a directory/ranking/moderation layer with stale handling. Until then
+  `/offers` is directory-only JSON; session proofs are never published.
 - Harden persistence for horizontal scaling (Postgres/advisory locks), backups, audit logs and metrics.
 - Define hard-asset registry/provider contracts and IOU rules before any value-bearing launch.
 - Choose a concrete execution-trust mechanism only when a specific risk justifies it; add tests for that claim.

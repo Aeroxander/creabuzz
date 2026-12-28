@@ -25,6 +25,9 @@ The generic v0 plan below is implemented on `gameframework`:
   remains.
 - **Federation proof:** two independent CLI hosts in `services/world-rooms/test/federation.test.ts`, with signed auth
   for join, accept, export and import.
+- **Kind registry:** `crates/buzz-core/src/kind.rs` registers `KIND_WORLD_OFFER` (37025, parameterized replaceable) and
+  the ephemeral `KIND_PLAYER_SESSION_PROOF` (27000). Relay ingest/publication for world offers is not wired yet;
+  `/offers` remains directory-only JSON.
 
 See [docs/game-framework/README.md](../docs/game-framework/README.md) for what is verified and what is not done
 (public login/recovery/revocation, NIP-07/passkey portal consent, relay publication, social/discovery, hard assets,

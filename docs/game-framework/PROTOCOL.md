@@ -346,9 +346,11 @@ large-scale MMO interest architecture.
 
 ## Nostr world offer (kind 37025)
 
-Proposed distinct parameterized replaceable kind **37025** (not Play's host offer 37022). This repository does not
-register it in the relay or publish it yet; `buildWorldOfferEvent` returns a complete signed NIP-01 event ready for a
-publisher. The host's `GET /offers` returns these events.
+Distinct parameterized replaceable kind **37025** (not Play's host offer 37022). It is registered in `buzz-core` as
+`KIND_WORLD_OFFER` (and in `ALL_KINDS`), but **relay ingest/storage/publication/allowlist handling is not wired yet**;
+`buildWorldOfferEvent` returns a complete signed NIP-01 event ready for a future publisher, and the host's `GET /offers`
+returns these events as directory-only JSON. Kind **27000** is likewise registered as the ephemeral
+`KIND_PLAYER_SESSION_PROOF`; session proofs are local host-auth events and are never published or stored.
 
 - `kind`: 37025; `created_at`: now; `pubkey`: server key (or bound operator key); content: JCS of the signed manifest.
 - Tags: `["d", "worldId:shardId:serverId"]`, `["t","creaton-world-server"]`, `["world", worldId]`,
