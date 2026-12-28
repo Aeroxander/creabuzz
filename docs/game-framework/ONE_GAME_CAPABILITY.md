@@ -6,10 +6,16 @@
 
 No commits, no dependency installs, no existing gameweb source/components, packages, services, Baku assets or other docs were changed.
 
+## Decision update (2026-12-28, same day)
+
+**Renderer decision: One Game is the single primary client for the cozy game. Godot is a fallback decision, not a planned parallel client.** The protocol stays engine-agnostic — that is cheap and already true — but “keep Godot viable” below means the geometry/protocol is not locked to One, not that we maintain a second playable client. Two clients would mean two implementations of controller/camera, animation state, interaction, HUD/inventory/farm UI, asset tuning and QA for the same game. If a trigger in the recommendation section is hit, decide then whether to **pivot** the primary 3D client (to Godot, a web shell + Godot iframe, or native) rather than run both.
+
+**Jolt recheck (same day; One 3.27.1 is the current release).** The One binary embeds `game/physics` (`index.js`, `backend.js`, `physics.wasm`) and its package exports map includes `./game/physics`, so the physics feature exists in the runtime. A minimal route with a static import still fails `one build` with `Could not resolve: "one/game/physics"` (and `one dev` failed earlier). That points to a **One web-bundler/resolution defect in the current release**, not a missing engine feature. Treat Jolt as unavailable in the web client until an One release resolves it; retest after upgrades and report it upstream. Do not choose Godot merely because of this bug.
+
 ## Verdict
 
 **One Game is sufficient for the presentation and game-feel core of the web client, but not sufficient as-is for the Harvest Moon-style game.**
-Build the client on One Game only if the game logic sits in an app-level gameplay layer (character controller, collision rules, interaction, farming/inventory state, save/sync). Keep Godot viable as an alternate renderer behind the same engine-agnostic Colyseus protocol.
+Build the client on One Game only if the game logic sits in an app-level gameplay layer (character controller, collision rules, interaction, farming/inventory state, save/sync). The protocol stays engine-agnostic; Godot is only a decision-trigger fallback (see the decision update above).
 
 What was proven in a real browser (Chromium + WebGPU, macOS Apple GPU):
 
@@ -21,7 +27,7 @@ What was proven in a real browser (Chromium + WebGPU, macOS Apple GPU):
 What is missing or blocked:
 
 - **No character controller** in One Game; `/lab/engine` implements one itself.
-- **Jolt physics is documented and typed but did not resolve in this app/bundler.** `one dev` fails to compile `one/game/physics`; a production build with a dynamic import left the bare specifier for the browser and failed at runtime. Jolt was therefore **not exercised**. See [Built-in physics](#built-in-physics).
+- **Jolt physics is documented, typed and embedded in the One runtime, but `one/game/physics` did not resolve in this app's web bundle (One 3.27.1).** `one dev` fails to compile it; a production build with a dynamic import left the bare specifier for the browser and failed at runtime; a static import fails `one build`. Jolt was therefore **not exercised**. See [Built-in physics](#built-in-physics) and the decision update. This looks like a One bundler defect, not a missing Jolt backend.
 - No built-in movement/physics gameplay, navigation/pathfinding, terrain, streaming music, animation state machine/blend trees, IK or networking. The framework protocol is engine-agnostic and stays outside One Game.
 - **WebGPU only**: no WebGL or software fallback. The lab works on Chromium + Metal here; older browsers/devices are unsupported by design.
 
@@ -127,6 +133,7 @@ The lab therefore implements an app-level controller. Results above: blocking, s
   `Could not resolve: "one/game/physics". Maybe you need to "bun install"?` (Bun bundler error from the One dev server).
 - A production `one build` with a **dynamic** `import("one/game/physics")` completed, but at runtime the browser reported `Failed to resolve module specifier 'one/game/physics'` — the bare specifier was left in the client bundle, so Jolt did not load.
 - The static-import production path was not tested because the dev server could not compile it; it may work in another One setup/version. Treat Jolt as "documented/typed, unverified here" and put it behind a follow-up spike before relying on it.
+- **Recheck (One 3.27.1 is the latest release):** the CLI binary embeds `packages/one/src/game/physics/{index.js,backend.js,physics.wasm}` and its package exports map includes `./game/physics`; a minimal probe route with a static `import { Physics } from "one/game/physics"` still fails `one build` with `Could not resolve: "one/game/physics"`. So the backend ships, but the web bundler cannot resolve the subpath in this release. Retest on each One upgrade; keep the custom controller until it resolves.
 - Even if the import works elsewhere, the Jolt API still ships **no character controller**; it would supply collisions/raycasts/rigid bodies under a custom mover.
 
 ### Raycast and pointer interaction
@@ -170,12 +177,12 @@ Verified: a runtime-synthesized WAV decoded through the engine's Web Audio path 
 - Add an app-level layer: the controller from this lab (or an external collision/physics library once Jolt or an alternative is importable), world collision data shared with the server, interaction/proximity rules, inventory/plot/farm state, animation state machines, save/load. Keep gameplay rules server-authoritative where other players are involved.
 - Put a CI browser smoke test on `/lab/engine` (readiness, input, picking, audio) so resolution/bundling regressions are caught; add `one verify` once the route is final.
 
-**When to choose Godot instead (rendering + the same Colyseus/protocol).**
+**When to reconsider the renderer (a decision to pivot, not a parallel client).**
 
 - If the client needs a mature character controller, physics interactions (pushing objects, slopes, navmesh), complex NPC animation, or rich tooling now rather than building them; or if native/console/mobile reach is required beyond WebGPU browsers. `/lab/one-game` already demonstrates a Godot client sharing the authoritative Colyseus room with a One Game view, so the protocol need not change.
-- A hybrid is viable and low-risk: keep the protocol/rooms as the contract, build the web client in One Game, and keep a Godot client for platforms where WebGPU or the One Game feature set is insufficient. Avoid forking the protocol per renderer.
+- If one of those triggers fires, **choose one primary client**. Pivoting the 3D client to Godot (optionally embedded as a web iframe under the web account/social shell, like the existing Play FPS) means rebuilding the in-world controller, UI and assets in Godot; that is a deliberate cost, not a low-risk hybrid. Do not keep two full cozy-game clients in step.
 
-**Decision triggers for revisiting the engine decision:** a successful Jolt import spike plus a character-controller layer (custom or library) on the physics API; verified WebGPU coverage on the target device matrix; a music/streaming strategy; and a real-content performance test. Until those are done, One Game is a strong rendering/input/spike engine with custom gameplay code, not a turnkey game engine.
+**Decision triggers for revisiting the engine decision:** unresolved Jolt import across One releases plus a steering/navigation need the app layer cannot cover cleanly; verified WebGPU coverage gaps on the target device matrix; a music/streaming strategy; and a real-content performance test. Until those are done, One Game is a strong rendering/input/spike engine with custom gameplay code, not a turnkey game engine. A trigger means evaluating a single-client pivot; it does not mean adding Godot alongside One by default.
 
 ## Files
 

@@ -60,7 +60,9 @@ A world is a persistent `worldId` plus one live shard in v0. Its host chooses:
 - a manifest `name`, `features`, `shards`, `capacity` and business URL.
 
 The protocol is engine-agnostic: a Godot, Unity, canvas or another web client can speak the same envelopes/room
-messages. `one/game` is only the reference client. For a world in `services/world-rooms`, the runtime currently maps
+messages. `one/game` is only the reference client. That portability does **not** mean maintaining parallel clients:
+the cozy game has one primary client (currently One Game), and switching renderer would be a deliberate single-client
+pivot with its own rebuild cost. For a world in `services/world-rooms`, the runtime currently maps
 `kind: "plaza"` to core-only and `kind: "garden"` to core + garden module. To add a different genre cleanly, create a
 new runtime/module factory instead of adding genre flags to the kernel, or build your own host using
 `@creaton/game-world-sdk` while keeping the protocol envelopes.

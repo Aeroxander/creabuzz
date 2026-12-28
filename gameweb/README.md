@@ -218,9 +218,10 @@ It loads the Baku tree/café GLBs plus a skinned two-bone test avatar and proves
 
 Verdict: One Game is sufficient for rendering/input/animation/audio **with a custom gameplay layer**, not as a complete
 game engine. Built-in character controllers, navigation/terrain, animation state machines/IK and streaming music are
-absent; `one/game/physics` (Jolt) is typed/documented but failed to resolve in this app/bundler and is unverified.
-WebGPU is required. Keep Godot as an alternate renderer for the same Colyseus protocol if physics/native reach become
-blockers. Human visual review of the lab is still recommended.
+absent; `one/game/physics` (Jolt) ships in the One runtime but fails to resolve in this app's web build on One 3.27.1
+(a bundler/resolution defect, not a missing backend) and is unverified. WebGPU is required. **One Game is the single
+planned cozy-game client; Godot is only a decision-trigger fallback if physics/native reach later force a pivot — not
+a second client maintained in parallel.** Human visual review of the lab is still recommended.
 
 ## Verified on the One web build
 

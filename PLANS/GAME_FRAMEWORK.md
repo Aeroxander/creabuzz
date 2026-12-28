@@ -28,7 +28,8 @@ The generic v0 plan below is implemented on `gameframework`:
   NIP-07 extension sign-in (plus passkey/local/recovery-key), WebGPU fallback and the `/lab/moderation` operator lab;
   `/lab/one-game`, `/lab/assets`, `/lab/engine` remain. The engine spike found One Game viable with a custom gameplay
   layer (skinned animation, custom controller/collision, picking, audio) but missing built-in controller/state
-  machine/streaming/verified Jolt physics.
+  machine/streaming, and Jolt does not resolve in the web build yet. One Game is the single primary client; Godot is
+  only a decision-trigger fallback, not a parallel client.
 - **Federation proof:** two independent CLI hosts in `services/world-rooms/test/federation.test.ts`, with signed auth
   for join, accept, export and import.
 - **Kind registry:** `crates/buzz-core/src/kind.rs` registers `KIND_WORLD_OFFER` (37025, parameterized replaceable) and
