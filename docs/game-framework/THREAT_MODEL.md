@@ -98,12 +98,25 @@ The host is the authority for its shard. That is the v0 trust assumption, not a 
 - Commands are not individually signed; their identity is the authenticated room session. Moving a command to another
   transport/offline relay would need per-command signatures.
 - The join and portal ticket are separate single-use proofs; a ticket id is not cryptographically bound into the join.
-- Host moderation is an admin-token MVP: bans/mutes are host-wide and persistent, but there are no player reports,
-  moderator roles, audit log, or cross-host moderation lists. A compromised `adminToken` can ban/mute/kick anyone on
-  the host; keep it server-side.
-- "Friends" in the world lab are **mutual public NIP-02 follows**; mutes use the private NIP-51 mute list. There is no
-  private friend-request protocol, group membership, hidden friend list, or shared moderation network yet. Public
-  follows reveal the social graph to relay readers.
+- Host moderation is an admin-token MVP: bans/mutes are host-wide and persistent, and players can file host-local
+  reports (`/social/reports`) that an operator resolves via `/reports/:id/resolve` or `/lab/moderation`. There are
+  still no player moderator roles, audit log, appeals, or cross-host moderation lists. A compromised `adminToken` can
+  ban/mute/kick anyone and read/resolve reports; keep it server-side. Report reason/detail and resolution notes are
+  player/operator-supplied text rendered as plain text; treat them as untrusted content (for example social
+  engineering or false accusations), not instructions.
+- The **host-local** social layer adds private friend requests, directed blocks, groups/towns with roles, and reports
+  in `social.json`. "Private" means not shown to other players: the host stores the graph and report text in plaintext,
+  group members/roles are visible to the group, open groups are visible to every player in the world, and an operator or
+  anyone with host disk access can read friend lists. Open group creation is capped at 20 owned groups per player and
+  100 members including pending invites, but an attacker can still create many identities. Friend requests and report
+  filing are capped per sender (100 outgoing requests, 20 open reports) and blocks hide who blocked whom, but there is
+  no rate limiting, spam filtering or cross-host sync.
+- Report resolution is not atomic: moderation is saved before the report is marked resolved. If the report save fails,
+  the moderation change may already be applied while the report stays open for retry (`503 report_not_durable`); a
+  retry re-applies the same action. An operator UI must not treat the report list as an audit log.
+- "Friends" in the world lab's **Friends & safety** panel are **mutual public NIP-02 follows**; mutes use the private
+  NIP-51 mute list. Public follows reveal the social graph to relay readers. The host-local friend list above does not
+  make those Nostr follows private and is not portable across hosts.
 
 **Do not treat this host as hardened production infrastructure yet.** For a public launch, add real login/recovery and
 revocation, rate limits and monitoring, and decide whether to bind ticket ids into joins.
@@ -167,7 +180,10 @@ Before shipping any token, item, currency or redeemable thing:
 
 - Add account revocation/rate limits (NIP-07/passkey/local/recovery-key login UX exists), relay/NIP-42 auth for social
   writes if required, and consider binding portal ticket ids into the target join.
-- Add abuse controls and operator monitoring; keep admin tokens out of client bundles.
+- Add rate limits/abuse controls for social writes and report filing, report retention/audit and operator monitoring
+  (including appeals and player moderator roles), and keep admin tokens out of client bundles.
+- Decide whether host-local social state should ever be portable (for example user-consented export) and how
+  cross-host block/mute/moderation signals would be trusted; today it is deliberately host-local.
 - Add automatic manifest refresh/rotation with a rotation record and old-key trust window.
 - Kind-37025 relay ingest/scope/publication and host `offerRelayUrls`/`directoryRelayUrls` are implemented in the repo;
   production relays still need redeployment, and global ranking/moderation of offers is not built. Relay-discovered

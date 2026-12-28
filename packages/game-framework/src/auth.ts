@@ -14,9 +14,9 @@ export const PLAYER_SESSION_KIND = 27000;
 export const PLAYER_SESSION_TAG = "creaton-player-session";
 
 /** Operations a proof can authorise. Each proof is single-purpose and single-use. */
-export type PlayerSessionPurpose = "join" | "portal-accept" | "export" | "import";
+export type PlayerSessionPurpose = "join" | "portal-accept" | "export" | "import" | "social";
 
-const PURPOSES: readonly PlayerSessionPurpose[] = ["join", "portal-accept", "export", "import"];
+const PURPOSES: readonly PlayerSessionPurpose[] = ["join", "portal-accept", "export", "import", "social"];
 const DEFAULT_MAX_LIFETIME_SECONDS = 300;
 const CLOCK_SKEW_SECONDS = 60;
 const HEX_64 = /^[0-9a-f]{64}$/;
@@ -82,7 +82,7 @@ export function createPlayerSessionProofEvent(
   options: { now?: number } = {},
 ): NostrEvent {
   if (!isPurpose(input.purpose)) {
-    throw new Error("auth: purpose must be join, portal-accept, export or import");
+    throw new Error("auth: purpose must be join, portal-accept, export, import or social");
   }
   if (!nonEmptyString(input.serverId)) throw new Error("auth: serverId must be a non-empty string");
   if (!nonEmptyString(input.playerPubkey) || !HEX_64.test(input.playerPubkey)) {

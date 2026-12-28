@@ -33,9 +33,18 @@ import { ModerationService, normalizeModerationPubkey } from "./moderation.js";
 import { createWorldRoomClass, type WorldRoomClass } from "./room.js";
 import { publishRelayEvent, queryRelayWorldOffers } from "./relay.js";
 import { manifestForWorld, WorldRuntime } from "./runtime.js";
+import {
+  normalizeSocialPubkey,
+  SocialError,
+  SocialPersistenceError,
+  SocialService,
+  type Report,
+} from "./social.js";
 
 const FORBIDDEN_ORIGIN = "https://invalid.invalid";
 const MAX_PORTAL_LIFETIME_SECONDS = 600;
+/** Headers the host's browser clients may send, including the admin token used by the moderation lab. */
+const HOST_CORS_ALLOW_HEADERS = "Content-Type, Authorization, X-World-Admin-Token";
 
 export interface WorldHost {
   readonly server: Server;
@@ -48,6 +57,8 @@ export interface WorldHost {
   readonly manifests: Map<string, SignedWorldManifest>;
   /** Host-wide moderation state (bans/mutes) shared by every world runtime. */
   readonly moderation: ModerationService;
+  /** Host-wide social graph, groups/towns and player reports. */
+  readonly social: SocialService;
   /** Register a verified source manifest for incoming portals/imports. */
   addTrustedSource(manifest: SignedWorldManifest): void;
   /** Fetch manifests from configured trustedSourceUrls. Throws if any cannot be fetched or verified. */
@@ -83,6 +94,11 @@ function boolString(value: unknown): string {
  */
 export async function createWorldHost(configInput: WorldHostConfig, options: { now?: () => number } = {}): Promise<WorldHost> {
   const config = resolveHostConfig({ ...configInput, origins: normalizeOrigins(configInput.origins) });
+  // Colyseus answers every OPTIONS preflight itself, before the express middleware below, using this global
+  // default allowlist. Extend it so a browser admin client can send X-World-Admin-Token; otherwise the
+  // preflight fails even though the real response advertises the header. Applied to all hosts in this process,
+  // which share the same header list.
+  matchMaker.controller.DEFAULT_CORS_HEADERS["Access-Control-Allow-Headers"] = HOST_CORS_ALLOW_HEADERS;
   const nowMs = options.now ?? (() => Date.now());
   const nowSec = () => Math.floor(nowMs() / 1000);
   const keypair = config.keypair;
@@ -90,6 +106,7 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
   const runtimes = new Map<string, WorldRuntime>();
   const trusted = new Map<string, SignedWorldManifest[]>();
   const moderation = new ModerationService(config.dataDir);
+  const social = new SocialService(config.dataDir, { now: nowSec });
 
   const addTrustedSource = (manifest: SignedWorldManifest): void => {
     const check = verifyManifest(manifest, { now: nowSec() });
@@ -124,10 +141,12 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
     for (const runtime of runtimes.values()) await runtime.dispose().catch(() => undefined);
     // Mutators already await their writes; this also drains any load/mutation still queued.
     await moderation.whenIdle();
+    await social.whenIdle();
   };
 
   try {
     await moderation.load();
+    await social.load();
     for (const world of config.worlds) {
       const manifest = manifestForWorld(config, world, nowSec());
       const runtime = await WorldRuntime.create({ world, config, manifest, now: nowMs, moderation });
@@ -172,7 +191,7 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
         if (origin && originAllowed(origin, origins)) {
           response.setHeader("Access-Control-Allow-Origin", origin);
           response.setHeader("Vary", "Origin");
-          response.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-World-Admin-Token");
+          response.setHeader("Access-Control-Allow-Headers", HOST_CORS_ALLOW_HEADERS);
           response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
         }
         if (request.method === "OPTIONS") {
@@ -277,6 +296,70 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
         }
         runtime.markDirty();
         return true;
+      };
+
+      /**
+       * Authenticate a social/report POST: body must carry `worldId`,
+       * `playerPubkey` and a single-use kind-27000 `social` proof for that
+       * world. The runtime is selected by `worldId`; auth is checked before the
+       * banned check, then the consumed proof is made durable before any social
+       * mutation is accepted. Returns null after writing the error response.
+       */
+      const socialActor = async (
+        request: Request,
+        response: Response,
+      ): Promise<{ playerPubkey: string; worldId: string; runtime: WorldRuntime } | null> => {
+        const body = request.body;
+        if (!isRecord(body)) {
+          response.status(400).json({ ok: false, error: "bad_request" });
+          return null;
+        }
+        const worldId = typeof body.worldId === "string" ? body.worldId : "";
+        if (!worldId) {
+          response.status(400).json({ ok: false, error: "world_required" });
+          return null;
+        }
+        const runtime = runtimes.get(worldId);
+        if (!runtime) {
+          response.status(404).json({ ok: false, error: "world_not_found" });
+          return null;
+        }
+        let playerPubkey: string;
+        try {
+          playerPubkey = normalizeSocialPubkey(body.playerPubkey);
+        } catch {
+          response.status(400).json({ ok: false, error: "invalid_pubkey" });
+          return null;
+        }
+        if (!(await authenticatePlayer(request, response, runtime, "social", playerPubkey))) return null;
+        try {
+          // A social proof is single-use; make the consumed id durable before
+          // accepting the social mutation, mirroring the export/portal paths.
+          await runtime.flush();
+        } catch {
+          response.status(503).json({ ok: false, error: "auth_ledger_unavailable" });
+          return null;
+        }
+        if (moderation.isBanned(playerPubkey)) {
+          response.status(403).json({ ok: false, error: "banned" });
+          return null;
+        }
+        return { playerPubkey, worldId: runtime.world.worldId, runtime };
+      };
+
+      /** Map social service failures to stable HTTP errors. */
+      const sendSocialFailure = (response: Response, error: unknown, fallback: string): void => {
+        if (error instanceof SocialError) {
+          const status = error.status >= 400 && error.status < 600 ? error.status : 500;
+          response.status(status).json({ ok: false, error: error.code });
+          return;
+        }
+        if (error instanceof SocialPersistenceError) {
+          response.status(503).json({ ok: false, error: "social_not_durable" });
+          return;
+        }
+        console.error(`world-rooms: ${fallback}`, error);
+        response.status(500).json({ ok: false, error: fallback });
       };
 
       app.get("/health", (_request, response) => {
@@ -395,6 +478,265 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
         const pubkey = moderationPubkey(request, response);
         if (!pubkey) return;
         response.json({ ok: true, kicked: kickAcrossRuntimes(pubkey, "kicked") });
+      });
+
+      // ---- Private social graph, groups/towns and player reports (host-local) ----
+      // Every route below authenticates a fresh kind-27000 `social` proof from
+      // the body's playerPubkey against the body's worldId runtime. Reports admin
+      // routes use the same admin token semantics as /moderation* below.
+
+      /** Friends, pending friend requests, own blocks, visible groups and group invites for one world. */
+      app.post("/social/state", async (request, response) => {
+        const actor = await socialActor(request, response);
+        if (!actor) return;
+        try {
+          const state = social.stateForPlayer(actor.playerPubkey, actor.worldId);
+          response.json({ ok: true, ...state });
+        } catch (error) {
+          sendSocialFailure(response, error, "social_state_failed");
+        }
+      });
+
+      /** Send a friend request (reverse pending auto-accepts; identical pending is idempotent). */
+      app.post("/social/friends/request", async (request, response) => {
+        const actor = await socialActor(request, response);
+        if (!actor) return;
+        try {
+          const result = await social.requestFriend(actor.playerPubkey, request.body.target);
+          response.json({ ok: true, autoAccepted: result.autoAccepted });
+        } catch (error) {
+          sendSocialFailure(response, error, "social_failed");
+        }
+      });
+
+      /** Accept or decline a pending friend request addressed to the actor. */
+      app.post("/social/friends/respond", async (request, response) => {
+        const actor = await socialActor(request, response);
+        if (!actor) return;
+        try {
+          const result = await social.respondFriendRequest(actor.playerPubkey, request.body.from, request.body.accept);
+          response.json({
+            ok: true,
+            accepted: result.accepted,
+            ...(result.since === undefined ? {} : { since: result.since }),
+          });
+        } catch (error) {
+          sendSocialFailure(response, error, "social_failed");
+        }
+      });
+
+      /** Remove a friendship. Idempotent; `removed` says whether one existed. */
+      app.post("/social/friends/remove", async (request, response) => {
+        const actor = await socialActor(request, response);
+        if (!actor) return;
+        try {
+          const result = await social.removeFriend(actor.playerPubkey, request.body.target);
+          response.json({ ok: true, removed: result.removed });
+        } catch (error) {
+          sendSocialFailure(response, error, "social_failed");
+        }
+      });
+
+      /** Directed block/unblock; blocking also removes the friendship and pending requests between the pair. */
+      app.post("/social/blocks", async (request, response) => {
+        const actor = await socialActor(request, response);
+        if (!actor) return;
+        try {
+          const result = await social.setBlocked(actor.playerPubkey, request.body.target, request.body.blocked);
+          response.json({ ok: true, blocked: result.blocked });
+        } catch (error) {
+          sendSocialFailure(response, error, "social_failed");
+        }
+      });
+
+      /** Create an invite-only (default) or open group/town in the actor's world; the actor becomes owner. */
+      app.post("/social/groups", async (request, response) => {
+        const actor = await socialActor(request, response);
+        if (!actor) return;
+        try {
+          const group = await social.createGroup(actor.playerPubkey, actor.worldId, {
+            name: request.body.name,
+            visibility: request.body.visibility,
+          });
+          response.json({ ok: true, group });
+        } catch (error) {
+          sendSocialFailure(response, error, "social_failed");
+        }
+      });
+
+      /** Owner/moderator invites a non-member to a group. */
+      app.post("/social/groups/invite", async (request, response) => {
+        const actor = await socialActor(request, response);
+        if (!actor) return;
+        try {
+          const group = await social.inviteToGroup(actor.playerPubkey, actor.worldId, request.body.groupId, request.body.target);
+          response.json({ ok: true, group });
+        } catch (error) {
+          sendSocialFailure(response, error, "social_failed");
+        }
+      });
+
+      /** Invitee accepts (becomes a plain member) or declines a group invite. */
+      app.post("/social/groups/respond", async (request, response) => {
+        const actor = await socialActor(request, response);
+        if (!actor) return;
+        try {
+          const result = await social.respondToGroupInvite(actor.playerPubkey, actor.worldId, request.body.groupId, request.body.accept);
+          response.json({ ok: true, accepted: result.accepted, group: result.group });
+        } catch (error) {
+          sendSocialFailure(response, error, "social_failed");
+        }
+      });
+
+      /** Join an open group, or an invite-only group with a pending invite; already a member is idempotent. */
+      app.post("/social/groups/join", async (request, response) => {
+        const actor = await socialActor(request, response);
+        if (!actor) return;
+        try {
+          const result = await social.joinGroup(actor.playerPubkey, actor.worldId, request.body.groupId);
+          response.json({ ok: true, group: result.group });
+        } catch (error) {
+          sendSocialFailure(response, error, "social_failed");
+        }
+      });
+
+      /** Leave a group; an owner leaving promotes the first moderator/member, or deletes the last-member group. */
+      app.post("/social/groups/leave", async (request, response) => {
+        const actor = await socialActor(request, response);
+        if (!actor) return;
+        try {
+          const result = await social.leaveGroup(actor.playerPubkey, actor.worldId, request.body.groupId);
+          response.json({ ok: true, group: result.group });
+        } catch (error) {
+          sendSocialFailure(response, error, "social_failed");
+        }
+      });
+
+      /** Owner-only role change between moderator and member. */
+      app.post("/social/groups/role", async (request, response) => {
+        const actor = await socialActor(request, response);
+        if (!actor) return;
+        try {
+          const group = await social.setGroupRole(
+            actor.playerPubkey,
+            actor.worldId,
+            request.body.groupId,
+            request.body.target,
+            request.body.role,
+          );
+          response.json({ ok: true, group });
+        } catch (error) {
+          sendSocialFailure(response, error, "social_failed");
+        }
+      });
+
+      /** Owner removes any non-owner; moderator removes plain members only. */
+      app.post("/social/groups/remove-member", async (request, response) => {
+        const actor = await socialActor(request, response);
+        if (!actor) return;
+        try {
+          const group = await social.removeGroupMember(
+            actor.playerPubkey,
+            actor.worldId,
+            request.body.groupId,
+            request.body.target,
+          );
+          response.json({ ok: true, group });
+        } catch (error) {
+          sendSocialFailure(response, error, "social_failed");
+        }
+      });
+
+      /** File a host-local player report. Does not require joining a room or a target in the reporter's world. */
+      app.post("/social/reports", async (request, response) => {
+        const actor = await socialActor(request, response);
+        if (!actor) return;
+        try {
+          const result = await social.createReport(actor.playerPubkey, actor.worldId, {
+            target: request.body.target,
+            reason: request.body.reason,
+            detail: request.body.detail,
+          });
+          response.json({ ok: true, reportId: result.reportId });
+        } catch (error) {
+          sendSocialFailure(response, error, "social_failed");
+        }
+      });
+
+      /** Admin report queue: newest first, optional `?status=open|resolved|dismissed`. */
+      app.get("/reports", (request, response) => {
+        if (!requireAdmin(request, response)) return;
+        try {
+          response.json({ ok: true, reports: social.listReports(request.query.status) });
+        } catch (error) {
+          if (error instanceof SocialError) {
+            response.status(error.status).json({ ok: false, error: error.code });
+            return;
+          }
+          console.error("world-rooms: failed to list reports", error);
+          response.status(500).json({ ok: false, error: "reports_failed" });
+        }
+      });
+
+      /**
+       * Admin resolves an open report. `dismiss` only closes the report; `mute`
+       * and `ban` apply host-wide moderation first (ban also kicks active
+       * sessions), then mark the report resolved. Moderation is never applied
+       * when the report is missing or already closed.
+       */
+      app.post("/reports/:id/resolve", async (request, response) => {
+        if (!requireAdmin(request, response)) return;
+        const body = request.body;
+        const action = isRecord(body) ? body.action : undefined;
+        if (action !== "dismiss" && action !== "mute" && action !== "ban") {
+          response.status(400).json({ ok: false, error: "invalid_action" });
+          return;
+        }
+        const note = isRecord(body) ? body.note : undefined;
+        let kicked = 0;
+        let moderationFailed = false;
+        let moderationError: unknown;
+        const applyModeration = async (report: Report): Promise<void> => {
+          try {
+            if (action === "mute") {
+              await moderation.mute(report.target);
+            } else if (action === "ban") {
+              await moderation.ban(report.target);
+              // Persist first: a kicked client must not be able to rejoin before the ban is durable.
+              kicked = kickAcrossRuntimes(report.target, "banned");
+            }
+          } catch (error) {
+            moderationFailed = true;
+            moderationError = error;
+            throw error;
+          }
+        };
+        try {
+          const report = await social.resolveReport(request.params.id, {
+            status: action === "dismiss" ? "dismissed" : "resolved",
+            resolvedBy: "admin",
+            ...(note === undefined ? {} : { note }),
+            ...(action === "dismiss" ? {} : { apply: applyModeration }),
+          });
+          response.json({ ok: true, report, kicked });
+        } catch (error) {
+          if (moderationFailed) {
+            console.error("world-rooms: report action moderation write failed", moderationError);
+            response.status(503).json({ ok: false, error: "moderation_not_durable" });
+            return;
+          }
+          if (error instanceof SocialPersistenceError) {
+            console.error("world-rooms: report resolution write failed; moderation may already be applied", error);
+            response.status(503).json({ ok: false, error: "report_not_durable" });
+            return;
+          }
+          if (error instanceof SocialError) {
+            response.status(error.status).json({ ok: false, error: error.code });
+            return;
+          }
+          console.error("world-rooms: report resolution failed", error);
+          response.status(500).json({ ok: false, error: "report_resolve_failed" });
+        }
       });
 
       /**
@@ -757,6 +1099,7 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
     runtimes,
     manifests,
     moderation,
+    social,
     addTrustedSource,
     async refreshTrustedSources(): Promise<void> {
       if (config.trustedSourceUrls.length === 0) return;

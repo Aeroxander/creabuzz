@@ -118,8 +118,8 @@ test("valid proof has the documented kind, tags, content order and verifies insi
   assert.equal(verifyPlayerSessionProofEvent(event, { purpose: "join", serverId: "host-a", now: NOW + 1 }).ok, true);
 });
 
-test("all four purposes are created and verified with the matching expectation", () => {
-  const purposes: PlayerSessionPurpose[] = ["join", "portal-accept", "export", "import"];
+test("all five purposes are created and verified with the matching expectation", () => {
+  const purposes: PlayerSessionPurpose[] = ["join", "portal-accept", "export", "import", "social"];
   for (const purpose of purposes) {
     const event = proof({ purpose });
     assert.deepEqual(verifyPlayerSessionProofEvent(event, expected({ purpose })), { ok: true });
@@ -130,6 +130,40 @@ test("all four purposes are created and verified with the matching expectation",
       });
     }
   }
+});
+
+test("social purpose is carried by the kind-27000 proof without changing its shape or replay semantics", () => {
+  const event = proof({ purpose: "social" });
+  assert.equal(event.kind, PLAYER_SESSION_KIND);
+  assert.equal(event.tags.find((tag) => tag[0] === "purpose")?.[1], "social");
+  assert.equal(contentOf(event).purpose, "social");
+  assert.deepEqual(verifyPlayerSessionProofEvent(event, expected({ purpose: "social" })), { ok: true });
+  // A social proof is single-purpose: it cannot authorize a join, export, import or portal.
+  for (const other of ["join", "portal-accept", "export", "import"] as const) {
+    assert.deepEqual(verifyPlayerSessionProofEvent(event, expected({ purpose: other })), {
+      ok: false,
+      reason: "auth_wrong_purpose",
+    });
+  }
+  // Replay, world/player binding and expiry are the same as every other purpose.
+  assert.deepEqual(
+    verifyPlayerSessionProofEvent(event, expected({ purpose: "social", usedProofIds: new Set([event.id]) })),
+    { ok: false, reason: "auth_replayed" },
+  );
+  assert.deepEqual(verifyPlayerSessionProofEvent(event, expected({ purpose: "social", worldId: "garden" })), {
+    ok: false,
+    reason: "auth_wrong_world",
+  });
+  assert.deepEqual(verifyPlayerSessionProofEvent(event, expected({ purpose: "social", playerPubkey: OTHER.pubkey })), {
+    ok: false,
+    reason: "auth_wrong_player",
+  });
+  assert.deepEqual(verifyPlayerSessionProofEvent(event, expected({ purpose: "social", now: NOW + 120 })), {
+    ok: false,
+    reason: "auth_expired",
+  });
+  // The old four-purpose error text no longer rejects social, and still rejects unknown purposes.
+  assert.throws(() => proof({ purpose: "social-ish" as PlayerSessionPurpose }), /social/);
 });
 
 test("world and shard are optional and must match when expected", () => {

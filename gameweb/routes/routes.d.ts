@@ -11,6 +11,7 @@ declare module 'one' {
         | `/hosting`
         | `/lab/assets`
         | `/lab/engine`
+        | `/lab/moderation`
         | `/lab/one-game`
         | `/lab/world`
         | `/make`

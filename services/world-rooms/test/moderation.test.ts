@@ -658,3 +658,39 @@ test("runtime accepts an optional moderation dependency for direct joins", async
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("CORS preflight allows the admin token header used by browser moderation clients", async () => {
+  const dataDir = await mkdtemp(path.join(tmpdir(), "creaton-moderation-cors-"));
+  const port = await freePort();
+  const base = `http://127.0.0.1:${port}`;
+  const origin = "http://localhost:3100";
+  const host = await createWorldHost(hostConfig(dataDir, port, generateServerKeypair(), ADMIN_TOKEN));
+  try {
+    await host.listen(port, "127.0.0.1");
+    const preflight = await fetch(`${base}/reports?status=open`, {
+      method: "OPTIONS",
+      headers: {
+        origin,
+        "access-control-request-method": "GET",
+        "access-control-request-headers": "x-world-admin-token",
+      },
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get("access-control-allow-origin"), origin);
+    const allowed = (preflight.headers.get("access-control-allow-headers") ?? "").toLowerCase();
+    assert.ok(
+      allowed.split(",").map((header) => header.trim()).includes("x-world-admin-token"),
+      `preflight must allow X-World-Admin-Token, got: ${allowed}`,
+    );
+    // The real admin request still works from that origin and advertises the same allowlist.
+    const reports = await fetch(`${base}/reports?status=open`, {
+      headers: { origin, "x-world-admin-token": ADMIN_TOKEN },
+    });
+    assert.equal(reports.status, 200);
+    assert.equal(reports.headers.get("access-control-allow-origin"), origin);
+    assert.ok((reports.headers.get("access-control-allow-headers") ?? "").toLowerCase().includes("x-world-admin-token"));
+  } finally {
+    await host.shutdown();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});

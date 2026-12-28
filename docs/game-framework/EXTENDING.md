@@ -86,21 +86,24 @@ claim/land exclusion. The reference host additionally calls `validateSoftStateMa
 4. keep claims/land and world-specific state out;
 5. add round-trip, tamper, replay, conflict and cross-ruleset tests.
 
-**Social/discovery next layer.** The protocol already defines Nostr keys, manifests and kind-37025 offers. A social
-standard would add Nostr profile/follow/group records, town/topic channels, invites and moderation policy. Keep the
-distinction: **Nostr is messages/directory/social discovery, not spatial interest or authoritative world state.**
-Spatial proximity still comes from the host's grid; Colyseus carries the hot state; Postgres is the durability path.
+**Social/discovery layers.** The protocol defines Nostr keys, manifests and kind-37025 offers. The reference host adds a
+**host-local** private social layer (`/social/*`): friend requests/friends, directed blocks, invite-only/open groups with
+roles, player reports and admin resolution/moderation. It is stored in `social.json`, intentionally not portable
+across hosts and not a Nostr standard. A future portable/Nostr social standard would add profile/follow/group records,
+town/topic channels, invites and moderation policy. Keep the distinction: **Nostr is messages/directory/social
+discovery, not spatial interest or authoritative world state.** Spatial proximity still comes from the host's grid;
+Colyseus carries the hot state; Postgres is the durability path.
 
 - Kind 37025 is registered in `buzz-core` (`KIND_WORLD_OFFER`, `ALL_KINDS`) and kind 27000 as the ephemeral
-  `KIND_PLAYER_SESSION_PROOF`; next wire relay ingest/allowlist/publication and publish offers from a host or directory
-  service. Today `/offers` is directory-only JSON.
-- Build a client-side directory with manifest verification, expiry/stale hiding, ranking, hides/reports and block/mute.
-- The reference host now has a seed-host `GET /directory` (own + trusted manifests + lazily fetched `directoryPeerUrls`)
-  and the One Game lab lists/uses those entries. That is a stepping stone for local/known-peer discovery, **not** a
-  public relay directory.
+  `KIND_PLAYER_SESSION_PROOF`. Relay ingest/scope/public-publish for 37025 and host `offerRelayUrls`/`directoryRelayUrls`
+  are implemented in the repo; production relays still need redeploying, and global ranking/moderation is not built.
+- The reference host has a seed-host `GET /directory` (own + trusted manifests + lazily fetched `directoryPeerUrls` +
+  verified relay offers) and the One Game lab lists/uses those entries. That is a stepping stone for local/known-peer
+  discovery, **not** a public ranked directory.
 - Do not treat offers as join credentials; they are signed advertisements.
-- A portable profile should be an interface with a Nostr implementation and a local fallback; an eventual social graph
-  follows the player across worlds without copying world-specific relationships/claims.
+- A portable profile should be an interface with a Nostr implementation and a local fallback. Host-local friend/group/
+  report state does not follow the player today; decide with user consent and privacy rules before adding a portable
+  social graph, and never copy world-specific relationships/claims implicitly.
 
 ## 4. Asset and inventory standard
 
@@ -187,7 +190,7 @@ Targeted use only, after a concrete claim exists:
 | Display name / soft profile / soft inventory counts | Optional, same ruleset | Signed `ExportEnvelope` + explicit target import mode; copy not move; never claims/land |
 | Hard currency/assets | Not implemented | Future shared registry/L2; never in exports or tickets |
 | Claims, land, crops, plots, houses | **No** | World-local; optional modules; never exported; later co-op town rules only |
-| Social graph / friends / groups | Not in v0 | Nostr social standard later; follows identity, not a host |
+| Social graph / friends / groups | **No** for host-local lists; public NIP-02 follows are portable | Host-local friends/blocks/groups/reports live on one host and are not exported; mutual NIP-02 follows and NIP-51 mutes are client-side Nostr lists. A consent-based portable social standard is future work |
 | Chat / presence | Ephemeral | Colyseus events in v0; Nostr town/group chat later for durable social |
 | Appearance/avatar | Not standard yet | Portable profile field + creator/client convention; hosts may override for world style |
 | Reputation/achievements | Not in v0 | Signed claims + `reputation` value class; future Trustgraphs weighting |
@@ -224,10 +227,12 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    if needed, and optionally bind the ticket id into the target join.
 2. **Host ergonomics.** Manifest refresh/rotation (with rotation record), operator key files, graceful restart/backup
    helper, logs/metrics, Postgres snapshot adapter, moderation hooks and a deployment story. Keep one-writer semantics.
-3. **Discovery/social.** The MVP now has mutual NIP-02 follow "friends", private NIP-51 mutes and invite links in the
-   world lab, plus host-wide admin ban/mute/kick. Next: private friend requests/friend lists, groups/town membership and
-   roles, player reports/moderation UI, cross-host moderation signals, and ranking/moderation for relay-discovered
-   offers. Relay kind-37025 ingest/publication + host `offerRelayUrls`/`directoryRelayUrls` are now implemented in the
+3. **Discovery/social.** The MVP has mutual NIP-02 follow "friends", private NIP-51 mutes and invite links in the world
+   lab, plus a host-local private layer (`/social/*`): friend requests, directed blocks, groups/towns with
+   owner/moderator/member roles, player reports and an operator moderation lab (`/lab/moderation`), all behind
+   `social` kind-27000 proofs. Next: cross-host/portable social state with consent, player moderator roles and an
+   audit trail, rate limits/spam controls, cross-host moderation signals, and ranking/moderation for relay-discovered
+   offers. Relay kind-37025 ingest/publication + host `offerRelayUrls`/`directoryRelayUrls` are implemented in the
    repo; production relay deployment and global ranking remain. Never use Nostr for fine-grained spatial interest.
 4. **Creator template + second genre.** A small template package and a non-Plaza/non-Garden world (gallery or tag)
    built on the same SDK; this is the real genericity test beyond the reference two.

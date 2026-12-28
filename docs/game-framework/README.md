@@ -19,8 +19,8 @@ implemented and verified.
 | Protocol kernel | [`packages/game-framework`](../../packages/game-framework) | JCS + SHA-256 hashing with domain separation, Nostr secp256k1/BIP-340 server identity, ruleset descriptors, signed world manifests, operator binding, key-rotation records, **signed player session proofs (kind 27000)**, player-consented portal tickets, typed soft-export envelopes, command envelopes, value classes, Nostr world-offer template (kind 37025), extension interfaces |
 | Generic world SDK | [`packages/game-world-sdk`](../../packages/game-world-sdk) | Spatial interest grid with radius hysteresis, idempotent command router with bounded per-player cache, atomic JSON snapshots, single-writer instance lock, world clock + seeded PRNG, transfer replay ledgers (portal nonces, export ids, auth proof ids), explicit soft-import modes, host manifest/offer/health builders, optional feature-module hooks |
 | Optional claims module | [`packages/game-claims`](../../packages/game-claims) | Land-claim primitives: centered x/z rectangles, overlap/point queries, roles (owner/co-owner/trusted/visitor) and permissions, role grants, transfer, owner exit/promotion, inactivity/absolute reclaim. **Integrated into Garden** (`claim`/`unclaim`/`plant`/`water`/`harvest` plus `assign-role`, `remove-member`, `transfer-claim`, `leave-claim`); Plaza stays claim-free. |
-| Reference world host | [`services/world-rooms`](../../services/world-rooms) | Colyseus host with **Plaza** (presence, chat, emotes, portals, no claims) and **Garden** (same protocol + optional claims/plots/plant/water/harvest). Signed manifests, `/offers`, `/health`, **seed-host `/directory`**, auth-gated portal accept and soft export/import, portal issue, **admin ban/mute/kick moderation**, CLI |
-| Reference client | [`gameweb` `/lab/world`](../../gameweb/src/features/lab/OneGameWorldLab.tsx) | World-agnostic One Game client: discovers worlds, signs player session proofs and portal consent events, joins a shard, renders interest-filtered players and plots, WASD movement via commands, chat, emotes, Garden actions, **portal travel UI** (seed directory → export → consent → ticket → accept → optional soft import → join another host), **Friends & Safety** (mutual NIP-02 follows, invite link, private NIP-51 mutes), WebGPU fallback. The FPS lab at `/lab/one-game` remains |
+| Reference world host | [`services/world-rooms`](../../services/world-rooms) | Colyseus host with **Plaza** (presence, chat, emotes, portals, no claims) and **Garden** (same protocol + optional claims/plots/plant/water/harvest). Signed manifests, `/offers`, `/health`, **seed-host `/directory`**, relay offer publish/query, auth-gated portal accept and soft export/import, portal issue, **host-local private social graph** (friend requests, directed blocks, invite-only/open groups with roles), player reports with **admin resolution**, **admin ban/mute/kick moderation**, CLI |
+| Reference client | [`gameweb` `/lab/world`](../../gameweb/src/features/lab/OneGameWorldLab.tsx) | World-agnostic One Game client: discovers worlds, signs player session proofs and portal consent events, joins a shard, renders interest-filtered players and plots, WASD movement via commands, chat, emotes, Garden actions, **portal travel UI** (seed directory → export → consent → ticket → accept → optional soft import → join another host), **Friends & Safety** (mutual NIP-02 follows, invite link, private NIP-51 mutes), **Private social & groups** (host-local friends/blocks/groups/reports), WebGPU fallback. `/lab/moderation` is the operator report/moderation lab; `/lab/one-game`, `/lab/assets` and `/lab/engine` remain |
 | Two-host federation proof | [`services/world-rooms/test/federation.test.ts`](../../services/world-rooms/test/federation.test.ts) | Two independent CLI processes, same ruleset; signed auth for join/accept/export/import; player-consented portal A→B; replay and ruleset-mismatch refusal; soft export A→B with overwrite/replay refusal; claims stay local |
 | 3D asset pipeline spike | [`gameweb` `/lab/assets`](../../gameweb/src/features/lab/OneGameAssetLab.tsx) + [`scripts/world-assets/spike`](../../scripts/world-assets/spike/README.md) | Baku headless-Blender/Psychoscript generates an original low-poly tree, five turnip growth stages and a café set; GLBs load into a live One Game world and Baku previews/contact sheet are shown. Procedural only (no packs converted yet); 8 GLBs, 15,210 tris, ~1.0 MB, glTF Validator clean |
 | One Game capability spike | [`gameweb` `/lab/engine`](../../gameweb/src/features/lab/OneGameEngineLab.tsx) + [ONE_GAME_CAPABILITY.md](ONE_GAME_CAPABILITY.md) | Proven in Chromium: skinned GLB clips + crossfade, custom character controller with circle/AABB collision and wall sliding, pointer ray-picking, proximity/`E` interaction, Web Audio. Gaps: no built-in character controller, animation state machine/IK, nav/terrain, streaming music; Jolt physics typed but fails to resolve here; WebGPU only. Verdict: viable web client with a custom gameplay layer; keep Godot as alternate renderer |
@@ -36,7 +36,8 @@ implemented and verified.
   deployment, backups are a documented operator procedure, and manifests are static for the host's lifetime (restart
   to reissue; no hot rotation yet).
 - **Authentication is signed session proofs, not relay login.** Joins, portal acceptance, exports and imports require a
-  single-use kind-27000 proof signed by the player's Nostr key; portal consent is also a kind-27000 Nostr event, so
+  single-use kind-27000 proof signed by the player's Nostr key (purpose `social` covers the host-local social/report
+  endpoints); portal consent is also a kind-27000 Nostr event, so
   NIP-07/passkey signers can consent and travel. The gameweb account UX now supports passkey, local key, recovery key
   and a browser-extension (NIP-07) account mode; host auth does not need NIP-42. Replay is tracked in persisted ledgers.
   Still missing for public hosting: account-level revocation/rate limiting, relay/NIP-42 auth for social writes if
@@ -47,9 +48,11 @@ implemented and verified.
   `offerRelayUrls` and discover relay offers via `directoryRelayUrls`. **Production relays must be redeployed** for
   this to work. `/offers` remains a local signed JSON view; discovered offers are still unranked and not trusted for
   portals. Session proofs/portal consent events are local and never published or stored.
-- No full social network, private friend-request protocol, groups, player reports/roles, cross-host moderation network,
-  global ranking, creator pipeline, asset indexer, farm game, seasons, NPCs or art. The partial social/moderation MVP
-  is mutual-follow friends + private mutes in the lab and host-wide admin ban/mute/kick; `/directory` aggregates own,
+- No full social network or **portable/cross-host** social graph. The host now has a host-local private layer — friend
+  requests, directed blocks, groups/towns with owner/moderator/member roles, player reports and operator resolution —
+  alongside the Nostr mutual-follow friends/private mutes in the lab and host-wide admin ban/mute/kick. Still absent:
+  player moderator roles, report audit/appeals, cross-host moderation lists, rate limits/spam controls, global ranking,
+  creator pipeline, real asset packs beyond the Baku spike, and the farm game itself. `/directory` aggregates own,
   trusted, configured peer and relay-discovered offers. `docs/` and the interfaces reserve those seams.
 
 ## Architecture at a glance
@@ -153,9 +156,13 @@ What the tests cover, mapped to the acceptance list:
   time-gated growth, harvest inventory, duplicate harvest, claim/crop absence from exports; Garden and Plaza run on
   the same protocol/client.
 - **Host integration:** manifests/offers/health/directory, seed-host `/directory`, relay offer publish/query (mock relay,
-  NIP-98), host moderation ban/mute/kick with persistence, CORS, two Colyseus clients seeing each other in range,
+  NIP-98), host moderation ban/mute/kick with persistence, admin CORS preflight, two Colyseus clients seeing each other in range,
   movement, chat, duplicate chat replay, spoofed identity refusal, Garden claims mirrored to a second client, HTTP
   export/import replay and overwrite refusal, portal issue/accept/replay/ruleset refusal.
+- **Private social (host-local):** social-purpose auth, friend request/auto-accept/accept/decline/remove, directed
+  blocks with no blocker leakage and unblock, open vs invite-only groups, invite/join/leave, owner promotion, role
+  grants and moderator limits, report filing, admin report queue/resolution with dismiss/mute/ban, persistence and
+  failure rollback, banned-actor refusal, plus browser evidence for the gameweb social and moderation panels.
 - **Federation:** two independent CLI host processes on different ports, same ruleset, source consent signature,
   target single-use ticket, wrong-ruleset ticket refusal, changed-ruleset target refused at issue, soft export/import
   and replay/overwrite refusal, imported profile name used when joining the target, offers from both hosts, and fresh
@@ -190,7 +197,7 @@ The kernel is now a working **federated world MVP**, not merely a catalogue of p
 | Portable soft state | Signed typed exports; explicit import modes; replay/overwrite/claim refusals |
 | Generic worlds on one protocol | No-claims Plaza + optional Garden claims/crops + same One Game client |
 | Reference client | `/lab/world` with movement, chat, garden actions, portal travel; `/lab/one-game` FPS lab retained |
-| Public discovery/social | **Partial** — `/directory` discovers own/trusted/configured peers + verified offers queried from configured relays; hosts can publish 37025 offers (production relay needs redeploy); One Game lab has mutual-follow friends, invite links and private mutes; host has admin ban/mute/kick with persistence. No global ranking, private friend-request protocol, groups, reports, or cross-host moderation network |
+| Public discovery/social | **Partial** — `/directory` discovers own/trusted/configured peers + verified offers queried from configured relays; hosts can publish 37025 offers (production relay needs redeploy); One Game lab has mutual-follow friends, invite links and private mutes; host has host-local private friend requests/blocks, groups/towns with roles, player reports and admin resolution plus ban/mute/kick with persistence. No global ranking, portable/cross-host social graph, player moderator roles, audit/appeals or cross-host moderation network |
 | Hard value/economy | **Not yet** — deliberately soft-only; asset provider seam and IOU policy are documented, not implemented |
 | Production operations | **Not yet** — JSON storage, static manifests, no automatic key rotation/deployment/horizontal scaling |
 
@@ -218,8 +225,9 @@ Yes, the core loop can now start on this foundation:
 Still to build **before or during** that game (framework/product work, not blockers to starting):
 
 1. build a full co-op town/homestead module on the Garden-integrated claims (membership, invites and client role UI);
-2. private friend-request/group membership, player reports/moderation UI, and a public ranking/moderation layer for
-   relay-discovered offers;
+2. portable/cross-host social state (with consent), player moderator roles and report audit/appeals, rate limits and
+   spam controls, and a public ranking/moderation layer for relay-discovered offers — the host-local friend/group/
+   report/moderation-lab foundation now exists;
 3. host module registration so a new game world is config/plugin rather than editing the reference service;
 4. hard-asset/economy work only when a concrete value feature and legal/economic design exist;
 5. optional TEE/WAVS/ZK/Trustgraphs/Jev/LLM layers where a specific claim needs them.

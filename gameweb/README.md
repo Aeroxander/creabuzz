@@ -23,6 +23,7 @@ screens of the old app are intentionally left out.
 | `/lab/world` | One Game world lab: joins a `world-rooms` host and renders interest-filtered players and plots |
 | `/lab/assets` | One Game asset lab: loads the Baku-generated GLB spike into a `one/game` scene and shows previews |
 | `/lab/engine` | One Game capability lab: skinned GLB animation, custom character controller/collision, pointer picking, interaction and Web Audio |
+| `/lab/moderation` | Operator moderation lab: loads open player reports and host bans/mutes with an admin token; resolve reports (dismiss/mute/ban), unban, unmute/kick |
 
 ## Stack
 
@@ -118,7 +119,8 @@ Then open `http://localhost:3100/lab/world` (or `?host=http://127.0.0.1:4200&wor
 world). The page:
 
 - discovers the host's worlds from `/worlds` and joins the selected Colyseus shard;
-- signs single-use kind-27000 player session proofs for joins, portal acceptance, exports and imports;
+- signs single-use kind-27000 player session proofs for joins, portal acceptance, exports, imports and the host-local
+  social endpoints (purpose `social`);
 - renders in-range players and Garden plots with `one/game`; claims/crops appear only when the world sends them in
   `world:interest`;
 - sends `world:command` envelopes for `move` (WASD, 10 Hz, server clamps speed and bounds), `chat`, `emote` and the
@@ -129,7 +131,11 @@ world). The page:
   profile (`new-character` / `merge` / `visitor-snapshot`), then switch and join the target;
 - has a **Friends & Safety** panel: mutual NIP-02 follows as friends, follow/unfollow and private NIP-51 mute/unmute for
   players in range, muted chat hidden locally, and a copyable world invite link. This is a client-side social MVP;
-  host-wide admin ban/mute/kick lives in `services/world-rooms` and is not a player report/roles system yet;
+  it is separate from the host-local private layer and from host administration;
+- has a **Private social & groups** panel (shown once a world is selected): host-local private friends with
+  request/accept/decline/remove, directed block/unblock, invite-only or open groups/towns with invite/accept/join/leave,
+  owner/moderator promotion and removal, and a player report form (target, reason, optional detail). These lists are
+  stored on the host and are not portable across hosts; the report queue is reviewed in the moderation lab;
 - shows a clear WebGPU fallback message while keeping the HUD and controls usable;
 - works unchanged against the no-claims Plaza and the claim-enabled Garden sandbox.
 
@@ -144,6 +150,11 @@ Verified in Chromium with WebGPU:
 - Portal consent is now a signed kind-27000 Nostr event (`buildPortalConsentEvent`), so NIP-07/passkey-style signers do
   not need to expose or use a raw local key for consent. The browser portal run above used that event path.
 - A WebGPU-disabled run showed the fallback text while still connecting; `/lab/one-game` still loads.
+- Two authenticated browser clients exercised the host-local **Private social & groups** panel: friend
+  request → incoming request → accept → both friend lists, invite-only group create → invite → accept → membership
+  visible to the owner, and a player report. In `/lab/moderation` an operator loaded the queue with the admin token,
+  resolved a report with **Ban target** (the banned client's social panel got `banned`), then **Unban**; a second report
+  was resolved with **Mute target** then **Unmute**, and a third with **Dismiss**.
 
 The lab uses the signed-in Creaton identity, or creates a durable local identity when none exists, and signs every
 evidence/proof locally. Portal consent is a signed kind-27000 Nostr event, so NIP-07/passkey signers can travel; the
@@ -152,6 +163,22 @@ legacy raw signature path remains accepted by the host for compatibility. The ho
 [docs/game-framework/HOSTING.md](../docs/game-framework/HOSTING.md) and
 [THREAT_MODEL.md](../docs/game-framework/THREAT_MODEL.md) for the remaining revocation/rate-limit work.
 `one check`, `one test` and `one build` pass.
+
+## Moderation lab
+
+`/lab/moderation` is the operator-side foundation for the reference host. It is not a player-facing page and has no
+route link outside the Home lab nav. Enter the host URL (default `http://localhost:4200`) and the host's configured
+`adminToken`; the token is kept only in page state, never in storage or a bundle, and is sent as
+`X-World-Admin-Token`. **Load** fetches `GET /reports?status=open` and `GET /moderation`, then the page can:
+
+- review open reports and resolve each with **Dismiss**, **Mute target**, or **Ban target**
+  (`POST /reports/:id/resolve`), which applies host-wide moderation and closes the report;
+- see the host-wide banned and muted lists; **Unban**, **Unmute**, or **Kick** a muted player.
+
+There are no player moderator roles, report history view beyond `status=open`, appeals, audit trail or cross-host
+moderation lists yet. Report text is untrusted player input and is rendered as plain text. The admin token is a shared
+operator secret; the browser origin must be in the host's `origins`, and the host's CORS allowlist includes
+`X-World-Admin-Token`.
 
 ## 3D asset pipeline spike
 

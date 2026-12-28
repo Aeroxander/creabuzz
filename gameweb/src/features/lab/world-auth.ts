@@ -11,7 +11,7 @@ export const WORLD_PROTOCOL_VERSION = "creaton-game-world/0.1";
 export const PLAYER_SESSION_KIND = 27000;
 export const PLAYER_SESSION_TAG = "creaton-player-session";
 
-export type PlayerSessionPurpose = "join" | "portal-consent" | "portal-accept" | "export" | "import";
+export type PlayerSessionPurpose = "join" | "portal-consent" | "portal-accept" | "export" | "import" | "social";
 
 export interface PlayerSessionProof {
   id: string;
@@ -60,7 +60,7 @@ function signSessionEvent(template: { kind: number; created_at: number; tags: st
  * an ordinary Nostr event.
  */
 export async function buildPlayerSessionProof(input: {
-  purpose: "join" | "portal-accept" | "export" | "import";
+  purpose: "join" | "portal-accept" | "export" | "import" | "social";
   playerPubkey: string;
   serverId: string;
   worldId?: string;

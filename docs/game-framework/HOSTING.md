@@ -53,7 +53,7 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   },
   "manifestTtlSeconds": 3600,
   "origins": ["http://localhost:3100", "http://127.0.0.1:3100"],
-  "adminToken": "optional shared secret for /exports and /imports",
+  "adminToken": "optional shared secret for /exports, /imports, /reports* and /moderation*",
   "trustedSourceManifests": [],         // or use trustedSourceUrls
   "trustedSourceUrls": ["http://127.0.0.1:4210/.well-known/creaton-worlds/plaza.json"],
   "directoryPeerUrls": ["http://127.0.0.1:4211/.well-known/creaton-worlds/garden.json"], // /directory only, not trust
@@ -106,6 +106,8 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
     plaza.lock                   single-writer pid lock (while a host is running)
     garden.json
     garden.lock
+  moderation.json                host-wide bans and mutes (all worlds/sharded players)
+  social.json                    host-local friend requests/friendships/blocks, groups/invites and reports
 ```
 
 - **One writer per world shard.** The runtime acquires an exclusive `*.lock` file before loading; a second host
@@ -116,8 +118,10 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   once per second while ticking and flushes on commands/leave/shutdown. A failed write keeps the dirty flag set and
   retries; errors are logged and shutdown does not silently drop them.
 - **What survives a restart:** players (position/name/inventory/profile), Garden claims and crops, the world clock,
-  used portal nonces and used export ids. Ephemeral sessions, chat log and in-flight command results do not survive;
-  the client reconnects and re-syncs interest.
+  used portal nonces and used export ids, plus host moderation (`moderation.json`) and the host-local social graph and
+  reports (`social.json`). Ephemeral sessions, chat log and in-flight command results do not survive; the client
+  reconnects and re-syncs interest. `social.json` and `moderation.json` are not part of any world snapshot or soft
+  export and are never federated automatically.
 - **Backups:** with the host stopped, copy the data directory (including `server.key`). While running, take a copy of
   the current `*.json` snapshot; atomic rename means any complete read is a valid snapshot, but for a consistent
   backup use the stop/copy/start procedure. Keep the key separately from the snapshots. v0 has no built-in backup
@@ -129,8 +133,9 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
 ## HTTP surface
 
 All routes are on the same origin as Colyseus. Browser CORS uses the configured `origins`; **POST/GET with no Origin
-header (server-to-server, curl) is allowed**. `OPTIONS` is answered for allowed origins. Colyseus matchmaking routes use
-the same allowlist.
+header (server-to-server, curl) is allowed**. `OPTIONS` preflights are answered by Colyseus before the host's express
+middleware; its allowlist is extended to `Content-Type, Authorization, X-World-Admin-Token` so browser clients can call
+admin routes. Colyseus matchmaking routes use the same allowlist.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -150,6 +155,9 @@ the same allowlist.
 | POST | `/moderation/mute` | admin-only: persist mute; chat/emote rejected, movement remains |
 | POST | `/moderation/unmute` | admin-only: remove mute |
 | POST | `/moderation/kick` | admin-only: close active sessions for a pubkey without banning |
+| POST | `/social/*` | player-authenticated (`social` kind-27000 proof) host-local friends, blocks, groups and report filing; see [Private social graph](#private-social-graph-groups-and-reports-host-local) |
+| GET | `/reports` | admin-only: report list, newest first; optional `?status=open\|resolved\|dismissed` |
+| POST | `/reports/:id/resolve` | admin-only: resolve an open report with `{ action: "dismiss"\|"mute"\|"ban", note? }` |
 
 ### Access control
 
@@ -158,8 +166,11 @@ the same allowlist.
   random nonce and expiry. Proofs are single-use by event id and persisted in the runtime's transfer ledger. Missing,
   invalid or replayed proofs fail the join. See [PROTOCOL.md](PROTOCOL.md#player-session-proofs-kind-27000).
 - `/portals/accept`, `/exports` and `/imports` also require a fresh body `auth` proof (`portal-accept`, `export`,
-  `import`, scoped to the target world/shard and player). HTTP auth failures are `401` (missing/invalid) or `403`
-  (replayed/untrusted). These endpoints are no longer open just because no admin token is configured.
+  `import`, scoped to the target world/shard and player). Every `/social/*` POST requires a fresh body `auth` proof with
+  purpose `social` for that world/player (`worldId` selects the runtime). HTTP auth failures are `401` (missing/invalid)
+  or `403` (replayed/untrusted). The proof is consumed and the auth ledger flushed before any social mutation; a banned
+  player is then rejected with `403 { ok: false, error: "banned" }`. These endpoints are no longer open just because no
+  admin token is configured.
 - `adminToken`, when configured and correctly presented via `X-World-Admin-Token` or `Authorization: Bearer`, is an
   operator bypass for `/exports` and `/imports` only. It never bypasses `/portals/accept`. When no token is configured,
   there is no admin bypass.
@@ -172,11 +183,11 @@ the same allowlist.
 - `/directory` is discovery only. Listing a peer/URL there (or in `trustedSourceUrls`) does **not** grant portal/import
   trust for a peer that is only in `directoryPeerUrls`; accepting tickets still requires `trustedSourceManifests` /
   `trustedSourceUrls`.
-- `/moderation*` endpoints require a configured **`adminToken`** via `X-World-Admin-Token` or
+- `/moderation*` and `/reports*` endpoints require a configured **`adminToken`** via `X-World-Admin-Token` or
   `Authorization: Bearer`. With no token configured they return `403 { "error": "admin_not_configured" }`; a missing/
   wrong token returns `401 { "error": "admin_auth_required" }`. Bans/mutes are host-wide across all worlds and persist
-  in `<dataDir>/moderation.json` (atomic JSON via the SDK store). This is operator moderation, not a player report or
-  cross-host reputation system.
+  in `<dataDir>/moderation.json` (atomic JSON via the SDK store), and reports live in `<dataDir>/social.json`. This is
+  operator moderation of host-local reports, not a cross-host reputation system.
 - **Still missing for public hosting:** per-account revocation/rate limits, relay/NIP-42 auth for social writes where a
   relay requires it, and a hardened public service. Gameweb has passkey/local/recovery-key and NIP-07 extension sign-in;
   NIP-07/passkey portal consent is event-based and supported; the reference host
@@ -318,10 +329,69 @@ the source manifest from trust, verifies the export
 - Export import age: default 3600 seconds (`maxExportAgeSeconds`).
 - Chat: length and minimum interval from the ruleset; movement: speed/bounds from the ruleset.
 
+## Private social graph, groups and reports (host-local)
+
+This is a host-level HTTP API for the reference Plaza/Garden worlds, **not** a kernel protocol primitive and **not** a
+portable profile. Friendships, blocks, groups and reports live in `<dataDir>/social.json` on this host and do not
+travel through portals, exports or imports. The world lab's Nostr **Friends & safety** panel remains a separate layer
+(mutual NIP-02 follows, private NIP-51 mutes, invite links).
+
+All player routes are `POST` with a JSON body `{ worldId, playerPubkey, auth, ...fields }`. `auth` is a fresh
+single-use kind-27000 proof with purpose `social`, scoped to that world/shard and player. The proof is consumed and the
+auth ledger flushed before the banned check and any social mutation. Errors are `{ ok: false, error: "snake_case" }`
+with 400/403/404/409; auth uses the usual 401/403. A banned player gets `403 banned`.
+
+**Friends and blocks**
+
+| Route | Body / behavior |
+| --- | --- |
+| `POST /social/state` | Own state: `{ ok, playerPubkey, friends[{pubkey,since}], incomingFriendRequests[{from,createdAt}], outgoingFriendRequests[{to,createdAt}], blocked[], groups[], incomingGroupInvites[{groupId,groupName,from,createdAt}] }` |
+| `POST /social/friends/request` | `{target}` → `{autoAccepted}`. A reverse pending request auto-accepts. Self 400 `cannot_friend_self`; block in either direction 403 `blocked`; existing friend 409 `already_friends`; cap 100 outgoing requests. |
+| `POST /social/friends/respond` | `{from, accept}` → `{accepted, since?}`. 404 `friend_request_not_found`. |
+| `POST /social/friends/remove` | `{target}` → `{removed}`; idempotent. |
+| `POST /social/blocks` | `{target, blocked}` → `{blocked}`. Directed block; blocking removes the friendship and all pending requests between the pair. The target is not told who blocked them; unblock is idempotent. |
+
+**Groups / towns**
+
+| Route | Body / behavior |
+| --- | --- |
+| `POST /social/groups` | `{name, visibility?}` (`invite-only` default, or `open`; name 1–40 chars) → `{group}`. Creator is owner; max 20 owned groups. |
+| `POST /social/groups/invite` | `{groupId, target}` → `{group}`; owner/moderator only. |
+| `POST /social/groups/respond` | `{groupId, accept}` → `{accepted, group}`; invitee only. |
+| `POST /social/groups/join` | `{groupId}` → `{group}`. Open groups join directly; invite-only requires a pending invite (consumed). |
+| `POST /social/groups/leave` | `{groupId}` → `{group \| null}`. Owner exit promotes the alphabetically first moderator, else first member; the last member deletes the group and its invites. |
+| `POST /social/groups/role` | `{groupId, target, role}` → `{group}`. Owner only; `moderator` or `member`. |
+| `POST /social/groups/remove-member` | `{groupId, target}` → `{group}`. Owner may remove any non-owner; a moderator may remove only plain members; the owner is never removable. |
+
+Group views are `{groupId, worldId, name, owner, visibility, members: {pubkey: "owner"|"moderator"|"member"}, memberCount, joined, invited, inviteFrom?, createdAt}`. Open groups are visible to every player in that world; invite-only groups only to members and invitees. Member pubkeys/roles are visible inside the group. Capacity is 100 members (pending invites count toward it).
+
+**Reports (player → operator)**
+
+| Route | Body / behavior |
+| --- | --- |
+| `POST /social/reports` | `{target, reason, detail?}` → `{reportId}`. Reason 1–80 chars, detail ≤500; max 20 open reports per reporter. Filing a report does not mute or ban anyone. |
+| `GET /reports[?status=open\|resolved\|dismissed]` | admin-only, newest first: `{ok, reports}`. Each report has `reportId, reporter, target, worldId, reason, detail?, createdAt, status, resolvedAt?, resolutionNote?, resolvedBy?`. |
+| `POST /reports/:id/resolve` | admin-only: `{action: "dismiss"\|"mute"\|"ban", note?}` → `{ok, report, kicked}`. `mute`/`ban` apply host-wide moderation first (ban also kicks active sessions), then mark the report resolved. |
+
+**Durability and limits.** `social.json` is validated on load, written atomically through a serialized queue, and a
+failed write rolls back in-memory state (`503 social_not_durable`). A corrupt file fails startup rather than being
+treated as empty. Report resolution is not atomic: moderation is saved first, then the report. A moderation save
+failure returns `503 moderation_not_durable` and leaves the report open; if moderation succeeds but the report save
+fails, the response is `503 report_not_durable`, the report stays open for retry, and moderation may already be applied.
+A retry of a ban is safe; a retry of a mute is idempotent on the target.
+
+**Scope and privacy.** These lists are host-local and non-portable: no cross-host friend/block/group sync, no shared
+moderation lists, no player moderator roles, no appeals workflow, and no report history UI beyond the open queue.
+Reports and report text are plaintext on the host and visible to anyone with the admin token. There is no rate limit
+beyond the 20-open-reports cap, and reports can name any pubkey, so operators should treat the queue as untrusted
+player input. The operator UI is `/lab/moderation` in gameweb (web + admin token in page memory only).
+
 ## Host moderation (admin-only MVP)
 
-Moderation is host-wide for all worlds on the host. There are no player reports, moderator roles, or shared cross-host
-moderation lists yet. Set `adminToken` in the config, then:
+Moderation is host-wide for all worlds on the host. Players can file host-local reports through `/social/reports`;
+an operator views the open queue in `/lab/moderation` or `GET /reports` and resolves each report with `dismiss`,
+`mute` or `ban` (or uses the direct endpoints below). There are no player moderator roles, appeals workflow, or shared
+cross-host moderation lists yet. Set `adminToken` in the config, then:
 
 ```sh
 TOKEN=change-me
@@ -343,9 +413,10 @@ curl -s -X POST -H "Content-Type: application/json" -H "X-World-Admin-Token: $TO
   in `<dataDir>/moderation.json`. A failed write rolls back and returns `503 moderation_not_durable`; it does not kick.
 - Admin tokens are shared operator secrets. Do not ship them in a client bundle.
 
-Friendship/social identity lives in the client's Nostr social graph (see the One Game world lab's **Friends & safety**
-panel): mutual NIP-02 follows are shown as friends, follows/private mutes are portable NIP-02/NIP-51 lists, and muted
-players' chat is hidden client-side. That is a distinct layer from host moderation and does not replace it.
+Two social layers coexist. **Host-local** friends/blocks/groups/reports live in `social.json` and are covered by the
+section above and the world lab's **Private social & groups** panel. **Nostr** social identity lives in the world lab's
+**Friends & safety** panel: mutual NIP-02 follows are shown as friends, follows/private mutes are portable NIP-02/NIP-51
+lists, and muted players' chat is hidden client-side. Neither layer replaces host moderation.
 
 ## Federation demo
 
@@ -396,11 +467,12 @@ built yet; target hosts are entered manually in the lab.
    (passkey, local key, recovery key, extension) works; the signed session proofs, event-based portal consent and
    portal/export/import auth are implemented, but this is still a reference host.
 2. Put the host behind TLS and restrict `origins`; do not use `*` outside throwaway tests.
-3. Set `adminToken` or put `/exports`/`/imports` behind an authenticated client endpoint.
+3. Set `adminToken` or put `/exports`/`/imports`/`/reports*`/`/moderation*` behind an authenticated operator endpoint.
+   The token is a shared operator secret; `/lab/moderation` keeps it only in page memory, never in storage.
 4. Back up snapshots and keys; monitor disk space and write failures; watch manifest expiry.
-5. Keep `maxExportAgeSeconds`, portal TTLs and CORS tight; rate-limit room messages at the edge (beyond the per-session
-   Colyseus limits).
+5. Keep `maxExportAgeSeconds`, portal TTLs and CORS tight; rate-limit room messages, social writes and report filing at
+   the edge (beyond the per-session/per-reporter caps in the host).
 6. Treat this as a single-shard, single-process reference. There is no horizontal scaling, cross-shard migration,
-   moderation console, analytics or production observability.
+   production moderation console (only the `/lab/moderation` operator lab), analytics or production observability.
 7. If hard assets/value are introduced later, do **not** put them in exports; use an on-chain/shared registry the host
    cannot mint. Re-read the [threat model](THREAT_MODEL.md).

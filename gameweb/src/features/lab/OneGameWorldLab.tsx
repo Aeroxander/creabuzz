@@ -6,6 +6,7 @@ import { useAccount } from "../../lib/account";
 import { nameOf, useProfiles } from "../../lib/profiles";
 import { buildPlayerSessionProof, buildPortalConsentEvent, ensureLabPubkey, randomNonce } from "./world-auth";
 import { useFriends } from "./use-friends";
+import { WorldSocialPanel } from "./WorldSocialPanel";
 
 /**
  * Reference client for the Creaton world protocol. It is intentionally world-agnostic: the host advertises worlds,
@@ -830,6 +831,17 @@ export function OneGameWorldLab() {
             </p>
           ) : null}
         </section>
+
+        {activeWorld && hostServerId && playerPubkey ? (
+          <WorldSocialPanel
+            hostServerId={hostServerId}
+            hostUrl={hostUrl}
+            playerPubkey={playerPubkey}
+            players={players}
+            shardId={activeWorld.shardId}
+            worldId={activeWorld.worldId}
+          />
+        ) : null}
 
         <section className="glass rounded-2xl p-4">
           <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); handleConnect(); }}>

@@ -6,13 +6,21 @@ Reference world host for the Creaton game framework: a Colyseus service using `@
 Two small worlds share the same protocol/client to prove genericity:
 
 - **Plaza** — presence, interest-filtered players, movement, chat and emotes. **No claims module.**
-- **Garden** — the same protocol plus an optional claims/garden module: fixed plots, claims, owner-only plant/water/
-  harvest, growth timestamps and inventory counts.
+- **Garden** — the same protocol plus the optional `@creaton/game-claims` module: fixed plots, claims with
+  owner/co-owner/trusted/visitor roles, role grants, transfer, leave/promotion, plant/water/harvest, growth
+  timestamps and inventory counts. Garden saves use the v0.2 `ClaimStore` format.
 
 One live shard per world in v0, atomic JSON snapshots, a single-writer lock, persisted portal-nonce/export-id ledgers,
 signed manifests and offers, plus HTTP portal/export/import routes. Joins, portal acceptance, exports and imports
 require single-use signed kind-27000 player session proofs (the One Game world lab signs them locally).
-`GET /directory` is a seed-host discovery view over own worlds, trusted manifests and optional `directoryPeerUrls`.
+`GET /directory` is a seed-host discovery view over own worlds, trusted manifests, optional `directoryPeerUrls` and
+verified kind-37025 offers queried from configured relays; `offerRelayUrls` publishes this host's offers via NIP-98.
+
+Beyond the kernel, the host has a **host-local private social layer** (`/social/*`, `social.json`): friend requests,
+directed blocks, invite-only/open groups (towns) with owner/moderator/member roles, and player reports. Reports use the
+admin-only `/reports` queue/resolve endpoints, alongside `/moderation*` ban/mute/kick. These are host-local and
+non-portable; the Nostr mutual-follow/mute lists in the client are a separate layer. Endpoint shapes and failure
+semantics are in [HOSTING.md](../../docs/game-framework/HOSTING.md#private-social-graph-groups-and-reports-host-local).
 
 ## Run
 
@@ -24,10 +32,12 @@ pnpm exec tsx src/cli.ts --port 4200
 
 Default: Plaza + Garden on port 4200, data under `.data/world-host`. For local and federation example configs see
 [`examples/`](examples). The One client is `http://localhost:3100/lab/world`; it includes a portal travel panel for
-cross-host trips (start Host A, then Host B, and point the lab at Host A).
+cross-host trips (start Host A, then Host B, and point the lab at Host A), a Private social & groups panel, and the
+operator moderation lab at `http://localhost:3100/lab/moderation` (needs `adminToken` in the host config).
 
-The host is a **local reference, not production**: key possession is now checked for joins/travel/exports/imports, but
-public login/recovery/revocation and NIP-07/passkey portal consent are not finished. Read
+The host is a **local reference, not production**: key possession is checked for joins, travel, exports, imports and
+social writes; gameweb has passkey/local/recovery-key/NIP-07 sign-in and event-based portal consent, but account
+revocation/rate limiting and a hardened public service are not finished. Read
 [HOSTING.md](../../docs/game-framework/HOSTING.md) and
 [THREAT_MODEL.md](../../docs/game-framework/THREAT_MODEL.md) before exposing it.
 
@@ -38,6 +48,8 @@ pnpm --filter @creaton/world-rooms check
 pnpm --filter @creaton/world-rooms test
 ```
 
-Tests: Garden permissions/timing, Plaza interest/movement/idempotency, Garden restart persistence and single-writer
-lock, soft-import modes/replay/overwrite refusal, in-process host + Colyseus SDK integration, and a two-process
-federation test (signed session auth, portal consent, ruleset mismatch, export/import, offers).
+Tests: Garden claims/roles/transfer/reclaim/timing, Plaza interest/movement/idempotency, Garden restart persistence and
+single-writer lock, soft-import modes/replay/overwrite refusal, in-process host + Colyseus SDK integration, host
+moderation and admin CORS preflight, relay offer publish/query with a mock relay, host-local social/report flows
+(friends, blocks, groups/roles, reports, resolution, banned actors), and a two-process federation test (signed session
+auth, portal consent, ruleset mismatch, export/import, offers).

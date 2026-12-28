@@ -19,11 +19,13 @@ The generic v0 plan below is implemented on `gameframework`:
   owner exit, inactivity/absolute reclaim); now wired into Garden for claim ownership/roles/lifecycle (v0.2 save format).
 - **Reference host:** `services/world-rooms` — Plaza (no claims) and Garden (optional claims/crops) on the same
   protocol/client, with manifests, offers, health, seed-host `/directory`, auth-gated portals/exports/imports,
-  relay offer publication/discovery (`offerRelayUrls`/`directoryRelayUrls`), host-wide admin ban/mute/kick moderation and
-  a one-command CLI.
+  relay offer publication/discovery (`offerRelayUrls`/`directoryRelayUrls`), a host-local private social graph (friend
+  requests, directed blocks, invite-only/open groups with owner/moderator/member roles), player reports with admin
+  resolution, host-wide admin ban/mute/kick moderation and a one-command CLI.
 - **Reference client:** `gameweb` `/lab/world` — world-agnostic One Game client with signed joins, interest rendering,
   movement, chat, emotes, Garden actions, **event-based portal consent + browser travel across hosts**, mutual-follow
-  friends/private mutes/invite links, NIP-07 extension sign-in (plus passkey/local/recovery-key), and WebGPU fallback;
+  friends/private mutes/invite links, a host-local **Private social & groups** panel (friends/blocks/groups/reports),
+  NIP-07 extension sign-in (plus passkey/local/recovery-key), WebGPU fallback and the `/lab/moderation` operator lab;
   `/lab/one-game`, `/lab/assets`, `/lab/engine` remain. The engine spike found One Game viable with a custom gameplay
   layer (skinned animation, custom controller/collision, picking, audio) but missing built-in controller/state
   machine/streaming/verified Jolt physics.
@@ -33,12 +35,15 @@ The generic v0 plan below is implemented on `gameframework`:
   the ephemeral `KIND_PLAYER_SESSION_PROOF` (27000). Relay ingest/scope/public-publish for 37025 is implemented in the
   repository; production relays must be redeployed. Host `offerRelayUrls` publishes, `directoryRelayUrls` queries, and
   `/offers` remains a local signed JSON view; global ranking/moderation is not built.
-- **Pre-game next steps:** event-based portal consent (NIP-07/passkey compatible), mutual-follow friends/private mutes
-  in the client, host-wide admin ban/mute/kick, and a Baku-generated 3D asset spike loaded into One Game.
+- **Recent pre-game additions:** event-based portal consent, NIP-07 extension sign-in, mutual-follow friends/private
+  mutes in the client, host-wide admin ban/mute/kick plus host-local private friends/blocks/groups/reports and the
+  moderation lab, relay offer publish/query, Garden-integrated claims, a Baku-generated 3D asset spike loaded into One
+  Game, and the One Game capability spike lab.
 
 See [docs/game-framework/README.md](../docs/game-framework/README.md) for what is verified and what is not done
-(account revocation/rate limits, relay deployment, private friend requests/groups/reports, global ranking, hard assets,
-creator pipeline, host module registration, farm game, and optional Trustgraphs/TEE/WAVS/ZK/Jev layers). The rest of
+(account revocation/rate limits, relay deployment, portable/cross-host social state, player moderator roles/audit,
+global ranking, hard assets, creator pipeline, host module registration, farm game, and optional
+Trustgraphs/TEE/WAVS/ZK/Jev layers). The rest of
 this file remains the scope plan.
 
 ## Why generic first

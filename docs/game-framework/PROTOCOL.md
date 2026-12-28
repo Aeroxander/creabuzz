@@ -138,8 +138,9 @@ published to a relay. The world protocol envelopes stay at `creaton-game-world/0
   `["shard", shardId]`.
 - **Content (plain JSON, parsed by the host; key order not security-relevant):**
   `{ protocolVersion, purpose, playerPubkey, serverId, worldId?, shardId?, nonce, issuedAt, expiresAt }`.
-- **Purposes:** `join`, `portal-accept`, `export`, `import`. Each proof authorizes one operation only and is consumed
-  once by event id.
+- **Purposes:** `join`, `portal-accept`, `export`, `import`, `social`. Each proof authorizes one operation only and is
+  consumed once by event id. `social` authorizes the reference host's private social/report HTTP endpoints; it is not a
+  portable social-graph protocol.
 - **Lifetime:** `expiresAt > issuedAt`, lifetime ≤ 300 s by default (browser uses 120 s), not expired, and `issuedAt` /
   `created_at` not more than 60 s in the future. Nonce is 1..256 printable ASCII characters with a non-whitespace
   character.
@@ -161,11 +162,20 @@ Reference-host enforcement:
 | `POST /portals/accept` | purpose `portal-accept`, `ticket.playerPubkey`, target world/shard | Body `auth`; required before the ticket is consumed; admin token never bypasses |
 | `POST /exports` | purpose `export`, `body.playerPubkey`, source world/shard | Body `auth`; or a configured+correct admin token |
 | `POST /imports` | purpose `import`, `envelope.playerPubkey`, target world/shard | Body `auth`; or a configured+correct admin token; checked before export id consumption |
+| `POST /social/*` | purpose `social`, `body.playerPubkey`, `body.worldId` runtime, its shard | Body `auth`; banned actors are rejected after auth; used for host-local friends, blocks, groups and report filing |
 | `POST /portals/issue` | none | Protected by the player's portal consent event (or legacy raw signature) over the exact journey |
 
 HTTP auth failures are `401` for missing/invalid proofs and `403` for `auth_replayed` / untrusted sources. A configured
-`adminToken` is a shared operator secret for `/exports` and `/imports`; when unset there is **no** admin bypass. A
-player's public key is public, but a valid proof shows control of the corresponding private key for that one operation.
+`adminToken` is a shared operator secret for `/exports`, `/imports`, `/reports*` and `/moderation*`; when unset there
+is **no** admin bypass. A player's public key is public, but a valid proof shows control of the corresponding private
+key for that one operation.
+
+**Host-local social layer.** The reference host also exposes friends, blocks, groups/towns and player reports at
+`/social/*` with admin report resolution at `/reports*` and moderation at `/moderation*`. Those are host HTTP APIs, not
+kernel events or portable profile data: nothing in this section is exported, imported, federated or published to
+relays, and the game's Nostr mutual-follow/mute lists remain a separate client-side layer. Group/town membership here
+has nothing to do with land claims. Endpoint shapes, limits, privacy and failure semantics are documented in
+[HOSTING.md](HOSTING.md#private-social-graph-groups-and-reports-host-local).
 
 Client note: every player-signed operation, including portal consent, is now a kind-27000 Nostr event, so NIP-07 and
 passkey signers can handle the whole flow through ordinary Nostr event signing. The legacy raw BIP-340 consent path
