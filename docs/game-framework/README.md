@@ -116,6 +116,9 @@ pnpm --filter @creaton/game-framework test
 pnpm --filter @creaton/game-world-sdk check
 pnpm --filter @creaton/game-world-sdk test
 
+pnpm --filter @creaton/game-claims check
+pnpm --filter @creaton/game-claims test
+
 pnpm --filter @creaton/world-rooms check
 pnpm --filter @creaton/world-rooms test
 
@@ -136,6 +139,9 @@ What the tests cover, mapped to the acceptance list:
 - **SDK/runtime:** interest radius + hysteresis, long distances, observer removal, deterministic clock, atomic
   persistence and corrupt/validation refusals, single-writer lock and stale-lock reclaim, command dedupe/TTL/identity/
   routing, same-command replay without re-execution, transfer ledger round-trip, restart reload, portal consume/replay.
+- **Claims module (optional, not host-integrated):** overlap/edge/containment geometry, creation/limits/idempotency,
+  role hierarchy and per-action permission overrides, role grants/removals, transfer and retention policy, owner
+  exit/promotion/release, activity touch, absolute/inactivity reclaim, JSON round-trip and prototype-key safety.
 - **Worlds:** Plaza has no claims and no claim commands; Garden double-claim, overlapping-claim, unauthorized
   plant/water/harvest, time-gated growth, harvest inventory, duplicate harvest, claim/crop absence from exports;
   Garden and Plaza run on the same protocol/client.
