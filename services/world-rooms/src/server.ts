@@ -11,6 +11,7 @@ import {
   createPortalTicketWithConsentEvent,
   createPortalTicketWithConsent,
   manifestHash,
+  parseWorldOfferEvent,
   PROTOCOL_VERSION,
   verifyPlayerSessionProofEvent,
   verifyManifest,
@@ -30,6 +31,7 @@ import {
 } from "./config.js";
 import { ModerationService, normalizeModerationPubkey } from "./moderation.js";
 import { createWorldRoomClass, type WorldRoomClass } from "./room.js";
+import { publishRelayEvent, queryRelayWorldOffers } from "./relay.js";
 import { manifestForWorld, WorldRuntime } from "./runtime.js";
 
 const FORBIDDEN_ORIGIN = "https://invalid.invalid";
@@ -50,6 +52,8 @@ export interface WorldHost {
   addTrustedSource(manifest: SignedWorldManifest): void;
   /** Fetch manifests from configured trustedSourceUrls. Throws if any cannot be fetched or verified. */
   refreshTrustedSources(): Promise<void>;
+  /** Publish this host's signed kind-37025 offers to configured offerRelayUrls. Returns per-relay errors instead of throwing. */
+  publishOffers(): Promise<{ published: number; errors: string[] }>;
   /** Start listening and pre-create the one live room per world. */
   listen(port: number, hostname?: string): Promise<void>;
   /** Shut down rooms, flush state and release single-writer locks. */
@@ -113,6 +117,7 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
 
   // Seed-directory cache: /directory is a convenience view, not a trust source. Entries are re-fetched after 60s.
   const directoryCache = new Map<string, { manifests: SignedWorldManifest[]; fetchedAt: number }>();
+  const relayDirectoryCache = new Map<string, { manifests: SignedWorldManifest[]; fetchedAt: number }>();
   const DIRECTORY_CACHE_MS = 60_000;
 
   const cleanup = async (): Promise<void> => {
@@ -439,6 +444,34 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
             errors.push({ url, error: error instanceof Error ? error.message : "fetch failed" });
           }
         }
+        for (const relayUrl of config.directoryRelayUrls) {
+          try {
+            const cached = relayDirectoryCache.get(relayUrl);
+            let relayManifests: SignedWorldManifest[];
+            if (cached && now * 1000 - cached.fetchedAt < DIRECTORY_CACHE_MS) {
+              relayManifests = cached.manifests;
+            } else {
+              const events = await queryRelayWorldOffers(relayUrl, keypair.secretKey, now);
+              const valid: SignedWorldManifest[] = [];
+              let invalid = 0;
+              for (const raw of events) {
+                const parsed = parseWorldOfferEvent(raw as NostrEvent, { now });
+                if (!parsed.ok) {
+                  invalid += 1;
+                  continue;
+                }
+                valid.push(parsed.offer.manifest);
+              }
+              if (invalid > 0) errors.push({ url: relayUrl, error: `${invalid} invalid or stale offer(s) ignored` });
+              relayManifests = valid;
+              relayDirectoryCache.set(relayUrl, { manifests: valid, fetchedAt: now * 1000 });
+            }
+            for (const manifest of relayManifests) addDirectoryManifest(manifest);
+          } catch (error) {
+            // Discovery failure only: retried on the next request; never grants trust.
+            errors.push({ url: relayUrl, error: error instanceof Error ? error.message : "relay query failed" });
+          }
+        }
 
         response.json({
           protocolVersion: PROTOCOL_VERSION,
@@ -744,6 +777,31 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
         }
       }
       if (failures.length > 0) throw new Error(`world-host: trusted source refresh failed: ${failures.join("; ")}`);
+    },
+    async publishOffers(): Promise<{ published: number; errors: string[] }> {
+      if (config.offerRelayUrls.length === 0) return { published: 0, errors: [] };
+      const errors: string[] = [];
+      let events: NostrEvent[];
+      try {
+        const now = nowSec();
+        events = [...runtimes.values()].map((runtime) =>
+          buildWorldOfferEvent(runtime.manifest, runtime.world.shardId, keypair.secretKey, { now }),
+        );
+      } catch (error) {
+        return { published: 0, errors: [`offer build failed: ${error instanceof Error ? error.message : "unknown error"}`] };
+      }
+      let published = 0;
+      for (const relayUrl of config.offerRelayUrls) {
+        for (const event of events) {
+          try {
+            await publishRelayEvent(relayUrl, event, keypair.secretKey, nowSec());
+            published += 1;
+          } catch (error) {
+            errors.push(`${relayUrl}: ${error instanceof Error ? error.message : "publish failed"}`);
+          }
+        }
+      }
+      return { published, errors };
     },
     async listen(port: number, hostname = "127.0.0.1"): Promise<void> {
       if (started) throw new Error("world-host: already listening");

@@ -1,10 +1,14 @@
-import { CREATE_ACCOUNT } from "../../core/account/account-copy.ts";
+import {
+  CREATE_ACCOUNT,
+  EXTENSION_SIGN_IN_LABEL,
+} from "../../core/account/account-copy.ts";
 import {
   mayCreateAccount,
   type PolicyState,
   policyRequirements,
 } from "../../core/account/join-policy.ts";
 import {
+  clearPasskeySession,
   createPasskeyIdentity,
   hasPasskeyIdentity,
   signInPasskeyIdentity,
@@ -19,15 +23,24 @@ import { offerRecoveryKey } from "../../core/account/recovery-offer.ts";
 import { parseRecoveryKey } from "../../core/account/recovery-key.ts";
 import { APP_NAME } from "../../core/brand.ts";
 import {
+  clearExtensionSignIn,
+  EXTENSION_DID_NOT_SHARE,
+  EXTENSION_NOT_AVAILABLE,
+  extensionSignInActive,
+  signInWithExtension,
+} from "../../core/client/extension-identity.ts";
+import {
+  forgetIdentity,
   getOrCreateIdentity,
+  hasNip07Provider,
   importIdentity,
   userPubkey,
 } from "../../core/client/identity.ts";
 import { communityHostName } from "../../core/client/relay-url.ts";
 import { useNavigate } from "../../../compat/tanstack-router.tsx";
-import { Fingerprint } from "lucide-react";
+import { Fingerprint, Puzzle } from "lucide-react";
 import { useEffect, useState } from "react";
-import { announceAccountChange } from "../../lib/account";
+import { announceAccountChange, useAccount } from "../../lib/account";
 import { saveProfile } from "../../lib/profile-save";
 import { Button } from "../../ui/button";
 import { Field } from "../../ui/field";
@@ -48,24 +61,78 @@ function recordTerms(policy: PolicyState) {
 
 /**
  * Making an account (or coming back to one). The same ways in as web/'s sign-up, with the same legal boxes: a passkey
- * (the green button when this device can make one), a key kept in this browser, or the recovery key saved earlier.
+ * (the green button when this device can make one), a key kept in this browser, the recovery key saved earlier, or an
+ * account already kept in a browser extension (offered only when one is installed).
  */
 export function SignUpPage({ next, mode }: { next?: string; mode?: "signin" }) {
   const navigate = useNavigate();
   const { state: policy, reload } = useJoinPolicy();
   const [signingIn, setSigningIn] = useState(mode === "signin");
+  const { pubkey } = useAccount();
+  const [extensionAvailable, setExtensionAvailable] = useState(() =>
+    hasNip07Provider(),
+  );
+  useEffect(() => {
+    // Extensions can be installed or enabled while the page is open. Re-check
+    // when the tab is focused so the option appears without a reload.
+    const check = () => setExtensionAvailable(hasNip07Provider());
+    check();
+    window.addEventListener("focus", check);
+    return () => window.removeEventListener("focus", check);
+  }, []);
   const done = () => {
     announceAccountChange();
     void navigate({ to: safeNext(next) });
   };
+  const signOut = () => {
+    clearPasskeySession();
+    forgetIdentity();
+    announceAccountChange();
+    setSigningIn(true);
+  };
+  const extensionSelected = extensionSignInActive();
   return (
     <main className="screen mx-auto flex min-h-dvh max-w-md flex-col gap-6">
       <div className="flex items-center gap-3 pt-2">
         <Mark size={36} />
         <span className="text-lg font-semibold tracking-tight">{APP_NAME}</span>
       </div>
+      {pubkey ? (
+        <section
+          aria-label="Current account"
+          className="plain flex flex-col gap-2 rounded-2xl p-3 text-sm"
+          data-testid="welcome-current-account"
+        >
+          <p>
+            Signed in as <span className="break-all font-mono">{pubkey}</span>
+          </p>
+          {extensionSelected && !extensionAvailable ? (
+            <p
+              className="text-danger"
+              data-testid="welcome-extension-unavailable"
+              role="status"
+            >
+              {EXTENSION_NOT_AVAILABLE}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            <Button data-testid="welcome-continue" onClick={done} size="sm">
+              Continue
+            </Button>
+            <Button
+              data-testid="welcome-signout"
+              onClick={signOut}
+              size="sm"
+              variant="secondary"
+            >
+              Sign out
+            </Button>
+          </div>
+        </section>
+      ) : null}
       {signingIn ? (
         <SignInView
+          extensionAvailable={extensionAvailable}
           onBack={() => setSigningIn(false)}
           onDone={done}
           onRetryPolicy={reload}
@@ -73,6 +140,7 @@ export function SignUpPage({ next, mode }: { next?: string; mode?: "signin" }) {
         />
       ) : (
         <CreateView
+          extensionAvailable={extensionAvailable}
           onDone={done}
           onNotNow={() => void navigate({ to: safeNext(next) })}
           onRetryPolicy={reload}
@@ -86,12 +154,14 @@ export function SignUpPage({ next, mode }: { next?: string; mode?: "signin" }) {
 
 function CreateView({
   policy,
+  extensionAvailable,
   onRetryPolicy,
   onDone,
   onNotNow,
   onSignIn,
 }: {
   policy: PolicyState;
+  extensionAvailable: boolean;
   onRetryPolicy: () => void;
   onDone: () => void;
   onNotNow: () => void;
@@ -140,6 +210,9 @@ function CreateView({
     let pubkey: string;
     try {
       getOrCreateIdentity();
+      // Creating or using the browser key switches away from any chosen
+      // extension; otherwise its override would keep winning.
+      clearExtensionSignIn();
       recordTerms(policy);
       // The account lives in this browser's site data only: offer the key that works everywhere while it is open,
       // exactly as the passkey path does (without it, clearing the site data loses the account for good).
@@ -255,6 +328,14 @@ function CreateView({
           offered.
         </p>
       </div>
+      {extensionAvailable ? (
+        <div
+          className="plain rounded-2xl p-2"
+          data-testid="onboarding-extension"
+        >
+          <ExtensionSignIn onDone={onDone} />
+        </div>
+      ) : null}
       <div className="plain flex items-center justify-between gap-2 rounded-2xl px-3 text-sm">
         <button
           className="link min-h-11 font-semibold"
@@ -278,14 +359,17 @@ function CreateView({
 
 /**
  * Signing back in: with the passkey this browser already holds, or with the recovery key saved earlier (the 64
- * characters this app shows, or a key from another app). Restoring an account is a sign-up too: the same boxes.
+ * characters this app shows, or a key from another app), or with a browser extension when one is installed.
+ * Restoring an account is a sign-up too: the same boxes.
  */
 function SignInView({
+  extensionAvailable,
   policy,
   onRetryPolicy,
   onBack,
   onDone,
 }: {
+  extensionAvailable: boolean;
   policy: PolicyState;
   onRetryPolicy: () => void;
   onBack: () => void;
@@ -298,6 +382,14 @@ function SignInView({
   const [busy, setBusy] = useState(false);
   const allowed = mayCreateAccount(policy, { agreement: agreed, age: ageOk });
   const passkeyHere = hasPasskeyIdentity();
+  const intro =
+    passkeyHere && extensionAvailable
+      ? "Use the passkey you made here, your browser extension, or paste the recovery key you saved."
+      : passkeyHere
+        ? "Use the passkey you made here, or paste the recovery key you saved."
+        : extensionAvailable
+          ? "Use your browser extension, or paste the recovery key you saved."
+          : "Paste the recovery key you saved when you made your account.";
 
   const unlock = async () => {
     setBusy(true);
@@ -339,11 +431,7 @@ function SignInView({
         <h1 className="headline text-3xl" id="sign-in-title">
           Sign in
         </h1>
-        <p className="mt-2 text-muted">
-          {passkeyHere
-            ? "Use the passkey you made here, or paste the recovery key you saved."
-            : "Paste the recovery key you saved when you made your account."}
-        </p>
+        <p className="mt-2 text-muted">{intro}</p>
       </div>
       {passkeyHere ? (
         <Button
@@ -355,6 +443,12 @@ function SignInView({
           <Fingerprint aria-hidden="true" size={18} />
           Sign in with your passkey
         </Button>
+      ) : null}
+      {extensionAvailable ? (
+        <ExtensionSignIn
+          onDone={onDone}
+          variant={passkeyHere ? "secondary" : "primary"}
+        />
       ) : null}
       <form
         className="flex flex-col gap-5"
@@ -395,7 +489,7 @@ function SignInView({
           data-testid="onboarding-signin-submit"
           disabled={!allowed || key.trim().length === 0}
           type="submit"
-          variant={passkeyHere ? "secondary" : "primary"}
+          variant={passkeyHere || extensionAvailable ? "secondary" : "primary"}
         >
           Sign in
         </Button>
@@ -409,4 +503,64 @@ function SignInView({
       </button>
     </section>
   );
+}
+
+/**
+ * Sign in with an account kept in a browser extension. The extension owns the
+ * key: nothing local is created or written, and the passkey session (if one
+ * was open) is dropped so the previous way in leaves nothing behind.
+ */
+function ExtensionSignIn({
+  onDone,
+  variant = "secondary",
+}: {
+  onDone: () => void;
+  variant?: "primary" | "secondary";
+}) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const start = async () => {
+    if (busy) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      await signInWithExtension();
+      clearPasskeySession();
+      onDone();
+    } catch (error) {
+      setProblem(extensionSignInProblem(error));
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Button
+        block
+        data-testid="signin-extension"
+        disabled={busy}
+        onClick={() => void start()}
+        variant={variant}
+      >
+        <Puzzle aria-hidden="true" size={18} />
+        {busy
+          ? "Waiting for your browser extension…"
+          : EXTENSION_SIGN_IN_LABEL}
+      </Button>
+      {problem ? (
+        <p
+          className="text-sm text-danger"
+          data-testid="signin-extension-error"
+          role="alert"
+        >
+          {problem}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/** Extension sign-in errors already carry plain user-facing copy. */
+function extensionSignInProblem(error: unknown): string {
+  if (error instanceof Error && error.message) return error.message;
+  return EXTENSION_DID_NOT_SHARE;
 }

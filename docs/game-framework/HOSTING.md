@@ -57,6 +57,8 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   "trustedSourceManifests": [],         // or use trustedSourceUrls
   "trustedSourceUrls": ["http://127.0.0.1:4210/.well-known/creaton-worlds/plaza.json"],
   "directoryPeerUrls": ["http://127.0.0.1:4211/.well-known/creaton-worlds/garden.json"], // /directory only, not trust
+  "offerRelayUrls": ["https://creaton.io"],       // publish kind-37025 offers via NIP-98 HTTP bridge
+  "directoryRelayUrls": ["https://creaton.io"],   // query public world offers for /directory
   "maxExportAgeSeconds": 3600,
   "worlds": [
     {
@@ -136,8 +138,8 @@ the same allowlist.
 | GET | `/.well-known/creaton-worlds.json` | `{ protocolVersion, serverId, manifests: SignedWorldManifest[] }` |
 | GET | `/.well-known/creaton-worlds/:worldId.json` | one signed manifest, or 404 |
 | GET | `/worlds` | live directory: world metadata, manifest, runtime `roomId` (ephemeral), player count |
-| GET | `/directory` | seed-host directory: own worlds + trusted manifests + lazily fetched `directoryPeerUrls`; returns `{hosts, errors}` |
-| GET | `/offers` | signed NIP-01 kind-37025 world offers as **directory-only JSON**, one per world/shard; 503 if a manifest expired. The kind is registered in `buzz-core`; no relay publication/ingest path is wired yet. |
+| GET | `/directory` | seed-host directory: own worlds + trusted manifests + lazily fetched `directoryPeerUrls` + verified kind-37025 offers from `directoryRelayUrls`; returns `{hosts, errors}` |
+| GET | `/offers` | signed NIP-01 kind-37025 world offers as JSON, one per world/shard; 503 if a manifest expired. With `offerRelayUrls` configured the CLI also publishes these to relays. |
 | POST | `/portals/issue` | source host co-signs a player-consented ticket (player secret never sent) |
 | POST | `/portals/accept` | target verifies player auth + ticket and consumes it; returns join target info |
 | POST | `/exports` | source host creates a signed soft export for an authenticated player |
@@ -175,8 +177,9 @@ the same allowlist.
   wrong token returns `401 { "error": "admin_auth_required" }`. Bans/mutes are host-wide across all worlds and persist
   in `<dataDir>/moderation.json` (atomic JSON via the SDK store). This is operator moderation, not a player report or
   cross-host reputation system.
-- **Still missing for public hosting:** NIP-42/relay login and account recovery UX, per-account revocation/rate limits,
-  and a hardened public service. NIP-07/passkey portal consent is now event-based and supported; the reference host
+- **Still missing for public hosting:** per-account revocation/rate limits, relay/NIP-42 auth for social writes where a
+  relay requires it, and a hardened public service. Gameweb has passkey/local/recovery-key and NIP-07 extension sign-in;
+  NIP-07/passkey portal consent is event-based and supported; the reference host
   correctly verifies key possession but is not a hardened public service. See [THREAT_MODEL.md](THREAT_MODEL.md).
 
 ### Player session proof helper
@@ -214,6 +217,19 @@ verification; failures are listed in `errors` and retried on the next request. I
 not a global registry. The response groups valid manifests by `serverId`, and clients must still verify manifests and
 hide expired ones. The world lab displays these entries in its Portal travel panel and can use one as a target.
 The automated federation test checks that both hosts' `/directory` converge on `host-a` + `host-b`.
+
+### Publishing offers to a relay (`offerRelayUrls` / `directoryRelayUrls`)
+
+- `offerRelayUrls` makes the host publish one signed kind-37025 event per world/shard to each relay's HTTP
+  `POST /events` bridge at startup (after listening), using NIP-98 auth signed by the host server key. Publication is
+  best-effort per relay: the CLI logs counts/errors and the local host stays up. The relay must be running a build that
+  includes the world-offer ingest/scope/bypass changes; **production relays must be redeployed** for this to work.
+- `directoryRelayUrls` makes `GET /directory` query each relay's NIP-98 `POST /query` bridge for `{kinds:[37025]}`
+  (60s success cache). Each returned event is verified with `parseWorldOfferEvent` (Nostr signature, tags, manifest
+  signature, expiry). Invalid/stale offers and unreachable relays appear in `errors` and are never trusted for portals;
+  relay discovery remains discovery only. The relay's public read path must allow kind-37025 queries.
+- No background re-publish loop is implemented: offers are published at CLI startup. Restart the host before manifest
+  expiry to refresh them; the /offers JSON and relay offer expire with the manifest.
 
 ### POST `/portals/issue`
 
@@ -376,9 +392,9 @@ built yet; target hosts are entered manually in the lab.
 
 ## Before exposing this host (security checklist)
 
-1. Add public-login UX (NIP-42 relay authentication or equivalent), account recovery, and revocation/rate limiting.
-   The signed session proofs, event-based portal consent and portal/export/import auth are implemented, but this is
-   still a reference host.
+1. Add account revocation/rate limiting and relay/NIP-42 auth for social writes where needed. Gameweb sign-in/recovery
+   (passkey, local key, recovery key, extension) works; the signed session proofs, event-based portal consent and
+   portal/export/import auth are implemented, but this is still a reference host.
 2. Put the host behind TLS and restrict `origins`; do not use `*` outside throwaway tests.
 3. Set `adminToken` or put `/exports`/`/imports` behind an authenticated client endpoint.
 4. Back up snapshots and keys; monitor disk space and write failures; watch manifest expiry.

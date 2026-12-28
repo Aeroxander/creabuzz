@@ -22,6 +22,7 @@ screens of the old app are intentionally left out.
 | `/lab/one-game` | One Game lab: a one/game WebGPU scene reading a live Colyseus FPS room |
 | `/lab/world` | One Game world lab: joins a `world-rooms` host and renders interest-filtered players and plots |
 | `/lab/assets` | One Game asset lab: loads the Baku-generated GLB spike into a `one/game` scene and shows previews |
+| `/lab/engine` | One Game capability lab: skinned GLB animation, custom character controller/collision, pointer picking, interaction and Web Audio |
 
 ## Stack
 
@@ -76,6 +77,14 @@ The local build auto-signs in a **throwaway member account** from the gitignored
 (`ONE_PUBLIC_GAME_WEB_DEMO_KEY`); no key is committed. That member can read the community and play. Signing out shows
 the normal recovery-key sign-in screen. Remove the env line to test sign-in normally. The temporary member should be
 removed from production after the review.
+
+**Account sign-in modes:** `/welcome` supports creating with a passkey, creating without one, signing in with a passkey
+or a saved recovery key, and **Sign in with browser extension** when a NIP-07 provider is present. The extension choice
+is explicit and persists across reloads (`buzz.identity.mode` + pubkey); it is refreshed from
+`window.nostr.getPublicKey()` on bootstrap and routes signing/NIP-44 through the extension. An installed extension does
+not take over an existing passkey account; a locked passkey or missing extension blocks signing instead of silently
+using another key. Signing out clears the extension choice. Focused coverage lives in
+[`tests/nip07-identity.one.test.ts`](tests/nip07-identity.one.test.ts) (13 tests) alongside the existing router test.
 
 ## One Game + Colyseus lab
 
@@ -141,7 +150,7 @@ evidence/proof locally. Portal consent is a signed kind-27000 Nostr event, so NI
 legacy raw signature path remains accepted by the host for compatibility. The host no longer trusts a bare
 `playerPubkey`; see
 [docs/game-framework/HOSTING.md](../docs/game-framework/HOSTING.md) and
-[THREAT_MODEL.md](../docs/game-framework/THREAT_MODEL.md) for the remaining public-login/revocation work.
+[THREAT_MODEL.md](../docs/game-framework/THREAT_MODEL.md) for the remaining revocation/rate-limit work.
 `one check`, `one test` and `one build` pass.
 
 ## 3D asset pipeline spike
@@ -169,6 +178,22 @@ bash scripts/world-assets/spike/run.sh
 Baku (headless Blender for agents) does the modeling, materials, GLB export and preview renders. License/attribution
 and validation details are in the spike manifest and script README. The user should eyeball the generated
 [contact sheet](public/world-assets/spike/previews/contact-sheet.png) before treating the style as approved.
+
+## One Game engine capability lab
+
+`/lab/engine` is the runnable evidence for [docs/game-framework/ONE_GAME_CAPABILITY.md](../docs/game-framework/ONE_GAME_CAPABILITY.md).
+It loads the Baku tree/café GLBs plus a skinned two-bone test avatar and proves:
+
+- glTF skinning + two animation clips with a crossfade (Idle ↔ Wobble)
+- a custom app-level character controller: WASD/arrows, gravity/jump, circle-vs-AABB/circle collision and wall sliding
+- pointer ray-picking of GLB entities with `Scene.Pickable` + `Scene.PointerTarget` and `Scene.project`
+- proximity/`E` interaction and a Web Audio one-shot/persistent chime
+
+Verdict: One Game is sufficient for rendering/input/animation/audio **with a custom gameplay layer**, not as a complete
+game engine. Built-in character controllers, navigation/terrain, animation state machines/IK and streaming music are
+absent; `one/game/physics` (Jolt) is typed/documented but failed to resolve in this app/bundler and is unverified.
+WebGPU is required. Keep Godot as an alternate renderer for the same Colyseus protocol if physics/native reach become
+blockers. Human visual review of the lab is still recommended.
 
 ## Verified on the One web build
 

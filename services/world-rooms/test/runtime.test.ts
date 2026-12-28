@@ -44,7 +44,13 @@ class MockTransport implements SessionTransport {
   }
 }
 
-async function makeRuntime(world: WorldDefinition, dataDir: string, keypair: ServerKeypair = generateServerKeypair(), serverId = "host-test") {
+async function makeRuntime(
+  world: WorldDefinition,
+  dataDir: string,
+  keypair: ServerKeypair = generateServerKeypair(),
+  serverId = "host-test",
+  now?: () => number,
+) {
   const config = resolveHostConfig({
     serverId,
     url: "http://127.0.0.1:4999",
@@ -55,7 +61,12 @@ async function makeRuntime(world: WorldDefinition, dataDir: string, keypair: Ser
   });
   const resolvedWorld = config.worlds[0]!;
   const manifest = manifestForWorld(config, resolvedWorld);
-  const runtime = await WorldRuntime.create({ world: resolvedWorld, config, manifest });
+  const runtime = await WorldRuntime.create({
+    world: resolvedWorld,
+    config,
+    manifest,
+    ...(now === undefined ? {} : { now }),
+  });
   return { runtime, config };
 }
 
@@ -301,7 +312,7 @@ test("garden runtime enforces claims and ownership, exports only soft state, and
     try {
       assert.equal(restarted.runtime.state.players[PLAYER_A]?.inventory.turnip, 1);
       assert.equal(restarted.runtime.state.players[PLAYER_A]?.name, "Ada");
-      assert.equal(restarted.runtime.state.claims["plot-1"]?.owner, PLAYER_A);
+      assert.equal(restarted.runtime.state.claims.claims["plot-1"]?.owner, PLAYER_A);
       assert.equal(restarted.runtime.state.crops["plot-1"], undefined);
       assert.equal(restarted.runtime.state.players[PLAYER_B]?.name, "Bob");
       assert.equal(restarted.runtime.ledger.hasNonce("portal-nonce-1"), true);
@@ -325,6 +336,136 @@ test("garden runtime enforces claims and ownership, exports only soft state, and
     }
   } finally {
     await runtime.dispose().catch(() => undefined);
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("garden runtime routes role and transfer commands through the host and persists claim lifecycle", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "creaton-runtime-garden-lifecycle-"));
+  const keypair = generateServerKeypair();
+  const { runtime } = await makeRuntime(GARDEN, dir, keypair, "host-garden-lifecycle");
+  try {
+    await runtime.joinSession("sA", new MockTransport(), { pubkey: PLAYER_A, name: "Ada", auth: authFor(runtime, PLAYER_A_KEYS) });
+    await runtime.joinSession("sB", new MockTransport(), { pubkey: PLAYER_B, name: "Bob", auth: authFor(runtime, PLAYER_B_KEYS) });
+    const send = (sessionId: string, player: string, type: string, payload: JsonValue) =>
+      runtime.handleCommand(sessionId, commandFor(runtime, player, type, payload));
+    assert.equal((await send("sA", PLAYER_A, "claim", { plotId: "plot-1" })).ok, true);
+
+    // Role grants go through the router and replay idempotently.
+    const assignCommand = commandFor(runtime, PLAYER_A, "assign-role", { plotId: "plot-1", target: PLAYER_B, role: "trusted" });
+    const assigned = await runtime.handleCommand("sA", assignCommand);
+    assert.equal(assigned.ok, true);
+    if (assigned.ok) assert.deepEqual(assigned.result, { plotId: "plot-1", target: PLAYER_B, role: "trusted" });
+    const assignedReplay = await runtime.handleCommand("sA", assignCommand);
+    assert.equal(assignedReplay.duplicate, true);
+
+    // Trusted members may harvest but cannot plant.
+    assert.equal((await send("sA", PLAYER_A, "plant", { plotId: "plot-1", crop: "turnip" })).ok, true);
+    assert.equal((await send("sA", PLAYER_A, "water", { plotId: "plot-1" })).ok, true);
+    assert.equal((await send("sB", PLAYER_B, "plant", { plotId: "plot-1", crop: "carrot" })).ok, false);
+    assert.equal((await send("sB", PLAYER_B, "harvest", { plotId: "plot-1" })).ok, true);
+    assert.equal(runtime.state.players[PLAYER_B]?.inventory.turnip, 1);
+
+    // Transfer keeps the previous owner as a co-owner; management moves to the new owner.
+    assert.equal((await send("sA", PLAYER_A, "transfer-claim", { plotId: "plot-1", newOwner: PLAYER_B })).ok, true);
+    assert.equal(runtime.state.claims.claims["plot-1"]?.owner, PLAYER_B);
+    assert.equal(runtime.state.claims.claims["plot-1"]?.members[PLAYER_A], "co-owner");
+    assert.equal(
+      codeOf(await send("sA", PLAYER_A, "assign-role", { plotId: "plot-1", target: PLAYER_A, role: "visitor" })),
+      "not_allowed",
+    );
+    assert.equal(
+      codeOf(await send("sB", PLAYER_B, "assign-role", { plotId: "plot-1", target: PLAYER_B, role: "visitor" })),
+      "target_is_owner",
+    );
+
+    // A co-owner can build. The owner leaves, promoting the co-owner and keeping the crop.
+    assert.equal((await send("sA", PLAYER_A, "plant", { plotId: "plot-1", crop: "carrot" })).ok, true);
+    assert.equal((await send("sA", PLAYER_A, "water", { plotId: "plot-1" })).ok, true);
+    const left = await send("sB", PLAYER_B, "leave-claim", { plotId: "plot-1" });
+    assert.equal(left.ok, true);
+    if (left.ok) {
+      const result = left.result as { plotId: string; claim: { owner: string } | null };
+      assert.equal(result.plotId, "plot-1");
+      assert.equal(result.claim?.owner, PLAYER_A);
+    }
+    assert.equal(runtime.state.claims.claims["plot-1"]?.owner, PLAYER_A);
+    assert.equal(runtime.state.claims.claims["plot-1"]?.members[PLAYER_B], undefined);
+    assert.equal(runtime.state.crops["plot-1"]?.crop, "carrot");
+
+    await runtime.flush();
+    await runtime.dispose();
+    const restarted = await makeRuntime(GARDEN, dir, keypair, "host-garden-lifecycle");
+    try {
+      assert.equal(restarted.runtime.state.claims.claims["plot-1"]?.owner, PLAYER_A);
+      assert.equal(restarted.runtime.state.claims.claims["plot-1"]?.members[PLAYER_B], undefined);
+      assert.equal(restarted.runtime.state.crops["plot-1"]?.crop, "carrot");
+      assert.equal(restarted.runtime.state.players[PLAYER_B]?.inventory.turnip, 1);
+    } finally {
+      await restarted.runtime.dispose();
+    }
+  } finally {
+    await runtime.dispose().catch(() => undefined);
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("garden runtime reclaims inactive claims on tick and clears their crops", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "creaton-runtime-garden-reclaim-"));
+  const keypair = generateServerKeypair();
+  let nowMs = 100_000;
+  const reclaimWorld: WorldDefinition = {
+    ...GARDEN,
+    garden: { ...GARDEN.garden!, inactivitySeconds: 50 },
+  };
+  const { runtime } = await makeRuntime(reclaimWorld, dir, keypair, "host-garden-reclaim", () => nowMs);
+  try {
+    const transport = new MockTransport();
+    assert.equal(
+      (
+        await runtime.joinSession("sA", transport, {
+          pubkey: PLAYER_A,
+          name: "Ada",
+          auth: authFor(runtime, PLAYER_A_KEYS, { now: Math.floor(nowMs / 1000) }),
+        })
+      ).ok,
+      true,
+    );
+    const send = (type: string, payload: JsonValue) =>
+      runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, type, payload, { issuedAt: Math.floor(nowMs / 1000) }));
+    assert.equal((await send("claim", { plotId: "plot-1" })).ok, true);
+    assert.equal((await send("plant", { plotId: "plot-1", crop: "turnip" })).ok, true);
+    assert.equal((await send("water", { plotId: "plot-1" })).ok, true);
+    assert.equal(runtime.state.claims.claims["plot-1"]?.lastActiveAt, 100);
+
+    // One second before the threshold the claim and crop survive a tick.
+    nowMs = 149_000;
+    runtime.tick(50);
+    assert.ok(runtime.state.claims.claims["plot-1"]);
+    assert.equal(runtime.state.crops["plot-1"]?.crop, "turnip");
+    assert.equal(
+      transport.messages.some(
+        (message) => message.type === "world:event" && (message.payload as any).type === "garden:reclaimed",
+      ),
+      false,
+    );
+
+    // At the threshold the tick reclaims the claim, clears the crop and updates interest.
+    nowMs = 150_000;
+    runtime.tick(50);
+    assert.equal(Object.hasOwn(runtime.state.claims.claims, "plot-1"), false);
+    assert.equal(runtime.state.crops["plot-1"], undefined);
+    assert.ok(
+      transport.messages.some(
+        (message) => message.type === "world:event" && (message.payload as any).type === "garden:reclaimed",
+      ),
+    );
+    const plot = transport.latest("world:interest").plots.find((candidate: any) => candidate.plotId === "plot-1");
+    assert.ok(plot);
+    assert.equal(plot.owner, null);
+    assert.equal(plot.crop, null);
+  } finally {
+    await runtime.dispose();
     await rm(dir, { recursive: true, force: true });
   }
 });
@@ -356,7 +497,7 @@ test("soft import is one-time, supports explicit modes and never overwrites sile
     assert.equal(imported.ok, true);
     if (imported.ok) assert.deepEqual(imported.state, { displayName: "Ada", "inventory.turnip": 1 });
     assert.equal(target.runtime.state.players[PLAYER_A]?.inventory.turnip, 1);
-    assert.equal(target.runtime.state.claims["plot-1"], undefined);
+    assert.equal(target.runtime.state.claims.claims["plot-1"], undefined);
     assert.deepEqual(target.runtime.importSoft({ envelope, mode: "new-character", sourceManifest: source.runtime.manifest }), {
       ok: false,
       reason: "export_replayed",

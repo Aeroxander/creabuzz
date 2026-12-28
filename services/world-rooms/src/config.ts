@@ -18,6 +18,10 @@ export interface GardenWorldOptions {
   plots?: GardenPlotDefinition[];
   /** Crops the sandbox accepts. */
   crops?: string[];
+  /** Inactivity window in seconds before a claim is reclaimed. `null` (default) disables inactivity reclaim. */
+  inactivitySeconds?: number | null;
+  /** Maximum claims one player may own. `null` disables the cap. Defaults to 4. */
+  maxClaimsPerPlayer?: number | null;
 }
 
 export interface WorldDefinition {
@@ -73,6 +77,10 @@ export interface WorldHostConfig {
   trustedSourceUrls?: string[];
   /** Manifest URLs fetched lazily for the seed-host /directory view only; they do not grant portal trust. */
   directoryPeerUrls?: string[];
+  /** Relay HTTP base URLs where this host publishes its signed kind-37025 world offers (e.g. https://creaton.io). */
+  offerRelayUrls?: string[];
+  /** Relay HTTP base URLs queried for public kind-37025 world offers in GET /directory (discovery only, not trust). */
+  directoryRelayUrls?: string[];
   /** Soft imports older than this are refused. Defaults to one hour. */
   maxExportAgeSeconds?: number;
   worlds: WorldDefinition[];
@@ -104,6 +112,8 @@ export interface ResolvedHostConfig {
   trustedSourceManifests: SignedWorldManifest[];
   trustedSourceUrls: string[];
   directoryPeerUrls: string[];
+  offerRelayUrls: string[];
+  directoryRelayUrls: string[];
   maxExportAgeSeconds: number;
   worlds: ResolvedWorldDefinition[];
 }
@@ -134,6 +144,8 @@ export const DEFAULT_GARDEN_PLOTS: GardenPlotDefinition[] = [
 
 export const DEFAULT_GARDEN_CROPS = ["turnip", "carrot", "tomato"];
 
+export const DEFAULT_GARDEN_MAX_CLAIMS = 4;
+
 export const DEFAULT_HOST_ORIGINS = ["http://localhost:3100", "http://127.0.0.1:3100"];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -146,6 +158,17 @@ function positive(value: unknown, fallback: number): number {
 
 function nonNegative(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : fallback;
+}
+
+/** Optional finite non-negative seconds; invalid or absent values disable the feature. */
+function optionalNonNegative(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+/** Optional non-negative integer cap; `null` disables it, invalid values use the fallback. */
+function optionalCount(value: unknown, fallback: number | null): number | null {
+  if (value === null) return null;
+  return typeof value === "number" && Number.isFinite(value) && Number.isInteger(value) && value >= 0 ? value : fallback;
 }
 
 /** Parse the shared ruleset payload for runtime settings, with safe conservative defaults. */
@@ -208,6 +231,8 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
           growSeconds: nonNegative(world.garden?.growSeconds, 20),
           plots: world.garden?.plots ?? DEFAULT_GARDEN_PLOTS,
           crops: world.garden?.crops ?? DEFAULT_GARDEN_CROPS,
+          inactivitySeconds: optionalNonNegative(world.garden?.inactivitySeconds),
+          maxClaimsPerPlayer: optionalCount(world.garden?.maxClaimsPerPlayer, DEFAULT_GARDEN_MAX_CLAIMS),
         }
       : undefined;
     return {
@@ -237,6 +262,8 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
     trustedSourceManifests: config.trustedSourceManifests ?? [],
     trustedSourceUrls: config.trustedSourceUrls ?? [],
     directoryPeerUrls: config.directoryPeerUrls ?? [],
+    offerRelayUrls: config.offerRelayUrls ?? [],
+    directoryRelayUrls: config.directoryRelayUrls ?? [],
     maxExportAgeSeconds: Math.max(1, Math.floor(config.maxExportAgeSeconds ?? 3600)),
     worlds,
   };

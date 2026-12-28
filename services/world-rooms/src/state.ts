@@ -1,8 +1,14 @@
 import type { JsonValue } from "@creaton/game-framework";
+import type { ClaimStore } from "@creaton/game-claims";
 import type { SoftState, TransferLedgerSnapshot } from "@creaton/game-world-sdk";
 import type { WorldKind } from "./config.js";
 
-export const SAVE_FORMAT_VERSION = 1;
+/**
+ * Snapshot format. Version 2 stores Garden claims as a `ClaimStore` from
+ * `@creaton/game-claims`; version 1 snapshots used the old flat map and are
+ * refused rather than migrated.
+ */
+export const SAVE_FORMAT_VERSION = 2;
 
 export interface StoredPlayer {
   pubkey: string;
@@ -14,13 +20,6 @@ export interface StoredPlayer {
   /** Non-reserved portable soft fields imported from another host. */
   profile: Record<string, JsonValue>;
   updatedAt: number;
-}
-
-export interface ClaimRecord {
-  plotId: string;
-  owner: string;
-  bounds: { x: number; z: number; width: number; depth: number };
-  claimedAt: number;
 }
 
 export interface CropRecord {
@@ -39,6 +38,8 @@ export interface WorldClockData {
 /**
  * Everything persisted for one live shard. Plaza saves no claims/crops because
  * its optional feature module is absent; Garden uses the same save shape.
+ * Garden claims use the `ClaimStore` shape owned by `@creaton/game-claims`,
+ * keyed by plot id (= claim id).
  */
 export interface WorldSave {
   formatVersion: typeof SAVE_FORMAT_VERSION;
@@ -48,7 +49,7 @@ export interface WorldSave {
   rulesetHash: string;
   clock: WorldClockData;
   players: Record<string, StoredPlayer>;
-  claims: Record<string, ClaimRecord>;
+  claims: ClaimStore;
   crops: Record<string, CropRecord>;
   ledger: TransferLedgerSnapshot;
 }
@@ -62,7 +63,7 @@ export function emptyWorldSave(worldId: string, shardId: string, kind: WorldKind
     rulesetHash,
     clock: { seed, tickRateHz, elapsedSeconds: 0, tick: 0 },
     players: {},
-    claims: {},
+    claims: { claims: {} },
     crops: {},
     ledger: { portalNonces: [], usedExports: [], usedAuthProofs: [] },
   };
@@ -70,6 +71,103 @@ export function emptyWorldSave(worldId: string, shardId: string, kind: WorldKind
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (!isRecord(value)) return false;
+  const prototype = Object.getPrototypeOf(value) as unknown;
+  return prototype === Object.prototype || prototype === null;
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function isUnixSeconds(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function isJsonValue(value: unknown, ancestors: Set<object> = new Set()): value is JsonValue {
+  if (value === null) return true;
+  switch (typeof value) {
+    case "string":
+    case "boolean":
+      return true;
+    case "number":
+      return Number.isFinite(value);
+    case "object": {
+      if (ancestors.has(value)) return false;
+      ancestors.add(value);
+      let valid = true;
+      if (Array.isArray(value)) {
+        for (let index = 0; index < value.length; index += 1) {
+          if (!(index in value) || !isJsonValue(value[index], ancestors)) {
+            valid = false;
+            break;
+          }
+        }
+      } else if (isPlainObject(value)) {
+        for (const child of Object.values(value)) {
+          if (!isJsonValue(child, ancestors)) {
+            valid = false;
+            break;
+          }
+        }
+      } else {
+        valid = false;
+      }
+      ancestors.delete(value);
+      return valid;
+    }
+    default:
+      return false;
+  }
+}
+
+function isValidClaimRecord(claimId: string, value: unknown): boolean {
+  if (!isPlainObject(value)) return false;
+  if (value.claimId !== claimId || !isNonEmptyString(value.claimId)) return false;
+  if (!isNonEmptyString(value.owner)) return false;
+  const bounds = value.bounds;
+  if (!isPlainObject(bounds)) return false;
+  if (
+    typeof bounds.x !== "number" ||
+    typeof bounds.z !== "number" ||
+    typeof bounds.width !== "number" ||
+    typeof bounds.depth !== "number" ||
+    !Number.isFinite(bounds.x) ||
+    !Number.isFinite(bounds.z) ||
+    !Number.isFinite(bounds.width) ||
+    !Number.isFinite(bounds.depth) ||
+    bounds.width <= 0 ||
+    bounds.depth <= 0
+  ) {
+    return false;
+  }
+  if (
+    !Number.isFinite(bounds.x - bounds.width / 2) ||
+    !Number.isFinite(bounds.x + bounds.width / 2) ||
+    !Number.isFinite(bounds.z - bounds.depth / 2) ||
+    !Number.isFinite(bounds.z + bounds.depth / 2)
+  ) {
+    return false;
+  }
+  if (!isPlainObject(value.members)) return false;
+  for (const [pubkey, role] of Object.entries(value.members)) {
+    if (!isNonEmptyString(pubkey)) return false;
+    if (role !== "visitor" && role !== "trusted" && role !== "co-owner") return false;
+    if (pubkey === value.owner) return false;
+  }
+  if (!isUnixSeconds(value.createdAt) || !isUnixSeconds(value.lastActiveAt)) return false;
+  if (value.expiresAt !== undefined && !isUnixSeconds(value.expiresAt)) return false;
+  if (value.label !== undefined && typeof value.label !== "string") return false;
+  if (value.metadata !== undefined && !isJsonValue(value.metadata)) return false;
+  return true;
+}
+
+function isValidClaimStore(value: unknown): value is ClaimStore {
+  if (!isPlainObject(value) || !isPlainObject(value.claims)) return false;
+  return Object.entries(value.claims).every(([claimId, claim]) => isValidClaimRecord(claimId, claim));
 }
 
 /** Structural validation for snapshots read from disk. Semantic checks happen in the runtime. */
@@ -80,7 +178,7 @@ export function validateWorldSave(value: unknown): value is WorldSave {
   if (value.kind !== "plaza" && value.kind !== "garden") return false;
   if (typeof value.rulesetHash !== "string") return false;
   if (!isRecord(value.clock) || typeof value.clock.seed !== "string") return false;
-  if (!isRecord(value.players) || !isRecord(value.claims) || !isRecord(value.crops) || !isRecord(value.ledger)) return false;
+  if (!isRecord(value.players) || !isValidClaimStore(value.claims) || !isRecord(value.crops) || !isRecord(value.ledger)) return false;
   if (!Array.isArray(value.ledger.portalNonces) || !Array.isArray(value.ledger.usedExports)) return false;
   // `usedAuthProofs` is optional so snapshots written before session auth still load.
   if (
@@ -101,9 +199,6 @@ export function validateWorldSave(value: unknown): value is WorldSave {
     if (!isRecord(crop) || typeof crop.crop !== "string" || typeof crop.plantedAt !== "number" || typeof crop.watered !== "boolean") {
       return false;
     }
-  }
-  for (const claim of Object.values(value.claims)) {
-    if (!isRecord(claim) || typeof claim.owner !== "string" || typeof claim.plotId !== "string" || !isRecord(claim.bounds)) return false;
   }
   return true;
 }
@@ -188,20 +283,4 @@ export function applySoftState(player: StoredPlayer, state: SoftState): void {
       player.profile[key] = value;
     }
   }
-}
-
-/** Rectangle overlap check (touching edges do not overlap). */
-export function rectanglesOverlap(
-  a: { x: number; z: number; width: number; depth: number },
-  b: { x: number; z: number; width: number; depth: number },
-): boolean {
-  const ax0 = a.x - a.width / 2;
-  const ax1 = a.x + a.width / 2;
-  const az0 = a.z - a.depth / 2;
-  const az1 = a.z + a.depth / 2;
-  const bx0 = b.x - b.width / 2;
-  const bx1 = b.x + b.width / 2;
-  const bz0 = b.z - b.depth / 2;
-  const bz1 = b.z + b.depth / 2;
-  return ax0 < bx1 && ax1 > bx0 && az0 < bz1 && az1 > bz0;
 }

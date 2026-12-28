@@ -3,7 +3,8 @@
 **Short version:** this layer makes host choice, consenting travel, soft-state portability and value separation explicit.
 It does **not** make a game server trustless. A host is still trusted for the soft gameplay state it owns. Player
 control of a Nostr key is now proven with single-use signed session proofs for joins, portal acceptance, exports and
-imports; public-login UX and revocation are still unfinished. Hard assets are deliberately absent instead of being
+imports; account revocation/rate limiting is still unfinished (passkey/local/recovery-key and NIP-07 extension sign-in
+now exist). Hard assets are deliberately absent instead of being
 protected badly.
 
 If you take one rule from this document: **soft value must never convert into hard value, directly or indirectly.**
@@ -87,8 +88,9 @@ The host is the authority for its shard. That is the v0 trust assumption, not a 
 
 **Still missing / limitations:**
 
-- No relay/NIP-42 login or account-recovery UX. The browser lab uses a durable locally stored identity; the desktop
-  app's normal account flow is not yet wired to host login.
+- The gameweb account UX now supports passkey, local-key, recovery-key and browser-extension (NIP-07) sign-in; hosts
+  authenticate with kind-27000 proofs and do not need NIP-42. Still missing: account-level revocation/rate limiting and
+  explicit relay/NIP-42 auth for social writes where a relay requires it.
 - `/portals/issue` is protected by the player's consent event, not by a session proof. The target's accept auth
   keeps a stolen ticket from being consumed, but issuing is not bound to an authenticated caller.
 - Admin tokens are shared operator secrets, not player identities. Rate limiting, proof-request throttling, key
@@ -163,13 +165,14 @@ Before shipping any token, item, currency or redeemable thing:
 
 ## Residual risks / next security work
 
-- Add public-login/recovery UX (NIP-42 or equivalent), revocation and rate limits; consider binding portal ticket ids
-  into the target join.
+- Add account revocation/rate limits (NIP-07/passkey/local/recovery-key login UX exists), relay/NIP-42 auth for social
+  writes if required, and consider binding portal ticket ids into the target join.
 - Add abuse controls and operator monitoring; keep admin tokens out of client bundles.
 - Add automatic manifest refresh/rotation with a rotation record and old-key trust window.
-- The kind-37025 world offer and kind-27000 session proof are registered in `buzz-core`; still add relay ingest/storage/
-  publication handling for offers and build a directory/ranking/moderation layer with stale handling. Until then
-  `/offers` is directory-only JSON; session proofs are never published.
+- Kind-37025 relay ingest/scope/publication and host `offerRelayUrls`/`directoryRelayUrls` are implemented in the repo;
+  production relays still need redeployment, and global ranking/moderation of offers is not built. Relay-discovered
+  offers are verified (Nostr event, manifest, expiry) and are discovery only, never portal trust. Session proofs are
+  never published.
 - Harden persistence for horizontal scaling (Postgres/advisory locks), backups, audit logs and metrics.
 - Define hard-asset registry/provider contracts and IOU rules before any value-bearing launch.
 - Choose a concrete execution-trust mechanism only when a specific risk justifies it; add tests for that claim.

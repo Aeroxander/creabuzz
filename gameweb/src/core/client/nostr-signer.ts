@@ -3,6 +3,14 @@ import {
   generateSecretKey,
   getPublicKey,
 } from "nostr-tools/pure";
+import {
+  currentNip07Provider,
+  EXTENSION_NOT_AVAILABLE,
+  EXTENSION_NO_PRIVATE_ITEMS,
+  EXTENSION_SWITCHED,
+  extensionSignInPubkey,
+} from "./extension-identity.ts";
+import { normalizeExtensionPubkey } from "./identity-mode.ts";
 
 export type UnsignedNostrEvent = {
   kind: number;
@@ -17,7 +25,7 @@ export type SignedNostrEvent = UnsignedNostrEvent & {
   sig: string;
 };
 
-type Nip07Provider = {
+export type Nip07Provider = {
   getPublicKey(): Promise<string>;
   signEvent(event: UnsignedNostrEvent): Promise<SignedNostrEvent>;
   /** NIP-07's optional NIP-44 methods (encrypted DMs, private lists). */
@@ -77,7 +85,12 @@ export class SigningBlockedError extends Error {
 export function isSigningBlockedError(error: unknown): boolean {
   if (error instanceof SigningBlockedError) return true;
   if (!(error instanceof Error)) return false;
-  return error.message.includes(SIGNING_BLOCKED_MESSAGE);
+  return [
+    SIGNING_BLOCKED_MESSAGE,
+    EXTENSION_NOT_AVAILABLE,
+    EXTENSION_SWITCHED,
+    EXTENSION_NO_PRIVATE_ITEMS,
+  ].some((message) => error.message.includes(message));
 }
 
 let ephemeralSecretKey: Uint8Array | null = null;
@@ -190,6 +203,70 @@ function sameUnsignedEvent(
 }
 
 /**
+ * The provider that currently holds the account the person chose with
+ * "Sign in with browser extension", or a blocked error that says what is wrong.
+ *
+ * The account is allowed to be temporarily unreachable (extension removed, or
+ * the person switched accounts inside it), but signing must never fall through
+ * to another key in that case: the app would look like one person and sign as
+ * another.
+ */
+async function extensionProvider(expected: string): Promise<Nip07Provider> {
+  const provider = currentNip07Provider();
+  if (!provider) throw new SigningBlockedError(EXTENSION_NOT_AVAILABLE);
+  let actual: string;
+  try {
+    actual = await provider.getPublicKey();
+  } catch {
+    throw new SigningBlockedError(EXTENSION_NOT_AVAILABLE);
+  }
+  if (normalizeExtensionPubkey(actual) !== expected) {
+    throw new SigningBlockedError(EXTENSION_SWITCHED);
+  }
+  return provider;
+}
+
+/**
+ * Sign through the browser extension for the account the person explicitly
+ * signed in with. Validation matches the ordinary NIP-07 path, plus the signed
+ * event's pubkey must still be the chosen account.
+ */
+export async function signWithExtension(
+  unsigned: UnsignedNostrEvent,
+): Promise<SignedNostrEvent> {
+  const expected = extensionSignInPubkey();
+  if (!expected) throw new SigningBlockedError(EXTENSION_NOT_AVAILABLE);
+  const provider = await extensionProvider(expected);
+  const signed = await provider.signEvent(unsigned);
+  if (
+    normalizeExtensionPubkey(signed.pubkey) !== expected ||
+    !sameUnsignedEvent(unsigned, signed) ||
+    typeof signed.id !== "string" ||
+    typeof signed.sig !== "string"
+  ) {
+    throw new Error(
+      "Your sign-in extension gave an answer we could not use. Try again.",
+    );
+  }
+  return signed;
+}
+
+/**
+ * The extension's NIP-44 methods for the chosen account. Missing methods are a
+ * blocked signer, not a cue to encrypt with the stored browser key: private
+ * mutes and similar lists are sealed to the extension account.
+ */
+export async function extensionNip44Provider(): Promise<
+  NonNullable<Nip07Provider["nip44"]>
+> {
+  const expected = extensionSignInPubkey();
+  if (!expected) throw new SigningBlockedError(EXTENSION_NOT_AVAILABLE);
+  const provider = await extensionProvider(expected);
+  if (!provider.nip44) throw new SigningBlockedError(EXTENSION_NO_PRIVATE_ITEMS);
+  return provider.nip44;
+}
+
+/**
  * Sign with NIP-07 when available, otherwise use a page-lifetime key.
  *
  * The ephemeral fallback preserves anonymous browsing on open relays. Flows
@@ -206,9 +283,19 @@ export async function signNostrEvent(
     ...template,
     created_at: template.created_at ?? Math.floor(Date.now() / 1000),
   };
+  // An explicitly chosen extension account owns every signature, even if a
+  // passkey override or a local key is also around.
+  if (extensionSignInPubkey()) return signWithExtension(unsigned);
   if (userSignerOverride) {
     const override = await userSignerOverride(unsigned);
     if (override) return override;
+  }
+  // A registered passkey is who this reader is until they explicitly switch.
+  // A locked passkey must not fall through to an installed extension, or the
+  // app would present one account and sign as another.
+  if (getUserPubkeyOverride()?.() ?? null) {
+    const blocked = getUserSigningBlockedReason();
+    throw new SigningBlockedError(blocked ?? SIGNING_BLOCKED_MESSAGE);
   }
   const provider = typeof window === "undefined" ? undefined : window.nostr;
 

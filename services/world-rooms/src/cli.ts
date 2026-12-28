@@ -115,6 +115,19 @@ async function main(): Promise<void> {
   console.log(
     "world-rooms: joins, portal accepts, exports and imports require signed player session proofs (kind 27000); the local demo signs them in gameweb.",
   );
+  if (host.config.offerRelayUrls.length > 0) {
+    const published = await host.publishOffers();
+    if (published.errors.length > 0) {
+      console.error(`world-rooms: published ${published.published} offer(s), with errors: ${published.errors.join("; ")}`);
+    } else {
+      console.log(
+        `world-rooms: published ${published.published} signed world offer(s) to ${host.config.offerRelayUrls.length} relay(s)`,
+      );
+    }
+  }
+  if (host.config.directoryRelayUrls.length > 0) {
+    console.log(`world-rooms: directory queries ${host.config.directoryRelayUrls.length} relay(s) for public world offers`);
+  }
 
   let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {

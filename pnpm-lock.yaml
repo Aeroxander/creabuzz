@@ -460,6 +460,9 @@ importers:
       '@colyseus/ws-transport':
         specifier: ^0.18.5
         version: 0.18.5(@colyseus/core@0.18.30)(express@5.3.0)
+      '@creaton/game-claims':
+        specifier: workspace:*
+        version: link:../../packages/game-claims
       '@creaton/game-framework':
         specifier: workspace:*
         version: link:../../packages/game-framework
@@ -469,6 +472,9 @@ importers:
       express:
         specifier: ^5.3.0
         version: 5.3.0
+      nostr-tools:
+        specifier: ^2.27.0
+        version: 2.27.0(nostr-wasm@0.1.0)(typescript@6.0.3)
     devDependencies:
       '@colyseus/sdk':
         specifier: ^0.18.11

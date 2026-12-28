@@ -13,6 +13,11 @@
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 
 import { importIdentity, storedIdentityHex } from "../client/identity.ts";
+import {
+  clearExtensionSignIn,
+  extensionSignInActive,
+  restoreExtensionSignIn,
+} from "../client/extension-identity.ts";
 
 import {
   b64urlDecode,
@@ -266,6 +271,8 @@ export async function setupPasskey(displayName: string): Promise<{
         };
     current = state;
     persist(state);
+    // Registering a passkey is an explicit choice of the passkey account.
+    clearExtensionSignIn();
     notifyPasskeySessionChange();
     return {
       mode: state.mode,
@@ -291,6 +298,7 @@ export async function setupPasskey(displayName: string): Promise<{
     };
     current = state;
     persist(state);
+    clearExtensionSignIn();
     notifyPasskeySessionChange();
     return { mode: "unlock", pubkey, identity: passkeyIdentity() };
   }
@@ -307,6 +315,8 @@ export async function signInPasskeyIdentity(): Promise<{ pubkey: string }> {
   if (stored.mode === "unlock") {
     await getPasskeyAssertion({ credentialId: stored.credentialId });
     current = { ...stored };
+    // Signing in with the passkey switches away from any chosen extension.
+    clearExtensionSignIn();
     notifyPasskeySessionChange();
     return { pubkey: stored.pubkey };
   }
@@ -319,6 +329,7 @@ export async function signInPasskeyIdentity(): Promise<{ pubkey: string }> {
   const secretKey = await deriveNostrSecretKey(prfOutput);
   ensureSamePubkey(stored.pubkey, nostrPubkeyHex(secretKey));
   current = { ...stored, secretKey };
+  clearExtensionSignIn();
   notifyPasskeySessionChange();
   return { pubkey: stored.pubkey };
 }
@@ -424,50 +435,59 @@ export function exportPasskeyNsec(): string | null {
  * unlock prompt. Listeners are told when it is done, for a surface that drew before it.
  */
 export function registerPasskeySigner(): Promise<void> {
-  return import("../client/nostr-signer.ts").then(
-    ({
-      setUserNip44Override,
-      setUserPubkeyOverride,
-      setUserSignerOverride,
-      setUserSigningBlockedReason,
-      SIGNING_BLOCKED_MESSAGE,
-    }) => {
-      // The derived key is who the reader is, so `userPubkey()` must report it:
-      // filters and own-message checks compare against that value.
-      setUserPubkeyOverride(passkeyStoredPubkey);
-      // Before this session unlocked the credential, signing has to fail: the
-      // fall-through would create a second durable identity. The sentence is
-      // the shared constant so every surface that can hit it renders the same
-      // words next to its unlock action (`isSigningBlockedError`).
-      setUserSigningBlockedReason(() =>
-        loadStored() && !isPasskeyActive() ? SIGNING_BLOCKED_MESSAGE : null,
-      );
-      setUserSignerOverride(async (template) => {
-        const sk = passkeySecretKey();
-        if (!sk) {
-          // Not signed in via passkey this session — fall through to defaults.
-          return null;
-        }
-        const { finalizeEvent } = await import("nostr-tools/pure");
-        return finalizeEvent({ ...template }, sk);
-      });
-      // Encrypted DMs and private lists: the conversation key is derived from
-      // the in-memory secret here, so the key still never leaves this module.
-      setUserNip44Override({
-        async encrypt(peer, plaintext) {
+  // The layout awaits this before drawing account UI. Restore the chosen
+  // extension's current pubkey first (when there is one), so the first render
+  // reads the account the extension actually holds; a restore problem never
+  // stops passkey signing from registering.
+  return restoreExtensionSignIn()
+    .catch(() => undefined)
+    .then(() => import("../client/nostr-signer.ts"))
+    .then(
+      ({
+        setUserNip44Override,
+        setUserPubkeyOverride,
+        setUserSignerOverride,
+        setUserSigningBlockedReason,
+        SIGNING_BLOCKED_MESSAGE,
+      }) => {
+        // The derived key is who the reader is, so `userPubkey()` must report it:
+        // filters and own-message checks compare against that value.
+        setUserPubkeyOverride(passkeyStoredPubkey);
+        // Before this session unlocked the credential, signing has to fail: the
+        // fall-through would create a second durable identity. The sentence is
+        // the shared constant so every surface that can hit it renders the same
+        // words next to its unlock action (`isSigningBlockedError`).
+        setUserSigningBlockedReason(() =>
+          !extensionSignInActive() && loadStored() && !isPasskeyActive()
+            ? SIGNING_BLOCKED_MESSAGE
+            : null,
+        );
+        setUserSignerOverride(async (template) => {
           const sk = passkeySecretKey();
-          if (!sk) return null;
-          const nip44 = await import("nostr-tools/nip44");
-          return nip44.encrypt(plaintext, nip44.getConversationKey(sk, peer));
-        },
-        async decrypt(peer, ciphertext) {
-          const sk = passkeySecretKey();
-          if (!sk) return null;
-          const nip44 = await import("nostr-tools/nip44");
-          return nip44.decrypt(ciphertext, nip44.getConversationKey(sk, peer));
-        },
-      });
-      notifyPasskeySessionChange();
-    },
-  );
+          if (!sk) {
+            // Not signed in via passkey this session — fall through to defaults.
+            return null;
+          }
+          const { finalizeEvent } = await import("nostr-tools/pure");
+          return finalizeEvent({ ...template }, sk);
+        });
+        // Encrypted DMs and private lists: the conversation key is derived from
+        // the in-memory secret here, so the key still never leaves this module.
+        setUserNip44Override({
+          async encrypt(peer, plaintext) {
+            const sk = passkeySecretKey();
+            if (!sk) return null;
+            const nip44 = await import("nostr-tools/nip44");
+            return nip44.encrypt(plaintext, nip44.getConversationKey(sk, peer));
+          },
+          async decrypt(peer, ciphertext) {
+            const sk = passkeySecretKey();
+            if (!sk) return null;
+            const nip44 = await import("nostr-tools/nip44");
+            return nip44.decrypt(ciphertext, nip44.getConversationKey(sk, peer));
+          },
+        });
+        notifyPasskeySessionChange();
+      },
+    );
 }

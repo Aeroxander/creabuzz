@@ -18,11 +18,12 @@ implemented and verified.
 | --- | --- | --- |
 | Protocol kernel | [`packages/game-framework`](../../packages/game-framework) | JCS + SHA-256 hashing with domain separation, Nostr secp256k1/BIP-340 server identity, ruleset descriptors, signed world manifests, operator binding, key-rotation records, **signed player session proofs (kind 27000)**, player-consented portal tickets, typed soft-export envelopes, command envelopes, value classes, Nostr world-offer template (kind 37025), extension interfaces |
 | Generic world SDK | [`packages/game-world-sdk`](../../packages/game-world-sdk) | Spatial interest grid with radius hysteresis, idempotent command router with bounded per-player cache, atomic JSON snapshots, single-writer instance lock, world clock + seeded PRNG, transfer replay ledgers (portal nonces, export ids, auth proof ids), explicit soft-import modes, host manifest/offer/health builders, optional feature-module hooks |
-| Optional claims module | [`packages/game-claims`](../../packages/game-claims) | Pure land-claim primitives for future co-op towns: centered x/z rectangles, overlap/point queries, roles (owner/co-owner/trusted/visitor) and permissions, role grants, transfer, owner exit/promotion, inactivity/absolute reclaim. **Not yet wired into the reference host.** |
+| Optional claims module | [`packages/game-claims`](../../packages/game-claims) | Land-claim primitives: centered x/z rectangles, overlap/point queries, roles (owner/co-owner/trusted/visitor) and permissions, role grants, transfer, owner exit/promotion, inactivity/absolute reclaim. **Integrated into Garden** (`claim`/`unclaim`/`plant`/`water`/`harvest` plus `assign-role`, `remove-member`, `transfer-claim`, `leave-claim`); Plaza stays claim-free. |
 | Reference world host | [`services/world-rooms`](../../services/world-rooms) | Colyseus host with **Plaza** (presence, chat, emotes, portals, no claims) and **Garden** (same protocol + optional claims/plots/plant/water/harvest). Signed manifests, `/offers`, `/health`, **seed-host `/directory`**, auth-gated portal accept and soft export/import, portal issue, **admin ban/mute/kick moderation**, CLI |
 | Reference client | [`gameweb` `/lab/world`](../../gameweb/src/features/lab/OneGameWorldLab.tsx) | World-agnostic One Game client: discovers worlds, signs player session proofs and portal consent events, joins a shard, renders interest-filtered players and plots, WASD movement via commands, chat, emotes, Garden actions, **portal travel UI** (seed directory → export → consent → ticket → accept → optional soft import → join another host), **Friends & Safety** (mutual NIP-02 follows, invite link, private NIP-51 mutes), WebGPU fallback. The FPS lab at `/lab/one-game` remains |
 | Two-host federation proof | [`services/world-rooms/test/federation.test.ts`](../../services/world-rooms/test/federation.test.ts) | Two independent CLI processes, same ruleset; signed auth for join/accept/export/import; player-consented portal A→B; replay and ruleset-mismatch refusal; soft export A→B with overwrite/replay refusal; claims stay local |
 | 3D asset pipeline spike | [`gameweb` `/lab/assets`](../../gameweb/src/features/lab/OneGameAssetLab.tsx) + [`scripts/world-assets/spike`](../../scripts/world-assets/spike/README.md) | Baku headless-Blender/Psychoscript generates an original low-poly tree, five turnip growth stages and a café set; GLBs load into a live One Game world and Baku previews/contact sheet are shown. Procedural only (no packs converted yet); 8 GLBs, 15,210 tris, ~1.0 MB, glTF Validator clean |
+| One Game capability spike | [`gameweb` `/lab/engine`](../../gameweb/src/features/lab/OneGameEngineLab.tsx) + [ONE_GAME_CAPABILITY.md](ONE_GAME_CAPABILITY.md) | Proven in Chromium: skinned GLB clips + crossfade, custom character controller with circle/AABB collision and wall sliding, pointer ray-picking, proximity/`E` interaction, Web Audio. Gaps: no built-in character controller, animation state machine/IK, nav/terrain, streaming music; Jolt physics typed but fails to resolve here; WebGPU only. Verdict: viable web client with a custom gameplay layer; keep Godot as alternate renderer |
 | Docs | this directory | Protocol envelope, hosting guide, threat model, extension points |
 
 ## What is intentionally not done yet
@@ -34,23 +35,22 @@ implemented and verified.
 - No production hosting claim. The host is a local reference: JSON snapshots, one shard per world, no automatic
   deployment, backups are a documented operator procedure, and manifests are static for the host's lifetime (restart
   to reissue; no hot rotation yet).
-- **Authentication is signed session proofs, not full login.** Joins, portal acceptance, exports and imports require a
+- **Authentication is signed session proofs, not relay login.** Joins, portal acceptance, exports and imports require a
   single-use kind-27000 proof signed by the player's Nostr key; portal consent is also a kind-27000 Nostr event, so
-  NIP-07/passkey signers can consent and travel. Replay is tracked in persisted ledgers. The browser lab uses the
-  account/local identity. Still missing for public hosting: NIP-42/relay login and account recovery UX,
-  revocation/rate limiting, and a hardened public service. `/portals/issue` is protected by the player's consent event,
-  not by a session proof. Do not treat the reference host as hardened production infrastructure.
-- Kind **37025** is now registered as `KIND_WORLD_OFFER` in `crates/buzz-core/src/kind.rs` (and `ALL_KINDS`), and
-  kind **27000** as the ephemeral `KIND_PLAYER_SESSION_PROOF`. **Registration is not relay handling:** there is no
-  relay ingest/storage/publication/allowlist path for world offers yet, and the host does not publish to a relay.
-  `/offers` remains directory-only signed JSON ready for a future publisher. Session proofs (27000) are local
-  host-auth events and are never meant to be published or stored.
+  NIP-07/passkey signers can consent and travel. The gameweb account UX now supports passkey, local key, recovery key
+  and a browser-extension (NIP-07) account mode; host auth does not need NIP-42. Replay is tracked in persisted ledgers.
+  Still missing for public hosting: account-level revocation/rate limiting, relay/NIP-42 auth for social writes if
+  needed, and a hardened public service. `/portals/issue` is protected by the player's consent event, not by a session
+  proof. Do not treat the reference host as hardened production infrastructure.
+- Kind **37025** is registered as `KIND_WORLD_OFFER` and **27000** as ephemeral `KIND_PLAYER_SESSION_PROOF`; relay
+  ingest/scope/public-publish handling for 37025 is implemented in the repository, and the host can publish offers via
+  `offerRelayUrls` and discover relay offers via `directoryRelayUrls`. **Production relays must be redeployed** for
+  this to work. `/offers` remains a local signed JSON view; discovered offers are still unranked and not trusted for
+  portals. Session proofs/portal consent events are local and never published or stored.
 - No full social network, private friend-request protocol, groups, player reports/roles, cross-host moderation network,
-  public relay-backed discovery/ranking, creator pipeline, asset indexer, farm game, seasons, NPCs or art. The partial
-  social/moderation MVP is mutual-follow friends + private mutes in the lab and host-wide admin ban/mute/kick; a
-  seed-host `/directory` (own + trusted + configured directory peers) exists as a discovery
-  stepping stone; kind-37025 offers are not published/ranked on the relay yet. `docs/` and the interfaces reserve those
-  seams.
+  global ranking, creator pipeline, asset indexer, farm game, seasons, NPCs or art. The partial social/moderation MVP
+  is mutual-follow friends + private mutes in the lab and host-wide admin ban/mute/kick; `/directory` aggregates own,
+  trusted, configured peer and relay-discovered offers. `docs/` and the interfaces reserve those seams.
 
 ## Architecture at a glance
 
@@ -145,13 +145,15 @@ What the tests cover, mapped to the acceptance list:
 - **SDK/runtime:** interest radius + hysteresis, long distances, observer removal, deterministic clock, atomic
   persistence and corrupt/validation refusals, single-writer lock and stale-lock reclaim, command dedupe/TTL/identity/
   routing, same-command replay without re-execution, transfer ledger round-trip, restart reload, portal consume/replay.
-- **Claims module (optional, not host-integrated):** overlap/edge/containment geometry, creation/limits/idempotency,
+- **Claims module (now integrated into Garden):** overlap/edge/containment geometry, creation/limits/idempotency,
   role hierarchy and per-action permission overrides, role grants/removals, transfer and retention policy, owner
   exit/promotion/release, activity touch, absolute/inactivity reclaim, JSON round-trip and prototype-key safety.
 - **Worlds:** Plaza has no claims and no claim commands; Garden double-claim, overlapping-claim, unauthorized
-  plant/water/harvest, time-gated growth, harvest inventory, duplicate harvest, claim/crop absence from exports;
-  Garden and Plaza run on the same protocol/client.
-- **Host integration:** manifests/offers/health/directory, seed-host `/directory`, CORS, two Colyseus clients seeing each other in range,
+  plant/water/harvest, role grants (co-owner/trusted/visitor), transfer, owner exit/promotion, inactivity reclaim,
+  time-gated growth, harvest inventory, duplicate harvest, claim/crop absence from exports; Garden and Plaza run on
+  the same protocol/client.
+- **Host integration:** manifests/offers/health/directory, seed-host `/directory`, relay offer publish/query (mock relay,
+  NIP-98), host moderation ban/mute/kick with persistence, CORS, two Colyseus clients seeing each other in range,
   movement, chat, duplicate chat replay, spoofed identity refusal, Garden claims mirrored to a second client, HTTP
   export/import replay and overwrite refusal, portal issue/accept/replay/ruleset refusal.
 - **Federation:** two independent CLI host processes on different ports, same ruleset, source consent signature,
@@ -162,13 +164,19 @@ What the tests cover, mapped to the acceptance list:
 - **Asset spike:** Baku 0.7.5/Blender EEVEE produced 8 GLBs and 9 previews; manifest validation and Khronos
   glTF-Validator report zero errors/warnings; Chromium loaded 7/7 scene GLBs in One Game (tree, café, 5 crop stages) and
   all previews decoded. The art still needs human visual approval.
+- **Engine spike:** `/lab/engine` verified skinned GLB animation/crossfade, a custom controller (jump/grounding/AABB+circle
+  collision/sliding), pointer picking, interaction and Web Audio in Chromium/WebGPU; the report records the missing
+  built-in physics/controller and architecture recommendation.
+- **Account UX:** passkey/local/recovery-key and NIP-07 browser-extension sign-in tests cover precedence, explicit
+  extension choice, reload restore, missing-extension blocking, sign-out and recovery-key switching (13 tests).
 
 Browser evidence is recorded in [gameweb/README.md](../../gameweb/README.md#one-game-world-lab). Chromium with WebGPU
 joined a live host with two authenticated clients; chat, emotes, Garden claim/plant/water/harvest, interest removal on
 leaving range and the WebGPU-disabled fallback were exercised. A second run drove the **browser portal UI across two
 hosts**: Player A exported from Host A Plaza, signed consent, the source co-signed a ticket, Host B consumed it with
 player auth, imported the soft profile, and the client arrived and joined Host B Garden. Both clients then travelled
-and a Garden claim synced between them. Public relay publication/ranking is still not done.
+and a Garden claim synced between them. Relay ingest/publication for kind-37025 and host publish/query are implemented
+and tested with a mock relay; production relay redeployment and global ranking/moderation are still pending.
 
 ## Where this stands relative to a metaverse MVP
 
@@ -182,12 +190,12 @@ The kernel is now a working **federated world MVP**, not merely a catalogue of p
 | Portable soft state | Signed typed exports; explicit import modes; replay/overwrite/claim refusals |
 | Generic worlds on one protocol | No-claims Plaza + optional Garden claims/crops + same One Game client |
 | Reference client | `/lab/world` with movement, chat, garden actions, portal travel; `/lab/one-game` FPS lab retained |
-| Public discovery/social | **Partial** — seed-host `/directory` discovers own/trusted/configured peers; One Game lab has mutual-follow friends, invite links and private mutes; host has admin ban/mute/kick with persistence. Kind-37025 offers are not yet relay-published/ranked; no private friend-request protocol, groups, reports, or cross-host moderation network |
+| Public discovery/social | **Partial** — `/directory` discovers own/trusted/configured peers + verified offers queried from configured relays; hosts can publish 37025 offers (production relay needs redeploy); One Game lab has mutual-follow friends, invite links and private mutes; host has admin ban/mute/kick with persistence. No global ranking, private friend-request protocol, groups, reports, or cross-host moderation network |
 | Hard value/economy | **Not yet** — deliberately soft-only; asset provider seam and IOU policy are documented, not implemented |
 | Production operations | **Not yet** — JSON storage, static manifests, no automatic key rotation/deployment/horizontal scaling |
 
 So: a **metaverse-MVP game framework in the federated-world sense** is now real enough to demo and build on; it is
-**not yet a public metaverse** because relay-backed discovery/social network effects and a hard-value layer are
+**not yet a public metaverse** because a deployed relay-backed directory/social network and a hard-value layer are
 missing. The seed-host directory is a stepping stone, not a global network. Those are the next layer, not prerequisites
 for starting a cozy game.
 
@@ -195,23 +203,29 @@ for starting a cozy game.
 
 Yes, the core loop can now start on this foundation:
 
-- create a farming world/module on `WorldFeatureModule` (Garden is the minimal example) and keep claims/plots/crops
-  out of the kernel;
+- create a farming world/module on `WorldFeatureModule` (Garden now exercises the optional claims module for
+  ownership/roles/lifecycle) and keep claims/plots/crops out of the kernel;
 - add persistent world state beyond the reference player/inventory shape as a module with explicit versions;
 - reuse auth, manifests, portals, soft exports/imports, interest, command idempotency, persistence and the One Game
   client;
+- build the web client on One Game with an app-level gameplay layer (the engine spike verified skinned animation,
+  custom collision/controller, pointer interaction and audio; no built-in character controller/state machine, and
+  Jolt physics is unverified). Keep Godot viable behind the same protocol if native reach or richer physics matter;
+- use the Baku asset pipeline as the starting point (procedural spike now; convert/curate the Quaternius/KayKit CC0
+  packs next and add colliders/LODs/animation clips).
 - build the Homestead → town → portal product shape with the existing consent boundary.
 
 Still to build **before or during** that game (framework/product work, not blockers to starting):
 
-1. wire the new `@creaton/game-claims` lifecycle/roles primitives into a co-op town module and prove them through the
-   host/client (the pure module is built and tested; the reference Garden still uses its simpler owner-only fixture);
-2. portable social/profile layer and a published offer directory/ranking (Nostr relays, moderation, block/mute);
+1. build a full co-op town/homestead module on the Garden-integrated claims (membership, invites and client role UI);
+2. private friend-request/group membership, player reports/moderation UI, and a public ranking/moderation layer for
+   relay-discovered offers;
 3. host module registration so a new game world is config/plugin rather than editing the reference service;
 4. hard-asset/economy work only when a concrete value feature and legal/economic design exist;
 5. optional TEE/WAVS/ZK/Trustgraphs/Jev/LLM layers where a specific claim needs them.
 
-This remains a **framework-first** pass; no Harvest Moon content, art, NPC story, seasons or economy has been built.
+This remains a **framework-first** pass; no Harvest Moon NPC story, seasons, economy or game content has been built.
+The only art so far is the small original asset-pipeline spike.
 
 ## Where to read next
 

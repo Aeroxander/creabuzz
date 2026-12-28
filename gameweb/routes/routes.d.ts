@@ -10,6 +10,7 @@ declare module 'one' {
         | `/`
         | `/hosting`
         | `/lab/assets`
+        | `/lab/engine`
         | `/lab/one-game`
         | `/lab/world`
         | `/make`

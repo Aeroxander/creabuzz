@@ -1,7 +1,21 @@
+import {
+  assignRole,
+  canPerform,
+  createClaim,
+  leaveClaim,
+  reclaimInactive,
+  removeMember,
+  touchClaim,
+  transferClaim,
+  type ClaimAction,
+  type ClaimPolicy,
+  type ClaimRecord,
+  type ClaimRole,
+} from "@creaton/game-claims";
 import type { CommandEnvelope, JsonValue } from "@creaton/game-framework";
 import type { CommandResult, FeatureContext, WorldFeatureModule } from "@creaton/game-world-sdk";
 import type { GardenPlotDefinition, ResolvedWorldDefinition } from "./config.js";
-import { rectanglesOverlap, type ClaimRecord, type CropRecord, type WorldSave } from "./state.js";
+import type { CropRecord, WorldSave } from "./state.js";
 
 export type GardenOptions = Required<NonNullable<ResolvedWorldDefinition["garden"]>>;
 
@@ -34,8 +48,62 @@ function playerOf(state: WorldSave, pubkey: string): WorldSave["players"][string
   return state.players[pubkey];
 }
 
-function claimFor(state: WorldSave, plot: GardenPlotDefinition): ClaimRecord | undefined {
-  return state.claims[plot.plotId];
+/** The garden claim for a plot, using own-property lookup so odd plot ids cannot hit prototypes. */
+function claimFor(state: WorldSave, plotId: string): ClaimRecord | undefined {
+  return Object.hasOwn(state.claims.claims, plotId) ? state.claims.claims[plotId] : undefined;
+}
+
+/**
+ * Garden claim policy. The module supplies the role defaults (owner > co-owner
+ * > trusted > visitor); Garden enables co-owners and transfers and derives only
+ * the capacity/inactivity knobs from world config.
+ */
+function gardenClaimPolicy(options: GardenOptions): ClaimPolicy {
+  return {
+    allowCoOwners: true,
+    allowTransfer: true,
+    maxClaimsPerPlayer: options.maxClaimsPerPlayer,
+    inactivitySeconds: options.inactivitySeconds,
+  };
+}
+
+/**
+ * Permission model for garden actions:
+ * - claim: any joined player, subject to overlap and per-player claim limits;
+ * - plant and water: `build` (owner or co-owner);
+ * - harvest: `harvest` (owner, co-owner or trusted);
+ * - unclaim: owner only, using the module's owner-exit semantics;
+ * - assign-role, remove-member and transfer-claim: module defaults (owner).
+ *
+ * Visitors may be members and use `leave-claim`, but cannot garden. Permission
+ * refusals keep the established public `not_plot_owner` code and message so
+ * existing clients/tests do not need to learn a new error.
+ */
+const CLAIM_ERRORS: Readonly<Record<string, string>> = {
+  claim_exists: "Someone already claimed that plot.",
+  claim_overlap: "That plot overlaps an existing claim.",
+  claim_limit: "You have reached the claim limit.",
+  claim_not_found: "That plot has no claim.",
+  not_allowed: "You are not allowed to do that.",
+  invalid_role: "That role cannot be assigned.",
+  co_owners_disabled: "Co-owners are disabled in this world.",
+  target_is_owner: "The plot owner's role cannot be changed here.",
+  invalid_target: "Choose a valid player.",
+  invalid_new_owner: "Choose a valid new owner.",
+  same_owner: "That player already owns this plot.",
+  transfer_disabled: "Claim transfers are disabled in this world.",
+  member_not_found: "That player is not a member of this plot.",
+  invalid_claim_id: "That plot does not exist.",
+  invalid_owner: "That player cannot own a plot.",
+  invalid_bounds: "That plot has invalid bounds.",
+  invalid_policy: "The Garden claim policy is invalid.",
+  invalid_now: "The world clock is not valid.",
+  claim_expired: "That claim has expired.",
+};
+
+/** Convert a module refusal to a command failure, preserving the module's stable reason as `code`. */
+function claimFailure(reason: string): CommandResult {
+  return fail(CLAIM_ERRORS[reason] ?? "The claim command was refused.", reason);
 }
 
 function requireOwnedPlot(
@@ -43,13 +111,52 @@ function requireOwnedPlot(
   playerPubkey: string,
   options: GardenOptions,
   plotId: unknown,
-): { ok: true; plot: GardenPlotDefinition } | { ok: false; result: CommandResult } {
+): { ok: true; plot: GardenPlotDefinition; claim: ClaimRecord } | { ok: false; result: CommandResult } {
   const plot = plotById(options, plotId);
   if (!plot) return { ok: false, result: fail("That plot does not exist.", "unknown_plot") };
-  const claim = claimFor(state, plot);
+  const claim = claimFor(state, plot.plotId);
   if (!claim) return { ok: false, result: fail("Claim this plot first.", "plot_unclaimed") };
   if (claim.owner !== playerPubkey) return { ok: false, result: fail("Only the plot owner can do that.", "not_plot_owner") };
-  return { ok: true, plot };
+  return { ok: true, plot, claim };
+}
+
+function requirePlotAction(
+  state: WorldSave,
+  playerPubkey: string,
+  options: GardenOptions,
+  plotId: unknown,
+  action: ClaimAction,
+  policy: ClaimPolicy,
+): { ok: true; plot: GardenPlotDefinition; claim: ClaimRecord } | { ok: false; result: CommandResult } {
+  const plot = plotById(options, plotId);
+  if (!plot) return { ok: false, result: fail("That plot does not exist.", "unknown_plot") };
+  const claim = claimFor(state, plot.plotId);
+  if (!claim) return { ok: false, result: fail("Claim this plot first.", "plot_unclaimed") };
+  if (!canPerform(claim, playerPubkey, action, policy)) {
+    return { ok: false, result: fail("Only the plot owner can do that.", "not_plot_owner") };
+  }
+  return { ok: true, plot, claim };
+}
+
+/**
+ * Refresh `lastActiveAt` for a successful garden action. Inactivity reclaim is
+ * driven from this timestamp; a refusal leaves the crop untouched. Permission
+ * refusals keep the established `not_plot_owner` code.
+ */
+function touchForAction(
+  state: WorldSave,
+  plotId: string,
+  actor: string,
+  policy: ClaimPolicy,
+  now: number,
+): CommandResult | undefined {
+  const touched = touchClaim(state.claims, plotId, actor, policy, now);
+  if (!touched.ok) {
+    if (touched.reason === "not_allowed") return fail("Only the plot owner can do that.", "not_plot_owner");
+    return claimFailure(touched.reason);
+  }
+  state.claims = touched.store;
+  return undefined;
 }
 
 export interface GardenPlotView {
@@ -78,7 +185,7 @@ export function gardenPlotView(state: WorldSave, plot: GardenPlotDefinition, opt
     z: plot.z,
     width: plot.width,
     depth: plot.depth,
-    owner: state.claims[plot.plotId]?.owner ?? null,
+    owner: claimFor(state, plot.plotId)?.owner ?? null,
     crop: crop
       ? {
           crop: crop.crop,
@@ -96,10 +203,16 @@ export function plotEntityId(plotId: string): string {
   return `plot:${plotId}`;
 }
 
+/** The payload id doubles as the module claim id; non-strings become an invalid claim id. */
+function claimIdOf(payload: Record<string, unknown>): string {
+  return typeof payload.plotId === "string" ? payload.plotId : "";
+}
+
 function handleGardenCommand(
   context: FeatureContext<WorldSave>,
   command: CommandEnvelope,
   options: GardenOptions,
+  policy: ClaimPolicy,
 ): CommandResult | undefined {
   const state = context.state;
   const player = playerOf(state, command.playerPubkey);
@@ -110,64 +223,162 @@ function handleGardenCommand(
     case "claim": {
       const plot = plotById(options, payload.plotId);
       if (!plot) return fail("That plot does not exist.", "unknown_plot");
-      const existing = claimFor(state, plot);
+      const existing = claimFor(state, plot.plotId);
       if (existing) {
         if (existing.owner === command.playerPubkey) {
           return { ok: true, result: { plotId: plot.plotId, owner: existing.owner } };
         }
         return fail("Someone already claimed that plot.", "claim_taken");
       }
-      const bounds = { x: plot.x, z: plot.z, width: plot.width, depth: plot.depth };
-      for (const claim of Object.values(state.claims)) {
-        if (rectanglesOverlap(bounds, claim.bounds)) return fail("That plot overlaps an existing claim.", "claim_overlap");
-      }
-      const claim: ClaimRecord = { plotId: plot.plotId, owner: command.playerPubkey, bounds, claimedAt: context.now };
-      state.claims[plot.plotId] = claim;
+      const created = createClaim(
+        state.claims,
+        {
+          claimId: plot.plotId,
+          owner: command.playerPubkey,
+          bounds: { x: plot.x, z: plot.z, width: plot.width, depth: plot.depth },
+        },
+        policy,
+        context.now,
+      );
+      if (!created.ok) return claimFailure(created.reason);
+      state.claims = created.store;
       context.emit({ type: "garden:claimed", data: { plotId: plot.plotId, owner: command.playerPubkey } });
       return { ok: true, result: { plotId: plot.plotId, owner: command.playerPubkey } };
     }
     case "unclaim": {
       const owned = requireOwnedPlot(state, command.playerPubkey, options, payload.plotId);
       if (!owned.ok) return owned.result;
-      delete state.claims[owned.plot.plotId];
-      delete state.crops[owned.plot.plotId];
-      context.emit({ type: "garden:unclaimed", data: { plotId: owned.plot.plotId, owner: command.playerPubkey } });
-      return { ok: true, result: { plotId: owned.plot.plotId, owner: null } };
+      // `unclaim` is the owner's exit: leaving a claim with a co-owner promotes
+      // that co-owner and keeps the crop; without one the claim is released.
+      const left = leaveClaim(state.claims, owned.plot.plotId, command.playerPubkey, policy, context.now);
+      if (!left.ok) return claimFailure(left.reason);
+      state.claims = left.store;
+      if (left.claim === null) {
+        delete state.crops[owned.plot.plotId];
+        context.emit({ type: "garden:unclaimed", data: { plotId: owned.plot.plotId, owner: command.playerPubkey } });
+        return { ok: true, result: { plotId: owned.plot.plotId, owner: null } };
+      }
+      context.emit({
+        type: "garden:owner-changed",
+        data: { plotId: owned.plot.plotId, owner: left.claim.owner, previousOwner: command.playerPubkey },
+      });
+      return { ok: true, result: { plotId: owned.plot.plotId, owner: left.claim.owner } };
+    }
+    case "leave-claim": {
+      const claimId = claimIdOf(payload);
+      const previous = claimFor(state, claimId);
+      const wasOwner = previous?.owner === command.playerPubkey;
+      const left = leaveClaim(state.claims, claimId, command.playerPubkey, policy, context.now);
+      if (!left.ok) return claimFailure(left.reason);
+      state.claims = left.store;
+      if (left.claim === null) {
+        delete state.crops[claimId];
+        context.emit({ type: "garden:unclaimed", data: { plotId: claimId, owner: command.playerPubkey } });
+      } else if (wasOwner) {
+        context.emit({
+          type: "garden:owner-changed",
+          data: { plotId: claimId, owner: left.claim.owner, previousOwner: command.playerPubkey },
+        });
+      } else {
+        context.emit({ type: "garden:member-left", data: { plotId: claimId, target: command.playerPubkey } });
+      }
+      return { ok: true, result: { plotId: claimId, claim: left.claim as unknown as JsonValue } };
+    }
+    case "assign-role": {
+      const claimId = claimIdOf(payload);
+      const target = payload.target as string;
+      const role = payload.role as ClaimRole;
+      const assigned = assignRole(state.claims, claimId, command.playerPubkey, target, role, policy, context.now);
+      if (!assigned.ok) return claimFailure(assigned.reason);
+      state.claims = assigned.store;
+      context.emit({ type: "garden:role-assigned", data: { plotId: claimId, target, role } });
+      return { ok: true, result: { plotId: claimId, target, role } };
+    }
+    case "remove-member": {
+      const claimId = claimIdOf(payload);
+      const target = payload.target as string;
+      const removed = removeMember(state.claims, claimId, command.playerPubkey, target, policy, context.now);
+      if (!removed.ok) return claimFailure(removed.reason);
+      state.claims = removed.store;
+      context.emit({ type: "garden:member-removed", data: { plotId: claimId, target } });
+      return { ok: true, result: { plotId: claimId, target } };
+    }
+    case "transfer-claim": {
+      const claimId = claimIdOf(payload);
+      const newOwner = payload.newOwner as string;
+      const transferred = transferClaim(state.claims, claimId, command.playerPubkey, newOwner, policy, context.now);
+      if (!transferred.ok) return claimFailure(transferred.reason);
+      state.claims = transferred.store;
+      context.emit({
+        type: "garden:claim-transferred",
+        data: { plotId: claimId, owner: transferred.claim.owner, previousOwner: command.playerPubkey },
+      });
+      return { ok: true, result: { plotId: claimId, owner: transferred.claim.owner } };
     }
     case "plant": {
-      const owned = requireOwnedPlot(state, command.playerPubkey, options, payload.plotId);
-      if (!owned.ok) return owned.result;
-      if (state.crops[owned.plot.plotId]) return fail("Something is already growing there.", "plot_occupied");
+      const allowed = requirePlotAction(state, command.playerPubkey, options, payload.plotId, "build", policy);
+      if (!allowed.ok) return allowed.result;
+      if (state.crops[allowed.plot.plotId]) return fail("Something is already growing there.", "plot_occupied");
       const crop = typeof payload.crop === "string" ? payload.crop : "turnip";
       if (!options.crops.includes(crop)) return fail("That crop is not supported here.", "unknown_crop");
-      state.crops[owned.plot.plotId] = { crop, plantedAt: context.now, watered: false };
-      context.emit({ type: "garden:planted", data: { plotId: owned.plot.plotId, crop } });
-      return { ok: true, result: { plotId: owned.plot.plotId, crop, plantedAt: context.now, watered: false } };
+      const touched = touchForAction(state, allowed.plot.plotId, command.playerPubkey, policy, context.now);
+      if (touched) return touched;
+      state.crops[allowed.plot.plotId] = { crop, plantedAt: context.now, watered: false };
+      context.emit({ type: "garden:planted", data: { plotId: allowed.plot.plotId, crop } });
+      return { ok: true, result: { plotId: allowed.plot.plotId, crop, plantedAt: context.now, watered: false } };
     }
     case "water": {
-      const owned = requireOwnedPlot(state, command.playerPubkey, options, payload.plotId);
-      if (!owned.ok) return owned.result;
-      const crop = state.crops[owned.plot.plotId];
+      const allowed = requirePlotAction(state, command.playerPubkey, options, payload.plotId, "build", policy);
+      if (!allowed.ok) return allowed.result;
+      const crop = state.crops[allowed.plot.plotId];
       if (!crop) return fail("Plant something first.", "plot_empty");
+      const touched = touchForAction(state, allowed.plot.plotId, command.playerPubkey, policy, context.now);
+      if (touched) return touched;
       crop.watered = true;
-      context.emit({ type: "garden:watered", data: { plotId: owned.plot.plotId } });
-      return { ok: true, result: { plotId: owned.plot.plotId, watered: true } };
+      context.emit({ type: "garden:watered", data: { plotId: allowed.plot.plotId } });
+      return { ok: true, result: { plotId: allowed.plot.plotId, watered: true } };
     }
     case "harvest": {
-      const owned = requireOwnedPlot(state, command.playerPubkey, options, payload.plotId);
-      if (!owned.ok) return owned.result;
-      const crop = state.crops[owned.plot.plotId];
+      const allowed = requirePlotAction(state, command.playerPubkey, options, payload.plotId, "harvest", policy);
+      if (!allowed.ok) return allowed.result;
+      const crop = state.crops[allowed.plot.plotId];
       if (!crop) return fail("Nothing is growing there.", "plot_empty");
       const stage = cropStage(crop, context.now, options.growSeconds);
       if (stage < 3) return fail("That crop is not ready yet.", "crop_not_ready");
-      delete state.crops[owned.plot.plotId];
+      const touched = touchForAction(state, allowed.plot.plotId, command.playerPubkey, policy, context.now);
+      if (touched) return touched;
+      delete state.crops[allowed.plot.plotId];
       const count = (player.inventory[crop.crop] ?? 0) + 1;
       player.inventory[crop.crop] = count;
-      context.emit({ type: "garden:harvested", data: { plotId: owned.plot.plotId, crop: crop.crop, count } });
-      return { ok: true, result: { plotId: owned.plot.plotId, crop: crop.crop, count } };
+      context.emit({ type: "garden:harvested", data: { plotId: allowed.plot.plotId, crop: crop.crop, count } });
+      return { ok: true, result: { plotId: allowed.plot.plotId, crop: crop.crop, count } };
     }
     default:
       return undefined;
+  }
+}
+
+/**
+ * Reclaim inactive Garden claims on the simulation tick. Crops belonging to
+ * reclaimed plots are cleared so a plot cannot keep growing after its claim is
+ * gone. Failures are logged and retried on the next tick rather than crashing
+ * the world loop.
+ */
+function reclaimInactiveGardenClaims(context: FeatureContext<WorldSave>, policy: ClaimPolicy): void {
+  let result: ReturnType<typeof reclaimInactive>;
+  try {
+    result = reclaimInactive(context.state.claims, context.now, policy);
+  } catch (error) {
+    console.error("world-rooms: garden claim reclaim failed; will retry on the next tick", error);
+    return;
+  }
+  if (result.reclaimed.length === 0) return;
+  context.state.claims = result.store;
+  for (const claimId of result.reclaimed) {
+    delete context.state.crops[claimId];
+  }
+  for (const claimId of result.reclaimed) {
+    context.emit({ type: "garden:reclaimed", data: { plotId: claimId } });
   }
 }
 
@@ -178,10 +389,14 @@ function handleGardenCommand(
  * core commands via the SDK fallback hook.
  */
 export function createGardenModule(options: GardenOptions): WorldFeatureModule<WorldSave> {
+  const policy = gardenClaimPolicy(options);
   return {
     id: "garden",
     onCommand(context, command) {
-      return handleGardenCommand(context, command, options);
+      return handleGardenCommand(context, command, options, policy);
+    },
+    onTick(context) {
+      reclaimInactiveGardenClaims(context, policy);
     },
   };
 }

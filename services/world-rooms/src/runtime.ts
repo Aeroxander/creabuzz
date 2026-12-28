@@ -503,6 +503,12 @@ export class WorldRuntime {
     if (dt <= 0) return;
     this.clock.advance(dt);
     this.state.clock = this.clock.snapshot();
+    // Feature ticks run before interest snapshots so reclaimed claims and their
+    // cleared crops are reflected immediately. Modules are synchronous here,
+    // but the SDK hook is async; a rejection is logged and the loop continues.
+    void this.features.tick(this.featureContext(this.nowSeconds()), dt).catch((error) => {
+      console.error(`world-rooms: feature tick failed for ${this.world.worldId}; continuing`, error);
+    });
     for (const session of this.sessions.values()) this.sendInterest(session);
     this.markDirty();
     if (this.now() - this.lastSaveAttemptAt >= 1000) this.scheduleFlush();
@@ -703,7 +709,7 @@ export class WorldRuntime {
       worldId: this.world.worldId,
       shardId: this.world.shardId,
       players: Object.keys(this.state.players).length,
-      claims: Object.keys(this.state.claims).length,
+      claims: Object.keys(this.state.claims.claims).length,
       crops: Object.keys(this.state.crops).length,
       tick: this.clock.tick,
     };

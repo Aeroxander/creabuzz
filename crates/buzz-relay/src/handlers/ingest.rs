@@ -41,7 +41,7 @@ use buzz_core::kind::{
     KIND_STREAM_REMINDER, KIND_TEAM, KIND_TEAM_CATALOG, KIND_TEAM_RUN, KIND_TEAM_STRATEGY,
     KIND_TEAM_TURN, KIND_TEXT_NOTE, KIND_USER_STATUS, KIND_WIKI_CORRECTION, KIND_WIKI_PAGE,
     KIND_WORKFLOW_DEF, KIND_WORKFLOW_TRIGGER, KIND_WORK_CHECK_RUN, KIND_WORK_TAKEN_ON,
-    RELAY_ADMIN_ADD_MEMBER, RELAY_ADMIN_CHANGE_ROLE, RELAY_ADMIN_REMOVE_MEMBER,
+    KIND_WORLD_OFFER, RELAY_ADMIN_ADD_MEMBER, RELAY_ADMIN_CHANGE_ROLE, RELAY_ADMIN_REMOVE_MEMBER,
     RELAY_ADMIN_SET_ACCESS, RELAY_ADMIN_SET_WORKSPACE_PROFILE,
 };
 use buzz_core::tenant::TenantContext;
@@ -625,6 +625,11 @@ fn required_scope_for_kind(kind: u32, event: &Event) -> Result<Scope, &'static s
         | KIND_GAME_PLAY
         | KIND_GAME_CLIP
         | KIND_GAME_HOST_OFFER
+        // A world server's public offer is the same kind of directory record as a
+        // Play host offer: a signed host statement, never a join credential or
+        // matchmaking authority. The relay stores it without validating the
+        // client-side game manifest.
+        | KIND_WORLD_OFFER
         | KIND_GAME_MATCH_RECEIPT => Ok(Scope::MessagesWrite),
         // NIP-ORG: org nodes, grants, and budgets are ordinary member writes
         // (same model as forum posts). Structural authorization (grant chains,
@@ -905,8 +910,9 @@ pub(crate) fn is_global_only_kind(kind: u32) -> bool {
             | KIND_GAME_PLAY
             // A clip names its project in an `a` tag and belongs to no channel.
             | KIND_GAME_CLIP
-            // Host offers and host-published match receipts are public directory/ledger records, not channel content.
+            // Host/world offers and host-published match receipts are public directory/ledger records, not channel content.
             | KIND_GAME_HOST_OFFER
+            | KIND_WORLD_OFFER
             | KIND_GAME_MATCH_RECEIPT
             // NIP-ORG: the org graph is a community-level object, addressed by
             // (pubkey, kind, d_tag) exactly like a project (30621) or a launch
@@ -6311,6 +6317,27 @@ mod postgres_tests {
             );
             assert!(is_global_only_kind(kind), "{kind}");
         }
+    }
+
+    #[test]
+    fn world_offer_is_a_global_only_member_write_like_a_host_offer() {
+        let dummy = make_dummy_event();
+        for kind in [KIND_GAME_HOST_OFFER, KIND_WORLD_OFFER] {
+            assert_eq!(
+                required_scope_for_kind(kind, &dummy).unwrap(),
+                Scope::MessagesWrite,
+                "kind {kind} should require MessagesWrite scope"
+            );
+            assert!(is_global_only_kind(kind), "kind {kind}");
+            assert!(!requires_h_channel_scope(kind), "kind {kind}");
+            assert!(
+                is_parameterized_replaceable(kind),
+                "kind {kind} is keyed by (pubkey, kind, d_tag)"
+            );
+        }
+        // The allowlist stays per-kind: a neighbouring unregistered kind must not
+        // inherit the offer kinds' acceptance.
+        assert!(required_scope_for_kind(37024, &dummy).is_err());
     }
 
     #[test]

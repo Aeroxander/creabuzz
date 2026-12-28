@@ -919,6 +919,22 @@ fn truncate_reason(s: &str, max_bytes: usize) -> &str {
     &s[..end]
 }
 
+/// Kinds a non-member host may publish without relay membership.
+///
+/// Host offers (37022) and world offers (37025) are signed public directory
+/// statements: a community host that is not a relay member must be able to
+/// publish them so the directory can show them. Neither is a credential or a
+/// grant of authority — matchmaking and joins still trust their own
+/// registration/verification, not this event. Keep this list to directory
+/// offers only; everything else still goes through membership with NIP-OA
+/// fallback.
+fn is_public_offer_kind(kind: u32) -> bool {
+    matches!(
+        kind,
+        buzz_core::kind::KIND_GAME_HOST_OFFER | buzz_core::kind::KIND_WORLD_OFFER
+    )
+}
+
 /// Submit a signed Nostr event via HTTP bridge (NIP-98 auth).
 #[allow(clippy::result_large_err)] // Response is the natural error type for axum handlers
 pub async fn submit_event(
@@ -1159,11 +1175,11 @@ async fn submit_event_authed(
         }
     };
 
-    // Host offers are a public directory signal: a community host that is not a relay member must be able to publish
-    // its signed offer so the game page can show it. Everything else still goes through membership with NIP-OA
-    // fallback. The offer cannot create a match by itself (game-rooms registration is the authority).
+    // Host and world offers are public directory signals: a community host that is not a relay member must be able to
+    // publish its signed offer so the directory can show it. Everything else still goes through membership with NIP-OA
+    // fallback. The offer cannot create a match or join by itself (game-rooms registration is the authority).
     let kind_u32 = buzz_core::kind::event_kind_u32(&event);
-    let public_host_offer = kind_u32 == buzz_core::kind::KIND_GAME_HOST_OFFER;
+    let public_offer = is_public_offer_kind(kind_u32);
     // Enforce relay membership (with NIP-OA fallback via x-auth-tag header).
     let auth_tag = super::relay_members::extract_auth_tag_header(headers);
     // "Open" is this community's own setting as well as the server's; a failed read counts as closed.
@@ -1171,7 +1187,7 @@ async fn submit_event_authed(
         .membership_required(tenant.community(), false)
         .await
         .unwrap_or(true);
-    let nip_oa_owner = if public_host_offer {
+    let nip_oa_owner = if public_offer {
         None
     } else {
         match super::relay_members::enforce_relay_membership(
@@ -3184,6 +3200,34 @@ pub(crate) mod postgres_tests {
         assert!(!has_mixed_search_filters(&filters));
     }
 
+    /// The non-member publishing bypass is deliberately two-kind only: host
+    /// offers (37022) and world offers (37025). Everything else — including the
+    /// neighbouring match-receipt directory record — still goes through
+    /// membership.
+    #[test]
+    fn public_offer_bypass_covers_only_host_and_world_offers() {
+        use buzz_core::kind::{
+            KIND_GAME_HOST_OFFER, KIND_GAME_MATCH_RECEIPT, KIND_GAME_PLAY, KIND_TEXT_NOTE,
+            KIND_WORLD_OFFER,
+        };
+
+        for kind in [KIND_GAME_HOST_OFFER, KIND_WORLD_OFFER] {
+            assert!(is_public_offer_kind(kind), "kind {kind} must be public");
+        }
+        for kind in [
+            KIND_TEXT_NOTE,
+            KIND_GAME_PLAY,
+            KIND_GAME_MATCH_RECEIPT,
+            37024,
+            37026,
+        ] {
+            assert!(
+                !is_public_offer_kind(kind),
+                "kind {kind} must require membership"
+            );
+        }
+    }
+
     /// Production-wiring seam for the Redis-outage boundary. Drives the real
     /// `synthesize_presence` with a `PubSubManager` whose pool points at a
     /// closed port, so the `get_presence_bulk` lookup fails. A presence-snapshot
@@ -4750,6 +4794,136 @@ pub(crate) mod postgres_tests {
             counts.get(&("http".to_owned(), "invalid".to_owned())),
             Some(&1),
             "IngestError::Rejected arm must increment transport=http,reason=invalid"
+        );
+    }
+
+    /// Signed host and world offers are public directory records: on a
+    /// member-only community a non-member host may publish them, the relay
+    /// stores them under the standard `(kind, pubkey, d_tag)` key, and every
+    /// other kind still meets the membership refusal.
+    ///
+    /// Discriminating: dropping `KIND_WORLD_OFFER` from `is_public_offer_kind`
+    /// makes the world-offer POST below return 403 `relay_membership_required`;
+    /// widening that helper to any other kind makes the text-note control pass
+    /// membership instead of refusing it.
+    #[test]
+    #[ignore = "requires Postgres"]
+    fn non_member_host_and_world_offers_publish_but_other_kinds_do_not() {
+        use buzz_core::kind::{KIND_GAME_HOST_OFFER, KIND_TEXT_NOTE, KIND_WORLD_OFFER};
+
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("current_thread runtime");
+
+        let Some(state) = rt.block_on(bridge_handler_test_state()) else {
+            panic!("local Postgres not reachable — start Postgres on 127.0.0.1:5432 before running ignored bridge handler tests");
+        };
+
+        let (host, community) = rt.block_on(async {
+            let h = format!("public-offer-{}.local", uuid::Uuid::new_v4().simple());
+            let community = state
+                .db
+                .ensure_configured_community(&h)
+                .await
+                .expect("ensure community");
+            state
+                .db
+                .set_community_membership_required(community.id, true)
+                .await
+                .expect("close community");
+            state.forget_membership_policy(community.id);
+            (h, community.id)
+        });
+
+        // The signing key is never added as a relay member.
+        let host_keys = Keys::generate();
+        let pubkey_hex = host_keys.public_key().to_hex();
+        let now = chrono::Utc::now().timestamp() as u64;
+
+        let signed_offer = |kind: u32, d: &str, at: u64| {
+            EventBuilder::new(Kind::Custom(kind as u16), "{}")
+                .tag(Tag::parse(["d", d]).expect("d tag"))
+                .custom_created_at(nostr::Timestamp::from(at))
+                .sign_with_keys(&host_keys)
+                .expect("sign offer")
+        };
+
+        let post = |event: &nostr::Event| {
+            let body = serde_json::to_vec(event).expect("serialize event");
+            rt.block_on(post_events_with_body(
+                state.clone(),
+                &host,
+                &pubkey_hex,
+                &body,
+            ))
+        };
+
+        // A world offer from the non-member host is accepted and stored.
+        let first_world = signed_offer(KIND_WORLD_OFFER, "world-1:shard-1:server-1", now);
+        let (status, body) = post(&first_world);
+        assert_eq!(
+            status,
+            axum::http::StatusCode::OK,
+            "a non-member world offer must publish: {body}"
+        );
+        let response: serde_json::Value = serde_json::from_str(&body).expect("json response");
+        assert_eq!(response["accepted"], serde_json::json!(true), "{body}");
+
+        // A later world offer with the same d tag replaces the earlier one; a
+        // different d tag would be a separate record. This exercises the
+        // ordinary parameterized-replaceable path with 37025, not new storage.
+        let second_world = signed_offer(KIND_WORLD_OFFER, "world-1:shard-1:server-1", now + 1);
+        let (status, body) = post(&second_world);
+        assert_eq!(
+            status,
+            axum::http::StatusCode::OK,
+            "a replacement world offer must publish: {body}"
+        );
+        assert!(
+            rt.block_on(
+                state
+                    .db
+                    .get_event_by_id(community, first_world.id.as_bytes())
+            )
+            .expect("read first world offer")
+            .is_none(),
+            "the same-d later world offer must replace the earlier one"
+        );
+        assert!(
+            rt.block_on(
+                state
+                    .db
+                    .get_event_by_id(community, second_world.id.as_bytes())
+            )
+            .expect("read second world offer")
+            .is_some(),
+            "the latest world offer must be stored"
+        );
+
+        // Existing kind-37022 public publishing stays intact.
+        let host_offer = signed_offer(KIND_GAME_HOST_OFFER, "host-1", now);
+        let (status, body) = post(&host_offer);
+        assert_eq!(
+            status,
+            axum::http::StatusCode::OK,
+            "a non-member host offer must still publish: {body}"
+        );
+
+        // Any other kind from the same non-member is still refused.
+        let text_note = EventBuilder::new(Kind::Custom(KIND_TEXT_NOTE as u16), "hello")
+            .custom_created_at(nostr::Timestamp::from(now))
+            .sign_with_keys(&host_keys)
+            .expect("sign text note");
+        let (status, body) = post(&text_note);
+        assert_eq!(
+            status,
+            axum::http::StatusCode::FORBIDDEN,
+            "a non-offer kind must still require membership: {body}"
+        );
+        assert!(
+            body.contains("relay_membership_required"),
+            "expected the membership refusal, got: {body}"
         );
     }
 

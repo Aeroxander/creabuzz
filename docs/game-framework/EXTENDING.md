@@ -46,8 +46,9 @@ export function createGalleryModule(): WorldFeatureModule<MyWorldSave> {
   A future co-op towns layer should add claim lifecycle (inactivity/reclaim, transfer, inherited roles, per-action
   permissions) **inside its module**, not in `@creaton/game-framework`. The optional
   [`@creaton/game-claims`](../../packages/game-claims) package now provides those pure primitives (role hierarchy,
-  per-action permissions, transfer, owner exit/promotion, inactivity/absolute reclaim) and tests; it is **not yet
-  integrated** into the reference host or Garden.
+  per-action permissions, transfer, owner exit/promotion, inactivity/absolute reclaim) and tests, and it is now
+  integrated into Garden for claim ownership/roles/lifecycle. A full co-op town module (membership/invites/UI) is still
+  future work.
 
 ## 2. Add a new world or game on the same protocol
 
@@ -159,6 +160,12 @@ Never let a model mutate crops, inventory, currency or quests directly. It propo
 script) changes state. Batch decisions, cache and fall back to rules; do not run per NPC per frame. WAVS exact-match
 aggregation is a poor fit for live non-deterministic NPC dialogue; deterministic epoch settlement is a better fit.
 
+**Candidate Jev alternative (later):** [`vllm-sr/mobius-1-flash`](https://huggingface.co/vllm-sr/mobius-1-flash) looks
+promising as a small/fast typed-decision model; it can be hosted on a user's Windows GPU machine behind an API, so the
+same `NpcDecisionProvider` seam could target Mobius if its API supports bounded typed decisions/scores. This is deferred
+and not wired. Scripted NPCs/needs remain the default; any model provider stays server-side, bounded, cached and unable
+to mutate state directly.
+
 ## 7. Execution proof, settlement and host accountability
 
 Targeted use only, after a concrete claim exists:
@@ -212,14 +219,16 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
 ## 9. Suggested next milestones
 
 1. **Auth hardening.** Signed kind-27000 session proofs cover join, portal accept, export and import with persisted
-   replay ids; portal consent is now a kind-27000 event too. Next: NIP-42/relay login + account recovery UX,
-   revocation/rate limiting, and optionally bind the ticket id into the target join.
+   replay ids; portal consent is a kind-27000 event; the gameweb account UX supports passkey/local/recovery-key and
+   browser-extension (NIP-07) modes. Next: account-level revocation/rate limiting, relay/NIP-42 auth for social writes
+   if needed, and optionally bind the ticket id into the target join.
 2. **Host ergonomics.** Manifest refresh/rotation (with rotation record), operator key files, graceful restart/backup
    helper, logs/metrics, Postgres snapshot adapter, moderation hooks and a deployment story. Keep one-writer semantics.
 3. **Discovery/social.** The MVP now has mutual NIP-02 follow "friends", private NIP-51 mutes and invite links in the
    world lab, plus host-wide admin ban/mute/kick. Next: private friend requests/friend lists, groups/town membership and
-   roles, player reports/moderation UI, cross-host moderation signals, and relay ingest/publication + ranking for the
-   registered kind-37025 offers. Never use Nostr for fine-grained spatial interest.
+   roles, player reports/moderation UI, cross-host moderation signals, and ranking/moderation for relay-discovered
+   offers. Relay kind-37025 ingest/publication + host `offerRelayUrls`/`directoryRelayUrls` are now implemented in the
+   repo; production relay deployment and global ranking remain. Never use Nostr for fine-grained spatial interest.
 4. **Creator template + second genre.** A small template package and a non-Plaza/non-Garden world (gallery or tag)
    built on the same SDK; this is the real genericity test beyond the reference two.
 5. **One hard asset class on an L2** with a provider interface, wallets/passkeys, host-read-only ownership and explicit

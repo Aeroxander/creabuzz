@@ -359,10 +359,13 @@ large-scale MMO interest architecture.
 ## Nostr world offer (kind 37025)
 
 Distinct parameterized replaceable kind **37025** (not Play's host offer 37022). It is registered in `buzz-core` as
-`KIND_WORLD_OFFER` (and in `ALL_KINDS`), but **relay ingest/storage/publication/allowlist handling is not wired yet**;
-`buildWorldOfferEvent` returns a complete signed NIP-01 event ready for a future publisher, and the host's `GET /offers`
-returns these events as directory-only JSON. Kind **27000** is likewise registered as the ephemeral
-`KIND_PLAYER_SESSION_PROOF`; session proofs are local host-auth events and are never published or stored.
+`KIND_WORLD_OFFER` (and in `ALL_KINDS`). Relay handling now mirrors host offers: kind 37025 is a global-only
+MessagesWrite kind, and non-member hosts may publish it through the NIP-98 HTTP bridge; storage uses the standard
+parameterized-replaceable d-tag path. The reference host can publish offers when `offerRelayUrls` is configured and
+query relays for `/directory` when `directoryRelayUrls` is configured. **Production relays must be redeployed** with
+this build for publication to work. `buildWorldOfferEvent` returns the complete signed NIP-01 event; `GET /offers`
+still returns the local JSON directory view. Kind **27000** is registered as the ephemeral `KIND_PLAYER_SESSION_PROOF`;
+session proofs and portal-consent events are local host-auth/player events and are never published or stored.
 
 - `kind`: 37025; `created_at`: now; `pubkey`: server key (or bound operator key); content: JCS of the signed manifest.
 - Tags: `["d", "worldId:shardId:serverId"]`, `["t","creaton-world-server"]`, `["world", worldId]`,

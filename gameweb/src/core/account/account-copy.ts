@@ -12,6 +12,9 @@
 /** The button or link that starts sign-up. */
 export const CREATE_ACCOUNT = "Create your account";
 
+/** The way in for an account kept in a browser extension (a signing wallet). */
+export const EXTENSION_SIGN_IN_LABEL = "Sign in with browser extension";
+
 /** A sentence for the moment someone tries to do something that needs an account. */
 export function needAccountTo(action: string): string {
   return `Create your account to ${action}.`;

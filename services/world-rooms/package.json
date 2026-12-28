@@ -19,9 +19,11 @@
     "@colyseus/core": "^0.18.30",
     "@colyseus/schema": "^5.0.53",
     "@colyseus/ws-transport": "^0.18.5",
+    "@creaton/game-claims": "workspace:*",
     "@creaton/game-framework": "workspace:*",
     "@creaton/game-world-sdk": "workspace:*",
-    "express": "^5.3.0"
+    "express": "^5.3.0",
+    "nostr-tools": "^2.27.0"
   },
   "devDependencies": {
     "@colyseus/sdk": "^0.18.11",

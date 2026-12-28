@@ -3,6 +3,7 @@
  * whether a passkey account still needs its one tap before it can sign after a reload.
  */
 import { existingUserPubkey } from "../core/client/identity.ts";
+import { extensionSignInActive } from "../core/client/extension-identity.ts";
 import {
   isPasskeyActive,
   onPasskeySessionChange,
@@ -27,8 +28,14 @@ let cached: AccountState = { pubkey: null, locked: false };
 
 function snapshot(): AccountState {
   const pubkey = existingUserPubkey();
+  // A locked passkey only owns the session when it is the current account. An
+  // explicitly chosen extension account is not "locked" just because a passkey
+  // registration is still on the browser; "unlock" would be the wrong action.
   const locked =
-    pubkey !== null && passkeyMode() === "prf" && !isPasskeyActive();
+    pubkey !== null &&
+    !extensionSignInActive() &&
+    passkeyMode() === "prf" &&
+    !isPasskeyActive();
   if (cached.pubkey !== pubkey || cached.locked !== locked)
     cached = { pubkey, locked };
   return cached;

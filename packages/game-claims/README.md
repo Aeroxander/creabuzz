@@ -2,11 +2,10 @@
 
 Optional, framework-agnostic land-claim and permission building blocks for Creaton game worlds.
 
-> **Status: optional feature module, not integrated into the reference host yet.** Nothing in
-> `@creaton/game-framework` or `services/world-rooms` imports this package, and the Plaza/Garden
-> reference worlds do not use it. It contains no host runtime, persistence, networking, UI, farm or
-> crop logic. A co-op town or Harvest Moon-style world can adopt it later; claims remain
-> world-local and are never exported.
+> **Status: optional feature module, integrated into the Garden reference world.** `services/world-rooms`
+> imports this package and uses it for Garden claim ownership, roles, transfer, leave/promotion and inactivity
+> reclaim. Plaza remains claim-free. The package itself stays pure: no host runtime, persistence, networking,
+> UI, farm or crop logic. Claims remain world-local and are never exported.
 
 The module is pure TypeScript. Functions have no I/O, no ambient clock reads unless `now` is
 omitted (see below), and never mutate their inputs: successful mutations return a fresh

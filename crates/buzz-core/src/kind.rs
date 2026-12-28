@@ -1236,8 +1236,8 @@ pub const KIND_GAME_CLIP: u32 = 47012;
 /// `worldId:shardId:serverId`). Signed by the host's Nostr key; content is the JCS signed world manifest, with tags for
 /// world, shard, server, ruleset, manifest hash and expiry. It is a directory record, never a join credential.
 ///
-/// Registered for the protocol, but **relay ingest/publication is not wired yet**: hosts currently serve offers as
-/// directory-only JSON from `GET /offers`. See `docs/game-framework/PROTOCOL.md`.
+/// Relay ingest accepts and publishes it as a public directory record (like `KIND_GAME_HOST_OFFER`); the relay does
+/// not validate the game manifest, which is client-side. See `docs/game-framework/PROTOCOL.md`.
 pub const KIND_WORLD_OFFER: u32 = 37025;
 
 /// Creaton Game Framework: an ephemeral player-session proof (kind 27000) used locally between a player client and a

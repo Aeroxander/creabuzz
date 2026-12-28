@@ -24,15 +24,29 @@ import {
 } from "nostr-tools/pure";
 
 import {
+  extensionNip44Provider,
   hasNip07Provider,
   getUserNip44Override,
   getUserPubkeyOverride,
   getUserSignerOverride,
   getUserSigningBlockedReason,
+  SIGNING_BLOCKED_MESSAGE,
   SigningBlockedError,
+  signWithExtension,
   type UnsignedNostrEvent,
   type SignedNostrEvent,
 } from "./nostr-signer.ts";
+import {
+  clearExtensionSignIn,
+  EXTENSION_NOT_AVAILABLE,
+  extensionSignInPubkey,
+  extensionSignInRequested,
+} from "./extension-identity.ts";
+import {
+  normalizeExtensionPubkey,
+  resolveIdentityOwner,
+  type IdentityOwner,
+} from "./identity-mode.ts";
 
 /**
  * The stored account key. Since the NIP-49 migration this value is the
@@ -157,11 +171,22 @@ export async function signAsUser(
     ...template,
     created_at: template.created_at ?? Math.floor(Date.now() / 1000),
   };
+  // An explicitly chosen extension account owns every signature, even if a
+  // passkey override or a local key is also around. It blocks instead of
+  // falling through when the extension is gone or switched accounts.
+  if (extensionSignInPubkey()) return signWithExtension(unsigned);
   // Active signer override (e.g. PRF passkey) takes precedence.
   const override = getUserSignerOverride();
   if (override) {
     const signed = await override(unsigned);
     if (signed) return signed;
+  }
+  // A registered passkey is who this reader is until they explicitly switch.
+  // A locked passkey must not fall through to an installed extension, or the
+  // app would present one account and sign as another.
+  if (getUserPubkeyOverride()?.() ?? null) {
+    const passkeyBlocked = getUserSigningBlockedReason();
+    throw new SigningBlockedError(passkeyBlocked ?? SIGNING_BLOCKED_MESSAGE);
   }
   const provider = typeof window === "undefined" ? undefined : window.nostr;
   if (provider) {
@@ -188,6 +213,11 @@ export async function signAsUser(
  * a passkey override nor a NIP-07 extension handled the call.
  */
 function storedSecretKey(): Uint8Array {
+  // Never reached through the extension path (handled above); if it ever is,
+  // fail instead of minting a local key for an extension account.
+  if (extensionSignInPubkey()) {
+    throw new SigningBlockedError(EXTENSION_NOT_AVAILABLE);
+  }
   const blocked = getUserSigningBlockedReason();
   if (blocked) throw new SigningBlockedError(blocked);
   return nsecToBytes(getOrCreateIdentity());
@@ -198,10 +228,22 @@ export async function nip44EncryptAsUser(
   peer: string,
   plaintext: string,
 ): Promise<string> {
+  // The extension's own encryption for its chosen account. Missing methods are
+  // a blocked signer, never a cue to encrypt with the stored browser key.
+  if (extensionSignInPubkey()) {
+    const nip44 = await extensionNip44Provider();
+    return nip44.encrypt(peer, plaintext);
+  }
   const override = getUserNip44Override();
   if (override) {
     const out = await override.encrypt(peer, plaintext);
     if (out !== null) return out;
+  }
+  // A locked passkey still owns the account: do not encrypt as an installed
+  // extension or the stored browser key while the app presents the passkey.
+  if (getUserPubkeyOverride()?.() ?? null) {
+    const passkeyBlocked = getUserSigningBlockedReason();
+    throw new SigningBlockedError(passkeyBlocked ?? SIGNING_BLOCKED_MESSAGE);
   }
   const provider = typeof window === "undefined" ? undefined : window.nostr;
   if (provider?.nip44) return provider.nip44.encrypt(peer, plaintext);
@@ -213,10 +255,18 @@ export async function nip44DecryptAsUser(
   peer: string,
   ciphertext: string,
 ): Promise<string> {
+  if (extensionSignInPubkey()) {
+    const nip44 = await extensionNip44Provider();
+    return nip44.decrypt(peer, ciphertext);
+  }
   const override = getUserNip44Override();
   if (override) {
     const out = await override.decrypt(peer, ciphertext);
     if (out !== null) return out;
+  }
+  if (getUserPubkeyOverride()?.() ?? null) {
+    const passkeyBlocked = getUserSigningBlockedReason();
+    throw new SigningBlockedError(passkeyBlocked ?? SIGNING_BLOCKED_MESSAGE);
   }
   const provider = typeof window === "undefined" ? undefined : window.nostr;
   if (provider?.nip44) return provider.nip44.decrypt(peer, ciphertext);
@@ -224,35 +274,63 @@ export async function nip44DecryptAsUser(
 }
 
 /**
+ * Who owns this browser right now, without creating anything.
+ *
+ * A chosen extension account wins; otherwise a passkey identity counts even
+ * before it is unlocked this session (it is who the reader is, and treating it
+ * as absent mints a second, stray nsec); otherwise the stored browser key.
+ * The order is the pure decision in `resolveIdentityOwner`.
+ */
+function currentIdentity(): { owner: IdentityOwner; pubkey: string | null } {
+  const passkey = getUserPubkeyOverride()?.() ?? null;
+  const extensionRequested = extensionSignInRequested();
+  const extension = extensionSignInPubkey();
+  let local: string | null = null;
+  if (!passkey && !extension) {
+    try {
+      const stored = storedIdentityHex();
+      if (stored) local = getPublicKey(nsecToBytes(stored));
+    } catch {
+      // An unreadable stored key is reported by the create path. "Who am I"
+      // stays null rather than inventing another identity here.
+    }
+  }
+  const owner = resolveIdentityOwner({
+    extensionMode: extensionRequested,
+    extensionPubkey: extension,
+    passkeyPubkey: passkey,
+    localPubkey: local,
+  });
+  const pubkey =
+    owner === "extension"
+      ? normalizeExtensionPubkey(extension)
+      : owner === "passkey"
+        ? passkey
+        : owner === "local"
+          ? local
+          : null;
+  return { owner, pubkey };
+}
+
+/**
  * Public key of the identity the app presents.
  *
  * A passkey identity wins over the stored nsec: it is what signatures carry, so
  * it is also what filters, own-message checks and "assigned to me" must compare
- * against. Without this the app asked the relay for `#p` of one identity while
- * authenticating and signing as another, and every p-gated read came back
- * refused.
+ * against. An extension account the person explicitly chose wins over both
+ * (that is how they switch accounts). Without this the app asked the relay for
+ * `#p` of one identity while authenticating and signing as another, and every
+ * p-gated read came back refused.
  */
 export function userPubkey(): string {
-  const override = getUserPubkeyOverride()?.() ?? null;
-  if (override) return override;
+  const { pubkey } = currentIdentity();
+  if (pubkey) return pubkey;
   return getPublicKey(nsecToBytes(getOrCreateIdentity()));
 }
 
 /** Current pubkey WITHOUT creating an identity (null when none stored). */
 export function existingUserPubkey(): string | null {
-  // The passkey identity counts even before it is unlocked this session: it is
-  // who the reader is, and treating it as absent mints a second, stray nsec.
-  const override = getUserPubkeyOverride()?.() ?? null;
-  if (override) return override;
-  try {
-    const stored = storedIdentityHex();
-    if (stored) {
-      return getPublicKey(nsecToBytes(stored));
-    }
-  } catch {
-    // ignore
-  }
-  return null;
+  return currentIdentity().pubkey;
 }
 
 /**
@@ -289,6 +367,9 @@ export function getOrCreateIdentity(): string {
     throw new StoredIdentityUnreadableError();
   }
   const hex = bytesToHex(generateSecretKey());
+  // Making a local account is an explicit choice of the local key, so a saved
+  // extension choice must not keep outranking it after this returns.
+  clearExtensionSignIn();
   writeEncryptedIdentity(hex); // propagates write failure — no memory-only key
   cachedSecretHex = hex;
   return hex;
@@ -323,14 +404,22 @@ export function hasStoredIdentity(): boolean {
 export function importIdentity(hex: string): string {
   const normalized = hex.trim().toLowerCase();
   const pubkey = getPublicKey(nsecToBytes(normalized));
+  // Signing in with a recovery key (or a local key) switches away from any
+  // extension account; otherwise its override would keep winning on reload.
+  clearExtensionSignIn();
   writeEncryptedIdentity(normalized);
   cachedSecretHex = normalized;
   return pubkey;
 }
 
-/** Remove the stored identity (and its wrap key) from this browser, leaving it signed out. */
+/**
+ * Remove the stored identity (and its wrap key) from this browser, leaving it
+ * signed out. A saved extension sign-in is cleared too; removing the mode first
+ * means an interrupted clear cannot leave the extension account active.
+ */
 export function forgetIdentity(): void {
   resetIdentitySecretCache();
+  clearExtensionSignIn();
   window.localStorage.removeItem(IDENTITY_STORAGE_KEY);
   window.localStorage.removeItem(IDENTITY_WRAP_KEY);
 }
