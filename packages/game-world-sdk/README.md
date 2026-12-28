@@ -8,8 +8,8 @@ Generic world SDK used by the reference host and available to other hosts. It kn
 - **Persistence:** `SnapshotStore`, `JsonFileStore` (atomic temp+fsync+rename, serialized saves, validation),
   `InstanceLock` (one writer, stale reclaim), `withInstanceLock`.
 - **World:** `WorldClock`, `seededRandom`, `WorldFeatureModule`/`FeatureRegistry`.
-- **Travel/value:** `TransferLedger`, `issuePortalTicket`, `consumePortalTicket`, `SoftStateImporter` with
-  `new-character` / `visitor-snapshot` / `merge` and one-time export ids.
+- **Travel/value:** `TransferLedger` (portal nonces, export ids and kind-27000 auth proof ids), `issuePortalTicket`,
+  `consumePortalTicket`, `SoftStateImporter` with `new-character` / `visitor-snapshot` / `merge` and one-time export ids.
 - **Host:** `createHostManifest`, `buildHostOfferDraft`, `buildHostHealth`, `loadOrCreateServerKeypair`; see the
   reference host in [`services/world-rooms`](../../services/world-rooms) for `createWorldHost`.
 

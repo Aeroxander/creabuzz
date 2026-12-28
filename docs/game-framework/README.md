@@ -1,7 +1,8 @@
 # Creaton Game Framework
 
-> **v0.1 honest label:** a federated game-world protocol and reference world SDK with player-chosen hosting and
-> consenting portals — **not yet a metaverse and not yet a full developer framework.**
+> **v0.2 honest label:** a federated game-world protocol and reference world SDK with **signed player sessions,
+> player-chosen hosting, consenting portals and a browser-visible cross-host travel flow** — still not a full
+> metaverse network or complete developer framework.
 
 This directory documents the generic world kernel built on branch `gameframework`. The north-star application —
 a Harvest Moon / Animal Crossing-style cozy MMO — is the **first game to build on** this layer, not the shape of the
@@ -15,11 +16,11 @@ implemented and verified.
 
 | Layer | Location | Status |
 | --- | --- | --- |
-| Protocol kernel | [`packages/game-framework`](../../packages/game-framework) | JCS + SHA-256 hashing with domain separation, Nostr secp256k1/BIP-340 server identity, ruleset descriptors, signed world manifests, operator binding, key-rotation records, player-consented portal tickets, typed soft-export envelopes, command envelopes, value classes, Nostr world-offer template (kind 37025), extension interfaces |
-| Generic world SDK | [`packages/game-world-sdk`](../../packages/game-world-sdk) | Spatial interest grid with radius hysteresis, idempotent command router with bounded per-player cache, atomic JSON snapshots, single-writer instance lock, world clock + seeded PRNG, transfer replay ledgers, explicit soft-import modes, host manifest/offer/health builders, optional feature-module hooks |
-| Reference world host | [`services/world-rooms`](../../services/world-rooms) | Colyseus host with **Plaza** (presence, chat, emotes, portals, no claims) and **Garden** (same protocol + optional claims/plots/plant/water/harvest). Signed manifests, `/offers`, `/health`, portal issue/accept, soft export/import, CLI |
-| Reference client | [`gameweb` `/lab/world`](../../gameweb/src/features/lab/OneGameWorldLab.tsx) | World-agnostic One Game client: discovers worlds, joins a shard, renders interest-filtered players and plots, WASD movement via commands, chat, emotes, Garden actions, WebGPU fallback. The FPS lab at `/lab/one-game` remains |
-| Two-host federation proof | [`services/world-rooms/test/federation.test.ts`](../../services/world-rooms/test/federation.test.ts) | Two independent CLI processes, same ruleset; player-consented portal A→B; replay and ruleset-mismatch refusal; soft export A→B with overwrite/ replay refusal; claims stay local |
+| Protocol kernel | [`packages/game-framework`](../../packages/game-framework) | JCS + SHA-256 hashing with domain separation, Nostr secp256k1/BIP-340 server identity, ruleset descriptors, signed world manifests, operator binding, key-rotation records, **signed player session proofs (kind 27000)**, player-consented portal tickets, typed soft-export envelopes, command envelopes, value classes, Nostr world-offer template (kind 37025), extension interfaces |
+| Generic world SDK | [`packages/game-world-sdk`](../../packages/game-world-sdk) | Spatial interest grid with radius hysteresis, idempotent command router with bounded per-player cache, atomic JSON snapshots, single-writer instance lock, world clock + seeded PRNG, transfer replay ledgers (portal nonces, export ids, auth proof ids), explicit soft-import modes, host manifest/offer/health builders, optional feature-module hooks |
+| Reference world host | [`services/world-rooms`](../../services/world-rooms) | Colyseus host with **Plaza** (presence, chat, emotes, portals, no claims) and **Garden** (same protocol + optional claims/plots/plant/water/harvest). Signed manifests, `/offers`, `/health`, auth-gated portal accept and soft export/import, portal issue, CLI |
+| Reference client | [`gameweb` `/lab/world`](../../gameweb/src/features/lab/OneGameWorldLab.tsx) | World-agnostic One Game client: discovers worlds, signs player session proofs, joins a shard, renders interest-filtered players and plots, WASD movement via commands, chat, emotes, Garden actions, **portal travel UI** (export → consent → ticket → accept → optional soft import → join another host), WebGPU fallback. The FPS lab at `/lab/one-game` remains |
+| Two-host federation proof | [`services/world-rooms/test/federation.test.ts`](../../services/world-rooms/test/federation.test.ts) | Two independent CLI processes, same ruleset; signed auth for join/accept/export/import; player-consented portal A→B; replay and ruleset-mismatch refusal; soft export A→B with overwrite/replay refusal; claims stay local |
 | Docs | this directory | Protocol envelope, hosting guide, threat model, extension points |
 
 ## What is intentionally not done yet
@@ -31,12 +32,15 @@ implemented and verified.
 - No production hosting claim. The host is a local reference: JSON snapshots, one shard per world, no automatic
   deployment, backups are a documented operator procedure, and manifests are static for the host's lifetime (restart
   to reissue; no hot rotation yet).
-- **No real player authentication yet.** The room trusts the `playerPubkey` supplied on join, and the HTTP demo routes
-  are open unless `adminToken` is set. Do not expose this host to untrusted players. Nostr login/NIP-42 or signed
-  join/commands is a required next step before public hosting.
+- **Authentication is signed session proofs, not full login.** Joins, portal acceptance, exports and imports now require
+  a single-use kind-27000 proof signed by the player's Nostr key; replay is tracked in the persisted ledger. The browser
+  lab uses the account/local stored identity. Still missing for public hosting: NIP-42/relay login and account recovery
+  UX, revocation/rate limiting, and raw-signature portal consent for NIP-07/passkey-only signers (the lab's portal
+  consent currently needs a local stored key). `/portals/issue` remains protected by the player's consent signature
+  only. Do not treat the reference host as hardened production infrastructure.
 - The Nostr world-offer template exists and is tested, but kind **37025** has not been added to the relay's kind
   registry/allowlist and the host does not publish to a relay. `/offers` returns signed events ready for a publisher.
-- No full social graph, discovery/ranking, moderation UI, creator pipeline, asset indexer, farm game, seasons, NPCs or
+- No full social graph, public discovery/ranking, moderation UI, creator pipeline, asset indexer, farm game, seasons, NPCs or
   art. `docs/` and the interfaces reserve those seams.
 
 ## Architecture at a glance
@@ -123,7 +127,9 @@ What the tests cover, mapped to the acceptance list:
 - **Kernel:** forged signer, tampered manifest, expired manifest, wrong expected key, operator-binding requirement,
   key rotation, portal signature/consent tampering, expiry, ruleset mismatch, wrong target world/shard, replay via nonce
   ledger, hard/IOU/reputation values rejected at any nesting depth in an export, payload tampering, command envelope
-  binding and expiry, kind-37025 offer signature/tag/expiry checks.
+  binding and expiry, kind-37025 offer signature/tag/expiry checks, and 10 kind-27000 player-session proof tests
+  (valid, wrong/tampered signer, wrong server/world/shard/purpose/player, expiry, future skew, lifetime cap, replay,
+  malformed tags/content).
 - **SDK/runtime:** interest radius + hysteresis, long distances, observer removal, deterministic clock, atomic
   persistence and corrupt/validation refusals, single-writer lock and stale-lock reclaim, command dedupe/TTL/identity/
   routing, same-command replay without re-execution, transfer ledger round-trip, restart reload, portal consume/replay.
@@ -135,12 +141,58 @@ What the tests cover, mapped to the acceptance list:
   export/import replay and overwrite refusal, portal issue/accept/replay/ruleset refusal.
 - **Federation:** two independent CLI host processes on different ports, same ruleset, source consent signature,
   target single-use ticket, wrong-ruleset ticket refusal, changed-ruleset target refused at issue, soft export/import
-  and replay/overwrite refusal, imported profile name used when joining the target, offers from both hosts.
+  and replay/overwrite refusal, imported profile name used when joining the target, offers from both hosts, and fresh
+  signed session proofs for each join/accept/export/import (missing/invalid/replayed proofs rejected; admin bypass only
+  when a token is configured and correct).
 
 Browser evidence is recorded in [gameweb/README.md](../../gameweb/README.md#one-game-world-lab). Chromium with WebGPU
-joined a live host with two clients; chat, emotes, Garden claim/plant/water/harvest, interest removal on leaving range
-and the WebGPU-disabled fallback were exercised. The API-level federation proof is automated; a browser-driven portal
-UI and a public relay publication test are not done.
+joined a live host with two authenticated clients; chat, emotes, Garden claim/plant/water/harvest, interest removal on
+leaving range and the WebGPU-disabled fallback were exercised. A second run drove the **browser portal UI across two
+hosts**: Player A exported from Host A Plaza, signed consent, the source co-signed a ticket, Host B consumed it with
+player auth, imported the soft profile, and the client arrived and joined Host B Garden. Both clients then travelled
+and a Garden claim synced between them. Public relay publication/ranking is still not done.
+
+## Where this stands relative to a metaverse MVP
+
+The kernel is now a working **federated world MVP**, not merely a catalogue of primitives:
+
+| MVP property | Status |
+| --- | --- |
+| Player-owned identity | Nostr secp256k1 key; signed session proofs for joins/travel/value-moving soft requests |
+| Player-chosen hosts | Any host with the same ruleset can be run; two-host test and browser flow work |
+| Consenting travel | Player-signed portal ticket, source co-sign, target single-use consumption and auth |
+| Portable soft state | Signed typed exports; explicit import modes; replay/overwrite/claim refusals |
+| Generic worlds on one protocol | No-claims Plaza + optional Garden claims/crops + same One Game client |
+| Reference client | `/lab/world` with movement, chat, garden actions, portal travel; `/lab/one-game` FPS lab retained |
+| Public discovery/social | **Not yet** — target hosts are entered manually; kind-37025 offers exist but are not published/ranked; no friends/groups/moderation network |
+| Hard value/economy | **Not yet** — deliberately soft-only; asset provider seam and IOU policy are documented, not implemented |
+| Production operations | **Not yet** — JSON storage, static manifests, no automatic key rotation/deployment/horizontal scaling |
+
+So: a **metaverse-MVP game framework in the federated-world sense** is now real enough to demo and build on; it is
+**not yet a public metaverse** because discovery/social network effects and a hard-value layer are missing. Those are
+the next layer, not prerequisites for starting a cozy game.
+
+## Ready to start the Harvest Moon-style game?
+
+Yes, the core loop can now start on this foundation:
+
+- create a farming world/module on `WorldFeatureModule` (Garden is the minimal example) and keep claims/plots/crops
+  out of the kernel;
+- add persistent world state beyond the reference player/inventory shape as a module with explicit versions;
+- reuse auth, manifests, portals, soft exports/imports, interest, command idempotency, persistence and the One Game
+  client;
+- build the Homestead → town → portal product shape with the existing consent boundary.
+
+Still to build **before or during** that game (framework/product work, not blockers to starting):
+
+1. reusable claim lifecycle/roles module (owner/co-owner/trusted/visitor, inactivity/reclaim, transfer) beyond the
+   fixed Garden fixture;
+2. portable social/profile layer and a published offer directory/ranking (Nostr relays, moderation, block/mute);
+3. host module registration so a new game world is config/plugin rather than editing the reference service;
+4. hard-asset/economy work only when a concrete value feature and legal/economic design exist;
+5. optional TEE/WAVS/ZK/Trustgraphs/Jev/LLM layers where a specific claim needs them.
+
+This remains a **framework-first** pass; no Harvest Moon content, art, NPC story, seasons or economy has been built.
 
 ## Where to read next
 

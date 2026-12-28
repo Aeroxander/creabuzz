@@ -137,19 +137,45 @@ the same allowlist.
 | GET | `/worlds` | live directory: world metadata, manifest, runtime `roomId` (ephemeral), player count |
 | GET | `/offers` | signed NIP-01 kind-37025 world offers, one per world/shard; 503 if a manifest expired |
 | POST | `/portals/issue` | source host co-signs a player-consented ticket (player secret never sent) |
-| POST | `/portals/accept` | target verifies and consumes a ticket; returns join target info |
-| POST | `/exports` | source host creates a signed soft export for a player |
-| POST | `/imports` | target host imports a soft export under an explicit mode |
+| POST | `/portals/accept` | target verifies player auth + ticket and consumes it; returns join target info |
+| POST | `/exports` | source host creates a signed soft export for an authenticated player |
+| POST | `/imports` | target host imports a soft export under an explicit mode, with player auth |
 
 ### Access control
 
-- `adminToken`, when set, is required on `/exports` and `/imports` via `X-World-Admin-Token: <token>` or
-  `Authorization: Bearer <token>`. Without it those routes are open (local development only).
-- `/portals/issue` checks the player's consent signature; a valid player signature is required. It does **not**
-  authenticate the caller as that player, and a player public key is public anyway.
-- `/portals/accept` requires a trusted source manifest for the ticket's `sourceServerId` and consumes the nonce once.
-- **There is no player login on join or on HTTP routes in v0.** The Colyseus room trusts the supplied
-  `playerPubkey`. Do not treat this as a security boundary; see [THREAT_MODEL.md](THREAT_MODEL.md).
+- **Every join requires a signed player session proof.** Pass `auth` in the Colyseus join options: a NIP-01 event of
+  kind **27000** signed by the claimed player key, purpose `join`, matching `serverId`/`worldId`/`shardId`, with a
+  random nonce and expiry. Proofs are single-use by event id and persisted in the runtime's transfer ledger. Missing,
+  invalid or replayed proofs fail the join. See [PROTOCOL.md](PROTOCOL.md#player-session-proofs-kind-27000).
+- `/portals/accept`, `/exports` and `/imports` also require a fresh body `auth` proof (`portal-accept`, `export`,
+  `import`, scoped to the target world/shard and player). HTTP auth failures are `401` (missing/invalid) or `403`
+  (replayed/untrusted). These endpoints are no longer open just because no admin token is configured.
+- `adminToken`, when configured and correctly presented via `X-World-Admin-Token` or `Authorization: Bearer`, is an
+  operator bypass for `/exports` and `/imports` only. It never bypasses `/portals/accept`. When no token is configured,
+  there is no admin bypass.
+- `/portals/issue` requires the player's portal consent signature over the exact journey. It does not require a
+  session proof; the target still requires the player's `portal-accept` proof, and a stolen ticket alone cannot be
+  consumed.
+- `/portals/accept` requires a trusted source manifest for the ticket's `sourceServerId`, consumes the ticket nonce
+  once, and consumes the player auth proof once.
+- **Still missing for public hosting:** NIP-42/relay login and account recovery UX, per-account revocation/rate limits,
+  and raw-message portal consent for NIP-07/passkey-only signers. The reference host is now correctly verifying key
+  possession, but it is not a hardened public service. See [THREAT_MODEL.md](THREAT_MODEL.md).
+
+### Player session proof helper
+
+In Node/tests:
+
+```ts
+const auth = createPlayerSessionProofEvent({
+  purpose: "join", playerPubkey, serverId, worldId, shardId,
+  nonce: randomUUID(), issuedAt: now, expiresAt: now + 120,
+}, playerSecretKey);
+await client.joinOrCreate(roomType, { playerPubkey, name, auth });
+```
+
+The browser lab builds and signs the same event with the player's Nostr identity. Every HTTP request and room join
+needs a **fresh** proof; never reuse one. The `gameweb` portal travel flow does this automatically.
 
 ### Trusted source manifests
 
@@ -192,33 +218,41 @@ Also `400 target_shard_not_live` when a named shard is not live in the target ma
 
 ### POST `/portals/accept`
 
-Request `{ "ticket": PortalTicket }`. The target looks up its local runtime by `ticket.targetWorldId`, resolves the
-source manifest from its trusted set by `ticket.sourceServerId`, verifies and consumes the ticket, and returns:
+Request `{ "ticket": PortalTicket, "auth": PlayerSessionProofEvent }`. The target first verifies and consumes the
+`auth` proof for `ticket.playerPubkey` with purpose `portal-accept` scoped to the target world/shard, then looks up its
+local runtime by `ticket.targetWorldId`, resolves the source manifest from its trusted set by `ticket.sourceServerId`,
+verifies and consumes the ticket, and returns:
 
 ```json
 { "ok": true, "playerPubkey": "…", "worldId": "garden", "shardId": "main",
   "roomType": "world:garden", "targetUrl": "http://127.0.0.1:4211", "targetServerId": "host-b" }
 ```
 
-The target flushes its ledger before replying. Failures: `404 target_world_not_found`, `403 source_not_trusted`,
-`400` with `error` such as `portal_ticket_expired`, `portal_ruleset_mismatch`, `portal_nonce_replayed`,
-`portal_source_bad_signature`, `portal_player_consent_bad_signature`, or `503 accept_not_durable`.
+The target flushes its ledger before replying. Failures: `401`/`403` auth, `404 target_world_not_found`,
+`403 source_not_trusted`, `400` with `error` such as `portal_ticket_expired`, `portal_ruleset_mismatch`,
+`portal_nonce_replayed`, `portal_source_bad_signature`, `portal_player_consent_bad_signature`, or
+`503 accept_not_durable`.
 
 The ticket does **not** automatically join the player to the room or import their soft state. The client joins the
-target room with its identity and separately requests a soft import if desired. Binding the join to the consumed
-ticket (or real login) is a required next step.
+target room with a fresh `join` proof and separately requests a soft import if desired. The join and ticket are two
+separate single-use proofs for the same player key; binding a ticket id directly into the room join is still a future
+hardening option.
 
 ### POST `/exports`
 
-Optional admin guard. Body `{ "worldId": "garden", "playerPubkey": "…" }` (worldId may be omitted on a single-world
-host). Requires the player to exist in that world's state. Returns `201 { ok: true, worldId, envelope }`. The envelope
-is built from the player's soft profile (name, inventory, imported profile fields), signed by this host's key. Export
-does not mutate or remove the source state. `404 player_not_found` if unknown.
+Body `{ "worldId": "garden", "playerPubkey": "…", "auth": PlayerSessionProofEvent }` (worldId may be omitted on a
+single-world host). `auth` must be a fresh `export` proof for that player and world/shard, unless a configured admin
+token is presented. Requires the player to exist in that world's state. Returns `201 { ok: true, worldId, envelope }`.
+The envelope is built from the player's soft profile (name, inventory, imported profile fields), signed by this host's
+key. Export does not mutate or remove the source state. `404 player_not_found` if unknown. The consumed auth proof is
+flushed before the export is returned.
 
 ### POST `/imports`
 
-Optional admin guard. Body `{ "worldId": "garden", "mode": "new-character" | "visitor-snapshot" | "merge",
-"envelope": ExportEnvelope }`. The target resolves the source manifest from trust, verifies the export
+Body `{ "worldId": "garden", "mode": "new-character" | "visitor-snapshot" | "merge",
+"envelope": ExportEnvelope, "auth": PlayerSessionProofEvent }`. `auth` must be a fresh `import` proof for
+`envelope.playerPubkey` and the target world/shard, unless a configured admin token is presented. The target resolves
+the source manifest from trust, verifies the export
 (signature/source/ruleset/player/age/hash/soft-only/claim keys) and applies the selected mode before responding:
 
 ```json
@@ -228,13 +262,15 @@ Optional admin guard. Body `{ "worldId": "garden", "mode": "new-character" | "vi
 
 `visitor-snapshot` additionally returns `visitor: { exportId, state }` and does not modify local state. Errors are
 `400` with `{ ok: false, reason }` (`export_replayed`, `profile_exists`, `merge_conflict`, `claim_not_portable`,
-`export_ruleset_mismatch`, `export_too_old`, etc.), `403 source_not_trusted`, or `503 import_not_durable`.
+`export_ruleset_mismatch`, `export_too_old`, etc.), `401`/`403` auth, `403 source_not_trusted`, or
+`503 import_not_durable`.
 
 ### HTTP limits
 
 - JSON body limit: 512 KiB; the protocol's soft payload cap is 256 KiB.
 - Colyseus WebSocket payload limit: 64 KiB; `world:command` messages are additionally bounded at 16 KiB.
 - Portal ticket lifetime accepted by `/portals/issue`: at most 600 seconds; default helper uses 120 seconds.
+- Player session proof lifetime: at most 300 seconds; browser helper uses 120 seconds; each proof is single-use.
 - Manifest lifetime: default 3600 seconds, minimum 60; static for the lifetime of the process.
 - Export import age: default 3600 seconds (`maxExportAgeSeconds`).
 - Chat: length and minimum interval from the ruleset; movement: speed/bounds from the ruleset.
@@ -252,19 +288,24 @@ curl -s http://127.0.0.1:4211/health
 curl -s http://127.0.0.1:4211/.well-known/creaton-worlds/garden.json
 ```
 
+Open the One client at `http://localhost:3100/lab/world?host=http://127.0.0.1:4210&world=plaza`. In the **Portal
+travel** panel set the target host to `http://127.0.0.1:4211`, choose **Find worlds**, select `Federation Garden`, and
+click **Travel**. The lab signs the auth proofs, export, consent and ticket flow for you.
+
 The automated proof is `pnpm --filter @creaton/world-rooms test` (specifically
 `test/federation.test.ts`). It starts two CLI processes with temporary data dirs and verifies:
 
 1. both hosts sign different manifests with the same ruleset hash;
-2. a player joins A's Plaza, A exports signed soft state;
-3. the player signs consent, A co-signs the portal ticket, B accepts it once;
-4. B refuses replay of the ticket and refuses a correctly signed ticket with a different ruleset;
+2. a player joins A's Plaza with a signed join proof, and A exports signed soft state with an export proof;
+3. the player signs consent, A co-signs the portal ticket, B accepts it once with a fresh player auth proof;
+4. B refuses replay of the ticket/auth proof and refuses a correctly signed ticket with a different ruleset;
 5. A refuses to issue a ticket to a target with a different ruleset;
-6. B imports A's soft export under `new-character`, refuses replay and a second `new-character` overwrite;
+6. B imports A's soft export under `new-character` with an import proof, refuses replay and a second `new-character` overwrite;
 7. B uses the imported display name when the player joins B's Garden, and B's own export is signed by B;
 8. `/offers` on both hosts return parseable kind-37025 directory records.
 
-The world lab can point at either host with `?host=...`; a browser-driven portal UI is not built yet.
+The same flow was exercised in Chromium through the world lab's portal UI. A public relay directory/ranking is not
+built yet; target hosts are entered manually in the lab.
 
 ## Rotating manifests and keys (current v0 reality)
 
@@ -279,8 +320,9 @@ The world lab can point at either host with `?host=...`; a browser-driven portal
 
 ## Before exposing this host (security checklist)
 
-1. Add real player authentication (Nostr login/NIP-42 or signed commands/join tokens) and bind portal acceptance to the
-   authenticated player. v0's `playerPubkey` claim is not authentication.
+1. Add public-login UX (NIP-42 relay authentication or equivalent), account recovery, revocation/rate limiting, and
+   raw-signature consent support for NIP-07/passkey-only players. The signed session proofs and portal/export/import
+   auth are implemented, but this is still a reference host.
 2. Put the host behind TLS and restrict `origins`; do not use `*` outside throwaway tests.
 3. Set `adminToken` or put `/exports`/`/imports` behind an authenticated client endpoint.
 4. Back up snapshots and keys; monitor disk space and write failures; watch manifest expiry.

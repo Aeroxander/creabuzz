@@ -125,6 +125,52 @@ interface WorldManifest {
 `manifestHash` and offers are only proofs of what a host **claims** and signs. A host can still run modified code under
 the declared ruleset; TEE/attestation or reputation is how that risk is addressed later.
 
+## Player session proofs (kind 27000)
+
+v0.2 replaces the "trust the supplied playerPubkey" placeholder with **single-use signed session proofs**. They are
+ephemeral NIP-01 events signed by the player's own secp256k1 key and presented directly to the host; they are never
+published to a relay. The world protocol envelopes stay at `creaton-game-world/0.1`.
+
+- **Kind:** proposed ephemeral kind **27000**; `pubkey` = player; `created_at` = issue time.
+- **Tags (exact order from the reference implementation):** `["t","creaton-player-session"]`,
+  `["purpose", purpose]`, `["server", serverId]`, `["player", playerPubkey]`, `["nonce", nonce]`,
+  `["expiration", String(expiresAt)]`, `["protocol", protocolVersion]`, then optional `["world", worldId]`,
+  `["shard", shardId]`.
+- **Content (plain JSON, parsed by the host; key order not security-relevant):**
+  `{ protocolVersion, purpose, playerPubkey, serverId, worldId?, shardId?, nonce, issuedAt, expiresAt }`.
+- **Purposes:** `join`, `portal-accept`, `export`, `import`. Each proof authorizes one operation only and is consumed
+  once by event id.
+- **Lifetime:** `expiresAt > issuedAt`, lifetime ≤ 300 s by default (browser uses 120 s), not expired, and `issuedAt` /
+  `created_at` not more than 60 s in the future. Nonce is 1..256 printable ASCII characters with a non-whitespace
+  character.
+- **Verification** (`verifyPlayerSessionProofEvent`): validates kind/fields/NIP-01 signature, the exact known tag set,
+  content↔tag agreement, content protocol/purpose/player/server/world/shard against the expected operation, times and
+  the caller's used-proof-id set. It never mutates a ledger; callers check then consume. Stable failures include
+  `auth_required`/`auth_missing`, `auth_wrong_kind`, `auth_bad_signature`, `auth_wrong_purpose`, `auth_wrong_server`,
+  `auth_wrong_player`, `auth_wrong_world`, `auth_wrong_shard`, `auth_expired`, `auth_not_yet_valid`, `auth_replayed`,
+  `auth_lifetime_too_long`, `auth_bad_content`, `auth_invalid`.
+- **Replay ledger:** consumed proof ids live in the host's persisted `TransferLedger` (`usedAuthProofs`, optional on old
+  snapshots). The reference host consumes the id and flushes before admitting a join / returning an export, so a crash
+  cannot permit replay here.
+
+Reference-host enforcement:
+
+| Operation | Expected proof | Notes |
+| --- | --- | --- |
+| Colyseus join (`joinOrCreate` options) | purpose `join`, matching `serverId`, `worldId`, `shardId`, `playerPubkey` | Sent as `options.auth`; missing/invalid/replay throws `auth_required` etc. and closes the join |
+| `POST /portals/accept` | purpose `portal-accept`, `ticket.playerPubkey`, target world/shard | Body `auth`; required before the ticket is consumed; admin token never bypasses |
+| `POST /exports` | purpose `export`, `body.playerPubkey`, source world/shard | Body `auth`; or a configured+correct admin token |
+| `POST /imports` | purpose `import`, `envelope.playerPubkey`, target world/shard | Body `auth`; or a configured+correct admin token; checked before export id consumption |
+| `POST /portals/issue` | none | Protected by the player's portal consent signature over the exact journey |
+
+HTTP auth failures are `401` for missing/invalid proofs and `403` for `auth_replayed` / untrusted sources. A configured
+`adminToken` is a shared operator secret for `/exports` and `/imports`; when unset there is **no** admin bypass. A
+player's public key is public, but a valid proof shows control of the corresponding private key for that one operation.
+
+Client note: building a kind-27000 event only needs ordinary Nostr event signing. Portal **consent**, however, is a
+BIP-340 signature over the JCS consent payload, so the current browser helper requires a local stored key; NIP-07 or
+passkey-only signers need an additional arbitrary-message signing path (or a protocol event-based consent redesign).
+
 ## Portal ticket
 
 A portal ticket is a single-use, player-consented route from a trusted source host to a target world.
@@ -174,7 +220,8 @@ Target verification (`verifyPortalTicket`) requires:
 Tickets never carry hard assets. The target should consume the nonce atomically with successful verification
 (`consumePortalTicket`); the reference host flushes the ledger before returning HTTP success so a crash cannot silently
 forget it. Tickets are single-use even if they carry the same `exportId` as another ticket. A ticket is a route
-authorisation, **not** a login credential; v0 join identity is a separate, currently unauthenticated, limitation.
+authorisation, **not** a login credential: the target host's `/portals/accept` also requires a fresh kind-27000
+`portal-accept` proof from the player (see above), and joining the target room requires its own `join` proof.
 
 ## Soft export and import
 
@@ -248,9 +295,10 @@ interface CommandEnvelope<P = JsonValue> {
 ```
 
 `validateCommandEnvelope` checks protocol version, required strings, command id length, matching world/shard/ruleset,
-timestamps (not expired, not >60s ahead), and a non-null object payload. There is **no command signature** in v0:
-identity comes from the room connection; the world SDK rejects a command when its `playerPubkey` differs from the
-authenticated session's. This is only as strong as the (currently demo-grade) join identity.
+timestamps (not expired, not >60s ahead), and a non-null object payload. There is **no per-command signature** in v0:
+identity comes from the room connection, which now requires a signed kind-27000 `join` proof. The world SDK rejects a
+command when its `playerPubkey` differs from the authenticated session's. Commands therefore inherit the session's
+auth strength; add per-command signatures later if non-repudiation or offline command relays are needed.
 
 `CommandRouter` validates, checks identity, then the per-player idempotency cache; a cached successful command returns
 the original result with `duplicate: true` and does **not** run the handler again. Failures are not cached. The default
@@ -310,8 +358,8 @@ publisher. The host's `GET /offers` returns these events.
   manifest signature/expiry (unless disabled), event pubkey is server or operator pubkey, world/server/ruleset tags,
   live shard, manifest hash tag, expiration tag equal to manifest expiry. Expired/unparseable offers return
   `{ ok: false, reason: "stale_offer" }` etc.; directory clients hide them.
-- **Directory only:** an offer is never a join credential. Joining still requires the room's player identity (and, in a
-  production host, authentication) and a portal ticket for cross-host travel.
+- **Directory only:** an offer is never a join credential. Joining still requires a signed `join` proof; cross-host
+  travel requires a player-consented ticket plus a signed `portal-accept` proof.
 
 Discovery/ranking/reputation and relay publication are the next layer, not v0.
 

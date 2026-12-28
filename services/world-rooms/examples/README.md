@@ -25,6 +25,11 @@ Both configs omit `ruleset`, so they use the same default ruleset and therefore 
 `plaza`; B serves `garden` and trusts A's manifest from
 `http://127.0.0.1:4210/.well-known/creaton-worlds/plaza.json`.
 
+Joins, portal acceptance, exports and imports are auth-gated. The One Game world lab signs kind-27000 session proofs
+automatically. A curl/script client must create a fresh proof per request with
+`createPlayerSessionProofEvent` from `@creaton/game-framework` (see
+[docs/game-framework/PROTOCOL.md](../../../docs/game-framework/PROTOCOL.md#player-session-proofs-kind-27000)).
+
 You can point the world lab at either host. The automated end-to-end proof (consent portal, ruleset mismatch refusal,
 soft export/import, replay/overwrite refusal) is in `test/federation.test.ts`; it starts its own ephemeral hosts and
 does not use these example data directories. See [docs/game-framework/HOSTING.md](../../../docs/game-framework/HOSTING.md).

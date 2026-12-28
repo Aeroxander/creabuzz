@@ -108,19 +108,33 @@ Then open `http://localhost:3100/lab/world` (or `?host=http://127.0.0.1:4200&wor
 world). The page:
 
 - discovers the host's worlds from `/worlds` and joins the selected Colyseus shard;
+- signs single-use kind-27000 player session proofs for joins, portal acceptance, exports and imports;
 - renders in-range players and Garden plots with `one/game`; claims/crops appear only when the world sends them in
   `world:interest`;
 - sends `world:command` envelopes for `move` (WASD, 10 Hz, server clamps speed and bounds), `chat`, `emote` and the
   optional Garden `claim` / `plant` / `water` / `harvest` commands;
+- has a **portal travel** panel: discover another host/world, export the soft profile, sign player consent, request
+  the source co-signature, consume the ticket at the target with a fresh auth proof, optionally import the soft
+  profile (`new-character` / `merge` / `visitor-snapshot`), then switch and join the target;
 - shows a clear WebGPU fallback message while keeping the HUD and controls usable;
 - works unchanged against the no-claims Plaza and the claim-enabled Garden sandbox.
 
-Verified in Chromium with WebGPU against a live host: two clients saw each other in range, chat and emotes arrived,
-Plaza → Garden switching worked, and a claim/plant/water/harvest was mirrored to the second client. The exported soft
-profile contained `displayName` and `inventory.turnip` and no plot/claim data; walking out of range removed the other
-player from the HUD. A WebGPU-disabled run showed the fallback text while still connecting; `/lab/one-game` still loads.
-This lab uses the account pubkey when signed in, otherwise a persistent guest pubkey; v0 host auth trusts that pubkey,
-so it is a local reference demo, not a public anti-cheat boundary. `one check`, `one test` and `one build` pass.
+Verified in Chromium with WebGPU:
+
+- Two authenticated clients joined a live Plaza, saw each other in range, exchanged chat/emotes, and later both
+  travelled to the Garden host; a claim made by one appeared for the other.
+- The **browser portal flow across two hosts** worked: Player A exported from Host A Plaza, signed consent, Host A
+  co-signed the ticket, Host B accepted it with player auth, imported the soft profile, and the page arrived and joined
+  Host B Garden. The exported profile contained `displayName`/inventory and no claims; walking out of range removed the
+  other player from the HUD.
+- A WebGPU-disabled run showed the fallback text while still connecting; `/lab/one-game` still loads.
+
+The lab uses the signed-in Creaton identity, or creates a durable local identity when none exists, and signs every
+evidence/proof locally. Portal consent is currently signed with a local stored key (NIP-07/passkey-only signers are not
+supported for that raw signature yet). The host no longer trusts a bare `playerPubkey`; see
+[docs/game-framework/HOSTING.md](../docs/game-framework/HOSTING.md) and
+[THREAT_MODEL.md](../docs/game-framework/THREAT_MODEL.md) for the remaining public-login/revocation work.
+`one check`, `one test` and `one build` pass.
 
 ## Verified on the One web build
 

@@ -4,6 +4,7 @@ import { Scene, World } from "one/game";
 import { useEffect, useRef, useState } from "react";
 import { useAccount } from "../../lib/account";
 import { nameOf, useProfiles } from "../../lib/profiles";
+import { buildPlayerSessionProof, ensureLabPubkey, randomNonce, signPortalConsent } from "./world-auth";
 
 /**
  * Reference client for the Creaton world protocol. It is intentionally world-agnostic: the host advertises worlds,
@@ -29,6 +30,7 @@ interface WorldInfo {
   capacity: number;
   rulesetHash: string;
   manifestHash: string;
+  manifest: Record<string, unknown>;
 }
 
 interface PlayerView {
@@ -76,25 +78,6 @@ function shortKey(pubkey: string | undefined | null): string {
   return pubkey ? `${pubkey.slice(0, 6)}…${pubkey.slice(-4)}` : "someone";
 }
 
-function randomHex32(): string {
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-function guestKey(): string {
-  try {
-    const storageKey = "creaton.world-lab.guest-pubkey";
-    const saved = window.localStorage.getItem(storageKey);
-    if (saved && /^[0-9a-f]{64}$/.test(saved)) return saved;
-    const created = randomHex32();
-    window.localStorage.setItem(storageKey, created);
-    return created;
-  } catch {
-    return randomHex32();
-  }
-}
-
 function newCommandId(): string {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
   return `cmd-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
@@ -115,17 +98,17 @@ function describeEvent(event: any): ChatLine | null {
 
 export function OneGameWorldLab() {
   const { pubkey: accountPubkey } = useAccount();
-  const [guestPubkey, setGuestPubkey] = useState("");
-  const playerPubkey = accountPubkey ?? guestPubkey;
-  const profiles = useProfiles(accountPubkey ? [accountPubkey] : []).data;
-  const displayName = accountPubkey
-    ? nameOf(profiles, accountPubkey) || `Player ${accountPubkey.slice(0, 6)}`
-    : guestPubkey
-      ? `Guest ${guestPubkey.slice(0, 6)}`
-      : "Guest";
+  const [labPubkey, setLabPubkey] = useState<string | null>(null);
+  const [identityError, setIdentityError] = useState<string | null>(null);
+  const playerPubkey = accountPubkey ?? labPubkey;
+  const profiles = useProfiles(playerPubkey ? [playerPubkey] : []).data;
+  const displayName = playerPubkey
+    ? (profiles?.[playerPubkey] ? nameOf(profiles, playerPubkey) : `Traveler ${playerPubkey.slice(0, 6)}`)
+    : "Traveler";
 
   const [hostUrl, setHostUrl] = useState(DEFAULT_HOST);
   const [hostInput, setHostInput] = useState(DEFAULT_HOST);
+  const [hostServerId, setHostServerId] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
   const [queryReady, setQueryReady] = useState(false);
   const [loadingWorlds, setLoadingWorlds] = useState(false);
@@ -141,6 +124,16 @@ export function OneGameWorldLab() {
   const [chatLog, setChatLog] = useState<ChatLine[]>([]);
   const [chatText, setChatText] = useState("");
   const [selectedPlotId, setSelectedPlotId] = useState<string | null>(null);
+  const [targetHostInput, setTargetHostInput] = useState("");
+  const [targetHostUrl, setTargetHostUrl] = useState("");
+  const [targetHostServerId, setTargetHostServerId] = useState<string | null>(null);
+  const [targetWorlds, setTargetWorlds] = useState<WorldInfo[]>([]);
+  const [targetWorldId, setTargetWorldId] = useState<string | null>(null);
+  const [importMode, setImportMode] = useState<"new-character" | "merge" | "visitor-snapshot">("new-character");
+  const [travelStatus, setTravelStatus] = useState<string | null>(null);
+  const [travelError, setTravelError] = useState<string | null>(null);
+  const [traveling, setTraveling] = useState(false);
+  const [discoveringTarget, setDiscoveringTarget] = useState(false);
 
   const roomRef = useRef<ColyseusRoom | null>(null);
   const roomMetaRef = useRef<RoomMeta | null>(null);
@@ -148,9 +141,11 @@ export function OneGameWorldLab() {
   const localRef = useRef({ x: 0, z: 0 });
   const syncSelfRef = useRef<((x: number, z: number) => void) | null>(null);
   const queryWorldRef = useRef<string | null>(null);
+  const pendingWorldRef = useRef<string | null>(null);
 
   const activeWorld = worlds.find((world) => world.worldId === selectedWorldId) ?? null;
   const selectedPlot = plots.find((plot) => plot.plotId === selectedPlotId) ?? plots[0] ?? null;
+  const targetWorld = targetWorlds.find((world) => world.worldId === targetWorldId) ?? null;
 
   const [{ world, camera }] = useState(() => {
     const world = World.create();
@@ -185,10 +180,20 @@ export function OneGameWorldLab() {
     return { world, camera };
   });
 
-  // Stable demo identity when no Creaton account is present. The host still treats playerPubkey as a claim, not auth.
+  // The host now requires a signed player session proof. Use the Creaton identity when present; otherwise create a
+  // durable local identity for this browser (the same identity a Nostr login would use) so joins/exports/portals can be signed.
   useEffect(() => {
-    if (accountPubkey) return;
-    setGuestPubkey(guestKey());
+    if (accountPubkey) {
+      setLabPubkey(accountPubkey);
+      setIdentityError(null);
+      return;
+    }
+    try {
+      setLabPubkey(ensureLabPubkey());
+      setIdentityError(null);
+    } catch (error) {
+      setIdentityError(error instanceof Error ? error.message : "Could not create a local player identity.");
+    }
   }, [accountPubkey]);
 
   // Read optional ?host=...&world=... query parameters for automated and shared demos.
@@ -216,11 +221,18 @@ export function OneGameWorldLab() {
       try {
         const response = await fetch(`${hostUrl}/worlds`, { cache: "no-store" });
         if (!response.ok) throw new Error(`host answered HTTP ${response.status}`);
-        const payload = (await response.json()) as { worlds?: WorldInfo[] };
+        const payload = (await response.json()) as { serverId?: string; worlds?: WorldInfo[] };
         if (cancelled) return;
         const list = Array.isArray(payload.worlds) ? payload.worlds : [];
+        const manifestServerId = list[0]?.manifest?.serverId;
+        setHostServerId(payload.serverId ?? (typeof manifestServerId === "string" ? manifestServerId : null));
         setWorlds(list);
         setSelectedWorldId((previous) => {
+          const pending = pendingWorldRef.current;
+          if (pending && list.some((world) => world.worldId === pending)) {
+            pendingWorldRef.current = null;
+            return pending;
+          }
           if (previous && list.some((world) => world.worldId === previous)) return previous;
           const wanted = queryWorldRef.current;
           return (wanted && list.some((world) => world.worldId === wanted) ? wanted : list[0]?.worldId) ?? null;
@@ -231,6 +243,7 @@ export function OneGameWorldLab() {
         if (cancelled) return;
         setWorlds([]);
         setSelectedWorldId(null);
+        setHostServerId(null);
         setStatus("Host unreachable");
         setConnectionError(error instanceof Error ? error.message : "Could not reach the host.");
       } finally {
@@ -242,9 +255,24 @@ export function OneGameWorldLab() {
     };
   }, [hostUrl, refreshToken, queryReady]);
 
+  // Default the travel panel to the current host and the other world on it, so a local portal demo works immediately.
+  useEffect(() => {
+    if (!hostServerId || !activeWorld) return;
+    if (!targetHostUrl || targetHostUrl === hostUrl) {
+      setTargetHostUrl(hostUrl);
+      setTargetHostInput(hostUrl);
+      setTargetHostServerId(hostServerId);
+      setTargetWorlds(worlds);
+      setTargetWorldId((previous) => {
+        if (previous && previous !== activeWorld.worldId && worlds.some((world) => world.worldId === previous)) return previous;
+        return (worlds.find((world) => world.worldId !== activeWorld.worldId) ?? worlds[0])?.worldId ?? null;
+      });
+    }
+  }, [hostServerId, activeWorld, hostUrl, worlds, targetHostUrl]);
+
   // Join the selected shard through Colyseus and translate interest messages into One Game entities.
   useEffect(() => {
-    if (!activeWorld || !playerPubkey) return;
+    if (!activeWorld || !playerPubkey || !hostServerId) return;
     let cancelled = false;
     let room: ColyseusRoom | null = null;
     const playerEntities = new Map<string, number>();
@@ -369,7 +397,14 @@ export function OneGameWorldLab() {
     void (async () => {
       try {
         const client = new Client(hostUrl);
-        room = await client.joinOrCreate(activeWorld.roomType, { playerPubkey, name: displayName });
+        const auth = await buildPlayerSessionProof({
+          purpose: "join",
+          playerPubkey,
+          serverId: hostServerId,
+          worldId: activeWorld.worldId,
+          shardId: activeWorld.shardId,
+        });
+        room = await client.joinOrCreate(activeWorld.roomType, { playerPubkey, name: displayName, auth });
         if (cancelled) {
           void room.leave();
           return;
@@ -417,7 +452,7 @@ export function OneGameWorldLab() {
       if (joined) void joined.leave();
       despawnAll();
     };
-  }, [activeWorld?.roomType, activeWorld?.worldId, activeWorld?.shardId, activeWorld?.rulesetHash, hostUrl, playerPubkey, world, displayName]);
+  }, [activeWorld?.roomType, activeWorld?.worldId, activeWorld?.shardId, activeWorld?.rulesetHash, hostUrl, hostServerId, playerPubkey, world, displayName]);
 
   // Movement keys. Ignore typing in inputs so chat does not walk the avatar; clear on blur/hidden tab to avoid stuck keys.
   useEffect(() => {
@@ -498,7 +533,159 @@ export function OneGameWorldLab() {
     const normalized = hostInput.trim().replace(/\/+$/, "") || DEFAULT_HOST;
     setHostInput(normalized);
     setHostUrl(normalized);
+    setTargetHostUrl("");
+    setTargetHostInput("");
+    setTargetHostServerId(null);
+    setTargetWorlds([]);
+    setTargetWorldId(null);
+    setTravelError(null);
+    setTravelStatus(null);
     setRefreshToken((value) => value + 1);
+  };
+
+  const discoverTarget = async () => {
+    const normalized = (targetHostInput.trim() || hostUrl).replace(/\/+$/, "");
+    setTargetHostInput(normalized);
+    setTargetHostUrl(normalized);
+    setTravelError(null);
+    setDiscoveringTarget(true);
+    try {
+      const response = await fetch(`${normalized}/worlds`, { cache: "no-store" });
+      if (!response.ok) throw new Error(`target host answered HTTP ${response.status}`);
+      const payload = (await response.json()) as { serverId?: string; worlds?: WorldInfo[] };
+      const list = Array.isArray(payload.worlds) ? payload.worlds : [];
+      if (list.length === 0) throw new Error("Target host advertises no worlds.");
+      const manifestServerId = list[0]?.manifest?.serverId;
+      setTargetHostServerId(payload.serverId ?? (typeof manifestServerId === "string" ? manifestServerId : null));
+      setTargetWorlds(list);
+      setTargetWorldId(list.find((world) => world.worldId !== activeWorld?.worldId)?.worldId ?? list[0]!.worldId);
+    } catch (error) {
+      setTargetWorlds([]);
+      setTargetWorldId(null);
+      setTargetHostServerId(null);
+      setTravelError(error instanceof Error ? error.message : "Could not reach the target host.");
+    } finally {
+      setDiscoveringTarget(false);
+    }
+  };
+
+  const handleTravel = async () => {
+    if (!activeWorld || !playerPubkey || !hostServerId) {
+      setTravelError("Join a source world before travelling.");
+      return;
+    }
+    if (!targetWorld || !targetHostUrl || !targetHostServerId) {
+      setTravelError("Choose a target host and world first.");
+      return;
+    }
+    const sourceHost = hostUrl;
+    const destinationHost = targetHostUrl;
+    setTraveling(true);
+    setTravelError(null);
+    setTravelStatus("Exporting soft profile…");
+    try {
+      const exportAuth = await buildPlayerSessionProof({
+        purpose: "export",
+        playerPubkey,
+        serverId: hostServerId,
+        worldId: activeWorld.worldId,
+        shardId: activeWorld.shardId,
+      });
+      const exportResponse = await fetch(`${sourceHost}/exports`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ worldId: activeWorld.worldId, playerPubkey, auth: exportAuth }),
+      });
+      const exported = (await exportResponse.json()) as any;
+      if (!exportResponse.ok || !exported.ok) throw new Error(exported.error ?? `Export failed (HTTP ${exportResponse.status}).`);
+      const envelope = exported.envelope;
+
+      const issuedAt = Math.floor(Date.now() / 1000);
+      const expiresAt = issuedAt + 120;
+      const nonce = randomNonce();
+      const consent = signPortalConsent({
+        rulesetHash: targetWorld.rulesetHash,
+        playerPubkey,
+        sourceServerId: hostServerId,
+        targetWorldId: targetWorld.worldId,
+        targetShardId: targetWorld.shardId,
+        nonce,
+        exportId: envelope.exportId,
+        issuedAt,
+        expiresAt,
+      });
+      setTravelStatus("Requesting a player-consented portal ticket…");
+      const issueResponse = await fetch(`${sourceHost}/portals/issue`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          targetManifest: targetWorld.manifest,
+          targetShardId: targetWorld.shardId,
+          playerPubkey,
+          playerConsentSignature: consent.signature,
+          nonce,
+          exportId: envelope.exportId,
+          issuedAt,
+          expiresAt,
+        }),
+      });
+      const issued = (await issueResponse.json()) as any;
+      if (!issueResponse.ok || !issued.ok) throw new Error(issued.error ?? `Portal issue failed (HTTP ${issueResponse.status}).`);
+      const ticket = issued.ticket;
+
+      setTravelStatus("Consuming the ticket at the target host…");
+      const acceptAuth = await buildPlayerSessionProof({
+        purpose: "portal-accept",
+        playerPubkey,
+        serverId: targetHostServerId,
+        worldId: targetWorld.worldId,
+        shardId: targetWorld.shardId,
+      });
+      const acceptResponse = await fetch(`${destinationHost}/portals/accept`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ticket, auth: acceptAuth }),
+      });
+      const accepted = (await acceptResponse.json()) as any;
+      if (!acceptResponse.ok || !accepted.ok) throw new Error(accepted.error ?? `Portal accept failed (HTTP ${acceptResponse.status}).`);
+
+      setTravelStatus("Importing the portable soft profile…");
+      let importNote = "soft profile imported";
+      try {
+        const importAuth = await buildPlayerSessionProof({
+          purpose: "import",
+          playerPubkey,
+          serverId: targetHostServerId,
+          worldId: targetWorld.worldId,
+          shardId: targetWorld.shardId,
+        });
+        const importResponse = await fetch(`${destinationHost}/imports`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ worldId: targetWorld.worldId, mode: importMode, envelope, auth: importAuth }),
+        });
+        const imported = (await importResponse.json()) as any;
+        if (!importResponse.ok || !imported.ok) {
+          importNote = `soft profile not imported: ${imported.reason ?? imported.error ?? `HTTP ${importResponse.status}`}`;
+        } else if (importMode === "visitor-snapshot") {
+          importNote = "visitor snapshot received; local profile untouched";
+        }
+      } catch (error) {
+        importNote = `soft profile not imported: ${error instanceof Error ? error.message : "unknown error"}`;
+      }
+
+      setTravelStatus(`Arrived in ${targetWorld.name} — ${importNote}`);
+      pendingWorldRef.current = targetWorld.worldId;
+      setTargetHostUrl("");
+      setHostInput(destinationHost);
+      setHostUrl(destinationHost);
+      setRefreshToken((value) => value + 1);
+    } catch (error) {
+      setTravelStatus(null);
+      setTravelError(error instanceof Error ? error.message : "Travel failed.");
+    } finally {
+      setTraveling(false);
+    }
   };
 
   const handleChat = (event: { preventDefault(): void }) => {
@@ -544,6 +731,11 @@ export function OneGameWorldLab() {
             {status}
           </p>
           {connectionError ? <p className="mt-1 text-xs text-danger">{connectionError}</p> : null}
+          {identityError ? (
+            <p className="mt-1 text-xs text-danger" data-testid="world-lab-identity-error">
+              {identityError}
+            </p>
+          ) : null}
           {viewError ? (
             <p className="mt-1 text-xs text-warn" data-testid="world-lab-view-error">
               WebGPU could not start: {viewError}. The HUD still works; try Chrome, Edge or Safari with WebGPU.
@@ -590,6 +782,90 @@ export function OneGameWorldLab() {
             ))}
             {worlds.length === 0 ? <span className="text-xs text-muted">No worlds loaded.</span> : null}
           </div>
+        </section>
+
+        <section className="glass rounded-2xl p-4" data-testid="world-lab-travel">
+          <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">Portal travel</h2>
+          <p className="mt-1 text-xs text-muted">
+            Export soft state, sign a player-consented ticket, consume it at the target, then optionally import the soft
+            profile. The source and target must share a ruleset; the target must trust the source manifest. Claims and
+            land never travel.
+          </p>
+          <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void discoverTarget(); }}>
+            <label className="min-w-48 flex-1 text-xs font-semibold text-muted" htmlFor="world-lab-target-host">
+              Target host
+              <input
+                className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-mono text-xs text-ink"
+                data-testid="world-lab-target-host"
+                id="world-lab-target-host"
+                onChange={(event) => setTargetHostInput(event.target.value)}
+                spellCheck={false}
+                value={targetHostInput}
+              />
+            </label>
+            <button className="btn btn-secondary btn-sm" data-testid="world-lab-target-discover" disabled={discoveringTarget} type="submit">
+              {discoveringTarget ? "Looking…" : "Find worlds"}
+            </button>
+          </form>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            <label className="text-xs font-semibold text-muted" htmlFor="world-lab-target-world">
+              Target world
+              <select
+                className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-xs text-ink"
+                data-testid="world-lab-target-world"
+                id="world-lab-target-world"
+                onChange={(event) => setTargetWorldId(event.target.value || null)}
+                value={targetWorldId ?? ""}
+              >
+                {targetWorlds.length === 0 ? <option value="">No target worlds</option> : null}
+                {targetWorlds.map((worldInfo) => (
+                  <option key={worldInfo.worldId} value={worldInfo.worldId}>
+                    {worldInfo.name} · {worldInfo.kind}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-xs font-semibold text-muted" htmlFor="world-lab-import-mode">
+              Soft import mode
+              <select
+                className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-xs text-ink"
+                data-testid="world-lab-import-mode"
+                id="world-lab-import-mode"
+                onChange={(event) => setImportMode(event.target.value as "new-character" | "merge" | "visitor-snapshot")}
+                value={importMode}
+              >
+                <option value="new-character">new-character (empty profile only)</option>
+                <option value="merge">merge (refuse conflicts)</option>
+                <option value="visitor-snapshot">visitor-snapshot (do not merge)</option>
+              </select>
+            </label>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              className="btn btn-secondary btn-sm"
+              data-testid="world-lab-travel-button"
+              disabled={!activeWorld || !targetWorld || traveling || discoveringTarget}
+              onClick={() => void handleTravel()}
+              type="button"
+            >
+              {traveling ? "Travelling…" : targetWorld ? `Travel to ${targetWorld.name}` : "Travel"}
+            </button>
+            <span className="text-xs text-muted">
+              {activeWorld && targetWorld
+                ? `${activeWorld.name} → ${targetWorld.name} on ${targetHostServerId ? shortKey(targetHostServerId) : "target host"}`
+                : "Join a source world and choose a target."}
+            </span>
+          </div>
+          {travelStatus ? (
+            <p className="mt-2 text-xs text-mint-ink" data-testid="world-lab-travel-status">
+              {travelStatus}
+            </p>
+          ) : null}
+          {travelError ? (
+            <p className="mt-2 text-xs text-danger" data-testid="world-lab-travel-error">
+              {travelError}
+            </p>
+          ) : null}
         </section>
 
         <div className="grid gap-3 sm:grid-cols-2">

@@ -161,7 +161,7 @@ Targeted use only, after a concrete claim exists:
 
 | Thing | Follows in v0? | Mechanism / plan |
 | --- | --- | --- |
-| Identity pubkey | Yes, by key | Nostr key; v0 auth is a claim, production needs login proof |
+| Identity pubkey | Yes, by key | Nostr key; joins, portal acceptance, exports and imports require single-use kind-27000 session proofs |
 | Display name / soft profile / soft inventory counts | Optional, same ruleset | Signed `ExportEnvelope` + explicit target import mode; copy not move; never claims/land |
 | Hard currency/assets | Not implemented | Future shared registry/L2; never in exports or tickets |
 | Claims, land, crops, plots, houses | **No** | World-local; optional modules; never exported; later co-op town rules only |
@@ -175,10 +175,28 @@ Portal = consent boundary and handshake. A player chooses to visit another town/
 the default. The northern-star game shape remains **Homestead → public town → portal**, with claims optional in co-op
 towns and never on the public town by default.
 
+### Custom clients: joining and portal travel
+
+Any client (web, Godot, Unity, test script) can speak the reference host protocol:
+
+1. Fetch `/worlds` from a host. Verify manifests/offers if you care about host claims; read `serverId`, `worldId`,
+   `shardId`, `rulesetHash`, `roomType` and the signed `manifest`.
+2. Build a kind-27000 player session proof (`createPlayerSessionProofEvent` in Node or an equivalent Nostr event in
+   another client) for `join` and pass it as `auth` to the Colyseus join options. Use a fresh proof for every join.
+3. Send commands as `world:command` envelopes with the world/shard/ruleset from the directory. The room binds them to
+   the authenticated session; there is no per-command signature yet.
+4. For travel: `POST /exports` with an `export` proof; fetch the target manifest; sign the JCS portal consent
+   (`signPortalConsent` in framework, or the browser helper in `gameweb/src/features/lab/world-auth.ts`); `POST
+   /portals/issue`; `POST /portals/accept` with a fresh `portal-accept` proof; optionally `POST /imports` with a fresh
+   `import` proof; then join the target with a fresh `join` proof.
+5. Keep local wallet/key material client-side. A host never needs a player's secret. Portal consent currently needs a
+   raw local key; NIP-07/passkey-only clients need an arbitrary-message signing path or a future event-based consent.
+
 ## 9. Suggested next milestones
 
-1. **Host auth + real portal join binding.** Nostr login/NIP-42 or signed join; authenticate exports/imports; bind a
-   consumed ticket to the joining player; add tests for stolen/replayed ticket use and spoofed join.
+1. **Auth hardening.** Signed kind-27000 session proofs now cover join, portal accept, export and import with persisted
+   replay ids. Next: NIP-42/relay login + account recovery UX, revocation/rate limiting, raw consent for
+   NIP-07/passkey-only signers, and optionally bind the ticket id into the target join.
 2. **Host ergonomics.** Manifest refresh/rotation (with rotation record), operator key files, graceful restart/backup
    helper, logs/metrics, Postgres snapshot adapter, moderation hooks and a deployment story. Keep one-writer semantics.
 3. **Discovery/social.** Publish offers (relay kind allowlist), client directory with stale/verify/rank/hide, portable
