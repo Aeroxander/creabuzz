@@ -20,6 +20,7 @@ screens of the old app are intentionally left out.
 | `/you` | Current account and sign out |
 | `/u/[pubkey]` | Simple maker profile with their games |
 | `/lab/one-game` | One Game lab: a one/game WebGPU scene reading a live Colyseus FPS room |
+| `/lab/world` | One Game world lab: joins a `world-rooms` host and renders interest-filtered players and plots |
 
 ## Stack
 
@@ -92,6 +93,34 @@ Verified in Chromium with WebGPU: joined a real room, players and coordinates ap
 server-authoritative player from `z 0.0` to `5.7`, and D moved `x -1.5` to `2.2`. `one check` is 0 errors and `one build`
 passes. Native WebGPU/game targets were not tested; this lab is the web one/game target against the shared Colyseus
 server. The existing Godot FPS remains untouched.
+
+## One Game world lab
+
+`/lab/world` is the reference client for the Creaton game-framework protocol in `services/world-rooms`. Start that
+service first (it serves Plaza and Garden on port 4200 by default):
+
+```sh
+cd services/world-rooms
+pnpm exec tsx src/cli.ts --port 4200
+```
+
+Then open `http://localhost:3100/lab/world` (or `?host=http://127.0.0.1:4200&world=garden` to jump straight to a
+world). The page:
+
+- discovers the host's worlds from `/worlds` and joins the selected Colyseus shard;
+- renders in-range players and Garden plots with `one/game`; claims/crops appear only when the world sends them in
+  `world:interest`;
+- sends `world:command` envelopes for `move` (WASD, 10 Hz, server clamps speed and bounds), `chat`, `emote` and the
+  optional Garden `claim` / `plant` / `water` / `harvest` commands;
+- shows a clear WebGPU fallback message while keeping the HUD and controls usable;
+- works unchanged against the no-claims Plaza and the claim-enabled Garden sandbox.
+
+Verified in Chromium with WebGPU against a live host: two clients saw each other in range, chat and emotes arrived,
+Plaza → Garden switching worked, and a claim/plant/water/harvest was mirrored to the second client. The exported soft
+profile contained `displayName` and `inventory.turnip` and no plot/claim data; walking out of range removed the other
+player from the HUD. A WebGPU-disabled run showed the fallback text while still connecting; `/lab/one-game` still loads.
+This lab uses the account pubkey when signed in, otherwise a persistent guest pubkey; v0 host auth trusts that pubkey,
+so it is a local reference demo, not a public anti-cheat boundary. `one check`, `one test` and `one build` pass.
 
 ## Verified on the One web build
 
