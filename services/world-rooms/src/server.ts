@@ -10,9 +10,12 @@ import {
   buildWorldOfferEvent,
   createPortalTicketWithConsent,
   PROTOCOL_VERSION,
+  verifyPlayerSessionProofEvent,
   verifyManifest,
   type ExportEnvelope,
   type ImportMode,
+  type NostrEvent,
+  type PlayerSessionPurpose,
   type PortalTicket,
   type ServerKeypair,
   type SignedWorldManifest,
@@ -157,17 +160,54 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
         return undefined;
       };
 
+      /**
+       * Admin bypass applies only when a token is configured and matches; with
+       * no configured token there is no bypass and players must authenticate.
+       */
       const adminAllowed = (request: Request): boolean => {
-        if (!config.adminToken) return true;
+        if (!config.adminToken) return false;
         const header = request.get("x-world-admin-token") ?? "";
         const bearer = (request.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
         return header === config.adminToken || bearer === config.adminToken;
       };
 
-      const requireAdmin = (request: Request, response: Response): boolean => {
-        if (adminAllowed(request)) return true;
-        response.status(401).json({ ok: false, error: "admin_required" });
-        return false;
+      /**
+       * Verify and consume a player session proof for an HTTP operation.
+       * Statuses: 401 for a missing or invalid proof, 403 for a replayed proof.
+       * The caller's own flow handles any subsequent ticket/export checks.
+       */
+      const authenticatePlayer = async (
+        request: Request,
+        response: Response,
+        runtime: WorldRuntime,
+        purpose: PlayerSessionPurpose,
+        playerPubkey: string,
+      ): Promise<boolean> => {
+        const body = request.body;
+        const auth = isRecord(body) ? body.auth : undefined;
+        if (auth === undefined || auth === null) {
+          response.status(401).json({ ok: false, error: "auth_required" });
+          return false;
+        }
+        const verified = verifyPlayerSessionProofEvent(auth as NostrEvent, {
+          purpose,
+          serverId: config.serverId,
+          playerPubkey,
+          worldId: runtime.world.worldId,
+          shardId: runtime.world.shardId,
+          now: nowSec(),
+          usedProofIds: runtime.ledger.authProofSet,
+        });
+        if (!verified.ok) {
+          response.status(verified.reason === "auth_replayed" ? 403 : 401).json({ ok: false, error: verified.reason });
+          return false;
+        }
+        if (!runtime.ledger.consumeAuthProof((auth as NostrEvent).id)) {
+          response.status(403).json({ ok: false, error: "auth_replayed" });
+          return false;
+        }
+        runtime.markDirty();
+        return true;
       };
 
       app.get("/health", (_request, response) => {
@@ -322,6 +362,9 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
           response.status(404).json({ ok: false, error: "target_world_not_found" });
           return;
         }
+        // The player must prove control of the ticket's key before the ticket is consumed.
+        // An admin token never bypasses portal acceptance (the ticket is the player's own consent).
+        if (!(await authenticatePlayer(request, response, runtime, "portal-accept", boolString(ticket.playerPubkey)))) return;
         const candidates = trusted.get(boolString(ticket.sourceServerId)) ?? [];
         if (candidates.length === 0) {
           response.status(403).json({ ok: false, error: "source_not_trusted" });
@@ -356,7 +399,6 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
 
       /** Source issues a signed soft export of one player's portable profile. */
       app.post("/exports", async (request, response) => {
-        if (!requireAdmin(request, response)) return;
         const body = request.body;
         if (!isRecord(body)) {
           response.status(400).json({ ok: false, error: "bad_request" });
@@ -372,21 +414,36 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
           response.status(400).json({ ok: false, error: "player_pubkey_required" });
           return;
         }
+        // A configured, correct admin token bypasses player auth; otherwise the
+        // player must prove control of the key being exported.
+        const adminBypass = adminAllowed(request);
+        if (!adminBypass && !(await authenticatePlayer(request, response, runtime, "export", playerPubkey))) return;
+
+        let envelope: ExportEnvelope;
         try {
-          const envelope = runtime.createPlayerExport(playerPubkey, nowSec());
-          response.status(201).json({ ok: true, worldId: runtime.world.worldId, envelope });
+          envelope = runtime.createPlayerExport(playerPubkey, nowSec());
         } catch (error) {
           if (error instanceof Error && error.message === "player_not_found") {
             response.status(404).json({ ok: false, error: "player_not_found" });
             return;
           }
           response.status(500).json({ ok: false, error: "export_failed" });
+          return;
         }
+        if (!adminBypass) {
+          try {
+            // The consumed proof id must be durable before the export is handed out.
+            await runtime.flush();
+          } catch {
+            response.status(503).json({ ok: false, error: "auth_ledger_unavailable" });
+            return;
+          }
+        }
+        response.status(201).json({ ok: true, worldId: runtime.world.worldId, envelope });
       });
 
       /** Target imports a signed soft export into one of its worlds. */
       app.post("/imports", async (request, response) => {
-        if (!requireAdmin(request, response)) return;
         const body = request.body;
         if (!isRecord(body)) {
           response.status(400).json({ ok: false, error: "bad_request" });
@@ -403,6 +460,11 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
           response.status(400).json({ ok: false, error: "bad_request" });
           return;
         }
+        // A configured, correct admin token bypasses player auth; otherwise the
+        // importing player must prove control of the envelope's key. Auth is
+        // checked before the export id can be consumed or any state applied.
+        const adminBypass = adminAllowed(request);
+        if (!adminBypass && !(await authenticatePlayer(request, response, runtime, "import", boolString(envelope.playerPubkey)))) return;
         const candidates = trusted.get(boolString(envelope.sourceServerId)) ?? [];
         if (candidates.length === 0) {
           response.status(403).json({ ok: false, error: "source_not_trusted" });

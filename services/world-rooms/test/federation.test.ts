@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { Client, type Room as ClientRoom } from "@colyseus/sdk";
 import {
+  createPlayerSessionProofEvent,
   createPortalTicket,
   generateServerKeypair,
   signPortalConsent,
@@ -17,7 +18,9 @@ import {
   type CommandEnvelope,
   type ExportEnvelope,
   type JsonValue,
+  type PlayerSessionPurpose,
   type PortalTicket,
+  type ServerKeypair,
   type SignedWorldManifest,
 } from "@creaton/game-framework";
 import { createHostManifest } from "@creaton/game-world-sdk";
@@ -101,6 +104,27 @@ class ChildHost {
 }
 
 let commandCounter = 0;
+let authCounter = 0;
+
+/** Fresh single-use player session proof for one host operation. */
+function authFor(keys: ServerKeypair, purpose: PlayerSessionPurpose, serverId: string, worldId: string, shardId = "main") {
+  const now = Math.floor(Date.now() / 1000);
+  authCounter += 1;
+  return createPlayerSessionProofEvent(
+    {
+      purpose,
+      playerPubkey: keys.pubkey,
+      serverId,
+      worldId,
+      shardId,
+      nonce: `federation-auth-${authCounter}`,
+      issuedAt: now,
+      expiresAt: now + 120,
+    },
+    keys.secretKey,
+    { now },
+  );
+}
 
 function commandFor(manifest: SignedWorldManifest, playerPubkey: string, type: string, payload: JsonValue): CommandEnvelope {
   commandCounter += 1;
@@ -182,14 +206,31 @@ test("two independent hosts federate: consent portal, rule mismatch refusal, sof
     // Player joins host A (Plaza, no claims) so it has portable soft state to export.
     const player = generateServerKeypair();
     const clientA = new Client(urlA);
-    roomA = await clientA.joinOrCreate("world:plaza", { playerPubkey: player.pubkey, name: "Ada" });
+    roomA = await clientA.joinOrCreate("world:plaza", {
+      playerPubkey: player.pubkey,
+      name: "Ada",
+      auth: authFor(player, "join", "host-a", "plaza", "main"),
+    });
     await waitFor(() => true, "joined Plaza");
     await new Promise((resolve) => setTimeout(resolve, 150));
+
+    // Exports require a signed player session proof bound to host A, Plaza and its shard.
+    const exportWithoutAuth = await fetch(`${urlA}/exports`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ worldId: "plaza", playerPubkey: player.pubkey }),
+    });
+    assert.equal(exportWithoutAuth.status, 401);
+    assert.deepEqual(await exportWithoutAuth.json(), { ok: false, error: "auth_required" });
 
     const exportResponse = await fetch(`${urlA}/exports`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ worldId: "plaza", playerPubkey: player.pubkey }),
+      body: JSON.stringify({
+        worldId: "plaza",
+        playerPubkey: player.pubkey,
+        auth: authFor(player, "export", "host-a", "plaza", "main"),
+      }),
     });
     assert.equal(exportResponse.status, 201);
     const exported = (await exportResponse.json()) as { envelope: ExportEnvelope };
@@ -229,21 +270,38 @@ test("two independent hosts federate: consent portal, rule mismatch refusal, sof
     assert.equal(ticket.sourceServerId, "host-a");
     assert.equal(ticket.sourceServerPubkey, keyA.pubkey);
 
-    // Host B accepts once; replay is refused by its persisted nonce ledger.
-    const accept = await fetch(`${urlB}/portals/accept`, {
+    // Host B accepts once, only with a proof for the ticket's player; missing auth does not consume the ticket.
+    const acceptWithoutAuth = await fetch(`${urlB}/portals/accept`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ ticket }),
+    });
+    assert.equal(acceptWithoutAuth.status, 401);
+    assert.deepEqual(await acceptWithoutAuth.json(), { ok: false, error: "auth_required" });
+    const acceptAuth = authFor(player, "portal-accept", "host-b", "garden", "main");
+    const accept = await fetch(`${urlB}/portals/accept`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ticket, auth: acceptAuth }),
     });
     assert.equal(accept.status, 200);
     const accepted = (await accept.json()) as any;
     assert.equal(accepted.ok, true);
     assert.equal(accepted.worldId, "garden");
     assert.equal(accepted.targetServerId, "host-b");
+    // A consumed proof is a replay even when the ticket is already used.
+    const replayAuth = await fetch(`${urlB}/portals/accept`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ticket, auth: acceptAuth }),
+    });
+    assert.equal(replayAuth.status, 403);
+    assert.deepEqual(await replayAuth.json(), { ok: false, error: "auth_replayed" });
+    // With a fresh proof, the ticket's own persisted nonce ledger refuses the replay.
     const replay = await fetch(`${urlB}/portals/accept`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ticket }),
+      body: JSON.stringify({ ticket, auth: authFor(player, "portal-accept", "host-b", "garden", "main") }),
     });
     assert.equal(replay.status, 400);
     assert.deepEqual(await replay.json(), { ok: false, error: "portal_nonce_replayed" });
@@ -257,7 +315,10 @@ test("two independent hosts federate: consent portal, rule mismatch refusal, sof
     const wrongRuleset = await fetch(`${urlB}/portals/accept`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ticket: wrongRulesetTicket }),
+      body: JSON.stringify({
+        ticket: wrongRulesetTicket,
+        auth: authFor(player, "portal-accept", "host-b", "garden", "main"),
+      }),
     });
     assert.equal(wrongRuleset.status, 400);
     assert.deepEqual(await wrongRuleset.json(), { ok: false, error: "portal_ruleset_mismatch" });
@@ -306,10 +367,22 @@ test("two independent hosts federate: consent portal, rule mismatch refusal, sof
     assert.deepEqual(await mismatchIssue.json(), { ok: false, error: "ruleset_mismatch" });
 
     // Soft export A → B: new character, replay refusal, no hard/claim data.
-    const importResponse = await fetch(`${urlB}/imports`, {
+    const importWithoutAuth = await fetch(`${urlB}/imports`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ worldId: "garden", mode: "new-character", envelope: exported.envelope }),
+    });
+    assert.equal(importWithoutAuth.status, 401);
+    assert.deepEqual(await importWithoutAuth.json(), { ok: false, error: "auth_required" });
+    const importResponse = await fetch(`${urlB}/imports`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        worldId: "garden",
+        mode: "new-character",
+        envelope: exported.envelope,
+        auth: authFor(player, "import", "host-b", "garden", "main"),
+      }),
     });
     assert.equal(importResponse.status, 200);
     const imported = (await importResponse.json()) as any;
@@ -318,7 +391,12 @@ test("two independent hosts federate: consent portal, rule mismatch refusal, sof
     const replayImport = await fetch(`${urlB}/imports`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ worldId: "garden", mode: "new-character", envelope: exported.envelope }),
+      body: JSON.stringify({
+        worldId: "garden",
+        mode: "new-character",
+        envelope: exported.envelope,
+        auth: authFor(player, "import", "host-b", "garden", "main"),
+      }),
     });
     assert.equal(replayImport.status, 400);
     assert.deepEqual(await replayImport.json(), { ok: false, reason: "export_replayed" });
@@ -326,20 +404,33 @@ test("two independent hosts federate: consent portal, rule mismatch refusal, sof
     const exportAgain = await fetch(`${urlA}/exports`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ worldId: "plaza", playerPubkey: player.pubkey }),
+      body: JSON.stringify({
+        worldId: "plaza",
+        playerPubkey: player.pubkey,
+        auth: authFor(player, "export", "host-a", "plaza", "main"),
+      }),
     });
     const secondEnvelope = ((await exportAgain.json()) as { envelope: ExportEnvelope }).envelope;
     const overwrite = await fetch(`${urlB}/imports`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ worldId: "garden", mode: "new-character", envelope: secondEnvelope }),
+      body: JSON.stringify({
+        worldId: "garden",
+        mode: "new-character",
+        envelope: secondEnvelope,
+        auth: authFor(player, "import", "host-b", "garden", "main"),
+      }),
     });
     assert.equal(overwrite.status, 400);
     assert.deepEqual(await overwrite.json(), { ok: false, reason: "profile_exists" });
 
     // The imported soft profile is used when the player joins host B, and B exports it with B's own signature.
     const clientB = new Client(urlB);
-    roomB = await clientB.joinOrCreate("world:garden", { playerPubkey: player.pubkey, name: "ignored new name" });
+    roomB = await clientB.joinOrCreate("world:garden", {
+      playerPubkey: player.pubkey,
+      name: "ignored new name",
+      auth: authFor(player, "join", "host-b", "garden", "main"),
+    });
     const events: any[] = [];
     roomB.onMessage("world:event", (payload: any) => events.push(payload));
     await new Promise((resolve) => setTimeout(resolve, 150));
@@ -351,7 +442,11 @@ test("two independent hosts federate: consent portal, rule mismatch refusal, sof
     const bExportResponse = await fetch(`${urlB}/exports`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ worldId: "garden", playerPubkey: player.pubkey }),
+      body: JSON.stringify({
+        worldId: "garden",
+        playerPubkey: player.pubkey,
+        auth: authFor(player, "export", "host-b", "garden", "main"),
+      }),
     });
     assert.equal(bExportResponse.status, 201);
     const bExport = ((await bExportResponse.json()) as { envelope: ExportEnvelope }).envelope;

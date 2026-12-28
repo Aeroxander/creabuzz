@@ -112,7 +112,9 @@ async function main(): Promise<void> {
     );
   }
   console.log("world-rooms: directory=/.well-known/creaton-worlds.json offers=/offers health=/health");
-  console.log("world-rooms: v0 trusts the playerPubkey supplied on join; do not expose this host to untrusted players yet.");
+  console.log(
+    "world-rooms: joins, portal accepts, exports and imports require signed player session proofs (kind 27000); the local demo signs them in gameweb.",
+  );
 
   let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {

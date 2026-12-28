@@ -3,10 +3,12 @@ import path from "node:path";
 import {
   createExportEnvelope,
   manifestHash,
+  verifyPlayerSessionProofEvent,
   verifyManifest,
   type CommandEnvelope,
   type ExportEnvelope,
   type JsonValue,
+  type NostrEvent,
   type PortalTicket,
   type SignedWorldManifest,
   type VerificationResult,
@@ -92,6 +94,8 @@ export interface InterestPayload {
 export interface JoinSessionOptions {
   pubkey: string;
   name?: string;
+  /** Signed kind-27000 player session proof with purpose `join`; required. */
+  auth?: unknown;
 }
 
 export type JoinResult = { ok: true } | { ok: false; reason: string };
@@ -320,6 +324,30 @@ export class WorldRuntime {
   async joinSession(sessionId: string, transport: SessionTransport, options: JoinSessionOptions): Promise<JoinResult> {
     if (this.disposed) return { ok: false, reason: "host_closed" };
     if (!PUBKEY_RE.test(options.pubkey ?? "")) return { ok: false, reason: "invalid_player_pubkey" };
+
+    // Prove control of the claimed player key before any session state is created.
+    if (options.auth === undefined || options.auth === null) return { ok: false, reason: "auth_required" };
+    const auth = options.auth as NostrEvent;
+    const verified = verifyPlayerSessionProofEvent(auth, {
+      purpose: "join",
+      serverId: this.config.serverId,
+      playerPubkey: options.pubkey,
+      worldId: this.world.worldId,
+      shardId: this.world.shardId,
+      now: this.nowSeconds(),
+      usedProofIds: this.ledger.authProofSet,
+    });
+    if (!verified.ok) return { ok: false, reason: verified.reason };
+    if (!this.ledger.consumeAuthProof(auth.id)) return { ok: false, reason: "auth_replayed" };
+    this.markDirty();
+    try {
+      // The used proof id must be durable before the player is admitted, or a
+      // crash could let the same proof be replayed after restart.
+      await this.flush();
+    } catch {
+      return { ok: false, reason: "auth_ledger_unavailable" };
+    }
+
     if (this.sessions.has(sessionId) || this.sessionsByPubkey.has(options.pubkey)) return { ok: false, reason: "already_joined" };
     if (this.sessions.size >= this.world.playerCapacity) return { ok: false, reason: "world_full" };
 

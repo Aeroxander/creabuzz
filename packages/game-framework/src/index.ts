@@ -8,4 +8,5 @@ export * from "./portal.js";
 export * from "./export.js";
 export * from "./command.js";
 export * from "./offer.js";
+export * from "./auth.js";
 export * from "./extensions.js";

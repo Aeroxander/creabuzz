@@ -24,8 +24,8 @@ export type WorldRoomClass = new () => Room<{ state: WorldRoomState }>;
 /**
  * Create a room class for a runtime. The room is only a transport adapter:
  * joins/leaves/commands/ticks all delegate to the runtime, and only in-range
- * entities are sent through `world:interest`. Client-supplied player pubkeys
- * are trusted as the transport identity in v0 (documented limitation).
+ * entities are sent through `world:interest`. Clients must include a signed
+ * player session proof (`auth` in join options) for the claimed player key.
  */
 export function createWorldRoomClass(runtime: WorldRuntime): WorldRoomClass {
   return class ConfiguredWorldRoom extends Room<{ state: WorldRoomState }> {
@@ -72,10 +72,14 @@ export function createWorldRoomClass(runtime: WorldRuntime): WorldRoomClass {
       }, interval);
     }
 
-    override async onJoin(client: Client, options: { playerPubkey?: unknown; name?: unknown } | undefined): Promise<void> {
+    override async onJoin(
+      client: Client,
+      options: { playerPubkey?: unknown; name?: unknown; auth?: unknown } | undefined,
+    ): Promise<void> {
       const optionsRecord = options !== null && typeof options === "object" ? options : {};
       const pubkey = typeof optionsRecord.playerPubkey === "string" ? optionsRecord.playerPubkey : "";
       const name = typeof optionsRecord.name === "string" ? optionsRecord.name : "";
+      const auth = optionsRecord.auth;
       const result = await runtime.joinSession(
         client.sessionId,
         {
@@ -83,7 +87,7 @@ export function createWorldRoomClass(runtime: WorldRuntime): WorldRoomClass {
             client.send(type, payload);
           },
         },
-        { pubkey, name },
+        { pubkey, name, auth },
       );
       if (!result.ok) throw new Error(result.reason);
       this.state.playerCount = runtime.playerCount;

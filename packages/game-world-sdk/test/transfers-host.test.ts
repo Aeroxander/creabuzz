@@ -168,6 +168,46 @@ function ledgerHasRestored(ledger: TransferLedger): boolean {
   return restored.hasNonce("nonce-1") && restored.nonceCount === ledger.nonceCount;
 }
 
+test("transfer ledger records consumed auth proofs once and round-trips them with old-snapshot compatibility", () => {
+  const ledger = new TransferLedger();
+  assert.equal(ledger.authProofCount, 0);
+  assert.equal(ledger.hasAuthProof("proof-a"), false);
+  assert.equal(ledger.consumeAuthProof("proof-b"), true);
+  assert.equal(ledger.consumeAuthProof("proof-a"), true);
+  assert.equal(ledger.consumeAuthProof("proof-a"), false);
+  assert.equal(ledger.consumeAuthProof("proof-b"), false);
+  assert.equal(ledger.authProofCount, 2);
+  assert.equal(ledger.hasAuthProof("proof-a"), true);
+  assert.deepEqual([...ledger.authProofSet], ["proof-b", "proof-a"]);
+
+  // Auth proofs share the ledger without touching portal/export replay state.
+  assert.equal(ledger.nonceCount, 0);
+  assert.equal(ledger.exportCount, 0);
+
+  const snapshot = ledger.toJSON();
+  assert.deepEqual(snapshot, { portalNonces: [], usedExports: [], usedAuthProofs: ["proof-a", "proof-b"] });
+  const restored = TransferLedger.fromJSON(JSON.parse(JSON.stringify(snapshot)) as ReturnType<TransferLedger["toJSON"]>);
+  assert.equal(restored.hasAuthProof("proof-a"), true);
+  assert.equal(restored.hasAuthProof("proof-b"), true);
+  assert.equal(restored.consumeAuthProof("proof-a"), false);
+  assert.equal(restored.consumeAuthProof("proof-c"), true);
+  assert.equal(restored.authProofCount, 3);
+  assert.deepEqual(restored.toJSON().usedAuthProofs, ["proof-a", "proof-b", "proof-c"]);
+
+  // Snapshots written before auth proofs existed still load; the missing field means empty.
+  const legacy = TransferLedger.fromJSON({ portalNonces: ["nonce-1"], usedExports: ["export-1"] });
+  assert.equal(legacy.hasAuthProof("proof-a"), false);
+  assert.equal(legacy.authProofCount, 0);
+  assert.equal(legacy.hasNonce("nonce-1"), true);
+  assert.equal(legacy.hasExport("export-1"), true);
+  assert.equal(legacy.consumeAuthProof("proof-a"), true);
+  assert.deepEqual(legacy.toJSON(), {
+    portalNonces: ["nonce-1"],
+    usedExports: ["export-1"],
+    usedAuthProofs: ["proof-a"],
+  });
+});
+
 test("soft import enforces explicit modes, replay protection, no silent overwrite and no claims", () => {
   const host = makeHost();
   const player = generateServerKeypair();

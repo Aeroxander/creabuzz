@@ -18,6 +18,8 @@ import {
 export interface TransferLedgerSnapshot {
   portalNonces: string[];
   usedExports: string[];
+  /** Consumed player session proof ids (kind 27000 event ids). Optional for older snapshots. */
+  usedAuthProofs?: string[];
 }
 
 /**
@@ -28,6 +30,7 @@ export interface TransferLedgerSnapshot {
 export class TransferLedger {
   private readonly nonces = new Set<string>();
   private readonly exports = new Set<string>();
+  private readonly authProofs = new Set<string>();
 
   hasNonce(nonce: string): boolean {
     return this.nonces.has(nonce);
@@ -49,6 +52,16 @@ export class TransferLedger {
     return true;
   }
 
+  hasAuthProof(id: string): boolean {
+    return this.authProofs.has(id);
+  }
+
+  consumeAuthProof(id: string): boolean {
+    if (this.authProofs.has(id)) return false;
+    this.authProofs.add(id);
+    return true;
+  }
+
   get nonceCount(): number {
     return this.nonces.size;
   }
@@ -62,14 +75,28 @@ export class TransferLedger {
     return this.exports.size;
   }
 
+  get authProofCount(): number {
+    return this.authProofs.size;
+  }
+
+  /** Read-only live view for verification; consumption goes through `consumeAuthProof`. */
+  get authProofSet(): ReadonlySet<string> {
+    return this.authProofs;
+  }
+
   toJSON(): TransferLedgerSnapshot {
-    return { portalNonces: [...this.nonces].sort(), usedExports: [...this.exports].sort() };
+    return {
+      portalNonces: [...this.nonces].sort(),
+      usedExports: [...this.exports].sort(),
+      usedAuthProofs: [...this.authProofs].sort(),
+    };
   }
 
   static fromJSON(snapshot: TransferLedgerSnapshot | undefined): TransferLedger {
     const ledger = new TransferLedger();
     for (const nonce of snapshot?.portalNonces ?? []) ledger.nonces.add(nonce);
     for (const exportId of snapshot?.usedExports ?? []) ledger.exports.add(exportId);
+    for (const id of snapshot?.usedAuthProofs ?? []) ledger.authProofs.add(id);
     return ledger;
   }
 }

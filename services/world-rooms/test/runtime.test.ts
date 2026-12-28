@@ -4,19 +4,24 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import {
+  createPlayerSessionProofEvent,
   generateServerKeypair,
   isSoftValueClass,
+  serverKeypairFromHex,
   verifyExportEnvelope,
   type CommandEnvelope,
   type JsonValue,
+  type PlayerSessionPurpose,
   type ServerKeypair,
 } from "@creaton/game-framework";
 import { issuePortalTicket, type CommandResult } from "@creaton/game-world-sdk";
 import { resolveHostConfig, type WorldDefinition } from "../src/config.js";
 import { manifestForWorld, WorldRuntime, type SessionTransport } from "../src/runtime.js";
 
-const PLAYER_A = "a".repeat(64);
-const PLAYER_B = "b".repeat(64);
+const PLAYER_A_KEYS = serverKeypairFromHex("11".repeat(32));
+const PLAYER_B_KEYS = serverKeypairFromHex("22".repeat(32));
+const PLAYER_A = PLAYER_A_KEYS.pubkey;
+const PLAYER_B = PLAYER_B_KEYS.pubkey;
 const RULES: JsonValue = {
   tickRateHz: 20,
   movement: { speedUnitsPerSecond: 2000, boundsHalfExtent: 24 },
@@ -71,6 +76,31 @@ const GARDEN: WorldDefinition = {
 };
 
 let commandCounter = 0;
+let authCounter = 0;
+
+/** Fresh single-use join proof for a runtime's world, server and shard. */
+function authFor(
+  runtime: WorldRuntime,
+  keypair: ServerKeypair,
+  options: { purpose?: PlayerSessionPurpose; worldId?: string; shardId?: string; serverId?: string; now?: number } = {},
+) {
+  const now = options.now ?? Math.floor(Date.now() / 1000);
+  authCounter += 1;
+  return createPlayerSessionProofEvent(
+    {
+      purpose: options.purpose ?? "join",
+      playerPubkey: keypair.pubkey,
+      serverId: options.serverId ?? runtime.config.serverId,
+      worldId: options.worldId ?? runtime.world.worldId,
+      shardId: options.shardId ?? runtime.world.shardId,
+      nonce: `runtime-auth-${authCounter}`,
+      issuedAt: now,
+      expiresAt: now + 120,
+    },
+    keypair.secretKey,
+    { now },
+  );
+}
 
 function codeOf(result: CommandResult): string | undefined {
   return result.ok ? undefined : result.code;
@@ -104,9 +134,43 @@ test("plaza runtime filters interest by radius, enforces movement and replays co
   try {
     const a = new MockTransport();
     const b = new MockTransport();
-    assert.equal((await runtime.joinSession("sA", a, { pubkey: PLAYER_A, name: "Ada" })).ok, true);
-    assert.equal((await runtime.joinSession("sB", b, { pubkey: PLAYER_B, name: "Bob" })).ok, true);
-    assert.equal((await runtime.joinSession("sC", new MockTransport(), { pubkey: PLAYER_A })).ok, false);
+    // Joining requires a valid signed player session proof bound to this host and world.
+    assert.deepEqual(await runtime.joinSession("sNoAuth", new MockTransport(), { pubkey: PLAYER_A, name: "No Auth" }), {
+      ok: false,
+      reason: "auth_required",
+    });
+    assert.deepEqual(
+      await runtime.joinSession("sWrongServer", new MockTransport(), {
+        pubkey: PLAYER_A,
+        auth: authFor(runtime, PLAYER_A_KEYS, { serverId: "another-host" }),
+      }),
+      { ok: false, reason: "auth_wrong_server" },
+    );
+    assert.deepEqual(
+      await runtime.joinSession("sWrongPurpose", new MockTransport(), {
+        pubkey: PLAYER_A,
+        auth: authFor(runtime, PLAYER_A_KEYS, { purpose: "export" }),
+      }),
+      { ok: false, reason: "auth_wrong_purpose" },
+    );
+    assert.deepEqual(
+      await runtime.joinSession("sWrongPlayer", new MockTransport(), {
+        pubkey: PLAYER_A,
+        auth: authFor(runtime, PLAYER_B_KEYS),
+      }),
+      { ok: false, reason: "auth_wrong_player" },
+    );
+    const aJoinAuth = authFor(runtime, PLAYER_A_KEYS);
+    assert.equal((await runtime.joinSession("sA", a, { pubkey: PLAYER_A, name: "Ada", auth: aJoinAuth })).ok, true);
+    assert.deepEqual(
+      await runtime.joinSession("sReplay", new MockTransport(), { pubkey: PLAYER_A, auth: aJoinAuth }),
+      { ok: false, reason: "auth_replayed" },
+    );
+    assert.equal((await runtime.joinSession("sB", b, { pubkey: PLAYER_B, name: "Bob", auth: authFor(runtime, PLAYER_B_KEYS) })).ok, true);
+    assert.deepEqual(await runtime.joinSession("sC", new MockTransport(), { pubkey: PLAYER_A }), {
+      ok: false,
+      reason: "auth_required",
+    });
     runtime.tick(50);
 
     let seenByA = a.latest("world:interest");
@@ -172,8 +236,8 @@ test("garden runtime enforces claims and ownership, exports only soft state, and
   try {
     const a = new MockTransport();
     const b = new MockTransport();
-    await runtime.joinSession("sA", a, { pubkey: PLAYER_A, name: "Ada" });
-    await runtime.joinSession("sB", b, { pubkey: PLAYER_B, name: "Bob" });
+    await runtime.joinSession("sA", a, { pubkey: PLAYER_A, name: "Ada", auth: authFor(runtime, PLAYER_A_KEYS) });
+    await runtime.joinSession("sB", b, { pubkey: PLAYER_B, name: "Bob", auth: authFor(runtime, PLAYER_B_KEYS) });
     runtime.tick(50);
 
     assert.equal((await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "claim", { plotId: "plot-1" }))).ok, true);
@@ -238,7 +302,16 @@ test("garden runtime enforces claims and ownership, exports only soft state, and
       assert.equal(restarted.runtime.state.players[PLAYER_B]?.name, "Bob");
       assert.equal(restarted.runtime.ledger.hasNonce("portal-nonce-1"), true);
       const after = new MockTransport();
-      assert.equal((await restarted.runtime.joinSession("sA2", after, { pubkey: PLAYER_A, name: "Someone Else" })).ok, true);
+      assert.equal(
+        (
+          await restarted.runtime.joinSession("sA2", after, {
+            pubkey: PLAYER_A,
+            name: "Someone Else",
+            auth: authFor(restarted.runtime, PLAYER_A_KEYS),
+          })
+        ).ok,
+        true,
+      );
       assert.equal(restarted.runtime.state.players[PLAYER_A]?.name, "Ada");
       restarted.runtime.tick(50);
       assert.equal(after.latest("world:interest").worldId, "garden");
@@ -267,7 +340,11 @@ test("soft import is one-time, supports explicit modes and never overwrites sile
   const target = await makeRuntime(GARDEN, targetDir, generateServerKeypair(), "host-target");
   let second: Awaited<ReturnType<typeof makeRuntime>> | undefined;
   try {
-    await source.runtime.joinSession("sA", new MockTransport(), { pubkey: PLAYER_A, name: "Ada" });
+    await source.runtime.joinSession("sA", new MockTransport(), {
+      pubkey: PLAYER_A,
+      name: "Ada",
+      auth: authFor(source.runtime, PLAYER_A_KEYS),
+    });
     await harvestCrop(source.runtime, "sA", PLAYER_A, "plot-1", "turnip");
     const envelope = source.runtime.createPlayerExport(PLAYER_A);
 

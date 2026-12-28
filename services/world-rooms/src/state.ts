@@ -64,7 +64,7 @@ export function emptyWorldSave(worldId: string, shardId: string, kind: WorldKind
     players: {},
     claims: {},
     crops: {},
-    ledger: { portalNonces: [], usedExports: [] },
+    ledger: { portalNonces: [], usedExports: [], usedAuthProofs: [] },
   };
 }
 
@@ -82,6 +82,13 @@ export function validateWorldSave(value: unknown): value is WorldSave {
   if (!isRecord(value.clock) || typeof value.clock.seed !== "string") return false;
   if (!isRecord(value.players) || !isRecord(value.claims) || !isRecord(value.crops) || !isRecord(value.ledger)) return false;
   if (!Array.isArray(value.ledger.portalNonces) || !Array.isArray(value.ledger.usedExports)) return false;
+  // `usedAuthProofs` is optional so snapshots written before session auth still load.
+  if (
+    value.ledger.usedAuthProofs !== undefined &&
+    (!Array.isArray(value.ledger.usedAuthProofs) || value.ledger.usedAuthProofs.some((id) => typeof id !== "string"))
+  ) {
+    return false;
+  }
   for (const player of Object.values(value.players)) {
     if (!isRecord(player)) return false;
     if (typeof player.pubkey !== "string" || typeof player.name !== "string") return false;
