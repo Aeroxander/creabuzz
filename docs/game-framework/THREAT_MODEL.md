@@ -81,24 +81,30 @@ The host is the authority for its shard. That is the v0 trust assumption, not a 
   restarts. Auth stops being accepted after the proof expires (lifetime ≤300 s; browser uses 120 s).
 - A stolen portal ticket alone is no longer enough: the target also requires the player's `portal-accept` proof and a
   separate `join` proof.
+- Portal consent is now a player-signed kind-27000 Nostr event, so NIP-07/passkey signers can travel without exposing
+  or requiring a raw local key. The source verifies the event before co-signing; the target verifies it inside the
+  ticket; legacy raw signatures remain accepted for compatibility.
 
 **Still missing / limitations:**
 
 - No relay/NIP-42 login or account-recovery UX. The browser lab uses a durable locally stored identity; the desktop
   app's normal account flow is not yet wired to host login.
-- Portal consent is still a raw BIP-340 signature over a JCS payload. The browser helper can sign it only with a local
-  stored key; NIP-07/passkey-only signers need an arbitrary-message signing path or a consent redesign.
-- `/portals/issue` is protected by the player's consent signature, not by a session proof. The target's accept auth
+- `/portals/issue` is protected by the player's consent event, not by a session proof. The target's accept auth
   keeps a stolen ticket from being consumed, but issuing is not bound to an authenticated caller.
 - Admin tokens are shared operator secrets, not player identities. Rate limiting, proof-request throttling, key
   revocation/rotation for players, device/session management and abuse handling are not implemented.
 - Commands are not individually signed; their identity is the authenticated room session. Moving a command to another
   transport/offline relay would need per-command signatures.
 - The join and portal ticket are separate single-use proofs; a ticket id is not cryptographically bound into the join.
+- Host moderation is an admin-token MVP: bans/mutes are host-wide and persistent, but there are no player reports,
+  moderator roles, audit log, or cross-host moderation lists. A compromised `adminToken` can ban/mute/kick anyone on
+  the host; keep it server-side.
+- "Friends" in the world lab are **mutual public NIP-02 follows**; mutes use the private NIP-51 mute list. There is no
+  private friend-request protocol, group membership, hidden friend list, or shared moderation network yet. Public
+  follows reveal the social graph to relay readers.
 
 **Do not treat this host as hardened production infrastructure yet.** For a public launch, add real login/recovery and
-revocation, raw-signature support for NIP-07/passkeys, rate limits and monitoring, and decide whether to bind ticket
-ids into joins.
+revocation, rate limits and monitoring, and decide whether to bind ticket ids into joins.
 
 ## Threat scenarios and current posture
 
@@ -157,8 +163,8 @@ Before shipping any token, item, currency or redeemable thing:
 
 ## Residual risks / next security work
 
-- Add public-login/recovery UX (NIP-42 or equivalent), revocation and rate limits; support raw portal consent for
-  NIP-07/passkey signers; consider binding portal ticket ids into the target join.
+- Add public-login/recovery UX (NIP-42 or equivalent), revocation and rate limits; consider binding portal ticket ids
+  into the target join.
 - Add abuse controls and operator monitoring; keep admin tokens out of client bundles.
 - Add automatic manifest refresh/rotation with a rotation record and old-key trust window.
 - The kind-37025 world offer and kind-27000 session proof are registered in `buzz-core`; still add relay ingest/storage/

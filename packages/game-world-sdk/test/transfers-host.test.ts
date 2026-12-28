@@ -6,6 +6,7 @@ import { test } from "node:test";
 import {
   createExportEnvelope,
   generateServerKeypair,
+  PLAYER_SESSION_KIND,
   verifyManifest,
   type CommandEnvelope,
   type ExportEnvelope,
@@ -139,6 +140,11 @@ test("portal tickets are issued for a target and consumed exactly once", () => {
     nonce: "nonce-1",
     now: NOW,
   });
+  // The SDK now issues event-based player consent (kind 27000) instead of a raw BIP-340 signature.
+  assert.equal(ticket.playerConsentEvent?.kind, PLAYER_SESSION_KIND);
+  assert.equal(ticket.playerConsentEvent?.pubkey, player.pubkey);
+  assert.equal(ticket.playerConsentSignature, undefined);
+  assert.equal("playerConsentSignature" in ticket, false);
   const ledger = new TransferLedger();
   const options = {
     ledger,

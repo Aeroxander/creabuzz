@@ -117,6 +117,9 @@ world). The page:
   host/world, export the soft profile, sign player consent, request
   the source co-signature, consume the ticket at the target with a fresh auth proof, optionally import the soft
   profile (`new-character` / `merge` / `visitor-snapshot`), then switch and join the target;
+- has a **Friends & Safety** panel: mutual NIP-02 follows as friends, follow/unfollow and private NIP-51 mute/unmute for
+  players in range, muted chat hidden locally, and a copyable world invite link. This is a client-side social MVP;
+  host-wide admin ban/mute/kick lives in `services/world-rooms` and is not a player report/roles system yet;
 - shows a clear WebGPU fallback message while keeping the HUD and controls usable;
 - works unchanged against the no-claims Plaza and the claim-enabled Garden sandbox.
 
@@ -128,11 +131,14 @@ Verified in Chromium with WebGPU:
   co-signed the ticket, Host B accepted it with player auth, imported the soft profile, and the page arrived and joined
   Host B Garden. The exported profile contained `displayName`/inventory and no claims; walking out of range removed the
   other player from the HUD.
+- Portal consent is now a signed kind-27000 Nostr event (`buildPortalConsentEvent`), so NIP-07/passkey-style signers do
+  not need to expose or use a raw local key for consent. The browser portal run above used that event path.
 - A WebGPU-disabled run showed the fallback text while still connecting; `/lab/one-game` still loads.
 
 The lab uses the signed-in Creaton identity, or creates a durable local identity when none exists, and signs every
-evidence/proof locally. Portal consent is currently signed with a local stored key (NIP-07/passkey-only signers are not
-supported for that raw signature yet). The host no longer trusts a bare `playerPubkey`; see
+evidence/proof locally. Portal consent is a signed kind-27000 Nostr event, so NIP-07/passkey signers can travel; the
+legacy raw signature path remains accepted by the host for compatibility. The host no longer trusts a bare
+`playerPubkey`; see
 [docs/game-framework/HOSTING.md](../docs/game-framework/HOSTING.md) and
 [THREAT_MODEL.md](../docs/game-framework/THREAT_MODEL.md) for the remaining public-login/revocation work.
 `one check`, `one test` and `one build` pass.

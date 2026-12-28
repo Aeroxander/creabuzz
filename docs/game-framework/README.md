@@ -19,8 +19,8 @@ implemented and verified.
 | Protocol kernel | [`packages/game-framework`](../../packages/game-framework) | JCS + SHA-256 hashing with domain separation, Nostr secp256k1/BIP-340 server identity, ruleset descriptors, signed world manifests, operator binding, key-rotation records, **signed player session proofs (kind 27000)**, player-consented portal tickets, typed soft-export envelopes, command envelopes, value classes, Nostr world-offer template (kind 37025), extension interfaces |
 | Generic world SDK | [`packages/game-world-sdk`](../../packages/game-world-sdk) | Spatial interest grid with radius hysteresis, idempotent command router with bounded per-player cache, atomic JSON snapshots, single-writer instance lock, world clock + seeded PRNG, transfer replay ledgers (portal nonces, export ids, auth proof ids), explicit soft-import modes, host manifest/offer/health builders, optional feature-module hooks |
 | Optional claims module | [`packages/game-claims`](../../packages/game-claims) | Pure land-claim primitives for future co-op towns: centered x/z rectangles, overlap/point queries, roles (owner/co-owner/trusted/visitor) and permissions, role grants, transfer, owner exit/promotion, inactivity/absolute reclaim. **Not yet wired into the reference host.** |
-| Reference world host | [`services/world-rooms`](../../services/world-rooms) | Colyseus host with **Plaza** (presence, chat, emotes, portals, no claims) and **Garden** (same protocol + optional claims/plots/plant/water/harvest). Signed manifests, `/offers`, `/health`, **seed-host `/directory`**, auth-gated portal accept and soft export/import, portal issue, CLI |
-| Reference client | [`gameweb` `/lab/world`](../../gameweb/src/features/lab/OneGameWorldLab.tsx) | World-agnostic One Game client: discovers worlds, signs player session proofs, joins a shard, renders interest-filtered players and plots, WASD movement via commands, chat, emotes, Garden actions, **portal travel UI** (seed directory → export → consent → ticket → accept → optional soft import → join another host), WebGPU fallback. The FPS lab at `/lab/one-game` remains |
+| Reference world host | [`services/world-rooms`](../../services/world-rooms) | Colyseus host with **Plaza** (presence, chat, emotes, portals, no claims) and **Garden** (same protocol + optional claims/plots/plant/water/harvest). Signed manifests, `/offers`, `/health`, **seed-host `/directory`**, auth-gated portal accept and soft export/import, portal issue, **admin ban/mute/kick moderation**, CLI |
+| Reference client | [`gameweb` `/lab/world`](../../gameweb/src/features/lab/OneGameWorldLab.tsx) | World-agnostic One Game client: discovers worlds, signs player session proofs and portal consent events, joins a shard, renders interest-filtered players and plots, WASD movement via commands, chat, emotes, Garden actions, **portal travel UI** (seed directory → export → consent → ticket → accept → optional soft import → join another host), **Friends & Safety** (mutual NIP-02 follows, invite link, private NIP-51 mutes), WebGPU fallback. The FPS lab at `/lab/one-game` remains |
 | Two-host federation proof | [`services/world-rooms/test/federation.test.ts`](../../services/world-rooms/test/federation.test.ts) | Two independent CLI processes, same ruleset; signed auth for join/accept/export/import; player-consented portal A→B; replay and ruleset-mismatch refusal; soft export A→B with overwrite/replay refusal; claims stay local |
 | Docs | this directory | Protocol envelope, hosting guide, threat model, extension points |
 
@@ -33,19 +33,21 @@ implemented and verified.
 - No production hosting claim. The host is a local reference: JSON snapshots, one shard per world, no automatic
   deployment, backups are a documented operator procedure, and manifests are static for the host's lifetime (restart
   to reissue; no hot rotation yet).
-- **Authentication is signed session proofs, not full login.** Joins, portal acceptance, exports and imports now require
-  a single-use kind-27000 proof signed by the player's Nostr key; replay is tracked in the persisted ledger. The browser
-  lab uses the account/local stored identity. Still missing for public hosting: NIP-42/relay login and account recovery
-  UX, revocation/rate limiting, and raw-signature portal consent for NIP-07/passkey-only signers (the lab's portal
-  consent currently needs a local stored key). `/portals/issue` remains protected by the player's consent signature
-  only. Do not treat the reference host as hardened production infrastructure.
+- **Authentication is signed session proofs, not full login.** Joins, portal acceptance, exports and imports require a
+  single-use kind-27000 proof signed by the player's Nostr key; portal consent is also a kind-27000 Nostr event, so
+  NIP-07/passkey signers can consent and travel. Replay is tracked in persisted ledgers. The browser lab uses the
+  account/local identity. Still missing for public hosting: NIP-42/relay login and account recovery UX,
+  revocation/rate limiting, and a hardened public service. `/portals/issue` is protected by the player's consent event,
+  not by a session proof. Do not treat the reference host as hardened production infrastructure.
 - Kind **37025** is now registered as `KIND_WORLD_OFFER` in `crates/buzz-core/src/kind.rs` (and `ALL_KINDS`), and
   kind **27000** as the ephemeral `KIND_PLAYER_SESSION_PROOF`. **Registration is not relay handling:** there is no
   relay ingest/storage/publication/allowlist path for world offers yet, and the host does not publish to a relay.
   `/offers` remains directory-only signed JSON ready for a future publisher. Session proofs (27000) are local
   host-auth events and are never meant to be published or stored.
-- No full social graph, public relay-backed discovery/ranking, moderation UI, creator pipeline, asset indexer, farm game,
-  seasons, NPCs or art. A seed-host `/directory` (own + trusted + configured directory peers) exists as a discovery
+- No full social network, private friend-request protocol, groups, player reports/roles, cross-host moderation network,
+  public relay-backed discovery/ranking, creator pipeline, asset indexer, farm game, seasons, NPCs or art. The partial
+  social/moderation MVP is mutual-follow friends + private mutes in the lab and host-wide admin ban/mute/kick; a
+  seed-host `/directory` (own + trusted + configured directory peers) exists as a discovery
   stepping stone; kind-37025 offers are not published/ranked on the relay yet. `docs/` and the interfaces reserve those
   seams.
 
@@ -176,7 +178,7 @@ The kernel is now a working **federated world MVP**, not merely a catalogue of p
 | Portable soft state | Signed typed exports; explicit import modes; replay/overwrite/claim refusals |
 | Generic worlds on one protocol | No-claims Plaza + optional Garden claims/crops + same One Game client |
 | Reference client | `/lab/world` with movement, chat, garden actions, portal travel; `/lab/one-game` FPS lab retained |
-| Public discovery/social | **Partial** — seed-host `/directory` discovers own/trusted/configured peers, and portal target hosts can be entered manually; kind-37025 offers exist but are not published/ranked; no friends/groups/moderation network |
+| Public discovery/social | **Partial** — seed-host `/directory` discovers own/trusted/configured peers; One Game lab has mutual-follow friends, invite links and private mutes; host has admin ban/mute/kick with persistence. Kind-37025 offers are not yet relay-published/ranked; no private friend-request protocol, groups, reports, or cross-host moderation network |
 | Hard value/economy | **Not yet** — deliberately soft-only; asset provider seam and IOU policy are documented, not implemented |
 | Production operations | **Not yet** — JSON storage, static manifests, no automatic key rotation/deployment/horizontal scaling |
 

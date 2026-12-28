@@ -8,6 +8,7 @@ import {
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import {
   buildWorldOfferEvent,
+  createPortalTicketWithConsentEvent,
   createPortalTicketWithConsent,
   manifestHash,
   PROTOCOL_VERSION,
@@ -27,6 +28,7 @@ import {
   type WorldHostConfig,
   type ResolvedHostConfig,
 } from "./config.js";
+import { ModerationService, normalizeModerationPubkey } from "./moderation.js";
 import { createWorldRoomClass, type WorldRoomClass } from "./room.js";
 import { manifestForWorld, WorldRuntime } from "./runtime.js";
 
@@ -42,6 +44,8 @@ export interface WorldHost {
   readonly runtimes: Map<string, WorldRuntime>;
   /** Signed manifest per worldId. */
   readonly manifests: Map<string, SignedWorldManifest>;
+  /** Host-wide moderation state (bans/mutes) shared by every world runtime. */
+  readonly moderation: ModerationService;
   /** Register a verified source manifest for incoming portals/imports. */
   addTrustedSource(manifest: SignedWorldManifest): void;
   /** Fetch manifests from configured trustedSourceUrls. Throws if any cannot be fetched or verified. */
@@ -81,6 +85,7 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
   const manifests = new Map<string, SignedWorldManifest>();
   const runtimes = new Map<string, WorldRuntime>();
   const trusted = new Map<string, SignedWorldManifest[]>();
+  const moderation = new ModerationService(config.dataDir);
 
   const addTrustedSource = (manifest: SignedWorldManifest): void => {
     const check = verifyManifest(manifest, { now: nowSec() });
@@ -112,12 +117,15 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
 
   const cleanup = async (): Promise<void> => {
     for (const runtime of runtimes.values()) await runtime.dispose().catch(() => undefined);
+    // Mutators already await their writes; this also drains any load/mutation still queued.
+    await moderation.whenIdle();
   };
 
   try {
+    await moderation.load();
     for (const world of config.worlds) {
       const manifest = manifestForWorld(config, world, nowSec());
-      const runtime = await WorldRuntime.create({ world, config, manifest, now: nowMs });
+      const runtime = await WorldRuntime.create({ world, config, manifest, now: nowMs, moderation });
       runtimes.set(world.worldId, runtime);
       manifests.set(world.worldId, manifest);
       // A host trusts its own worlds as portal/export sources.
@@ -188,6 +196,43 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
         const header = request.get("x-world-admin-token") ?? "";
         const bearer = (request.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
         return header === config.adminToken || bearer === config.adminToken;
+      };
+
+      /**
+       * Moderation endpoints require a configured admin token. Without one they
+       * stay closed (403); with one, a missing or wrong token is 401.
+       */
+      const requireAdmin = (request: Request, response: Response): boolean => {
+        if (!config.adminToken) {
+          response.status(403).json({ ok: false, error: "admin_not_configured" });
+          return false;
+        }
+        if (!adminAllowed(request)) {
+          response.status(401).json({ ok: false, error: "admin_auth_required" });
+          return false;
+        }
+        return true;
+      };
+
+      /** Normalize the JSON body's pubkey at the HTTP boundary; invalid input becomes 400. */
+      const moderationPubkey = (request: Request, response: Response): string | null => {
+        const body = request.body;
+        const raw = isRecord(body) ? body.pubkey : undefined;
+        try {
+          return normalizeModerationPubkey(raw);
+        } catch {
+          response.status(400).json({ ok: false, error: "invalid_pubkey" });
+          return null;
+        }
+      };
+
+      /** Close the player's active session in every world on this host. */
+      const kickAcrossRuntimes = (pubkey: string, reason: string): number => {
+        let kicked = 0;
+        for (const runtime of runtimes.values()) {
+          if (runtime.kick(pubkey, reason)) kicked += 1;
+        }
+        return kicked;
       };
 
       /**
@@ -275,6 +320,76 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
             manifest: runtime.manifest,
           })),
         });
+      });
+
+      /** Host-wide moderation state: sorted bans and mutes for all worlds. */
+      app.get("/moderation", (request, response) => {
+        if (!requireAdmin(request, response)) return;
+        response.json({ ok: true, ...moderation.snapshot() });
+      });
+
+      /** Persist a host-wide ban, then disconnect the player wherever they are connected. */
+      app.post("/moderation/ban", async (request, response) => {
+        if (!requireAdmin(request, response)) return;
+        const pubkey = moderationPubkey(request, response);
+        if (!pubkey) return;
+        try {
+          await moderation.ban(pubkey);
+        } catch {
+          response.status(503).json({ ok: false, error: "moderation_not_durable" });
+          return;
+        }
+        // Persist first: a kicked client must not be able to rejoin before the ban is durable.
+        kickAcrossRuntimes(pubkey, "banned");
+        response.json({ ok: true, banned: moderation.snapshot().banned });
+      });
+
+      app.post("/moderation/unban", async (request, response) => {
+        if (!requireAdmin(request, response)) return;
+        const pubkey = moderationPubkey(request, response);
+        if (!pubkey) return;
+        try {
+          await moderation.unban(pubkey);
+        } catch {
+          response.status(503).json({ ok: false, error: "moderation_not_durable" });
+          return;
+        }
+        response.json({ ok: true, banned: moderation.snapshot().banned });
+      });
+
+      /** Persist a host-wide mute; chat and emote are refused on every world. */
+      app.post("/moderation/mute", async (request, response) => {
+        if (!requireAdmin(request, response)) return;
+        const pubkey = moderationPubkey(request, response);
+        if (!pubkey) return;
+        try {
+          await moderation.mute(pubkey);
+        } catch {
+          response.status(503).json({ ok: false, error: "moderation_not_durable" });
+          return;
+        }
+        response.json({ ok: true, muted: moderation.snapshot().muted });
+      });
+
+      app.post("/moderation/unmute", async (request, response) => {
+        if (!requireAdmin(request, response)) return;
+        const pubkey = moderationPubkey(request, response);
+        if (!pubkey) return;
+        try {
+          await moderation.unmute(pubkey);
+        } catch {
+          response.status(503).json({ ok: false, error: "moderation_not_durable" });
+          return;
+        }
+        response.json({ ok: true, muted: moderation.snapshot().muted });
+      });
+
+      /** Disconnect the player's active sessions on every world; persists no ban. */
+      app.post("/moderation/kick", (request, response) => {
+        if (!requireAdmin(request, response)) return;
+        const pubkey = moderationPubkey(request, response);
+        if (!pubkey) return;
+        response.json({ ok: true, kicked: kickAcrossRuntimes(pubkey, "kicked") });
       });
 
       /**
@@ -380,11 +495,10 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
           }
         }
         const playerPubkey = boolString(body.playerPubkey);
-        const playerConsentSignature = boolString(body.playerConsentSignature);
         const nonce = boolString(body.nonce);
         const issuedAt = body.issuedAt;
         const expiresAt = body.expiresAt;
-        if (!playerPubkey || !playerConsentSignature || !nonce || typeof issuedAt !== "number" || typeof expiresAt !== "number") {
+        if (!playerPubkey || !nonce || typeof issuedAt !== "number" || typeof expiresAt !== "number") {
           response.status(400).json({ ok: false, error: "bad_request" });
           return;
         }
@@ -401,23 +515,31 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
           response.status(400).json({ ok: false, error: "ticket_outlives_target_manifest" });
           return;
         }
+        // Prefer event-based consent (kind 27000, consumable by NIP-07/passkey signers);
+        // fall back to the legacy raw BIP-340 signature for older clients.
+        const playerConsentEvent = body.playerConsentEvent;
+        const hasConsentEvent = playerConsentEvent !== undefined && playerConsentEvent !== null;
+        const playerConsentSignature = boolString(body.playerConsentSignature);
+        if (!hasConsentEvent && !playerConsentSignature) {
+          response.status(400).json({ ok: false, error: "player_consent_required" });
+          return;
+        }
         try {
           const exportId = typeof body.exportId === "string" ? body.exportId : undefined;
-          const ticket = createPortalTicketWithConsent(
-            {
-              rulesetHash: targetManifest.rulesetHash,
-              playerPubkey,
-              sourceServerId: config.serverId,
-              targetWorldId: targetManifest.worldId,
-              ...(targetShardId === undefined ? {} : { targetShardId }),
-              nonce,
-              ...(exportId === undefined ? {} : { exportId }),
-              issuedAt,
-              expiresAt,
-            },
-            keypair.secretKey,
-            playerConsentSignature,
-          );
+          const input = {
+            rulesetHash: targetManifest.rulesetHash,
+            playerPubkey,
+            sourceServerId: config.serverId,
+            targetWorldId: targetManifest.worldId,
+            ...(targetShardId === undefined ? {} : { targetShardId }),
+            nonce,
+            ...(exportId === undefined ? {} : { exportId }),
+            issuedAt,
+            expiresAt,
+          };
+          const ticket = hasConsentEvent
+            ? createPortalTicketWithConsentEvent(input, keypair.secretKey, playerConsentEvent as NostrEvent, { now })
+            : createPortalTicketWithConsent(input, keypair.secretKey, playerConsentSignature);
           response.status(201).json({ ok: true, ticket });
         } catch (error) {
           response.status(400).json({ ok: false, error: "invalid_portal_request", detail: error instanceof Error ? error.message : "invalid" });
@@ -601,6 +723,7 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
     keypair,
     runtimes,
     manifests,
+    moderation,
     addTrustedSource,
     async refreshTrustedSources(): Promise<void> {
       if (config.trustedSourceUrls.length === 0) return;

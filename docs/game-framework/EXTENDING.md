@@ -193,23 +193,26 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    another client) for `join` and pass it as `auth` to the Colyseus join options. Use a fresh proof for every join.
 3. Send commands as `world:command` envelopes with the world/shard/ruleset from the directory. The room binds them to
    the authenticated session; there is no per-command signature yet.
-4. For travel: `POST /exports` with an `export` proof; fetch the target manifest; sign the JCS portal consent
-   (`signPortalConsent` in framework, or the browser helper in `gameweb/src/features/lab/world-auth.ts`); `POST
+4. For travel: `POST /exports` with an `export` proof; fetch the target manifest; sign the portal consent event
+   (`createPortalConsentEvent` in framework, or `buildPortalConsentEvent` in `gameweb/src/features/lab/world-auth.ts`);
+   `POST
    /portals/issue`; `POST /portals/accept` with a fresh `portal-accept` proof; optionally `POST /imports` with a fresh
    `import` proof; then join the target with a fresh `join` proof.
-5. Keep local wallet/key material client-side. A host never needs a player's secret. Portal consent currently needs a
-   raw local key; NIP-07/passkey-only clients need an arbitrary-message signing path or a future event-based consent.
+5. Keep local wallet/key material client-side. A host never needs a player's secret. All player-signed operations,
+   including portal consent, are Nostr events, so NIP-07/passkey signers can complete the flow. Legacy raw consent is
+   still accepted for compatibility.
 
 ## 9. Suggested next milestones
 
-1. **Auth hardening.** Signed kind-27000 session proofs now cover join, portal accept, export and import with persisted
-   replay ids. Next: NIP-42/relay login + account recovery UX, revocation/rate limiting, raw consent for
-   NIP-07/passkey-only signers, and optionally bind the ticket id into the target join.
+1. **Auth hardening.** Signed kind-27000 session proofs cover join, portal accept, export and import with persisted
+   replay ids; portal consent is now a kind-27000 event too. Next: NIP-42/relay login + account recovery UX,
+   revocation/rate limiting, and optionally bind the ticket id into the target join.
 2. **Host ergonomics.** Manifest refresh/rotation (with rotation record), operator key files, graceful restart/backup
    helper, logs/metrics, Postgres snapshot adapter, moderation hooks and a deployment story. Keep one-writer semantics.
-3. **Discovery/social.** Build on the seed-host `/directory` by wiring relay ingest/publication for the registered
-   kind-37025 offers, and add a client directory with stale/verify/rank/hide, portable profile fields, invites and town
-   channels on Nostr. Never use Nostr for fine-grained spatial interest.
+3. **Discovery/social.** The MVP now has mutual NIP-02 follow "friends", private NIP-51 mutes and invite links in the
+   world lab, plus host-wide admin ban/mute/kick. Next: private friend requests/friend lists, groups/town membership and
+   roles, player reports/moderation UI, cross-host moderation signals, and relay ingest/publication + ranking for the
+   registered kind-37025 offers. Never use Nostr for fine-grained spatial interest.
 4. **Creator template + second genre.** A small template package and a non-Plaza/non-Garden world (gallery or tag)
    built on the same SDK; this is the real genericity test beyond the reference two.
 5. **One hard asset class on an L2** with a provider interface, wallets/passkeys, host-read-only ownership and explicit

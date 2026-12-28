@@ -52,10 +52,27 @@ import {
 const PUBKEY_RE = /^[0-9a-f]{64}$/;
 const COMMAND_CONTROL = /[\u0000-\u001f\u007f]/g;
 const EMOTES = new Set(["wave", "sparkle", "dance", "heart"]);
+/** WebSocket close code used when a host moderator kicks a player. */
+export const MODERATION_KICK_CLOSE_CODE = 4001;
+const MUTED_ERROR = "You are muted by a host moderator.";
 
 export interface SessionTransport {
   /** Send a named message to this client only. */
   send(type: "world:interest" | "world:event", payload: unknown): void;
+  /**
+   * Close the client's connection with a custom code/reason. The room supplies
+   * this via Colyseus `client.leave`, so normal onLeave cleanup still runs.
+   */
+  close?(code: number, reason?: string): void;
+}
+
+/**
+ * Narrow moderation view used by the runtime. The host passes its host-wide
+ * ModerationService; direct runtime users may omit it (no enforcement).
+ */
+export interface RuntimeModeration {
+  isBanned(pubkey: string): boolean;
+  isMuted(pubkey: string): boolean;
 }
 
 interface SessionRecord {
@@ -144,6 +161,7 @@ export class WorldRuntime {
   private readonly sessions = new Map<string, SessionRecord>();
   private readonly sessionsByPubkey = new Map<string, string>();
   private readonly plotMap = new Map<string, GardenPlotDefinition>();
+  private readonly moderation?: RuntimeModeration;
   private readonly now: () => number;
   private dirty = false;
   private saving: Promise<void> | null = null;
@@ -159,6 +177,7 @@ export class WorldRuntime {
     state: WorldSave;
     clock: WorldClock;
     now: () => number;
+    moderation?: RuntimeModeration;
   }) {
     this.world = params.world;
     this.config = params.config;
@@ -171,6 +190,7 @@ export class WorldRuntime {
     this.ledger = TransferLedger.fromJSON(params.state.ledger);
     this.startedAt = Math.floor(params.now() / 1000);
     this.now = params.now;
+    this.moderation = params.moderation;
     this.store = params.store;
     this.lock = params.lock;
     this.lockPath = params.lock.lockPath;
@@ -211,6 +231,8 @@ export class WorldRuntime {
     world: ResolvedWorldDefinition;
     config: ResolvedHostConfig;
     manifest: SignedWorldManifest;
+    /** Host-wide moderation policy; omitted means no moderation enforcement. */
+    moderation?: RuntimeModeration;
     now?: () => number;
   }): Promise<WorldRuntime> {
     const { world, config, manifest } = params;
@@ -243,7 +265,17 @@ export class WorldRuntime {
           settings.tickRateHz,
         );
       const clock = WorldClock.fromSnapshot(state.clock);
-      return new WorldRuntime({ world, config, manifest, store, lock, state, clock, now });
+      return new WorldRuntime({
+        world,
+        config,
+        manifest,
+        store,
+        lock,
+        state,
+        clock,
+        now,
+        ...(params.moderation === undefined ? {} : { moderation: params.moderation }),
+      });
     } catch (error) {
       await lock.release().catch(() => undefined);
       throw error;
@@ -324,6 +356,9 @@ export class WorldRuntime {
   async joinSession(sessionId: string, transport: SessionTransport, options: JoinSessionOptions): Promise<JoinResult> {
     if (this.disposed) return { ok: false, reason: "host_closed" };
     if (!PUBKEY_RE.test(options.pubkey ?? "")) return { ok: false, reason: "invalid_player_pubkey" };
+    // Banned players are refused before the auth proof is validated or consumed,
+    // so a rejected attempt cannot burn a proof or create any session state.
+    if (this.moderation?.isBanned(options.pubkey)) return { ok: false, reason: "banned" };
 
     // Prove control of the claimed player key before any session state is created.
     if (options.auth === undefined || options.auth === null) return { ok: false, reason: "auth_required" };
@@ -380,6 +415,36 @@ export class WorldRuntime {
       pubkey: session.pubkey,
       ...(player?.name ? { name: player.name } : {}),
     });
+  }
+
+  /**
+   * Disconnect the active session for a player on this shard (all worlds are
+   * handled by the host calling each runtime). The transport closes the client
+   * with a custom code/reason and Colyseus runs its normal onLeave cleanup.
+   * If the transport has no close capability (or it throws), the session is
+   * removed directly so moderation still takes effect. Returns whether an
+  * active session was found. This never bans the pubkey by itself.
+  */
+  kick(pubkey: string, reason = "kicked"): boolean {
+    const normalized = pubkey.trim().toLowerCase();
+    if (!PUBKEY_RE.test(normalized)) return false;
+    const session = this.session(normalized);
+    if (!session) return false;
+    let closed = false;
+    if (session.transport.close) {
+      try {
+        session.transport.close(MODERATION_KICK_CLOSE_CODE, reason);
+        closed = true;
+      } catch (error) {
+        console.error(`world-rooms: failed to close session ${session.sessionId} for ${normalized}`, error);
+      }
+    }
+    if (!closed) {
+      void this.leaveSession(session.sessionId).catch((error) => {
+        console.error(`world-rooms: failed to remove session ${session.sessionId} for ${normalized}`, error);
+      });
+    }
+    return true;
   }
 
   private broadcastEvent(event: WorldEvent): void {
@@ -492,6 +557,9 @@ export class WorldRuntime {
     const session = this.session(context.command.playerPubkey);
     const player = context.state.players[context.command.playerPubkey];
     if (!session || !player) return { ok: false, error: "Join the world before chatting.", code: "not_joined" };
+    if (this.moderation?.isMuted(context.command.playerPubkey)) {
+      return { ok: false, error: MUTED_ERROR, code: "muted" };
+    }
     if (session.lastChatAt !== undefined && context.now - session.lastChatAt < this.settings.chat.minIntervalMs / 1000) {
       return { ok: false, error: "Slow down a little before sending another message.", code: "chat_rate_limited" };
     }
@@ -506,6 +574,9 @@ export class WorldRuntime {
     if (!EMOTES.has(emote)) return { ok: false, error: "Unknown emote.", code: "unknown_emote" };
     const player = context.state.players[context.command.playerPubkey];
     if (!player) return { ok: false, error: "Join the world before emoting.", code: "not_joined" };
+    if (this.moderation?.isMuted(context.command.playerPubkey)) {
+      return { ok: false, error: MUTED_ERROR, code: "muted" };
+    }
     this.broadcastEvent({ type: "emote", data: { from: player.pubkey, name: player.name, emote, at: context.now } });
     return { ok: true, result: { emote, at: context.now } };
   }

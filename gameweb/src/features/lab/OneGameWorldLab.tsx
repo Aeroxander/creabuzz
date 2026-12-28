@@ -4,7 +4,8 @@ import { Scene, World } from "one/game";
 import { useEffect, useRef, useState } from "react";
 import { useAccount } from "../../lib/account";
 import { nameOf, useProfiles } from "../../lib/profiles";
-import { buildPlayerSessionProof, ensureLabPubkey, randomNonce, signPortalConsent } from "./world-auth";
+import { buildPlayerSessionProof, buildPortalConsentEvent, ensureLabPubkey, randomNonce } from "./world-auth";
+import { useFriends } from "./use-friends";
 
 /**
  * Reference client for the Creaton world protocol. It is intentionally world-agnostic: the host advertises worlds,
@@ -79,6 +80,7 @@ interface ChatLine {
   kind: "chat" | "emote" | "event";
   who: string;
   text: string;
+  from?: string;
 }
 
 interface RoomMeta {
@@ -100,8 +102,24 @@ function newCommandId(): string {
 function describeEvent(event: any): ChatLine | null {
   const data = event?.data ?? {};
   const id = `${event?.type ?? "event"}-${data.at ?? Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  if (event?.type === "chat") return { id, kind: "chat", who: data.name || shortKey(data.from), text: String(data.text ?? "") };
-  if (event?.type === "emote") return { id, kind: "emote", who: data.name || shortKey(data.from), text: `${data.emote ?? "waves"}` };
+  if (event?.type === "chat") {
+    return {
+      id,
+      kind: "chat",
+      who: data.name || shortKey(data.from),
+      text: String(data.text ?? ""),
+      ...(typeof data.from === "string" ? { from: data.from } : {}),
+    };
+  }
+  if (event?.type === "emote") {
+    return {
+      id,
+      kind: "emote",
+      who: data.name || shortKey(data.from),
+      text: `${data.emote ?? "waves"}`,
+      ...(typeof data.from === "string" ? { from: data.from } : {}),
+    };
+  }
   if (event?.type === "garden:claimed") return { id, kind: "event", who: shortKey(data.owner), text: `claimed ${data.plotId}` };
   if (event?.type === "garden:unclaimed") return { id, kind: "event", who: shortKey(data.owner), text: `released ${data.plotId}` };
   if (event?.type === "garden:planted") return { id, kind: "event", who: "garden", text: `${data.crop} planted in ${data.plotId}` };
@@ -116,6 +134,8 @@ export function OneGameWorldLab() {
   const [identityError, setIdentityError] = useState<string | null>(null);
   const playerPubkey = accountPubkey ?? labPubkey;
   const profiles = useProfiles(playerPubkey ? [playerPubkey] : []).data;
+  const social = useFriends();
+  const friendProfiles = useProfiles(social.friends).data;
   const displayName = playerPubkey
     ? (profiles?.[playerPubkey] ? nameOf(profiles, playerPubkey) : `Traveler ${playerPubkey.slice(0, 6)}`)
     : "Traveler";
@@ -149,6 +169,8 @@ export function OneGameWorldLab() {
   const [travelError, setTravelError] = useState<string | null>(null);
   const [traveling, setTraveling] = useState(false);
   const [discoveringTarget, setDiscoveringTarget] = useState(false);
+  const [inviteCopied, setInviteCopied] = useState(false);
+  const [socialActionError, setSocialActionError] = useState<string | null>(null);
 
   const roomRef = useRef<ColyseusRoom | null>(null);
   const roomMetaRef = useRef<RoomMeta | null>(null);
@@ -638,7 +660,7 @@ export function OneGameWorldLab() {
       const issuedAt = Math.floor(Date.now() / 1000);
       const expiresAt = issuedAt + 120;
       const nonce = randomNonce();
-      const consent = signPortalConsent({
+      const consentEvent = await buildPortalConsentEvent({
         rulesetHash: targetWorld.rulesetHash,
         playerPubkey,
         sourceServerId: hostServerId,
@@ -657,7 +679,7 @@ export function OneGameWorldLab() {
           targetManifest: targetWorld.manifest,
           targetShardId: targetWorld.shardId,
           playerPubkey,
-          playerConsentSignature: consent.signature,
+          playerConsentEvent: consentEvent,
           nonce,
           exportId: envelope.exportId,
           issuedAt,
@@ -730,6 +752,32 @@ export function OneGameWorldLab() {
     sendAction("chat", { text });
     setChatText("");
   };
+
+  const inviteUrl = activeWorld
+    ? `${typeof window === "undefined" ? "" : window.location.origin}/lab/world?host=${encodeURIComponent(hostUrl)}&world=${encodeURIComponent(activeWorld.worldId)}`
+    : "";
+
+  const runSocial = async (action: () => Promise<unknown>) => {
+    setSocialActionError(null);
+    try {
+      await action();
+    } catch (error) {
+      setSocialActionError(error instanceof Error ? error.message : "The social action failed. Try again.");
+    }
+  };
+
+  const copyInvite = async () => {
+    if (!inviteUrl) return;
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setInviteCopied(true);
+      window.setTimeout(() => setInviteCopied(false), 2000);
+    } catch {
+      setSocialActionError("Clipboard access failed; select and copy the invite link manually.");
+    }
+  };
+
+  const visibleChatLog = chatLog.filter((line) => !line.from || !social.mutes.muted.has(line.from));
 
   return (
     <main className="relative min-h-dvh overflow-x-hidden bg-night" data-testid="one-game-world-lab">
@@ -1038,6 +1086,104 @@ export function OneGameWorldLab() {
           </section>
         ) : null}
 
+        <section className="glass rounded-2xl p-4" data-testid="world-lab-social">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">Friends &amp; safety</h2>
+            <button
+              className="btn btn-ghost btn-sm text-ink"
+              data-testid="world-lab-invite-copy"
+              disabled={!inviteUrl}
+              onClick={() => void copyInvite()}
+              type="button"
+            >
+              {inviteCopied ? "Invite link copied" : "Copy invite link"}
+            </button>
+          </div>
+          <p className="mt-1 text-xs text-muted">
+            Friends are mutual follows on your Nostr identity (NIP-02); follow and private mute lists travel with your
+            account. Muted players&apos; chat is hidden here. This is the social MVP; host moderation and private
+            friend-request lists are the next layer.
+          </p>
+          {inviteUrl ? (
+            <p className="mt-2 break-all font-mono text-2xs text-muted" data-testid="world-lab-invite-link">
+              {inviteUrl}
+            </p>
+          ) : null}
+          {socialActionError ? (
+            <p className="mt-2 text-xs text-danger" data-testid="world-lab-social-error">
+              {socialActionError}
+            </p>
+          ) : null}
+          {social.error ? <p className="mt-2 text-xs text-warn">{social.error}</p> : null}
+          <div className="mt-3 grid gap-4 sm:grid-cols-2">
+            <div>
+              <h3 className="text-xs font-semibold text-muted">Mutual friends ({social.friends.length})</h3>
+              <ul className="mt-1.5 flex flex-col gap-1 text-xs" data-testid="world-lab-friends">
+                {social.friends.map((friend) => (
+                  <li className="flex items-center justify-between gap-2" data-testid={`world-lab-friend-${friend.slice(0, 8)}`} key={friend}>
+                    <span className="truncate font-semibold">
+                      {friendProfiles?.[friend] ? nameOf(friendProfiles, friend) : shortKey(friend)}
+                    </span>
+                    <button
+                      className="btn btn-ghost btn-sm text-ink"
+                      disabled={social.pending}
+                      onClick={() => void runSocial(() => social.unfollow(friend))}
+                      type="button"
+                    >
+                      Unfollow
+                    </button>
+                  </li>
+                ))}
+                {social.friends.length === 0 ? (
+                  <li className="text-muted">
+                    {!social.followersReady && !social.followersFailed ? "Loading friends…" : "No mutual friends yet. Follow someone in range and have them follow back."}
+                  </li>
+                ) : null}
+              </ul>
+            </div>
+            <div>
+              <h3 className="text-xs font-semibold text-muted">Players in range</h3>
+              <ul className="mt-1.5 flex flex-col gap-1 text-xs" data-testid="world-lab-player-actions">
+                {players
+                  .filter((player) => player.pubkey !== playerPubkey)
+                  .map((player) => {
+                    const following = social.following.has(player.pubkey);
+                    const muted = social.mutes.muted.has(player.pubkey);
+                    const short = player.pubkey.slice(0, 8);
+                    return (
+                      <li className="flex flex-wrap items-center justify-between gap-2" key={player.pubkey}>
+                        <span className="min-w-0 flex-1 truncate font-semibold">{player.name || shortKey(player.pubkey)}</span>
+                        <span className="flex gap-1">
+                          <button
+                            className="btn btn-ghost btn-sm text-ink"
+                            data-testid={`world-lab-follow-${short}`}
+                            disabled={social.pending}
+                            onClick={() => void runSocial(() => (following ? social.unfollow(player.pubkey) : social.follow(player.pubkey, true)))}
+                            type="button"
+                          >
+                            {following ? "Following" : "Follow"}
+                          </button>
+                          <button
+                            className="btn btn-ghost btn-sm text-ink"
+                            data-testid={`world-lab-mute-${short}`}
+                            disabled={social.pending}
+                            onClick={() => void runSocial(() => (muted ? social.showAgain(player.pubkey) : social.hide(player.pubkey)))}
+                            type="button"
+                          >
+                            {muted ? "Unmute" : "Mute"}
+                          </button>
+                        </span>
+                      </li>
+                    );
+                  })}
+                {players.filter((player) => player.pubkey !== playerPubkey).length === 0 ? (
+                  <li className="text-muted">No other players in range to follow or mute.</li>
+                ) : null}
+              </ul>
+            </div>
+          </div>
+        </section>
+
         <section className="glass rounded-2xl p-4">
           <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">Move, talk, emote</h2>
           <p className="mt-1 text-xs text-muted">
@@ -1052,8 +1198,8 @@ export function OneGameWorldLab() {
             ))}
           </div>
           <div className="mt-3 max-h-40 overflow-y-auto rounded-lg border border-white/10 bg-black/25 p-2 text-xs" data-testid="world-lab-chat-log">
-            {chatLog.length === 0 ? <p className="text-muted">Chat and world events appear here.</p> : null}
-            {chatLog.map((line) => (
+            {visibleChatLog.length === 0 ? <p className="text-muted">Chat and world events appear here.</p> : null}
+            {visibleChatLog.map((line) => (
               <p className="py-0.5" key={line.id}>
                 <span className="font-semibold text-mint-ink">{line.who}</span>{" "}
                 {line.kind === "emote" ? "sent " : ""}

@@ -86,6 +86,11 @@ export function createWorldRoomClass(runtime: WorldRuntime): WorldRoomClass {
           send: (type, payload) => {
             client.send(type, payload);
           },
+          close: (code, reason) => {
+            // Custom code/reason lets the client observe why it was disconnected;
+            // Colyseus still runs the room's normal onLeave cleanup afterwards.
+            client.leave(code, reason);
+          },
         },
         { pubkey, name, auth },
       );

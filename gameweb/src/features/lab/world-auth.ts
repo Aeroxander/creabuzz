@@ -1,8 +1,5 @@
-import { schnorr } from "@noble/curves/secp256k1.js";
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex, hexToBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 import { getPublicKey } from "nostr-tools/pure";
-import { existingUserPubkey, getOrCreateIdentity, nsecToBytes, signAsUser, storedIdentityHex } from "../../core/client/identity";
+import { existingUserPubkey, getOrCreateIdentity, nsecToBytes, signAsUser } from "../../core/client/identity";
 
 /**
  * Browser-side signing helpers for the world protocol. The host verifies
@@ -13,10 +10,8 @@ import { existingUserPubkey, getOrCreateIdentity, nsecToBytes, signAsUser, store
 export const WORLD_PROTOCOL_VERSION = "creaton-game-world/0.1";
 export const PLAYER_SESSION_KIND = 27000;
 export const PLAYER_SESSION_TAG = "creaton-player-session";
-export const PLAYER_CONSENT_DOMAIN = "creaton-game-world-player-consent-v1";
-export const PORTAL_DOMAIN = "creaton-game-world-portal-v1";
 
-export type PlayerSessionPurpose = "join" | "portal-accept" | "export" | "import";
+export type PlayerSessionPurpose = "join" | "portal-consent" | "portal-accept" | "export" | "import";
 
 export interface PlayerSessionProof {
   id: string;
@@ -61,10 +56,11 @@ function signSessionEvent(template: { kind: number; created_at: number; tags: st
  * Sign a single-use player session proof for a host operation. This is a
  * local Nostr event (kind 27000, ephemeral), not published to a relay. The
  * host consumes the event id; callers must request a fresh proof per HTTP
- * request / room join.
+ * request / room join. NIP-07 and passkey signers can sign this because it is
+ * an ordinary Nostr event.
  */
 export async function buildPlayerSessionProof(input: {
-  purpose: PlayerSessionPurpose;
+  purpose: "join" | "portal-accept" | "export" | "import";
   playerPubkey: string;
   serverId: string;
   worldId?: string;
@@ -103,56 +99,47 @@ export async function buildPlayerSessionProof(input: {
   return signed;
 }
 
-// Minimal RFC 8785-compatible serializer for the consent payload. It mirrors
-// packages/game-framework/src/canonical.ts for the JSON values used here.
-function jcs(value: unknown): string {
-  if (value === null || typeof value === "boolean") return String(value);
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw new TypeError("jcs: non-finite number");
-    return JSON.stringify(value);
-  }
-  if (typeof value === "string") return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(jcs).join(",")}]`;
-  if (value && typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    return `{${Object.keys(record)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${jcs(record[key])}`)
-      .join(",")}}`;
-  }
-  throw new TypeError("jcs: unsupported value");
-}
-
-function portalConsentPayload(input: PortalConsentInput): string {
-  const payload: Record<string, unknown> = {
+/**
+ * Sign player consent for a portal journey as a kind-27000 Nostr event. This is
+ * what NIP-07/passkey signers can sign (unlike the old raw BIP-340 consent
+ * payload); the source host verifies it and the target checks it inside the
+ * ticket. It is ephemeral and never published.
+ */
+export async function buildPortalConsentEvent(input: PortalConsentInput): Promise<PlayerSessionProof> {
+  const nonce = input.nonce;
+  const content = JSON.stringify({
     protocolVersion: WORLD_PROTOCOL_VERSION,
-    rulesetHash: input.rulesetHash,
+    purpose: "portal-consent",
     playerPubkey: input.playerPubkey,
+    rulesetHash: input.rulesetHash,
     sourceServerId: input.sourceServerId,
     targetWorldId: input.targetWorldId,
-    nonce: input.nonce,
+    ...(input.targetShardId === undefined ? {} : { targetShardId: input.targetShardId }),
+    nonce,
+    ...(input.exportId === undefined ? {} : { exportId: input.exportId }),
     issuedAt: input.issuedAt,
     expiresAt: input.expiresAt,
-  };
-  if (input.targetShardId !== undefined) payload.targetShardId = input.targetShardId;
-  if (input.exportId !== undefined) payload.exportId = input.exportId;
-  return jcs(payload);
-}
-
-/**
- * Sign the player's half of a portal handshake. The protocol signs the JCS
- * payload under its own domain with BIP-340 over SHA-256, so this needs the
- * actual local secret key. NIP-07/passkey-only signers cannot perform this
- * arbitrary-message signature; the lab should surface a clear error for them.
- */
-export function signPortalConsent(input: PortalConsentInput): { signature: string; sourceSignaturePayload: string } {
-  const secretHex = storedIdentityHex();
-  if (!secretHex) throw new Error("Portal consent needs a local stored identity key (NIP-07/passkey signing is not supported for this message yet).");
-  const secretKey = hexToBytes(secretHex);
-  if (getPublicKey(secretKey) !== input.playerPubkey) {
-    throw new Error("The local identity key does not match the player pubkey in this journey.");
+  });
+  const tags: string[][] = [
+    ["t", PLAYER_SESSION_TAG],
+    ["purpose", "portal-consent"],
+    ["player", input.playerPubkey],
+    ["ruleset", input.rulesetHash],
+    ["source", input.sourceServerId],
+    ["target", input.targetWorldId],
+  ];
+  if (input.targetShardId !== undefined) tags.push(["shard", input.targetShardId]);
+  tags.push(["nonce", nonce]);
+  if (input.exportId !== undefined) tags.push(["export", input.exportId]);
+  tags.push(["expiration", String(input.expiresAt)], ["protocol", WORLD_PROTOCOL_VERSION]);
+  const signed = await signSessionEvent({
+    kind: PLAYER_SESSION_KIND,
+    created_at: Math.floor(Date.now() / 1000),
+    tags,
+    content,
+  });
+  if (signed.pubkey !== input.playerPubkey) {
+    throw new Error("The active signer is not the player identity used for this portal consent.");
   }
-  const payload = portalConsentPayload(input);
-  const digest = sha256(utf8ToBytes(`${PLAYER_CONSENT_DOMAIN}\n${payload}`));
-  return { signature: bytesToHex(schnorr.sign(digest, secretKey)), sourceSignaturePayload: payload };
+  return signed;
 }

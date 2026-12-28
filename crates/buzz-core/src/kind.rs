@@ -1241,9 +1241,9 @@ pub const KIND_GAME_CLIP: u32 = 47012;
 pub const KIND_WORLD_OFFER: u32 = 37025;
 
 /// Creaton Game Framework: an ephemeral player-session proof (kind 27000) used locally between a player client and a
-/// world host to prove control of a Nostr key for a single join, portal acceptance, export or import. It is never
-/// published to a relay and must not be stored. See `packages/game-framework/src/auth.ts` and
-/// `docs/game-framework/PROTOCOL.md`.
+/// world host to prove control of a Nostr key for a single join, portal consent, portal acceptance, export or import.
+/// It is never published to a relay and must not be stored. See `packages/game-framework/src/auth.ts`,
+/// `packages/game-framework/src/portal.ts` and `docs/game-framework/PROTOCOL.md`.
 pub const KIND_PLAYER_SESSION_PROOF: u32 = 27000;
 
 /// All registered kind constants — used for duplicate detection and iteration.

@@ -161,15 +161,15 @@ Reference-host enforcement:
 | `POST /portals/accept` | purpose `portal-accept`, `ticket.playerPubkey`, target world/shard | Body `auth`; required before the ticket is consumed; admin token never bypasses |
 | `POST /exports` | purpose `export`, `body.playerPubkey`, source world/shard | Body `auth`; or a configured+correct admin token |
 | `POST /imports` | purpose `import`, `envelope.playerPubkey`, target world/shard | Body `auth`; or a configured+correct admin token; checked before export id consumption |
-| `POST /portals/issue` | none | Protected by the player's portal consent signature over the exact journey |
+| `POST /portals/issue` | none | Protected by the player's portal consent event (or legacy raw signature) over the exact journey |
 
 HTTP auth failures are `401` for missing/invalid proofs and `403` for `auth_replayed` / untrusted sources. A configured
 `adminToken` is a shared operator secret for `/exports` and `/imports`; when unset there is **no** admin bypass. A
 player's public key is public, but a valid proof shows control of the corresponding private key for that one operation.
 
-Client note: building a kind-27000 event only needs ordinary Nostr event signing. Portal **consent**, however, is a
-BIP-340 signature over the JCS consent payload, so the current browser helper requires a local stored key; NIP-07 or
-passkey-only signers need an additional arbitrary-message signing path (or a protocol event-based consent redesign).
+Client note: every player-signed operation, including portal consent, is now a kind-27000 Nostr event, so NIP-07 and
+passkey signers can handle the whole flow through ordinary Nostr event signing. The legacy raw BIP-340 consent path
+remains accepted for existing clients/tests but is not required.
 
 ## Portal ticket
 
@@ -189,7 +189,10 @@ interface PortalTicket {
   expiresAt: number;
   sourceServerPubkey: string;
   sourceSignature: string;         // DOMAINS.portal
-  playerConsentSignature: string;  // DOMAINS.playerConsent
+  /** Event-based consent (preferred): kind 27000, purpose "portal-consent". */
+  playerConsentEvent?: NostrEvent;
+  /** Legacy raw consent: BIP-340 over DOMAINS.playerConsent; only used when no consent event is present. */
+  playerConsentSignature?: string;
 }
 ```
 
@@ -200,10 +203,18 @@ The **source signature** covers:
   targetShardId?, nonce, exportId?, issuedAt, expiresAt, sourceServerPubkey }
 ```
 
-The **player consent signature** covers the same object **without** `sourceServerPubkey`, signed by the player key.
-The player's secret never needs to reach a host: the client signs consent locally (`signPortalConsent`) and sends it
-to the source host, which verifies it and adds its signature (`createPortalTicketWithConsent`). A helper
-`createPortalTicket` does both with both keys for tests/tools.
+**Player consent (preferred — event-based):** the player signs an ephemeral kind-27000 event with purpose
+`portal-consent`, `t=creaton-player-session`. Content:
+`{ protocolVersion, purpose: "portal-consent", playerPubkey, rulesetHash, sourceServerId, targetWorldId,
+targetShardId?, nonce, exportId?, issuedAt, expiresAt }`; tags mirror `t,purpose,player,ruleset,source,target,shard?,
+nonce,export?,expiration,protocol`. The source host verifies the event against the exact journey
+(`verifyPortalConsentEvent`) and embeds it in the ticket (`createPortalTicketWithConsentEvent`). The target verifies
+the event again from the ticket. This is what makes NIP-07/passkey travel work.
+
+**Legacy raw consent:** `playerConsentSignature` is BIP-340 over `DOMAINS.playerConsent` and the consent payload
+(same object without `sourceServerPubkey`). Existing `createPortalTicket` / `signPortalConsent` /
+`createPortalTicketWithConsent` remain for compatibility. If a ticket carries both, the consent event is authoritative
+and the raw signature is ignored. A ticket with neither is refused (`portal_player_consent_missing`).
 
 Target verification (`verifyPortalTicket`) requires:
 
@@ -215,7 +226,8 @@ Target verification (`verifyPortalTicket`) requires:
 5. `targetWorldId` matches; if a `targetShardId` is supplied to the verifier and present on the ticket they match;
 6. not expired and not >60s in the future;
 7. `nonce` is not in the target's used-nonce ledger;
-8. source signature by the source manifest key and player consent signature by `playerPubkey`.
+8. source signature by the source manifest key and player consent: a valid `portal-consent` event from `playerPubkey`
+   (preferred) or a valid legacy raw signature from `playerPubkey`.
 
 Tickets never carry hard assets. The target should consume the nonce atomically with successful verification
 (`consumePortalTicket`); the reference host flushes the ledger before returning HTTP success so a crash cannot silently

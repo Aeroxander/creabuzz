@@ -18,11 +18,11 @@ The generic v0 plan below is implemented on `gameframework`:
 - **Optional claims module:** `packages/game-claims` — pure claim/permission/lifecycle primitives (roles, transfer,
   owner exit, inactivity/absolute reclaim) for a future co-op town module; not yet wired into the reference host.
 - **Reference host:** `services/world-rooms` — Plaza (no claims) and Garden (optional claims/crops) on the same
-  protocol/client, with manifests, offers, health, seed-host `/directory`, auth-gated portals/exports/imports and a
-  one-command CLI.
+  protocol/client, with manifests, offers, health, seed-host `/directory`, auth-gated portals/exports/imports,
+  host-wide admin ban/mute/kick moderation and a one-command CLI.
 - **Reference client:** `gameweb` `/lab/world` — world-agnostic One Game client with signed joins, interest rendering,
-  movement, chat, emotes, Garden actions, **browser portal travel across hosts** and WebGPU fallback; `/lab/one-game`
-  remains.
+  movement, chat, emotes, Garden actions, **event-based portal consent + browser travel across hosts**, mutual-follow
+  friends/private mutes/invite links and WebGPU fallback; `/lab/one-game` remains.
 - **Federation proof:** two independent CLI hosts in `services/world-rooms/test/federation.test.ts`, with signed auth
   for join, accept, export and import.
 - **Kind registry:** `crates/buzz-core/src/kind.rs` registers `KIND_WORLD_OFFER` (37025, parameterized replaceable) and
@@ -30,7 +30,7 @@ The generic v0 plan below is implemented on `gameframework`:
   `/offers` remains directory-only JSON.
 
 See [docs/game-framework/README.md](../docs/game-framework/README.md) for what is verified and what is not done
-(public login/recovery/revocation, NIP-07/passkey portal consent, relay publication, social/discovery, hard assets,
+(public login/recovery/revocation, relay publication, social/discovery, hard assets,
 creator pipeline, host module registration, farm game, and optional Trustgraphs/TEE/WAVS/ZK/Jev layers). The rest of
 this file remains the scope plan.
 

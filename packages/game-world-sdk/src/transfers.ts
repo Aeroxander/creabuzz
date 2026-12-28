@@ -1,5 +1,6 @@
 import {
-  createPortalTicket,
+  createPortalConsentEvent,
+  createPortalTicketWithConsentEvent,
   jcs,
   verifyExportEnvelope,
   verifyManifest,
@@ -118,8 +119,9 @@ export interface IssuePortalTicketOptions {
 
 /**
  * Issue a player-consented portal ticket for a target manifest. The source
- * server signs the route and the player signs consent. The target still has to
- * verify the ticket; a ticket is never a bearer join credential for anyone else.
+ * server signs the route and the player signs consent as an ephemeral
+ * kind-27000 `portal-consent` event. The target still has to verify the ticket;
+ * a ticket is never a bearer join credential for anyone else.
  */
 export function issuePortalTicket(options: IssuePortalTicketOptions): PortalTicket {
   const now = options.now ?? Date.now() / 1000;
@@ -131,21 +133,19 @@ export function issuePortalTicket(options: IssuePortalTicketOptions): PortalTick
     const shard = options.targetManifest.shards.find((candidate) => candidate.shardId === options.targetShardId);
     if (!shard || shard.live === false) throw new Error("portal: target shard is not live");
   }
-  return createPortalTicket(
-    {
-      rulesetHash: options.targetManifest.rulesetHash,
-      playerPubkey: options.playerPubkey,
-      sourceServerId: options.sourceServerId,
-      targetWorldId: options.targetManifest.worldId,
-      ...(options.targetShardId === undefined ? {} : { targetShardId: options.targetShardId }),
-      nonce: options.nonce,
-      ...(options.exportId === undefined ? {} : { exportId: options.exportId }),
-      issuedAt: now,
-      expiresAt: Math.min(now + ttl, options.targetManifest.expiresAt),
-    },
-    options.sourceSecretKey,
-    options.playerSecretKey,
-  );
+  const input = {
+    rulesetHash: options.targetManifest.rulesetHash,
+    playerPubkey: options.playerPubkey,
+    sourceServerId: options.sourceServerId,
+    targetWorldId: options.targetManifest.worldId,
+    ...(options.targetShardId === undefined ? {} : { targetShardId: options.targetShardId }),
+    nonce: options.nonce,
+    ...(options.exportId === undefined ? {} : { exportId: options.exportId }),
+    issuedAt: now,
+    expiresAt: Math.min(now + ttl, options.targetManifest.expiresAt),
+  };
+  const playerConsentEvent = createPortalConsentEvent(input, options.playerSecretKey, { now });
+  return createPortalTicketWithConsentEvent(input, options.sourceSecretKey, playerConsentEvent, { now });
 }
 
 export interface ConsumePortalTicketOptions {

@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { Client, type Room as ClientRoom } from "@colyseus/sdk";
 import {
   createPlayerSessionProofEvent,
+  createPortalConsentEvent,
   createPortalTicket,
   generateServerKeypair,
   parseWorldOfferEvent,
@@ -509,6 +510,38 @@ test("world host serves manifests/offers, syncs interest in Plaza and same proto
     assert.equal(replayAccept.status, 400);
     assert.deepEqual(await replayAccept.json(), { ok: false, error: "portal_nonce_replayed" });
 
+    // Event-based consent: the player signs a kind-27000 consent event and the source embeds it.
+    const eventConsentInput = { ...consentInput, nonce: "host-portal-event-nonce-1" };
+    const consentEvent = createPortalConsentEvent(eventConsentInput, playerKeys.secretKey, { now });
+    const eventIssueResponse = await fetch(`${base}/portals/issue`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        targetManifest: gardenManifest,
+        targetShardId: eventConsentInput.targetShardId,
+        playerPubkey: playerKeys.pubkey,
+        playerConsentEvent: consentEvent,
+        nonce: eventConsentInput.nonce,
+        exportId: eventConsentInput.exportId,
+        issuedAt: now,
+        expiresAt: now + 120,
+      }),
+    });
+    assert.equal(eventIssueResponse.status, 201);
+    const eventTicket = ((await eventIssueResponse.json()) as { ticket: PortalTicket }).ticket;
+    assert.equal(eventTicket.playerConsentEvent?.id, consentEvent.id);
+    assert.equal(eventTicket.playerConsentSignature, undefined);
+    const eventAcceptResponse = await fetch(`${base}/portals/accept`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ticket: eventTicket,
+        auth: authFor(playerKeys, "portal-accept", host.serverId, gardenManifest.worldId, gardenManifest.shards[0]!.shardId, now),
+      }),
+    });
+    assert.equal(eventAcceptResponse.status, 200);
+    assert.equal(((await eventAcceptResponse.json()) as any).ok, true);
+
     // A validly signed ticket that names a different ruleset is refused.
     const wrongRuleset = createPortalTicket(
       {
@@ -626,6 +659,66 @@ test("world host serves manifests/offers, syncs interest in Plaza and same proto
     });
     assert.equal(outlives.status, 400);
     assert.deepEqual(await outlives.json(), { ok: false, error: "ticket_outlives_target_manifest" });
+
+    // Consent is required; a missing or mismatched consent event is a 400, never a ticket.
+    const missingConsent = await fetch(`${base}/portals/issue`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        targetManifest: gardenManifest,
+        targetShardId: "main",
+        playerPubkey: playerKeys.pubkey,
+        nonce: "missing-consent",
+        issuedAt: now,
+        expiresAt: now + 120,
+      }),
+    });
+    assert.equal(missingConsent.status, 400);
+    assert.deepEqual(await missingConsent.json(), { ok: false, error: "player_consent_required" });
+
+    const wrongJourneyEvent = createPortalConsentEvent(
+      { ...consentInput, nonce: "wrong-journey-event-nonce" },
+      playerKeys.secretKey,
+      { now },
+    );
+    const mismatchedEvent = await fetch(`${base}/portals/issue`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        targetManifest: gardenManifest,
+        targetShardId: "main",
+        playerPubkey: playerKeys.pubkey,
+        playerConsentEvent: wrongJourneyEvent,
+        nonce: "different-body-nonce",
+        issuedAt: now,
+        expiresAt: now + 120,
+      }),
+    });
+    assert.equal(mismatchedEvent.status, 400);
+    const mismatchedBody = (await mismatchedEvent.json()) as { ok: boolean; error: string; detail?: string };
+    assert.equal(mismatchedBody.ok, false);
+    assert.equal(mismatchedBody.error, "invalid_portal_request");
+    assert.match(mismatchedBody.detail ?? "", /portal_consent_wrong_field/);
+
+    const tamperedEvent = { ...wrongJourneyEvent, content: wrongJourneyEvent.content.replace("garden", "plaza") };
+    const invalidEvent = await fetch(`${base}/portals/issue`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        targetManifest: gardenManifest,
+        targetShardId: "main",
+        playerPubkey: playerKeys.pubkey,
+        playerConsentEvent: tamperedEvent,
+        nonce: "wrong-journey-event-nonce",
+        issuedAt: now,
+        expiresAt: now + 120,
+      }),
+    });
+    assert.equal(invalidEvent.status, 400);
+    const invalidEventBody = (await invalidEvent.json()) as { ok: boolean; error: string; detail?: string };
+    assert.equal(invalidEventBody.ok, false);
+    assert.equal(invalidEventBody.error, "invalid_portal_request");
+    assert.match(invalidEventBody.detail ?? "", /portal_consent_bad_signature/);
   } finally {
     await gardenClient?.room.leave().catch(() => undefined);
     await a?.room.leave().catch(() => undefined);

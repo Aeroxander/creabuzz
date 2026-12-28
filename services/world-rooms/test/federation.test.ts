@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { Client, type Room as ClientRoom } from "@colyseus/sdk";
 import {
   createPlayerSessionProofEvent,
+  createPortalConsentEvent,
   createPortalTicket,
   generateServerKeypair,
   signPortalConsent,
@@ -307,6 +308,38 @@ test("two independent hosts federate: consent portal, rule mismatch refusal, sof
     });
     assert.equal(replay.status, 400);
     assert.deepEqual(await replay.json(), { ok: false, error: "portal_nonce_replayed" });
+
+    // Event-based consent crosses hosts too: A co-signs the player's kind-27000 consent event, B accepts it.
+    const eventConsentInput = { ...consentInput, nonce: "federation-event-nonce-1" };
+    const consentEvent = createPortalConsentEvent(eventConsentInput, player.secretKey, { now });
+    const eventIssue = await fetch(`${urlA}/portals/issue`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        targetManifest: manifestB,
+        targetShardId: eventConsentInput.targetShardId,
+        playerPubkey: player.pubkey,
+        playerConsentEvent: consentEvent,
+        nonce: eventConsentInput.nonce,
+        exportId: eventConsentInput.exportId,
+        issuedAt: now,
+        expiresAt: now + 120,
+      }),
+    });
+    assert.equal(eventIssue.status, 201);
+    const eventTicket = ((await eventIssue.json()) as { ticket: PortalTicket }).ticket;
+    assert.equal(eventTicket.playerConsentEvent?.id, consentEvent.id);
+    assert.equal(eventTicket.playerConsentSignature, undefined);
+    const eventAccept = await fetch(`${urlB}/portals/accept`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ticket: eventTicket,
+        auth: authFor(player, "portal-accept", "host-b", "garden", "main"),
+      }),
+    });
+    assert.equal(eventAccept.status, 200);
+    assert.equal(((await eventAccept.json()) as any).ok, true);
 
     // A ticket whose ruleset hash differs from the target is refused, even though its signatures are valid.
     const wrongRulesetTicket = createPortalTicket(

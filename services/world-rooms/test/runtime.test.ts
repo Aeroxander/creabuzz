@@ -7,6 +7,7 @@ import {
   createPlayerSessionProofEvent,
   generateServerKeypair,
   isSoftValueClass,
+  PLAYER_SESSION_KIND,
   serverKeypairFromHex,
   verifyExportEnvelope,
   type CommandEnvelope,
@@ -284,6 +285,9 @@ test("garden runtime enforces claims and ownership, exports only soft state, and
       nonce: "portal-nonce-1",
       now,
     });
+    assert.equal(ticket.playerConsentEvent?.kind, PLAYER_SESSION_KIND);
+    assert.equal(ticket.playerConsentEvent?.pubkey, playerKeys.pubkey);
+    assert.equal(ticket.playerConsentSignature, undefined);
     assert.equal(runtime.acceptPortal(ticket, runtime.manifest, now).ok, true);
     assert.deepEqual(runtime.acceptPortal(ticket, runtime.manifest, now), { ok: false, reason: "portal_nonce_replayed" });
 

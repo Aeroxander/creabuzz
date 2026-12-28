@@ -142,6 +142,12 @@ the same allowlist.
 | POST | `/portals/accept` | target verifies player auth + ticket and consumes it; returns join target info |
 | POST | `/exports` | source host creates a signed soft export for an authenticated player |
 | POST | `/imports` | target host imports a soft export under an explicit mode, with player auth |
+| GET | `/moderation` | admin-only: host-wide sorted `banned` and `muted` pubkeys |
+| POST | `/moderation/ban` | admin-only: persist ban, kick active sessions; refuses future joins |
+| POST | `/moderation/unban` | admin-only: remove ban |
+| POST | `/moderation/mute` | admin-only: persist mute; chat/emote rejected, movement remains |
+| POST | `/moderation/unmute` | admin-only: remove mute |
+| POST | `/moderation/kick` | admin-only: close active sessions for a pubkey without banning |
 
 ### Access control
 
@@ -155,7 +161,8 @@ the same allowlist.
 - `adminToken`, when configured and correctly presented via `X-World-Admin-Token` or `Authorization: Bearer`, is an
   operator bypass for `/exports` and `/imports` only. It never bypasses `/portals/accept`. When no token is configured,
   there is no admin bypass.
-- `/portals/issue` requires the player's portal consent signature over the exact journey. It does not require a
+- `/portals/issue` requires the player's portal consent event (kind 27000 `portal-consent`; legacy raw signature still
+  accepted) over the exact journey. It does not require a
   session proof; the target still requires the player's `portal-accept` proof, and a stolen ticket alone cannot be
   consumed.
 - `/portals/accept` requires a trusted source manifest for the ticket's `sourceServerId`, consumes the ticket nonce
@@ -163,9 +170,14 @@ the same allowlist.
 - `/directory` is discovery only. Listing a peer/URL there (or in `trustedSourceUrls`) does **not** grant portal/import
   trust for a peer that is only in `directoryPeerUrls`; accepting tickets still requires `trustedSourceManifests` /
   `trustedSourceUrls`.
+- `/moderation*` endpoints require a configured **`adminToken`** via `X-World-Admin-Token` or
+  `Authorization: Bearer`. With no token configured they return `403 { "error": "admin_not_configured" }`; a missing/
+  wrong token returns `401 { "error": "admin_auth_required" }`. Bans/mutes are host-wide across all worlds and persist
+  in `<dataDir>/moderation.json` (atomic JSON via the SDK store). This is operator moderation, not a player report or
+  cross-host reputation system.
 - **Still missing for public hosting:** NIP-42/relay login and account recovery UX, per-account revocation/rate limits,
-  and raw-message portal consent for NIP-07/passkey-only signers. The reference host is now correctly verifying key
-  possession, but it is not a hardened public service. See [THREAT_MODEL.md](THREAT_MODEL.md).
+  and a hardened public service. NIP-07/passkey portal consent is now event-based and supported; the reference host
+  correctly verifies key possession but is not a hardened public service. See [THREAT_MODEL.md](THREAT_MODEL.md).
 
 ### Player session proof helper
 
@@ -214,7 +226,7 @@ Request:
   "targetManifest": { "...signed manifest of the target world..." },
   "targetShardId": "main",
   "playerPubkey": "…64 hex…",
-  "playerConsentSignature": "…128 hex signature…",
+  "playerConsentEvent": { "kind": 27000, "pubkey": "…", "content": "…", "tags": [], "id": "…", "sig": "…", "created_at": 1760000000 },
   "nonce": "single-use string",
   "exportId": "optional soft export id",
   "issuedAt": 1760000000,
@@ -222,8 +234,9 @@ Request:
 }
 ```
 
-The player signs `signPortalConsent({ rulesetHash, playerPubkey, sourceServerId, targetWorldId, targetShardId?,
-nonce, exportId?, issuedAt, expiresAt }, playerSecretKey)`. `sourceServerId` must be the source host's advertised id.
+The player signs a kind-27000 `portal-consent` event (`createPortalConsentEvent`) for the exact journey; NIP-07 and
+passkey signers can sign it. A legacy `playerConsentSignature` is still accepted when no event is present.
+`sourceServerId` must be the source host's advertised id.
 The host verifies the target manifest, requires its ruleset hash to equal the host's, validates ticket times (lifetime
 at most 600s, not expired, not >60s in the future), verifies the player consent and returns
 `201 { ok: true, ticket }`. Failures: `400` invalid manifest/times/consent, `409 ruleset_mismatch`.
@@ -289,6 +302,35 @@ the source manifest from trust, verifies the export
 - Export import age: default 3600 seconds (`maxExportAgeSeconds`).
 - Chat: length and minimum interval from the ruleset; movement: speed/bounds from the ruleset.
 
+## Host moderation (admin-only MVP)
+
+Moderation is host-wide for all worlds on the host. There are no player reports, moderator roles, or shared cross-host
+moderation lists yet. Set `adminToken` in the config, then:
+
+```sh
+TOKEN=change-me
+curl -s -H "X-World-Admin-Token: $TOKEN" http://127.0.0.1:4200/moderation
+curl -s -X POST -H "Content-Type: application/json" -H "X-World-Admin-Token: $TOKEN" \
+  -d '{"pubkey":"<64 lowercase hex>"}' http://127.0.0.1:4200/moderation/mute
+curl -s -X POST -H "Content-Type: application/json" -H "X-World-Admin-Token: $TOKEN" \
+  -d '{"pubkey":"<64 lowercase hex>"}' http://127.0.0.1:4200/moderation/ban
+curl -s -X POST -H "Content-Type: application/json" -H "X-World-Admin-Token: $TOKEN" \
+  -d '{"pubkey":"<64 lowercase hex>"}' http://127.0.0.1:4200/moderation/kick
+```
+
+- `ban`: persists the ban, then closes active sessions (close code `4001`, reason `banned`). Future joins fail with
+  `banned` before consuming an auth proof. A ban does not erase stored player/soft state.
+- `unban`: removes the ban; the player can join again with a fresh proof.
+- `mute`: persists mute; chat and emote commands return code `muted` and are not broadcast. Movement remains allowed.
+- `kick`: closes active sessions (reason `kicked`) without banning; the player may rejoin.
+- Pubkey input is trimmed/lowercased; invalid values return `400 invalid_pubkey`. State persists across host restarts
+  in `<dataDir>/moderation.json`. A failed write rolls back and returns `503 moderation_not_durable`; it does not kick.
+- Admin tokens are shared operator secrets. Do not ship them in a client bundle.
+
+Friendship/social identity lives in the client's Nostr social graph (see the One Game world lab's **Friends & safety**
+panel): mutual NIP-02 follows are shown as friends, follows/private mutes are portable NIP-02/NIP-51 lists, and muted
+players' chat is hidden client-side. That is a distinct layer from host moderation and does not replace it.
+
 ## Federation demo
 
 Start two independent hosts with the same ruleset, in this order (B reads A's manifest at startup):
@@ -334,9 +376,9 @@ built yet; target hosts are entered manually in the lab.
 
 ## Before exposing this host (security checklist)
 
-1. Add public-login UX (NIP-42 relay authentication or equivalent), account recovery, revocation/rate limiting, and
-   raw-signature consent support for NIP-07/passkey-only players. The signed session proofs and portal/export/import
-   auth are implemented, but this is still a reference host.
+1. Add public-login UX (NIP-42 relay authentication or equivalent), account recovery, and revocation/rate limiting.
+   The signed session proofs, event-based portal consent and portal/export/import auth are implemented, but this is
+   still a reference host.
 2. Put the host behind TLS and restrict `origins`; do not use `*` outside throwaway tests.
 3. Set `adminToken` or put `/exports`/`/imports` behind an authenticated client endpoint.
 4. Back up snapshots and keys; monitor disk space and write failures; watch manifest expiry.
