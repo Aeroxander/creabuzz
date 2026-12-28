@@ -8,3 +8,9 @@ interface ImportMetaEnv {
   readonly VITE_CREATON_LAUNCHER?: string
   readonly VITE_CREATON_DOLLAR?: string
 }
+
+declare namespace NodeJS {
+  interface ProcessEnv {
+    readonly ONE_PUBLIC_GAME_WEB_DEMO_KEY?: string
+  }
+}

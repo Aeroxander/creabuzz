@@ -49,6 +49,18 @@ production relay/Play CORS origins only allow `https://creaton.io`. For a local 
 harness sets `localStorage["buzz.relayUrl"] = "wss://creaton.io"`, proxies `/info` and the join-policy request, and adds
 the temporary origin to game-rooms' allowlist. None of that is in the app code.
 
+## Running the localhost port now
+
+`one serve --port 3100` is running at **http://localhost:3100**. Because localhost is a different origin from
+`creaton.io`, the build points the relay at `wss://creaton.io` for localhost only. The production relay and Play CORS
+allowlists temporarily include `http://localhost:3100` and `http://127.0.0.1:3100`; those are the only production-side
+changes and can be reverted when the test is over.
+
+The local build auto-signs in a **throwaway member account** from the gitignored `.env.local`
+(`ONE_PUBLIC_GAME_WEB_DEMO_KEY`); no key is committed. That member can read the community and play. Signing out shows
+the normal recovery-key sign-in screen. Remove the env line to test sign-in normally. The temporary member should be
+removed from production after the review.
+
 ## Verified on the One web build
 
 - Signed in with a recovery key and loaded Play/game/hosting/studio/make/you/maker routes.
