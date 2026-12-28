@@ -1,164 +1,198 @@
-# Creaton Game Framework — v0 plan
+# Creaton Game Framework — generic v0 plan
 
 Branch: `gameframework` (from `gameweb`)
 
-## Goal
+Honest label for v0: **a federated game-world protocol and reference world SDK** with player-chosen hosting and
+consenting portals — not yet a metaverse, and not yet a full developer framework.
 
-A reusable, open game-world framework for **sharded, portal-connected, player-chosen worlds**: a cozy Harvest Moon /
-Animal Crossing social MMO should be buildable on it, while the framework itself stays independent of art and story.
+## Why generic first
 
-The framework must make it possible to:
+The protocol must be useful for more than a farm. A Harvest Moon / Animal Crossing MMO is the **first game to build on
+the framework afterwards**, not the shape of the kernel. Farm plots, claims, crops, NPCs, seasons and story belong to a
+world/game package; the kernel only carries identity, signatures, hosting, travel, value class and transport.
 
-- run a persistent world on any host;
-- choose another host or run your own;
-- fork a ruleset, or federate with servers on the same ruleset;
+The framework still aims to make all of this possible:
+
+- run any world on any host, choose another host or run your own;
+- fork a ruleset or federate with servers on the same ruleset;
 - move players between worlds through consenting portals;
-- protect valuable assets without putting every gameplay action on-chain;
+- keep hard assets separately from host-local soft state;
 - add social trust and NPC intelligence as optional layers.
 
-## Product shape
+## North-star application shape (later game, not v0)
 
-**Homestead → town → portal**, not one open claimable world.
+**Homestead → town → portal**, not one open claimable world:
 
 - **Homestead:** private persistent farm for one player or a small co-op group; friends visit through a portal.
-- **Public town:** 16–32 player shard for festivals, shops, NPCs and social life; location is discoverable.
+- **Public town:** 16–32 player shard for festivals, shops, NPCs and social life.
 - **Co-op town / neighborhood:** opt-in shared space with claims and role-based permissions.
-- **Portal:** explicit consent boundary and the transport handshake. Players do not become someone's neighbor by accident.
+- **Portal:** explicit consent boundary and transport handshake.
+
+Claims are an **optional world feature/module**, not a protocol primitive. The kernel and reference SDK must work for a
+plaza, a gallery, a racing lobby or a tag game with no claims at all.
 
 ## Non-goals for v0
 
-- No Harvest Moon/Animal Crossing game content, art import, story or NPCs.
-- No one global seamless MMO world.
-- No production deployment.
+- No farm game, art import, story, NPC content, seasons or claim system in the kernel.
+- No one global seamless MMO world; no production deployment.
 - No on-chain contracts, TEE, WAVS, ZK, Trustgraphs proof or Jev/LLM runtime yet.
-- No custom server code added to the game page.
+- No full social network, marketplace, creator pipeline or asset indexer yet (interfaces only).
 - No token/speculation design.
 
-## Architecture layers and ownership
+## Generic boundary
 
-| Layer | Choice | Owns | Not responsible for |
-| --- | --- | --- | --- |
-| Client | One + `one/game` + React HUD | rendering, input, local prediction | authority, ownership, rule enforcement |
-| Realtime host | Colyseus room per world/shard | player/NPC/claim state in range, actions, ordering | persistence, cross-world value, social feed |
-| Persistence | Postgres (later) / JSON or SQLite file for v0 | farm plots, claims, roles, soft state, exports | trustless truth |
-| Identity / directory | Nostr | keys, server offers, chat, invites, social graph | ownership, ACL, asset truth |
-| Protocol | `@creaton/game-framework` | ruleset/manifest hashing, signatures, portal/export, claims | game rules, networking, UI |
-| Trust | Trustgraphs, later | weighted vouches/reputation, fair jury selection | proof that inputs happened |
-| Value | L2 + contracts, later | hard currency, rare items, marketplace, bonds | gameplay fairness |
-| Execution proof | TEE/WAVS/ZK, optional later | targeted claims, not the whole MMO | input truth, pressing narrative |
+| Layer | Package | Ownership |
+| --- | --- | --- |
+| Protocol kernel | `@creaton/game-framework` | canonical JSON/hash, ruleset + manifest, server offers, portals, export envelope, value classes, command envelope, interest contract, extension interfaces |
+| Generic world SDK | `@creaton/game-world-sdk` | interest grid, idempotent command handling, persistence adapter, world clock, portal/export, host config, lifecycle + hooks |
+| World feature modules | optional packages | claims, plots, seasons, NPC scripts, inventory, social features — opt-in per world |
+| Reference world service | `services/world-rooms` | Colyseus host using the SDK; two tiny worlds prove genericity |
+| Reference client | `gameweb` One Game lab | joins a world, renders in-range entities, sends commands |
+| Identity / directory | Nostr | keys, portable profile, server offers, chat/invites |
+| Value | L2 + contracts, later | hard assets, marketplace, bonds |
+| Trust | Trustgraphs, later | weighted vouches, fair juries |
+| Execution proof | TEE/WAVS/ZK, optional later | targeted claims only |
+
+## Protocol envelope decisions (locked before code)
+
+- **Canonical hashing:** RFC 8785 JSON Canonicalization Scheme (JCS). Hashes are SHA-256 over
+  `domain-separated bytes || JCS(payload)`. Signed objects name their domain, e.g.
+  `creaton-game-world-manifest-v1`, `creaton-game-world-portal-v1`, `creaton-game-world-export-v1`.
+- **One server key for v0:** a Nostr secp256k1 key. `serverPubkey` is its x-only pubkey. Protocol signatures are
+  BIP-340 over the domain-separated SHA-256; Nostr offers are NIP-01 events signed with the same key.
+- **Server vs operator identity:** manifest carries `serverPubkey` and `operatorPubkey`, with an optional
+  `operatorSignature` binding. v0 may use the same key for both; delegated server keys are bound by the operator.
+- **Key rotation:** old key signs a rotation record (or cross-signs the new manifest) naming the new key and cut-over
+  time; old tickets expire; compromised keys are revoked.
+- **Ruleset preimage:** `protocolVersion`, `gameId`, `engine`, `engineVersion`, `stateSchemaVersion`,
+  `assetSchemaVersion`, `economyMode`, canonical `rules` parameters. `rulesetHash` is a **compatibility declaration**,
+  not proof of equal code. `engineCodeDigest` and `attestationRef` are separate optional manifest fields; code
+  equivalence needs attestation or reputation. Changing a rule rehashes.
+- **IDs:** `worldId` = persistent world; `shardId` = live instance; `roomId` = Colyseus runtime ID; `serverId` = host.
+  Manifest describes a world and its currently offered shards. One live shard per world in v0. A portal targets a world
+  and optionally a shard; routing resolves a live server.
+- **Interest:** one spatial grid/chunk per shard; interest radius with hysteresis. Only nearby players/NPCs/objects/
+  boundaries are sent — never the whole world. The SDK owns the grid; each world declares what entities are interest-
+  bearing.
+- **Command envelope:** every mutation has a `commandId`, player pubkey, world/shard, expected ruleset and a typed
+  payload. Handlers are idempotent; recent command IDs are kept per player; clients never send final authoritative
+  state. The SDK provides validation hooks; the world/game module defines the command schemas.
+- **Portal ticket:** `protocolVersion`, `rulesetHash`, `playerPubkey`, `sourceServerId`, `targetWorldId`, optional
+  `targetShardId`, `exportId`/nonce, `issuedAt`, `expiresAt`, **source-server signature and player consent signature**.
+  Target verifies source key against a trusted manifest, expiry, ruleset match, single-use nonce and player identity;
+  tickets from unresolvable sources are rejected. Tickets never carry hard assets.
+- **Export envelope:** structurally typed **soft** payload only; `formatVersion`, `exportId`, `playerPubkey`, source
+  identity, `rulesetHash`, `exportedAt`, size cap and hash. Hard assets in the payload are rejected by type. Explicit
+  import modes: `new-character`, `visitor-snapshot`, `merge`; never silently overwrite.
+  Target stores used export IDs to stop replay. Copying soft state is allowed because it is non-transferable; claims/
+  land are never copied.
+- **Soft/hard invariant:** soft value must never convert into hard value directly or indirectly. If a soft item can be
+  sold for hard currency, or used to buy something that can, it is not soft. Any off-chain item with an on-chain exit
+  is labelled **IOU** with issuer/bond terms.
+- **Nostr world offer:** distinct parameterized replaceable kind (proposed **37025**, not Play's 37022), tag
+  `creaton-world-server`, `d = worldId:shardId:serverId`; tags carry ruleset, world, manifest hash and expiry; content
+  carries the signed manifest. Directory only — never a join credential. Clients refresh; stale offers are hidden.
+- **What follows a player between worlds:** identity, portable profile, hard assets, social graph; optional soft export
+  where the destination ruleset accepts it. Claims, land and world-specific state are local.
 
 ## v0 milestones
 
-### 0. Protocol package (`packages/game-framework`)
+### 0. Protocol kernel (`packages/game-framework`)
 
-A dependency-light TypeScript package with pure, testable primitives:
+Dependency-light pure TypeScript with tests:
 
-### 0a. Protocol envelope decisions (locked before code)
+- canonical JCS hashing + domain separation;
+- Nostr-key server identity, manifest sign/verify, rotation record, expiry;
+- ruleset descriptor/hash and compatibility check;
+- world/shard/observer manifests and Nostr world-offer template;
+- portal ticket (server + player signatures) and export envelope;
+- command envelope, value policy types (`hard`, `soft`, `reputation`, `IOU`);
+- placeholder (small interfaces only): asset provider, player profile source, trust provider, NPC decision provider;
+- **no claims model**: claims live in an optional world feature module.
 
-These are the cheap-to-fix-now details; do not leave them to the first two servers.
+### 1. Generic world SDK (`packages/game-world-sdk`)
 
-- **Canonical hashing:** RFC 8785 JSON Canonicalization Scheme (JCS). Hashes are SHA-256 over
-  `domain-separated bytes || JCS(payload)`. Every signed object names its own domain:
-  `creaton-game-world-manifest-v1`, `creaton-game-world-portal-v1`, `creaton-game-world-export-v1`, etc.
-- **One server key for v0:** a Nostr secp256k1 key. `serverPubkey` is its x-only pubkey. All protocol signatures are
-  BIP-340 over the domain-separated SHA-256 above; Nostr offers are NIP-01 events signed with the same key. No
-  Ed25519 + secp256k1 dual-key scheme in v0.
-- **Server identity vs operator identity:** the manifest carries both `serverPubkey` and `operatorPubkey`, plus an
-  optional `operatorSignature` binding. v0 may use the same key for both; a delegated server key is bound by the
-  operator. The operator entry is what a registry/reputation system knows.
-- **Key rotation:** the old key signs a rotation record (or cross-signs the new manifest) naming the new key and a
-  cut-over time; new-key manifests are only accepted after that. Old tickets expire; a compromised key is revoked and
-  any tickets/offers under it are treated as suspect.
-- **Ruleset preimage:** `protocolVersion`, `gameId`, `engine`, `engineVersion`, `stateSchemaVersion`,
-  `assetSchemaVersion`, `economyMode`, and the canonical `rules` parameters. `rulesetHash` is a **compatibility
-  declaration**, not proof of equivalent code. `engineCodeDigest` and `attestationRef` are separate optional manifest
-  fields; actual code equivalence needs attestation or reputation. Changing a rule rehashes the ruleset.
-- **IDs:** `worldId` = persistent world, `shardId` = live instance of that world, `roomId` = Colyseus runtime room.
-  A manifest describes a world and the shards currently offered; one live shard per world in v0. A portal targets a
-  world and optionally a shard; the directory/routing layer resolves a live server.
-- **Interest management:** one spatial grid/chunk per shard; an explicit interest radius with hysteresis. Send nearby
-  players, NPCs, crops and claim boundaries — never the whole world. Tests assert entities outside the radius are
-  absent for a client.
-- **Portal ticket:** `protocolVersion`, `rulesetHash`, `playerPubkey`, `sourceServerId`, `targetWorldId`,
-  optional `targetShardId`, `exportId`/nonce, `issuedAt`, `expiresAt`, **source-server signature and player consent
-  signature**. Target verifies the source key against a trusted manifest, expiry, matching ruleset, single-use nonce,
-  and that the ticket belongs to that player. A ticket from an unresolvable source is rejected. Source-issued portal
-  tickets never carry hard assets.
-- **Export envelope:** structurally typed `soft` payload only (crops, quest flags, soft currency), with `formatVersion`,
-  `exportId`, `playerPubkey`, source identity, `rulesetHash`, `exportedAt`, size cap and hash. A hard asset in the
-  payload is rejected by type. Import modes are explicit: `new-homestead`, `visitor-snapshot`, or `merge`; never
-  silently overwrite an existing farm. Target stores used export IDs to stop replay. Copying soft state is allowed
-  because it is non-transferable; the plan must say so and never copy claims/land.
-- **Nostr world offer:** a distinct parameterized replaceable kind (proposed **37025**, not Play's 37022), `t` =
-  `creaton-world-server`, `d` = `worldId:shardId:serverId`; tags carry `ruleset`, `world`, `manifest` hash and
-  `expiry`; content carries the signed manifest. Directory only — never a join credential. Clients refresh; stale or
-  expired offers are hidden.
-- **Claim ownership is world-local** in v0. It must not appear in a portal export or be transferable as a hard asset.
+- spatial interest grid with radius + hysteresis;
+- idempotent command handling and recent-command cache;
+- pluggable persistence adapter (JSON file first, Postgres later);
+- world clock/tick and world seed;
+- portal consume/issue helpers and export import with used-ID ledger;
+- host config, manifest builder, health, moderation hooks;
+- extension points for feature modules (claims, plots, social, NPC).
 
-### 2. One Game world lab (in `gameweb`)
+### 2. Two tiny reference worlds (`services/world-rooms`)
 
-A small route using `one/game` rather than the Godot iframe:
+Same protocol/SDK, different content — the genericity test:
 
-- Join the reference world room; move in a tiny 3D town.
-- Render players, claim boundaries and a few plots from Colyseus state.
-- Claim/plant/water via HUD; no full game loop yet.
-- This replaces the narrow FPS lab as the framework demo while keeping the FPS lab available.
+- **Plaza:** a walk-around shared room, presence, emotes/chat; **no claims, no crops**.
+- **Claim/garden sandbox (optional feature module):** simple 3D area, a claimable plot, plant/water/harvest; proves
+  claims are opt-in and not in the kernel.
 
-### 3. Federation proof
+Each: one Colyseus shard, one writer, atomic JSON snapshots, restart reload, interest filtering, command replay
+protection, restart tests. The old JSON store is the v0 persistence seam; Postgres is next.
 
-Two reference servers, same ruleset:
+### 3. Host SDK / one-command local run
 
-- server A manifest + offer, server B manifest + offer;
-- portal ticket A → B; B accepts matching ruleset and rejects a changed ruleset;
-- soft export → import; hard assets rejected/untouched in export;
-- a server with modified rules is a separate namespace, with no shared value federation.
+- `createWorldHost(config)` / CLI: world config, signed manifest, offer draft, health, data dir, backups doc;
+- no production hosting claim yet; no chain.
 
-### 4. Docs
+### 4. One Game reference client (`gameweb` lab)
 
-- Framework README with protocol diagrams and threat model.
-- "What to build next": chain asset layer, TEE host attestation, Trustgraphs network, Jev/LLM NPC provider,
-  Postgres persistence.
+- Joins a `world-rooms` world using the SDK protocol, moves with `one/game`, renders in-range players and objects.
+- WebGPU error/fallback path; existing FPS lab stays accessible.
+- World-agnostic: the same client can render the Plaza and the Claim sandbox.
 
-## Trust and anti-cheat boundaries (important)
+### 5. Federation proof
 
-- **Hard invariant:** soft value must never convert into hard value, directly or indirectly. If a soft item can be
-  sold for hard currency, or used to buy something that can, it is not soft. Any off-chain item with an on-chain exit
-  is labelled **IOU** with issuer/bond terms, not soft.
-- Hosts are trusted for **soft** gameplay state. That is acceptable only while soft value cannot exit.
+Two hosts, same ruleset:
+
+- A and B manifests/offers; portal A → B with player consent;
+- B accepts matching ruleset, rejects changed ruleset;
+- soft export → import; hard assets rejected/untouched;
+- mismatch = separate namespace, no shared value.
+
+### 6. Docs and the next layer
+
+- Protocol diagrams, threat model, host guide, “what follows between worlds”.
+- Clear extension points for: on-chain hard asset provider, Nostr profile/social/discovery, Trustgraphs, TEE/WAVS/ZK,
+  Jev/LLM NPCs, creator templates.
+- **After v0:** build the farm MMO as the first game on the SDK; add host SDK/deployment hardening, portable profile/
+  social, discovery/reputation/moderation, one hard asset class on L2; only then optional trust/proof layers.
+
+## Trust and anti-cheat boundaries
+
+- Hosts are trusted for **soft** gameplay state; that is acceptable only while soft value cannot exit.
 - **Hard assets/currency** live on a shared ledger/contract; hosts read ownership and cannot mint.
-- Off-chain items with an on-chain sale must be backed/issued by the shared registry, or explicitly labelled an IOU.
+- Off-chain items with an on-chain sale must be backed/issued by the shared registry, or explicitly labelled IOU.
 - Trustgraphs addresses **Sybil/collusion/reputation**, not speedhacks, fabricated logs or modified server code.
-- TEE/WAVS/ZK are optional, targeted execution-trust layers added after there is a real claim to prove; none is a
-  prerequisite for v0.
-- The framework should expose extension points and event hooks now, not fake implementations.
+- TEE/WAVS/ZK are optional, targeted execution-trust layers added after there is a real claim to prove; none is a v0
+  prerequisite.
+- **Don't build all nine missing framework pieces at once.** v0 proves the protocol + genericity + host choice; social,
+  discovery, asset standards and creator templates are the next layer, not v0.
 
-## Open design decisions before implementation
+## Open decisions before code
 
-1. **Ruleset preimage details:** settle the exact JCS field ordering and which rule parameters are hashed; those are
-   part of the v0 protocol and cannot drift after servers launch.
-2. **Persistence for the reference service:** file-backed JSON first for speed, then Postgres; do not let the v0
-   service pretend to be production-safe.
-3. **Exact claim shape:** rectangular grid first; polygons later. Keep claim ownership off-chain and world-local.
-4. **Soft export payload:** plugin-defined **typed** schema inside the fixed envelope; the core validates envelope,
-   format version, size cap, value class, no claims and replay. Not an opaque arbitrary bag.
-5. **Platform co-signing:** source server + player signatures are required in v0; whether a platform/registry also
-   co-signs is a later policy choice.
+1. Exact JCS field ordering and ruleset preimage parameters.
+2. Persistence: file-backed JSON first; Postgres interface next.
+3. Claim shape: deferred to optional feature module; rectangular grid first if/when built.
+4. Soft export payload: plugin-defined **typed** schema inside the fixed envelope; not an opaque arbitrary bag.
+5. Registry/platform co-signing: source server + player signatures are required in v0; platform co-sign is later.
 
 ## First implementation order
 
-1. `packages/game-framework` protocol + claim model + tests.
-2. `services/world-rooms` reference world service + tests.
-3. `gameweb` One Game world lab.
-4. Two-server federation test.
-5. Add optional integrations: on-chain asset read, TEE/WAVS/Trustgraphs/Jev.
+1. `packages/game-framework` protocol kernel + tests.
+2. `packages/game-world-sdk` interest/commands/persistence + tests.
+3. `services/world-rooms` Plaza first, then optional Claim sandbox + tests.
+4. `gameweb` One Game lab against Plaza.
+5. Two-host federation test.
+6. Farm game on the SDK (after v0), then optional chain/trust/TEE/WAVS/Jev.
 
 ## Acceptance for v0
 
-- `game-framework` tests pass; no chain/network dependency.
-- `world-rooms` tests pass: claims, permissions, persistence, export/import; two clients sync.
-- One Game lab joins the world room and renders players/claims.
-- A portal between two same-ruleset servers works; a different ruleset is refused.
-- Tests cover forged signer / wrong key, expired manifest + ticket, portal replay, ruleset mismatch, hard asset in
-  export rejected, import replay/overwrite refusal, duplicate command, simultaneous claim conflict, unauthorized
-  action, restart persistence, and interest-radius filtering.
-- A clear document states what is trusted, what is host-local, and what must be on-chain later.
+- Kernel tests pass with no chain/network dependency: forged signer, expired manifest/ticket, portal replay, ruleset
+  mismatch, hard asset in export rejected, import replay/overwrite refusal, duplicate command, interest filtering.
+- SDK + reference worlds: two clients sync, claim plugin unauthorized/overlap tests, restart persistence, one writer.
+- The **same client/protocol** runs a no-claims Plaza and a claim-enabled sandbox without protocol changes.
+- A portal between two same-ruleset hosts works; a different ruleset is refused.
+- The old FPS lab remains accessible; WebGPU failure has a clear fallback.
+- Docs state the honest label: **federated game-world protocol + reference SDK**, not yet a metaverse.
