@@ -68,6 +68,9 @@ export default function RootLayout() {
         <meta charSet="utf-8" />
         <meta content="width=device-width, initial-scale=1, viewport-fit=cover" name="viewport" />
         <meta content="#1e0b37" name="theme-color" />
+        <link href="/assets/icons/mark.svg" rel="icon" type="image/svg+xml" />
+        <link href="/assets/icons/apple-touch-icon.png" rel="apple-touch-icon" />
+        <link href="/assets/manifest.webmanifest" rel="manifest" />
         <title>Creaton</title>
       </head>
       <body>
