@@ -19,6 +19,7 @@ screens of the old app are intentionally left out.
 | `/welcome` | Sign in / create an account (passkey, browser key, recovery key) |
 | `/you` | Current account and sign out |
 | `/u/[pubkey]` | Simple maker profile with their games |
+| `/lab/one-game` | One Game lab: a one/game WebGPU scene reading a live Colyseus FPS room |
 
 ## Stack
 
@@ -73,6 +74,24 @@ The local build auto-signs in a **throwaway member account** from the gitignored
 (`ONE_PUBLIC_GAME_WEB_DEMO_KEY`); no key is committed. That member can read the community and play. Signing out shows
 the normal recovery-key sign-in screen. Remove the env line to test sign-in normally. The temporary member should be
 removed from production after the review.
+
+## One Game + Colyseus lab
+
+`/lab/one-game` is the separate experiment requested after the port. It is **not** a Godot replacement: it creates a
+lobby with `/rooms`, asks the matchmaker for the FPS package, then uses `@colyseus/sdk` to join the same authoritative
+room the Godot client uses:
+
+- `one/game` `World` + `Scene.View` (WebGPU) renders the arena, barriers and one box per Colyseus player.
+- `room.onStateChange` maps `players[sessionId].x/y/z` into entity `Scene.Transform`s.
+- A 60 Hz sender posts the same `input` message (`seq`, `moveX`, `moveZ`, `yaw`, `jump`) the Godot client sends; the
+  server still owns movement, jumping and all rules.
+- The HUD shows the room, status, each player's server coordinates and a WebGPU error if the view cannot start.
+- It is linked from the Home discover nav; open `http://localhost:3100/lab/one-game`.
+
+Verified in Chromium with WebGPU: joined a real room, players and coordinates appeared, holding W moved the
+server-authoritative player from `z 0.0` to `5.7`, and D moved `x -1.5` to `2.2`. `one check` is 0 errors and `one build`
+passes. Native WebGPU/game targets were not tested; this lab is the web one/game target against the shared Colyseus
+server. The existing Godot FPS remains untouched.
 
 ## Verified on the One web build
 
