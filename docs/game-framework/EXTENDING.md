@@ -267,9 +267,9 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    manifest verification, shared browser session-proof/consent/command helpers and the default legacy-`move` gate are
    in place, the world lab composes host-advertised Baku café/tree plus the Baku-generated homestead props
    (well/bench/lantern/fence), host NPCs render with the skinned villager **Wren**, and optional host-authoritative
-   garden energy (costs/regen/persistence) is in place. Next: NPC needs/branching dialogue, tools/seasons, farm
-   persistence verification and content-pipeline work (more villager characters/outfits and clips, converted CC0 packs,
-   LODs/textures/collider tooling). The controller is flat-ground today. Keep Godot as a single-client pivot decision,
+   garden energy (costs/regen/persistence) is in place, and host-restart persistence with client auto-reconnect is
+   browser-verified. Next: NPC needs/branching dialogue, tools/seasons and content-pipeline work (more villager
+   characters/outfits and clips, converted CC0 packs, LODs/textures/collider tooling). The controller is flat-ground today. Keep Godot as a single-client pivot decision,
    not a second client maintained in parallel.
 7. **Optional trust/execution layers.** Trustgraphs for host/player trust and moderation weighting; TEE for premium
    hosts; WAVS for deterministic season/payout settlement if there is a real multi-operator need; ZK only for a narrow

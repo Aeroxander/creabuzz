@@ -138,6 +138,14 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   +1.5/s` from `/worlds.energy`) and the test hook's `energy`; the host charges plant/water/harvest once (claim is free)
   and an unaffordable action shows `not_enough_energy` without mutating crops, inventory, claims or energy. Without the
   config no energy readout or fields appear.
+- **Host restart / auto-reconnect:** if the room closes unexpectedly (for example the host is restarted), `/lab/world`
+  keeps the selected world, shows `Connection lost — waiting for the host…` plus a `world-lab-reconnecting` notice and a
+  `world-lab-reconnect-now` Retry button, and probes the same host's `/worlds` about once a second. Once the host answers
+  again it runs a normal join (signed session proof, same world/shard), clears the notice and re-syncs position, claim,
+  crop, inventory and energy from host state; persisted host state survives the restart. Intentional world switches and
+  the cross-host travel flow do not trigger reconnect because the effect cleanup cancels the old room first. Reconnect
+  reuses the previously verified world entry and still performs the normal authenticated join; if the host's
+  ruleset/config changed, the join fails and a page refresh re-discovers/verifies worlds.
 - Remote positions, height and yaw are interpolated toward each 10 Hz interest update at display rate (exponential
   smoothing; large corrections snap), so remote motion no longer snaps at the tick rate.
 - **Host NPCs, schedules and scripted dialogue:** the runtime simulates configured NPC routes with the shared
@@ -198,6 +206,15 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   interest targets on both clients (`targetDelta 0`), and players stayed sprout avatars. The live demo simultaneously
   loaded the villager, sprout and all six scene assets (nine props / 105 entities). Screenshot:
   [images/one-game-world-lab-villager.png](images/one-game-world-lab-villager.png);
+- a **real host-restart run** (Playwright spawned the host itself on port 4212 with a dedicated data dir; grow 4 s;
+  energy max 50 / starting 20 / costs 2/1/1 / regen 0.1/s): Alice claimed plot-2, planted and watered (row
+  `turnip stage 1`, energy 17.22), walked to x=0.94 and let the host save. After a graceful SIGTERM the host stayed down
+  while both clients showed the reconnect notice/status (`aliceJoined`/`bobJoined` false). Restarting the same host and
+  data dir made both clients auto-rejoin (`Connected · Restart Garden`, notice gone): Alice's position was still x=0.94,
+  energy was 17.28 (persisted, not reset to 20), inventory was still empty, and the row was `turnip stage 2` with the
+  same owner label for both clients. The restored crop then grew to the `Harvest turnip` prompt, E harvested it
+  (`turnip × 1`, energy 17.41 → 16.42) and both clients saw the row cleared. Screenshot:
+  [images/one-game-world-lab-reconnect.png](images/one-game-world-lab-reconnect.png);
 - a **gardening energy run** with two clients against a Garden configured with `max 5`, `starting 5`, `plantCost 3`,
   `waterCost 1`, `harvestCost 1`, `regenPerSecond 0.5` and a 2 s grow window: both clients started at `5.0 / 5` and the
   HUD read `Energy 5.0 / 5 · plant 3 · water 1 · harvest 1 · +0.5/s`. Claiming plot-2 cost 0; planting left ~2.05;
@@ -315,9 +332,10 @@ Idle).
   local A* walker. NPCs are demo walkers, not simulated villagers.
 - **Farm loop.** Turnip/carrot/tomato selection, crop-aware E prompts, harvest, a Pocket inventory and optional
   per-player gardening energy (plant/water/harvest costs, exhaustion, regen, persistence) are wired through
-  host-authoritative Garden claims/crops; host snapshots already persist claims, crops, inventory and energy across
-  restarts (covered by host tests). Still missing: a browser-verified restart playthrough, tools, seasons, economy, and
-  the lab's standalone `FarmModel` becoming the host Garden.
+  host-authoritative Garden claims/crops; host snapshots persist claims, crops, inventory and energy across restarts,
+  and a real browser restart playthrough verified auto-reconnect plus restored position/claim/crop/inventory/energy and
+  post-restart harvest. Still missing: tools, seasons, economy, and the lab's standalone `FarmModel` becoming the host
+  Garden.
 - **No pointer/ray interaction in `/lab/world`, mouse click-to-move or gamepad remapping yet.** The world lab now
   supports proximity + E for the next Garden step; the lab still uses nearest-in-range + E, and no target picking is
   wired.
@@ -343,8 +361,8 @@ Idle).
    activity-specific dialogue trees/quests, dynamic obstacle replanning, crowd separation and additional villager
    characters (the guide rig exists now); NPC state/save semantics, signed/content-owned routes and a typed
    `NpcDecisionProvider` seam for optional server-side models.
-5. **Game loop.** Browser-verify host-restart farm/energy persistence, add tools, seasons and a combined
-   homestead/town world with claims and social groups, and a multi-player vertical slice.
+5. **Game loop.** Add tools, seasons and a combined homestead/town world with claims and social groups, and a
+   multi-player vertical slice; host-restart persistence is now browser-verified with auto-reconnect.
 6. **Content pipeline.** Extend the Baku pipeline: more villager characters/outfits and additional sets, convert/curate
    CC0 packs, add LODs/texture(KTX2)/collider tooling and performance budgets; visual approval and device coverage need
    a human.

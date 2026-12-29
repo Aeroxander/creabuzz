@@ -62,10 +62,12 @@ The generic v0 plan below is implemented on `gameframework`:
   café/tree/homestead scene. Optional Garden **energy** (config-gated; max/starting/costs/regen; plant/water/harvest
   charged once including through `interact`; `not_enough_energy`; per-player persisted pool, tick regen; `self.energy`/
   `energyMax` in interest and `/worlds.energy`; excluded from soft exports) is enabled in the demo garden (100 max,
-  costs 5/2/3, regen 1.5/s) and shown in the world-lab HUD (`world-lab-energy`). Still partial: the controller is
-  flat-ground without slopes/steps or Jolt, NPC needs/utility AI and branching dialogue are absent, no additional
-  villager characters/CC0 packs are built yet, tools/seasons are absent, and the lab's standalone farm is not host
-  gameplay. Legacy
+  costs 5/2/3, regen 1.5/s) and shown in the world-lab HUD (`world-lab-energy`). A real browser host-restart run verified
+  that clients show a reconnect notice while the host is down, auto-rejoin the restarted host on the same data dir, and
+  keep position, claim/crop, inventory and energy; the restored crop then grew and harvested. Still partial: the
+  controller is flat-ground without slopes/steps or Jolt, NPC needs/utility AI and branching dialogue are absent, no
+  additional villager characters/CC0 packs are built yet, tools/seasons are absent, and the lab's standalone farm is not
+  host gameplay. Legacy
   absolute `move` is disabled by default (`allowLegacyMove` opt-in). The world lab verifies manifests before using
   signed gameplay, and browser proofs/consent/commands now use shared framework helpers.
 - **Federation proof:** two independent CLI hosts in `services/world-rooms/test/federation.test.ts`, with signed auth

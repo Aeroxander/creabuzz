@@ -151,6 +151,12 @@ world). The page:
   plant 5 · water 2 · harvest 3 · +1.5/s`) comes from `self.energy`/`energyMax` and `/worlds.energy`, the host rejects
   unaffordable actions with `not_enough_energy` (shown in `world-lab-command-error`), and the test hook exposes
   `energy: { current, max }` / `serverSelf.energy`. Without the config the readout is absent;
+- **reconnect:** if the room closes unexpectedly (for example the host restarts), the page keeps the selected world,
+  shows `Connection lost — waiting for the host…` with a `world-lab-reconnecting` notice and a `world-lab-reconnect-now`
+  Retry button, probes `/worlds` about once a second, and re-runs the normal signed join once the host answers again.
+  It then clears the notice and re-syncs position, claims/crops, inventory and energy from host snapshots. Intentional
+  world switches/portal travel do not trigger reconnect; reconnect reuses the previously verified world entry and a
+  changed host ruleset/config requires a refresh to re-discover worlds;
 - has a **portal travel** panel: see the host's seed directory (own + trusted + configured peers), discover another
   host/world, export the soft profile, sign player consent, request
   the source co-signature, consume the ticket at the target with a fresh auth proof, optionally import the soft
@@ -190,6 +196,12 @@ Verified in Chromium with WebGPU:
   plant was rejected ("You're too tired. Rest a little before gardening.") and the plot stayed empty; after regen reached
   ~3.11 E planted again (~0.16). Bob never acted and stayed at `5.0 / 5`; the energy HUD is absent on hosts without the
   config.
+- **Host restart + reconnect:** with grow 4 s and energy max 50 / starting 20 / costs 2-1-1 / regen 0.1/s, Alice claimed
+  plot-2, planted, watered (stage 1, energy 17.22), walked to x=0.94 and let the host save. Playwright stopped the host
+  with SIGTERM; both clients showed the reconnect notice. Restarting the host on the same data dir made both auto-rejoin
+  (`Connected · Restart Garden`, notice gone): position stayed x=0.94, energy 17.28 (not reset to 20), inventory stayed
+  empty, and both clients saw the same owner with `turnip stage 2`. The crop then reached the harvest prompt; E gave
+  `turnip × 1`, energy 17.41 → 16.42, and both clients saw the plot cleared.
 - Two authenticated clients joined a live Plaza, saw each other in range, exchanged chat/emotes, and later both
   travelled to the Garden host; a claim made by one appeared for the other.
 - The **browser portal flow across two hosts** worked: Player A exported from Host A Plaza, signed consent, Host A
@@ -347,9 +359,10 @@ missing asset reports `scene.error` without blocking the join; the test hook exp
 signed `manifest.gameplay` data (collision/interaction/spawn) with `/worlds` fallback. In the world lab, the Seed
 selector (turnip/carrot/tomato), crop-aware E prompts, a **Pocket** inventory readout (`world-lab-inventory`) and the
 optional **Energy** readout (`world-lab-energy`) come from host-authoritative Garden state. Terrain slopes/steps/Jolt,
-NPC needs/branching dialogue, tools/seasons, browser restart persistence verification and further asset production
-(more villager characters/outfits and clips, converted CC0 packs, LOD/texture pipeline) remain future work (fixed timed
-schedules are host-side and the HUD shows their activity); legacy absolute `move` is disabled by default on the host,
+NPC needs/branching dialogue, tools/seasons and further asset production (more villager characters/outfits and clips,
+converted CC0 packs, LOD/texture pipeline) remain future work (fixed timed schedules are host-side and the HUD shows
+their activity); host-restart persistence with auto-reconnect is browser-verified; legacy absolute `move` is disabled by
+default on the host,
 and browser protocol helpers come from the shared framework. The controller is flat-ground with a height seam.
 
 ## Verified on the One web build

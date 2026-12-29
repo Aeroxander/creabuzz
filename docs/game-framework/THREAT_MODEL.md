@@ -222,7 +222,11 @@ Before shipping any token, item, currency or redeemable thing:
 - The `/lab/world` browser client now verifies manifest signatures, expiry and server/world binding before using
   `manifest.gameplay`; tampered/expired worlds are dropped and unverified joins/targets refused. Browser session-proof and
   portal-consent templates plus command envelopes now come from the shared framework (signed by the app's signer), so
-  there is one field-order/tag definition rather than app-local copies.
+  there is one field-order/tag definition rather than app-local copies. After an unexpected disconnect the client shows a
+  reconnect notice, probes `/worlds` and re-runs the normal signed join for the same selected host/world; reconnect does
+  not bypass host auth or manifest verification (it reuses the previously verified world entry, so a changed host
+  ruleset/config requires refreshing discovery). Persisted state restored after a restart is host snapshot state, not
+  client-supplied.
 - Add automatic manifest refresh/rotation with a rotation record and old-key trust window.
 - Kind-37025 relay ingest/scope/publication and host `offerRelayUrls`/`directoryRelayUrls` are implemented in the repo;
   production relays still need redeployment, and global ranking/moderation of offers is not built. Relay-discovered

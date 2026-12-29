@@ -68,7 +68,10 @@ stamina: `max` (required, ≤10000), `starting` (default max), `plantCost`/`wate
 unaffordable action fails with `not_enough_energy` before mutating state. Energy persists in `StoredPlayer.energy`,
 regenerates for all stored players each tick, is capped at max, and is never exported/imported or carried by portals.
 When enabled `world:interest.self` carries `energy`/`energyMax` and `/worlds` exposes the resolved `energy` config (else
-null); the demo garden enables `{max:100, starting:100, plantCost:5, waterCost:2, harvestCost:3, regenPerSecond:1.5}`. Successful actions emit a generic `player:action` event (`from`, `action`, `plotId?`) and Garden
+null); the demo garden enables `{max:100, starting:100, plantCost:5, waterCost:2, harvestCost:3, regenPerSecond:1.5}`.
+A real browser host-restart run verified that the reference client shows a reconnect notice while the host is down,
+auto-rejoins the restarted host with the same data dir, and restores the persisted position, claim/crop, inventory and
+energy (the restored crop then grew and harvested). Successful actions emit a generic `player:action` event (`from`, `action`, `plotId?`) and Garden
 events also carry `data.from`; clients replay remote `Use` from these host-validated events. The protocol uses the
 reference client's `walk` intents (legacy absolute `move` is opt-in); host NPCs walk A* routes and can speak scripted
 lines through `talk`, while the client's solo farm/A* lab remains separate. New players start at the configured spawn (existing saved positions are

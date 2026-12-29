@@ -369,6 +369,8 @@ export function OneGameWorldLab() {
   const [status, setStatus] = useState("Connecting to host…");
   const [viewError, setViewError] = useState<string | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [joinAttempt, setJoinAttempt] = useState(0);
   const [commandError, setCommandError] = useState<string | null>(null);
   const [players, setPlayers] = useState<PlayerView[]>([]);
   const [plots, setPlots] = useState<PlotView[]>([]);
@@ -413,6 +415,10 @@ export function OneGameWorldLab() {
   const debugRef = useRef<(() => Record<string, unknown>) | null>(null);
   const queryWorldRef = useRef<string | null>(null);
   const pendingWorldRef = useRef<string | null>(null);
+  /** Mirrors `reconnecting` for the long-lived join effect without adding it to that effect's dependencies. */
+  const reconnectingRef = useRef(false);
+  /** True while a join attempt is in flight, so the reconnect probe does not cancel it. */
+  const joinActiveRef = useRef(false);
 
   const activeWorld = worlds.find((world) => world.worldId === selectedWorldId) ?? null;
   const selectedPlot = plots.find((plot) => plot.plotId === selectedPlotId) ?? plots[0] ?? null;
@@ -649,6 +655,7 @@ export function OneGameWorldLab() {
       );
       return;
     }
+    joinActiveRef.current = true;
     let cancelled = false;
     let room: ColyseusRoom | null = null;
     const avatarSet = avatarAssets === "failed" ? null : avatarAssets;
@@ -1294,18 +1301,33 @@ export function OneGameWorldLab() {
           if (cancelled) return;
           roomRef.current = null;
           roomMetaRef.current = null;
-          setStatus("Disconnected from world");
+          reconnectingRef.current = true;
+          setReconnecting(true);
+          setConnectionError(null);
+          setStatus("Connection lost — waiting for the host…");
         });
+        joinActiveRef.current = false;
+        reconnectingRef.current = false;
+        setReconnecting(false);
+        setConnectionError(null);
         setStatus(`Connected · ${activeWorld.name}`);
       } catch (error) {
         if (cancelled) return;
-        setStatus(`Could not join: ${error instanceof Error ? error.message : "unknown error"}`);
-        setConnectionError(error instanceof Error ? error.message : "Could not join the world.");
+        joinActiveRef.current = false;
+        if (reconnectingRef.current) {
+          // Keep the reconnect probe alive; it retries once the host is reachable again.
+          setStatus("Host unavailable — retrying…");
+          setConnectionError(null);
+        } else {
+          setStatus(`Could not join: ${error instanceof Error ? error.message : "unknown error"}`);
+          setConnectionError(error instanceof Error ? error.message : "Could not join the world.");
+        }
       }
     })();
 
     return () => {
       cancelled = true;
+      joinActiveRef.current = false;
       window.cancelAnimationFrame(raf);
       keysRef.current.clear();
       jumpRequestedRef.current = false;
@@ -1341,7 +1363,47 @@ export function OneGameWorldLab() {
     displayName,
     avatarAssets,
     npcAssets,
+    joinAttempt,
   ]);
+
+  // After an unexpected disconnect (for example a host restart), wait until the same host/world answers `/worlds`
+  // again, then run another join attempt. The probe stops as soon as the join succeeds or the world selection changes.
+  useEffect(() => {
+    if (!reconnecting || !activeWorld) return;
+    let cancelled = false;
+    let timer = 0;
+    let probing = false;
+    const schedule = () => {
+      if (!cancelled) timer = window.setTimeout(() => void probe(), 1500);
+    };
+    const probe = async () => {
+      if (cancelled || probing) return;
+      probing = true;
+      try {
+        const response = await fetch(`${hostUrl}/worlds`, { cache: "no-store" });
+        if (response.ok) {
+          const payload = (await response.json()) as { worlds?: Array<{ worldId?: string }> };
+          if (
+            !cancelled &&
+            !joinActiveRef.current &&
+            Array.isArray(payload.worlds) &&
+            payload.worlds.some((world) => world.worldId === activeWorld.worldId)
+          ) {
+            setJoinAttempt((attempt) => attempt + 1);
+          }
+        }
+      } catch {
+        // Host still down; keep waiting.
+      }
+      probing = false;
+      schedule();
+    };
+    timer = window.setTimeout(() => void probe(), 1000);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [reconnecting, activeWorld, hostUrl]);
 
   // Movement keys. Ignore typing in inputs so chat does not walk the avatar; clear on blur/hidden tab to avoid stuck keys.
   useEffect(() => {
@@ -1694,6 +1756,20 @@ export function OneGameWorldLab() {
           {connectionError ? (
             <p className="mt-1 text-xs text-danger" data-testid="world-lab-connection-error">
               {connectionError}
+            </p>
+          ) : null}
+          {reconnecting ? (
+            <p className="mt-1 text-xs text-warn" data-testid="world-lab-reconnecting">
+              Connection lost — waiting for the host to come back. Your saved position, crops, inventory and energy will
+              resync automatically.{" "}
+              <button
+                className="underline"
+                data-testid="world-lab-reconnect-now"
+                onClick={() => setJoinAttempt((attempt) => attempt + 1)}
+                type="button"
+              >
+                Retry now
+              </button>
             </p>
           ) : null}
           {identityError ? (

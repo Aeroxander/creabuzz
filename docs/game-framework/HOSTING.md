@@ -214,9 +214,11 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   retries; errors are logged and shutdown does not silently drop them.
 - **What survives a restart:** players (position/name/inventory/profile and optional Garden energy), Garden claims and crops, the world clock,
   used portal nonces and used export ids, plus host moderation (`moderation.json`) and the host-local social graph and
-  reports (`social.json`). Ephemeral sessions, chat log and in-flight command results do not survive; the client
-  reconnects and re-syncs interest. `social.json` and `moderation.json` are not part of any world snapshot or soft
-  export and are never federated automatically.
+  reports (`social.json`). Ephemeral sessions, chat log, in-flight command results and NPC positions do not survive; the
+  reference client detects the closed room, shows a reconnect notice, probes `/worlds` and runs a normal signed join once
+  the host is back, then re-syncs position/claim/crop/inventory/energy from the snapshot. Intentional world switches and
+  cross-host travel do not trigger reconnect. `social.json` and `moderation.json` are not part of any world snapshot or
+  soft export and are never federated automatically.
 - **Backups:** with the host stopped, copy the data directory (including `server.key`). While running, take a copy of
   the current `*.json` snapshot; atomic rename means any complete read is a valid snapshot, but for a consistent
   backup use the stop/copy/start procedure. Keep the key separately from the snapshots. v0 has no built-in backup
