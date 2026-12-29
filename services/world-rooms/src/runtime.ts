@@ -53,10 +53,12 @@ import type {
   NpcAvatar,
   NpcRoutePoint,
   ResolvedHostConfig,
+  ResolvedNpcDialogueChoice,
   ResolvedNpcDialogueRule,
   ResolvedNpcDialogueNode,
   ResolvedNpcDialogueTree,
   ResolvedNpcDefinition,
+  ResolvedNpcQuest,
   ResolvedWorldDefinition,
   RuntimeSettings,
 } from "./config.js";
@@ -77,10 +79,13 @@ import {
   cleanDisplayName,
   emptyWorldSave,
   ensureStoredPlayer,
+  getStoredQuestStatus,
+  setStoredQuestStatus,
   softStateOf,
   validateSoftStateMap,
   validateWorldSave,
   type StoredPlayer,
+  type QuestStatus,
   type WorldSave,
 } from "./state.js";
 
@@ -243,6 +248,8 @@ interface NpcRunner {
   dialogueRules: ResolvedNpcDialogueRule[];
   /** Branching dialogue tree from the NPC definition; `undefined` for linear NPCs. */
   dialogueTree?: ResolvedNpcDialogueTree;
+  /** Quests offered by this NPC in config order; empty when none are configured. */
+  quests: ResolvedNpcQuest[];
   /** Precomputed schedule segments; empty when the NPC has no schedule. */
   schedule: NpcScheduleSegment[];
   /** Index of the active schedule segment, or -1 when unscheduled. */
@@ -276,6 +283,12 @@ export interface InterestPayload {
     energy?: number;
     /** Configured energy maximum; present only when this world's Garden enables energy. */
     energyMax?: number;
+    /**
+     * This player's tracked NPC quests in NPC config order then quest config
+     * order. Present only when at least one NPC in the world configures
+     * quests, even when the player has none yet (`[]`).
+     */
+    quests?: QuestView[];
   };
   players: PlayerView[];
   plots: GardenPlotView[];
@@ -283,6 +296,20 @@ export interface InterestPayload {
   season?: SeasonView;
   /** Every NPC in the world, regardless of observer distance. Empty when none are configured. */
   npcs: NpcView[];
+}
+
+/** One player-tracked NPC quest as exposed through `world:interest.self.quests`. */
+export interface QuestView {
+  npcId: string;
+  npcName: string;
+  questId: string;
+  title: string;
+  item: string;
+  count: number;
+  /** `min(count, player.inventory[item] ?? 0)`; capped at the required count. */
+  have: number;
+  status: QuestStatus;
+  reward: { items: Record<string, number>; energy: number | null };
 }
 
 /** Replicated pose of one host-authoritative NPC. */
@@ -638,6 +665,12 @@ export class WorldRuntime {
               })),
             },
           }),
+      quests: (definition.quests ?? []).map((quest) => ({
+        id: quest.id,
+        title: quest.title,
+        need: { ...quest.need },
+        reward: { items: { ...quest.reward.items }, energy: quest.reward.energy },
+      })),
       schedule,
       activeSegmentIndex: -1,
       activity: null,
@@ -969,6 +1002,39 @@ export class WorldRuntime {
     }
   }
 
+  /** Whether any NPC in this world configures quests, which enables the tracker key. */
+  private worldHasQuests(): boolean {
+    return this.npcRunners.some((npc) => npc.quests.length > 0);
+  }
+
+  /**
+   * Build this player's quest tracker rows: only quests with a stored status,
+   * in NPC config order then quest config order. `have` is derived from the
+   * player's live authoritative inventory (capped at the required count).
+   */
+  private questViews(player: StoredPlayer): QuestView[] {
+    const views: QuestView[] = [];
+    for (const npc of this.npcRunners) {
+      if (npc.quests.length === 0) continue;
+      for (const quest of npc.quests) {
+        const status = getStoredQuestStatus(player, npc.id, quest.id);
+        if (status === undefined) continue;
+        views.push({
+          npcId: npc.id,
+          npcName: npc.name,
+          questId: quest.id,
+          title: quest.title,
+          item: quest.need.item,
+          count: quest.need.count,
+          have: Math.min(quest.need.count, player.inventory[quest.need.item] ?? 0),
+          status,
+          reward: { items: { ...quest.reward.items }, energy: quest.reward.energy },
+        });
+      }
+    }
+    return views;
+  }
+
   private sendInterest(session: SessionRecord, now = this.nowSeconds()): void {
     const player = this.state.players[session.pubkey];
     if (!player) return;
@@ -1000,6 +1066,9 @@ export class WorldRuntime {
     // so worlds without energy keep the exact prior self shape.
     const gardenEnergy = this.world.garden?.energy;
     const gardenSeasons = this.world.garden?.seasons;
+    // Quest tracking is opt-in per world: only a world with at least one quest
+    // adds `quests`, so quest-free worlds keep the exact prior self shape.
+    const quests = this.worldHasQuests() ? this.questViews(player) : undefined;
     const payload: InterestPayload = {
       tick: this.clock.tick,
       worldTimeSeconds: this.clock.elapsedSeconds,
@@ -1018,6 +1087,7 @@ export class WorldRuntime {
               energy: normalizeGardenEnergy(player.energy ?? gardenEnergy.starting, gardenEnergy),
               energyMax: gardenEnergy.max,
             }),
+        ...(quests === undefined ? {} : { quests }),
       },
       players,
       plots,
@@ -1459,6 +1529,7 @@ export class WorldRuntime {
     const rawChoiceId = isRecord(context.command.payload) ? context.command.payload.choiceId : undefined;
     const selecting = rawChoiceId !== undefined && rawChoiceId !== null;
     let node: ResolvedNpcDialogueNode | undefined;
+    let selectedChoice: ResolvedNpcDialogueChoice | undefined;
     if (selecting) {
       if (typeof rawChoiceId !== "string") {
         return { ok: false, error: UNKNOWN_DIALOGUE_CHOICE_ERROR, code: "unknown_dialogue_choice" };
@@ -1470,14 +1541,16 @@ export class WorldRuntime {
       }
       const label = `npc "${npc.id}" dialogueTree`;
       const activeNode = tree.nodes.find((candidate) => candidate.id === activeNodeId);
-      const choice = activeNode?.choices.find((candidate) => candidate.id === choiceId);
-      if (choice === undefined) {
+      selectedChoice = activeNode?.choices.find((candidate) => candidate.id === choiceId);
+      if (selectedChoice === undefined) {
         return { ok: false, error: UNKNOWN_DIALOGUE_CHOICE_ERROR, code: "unknown_dialogue_choice" };
       }
       // Startup validation guarantees every `next` names an existing node.
-      node = tree.nodes.find((candidate) => candidate.id === choice.next);
+      node = tree.nodes.find((candidate) => candidate.id === selectedChoice!.next);
       if (node === undefined) {
-        console.error(`world-rooms: ${label} choice "${choiceId}" points at missing node "${choice.next}"`);
+        console.error(
+          `world-rooms: ${label} choice "${choiceId}" points at missing node "${selectedChoice.next}"`,
+        );
         return { ok: false, error: UNKNOWN_DIALOGUE_CHOICE_ERROR, code: "unknown_dialogue_choice" };
       }
     } else {
@@ -1487,11 +1560,80 @@ export class WorldRuntime {
         return { ok: false, error: UNKNOWN_DIALOGUE_CHOICE_ERROR, code: "unknown_dialogue_choice" };
       }
     }
+    // Quest effects only run for a selected choice, never for a bare talk
+    // that (re)starts the conversation. Eligibility is evaluated first and
+    // without mutating anything: an inactive, already-complete or
+    // under-supplied hand-in is refused even inside the cooldown window and
+    // leaves the active node, inventory, energy and quest progress untouched.
+    const acceptQuestId = selectedChoice?.acceptQuest;
+    const completeQuestId = selectedChoice?.completeQuest;
+    let applied: { quest: ResolvedNpcQuest; status: "accepted" | "completed" } | undefined;
+    if (acceptQuestId !== undefined || completeQuestId !== undefined) {
+      const questId = acceptQuestId ?? completeQuestId!;
+      const quest = npc.quests.find((candidate) => candidate.id === questId);
+      if (quest === undefined) {
+        // Startup validation guarantees the reference; keep the failure
+        // non-mutating in case a runtime is built around a bypassed config.
+        console.error(`world-rooms: npc "${npc.id}" choice references unknown quest "${questId}"`);
+        return { ok: false, error: UNKNOWN_DIALOGUE_CHOICE_ERROR, code: "unknown_dialogue_choice" };
+      }
+      if (acceptQuestId !== undefined) {
+        // Accept is idempotent: an active or done quest is left exactly as is
+        // and the reply still advances normally without a quest event.
+        if (getStoredQuestStatus(player, npc.id, quest.id) === undefined) {
+          applied = { quest, status: "accepted" };
+        }
+      } else {
+        const status = getStoredQuestStatus(player, npc.id, quest.id);
+        if (status === undefined) {
+          return { ok: false, error: "That errand is not active.", code: "quest_not_active" };
+        }
+        if (status === "done") {
+          return { ok: false, error: "That errand is already complete.", code: "quest_not_active" };
+        }
+        if ((player.inventory[quest.need.item] ?? 0) < quest.need.count) {
+          return { ok: false, error: "You don't have everything for that errand yet.", code: "quest_not_ready" };
+        }
+        applied = { quest, status: "completed" };
+      }
+    }
     if (
       session.lastTalkAt !== undefined &&
       Math.round((context.now - session.lastTalkAt) * 1000) < TALK_COOLDOWN_MS
     ) {
       return { ok: false, error: "Slow down a little before talking again.", code: "talk_rate_limited" };
+    }
+    // Apply the quest effect only after eligibility and the cooldown pass.
+    // Completion consumes the required inventory first and then grants reward
+    // items, so an item required and rewarded by the same quest nets out
+    // correctly and a zero balance removes the inventory key.
+    if (applied !== undefined) {
+      const quest = applied.quest;
+      if (applied.status === "accepted") {
+        setStoredQuestStatus(player, npc.id, quest.id, "active");
+      } else {
+        const remaining = (player.inventory[quest.need.item] ?? 0) - quest.need.count;
+        if (remaining > 0) {
+          player.inventory[quest.need.item] = remaining;
+        } else {
+          delete player.inventory[quest.need.item];
+        }
+        for (const [item, count] of Object.entries(quest.reward.items)) {
+          player.inventory[item] = (player.inventory[item] ?? 0) + count;
+        }
+        if (quest.reward.energy !== null) {
+          // Startup validation only allows an energy reward when the world's
+          // Garden enables energy, so the configuration is present here.
+          const energy = this.world.garden?.energy;
+          if (energy !== undefined) {
+            player.energy = normalizeGardenEnergy(
+              (player.energy ?? energy.starting) + quest.reward.energy,
+              energy,
+            );
+          }
+        }
+        setStoredQuestStatus(player, npc.id, quest.id, "done");
+      }
     }
     // Mutate only after validation and the cooldown pass. A node with choices
     // is a prompt the player answers next; a terminal node clears the active
@@ -1518,6 +1660,21 @@ export class WorldRuntime {
         at: context.now,
       },
     });
+    if (applied !== undefined) {
+      // Emitted after `npc:talk` and only when the effect changed state.
+      this.broadcastEvent({
+        type: "quest",
+        data: {
+          from: player.pubkey,
+          name: player.name,
+          npcId: npc.id,
+          questId: applied.quest.id,
+          title: applied.quest.title,
+          status: applied.status,
+          at: context.now,
+        },
+      });
+    }
     return {
       ok: true,
       result: {
@@ -1527,6 +1684,9 @@ export class WorldRuntime {
         line: node.text,
         nodeId: node.id,
         choices,
+        ...(applied === undefined
+          ? {}
+          : { quest: { npcId: npc.id, questId: applied.quest.id, status: applied.status } }),
         at: context.now,
       },
     };

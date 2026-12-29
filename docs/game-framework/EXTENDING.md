@@ -159,9 +159,10 @@ The runtime path-finds the active routes once at creation with the shared `Navig
 deterministically on the tick, replicates every NPC (including its `activity`) in `world:interest.npcs` to all observers
 and handles `talk {npcId}` by range-checking the authoritative pose and cycling the host-selected scripted pool (pool
 changes restart at line 0), or by traversing a host-configured dialogue tree with validated `choiceId` replies. NPC
-state/pool cursors/active tree nodes/cooldown are ephemeral; schedules are fixed cycles with no needs/utility AI, and
-there is no quest state/objective tracking, reward handling, player-written text or model call yet. That is the
-concrete seam this section extends; anything below remains future work.
+state/pool cursors/active tree nodes/cooldown are ephemeral, while quest status lives in `StoredPlayer.quests`;
+schedules are fixed cycles with no needs/utility AI, and there is no multi-step/cross-NPC quest chain, timed objective,
+player-written text or model call yet. That is the concrete seam this section extends; anything below remains future
+work.
 
 Kernel seam: `NpcDecisionProvider` with bounded `facts`, `allowedActions`, server-chosen `seed` and optional dialogue.
 Recommended layering (from the earlier design discussion):
@@ -275,9 +276,11 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    (costs/regen/persistence), bench rest spots (`rest`, range/cooldown checked) and wall-clock seasons (favored-crop
    growth boost, +1 in-season harvest, HUD readout) are in place; NPCs can also offer host-configured branching
    dialogue trees (`dialogueTree`, choice buttons in the HUD, host-validated `choiceId`, ephemeral per-player node
-   state). Host-restart persistence with client auto-reconnect is browser-verified. Next: NPC needs/quest tracking,
-   tools/weather, and content-pipeline work (more villager characters/outfits and clips, converted CC0 packs,
-   LODs/textures/collider tooling). The controller is flat-ground today. Keep Godot as a single-client pivot decision,
+   state) and host a single fetch quest on a tree NPC (`quests` + `acceptQuest`/`completeQuest` choices, persisted
+   per-player status, item/energy rewards, HUD quest tracker, `quest` events). Host-restart persistence with client
+   auto-reconnect is browser-verified. Next: NPC needs and multi-step quest chains, tools/weather, and content-pipeline
+   work (more villager characters/outfits and clips, converted CC0 packs, LODs/textures/collider tooling). The
+   controller is flat-ground today. Keep Godot as a single-client pivot decision,
    not a second client maintained in parallel.
 7. **Optional trust/execution layers.** Trustgraphs for host/player trust and moderation weighting; TEE for premium
    hosts; WAVS for deterministic season/payout settlement if there is a real multi-operator need; ZK only for a narrow

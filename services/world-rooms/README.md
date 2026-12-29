@@ -56,6 +56,26 @@ their existing cursor/result/event shapes and ignore `choiceId`. A two-client br
 `greet`, clicks through `about` → `restless` → terminal `farewell`, observer lines without buttons, E restart and chat
 delivery; the plain-dialogue browser regression stayed green.
 
+A tree NPC can also define **quests** (`quests`: 1..4 per NPC; each `{ id, title, need: { item, count }, reward: {
+items?, energy? } }`; id ≤32 chars unique per NPC, title ≤60, item ≤32, count integer 1..1000, reward items 1..8 integer
+counts 1..1000, energy finite >0 and ≤10000 only when Garden energy is enabled, at least one reward kind; malformed
+config fails startup with `world-host: npc "<id>" quests ...`). Quests require a `dialogueTree`; every quest must be
+referenced by at least one choice with `acceptQuest` and at least one with `completeQuest`; a choice sets at most one
+effect and must name a quest on the same NPC. A bare `talk {npcId}` never applies an effect. Accept is idempotent (sets
+`active` only when no status exists; active/done unchanged, no event). Complete requires status `active` and enough
+inventory: absent → `quest_not_active` "That errand is not active."; done → `quest_not_active` "That errand is already
+complete."; insufficient → `quest_not_ready` "You don't have everything for that errand yet." — all before the 250 ms
+cooldown and with no mutation, node advance or events. After cooldown, completion consumes the needed items (deleting
+the key at 0), adds reward items, adds/clamps reward energy via the Garden's current pool, and marks `done`. The talk
+result gains `quest: { npcId, questId, status }` only when state changed; events are `npc:talk` then `world:event`
+`quest` (`{ from, name, npcId, questId, title, status: "accepted" | "completed", at }`). Quest state persists per player
+as `StoredPlayer.quests` (`npcId → questId → "active" | "done"`), validated on load, host-local and never in
+exports/imports/portals. When any NPC defines quests, `world:interest.self.quests` lists the player's stored-status
+quests (NPC/quest config order, `have = min(inventory[item], count)`, reward map + energy) and the client shows a
+**Quests** tracker. A two-client browser run verified accept, tracker/reward text, both incomplete hand-in refusals,
+farming (energy 6→3→1→0), hand-in (turnip consumed, carrot ×1, energy 0→4, `✓` tracker, accepted/completed chat) and
+the observer's lack of a tracker.
+
 Worlds can also declare **rest spots** (`restSpots`: up to 8; each `{ id, name?, x, z, radius?, cooldownSeconds? }`;
 defaults name `bench`, radius 2.2, cooldown 10 s; id trimmed/unique ≤64 chars, name 1..40, radius 0.5..8, cooldown
 0..3600; malformed values fail startup with `world-host: restSpots ...`; empty array allowed). The resolved list is
@@ -185,4 +205,8 @@ bonuses, direct and `interact` paths/result+event shapes, energy charged once, o
 restart, disabled-world behavior and demo configs) and 17 branching-dialogue-tree tests (config validation/limits/
 conflicts, talkable view, start/choose/advance/terminal/restart, unknown/stale/non-string choices, cooldown not
 advancing, per-player/per-NPC independence, observer event equality, client node-id and payload isolation, mute/range/
-unknown NPC, reconnect reset, cycles, plain-dialogue compatibility, no manifest/save leakage; 189 tests total).
+unknown NPC, reconnect reset, cycles, plain-dialogue compatibility, no manifest/save leakage) and 25 quest tests
+(config validation/limits/effects/coverage, old saves and malformed state, state persistence and export/import
+exclusion, accept idempotency, not-active/already-done/not-ready failures, cooldown-before-mutation, inventory
+consumption/deletion and reward arithmetic, energy clamp, per-player independence, observer quest events, tracker
+order/cap/done, range/mute/unknown-NPC gates, no-quest worlds/self shape and manifest invariance; 214 tests total).

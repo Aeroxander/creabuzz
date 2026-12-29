@@ -10,6 +10,12 @@ import type { WorldKind } from "./config.js";
  */
 export const SAVE_FORMAT_VERSION = 2;
 
+/** Lifecycle of one player's NPC quest: accepted and hand-in pending, or completed. */
+export type QuestStatus = "active" | "done";
+
+/** Per-player quest statuses keyed by NPC id, then quest id. Host-local only. */
+export type StoredPlayerQuests = Record<string, Record<string, QuestStatus>>;
+
 export interface StoredPlayer {
   pubkey: string;
   name: string;
@@ -24,6 +30,12 @@ export interface StoredPlayer {
    * initializes it; never part of portable soft state or exports.
    */
   energy?: number;
+  /**
+   * Host-local NPC quest progress keyed by NPC id, then quest id. Absent until
+   * the player first accepts a quest; never part of portable soft state, soft
+   * exports/imports or portal payloads.
+   */
+  quests?: StoredPlayerQuests;
   updatedAt: number;
 }
 
@@ -215,6 +227,18 @@ export function validateWorldSave(value: unknown): value is WorldSave {
     ) {
       return false;
     }
+    // Quest progress is host-local and optional so old saves without it still
+    // load; a present value must be a plain npcId -> questId -> status map.
+    if (player.quests !== undefined) {
+      if (!isPlainObject(player.quests)) return false;
+      for (const [npcId, npcQuests] of Object.entries(player.quests)) {
+        if (!isNonEmptyString(npcId) || !isPlainObject(npcQuests)) return false;
+        for (const [questId, status] of Object.entries(npcQuests)) {
+          if (!isNonEmptyString(questId)) return false;
+          if (status !== "active" && status !== "done") return false;
+        }
+      }
+    }
   }
   for (const crop of Object.values(value.crops)) {
     if (!isRecord(crop) || typeof crop.crop !== "string" || typeof crop.plantedAt !== "number" || typeof crop.watered !== "boolean") {
@@ -261,9 +285,54 @@ export function ensureStoredPlayer(
 }
 
 /**
+ * Get the player's quest map, creating it lazily with null-prototype outer and
+ * inner records so arbitrary NPC/quest ids cannot collide with object
+ * prototype keys. Loaded saves keep their existing maps.
+ */
+export function ensureStoredQuests(player: StoredPlayer): StoredPlayerQuests {
+  if (player.quests !== undefined) return player.quests;
+  const created = Object.create(null) as StoredPlayerQuests;
+  player.quests = created;
+  return created;
+}
+
+/** Read one player's quest status without creating any state. */
+export function getStoredQuestStatus(
+  player: StoredPlayer,
+  npcId: string,
+  questId: string,
+): QuestStatus | undefined {
+  const quests = player.quests;
+  if (quests === undefined || !Object.hasOwn(quests, npcId)) return undefined;
+  const npcQuests = quests[npcId];
+  if (npcQuests === undefined || !Object.hasOwn(npcQuests, questId)) return undefined;
+  return npcQuests[questId];
+}
+
+/**
+ * Store one player's quest status, creating the NPC and player maps lazily as
+ * null-prototype records. Used for both accepting (`active`) and completing
+ * (`done`) a quest.
+ */
+export function setStoredQuestStatus(
+  player: StoredPlayer,
+  npcId: string,
+  questId: string,
+  status: QuestStatus,
+): void {
+  const quests = ensureStoredQuests(player);
+  let npcQuests = quests[npcId];
+  if (npcQuests === undefined) {
+    npcQuests = Object.create(null) as Record<string, QuestStatus>;
+    quests[npcId] = npcQuests;
+  }
+  npcQuests[questId] = status;
+}
+
+/**
  * Portable soft view of one player: display name, inventory counts and imported
- * profile fields. Claims, plots, crops and host-local gardening energy are
- * deliberately absent.
+ * profile fields. Claims, plots, crops, host-local gardening energy and NPC
+ * quest progress are deliberately absent.
  */
 export function softStateOf(player: StoredPlayer | undefined): SoftState {
   if (!player) return {};

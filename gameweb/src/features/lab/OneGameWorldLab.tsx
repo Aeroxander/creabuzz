@@ -197,6 +197,20 @@ interface SeasonView {
   remainingSeconds: number;
 }
 
+/** One per-player quest entry from `world:interest.self.quests` (present only when the host defines quests). */
+interface QuestView {
+  npcId: string;
+  npcName: string;
+  questId: string;
+  title: string;
+  item: string;
+  count: number;
+  /** Required item count the player currently holds, capped at `count`. */
+  have: number;
+  status: "active" | "done";
+  reward: { items: Record<string, number>; energy: number | null };
+}
+
 interface DirectoryWorld {
   worldId: string;
   name: string;
@@ -243,6 +257,7 @@ interface InterestPayload {
     inventory?: Record<string, number>;
     energy?: number;
     energyMax?: number;
+    quests?: QuestView[];
   };
   players: PlayerView[];
   plots: PlotView[];
@@ -405,6 +420,15 @@ function describeEvent(event: any): ChatLine | null {
       text: `rested at the ${data.spotName || "bench"}`,
     };
   }
+  if (event?.type === "quest") {
+    const title = typeof data.title === "string" ? data.title : "a quest";
+    return {
+      id,
+      kind: "event",
+      who: data.name || shortKey(data.from),
+      text: data.status === "completed" ? `completed “${title}”` : `accepted “${title}”`,
+    };
+  }
   return null;
 }
 
@@ -416,6 +440,13 @@ function seasonHudText(season: SeasonView): string {
   const percent = Math.round(Math.min(Math.max(season.progress, 0), 1) * 100);
   const seconds = Math.max(0, Math.ceil(season.remainingSeconds));
   return `Season ${season.name} · ${focus} · ${percent}% · ${seconds}s left`;
+}
+
+/** Human-readable reward summary for the quest tracker. */
+function questRewardText(quest: QuestView): string {
+  const parts = Object.entries(quest.reward.items ?? {}).map(([item, count]) => `${item} ×${count}`);
+  if (typeof quest.reward.energy === "number") parts.push(`+${quest.reward.energy} energy`);
+  return parts.length > 0 ? parts.join(", ") : "none";
 }
 
 /**
@@ -524,6 +555,7 @@ export function OneGameWorldLab() {
   const [selfInventory, setSelfInventory] = useState<Record<string, number>>({});
   const [selfEnergy, setSelfEnergy] = useState<{ current: number; max: number } | null>(null);
   const [season, setSeason] = useState<SeasonView | null>(null);
+  const [selfQuests, setSelfQuests] = useState<QuestView[]>([]);
   const [avatarAssets, setAvatarAssets] = useState<AvatarAssets | "loading" | "failed">("loading");
   const [npcAssets, setNpcAssets] = useState<Record<string, AvatarAssets> | "loading">("loading");
 
@@ -847,6 +879,7 @@ export function OneGameWorldLab() {
     } | null = null;
     let lastEnergy: { current: number; max: number } | null = null;
     let lastSeason: SeasonView | null = null;
+    let lastQuests: QuestView[] = [];
     let raf = 0;
     const orbit = cameraOrbitRef.current;
 
@@ -864,6 +897,8 @@ export function OneGameWorldLab() {
     lastEnergy = null;
     setSeason(null);
     lastSeason = null;
+    setSelfQuests([]);
+    lastQuests = [];
     setCommandError(null);
     setStatus(`Joining ${activeWorld.name}…`);
     keysRef.current.clear();
@@ -958,6 +993,23 @@ export function OneGameWorldLab() {
           : null;
       lastSeason = incomingSeason;
       setSeason(incomingSeason);
+      // Quests are host-local and only sent when the world defines any; older hosts omit the field.
+      const incomingQuests: QuestView[] = Array.isArray(payload.self.quests)
+        ? payload.self.quests.filter(
+            (quest): quest is QuestView =>
+              quest != null &&
+              typeof quest.npcId === "string" &&
+              typeof quest.npcName === "string" &&
+              typeof quest.questId === "string" &&
+              typeof quest.title === "string" &&
+              typeof quest.item === "string" &&
+              typeof quest.count === "number" &&
+              typeof quest.have === "number" &&
+              (quest.status === "active" || quest.status === "done"),
+          )
+        : [];
+      lastQuests = incomingQuests;
+      setSelfQuests(incomingQuests);
 
       const serverY = payload.self.y ?? 0;
       lastServerSelf = {
@@ -1367,6 +1419,7 @@ export function OneGameWorldLab() {
       serverSelf: lastServerSelf,
       energy: lastEnergy,
       season: lastSeason,
+      quests: lastQuests,
       plots: lastPlots,
       animation: {
         state: selfAnimation?.snapshot.state ?? null,
@@ -1536,6 +1589,8 @@ export function OneGameWorldLab() {
       setDialogue(null);
       dialogueChoicesRef.current = [];
       setDialogueChoices([]);
+      setSelfQuests([]);
+      lastQuests = [];
       roomMetaRef.current = null;
       roomRef.current = null;
       debugRef.current = null;
@@ -2236,6 +2291,29 @@ export function OneGameWorldLab() {
             )}
           </section>
         </div>
+
+        {selfQuests.length > 0 ? (
+          <section className="glass rounded-2xl p-4" data-testid="world-lab-quests">
+            <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">Quests</h2>
+            <ul className="mt-2 flex flex-col gap-1.5 text-xs">
+              {selfQuests.map((quest) => (
+                <li data-testid={`world-lab-quest-${quest.npcId}-${quest.questId}`} key={`${quest.npcId}:${quest.questId}`}>
+                  {quest.status === "done" ? (
+                    <span className="text-mint-ink">✓ {quest.title}</span>
+                  ) : (
+                    <>
+                      <span className="font-semibold">{quest.title}</span>
+                      <span className="text-muted">
+                        {" "}
+                        — {quest.item} {quest.have}/{quest.count} · reward {questRewardText(quest)}
+                      </span>
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
 
         {activeWorld?.kind === "garden" ? (
           <section className="glass rounded-2xl p-4" data-testid="world-lab-garden-actions">

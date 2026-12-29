@@ -170,6 +170,12 @@ world). The page:
   did not speak see the line but no buttons (`data.from === playerPubkey` gates choices). Terminal nodes hide the
   container; E sends a bare `talk` and restarts at the tree root. The debug hook exposes `dialogue` (`npcId`/`nodeId`)
   and `dialogueChoices`; plain line/rule NPCs still show no buttons and keep their existing behavior;
+- shows a **Quests** tracker when the host sends `world:interest.self.quests`: each active row reads
+  `Title — item have/count · reward carrot ×1, +4 energy` (`world-lab-quests`, row
+  `world-lab-quest-<npcId>-<questId>`), and completed quests read `✓ Title`. Quest accept/complete broadcast events add
+  chat lines (`<player> accepted “<title>”` / `completed “<title>”`), and the debug hook exposes `quests`. Hosts
+  without quest config omit the field, so the tracker stays hidden; the client only displays quest state — all
+  validation, inventory/energy changes and persistence happen host-side;
 - **reconnect:** if the room closes unexpectedly (for example the host restarts), the page keeps the selected world,
   shows `Connection lost — waiting for the host…` with a `world-lab-reconnecting` notice and a `world-lab-reconnect-now`
   Retry button, probes `/worlds` about once a second, and re-runs the normal signed join once the host answers again.
@@ -250,6 +256,16 @@ Verified in Chromium with WebGPU:
   and the old stories.`) and `restless` to `Mind the lantern on your way out.` with the choice container gone; Bob saw
   each line in order. E after the terminal restarted at `greet` with three choices and no error; both chat logs held
   all five lines. Screenshot: `docs/game-framework/images/one-game-world-lab-dialogue-tree.png`.
+- **Quest loop:** in a Garden (grow 2 s; energy max 10, starting 6, costs 3/2/1, regen 0; tree NPC Bram at (2.2, 2.2)
+  with `Bram's Turnip Errand`: 1 turnip → carrot ×1 + 4 energy), Alice walked to Bram and opened the tree. Clicking
+  `handin` before accepting returned `That errand is not active.` and left the node, quest list and HUD unchanged.
+  `offer` → `accept` showed the tracker `Bram's Turnip Errand — turnip 0/1 · reward carrot ×1, +4 energy`, added
+  `Traveler … accepted “Bram's Turnip Errand”` to both chat logs, and showed no tracker for Bob. Clicking `handin`
+  without a turnip returned `You don't have everything for that errand yet.` with the node and tracker unchanged. Alice
+  farmed a turnip with E (energy 6 → 3 → 1 → 0; tracker `turnip 1/1`), returned and clicked `handin`: the node became
+  `Just the thing! Take this carrot and a little energy.`, the tracker became `✓ Bram's Turnip Errand`, the turnip was
+  consumed, `carrot × 1` appeared in the Pocket, energy went 0 → 4, and both chat logs showed
+  `completed “Bram's Turnip Errand”`. Screenshot: `docs/game-framework/images/one-game-world-lab-quests.png`.
 - **Host restart + reconnect:** with grow 4 s and energy max 50 / starting 20 / costs 2-1-1 / regen 0.1/s, Alice claimed
   plot-2, planted, watered (stage 1, energy 17.22), walked to x=0.94 and let the host save. Playwright stopped the host
   with SIGTERM; both clients showed the reconnect notice. Restarting the host on the same data dir made both auto-rejoin
@@ -436,12 +452,13 @@ selector (turnip/carrot/tomato), crop-aware E prompts, a **Pocket** inventory re
 optional **Energy** readout (`world-lab-energy`) come from host-authoritative Garden state. Rest spots are simple bench
 refills with a per-session cooldown (no sleep/day cycle, buffs or multi-player ownership); seasons are a fixed host-clock
 cycle that only changes favored-crop growth speed and in-season harvest yield (no weather, forecasts, visuals or
-off-season planting restrictions). Branching dialogue trees are fixed host-configured text/choices with no quest state,
-objectives or rewards. Terrain slopes/steps/Jolt, NPC needs/quest tracking, tools, a low-end/mobile device performance
-matrix and further asset production (more villager characters/outfits and clips, converted CC0 packs, LOD/texture
-pipeline) remain future work (fixed timed schedules are host-side and the HUD shows their activity); host-restart
-persistence with auto-reconnect, bench rest, seasonal Garden play, branching dialogue and mobile touch controls are
-browser-verified; legacy absolute `move` is disabled by default on the host,
+off-season planting restrictions). Branching dialogue trees are fixed host-configured text/choices; quests are single
+fetch errands with host-local per-player status and item/energy rewards (no multi-step chains, timed objectives, quest
+log/history UI or cross-NPC quests). Terrain slopes/steps/Jolt, NPC needs/multi-step quests, tools, a low-end/mobile
+device performance matrix and further asset production (more villager characters/outfits and clips, converted CC0 packs,
+LOD/texture pipeline) remain future work (fixed timed schedules are host-side and the HUD shows their activity);
+host-restart persistence with auto-reconnect, bench rest, seasonal Garden play, branching dialogue, fetch quests and
+mobile touch controls are browser-verified; legacy absolute `move` is disabled by default on the host,
 and browser protocol helpers come from the shared framework. The controller is flat-ground with a height seam.
 
 ## Verified on the One web build

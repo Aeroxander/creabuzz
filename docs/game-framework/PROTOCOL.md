@@ -244,6 +244,17 @@ four choices whose `next` names another node; terminal nodes have no choices). F
 node for that NPC and advances to its `next`. Missing/empty/non-string/unknown `choiceId`, or any `choiceId` when no
 node with choices is active, fails with `unknown_dialogue_choice` (`"That reply is not available."`); clients never
 supply node ids. The 250 ms cooldown is checked before the active node changes, so rate-limited answers do not advance.
+A choice may also carry a host-config quest effect: `acceptQuest` (idempotent: sets `active` only when the player has no
+status for that NPC/quest; active/done quests are left unchanged with no event) or `completeQuest` (requires an `active`
+quest and enough inventory; failures `quest_not_active` / `quest_not_ready` leave state, node and cooldown stamps
+untouched). Effects apply only to selected choices (never a bare restart talk), and the cooldown is checked after
+eligibility but before mutation. On success the host consumes the needed items (removing zero keys), grants reward items,
+adds the Garden-energy reward clamped to max, marks the quest `done`, broadcasts `npc:talk` then `world:event` `quest`
+(`{ from, name, npcId, questId, title, status: "accepted" | "completed", at }`), and adds
+`quest: { npcId, questId, status }` to the talk result only when state changed. Quest progress is per-player, persisted
+host-locally in the world save (`StoredPlayer.quests`, `npcId → questId → "active" | "done"`), and never exported,
+imported or carried through portals. `world:interest.self.quests` (present only when any NPC configures quests) exposes
+the player's stored-status quests with live `have = min(inventory[item], count)` for client trackers.
 Tree success returns `{ npcId, name, kind, line, nodeId, choices: [{ id, label }], at }` (no `lineIndex`) and
 broadcasts `npc:talk` with `{ from, name, npcId, kind, line, nodeId, choices, at }`; choice labels are host-configured
 and sent to every observer, while only the speaking client renders the buttons. A terminal node clears the player's
@@ -429,7 +440,13 @@ interface InterestPayload {
   worldId: string;
   shardId: string;
   self: { pubkey: string; x: number; z: number;   // self is not repeated in players
-          energy?: number; energyMax?: number };  // only when the Garden enables energy
+          energy?: number; energyMax?: number;    // only when the Garden enables energy
+          inventory: Record<string, number>;
+          quests?: Array<{ npcId: string; npcName: string; questId: string; title: string; item: string;
+                           count: number; have: number; status: "active" | "done";
+                           reward: { items: Record<string, number>; energy: number | null } }>;
+            // present (possibly []) only when at least one NPC configures quests
+        };
   season?: { index: number; id: string; name: string; crop: string | null; growthMultiplier: number;
              progress: number; remainingSeconds: number };  // only when the Garden enables seasons
   players: Array<{ pubkey: string; name: string; x: number; z: number; yaw: number }>;
@@ -455,8 +472,8 @@ not part of the signed manifest `gameplay` descriptor or portal exports. The ref
 is cosmetic client presentation, not protocol data.
 
 The host sends `world:interest` and `world:event` to clients and receives `world:command`; results go back on
-`world:command-result` with the originating `commandId`. Chat/emote, Garden, generic `player:action`, `npc:talk` and
-`rest` events are broadcast as `world:event { type, data }`. Colyseus schema is the room metadata channel; interest is the entity channel.
+`world:command-result` with the originating `commandId`. Chat/emote, Garden, generic `player:action`, `npc:talk`,
+`rest` and `quest` events are broadcast as `world:event { type, data }`. Colyseus schema is the room metadata channel; interest is the entity channel.
 
 Confidence in an entity's position depends on the host and the room tick; this is a reference interest filter, not a
 large-scale MMO interest architecture.

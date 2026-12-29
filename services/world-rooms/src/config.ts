@@ -265,6 +265,10 @@ export interface NpcDialogueChoiceDefinition {
   label: string;
   /** Target node id; must match an existing node in the same tree. */
   next: string;
+  /** Optional quest id on the same NPC accepted when this reply is chosen. */
+  acceptQuest?: string;
+  /** Optional quest id on the same NPC handed in when this reply is chosen. */
+  completeQuest?: string;
 }
 
 /** One node of an optional branching dialogue tree. Unknown fields are dropped on resolve. */
@@ -295,6 +299,10 @@ export interface ResolvedNpcDialogueChoice {
   id: string;
   label: string;
   next: string;
+  /** Present only when the input choice configured `acceptQuest`. */
+  acceptQuest?: string;
+  /** Present only when the input choice configured `completeQuest`. */
+  completeQuest?: string;
 }
 
 /** Normalized dialogue node; `choices` is always present (`[]` for a terminal node). */
@@ -308,6 +316,65 @@ export interface ResolvedNpcDialogueNode {
 export interface ResolvedNpcDialogueTree {
   start: string;
   nodes: ResolvedNpcDialogueNode[];
+}
+
+/**
+ * Inventory required to hand in one NPC quest. Unknown fields are dropped on
+ * resolve.
+ */
+export interface NpcQuestNeedDefinition {
+  /** Inventory item id; trimmed, 1..32 characters. */
+  item: string;
+  /** Required count; an integer 1..1000. */
+  count: number;
+}
+
+/**
+ * Rewards granted when one NPC quest is completed. At least one of `items`
+ * (non-empty) or `energy` is required; energy is only allowed when the world's
+ * Garden enables energy. Unknown fields are dropped on resolve.
+ */
+export interface NpcQuestRewardDefinition {
+  /** Item counts granted on completion; 1..8 entries with keys trimmed, 1..32 chars. */
+  items?: Record<string, number>;
+  /** Energy granted on completion; finite, greater than 0 and at most 10000. */
+  energy?: number;
+}
+
+/**
+ * One host-configured NPC quest. Quests are host-local: they never enter the
+ * signed manifest, soft exports/imports or portal payloads. Unknown fields are
+ * dropped on resolve.
+ */
+export interface NpcQuestDefinition {
+  /** Unique identifier within its NPC; trimmed, 1..32 characters. */
+  id: string;
+  /** Display title shown to clients; trimmed, 1..60 characters. */
+  title: string;
+  /** Inventory the player must hand in. */
+  need: NpcQuestNeedDefinition;
+  /** Item and/or energy reward granted on completion. */
+  reward: NpcQuestRewardDefinition;
+}
+
+/** Normalized quest requirement. */
+export interface ResolvedNpcQuestNeed {
+  item: string;
+  count: number;
+}
+
+/** Normalized quest reward; `items` is always present (`{}` when omitted). */
+export interface ResolvedNpcQuestReward {
+  items: Record<string, number>;
+  energy: number | null;
+}
+
+/** Normalized NPC quest with trimmed fields and resolved reward defaults. */
+export interface ResolvedNpcQuest {
+  id: string;
+  title: string;
+  need: ResolvedNpcQuestNeed;
+  reward: ResolvedNpcQuestReward;
 }
 
 /** Avatar models the reference client can render for an NPC. */
@@ -361,6 +428,12 @@ export interface NpcDefinition {
    * avatar fields. Omit for the linear `dialogue`/`dialogueRules` behavior.
    */
   dialogueTree?: NpcDialogueTreeDefinition;
+  /**
+   * Optional host-local quests offered through `dialogueTree` choices. Each
+   * quest must be accepted and completed by at least one choice on this NPC
+   * and requires a `dialogueTree` on the same NPC. Omit for no quests.
+   */
+  quests?: NpcQuestDefinition[];
 }
 
 /** Normalized NPC definition with every optional field resolved. */
@@ -392,6 +465,11 @@ export interface ResolvedNpcDefinition {
    * input, so plain `dialogue`/`dialogueRules` NPCs keep their exact shape.
    */
   dialogueTree?: ResolvedNpcDialogueTree;
+  /**
+   * Normalized quests in config order; present only when configured, so NPCs
+   * without quests keep their exact shape.
+   */
+  quests?: ResolvedNpcQuest[];
 }
 
 export interface WorldDefinition {
@@ -497,7 +575,7 @@ export interface ResolvedWorldDefinition {
   scene: { props: ResolvedScenePropDefinition[] };
   /** Normalized rest spots in config order; always present (`[]` when omitted). */
   restSpots: ResolvedRestSpot[];
-  /** Normalized NPC definitions (only id/name/kind/avatar/route/speed/loop/dialogue/dialogueRules/schedule/dialogueTree are kept). */
+  /** Normalized NPC definitions (only id/name/kind/avatar/route/speed/loop/dialogue/dialogueRules/schedule/dialogueTree/quests are kept). */
   npcs: ResolvedNpcDefinition[];
   /** Validated default spawn for newly created players. */
   spawn: { x: number; z: number };
@@ -616,6 +694,20 @@ export const MAX_NPC_DIALOGUE_NODE_TEXT_LENGTH = 280;
 export const MAX_NPC_DIALOGUE_CHOICE_ID_LENGTH = 32;
 /** Upper bound on a dialogue choice label, in characters after trimming. */
 export const MAX_NPC_DIALOGUE_CHOICE_LABEL_LENGTH = 60;
+/** Upper bound on quests configured on one NPC. */
+export const MAX_NPC_QUESTS = 4;
+/** Upper bound on an NPC quest id, in characters after trimming. */
+export const MAX_QUEST_ID_LENGTH = 32;
+/** Upper bound on an NPC quest title, in characters after trimming. */
+export const MAX_QUEST_TITLE_LENGTH = 60;
+/** Upper bound on an NPC quest item id, in characters after trimming. */
+export const MAX_QUEST_ITEM_LENGTH = 32;
+/** Upper bound on an NPC quest's required or rewarded item count. */
+export const MAX_QUEST_COUNT = 1000;
+/** Upper bound on distinct item entries in one NPC quest reward. */
+export const MAX_QUEST_REWARD_ITEMS = 8;
+/** Largest allowed energy reward for one NPC quest. */
+export const MAX_QUEST_ENERGY_REWARD = 10000;
 /** Upper bound on a dialogue rule's `minCount`. */
 export const MAX_NPC_DIALOGUE_MIN_COUNT = 1_000_000;
 /** Smallest allowed energy boundary in a dialogue rule. */
@@ -1303,7 +1395,37 @@ function resolveNpcDialogueTree(id: string, raw: unknown): ResolvedNpcDialogueTr
         }
         const next = rawChoice.next.trim();
         if (next.length === 0) throw new Error(`world-host: ${choiceLabel}.next must be a non-empty string`);
-        return { id: choiceId, label: choiceText, next };
+        // Quest effects are validated here for presence/type/exclusivity;
+        // whether they name a quest on this NPC is checked after the NPC's
+        // quests are resolved. These are quest errors, so they use the
+        // `quests` prefix while keeping the tree path for the actor.
+        const questChoiceLabel = choiceLabel.replace(`npc "${id}" `, `npc "${id}" quests `);
+        const questEffect = (field: "acceptQuest" | "completeQuest"): string | undefined => {
+          const rawValue = rawChoice[field];
+          if (rawValue === undefined) return undefined;
+          if (typeof rawValue !== "string") {
+            throw new Error(`world-host: ${questChoiceLabel}.${field} must be a non-empty string`);
+          }
+          const value = rawValue.trim();
+          if (value.length === 0) {
+            throw new Error(`world-host: ${questChoiceLabel}.${field} must be a non-empty string`);
+          }
+          return value;
+        };
+        const acceptQuest = questEffect("acceptQuest");
+        const completeQuest = questEffect("completeQuest");
+        if (acceptQuest !== undefined && completeQuest !== undefined) {
+          throw new Error(
+            `world-host: ${questChoiceLabel} cannot set both acceptQuest and completeQuest`,
+          );
+        }
+        return {
+          id: choiceId,
+          label: choiceText,
+          next,
+          ...(acceptQuest === undefined ? {} : { acceptQuest }),
+          ...(completeQuest === undefined ? {} : { completeQuest }),
+        };
       });
     }
     return { id: nodeId, text, choices };
@@ -1330,13 +1452,191 @@ function resolveNpcDialogueTree(id: string, raw: unknown): ResolvedNpcDialogueTr
 }
 
 /**
+ * Validate and normalize one NPC's optional quests. Only `id`/`title`/`need`/
+ * `reward` are copied, so unknown fields never reach the runtime. Energy
+ * rewards are accepted only when the world's Garden enables energy. All
+ * failures start with `world-host: npc "<id>" quests ...` so an operator can
+ * find both the actor and the feature.
+ */
+function resolveNpcQuests(id: string, raw: unknown, energyEnabled: boolean): ResolvedNpcQuest[] | undefined {
+  if (raw === undefined) return undefined;
+  const prefix = `npc "${id}" quests`;
+  if (!Array.isArray(raw)) throw new Error(`world-host: ${prefix} must be an array when present`);
+  if (raw.length < 1 || raw.length > MAX_NPC_QUESTS) {
+    throw new Error(`world-host: ${prefix} must contain between 1 and ${MAX_NPC_QUESTS} quests`);
+  }
+  const seenIds = new Set<string>();
+  return raw.map((rawQuest, index): ResolvedNpcQuest => {
+    const label = `${prefix}[${index}]`;
+    if (!isRecord(rawQuest)) throw new Error(`world-host: ${label} must be an object`);
+
+    if (typeof rawQuest.id !== "string") throw new Error(`world-host: ${label}.id must be a non-empty string`);
+    const questId = rawQuest.id.trim();
+    if (questId.length === 0) throw new Error(`world-host: ${label}.id must be a non-empty string`);
+    if (questId.length > MAX_QUEST_ID_LENGTH) {
+      throw new Error(`world-host: ${label}.id must be at most ${MAX_QUEST_ID_LENGTH} characters`);
+    }
+    if (seenIds.has(questId)) throw new Error(`world-host: ${prefix} id "${questId}" is duplicated`);
+    seenIds.add(questId);
+
+    if (typeof rawQuest.title !== "string") throw new Error(`world-host: ${label}.title must be a non-empty string`);
+    const title = rawQuest.title.trim();
+    if (title.length === 0) throw new Error(`world-host: ${label}.title must be a non-empty string`);
+    if (title.length > MAX_QUEST_TITLE_LENGTH) {
+      throw new Error(`world-host: ${label}.title must be at most ${MAX_QUEST_TITLE_LENGTH} characters`);
+    }
+
+    const rawNeed = rawQuest.need;
+    if (!isRecord(rawNeed)) throw new Error(`world-host: ${label}.need must be an object`);
+    if (typeof rawNeed.item !== "string") throw new Error(`world-host: ${label}.need.item must be a non-empty string`);
+    const item = rawNeed.item.trim();
+    if (item.length === 0) throw new Error(`world-host: ${label}.need.item must be a non-empty string`);
+    if (item.length > MAX_QUEST_ITEM_LENGTH) {
+      throw new Error(`world-host: ${label}.need.item must be at most ${MAX_QUEST_ITEM_LENGTH} characters`);
+    }
+    if (
+      typeof rawNeed.count !== "number" ||
+      !Number.isFinite(rawNeed.count) ||
+      !Number.isInteger(rawNeed.count) ||
+      rawNeed.count < 1 ||
+      rawNeed.count > MAX_QUEST_COUNT
+    ) {
+      throw new Error(`world-host: ${label}.need.count must be an integer between 1 and ${MAX_QUEST_COUNT}`);
+    }
+
+    const rawReward = rawQuest.reward;
+    if (!isRecord(rawReward)) throw new Error(`world-host: ${label}.reward must be an object`);
+    const items: Record<string, number> = {};
+    if (rawReward.items !== undefined) {
+      if (!isRecord(rawReward.items)) {
+        throw new Error(`world-host: ${label}.reward.items must be an object when present`);
+      }
+      const entries = Object.entries(rawReward.items);
+      if (entries.length < 1 || entries.length > MAX_QUEST_REWARD_ITEMS) {
+        throw new Error(
+          `world-host: ${label}.reward.items must contain between 1 and ${MAX_QUEST_REWARD_ITEMS} entries`,
+        );
+      }
+      for (const [rawItem, rawCount] of entries) {
+        const rewardItem = rawItem.trim();
+        if (rewardItem.length === 0) {
+          throw new Error(`world-host: ${label}.reward.items key must be a non-empty string`);
+        }
+        if (rewardItem.length > MAX_QUEST_ITEM_LENGTH) {
+          throw new Error(
+            `world-host: ${label}.reward.items key must be at most ${MAX_QUEST_ITEM_LENGTH} characters`,
+          );
+        }
+        if (Object.hasOwn(items, rewardItem)) {
+          throw new Error(`world-host: ${label}.reward.items key "${rewardItem}" is duplicated`);
+        }
+        if (
+          typeof rawCount !== "number" ||
+          !Number.isFinite(rawCount) ||
+          !Number.isInteger(rawCount) ||
+          rawCount < 1 ||
+          rawCount > MAX_QUEST_COUNT
+        ) {
+          throw new Error(
+            `world-host: ${label}.reward.items["${rewardItem}"] must be an integer between 1 and ${MAX_QUEST_COUNT}`,
+          );
+        }
+        items[rewardItem] = rawCount;
+      }
+    }
+    let rewardEnergy: number | null = null;
+    if (rawReward.energy !== undefined) {
+      // Energy is host-authoritative Garden state; a reward for it is only
+      // meaningful when this world has an energy configuration to clamp against.
+      if (!energyEnabled) {
+        throw new Error(`world-host: ${label}.reward.energy is only allowed when the world's Garden enables energy`);
+      }
+      if (
+        typeof rawReward.energy !== "number" ||
+        !Number.isFinite(rawReward.energy) ||
+        !(rawReward.energy > 0) ||
+        rawReward.energy > MAX_QUEST_ENERGY_REWARD
+      ) {
+        throw new Error(
+          `world-host: ${label}.reward.energy must be a finite number greater than 0 and at most ${MAX_QUEST_ENERGY_REWARD}`,
+        );
+      }
+      rewardEnergy = rawReward.energy;
+    }
+    if (Object.keys(items).length === 0 && rewardEnergy === null) {
+      throw new Error(`world-host: ${label}.reward must supply items or energy`);
+    }
+    return {
+      id: questId,
+      title,
+      need: { item, count: rawNeed.count },
+      reward: { items, energy: rewardEnergy },
+    };
+  });
+}
+
+/**
+ * Cross-check an NPC's dialogue tree against its quests once both are
+ * resolved: every effect must name a quest on this same NPC, and every quest
+ * must be accepted by at least one choice and completed by at least one
+ * choice. Cycles and repeated references are allowed.
+ */
+function validateNpcQuestEffects(id: string, quests: ResolvedNpcQuest[], tree: ResolvedNpcDialogueTree): void {
+  const prefix = `npc "${id}" quests`;
+  const questIds = new Set(quests.map((quest) => quest.id));
+  const accepted = new Set<string>();
+  const completed = new Set<string>();
+  tree.nodes.forEach((node, nodeIndex) => {
+    node.choices.forEach((choice, choiceIndex) => {
+      const label = `${prefix} dialogueTree.nodes[${nodeIndex}].choices[${choiceIndex}]`;
+      if (choice.acceptQuest !== undefined) {
+        if (!questIds.has(choice.acceptQuest)) {
+          throw new Error(
+            `world-host: ${label}.acceptQuest must name a quest on this NPC, got "${choice.acceptQuest}"`,
+          );
+        }
+        accepted.add(choice.acceptQuest);
+      }
+      if (choice.completeQuest !== undefined) {
+        if (!questIds.has(choice.completeQuest)) {
+          throw new Error(
+            `world-host: ${label}.completeQuest must name a quest on this NPC, got "${choice.completeQuest}"`,
+          );
+        }
+        completed.add(choice.completeQuest);
+      }
+    });
+  });
+  for (const quest of quests) {
+    if (!accepted.has(quest.id)) {
+      throw new Error(`world-host: ${prefix} quest "${quest.id}" is not accepted by any dialogueTree choice`);
+    }
+    if (!completed.has(quest.id)) {
+      throw new Error(`world-host: ${prefix} quest "${quest.id}" is not completed by any dialogueTree choice`);
+    }
+  }
+}
+
+/** Whether any dialogue choice in a resolved tree carries a quest effect. */
+function dialogueTreeHasQuestEffects(tree: ResolvedNpcDialogueTree): boolean {
+  return tree.nodes.some((node) =>
+    node.choices.some((choice) => choice.acceptQuest !== undefined || choice.completeQuest !== undefined),
+  );
+}
+
+/**
  * Validate and normalize one world's NPCs. Unknown fields are never copied into
  * the runtime, and malformed definitions are rejected with `world-host: npc ...`
  * errors so an operator typo cannot silently remove or move an actor. Route
  * points are only checked against the world bounds here; walkability is checked
  * when the runtime builds its navigation grid.
  */
-function resolveWorldNpcs(worldId: string, raw: unknown, boundsHalfExtent: number): ResolvedNpcDefinition[] {
+function resolveWorldNpcs(
+  worldId: string,
+  raw: unknown,
+  boundsHalfExtent: number,
+  energyEnabled: boolean,
+): ResolvedNpcDefinition[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) throw new Error(`world-host: npc list for ${worldId} must be an array`);
   if (raw.length > MAX_NPCS_PER_WORLD) {
@@ -1432,6 +1732,17 @@ function resolveWorldNpcs(worldId: string, raw: unknown, boundsHalfExtent: numbe
     const dialogueRules = resolveNpcDialogueRules(id, entry.dialogueRules);
     const dialogueTree = resolveNpcDialogueTree(id, entry.dialogueTree);
     const schedule = resolveNpcSchedule(id, entry.schedule, boundsHalfExtent);
+    const quests = resolveNpcQuests(id, entry.quests, energyEnabled);
+    if (quests !== undefined) {
+      if (dialogueTree === undefined) {
+        throw new Error(`world-host: npc "${id}" quests require a dialogueTree on the same NPC`);
+      }
+    }
+    // Effect references are validated even when the NPC configures no quests:
+    // a choice may only name a quest that exists on that same NPC.
+    if (dialogueTree !== undefined && (quests !== undefined || dialogueTreeHasQuestEffects(dialogueTree))) {
+      validateNpcQuestEffects(id, quests ?? [], dialogueTree);
+    }
 
     return {
       id,
@@ -1445,6 +1756,7 @@ function resolveWorldNpcs(worldId: string, raw: unknown, boundsHalfExtent: numbe
       dialogueRules,
       schedule,
       ...(dialogueTree === undefined ? {} : { dialogueTree }),
+      ...(quests === undefined ? {} : { quests }),
     };
   });
 }
@@ -1507,9 +1819,11 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
     const collision = resolveWorldCollision(world.worldId, world.collision);
     const scene = resolveWorldScene(world.worldId, world.scene, settings.boundsHalfExtent);
     const restSpots = resolveWorldRestSpots(world.worldId, world.restSpots, settings.boundsHalfExtent);
-    const npcs = resolveWorldNpcs(world.worldId, world.npcs, settings.boundsHalfExtent);
-    const spawn = resolveWorldSpawn(world.worldId, world.spawn, settings.boundsHalfExtent);
     const energy = gardenDefaults ? resolveGardenEnergy(world.worldId, world.garden?.energy) : undefined;
+    // Quests are resolved after energy so an energy reward is accepted only
+    // when this world actually enables Garden energy.
+    const npcs = resolveWorldNpcs(world.worldId, world.npcs, settings.boundsHalfExtent, energy !== undefined);
+    const spawn = resolveWorldSpawn(world.worldId, world.spawn, settings.boundsHalfExtent);
     const crops = world.garden?.crops ?? DEFAULT_GARDEN_CROPS;
     const seasons = gardenDefaults
       ? resolveGardenSeasons(world.worldId, world.garden?.seasons, crops)
