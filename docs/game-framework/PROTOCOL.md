@@ -243,10 +243,12 @@ on its crop record for its whole growth (weather at planting only, stacking with
 base); and while `watersCrops` is true the Garden tick marks every dry crop `watered = true` for free (no water energy
 charge, claim touch or `garden:watered` event; all plots/owners, online or offline), after which normal growth/harvest
 rules apply. A rain-watered crop stays watered when the weather changes. Day/night and weather are otherwise presentation, not client-settable, saved, signed or exported: clients render the environment as HUD/overlays and (in the reference client) 3D sun/sky/ambient lighting with lantern glow, with no extra wire fields or gameplay effect. Optional host-local **tools**
-(`tools: [{ id, name, effect, value, uses? }]`, effects `plantEnergyDiscount`/`waterEnergyDiscount`/`harvestEnergyDiscount`/
+(`tools: [{ id, name, effect, value, uses?, upgradeFrom?, upgradeCost? }]`, effects `plantEnergyDiscount`/`waterEnergyDiscount`/`harvestEnergyDiscount`/
 `harvestBonus`; optional `toolMode: "stack" | "equip"`, default `"stack"`; optional `uses` integer 1..10000, omitted =
-unlimited) are advertised in `/worlds.tools` and `/worlds.toolMode`; players own none initially and unlock them only
-through host-validated quest rewards `reward.tools` or barter trades (ids must name configured tools). Grants go to
+unlimited; optional `upgradeFrom` naming another configured tool together with `upgradeCost` integer 1..1e9, requiring
+world `coins`, one upgrade per source and no cycles) are advertised in `/worlds.tools` and `/worlds.toolMode`; players
+own none initially and unlock them through host-validated quest rewards `reward.tools`, barter trades or upgrades (ids
+must name configured tools). Grants go to
 `StoredPlayer.tools` (persisted host-locally, never exported/imported/portalled). In `stack` worlds (default, and what
 the demo uses) owned tools still present in config and with charges remaining apply host-side to direct and `interact`
 Garden actions cumulatively: matching energy discounts sum and reduce the charged cost (clamped at 0; the
@@ -271,7 +273,17 @@ energy. Refused actions consume nothing; `interact` consumes exactly once per ac
 contribute nothing (an exhausted equipped tool in equip mode gives no effect from other owned tools). `world:interest.self.tools`
 (present only when the world configures tools, `[]` until a tool is owned) lists owned tools in config order as
 `{ id, name, effect, value }`, plus `uses` (configured max) and `usesLeft` (remaining, clamped 0..uses) only for
-charge-limited tools; `world:interest.self.equippedTool` is present whenever tools are configured — the active tool id in
+charge-limited tools. A host-local `upgradeTool { toolId }` command names the target tier and checks, in order: payload
+(`invalid_tool_upgrade`), joined player (`not_joined`), configured target (`unknown_tool`), configured upgrade
+(`tool_not_upgradable`), target not already owned (`tool_already_owned`), source owned (`tool_upgrade_needs_source`) and
+affordable coins (`tool_not_enough_coins`); refusals mutate nothing and emit nothing. Success deducts `upgradeCost`,
+removes the source tool and its charge entry, grants the target at full configured charges, switches an equip-mode
+player whose active tool was the source, returns `{ toolId, toolName, fromToolId, cost }`, and broadcasts
+`world:event` `tool:upgraded` (`{ from, name, toolId, toolName, fromToolId, fromToolName, cost, at }`) plus the generic
+`player:action` `{ from, action:"upgradeTool" }`; there is no range/cooldown/mute gate. `world:interest.self.toolUpgrades`
+lists `{ fromToolId, toToolId, name, cost }` in tool config order, present only in worlds that configure upgrades;
+clients match `fromToolId` against owned tools and never compute costs or grants. `world:interest.self.equippedTool` is
+present whenever tools are configured — the active tool id in
 equip mode, or `null` in stack mode / when none is owned. Clients never choose or grant tools or compute the effects:
 the reference client shows `Tools: <names>` as text in stack mode and as `equipTool` buttons when `equippedTool` is
 non-null, labelling charge-limited tools as e.g. `Hoe (2/2)` (`Hoe (0/2)` when exhausted). A host-local `rest { spotId }` command targets one host-configured rest spot (bench):
@@ -408,7 +420,7 @@ broadcasts `npc:talk` with `{ from, name, npcId, kind, line, nodeId, choices, at
 and sent to every observer, while only the speaking client renders the buttons. A terminal node clears the player's
 active node so a later bare talk restarts at `start`; active nodes are per-player/per-NPC session state (never saved or
 exported, reset on reconnect). Plain line/rule NPCs keep their exact cursor, result and event shapes and ignore
-`choiceId`. `walk`, `interact`, `talk`, `rest`, `trade` and `equipTool` are reference-host commands, not kernel envelope changes.
+`choiceId`. `walk`, `interact`, `talk`, `rest`, `trade`, `equipTool` and `upgradeTool` are reference-host commands, not kernel envelope changes.
 
 Client note: every player-signed operation, including portal consent, is now a kind-27000 Nostr event, so NIP-07 and
 passkey signers can handle the whole flow through ordinary Nostr event signing. The legacy raw BIP-340 consent path
@@ -614,6 +626,9 @@ interface InterestPayload {
                           uses?: number; usesLeft?: number }>;
             // present (possibly []) only when the world configures tools; owned tools only;
             // uses/usesLeft are present only for charge-limited tools (usesLeft is remaining 0..uses)
+          toolUpgrades?: Array<{ fromToolId: string; toToolId: string; name: string; cost: number }>;
+            // present only when the world configures at least one tool upgrade;
+            // offers in tool config order; clients render only offers for owned source tools
           equippedTool?: string | null;
             // present whenever the world configures tools: active id in equip mode, else null
         };
@@ -673,7 +688,7 @@ is cosmetic client presentation, not protocol data.
 
 The host sends `world:interest` and `world:event` to clients and receives `world:command`; results go back on
 `world:command-result` with the originating `commandId`. Chat/emote, Garden, generic `player:action`, `npc:talk`,
-`rest` and `quest` events are broadcast as `world:event { type, data }`. Colyseus schema is the room metadata channel; interest is the entity channel.
+`rest`, `tool:upgraded` and `quest` events are broadcast as `world:event { type, data }`. Colyseus schema is the room metadata channel; interest is the entity channel.
 
 Confidence in an entity's position depends on the host and the room tick; this is a reference interest filter, not a
 large-scale MMO interest architecture.
