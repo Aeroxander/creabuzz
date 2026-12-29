@@ -47,7 +47,6 @@ const MIN_PITCH = 0.22;
 const MAX_PITCH = 1.28;
 const MIN_RADIUS = 5.5;
 const MAX_RADIUS = 18;
-const INTRO_CLOSED_KEY = "creaton.play.lab.introClosed";
 
 const CAFE_BOX = { id: "cafe", minX: 1.76, maxX: 8.98, minZ: -5.42, maxZ: -0.43 };
 const CRATE_BOX = { id: "crate", minX: 2.6, maxX: 3.8, minZ: 3.9, maxZ: 5.1 };
@@ -317,23 +316,9 @@ export function OneGamePlayLab() {
   if (stateRef.current === null) stateRef.current = createState();
   const state = stateRef.current;
   const [hud, setHud] = useState<Hud>(() => snapshotHud(state, farm));
-  const [infoOpen, setInfoOpen] = useState(() => {
-    try {
-      return window.localStorage.getItem(INTRO_CLOSED_KEY) !== "1";
-    } catch {
-      return true;
-    }
-  });
+  // The HUD/debug overlay is closed by default; the Debug button in the top row toggles the whole overlay.
+  const [debugOpen, setDebugOpen] = useState(false);
   const dragRef = useRef<{ id: number; x: number; y: number } | null>(null);
-
-  const setInfo = (open: boolean) => {
-    setInfoOpen(open);
-    try {
-      window.localStorage.setItem(INTRO_CLOSED_KEY, open ? "0" : "1");
-    } catch {
-      // Storage may be unavailable; the toggle still works for this page session.
-    }
-  };
 
   const [{ world, camera }] = useState(() => {
     const world = World.create();
@@ -856,7 +841,9 @@ export function OneGamePlayLab() {
         style={{ position: "fixed", inset: 0 }}
         world={world}
       />
-      <div className="pointer-events-none fixed inset-0 bg-gradient-to-b from-black/65 via-transparent to-black/75" />
+      {debugOpen ? (
+        <div className="pointer-events-none fixed inset-0 bg-gradient-to-b from-black/65 via-transparent to-black/75" />
+      ) : null}
 
       <div className="pointer-events-none relative z-10 mx-auto flex min-h-dvh max-w-4xl flex-col gap-3 p-4 pb-8">
         <div className="flex items-center justify-between gap-2">
@@ -864,32 +851,33 @@ export function OneGamePlayLab() {
             ← World lab
           </Link>
           <div className="flex items-center gap-2">
-            {!infoOpen ? (
-              <button
-                className="btn btn-ghost btn-sm pointer-events-auto text-ink"
-                data-testid="play-info-open"
-                onClick={() => setInfo(true)}
-                type="button"
-              >
-                Show info
-              </button>
+            {debugOpen ? (
+              <span className="rounded-full bg-white/10 px-3 py-1 text-2xs font-semibold tracking-wide text-mint-ink uppercase">
+                one/game × gameplay layer
+              </span>
             ) : null}
-            <span className="rounded-full bg-white/10 px-3 py-1 text-2xs font-semibold tracking-wide text-mint-ink uppercase">
-              one/game × gameplay layer
-            </span>
+            <button
+              aria-expanded={debugOpen}
+              className="pointer-events-auto btn btn-ghost btn-sm text-ink"
+              data-testid="play-debug-toggle"
+              onClick={() => setDebugOpen((open) => !open)}
+              type="button"
+            >
+              {debugOpen ? "Close debug" : "Debug"}
+            </button>
           </div>
         </div>
 
-        {infoOpen ? (
+        {debugOpen ? (
           <section className="glass pointer-events-auto max-w-xl rounded-2xl p-4" data-testid="play-intro">
             <div className="flex items-start justify-between gap-3">
               <h1 className="headline text-3xl">Sprout Hollow</h1>
               <button
-                aria-label="Close intro"
+                aria-label="Close debug HUD"
                 className="btn btn-ghost btn-sm shrink-0 text-ink"
                 data-testid="play-info-close"
-                onClick={() => setInfo(false)}
-                title="Close intro"
+                onClick={() => setDebugOpen(false)}
+                title="Close debug HUD"
                 type="button"
               >
                 <span aria-hidden="true">×</span>
@@ -927,33 +915,9 @@ export function OneGamePlayLab() {
               </span>
             </div>
           </section>
-        ) : (
-          <section className="glass pointer-events-auto max-w-xl rounded-2xl px-3 py-2" data-testid="play-compact-hud">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-mono text-xs text-mint-ink" data-testid="play-hint">
-                {hud.focusPrompt ? `E — ${hud.focusPrompt}` : DEFAULT_HINT}
-              </p>
-              <button className="btn btn-ghost btn-sm pointer-events-auto text-ink" data-testid="play-reset" onClick={resetPosition} type="button">
-                Back to start
-              </button>
-            </div>
-            {hud.engineError ? (
-              <p className="mt-1 text-xs text-warn" data-testid="play-error">
-                {hud.engineError}
-              </p>
-            ) : null}
-            {hud.notice ? (
-              <p className="mt-1 text-xs text-mint-ink" data-testid="play-notice">
-                {hud.notice}
-              </p>
-            ) : null}
-            <p className="mt-1 text-2xs text-muted">
-              {hud.rendererReady ? "WebGPU ready" : "starting renderer…"} · {hud.instances} instances · {Math.round(hud.draws)} draws ·{" "}
-              {Math.round(hud.fps)} fps
-            </p>
-          </section>
-        )}
+        ) : null}
 
+        {debugOpen ? (
         <div className="grid gap-3 sm:grid-cols-3">
           <section className="glass pointer-events-auto rounded-2xl p-4">
             <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">Sprout</h2>
@@ -1025,6 +989,7 @@ export function OneGamePlayLab() {
             </p>
           </section>
         </div>
+        ) : null}
       </div>
     </main>
   );
