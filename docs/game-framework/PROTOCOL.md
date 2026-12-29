@@ -512,8 +512,11 @@ with schedules picks the segment for `elapsedSeconds % cycleSeconds` using half-
 the NPC to that segment's route start on a change. Clients receive every configured NPC on every interest tick and must
 treat its transform and activity as authoritative. A host may instead configure deterministic **needs-driven utility
 AI** on an NPC (`needs` + `activities`, not combined with a schedule; see HOSTING): needs grow per tick, each activity
-scores `utility + satisfiedNeed × weight` (ties keep config order, no RNG), the chosen activity walks its route for a
-configured duration and applies relief to its need at the end before the next choice. The wire shape is unchanged:
+scores `utility + satisfiedNeed × weight + weatherUtility[currentWeather] + timeOfDayUtility[currentPhase]` (modifier
+maps are validated host config, missing entries/worlds without environment contribute 0; ties keep config order, no
+RNG), the chosen activity walks its route for a configured duration and applies relief to its need at the end before
+the next choice. Scoring runs only at creation and activity boundaries with the clock at that instant, so weather/phase
+changes do not interrupt a running activity. The wire shape is unchanged:
 `activity` carries the current label and `x/z/yaw/speed` the current pose; needs/timers and activity state are
 host-local and ephemeral (restart resets them). NPC routes, schedules, needs/activities, dialogue lines and talk state
 are host config/session state and are not part of the signed manifest `gameplay` descriptor or portal exports. The reference client renders host NPCs with

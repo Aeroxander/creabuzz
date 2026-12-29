@@ -370,6 +370,18 @@ export interface NpcActivityDefinition {
   route: NpcRoutePoint[];
   /** Base utility added to the score; finite, -1000..1000, defaults to 0. */
   utility?: number;
+  /**
+   * Weather bonus added to the score while the active weather id matches a key;
+   * finite values, -1000..1000. Keys must name weather entries in the world's
+   * configured environment weather cycle. Defaults to `{}`.
+   */
+  weatherUtility?: Record<string, number>;
+  /**
+   * Day/night phase bonus added to the score for the active phase; finite
+   * values, -1000..1000. Requires the world to configure an environment.
+   * Defaults to `{}`.
+   */
+  timeOfDayUtility?: Partial<Record<"night" | "dawn" | "day" | "dusk", number>>;
   /** Need id relieved when this activity ends; must name a configured need on the same NPC. */
   satisfies?: string;
   /** Amount subtracted from the satisfied need after the duration; finite, 0..10000, defaults to 0. */
@@ -384,6 +396,10 @@ export interface ResolvedNpcActivity {
   activity: string;
   route: NpcRoutePoint[];
   utility: number;
+  /** Weather id -> bonus; empty when the activity configured none. */
+  weatherUtility: Record<string, number>;
+  /** Day/night phase -> bonus; empty when the activity configured none. */
+  timeOfDayUtility: Record<string, number>;
   satisfies: string | null;
   relief: number;
   durationSeconds: number;
@@ -1902,6 +1918,101 @@ function resolveNpcNeeds(id: string, raw: unknown): ResolvedNpcNeed[] | undefine
   });
 }
 
+/** Day/night phase keys accepted by activity `timeOfDayUtility` maps. */
+const NPC_ACTIVITY_PHASES = ["night", "dawn", "day", "dusk"] as const;
+
+/**
+ * Validate and normalize one activity's optional weather bonus map. Omitted
+ * maps resolve to `{}`; keys are trimmed and must name a weather entry in the
+ * world's configured cycle, and values are finite -1000..1000. A map without a
+ * configured weather cycle is rejected rather than silently becoming a no-op.
+ * All failures start with `world-host: npc "<id>" activities[i].weatherUtility`.
+ */
+function resolveNpcActivityWeatherUtility(
+  label: string,
+  raw: unknown,
+  environment: ResolvedWorldEnvironment | undefined,
+): Record<string, number> {
+  if (raw === undefined) return {};
+  if (!isRecord(raw)) throw new Error(`world-host: ${label}.weatherUtility must be an object`);
+  const weather = environment?.weather;
+  if (weather === undefined) {
+    throw new Error(`world-host: ${label}.weatherUtility requires configured environment weather`);
+  }
+  const knownIds = new Set(weather.cycle.map((entry) => entry.id));
+  const seenKeys = new Set<string>();
+  const entries: Array<[string, number]> = [];
+  for (const [rawKey, rawValue] of Object.entries(raw)) {
+    const key = rawKey.trim();
+    if (!knownIds.has(key)) {
+      throw new Error(
+        `world-host: ${label}.weatherUtility key "${key}" must name a configured weather entry (${[...knownIds].join(", ")})`,
+      );
+    }
+    if (seenKeys.has(key)) {
+      throw new Error(`world-host: ${label}.weatherUtility key "${key}" is duplicated`);
+    }
+    seenKeys.add(key);
+    if (
+      typeof rawValue !== "number" ||
+      !Number.isFinite(rawValue) ||
+      rawValue < MIN_NPC_ACTIVITY_UTILITY ||
+      rawValue > MAX_NPC_ACTIVITY_UTILITY
+    ) {
+      throw new Error(
+        `world-host: ${label}.weatherUtility.${key} must be a finite number between ${MIN_NPC_ACTIVITY_UTILITY} and ${MAX_NPC_ACTIVITY_UTILITY}`,
+      );
+    }
+    entries.push([key, rawValue]);
+  }
+  return Object.fromEntries(entries);
+}
+
+/**
+ * Validate and normalize one activity's optional day/night phase bonus map.
+ * Omitted maps resolve to `{}`; keys are trimmed and must be one of the four
+ * phases, and values are finite -1000..1000. Time of day only exists when the
+ * world configures an environment, so a map without one is rejected. All
+ * failures start with `world-host: npc "<id>" activities[i].timeOfDayUtility`.
+ */
+function resolveNpcActivityTimeOfDayUtility(
+  label: string,
+  raw: unknown,
+  environment: ResolvedWorldEnvironment | undefined,
+): Record<string, number> {
+  if (raw === undefined) return {};
+  if (!isRecord(raw)) throw new Error(`world-host: ${label}.timeOfDayUtility must be an object`);
+  if (environment === undefined) {
+    throw new Error(`world-host: ${label}.timeOfDayUtility requires a configured environment`);
+  }
+  const seenKeys = new Set<string>();
+  const entries: Array<[string, number]> = [];
+  for (const [rawKey, rawValue] of Object.entries(raw)) {
+    const key = rawKey.trim();
+    if (!(NPC_ACTIVITY_PHASES as readonly string[]).includes(key)) {
+      throw new Error(
+        `world-host: ${label}.timeOfDayUtility key "${key}" must be one of ${NPC_ACTIVITY_PHASES.join(", ")}`,
+      );
+    }
+    if (seenKeys.has(key)) {
+      throw new Error(`world-host: ${label}.timeOfDayUtility key "${key}" is duplicated`);
+    }
+    seenKeys.add(key);
+    if (
+      typeof rawValue !== "number" ||
+      !Number.isFinite(rawValue) ||
+      rawValue < MIN_NPC_ACTIVITY_UTILITY ||
+      rawValue > MAX_NPC_ACTIVITY_UTILITY
+    ) {
+      throw new Error(
+        `world-host: ${label}.timeOfDayUtility.${key} must be a finite number between ${MIN_NPC_ACTIVITY_UTILITY} and ${MAX_NPC_ACTIVITY_UTILITY}`,
+      );
+    }
+    entries.push([key, rawValue]);
+  }
+  return Object.fromEntries(entries);
+}
+
 /**
  * Validate and normalize one NPC's optional utility activities. Activities
  * keep their config order (ties resolve to the first one). Routes use the same
@@ -1915,6 +2026,7 @@ function resolveNpcActivities(
   raw: unknown,
   boundsHalfExtent: number,
   needIds: ReadonlySet<string>,
+  environment: ResolvedWorldEnvironment | undefined,
 ): ResolvedNpcActivity[] | undefined {
   if (raw === undefined) return undefined;
   const prefix = `npc "${id}" activities`;
@@ -1967,6 +2079,9 @@ function resolveNpcActivities(
       utility = rawEntry.utility;
     }
 
+    const weatherUtility = resolveNpcActivityWeatherUtility(label, rawEntry.weatherUtility, environment);
+    const timeOfDayUtility = resolveNpcActivityTimeOfDayUtility(label, rawEntry.timeOfDayUtility, environment);
+
     let satisfies: string | null = null;
     if (rawEntry.satisfies !== undefined) {
       if (typeof rawEntry.satisfies !== "string" || rawEntry.satisfies.trim().length === 0) {
@@ -2009,7 +2124,17 @@ function resolveNpcActivities(
       durationSeconds = rawEntry.durationSeconds;
     }
 
-    return { id: activityId, activity, route, utility, satisfies, relief, durationSeconds };
+    return {
+      id: activityId,
+      activity,
+      route,
+      utility,
+      weatherUtility,
+      timeOfDayUtility,
+      satisfies,
+      relief,
+      durationSeconds,
+    };
   });
 }
 
@@ -2750,6 +2875,7 @@ function resolveWorldNpcs(
   boundsHalfExtent: number,
   energyEnabled: boolean,
   toolIds: ReadonlySet<string> | undefined,
+  environment: ResolvedWorldEnvironment | undefined,
 ): ResolvedNpcDefinition[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) throw new Error(`world-host: npc list for ${worldId} must be an array`);
@@ -2860,7 +2986,7 @@ function resolveWorldNpcs(
     }
     const needs = resolveNpcNeeds(id, entry.needs);
     const needIds = new Set((needs ?? []).map((need) => need.id));
-    const activities = resolveNpcActivities(id, entry.activities, boundsHalfExtent, needIds);
+    const activities = resolveNpcActivities(id, entry.activities, boundsHalfExtent, needIds, environment);
     const quests = resolveNpcQuests(id, entry.quests, energyEnabled, toolIds);
     const trades = resolveNpcTrades(id, entry.trades, toolIds);
     if (quests !== undefined) {
@@ -2971,6 +3097,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
       settings.boundsHalfExtent,
       energy !== undefined,
       toolIds,
+      environment,
     );
     // Prerequisites may cross NPCs, so their references and cycles are checked
     // only once every NPC in this world has been resolved.

@@ -344,7 +344,9 @@ const DEMO_BRAM_NPC: NpcDefinition = {
  * activities are ephemeral simulation state; the plain one-point base route is
  * only a schema placeholder and is never walked. With the configured values
  * the initial scores pick resting (20), then strolling (5.5) after 8s, then
- * tending (10.5) after 12s, then resting again after 10s.
+ * tending (10.5) after 12s, then resting again after 10s in clear daytime.
+ * Her weather and day/night modifiers bias her toward resting in rain/heat
+ * and at night, without changing the base restart/relief cycle.
  */
 const DEMO_TILLY_NPC: NpcDefinition = {
   id: "tilly",
@@ -365,6 +367,8 @@ const DEMO_TILLY_NPC: NpcDefinition = {
       activity: "tending",
       route: [{ x: -4.5, z: 1.5 }],
       utility: 0.5,
+      weatherUtility: { rain: -10, heat: -2 },
+      timeOfDayUtility: { night: -6 },
       satisfies: "work",
       relief: 30,
       durationSeconds: 10,
@@ -374,6 +378,8 @@ const DEMO_TILLY_NPC: NpcDefinition = {
       activity: "resting",
       route: [{ x: 2.5, z: 6.5 }],
       utility: 0,
+      weatherUtility: { rain: 12, heat: 2 },
+      timeOfDayUtility: { night: 12 },
       satisfies: "rest",
       relief: 30,
       durationSeconds: 8,
@@ -387,6 +393,8 @@ const DEMO_TILLY_NPC: NpcDefinition = {
         { x: -4, z: 2 },
       ],
       utility: 5.5,
+      weatherUtility: { rain: -12, heat: -3 },
+      timeOfDayUtility: { night: -8 },
       durationSeconds: 12,
     },
   ],

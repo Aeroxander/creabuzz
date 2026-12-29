@@ -43,7 +43,8 @@ activity `trading` at (11.5,1.5), tomato rule and two barter trades: Watering Ca
 turnips), **Bram** (kind `elder`, default `wren` avatar, stationary at
 (3.5,1.5), a five-node dialogue tree and `Bram's Turnip Errand`: bring 1 turnip for 2 carrots and the Hoe tool) and
 **Tilly** (kind `gardener`, `gardener` avatar, speed 1.4; needs-driven utility AI cycling resting at (2.5,6.5) 8 s,
-strolling a three-point route 12 s and tending at (-4.5,1.5) 10 s; one talk line).
+strolling a three-point route 12 s and tending at (-4.5,1.5) 10 s in clear daytime, with rain/heat/night modifiers biasing
+her to rest; one talk line).
 
 NPCs can also define a **dialogue tree** (`dialogueTree: { start, nodes }`): 1..16 nodes with unique trimmed `id`
 (≤32 chars), trimmed text (≤280 chars) and 0..4 `choices` (`id` ≤32 chars unique per node, `label` ≤60 chars, `next`
@@ -190,16 +191,27 @@ activity label 1..64, route 1..128 in-bounds points, utility −1000..1000 defau
 NPC's needs, relief 0..10000 default 0, durationSeconds 1..86400 default 10; malformed values fail
 `world-host: npc "<id>" needs ...` / `... activities ...`). All activity routes are path-found at creation (unreachable
 fails `world-host: npc "<id>" activity "<activityId>" route is unreachable`). Needs start at `start`; the NPC picks the
-activity maximizing `utility + satisfiedNeed × needWeight` (config-order ties, no RNG), enters its route start and reports
-its label. Each tick grows needs (clamped at max), advances the follower (loop applies; one-point routes stand still) and
+activity maximizing `utility + satisfiedNeed × needWeight + weatherUtility[currentWeather] + timeOfDayUtility[currentPhase]`
+(config-order ties, no RNG), enters its route start and reports its label. `weatherUtility` (optional map of configured
+weather ids → finite −1000..1000 bonuses) and `timeOfDayUtility` (optional map of `night`/`dawn`/`day`/`dusk` → finite
+−1000..1000 bonuses) require the matching environment config; non-object maps, non-finite/out-of-range values, duplicate
+keys after trimming, unknown weather ids/phases and missing weather/environment config fail startup under
+`world-host: npc "<id>" activities[i].weatherUtility ...` / `... .timeOfDayUtility ...`. Missing entries and worlds
+without environment contribute 0. Scoring runs only at creation and activity boundaries using the clock at that instant,
+so weather/phase changes do not interrupt a running activity. Both maps are always present (possibly `{}`) on resolved
+utility activities; the interest shape is unchanged and they are host config, not saved/exported. Each tick grows needs (clamped at max), advances the follower (loop applies; one-point routes stand still) and
 decrements the timer; on ≤0 it applies relief to the satisfied need (clamped 0..max), re-scores, resets to the next
 activity's route start (no movement that tick, leftover time dropped, at most one switch per tick), sets the label and
 resets the timer. Needs/timers/activity state are ephemeral (restart resets to start and re-picks); poses/activity in
 interest are unchanged and shared by observers. The demo Tilly cycles resting 8 s → strolling 12 s → tending 10 s →
-resting. A browser run of a 4× faster Tilly recorded resting → strolling → tending → resting → strolling → tending over
-12.5 s (rest/tend speed 0, strolling 1.4 u/s with changing positions); the live demo showed Tilly strolling. There is no
-random utility, weather/time/player-presence weighting, need persistence/UI, dynamic replanning, crowd separation or
-LLM/decision-provider seam.
+resting in clear daytime, with rain/heat/night modifiers biasing her to rest. A browser run of a 4× faster Tilly
+recorded resting → strolling → tending → resting → strolling → tending over 12.5 s (rest/tend speed 0, strolling
+1.4 u/s with changing positions); the live demo showed Tilly strolling. An environment-aware browser run (20 s day, 6 s
+clear/rain, `tend` 0/rain −150/night −150 vs `rest` 0/rain +10/night +10, 1.5 s activities) collected 272 samples/105
+steady with 40 tending in clear daytime, 27 resting in rain, 34 resting in clear night, 4 in night+rain and no wrong
+steady choice; transitions tended → resting in rain → tending (next clear day) → resting in rain, confirming modifiers
+only apply at boundaries. There is no random utility, player-presence weighting, need persistence/UI, dynamic
+replanning, crowd separation or LLM/decision-provider seam.
 
 Worlds can also declare decorative **scene props** (`scene.props`: supported Baku assets `tree`, `cafe-set`, `well`,
 `bench`, `lantern`, `fence`; at most 64, finite x/z within bounds, yaw radians, scale 0.25..4; malformed/unknown entries
@@ -332,4 +344,8 @@ trades ordering/omission; manifest/save unchanged; demo Pip trades and Bram→Pi
 config-order ties; need growth and choice changes; relief clamping and duration boundaries; one switch per tick/no
 movement on switch; route reset and movement/stop; exact rest→stroll→tend→rest cycle; loop behavior; observer pose/label
 equality; ephemeral restart reset; utility NPC talk/quest/trade compatibility; demo Tilly order/avatars/views and
-sequence; 320 tests total).
+sequence), 12 utility-environment tests (weatherUtility/timeOfDayUtility config, unknown weather ids/phases, non-object/
+non-finite/out-of-range values and duplicates, environment-required errors, empty maps, resolved `{}` defaults,
+weather and phase bonuses at creation, bonus-driven switches at boundaries, mid-activity weather/phase changes not
+interrupting, missing-key/no-environment zero contribution, config-order ties, demo Tilly modifiers and sequences; 332
+tests total).

@@ -237,6 +237,10 @@ interface NpcUtilityActivity {
   activity: string;
   plan: NpcRoutePlan;
   utility: number;
+  /** Weather id -> score bonus; empty when the activity configured none. */
+  weatherUtility: Record<string, number>;
+  /** Day/night phase -> score bonus; empty when the activity configured none. */
+  timeOfDayUtility: Record<string, number>;
   satisfies: string | null;
   relief: number;
   durationSeconds: number;
@@ -728,6 +732,8 @@ export class WorldRuntime {
             activity: activity.activity,
             plan,
             utility: activity.utility,
+            weatherUtility: { ...activity.weatherUtility },
+            timeOfDayUtility: { ...activity.timeOfDayUtility },
             satisfies: activity.satisfies,
             relief: activity.relief,
             durationSeconds: activity.durationSeconds,
@@ -801,7 +807,7 @@ export class WorldRuntime {
     if (runner.activities.length > 0) {
       // Initial choice uses the configured start values. Ties go to the first
       // activity in config order (strict greater-than comparison; no RNG).
-      const index = this.chooseUtilityActivity(runner);
+      const index = this.chooseUtilityActivity(runner, this.nowSeconds());
       const activity = runner.activities[index]!;
       runner.activeActivityIndex = index;
       runner.activity = activity.activity;
@@ -819,11 +825,21 @@ export class WorldRuntime {
   }
 
   /**
-   * Pick the highest-scoring utility activity for a needs-driven NPC. Score is
-   * `utility + (satisfies ? need.value * need.weight : 0)`. Ties keep the first
-   * activity in config order; there is no RNG, so the choice is deterministic.
+   * Pick the highest-scoring utility activity for a needs-driven NPC at host
+   * clock time `now` (in seconds). Score is
+   * `utility + (satisfies ? need.value * need.weight : 0) + weatherBonus +
+   * phaseBonus`, where the weather bonus comes from the active weather id and
+   * the phase bonus from the active day/night phase. Both bonuses are zero when
+   * the world has no environment/weather or the activity lists no matching
+   * entry. Ties keep the first activity in config order; there is no RNG, so
+   * the choice is deterministic.
    */
-  private chooseUtilityActivity(npc: NpcRunner): number {
+  private chooseUtilityActivity(npc: NpcRunner, now: number): number {
+    const environment = this.world.environment;
+    const weatherId =
+      environment?.weather === undefined ? undefined : weatherAt(environment.weather, now).id;
+    const phase =
+      environment === undefined ? undefined : timeOfDayAt(environment.dayLengthSeconds, now).phase;
     let bestIndex = 0;
     let bestScore = Number.NEGATIVE_INFINITY;
     npc.activities.forEach((activity, index) => {
@@ -831,6 +847,12 @@ export class WorldRuntime {
       if (activity.satisfies !== null) {
         const need = npc.needs.find((candidate) => candidate.id === activity.satisfies);
         if (need !== undefined) score += need.value * need.weight;
+      }
+      if (weatherId !== undefined && Object.prototype.hasOwnProperty.call(activity.weatherUtility, weatherId)) {
+        score += activity.weatherUtility[weatherId]!;
+      }
+      if (phase !== undefined && Object.prototype.hasOwnProperty.call(activity.timeOfDayUtility, phase)) {
+        score += activity.timeOfDayUtility[phase]!;
       }
       if (score > bestScore) {
         bestScore = score;
@@ -851,7 +873,7 @@ export class WorldRuntime {
    * timer time is discarded. `dt` is capped at 1s and durations are at least
    * 1s, so at most one switch can happen per tick.
    */
-  private tickUtilityNpc(npc: NpcRunner, dt: number): void {
+  private tickUtilityNpc(npc: NpcRunner, dt: number, now: number): void {
     for (const need of npc.needs) {
       need.value = Math.min(need.max, need.value + need.growthPerSecond * dt);
     }
@@ -865,7 +887,7 @@ export class WorldRuntime {
           need.value = Math.min(need.max, Math.max(0, need.value - finished.relief));
         }
       }
-      const index = this.chooseUtilityActivity(npc);
+      const index = this.chooseUtilityActivity(npc, now);
       const next = npc.activities[index]!;
       npc.activeActivityIndex = index;
       npc.activity = next.activity;
@@ -926,10 +948,10 @@ export class WorldRuntime {
    * (fresh follower and precomputed path) and spends this tick's movement
    * budget on that transition; an unchanged segment keeps advancing normally.
    */
-  private tickNpcs(dt: number): void {
+  private tickNpcs(dt: number, now: number): void {
     for (const npc of this.npcRunners) {
       if (npc.activities.length > 0) {
-        this.tickUtilityNpc(npc, dt);
+        this.tickUtilityNpc(npc, dt, now);
         continue;
       }
       if (npc.schedule.length > 0) {
@@ -1428,7 +1450,7 @@ export class WorldRuntime {
     }
     // NPCs advance once per tick, independent of players and interest, before
     // the interest snapshots so every observer gets the same post-step pose.
-    this.tickNpcs(dt);
+    this.tickNpcs(dt, now);
     for (const session of this.sessions.values()) this.sendInterest(session, now);
     this.markDirty();
     if (this.now() - this.lastSaveAttemptAt >= 1000) this.scheduleFlush();
