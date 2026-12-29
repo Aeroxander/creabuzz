@@ -616,20 +616,21 @@ export type NpcQuestNeedDefinition =
     };
 
 /**
- * Rewards granted when one NPC quest is completed. At least one of `items`
+ * Rewards granted when one NPC quest is completed or when an intermediate step
+ * that configures its own reward is handed in. At least one of `items`
  * (non-empty), `energy`, `tools` or `coins` is required; energy is only allowed
  * when the world's Garden enables energy, tools only when the world configures
  * `tools` and coins only when the world configures `coins`. Unknown fields are
  * dropped on resolve.
  */
 export interface NpcQuestRewardDefinition {
-  /** Item counts granted on completion; 1..8 entries with keys trimmed, 1..32 chars. */
+  /** Item counts granted; 1..8 entries with keys trimmed, 1..32 chars. */
   items?: Record<string, number>;
-  /** Energy granted on completion; finite, greater than 0 and at most 10000. */
+  /** Energy granted; finite, greater than 0 and at most 10000. */
   energy?: number;
-  /** Tool ids unlocked on completion; 1..8 trimmed, unique ids naming configured world tools. */
+  /** Tool ids unlocked; 1..8 trimmed, unique ids naming configured world tools. */
   tools?: string[];
-  /** Coins granted on completion; integer 1..1000000000, only with configured world `coins`. */
+  /** Coins granted; integer 1..1000000000, only with configured world `coins`. */
   coins?: number;
 }
 
@@ -654,6 +655,16 @@ export interface NpcQuestRequirementDefinition {
 export interface NpcQuestStepDefinition {
   /** Inventory the player must hand in for this step. */
   need: NpcQuestNeedDefinition;
+  /**
+   * Optional reward for this intermediate hand-in, using the same shape and
+   * rules as the quest's final `reward`; granted when this step is handed in.
+   */
+  reward?: NpcQuestRewardDefinition;
+  /**
+   * Optional NPC line spoken in place of the destination node's text when
+   * this intermediate hand-in succeeds; trimmed, 1..280 characters.
+   */
+  line?: string;
 }
 
 /**
@@ -671,10 +682,11 @@ export interface NpcQuestDefinition {
   /**
    * Optional ordered intermediate hand-ins, each completed one at a time before
    * the final `need`. Must contain 1..7 entries; omitting it keeps the quest a
-   * single hand-in. Intermediate hand-ins grant no reward and keep any timer.
+   * single hand-in. Intermediate hand-ins keep any timer and grant only the
+   * reward configured on that step, if any.
    */
   steps?: NpcQuestStepDefinition[];
-  /** Item, energy and/or tool reward granted on completion. */
+  /** Item, energy, tool and/or coin reward granted on completion. */
   reward: NpcQuestRewardDefinition;
   /**
    * Optional prerequisite quest that must be `done` for this player before the
@@ -710,8 +722,9 @@ export interface ResolvedNpcQuestNeed {
 }
 
 /**
- * Normalized quest reward; `items` is always present (`{}` when omitted) and
- * `tools`/`coins` are present only when the input reward configured them.
+ * Normalized quest or step reward; `items` is always present (`{}` when
+ * omitted) and `tools`/`coins` are present only when the input reward
+ * configured them.
  */
 export interface ResolvedNpcQuestReward {
   items: Record<string, number>;
@@ -730,6 +743,10 @@ export interface ResolvedNpcQuestRequirement {
 /** One normalized intermediate quest hand-in. */
 export interface ResolvedNpcQuestStep {
   need: ResolvedNpcQuestNeed;
+  /** Present only when the step configures a reward. */
+  reward?: ResolvedNpcQuestReward;
+  /** Present only when the step configures a response line. */
+  line?: string;
 }
 
 /** Normalized NPC quest with trimmed fields and resolved reward defaults. */
@@ -2927,7 +2944,8 @@ function resolveNpcQuests(
 
     // Intermediate hand-ins are optional and ordered; they run one at a time
     // before the final `need`. Unknown step fields are dropped because only
-    // `need` is read.
+    // `need`, `reward` and `line` are read. A step's optional reward reuses the
+    // quest reward rules, and its optional line reuses the dialogue line rules.
     let steps: ResolvedNpcQuestStep[] | undefined;
     if (rawQuest.steps !== undefined) {
       const rawSteps = rawQuest.steps;
@@ -2940,139 +2958,35 @@ function resolveNpcQuests(
       steps = rawSteps.map((rawStep, stepIndex): ResolvedNpcQuestStep => {
         const stepLabel = `${label}.steps[${stepIndex}]`;
         if (!isRecord(rawStep)) throw new Error(`world-host: ${stepLabel} must be an object`);
-        return { need: resolveNpcQuestNeed(rawStep.need, `${stepLabel}.need`) };
+        const need = resolveNpcQuestNeed(rawStep.need, `${stepLabel}.need`);
+        let line: string | undefined;
+        if (rawStep.line !== undefined) {
+          const lineLabel = `${stepLabel}.line`;
+          if (typeof rawStep.line !== "string") {
+            throw new Error(`world-host: ${lineLabel} must be a string`);
+          }
+          const trimmedLine = rawStep.line.trim();
+          if (trimmedLine.length === 0) {
+            throw new Error(`world-host: ${lineLabel} must be a non-empty string`);
+          }
+          if (trimmedLine.length > MAX_NPC_DIALOGUE_LINE_LENGTH) {
+            throw new Error(
+              `world-host: ${lineLabel} must be at most ${MAX_NPC_DIALOGUE_LINE_LENGTH} characters`,
+            );
+          }
+          line = trimmedLine;
+        }
+        return {
+          need,
+          ...(rawStep.reward === undefined
+            ? {}
+            : { reward: resolveNpcQuestReward(rawStep.reward, stepLabel, energyEnabled, toolIds, coinsEnabled) }),
+          ...(line === undefined ? {} : { line }),
+        };
       });
     }
 
-    const rawReward = rawQuest.reward;
-    if (!isRecord(rawReward)) throw new Error(`world-host: ${label}.reward must be an object`);
-    const items: Record<string, number> = {};
-    if (rawReward.items !== undefined) {
-      if (!isRecord(rawReward.items)) {
-        throw new Error(`world-host: ${label}.reward.items must be an object when present`);
-      }
-      const entries = Object.entries(rawReward.items);
-      if (entries.length < 1 || entries.length > MAX_QUEST_REWARD_ITEMS) {
-        throw new Error(
-          `world-host: ${label}.reward.items must contain between 1 and ${MAX_QUEST_REWARD_ITEMS} entries`,
-        );
-      }
-      for (const [rawItem, rawCount] of entries) {
-        const rewardItem = rawItem.trim();
-        if (rewardItem.length === 0) {
-          throw new Error(`world-host: ${label}.reward.items key must be a non-empty string`);
-        }
-        if (rewardItem.length > MAX_QUEST_ITEM_LENGTH) {
-          throw new Error(
-            `world-host: ${label}.reward.items key must be at most ${MAX_QUEST_ITEM_LENGTH} characters`,
-          );
-        }
-        if (Object.hasOwn(items, rewardItem)) {
-          throw new Error(`world-host: ${label}.reward.items key "${rewardItem}" is duplicated`);
-        }
-        if (
-          typeof rawCount !== "number" ||
-          !Number.isFinite(rawCount) ||
-          !Number.isInteger(rawCount) ||
-          rawCount < 1 ||
-          rawCount > MAX_QUEST_COUNT
-        ) {
-          throw new Error(
-            `world-host: ${label}.reward.items["${rewardItem}"] must be an integer between 1 and ${MAX_QUEST_COUNT}`,
-          );
-        }
-        items[rewardItem] = rawCount;
-      }
-    }
-    let rewardEnergy: number | null = null;
-    if (rawReward.energy !== undefined) {
-      // Energy is host-authoritative Garden state; a reward for it is only
-      // meaningful when this world has an energy configuration to clamp against.
-      if (!energyEnabled) {
-        throw new Error(`world-host: ${label}.reward.energy is only allowed when the world's Garden enables energy`);
-      }
-      if (
-        typeof rawReward.energy !== "number" ||
-        !Number.isFinite(rawReward.energy) ||
-        !(rawReward.energy > 0) ||
-        rawReward.energy > MAX_QUEST_ENERGY_REWARD
-      ) {
-        throw new Error(
-          `world-host: ${label}.reward.energy must be a finite number greater than 0 and at most ${MAX_QUEST_ENERGY_REWARD}`,
-        );
-      }
-      rewardEnergy = rawReward.energy;
-    }
-    let rewardTools: string[] | undefined;
-    if (rawReward.tools !== undefined) {
-      // Tools are world-level, so a reward may only name ids the world
-      // configures. A world without tools rejects the field outright.
-      if (toolIds === undefined) {
-        throw new Error(`world-host: ${label}.reward.tools is only allowed when the world configures tools`);
-      }
-      if (!Array.isArray(rawReward.tools)) {
-        throw new Error(`world-host: ${label}.reward.tools must be an array when present`);
-      }
-      if (rawReward.tools.length < 1 || rawReward.tools.length > MAX_QUEST_REWARD_TOOLS) {
-        throw new Error(
-          `world-host: ${label}.reward.tools must contain between 1 and ${MAX_QUEST_REWARD_TOOLS} entries`,
-        );
-      }
-      const seenTools = new Set<string>();
-      rewardTools = rawReward.tools.map((rawTool, toolIndex): string => {
-        const toolLabel = `${label}.reward.tools[${toolIndex}]`;
-        if (typeof rawTool !== "string") {
-          throw new Error(`world-host: ${toolLabel} must be a non-empty string`);
-        }
-        const toolId = rawTool.trim();
-        if (toolId.length === 0) throw new Error(`world-host: ${toolLabel} must be a non-empty string`);
-        if (toolId.length > MAX_TOOL_ID_LENGTH) {
-          throw new Error(`world-host: ${toolLabel} must be at most ${MAX_TOOL_ID_LENGTH} characters`);
-        }
-        if (seenTools.has(toolId)) {
-          throw new Error(`world-host: ${label}.reward.tools id "${toolId}" is duplicated`);
-        }
-        seenTools.add(toolId);
-        if (!toolIds.has(toolId)) {
-          throw new Error(`world-host: ${toolLabel} must name a configured tool, got "${toolId}"`);
-        }
-        return toolId;
-      });
-    }
-    let rewardCoins: number | undefined;
-    if (rawReward.coins !== undefined) {
-      // Coins are host-local, so a reward may only configure them when the
-      // world enables coins. A world without coins rejects the field outright.
-      if (!coinsEnabled) {
-        throw new Error(`world-host: ${label}.reward.coins is only allowed when the world configures coins`);
-      }
-      if (
-        typeof rawReward.coins !== "number" ||
-        !Number.isFinite(rawReward.coins) ||
-        !Number.isInteger(rawReward.coins) ||
-        rawReward.coins < 1 ||
-        rawReward.coins > MAX_COINS
-      ) {
-        throw new Error(
-          `world-host: ${label}.reward.coins must be an integer between 1 and ${MAX_COINS}`,
-        );
-      }
-      rewardCoins = rawReward.coins;
-    }
-    if (
-      Object.keys(items).length === 0 &&
-      rewardEnergy === null &&
-      rewardTools === undefined &&
-      rewardCoins === undefined
-    ) {
-      // Keep the legacy coin-free wording exact; coin-enabled worlds name the
-      // additional reward kind so an operator knows coins are accepted.
-      throw new Error(
-        coinsEnabled
-          ? `world-host: ${label}.reward must supply items, energy, tools or coins`
-          : `world-host: ${label}.reward must supply items, energy or tools`,
-      );
-    }
+    const reward = resolveNpcQuestReward(rawQuest.reward, label, energyEnabled, toolIds, coinsEnabled);
 
     // A prerequisite only needs syntactic validation here. Whether its NPC and
     // quest exist in this world, and whether the world's dependency graph is
@@ -3127,17 +3041,164 @@ function resolveNpcQuests(
       title,
       need,
       ...(steps === undefined ? {} : { steps }),
-      reward: {
-        items,
-        energy: rewardEnergy,
-        ...(rewardTools === undefined ? {} : { tools: rewardTools }),
-        ...(rewardCoins === undefined ? {} : { coins: rewardCoins }),
-      },
+      reward,
       repeatable,
       timeLimitSeconds,
       ...(requires === undefined ? {} : { requires }),
     };
   });
+}
+
+/**
+ * Validate and normalize one quest reward, shared by the quest's final
+ * `reward` and each step's optional `reward`. `label` names the owning quest
+ * or step (for example `...quests[0]` or `...quests[0].steps[1]`) so every
+ * failure keeps the same `...reward` wording under that path. Energy rewards
+ * are accepted only when the world's Garden enables energy, tool rewards only
+ * when the world configures tools (`toolIds`) and coin rewards only when the
+ * world configures `coins`. Unknown fields are never copied.
+ */
+function resolveNpcQuestReward(
+  rawReward: unknown,
+  label: string,
+  energyEnabled: boolean,
+  toolIds: ReadonlySet<string> | undefined,
+  coinsEnabled: boolean,
+): ResolvedNpcQuestReward {
+  if (!isRecord(rawReward)) throw new Error(`world-host: ${label}.reward must be an object`);
+  const items: Record<string, number> = {};
+  if (rawReward.items !== undefined) {
+    if (!isRecord(rawReward.items)) {
+      throw new Error(`world-host: ${label}.reward.items must be an object when present`);
+    }
+    const entries = Object.entries(rawReward.items);
+    if (entries.length < 1 || entries.length > MAX_QUEST_REWARD_ITEMS) {
+      throw new Error(
+        `world-host: ${label}.reward.items must contain between 1 and ${MAX_QUEST_REWARD_ITEMS} entries`,
+      );
+    }
+    for (const [rawItem, rawCount] of entries) {
+      const rewardItem = rawItem.trim();
+      if (rewardItem.length === 0) {
+        throw new Error(`world-host: ${label}.reward.items key must be a non-empty string`);
+      }
+      if (rewardItem.length > MAX_QUEST_ITEM_LENGTH) {
+        throw new Error(
+          `world-host: ${label}.reward.items key must be at most ${MAX_QUEST_ITEM_LENGTH} characters`,
+        );
+      }
+      if (Object.hasOwn(items, rewardItem)) {
+        throw new Error(`world-host: ${label}.reward.items key "${rewardItem}" is duplicated`);
+      }
+      if (
+        typeof rawCount !== "number" ||
+        !Number.isFinite(rawCount) ||
+        !Number.isInteger(rawCount) ||
+        rawCount < 1 ||
+        rawCount > MAX_QUEST_COUNT
+      ) {
+        throw new Error(
+          `world-host: ${label}.reward.items["${rewardItem}"] must be an integer between 1 and ${MAX_QUEST_COUNT}`,
+        );
+      }
+      items[rewardItem] = rawCount;
+    }
+  }
+  let rewardEnergy: number | null = null;
+  if (rawReward.energy !== undefined) {
+    // Energy is host-authoritative Garden state; a reward for it is only
+    // meaningful when this world has an energy configuration to clamp against.
+    if (!energyEnabled) {
+      throw new Error(`world-host: ${label}.reward.energy is only allowed when the world's Garden enables energy`);
+    }
+    if (
+      typeof rawReward.energy !== "number" ||
+      !Number.isFinite(rawReward.energy) ||
+      !(rawReward.energy > 0) ||
+      rawReward.energy > MAX_QUEST_ENERGY_REWARD
+    ) {
+      throw new Error(
+        `world-host: ${label}.reward.energy must be a finite number greater than 0 and at most ${MAX_QUEST_ENERGY_REWARD}`,
+      );
+    }
+    rewardEnergy = rawReward.energy;
+  }
+  let rewardTools: string[] | undefined;
+  if (rawReward.tools !== undefined) {
+    // Tools are world-level, so a reward may only name ids the world
+    // configures. A world without tools rejects the field outright.
+    if (toolIds === undefined) {
+      throw new Error(`world-host: ${label}.reward.tools is only allowed when the world configures tools`);
+    }
+    if (!Array.isArray(rawReward.tools)) {
+      throw new Error(`world-host: ${label}.reward.tools must be an array when present`);
+    }
+    if (rawReward.tools.length < 1 || rawReward.tools.length > MAX_QUEST_REWARD_TOOLS) {
+      throw new Error(
+        `world-host: ${label}.reward.tools must contain between 1 and ${MAX_QUEST_REWARD_TOOLS} entries`,
+      );
+    }
+    const seenTools = new Set<string>();
+    rewardTools = rawReward.tools.map((rawTool, toolIndex): string => {
+      const toolLabel = `${label}.reward.tools[${toolIndex}]`;
+      if (typeof rawTool !== "string") {
+        throw new Error(`world-host: ${toolLabel} must be a non-empty string`);
+      }
+      const toolId = rawTool.trim();
+      if (toolId.length === 0) throw new Error(`world-host: ${toolLabel} must be a non-empty string`);
+      if (toolId.length > MAX_TOOL_ID_LENGTH) {
+        throw new Error(`world-host: ${toolLabel} must be at most ${MAX_TOOL_ID_LENGTH} characters`);
+      }
+      if (seenTools.has(toolId)) {
+        throw new Error(`world-host: ${label}.reward.tools id "${toolId}" is duplicated`);
+      }
+      seenTools.add(toolId);
+      if (!toolIds.has(toolId)) {
+        throw new Error(`world-host: ${toolLabel} must name a configured tool, got "${toolId}"`);
+      }
+      return toolId;
+    });
+  }
+  let rewardCoins: number | undefined;
+  if (rawReward.coins !== undefined) {
+    // Coins are host-local, so a reward may only configure them when the
+    // world enables coins. A world without coins rejects the field outright.
+    if (!coinsEnabled) {
+      throw new Error(`world-host: ${label}.reward.coins is only allowed when the world configures coins`);
+    }
+    if (
+      typeof rawReward.coins !== "number" ||
+      !Number.isFinite(rawReward.coins) ||
+      !Number.isInteger(rawReward.coins) ||
+      rawReward.coins < 1 ||
+      rawReward.coins > MAX_COINS
+    ) {
+      throw new Error(
+        `world-host: ${label}.reward.coins must be an integer between 1 and ${MAX_COINS}`,
+      );
+    }
+    rewardCoins = rawReward.coins;
+  }
+  if (
+    Object.keys(items).length === 0 &&
+    rewardEnergy === null &&
+    rewardTools === undefined &&
+    rewardCoins === undefined
+  ) {
+    // Keep the legacy coin-free wording exact; coin-enabled worlds name the
+    // additional reward kind so an operator knows coins are accepted.
+    throw new Error(
+      coinsEnabled
+        ? `world-host: ${label}.reward must supply items, energy, tools or coins`
+        : `world-host: ${label}.reward must supply items, energy or tools`,
+    );
+  }
+  return {
+    items,
+    energy: rewardEnergy,
+    ...(rewardTools === undefined ? {} : { tools: rewardTools }),
+    ...(rewardCoins === undefined ? {} : { coins: rewardCoins }),
+  };
 }
 
 /**

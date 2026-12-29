@@ -41,7 +41,7 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   88 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
-  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 481 new host tests (world-rooms 523); browser evidence.
+  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 500 new host tests (world-rooms 542); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
@@ -133,18 +133,29 @@ The generic v0 plan below is implemented on `gameframework`:
   tracker `8s left` and unchanged expiresAt; at deadline the row/tracker vanished (`quests: []`, inventory empty) with
   chat `expired “Mira's Turnip Run”`; re-accept gave a fresh ~10 s timer and later expiresAt; farming/handing in before
   the new deadline completed (`✓`, carrot ×1) with no timer fields on the done row. Quests may also set optional ordered
-  `steps` (1..7 intermediate hand-ins before the final `need`, each `{ need }` with the same single/multi-item rules):
+  `steps` (1..7 intermediate hand-ins before the final `need`, each `{ need, reward?, line? }` with the same single/multi-item need rules, optional step `reward` using the quest reward rules (items/energy/tools/coins) and optional `line` a trimmed response ≤280 chars):
   progress persists host-locally in `StoredPlayer.questSteps` (npcId→questId→integer 0..7, validated, never exported);
   every activating accept resets it, while completion and expiry delete it. A hand-in is checked against the current
-  step; an intermediate hand-in consumes only that step's stacks, grants no reward and keeps the quest active/timer,
-  broadcasts `quest` with status `progress` plus `step`/`stepCount`, adds the same to the result, and chat renders
+  step; an intermediate hand-in consumes only that step's stacks, grants that step's configured `reward` when present
+  (items added, energy clamped, tools deduped/uses/equip, coins clamped; nothing when omitted) and keeps the quest
+  active/timer; when the step configures `line`, that text is used as the `npc:talk` and result `line` instead of the
+  destination node's text while `nodeId`, stored active node and choices follow the destination. It broadcasts `quest`
+  with status `progress` plus `step`/`stepCount`, adds the same to the result, and chat renders the NPC line and
   `advanced “<title>” (n/m)`. Active interest rows show the current step's need and `step`/`stepCount`; done rows show
   the final need without step fields; the tracker prefixes `Step N/M · `. A sequential-quest browser run (repeatable
   `homestead-errand`: turnip ×1, then carrot+turnip, final tomato ×1 → carrot ×2; grow 2 s) showed `Step 1/3 · turnip
   0/1`; a carrot-first hand-in was refused without mutation; intermediate hand-ins advanced to step 2/3 (`carrot 1/1 ·
   turnip 0/1`, inventory `{carrot:1}`, no reward) and step 3/3 (`tomato 0/1`, inventory empty); the final tomato
   completed (`✓`, inventory `{carrot:2}`, energy 38) with no step fields on the done row; re-accept reset to `Step 1/3`
-  keeping carrot 2. Optional world **environment** (`dayLengthSeconds` 1..86400 default 600; optional weather
+  keeping carrot 2. A per-step reward/line browser run (repeatable `homestead-errand`: step 1 turnip ×1 → carrot ×1 +
+  "Lovely turnip! Have a carrot for the road."; step 2 carrot + turnip → tomato ×2 + 5 energy + "Just what I needed.
+  Energy for the road."; final tomato ×1 → carrot ×2; grow 2 s) showed an empty step-1 hand-in refused with no reward,
+  step 1 granting carrot ×1 with the step line as the talk response (`nodeId` still destination `handed`), inventory
+  `{carrot:1}`, energy 47 and tracker `Step 2/3`; step 2 granting tomato ×2 and +5 energy (44→49) with its own line,
+  inventory `{tomato:2}`, tracker `Step 3/3 · tomato 1/1`; the final hand-in used the destination node text `Handed over.
+  What's next?` and granted carrot ×2, inventory `{tomato:1, carrot:2}`, energy 49, done row without step fields;
+  re-accept reset to `Step 1/3` keeping inventory/energy. Screenshot:
+  `docs/game-framework/images/one-game-world-lab-quest-step-rewards.png`. Optional world **environment** (`dayLengthSeconds` 1..86400 default 600; optional weather
   `lengthSeconds` 1..86400 default 60 and 1..8 entries with id/name ≤32 chars, `energyRegenMultiplier` 0..4 default 1 and
   `cropGrowthMultiplier` 0.25..4 default 1) derives `timeOfDay { hour, phase, darkness }` (night/dawn/day/dusk, darkness
   0.45/0.2/0/0.2) and optional `weather { index, id, name, energyRegenMultiplier, cropGrowthMultiplier, progress,
@@ -349,10 +360,10 @@ The generic v0 plan below is implemented on `gameframework`:
   spring/turnip, summer/tomato, autumn/carrot, winter-fallow cycle. A real browser host-restart run verified
   that clients show a reconnect notice while the host is down, auto-rejoin the restarted host on the same data dir, and
   keep position, claim/crop, inventory and energy; the restored crop then grew and harvested. Still partial: the
-  controller is flat-ground without slopes/steps or Jolt, random/branching quest objectives, per-step quest rewards or
-  dialogue, dynamic replanning/crowd separation are absent (contextual rules, branching
+  controller is flat-ground without slopes/steps or Jolt, random/branching quest objectives, dynamic replanning/crowd
+  separation are absent (contextual rules, branching
   dialogue trees with host-side choice filtering, fetch quests including multi-item, repeatable, timed and sequential
-  quests, single-prerequisite/cross-NPC chains and
+  quests with per-step rewards/step lines, single-prerequisite/cross-NPC chains and
   needs-driven utility NPCs with weather/day-night and player-presence modifiers, optional seeded random weighting,
   persisted need values/random-draw counters and a needs HUD
   are in place, with demo quest-giver Bram, merchant Pip and utility-AI Tilly),

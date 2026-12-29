@@ -95,10 +95,13 @@ supplying both or neither is rejected. Malformed config fails startup with `worl
 [{ item, count }, ...] }`. A quest may also set `repeatable: true` (optional boolean, default false; non-boolean fails
 `world-host: npc "<id>" quests[i].repeatable must be a boolean`). A quest may also set `timeLimitSeconds` (optional
 integer 1..86400; invalid fails `world-host: npc "<id>" quests[i].timeLimitSeconds must be an integer between 1 and
-86400`). A quest may also set `steps` (optional ordered intermediate hand-ins, 1..7 entries, each `{ need }` using the
-same single/multi-item rules; invalid fails `world-host: npc "<id>" quests[i].steps must be an array`,
-`...steps must contain between 1 and 7 entries`, `...steps[j] must be an object` or the shared `...steps[j].need ...`
-errors). `need` remains the final hand-in. Quests require a `dialogueTree`; every quest must be
+86400`). A quest may also set `steps` (optional ordered intermediate hand-ins, 1..7 entries, each `{ need, reward?, line? }`
+using the same single/multi-item need rules, optional `reward` validated with the same rules/wording as the quest reward
+(items/energy/tools/coins, at least one kind) and optional `line` a trimmed response ≤280 chars; unknown fields dropped;
+`reward`/`line` resolved only when configured; invalid fails `world-host: npc "<id>" quests[i].steps must be an array`,
+`...steps must contain between 1 and 7 entries`, `...steps[j] must be an object`, the shared `...steps[j].need ...`
+errors, `...steps[j].line must be a string` / `be a non-empty string` / `be at most 280 characters`, or
+`...steps[j].reward ...` with the quest reward wording). `need` remains the final hand-in. Quests require a `dialogueTree`; every quest must be
 referenced by at least one choice with `acceptQuest` and at least one with `completeQuest`; a choice sets at most one
 effect and must name a quest on the same NPC. A bare `talk {npcId}` never applies an effect. Accept activates when no
 status exists, or when status is `done` and the quest is `repeatable` (`done → active`, the only added transition);
@@ -113,8 +116,14 @@ deadline → `quest_expired` "That errand has expired." (also before the 250 ms 
 advance/events) — all before the 250 ms cooldown and with no mutation, node advance or events. After cooldown, an
 intermediate hand-in consumes only the current step's stacks (deleting keys at 0), increments the per-player
 `StoredPlayer.questSteps` counter (`npcId → questId → integer 0..7`, optional/validated, old saves load, never
-exported/imported/portalled), grants no items/energy/tools/tool uses/coins or equip change, keeps the quest `active`
-and any timer unchanged, and sets the applied status to `progress` (the node still advances with the normal cooldown).
+exported/imported/portalled), and grants that step's configured `reward` if any with the same ordering/clamping as a
+final reward — items added (an item both handed in and rewarded nets out), energy clamped to the Garden max, tools
+deduped with uses refilled and equip selection updated, coins clamped (steps without `reward` grant nothing); keeps the
+quest `active` and any timer unchanged, and sets the applied status to `progress` (the node still advances with the
+normal cooldown). When the completed step configures `line`, that text is used as the `npc:talk` event `data.line` and
+the talk result `line` for speaker and observers instead of the destination node's text, while `nodeId`, stored active
+node and choices/filtering still follow the configured destination node; steps without `line` keep the node text, and
+step lines apply only to intermediate hand-ins (never accept or final completion).
 A final hand-in consumes `need` (deleting keys at 0), then adds reward items (an item required and rewarded nets out),
 adds/clamps reward energy via the Garden's current pool, grants reward tools into `StoredPlayer.tools`, marks `done`,
 and clears the timer and step counter. Every activating accept deletes stored step progress so each cycle starts at
@@ -165,7 +174,15 @@ fields. A sequential browser run (`homestead-errand`, repeatable: steps turnip �
 hand-in was refused (`quest_not_ready`) with no mutation; handing in a turnip advanced to `step: 2` with `items:
 [carrot 1/1, turnip 0/1]`, inventory `{carrot:1}` and no reward; handing in carrot + turnip advanced to `step: 3`
 (`tomato 0/1`, inventory empty); an empty final hand-in was refused; handing in a tomato completed (`✓`, inventory
-`{carrot:2}`, energy 38, done row without step fields); re-accept reset to `Step 1/3` with the reward kept.
+`{carrot:2}`, energy 38, done row without step fields); re-accept reset to `Step 1/3` with the reward kept. A per-step
+reward/line browser run (repeatable `homestead-errand`: step 1 turnip ×1 → carrot ×1 + "Lovely turnip! Have a carrot for
+the road."; step 2 carrot + turnip → tomato ×2 + 5 energy + "Just what I needed. Energy for the road."; final tomato ×1 →
+carrot ×2) showed an empty step-1 hand-in refused with no step reward; step 1 granting carrot ×1 with the step line as
+the dialogue/HUD/chat response (`nodeId` still destination `handed`), inventory `{carrot:1}`, energy 47, tracker
+`Step 2/3`; step 2 granting tomato ×2 and +5 energy (44 → 49) with its own line, inventory `{tomato:2}`, tracker
+`Step 3/3 · tomato 1/1`; the final hand-in using the destination node text `Handed over. What's next?` and granting
+carrot ×2 (inventory `{tomato:1, carrot:2}`, energy 49, done row without step fields); re-accept reset to `Step 1/3`
+keeping inventory/energy.
 
 A quest can declare a prerequisite `requires: { npcId, questId }` (both trimmed 1..32 chars) naming a quest on the same
 or another NPC in the same world. Startup validates that the NPC exists, the quest exists on it, and the whole-world
@@ -626,4 +643,10 @@ non-leak/restart/pruning; accept reset/idempotent retention/repeatable cycle; in
 step, advances, grants no reward/energy/tool/coin and keeps status/timer; wrong-order and empty hand-in `quest_not_ready`
 without mutation; final completion reward/done/cleanup; multi-item step; filtering per current step; interest current
 need/shape/have plus `step`/`stepCount` only on active stepped rows, done row final need without step fields, timer
-composition; expiry clears progress and re-accept restarts at step 1; prereq/demo/manifest unchanged; 523 tests total).
+composition; expiry clears progress and re-accept restarts at step 1; prereq/demo/manifest unchanged), 19 step-reward
+tests (step `line`/`reward` config, trimming, bounds, error wording and resolved-only-when-configured shapes; quest
+reward errors unchanged; demo untouched; step reward item/energy/tool/coin grants including netting, clamping, dedupe,
+uses and equip; no rewards on failed/expired/filtered/rate-limited hand-ins; steps without reward grant nothing; final
+hand-in grants the final reward on top; repeatable cycles re-grant; multi-item step rewards; expiry/re-accept reset;
+step `line` used for `npc:talk` and result for speaker and observers while `nodeId`, active node and choices follow the
+destination; no line → node text; accept/final unchanged; interest/manifest/`/worlds` unchanged; 542 tests total).

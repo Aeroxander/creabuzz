@@ -431,18 +431,27 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   energy/tool/claim/dialogue change; done timed quests never expire, expired quests can be accepted again with a fresh
   timer, expiry of a prerequisite removes its status (new dependents lock as usual; active/done dependents unaffected),
   and a missing timer on an active timed quest is initialized to the tick's `now` (full timer). A quest may also set
-  `steps` (optional ordered intermediate hand-ins, 1..7 entries, each `{ need }` using the same single/multi-item rules;
-  invalid values fail `world-host: npc "<id>" quests[i].steps must be an array`, `...steps must contain between 1 and 7
-  entries`, `...steps[j] must be an object` or the shared `...steps[j].need ...` errors). `need` stays the final hand-in;
-  every activating accept (first accept, repeatable or expired re-accept) clears stored progress and starts at step 1.
-  The current requirement is the next intermediate step while any remain, otherwise `need`. Checked against that current
-  requirement, a hand-in is all-or-nothing (`quest_not_ready` when short); after the cooldown an intermediate hand-in
-  consumes only the current step's stacks, increments the host-local `StoredPlayer.questSteps` counter (`npcId → questId →
-  integer 0..7`, validated, never exported/imported/portalled), grants no items/energy/tools/tool uses/coins/equip change
-  and keeps the quest active with its timed deadline unchanged. It returns `quest: { npcId, questId, status: "progress",
-  step, stepCount }`, broadcasts `world:event` `quest` with `status: "progress"` plus `step` (1-based step just completed)
-  and `stepCount` (`steps.length + 1`), and chat renders `<player> advanced “<title>” (n/m)`. Only the final `need`
-  hand-in completes the quest, grants rewards and clears the timer and step counter. A hand-in adds `quest: { npcId,
+  `steps` (optional ordered intermediate hand-ins, 1..7 entries, each `{ need, reward?, line? }` using the same
+  single/multi-item need rules, optional `reward` with the same validated shape/rules as the final `reward`, and optional
+  `line` a trimmed non-empty response line ≤280 chars; unknown fields are dropped). Invalid values fail `world-host: npc
+  "<id>" quests[i].steps must be an array`, `...steps must contain between 1 and 7 entries`, `...steps[j] must be an
+  object`, the shared `...steps[j].need ...` errors, `...steps[j].line must be a string` / `be a non-empty string` / `be
+  at most 280 characters`, or `...steps[j].reward ...` with the quest reward wording (`must be an object`, `must supply
+  items, energy, tools or coins`, etc.). `need` stays the final hand-in; every activating accept (first accept,
+  repeatable or expired re-accept) clears stored progress and starts at step 1. The current requirement is the next
+  intermediate step while any remain, otherwise `need`. Checked against that current requirement, a hand-in is
+  all-or-nothing (`quest_not_ready` when short); after the cooldown an intermediate hand-in consumes only the current
+  step's stacks, increments the host-local `StoredPlayer.questSteps` counter (`npcId → questId → integer 0..7`, validated,
+  never exported/imported/portalled), and if that step configures `reward` grants it with the same item → energy (clamped
+  to max) → tools (deduped, uses refilled, equip selection updated) → coins (clamped) handling as a completion reward
+  (steps without `reward` grant nothing); the quest stays active with its timed deadline unchanged. If the step
+  configures `line`, that text replaces the destination node's text as the `npc:talk` `line` and talk result `line` for
+  the speaker and observers, while `nodeId`, the stored active node and the offered/filtered choices still follow the
+  configured destination node; steps without `line` keep the node text. It returns `quest: { npcId, questId, status:
+  "progress", step, stepCount }`, broadcasts `world:event` `quest` with `status: "progress"` plus `step` (1-based step
+  just completed) and `stepCount` (`steps.length + 1`), and chat renders the NPC line plus `<player> advanced “<title>”
+  (n/m)`. Only the final `need` hand-in completes the quest, grants the final reward and clears the timer and step
+  counter. A hand-in adds `quest: { npcId,
   questId, status }` (plus `step`/`stepCount` for progress) to the tree result and broadcasts `world:event` `quest` after
   `npc:talk` (`accepted`/`progress`/`completed`, rendered in chat as `<player> accepted “<title>”`, `advanced “<title>”
   (n/m)` and `completed “<title>”`); expiry events render `expired “<title>”`. Quest rewards may also include `tools` (configured tool ids), which are granted
@@ -586,6 +595,18 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   completed) and the done row had no `step`/`stepCount`. Offer → accept re-activated at `Step 1/3 · turnip 0/1` with
   carrot 2 kept. Screenshot:
   [images/one-game-world-lab-quest-steps.png](images/one-game-world-lab-quest-steps.png);
+- a **per-step reward and line run** in a Garden with a repeatable `homestead-errand` (step 1 turnip ×1 → carrot ×1 +
+  "Lovely turnip! Have a carrot for the road."; step 2 carrot + turnip → tomato ×2 + 5 energy + "Just what I needed.
+  Energy for the road."; final tomato ×1 → carrot ×2; grow 2 s, energy 60/50, costs 1/1/1): accepting granted nothing. An
+  empty step-1 hand-in was refused with no step reward. Handing in a turnip advanced to `step: 2`, `stepCount: 3` with the
+  step line as the talk response (`nodeId: "handed"`, HUD/chat `Lovely turnip! Have a carrot for the road.`), inventory
+  `{carrot:1}`, energy 47, chat `advanced “Mira's Homestead Errand” (1/3)` and tracker `Step 2/3 · carrot 1/1 · turnip
+  0/1 · reward carrot ×2`. Handing in carrot + turnip advanced to `step: 3` with the second step line, inventory
+  `{tomato:2}`, energy 49 (44 + 5), tracker `Step 3/3 · tomato 1/1 · reward carrot ×2`. The final hand-in used the
+  destination node text `Handed over. What's next?`, consumed one tomato and granted carrot ×2 (inventory `{tomato:1,
+  carrot:2}`, energy unchanged, `✓ Mira's Homestead Errand ↻`, done row without step fields); re-accept reset to `Step
+  1/3` with inventory/energy kept. Screenshot:
+  [images/one-game-world-lab-quest-step-rewards.png](images/one-game-world-lab-quest-step-rewards.png);
 - a **timed-quest run** in a Garden with a repeatable 1-turnip → carrot quest carrying `timeLimitSeconds: 10` (grow 2 s,
   energy 60/50, costs 1/1/1): accepting showed active row `expiresAt`/`remainingSeconds` ≈ 10 and tracker `Mira's Turnip
   Run ↻ — turnip 0/1 · reward carrot ×1 · 10s left`; 2 s later `remainingSeconds` was 7.67 with the same `expiresAt` and
@@ -882,12 +903,12 @@ Automated unit tests cover the pure layer: **55 new tests** across collision, ch
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
 4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **88** (69 + 4 manifest-verification + 4
 protocol-template + 4 NPC-talk-helper + 5 scene-transform + 2 performance-helper tests), framework **45** (36 + manifest gameplay + 8 browser
-template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **523 tests** (42 existing + 7
+template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **542 tests** (42 existing + 7
 collision/config/`/worlds` + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1
 legacy-move-gate + 1 crop-selection + 10 NPC route/interest + 11 NPC dialogue + 13 dialogue-rule + 9 NPC schedule + 9
 scene-prop + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain
 + 15 environment + 9 weather-growth + 10 rain-watering + 19 tools + 20 trade + 18 utility-AI + 12 utility-environment
-+ 13 utility-presence + 21 utility-random + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 20 tool-durability + 13 choice-filter + 21 coin + 17 pest + 16 timed-quest + 19 quest-step tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice
++ 13 utility-presence + 21 utility-random + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 20 tool-durability + 13 choice-filter + 21 coin + 17 pest + 16 timed-quest + 19 quest-step + 19 quest-step-reward tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice
 payloads, `quest` accept/progress/complete events, `rest`, `trade`, seasonal harvest counts, environment
 phases/weather/forecast and regen/growth/watering, tool grants/discounts/harvest bonuses, energy and duplicate
 suppression).
@@ -958,11 +979,11 @@ Idle).
   cycles allowed) and optional fetch quests (≤4 per NPC; accept/complete choices; persisted per-player quest status;
   item/energy/tool/coin rewards; multi-objective quests with 1..4 item stacks handed in all-or-nothing; repeatable
   quests re-accepted from done with fresh rewards; optional timed quests with host-clock deadlines, expiry events and a
-  tracker countdown; optional sequential quests with 1..7 ordered intermediate hand-ins, `Step N/M` tracker rows and a
-  `progress` event; one optional prerequisite pointing at a same/cross-NPC quest in the same world, acyclic). Sequential
-  steps grant no intermediate reward or per-step dialogue. There is still no random or branching quest objective,
-  per-step reward/dialogue, quest log UI/history beyond active/done rows, voice/sound, player-written text or model
-  call; talking does
+  tracker countdown; optional sequential quests with 1..7 ordered intermediate hand-ins, optional per-step rewards and
+  step-specific response lines, `Step N/M` tracker rows and a `progress` event; one optional prerequisite pointing at a
+  same/cross-NPC quest in the same world, acyclic). Sequential steps without a configured reward grant nothing and keep
+  the destination node text. There is still no random or branching quest objective, quest log UI/history beyond
+  active/done rows, voice/sound, player-written text or model call; talking does
   not affect NPC movement. NPC activity/timer/pose state, dialogue cursors, active tree nodes and cooldowns are ephemeral
   and reset on restart or reconnect; utility need values and quest status persist in the world save. The `/lab/play` solo lab still uses its own
   local A* walker. NPCs are scripted/utility demo actors, not full simulated villagers.
@@ -1039,7 +1060,7 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 523 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment + 9 weather-growth + 10 rain-watering + 39 tools + 20 trade + 18 utility-AI + 12 utility-environment + 13 utility-presence + 21 utility-random + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 13 choice-filter + 21 coin + 17 pest + 16 timed-quest + 19 quest-step tests
+pnpm --filter @creaton/world-rooms test        # 542 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment + 9 weather-growth + 10 rain-watering + 39 tools + 20 trade + 18 utility-AI + 12 utility-environment + 13 utility-presence + 21 utility-random + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 13 choice-filter + 21 coin + 17 pest + 16 timed-quest + 19 quest-step + 19 quest-step-reward tests
 
 # web client/package tests + build
 cd gameweb

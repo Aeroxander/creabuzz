@@ -376,6 +376,17 @@ Verified in Chromium with WebGPU:
   final hand-in completed (`✓ Mira's Homestead Errand ↻`, inventory `{carrot:2}`, energy 38, chat completed) and the
   done row had no `step`/`stepCount`. Offer → accept re-activated it at `Step 1/3 · turnip 0/1` with carrot 2 kept.
   Screenshot: `docs/game-framework/images/one-game-world-lab-quest-steps.png`.
+- **Step rewards and lines:** in a Garden with a repeatable `homestead-errand` (`steps`: step 1 turnip ×1 → carrot ×1 +
+  "Lovely turnip! Have a carrot for the road."; step 2 carrot + turnip → tomato ×2 + 5 energy + "Just what I needed.
+  Energy for the road."; final tomato ×1 → carrot ×2; grow 2 s, energy 60/50, costs 1/1/1), accepting granted nothing and
+  an empty step-1 hand-in was refused with no step reward. Handing in a turnip advanced to step 2/3 and showed the step
+  line as the dialogue/HUD/chat response (`nodeId` remained destination `handed`), with inventory `{carrot:1}`, energy
+  47 and tracker `Step 2/3 · carrot 1/1 · turnip 0/1 · reward carrot ×2`. Handing in carrot + turnip advanced to step 3/3
+  with its own line, inventory `{tomato:2}`, energy 49 (44 + 5) and tracker `Step 3/3 · tomato 1/1 · reward carrot ×2`.
+  The final hand-in showed the destination node text `Handed over. What's next?`, consumed one tomato and granted carrot
+  ×2 (inventory `{tomato:1, carrot:2}`, energy 49, `✓ Mira's Homestead Errand ↻`, done row without step fields).
+  Re-accept reset to `Step 1/3` with inventory/energy kept. Screenshot:
+  `docs/game-framework/images/one-game-world-lab-quest-step-rewards.png`.
 - **Choice filtering:** in a Garden with `filterDialogueChoices: true` and repeatable `turnip-run` (tree nodes greet
   [offer, handin, bye], errand [accept, decline], accepted [handin, later]), the fresh `greet` returned only
   `['offer','bye']` with **no** hand-in button in the DOM; `errand` returned `['accept','decline']`; `accepted` without a
@@ -737,7 +748,8 @@ choice filtering locked accepts fail with `quest_locked`). Repeatable quests can
 again for fresh rewards (`repeatable: true`, `↻` marker); multi-objective rows render `items` in the tracker; hosts with
 `filterDialogueChoices` hide unusable quest choices from the buttons (the demo does); timed quests show a countdown and
 expire with an `expired` chat line; sequential quests render `Step N/M · ` for the host's current hand-in and chat
-`advanced “<title>” (n/m)`; there is no per-step reward/dialogue or a quest log/history beyond active/done rows. Tool ownership is permanent and
+`advanced “<title>” (n/m)`, and may configure per-step rewards (granted host-side) and step-specific response lines
+(shown through the normal dialogue/chat line); there is no quest log/history beyond active/done rows. Tool ownership is permanent and
 tool effects are flat energy discounts and/or harvest item bonuses; tools are unlocked by quest rewards or barter
 trades at NPCs (Pip sells the Watering Can and Sickle and exchanges turnips for carrots, each with a per-player stock
 limit persisted host-side), with optional host-local coins (coin-priced trades and quest coin rewards, persisted
@@ -755,7 +767,7 @@ dynamic obstacle replanning, crowd separation or decision-provider seam. Terrain
 further asset production (more villager characters/outfits and clips, converted CC0 packs, LOD/texture pipeline) remain
 future work (fixed timed schedules are host-side and the HUD shows their activity); host-restart persistence with
 auto-reconnect, bench rest, seasonal Garden play, day/night-weather presentation, forecast, regen, crop-growth and rain
-auto-watering, crop pests (freeze/clear/harvest-block), branching dialogue with choice filtering, fetch quests (including multi-objective needs, repeatable, timed and sequential quests with countdown/expiry and ordered hand-ins), prerequisite chains, quest-unlocked tools with optional durability and opt-in equip-mode
+auto-watering, crop pests (freeze/clear/harvest-block), branching dialogue with choice filtering, fetch quests (including multi-objective needs, repeatable, timed and sequential quests with countdown/expiry, ordered hand-ins and per-step rewards/step lines), prerequisite chains, quest-unlocked tools with optional durability and opt-in equip-mode
 switching, stock-limited NPC barter/coin trades, optional coins HUD, needs-driven utility NPCs with weather/time and player-presence weighting, optional seeded random utility weighting with persisted draw counters, the needs HUD
 with persisted need values,
 low-power rendering/telemetry and the demo quest-giver Bram/merchant Pip/Tilly are

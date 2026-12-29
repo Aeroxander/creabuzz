@@ -62,6 +62,7 @@ import type {
   ResolvedNpcDefinition,
   ResolvedNpcQuest,
   ResolvedNpcQuestNeed,
+  ResolvedNpcQuestReward,
   ResolvedNpcTrade,
   ResolvedWorldDefinition,
   ToolEffect,
@@ -572,7 +573,9 @@ function questCurrentNeed(player: StoredPlayer, npcId: string, quest: ResolvedNp
 /**
  * Quest effect applied by one dialogue choice after eligibility and the talk
  * cooldown pass. `progress` names the intermediate step just completed and
- * carries the requirement that was consumed; only `completed` grants rewards.
+ * carries the requirement that was consumed plus that step's optional reward
+ * and response line. Both `progress` and `completed` grant rewards when the
+ * matched step or final reward is configured.
  */
 type AppliedQuestEffect =
   | { quest: ResolvedNpcQuest; status: "accepted" | "completed" }
@@ -582,6 +585,8 @@ type AppliedQuestEffect =
       step: number;
       stepCount: number;
       need: ResolvedNpcQuestNeed;
+      reward?: ResolvedNpcQuestReward;
+      line?: string;
     };
 
 /**
@@ -1049,6 +1054,17 @@ export class WorldRuntime {
           : {
               steps: quest.steps.map((step) => ({
                 need: { items: step.need.items.map((entry) => ({ ...entry })) },
+                ...(step.reward === undefined
+                  ? {}
+                  : {
+                      reward: {
+                        items: { ...step.reward.items },
+                        energy: step.reward.energy,
+                        ...(step.reward.tools === undefined ? {} : { tools: [...step.reward.tools] }),
+                        ...(step.reward.coins === undefined ? {} : { coins: step.reward.coins }),
+                      },
+                    }),
+                ...(step.line === undefined ? {} : { line: step.line }),
               })),
             }),
         reward: {
@@ -2288,10 +2304,52 @@ export class WorldRuntime {
   }
 
   /**
+   * Grant one resolved quest reward, shared by the final completion reward and
+   * each intermediate step's optional reward. The caller has already consumed
+   * the handed-in stacks, so an item both consumed and rewarded nets out
+   * correctly. Order is fixed: reward items first, then Garden energy clamped
+   * to its configured max, then tools (already-owned ids are no-ops, charges
+   * start full and an equip world auto-selects only when no valid active tool
+   * exists), then coins clamped to the maximum balance.
+   */
+  private grantQuestReward(player: StoredPlayer, reward: ResolvedNpcQuestReward): void {
+    for (const [item, count] of Object.entries(reward.items)) {
+      player.inventory[item] = (player.inventory[item] ?? 0) + count;
+    }
+    if (reward.energy !== null) {
+      // Startup validation only allows an energy reward when the world's
+      // Garden enables energy, so the configuration is present here.
+      const energy = this.world.garden?.energy;
+      if (energy !== undefined) {
+        player.energy = normalizeGardenEnergy((player.energy ?? energy.starting) + reward.energy, energy);
+      }
+    }
+    if (reward.tools !== undefined) {
+      // Tools are host-local and grant atomically with the rest of the reward;
+      // already-owned ids are no-ops and grant order is kept.
+      grantStoredTools(player, reward.tools);
+      // A granted charge-limited tool starts full, including a repeatable
+      // quest or step reward handing an already-owned tool out again.
+      grantStoredToolUses(player, this.world.tools, reward.tools);
+      // In an equip world, auto-select the first owned configured tool only
+      // when the player had no valid active tool; an existing one stays.
+      this.ensureEquippedTool(player);
+    }
+    if (reward.coins !== undefined && this.world.coins !== undefined) {
+      // Coins are host-local and grant atomically with the rest of the reward,
+      // clamped at the maximum balance. Repeatable quests and steps grant them
+      // again on every cycle.
+      addStoredCoins(player, this.world.coins, reward.coins);
+    }
+  }
+
+  /**
    * Speak one scripted line of a nearby NPC. The host owns NPC pose and the
    * dialogue cursor and selects the line pool from authoritative state; the
    * client only names the NPC it focused. Talking never changes NPC state, so
-   * the actor keeps walking.
+   * the actor keeps walking. A dialogue tree reply that completes an
+   * intermediate quest step may substitute that step's configured line for
+   * the destination node's text.
    */
   private handleTalk(context: { state: WorldSave; command: CommandEnvelope; now: number }): CommandResult {
     const payload = context.command.payload;
@@ -2541,6 +2599,10 @@ export class WorldRuntime {
    * changes, so a rejected or rate-limited reply never advances the player.
    * Tree state is ephemeral, per-session and per-NPC: it lives on the session
    * only and is cleared when a node is terminal or the session ends.
+   * A selected quest choice runs after eligibility and the cooldown hold: an
+   * intermediate step may grant its own configured reward, and its configured
+   * line replaces the destination node's text for this reply while the
+   * destination node still owns `nodeId`, the active node and the choices.
    */
   private handleDialogueTreeTalk(
     context: { state: WorldSave; command: CommandEnvelope; now: number },
@@ -2658,10 +2720,24 @@ export class WorldRuntime {
           return { ok: false, error: "You don't have everything for that errand yet.", code: "quest_not_ready" };
         }
         const stepCount = (quest.steps?.length ?? 0) + 1;
-        applied =
-          progress < stepCount - 1
-            ? { quest, status: "progress", step: progress + 1, stepCount, need: currentNeed }
-            : { quest, status: "completed" };
+        if (progress < stepCount - 1) {
+          // Startup validation guarantees the current step exists while any
+          // intermediate hand-ins remain. Its optional reward and response
+          // line travel with the applied effect so later mutations and the
+          // talk reply use the exact step that was selected.
+          const step = quest.steps![progress]!;
+          applied = {
+            quest,
+            status: "progress",
+            step: progress + 1,
+            stepCount,
+            need: currentNeed,
+            ...(step.reward === undefined ? {} : { reward: step.reward }),
+            ...(step.line === undefined ? {} : { line: step.line }),
+          };
+        } else {
+          applied = { quest, status: "completed" };
+        }
       }
     }
     if (
@@ -2690,10 +2766,11 @@ export class WorldRuntime {
           deleteStoredQuestAcceptedAt(player, npc.id, quest.id);
         }
       } else if (applied.status === "progress") {
-        // Intermediate hand-ins consume only the current step's stacks and
-        // advance the persisted step counter. The quest stays active, its
-        // timer is unchanged and no reward, tool, tool use, energy or coin is
-        // granted.
+        // Intermediate hand-ins consume only the current step's stacks, then
+        // advance the persisted step counter before granting that step's
+        // optional reward with the same helper a completion uses. The quest
+        // stays active, its timer is unchanged and no completion status is
+        // written.
         for (const { item, count } of applied.need.items) {
           const remaining = (player.inventory[item] ?? 0) - count;
           if (remaining > 0) {
@@ -2703,6 +2780,7 @@ export class WorldRuntime {
           }
         }
         setStoredQuestStep(player, npc.id, quest.id, applied.step);
+        if (applied.reward !== undefined) this.grantQuestReward(player, applied.reward);
       } else {
         // Consume every required stack before granting anything, so an item
         // that is both required and rewarded nets out correctly and a zero
@@ -2715,37 +2793,7 @@ export class WorldRuntime {
             delete player.inventory[item];
           }
         }
-        for (const [item, count] of Object.entries(quest.reward.items)) {
-          player.inventory[item] = (player.inventory[item] ?? 0) + count;
-        }
-        if (quest.reward.energy !== null) {
-          // Startup validation only allows an energy reward when the world's
-          // Garden enables energy, so the configuration is present here.
-          const energy = this.world.garden?.energy;
-          if (energy !== undefined) {
-            player.energy = normalizeGardenEnergy(
-              (player.energy ?? energy.starting) + quest.reward.energy,
-              energy,
-            );
-          }
-        }
-        if (quest.reward.tools !== undefined) {
-          // Tools are host-local and grant atomically with the rest of the
-          // completion; already-owned ids are no-ops and grant order is kept.
-          grantStoredTools(player, quest.reward.tools);
-          // A granted charge-limited tool starts full, including a repeatable
-          // quest handing an already-owned tool out again.
-          grantStoredToolUses(player, this.world.tools, quest.reward.tools);
-          // In an equip world, auto-select the first owned configured tool only
-          // when the player had no valid active tool; an existing one stays.
-          this.ensureEquippedTool(player);
-        }
-        if (quest.reward.coins !== undefined && this.world.coins !== undefined) {
-          // Coins are host-local and grant atomically with the rest of the
-          // completion, clamped at the maximum balance. Repeatable quests
-          // grant them again on every completed cycle.
-          addStoredCoins(player, this.world.coins, quest.reward.coins);
-        }
+        this.grantQuestReward(player, quest.reward);
         setStoredQuestStatus(player, npc.id, quest.id, "done");
         // Completion ends the timer; done rows never carry a deadline.
         deleteStoredQuestAcceptedAt(player, npc.id, quest.id);
@@ -2754,6 +2802,13 @@ export class WorldRuntime {
         deleteStoredQuestStep(player, npc.id, quest.id);
       }
     }
+    // An intermediate step's configured line replaces the destination node's
+    // text for this talk only. The destination node still owns `nodeId`, the
+    // stored active node, choices and restart semantics.
+    const responseLine =
+      applied !== undefined && applied.status === "progress" && applied.line !== undefined
+        ? applied.line
+        : node.text;
     // Mutate only after validation and the cooldown pass. A node with choices
     // is a prompt the player answers next; a terminal node clears the active
     // state so a later choiceId is refused until a fresh no-choice talk.
@@ -2782,7 +2837,7 @@ export class WorldRuntime {
         name: npc.name,
         npcId: npc.id,
         kind: npc.kind,
-        line: node.text,
+        line: responseLine,
         nodeId: node.id,
         choices: choices.map((choice) => ({ ...choice })),
         at: context.now,
@@ -2812,7 +2867,7 @@ export class WorldRuntime {
         npcId: npc.id,
         name: npc.name,
         kind: npc.kind,
-        line: node.text,
+        line: responseLine,
         nodeId: node.id,
         choices,
         ...(applied === undefined

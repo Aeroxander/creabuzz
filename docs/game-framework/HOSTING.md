@@ -677,8 +677,8 @@ the source manifest from trust, verifies the export
   1..1000 (forms not combinable), reward items ≤8 with integer counts 1..1000, energy reward >0 and
   ≤10000 only when Garden energy is enabled, optional `repeatable` boolean (default false), optional `timeLimitSeconds`
   integer 1..86400 (player `questAcceptedAt` timers validated finite 0..1e15, host-local, never exported), optional
-  `steps` array of 1..7 `{ need }` intermediate hand-ins (player `questSteps` counters validated integers 0..7,
-  host-local, never exported), optional
+  `steps` array of 1..7 `{ need, reward?, line? }` intermediate hand-ins (step `reward` uses the quest reward rules,
+  `line` ≤280 chars; player `questSteps` counters validated integers 0..7, host-local, never exported), optional
   `requires { npcId, questId }` each ≤32 chars naming a quest on an NPC in the same world, acyclic dependency graph, each quest referenced
   by accept and complete choices, choice effects
   mutually exclusive and naming an existing quest on that NPC); `avatar` must be `wren`, `gardener` or `merchant`
@@ -965,11 +965,17 @@ again. A quest may also declare `timeLimitSeconds` (optional integer 1..86400; n
 timed quest's acceptance time is stored host-locally per player in `StoredPlayer.questAcceptedAt` (`npcId → questId →
 epoch seconds`, optional/validated finite 0..1e15, old saves load, never exported/imported/portalled; repeatable re-accept
 overwrites it, completion and expiry delete it, untimed accepts write nothing). A quest may also declare `steps`
-(optional ordered intermediate hand-ins, 1..7 entries; each is `{ need }` using the same single-item or multi-item need
-rules, unknown step fields are dropped). Malformed values fail startup with `world-host: npc "<id>" quests[i].steps must
-be an array`, `...steps must contain between 1 and 7 entries`, `...steps[j] must be an object` or the shared
-`...steps[j].need ...` errors. `steps` resolve to `{ need: { items } }` entries and are present only when configured;
-the existing `need` remains required and is the **final** hand-in. A quest may also declare `requires: { npcId, questId }` (both trimmed, 1..32 chars): the
+(optional ordered intermediate hand-ins, 1..7 entries; each is `{ need, reward?, line? }`, with `need` using the same
+single-item or multi-item rules, optional `line` a trimmed non-empty string of at most 280 chars, and optional `reward`
+using the exact same shape/rules as the quest's final `reward` — items 1..8, energy only with Garden energy, configured
+tool ids, coins only with coins enabled, at least one kind required; unknown fields are dropped). Malformed values fail
+startup with `world-host: npc "<id>" quests[i].steps must be an array`, `...steps must contain between 1 and 7 entries`,
+`...steps[j] must be an object`, `...steps[j].need ...`, `...steps[j].line must be a string` / `be a non-empty string` /
+`be at most 280 characters`, or `...steps[j].reward ...` with the same wording as the quest reward errors
+(`must be an object`, `must supply items, energy, tools or coins` (or `items, energy or tools` when coins are not
+configured), etc.). `steps` resolve to `{ need: { items } }` plus `reward`/`line` only when configured, and are present
+only when `steps` is configured; the existing `need` remains required and is the **final** hand-in. Step validation runs
+before runtime creation regardless of whether the step is reached. A quest may also declare `requires: { npcId, questId }` (both trimmed, 1..32 chars): the
 referenced NPC must exist in the same world and define that quest; the dependency graph across all quests in the world
 must be acyclic (self-references and cycles fail startup with `world-host: npc "<id>" quests[i].requires ...`; forward
 and cross-NPC references are allowed, so a chain can span two villagers in one world). At least one reward kind is
@@ -996,12 +1002,19 @@ everything for that errand yet."), leaving inventory, cooldown and active node u
 cooldown applies and is checked after eligibility but before any mutation, so a rate-limited hand-in consumes nothing.
 After the cooldown the host consumes the current hand-in stacks (deleting inventory keys at zero). **Intermediate
 hand-in:** when intermediate steps remain, the host consumes only that step's stacks, increments the persisted
-`StoredPlayer.questSteps` counter for that player (0..7), grants **no** reward items/energy/tools/tool uses/coins and
-makes no equip change, keeps the quest `active` and keeps any timed deadline unchanged; the node still advances with
-the normal cooldown. It broadcasts `npc:talk` followed by `world:event` `{ type:"quest", data:{ from, name, npcId, questId,
-title, status:"progress", step, stepCount, at } }` (`step` = 1-based intermediate step just completed, `stepCount` =
-total hand-ins including the final one, i.e. `steps.length + 1`) and returns `quest: { npcId, questId, status:"progress",
-step, stepCount }`; accepted/completed results/events keep their exact prior shapes with no step fields. **Final
+`StoredPlayer.questSteps` counter for that player (0..7), and keeps the quest `active` with any timed deadline unchanged;
+the node still advances with the normal cooldown. If that step configures `reward`, the host then grants it exactly like
+a completion reward — reward items added (an item both handed in and rewarded nets out), energy added/clamped to the
+Garden's current pool, reward tools granted/deduplicated with full uses and equip selection, and coins added/clamped
+(item → energy → tools → coins order). Steps without `reward` grant no items/energy/tools/tool uses/coins and make no
+equip change. For the talk response, if the completed step configures `line`, that line is used as the `npc:talk` event
+`data.line` and the talk result `line` (for the speaker and every observer) instead of the destination tree node's text;
+`nodeId`, the stored active node, offered choices/filtering and restart semantics all still follow the configured
+destination node, and steps without `line` keep the node text. The host broadcasts `npc:talk` followed by `world:event`
+`{ type:"quest", data:{ from, name, npcId, questId, title, status:"progress", step, stepCount, at } }` (`step` = 1-based
+intermediate step just completed, `stepCount` = total hand-ins including the final one, i.e. `steps.length + 1`) and
+returns `quest: { npcId, questId, status:"progress", step, stepCount }`; accepted/completed results/events keep their
+exact prior shapes with no step fields. **Final
 hand-in:** the host adds the reward items (so an item both required and rewarded nets out), adds/clamps the energy
 reward to the Garden's current pool, grants any reward tools to `StoredPlayer.tools` (deduplicated), marks the quest
 `done` (a repeatable quest stays `done` until accepted again; handing it in again without re-accepting returns "already
@@ -1065,7 +1078,17 @@ a turnip advanced to step 2/3 (`carrot 1/1 · turnip 0/1`, inventory `{carrot:1}
 the carrot + second turnip advanced to step 3/3 (`tomato 0/1`, inventory empty, no reward). An empty final hand-in was
 refused without mutation; handing in a tomato completed the quest (`✓ … ↻`, inventory `{carrot:2}`, energy 38, chat
 completed) and the done row carried no `step`/`stepCount`. Re-accepting reset progress to `Step 1/3` with the reward kept.
-Screenshot: `images/one-game-world-lab-quest-steps.png`. A timed-quest browser run
+Screenshot: `images/one-game-world-lab-quest-steps.png`. A per-step reward/line browser run (`homestead-errand`,
+repeatable: step 1 turnip ×1 → step reward carrot ×1 + line "Lovely turnip! Have a carrot for the road."; step 2
+carrot + turnip → step reward tomato ×2 + 5 energy + line "Just what I needed. Energy for the road."; final tomato ×1 →
+carrot ×2; grow 2 s, energy 50) accepted with empty inventory and no reward. An empty step-1 hand-in was refused
+without granting the step reward. Handing in a turnip advanced to step 2/3: the talk response/`npc:talk` line was the
+step line (`nodeId` still the destination `handed`), inventory `{carrot:1}`, energy 47, chat showed the step line and
+`advanced “Mira's Homestead Errand” (1/3)`. Handing in carrot + turnip advanced to step 3/3 with the second step line,
+inventory `{tomato:2}`, energy 49 (44 + 5), tracker `Step 3/3 · tomato 1/1 · reward carrot ×2`. The final hand-in used
+the destination node text "Handed over. What's next?" and granted carrot ×2 (inventory `{tomato:1, carrot:2}`, energy
+unchanged, `✓ … ↻`, done row without step fields); re-accept reset to `Step 1/3` with inventory/energy kept. Screenshot:
+`images/one-game-world-lab-quest-step-rewards.png`. A timed-quest browser run
 (`turnip-run`: 1 turnip → carrot ×1, repeatable, `timeLimitSeconds: 10`) showed the active row with
 `expiresAt`/`remainingSeconds` (~10 s) and tracker `… · reward carrot ×1 · 10s left`; 2 s later `remainingSeconds` was
 7.67 with the same `expiresAt` and tracker `8s left`. At the deadline the row disappeared (tracker absent, `quests: []`,

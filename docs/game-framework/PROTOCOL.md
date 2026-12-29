@@ -333,13 +333,19 @@ quest and every required inventory stack — a host-config `need` is either lega
 `quest_not_active` / `quest_expired` ("That errand has expired.") / `quest_not_ready` leave state, node and cooldown stamps
 untouched). For a quest with ordered intermediate hand-ins, the requirement checked is the **current** one (the next
 intermediate step while any remain, otherwise the final `need`); a short current step fails `quest_not_ready`. A quest
-may declare optional host-config `steps` (1..7 ordered intermediate hand-ins, each `{ need }` using the same single or
-multi-item need rules): every activating accept (first accept or repeatable `done → active`) resets the player's
-host-local step counter (`StoredPlayer.questSteps`, `npcId → questId → integer 0..7`, optional/validated, never
-exported/imported/portalled), and an intermediate hand-in consumes only the current step's stacks, increments that counter,
-grants no rewards/tools/tool uses/energy/coins, keeps the quest `active` with any timed deadline unchanged, and broadcasts
-`quest` with `status: "progress"` plus `step` (1-based step just completed) and `stepCount` (`steps.length + 1`); the
-talk result's `quest` object gains the same `step`/`stepCount` for progress only. The final hand-in consumes `need`, grants
+may declare optional host-config `steps` (1..7 ordered intermediate hand-ins, each `{ need, reward?, line? }`; `need`
+uses the same single or multi-item need rules, optional `reward` uses the same validated reward rules as the final
+`reward`, optional `line` is trimmed non-empty text ≤280 chars): every activating accept (first accept or repeatable
+`done → active`) resets the player's host-local step counter (`StoredPlayer.questSteps`, `npcId → questId → integer
+0..7`, optional/validated, never exported/imported/portalled). An intermediate hand-in consumes only the current step's
+stacks, increments that counter, grants that step's configured `reward` (if any) with the same item/energy/tool/coin
+handling as a completion reward (none when the step configures none), keeps the quest `active` with any timed deadline
+unchanged, and broadcasts `quest` with `status: "progress"` plus `step` (1-based step just completed) and `stepCount`
+(`steps.length + 1`); the talk result's `quest` object gains the same `step`/`stepCount` for progress only. When the
+completed step configures `line`, that text is used as the `npc:talk` event `data.line` and the talk result `line`
+instead of the destination node's text (for speaker and observers), while `nodeId`, the stored active node and the
+offered/filtered choices still follow the configured destination node; steps without `line` keep the node text, and
+`line` never applies to accept or final completion. The final hand-in consumes `need`, grants
 rewards, marks the quest `done` and clears the timer and step counter; done rows expose the final `need` and no step
 fields. A quest may declare optional host-config `timeLimitSeconds` (integer 1..86400): acceptance records a
 per-player host-local timer (`StoredPlayer.questAcceptedAt`, `npcId → questId → epoch seconds`, optional/validated, never
@@ -365,12 +371,15 @@ choice that exists on the active node but is filtered for that player fails with
 cooldown, effects, node advance or any mutation, so the legacy `quest_locked` / `quest_not_active` / `quest_not_ready`
 codes only arise on hosts without filtering. Filtering is derived host-side from authoritative quest/inventory state
 (never client input) and the wire shape is unchanged. Effects apply only to selected choices (never a bare restart talk), and the cooldown is checked after
-eligibility but before mutation. On success the host consumes every required stack (removing zero keys), then grants reward items (so an
-item both required and rewarded nets out), adds the Garden-energy reward clamped to max, grants reward tools to
-`StoredPlayer.tools`, marks the quest `done` (clearing its timer and step counter), broadcasts `npc:talk` then `world:event`
-`quest` (`{ from, name, npcId, questId, title, status: "accepted" | "completed", at }` for accept/completion, and
-`status: "progress"` with `step`/`stepCount` for an intermediate hand-in), and adds `quest: { npcId, questId, status }`
-(plus `step`/`stepCount` for progress) to the talk result only when state changed. **Expiry:** on every host tick (before
+eligibility but before mutation. On success the host consumes the current hand-in stacks (removing zero keys), then
+grants the matching reward — reward items (so an item both required and rewarded nets out), the Garden-energy reward
+clamped to max, reward tools in `StoredPlayer.tools` (deduped, uses refilled, equip selection updated) and, when
+configured, clamped coins. For an intermediate hand-in this is the step's optional `reward` (nothing when omitted) and the
+quest stays `active`; for the final hand-in it is the quest `reward` and the host marks the quest `done` (clearing its
+timer and step counter). It broadcasts `npc:talk` then `world:event` `quest` (`{ from, name, npcId, questId, title,
+status: "accepted" | "completed", at }` for accept/completion, and `status: "progress"` with `step`/`stepCount` for an
+intermediate hand-in), and adds `quest: { npcId, questId, status }` (plus `step`/`stepCount` for progress) to the talk
+result only when state changed. **Expiry:** on every host tick (before
 interest snapshots), for every stored player (online or offline), each active timed quest with `now >= acceptedAt +
 timeLimitSeconds` loses its status/timer and broadcasts `world:event` `{ type: "quest", data: { from, name, npcId,
 questId, title, status: "expired", at } }` with no reward/inventory/energy/tool/claim/dialogue change (one event per
