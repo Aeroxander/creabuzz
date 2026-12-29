@@ -30,7 +30,7 @@ import {
   type ToolDefinition,
   type WorldDefinition,
   type WorldHostConfig,
-} from "../src/config.js";
+} from "@creaton/game-mmorpg";
 import {
   manifestForWorld,
   WorldRuntime,
@@ -38,7 +38,7 @@ import {
   type NpcTradeView,
   type RuntimeModeration,
   type SessionTransport,
-} from "../src/runtime.js";
+} from "@creaton/game-mmorpg";
 import {
   emptyWorldSave,
   ensureStoredPlayer,
@@ -47,7 +47,7 @@ import {
   softStateOf,
   validateWorldSave,
   type WorldSave,
-} from "../src/state.js";
+} from "@creaton/game-mmorpg";
 import { createWorldHost } from "../src/server.js";
 
 const HOST_KEYS = serverKeypairFromHex("66".repeat(32));

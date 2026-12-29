@@ -21,14 +21,14 @@ import {
   type NpcDialogueTreeDefinition,
   type NpcQuestDefinition,
   type WorldDefinition,
-} from "../src/config.js";
+} from "@creaton/game-mmorpg";
 import {
   manifestForWorld,
   WorldRuntime,
   type InterestPayload,
   type QuestView,
   type SessionTransport,
-} from "../src/runtime.js";
+} from "@creaton/game-mmorpg";
 import { createWorldHost } from "../src/server.js";
 import {
   MAX_QUEST_STEP,
@@ -43,7 +43,7 @@ import {
   softStateOf,
   validateWorldSave,
   type StoredPlayerQuestSteps,
-} from "../src/state.js";
+} from "@creaton/game-mmorpg";
 
 const HOST_KEYS = serverKeypairFromHex("66".repeat(32));
 const PLAYER_A_KEYS = serverKeypairFromHex("11".repeat(32));

@@ -9,6 +9,13 @@ animation, picking, audio and a hand-written controller in one file. This layer 
 shared, pure TypeScript package `@creaton/game-play`, wires them into a small playable cozy loop (`/lab/play`) and now
 connects collision, prediction and the animated avatar to the multiplayer world (`/lab/world` + `services/world-rooms`).
 
+> **Code placement (2026-12):** the host-side game layer described below — world config/runtime, Garden/claims, NPCs,
+> quests, trades, coins, tools, seasons, pests, environment and the demo worlds — now lives in
+> [`packages/game-mmorpg`](../../packages/game-mmorpg). The `services/world-rooms` reference host supplies Colyseus/HTTP
+> transport, portals, directory, social/moderation and the CLI, and composes the genre package. "The host" below means
+> that composition; host-side files that used to be under `services/world-rooms/src/{config,runtime,state,garden,environment}.ts`
+> are now under `packages/game-mmorpg/src/`. The protocol/SDK and shared `@creaton/game-play` remain genre-neutral.
+
 **Renderer decision:** One Game is the single primary client. Godot is only a decision-trigger fallback, not a parallel
 client maintained alongside One. See the decision update in [ONE_GAME_CAPABILITY.md](ONE_GAME_CAPABILITY.md).
 
@@ -1035,7 +1042,8 @@ Automated unit tests cover the pure layer: **55 new tests** across collision, ch
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
 4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **100** (69 + 12 world-lighting + 4
 manifest-verification + 4 protocol-template + 4 NPC-talk-helper + 5 scene-transform + 2 performance-helper tests), framework **45** (36 + manifest gameplay + 8 browser
-template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **585 tests** (42 existing + 7
+template/command tests), SDK **15** (14 + gameplay pass-through) and the cozy genre/host suite has **586 tests** (90 in `@creaton/game-mmorpg` + 496 host integration tests in
+`@creaton/world-rooms`; 42 existing + 7
 collision/config/`/worlds` + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1
 legacy-move-gate + 1 crop-selection + 10 NPC route/interest + 11 NPC dialogue + 13 dialogue-rule + 9 NPC schedule + 9
 scene-prop + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain
@@ -1202,13 +1210,16 @@ pnpm --filter @creaton/game-play check
 pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
+pnpm --filter @creaton/game-mmorpg check
+pnpm --filter @creaton/game-mmorpg test        # 90 genre tests (config/runtime/garden/NPC rules)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 585 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment + 9 weather-growth + 10 rain-watering + 39 tools + 20 trade + 18 utility-AI + 12 utility-environment + 13 utility-presence + 21 utility-random + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 13 choice-filter + 21 coin + 17 pest + 16 timed-quest + 19 quest-step + 19 quest-step-reward + 20 separation + 23 avoidance tests
+pnpm --filter @creaton/world-rooms test        # 496 host integration tests (host + genre; 586 combined with game-mmorpg)
 
 # web client/package tests + build
 cd gameweb
 ~/.local/bin/one check
 ~/.local/bin/one test          # 100 tests, including 55 gameplay + 12 world-lighting + 4 NPC-talk helper + 5 scene-transform + 2 performance-helper + 4 manifest + 4 protocol-template tests
+node scripts/test-unit.mjs     # the same 100 pure tests without the One binary (Node 24 + tsx + test-support shims)
 ~/.local/bin/one build
 ~/.local/bin/one serve --port 3100
 # open http://127.0.0.1:3100/lab/play in a WebGPU browser

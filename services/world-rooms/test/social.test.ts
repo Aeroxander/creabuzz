@@ -13,7 +13,7 @@ import {
   type PlayerSessionPurpose,
   type ServerKeypair,
 } from "@creaton/game-framework";
-import type { WorldDefinition, WorldHostConfig } from "../src/config.js";
+import type { WorldDefinition, WorldHostConfig } from "@creaton/game-mmorpg";
 import { createWorldHost, type WorldHost } from "../src/server.js";
 import {
   isValidSocialState,

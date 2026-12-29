@@ -15,9 +15,9 @@ import {
   type ServerKeypair,
   type SignedWorldManifest,
 } from "@creaton/game-framework";
-import { resolveHostConfig, type WorldDefinition, type WorldHostConfig } from "../src/config.js";
+import { resolveHostConfig, type WorldDefinition, type WorldHostConfig } from "@creaton/game-mmorpg";
 import { InvalidPubkeyError, ModerationService, normalizeModerationPubkey } from "../src/moderation.js";
-import { manifestForWorld, WorldRuntime, type SessionTransport } from "../src/runtime.js";
+import { manifestForWorld, WorldRuntime, type SessionTransport } from "@creaton/game-mmorpg";
 import { createWorldHost, type WorldHost } from "../src/server.js";
 
 const RULES: JsonValue = {

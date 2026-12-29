@@ -4,6 +4,12 @@
 Garden locally, connect the One Game client, and prove federation with a second host. Treat the checklist at the end
 as mandatory before exposing it to anyone.
 
+> **Code placement (2026-12):** the persistent-world/farm game layer that these config options drive — `config.ts`,
+> `runtime.ts`, `state.ts`, `garden.ts`, `environment.ts` and the demo worlds — now lives in
+> [`packages/game-mmorpg`](../../packages/game-mmorpg). `services/world-rooms` is the host transport/service that composes
+> it (Colyseus, HTTP, portals, directory, social/moderation, CLI). The JSON config and CLI commands below are unchanged;
+> when a section describes game rules or runtime internals, the implementation is in the genre package.
+
 ## Requirements and commands
 
 ```sh
@@ -174,7 +180,7 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
 - `collision` is host-authoritative static XZ geometry used by movement. Boxes need finite
   `minX <= maxX`/`minZ <= maxZ`; circles need finite `x`, `z` and `radius > 0`; at most 256 of each per world.
   Malformed values fail startup rather than being dropped. When omitted, the layout is empty. The CLI default demo
-  worlds and [`examples/local.json`](examples/local.json) include four pillar boxes at x/z ±12 that match the client's
+  worlds and [`examples/local.json`](../../services/world-rooms/examples/local.json) include four pillar boxes at x/z ±12 that match the client's
   decorative pillars. `spawn` defaults to `{x:0,z:0}`, must be finite and within ±`boundsHalfExtent`, and is used only
   when a player is first created; existing saved positions are kept.
 - `npcs` are host-controlled visual actors (not players). Routes/schedules/dialogue remain host config; optional
@@ -1337,7 +1343,8 @@ travel** panel set the target host to `http://127.0.0.1:4211`, choose **Find wor
 click **Travel**. The lab signs the auth proofs, export, consent and ticket flow for you.
 
 The automated proof is `pnpm --filter @creaton/world-rooms test` (specifically
-`test/federation.test.ts`). It starts two CLI processes with temporary data dirs and verifies:
+`test/federation.test.ts`; the host suite is 496 integration tests, plus 90 genre tests in
+`pnpm --filter @creaton/game-mmorpg test`, 586 combined). It starts two CLI processes with temporary data dirs and verifies:
 
 1. both hosts sign different manifests with the same ruleset hash;
 2. a player joins A's Plaza with a signed join proof, and A exports signed soft state with an export proof;

@@ -10,8 +10,8 @@ import {
   type ServerKeypair,
 } from "@creaton/game-framework";
 import { isPositionFree, type BoxCollider, type CollisionWorld } from "@creaton/game-play";
-import { resolveHostConfig, type NpcDefinition, type WorldDefinition, type WorldHostConfig } from "../src/config.js";
-import { manifestForWorld, WorldRuntime, type InterestPayload, type NpcView, type SessionTransport } from "../src/runtime.js";
+import { resolveHostConfig, type NpcDefinition, type WorldDefinition, type WorldHostConfig } from "@creaton/game-mmorpg";
+import { manifestForWorld, WorldRuntime, type InterestPayload, type NpcView, type SessionTransport } from "@creaton/game-mmorpg";
 
 const HOST_KEYS = serverKeypairFromHex("44".repeat(32));
 const PLAYER_A_KEYS = serverKeypairFromHex("11".repeat(32));

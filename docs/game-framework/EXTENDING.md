@@ -42,7 +42,7 @@ export function createGalleryModule(): WorldFeatureModule<MyWorldSave> {
   `validateWorldSave` is structural and will need to know about them. A ruleset change/new schema version should start a
   new world namespace, not silently reinterpret old state.
 - Claims are a good example of what stays out of the kernel: fixed rectangles, explicit owner checks, overlap checks,
-  idempotent commands, no claim export. The Garden implementation is in [`services/world-rooms/src/garden.ts`](../../services/world-rooms/src/garden.ts).
+  idempotent commands, no claim export. The Garden implementation is in [`packages/game-mmorpg/src/garden.ts`](../../packages/game-mmorpg/src/garden.ts).
   A future co-op towns layer should add claim lifecycle (inactivity/reclaim, transfer, inherited roles, per-action
   permissions) **inside its module**, not in `@creaton/game-framework`. The optional
   [`@creaton/game-claims`](../../packages/game-claims) package now provides those pure primitives (role hierarchy,
@@ -62,10 +62,26 @@ A world is a persistent `worldId` plus one live shard in v0. Its host chooses:
 The protocol is engine-agnostic: a Godot, Unity, canvas or another web client can speak the same envelopes/room
 messages. `one/game` is only the reference client. That portability does **not** mean maintaining parallel clients:
 the cozy game has one primary client (currently One Game), and switching renderer would be a deliberate single-client
-pivot with its own rebuild cost. For a world in `services/world-rooms`, the runtime currently maps
-`kind: "plaza"` to core-only and `kind: "garden"` to core + garden module. To add a different genre cleanly, create a
-new runtime/module factory instead of adding genre flags to the kernel, or build your own host using
-`@creaton/game-world-sdk` while keeping the protocol envelopes.
+pivot with its own rebuild cost. The reference host (`services/world-rooms`) composes the first genre package,
+[`@creaton/game-mmorpg`](../../packages/game-mmorpg), which maps `kind: "plaza"` to a core-only world and
+`kind: "garden"` to core + the optional garden module. To add a different genre, add a new genre package/runtime/module
+factory instead of adding genre flags to the kernel, or build your own host using `@creaton/game-world-sdk` while
+keeping the protocol envelopes.
+
+### Genre packages vs feature modules
+
+- **Feature module:** one optional capability inside an existing runtime (`WorldFeatureModule` / `FeatureRegistry`),
+  such as Garden/claims. It shares the host's tick and interest model.
+- **Genre package:** its own host config, runtime/simulation and content over the generic SDK; the current example is
+  `@creaton/game-mmorpg` (persistent-world MMORPG/farm: claims, NPCs, quests, trades, coins, seasons, environment).
+  A genre package may need a different tick/input model.
+- **One package per genre, built lazily — not a framework per genre.** Do not fork `@creaton/game-framework` or the
+  world SDK. `game-fps` and `game-racing` are deliberately not pre-built: an FPS brings high-rate authoritative input,
+  racing brings deterministic rollback/replay, and neither is provided by the current command/interest SDK. Build them
+  when a real second world needs them.
+- **Next seam:** the host service still imports `@creaton/game-mmorpg`'s config/runtime directly. Extract a
+  runtime/host-adapter interface so any genre package can plug into the same Colyseus/HTTP transport; until then, other
+  genres are best run with the SDK directly.
 
 Federation compatibility is by ruleset hash. A modded world should use a new hash/world namespace; same-ruleset hosts
 can later exchange soft state and portals. Do not assume asset portability across changed rulesets.
@@ -80,7 +96,7 @@ v0's reference soft map is deliberately small:
 
 The generic importer returns a `SoftState = Record<string, JsonValue>` and only guarantees soft classification and
 claim/land exclusion. The reference host additionally calls `validateSoftStateMap` and `applySoftState` from
-[`services/world-rooms/src/state.ts`](../../services/world-rooms/src/state.ts). For a new schema:
+[`packages/game-mmorpg/src/state.ts`](../../packages/game-mmorpg/src/state.ts). For a new schema:
 
 1. bump `payload.schema`/`schemaVersion` in exports;
 2. extend validation before consuming the export id (SDK `SoftImportOptions.validate`);

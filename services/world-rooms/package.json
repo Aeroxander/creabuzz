@@ -2,7 +2,7 @@
   "name": "@creaton/world-rooms",
   "version": "0.1.0",
   "private": true,
-  "description": "Creaton reference world host: Colyseus shards for a no-claims Plaza and a claim-enabled Garden sandbox, using the game framework protocol kernel and world SDK",
+  "description": "Creaton reference host service: Colyseus/HTTP transport, portals, directory, social/moderation and CLI; composes the game-mmorpg genre package for the default demo",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
@@ -19,8 +19,8 @@
     "@colyseus/core": "^0.18.30",
     "@colyseus/schema": "^5.0.53",
     "@colyseus/ws-transport": "^0.18.5",
-    "@creaton/game-claims": "workspace:*",
     "@creaton/game-framework": "workspace:*",
+    "@creaton/game-mmorpg": "workspace:*",
     "@creaton/game-play": "workspace:*",
     "@creaton/game-world-sdk": "workspace:*",
     "express": "^5.3.0",

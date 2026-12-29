@@ -23,7 +23,7 @@ import {
   type ScenePropDefinition,
   type WorldDefinition,
   type WorldHostConfig,
-} from "../src/config.js";
+} from "@creaton/game-mmorpg";
 import { createWorldHost } from "../src/server.js";
 
 const HOST_KEYS = serverKeypairFromHex("55".repeat(32));

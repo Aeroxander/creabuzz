@@ -23,7 +23,7 @@ import {
   type SignedWorldManifest,
 } from "@creaton/game-framework";
 import { createHostManifest } from "@creaton/game-world-sdk";
-import { resolveHostConfig, type WorldDefinition } from "../src/config.js";
+import { resolveHostConfig, type WorldDefinition } from "@creaton/game-mmorpg";
 import { createWorldHost, type WorldHost } from "../src/server.js";
 
 const RULES: JsonValue = {

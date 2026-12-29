@@ -117,7 +117,7 @@ same table to fetch `/world-assets/<path>`. The new ids are appended after the
 Baku procedural ids, so existing configs using `tree`/`cafe-set`/`well`/`bench`/
 `lantern`/`fence` keep working unchanged.
 
-Both default demo worlds (`services/world-rooms/src/cli.ts` and
+Both default demo worlds (`packages/game-mmorpg/src/demo.ts` and
 `examples/local.json`) now use **39 nature props**: six trees around the pillar
 ring, three boulders, four bushes, four flowering bushes, five flower clumps,
 twelve grass clumps and five mushroom clusters. That makes **45 props** in
@@ -209,7 +209,8 @@ GLBs add 1.50 MB, so the measured initial transfer is now **3.36 MB** and the
 working budget in the docs is revised to **≤4 MB**; join, desktop frame rate and
 mobile low-power targets are unchanged.
 
-Regression coverage: `pnpm --filter @creaton/world-rooms test` (586 tests,
+Regression coverage: `pnpm --filter @creaton/game-mmorpg test` (90 genre tests) and
+`pnpm --filter @creaton/world-rooms test` (496 host integration tests; 586 combined,
 including the shared-catalogue/shipped-GLB check and the new demo scene +
 collision expectations), `pnpm --filter @creaton/game-play test` (4), and
 `gameweb` `one check` / `one test` (100) / `one build` are green.

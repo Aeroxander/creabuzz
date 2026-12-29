@@ -6,6 +6,7 @@
     "check": "one check",
     "build": "one build",
     "test": "one test",
+    "test:unit": "node scripts/test-unit.mjs",
     "serve": "one serve"
   },
   "dependencies": {

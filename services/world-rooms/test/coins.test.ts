@@ -23,14 +23,14 @@ import {
   type ResolvedWorldDefinition,
   type ToolDefinition,
   type WorldDefinition,
-} from "../src/config.js";
+} from "@creaton/game-mmorpg";
 import {
   manifestForWorld,
   WorldRuntime,
   type InterestPayload,
   type RuntimeModeration,
   type SessionTransport,
-} from "../src/runtime.js";
+} from "@creaton/game-mmorpg";
 import { createWorldHost } from "../src/server.js";
 import {
   addStoredCoins,
@@ -42,7 +42,7 @@ import {
   validateWorldSave,
   type StoredPlayer,
   type WorldSave,
-} from "../src/state.js";
+} from "@creaton/game-mmorpg";
 
 const HOST_KEYS = serverKeypairFromHex("66".repeat(32));
 const PLAYER_A_KEYS = serverKeypairFromHex("11".repeat(32));

@@ -33,6 +33,7 @@ screens of the old app are intentionally left out.
 - `@colyseus/sdk` for matchmaking/room joins
 - Existing Godot Web export in an iframe, unchanged
 - `src/ui`, `src/app`, `src/lib` and the selected feature screens are ported from `app/src` and keep the same Tailwind classes and design tokens (`src/styles/app.css` + `retro.css`). A small TanStack Router shim lives in `compat/tanstack-router.tsx`.
+- `/lab/world`'s container is `src/features/lab/OneGameWorldLab.tsx` (session state, effects, input, Colyseus join and the test hook). Its HUD, menu/travel, social drawer, nearby, pocket, chat, action cards, toasts and touch controls are focused components under `src/features/lab/world/` (23 components in 20 files); the container dropped from 4,132 to 2,403 lines with no testid, aria-label, copy or class changes.
 
 ## Why some features were left out
 
@@ -59,9 +60,15 @@ cd gameweb
 bun install
 one check
 one test
+node scripts/test-unit.mjs   # portable 100-test run without the One binary (Node 24 + installed tsx)
 one build
 one serve --port 3100
 ```
+
+The tests live in `tests/*.one.test.ts`. `one test` is the canonical runner; `node scripts/test-unit.mjs` (or
+`pnpm test:unit`) runs the same 14 pure helper files without One, using `test-support/` shims for `one/test` and the
+Node 24 test runner. It needs no `one` binary on PATH, and covers all 100 unit tests; keep using `one test` for
+One-runtime/browser behaviour. See [`test-support/`](test-support/).
 
 `one dev` serves on port 3000. The app talks to the relay at the page origin by default (as the old app does); the
 production relay/Play CORS origins only allow `https://creaton.io`. For a local smoke test against production, the
@@ -835,7 +842,7 @@ TypeScript, shared by the host and the web client, and covered by 55 `one test` 
   `PathFollower` to walk a six-waypoint loop around the café, crate and tree, with its own animation state machine.
 - **HUD/test hook:** `window.__oneGamePlayLab.snapshot()` exposes read-only state (player, animation, events, focus,
   plots, inventory, NPC, audio, asset flags) for Playwright; it exposes no controls. The controls hint and test ids are
-  `play-*`; `one check`, `one test` (100 total, including 12 world-lighting, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform and 2 performance-helper tests) and `one build` pass. The whole
+  `play-*`; `one check`, `one test` (100 total, including 12 world-lighting, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform and 2 performance-helper tests), the portable `node scripts/test-unit.mjs` (same 100 without the One binary) and `one build` pass. The whole
   HUD/debug overlay (badge, Sprout Hollow intro/controls/notice/perf, Sprout/Garden/Neighbour cards) is **closed by
   default** for a clean game view; the **Debug** button (`play-debug-toggle`) opens it, and **Close debug** or the
   intro × (`play-info-close`) hides it again. Reloads start closed again.

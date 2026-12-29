@@ -14,8 +14,8 @@ import {
   type ServerKeypair,
 } from "@creaton/game-framework";
 import { isPositionFree, PLAYER_RADIUS } from "@creaton/game-play";
-import { resolveHostConfig, type WorldDefinition } from "../src/config.js";
-import { manifestForWorld, WorldRuntime, type SessionTransport } from "../src/runtime.js";
+import { resolveHostConfig, type WorldDefinition } from "@creaton/game-mmorpg";
+import { manifestForWorld, WorldRuntime, type SessionTransport } from "@creaton/game-mmorpg";
 import { createWorldHost } from "../src/server.js";
 
 const HOST_KEYS = serverKeypairFromHex("44".repeat(32));

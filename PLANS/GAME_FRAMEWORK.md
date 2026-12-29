@@ -17,11 +17,16 @@ The generic v0 plan below is implemented on `gameframework`:
   host builders and feature modules.
 - **Optional claims module:** `packages/game-claims` — pure claim/permission/lifecycle primitives (roles, transfer,
   owner exit, inactivity/absolute reclaim); now wired into Garden for claim ownership/roles/lifecycle (v0.2 save format).
-- **Reference host:** `services/world-rooms` — Plaza (no claims) and Garden (optional claims/crops) on the same
-  protocol/client, with manifests, offers, health, seed-host `/directory`, auth-gated portals/exports/imports,
-  relay offer publication/discovery (`offerRelayUrls`/`directoryRelayUrls`), a host-local private social graph (friend
-  requests, directed blocks, invite-only/open groups with owner/moderator/member roles), player reports with admin
-  resolution, host-wide admin ban/mute/kick moderation and a one-command CLI.
+- **First genre package:** `packages/game-mmorpg` — the persistent-world MMORPG/farm layer extracted from the reference
+  host: world config + authoritative runtime, optional claims/garden (plots, crops, energy, seasons, pests, tools),
+  NPCs (A*, schedules, utility AI, dialogue trees, quests, trades, host-local coins), day/night + weather environment,
+  and the Plaza/Garden demo worlds. **90 package tests.** It consumes the generic SDK; it is not a second framework.
+- **Reference host service:** `services/world-rooms` — Colyseus/HTTP transport composing `@creaton/game-mmorpg` for
+  the demo, with manifests, offers, health, seed-host `/directory`, auth-gated portals/exports/imports, relay offer
+  publication/discovery (`offerRelayUrls`/`directoryRelayUrls`), a host-local private social graph (friend requests,
+  directed blocks, invite-only/open groups with owner/moderator/member roles), player reports with admin resolution,
+  host-wide admin ban/mute/kick moderation and a one-command CLI. **496 host integration tests** (previously 586 in one
+  package; 586 combined with the genre package). The host does not contain farm rules or demo content.
 - **Reference client:** `gameweb` `/lab/world` — world-agnostic One Game client in a **game HUD** (top-left profile +
   Friends button opening a drawer with invite link, mutual friends, follow/mute and the host-local **Private social &
   groups** panel; top-right **Menu** + **Close**; right Nearby; bottom-left Pocket with items/energy/tools/Seed;
@@ -54,7 +59,8 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   100 tests (55 gameplay + 12 world-lighting + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
-  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 544 new host tests (world-rooms 586); browser evidence.
+  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 544 new host tests (586 combined: 90 in
+  `game-mmorpg`, 496 host integration in `world-rooms`); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence`/`oak-tree`/`pine-tree`/`bush`/`flower-bush`/`flowers`/`grass`/`rock`/`mushroom` assets ≤64 props with
   x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision derived; one shared `SCENE_ASSET_FILES` table
@@ -506,12 +512,30 @@ plaza, a gallery, a racing lobby or a tag game with no claims at all.
 | Protocol kernel | `@creaton/game-framework` | canonical JSON/hash, ruleset + manifest, server offers, portals, export envelope, value classes, command envelope, interest contract, extension interfaces |
 | Generic world SDK | `@creaton/game-world-sdk` | interest grid, idempotent command handling, persistence adapter, world clock, portal/export, host config, lifecycle + hooks |
 | World feature modules | optional packages | claims, plots, seasons, NPC scripts, inventory, social features — opt-in per world |
-| Reference world service | `services/world-rooms` | Colyseus host using the SDK; two tiny worlds prove genericity |
+| First genre package | `@creaton/game-mmorpg` | persistent-world MMORPG/farm simulation and content (config, runtime, Garden, NPCs/quests/trades/coins, environment, demo worlds); consumes the SDK |
+| Reference host service | `services/world-rooms` | Colyseus/HTTP transport, portals/directory/social/moderation/CLI; composes `@creaton/game-mmorpg` for the demo |
 | Reference client | `gameweb` One Game lab | joins a world, renders in-range entities, sends commands |
 | Identity / directory | Nostr | keys, portable profile, server offers, chat/invites |
 | Value | L2 + contracts, later | hard assets, marketplace, bonds |
 | Trust | Trustgraphs, later | weighted vouches, fair juries |
 | Execution proof | TEE/WAVS/ZK, optional later | targeted claims only |
+
+### Genre packages are not frameworks
+
+Keep one genre-neutral kernel + SDK and build genre packages lazily; never fork the kernel per genre.
+
+- `@creaton/game-mmorpg` exists now because the persistent Plaza/Garden worlds are real (MMORPG/farm first).
+- A `game-fps` package would add a high-rate authoritative input/simulation runtime; a `game-racing` package would add
+  a deterministic tick, rollback and replay. Both would consume `@creaton/game-framework`/`@creaton/game-world-sdk` and
+  share identity/manifests/portals/exports. **Neither is pre-built**; the current command/interest SDK does not provide
+  their tick models.
+- A genre package is a **consumer** of the kernel/SDK (host config/runtime/simulation plus any client adapter), not a
+  parallel framework. `game-mmorpg` is the first example.
+- **Next seam:** `services/world-rooms` currently imports `@creaton/game-mmorpg`'s config/runtime directly (and calls
+  `worldGenreFields` for `/worlds`). Extract a runtime/host-adapter interface before adding a second genre, so a host
+  can compose any genre package without editing the transport.
+- **Framework freeze (2026-12):** freeze new gameplay on the kernel/SDK/host service. New cozy-MMO features go into
+  `@creaton/game-mmorpg`; `world-rooms` changes only for generic host fixes or the adapter seam.
 
 ## Protocol envelope decisions (locked before code)
 

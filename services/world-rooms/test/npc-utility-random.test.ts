@@ -18,7 +18,7 @@ import {
   type NpcDefinition,
   type NpcRoutePoint,
   type WorldDefinition,
-} from "../src/config.js";
+} from "@creaton/game-mmorpg";
 import { DEFAULT_WORLDS } from "../src/cli.js";
 import {
   manifestForWorld,
@@ -26,9 +26,9 @@ import {
   WorldRuntime,
   type InterestPayload,
   type SessionTransport,
-} from "../src/runtime.js";
+} from "@creaton/game-mmorpg";
 import { createWorldHost } from "../src/server.js";
-import { emptyWorldSave, MAX_NPC_UTILITY_DRAWS, validateWorldSave } from "../src/state.js";
+import { emptyWorldSave, MAX_NPC_UTILITY_DRAWS, validateWorldSave } from "@creaton/game-mmorpg";
 
 const HOST_KEYS = serverKeypairFromHex("44".repeat(32));
 const PLAYER_KEYS = serverKeypairFromHex("11".repeat(32));

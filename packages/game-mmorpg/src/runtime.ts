@@ -3425,3 +3425,23 @@ export function manifestForWorld(config: ResolvedHostConfig, world: ResolvedWorl
     now === undefined ? {} : { now },
   );
 }
+
+/**
+ * Genre-owned fields advertised by the reference host's `GET /worlds` for one
+ * resolved world. The generic host supplies world identity, capacity, manifest,
+ * collision, bounds/radius and spawn; the genre layer supplies its optional
+ * gameplay/presentation fields so the host does not hard-code farm concepts.
+ * Undefined fields are omitted exactly as before.
+ */
+export function worldGenreFields(world: ResolvedWorldDefinition): Record<string, unknown> {
+  return {
+    ...(world.scene === undefined ? {} : { scene: world.scene }),
+    ...(world.restSpots === undefined ? {} : { restSpots: world.restSpots }),
+    interactionRange: world.garden?.interactionRange ?? null,
+    energy: world.garden?.energy ?? null,
+    seasons: world.garden?.seasons ?? null,
+    environment: world.environment ?? null,
+    tools: world.tools ?? null,
+    ...(world.tools === undefined ? {} : { toolMode: world.toolMode }),
+  };
+}

@@ -26,14 +26,16 @@ import {
 import { PLAYER_RADIUS } from "@creaton/game-play";
 import {
   DEFAULT_HOST_ORIGINS,
+  manifestForWorld,
   resolveHostConfig,
+  WorldRuntime,
+  worldGenreFields,
   type WorldHostConfig,
   type ResolvedHostConfig,
-} from "./config.js";
+} from "@creaton/game-mmorpg";
 import { ModerationService, normalizeModerationPubkey } from "./moderation.js";
 import { createWorldRoomClass, type WorldRoomClass } from "./room.js";
 import { publishRelayEvent, queryRelayWorldOffers } from "./relay.js";
-import { manifestForWorld, WorldRuntime } from "./runtime.js";
 import {
   normalizeSocialPubkey,
   SocialError,
@@ -409,16 +411,9 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
             manifestHash: runtime.manifestHash,
             manifest: runtime.manifest,
             collision: runtime.world.collision,
-            scene: runtime.world.scene,
-            restSpots: runtime.world.restSpots,
+            ...worldGenreFields(runtime.world),
             boundsHalfExtent: runtime.settings.boundsHalfExtent,
             playerRadius: PLAYER_RADIUS,
-            interactionRange: runtime.world.garden?.interactionRange ?? null,
-            energy: runtime.world.garden?.energy ?? null,
-            seasons: runtime.world.garden?.seasons ?? null,
-            environment: runtime.world.environment ?? null,
-            tools: runtime.world.tools ?? null,
-            ...(runtime.world.tools === undefined ? {} : { toolMode: runtime.world.toolMode }),
             spawn: runtime.world.spawn,
           })),
         });

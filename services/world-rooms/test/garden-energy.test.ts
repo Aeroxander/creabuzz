@@ -28,7 +28,7 @@ import {
   type ResolvedWorldDefinition,
   type WorldDefinition,
   type WorldHostConfig,
-} from "../src/config.js";
+} from "@creaton/game-mmorpg";
 import {
   createGardenModule,
   NOT_ENOUGH_ENERGY_CODE,
@@ -36,8 +36,8 @@ import {
   normalizeGardenEnergy,
   roundGardenEnergy,
   type GardenOptions,
-} from "../src/garden.js";
-import { manifestForWorld, WorldRuntime, type SessionTransport } from "../src/runtime.js";
+} from "@creaton/game-mmorpg";
+import { manifestForWorld, WorldRuntime, type SessionTransport } from "@creaton/game-mmorpg";
 import { createWorldHost } from "../src/server.js";
 import {
   applySoftState,
@@ -46,7 +46,7 @@ import {
   softStateOf,
   validateWorldSave,
   type WorldSave,
-} from "../src/state.js";
+} from "@creaton/game-mmorpg";
 
 const OWNER = "a".repeat(64);
 const OTHER = "b".repeat(64);

@@ -1,11 +1,11 @@
 /**
  * Decorative scene-asset catalogue shared by the world host and the One Game client.
  *
- * Keys are the asset ids a host puts in `scene.props[].asset` (validated by
- * `@creaton/world-rooms`); values are the GLB paths the client fetches under
- * `/world-assets/` (served from `gameweb/public/world-assets/`). Keeping both
- * sides on one table stops the host allowlist and the browser loader drifting
- * apart when a pack is added.
+ * Keys are the asset ids a host puts in `scene.props[].asset` (validated by the
+ * reference host/genre config, `@creaton/game-mmorpg`); values are the GLB paths
+ * the client fetches under `/world-assets/` (served from
+ * `gameweb/public/world-assets/`). Keeping both sides on one table stops the
+ * host allowlist and the browser loader drifting apart when a pack is added.
  */
 export const SCENE_ASSET_FILES = {
   // Baku-generated procedural packs (flat-shaded, untextured).

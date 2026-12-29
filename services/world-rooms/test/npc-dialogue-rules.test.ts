@@ -28,7 +28,7 @@ import {
   type ResolvedNpcDefinition,
   type WorldDefinition,
   type WorldHostConfig,
-} from "../src/config.js";
+} from "@creaton/game-mmorpg";
 import {
   manifestForWorld,
   WorldRuntime,
@@ -36,7 +36,7 @@ import {
   type NpcView,
   type RuntimeModeration,
   type SessionTransport,
-} from "../src/runtime.js";
+} from "@creaton/game-mmorpg";
 
 const HOST_KEYS = serverKeypairFromHex("55".repeat(32));
 const PLAYER_A_KEYS = serverKeypairFromHex("11".repeat(32));

@@ -259,6 +259,31 @@ importers:
         specifier: ~6.0.0
         version: 6.0.3
 
+  packages/game-mmorpg:
+    dependencies:
+      '@creaton/game-claims':
+        specifier: workspace:*
+        version: link:../game-claims
+      '@creaton/game-framework':
+        specifier: workspace:*
+        version: link:../game-framework
+      '@creaton/game-play':
+        specifier: workspace:*
+        version: link:../game-play
+      '@creaton/game-world-sdk':
+        specifier: workspace:*
+        version: link:../game-world-sdk
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.8
+      tsx:
+        specifier: ^4.23.16
+        version: 4.23.16
+      typescript:
+        specifier: ~6.0.0
+        version: 6.0.3
+
   packages/game-play:
     devDependencies:
       '@types/node':
@@ -472,12 +497,12 @@ importers:
       '@colyseus/ws-transport':
         specifier: ^0.18.5
         version: 0.18.5(@colyseus/core@0.18.30)(express@5.3.0)
-      '@creaton/game-claims':
-        specifier: workspace:*
-        version: link:../../packages/game-claims
       '@creaton/game-framework':
         specifier: workspace:*
         version: link:../../packages/game-framework
+      '@creaton/game-mmorpg':
+        specifier: workspace:*
+        version: link:../../packages/game-mmorpg
       '@creaton/game-play':
         specifier: workspace:*
         version: link:../../packages/game-play

@@ -1,6 +1,6 @@
 import { type Client, Room } from "@colyseus/core";
 import { schema, t, type SchemaType } from "@colyseus/schema";
-import type { WorldRuntime } from "./runtime.js";
+import type { WorldRuntime } from "@creaton/game-mmorpg";
 
 /** Minimal synced room metadata. Entities are never put in schema; interest messages carry them. */
 export const WorldRoomState = schema(

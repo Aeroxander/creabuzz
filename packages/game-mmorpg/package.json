@@ -1,0 +1,25 @@
+{
+  "name": "@creaton/game-mmorpg",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Persistent-world MMORPG/farm genre layer for the Creaton framework: host config, runtime, claims/garden, NPCs, quests, trades, coins, seasons and world environment",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@creaton/game-claims": "workspace:*",
+    "@creaton/game-framework": "workspace:*",
+    "@creaton/game-play": "workspace:*",
+    "@creaton/game-world-sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.23.16",
+    "typescript": "~6.0.0"
+  }
+}

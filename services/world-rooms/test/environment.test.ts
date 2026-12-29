@@ -39,11 +39,11 @@ import {
   type WorldDefinition,
   type WorldEnvironmentDefinition,
   type WorldHostConfig,
-} from "../src/config.js";
-import { timeOfDayAt, weatherAt } from "../src/environment.js";
-import { manifestForWorld, WorldRuntime, type InterestPayload, type SessionTransport } from "../src/runtime.js";
+} from "@creaton/game-mmorpg";
+import { timeOfDayAt, weatherAt } from "@creaton/game-mmorpg";
+import { manifestForWorld, WorldRuntime, type InterestPayload, type SessionTransport } from "@creaton/game-mmorpg";
 import { createWorldHost } from "../src/server.js";
-import { ensureStoredPlayer, validateWorldSave, type WorldSave } from "../src/state.js";
+import { ensureStoredPlayer, validateWorldSave, type WorldSave } from "@creaton/game-mmorpg";
 
 const HOST_KEYS = serverKeypairFromHex("66".repeat(32));
 const OWNER_KEYS = serverKeypairFromHex("11".repeat(32));

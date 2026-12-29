@@ -28,11 +28,11 @@ import {
   type WorldDefinition,
   type WorldEnvironmentDefinition,
   type WorldHostConfig,
-} from "../src/config.js";
-import { cropStage, PESTS_PRESENT_CODE, PESTS_PRESENT_ERROR } from "../src/garden.js";
-import { manifestForWorld, WorldRuntime, type SessionTransport } from "../src/runtime.js";
+} from "@creaton/game-mmorpg";
+import { cropStage, PESTS_PRESENT_CODE, PESTS_PRESENT_ERROR } from "@creaton/game-mmorpg";
+import { manifestForWorld, WorldRuntime, type SessionTransport } from "@creaton/game-mmorpg";
 import { createWorldHost } from "../src/server.js";
-import { emptyWorldSave, validateWorldSave, type WorldSave } from "../src/state.js";
+import { emptyWorldSave, validateWorldSave, type WorldSave } from "@creaton/game-mmorpg";
 
 const HOST_KEYS = serverKeypairFromHex("66".repeat(32));
 const OWNER_KEYS = serverKeypairFromHex("11".repeat(32));

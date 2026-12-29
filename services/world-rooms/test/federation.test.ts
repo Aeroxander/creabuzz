@@ -25,7 +25,7 @@ import {
   type SignedWorldManifest,
 } from "@creaton/game-framework";
 import { createHostManifest } from "@creaton/game-world-sdk";
-import { resolveHostConfig } from "../src/config.js";
+import { resolveHostConfig } from "@creaton/game-mmorpg";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.resolve(HERE, "../src/cli.ts");

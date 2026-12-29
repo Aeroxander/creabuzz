@@ -12,6 +12,26 @@ any of them.
 The plan is in [PLANS/GAME_FRAMEWORK.md](../../PLANS/GAME_FRAMEWORK.md). This page describes what is actually
 implemented and verified.
 
+## Package boundaries: one kernel, genre packages
+
+- `packages/game-framework` (protocol), `packages/game-world-sdk` (interest/commands/persistence/host builders),
+  `packages/game-claims` (optional claims primitives) and `packages/game-play` (shared character/collision/interaction
+  rules) are **genre-neutral** and stay that way. A racing or FPS world reuses them.
+- `packages/game-mmorpg` is the first **genre package** (persistent-world MMORPG/farm): the host config, authoritative
+  runtime, save schema, Garden/claims integration, NPCs, quests, trades, coins, seasons, pests, world environment and
+  demo worlds that used to be inside `services/world-rooms`. It is a consumer of the SDK, not a second framework.
+- `services/world-rooms` is now the **host service**: Colyseus/HTTP transport, signed manifests and offers, directory,
+  portal/export/import routes, host-local social/moderation and the CLI. It composes `@creaton/game-mmorpg` for the
+  demo. The host still imports the genre package's config/runtime directly; extracting a runtime/host adapter so other
+  genre packages can plug into the same transport is the next seam (not done yet).
+- **One package per genre, built lazily — never a framework fork per genre.** `game-mmorpg` exists because the
+  persistent Plaza/Garden worlds are real. `game-fps` / `game-racing` are deliberately not pre-built; they would bring
+  their own tick/input/simulation adapters (deterministic rollback for racing, high-rate authoritative input for FPS)
+  and share only the protocol/SDK.
+- **Framework freeze (2026-12):** no new gameplay features go into the kernel, SDK, `game-claims`, `game-play` or the
+  host service. New cozy-MMO features go into `game-mmorpg`; `services/world-rooms` changes only for generic transport
+  fixes or to introduce the runtime/host adapter seam. This keeps the framework surface stable for the next genre.
+
 ## What is implemented
 
 | Layer | Location | Status |
@@ -19,8 +39,9 @@ implemented and verified.
 | Protocol kernel | [`packages/game-framework`](../../packages/game-framework) | JCS + SHA-256 hashing with domain separation, Nostr secp256k1/BIP-340 server identity, ruleset descriptors, signed world manifests (including an optional opaque signed `gameplay` descriptor), operator binding, key-rotation records, **signed player session proofs (kind 27000)**, player-consented portal tickets, typed soft-export envelopes, command envelopes, value classes, Nostr world-offer template (kind 37025), extension interfaces |
 | Generic world SDK | [`packages/game-world-sdk`](../../packages/game-world-sdk) | Spatial interest grid with radius hysteresis, idempotent command router with bounded per-player cache, atomic JSON snapshots, single-writer instance lock, world clock + seeded PRNG, transfer replay ledgers (portal nonces, export ids, auth proof ids), explicit soft-import modes, host manifest/offer/health builders, optional feature-module hooks |
 | Optional claims module | [`packages/game-claims`](../../packages/game-claims) | Land-claim primitives: centered x/z rectangles, overlap/point queries, roles (owner/co-owner/trusted/visitor) and permissions, role grants, transfer, owner exit/promotion, inactivity/absolute reclaim. **Integrated into Garden** (`claim`/`unclaim`/`plant`/`water`/`harvest` plus `assign-role`, `remove-member`, `transfer-claim`, `leave-claim`); Plaza stays claim-free. |
-| Reference world host | [`services/world-rooms`](../../services/world-rooms) | Colyseus host with **Plaza** (presence, chat, emotes, portals, no claims) and **Garden** (same protocol + optional claims/plots/plant/water/harvest). Signed manifests carrying the gameplay descriptor (collision/bounds/radius/interaction range/spawn), `/offers`, `/health`, **seed-host `/directory`**, relay offer publish/query, auth-gated portal accept and soft export/import, portal issue, **host-authoritative collision and `walk` input simulation** (per-world boxes/circles and spawn configured on the host, signed into the manifest, also advertised in `/worlds`), **host-side A* NPC routes with timed schedules/activities, optional world-level NPC crowd separation (`npcSeparation`), dynamic connected-player avoidance (`npcPlayerAvoidance`), and needs-driven utility AI (deterministic by default, optional seeded random weighting) with weather/day-night and player-presence modifiers, persisted need values/random-draw counters and a needs HUD (Tilly), interest replication and scripted per-player dialogue (`talk`/`npc:talk`) plus optional branching `dialogueTree` conversations with host-validated (optionally filtered) choices and NPC fetch quests (accept/hand-in choices, persisted per-player progress, item/energy/tool/coin rewards, multi-objective item needs, repeatable, timed and sequential quests (with per-step rewards and step lines), single-prerequisite/cross-NPC chains), with a demo quest-giver Bram**, **optional world environment (host-clock day/night phases, weather cycle with HUD/overlays, next-weather forecast, weather-scaled Garden energy regeneration, planting-time crop growth and free rain auto-watering, plus optional host-timed crop pests that freeze growth until cleared)**, **quest-unlocked tools (plant/water/harvest energy discounts and harvest bonuses, host-applied; optional `uses` durability, opt-in `toolMode: "equip"` switching via `equipTool`) plus NPC barter trades (`trade`; give produce for items/tools, per-player stock limits, with demo merchant Pip selling tools and exchanging turnips for carrots), and optional host-local **coins** (coin-priced trades, quest coin rewards, persisted per-player balances and a Coins HUD; demo stays coin-free)**, **host-local decorative scene props (`/worlds.scene`) rendered as Baku café/homestead props plus the textured Quaternius nature set (oak/pine trees, bush, flowering bush, flowers, grass, rock, mushroom)**, **optional per-player Garden energy (costs, regen, persistence), host-configured bench rest spots (`rest` refills energy; range/cooldown checked) and optional wall-clock Garden seasons (favored-crop growth boost and +1 in-season harvest)**, **host-local private social graph** (friend requests, directed blocks, invite-only/open groups with roles), player reports with **admin resolution**, **admin ban/mute/kick moderation**, CLI |
-| Reference client | [`gameweb` `/lab/world`](../../gameweb/src/features/lab/OneGameWorldLab.tsx) | World-agnostic One Game client in a **game HUD** (top-left profile + Friends drawer, top-right Menu + Close, right Nearby, bottom-left Pocket, bottom-centre contextual actions, bottom-right Chat with emotes; in-menu World & travel / How to play / Settings / Lab tools; URL-less auto-connect remembering host/world, Garden preferred; responsive mobile HUD; Close → `/play`, app tab bar hidden): discovers worlds, verifies manifest signatures/expiry via the linked framework, signs player session proofs and portal consent events, joins a shard, renders interest-filtered players and plots, **signed gameplay manifests, camera-relative prediction with shared host collision + reconciliation, walk input intents, host-simulated jump, proximity E interaction for Garden plots, host NPC dialogue (including branching dialogue choice buttons and a quest tracker for active/done and chained quests) and bench rest spots, interpolated remotes and host-event Use replay**, **skinned sprout player avatars, skinned villager NPC avatars, and follow/orbit camera**, **host-advertised café/homestead and textured Quaternius nature scene composition**, **Garden Seed/Pocket, optional Energy and Season HUD, day/night clock, weather readout with forecast/growth/waters-crops hints and daylight/rain overlays, Tools HUD, a Trades row for the focused merchant, live FPS/draw telemetry and a persisted low-power render mode (30 fps cap, dynamic resolution; default on narrow/touch viewports)**, **automatic reconnect/resync after a host restart**, **on-screen touch controls for coarse-pointer/narrow viewports**, chat, emotes, Garden actions, **portal travel UI** (seed directory → export → consent → ticket → accept → optional soft import → join another host), **Friends & Safety** (mutual NIP-02 follows, invite link, private NIP-51 mutes), **Private social & groups** (host-local friends/blocks/groups/reports), WebGPU fallback. `/lab/moderation` is the operator report/moderation lab; `/lab/one-game`, `/lab/assets` and `/lab/engine` remain |
+| Persistent-world genre layer | [`packages/game-mmorpg`](../../packages/game-mmorpg) | First genre package, extracted from the reference host: world config + authoritative runtime, optional claims/garden (`@creaton/game-claims`), energy, seasons, pests, tools, NPCs with A* routes/schedules/utility AI, dialogue trees and quests, barter trades and host-local coins, day/night + weather environment, and the Plaza/Garden demo worlds with the Baku/homestead/Quaternius scenes. **90 package tests.** |
+| Reference host service | [`services/world-rooms`](../../services/world-rooms) | Colyseus + HTTP transport that composes `@creaton/game-mmorpg` for the demo: signed manifests, `/offers`, `/health`, **seed-host `/directory`**, relay offer publish/query, auth-gated portal accept and soft export/import, host-local private social/reports, admin ban/mute/kick, one room per world, CLI. Genre-owned `/worlds` fields come from `worldGenreFields`; generic host runtime composition is still direct. **496 host integration tests.** |
+| Reference client | [`gameweb` `/lab/world`](../../gameweb/src/features/lab/OneGameWorldLab.tsx) (+ [`world/` components](../../gameweb/src/features/lab/world/)) | World-agnostic One Game client in a **game HUD** (top-left profile + Friends drawer, top-right Menu + Close, right Nearby, bottom-left Pocket, bottom-centre contextual actions, bottom-right Chat with emotes; in-menu World & travel / How to play / Settings / Lab tools; URL-less auto-connect remembering host/world, Garden preferred; responsive mobile HUD; Close → `/play`, app tab bar hidden): discovers worlds, verifies manifest signatures/expiry via the linked framework, signs player session proofs and portal consent events, joins a shard, renders interest-filtered players and plots, **signed gameplay manifests, camera-relative prediction with shared host collision + reconciliation, walk input intents, host-simulated jump, proximity E interaction for Garden plots, host NPC dialogue (including branching dialogue choice buttons and a quest tracker for active/done and chained quests) and bench rest spots, interpolated remotes and host-event Use replay**, **skinned sprout player avatars, skinned villager NPC avatars, and follow/orbit camera**, **host-advertised café/homestead and textured Quaternius nature scene composition**, **Garden Seed/Pocket, optional Energy and Season HUD, day/night clock, weather readout with forecast/growth/waters-crops hints and daylight/rain overlays, Tools HUD, a Trades row for the focused merchant, live FPS/draw telemetry and a persisted low-power render mode (30 fps cap, dynamic resolution; default on narrow/touch viewports)**, **automatic reconnect/resync after a host restart**, **on-screen touch controls for coarse-pointer/narrow viewports**, chat, emotes, Garden actions, **portal travel UI** (seed directory → export → consent → ticket → accept → optional soft import → join another host), **Friends & Safety** (mutual NIP-02 follows, invite link, private NIP-51 mutes), **Private social & groups** (host-local friends/blocks/groups/reports), WebGPU fallback. `/lab/moderation` is the operator report/moderation lab; `/lab/one-game`, `/lab/assets` and `/lab/engine` remain |
 | Two-host federation proof | [`services/world-rooms/test/federation.test.ts`](../../services/world-rooms/test/federation.test.ts) | Two independent CLI processes, same ruleset; signed auth for join/accept/export/import; player-consented portal A→B; replay and ruleset-mismatch refusal; soft export A→B with overwrite/replay refusal; claims stay local |
 | 3D asset pipeline spike | [`gameweb` `/lab/assets`](../../gameweb/src/features/lab/OneGameAssetLab.tsx) + [`scripts/world-assets/spike`](../../scripts/world-assets/spike/README.md) | Baku headless-Blender/Psychoscript generates an original low-poly tree, five turnip growth stages and a café set (8 static GLBs); a Node-generated, Baku-previewed skinned **sprout** adds five clips (Idle/Walk/Run/Jump/Use). GLBs load into live One Game labs and Baku previews/contact sheet are shown. The original spike has 9 GLBs / 16,106 tris / ~1.1 MB; the **homestead pack** (`scripts/world-assets/homestead`) adds 4 GLBs (well, bench, lantern, fence) / 2,274 tris / 149.6 KB / 5 previews; the **villager pack** (`scripts/world-assets/villager`) adds three skinned palette variants on one 15-joint/5-clip rig — **Wren** guide, **Moss** gardener and **Pip** merchant (3 GLBs, 3,054 tris each; 9,162 tris, 1,066,796 bytes, 8 previews). The **nature pack** (`scripts/world-assets/nature/`) is the first textured third-party CC0 pack: 8 curated Quaternius Stylized Nature MegaKit models (oak-tree, pine-tree, bush, flower-bush, flowers, grass, rock, mushroom) converted to GLBs with embedded 512px base-colour textures (14,783 tris, 20,809 verts, 1,500,392 bytes, 12 textures, 9 previews; gltf-transform 4.5.1 + Baku previews; see its README/CREDITS). All three newer packs have their own validator/manifest; Khronos glTF-Validator reports 0 errors/warnings on them (nature adds 2 non-power-of-two texture infos), for **24 GLBs / 42,325 tris / 32 previews** (original procedural packs 16 GLBs / 27,542 tris / 23 previews; nature 8 / 14,783 / 9). The multiplayer `/lab/world` renders players as sprout, host NPCs with their selected villager rig (`wren`/`gardener`/`merchant`), café/homestead props and all eight textured nature props via host `scene` props (garden 45 props, plaza 46) with matching host collision in the demo configs (11 circles per world); scene props are unsigned presentation and derive no collision |
 | One Game capability spike | [`gameweb` `/lab/engine`](../../gameweb/src/features/lab/OneGameEngineLab.tsx) + [ONE_GAME_CAPABILITY.md](ONE_GAME_CAPABILITY.md) | Proven in Chromium: skinned GLB clips + crossfade, custom character controller with circle/AABB collision and wall sliding, pointer ray-picking, proximity/`E` interaction, Web Audio. Gaps: no built-in character controller, animation state machine/IK, nav/terrain, streaming music; Jolt ships in the One runtime but `one/game/physics` does not resolve in the web build (One 3.27.1 bundler defect); WebGPU only. Verdict: viable web client with a custom gameplay layer. **One Game is the single planned client; Godot is only a decision-trigger fallback, not a parallel client** |
@@ -53,7 +74,7 @@ implemented and verified.
   requests, directed blocks, groups/towns with owner/moderator/member roles, player reports and operator resolution —
   alongside the Nostr mutual-follow friends/private mutes in the lab and host-wide admin ban/mute/kick. Still absent:
   player moderator roles, report audit/appeals, cross-host moderation lists, rate limits/spam controls, global ranking,
-  creator pipeline, real asset packs beyond the Baku spike, and the farm game itself. `/directory` aggregates own,
+  creator pipeline and a finished cozy game loop beyond these reference worlds. `/directory` aggregates own,
   trusted, configured peer and relay-discovered offers. `docs/` and the interfaces reserve those seams.
 - The **gameplay layer is partially integrated**: the host simulates `/lab/world`'s `walk` input intents with the shared
   `CharacterController` (collision, acceleration, authoritative jump, stale-input stop) and broadcasts `x/z/yaw/y`,
@@ -63,8 +84,8 @@ implemented and verified.
   and default spawn are signed into each manifest's `gameplay` descriptor (tamper-checked); `/worlds` mirrors them for
   older clients and `/lab/world` verifies the manifest (signature/expiry/server+world binding via the linked framework)
   before using the manifest copy; tampered worlds are dropped and unverified joins are refused. Still missing:
-  portal-carried gameplay trust (today each target host enforces its own signed rules), the lab's `FarmModel` as the
-  host Garden, and A* NPCs on the host. Legacy absolute `move` is disabled by default (`allowLegacyMove` opt-in);
+  portal-carried gameplay trust (each target host enforces its own signed rules) and slopes/steps/physics; the lab's
+  standalone `FarmModel` remains a separate solo reference. Legacy absolute `move` is disabled by default (`allowLegacyMove` opt-in);
   browser session-proof/portal-consent templates and command envelopes are built by the shared framework and signed by
   the app's signer. The controller is flat-ground (height seam
   only), animation is a five-state machine, and navigation is a static grid; slopes/steps, Jolt rigid bodies, save/load
@@ -73,34 +94,25 @@ implemented and verified.
 ## Architecture at a glance
 
 ```
-                         ┌────────────────────────────────────────────┐
-                         │  One Game reference client (`/lab/world`)   │
-                         │  world-agnostic, interest-filtered render   │
-                         └───────────────┬────────────────────────────┘
-                                         │ Colyseus room messages
-                                         │  world:command / world:interest /
-                                         │  world:event / world:command-result
 ┌────────────────────────────────────────▼────────────────────────────────────────┐
-│ services/world-rooms — one host = one world manifest per world (v0)             │
-│  ┌──────────────────────────────┐   ┌──────────────────────────────────────┐   │
-│  │ Plaza runtime                │   │ Garden runtime                       │   │
-│  │ core commands only           │   │ core commands + optional garden      │   │
-│  │ no claims                    │   │ feature module (claims, plots, crops)│   │
-│  └──────────────┬───────────────┘   └──────────────────┬───────────────────┘   │
-│                 └────────────── WorldRuntime ─────────┘                        │
+│ services/world-rooms — reference host service (transport, portals, directory,    │
+│ social/moderation, CLI) composing @creaton/game-mmorpg for the demo             │
+│  ┌──────────────────────────────────────────────────────────────────────────┐    │
+│  │ @creaton/game-mmorpg — persistent-world MMORPG/farm genre layer          │    │
+│  │ Plaza runtime (core) · Garden runtime (core + optional garden module)   │    │
+│  │ WorldRuntime · claims/garden · NPCs/quests/trades/coins · environment   │    │
+│  └───────────────────┬──────────────────────────────────────────────────────┘    │
 │        InterestGrid · CommandRouter · JSON snapshot · InstanceLock              │
 │        TransferLedger · SoftStateImporter · WorldClock · manifests/offers       │
 └───────────────────────────────┬────────────────────────────────────────────────┘
                                 │
 ┌───────────────────────────────▼────────────────────────────────────────────────┐
-│ @creaton/game-framework — protocol kernel (no transport, no game content)        │
+│ @creaton/game-framework + @creaton/game-world-sdk — genre-neutral kernel + SDK  │
 │  JCS + SHA-256 · BIP-340 server signatures · ruleset hash · signed manifest      │
 │  portal tickets (server + player consent) · typed soft exports · commands        │
-│  Nostr kind-37025 offers · value classes (soft/hard/reputation/IOU)              │
+│  Nostr kind-37025 offers · value classes · interest/commands/persistence         │
 └─────────────────────────────────────────────────────────────────────────────────┘
 
-Later optional layers, each with a specific job:
-  L2 assets/bonds · Nostr profiles/social/discovery · Trustgraphs · TEE · WAVS · ZK · script/Jev/LLM NPCs
 ```
 
 Colyseus carries live world messages. **Nostr is the planned directory/identity/social layer**; the protocol does not
@@ -143,12 +155,16 @@ pnpm --filter @creaton/game-world-sdk test
 pnpm --filter @creaton/game-claims check
 pnpm --filter @creaton/game-claims test
 
+# first genre package (90 tests) and reference host integration suite (496; 586 combined)
+pnpm --filter @creaton/game-mmorpg check
+pnpm --filter @creaton/game-mmorpg test
 pnpm --filter @creaton/world-rooms check
 pnpm --filter @creaton/world-rooms test
 
 cd gameweb
 one check
 one test
+node scripts/test-unit.mjs   # portable 100-test run without the One binary (Node 24 + installed tsx shims)
 one build
 ```
 
@@ -209,7 +225,7 @@ What the tests cover, mapped to the acceptance list:
   `PathFollower`, and the full farm lifecycle/inventory/failures. Chromium/WebGPU browser evidence covers Idle/Walk/Run/
   Jump/Use clips, crate collision, till→plant→water→grow→harvest, the café chime and an NPC walking A* waypoints.
 - **Gameplay host/world integration:** `@creaton/game-play` has 4 package smoke tests; framework **45** (manifest
-  gameplay + browser templates/command tests), SDK **15** (gameplay pass-through) and **544** new host tests (world-rooms **586**,
+  gameplay + browser templates/command tests), SDK **15** (gameplay pass-through) and **544** new host tests (**586** combined: 90 in `game-mmorpg`, 496 host integration in `world-rooms`,
   including box/circle stop+slide, unchanged bounds semantics, config validation, `/worlds`/manifest gameplay mirror,
   authoritative jump/double-jump/landing, the proximity `interact` loop, 7 `walk` input tests, 5 spawn tests, the
   legacy-move gate, crop-selection/inventory, 10 host-NPC route/interest tests, 11 NPC dialogue tests, 13
