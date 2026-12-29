@@ -41,7 +41,7 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   88 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
-  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 221 new host tests (world-rooms 263); browser evidence.
+  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 230 new host tests (world-rooms 272); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
@@ -92,15 +92,21 @@ The generic v0 plan below is implemented on `gameframework`:
   two-client browser run verified Mara's carrot-soup quest locked before Bram's errand, unlocked afterward, then
   completed (+3 energy, energy 4→7, both rows ✓, chat events on both clients); a live-demo check verified Bram's tree and
   active tracker on `:4200`. Optional world **environment** (`dayLengthSeconds` 1..86400 default 600; optional weather
-  `lengthSeconds` 1..86400 default 60 and 1..8 entries with id/name ≤32 chars and `energyRegenMultiplier` 0..4 default 1)
-  derives `timeOfDay { hour, phase, darkness }` (night/dawn/day/dusk, darkness 0.45/0.2/0/0.2) and optional `weather
-  { index, id, name, energyRegenMultiplier, progress, remainingSeconds }` from the host wall clock. `/worlds.environment`
-  exposes the config; interest adds `environment` only when configured; weather multiplies Garden energy regen
-  host-side (all stored players, existing cap/rounding) and `/worlds.energy.regenPerSecond` stays the base. The client
-  shows `Day · 16:21 · Rain · regen ×1.5` (`world-lab-environment`), a daylight tint overlay and rain streaks, and the
-  debug hook exposes `environment`. A browser run saw all four phases and clear/rain/heat with matching overlay alpha and
-  measured regen 0.507/s clear, 0.739/s rain, 0.381/s heat; a no-env host showed no keys/HUD/overlays, and the live demo
-  read `Day · 16:21 · Rain · regen ×1.5`. Demo worlds use a 240 s day and 45 s clear/rain/heat cycle. World-level
+  `lengthSeconds` 1..86400 default 60 and 1..8 entries with id/name ≤32 chars, `energyRegenMultiplier` 0..4 default 1 and
+  `cropGrowthMultiplier` 0.25..4 default 1) derives `timeOfDay { hour, phase, darkness }` (night/dawn/day/dusk, darkness
+  0.45/0.2/0/0.2) and optional `weather { index, id, name, energyRegenMultiplier, cropGrowthMultiplier, progress,
+  remainingSeconds, next: {index, id, name} }` from the host wall clock. `/worlds.environment` exposes the config;
+  interest adds `environment` only when configured; weather multiplies Garden energy regen host-side (all stored
+  players, existing cap/rounding) and `/worlds.energy.regenPerSecond` stays the base. Crops planted under weather freeze
+  `base growSeconds / favored-season multiplier (if any) / cropGrowthMultiplier` (3 decimals) on their crop record and
+  keep it after the weather changes; seasons and weather stack, a world with seasons or weather writes `growSeconds`,
+  and old records fall back to the base. The client shows e.g. `Night · 04:11 · Rain · regen ×1.5 · growth ×1.25 · next
+  Heat in 1s` (`world-lab-environment`), a daylight tint overlay and rain streaks, and the debug hook exposes
+  `environment`. A browser run saw all four phases and clear/rain/heat with matching overlay alpha and measured regen
+  0.507/s clear, 0.739/s rain, 0.381/s heat; a later weather-growth run measured frozen planting durations 3.000 / 2.400
+  / 3.750 s (base 3 s, clear/rain/heat) with the forecast/growth HUD and normal harvests; a no-env host showed no
+  keys/HUD/overlays, and the live demo read `Night · 00:10 · Rain · regen ×1.5 · growth ×1.25 · next Heat in 14s`. Demo
+  worlds use a 240 s day and 45 s clear/rain/heat cycle (growth ×1/×1.25/×0.8). World-level
   **tools** (`tools`: 1..8 entries `{id, name, effect, value}`; effects plantEnergyDiscount/waterEnergyDiscount/
   harvestEnergyDiscount with value >0..10000 or harvestBonus integer 1..10) are unlocked per player only by quest
   `reward.tools` (1..8 unique ids naming configured tools; a tool can be the only reward); grants land in persisted
@@ -153,10 +159,10 @@ The generic v0 plan below is implemented on `gameframework`:
   repeatable/timed objectives, locked-choice filtering) are absent (contextual rules, branching dialogue trees, fetch
   quests and single-prerequisite/cross-NPC chains are in place, with demo quest-giver Bram), no additional distinct
   villager designs/CC0 packs are built yet, deeper tools (switching/durability/trading/shops) and deeper weather (3D
-  lighting, forecasts, crop effects) are absent though quest-unlocked stat tools and day/night phases plus a weather
-  cycle with HUD overlays and energy-regen scaling are in place, physical-device/long-session performance coverage is
-  still missing though an emulated browser device budget and low-power mode are in place, and the lab's standalone farm
-  is not host gameplay. Legacy
+  lighting, rain auto-watering/pests) are absent though quest-unlocked stat tools and day/night phases plus a weather
+  cycle with HUD overlays, forecast, energy-regen and planting-time growth effects are in place, physical-device/
+  long-session performance coverage is still missing though an emulated browser device budget and low-power mode are in
+  place, and the lab's standalone farm is not host gameplay. Legacy
   absolute `move` is disabled by default (`allowLegacyMove` opt-in). The world lab verifies manifests before using
   signed gameplay, and browser proofs/consent/commands now use shared framework helpers.
 - **Federation proof:** two independent CLI hosts in `services/world-rooms/test/federation.test.ts`, with signed auth

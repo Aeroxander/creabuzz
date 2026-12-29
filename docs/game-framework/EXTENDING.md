@@ -287,7 +287,7 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    persisted low-power render tier (30 fps cap, dynamic resolution) that defaults on narrow/touch viewports, with a
    documented browser/emulated device budget. Host-restart persistence with client auto-reconnect is browser-verified.
    Next: NPC needs and deeper quests (multi-objective steps, repeatable/timed objectives, locked-choice filtering),
-   deeper tools (switching/durability/trading), deeper weather (3D lighting, forecasts, crop effects), physical-device
+   deeper tools (switching/durability/trading), deeper weather (3D lighting, rain auto-watering/pests), physical-device
    and long-session performance coverage, and content-pipeline work (more villager characters/outfits and clips,
    converted CC0 packs, LODs/textures/collider tooling). The controller is flat-ground today. Keep Godot as a single-client pivot decision,
    not a second client maintained in parallel.

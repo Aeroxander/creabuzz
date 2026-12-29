@@ -376,6 +376,7 @@ function handleGardenCommand(
   options: GardenOptions,
   policy: ClaimPolicy,
   tools?: readonly ResolvedToolDefinition[],
+  environment?: ResolvedWorldEnvironment,
 ): CommandResult | undefined {
   const state = context.state;
   const player = playerOf(state, command.playerPubkey);
@@ -497,18 +498,20 @@ function handleGardenCommand(
         if (charged) return charged;
       }
       state.claims = touched.store;
-      // Freeze the effective growth duration at planting while seasons are
-      // enabled. Only the favored crop gets the multiplier; a fallow or
-      // non-favored planting stores the base duration. With seasons disabled
-      // the record keeps its original shape exactly.
+      // Freeze the effective growth duration at planting. Seasons shorten only
+      // the favored crop; weather divides every crop planted during its window.
+      // The two stack multiplicatively. With neither feature enabled the record
+      // keeps its original shape exactly.
       const plantingSeason = options.seasons === undefined ? undefined : seasonAt(options.seasons, context.now);
+      const plantingWeather =
+        environment?.weather === undefined ? undefined : weatherAt(environment.weather, context.now);
       const planted: CropRecord = { crop, plantedAt: context.now, watered: false };
-      if (plantingSeason !== undefined) {
-        planted.growSeconds =
-          plantingSeason.crop === crop
-            ? roundGrowSeconds(options.growSeconds / plantingSeason.growthMultiplier)
-            : options.growSeconds;
-        if (plantingSeason.crop === crop) planted.season = plantingSeason.id;
+      if (plantingSeason !== undefined || plantingWeather !== undefined) {
+        let growSeconds = options.growSeconds;
+        if (plantingSeason?.crop === crop) growSeconds /= plantingSeason.growthMultiplier;
+        if (plantingWeather !== undefined) growSeconds /= plantingWeather.cropGrowthMultiplier;
+        planted.growSeconds = roundGrowSeconds(growSeconds);
+        if (plantingSeason?.crop === crop) planted.season = plantingSeason.id;
       }
       state.crops[allowed.plot.plotId] = planted;
       context.emit({ type: "garden:planted", data: { plotId: allowed.plot.plotId, crop, from: command.playerPubkey } });
@@ -608,7 +611,7 @@ function handleGardenCommand(
         type: nextAction,
         payload: nextAction === "plant" ? { plotId: chosen.plotId, crop: plantCrop } : { plotId: chosen.plotId },
       };
-      const nestedResult = handleGardenCommand(context, nested, options, policy, tools);
+      const nestedResult = handleGardenCommand(context, nested, options, policy, tools, environment);
       if (!nestedResult) return fail("Nothing happened.", "interaction_failed");
       if (!nestedResult.ok) return nestedResult;
       return {
@@ -690,7 +693,7 @@ export function createGardenModule(
   return {
     id: "garden",
     onCommand(context, command) {
-      return handleGardenCommand(context, command, options, policy, tools);
+      return handleGardenCommand(context, command, options, policy, tools, environment);
     },
     onTick(context, dtSeconds) {
       reclaimInactiveGardenClaims(context, policy);

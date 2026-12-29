@@ -165,12 +165,14 @@ world). The page:
   `plots` (`crop.stage`/`readyAt`/`plantedAt`); there are no seasonal visuals yet (day/night and weather are a separate
   optional environment below);
 - shows the **environment** when the host sends `world:interest.environment`: a readout under the interaction hint
-  (`world-lab-environment`, e.g. `Day · 16:21 · Rain · regen ×1.5`, `Night · 20:01 · Clear`, `Dusk · 18:04 · Heat ·
-  regen ×0.75`; HH:MM from the host hour, regen suffix only when the multiplier is not 1), a fixed daylight tint with
-  alpha equal to `timeOfDay.darkness` (`world-lab-daylight`; 0 day, 0.2 dawn/dusk, 0.45 night) and animated rain streaks
-  only when `weather.id === "rain"` (`world-lab-rain`). The debug hook exposes `environment`; hosts without environment
-  omit the key, so no HUD or overlays render. The client only presents host-clock state; weather's regen multiplier is
-  applied host-side;
+  (`world-lab-environment`, e.g. `Night · 04:11 · Rain · regen ×1.5 · growth ×1.25 · next Heat in 1s`,
+  `Night · 01:35 · Clear · next Rain in 2s`; HH:MM from the host hour). The regen and growth suffixes appear only when
+  the corresponding weather multiplier is not 1, and the `next <name> in <n>s` forecast appears when the host supplies
+  `weather.next` (countdown = ceil of `remainingSeconds`). It also renders a fixed daylight tint with alpha equal to
+  `timeOfDay.darkness` (`world-lab-daylight`; 0 day, 0.2 dawn/dusk, 0.45 night) and animated rain streaks only when
+  `weather.id === "rain"` (`world-lab-rain`). The debug hook exposes `environment` (including `cropGrowthMultiplier` and
+  `next`); hosts without environment omit the key, so no HUD or overlays render. The client only presents host-clock
+  state; weather's regen, growth and forecast are applied/computed host-side;
 - shows **owned tools** when `world:interest.self.tools` is non-empty: a mint line under the environment/hint area
   (`world-lab-tools`, e.g. `Tools: Hoe` or `Tools: Hoe · Watering Can · Sickle`), and the debug hook exposes `tools`
   (`{ id, name, effect, value }[]`). Tools are unlocked only by completing host quests (Bram's errand in the demo grants
@@ -328,6 +330,13 @@ Verified in Chromium with WebGPU:
   ~30.2 fps at 592×423. Initial navigation transferred 51 resources / ~2.06 MB; console errors were only the favicon
   404. Screenshots: `docs/game-framework/images/one-game-world-lab-performance.png` (desktop low-power card) and
   `docs/game-framework/images/one-game-world-lab-performance-mobile.png` (mobile).
+- **Weather growth/forecast:** in a Garden with a 3 s base grow time, 3 s clear/rain/heat cycle, energy start 40 and
+  costs 1/1/1, turnips planted in clear, rain and heat stored frozen `readyAt − plantedAt` values of **3.000 s**,
+  **2.400 s** and **3.750 s** (base ÷ 1 / 1.25 / 0.8). HUD lines were `Night · 01:35 · Clear · next Rain in 2s`,
+  `Night · 04:11 · Rain · regen ×1.5 · growth ×1.25 · next Heat in 1s` and `Dawn · 06:18 · Heat · regen ×0.75 · growth
+  ×0.8 · next Clear in 2s`; all three crops harvested (Pocket turnip 1 → 2 → 3, energy 40 → 37 → 34 → 31) and the
+  debug weather view carried matching `cropGrowthMultiplier` and `next` values. Screenshot:
+  `docs/game-framework/images/one-game-world-lab-weather-growth.png`.
 - **Host restart + reconnect:** with grow 4 s and energy max 50 / starting 20 / costs 2-1-1 / regen 0.1/s, Alice claimed
   plot-2, planted, watered (stage 1, energy 17.22), walked to x=0.94 and let the host save. Playwright stopped the host
   with SIGTERM; both clients showed the reconnect notice. Restarting the host on the same data dir made both auto-rejoin
@@ -515,10 +524,11 @@ signed `manifest.gameplay` data (collision/interaction/spawn) with `/worlds` fal
 selector (turnip/carrot/tomato), crop-aware E prompts, a **Pocket** inventory readout (`world-lab-inventory`) and the
 optional **Energy** readout (`world-lab-energy`) come from host-authoritative Garden state. Rest spots are simple bench
 refills with a per-session cooldown (no sleep/day cycle, buffs or multi-player ownership); seasons are a fixed host-clock
-cycle that only changes favored-crop growth speed and in-season harvest yield (no forecasts, visuals or off-season
-planting restrictions). Environment is a host-clock day/night and weather cycle with HUD/overlay presentation that
-currently only scales Garden energy regen; there is no 3D lighting, cloud/rain physics, forecast, rain auto-watering or
-cross-host calendar. Branching dialogue trees are fixed host-configured text/choices; quests are fetch errands with
+cycle that only changes favored-crop growth speed and in-season harvest yield (no visuals or off-season planting
+restrictions). Environment is a host-clock day/night and weather cycle with HUD/overlay presentation, a next-weather
+forecast, and host-side energy-regen and planting-time crop-growth multipliers (weather at planting is frozen on the
+crop and stacks with seasons); there is no 3D lighting, cloud/rain physics, rain auto-watering/pests or cross-host
+calendar. Branching dialogue trees are fixed host-configured text/choices; quests are fetch errands with
 host-local per-player status, item/energy rewards and one optional prerequisite (same- or cross-NPC chains, acyclic by
 config validation; locked accepts fail with `quest_locked`). There are no multi-objective steps, repeatable or timed
 objectives, locked-choice filtering or a quest log/history beyond active/done rows. Tool ownership is permanent and
@@ -529,9 +539,9 @@ iOS/Android/low-end GPU devices, long sessions and larger worlds are still unmea
 needs/deeper quests, deeper tools, deeper weather and further asset production (more villager characters/outfits and
 clips, converted CC0 packs, LOD/texture pipeline) remain future work (fixed timed schedules are host-side and the HUD
 shows their activity); host-restart persistence with auto-reconnect, bench rest, seasonal Garden play,
-day/night-weather presentation and regen, branching dialogue, fetch quests, prerequisite chains, quest-unlocked tools,
-low-power rendering/telemetry and the demo quest-giver Bram are browser-verified; legacy absolute `move` is disabled by
-default on the host,
+day/night-weather presentation, forecast, regen and crop-growth, branching dialogue, fetch quests, prerequisite
+chains, quest-unlocked tools, low-power rendering/telemetry and the demo quest-giver Bram are browser-verified; legacy
+absolute `move` is disabled by default on the host,
 and browser protocol helpers come from the shared framework. The controller is flat-ground with a height seam.
 
 ### Performance and device budget

@@ -154,9 +154,9 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
         "weather": {
           "lengthSeconds": 45,
           "cycle": [
-            { "id": "clear", "name": "Clear", "energyRegenMultiplier": 1 },
-            { "id": "rain", "name": "Rain", "energyRegenMultiplier": 1.5 },
-            { "id": "heat", "name": "Heat", "energyRegenMultiplier": 0.75 }
+            { "id": "clear", "name": "Clear", "energyRegenMultiplier": 1, "cropGrowthMultiplier": 1 },
+            { "id": "rain", "name": "Rain", "energyRegenMultiplier": 1.5, "cropGrowthMultiplier": 1.25 },
+            { "id": "heat", "name": "Heat", "energyRegenMultiplier": 0.75, "cropGrowthMultiplier": 0.8 }
           ]
         }
       }
@@ -268,18 +268,25 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   **garden** (spring/turnip ×2, summer/tomato ×2, autumn/carrot ×2, winter fallow); the plaza has none.
 - `environment` adds **optional host-wall-clock day/night and weather**, disabled when omitted. `dayLengthSeconds`
   defaults to 600 and must be finite 1..86400; `weather` is optional and has `lengthSeconds` (default 60, 1..86400) and
-  `cycle` (1..8 entries with trimmed unique `id` and `name` ≤32 chars and `energyRegenMultiplier` 0..4, default 1; unknown
-  fields dropped). Malformed values fail startup with `world-host: environment for <worldId> ...`. The time of day maps
+  `cycle` (1..8 entries with trimmed unique `id` and `name` ≤32 chars, `energyRegenMultiplier` 0..4 default 1 and
+  `cropGrowthMultiplier` 0.25..4 default 1; unknown fields dropped). Malformed values fail startup with
+  `world-host: environment for <worldId> ...`. The time of day maps
   the wall-clock cycle onto 24 hours: `hour = (now mod dayLength) / dayLength × 24`; phases are `night` (<5.5 or ≥20 h),
   `dawn` (5.5–7.5), `day` (7.5–18) and `dusk` (18–20), with darkness 0.45/0.2/0/0.2. Weather selects
   `floor(now / lengthSeconds) mod cycle.length` with `progress` and `remainingSeconds`. `/worlds` exposes the resolved
   `environment` config (else null); `world:interest` adds `environment: { timeOfDay: { hour, phase, darkness }, weather?:
-  { index, id, name, energyRegenMultiplier, progress, remainingSeconds } }` only when enabled (weather only when a cycle
-  is configured), computed from the same per-tick clock read for every observer. Weather multiplies Garden energy
-  regeneration host-side by `energyRegenMultiplier` (all stored players including offline; cap/rounding unchanged);
-  `/worlds.energy.regenPerSecond` remains the base rate, and weather with no Garden energy has no gameplay effect.
-  Environment is derived, not saved, signed or exported. The CLI demo and `examples/local.json` enable it in both worlds
-  with a 240 s day and a 45 s clear/rain/heat cycle (regen ×1/×1.5/×0.75).
+  { index, id, name, energyRegenMultiplier, cropGrowthMultiplier, progress, remainingSeconds, next: { index, id, name } } }`
+  only when enabled (weather only when a cycle is configured), computed from the same per-tick clock read for every
+  observer; `next` is the following cycle entry (wrapping). Weather has two host-side gameplay effects: Garden energy
+  regeneration is multiplied by `energyRegenMultiplier` (all stored players including offline; cap/rounding unchanged;
+  `/worlds.energy.regenPerSecond` remains the base), and crops planted during the weather freeze their effective growth
+  duration as `base growSeconds / season favored multiplier (if any) / cropGrowthMultiplier` (3 decimals) on the crop
+  record; weather at planting only, frozen across later weather changes, stacking multiplicatively with seasons, with
+  old crop records falling back to the configured base. A world with seasons or weather writes `growSeconds` (a
+  `season` marker only for favored crops); a world with neither keeps the old 3-key crop record. Weather still applies
+  with no Garden energy; time-of-day-only environments do not affect growth. Environment is derived, not saved, signed
+  or exported. The CLI demo and `examples/local.json` enable it in both worlds with a 240 s day and a 45 s clear/rain/heat
+  cycle (regen ×1/×1.5/×0.75; growth ×1/×1.25/×0.8).
 - `tools` defines **optional world tools** unlocked per player by quest rewards (no shop/starter tools this round).
   Each entry has a trimmed unique `id` (1..32 chars), `name` (1..40 chars), `effect` one of `plantEnergyDiscount`,
   `waterEnergyDiscount`, `harvestEnergyDiscount` or `harvestBonus`, and `value` (finite >0..10000 for discounts; integer
@@ -570,8 +577,8 @@ the source manifest from trust, verifies the export
   >0..10000, harvestBonus integer 1..10; quest `reward.tools` 1..8 unique ids naming configured tools; owned tools
   persist in the player save and never appear in soft exports or portals.
 - Environment: optional; `dayLengthSeconds` 1..86400 (default 600), weather `lengthSeconds` 1..86400 (default 60), 1..8
-  weather entries with id/name ≤32 chars and `energyRegenMultiplier` 0..4 (default 1); derived from the host wall clock,
-  never persisted or in manifests/exports.
+  weather entries with id/name ≤32 chars, `energyRegenMultiplier` 0..4 (default 1) and `cropGrowthMultiplier` 0.25..4
+  (default 1); derived from the host wall clock, never persisted or in manifests/exports.
 
 ### Host-authoritative movement and collision
 

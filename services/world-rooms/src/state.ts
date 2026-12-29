@@ -50,9 +50,10 @@ export interface CropRecord {
   plantedAt: number;
   watered: boolean;
   /**
-   * Effective growth duration frozen at planting while Garden seasons are
-   * enabled. Absent on crops planted before seasons (or while seasons are
-   * disabled), which fall back to the configured `growSeconds`.
+   * Effective growth duration frozen at planting while Garden seasons or a
+   * weather cycle are enabled. Absent on crops planted before those features
+   * (or while both are disabled), which fall back to the configured
+   * `growSeconds`.
    */
   growSeconds?: number;
   /** Favored season id that shortened this crop's growth at planting time. */

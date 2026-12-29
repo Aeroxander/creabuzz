@@ -12,6 +12,14 @@ export interface TimeOfDayView {
   darkness: number;
 }
 
+/** The weather entry that follows the active one in the cycle. */
+export interface WeatherNextView {
+  /** Zero-based index into the resolved weather cycle. */
+  index: number;
+  id: string;
+  name: string;
+}
+
 /** Derived weather view for the active cycle segment. */
 export interface WeatherView {
   /** Zero-based index into the resolved weather cycle. */
@@ -20,10 +28,14 @@ export interface WeatherView {
   name: string;
   /** Multiplier applied to Garden energy regeneration while this weather is active. */
   energyRegenMultiplier: number;
+  /** Divisor applied to crop growth durations frozen by planting during this weather. */
+  cropGrowthMultiplier: number;
   /** Position through the current weather window, 0..1, rounded to four decimals. */
   progress: number;
   /** Seconds left in the current weather window, rounded to three decimals. */
   remainingSeconds: number;
+  /** The next entry after the active one, wrapping from the last entry to index 0. */
+  next: WeatherNextView;
 }
 
 /**
@@ -80,7 +92,8 @@ export function timeOfDayAt(dayLengthSeconds: number, nowSeconds: number): TimeO
  * Select the active weather for a host wall-clock time in seconds. Weather
  * repeats forever: `index = floor(now / length) mod cycle.length`, with
  * negative times normalized into the cycle. `progress` and `remainingSeconds`
- * describe the position inside the current `lengthSeconds` window. Purely a
+ * describe the position inside the current `lengthSeconds` window; `next`
+ * names the entry that follows the active one (wrapping to index 0). Purely a
  * function of its arguments, so tests inject the clock through `nowSeconds`.
  */
 export function weatherAt(weather: ResolvedWorldWeather, nowSeconds: number): WeatherView {
@@ -90,12 +103,16 @@ export function weatherAt(weather: ResolvedWorldWeather, nowSeconds: number): We
   const position = nowSeconds - slot * length;
   const index = ((slot % cycleLength) + cycleLength) % cycleLength;
   const entry = weather.cycle[index]!;
+  const nextIndex = (index + 1) % cycleLength;
+  const nextEntry = weather.cycle[nextIndex]!;
   return {
     index,
     id: entry.id,
     name: entry.name,
     energyRegenMultiplier: entry.energyRegenMultiplier,
+    cropGrowthMultiplier: entry.cropGrowthMultiplier,
     progress: roundTo(position / length, 10000),
     remainingSeconds: roundTo(length - position, 1000),
+    next: { index: nextIndex, id: nextEntry.id, name: nextEntry.name },
   };
 }

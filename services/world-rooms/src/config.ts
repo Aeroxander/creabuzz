@@ -158,8 +158,9 @@ export interface ResolvedToolDefinition {
 
 /**
  * One segment of an optional host wall-clock weather cycle. While the segment
- * is active it scales Garden energy regeneration for every stored player.
- * Unknown fields are dropped on resolve.
+ * is active it scales Garden energy regeneration for every stored player and,
+ * for crops planted during it, their effective growth duration. Unknown fields
+ * are dropped on resolve.
  */
 export interface WorldWeatherEntryDefinition {
   /** Unique identifier within the cycle; trimmed, 1..32 characters. */
@@ -168,6 +169,11 @@ export interface WorldWeatherEntryDefinition {
   name: string;
   /** Multiplier applied to Garden energy regeneration; finite, 0..4. Defaults to 1. */
   energyRegenMultiplier?: number;
+  /**
+   * Divisor applied to the growth duration of crops planted while this weather
+   * is active; finite, 0.25..4. Defaults to 1.
+   */
+  cropGrowthMultiplier?: number;
 }
 
 /**
@@ -200,6 +206,7 @@ export interface ResolvedWorldWeatherEntry {
   id: string;
   name: string;
   energyRegenMultiplier: number;
+  cropGrowthMultiplier: number;
 }
 
 /** Normalized weather cycle with every default resolved. */
@@ -825,6 +832,12 @@ export const DEFAULT_WEATHER_ENERGY_REGEN_MULTIPLIER = 1;
 export const MIN_WEATHER_ENERGY_REGEN_MULTIPLIER = 0;
 /** Largest allowed weather energy regeneration multiplier. */
 export const MAX_WEATHER_ENERGY_REGEN_MULTIPLIER = 4;
+/** Default crop growth divisor for a weather segment. */
+export const DEFAULT_WEATHER_CROP_GROWTH_MULTIPLIER = 1;
+/** Smallest allowed weather crop growth divisor. */
+export const MIN_WEATHER_CROP_GROWTH_MULTIPLIER = 0.25;
+/** Largest allowed weather crop growth divisor. */
+export const MAX_WEATHER_CROP_GROWTH_MULTIPLIER = 4;
 /** Upper bound on a weather entry id, in characters after trimming. */
 export const MAX_WEATHER_ENTRY_ID_LENGTH = 32;
 /** Upper bound on a weather entry name, in characters after trimming. */
@@ -1365,9 +1378,9 @@ function resolveGardenSeasons(
  * Validate and normalize one world's optional host wall-clock environment.
  * Omitted `environment` disables the feature and keeps the resolved world's
  * exact prior shape. Only `dayLengthSeconds` and per-weather `id`/`name`/
- * `energyRegenMultiplier` are copied, so unknown fields never reach `/worlds`.
- * `weather` is omitted from the result when not configured. All failures start
- * with `world-host: environment for <worldId> ...`.
+ * `energyRegenMultiplier`/`cropGrowthMultiplier` are copied, so unknown fields
+ * never reach `/worlds`. `weather` is omitted from the result when not
+ * configured. All failures start with `world-host: environment for <worldId> ...`.
  */
 function resolveWorldEnvironment(worldId: string, raw: unknown): ResolvedWorldEnvironment | undefined {
   if (raw === undefined) return undefined;
@@ -1442,7 +1455,21 @@ function resolveWorldEnvironment(worldId: string, raw: unknown): ResolvedWorldEn
         }
         energyRegenMultiplier = entry.energyRegenMultiplier;
       }
-      return { id, name, energyRegenMultiplier };
+      let cropGrowthMultiplier = DEFAULT_WEATHER_CROP_GROWTH_MULTIPLIER;
+      if (entry.cropGrowthMultiplier !== undefined) {
+        if (
+          typeof entry.cropGrowthMultiplier !== "number" ||
+          !Number.isFinite(entry.cropGrowthMultiplier) ||
+          entry.cropGrowthMultiplier < MIN_WEATHER_CROP_GROWTH_MULTIPLIER ||
+          entry.cropGrowthMultiplier > MAX_WEATHER_CROP_GROWTH_MULTIPLIER
+        ) {
+          throw new Error(
+            `${entryLabel}.cropGrowthMultiplier must be a finite number between ${MIN_WEATHER_CROP_GROWTH_MULTIPLIER} and ${MAX_WEATHER_CROP_GROWTH_MULTIPLIER}`,
+          );
+        }
+        cropGrowthMultiplier = entry.cropGrowthMultiplier;
+      }
+      return { id, name, energyRegenMultiplier, cropGrowthMultiplier };
     });
     weather = { lengthSeconds, cycle };
   }

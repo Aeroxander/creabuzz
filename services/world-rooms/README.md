@@ -122,18 +122,23 @@ base, `turnip × 2` + `turnip harvested (x2)` on both clients, and no season HUD
 
 Worlds can also configure an **environment** (`environment: { dayLengthSeconds?, weather? }`; `dayLengthSeconds` 1..86400
 default 600; weather `lengthSeconds` 1..86400 default 60 and `cycle` of 1..8 entries with trimmed unique `id`/`name` ≤32
-chars and `energyRegenMultiplier` 0..4 default 1; malformed values fail startup with `world-host: environment for
-<worldId> ...`). Pure helpers in `src/environment.ts` derive `timeOfDayAt(dayLengthSeconds, now)` = `{ hour, phase,
-darkness }` (phases night <5.5 or ≥20 h, dawn 5.5..7.5, day 7.5..18, dusk 18..20; darkness 0.45/0.2/0/0.2) and
-`weatherAt(weather, now)` = `{ index, id, name, energyRegenMultiplier, progress, remainingSeconds }` from host wall time.
-`/worlds.environment` exposes the resolved config or null; `world:interest.environment` adds
-`{ timeOfDay, weather? }` only when configured (weather only with a cycle), computed from the same per-tick clock read
-for all observers. When the world has weather and Garden energy, `tickGardenEnergy` multiplies regen by the current
-weather's `energyRegenMultiplier` for every stored player (existing cap/rounding; `/worlds.energy.regenPerSecond` stays
-the base). Environment is derived, never persisted/signed/exported. Demo worlds both use a 240 s day and 45 s
-clear/rain/heat cycle (×1/×1.5/×0.75). A browser run with a 10 s day / 4 s weather cycle observed all four phases and
-three weather states, matching overlay alpha (0/0.2/0.45), rain overlay only during rain, and measured regen 0.507/s
-clear, 0.739/s rain, 0.381/s heat; a no-env host showed no keys/HUD/overlays.
+chars, `energyRegenMultiplier` 0..4 default 1 and `cropGrowthMultiplier` 0.25..4 default 1; malformed values fail startup
+with `world-host: environment for <worldId> ...`). Pure helpers in `src/environment.ts` derive
+`timeOfDayAt(dayLengthSeconds, now)` = `{ hour, phase, darkness }` (phases night <5.5 or ≥20 h, dawn 5.5..7.5, day
+7.5..18, dusk 18..20; darkness 0.45/0.2/0/0.2) and `weatherAt(weather, now)` = `{ index, id, name,
+energyRegenMultiplier, cropGrowthMultiplier, progress, remainingSeconds, next: { index, id, name } }` from host wall time
+(`next` wraps from the last entry to the first). `/worlds.environment` exposes the resolved config or null;
+`world:interest.environment` adds `{ timeOfDay, weather? }` only when configured (weather only with a cycle), computed
+from the same per-tick clock read for all observers. When the world has weather and Garden energy, `tickGardenEnergy`
+multiplies regen by the current weather's `energyRegenMultiplier` for every stored player (existing cap/rounding;
+`/worlds.energy.regenPerSecond` stays the base). At planting, a crop's frozen `growSeconds` is
+`base / favored-season multiplier (if any) / weather cropGrowthMultiplier`, rounded to 3 decimals; it stays frozen when
+weather changes, stacks with seasons, and is written whenever seasons or weather are configured (old 3-key records are
+kept only when neither is configured). Environment is derived, never persisted/signed/exported. Demo worlds both use a
+240 s day and 45 s clear/rain/heat cycle (regen ×1/×1.5/×0.75, growth ×1/×1.25/×0.8). Browser runs observed all four
+phases/three weather states with matching overlay alpha (0/0.2/0.45), rain overlay only during rain, measured regen
+0.507/s clear, 0.739/s rain, 0.381/s heat, and (3 s base grow, 3 s weather cycle) frozen planting durations 3.000 s
+clear / 2.400 s rain / 3.750 s heat with the forecast/growth HUD; a no-env host showed no keys/HUD/overlays.
 
 Worlds can also configure **tools** (`tools`: 1..8 entries `{ id, name, effect, value }`; unique trimmed `id` ≤32 chars,
 `name` ≤40 chars; `effect` one of `plantEnergyDiscount`, `waterEnergyDiscount`, `harvestEnergyDiscount`,
@@ -264,8 +269,11 @@ after done, idempotent active/done accepts, full cross-NPC chain runtime + track
 independence, restart persistence, export/import exclusion, manifest unchanged, demo Bram tree/quest/open/flow) and 15
 environment tests (config/limits/errors, pure `timeOfDayAt`/`weatherAt` boundaries/wrap/rounding, `/worlds` and interest
 exposure/observer parity/absence, no manifest/save/export data, energy regen under base/clear/rain/heat/zero/cap/
-offline, Garden without energy, demo configs) and 19 tools tests (config validation/limits/effects, reward.tools
+offline, Garden without energy, demo configs), 9 weather-growth tests (cropGrowthMultiplier config/bounds/errors,
+next-weather wrapping, planting durations under clear/rain/heat, seasons × weather stacking, frozen duration across
+weather changes, old crops/saves, interact/harvest readiness, 3-key records without seasons/weather and demo values) and
+19 tools tests (config validation/limits/effects, reward.tools
 validation, old/malformed saves, persistence and export/import exclusion, grants on completion/idempotency/per-player,
 interest and `/worlds` shapes, plant/water/harvest discounts cumulative/clamped/free and via `interact`, harvestBonus
 with/without energy and stacked with seasons, unowned/missing config tools ignored, demo tools + Bram reward/Hoe
-unlock; 263 tests total).
+unlock; 272 tests total).

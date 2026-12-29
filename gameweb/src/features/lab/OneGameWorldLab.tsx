@@ -209,8 +209,11 @@ interface WeatherView {
   id: string;
   name: string;
   energyRegenMultiplier: number;
+  cropGrowthMultiplier: number;
   progress: number;
   remainingSeconds: number;
+  /** Next cycle entry after the active one (wraps); used for the HUD forecast. */
+  next?: { index: number; id: string; name: string };
 }
 
 /** Host-clock day/night and weather state from `world:interest.environment` (present only when configured). */
@@ -528,17 +531,27 @@ const ENVIRONMENT_PHASE_LABELS: Record<TimeOfDayView["phase"], string> = {
   dusk: "Dusk",
 };
 
-/** HUD line for the host environment: phase + HH:MM clock, then weather and its non-neutral regen multiplier. */
+/**
+ * HUD line for the host environment: phase + HH:MM clock, then weather with any non-neutral regen/growth
+ * multipliers and (when the host provides it) the next weather entry with its countdown.
+ */
 function environmentHudText(environment: EnvironmentView): string {
   const hour = ((environment.timeOfDay.hour % 24) + 24) % 24;
   const wholeHours = Math.floor(hour);
   const minutes = Math.floor((hour - wholeHours) * 60);
   const clock = `${String(wholeHours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
   let text = `${ENVIRONMENT_PHASE_LABELS[environment.timeOfDay.phase] ?? "Day"} · ${clock}`;
-  if (environment.weather) {
-    text += ` · ${environment.weather.name}`;
-    if (environment.weather.energyRegenMultiplier !== 1) {
-      text += ` · regen ×${environment.weather.energyRegenMultiplier}`;
+  const weather = environment.weather;
+  if (weather) {
+    text += ` · ${weather.name}`;
+    if (weather.energyRegenMultiplier !== 1) {
+      text += ` · regen ×${weather.energyRegenMultiplier}`;
+    }
+    if (typeof weather.cropGrowthMultiplier === "number" && weather.cropGrowthMultiplier !== 1) {
+      text += ` · growth ×${weather.cropGrowthMultiplier}`;
+    }
+    if (weather.next && typeof weather.next.name === "string") {
+      text += ` · next ${weather.next.name} in ${Math.max(0, Math.ceil(weather.remainingSeconds))}s`;
     }
   }
   return text;
