@@ -87,7 +87,20 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
           "schedule": [                 // optional contiguous cycle; segment routes override the base route
             { "from": 0, "to": 30, "activity": "greeting", "route": [{ "x": -2, "z": 0 }] },
             { "from": 30, "to": 90, "activity": "patrolling", "route": [{ "x": -10, "z": -8 }, { "x": -10, "z": 8 }] }
-          ] }
+          ] },
+        { "id": "elder", "name": "Elder", "kind": "elder", "speed": 1.4, "loop": true,
+          "route": [{ "x": 4, "z": -4 }],
+          "dialogueTree": {             // optional branching conversation; not combinable with dialogue/dialogueRules
+            "start": "greet",
+            "nodes": [
+              { "id": "greet", "text": "Need a hand?", "choices": [
+                { "id": "yes", "label": "What do you need?", "next": "ask" },
+                { "id": "bye", "label": "Just looking.", "next": "farewell" } ] },
+              { "id": "ask", "text": "Bring me two turnips.", "choices": [
+                { "id": "ok", "label": "I'll be back.", "next": "farewell" } ] },
+              { "id": "farewell", "text": "Mind the lantern on your way out." }
+            ] }
+        }
       ],
       "scene": {                        // optional decorative Baku GLBs; host-local, not signed gameplay
         "props": [
@@ -159,8 +172,9 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   one of wren, gardener, merchant`). Avatar choice is client presentation only: it is not persisted, not in signed
   gameplay, and a client that lacks the named rig falls back to Wren, then sprout, then boxes. They never block players or
   write player state, are not part of the signed manifest `gameplay` descriptor and are not exported across portals;
-  clients render and animate them from interest only. Optional `dialogueRules` (1..8 per NPC) add contextual talk lines;
-  see "Talking to NPCs" below. The CLI defaults and `examples/local.json` include three NPCs in plaza and garden:
+  clients render and animate them from interest only. Optional `dialogueRules` (1..8 per NPC) add contextual talk lines,
+  and optional `dialogueTree` replaces line/rule dialogue with a branching conversation of nodes and choices; see
+  "Talking to NPCs" below. The CLI defaults and `examples/local.json` include three NPCs in plaza and garden:
   **Guide** (avatar `wren`; 90 s greeting/patrolling schedule, three base lines and low-energy/turnip/patrolling rules),
   **Moss** (avatar `gardener`; stationary at `(6.5, 6)` with activity `tending`, base lines and a carrot rule) and
   **Pip** (avatar `merchant`; stationary at `(11.5, 1.5)` with activity `trading`, base lines and a tomato rule).
@@ -482,8 +496,10 @@ the source manifest from trust, verifies the export
 - NPCs: at most 32 per world, 128 route points each, speed in `(0, 20]`, up to 16 schedule segments with a cycle of at
   most 86400 s and activity strings ≤64 chars; optional `dialogueRules` ≤8 per NPC (conditions `activity`/`hasItem`
   ≤64 chars, `minCount` integer 1..1,000,000 only with `hasItem`, `minEnergy`/`maxEnergy` in `[0, 10000]` with
-  `minEnergy ≤ maxEnergy`, 1..16 lines ≤280 chars); `avatar` must be `wren`, `gardener` or `merchant` (default
-  `wren`); all active routes are path-found and validated when the runtime is created.
+  `minEnergy ≤ maxEnergy`, 1..16 lines ≤280 chars); optional `dialogueTree` (1..16 nodes, unique node ids ≤32 chars,
+  text ≤280 chars, 0..4 choices per node with unique ids ≤32 chars, labels ≤60 chars and `next` naming an existing
+  node, `start` naming a node, not combined with `dialogue`/`dialogueRules`); `avatar` must be `wren`, `gardener` or
+  `merchant` (default `wren`); all active routes are path-found and validated when the runtime is created.
 - Scene props: at most 64 per world, supported assets `tree`/`cafe-set`/`well`/`bench`/`lantern`/`fence`, x/z within
   bounds, yaw finite radians, scale in `[0.25, 4]`. Scene is host-local `/worlds` data and never signed.
 - Garden energy: optional; `max`/`starting`/costs/regen finite within `[0, 10000]` and costs/starting/regen `≤ max`;
@@ -543,8 +559,8 @@ schedule) and the client HUD shows it next to the NPC. Schedules are static host
 state is ephemeral; there is no needs/utility AI, hiding or automatic travel between segments. Contextual dialogue rules
 can vary spoken lines by active activity, player inventory or energy (see below).
 
-**Talking to NPCs.** A configured `dialogue` list or at least one `dialogueRules` entry makes an NPC talkable
-(`talkable: true` in interest). The host-local `talk { npcId }` command trims the id, requires the player's
+**Talking to NPCs.** A configured `dialogue` list, at least one `dialogueRules` entry, or a `dialogueTree` makes an
+NPC talkable (`talkable: true` in interest). The host-local `talk { npcId }` command trims the id, requires the player's
 authoritative position to be within the shared `NPC_TALK_RANGE` (2.5 m centre-to-centre from `@creaton/game-play`) of
 the NPC's current follower pose, and rejects silent NPCs, muted players, and repeat talk from the same session within
 250 ms. Error codes are `invalid_talk`, `not_joined`, `muted`, `unknown_npc`, `too_far`, `npc_no_dialogue` and
@@ -563,9 +579,30 @@ host-configured text; client payloads other than `npcId` are ignored and never i
 independent per-NPC cursor that remembers the selected pool (`base` or rule index) and its position: switching to a
 different pool starts at line 0, repeated talks cycle/wrap within that pool, and returning to an earlier pool restarts
 it. Cursors and the single 250 ms cooldown live on the ephemeral session record (per player/per NPC; never persisted;
-reset on reconnect). Talking never changes NPC movement. There is still no branching conversation choice, quest state,
-needs/utility AI, player-written text or model call. `/lab/world` prompts talkable NPCs, sends `talk` on E when an NPC
-(rather than a Garden plot) is focused, and shows the broadcast line in the HUD and chat log for all clients.
+reset on reconnect). Talking never changes NPC movement. There is still no quest state/objective tracking, needs/utility
+AI, player-written text or model call. `/lab/world` prompts talkable NPCs, sends `talk` on E when an NPC (rather than a
+Garden plot) is focused, and shows the broadcast line in the HUD and chat log for all clients.
+
+**Branching dialogue trees.** An NPC may instead define `dialogueTree: { start, nodes }`: `nodes` holds 1..16 nodes
+with a trimmed unique `id` (≤32 chars), trimmed non-empty `text` (≤280 chars) and optional `choices` of 0..4 entries.
+Each choice needs a unique-per-node trimmed `id` (≤32 chars), a trimmed non-empty `label` (≤60 chars) and a `next`
+that names an existing node. `start` must name a node. Nodes with no choices are terminal; cycles/loops are allowed.
+`dialogueTree` cannot be combined with `dialogue` or `dialogueRules` (startup fails); unknown fields are dropped and all
+errors start `world-host: npc "<id>" dialogueTree ...`. A tree talk still requires the player to be within 2.5 m,
+checks mute and the 250 ms talk cooldown, and ignores client-supplied node ids. `talk { npcId }` without a `choiceId`
+starts (or restarts) at `start`; `talk { npcId, choiceId }` must name a choice on that player's current node. A missing,
+empty, non-string or unknown `choiceId`, or any `choiceId` when no node with choices is active, fails with
+`{ ok:false, code:"unknown_dialogue_choice", error:"That reply is not available." }`; the cooldown is checked before
+the active node changes, so a rate-limited reply does not advance the conversation. On success the host sets the
+player's active node to the chosen node's target (or clears it on a terminal node) and broadcasts `world:event`
+`npc:talk` with `{ from, name, npcId, kind, line, nodeId, choices: [{ id, label }], at }`; the command result is
+`{ npcId, name, kind, line, nodeId, choices, at }` (no `lineIndex`). Choice labels are host-configured and sent to all
+clients so observers see the same line, but only the speaking player's client shows choice buttons. Active nodes are
+kept per player/per NPC on the ephemeral session (never saved/exported), reset on reconnect, and terminal nodes clear
+the state so a later bare talk restarts at `start`. Plain line/rule NPCs keep their existing cursor, result and event
+shapes; a `choiceId` sent to them is ignored like other extra payload fields. `/lab/world` renders the choice buttons
+under the dialogue line (`world-lab-dialogue-choices`, one `world-lab-dialogue-choice-<id>` button each) and sends
+`talk { npcId, choiceId }` on click.
 
 **Garden interaction.** A Garden world's `garden.interactionRange` (default 2 m) is the maximum distance from a plot's
 rectangle edge for the `interact` command. `interact` with `{ plotId?, crop? }` picks the nearest plot in range (or the

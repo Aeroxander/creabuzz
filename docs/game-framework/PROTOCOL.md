@@ -228,7 +228,7 @@ returning `{ spotId, name, at }`. Every success broadcasts `world:event` `rest`
 (`{ from, name, spotId, spotName, at }`) to every client; cooldowns are ephemeral (per session, reset on reconnect,
 never in saves/exports) and failures do not extend them. Rest spots are host config exposed in `/worlds.restSpots`
 (always present, empty when none), not part of the signed manifest `gameplay` descriptor or portal exports.
-A host-local `talk { npcId }` command targets one NPC:
+A host-local `talk { npcId, choiceId? }` command targets one NPC:
 the host requires the player to be within the shared `NPC_TALK_RANGE` (2.5 m) of the NPC's current pose, rejects silent
 NPCs, muted players and same-session attempts within 250 ms (`invalid_talk`, `unknown_npc`, `too_far`,
 `npc_no_dialogue`, `muted`, `talk_rate_limited`), and returns `{ npcId, name, kind, line, lineIndex, at }`. It broadcasts
@@ -238,7 +238,18 @@ evaluated against authoritative state (NPC activity, player inventory, player en
 dialogue); `lineIndex` is the index within the chosen pool. Each session keeps a per-NPC cursor for the selected pool:
 changing pool starts at index 0, repeated talks cycle/wrap, returning to an earlier pool restarts it. Cursors and the
 250 ms cooldown are ephemeral (reset on reconnect, never in saves/exports). Client payload fields other than `npcId`
-never affect selection. `walk`, `interact`, `talk` and `rest` are reference-host commands, not kernel envelope changes.
+never affect selection. An NPC can instead be configured with a host-local `dialogueTree` (nodes of text plus up to
+four choices whose `next` names another node; terminal nodes have no choices). For a tree NPC, `talk { npcId }` without
+`choiceId` starts/restarts at the tree's `start`; `talk { npcId, choiceId }` must name a choice on the player's current
+node for that NPC and advances to its `next`. Missing/empty/non-string/unknown `choiceId`, or any `choiceId` when no
+node with choices is active, fails with `unknown_dialogue_choice` (`"That reply is not available."`); clients never
+supply node ids. The 250 ms cooldown is checked before the active node changes, so rate-limited answers do not advance.
+Tree success returns `{ npcId, name, kind, line, nodeId, choices: [{ id, label }], at }` (no `lineIndex`) and
+broadcasts `npc:talk` with `{ from, name, npcId, kind, line, nodeId, choices, at }`; choice labels are host-configured
+and sent to every observer, while only the speaking client renders the buttons. A terminal node clears the player's
+active node so a later bare talk restarts at `start`; active nodes are per-player/per-NPC session state (never saved or
+exported, reset on reconnect). Plain line/rule NPCs keep their exact cursor, result and event shapes and ignore
+`choiceId`. `walk`, `interact`, `talk` and `rest` are reference-host commands, not kernel envelope changes.
 
 Client note: every player-signed operation, including portal consent, is now a kind-27000 Nostr event, so NIP-07 and
 passkey signers can handle the whole flow through ordinary Nostr event signing. The legacy raw BIP-340 consent path
@@ -432,8 +443,9 @@ interface InterestPayload {
 `npcs` is a host-local extension for the reference world rooms (the kernel does not define NPCs); `speed` is the
 current follower speed and `0` when the actor is stopped. `avatar` is a host-config presentation hint (`wren`, `gardener` or `merchant` in the reference host) naming which
 villager rig the client should use; it is not gameplay state and clients fall back to Wren/sprout/boxes if that rig is
-unavailable. `talkable` is true when the NPC has base scripted dialogue or at least one contextual dialogue rule; clients
-should prompt only those actors, while the host re-checks dialogue, range and session state on the command. `activity`
+unavailable. `talkable` is true when the NPC has base scripted dialogue, at least one contextual dialogue rule or a
+dialogue tree; clients should prompt only those actors, while the host re-checks dialogue, range and session state on the
+command. `activity`
 is the active schedule segment's label, or `null` when the NPC has no schedule; a host with schedules picks the segment
 for `elapsedSeconds % cycleSeconds` using half-open `[from, to)` intervals and resets the NPC to that segment's route
 start on a change. Clients receive every configured NPC on every interest tick and must treat its transform and

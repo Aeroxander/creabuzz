@@ -195,7 +195,15 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   when energy is enabled). The first matching rule in config order supplies the lines; otherwise the base `dialogue`
   applies. Switching line pool starts at line 0; repeated talks cycle/wrap within that pool; returning to an earlier
   pool restarts it. Cursors/cooldown are session-ephemeral and reset on reconnect; client payloads other than `npcId`
-  never affect selection. The demo world has three villagers: **Guide** (Wren; greeting/patrolling schedule, base lines
+  never affect selection. Optional host-configured **dialogue trees** replace line/rule dialogue for an NPC with a
+  branching conversation: `talk { npcId }` (E) starts at the tree's `start`; the host returns the node text plus up to
+  four configured `choices` (`{ id, label }`) and broadcasts them in the same `npc:talk` event. `/lab/world` renders the
+  choices as buttons under the dialogue line (`world-lab-dialogue-choices`, `world-lab-dialogue-choice-<id>`), only on
+  the speaker's client; clicking one sends `talk { npcId, choiceId }`. The host validates the choice against that
+  player's current node (never a client node id), enforces the same range/mute/250 ms cooldown (checked before the node
+  advances), and updates the per-session/per-NPC active node. Terminal nodes (no choices) hide the buttons and clear the
+  active node, so the next E restarts at `start`; observers see every line but never the buttons. Tree state is
+  ephemeral and not saved or exported. The demo world has three villagers: **Guide** (Wren; greeting/patrolling schedule, base lines
   and low-energy/turnip/patrolling rules), **Moss** the gardener (avatar `gardener`, stationary at (6.5, 6), `tending`,
   carrot rule) and **Pip** the merchant (avatar `merchant`, stationary at (11.5, 1.5), `trading`, tomato rule). Routes,
   collision and dialogue are host config; NPCs do not block players, are never persisted and are not in the signed
@@ -242,6 +250,18 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   beat the still-active patrolling rule and returned `I see turnips in your pocket. Fine work!`, and the observer (Bob)
   received every line in order in his chat log. Screenshot:
   [images/one-game-world-lab-dialogue-rules.png](images/one-game-world-lab-dialogue-rules.png);
+- a **branching dialogue-tree run** with two clients against a plaza whose tree NPC **Bram** (one-point station, tree
+  `greet` → `restless`/`about` → `farewell`) stood 1.58 m from spawn: both clients reported `Bram talkable: true` and
+  the silent walker `talkable: false`, with focus `{ kind: "npc", npcId: "bram", prompt: "Talk to Bram" }` and hint
+  `E — Talk to Bram`. Alice pressed E: the HUD read `Bram Evening, traveler. The garden's been restless.` with three
+  buttons (`What do you mean?`, `Who are you?`, `Just passing through.`); Bob saw the same line in his HUD/chat but
+  **zero** choice buttons and debug `dialogueChoices: []`. Clicking `about` moved Alice to `Bram. I keep the old bench
+  and the old stories.` with two buttons; `ask` moved her to the `restless` node; `leave` reached the terminal
+  `Mind the lantern on your way out.` with the choice container gone. Bob saw every line in order and never a button.
+  Pressing E after the terminal restarted at `greet` with three choices and no command error; both chat logs contained
+  all five lines. Screenshot: [images/one-game-world-lab-dialogue-tree.png](images/one-game-world-lab-dialogue-tree.png).
+  The plain line/rule dialogue browser regression (line cycling, independent cursors, cooldown, walk-away) stayed
+  green on the same client, with no choice buttons for plain NPCs;
 - a **villager NPC run** with two clients against a host whose Guide was walking: both clients loaded
   `sprout.glb` and `villager.glb`, reported `avatar: "sprout"`, `npcAvatar: "villager"` (fallback false) and the HUD
   `Host NPC avatar: villager (Idle/Walk/Run/Jump/Use)`. The Guide played `Walk`/`walk` at speed 1.6 with identical
@@ -345,11 +365,12 @@ Automated unit tests cover the pure layer: **55 new tests** across collision, ch
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
 4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **86** (69 + 4 manifest-verification + 4
 protocol-template + 4 NPC-talk-helper + 5 scene-transform tests), framework **45** (36 + manifest gameplay + 8 browser
-template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **172 tests** (42 existing + 7
+template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **189 tests** (42 existing + 7
 collision/config/`/worlds` + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1
 legacy-move-gate + 1 crop-selection + 10 NPC route/interest + 11 NPC dialogue + 13 dialogue-rule + 9 NPC schedule + 9
-scene-prop + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season tests; Garden/runtime event assertions cover
-`data.from`, generic `player:action`, `npc:talk`, `rest`, seasonal harvest counts, energy and duplicate suppression).
+scene-prop + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree tests; Garden/runtime event
+assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice payloads, `rest`, seasonal harvest
+counts, energy and duplicate suppression).
 `one check` reports 0 errors and `one build` passes.
 
 A Chromium + WebGPU Playwright run against the built lab verified the end-to-end flow:
@@ -382,10 +403,10 @@ Idle).
   Host-side A* NPCs with interest replication, client rendering/animation, timed schedules/activities and scripted
   per-player dialogue (`talk`, `npc:talk`) are now in place, the world lab renders host NPCs with the skinned villager
   avatar and host-advertised Baku café/tree/homestead scenery; legacy `move` is disabled by default. Still missing: the
-  lab's `FarmModel` as host Garden (the host Garden is authoritative; optional gardening energy is in place, but tools
-  and seasons are not built), NPC needs/utility AI, branching/quest-aware dialogue (contextual activity/inventory/energy
-  rules are in place), additional distinct villager designs/animations (three palette rigs exist) and converted CC0
-  asset packs. Gameplay data does not travel through portals; the target host enforces its own
+  lab's `FarmModel` as host Garden (the host Garden is authoritative; optional gardening energy, rest spots and seasons
+  are in place, but tools are not built), NPC needs/utility AI, quest tracking/objectives (contextual rules and
+  branching dialogue trees are in place), additional distinct villager designs/animations (three palette rigs exist) and
+  converted CC0 asset packs. Gameplay data does not travel through portals; the target host enforces its own
   signed rules. The world lab verifies manifest signatures/expiry/host+world binding before using `gameplay`; session
   proofs/portal consent now come from shared `playerSessionProofTemplate`/`portalConsentTemplate` builders and commands
   from `buildCommandEnvelope` (signed with the app's NIP-07/passkey/local signer), so the duplicated browser protocol
@@ -400,10 +421,12 @@ Idle).
   route leg is path-found at runtime creation and there is no dynamic rebuild, moving-obstacle replanning, off-mesh
   links, crowd separation or behaviour tree. Schedules are fixed contiguous cycles (≤16 segments, ≤86400 s) keyed by
   the world clock: on a segment boundary the NPC teleports to the segment start; there is no needs/utility AI, dynamic
-  route choice, day/night lighting, hiding/despawn, or per-activity dialogue. Dialogue is a simple scripted per-player
-  line cycle (≤16 lines, ≤280 chars, 250 ms cooldown, 2.5 m shared range) with no branching, quest memory,
-  activity-specific lines, voice/sound, player-written text or model call; talking does not affect NPC movement. NPC
-  state/cursors/cooldown are ephemeral and reset on restart or reconnect. The `/lab/play` solo lab still uses its own
+  route choice, day/night lighting, hiding/despawn, or per-activity dialogue. Dialogue is a scripted per-player line
+  cycle (≤16 lines, ≤280 chars, 250 ms cooldown, 2.5 m shared range) with contextual activity/inventory/energy rules,
+  plus optional host-configured branching trees (≤16 nodes, ≤4 choices per node, ≤60-char labels, terminal nodes,
+  cycles allowed). There is still no quest memory/objective tracking, reward handling, voice/sound, player-written text
+  or model call; talking does not affect NPC movement. NPC state/cursors/active tree nodes/cooldown are ephemeral and
+  reset on restart or reconnect. The `/lab/play` solo lab still uses its own
   local A* walker. NPCs are demo walkers, not simulated villagers.
 - **Farm loop.** Turnip/carrot/tomato selection, crop-aware E prompts, harvest, a Pocket inventory and optional
   per-player gardening energy (plant/water/harvest costs, exhaustion, regen, persistence) are wired through
@@ -441,8 +464,8 @@ Idle).
 3. **Animation depth.** More clips per action, state-machine events, blend trees/layers for upper-body tool use,
    root-motion handling and a tool/harvest action set; extend the Baku/glTF pipeline with more villager characters,
    outfits and clips (sitting, carrying, waving, tool use).
-4. **NPC depth.** Needs/utility-based activity selection (beyond fixed timed schedules), branching/quest-aware dialogue
-   choices (contextual state/activity rules exist now), dynamic obstacle replanning, crowd separation and additional
+4. **NPC depth.** Needs/utility-based activity selection (beyond fixed timed schedules), quest-aware objectives/rewards
+   (contextual rules and branching dialogue trees exist now), dynamic obstacle replanning, crowd separation and additional
    villager characters (the guide rig exists now); NPC state/save semantics, signed/content-owned routes and a typed
    `NpcDecisionProvider` seam for optional server-side models.
 5. **Game loop.** Add tools, weather/day-night and a combined homestead/town world with claims and social groups, and
@@ -462,7 +485,7 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 172 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season tests
+pnpm --filter @creaton/world-rooms test        # 189 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree tests
 
 # web client/package tests + build
 cd gameweb

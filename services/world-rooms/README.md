@@ -41,6 +41,21 @@ defaults and `examples/local.json` include a looping, talkable `Guide` with a 90
 stationary **Moss** (avatar `gardener`, activity `tending` at (6.5,6), carrot rule) and **Pip** (avatar `merchant`,
 activity `trading` at (11.5,1.5), tomato rule).
 
+NPCs can also define a **dialogue tree** (`dialogueTree: { start, nodes }`): 1..16 nodes with unique trimmed `id`
+(≤32 chars), trimmed text (≤280 chars) and 0..4 `choices` (`id` ≤32 chars unique per node, `label` ≤60 chars, `next`
+naming an existing node); `start` must name a node; terminal nodes have no choices; cycles are allowed; `dialogueTree`
+cannot be combined with `dialogue`/`dialogueRules`; malformed config fails startup with
+`world-host: npc "<id>" dialogueTree ...`. A tree NPC is `talkable` in interest. `talk { npcId }` without `choiceId`
+starts/restarts at `start`; `talk { npcId, choiceId }` is accepted only for a choice on that player's current active
+node (per-session/per-NPC state, never client node ids). Unknown/empty/non-string/stale choices fail with
+`unknown_dialogue_choice` (`That reply is not available.`); the 250 ms cooldown is checked before the node changes, and
+range/mute checks still apply. Success returns/broadcasts `nodeId` and `choices` (`[{id,label}]`) alongside `line`; the
+`npc:talk` event carries `choices` to all observers but only the speaker's client renders buttons. Terminal nodes clear
+the active node so the next bare talk restarts; state is ephemeral and never saved/exported. Plain line/rule NPCs keep
+their existing cursor/result/event shapes and ignore `choiceId`. A two-client browser run verified E starting at
+`greet`, clicks through `about` → `restless` → terminal `farewell`, observer lines without buttons, E restart and chat
+delivery; the plain-dialogue browser regression stayed green.
+
 Worlds can also declare **rest spots** (`restSpots`: up to 8; each `{ id, name?, x, z, radius?, cooldownSeconds? }`;
 defaults name `bench`, radius 2.2, cooldown 10 s; id trimmed/unique ≤64 chars, name 1..40, radius 0.5..8, cooldown
 0..3600; malformed values fail startup with `world-host: restSpots ...`; empty array allowed). The resolved list is
@@ -167,4 +182,7 @@ cooldown across reconnect/save/restart, broadcast payload and no generic `player
 defaults/bounds/validation, `seasonAt` boundaries/wrap/progress/remaining, `/worlds` + interest exposure and observer
 identity, frozen favored/non-favored/fallow growth, growth across season change, in/out-of-season and fallow harvest
 bonuses, direct and `interact` paths/result+event shapes, energy charged once, old-save fallback, persistence across
-restart, disabled-world behavior and demo configs; 172 tests total).
+restart, disabled-world behavior and demo configs) and 17 branching-dialogue-tree tests (config validation/limits/
+conflicts, talkable view, start/choose/advance/terminal/restart, unknown/stale/non-string choices, cooldown not
+advancing, per-player/per-NPC independence, observer event equality, client node-id and payload isolation, mute/range/
+unknown NPC, reconnect reset, cycles, plain-dialogue compatibility, no manifest/save leakage; 189 tests total).

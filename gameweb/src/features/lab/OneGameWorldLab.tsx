@@ -250,6 +250,12 @@ interface InterestPayload {
   season?: SeasonView;
 }
 
+/** One host-configured reply on the active dialogue-tree node. */
+interface DialogueChoice {
+  id: string;
+  label: string;
+}
+
 interface NpcView {
   id: string;
   name: string;
@@ -490,7 +496,14 @@ export function OneGameWorldLab() {
   const [npcs, setNpcs] = useState<NpcView[]>([]);
   const [hudSelf, setHudSelf] = useState<{ pubkey: string; x: number; z: number } | null>(null);
   const [chatLog, setChatLog] = useState<ChatLine[]>([]);
-  const [dialogue, setDialogue] = useState<{ npcName: string; line: string; at: number } | null>(null);
+  const [dialogue, setDialogue] = useState<{
+    npcName: string;
+    line: string;
+    at: number;
+    npcId?: string;
+    nodeId?: string;
+  } | null>(null);
+  const [dialogueChoices, setDialogueChoices] = useState<DialogueChoice[]>([]);
   const [chatText, setChatText] = useState("");
   const [selectedPlotId, setSelectedPlotId] = useState<string | null>(null);
   const [targetHostInput, setTargetHostInput] = useState("");
@@ -522,7 +535,14 @@ export function OneGameWorldLab() {
   const interactRequestedRef = useRef(false);
   const interactFocusRef = useRef<InteractionFocus | null>(null);
   const interactHintRef = useRef("Walk near a plot or NPC and press E.");
-  const dialogueRef = useRef<{ npcName: string; line: string; at: number } | null>(null);
+  const dialogueRef = useRef<{
+    npcName: string;
+    line: string;
+    at: number;
+    npcId?: string;
+    nodeId?: string;
+  } | null>(null);
+  const dialogueChoicesRef = useRef<DialogueChoice[]>([]);
   const seedRef = useRef<SeedCrop>("turnip");
   const cameraOrbitRef = useRef({ ...INITIAL_CAMERA_ORBIT });
   const cameraDragRef = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -836,6 +856,8 @@ export function OneGameWorldLab() {
     setChatLog([]);
     dialogueRef.current = null;
     setDialogue(null);
+    dialogueChoicesRef.current = [];
+    setDialogueChoices([]);
     setHudSelf(null);
     setSelfInventory({});
     setSelfEnergy(null);
@@ -1378,6 +1400,7 @@ export function OneGameWorldLab() {
         avatar: lastNpcs.find((npc) => npc.id === id)?.avatar ?? DEFAULT_NPC_AVATAR,
       })),
       dialogue: dialogueRef.current,
+      dialogueChoices: dialogueChoicesRef.current,
       scene: {
         props: sceneProps.length,
         entities: scenePropIds.length,
@@ -1447,10 +1470,24 @@ export function OneGameWorldLab() {
                 npcName: typeof data.name === "string" && data.name ? data.name : "NPC",
                 line: spokenLine,
                 at: typeof data.at === "number" ? data.at : Date.now(),
+                ...(typeof data.npcId === "string" ? { npcId: data.npcId } : {}),
+                ...(typeof data.nodeId === "string" ? { nodeId: data.nodeId } : {}),
               };
               dialogueRef.current = spoken;
               setDialogue(spoken);
             }
+            // Branching trees return configured choices to every observer; only the player who spoke may click them.
+            const choices: DialogueChoice[] =
+              data.from === playerPubkey && Array.isArray(data.choices)
+                ? data.choices
+                    .filter(
+                      (choice: any) =>
+                        choice && typeof choice.id === "string" && typeof choice.label === "string",
+                    )
+                    .map((choice: any) => ({ id: choice.id, label: choice.label }))
+                : [];
+            dialogueChoicesRef.current = choices;
+            setDialogueChoices(choices);
           }
         });
         room.onMessage("world:command-result", (result: any) => {
@@ -1497,6 +1534,8 @@ export function OneGameWorldLab() {
       interactHintRef.current = "Walk near a plot or NPC and press E.";
       dialogueRef.current = null;
       setDialogue(null);
+      dialogueChoicesRef.current = [];
+      setDialogueChoices([]);
       roomMetaRef.current = null;
       roomRef.current = null;
       debugRef.current = null;
@@ -2420,6 +2459,29 @@ export function OneGameWorldLab() {
               <span className="font-semibold text-mint-ink">{dialogue.npcName}</span>{" "}
               <span>{dialogue.line}</span>
             </p>
+          ) : null}
+          {dialogue && dialogueChoices.length > 0 ? (
+            <div
+              aria-label="Dialogue choices"
+              className="mt-2 flex flex-wrap gap-2"
+              data-testid="world-lab-dialogue-choices"
+              role="group"
+            >
+              {dialogueChoices.map((choice) => (
+                <button
+                  className="btn btn-ghost btn-sm text-ink"
+                  data-testid={`world-lab-dialogue-choice-${choice.id}`}
+                  key={choice.id}
+                  onClick={() => {
+                    const npcId = dialogueRef.current?.npcId;
+                    if (npcId) sendAction("talk", { npcId, choiceId: choice.id });
+                  }}
+                  type="button"
+                >
+                  {choice.label}
+                </button>
+              ))}
+            </div>
           ) : null}
           <div className="mt-3 flex flex-wrap gap-2">
             {["wave", "sparkle", "dance", "heart"].map((emote) => (

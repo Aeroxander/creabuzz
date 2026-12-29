@@ -253,6 +253,63 @@ export interface ResolvedNpcDialogueRule {
   lines: string[];
 }
 
+/**
+ * One selectable reply on a branching dialogue node. `next` names the node the
+ * conversation advances to when the player chooses this reply. Unknown fields
+ * are dropped on resolve.
+ */
+export interface NpcDialogueChoiceDefinition {
+  /** Unique identifier within its node; trimmed, 1..32 characters. */
+  id: string;
+  /** Display label shown to clients; trimmed, 1..60 characters. */
+  label: string;
+  /** Target node id; must match an existing node in the same tree. */
+  next: string;
+}
+
+/** One node of an optional branching dialogue tree. Unknown fields are dropped on resolve. */
+export interface NpcDialogueNodeDefinition {
+  /** Unique identifier within its tree; trimmed, 1..32 characters. */
+  id: string;
+  /** Text spoken when this node is reached; trimmed, 1..280 characters. */
+  text: string;
+  /** Selectable replies; 0..4 entries. Omit or use `[]` for a terminal node. */
+  choices?: NpcDialogueChoiceDefinition[];
+}
+
+/**
+ * Optional host-configured branching dialogue per NPC. Talking without a
+ * `choiceId` starts at `start`; each later `talk` may send the `id` of a
+ * choice on the player's current node to advance to its `next` node. Nodes
+ * may form cycles. Unknown fields are dropped on resolve.
+ */
+export interface NpcDialogueTreeDefinition {
+  /** Node id where a fresh conversation starts; must match an existing node. */
+  start: string;
+  /** Nodes in config order; 1..16 entries with unique ids. */
+  nodes: NpcDialogueNodeDefinition[];
+}
+
+/** Normalized dialogue choice with trimmed `id`, `label` and `next`. */
+export interface ResolvedNpcDialogueChoice {
+  id: string;
+  label: string;
+  next: string;
+}
+
+/** Normalized dialogue node; `choices` is always present (`[]` for a terminal node). */
+export interface ResolvedNpcDialogueNode {
+  id: string;
+  text: string;
+  choices: ResolvedNpcDialogueChoice[];
+}
+
+/** Normalized dialogue tree with a validated `start` and every `next` resolved. */
+export interface ResolvedNpcDialogueTree {
+  start: string;
+  nodes: ResolvedNpcDialogueNode[];
+}
+
 /** Avatar models the reference client can render for an NPC. */
 export const SUPPORTED_NPC_AVATARS = ["wren", "gardener", "merchant"] as const;
 
@@ -286,7 +343,8 @@ export interface NpcDefinition {
   loop?: boolean;
   /**
    * Scripted lines spoken in order by the `talk` command; 1..16 trimmed
-   * non-empty strings of at most 280 characters. Omit for a silent NPC.
+   * non-empty strings of at most 280 characters. Omit for a silent NPC (or for
+   * a tree NPC, which speaks `dialogueTree` instead).
    */
   dialogue?: string[];
   /**
@@ -295,6 +353,14 @@ export interface NpcDefinition {
    * `dialogue` is used. An empty array is rejected; omit for no rules.
    */
   dialogueRules?: NpcDialogueRule[];
+  /**
+   * Optional branching dialogue tree. When present the NPC is talkable and
+   * `dialogue` is not used; talking starts at `start` and a later `talk`
+   * `choiceId` advances to that choice's `next` node. Cannot be combined with
+   * `dialogue` or `dialogueRules`; may be combined with movement/schedule and
+   * avatar fields. Omit for the linear `dialogue`/`dialogueRules` behavior.
+   */
+  dialogueTree?: NpcDialogueTreeDefinition;
 }
 
 /** Normalized NPC definition with every optional field resolved. */
@@ -307,7 +373,7 @@ export interface ResolvedNpcDefinition {
   route: NpcRoutePoint[];
   speed: number;
   loop: boolean;
-  /** Normalized scripted dialogue lines; empty for a silent NPC. */
+  /** Normalized scripted dialogue lines; empty for a silent NPC or a tree NPC. */
   dialogue: string[];
   /**
    * Normalized contextual dialogue rules in config order; always present (`[]`
@@ -321,6 +387,11 @@ export interface ResolvedNpcDefinition {
    * the ones the runtime validates and walks.
    */
   schedule: ResolvedNpcScheduleEntry[];
+  /**
+   * Normalized branching dialogue tree; present only when configured on the
+   * input, so plain `dialogue`/`dialogueRules` NPCs keep their exact shape.
+   */
+  dialogueTree?: ResolvedNpcDialogueTree;
 }
 
 export interface WorldDefinition {
@@ -426,7 +497,7 @@ export interface ResolvedWorldDefinition {
   scene: { props: ResolvedScenePropDefinition[] };
   /** Normalized rest spots in config order; always present (`[]` when omitted). */
   restSpots: ResolvedRestSpot[];
-  /** Normalized NPC definitions (only id/name/kind/avatar/route/speed/loop/dialogue/dialogueRules/schedule are kept). */
+  /** Normalized NPC definitions (only id/name/kind/avatar/route/speed/loop/dialogue/dialogueRules/schedule/dialogueTree are kept). */
   npcs: ResolvedNpcDefinition[];
   /** Validated default spawn for newly created players. */
   spawn: { x: number; z: number };
@@ -533,6 +604,18 @@ export const MAX_NPC_SCHEDULE_SECONDS = 86400;
 export const MAX_NPC_ACTIVITY_LENGTH = 64;
 /** Upper bound on contextual dialogue rules per NPC. */
 export const MAX_NPC_DIALOGUE_RULES = 8;
+/** Upper bound on nodes in one NPC dialogue tree. */
+export const MAX_NPC_DIALOGUE_TREE_NODES = 16;
+/** Upper bound on choices on one dialogue tree node. */
+export const MAX_NPC_DIALOGUE_CHOICES = 4;
+/** Upper bound on a dialogue node id, in characters after trimming. */
+export const MAX_NPC_DIALOGUE_NODE_ID_LENGTH = 32;
+/** Upper bound on a dialogue node's text, in characters after trimming. */
+export const MAX_NPC_DIALOGUE_NODE_TEXT_LENGTH = 280;
+/** Upper bound on a dialogue choice id, in characters after trimming. */
+export const MAX_NPC_DIALOGUE_CHOICE_ID_LENGTH = 32;
+/** Upper bound on a dialogue choice label, in characters after trimming. */
+export const MAX_NPC_DIALOGUE_CHOICE_LABEL_LENGTH = 60;
 /** Upper bound on a dialogue rule's `minCount`. */
 export const MAX_NPC_DIALOGUE_MIN_COUNT = 1_000_000;
 /** Smallest allowed energy boundary in a dialogue rule. */
@@ -1139,6 +1222,114 @@ function resolveNpcDialogueRules(id: string, raw: unknown): ResolvedNpcDialogueR
 }
 
 /**
+ * Validate and normalize one NPC's optional branching dialogue tree. Nodes and
+ * each node's choices keep config order; a node without choices resolves to
+ * `choices: []` (terminal). Node ids must be unique, every choice `next` and
+ * `start` must reference an existing node, and cycles are allowed so an
+ * operator can write intentional loops. Unknown fields are never copied. All
+ * failures start with `world-host: npc "<id>" dialogueTree ...` so an operator
+ * can find the actor.
+ */
+function resolveNpcDialogueTree(id: string, raw: unknown): ResolvedNpcDialogueTree | undefined {
+  if (raw === undefined) return undefined;
+  const prefix = `npc "${id}" dialogueTree`;
+  if (!isRecord(raw)) throw new Error(`world-host: ${prefix} must be an object when present`);
+  if (!Array.isArray(raw.nodes)) throw new Error(`world-host: ${prefix}.nodes must be an array`);
+  if (raw.nodes.length < 1 || raw.nodes.length > MAX_NPC_DIALOGUE_TREE_NODES) {
+    throw new Error(
+      `world-host: ${prefix}.nodes must contain between 1 and ${MAX_NPC_DIALOGUE_TREE_NODES} nodes`,
+    );
+  }
+  const seenNodeIds = new Set<string>();
+  const nodes = raw.nodes.map((rawNode, nodeIndex): ResolvedNpcDialogueNode => {
+    const label = `${prefix}.nodes[${nodeIndex}]`;
+    if (!isRecord(rawNode)) throw new Error(`world-host: ${label} must be an object`);
+    if (typeof rawNode.id !== "string") throw new Error(`world-host: ${label}.id must be a non-empty string`);
+    const nodeId = rawNode.id.trim();
+    if (nodeId.length === 0) throw new Error(`world-host: ${label}.id must be a non-empty string`);
+    if (nodeId.length > MAX_NPC_DIALOGUE_NODE_ID_LENGTH) {
+      throw new Error(`world-host: ${label}.id must be at most ${MAX_NPC_DIALOGUE_NODE_ID_LENGTH} characters`);
+    }
+    if (seenNodeIds.has(nodeId)) throw new Error(`world-host: ${prefix} node id "${nodeId}" is duplicated`);
+    seenNodeIds.add(nodeId);
+
+    if (typeof rawNode.text !== "string") throw new Error(`world-host: ${label}.text must be a non-empty string`);
+    const text = rawNode.text.trim();
+    if (text.length === 0) throw new Error(`world-host: ${label}.text must be a non-empty string`);
+    if (text.length > MAX_NPC_DIALOGUE_NODE_TEXT_LENGTH) {
+      throw new Error(`world-host: ${label}.text must be at most ${MAX_NPC_DIALOGUE_NODE_TEXT_LENGTH} characters`);
+    }
+
+    let choices: ResolvedNpcDialogueChoice[] = [];
+    if (rawNode.choices !== undefined) {
+      if (!Array.isArray(rawNode.choices)) {
+        throw new Error(`world-host: ${label}.choices must be an array when present`);
+      }
+      if (rawNode.choices.length > MAX_NPC_DIALOGUE_CHOICES) {
+        throw new Error(
+          `world-host: ${label}.choices must contain between 0 and ${MAX_NPC_DIALOGUE_CHOICES} choices`,
+        );
+      }
+      const seenChoiceIds = new Set<string>();
+      choices = rawNode.choices.map((rawChoice, choiceIndex): ResolvedNpcDialogueChoice => {
+        const choiceLabel = `${label}.choices[${choiceIndex}]`;
+        if (!isRecord(rawChoice)) throw new Error(`world-host: ${choiceLabel} must be an object`);
+        if (typeof rawChoice.id !== "string") {
+          throw new Error(`world-host: ${choiceLabel}.id must be a non-empty string`);
+        }
+        const choiceId = rawChoice.id.trim();
+        if (choiceId.length === 0) throw new Error(`world-host: ${choiceLabel}.id must be a non-empty string`);
+        if (choiceId.length > MAX_NPC_DIALOGUE_CHOICE_ID_LENGTH) {
+          throw new Error(
+            `world-host: ${choiceLabel}.id must be at most ${MAX_NPC_DIALOGUE_CHOICE_ID_LENGTH} characters`,
+          );
+        }
+        if (seenChoiceIds.has(choiceId)) {
+          throw new Error(`world-host: ${label} choice id "${choiceId}" is duplicated`);
+        }
+        seenChoiceIds.add(choiceId);
+        if (typeof rawChoice.label !== "string") {
+          throw new Error(`world-host: ${choiceLabel}.label must be a non-empty string`);
+        }
+        const choiceText = rawChoice.label.trim();
+        if (choiceText.length === 0) throw new Error(`world-host: ${choiceLabel}.label must be a non-empty string`);
+        if (choiceText.length > MAX_NPC_DIALOGUE_CHOICE_LABEL_LENGTH) {
+          throw new Error(
+            `world-host: ${choiceLabel}.label must be at most ${MAX_NPC_DIALOGUE_CHOICE_LABEL_LENGTH} characters`,
+          );
+        }
+        if (typeof rawChoice.next !== "string") {
+          throw new Error(`world-host: ${choiceLabel}.next must be a non-empty string`);
+        }
+        const next = rawChoice.next.trim();
+        if (next.length === 0) throw new Error(`world-host: ${choiceLabel}.next must be a non-empty string`);
+        return { id: choiceId, label: choiceText, next };
+      });
+    }
+    return { id: nodeId, text, choices };
+  });
+
+  // Targets are checked once every node id is known, so nodes may be listed in
+  // any order and cycles may point forwards or backwards.
+  nodes.forEach((node, nodeIndex) => {
+    node.choices.forEach((choice, choiceIndex) => {
+      if (!seenNodeIds.has(choice.next)) {
+        throw new Error(
+          `world-host: ${prefix}.nodes[${nodeIndex}].choices[${choiceIndex}].next must match an existing node id, got "${choice.next}"`,
+        );
+      }
+    });
+  });
+  if (typeof raw.start !== "string") throw new Error(`world-host: ${prefix}.start must be a non-empty string`);
+  const start = raw.start.trim();
+  if (start.length === 0) throw new Error(`world-host: ${prefix}.start must be a non-empty string`);
+  if (!seenNodeIds.has(start)) {
+    throw new Error(`world-host: ${prefix}.start must match an existing node id, got "${start}"`);
+  }
+  return { start, nodes };
+}
+
+/**
  * Validate and normalize one world's NPCs. Unknown fields are never copied into
  * the runtime, and malformed definitions are rejected with `world-host: npc ...`
  * errors so an operator typo cannot silently remove or move an actor. Route
@@ -1187,6 +1378,12 @@ function resolveWorldNpcs(worldId: string, raw: unknown, boundsHalfExtent: numbe
       avatar = entry.avatar as NpcAvatar;
     }
 
+    // A dialogue tree replaces the linear script entirely; combining them would
+    // make the talk response ambiguous, so reject the conflict at startup.
+    if (entry.dialogueTree !== undefined && (entry.dialogue !== undefined || entry.dialogueRules !== undefined)) {
+      throw new Error(`world-host: npc "${id}" dialogueTree cannot be combined with dialogue or dialogueRules`);
+    }
+
     // The base route is always required and shape-validated. When a schedule
     // is present this route is not walked and is not checked for reachability
     // in the runtime; only the schedule's segment routes run.
@@ -1233,9 +1430,22 @@ function resolveWorldNpcs(worldId: string, raw: unknown, boundsHalfExtent: numbe
     }
 
     const dialogueRules = resolveNpcDialogueRules(id, entry.dialogueRules);
+    const dialogueTree = resolveNpcDialogueTree(id, entry.dialogueTree);
     const schedule = resolveNpcSchedule(id, entry.schedule, boundsHalfExtent);
 
-    return { id, name, kind, avatar, route, speed, loop, dialogue, dialogueRules, schedule };
+    return {
+      id,
+      name,
+      kind,
+      avatar,
+      route,
+      speed,
+      loop,
+      dialogue,
+      dialogueRules,
+      schedule,
+      ...(dialogueTree === undefined ? {} : { dialogueTree }),
+    };
   });
 }
 

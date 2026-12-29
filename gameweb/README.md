@@ -163,6 +163,13 @@ world). The page:
   to the harvest result count in season; the existing harvest row/chat automatically shows the bonus (`turnip × 2`,
   `turnip harvested (x2)`). The readout disappears when the host omits seasons; the debug hook exposes `season` and
   `plots` (`crop.stage`/`readyAt`/`plantedAt`); there are no seasonal visuals or weather yet;
+- supports **branching NPC dialogue**: when the host sends `npc:talk` for a tree NPC, the dialogue line renders as
+  usual and the speaking player's client shows the node's host-configured choices as buttons
+  (`world-lab-dialogue-choices`, `world-lab-dialogue-choice-<id>`). Clicking sends `talk { npcId, choiceId }`; the host
+  validates the choice against the player's current node and returns the next node/choices. Observers and players who
+  did not speak see the line but no buttons (`data.from === playerPubkey` gates choices). Terminal nodes hide the
+  container; E sends a bare `talk` and restarts at the tree root. The debug hook exposes `dialogue` (`npcId`/`nodeId`)
+  and `dialogueChoices`; plain line/rule NPCs still show no buttons and keep their existing behavior;
 - **reconnect:** if the room closes unexpectedly (for example the host restarts), the page keeps the selected world,
   shows `Connection lost — waiting for the host…` with a `world-lab-reconnecting` notice and a `world-lab-reconnect-now`
   Retry button, probes `/worlds` about once a second, and re-runs the normal signed join once the host answers again.
@@ -237,6 +244,12 @@ Verified in Chromium with WebGPU:
   the activity rule line fired (`I'm making my rounds. Mind the pillars on your way.`). After farming a turnip, the
   inventory rule beat the still-active patrolling rule (`I see turnips in your pocket. Fine work!`); Bob received every
   line in his chat log. Screenshot: `docs/game-framework/images/one-game-world-lab-dialogue-rules.png`.
+- **Branching dialogue:** against a plaza tree NPC `Bram` (`greet` → `restless`/`about` → terminal `farewell`) 1.58 m
+  from spawn, E showed `Evening, traveler. The garden's been restless.` with three choice buttons; Bob saw the same HUD
+  line and zero buttons. Clicking `about` → `ask` → `leave` moved Alice through `about` (`Bram. I keep the old bench
+  and the old stories.`) and `restless` to `Mind the lantern on your way out.` with the choice container gone; Bob saw
+  each line in order. E after the terminal restarted at `greet` with three choices and no error; both chat logs held
+  all five lines. Screenshot: `docs/game-framework/images/one-game-world-lab-dialogue-tree.png`.
 - **Host restart + reconnect:** with grow 4 s and energy max 50 / starting 20 / costs 2-1-1 / regen 0.1/s, Alice claimed
   plot-2, planted, watered (stage 1, energy 17.22), walked to x=0.94 and let the host save. Playwright stopped the host
   with SIGTERM; both clients showed the reconnect notice. Restarting the host on the same data dir made both auto-rejoin
@@ -423,10 +436,11 @@ selector (turnip/carrot/tomato), crop-aware E prompts, a **Pocket** inventory re
 optional **Energy** readout (`world-lab-energy`) come from host-authoritative Garden state. Rest spots are simple bench
 refills with a per-session cooldown (no sleep/day cycle, buffs or multi-player ownership); seasons are a fixed host-clock
 cycle that only changes favored-crop growth speed and in-season harvest yield (no weather, forecasts, visuals or
-off-season planting restrictions). Terrain slopes/steps/Jolt, NPC needs/branching dialogue, tools, a low-end/mobile
-device performance matrix and further asset production (more villager characters/outfits and clips, converted CC0 packs,
-LOD/texture pipeline) remain future work (fixed timed schedules are host-side and the HUD shows their activity);
-host-restart persistence with auto-reconnect, bench rest, seasonal Garden play and mobile touch controls are
+off-season planting restrictions). Branching dialogue trees are fixed host-configured text/choices with no quest state,
+objectives or rewards. Terrain slopes/steps/Jolt, NPC needs/quest tracking, tools, a low-end/mobile device performance
+matrix and further asset production (more villager characters/outfits and clips, converted CC0 packs, LOD/texture
+pipeline) remain future work (fixed timed schedules are host-side and the HUD shows their activity); host-restart
+persistence with auto-reconnect, bench rest, seasonal Garden play, branching dialogue and mobile touch controls are
 browser-verified; legacy absolute `move` is disabled by default on the host,
 and browser protocol helpers come from the shared framework. The controller is flat-ground with a height seam.
 

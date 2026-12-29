@@ -54,6 +54,8 @@ import type {
   NpcRoutePoint,
   ResolvedHostConfig,
   ResolvedNpcDialogueRule,
+  ResolvedNpcDialogueNode,
+  ResolvedNpcDialogueTree,
   ResolvedNpcDefinition,
   ResolvedWorldDefinition,
   RuntimeSettings,
@@ -117,6 +119,8 @@ const MAX_NPC_LEG_TRANSITIONS_PER_TICK = 8;
 /** WebSocket close code used when a host moderator kicks a player. */
 export const MODERATION_KICK_CLOSE_CODE = 4001;
 const MUTED_ERROR = "You are muted by a host moderator.";
+/** Rejection text for a missing, malformed or stale dialogue-tree `choiceId`. */
+const UNKNOWN_DIALOGUE_CHOICE_ERROR = "That reply is not available.";
 /** Minimum milliseconds between two successful `talk` commands from one session. */
 const TALK_COOLDOWN_MS = 250;
 
@@ -170,6 +174,13 @@ interface SessionRecord {
    * at line 0. Reconnect creates a fresh session, so sequences restart at line 0.
    */
   npcTalkCursors?: Record<string, NpcTalkCursor>;
+  /**
+   * Ephemeral per-NPC active dialogue-tree node id: the node whose choices the
+   * player may select on the next `talk`. Absent when the player is not in a
+   * tree conversation, when their current node is terminal, or after reconnect
+   * (a fresh session). Never persisted and never part of saves or exports.
+   */
+  npcDialogueNodes?: Record<string, string>;
 }
 
 /** Ephemeral cursor for one player's conversation with one NPC. */
@@ -226,10 +237,12 @@ interface NpcRunner {
   loop: boolean;
   /** True once the NPC finished (loop:false) or was stopped after an unreachable leg. */
   stopped: boolean;
-  /** Scripted lines spoken by `talk`; empty means the NPC is silent. */
+  /** Scripted lines for linear talk; empty for a silent or dialogue-tree NPC. */
   dialogue: string[];
-  /** Contextual dialogue rules evaluated in config order at talk time. */
+  /** Contextual dialogue rules for linear talk, evaluated in config order at talk time. */
   dialogueRules: ResolvedNpcDialogueRule[];
+  /** Branching dialogue tree from the NPC definition; `undefined` for linear NPCs. */
+  dialogueTree?: ResolvedNpcDialogueTree;
   /** Precomputed schedule segments; empty when the NPC has no schedule. */
   schedule: NpcScheduleSegment[];
   /** Index of the active schedule segment, or -1 when unscheduled. */
@@ -284,7 +297,7 @@ export interface NpcView {
   yaw: number;
   /** Current travel speed in units per second; `0` when the NPC is stopped. */
   speed: number;
-  /** Whether the NPC has scripted dialogue the `talk` command can speak. */
+  /** Whether the NPC has scripted dialogue or a dialogue tree the `talk` command can speak. */
   talkable: boolean;
   /** Active schedule activity, or `null` when the NPC has no schedule. */
   activity: string | null;
@@ -613,6 +626,18 @@ export class WorldRuntime {
       stopped: true,
       dialogue: [...definition.dialogue],
       dialogueRules: definition.dialogueRules.map((rule) => ({ ...rule, lines: [...rule.lines] })),
+      ...(definition.dialogueTree === undefined
+        ? {}
+        : {
+            dialogueTree: {
+              start: definition.dialogueTree.start,
+              nodes: definition.dialogueTree.nodes.map((node) => ({
+                id: node.id,
+                text: node.text,
+                choices: node.choices.map((choice) => ({ ...choice })),
+              })),
+            },
+          }),
       schedule,
       activeSegmentIndex: -1,
       activity: null,
@@ -697,7 +722,7 @@ export class WorldRuntime {
         z: state.z,
         yaw: state.yaw,
         speed: npc.stopped ? 0 : state.speed,
-        talkable: npc.dialogue.length > 0 || npc.dialogueRules.length > 0,
+        talkable: npc.dialogue.length > 0 || npc.dialogueRules.length > 0 || npc.dialogueTree !== undefined,
         activity: npc.activity,
       };
     });
@@ -1379,6 +1404,9 @@ export class WorldRuntime {
         NPC_TALK_RANGE,
       ) !== null;
     if (!inRange) return { ok: false, error: `${npc.name} is too far away to talk to.`, code: "too_far" };
+    if (npc.dialogueTree !== undefined) {
+      return this.handleDialogueTreeTalk(context, npc, session, player);
+    }
     const { poolKey, lines } = this.selectNpcDialogue(npc, player);
     if (lines.length === 0) {
       return { ok: false, error: `${npc.name} has nothing to say right now.`, code: "npc_no_dialogue" };
@@ -1410,6 +1438,98 @@ export class WorldRuntime {
       },
     });
     return { ok: true, result: { npcId: npc.id, name: npc.name, kind: npc.kind, line, lineIndex, at: context.now } };
+  }
+
+  /**
+   * Advance one player's branching conversation with a nearby NPC. Without a
+   * `choiceId` the conversation restarts at `tree.start`; with one, the trimmed
+   * id must name a choice on that player's current active node. Choice
+   * validation and the shared talk cooldown both happen before any node state
+   * changes, so a rejected or rate-limited reply never advances the player.
+   * Tree state is ephemeral, per-session and per-NPC: it lives on the session
+   * only and is cleared when a node is terminal or the session ends.
+   */
+  private handleDialogueTreeTalk(
+    context: { state: WorldSave; command: CommandEnvelope; now: number },
+    npc: NpcRunner,
+    session: SessionRecord,
+    player: StoredPlayer,
+  ): CommandResult {
+    const tree = npc.dialogueTree!;
+    const rawChoiceId = isRecord(context.command.payload) ? context.command.payload.choiceId : undefined;
+    const selecting = rawChoiceId !== undefined && rawChoiceId !== null;
+    let node: ResolvedNpcDialogueNode | undefined;
+    if (selecting) {
+      if (typeof rawChoiceId !== "string") {
+        return { ok: false, error: UNKNOWN_DIALOGUE_CHOICE_ERROR, code: "unknown_dialogue_choice" };
+      }
+      const choiceId = rawChoiceId.trim();
+      const activeNodeId = session.npcDialogueNodes?.[npc.id];
+      if (choiceId.length === 0 || activeNodeId === undefined) {
+        return { ok: false, error: UNKNOWN_DIALOGUE_CHOICE_ERROR, code: "unknown_dialogue_choice" };
+      }
+      const label = `npc "${npc.id}" dialogueTree`;
+      const activeNode = tree.nodes.find((candidate) => candidate.id === activeNodeId);
+      const choice = activeNode?.choices.find((candidate) => candidate.id === choiceId);
+      if (choice === undefined) {
+        return { ok: false, error: UNKNOWN_DIALOGUE_CHOICE_ERROR, code: "unknown_dialogue_choice" };
+      }
+      // Startup validation guarantees every `next` names an existing node.
+      node = tree.nodes.find((candidate) => candidate.id === choice.next);
+      if (node === undefined) {
+        console.error(`world-rooms: ${label} choice "${choiceId}" points at missing node "${choice.next}"`);
+        return { ok: false, error: UNKNOWN_DIALOGUE_CHOICE_ERROR, code: "unknown_dialogue_choice" };
+      }
+    } else {
+      node = tree.nodes.find((candidate) => candidate.id === tree.start);
+      if (node === undefined) {
+        console.error(`world-rooms: npc "${npc.id}" dialogueTree has no start node "${tree.start}"`);
+        return { ok: false, error: UNKNOWN_DIALOGUE_CHOICE_ERROR, code: "unknown_dialogue_choice" };
+      }
+    }
+    if (
+      session.lastTalkAt !== undefined &&
+      Math.round((context.now - session.lastTalkAt) * 1000) < TALK_COOLDOWN_MS
+    ) {
+      return { ok: false, error: "Slow down a little before talking again.", code: "talk_rate_limited" };
+    }
+    // Mutate only after validation and the cooldown pass. A node with choices
+    // is a prompt the player answers next; a terminal node clears the active
+    // state so a later choiceId is refused until a fresh no-choice talk.
+    if (node.choices.length > 0) {
+      const activeNodes =
+        session.npcDialogueNodes ?? (session.npcDialogueNodes = Object.create(null) as Record<string, string>);
+      activeNodes[npc.id] = node.id;
+    } else if (session.npcDialogueNodes !== undefined) {
+      delete session.npcDialogueNodes[npc.id];
+    }
+    session.lastTalkAt = context.now;
+    const choices = node.choices.map(({ id, label }) => ({ id, label }));
+    this.broadcastEvent({
+      type: "npc:talk",
+      data: {
+        from: player.pubkey,
+        name: npc.name,
+        npcId: npc.id,
+        kind: npc.kind,
+        line: node.text,
+        nodeId: node.id,
+        choices: choices.map((choice) => ({ ...choice })),
+        at: context.now,
+      },
+    });
+    return {
+      ok: true,
+      result: {
+        npcId: npc.id,
+        name: npc.name,
+        kind: npc.kind,
+        line: node.text,
+        nodeId: node.id,
+        choices,
+        at: context.now,
+      },
+    };
   }
 
   /** Run one client command through validation, per-player idempotency and feature modules. */

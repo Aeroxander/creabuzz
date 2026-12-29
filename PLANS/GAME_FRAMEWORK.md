@@ -41,7 +41,7 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   86 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 4 manifest + 4 protocol-template + 14
-  existing app); 4 package smoke tests; framework 45; SDK 15; 130 new host tests (world-rooms 172); browser evidence.
+  existing app); 4 package smoke tests; framework 45; SDK 15; 147 new host tests (world-rooms 189); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
@@ -62,7 +62,16 @@ The generic v0 plan below is implemented on `gameframework`:
   Contextual `dialogueRules` (≤8 per NPC, host-evaluated in order against active activity, player inventory
   `hasItem`/`minCount` and inclusive energy bounds when energy is enabled; first match else base lines, pool switch
   restarts at line 0) drive the demo Guide's low-energy, turnip-in-pocket and patrolling lines. A two-client browser run
-  verified base cycling → activity line → inventory line beating activity, broadcast to the observer.
+  verified base cycling → activity line → inventory line beating activity, broadcast to the observer. Optional
+  **branching dialogue trees** (`dialogueTree` on an NPC: 1..16 nodes of ≤280-char text with 0..4 choices per node,
+  unique ids, labels ≤60 chars, `next` naming an existing node, `start` naming a node, not combinable with
+  `dialogue`/`dialogueRules`) let `talk {npcId}` start/restart at the tree root and `talk {npcId, choiceId}` advance
+  only through a host-validated choice on that player's current node (client node ids ignored; stale/unknown choices
+  return `unknown_dialogue_choice`; the 250 ms cooldown is checked before the node moves). Tree results/events carry
+  `nodeId` and `choices` (labels configured; observers see the line but only the speaker's client renders buttons);
+  active nodes are per-player/per-NPC session state, terminal nodes clear them, and nothing is saved/exported. A
+  two-client browser run verified E → `greet` (3 choices) → `about` → `restless` → terminal `farewell`, observer lines
+  without buttons, E restart and chat delivery; plain line/rule dialogue regressions stayed green.
   `/lab/world` renders/interpolates NPCs (host NPCs use the skinned villager rig named by their `avatar` — Wren,
   gardener Moss or merchant Pip; players stay sprout), offers on-screen touch D-pad/Jump/E controls on coarse-pointer or
   narrow viewports (mobile 390×844 run verified move/release, jump, claim and plant; hidden on desktop), with activity
@@ -87,9 +96,9 @@ The generic v0 plan below is implemented on `gameframework`:
   spring/turnip, summer/tomato, autumn/carrot, winter-fallow cycle. A real browser host-restart run verified
   that clients show a reconnect notice while the host is down, auto-rejoin the restarted host on the same data dir, and
   keep position, claim/crop, inventory and energy; the restored crop then grew and harvested. Still partial: the
-  controller is flat-ground without slopes/steps or Jolt, NPC needs/utility AI and branching/quest dialogue are absent
-  (contextual dialogue rules are in place), no additional distinct villager designs/CC0 packs are built yet, tools and
-  weather/day-night are absent, and the lab's standalone farm is not host gameplay. Legacy
+  controller is flat-ground without slopes/steps or Jolt, NPC needs/utility AI and quest tracking/rewards are absent
+  (contextual rules and branching dialogue trees are in place), no additional distinct villager designs/CC0 packs are
+  built yet, tools and weather/day-night are absent, and the lab's standalone farm is not host gameplay. Legacy
   absolute `move` is disabled by default (`allowLegacyMove` opt-in). The world lab verifies manifests before using
   signed gameplay, and browser proofs/consent/commands now use shared framework helpers.
 - **Federation proof:** two independent CLI hosts in `services/world-rooms/test/federation.test.ts`, with signed auth
