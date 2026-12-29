@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import {
   createPlayerSessionProofEvent,
+  createPortalTicket,
   generateServerKeypair,
   serverKeypairFromHex,
   type CommandEnvelope,
@@ -21,8 +22,10 @@ import {
   MAX_TOOL_HARVEST_BONUS,
   MAX_TOOL_ID_LENGTH,
   MAX_TOOL_NAME_LENGTH,
+  MAX_TOOL_USES,
   MAX_TOOLS,
   MIN_TOOL_HARVEST_BONUS,
+  MIN_TOOL_USES,
   MIN_TOOLS,
   SUPPORTED_TOOL_EFFECTS,
   resolveHostConfig,
@@ -2278,5 +2281,899 @@ test("completing demo Bram's errand unlocks the Hoe and applies its -1 plant cos
     } finally {
       await rm(dataDir, { recursive: true, force: true });
     }
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Tool durability: options (`uses`)
+// ---------------------------------------------------------------------------
+
+const DURABLE_TOOLS: ToolDefinition[] = [
+  { id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1, uses: 2 },
+  { id: "spade", name: "Spade", effect: "plantEnergyDiscount", value: 2, uses: 1 },
+  { id: "free-hoe", name: "Free Hoe", effect: "plantEnergyDiscount", value: 10, uses: 1 },
+  { id: "can", name: "Can", effect: "waterEnergyDiscount", value: 1, uses: 1 },
+  { id: "scythe", name: "Scythe", effect: "harvestEnergyDiscount", value: 1, uses: 1 },
+  { id: "sickle", name: "Sickle", effect: "harvestBonus", value: 1, uses: 2 },
+];
+
+function chargeGardenWorld(tools: ToolDefinition[], plotCount = 3): WorldDefinition {
+  return {
+    worldId: "garden",
+    name: "Garden",
+    kind: "garden",
+    playerCapacity: 8,
+    garden: {
+      growSeconds: 0,
+      plots: Array.from({ length: plotCount }, (_, index) => ({
+        plotId: `plot-${index + 1}`,
+        x: index * 10,
+        z: 0,
+        width: 5,
+        depth: 5,
+      })),
+      energy: { max: 20, starting: 20, plantCost: 4, waterCost: 2, harvestCost: 3, regenPerSecond: 0 },
+    },
+    tools,
+    npcs: [],
+  };
+}
+
+test("tool uses config resolves only when configured and is omitted for unlimited tools", () => {
+  assert.equal(MIN_TOOL_USES, 1);
+  assert.equal(MAX_TOOL_USES, 10000);
+  const resolved = resolveWorlds([
+    toolWorld([
+      { id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1, uses: 1, ignored: true },
+      { id: "can", name: "Can", effect: "waterEnergyDiscount", value: 1 },
+      { id: "sickle", name: "Sickle", effect: "harvestBonus", value: 1, uses: 10000 },
+    ]),
+  ])[0]!;
+  assert.deepEqual(resolved.tools, [
+    { id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1, uses: 1 },
+    { id: "can", name: "Can", effect: "waterEnergyDiscount", value: 1 },
+    { id: "sickle", name: "Sickle", effect: "harvestBonus", value: 1, uses: 10000 },
+  ]);
+  assert.equal(Object.hasOwn(resolved.tools![1]!, "uses"), false);
+  assert.deepEqual(Object.keys(resolved.tools![1]!), ["id", "name", "effect", "value"]);
+  for (const tool of DEMO_TOOLS) {
+    assert.equal(Object.hasOwn(tool, "uses"), false, "demo tools stay unlimited without a configured uses key");
+  }
+});
+
+test("tool uses config rejects non-integers, null and out-of-range values with exact errors", () => {
+  const base = { id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1 };
+  for (const uses of [
+    0,
+    -1,
+    10001,
+    1.5,
+    "1",
+    null,
+    true,
+    {},
+    [],
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+  ]) {
+    assertToolsRejected(
+      [{ ...base, uses }],
+      /^Error: world-host: tools for plaza\[0\]\.uses must be an integer between 1 and 10000$/,
+      `uses ${String(uses)}`,
+    );
+  }
+  for (const uses of [1, 2, 42, 10000]) {
+    const tool = resolveWorlds([toolWorld([{ ...base, uses }])])[0]!.tools![0]!;
+    assert.equal(tool.uses, uses, `valid uses ${uses}`);
+  }
+});
+
+test("GET /worlds exposes resolved tool uses only when configured and manifests/saves stay unchanged", async () => {
+  const port = await freePort();
+  const dataDir = await mkdtemp(path.join(tmpdir(), "creaton-tools-uses-worlds-"));
+  const tools = [
+    { id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1, uses: 2 },
+    { id: "can", name: "Can", effect: "waterEnergyDiscount", value: 1 },
+  ];
+  const host = await createWorldHost({
+    serverId: "tools-uses-worlds",
+    url: `http://127.0.0.1:${port}`,
+    dataDir,
+    keypair: generateServerKeypair(),
+    ruleset: { gameId: "tools-uses-worlds", engine: "creaton-world-sdk", engineVersion: "0.1.0", rules: RULES },
+    origins: [`http://127.0.0.1:${port}`],
+    worlds: [toolWorld(tools, "plaza")],
+  });
+  try {
+    await host.listen(port, "127.0.0.1");
+    const body = (await (await fetch(`http://127.0.0.1:${port}/worlds`)).json()) as { worlds: any[] };
+    assert.deepEqual(body.worlds[0].tools, tools);
+    assert.equal(Object.hasOwn(body.worlds[0].tools[1], "uses"), false, "unlimited tool keeps its prior /worlds shape");
+    for (const runtime of host.runtimes.values()) {
+      assert.equal(JSON.stringify(runtime.manifest).includes('"tools"'), false, "manifest stays tools-free");
+      assert.equal(JSON.stringify(runtime.manifest).includes('"uses"'), false, "manifest stays uses-free");
+      assert.equal(Object.hasOwn(runtime.state, "toolUses"), false, "save top level stays toolUses-free");
+    }
+  } finally {
+    await host.shutdown();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("validateWorldSave accepts old saves without toolUses and rejects malformed remaining-charge maps", () => {
+  const state = emptyWorldSave("garden", "main", "garden", "r".repeat(64), "seed", 10);
+  assert.equal(Object.hasOwn(state, "toolUses"), false, "empty save never writes toolUses");
+  ensureStoredPlayer(state, OWNER, "Owner", 100);
+  assert.equal(validateWorldSave(state), true, "old save without toolUses");
+
+  for (const [label, toolUses] of [
+    ["empty map", {}],
+    ["zero charges", { hoe: 0 }],
+    ["full charges", { hoe: MAX_TOOL_USES }],
+    ["several tools", { hoe: 1, "watering-can": 2 }],
+  ] as const) {
+    const candidate = structuredClone(state);
+    candidate.players[OWNER]!.toolUses = { ...toolUses };
+    assert.equal(validateWorldSave(candidate), true, label);
+  }
+
+  const invalid: Array<[string, unknown]> = [
+    ["string", "hoe"],
+    ["number", 1],
+    ["null", null],
+    ["array", ["hoe"]],
+    ["non-integer", { hoe: 1.5 }],
+    ["negative", { hoe: -1 }],
+    ["above max", { hoe: MAX_TOOL_USES + 1 }],
+    ["string value", { hoe: "1" }],
+    ["null value", { hoe: null }],
+    ["empty id", { "": 1 }],
+    ["blank id", { "   ": 1 }],
+  ];
+  for (const [label, toolUses] of invalid) {
+    const candidate = structuredClone(state);
+    (candidate.players[OWNER] as { toolUses?: unknown }).toolUses = toolUses;
+    assert.equal(validateWorldSave(candidate), false, `invalid toolUses: ${label}`);
+  }
+
+  const owner = structuredClone(state).players[OWNER]!;
+  owner.tools = ["hoe"];
+  owner.toolUses = { hoe: 1 };
+  owner.equippedTool = "hoe";
+  owner.quests = { bram: { errand: "done" } };
+  owner.tradeCounts = { moss: { trade: 1 } };
+  owner.energy = 2;
+  const soft = softStateOf(owner);
+  assert.deepEqual(soft, { displayName: "Owner" });
+  assert.equal(Object.keys(soft).some((key) => /tool|uses/i.test(key)), false);
+});
+
+test("charge-limited discounts consume one charge per contributing tool, including zero-cost clamped actions", async () => {
+  const { state, send } = gardenFixture(
+    energyOptions({
+      plots: [
+        { plotId: "plot-1", x: 0, z: 0, width: 5, depth: 5 },
+        { plotId: "plot-2", x: 10, z: 0, width: 5, depth: 5 },
+        { plotId: "plot-3", x: 20, z: 0, width: 5, depth: 5 },
+      ],
+    }),
+    DURABLE_TOOLS,
+  );
+  const owner = state.players[OWNER]!;
+  const other = state.players[OTHER]!;
+  owner.tools = ["hoe", "spade"];
+  owner.energy = 20;
+  assert.equal((await send("claim", { plotId: "plot-1" }))?.ok, true);
+  assert.equal((await send("plant", { plotId: "plot-1", crop: "turnip" }))?.ok, true);
+  assert.equal(owner.energy, 19, "plant 4 - (1 + 2) = 1");
+  assert.deepEqual({ ...owner.toolUses }, { hoe: 1, spade: 0 }, "one charge from each contributing stack tool");
+
+  other.tools = ["free-hoe"];
+  other.energy = 20;
+  assert.equal((await send("claim", { plotId: "plot-2" }, OTHER))?.ok, true);
+  assert.equal((await send("plant", { plotId: "plot-2", crop: "turnip" }, OTHER))?.ok, true);
+  assert.equal(other.energy, 20, "plant cost clamps to 0");
+  assert.deepEqual({ ...other.toolUses }, { "free-hoe": 0 }, "a clamped zero-cost action still consumes");
+});
+
+test("water and harvest discounts consume their matching tools once per successful action", async () => {
+  const { state, send } = gardenFixture(energyOptions(), DURABLE_TOOLS);
+  const owner = state.players[OWNER]!;
+  owner.tools = ["can", "scythe", "sickle"];
+  owner.energy = 20;
+  assert.equal((await send("claim", { plotId: "plot-1" }))?.ok, true);
+  assert.equal((await send("plant", { plotId: "plot-1", crop: "turnip" }))?.ok, true);
+  assert.equal(Object.hasOwn(owner, "toolUses"), false, "an action with no contributing charge-limited tool writes no map");
+  assert.equal((await send("water", { plotId: "plot-1" }))?.ok, true);
+  assert.equal(owner.energy, 15, "water 2 - 1 = 1");
+  assert.deepEqual({ ...owner.toolUses }, { can: 0 });
+  const harvested = await send("harvest", { plotId: "plot-1" });
+  assert.equal(harvested?.ok, true);
+  assert.equal(owner.energy, 13, "harvest 3 - 1 = 2");
+  assert.deepEqual({ ...owner.toolUses }, { can: 0, scythe: 0, sickle: 1 });
+  assert.equal(owner.inventory.turnip, 2, "1 base + 1 sickle bonus");
+});
+
+test("refused garden actions consume no tool charges", async () => {
+  // not_enough_energy: nothing is charged or consumed.
+  {
+    const { state, send } = gardenFixture(energyOptions(), DURABLE_TOOLS);
+    const owner = state.players[OWNER]!;
+    owner.tools = ["hoe"];
+    owner.energy = 0;
+    assert.equal((await send("claim", { plotId: "plot-1" }))?.ok, true);
+    const before = structuredClone(state);
+    const refused = await send("plant", { plotId: "plot-1", crop: "turnip" });
+    assert.equal(refused?.ok, false);
+    if (refused && !refused.ok) assert.equal(refused.code, NOT_ENOUGH_ENERGY_CODE);
+    assert.deepEqual(state, before, "failed plant mutates neither state nor charges");
+  }
+
+  // plot_empty, not_plot_owner, plot_occupied and crop_not_ready.
+  {
+    const { state, send } = gardenFixture(energyOptions({ growSeconds: 10 }), DURABLE_TOOLS);
+    const owner = state.players[OWNER]!;
+    const other = state.players[OTHER]!;
+    owner.tools = ["hoe", "can", "scythe", "sickle"];
+    other.tools = ["hoe"];
+    owner.energy = 20;
+    other.energy = 20;
+    assert.equal((await send("claim", { plotId: "plot-1" }))?.ok, true);
+
+    for (const type of ["water", "harvest"] as const) {
+      const refused = await send(type, { plotId: "plot-1" });
+      assert.equal(refused?.ok, false, type);
+      if (refused && !refused.ok) assert.equal(refused.code, "plot_empty", type);
+    }
+    const notOwner = await send("plant", { plotId: "plot-1", crop: "turnip" }, OTHER);
+    assert.equal(notOwner?.ok, false, "not_plot_owner");
+    if (notOwner && !notOwner.ok) assert.equal(notOwner.code, "not_plot_owner");
+    assert.equal(Object.hasOwn(owner, "toolUses"), false, "refusals before any success leave the owner untouched");
+    assert.equal(Object.hasOwn(other, "toolUses"), false, "refusals leave the non-owner untouched");
+
+    assert.equal((await send("plant", { plotId: "plot-1", crop: "turnip" }))?.ok, true);
+    assert.deepEqual({ ...owner.toolUses }, { hoe: 1 }, "successful plant consumes the hoe once");
+    const occupied = await send("plant", { plotId: "plot-1", crop: "turnip" });
+    assert.equal(occupied?.ok, false, "plot_occupied");
+    if (occupied && !occupied.ok) assert.equal(occupied.code, "plot_occupied");
+    assert.deepEqual({ ...owner.toolUses }, { hoe: 1 }, "plot_occupied consumes nothing");
+
+    assert.equal((await send("water", { plotId: "plot-1" }))?.ok, true);
+    assert.deepEqual({ ...owner.toolUses }, { hoe: 1, can: 0 }, "successful water consumes the can once");
+    const notReady = await send("harvest", { plotId: "plot-1" });
+    assert.equal(notReady?.ok, false, "crop_not_ready");
+    if (notReady && !notReady.ok) assert.equal(notReady.code, "crop_not_ready");
+    assert.deepEqual({ ...owner.toolUses }, { hoe: 1, can: 0 }, "crop_not_ready consumes nothing");
+  }
+});
+
+test("energy-disabled worlds skip discount consumption but still consume harvest bonuses", async () => {
+  const tools: ToolDefinition[] = [
+    { id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1, uses: 2 },
+    { id: "can", name: "Can", effect: "waterEnergyDiscount", value: 1, uses: 2 },
+    { id: "scythe", name: "Scythe", effect: "harvestEnergyDiscount", value: 1, uses: 2 },
+    { id: "sickle", name: "Sickle", effect: "harvestBonus", value: 1, uses: 2 },
+  ];
+  const { state, send } = gardenFixture(energyFreeOptions(), tools);
+  const owner = state.players[OWNER]!;
+  owner.tools = ["hoe", "can", "scythe", "sickle"];
+  owner.energy = 7;
+  assert.equal((await send("claim", { plotId: "plot-1" }))?.ok, true);
+  assert.equal((await send("plant", { plotId: "plot-1", crop: "turnip" }))?.ok, true);
+  assert.equal((await send("water", { plotId: "plot-1" }))?.ok, true);
+  const harvested = await send("harvest", { plotId: "plot-1" });
+  assert.equal(harvested?.ok, true);
+  assert.equal(owner.energy, 7, "energy stays untouched when the world disables it");
+  assert.equal(owner.inventory.turnip, 2, "1 base + 1 harvest bonus");
+  assert.deepEqual({ ...owner.toolUses }, { sickle: 1 }, "only the harvest bonus consumed a charge");
+});
+
+test("harvest bonuses stack with seasons, consume each contributing tool and ignore depleted bonuses", async () => {
+  const tools: ToolDefinition[] = [
+    { id: "sickle", name: "Sickle", effect: "harvestBonus", value: 1, uses: 2 },
+    { id: "bonus-scythe", name: "Bonus Scythe", effect: "harvestBonus", value: 2, uses: 1 },
+    { id: "harvest-discount", name: "Harvest Discount", effect: "harvestEnergyDiscount", value: 1, uses: 2 },
+  ];
+  const { state, send } = gardenFixture(
+    energyOptions({
+      seasons: {
+        lengthSeconds: 1000,
+        cycle: [{ id: "turnip-season", name: "Turnip Season", crop: "turnip", growthMultiplier: 1 }],
+      },
+    }),
+    tools,
+  );
+  const owner = state.players[OWNER]!;
+  owner.tools = ["sickle", "bonus-scythe", "harvest-discount"];
+  owner.energy = 20;
+  assert.equal((await send("claim", { plotId: "plot-1" }))?.ok, true);
+  assert.equal((await send("plant", { plotId: "plot-1", crop: "turnip" }))?.ok, true);
+  assert.equal((await send("water", { plotId: "plot-1" }))?.ok, true);
+  assert.equal((await send("harvest", { plotId: "plot-1" }))?.ok, true);
+  assert.equal(owner.energy, 12, "plant 4 + water 2 + harvest 3 - 1 = 8 spent");
+  assert.equal(owner.inventory.turnip, 5, "1 base + 1 season + 1 sickle + 2 bonus scythe");
+  assert.deepEqual(
+    { ...owner.toolUses },
+    { sickle: 1, "bonus-scythe": 0, "harvest-discount": 1 },
+    "both active bonuses and the harvest discount each consumed once",
+  );
+
+  assert.equal((await send("claim", { plotId: "plot-2" }))?.ok, true);
+  assert.equal((await send("plant", { plotId: "plot-2", crop: "turnip" }))?.ok, true);
+  assert.equal((await send("water", { plotId: "plot-2" }))?.ok, true);
+  assert.equal((await send("harvest", { plotId: "plot-2" }))?.ok, true);
+  assert.equal(owner.energy, 4, "second cycle spends 4 + 2 + 2 = 8");
+  assert.equal(owner.inventory.turnip, 8, "depleted bonus scythe adds 0; 1 base + 1 season + 1 sickle");
+  assert.deepEqual(
+    { ...owner.toolUses },
+    { sickle: 0, "bonus-scythe": 0, "harvest-discount": 0 },
+    "depleted bonus stays at zero and only active contributors consume",
+  );
+});
+
+test("exhausted stack tools contribute zero alone and alongside an active tool", async () => {
+  const { state, send } = gardenFixture(energyOptions(), DURABLE_TOOLS);
+  const owner = state.players[OWNER]!;
+  owner.tools = ["hoe", "spade", "sickle"];
+  owner.energy = 20;
+  owner.toolUses = { hoe: 0, spade: 1, sickle: 0 };
+  assert.equal((await send("claim", { plotId: "plot-1" }))?.ok, true);
+  assert.equal((await send("plant", { plotId: "plot-1", crop: "turnip" }))?.ok, true);
+  assert.equal(owner.energy, 18, "exhausted hoe adds 0; spade alone reduces plant cost to 2");
+  assert.deepEqual({ ...owner.toolUses }, { hoe: 0, spade: 0, sickle: 0 }, "only the active spade consumed");
+
+  assert.equal((await send("claim", { plotId: "plot-2" }))?.ok, true);
+  assert.equal((await send("plant", { plotId: "plot-2", crop: "turnip" }))?.ok, true);
+  assert.equal(owner.energy, 14, "all discount tools are exhausted, so plant costs the base 4");
+  assert.equal((await send("water", { plotId: "plot-2" }))?.ok, true);
+  assert.equal((await send("harvest", { plotId: "plot-2" }))?.ok, true);
+  assert.equal(owner.inventory.turnip, 1, "an exhausted harvest bonus alone adds 0");
+  assert.deepEqual({ ...owner.toolUses }, { hoe: 0, spade: 0, sickle: 0 }, "depleted tools stay taxed nothing");
+});
+
+test("equip mode consumes only the active tool; an exhausted equipped tool gives nothing and switching works", async () => {
+  const tools: ToolDefinition[] = [
+    { id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1, uses: 1 },
+    { id: "free-hoe", name: "Free Hoe", effect: "plantEnergyDiscount", value: 10, uses: 1 },
+    { id: "sickle", name: "Sickle", effect: "harvestBonus", value: 1, uses: 1 },
+  ];
+  const { state, send } = gardenFixture(
+    energyOptions({
+      plots: [
+        { plotId: "plot-1", x: 0, z: 0, width: 5, depth: 5 },
+        { plotId: "plot-2", x: 10, z: 0, width: 5, depth: 5 },
+        { plotId: "plot-3", x: 20, z: 0, width: 5, depth: 5 },
+      ],
+    }),
+    tools,
+    "equip",
+  );
+  const owner = state.players[OWNER]!;
+  owner.tools = ["hoe", "free-hoe", "sickle"];
+  owner.equippedTool = "hoe";
+  owner.energy = 20;
+
+  assert.equal((await send("claim", { plotId: "plot-1" }))?.ok, true);
+  assert.equal((await send("plant", { plotId: "plot-1", crop: "turnip" }))?.ok, true);
+  assert.equal(owner.energy, 17, "equipped hoe discounts the plant");
+  assert.deepEqual({ ...owner.toolUses }, { hoe: 0 }, "owned but inactive free-hoe was untouched");
+
+  assert.equal((await send("claim", { plotId: "plot-2" }))?.ok, true);
+  assert.equal((await send("plant", { plotId: "plot-2", crop: "turnip" }))?.ok, true);
+  assert.equal(owner.energy, 13, "exhausted equipped hoe gives nothing even though free-hoe is owned");
+  assert.deepEqual({ ...owner.toolUses }, { hoe: 0 }, "no other owned tool contributes in equip mode");
+
+  owner.equippedTool = "free-hoe";
+  assert.equal((await send("claim", { plotId: "plot-3" }))?.ok, true);
+  assert.equal((await send("plant", { plotId: "plot-3", crop: "turnip" }))?.ok, true);
+  assert.equal(owner.energy, 13, "switching to free-hoe clamps the plant cost to 0");
+  assert.deepEqual({ ...owner.toolUses }, { hoe: 0, "free-hoe": 0 }, "the newly equipped tool consumed its charge");
+
+  owner.equippedTool = "sickle";
+  assert.equal((await send("water", { plotId: "plot-1" }))?.ok, true);
+  const harvested = await send("harvest", { plotId: "plot-1" });
+  assert.equal(harvested?.ok, true);
+  if (harvested?.ok) assert.deepEqual(harvested.result, { plotId: "plot-1", crop: "turnip", count: 2 });
+  assert.deepEqual(
+    { ...owner.toolUses },
+    { hoe: 0, "free-hoe": 0, sickle: 0 },
+    "switching to the sickle consumes it for the harvest bonus",
+  );
+});
+
+test("interact consumes exactly one charge per contributing tool for each nested action", async () => {
+  const tools: ToolDefinition[] = [
+    { id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1, uses: 5 },
+    { id: "can", name: "Can", effect: "waterEnergyDiscount", value: 1, uses: 5 },
+    { id: "scythe", name: "Scythe", effect: "harvestEnergyDiscount", value: 1, uses: 5 },
+    { id: "sickle", name: "Sickle", effect: "harvestBonus", value: 1, uses: 5 },
+  ];
+  const { state, send } = gardenFixture(energyOptions(), tools);
+  const owner = state.players[OWNER]!;
+  owner.tools = ["hoe", "can", "scythe", "sickle"];
+  owner.energy = 20;
+  for (const [expectedAction, expectedEnergy] of [
+    ["claim", 20],
+    ["plant", 17],
+    ["water", 16],
+    ["harvest", 14],
+  ] as const) {
+    const result = await send("interact", {});
+    assert.equal(result?.ok, true, expectedAction);
+    if (result?.ok) assert.equal((result.result as { action?: string }).action, expectedAction);
+    assert.equal(owner.energy, expectedEnergy, `${expectedAction} energy`);
+  }
+  assert.deepEqual(
+    { ...owner.toolUses },
+    { hoe: 4, can: 4, scythe: 4, sickle: 4 },
+    "each contributing tool was consumed exactly once per nested action",
+  );
+  assert.equal(owner.inventory.turnip, 2, "1 base + 1 sickle bonus");
+});
+
+test("unlimited tools apply their effects without writing or consuming charges", async () => {
+  const { runtime, dataDir, clock } = await makeRuntime("uses-unlimited", questWorld({ tools: DEMO_TOOLS }));
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    await acceptQuest(runtime, "sA", PLAYER_A_KEYS, "bram", clock);
+    const player = runtime.state.players[PLAYER_A]!;
+    player.inventory.turnip = 1;
+    clock.advance(250);
+    assert.equal((await completeQuest(runtime, "sA", PLAYER_A_KEYS, "bram", clock)).ok, true);
+    assert.deepEqual(player.tools, ["hoe"]);
+    assert.equal(Object.hasOwn(player, "toolUses"), false, "granting unlimited tools writes no charge map");
+    runtime.tick(100);
+    assert.deepEqual(a.latestInterest().self.tools, [
+      { id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1 },
+    ]);
+    assert.equal((await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "claim", { plotId: "plot-1" }, clock))).ok, true);
+    assert.equal(
+      (await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "plant", { plotId: "plot-1", crop: "turnip" }, clock))).ok,
+      true,
+    );
+    assert.equal(player.energy, 17, "unlimited hoe still discounts the plant cost");
+    assert.equal(Object.hasOwn(player, "toolUses"), false, "consuming an unlimited tool writes no charge map");
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("interest exposes uses and usesLeft only for configured tools, decrements them and isolates players", async () => {
+  const tools: ToolDefinition[] = [
+    { id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1, uses: 2 },
+    { id: "can", name: "Can", effect: "waterEnergyDiscount", value: 1, uses: 3 },
+    { id: "sickle", name: "Sickle", effect: "harvestBonus", value: 1 },
+  ];
+  const { runtime, dataDir, clock } = await makeRuntime("uses-interest", chargeGardenWorld(tools));
+  try {
+    const a = new MockTransport();
+    const b = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    await join(runtime, "sB", b, PLAYER_B_KEYS, clock, "Bob");
+    const playerA = runtime.state.players[PLAYER_A]!;
+    const playerB = runtime.state.players[PLAYER_B]!;
+    playerA.tools = ["hoe", "can", "sickle"];
+    playerB.tools = ["hoe", "sickle"];
+    playerA.toolUses = { hoe: 1, can: 5 };
+    runtime.tick(100);
+
+    assert.deepEqual(a.latestInterest().self.tools, [
+      { id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1, uses: 2, usesLeft: 1 },
+      { id: "can", name: "Can", effect: "waterEnergyDiscount", value: 1, uses: 3, usesLeft: 3 },
+      { id: "sickle", name: "Sickle", effect: "harvestBonus", value: 1 },
+    ]);
+    const bTools = b.latestInterest().self.tools!;
+    assert.deepEqual(bTools, [
+      { id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1, uses: 2, usesLeft: 2 },
+      { id: "sickle", name: "Sickle", effect: "harvestBonus", value: 1 },
+    ]);
+    assert.equal(Object.hasOwn(bTools[1]!, "uses"), false);
+    assert.equal(Object.hasOwn(bTools[1]!, "usesLeft"), false);
+    assert.equal(b.latestInterest().self.equippedTool, null);
+    assert.notEqual(a.latestInterest().self.tools![0], b.latestInterest().self.tools![0], "tool views are fresh per player");
+
+    // A spends one hoe charge planting and one can charge watering; B is untouched.
+    assert.equal((await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "claim", { plotId: "plot-1" }, clock))).ok, true);
+    assert.equal(
+      (await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "plant", { plotId: "plot-1", crop: "turnip" }, clock))).ok,
+      true,
+    );
+    assert.equal((await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "water", { plotId: "plot-1" }, clock))).ok, true);
+    runtime.tick(100);
+    const aAfter = a.latestInterest().self.tools!;
+    assert.equal(aAfter[0]!.usesLeft, 0, "hoe decremented to zero");
+    assert.equal(aAfter[1]!.usesLeft, 2, "can consumed from its clamped 3 to 2");
+    assert.equal(b.latestInterest().self.tools![0]!.usesLeft, 2, "another player's charges are untouched");
+
+    // A saved value above the configured maximum clamps on read.
+    playerB.toolUses = { hoe: 99 };
+    runtime.tick(100);
+    assert.equal(b.latestInterest().self.tools![0]!.usesLeft, 2);
+    assert.equal(b.latestInterest().self.tools![0]!.uses, 2);
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("quest grants initialize charges and a repeatable re-grant refills an owned tool", async () => {
+  const tools: ToolDefinition[] = [
+    { id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1, uses: 2 },
+    { id: "sickle", name: "Sickle", effect: "harvestBonus", value: 1 },
+  ];
+  const bram = questNpc("bram", "errand", { items: { carrot: 1 }, tools: ["hoe", "sickle"] });
+  bram.quests = bram.quests!.map((quest) => ({ ...quest, repeatable: true }));
+  const { runtime, dataDir, clock } = await makeRuntime("uses-quest-grant", questWorld({ tools, npcs: [bram] }));
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    const player = runtime.state.players[PLAYER_A]!;
+    await acceptQuest(runtime, "sA", PLAYER_A_KEYS, "bram", clock);
+    player.inventory.turnip = 1;
+    clock.advance(250);
+    assert.equal((await completeQuest(runtime, "sA", PLAYER_A_KEYS, "bram", clock)).ok, true);
+    assert.deepEqual(player.tools, ["hoe", "sickle"]);
+    assert.deepEqual({ ...player.toolUses }, { hoe: 2 }, "only the configured-charge tool gets a saved entry");
+    runtime.tick(100);
+    assert.deepEqual(a.latestInterest().self.tools, [
+      { id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1, uses: 2, usesLeft: 2 },
+      { id: "sickle", name: "Sickle", effect: "harvestBonus", value: 1 },
+    ]);
+
+    // Spend both hoe charges: plant, harvest the free bonus, then replant.
+    assert.equal((await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "claim", { plotId: "plot-1" }, clock))).ok, true);
+    assert.equal(
+      (await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "plant", { plotId: "plot-1", crop: "turnip" }, clock))).ok,
+      true,
+    );
+    assert.equal((await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "water", { plotId: "plot-1" }, clock))).ok, true);
+    assert.equal((await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "harvest", { plotId: "plot-1" }, clock))).ok, true);
+    assert.deepEqual({ ...player.toolUses }, { hoe: 1 }, "first plant consumed one charge; harvest bonus stayed unlimited");
+    assert.equal(
+      (await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "plant", { plotId: "plot-1", crop: "turnip" }, clock))).ok,
+      true,
+    );
+    assert.deepEqual({ ...player.toolUses }, { hoe: 0 }, "second plant exhausted the hoe");
+
+    // The repeatable quest hands out the already-owned hoe again: refill, no duplicate.
+    clock.advance(250);
+    await acceptQuest(runtime, "sA", PLAYER_A_KEYS, "bram", clock);
+    player.inventory.turnip = 1;
+    clock.advance(250);
+    assert.equal((await completeQuest(runtime, "sA", PLAYER_A_KEYS, "bram", clock)).ok, true);
+    assert.deepEqual(player.tools, ["hoe", "sickle"], "re-grant keeps grant order and adds no duplicate");
+    assert.deepEqual({ ...player.toolUses }, { hoe: 2 }, "re-granting an owned tool refills it to full");
+    runtime.tick(100);
+    assert.equal(a.latestInterest().self.tools![0]!.usesLeft, 2);
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("trade grants initialize tool charges and repeat trade refusal leaves them untouched", async () => {
+  const tools: ToolDefinition[] = [
+    { id: "can", name: "Can", effect: "waterEnergyDiscount", value: 1, uses: 3 },
+    { id: "sickle", name: "Sickle", effect: "harvestBonus", value: 1 },
+  ];
+  const moss: NpcDefinition = {
+    id: "moss",
+    name: "Moss",
+    kind: "merchant",
+    route: [{ x: 0.5, z: 0.5 }],
+    dialogue: ["Fresh goods."],
+    trades: [
+      {
+        id: "tool-trade",
+        label: "Tool Trade",
+        give: { items: { turnip: 1 } },
+        receive: { tools: ["can", "sickle"] },
+      },
+    ],
+  };
+  const world = questWorld({ tools, npcs: [moss], overrides: { spawn: { x: 1, z: 0.5 } } });
+  const { runtime, dataDir, clock } = await makeRuntime("uses-trade-grant", world);
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    const player = runtime.state.players[PLAYER_A]!;
+    player.inventory.turnip = 1;
+    const first = await runtime.handleCommand(
+      "sA",
+      commandFor(runtime, PLAYER_A, "trade", { npcId: "moss", tradeId: "tool-trade" }, clock),
+    );
+    assert.equal(first.ok, true, JSON.stringify(first));
+    assert.deepEqual(player.tools, ["can", "sickle"]);
+    assert.deepEqual({ ...player.toolUses }, { can: 3 }, "only the configured-charge tool gets a saved entry");
+    runtime.tick(100);
+    assert.deepEqual(a.latestInterest().self.tools, [
+      { id: "can", name: "Can", effect: "waterEnergyDiscount", value: 1, uses: 3, usesLeft: 3 },
+      { id: "sickle", name: "Sickle", effect: "harvestBonus", value: 1 },
+    ]);
+
+    // Spending a charge then repeating the trade is still refused and does not refill.
+    player.toolUses!.can = 1;
+    player.inventory.turnip = 1;
+    const repeated = await runtime.handleCommand(
+      "sA",
+      commandFor(runtime, PLAYER_A, "trade", { npcId: "moss", tradeId: "tool-trade" }, clock),
+    );
+    assert.deepEqual(failureOf(repeated), {
+      code: "trade_already_owned",
+      error: "You already own that tool.",
+    });
+    assert.deepEqual({ ...player.toolUses }, { can: 1 }, "refused repeat trade neither refills nor clears charges");
+    assert.deepEqual(player.tools, ["can", "sickle"]);
+    assert.equal(player.inventory.turnip, 1, "a refused trade consumes nothing");
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("tool charges persist across flush and restart, old saves start full and stale ids are ignored", async () => {
+  const world = chargeGardenWorld([{ id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1, uses: 3 }], 3);
+  const dataDir = await mkdtemp(path.join(tmpdir(), "creaton-tools-uses-persist-"));
+  const clock = makeClock();
+  try {
+    let runtime = await openRuntime(dataDir, world, clock);
+    try {
+      const a = new MockTransport();
+      await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+      const player = runtime.state.players[PLAYER_A]!;
+      player.tools = ["hoe"];
+      assert.equal((await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "claim", { plotId: "plot-1" }, clock))).ok, true);
+      assert.equal(
+        (await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "plant", { plotId: "plot-1", crop: "turnip" }, clock))).ok,
+        true,
+      );
+      assert.deepEqual({ ...player.toolUses }, { hoe: 2 }, "a tool with no saved entry starts full");
+      player.toolUses!["ghost"] = 4;
+      await runtime.flush();
+      const saved = JSON.parse(await readFile(runtime.storePath, "utf8")) as WorldSave;
+      assert.deepEqual(saved.players[PLAYER_A]!.toolUses, { hoe: 2, ghost: 4 });
+      assert.equal(validateWorldSave(saved), true);
+      assert.equal(Object.hasOwn(saved, "toolUses"), false, "toolUses stays per player, never top-level");
+    } finally {
+      await runtime.dispose();
+    }
+
+    // Restart: remaining charges load, stale ids are ignored, and consumption continues.
+    runtime = await openRuntime(dataDir, world, clock);
+    try {
+      const a = new MockTransport();
+      await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+      runtime.tick(100);
+      assert.deepEqual(a.latestInterest().self.tools, [
+        { id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1, uses: 3, usesLeft: 2 },
+      ]);
+      assert.equal((await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "claim", { plotId: "plot-2" }, clock))).ok, true);
+      assert.equal(
+        (await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "plant", { plotId: "plot-2", crop: "turnip" }, clock))).ok,
+        true,
+      );
+      assert.deepEqual({ ...runtime.state.players[PLAYER_A]!.toolUses }, { hoe: 1, ghost: 4 });
+      await runtime.flush();
+      const saved = JSON.parse(await readFile(runtime.storePath, "utf8")) as WorldSave;
+      assert.deepEqual(saved.players[PLAYER_A]!.toolUses, { hoe: 1, ghost: 4 });
+    } finally {
+      await runtime.dispose();
+    }
+
+    // An old save without toolUses loads and the configured tool starts full.
+    const savePath = path.join(dataDir, "worlds", "garden.json");
+    const oldSave = JSON.parse(await readFile(savePath, "utf8")) as WorldSave;
+    delete oldSave.players[PLAYER_A]!.toolUses;
+    assert.equal(validateWorldSave(oldSave), true, "old save without toolUses validates");
+    await writeFile(savePath, JSON.stringify(oldSave));
+    runtime = await openRuntime(dataDir, world, clock);
+    try {
+      const a = new MockTransport();
+      await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+      runtime.tick(100);
+      assert.deepEqual(a.latestInterest().self.tools, [
+        { id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1, uses: 3, usesLeft: 3 },
+      ]);
+      assert.equal((await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "claim", { plotId: "plot-3" }, clock))).ok, true);
+      assert.equal(
+        (await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "plant", { plotId: "plot-3", crop: "turnip" }, clock))).ok,
+        true,
+      );
+      assert.deepEqual({ ...runtime.state.players[PLAYER_A]!.toolUses }, { hoe: 2 });
+    } finally {
+      await runtime.dispose();
+    }
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("raised, lowered and removed tool uses clamp on read without rewriting saved entries", async () => {
+  const hoeWorld = (uses?: number): WorldDefinition =>
+    chargeGardenWorld([
+      {
+        id: "hoe",
+        name: "Hoe",
+        effect: "plantEnergyDiscount",
+        value: 1,
+        ...(uses === undefined ? {} : { uses }),
+      },
+    ]);
+  const dataDir = await mkdtemp(path.join(tmpdir(), "creaton-tools-uses-config-change-"));
+  const clock = makeClock();
+  try {
+    // Seed a save with the configured maximum of 3 charges remaining.
+    let runtime = await openRuntime(dataDir, hoeWorld(3), clock);
+    try {
+      const a = new MockTransport();
+      await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+      const player = runtime.state.players[PLAYER_A]!;
+      player.tools = ["hoe"];
+      player.toolUses = { hoe: 3 };
+      runtime.tick(100);
+      assert.equal(a.latestInterest().self.tools![0]!.usesLeft, 3);
+      await runtime.flush();
+    } finally {
+      await runtime.dispose();
+    }
+
+    // Raising uses keeps the saved lower remaining value.
+    runtime = await openRuntime(dataDir, hoeWorld(5), clock);
+    try {
+      const a = new MockTransport();
+      await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+      runtime.tick(100);
+      assert.deepEqual(a.latestInterest().self.tools, [
+        { id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1, uses: 5, usesLeft: 3 },
+      ]);
+      await runtime.flush();
+    } finally {
+      await runtime.dispose();
+    }
+
+    // Lowering uses clamps the saved 3 down to the new maximum 1.
+    runtime = await openRuntime(dataDir, hoeWorld(1), clock);
+    try {
+      const a = new MockTransport();
+      await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+      runtime.tick(100);
+      assert.deepEqual(a.latestInterest().self.tools, [
+        { id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1, uses: 1, usesLeft: 1 },
+      ]);
+      assert.equal((await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "claim", { plotId: "plot-1" }, clock))).ok, true);
+      assert.equal(
+        (await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "plant", { plotId: "plot-1", crop: "turnip" }, clock))).ok,
+        true,
+      );
+      assert.deepEqual({ ...runtime.state.players[PLAYER_A]!.toolUses }, { hoe: 0 }, "consumption writes the clamped value minus one");
+      await runtime.flush();
+    } finally {
+      await runtime.dispose();
+    }
+
+    // Removing uses makes the tool unlimited again; its stale saved entry is ignored and left alone.
+    runtime = await openRuntime(dataDir, hoeWorld(), clock);
+    try {
+      const a = new MockTransport();
+      await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+      const player = runtime.state.players[PLAYER_A]!;
+      runtime.tick(100);
+      assert.deepEqual(a.latestInterest().self.tools, [
+        { id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1 },
+      ]);
+      assert.equal(Object.hasOwn(a.latestInterest().self.tools![0]!, "uses"), false);
+      assert.equal(Object.hasOwn(a.latestInterest().self.tools![0]!, "usesLeft"), false);
+      assert.equal((await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "claim", { plotId: "plot-2" }, clock))).ok, true);
+      assert.equal(
+        (await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "plant", { plotId: "plot-2", crop: "turnip" }, clock))).ok,
+        true,
+      );
+      assert.equal(player.energy, 14, "the now-unlimited hoe still discounts the plant by 1");
+      assert.deepEqual({ ...player.toolUses }, { hoe: 0 }, "stale saved charges are ignored and not rewritten");
+      await runtime.flush();
+      const saved = JSON.parse(await readFile(runtime.storePath, "utf8")) as WorldSave;
+      assert.deepEqual(saved.players[PLAYER_A]!.toolUses, { hoe: 0 });
+    } finally {
+      await runtime.dispose();
+    }
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("soft exports and imports neither carry nor clear tool charges", async () => {
+  const tools: ToolDefinition[] = [
+    { id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1, uses: 2 },
+    { id: "can", name: "Can", effect: "waterEnergyDiscount", value: 1, uses: 2 },
+  ];
+  const world = chargeGardenWorld(tools);
+  const source = await makeRuntime("uses-export-source", world);
+  const target = await makeRuntime("uses-export-target", world);
+  const fresh = await makeRuntime("uses-export-fresh", world);
+  try {
+    const a = new MockTransport();
+    await join(source.runtime, "sA", a, PLAYER_A_KEYS, source.clock, "Ada");
+    const sourcePlayer = source.runtime.state.players[PLAYER_A]!;
+    sourcePlayer.tools = ["hoe"];
+    sourcePlayer.toolUses = { hoe: 1 };
+    sourcePlayer.inventory = { turnip: 2 };
+    const envelope = source.runtime.createPlayerExport(PLAYER_A);
+    const keys = envelope.payload.entries.map((entry) => entry.key);
+    assert.equal(keys.some((key) => /tool|uses/i.test(key)), false, "exports never include tool state");
+    assert.equal(JSON.stringify(envelope).includes("toolUses"), false);
+    assert.equal(JSON.stringify(envelope).includes('"hoe"'), false);
+
+    const targetPlayer = ensureStoredPlayer(target.runtime.state, PLAYER_A, "Ada", 100);
+    targetPlayer.tools = ["hoe", "can"];
+    targetPlayer.toolUses = { hoe: 0, can: 2 };
+    target.clock.advance(1000);
+    fresh.clock.advance(1000);
+    const merged = target.runtime.importSoft({
+      envelope,
+      mode: "merge",
+      sourceManifest: source.runtime.manifest,
+      now: target.clock.seconds(),
+    });
+    assert.equal(merged.ok, true, JSON.stringify(merged));
+    assert.deepEqual(targetPlayer.toolUses, { hoe: 0, can: 2 }, "merge imports neither carry nor clear charges");
+    assert.deepEqual(targetPlayer.tools, ["hoe", "can"], "imports never clear owned tools");
+    assert.equal(targetPlayer.inventory.turnip, 2, "portable inventory still imports");
+
+    const created = fresh.runtime.importSoft({
+      envelope: source.runtime.createPlayerExport(PLAYER_A),
+      mode: "new-character",
+      sourceManifest: source.runtime.manifest,
+      now: fresh.clock.seconds(),
+    });
+    assert.equal(created.ok, true, JSON.stringify(created));
+    assert.equal(Object.hasOwn(fresh.runtime.state.players[PLAYER_A]!, "toolUses"), false);
+    assert.equal(Object.hasOwn(fresh.runtime.state.players[PLAYER_A]!, "tools"), false);
+  } finally {
+    await source.runtime.dispose();
+    await target.runtime.dispose();
+    await fresh.runtime.dispose();
+    await rm(source.dataDir, { recursive: true, force: true });
+    await rm(target.dataDir, { recursive: true, force: true });
+    await rm(fresh.dataDir, { recursive: true, force: true });
+  }
+});
+
+test("portal tickets neither carry nor clear tool charges", async () => {
+  const world = chargeGardenWorld([{ id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1, uses: 2 }]);
+  const { runtime, dataDir, clock } = await makeRuntime("uses-portal", world);
+  try {
+    const player = ensureStoredPlayer(runtime.state, PLAYER_A, "Ada", 100);
+    player.tools = ["hoe"];
+    player.toolUses = { hoe: 1 };
+    const nowSec = Math.floor(clock.nowMs / 1000);
+    const ticket = createPortalTicket(
+      {
+        rulesetHash: runtime.manifest.rulesetHash,
+        playerPubkey: PLAYER_A,
+        sourceServerId: runtime.manifest.serverId,
+        targetWorldId: runtime.world.worldId,
+        targetShardId: runtime.world.shardId,
+        nonce: "uses-portal-nonce-1",
+        issuedAt: nowSec,
+        expiresAt: nowSec + 120,
+      },
+      runtime.config.keypair.secretKey,
+      PLAYER_A_KEYS.secretKey,
+    );
+    assert.equal(JSON.stringify(ticket).includes("toolUses"), false);
+    assert.equal(JSON.stringify(ticket).includes("hoe"), false);
+    const accepted = runtime.acceptPortal(ticket, runtime.manifest, nowSec);
+    assert.equal(accepted.ok, true, JSON.stringify(accepted));
+    assert.deepEqual({ ...player.toolUses }, { hoe: 1 }, "portal acceptance does not clear or alter charges");
+    assert.deepEqual(player.tools, ["hoe"]);
+    await runtime.flush();
+    const saved = JSON.parse(await readFile(runtime.storePath, "utf8")) as WorldSave;
+    assert.deepEqual(saved.players[PLAYER_A]!.toolUses, { hoe: 1 });
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
   }
 });

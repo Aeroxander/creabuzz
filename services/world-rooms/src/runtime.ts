@@ -89,7 +89,9 @@ import {
   getStoredQuestStatus,
   getStoredTradeCount,
   grantStoredTools,
+  grantStoredToolUses,
   incrementStoredTradeCount,
+  remainingToolUses,
   setStoredQuestStatus,
   softStateOf,
   validateSoftStateMap,
@@ -324,6 +326,13 @@ export interface ToolView {
   name: string;
   effect: ToolEffect;
   value: number;
+  /**
+   * Configured maximum charges; present only for tools that configure `uses`,
+   * so unlimited tools keep exactly `{ id, name, effect, value }`.
+   */
+  uses?: number;
+  /** Current remaining charges clamped to 0..`uses`; present only with configured `uses`. */
+  usesLeft?: number;
 }
 
 export interface InterestPayload {
@@ -1527,6 +1536,9 @@ export class WorldRuntime {
         name: tool.name,
         effect: tool.effect,
         value: tool.value,
+        ...(tool.uses === undefined
+          ? {}
+          : { uses: tool.uses, usesLeft: remainingToolUses(player, tool) ?? tool.uses }),
       }));
   }
 
@@ -2135,6 +2147,8 @@ export class WorldRuntime {
       player.inventory[item] = (player.inventory[item] ?? 0) + count;
     }
     grantStoredTools(player, trade.receive.tools);
+    // A granted charge-limited tool starts full; unlimited tools stay untouched.
+    grantStoredToolUses(player, this.world.tools, trade.receive.tools);
     // In an equip world a grant fills in the first owned configured tool only
     // when the player had no valid selection; an existing active tool stays.
     // An item-only trade grants no tools and so never records a selection.
@@ -2305,6 +2319,9 @@ export class WorldRuntime {
           // Tools are host-local and grant atomically with the rest of the
           // completion; already-owned ids are no-ops and grant order is kept.
           grantStoredTools(player, quest.reward.tools);
+          // A granted charge-limited tool starts full, including a repeatable
+          // quest handing an already-owned tool out again.
+          grantStoredToolUses(player, this.world.tools, quest.reward.tools);
           // In an equip world, auto-select the first owned configured tool only
           // when the player had no valid active tool; an existing one stays.
           this.ensureEquippedTool(player);

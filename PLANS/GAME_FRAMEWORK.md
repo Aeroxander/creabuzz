@@ -41,7 +41,7 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   88 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
-  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 354 new host tests (world-rooms 396); browser evidence.
+  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 374 new host tests (world-rooms 416); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
@@ -132,10 +132,19 @@ The generic v0 plan below is implemented on `gameframework`:
   active. Demo rain sets it true (clear/heat false). A browser run verified a turnip planted in clear and left unwatered
   was watered by rain (stage 0 → 1, focus `Water turnip` → `Turnip is growing…`), energy stayed 7 (no water cost) with
   HUD `Rain · waters crops · next Heat in 3s`, harvest cost only 1 (7→6), and heat showed no `waters crops` marker. World-level
-  **tools** (`tools`: 1..8 entries `{id, name, effect, value}`; effects plantEnergyDiscount/waterEnergyDiscount/
-  harvestEnergyDiscount with value >0..10000 or harvestBonus integer 1..10) are unlocked per player only by quest
-  `reward.tools` (1..8 unique ids naming configured tools; a tool can be the only reward); grants land in persisted
-  host-local `StoredPlayer.tools` (deduped, capped 32, excluded from exports/imports/portals). Optional world-level
+  **tools** (`tools`: 1..8 entries `{id, name, effect, value, uses?}`; effects plantEnergyDiscount/waterEnergyDiscount/
+  harvestEnergyDiscount with value >0..10000 or harvestBonus integer 1..10; optional `uses` integer 1..10000, omitted =
+  unlimited) are unlocked per player only by quest `reward.tools` (1..8 unique ids naming configured tools; a tool can
+  be the only reward); grants land in persisted host-local `StoredPlayer.tools` (deduped, capped 32, excluded from
+  exports/imports/portals) and initialize/refill `StoredPlayer.toolUses` for charge-limited tools. Tool durability:
+  remaining charges live in host-local `StoredPlayer.toolUses` (`toolId → integer 0..10000`, optional/validated on
+  load/persisted/never exported; absent entry = full). Only active tools with remaining > 0 (or unlimited) contribute;
+  successful plant/water/harvest with energy enabled consume one charge per contributing discount tool (even at clamped
+  0; energy-disabled consumes no discount charges), and a successful harvest consumes one per contributing harvestBonus
+  tool with or without energy; refused actions consume nothing and `interact` consumes once; exhausted tools stay owned
+  but give no effect (an exhausted equipped tool in equip mode gives no other tool's effect). Repeatable quest re-grants
+  refill an owned tool; raising `uses` keeps lower remaining, lowering clamps, removing `uses` restores unlimited.
+  Interest `self.tools[]` adds `uses`/`usesLeft` only for charge-limited tools; the HUD labels them e.g. `Hoe (2/2)`. Optional world-level
   `toolMode` is `"stack"` (default) or `"equip"` (other values/tool-less configs fail). In `stack` worlds owned tools
   still in config apply host-side to direct and `interact` actions: discounts sum and reduce charged energy (clamped at
   0; the insufficient-energy check uses the reduced cost), harvestBonus sums into `inventory + 1 + seasonBonus +
@@ -155,7 +164,12 @@ The generic v0 plan below is implemented on `gameframework`:
   costing 2 (water 2, harvest 1, no sickle bonus); a host without tools showed null `/worlds.tools`, empty `tools` and
   no HUD. An equip-mode browser run (one-turnip trade granting all three tools) saw the HUD buttons auto-equip Hoe,
   then loops with Hoe **2/2/1** (yield 1), Watering Can **3/1/1** (yield 1) and Sickle **3/2/1** (yield **2**); after a
-  real host restart the Sickle stayed active with all tools, energy 8 and 4 turnips persisted. Talkable NPCs can also
+  real host restart the Sickle stayed active with all tools, energy 8 and 4 turnips persisted. A durability browser run
+  (Hoe 2 uses, Watering Can 2, Sickle 1; energy 60, costs 3/2/1, grow 2 s, regen 0) traded a turnip for all three tools
+  (HUD `Tools: Hoe (2/2) · Watering Can (2/2) · Sickle (1/1)`), then: loop 1 cost 2/1/1 and yielded 2 (HUD
+  `Hoe (1/2) · Watering Can (1/2) · Sickle (0/1)`); loop 2 cost 2/1/1 and yielded 1 (all charges 0); loop 3 cost 3/2/1
+  and yielded 1. The save held `toolUses = {hoe:0, watering-can:0, sickle:0}`; after a real SIGTERM restart the HUD
+  stayed at zeros with energy 40 and turnip ×4 persisted. Demo tools remain unlimited (no `uses`). Talkable NPCs can also
   configure **barter trades** (`trades`: 1..8 `{id, label, give:{items}, receive:{items?, tools?}, stock?}`; bounded
   ids/labels/items/counts, receive tools must name configured world tools, at least one receive kind; optional per-player
   `stock` integer 1..1000; NPC must be talkable; malformed fails `world-host: npc "<id>" trades ...`). Interest
@@ -265,8 +279,9 @@ The generic v0 plan below is implemented on `gameframework`:
   needs-driven utility NPCs with weather/day-night and player-presence modifiers, persisted need values and a needs HUD
   are in place, with demo quest-giver Bram, merchant Pip and utility-AI Tilly),
   no additional distinct
-  villager designs/CC0 packs are built yet, deeper tools (durability/currency shops) and deeper
-  weather (3D lighting, pests) are absent though quest-unlocked stat tools with opt-in equip-mode switching, stock-limited NPC barter trades and day/night phases plus a
+  villager designs/CC0 packs are built yet, deeper tools (currency shops) and deeper
+  weather (3D lighting, pests) are absent though quest-unlocked stat tools with optional durability and opt-in equip-mode
+  switching, stock-limited NPC barter trades and day/night phases plus a
   weather cycle with HUD overlays, forecast, energy-regen, planting-time growth and rain auto-watering effects are in
   place, physical-device/long-session performance coverage is still missing though an emulated browser device budget and
   low-power mode are in place, and the lab's standalone farm is not host gameplay. Legacy

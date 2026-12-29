@@ -234,14 +234,15 @@ on its crop record for its whole growth (weather at planting only, stacking with
 base); and while `watersCrops` is true the Garden tick marks every dry crop `watered = true` for free (no water energy
 charge, claim touch or `garden:watered` event; all plots/owners, online or offline), after which normal growth/harvest
 rules apply. A rain-watered crop stays watered when the weather changes. Day/night and weather are otherwise presentation, not client-settable, saved, signed or exported. Optional host-local **tools**
-(`tools: [{ id, name, effect, value }]`, effects `plantEnergyDiscount`/`waterEnergyDiscount`/`harvestEnergyDiscount`/
-`harvestBonus`; optional `toolMode: "stack" | "equip"`, default `"stack"`) are advertised in `/worlds.tools` and
-`/worlds.toolMode`; players own none initially and unlock them only through host-validated quest rewards `reward.tools`
-or barter trades (ids must name configured tools). Grants go to `StoredPlayer.tools` (persisted host-locally, never
-exported/imported/portalled). In `stack` worlds (default, and what the demo uses) owned tools still present in config
-apply host-side to direct and `interact` Garden actions cumulatively: matching energy discounts sum and reduce the
-charged cost (clamped at 0; the `not_enough_energy` check uses the reduced cost), and `harvestBonus` values sum into the
-harvest `count` (stacking with the seasonal +1). In `equip` worlds only one active tool applies: `StoredPlayer.equippedTool`
+(`tools: [{ id, name, effect, value, uses? }]`, effects `plantEnergyDiscount`/`waterEnergyDiscount`/`harvestEnergyDiscount`/
+`harvestBonus`; optional `toolMode: "stack" | "equip"`, default `"stack"`; optional `uses` integer 1..10000, omitted =
+unlimited) are advertised in `/worlds.tools` and `/worlds.toolMode`; players own none initially and unlock them only
+through host-validated quest rewards `reward.tools` or barter trades (ids must name configured tools). Grants go to
+`StoredPlayer.tools` (persisted host-locally, never exported/imported/portalled). In `stack` worlds (default, and what
+the demo uses) owned tools still present in config and with charges remaining apply host-side to direct and `interact`
+Garden actions cumulatively: matching energy discounts sum and reduce the charged cost (clamped at 0; the
+`not_enough_energy` check uses the reduced cost), and `harvestBonus` values sum into the harvest `count` (stacking with
+the seasonal +1). In `equip` worlds only one active tool applies: `StoredPlayer.equippedTool`
 when it names an owned tool still in config, otherwise the first owned configured tool in world config order (or none);
 only that tool's energy discount/harvest bonus is used (never a sum), with the same clamp/energy-disabled/season rules.
 A host-local `equipTool { toolId }` command switches the active tool in equip worlds: the host checks payload shape
@@ -250,11 +251,21 @@ A host-local `equipTool { toolId }` command switches the active tool in equip wo
 mutate nothing. Success sets `StoredPlayer.equippedTool` (host-local, persisted, never exported/imported/portalled),
 returns `{ toolId, name, at }`, emits no world event and has no range/cooldown/mute gate. In equip worlds a quest/trade
 tool grant auto-equips the first owned configured tool only when no valid active tool is recorded; a valid selection is
-kept. `world:interest.self.tools` (present only when the world configures tools, `[]` until a tool is owned) lists owned
-tools in config order as `{ id, name, effect, value }`; `world:interest.self.equippedTool` is present whenever tools are
-configured — the active tool id in equip mode, or `null` in stack mode / when none is owned. Clients never choose or
-grant tools or compute the effects: the reference client shows `Tools: <names>` as text in stack mode and as
-`equipTool` buttons when `equippedTool` is non-null. A host-local `rest { spotId }` command targets one host-configured rest spot (bench):
+kept. **Durability:** for a tool with `uses`, remaining charges are per player in host-local `StoredPlayer.toolUses`
+(`toolId → integer 0..10000`; optional, validated on load, persisted, never exported/imported/portalled); a configured
+tool with no saved entry starts full, and an unlimited tool ignores stale entries. Quest/trade grants initialize or
+refill charge-limited tools to full (a repeatable quest re-granting an owned tool refills it; trade ownership refusal is
+unchanged). Only active tools with remaining > 0 contribute: successful plant/water/harvest with energy enabled consume
+one charge from each contributing matching discount tool (even when the cost clamps to 0; energy-disabled worlds consume
+no discount charges), and a successful harvest consumes one from each contributing `harvestBonus` tool with or without
+energy. Refused actions consume nothing; `interact` consumes exactly once per action. Exhausted tools stay owned but
+contribute nothing (an exhausted equipped tool in equip mode gives no effect from other owned tools). `world:interest.self.tools`
+(present only when the world configures tools, `[]` until a tool is owned) lists owned tools in config order as
+`{ id, name, effect, value }`, plus `uses` (configured max) and `usesLeft` (remaining, clamped 0..uses) only for
+charge-limited tools; `world:interest.self.equippedTool` is present whenever tools are configured — the active tool id in
+equip mode, or `null` in stack mode / when none is owned. Clients never choose or grant tools or compute the effects:
+the reference client shows `Tools: <names>` as text in stack mode and as `equipTool` buttons when `equippedTool` is
+non-null, labelling charge-limited tools as e.g. `Hoe (2/2)` (`Hoe (0/2)` when exhausted). A host-local `rest { spotId }` command targets one host-configured rest spot (bench):
 the host re-checks the spot id, the authoritative player distance to the spot centre against its advertised `radius`,
 a per-session/per-spot `cooldownSeconds`, and then energy fullness (`invalid_rest`, `not_joined`, `unknown_rest_spot`,
 `too_far`, `rest_cooldown`, `energy_full`). With `garden.energy` enabled it restores the player's energy to `max` and
@@ -523,8 +534,10 @@ interface InterestPayload {
                 reward: { items: Record<string, number>; energy: number | null } }>;
             // present (possibly []) only when at least one NPC configures quests; single-stack quests carry
             // item/count/have, multi-objective quests carry items and omit those three legacy fields
-          tools?: Array<{ id: string; name: string; effect: string; value: number }>;
-            // present (possibly []) only when the world configures tools; owned tools only
+          tools?: Array<{ id: string; name: string; effect: string; value: number;
+                          uses?: number; usesLeft?: number }>;
+            // present (possibly []) only when the world configures tools; owned tools only;
+            // uses/usesLeft are present only for charge-limited tools (usesLeft is remaining 0..uses)
           equippedTool?: string | null;
             // present whenever the world configures tools: active id in equip mode, else null
         };

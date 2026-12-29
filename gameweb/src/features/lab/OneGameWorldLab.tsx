@@ -230,6 +230,17 @@ interface ToolView {
   name: string;
   effect: string;
   value: number;
+  /** Configured maximum charges; present only for durability-enabled tools. */
+  uses?: number;
+  /** Current remaining charges; present only for durability-enabled tools. */
+  usesLeft?: number;
+}
+
+/** HUD label for a tool: shows remaining/max charges only when the host configures durability. */
+function toolHudLabel(tool: ToolView): string {
+  return typeof tool.uses === "number" && typeof tool.usesLeft === "number"
+    ? `${tool.name} (${tool.usesLeft}/${tool.uses})`
+    : tool.name;
 }
 
 /** One per-player quest entry from `world:interest.self.quests` (present only when the host defines quests). */
@@ -2976,14 +2987,14 @@ export function OneGameWorldLab() {
                       onClick={() => sendAction("equipTool", { toolId: tool.id })}
                       type="button"
                     >
-                      {tool.name}
+                      {toolHudLabel(tool)}
                     </button>
                   );
                 })}
               </div>
             ) : (
               <p className="mt-1 font-mono text-xs text-mint-ink" data-testid="world-lab-tools">
-                Tools: {selfTools.map((tool) => tool.name).join(" · ")}
+                Tools: {selfTools.map(toolHudLabel).join(" · ")}
               </p>
             )
           ) : null}

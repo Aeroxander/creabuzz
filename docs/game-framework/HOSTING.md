@@ -300,8 +300,10 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   cycle (regen ×1/×1.5/×0.75; growth ×1/×1.25/×0.8; rain has `watersCrops: true`).
 - `tools` defines **optional world tools** unlocked per player by quest rewards (no shop/starter tools this round).
   Each entry has a trimmed unique `id` (1..32 chars), `name` (1..40 chars), `effect` one of `plantEnergyDiscount`,
-  `waterEnergyDiscount`, `harvestEnergyDiscount` or `harvestBonus`, and `value` (finite >0..10000 for discounts; integer
-  1..10 for `harvestBonus`); 1..8 entries; malformed values fail startup with `world-host: tools for <worldId> ...`.
+  `waterEnergyDiscount`, `harvestEnergyDiscount` or `harvestBonus`, `value` (finite >0..10000 for discounts; integer
+  1..10 for `harvestBonus`) and optional `uses` (integer 1..10000; omitted = unlimited); 1..8 entries; malformed values
+  fail startup with `world-host: tools for <worldId> ...` (invalid `uses` as `... [i].uses must be an integer between 1
+  and 10000`).
   Quest rewards may list `tools: [id, ...]` (1..8 unique ids that must name configured tools; a tool can also be the
   only reward); completing the quest grants those ids permanently to that player's `StoredPlayer.tools` (ordered,
   deduplicated, capped at 32, validated on load, persisted; **host-local**, never in soft exports/imports or portals).
@@ -335,11 +337,35 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   `world-lab-tool-<id>` buttons with `aria-pressed` when `equippedTool` is non-null; clicking sends
   `equipTool { toolId }` and refusals appear in `world-lab-command-error`. The CLI demo and `examples/local.json`
   define `hoe` (plantEnergyDiscount 1), `watering-can` (waterEnergyDiscount 1) and `sickle` (harvestBonus 1) in both
-  worlds without `toolMode` (so `stack`), and Bram's errand rewards 2 carrots plus the Hoe. A browser run of an
+  worlds without `toolMode` (so `stack`) and without `uses` (unlimited), and Bram's errand rewards 2 carrots plus the
+  Hoe. A browser run of an
   equip-mode Garden (tools granted by a one-turnip trade) confirmed: no tools 3/2/1 yielding 1; Hoe equipped 2/2/1
   yielding 1; Watering Can equipped 3/1/1 yielding 1; Sickle equipped 3/2/1 yielding 2; HUD buttons switched
   `equippedTool` with `aria-pressed`, and after a real host restart the Sickle/energy 8/4 turnips persisted with the
   Sickle button still pressed.
+  **Tool durability:** a tool with `uses` has a maximum charge count; remaining charges live per player in the host-local
+  `StoredPlayer.toolUses` map (`toolId → integer 0..10000`; optional so old saves load, validated on load, persisted,
+  never carried or cleared by soft exports/imports or portals). A configured tool with no saved entry starts at full
+  `uses`; an unlimited tool (`uses` omitted) ignores stale entries. Only active tools (stack: all owned configured;
+  equip: the resolved active tool) with remaining > 0 contribute. Successful plant/water/harvest actions consume 1
+  charge from each contributing matching discount tool when energy is enabled (even when the cost clamps to 0; an
+  energy-disabled world consumes no discount charges), and a successful harvest consumes 1 from each contributing
+  `harvestBonus` tool with or without energy. Refused actions (`not_enough_energy`, plot state/ownership/crop errors)
+  consume nothing, and `interact` consumes exactly once per action. Exhausted tools stay owned but contribute nothing
+  (in equip mode an exhausted equipped tool gives no effect from other owned tools). Quest and trade tool grants
+  initialize charge-limited tools to full; a repeatable quest re-granting an already-owned tool refills it (trade
+  `trade_already_owned` refusal is unchanged). Raising `uses` keeps the lower saved remaining, lowering it clamps on
+  read, removing `uses` makes the tool unlimited again. `/worlds.tools` exposes `uses` only for configured tools, and
+  `world:interest.self.tools[]` gains `uses` (max) and `usesLeft` (remaining, clamped) only for them (unlimited tools
+  keep the exact prior `{ id, name, effect, value }` shape). `/lab/world` labels charge-limited tools as e.g. `Hoe
+  (2/2)` in the stack `Tools:` line and equip buttons (unlimited tools keep plain names). The CLI demo tools have no
+  `uses` (unlimited). A browser run (Hoe 2 uses, Watering Can 2, Sickle 1; energy 60, costs 3/2/1, grow 2 s, regen 0)
+  first farmed a turnip with no tools at 3/2/1 (yield 1), then traded it for all three tools with HUD
+  `Tools: Hoe (2/2) · Watering Can (2/2) · Sickle (1/1)`. Loop 1 cost 2/1/1 and yielded 2 (HUD `Hoe (1/2) · Watering
+  Can (1/2) · Sickle (0/1)`); loop 2 cost 2/1/1 and yielded 1 (HUD charges all 0); loop 3 cost 3/2/1 and yielded 1;
+  the save held `toolUses = {hoe:0, watering-can:0, sickle:0}`. After a real SIGTERM restart the HUD still read
+  `Tools: Hoe (0/2) · Watering Can (0/2) · Sickle (0/1)` with energy 40 and turnip ×4 persisted. Screenshot:
+  `images/one-game-world-lab-tool-durability.png`.
 - `allowLegacyMove` is **false by default**: the legacy absolute `move {x,z,yaw?,jump?}` command is rejected with
   `legacy_move_disabled` on public/default hosts. Set `"allowLegacyMove": true` only for old clients/tests that cannot
   send `walk` input intents. The reference client `/lab/world` uses `walk`. `/worlds` exposes the host-level flag.
@@ -614,10 +640,12 @@ the source manifest from trust, verifies the export
   per-player energy persisted only in the world save, never in soft exports; every tick regenerates all stored players
   (weather may multiply the regen rate).
 - Tools: optional; 1..8 entries, ids ≤32 chars, names ≤40 chars, effect in the four supported values, discount value
-  >0..10000, harvestBonus integer 1..10; optional `toolMode` `"stack"` (default) or `"equip"` (requires tools);
-  quest `reward.tools` 1..8 unique ids naming configured tools; owned tools and optional `equippedTool` persist in the
-  player save and never appear in soft exports or portals; `equipTool` is validated host-side (unknown/unowned/stack
-  rejected) and switchable at most one tool at a time in equip mode.
+  >0..10000, harvestBonus integer 1..10, optional `uses` integer 1..10000; optional `toolMode` `"stack"` (default) or
+  `"equip"` (requires tools); quest `reward.tools` 1..8 unique ids naming configured tools; owned tools, optional
+  `equippedTool` and per-tool remaining charges `toolUses` (validated 0..10000) persist in the player save and never
+  appear in soft exports or portals; `equipTool` is validated host-side (unknown/unowned/stack rejected) and switchable
+  at most one tool at a time in equip mode; only active tools with charges remaining contribute, and one charge is
+  consumed per successful contributing action (grants/refills initialize full charges).
 - Trades: optional; 1..8 per NPC (NPC must be talkable), id ≤32 / label ≤60 chars, give items 1..4 entries (keys ≤32
   chars, integer counts 1..1000), receive items 1..4 and/or tools 1..4 unique ids naming configured world tools, at least
   one receive kind; optional per-player `stock` integer 1..1000; purchases tracked in host-local `StoredPlayer.tradeCounts`

@@ -156,14 +156,22 @@ export interface ToolDefinition {
    * 10000; harvest bonuses are an integer between 1 and 10.
    */
   value: number;
+  /**
+   * Optional maximum charges. Owning the tool starts (or refills) it at full;
+   * each successful action where the tool contributes consumes one charge and
+   * an exhausted tool has no effect. Omit for an unlimited tool.
+   */
+  uses?: number;
 }
 
-/** Normalized host-local tool with trimmed id and name. */
+/** Normalized host-local tool with trimmed id and name; `uses` stays absent when unlimited. */
 export interface ResolvedToolDefinition {
   id: string;
   name: string;
   effect: ToolEffect;
   value: number;
+  /** Configured charge maximum; present only when the input configured `uses`. */
+  uses?: number;
 }
 
 /**
@@ -1219,6 +1227,10 @@ export const MAX_TOOL_DISCOUNT = 10000;
 export const MIN_TOOL_HARVEST_BONUS = 1;
 /** Largest allowed harvest bonus from one tool. */
 export const MAX_TOOL_HARVEST_BONUS = 10;
+/** Smallest allowed maximum charge count for one tool. */
+export const MIN_TOOL_USES = 1;
+/** Largest allowed maximum charge count for one tool. */
+export const MAX_TOOL_USES = 10000;
 /** Upper bound on tool ids granted by one NPC quest reward. */
 export const MAX_QUEST_REWARD_TOOLS = 8;
 /** Upper bound on barter trades configured on one NPC. */
@@ -1585,7 +1597,23 @@ function resolveWorldTools(worldId: string, raw: unknown): ResolvedToolDefinitio
       }
       value = entry.value;
     }
-    return { id, name, effect, value };
+
+    let uses: number | undefined;
+    if (entry.uses !== undefined) {
+      if (
+        typeof entry.uses !== "number" ||
+        !Number.isFinite(entry.uses) ||
+        !Number.isInteger(entry.uses) ||
+        entry.uses < MIN_TOOL_USES ||
+        entry.uses > MAX_TOOL_USES
+      ) {
+        throw new Error(
+          `${entryLabel}.uses must be an integer between ${MIN_TOOL_USES} and ${MAX_TOOL_USES}`,
+        );
+      }
+      uses = entry.uses;
+    }
+    return { id, name, effect, value, ...(uses === undefined ? {} : { uses }) };
   });
 }
 

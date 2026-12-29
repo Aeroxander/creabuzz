@@ -22,10 +22,11 @@ import type {
   ResolvedToolDefinition,
   ResolvedWorldDefinition,
   ResolvedWorldEnvironment,
+  ToolEffect,
   ToolMode,
 } from "./config.js";
 import { weatherAt } from "./environment.js";
-import type { CropRecord, WorldSave } from "./state.js";
+import { remainingToolUses, setStoredToolUses, type CropRecord, type WorldSave } from "./state.js";
 
 /** Resolved Garden options; all base fields are required while `energy` stays optional. */
 export type GardenOptions = NonNullable<ResolvedWorldDefinition["garden"]>;
@@ -201,6 +202,45 @@ function effectiveEnergyCost(
   base: number,
 ): number {
   return Math.max(0, base - ownedToolValue(tools, owned, effect));
+}
+
+/**
+ * Narrow active tool ids to those that can still contribute: configured tools
+ * with remaining charges, plus unlimited tools. Exhausted (0) tools and stale
+ * ids the config no longer defines are dropped so they add no effect.
+ */
+function contributingToolIds(
+  player: WorldSave["players"][string],
+  tools: readonly ResolvedToolDefinition[] | undefined,
+  activeIds: readonly string[],
+): string[] {
+  if (tools === undefined || activeIds.length === 0) return [];
+  return activeIds.filter((toolId) => {
+    const tool = tools.find((candidate) => candidate.id === toolId);
+    if (tool === undefined) return false;
+    const remaining = remainingToolUses(player, tool);
+    return remaining === undefined || remaining > 0;
+  });
+}
+
+/**
+ * Consume one charge from every contributing tool that applies `effect`.
+ * Unlimited tools are skipped; callers invoke this only after an action has
+ * passed every check and succeeded, so refused actions consume nothing.
+ */
+function consumeToolCharges(
+  player: WorldSave["players"][string],
+  tools: readonly ResolvedToolDefinition[] | undefined,
+  activeIds: readonly string[],
+  effect: ToolEffect,
+): void {
+  if (tools === undefined || activeIds.length === 0) return;
+  for (const tool of tools) {
+    if (tool.effect !== effect || tool.uses === undefined || !activeIds.includes(tool.id)) continue;
+    const remaining = remainingToolUses(player, tool);
+    if (remaining === undefined || remaining <= 0) continue;
+    setStoredToolUses(player, tool.id, remaining - 1);
+  }
 }
 
 /** Current energy for a player, treating an absent value as the configured starting amount. */
@@ -431,8 +471,10 @@ function handleGardenCommand(
   if (!player) return fail("Join the world before acting.", "player_not_joined");
   const payload = isRecord(command.payload) ? command.payload : {};
   // `stack` keeps every owned id active; `equip` resolves exactly one tool.
+  // Among active tools only those with charges left (or unlimited) contribute.
   // This drives every discount and harvest bonus below, direct or via interact.
-  const activeTools = effectiveToolIds(tools, player.tools, player.equippedTool, toolMode);
+  const activeToolIds = effectiveToolIds(tools, player.tools, player.equippedTool, toolMode);
+  const activeTools = contributingToolIds(player, tools, activeToolIds);
 
   switch (command.type) {
     case "claim": {
@@ -547,6 +589,7 @@ function handleGardenCommand(
           effectiveEnergyCost(tools, activeTools, "plantEnergyDiscount", options.energy.plantCost),
         );
         if (charged) return charged;
+        consumeToolCharges(player, tools, activeTools, "plantEnergyDiscount");
       }
       state.claims = touched.store;
       // Freeze the effective growth duration at planting. Seasons shorten only
@@ -582,6 +625,7 @@ function handleGardenCommand(
           effectiveEnergyCost(tools, activeTools, "waterEnergyDiscount", options.energy.waterCost),
         );
         if (charged) return charged;
+        consumeToolCharges(player, tools, activeTools, "waterEnergyDiscount");
       }
       state.claims = touched.store;
       crop.watered = true;
@@ -604,6 +648,7 @@ function handleGardenCommand(
           effectiveEnergyCost(tools, activeTools, "harvestEnergyDiscount", options.energy.harvestCost),
         );
         if (charged) return charged;
+        consumeToolCharges(player, tools, activeTools, "harvestEnergyDiscount");
       }
       state.claims = touched.store;
       delete state.crops[allowed.plot.plotId];
@@ -614,6 +659,7 @@ function handleGardenCommand(
       const toolBonus = ownedToolValue(tools, activeTools, "harvestBonus");
       const count = (player.inventory[crop.crop] ?? 0) + 1 + seasonBonus + toolBonus;
       player.inventory[crop.crop] = count;
+      consumeToolCharges(player, tools, activeTools, "harvestBonus");
       context.emit({ type: "garden:harvested", data: { plotId: allowed.plot.plotId, crop: crop.crop, count, from: command.playerPubkey } });
       return { ok: true, result: { plotId: allowed.plot.plotId, crop: crop.crop, count } };
     }

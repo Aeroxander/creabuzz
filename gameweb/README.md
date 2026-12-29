@@ -178,11 +178,13 @@ world). The page:
   (`world-lab-tools`). In stack-mode hosts (the demo) this is plain text (e.g. `Tools: Hoe` or `Tools: Hoe · Watering
   Can · Sickle`); when `world:interest.self.equippedTool` is non-null (equip-mode hosts) it renders clickable
   `world-lab-tool-<id>` buttons with the active one `aria-pressed="true"`, and clicking sends host-local
-  `equipTool { toolId }` (refusals appear in `world-lab-command-error`). The debug hook exposes `tools`
-  (`{ id, name, effect, value }[]`) and `equippedTool` (`string | null`). Tools are unlocked by completing host quests
-  (Bram's errand in the demo grants the Hoe) or by bartering at a merchant (Pip sells the Watering Can/Sickle); the HUD
-  is hidden until a tool is owned or when the host omits tools, and the client never computes costs, bonuses or
-  ownership — discounts/harvest bonuses apply host-side;
+  `equipTool { toolId }` (refusals appear in `world-lab-command-error`). Charge-limited tools (host sends `uses` and
+  `usesLeft`) are labelled e.g. `Hoe (2/2)` in the stack line and equip buttons, and `Hoe (0/2)` once exhausted. The
+  debug hook exposes `tools` (`{ id, name, effect, value, uses?, usesLeft? }[]`) and `equippedTool` (`string | null`).
+  Tools are unlocked by completing host quests (Bram's errand in the demo grants the Hoe) or by bartering at a merchant
+  (Pip sells the Watering Can/Sickle); the HUD is hidden until a tool is owned or when the host omits tools, and the
+  client never computes costs, bonuses, charges or ownership — discounts/harvest bonuses and charge consumption apply
+  host-side (the demo tools are unlimited);
 - shows a **Trades** row when the focused talkable NPC advertises `trades` in `world:interest.npcs` (`world-lab-trades`,
   one button per offer as `world-lab-trade-<id>` with the configured label; e.g. `Watering Can (2 carrots)`). Stocked
   offers also show a `world-lab-trade-stock-<id>` chip (`N left`, or `Sold out` with the button disabled at zero); the
@@ -368,6 +370,15 @@ Verified in Chromium with WebGPU:
   `equippedTool` still `sickle`, all three tools, energy 8 and 4 turnips preserved, and the Sickle button still
   `aria-pressed="true"`; no page/console errors. Screenshot:
   `docs/game-framework/images/one-game-world-lab-tool-equip.png`.
+- **Tool durability:** in a Garden with `hoe` uses 2, `watering-can` uses 2, `sickle` uses 1 (energy max 80/start 60,
+  costs 3/2/1, grow 2 s, regen 0; a one-turnip trade grants all three), the no-tools loop cost **3/2/1** (60 → 54)
+  yielding 1. After the trade, debug `tools` showed `uses` 2/2/1 with `usesLeft` equal to full, and the HUD read
+  `Tools: Hoe (2/2) · Watering Can (2/2) · Sickle (1/1)`. Loop 1 cost **2/1/1** (54 → 50), yielded **2**, and the HUD
+  read `Hoe (1/2) · Watering Can (1/2) · Sickle (0/1)`. Loop 2 cost **2/1/1** (50 → 46) and yielded **1** (Sickle
+  exhausted); the HUD read `Hoe (0/2) · Watering Can (0/2) · Sickle (0/1)`. Loop 3 cost the full **3/2/1** (46 → 40)
+  and yielded 1. The save held `toolUses = {hoe:0, watering-can:0, sickle:0}`; after a real SIGTERM restart the HUD
+  stayed at zeros with energy 40 and turnip ×4 persisted. Screenshot:
+  `docs/game-framework/images/one-game-world-lab-tool-durability.png`.
 - **Performance matrix:** against a demo-like Garden (4 NPCs, 8 props, tools, no weather overlay; fresh identity per
   context) with WebGPU: desktop medium held **60.3 fps** (59.8–60.8) at 1400×1000 with 114 draws / 151 instances,
   18.2 ms frame, join 868 ms and 21.8 MB JS heap. Toggling low-power on the same page switched the live renderer to
@@ -653,8 +664,9 @@ fail with `quest_locked`). Repeatable quests can be re-accepted after done and c
 timed objectives, locked-choice filtering or a quest log/history beyond active/done rows. Tool ownership is permanent and
 tool effects are flat energy discounts and/or harvest item bonuses; tools are unlocked by quest rewards or barter
 trades at NPCs (Pip sells the Watering Can and Sickle and exchanges turnips for carrots, each with a per-player stock
-limit persisted host-side), with no currency, starting tool or durability; tool switching is opt-in via host
-`toolMode: "equip"` + `equipTool` and the demo stays in stack mode. Render quality is a user-selectable low-power tier
+limit persisted host-side), with no currency or starting tool; per-tool durability is opt-in via host `uses` (remaining
+charges persist in `StoredPlayer.toolUses`, exhausted tools stop contributing and show `(0/max)`), and tool switching is
+opt-in via host `toolMode: "equip"` + `equipTool`; the demo stays in stack mode with unlimited tools. Render quality is a user-selectable low-power tier
 (30 fps cap, dynamic resolution) with live FPS/draw telemetry and a browser/emulated device budget; physical
 iOS/Android/low-end GPU devices, long sessions and larger worlds are still unmeasured. NPC activity can be needs-driven
 and utility-based (deterministic, config-order ties, no RNG; optional `weatherUtility`/`timeOfDayUtility` and
@@ -665,7 +677,7 @@ dynamic obstacle replanning, crowd separation or decision-provider seam. Terrain
 further asset production (more villager characters/outfits and clips, converted CC0 packs, LOD/texture pipeline) remain
 future work (fixed timed schedules are host-side and the HUD shows their activity); host-restart persistence with
 auto-reconnect, bench rest, seasonal Garden play, day/night-weather presentation, forecast, regen, crop-growth and rain
-auto-watering, branching dialogue, fetch quests (including multi-objective needs and repeatable quests), prerequisite chains, quest-unlocked tools with opt-in equip-mode
+auto-watering, branching dialogue, fetch quests (including multi-objective needs and repeatable quests), prerequisite chains, quest-unlocked tools with optional durability and opt-in equip-mode
 switching, stock-limited NPC barter trades, needs-driven utility NPCs with weather/time and player-presence weighting, the needs HUD
 with persisted need values,
 low-power rendering/telemetry and the demo quest-giver Bram/merchant Pip/Tilly are

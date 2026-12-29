@@ -5,7 +5,9 @@ import {
   MAX_NPC_NEED_VALUE,
   MAX_PLAYER_TOOLS,
   MAX_TOOL_ID_LENGTH,
+  MAX_TOOL_USES,
   MAX_TRADE_STOCK,
+  type ResolvedToolDefinition,
   type WorldKind,
 } from "./config.js";
 
@@ -58,6 +60,12 @@ export interface StoredPlayer {
    * portable soft state, soft exports/imports or portal payloads.
    */
   tools?: string[];
+  /**
+   * Host-local remaining charges for tools that configure `uses`. Absent until
+   * the player first consumes or is granted a charge-limited tool; never part
+   * of portable soft state, soft exports/imports or portal payloads.
+   */
+  toolUses?: Record<string, number>;
   /**
    * Host-local id of the tool the player currently equips in an `equip`-mode
    * world. Trimmed tool id; absent until resolved (or in stack worlds, which
@@ -341,6 +349,23 @@ export function validateWorldSave(value: unknown): value is WorldSave {
       const equippedId = player.equippedTool.trim();
       if (equippedId.length === 0 || equippedId.length > MAX_TOOL_ID_LENGTH) return false;
     }
+    // Remaining tool charges are host-local and optional so old saves without
+    // them still load; a present value must be a plain toolId -> integer
+    // 0..MAX_TOOL_USES map. Empty maps are valid.
+    if (player.toolUses !== undefined) {
+      if (!isPlainObject(player.toolUses)) return false;
+      for (const [toolId, remaining] of Object.entries(player.toolUses)) {
+        if (!isNonEmptyString(toolId)) return false;
+        if (
+          typeof remaining !== "number" ||
+          !Number.isInteger(remaining) ||
+          remaining < 0 ||
+          remaining > MAX_TOOL_USES
+        ) {
+          return false;
+        }
+      }
+    }
   }
   for (const crop of Object.values(value.crops)) {
     if (!isRecord(crop) || typeof crop.crop !== "string" || typeof crop.plantedAt !== "number" || typeof crop.watered !== "boolean") {
@@ -446,6 +471,61 @@ export function grantStoredTools(player: StoredPlayer, toolIds: readonly string[
   }
 }
 
+/**
+ * Remaining charges for one configured tool, or `undefined` when the tool is
+ * unlimited. A configured tool starts full when the player has no saved entry;
+ * a saved entry is read as an own property and clamped into 0..`uses` so
+ * lowered or raised limits and stale values stay bounded.
+ */
+export function remainingToolUses(player: StoredPlayer, tool: ResolvedToolDefinition): number | undefined {
+  if (tool.uses === undefined) return undefined;
+  const saved = player.toolUses;
+  if (saved !== undefined && Object.hasOwn(saved, tool.id)) {
+    const value = saved[tool.id];
+    if (typeof value === "number" && Number.isFinite(value)) {
+      return Math.min(Math.max(value, 0), tool.uses);
+    }
+  }
+  return tool.uses;
+}
+
+/**
+ * Store one player's remaining charges for one tool, creating the map lazily
+ * as a null-prototype record and defining the property directly so arbitrary
+ * ids cannot hit object prototypes.
+ */
+export function setStoredToolUses(player: StoredPlayer, toolId: string, remaining: number): void {
+  const toolUses = player.toolUses ?? (player.toolUses = Object.create(null) as Record<string, number>);
+  Object.defineProperty(toolUses, toolId, {
+    value: remaining,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
+}
+
+/**
+ * Initialize or refill stored charges after a tool grant. Only granted ids the
+ * player owns and tools that configure `uses` are written; unlimited tools and
+ * unowned ids stay untouched. Already-owned tools are refilled too, which is
+ * how a repeatable quest re-grant restores a charge-limited tool to full.
+ */
+export function grantStoredToolUses(
+  player: StoredPlayer,
+  tools: readonly ResolvedToolDefinition[] | undefined,
+  toolIds: readonly string[],
+): void {
+  if (tools === undefined || toolIds.length === 0) return;
+  const owned = player.tools;
+  if (owned === undefined) return;
+  for (const toolId of toolIds) {
+    if (!owned.includes(toolId)) continue;
+    const tool = tools.find((candidate) => candidate.id === toolId);
+    if (tool?.uses === undefined) continue;
+    setStoredToolUses(player, toolId, tool.uses);
+  }
+}
+
 /** Read one player's completed count for a trade without creating any state. */
 export function getStoredTradeCount(player: StoredPlayer, npcId: string, tradeId: string): number {
   const counts = player.tradeCounts;
@@ -487,8 +567,8 @@ export function incrementStoredTradeCount(
 /**
  * Portable soft view of one player: display name, inventory counts and imported
  * profile fields. Claims, plots, crops, host-local gardening energy, NPC quest
- * progress, trade counts, owned tools and the equipped tool are deliberately
- * absent.
+ * progress, trade counts, owned tools, remaining tool charges and the equipped
+ * tool are deliberately absent.
  */
 export function softStateOf(player: StoredPlayer | undefined): SoftState {
   if (!player) return {};
