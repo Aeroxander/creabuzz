@@ -417,6 +417,7 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
             energy: runtime.world.garden?.energy ?? null,
             seasons: runtime.world.garden?.seasons ?? null,
             environment: runtime.world.environment ?? null,
+            tools: runtime.world.tools ?? null,
             spawn: runtime.world.spawn,
           })),
         });

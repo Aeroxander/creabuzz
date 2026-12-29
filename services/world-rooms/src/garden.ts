@@ -19,6 +19,7 @@ import type {
   GardenPlotDefinition,
   ResolvedGardenEnergyOptions,
   ResolvedGardenSeasons,
+  ResolvedToolDefinition,
   ResolvedWorldDefinition,
   ResolvedWorldEnvironment,
 } from "./config.js";
@@ -118,6 +119,41 @@ export function normalizeGardenEnergy(value: number, energy: ResolvedGardenEnerg
 /** Round an energy cost to the same precision used for stored energy. */
 function normalizeEnergyCost(cost: number): number {
   return roundGardenEnergy(Math.max(0, cost));
+}
+
+/** Discount effects a tool can apply to one Garden action. */
+type DiscountToolEffect = "plantEnergyDiscount" | "waterEnergyDiscount" | "harvestEnergyDiscount";
+
+/**
+ * Sum the values of the player's owned tools that apply one effect. Only
+ * tools still present in the world config contribute; owned ids missing from
+ * the config are ignored rather than treated as errors.
+ */
+function ownedToolValue(
+  tools: readonly ResolvedToolDefinition[] | undefined,
+  owned: readonly string[] | undefined,
+  effect: "plantEnergyDiscount" | "waterEnergyDiscount" | "harvestEnergyDiscount" | "harvestBonus",
+): number {
+  if (tools === undefined || owned === undefined || owned.length === 0) return 0;
+  let total = 0;
+  for (const tool of tools) {
+    if (tool.effect === effect && owned.includes(tool.id)) total += tool.value;
+  }
+  return total;
+}
+
+/**
+ * Effective energy cost for one direct action: the base cost minus every owned
+ * matching discount (cumulative) and never below zero. The result still goes
+ * through `chargeEnergy`, so the existing rounding and refusal path is kept.
+ */
+function effectiveEnergyCost(
+  tools: readonly ResolvedToolDefinition[] | undefined,
+  owned: readonly string[] | undefined,
+  effect: DiscountToolEffect,
+  base: number,
+): number {
+  return Math.max(0, base - ownedToolValue(tools, owned, effect));
 }
 
 /** Current energy for a player, treating an absent value as the configured starting amount. */
@@ -339,6 +375,7 @@ function handleGardenCommand(
   command: CommandEnvelope,
   options: GardenOptions,
   policy: ClaimPolicy,
+  tools?: readonly ResolvedToolDefinition[],
 ): CommandResult | undefined {
   const state = context.state;
   const player = playerOf(state, command.playerPubkey);
@@ -452,7 +489,11 @@ function handleGardenCommand(
       // Charge only after every ownership/role/state/touch check passed, and
       // before mutating the crop. A refusal leaves the claim and player intact.
       if (options.energy) {
-        const charged = chargeEnergy(player, options.energy, options.energy.plantCost);
+        const charged = chargeEnergy(
+          player,
+          options.energy,
+          effectiveEnergyCost(tools, player.tools, "plantEnergyDiscount", options.energy.plantCost),
+        );
         if (charged) return charged;
       }
       state.claims = touched.store;
@@ -481,7 +522,11 @@ function handleGardenCommand(
       const touched = planTouchForAction(state, allowed.plot.plotId, command.playerPubkey, policy, context.now);
       if (!touched.ok) return touched.result;
       if (options.energy) {
-        const charged = chargeEnergy(player, options.energy, options.energy.waterCost);
+        const charged = chargeEnergy(
+          player,
+          options.energy,
+          effectiveEnergyCost(tools, player.tools, "waterEnergyDiscount", options.energy.waterCost),
+        );
         if (charged) return charged;
       }
       state.claims = touched.store;
@@ -499,7 +544,11 @@ function handleGardenCommand(
       const touched = planTouchForAction(state, allowed.plot.plotId, command.playerPubkey, policy, context.now);
       if (!touched.ok) return touched.result;
       if (options.energy) {
-        const charged = chargeEnergy(player, options.energy, options.energy.harvestCost);
+        const charged = chargeEnergy(
+          player,
+          options.energy,
+          effectiveEnergyCost(tools, player.tools, "harvestEnergyDiscount", options.energy.harvestCost),
+        );
         if (charged) return charged;
       }
       state.claims = touched.store;
@@ -507,8 +556,9 @@ function handleGardenCommand(
       // The harvest bonus keys off the season at harvest time, not the season
       // the crop was planted in. A favored harvest yields one extra item.
       const harvestSeason = options.seasons === undefined ? undefined : seasonAt(options.seasons, context.now);
-      const bonus = harvestSeason?.crop === crop.crop ? 1 : 0;
-      const count = (player.inventory[crop.crop] ?? 0) + 1 + bonus;
+      const seasonBonus = harvestSeason?.crop === crop.crop ? 1 : 0;
+      const toolBonus = ownedToolValue(tools, player.tools, "harvestBonus");
+      const count = (player.inventory[crop.crop] ?? 0) + 1 + seasonBonus + toolBonus;
       player.inventory[crop.crop] = count;
       context.emit({ type: "garden:harvested", data: { plotId: allowed.plot.plotId, crop: crop.crop, count, from: command.playerPubkey } });
       return { ok: true, result: { plotId: allowed.plot.plotId, crop: crop.crop, count } };
@@ -558,7 +608,7 @@ function handleGardenCommand(
         type: nextAction,
         payload: nextAction === "plant" ? { plotId: chosen.plotId, crop: plantCrop } : { plotId: chosen.plotId },
       };
-      const nestedResult = handleGardenCommand(context, nested, options, policy);
+      const nestedResult = handleGardenCommand(context, nested, options, policy, tools);
       if (!nestedResult) return fail("Nothing happened.", "interaction_failed");
       if (!nestedResult.ok) return nestedResult;
       return {
@@ -634,12 +684,13 @@ function tickGardenEnergy(
 export function createGardenModule(
   options: GardenOptions,
   environment?: ResolvedWorldEnvironment,
+  tools?: readonly ResolvedToolDefinition[],
 ): WorldFeatureModule<WorldSave> {
   const policy = gardenClaimPolicy(options);
   return {
     id: "garden",
     onCommand(context, command) {
-      return handleGardenCommand(context, command, options, policy);
+      return handleGardenCommand(context, command, options, policy, tools);
     },
     onTick(context, dtSeconds) {
       reclaimInactiveGardenClaims(context, policy);

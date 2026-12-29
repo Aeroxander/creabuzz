@@ -60,6 +60,7 @@ import type {
   ResolvedNpcDefinition,
   ResolvedNpcQuest,
   ResolvedWorldDefinition,
+  ToolEffect,
   RuntimeSettings,
 } from "./config.js";
 import { runtimeSettings } from "./config.js";
@@ -81,6 +82,7 @@ import {
   emptyWorldSave,
   ensureStoredPlayer,
   getStoredQuestStatus,
+  grantStoredTools,
   setStoredQuestStatus,
   softStateOf,
   validateSoftStateMap,
@@ -268,6 +270,14 @@ export interface PlayerView {
   yaw: number;
 }
 
+/** One owned tool exposed through `world:interest.self.tools`. */
+export interface ToolView {
+  id: string;
+  name: string;
+  effect: ToolEffect;
+  value: number;
+}
+
 export interface InterestPayload {
   tick: number;
   worldTimeSeconds: number;
@@ -290,6 +300,12 @@ export interface InterestPayload {
      * quests, even when the player has none yet (`[]`).
      */
     quests?: QuestView[];
+    /**
+     * This player's owned tools in world tool config order. Present only when
+     * the world configures tools, even when the player owns none yet (`[]`).
+     * Owned ids no longer present in the world config are ignored.
+     */
+    tools?: ToolView[];
   };
   players: PlayerView[];
   plots: GardenPlotView[];
@@ -493,7 +509,7 @@ export class WorldRuntime {
     this.features = new FeatureRegistry<WorldSave>();
     if (this.world.kind === "garden" && this.world.garden) {
       const garden = this.world.garden;
-      this.features.register(createGardenModule(garden, this.world.environment));
+      this.features.register(createGardenModule(garden, this.world.environment, this.world.tools));
       for (const plot of garden.plots) {
         this.plotMap.set(plot.plotId, plot);
         this.grid.upsert({ id: plotEntityId(plot.plotId), kind: "plot", plotId: plot.plotId, x: plot.x, z: plot.z });
@@ -675,7 +691,11 @@ export class WorldRuntime {
         id: quest.id,
         title: quest.title,
         need: { ...quest.need },
-        reward: { items: { ...quest.reward.items }, energy: quest.reward.energy },
+        reward: {
+          items: { ...quest.reward.items },
+          energy: quest.reward.energy,
+          ...(quest.reward.tools === undefined ? {} : { tools: [...quest.reward.tools] }),
+        },
         ...(quest.requires === undefined ? {} : { requires: { ...quest.requires } }),
       })),
       schedule,
@@ -1042,6 +1062,25 @@ export class WorldRuntime {
     return views;
   }
 
+  /**
+   * Build this player's owned tool view in world tool config order. Only tools
+   * still present in the current world config are exposed; ids the player
+   * owns from a previous config are ignored without affecting the rest.
+   */
+  private toolViews(player: StoredPlayer): ToolView[] {
+    const configured = this.world.tools;
+    if (configured === undefined) return [];
+    const owned = new Set(player.tools ?? []);
+    return configured
+      .filter((tool) => owned.has(tool.id))
+      .map((tool): ToolView => ({
+        id: tool.id,
+        name: tool.name,
+        effect: tool.effect,
+        value: tool.value,
+      }));
+  }
+
   private sendInterest(session: SessionRecord, now = this.nowSeconds()): void {
     const player = this.state.players[session.pubkey];
     if (!player) return;
@@ -1086,6 +1125,9 @@ export class WorldRuntime {
     // Quest tracking is opt-in per world: only a world with at least one quest
     // adds `quests`, so quest-free worlds keep the exact prior self shape.
     const quests = this.worldHasQuests() ? this.questViews(player) : undefined;
+    // Tools are opt-in per world too: a world without a tool config keeps the
+    // exact prior self shape, while a configured world always adds `tools`.
+    const tools = this.world.tools === undefined ? undefined : this.toolViews(player);
     const payload: InterestPayload = {
       tick: this.clock.tick,
       worldTimeSeconds: this.clock.elapsedSeconds,
@@ -1105,6 +1147,7 @@ export class WorldRuntime {
               energyMax: gardenEnergy.max,
             }),
         ...(quests === undefined ? {} : { quests }),
+        ...(tools === undefined ? {} : { tools }),
       },
       players,
       plots,
@@ -1661,6 +1704,11 @@ export class WorldRuntime {
               energy,
             );
           }
+        }
+        if (quest.reward.tools !== undefined) {
+          // Tools are host-local and grant atomically with the rest of the
+          // completion; already-owned ids are no-ops and grant order is kept.
+          grantStoredTools(player, quest.reward.tools);
         }
         setStoredQuestStatus(player, npc.id, quest.id, "done");
       }

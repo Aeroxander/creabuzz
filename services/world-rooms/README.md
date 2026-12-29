@@ -40,7 +40,7 @@ defaults and `examples/local.json` include a looping, talkable `Guide` with a 90
 (30..90) schedule, three base lines and three rules (low energy, turnip in pocket, patrolling). Both worlds also include
 stationary **Moss** (avatar `gardener`, activity `tending` at (6.5,6), carrot rule), **Pip** (avatar `merchant`,
 activity `trading` at (11.5,1.5), tomato rule) and **Bram** (kind `elder`, default `wren` avatar, stationary at
-(3.5,1.5), a five-node dialogue tree and `Bram's Turnip Errand`: bring 1 turnip for 2 carrots).
+(3.5,1.5), a five-node dialogue tree and `Bram's Turnip Errand`: bring 1 turnip for 2 carrots and the Hoe tool).
 
 NPCs can also define a **dialogue tree** (`dialogueTree: { start, nodes }`): 1..16 nodes with unique trimmed `id`
 (≤32 chars), trimmed text (≤280 chars) and 0..4 `choices` (`id` ≤32 chars unique per node, `label` ≤60 chars, `next`
@@ -58,8 +58,9 @@ their existing cursor/result/event shapes and ignore `choiceId`. A two-client br
 delivery; the plain-dialogue browser regression stayed green.
 
 A tree NPC can also define **quests** (`quests`: 1..4 per NPC; each `{ id, title, need: { item, count }, reward: {
-items?, energy? } }`; id ≤32 chars unique per NPC, title ≤60, item ≤32, count integer 1..1000, reward items 1..8 integer
-counts 1..1000, energy finite >0 and ≤10000 only when Garden energy is enabled, at least one reward kind; malformed
+items?, energy?, tools? } }`; id ≤32 chars unique per NPC, title ≤60, item ≤32, count integer 1..1000, reward items 1..8
+integer counts 1..1000, energy finite >0 and ≤10000 only when Garden energy is enabled, tools 1..8 ids naming configured
+world tools, at least one reward kind; malformed
 config fails startup with `world-host: npc "<id>" quests ...`). Quests require a `dialogueTree`; every quest must be
 referenced by at least one choice with `acceptQuest` and at least one with `completeQuest`; a choice sets at most one
 effect and must name a quest on the same NPC. A bare `talk {npcId}` never applies an effect. Accept is idempotent (sets
@@ -67,7 +68,8 @@ effect and must name a quest on the same NPC. A bare `talk {npcId}` never applie
 inventory: absent → `quest_not_active` "That errand is not active."; done → `quest_not_active` "That errand is already
 complete."; insufficient → `quest_not_ready` "You don't have everything for that errand yet." — all before the 250 ms
 cooldown and with no mutation, node advance or events. After cooldown, completion consumes the needed items (deleting
-the key at 0), adds reward items, adds/clamps reward energy via the Garden's current pool, and marks `done`. The talk
+the key at 0), adds reward items, adds/clamps reward energy via the Garden's current pool, grants reward tools into
+`StoredPlayer.tools`, and marks `done`. The talk
 result gains `quest: { npcId, questId, status }` only when state changed; events are `npc:talk` then `world:event`
 `quest` (`{ from, name, npcId, questId, title, status: "accepted" | "completed", at }`). Quest state persists per player
 as `StoredPlayer.quests` (`npcId → questId → "active" | "done"`), validated on load, host-local and never in
@@ -133,6 +135,23 @@ clear/rain/heat cycle (×1/×1.5/×0.75). A browser run with a 10 s day / 4 s we
 three weather states, matching overlay alpha (0/0.2/0.45), rain overlay only during rain, and measured regen 0.507/s
 clear, 0.739/s rain, 0.381/s heat; a no-env host showed no keys/HUD/overlays.
 
+Worlds can also configure **tools** (`tools`: 1..8 entries `{ id, name, effect, value }`; unique trimmed `id` ≤32 chars,
+`name` ≤40 chars; `effect` one of `plantEnergyDiscount`, `waterEnergyDiscount`, `harvestEnergyDiscount`,
+`harvestBonus`; discount `value` finite >0..10000; harvestBonus integer 1..10; malformed values fail startup with
+`world-host: tools for <worldId> ...`). Tools are world-level (both plaza and garden can declare them) but only affect
+Garden actions. Ownership is granted only by quest rewards: `reward.tools` (1..8 unique ids naming configured tools; a
+tool can be the only reward; lint errors under `world-host: npc "<id>" quests[i].reward.tools ...`) are added to
+`StoredPlayer.tools` on successful completion (deduped, capped at 32, validated on load, persisted and host-local;
+never exported/imported/portalled). Owned tools still present in config apply host-side to direct and `interact`
+actions: matching energy discounts sum and reduce the charged cost (clamped at 0, `not_enough_energy` uses the reduced
+cost), and `harvestBonus` sums into `inventory + 1 + seasonBonus + toolBonus`, with or without energy; result/event
+shapes are unchanged. `/worlds.tools` exposes the resolved config or null; `world:interest.self.tools` is present only
+when tools are configured (empty `[]` until unlocked) and lists owned tools in config order as `{ id, name, effect,
+value }`; `/lab/world` shows `Tools: <names>` (`world-lab-tools`). Demo worlds define hoe/watering-can/sickle and
+Bram's errand rewards 2 carrots + the Hoe. A browser run verified no tools/HUD at join, first-loop costs 3/2/1, the
+hand-in granting `Hoe` (`Tools: Hoe`), and the next planting costing 2 while water/harvest stayed 2/1; a no-tools host
+had null `/worlds.tools`, empty `tools` and no HUD.
+
 Worlds can also declare decorative **scene props** (`scene.props`: supported Baku assets `tree`, `cafe-set`, `well`,
 `bench`, `lantern`, `fence`; at most 64, finite x/z within bounds, yaw radians, scale 0.25..4; malformed/unknown entries
 fail startup). Props are purely visual: they are not signed, not persisted and do not derive collision — declare matching
@@ -177,7 +196,8 @@ events also carry `data.from`; clients replay remote `Use` from these host-valid
 reference client's `walk` intents (legacy absolute `move` is opt-in); host NPCs walk A* routes and can speak scripted
 lines through `talk`, while the client's solo farm/A* lab remains separate. New players start at the configured spawn (existing saved positions are
 kept). The CLI default demo worlds and `examples/local.json` include the four decorative pillars as boxes, four NPCs
-(`guide`, `moss`, `pip`, `bram`) including a looping `Guide` and quest-giver Bram, and the day/night-weather environment.
+(`guide`, `moss`, `pip`, `bram`) including a looping `Guide` and quest-giver Bram, the day/night-weather environment and
+the hoe/watering-can/sickle tools (Bram's errand grants the Hoe).
 
 ## Run
 
@@ -244,4 +264,8 @@ after done, idempotent active/done accepts, full cross-NPC chain runtime + track
 independence, restart persistence, export/import exclusion, manifest unchanged, demo Bram tree/quest/open/flow) and 15
 environment tests (config/limits/errors, pure `timeOfDayAt`/`weatherAt` boundaries/wrap/rounding, `/worlds` and interest
 exposure/observer parity/absence, no manifest/save/export data, energy regen under base/clear/rain/heat/zero/cap/
-offline, Garden without energy, demo configs; 244 tests total).
+offline, Garden without energy, demo configs) and 19 tools tests (config validation/limits/effects, reward.tools
+validation, old/malformed saves, persistence and export/import exclusion, grants on completion/idempotency/per-player,
+interest and `/worlds` shapes, plant/water/harvest discounts cumulative/clamped/free and via `interact`, harvestBonus
+with/without energy and stacked with seasons, unowned/missing config tools ignored, demo tools + Bram reward/Hoe
+unlock; 263 tests total).

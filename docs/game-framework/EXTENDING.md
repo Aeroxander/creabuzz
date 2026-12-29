@@ -281,9 +281,12 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    same-/cross-NPC acyclic chains and `quest_locked` on premature accepts). The demo worlds include quest-giver Bram.
    An optional world environment derives host-clock day/night phases and a weather cycle, shown as HUD/overlays and
    scaling Garden energy regeneration via `energyRegenMultiplier`; it is derived, host-local and never persisted or
-   exported. Host-restart persistence with client auto-reconnect is browser-verified. Next: NPC needs and deeper quests
-   (multi-objective steps, repeatable/timed objectives, locked-choice filtering), tools and deeper weather (3D lighting,
-   forecasts, crop effects), and content-pipeline work (more villager characters/outfits and clips, converted CC0 packs,
+   exported. Quest rewards can grant world **tools** (`plantEnergyDiscount`/`waterEnergyDiscount`/`harvestEnergyDiscount`/
+   `harvestBonus`) into per-player host-local ownership; immune to client grants, they change charged energy costs and
+   harvest counts host-side and appear as `Tools: <names>`. Host-restart persistence with client auto-reconnect is
+   browser-verified. Next: NPC needs and deeper quests (multi-objective steps, repeatable/timed objectives,
+   locked-choice filtering), deeper tools (switching/durability/trading), deeper weather (3D lighting, forecasts, crop
+   effects), and content-pipeline work (more villager characters/outfits and clips, converted CC0 packs,
    LODs/textures/collider tooling). The controller is flat-ground today. Keep Godot as a single-client pivot decision,
    not a second client maintained in parallel.
 7. **Optional trust/execution layers.** Trustgraphs for host/player trust and moderation weighting; TEE for premium

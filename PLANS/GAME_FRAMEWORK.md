@@ -41,7 +41,7 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   86 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 4 manifest + 4 protocol-template + 14
-  existing app); 4 package smoke tests; framework 45; SDK 15; 202 new host tests (world-rooms 244); browser evidence.
+  existing app); 4 package smoke tests; framework 45; SDK 15; 221 new host tests (world-rooms 263); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
@@ -87,7 +87,8 @@ The generic v0 plan below is implemented on `gameframework`:
   Newly accepting a quest whose prerequisite is not `done` fails `quest_locked` ("Finish the earlier errand first.") with
   no mutation/node advance/event/cooldown stamp; already-active/done accepts stay idempotent and completion is unaffected.
   Demo worlds (CLI defaults + examples/local.json) now include **Bram** (default Wren avatar, stationary at (3.5, 1.5))
-  with a five-node tree and `Bram's Turnip Errand` (1 turnip → 2 carrots, items-only so both worlds are valid). A
+  with a five-node tree and `Bram's Turnip Errand` (1 turnip → 2 carrots and the Hoe; no energy reward, so both worlds
+  are valid). A
   two-client browser run verified Mara's carrot-soup quest locked before Bram's errand, unlocked afterward, then
   completed (+3 energy, energy 4→7, both rows ✓, chat events on both clients); a live-demo check verified Bram's tree and
   active tracker on `:4200`. Optional world **environment** (`dayLengthSeconds` 1..86400 default 600; optional weather
@@ -99,7 +100,19 @@ The generic v0 plan below is implemented on `gameframework`:
   shows `Day · 16:21 · Rain · regen ×1.5` (`world-lab-environment`), a daylight tint overlay and rain streaks, and the
   debug hook exposes `environment`. A browser run saw all four phases and clear/rain/heat with matching overlay alpha and
   measured regen 0.507/s clear, 0.739/s rain, 0.381/s heat; a no-env host showed no keys/HUD/overlays, and the live demo
-  read `Day · 16:21 · Rain · regen ×1.5`. Demo worlds use a 240 s day and 45 s clear/rain/heat cycle.
+  read `Day · 16:21 · Rain · regen ×1.5`. Demo worlds use a 240 s day and 45 s clear/rain/heat cycle. World-level
+  **tools** (`tools`: 1..8 entries `{id, name, effect, value}`; effects plantEnergyDiscount/waterEnergyDiscount/
+  harvestEnergyDiscount with value >0..10000 or harvestBonus integer 1..10) are unlocked per player only by quest
+  `reward.tools` (1..8 unique ids naming configured tools; a tool can be the only reward); grants land in persisted
+  host-local `StoredPlayer.tools` (deduped, capped 32, excluded from exports/imports/portals). Owned tools still in
+  config apply host-side to direct and `interact` actions: discounts sum and reduce charged energy (clamped at 0; the
+  insufficient-energy check uses the reduced cost), harvestBonus sums into `inventory + 1 + seasonBonus + toolBonus`.
+  `/worlds.tools` and `world:interest.self.tools` (present only when tools are configured, in config order, empty until
+  unlocked) expose config/owned tools; `/lab/world` shows `Tools: <names>` (`world-lab-tools`) and debug `tools`.
+  Demo worlds define hoe(plant −1)/watering-can(water −1)/sickle(+1 harvest), and Bram's errand rewards 2 carrots + the
+  Hoe. A browser run verified no tools/HUD at join, a first turnip loop costing plant/water/harvest 3/2/1 energy
+  (12→9→7→6), the hand-in unlocking `Hoe` with `Tools: Hoe`, and a second planting costing 2 (water 2, harvest 1, no
+  sickle bonus); a host without tools showed null `/worlds.tools`, empty `tools` and no HUD.
   `/lab/world` renders/interpolates NPCs (host NPCs use the skinned villager rig named by their `avatar` — Wren,
   gardener Moss or merchant Pip; players stay sprout), offers on-screen touch D-pad/Jump/E controls on coarse-pointer or
   narrow viewports (mobile 390×844 run verified move/release, jump, claim and plant; hidden on desktop), with activity
@@ -127,9 +140,9 @@ The generic v0 plan below is implemented on `gameframework`:
   controller is flat-ground without slopes/steps or Jolt, NPC needs/utility AI and deeper quests (multi-objective steps,
   repeatable/timed objectives, locked-choice filtering) are absent (contextual rules, branching dialogue trees, fetch
   quests and single-prerequisite/cross-NPC chains are in place, with demo quest-giver Bram), no additional distinct
-  villager designs/CC0 packs are built yet, tools and deeper weather (3D lighting, forecasts, crop effects) are absent
-  though day/night phases and a weather cycle with HUD overlays and energy-regen scaling are in place, and the lab's
-  standalone farm is not host gameplay. Legacy
+  villager designs/CC0 packs are built yet, deeper tools (switching/durability/trading/shops) and deeper weather (3D
+  lighting, forecasts, crop effects) are absent though quest-unlocked stat tools and day/night phases plus a weather
+  cycle with HUD overlays and energy-regen scaling are in place, and the lab's standalone farm is not host gameplay. Legacy
   absolute `move` is disabled by default (`allowLegacyMove` opt-in). The world lab verifies manifests before using
   signed gameplay, and browser proofs/consent/commands now use shared framework helpers.
 - **Federation proof:** two independent CLI hosts in `services/world-rooms/test/federation.test.ts`, with signed auth

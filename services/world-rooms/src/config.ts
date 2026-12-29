@@ -122,6 +122,40 @@ export interface ResolvedGardenWorldOptions {
   seasons?: ResolvedGardenSeasons;
 }
 
+/** Effects a host-configured tool can apply to its owner, only inside a Garden. */
+export type ToolEffect =
+  | "plantEnergyDiscount"
+  | "waterEnergyDiscount"
+  | "harvestEnergyDiscount"
+  | "harvestBonus";
+
+/**
+ * One host-local tool that players unlock through NPC quest rewards. Effects
+ * apply only in Garden worlds; tools are never signed, exported or portalled.
+ * Unknown fields are dropped on resolve.
+ */
+export interface ToolDefinition {
+  /** Unique identifier within its world; trimmed, 1..32 characters. */
+  id: string;
+  /** Display name shown to clients; trimmed, 1..40 characters. */
+  name: string;
+  /** Garden effect applied while the player owns this tool. */
+  effect: ToolEffect;
+  /**
+   * Effect magnitude. Discounts are a finite number greater than 0 and at most
+   * 10000; harvest bonuses are an integer between 1 and 10.
+   */
+  value: number;
+}
+
+/** Normalized host-local tool with trimmed id and name. */
+export interface ResolvedToolDefinition {
+  id: string;
+  name: string;
+  effect: ToolEffect;
+  value: number;
+}
+
 /**
  * One segment of an optional host wall-clock weather cycle. While the segment
  * is active it scales Garden energy regeneration for every stored player.
@@ -392,14 +426,17 @@ export interface NpcQuestNeedDefinition {
 
 /**
  * Rewards granted when one NPC quest is completed. At least one of `items`
- * (non-empty) or `energy` is required; energy is only allowed when the world's
- * Garden enables energy. Unknown fields are dropped on resolve.
+ * (non-empty), `energy` or `tools` is required; energy is only allowed when the
+ * world's Garden enables energy and tools only when the world configures
+ * `tools`. Unknown fields are dropped on resolve.
  */
 export interface NpcQuestRewardDefinition {
   /** Item counts granted on completion; 1..8 entries with keys trimmed, 1..32 chars. */
   items?: Record<string, number>;
   /** Energy granted on completion; finite, greater than 0 and at most 10000. */
   energy?: number;
+  /** Tool ids unlocked on completion; 1..8 trimmed, unique ids naming configured world tools. */
+  tools?: string[];
 }
 
 /**
@@ -427,7 +464,7 @@ export interface NpcQuestDefinition {
   title: string;
   /** Inventory the player must hand in. */
   need: NpcQuestNeedDefinition;
-  /** Item and/or energy reward granted on completion. */
+  /** Item, energy and/or tool reward granted on completion. */
   reward: NpcQuestRewardDefinition;
   /**
    * Optional prerequisite quest that must be `done` for this player before the
@@ -443,10 +480,14 @@ export interface ResolvedNpcQuestNeed {
   count: number;
 }
 
-/** Normalized quest reward; `items` is always present (`{}` when omitted). */
+/**
+ * Normalized quest reward; `items` is always present (`{}` when omitted) and
+ * `tools` is present only when the input reward configured it.
+ */
 export interface ResolvedNpcQuestReward {
   items: Record<string, number>;
   energy: number | null;
+  tools?: string[];
 }
 
 /** Normalized prerequisite naming one quest on one NPC in the same world. */
@@ -593,6 +634,12 @@ export interface WorldDefinition {
   /** Deterministic host-driven NPCs. Omitted means no NPCs (`[]`). */
   npcs?: NpcDefinition[];
   /**
+   * Optional host-local tools unlocked through NPC quest rewards. Effects only
+   * matter in Garden worlds; tools are never signed into the manifest, stored
+   * at the world-save top level, exported or portalled. Omitted means none.
+   */
+  tools?: ToolDefinition[];
+  /**
    * Default spawn position on the XZ plane for newly created players. Defaults
    * to `{ x: 0, z: 0 }`. Must be finite and within ±`boundsHalfExtent`.
    */
@@ -673,6 +720,8 @@ export interface ResolvedWorldDefinition {
   restSpots: ResolvedRestSpot[];
   /** Normalized NPC definitions (only id/name/kind/avatar/route/speed/loop/dialogue/dialogueRules/schedule/dialogueTree/quests are kept). */
   npcs: ResolvedNpcDefinition[];
+  /** Normalized tools in config order; present only when configured. */
+  tools?: ResolvedToolDefinition[];
   /** Validated default spawn for newly created players. */
   spawn: { x: number; z: number };
 }
@@ -832,6 +881,31 @@ export const MAX_QUEST_REQUIREMENT_ID_LENGTH = 32;
 export const MAX_QUEST_REWARD_ITEMS = 8;
 /** Largest allowed energy reward for one NPC quest. */
 export const MAX_QUEST_ENERGY_REWARD = 10000;
+/** Smallest number of tools configured for one world. */
+export const MIN_TOOLS = 1;
+/** Upper bound on tools configured for one world. */
+export const MAX_TOOLS = 8;
+/** Upper bound on a tool id, in characters after trimming. */
+export const MAX_TOOL_ID_LENGTH = 32;
+/** Upper bound on a tool name, in characters after trimming. */
+export const MAX_TOOL_NAME_LENGTH = 40;
+/** Largest allowed flat energy discount from one tool. */
+export const MAX_TOOL_DISCOUNT = 10000;
+/** Smallest allowed harvest bonus from one tool. */
+export const MIN_TOOL_HARVEST_BONUS = 1;
+/** Largest allowed harvest bonus from one tool. */
+export const MAX_TOOL_HARVEST_BONUS = 10;
+/** Upper bound on tool ids granted by one NPC quest reward. */
+export const MAX_QUEST_REWARD_TOOLS = 8;
+/** Upper bound on tool ids one player may own, so a save stays bounded. */
+export const MAX_PLAYER_TOOLS = 32;
+/** Tool effects accepted by world configuration. */
+export const SUPPORTED_TOOL_EFFECTS = [
+  "plantEnergyDiscount",
+  "waterEnergyDiscount",
+  "harvestEnergyDiscount",
+  "harvestBonus",
+] as const;
 /** Upper bound on a dialogue rule's `minCount`. */
 export const MAX_NPC_DIALOGUE_MIN_COUNT = 1_000_000;
 /** Smallest allowed energy boundary in a dialogue rule. */
@@ -1098,6 +1172,80 @@ function resolveWorldRestSpots(worldId: string, raw: unknown, boundsHalfExtent: 
     }
 
     return { id, name, x: positions.x, z: positions.z, radius, cooldownSeconds };
+  });
+}
+
+/**
+ * Validate and normalize one world's optional host-local tools. Omitted
+ * `tools` leaves the resolved world's exact prior shape; a supplied value must
+ * be an array of 1..8 unique entries. Only `id`/`name`/`effect`/`value` are
+ * copied, so unknown fields never reach `/worlds` or player state. Effects are
+ * kept here for every world kind; Garden is the only module that applies them.
+ * All failures start with `world-host: tools for <worldId> ...`.
+ */
+function resolveWorldTools(worldId: string, raw: unknown): ResolvedToolDefinition[] | undefined {
+  if (raw === undefined) return undefined;
+  const label = `world-host: tools for ${worldId}`;
+  if (!Array.isArray(raw)) throw new Error(`${label} must be an array`);
+  if (raw.length < MIN_TOOLS || raw.length > MAX_TOOLS) {
+    throw new Error(`${label} must contain between ${MIN_TOOLS} and ${MAX_TOOLS} entries`);
+  }
+  const seenIds = new Set<string>();
+  return raw.map((entry, index): ResolvedToolDefinition => {
+    const entryLabel = `${label}[${index}]`;
+    if (!isRecord(entry)) throw new Error(`${entryLabel} must be an object`);
+    if (typeof entry.id !== "string") throw new Error(`${entryLabel}.id must be a non-empty string`);
+    const id = entry.id.trim();
+    if (id.length === 0) throw new Error(`${entryLabel}.id must be a non-empty string`);
+    if (id.length > MAX_TOOL_ID_LENGTH) {
+      throw new Error(`${entryLabel}.id must be at most ${MAX_TOOL_ID_LENGTH} characters`);
+    }
+    if (seenIds.has(id)) throw new Error(`${label} id "${id}" is duplicated`);
+    seenIds.add(id);
+
+    if (typeof entry.name !== "string") throw new Error(`${entryLabel}.name must be a non-empty string`);
+    const name = entry.name.trim();
+    if (name.length === 0) throw new Error(`${entryLabel}.name must be a non-empty string`);
+    if (name.length > MAX_TOOL_NAME_LENGTH) {
+      throw new Error(`${entryLabel}.name must be at most ${MAX_TOOL_NAME_LENGTH} characters`);
+    }
+
+    if (
+      typeof entry.effect !== "string" ||
+      !(SUPPORTED_TOOL_EFFECTS as readonly string[]).includes(entry.effect)
+    ) {
+      throw new Error(`${entryLabel}.effect must be one of ${SUPPORTED_TOOL_EFFECTS.join(", ")}`);
+    }
+    const effect = entry.effect as ToolEffect;
+
+    let value: number;
+    if (effect === "harvestBonus") {
+      if (
+        typeof entry.value !== "number" ||
+        !Number.isFinite(entry.value) ||
+        !Number.isInteger(entry.value) ||
+        entry.value < MIN_TOOL_HARVEST_BONUS ||
+        entry.value > MAX_TOOL_HARVEST_BONUS
+      ) {
+        throw new Error(
+          `${entryLabel}.value must be an integer between ${MIN_TOOL_HARVEST_BONUS} and ${MAX_TOOL_HARVEST_BONUS}`,
+        );
+      }
+      value = entry.value;
+    } else {
+      if (
+        typeof entry.value !== "number" ||
+        !Number.isFinite(entry.value) ||
+        !(entry.value > 0) ||
+        entry.value > MAX_TOOL_DISCOUNT
+      ) {
+        throw new Error(
+          `${entryLabel}.value must be a finite number greater than 0 and at most ${MAX_TOOL_DISCOUNT}`,
+        );
+      }
+      value = entry.value;
+    }
+    return { id, name, effect, value };
   });
 }
 
@@ -1666,11 +1814,17 @@ function resolveNpcDialogueTree(id: string, raw: unknown): ResolvedNpcDialogueTr
 /**
  * Validate and normalize one NPC's optional quests. Only `id`/`title`/`need`/
  * `reward` are copied, so unknown fields never reach the runtime. Energy
- * rewards are accepted only when the world's Garden enables energy. All
- * failures start with `world-host: npc "<id>" quests ...` so an operator can
- * find both the actor and the feature.
+ * rewards are accepted only when the world's Garden enables energy and tool
+ * rewards only when the world configures tools (`toolIds`). All failures start
+ * with `world-host: npc "<id>" quests ...` so an operator can find both the
+ * actor and the feature.
  */
-function resolveNpcQuests(id: string, raw: unknown, energyEnabled: boolean): ResolvedNpcQuest[] | undefined {
+function resolveNpcQuests(
+  id: string,
+  raw: unknown,
+  energyEnabled: boolean,
+  toolIds: ReadonlySet<string> | undefined,
+): ResolvedNpcQuest[] | undefined {
   if (raw === undefined) return undefined;
   const prefix = `npc "${id}" quests`;
   if (!Array.isArray(raw)) throw new Error(`world-host: ${prefix} must be an array when present`);
@@ -1775,8 +1929,44 @@ function resolveNpcQuests(id: string, raw: unknown, energyEnabled: boolean): Res
       }
       rewardEnergy = rawReward.energy;
     }
-    if (Object.keys(items).length === 0 && rewardEnergy === null) {
-      throw new Error(`world-host: ${label}.reward must supply items or energy`);
+    let rewardTools: string[] | undefined;
+    if (rawReward.tools !== undefined) {
+      // Tools are world-level, so a reward may only name ids the world
+      // configures. A world without tools rejects the field outright.
+      if (toolIds === undefined) {
+        throw new Error(`world-host: ${label}.reward.tools is only allowed when the world configures tools`);
+      }
+      if (!Array.isArray(rawReward.tools)) {
+        throw new Error(`world-host: ${label}.reward.tools must be an array when present`);
+      }
+      if (rawReward.tools.length < 1 || rawReward.tools.length > MAX_QUEST_REWARD_TOOLS) {
+        throw new Error(
+          `world-host: ${label}.reward.tools must contain between 1 and ${MAX_QUEST_REWARD_TOOLS} entries`,
+        );
+      }
+      const seenTools = new Set<string>();
+      rewardTools = rawReward.tools.map((rawTool, toolIndex): string => {
+        const toolLabel = `${label}.reward.tools[${toolIndex}]`;
+        if (typeof rawTool !== "string") {
+          throw new Error(`world-host: ${toolLabel} must be a non-empty string`);
+        }
+        const toolId = rawTool.trim();
+        if (toolId.length === 0) throw new Error(`world-host: ${toolLabel} must be a non-empty string`);
+        if (toolId.length > MAX_TOOL_ID_LENGTH) {
+          throw new Error(`world-host: ${toolLabel} must be at most ${MAX_TOOL_ID_LENGTH} characters`);
+        }
+        if (seenTools.has(toolId)) {
+          throw new Error(`world-host: ${label}.reward.tools id "${toolId}" is duplicated`);
+        }
+        seenTools.add(toolId);
+        if (!toolIds.has(toolId)) {
+          throw new Error(`world-host: ${toolLabel} must name a configured tool, got "${toolId}"`);
+        }
+        return toolId;
+      });
+    }
+    if (Object.keys(items).length === 0 && rewardEnergy === null && rewardTools === undefined) {
+      throw new Error(`world-host: ${label}.reward must supply items, energy or tools`);
     }
 
     // A prerequisite only needs syntactic validation here. Whether its NPC and
@@ -1808,7 +1998,11 @@ function resolveNpcQuests(id: string, raw: unknown, energyEnabled: boolean): Res
       id: questId,
       title,
       need: { item, count: rawNeed.count },
-      reward: { items, energy: rewardEnergy },
+      reward: {
+        items,
+        energy: rewardEnergy,
+        ...(rewardTools === undefined ? {} : { tools: rewardTools }),
+      },
       ...(requires === undefined ? {} : { requires }),
     };
   });
@@ -1952,6 +2146,7 @@ function resolveWorldNpcs(
   raw: unknown,
   boundsHalfExtent: number,
   energyEnabled: boolean,
+  toolIds: ReadonlySet<string> | undefined,
 ): ResolvedNpcDefinition[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) throw new Error(`world-host: npc list for ${worldId} must be an array`);
@@ -2048,7 +2243,7 @@ function resolveWorldNpcs(
     const dialogueRules = resolveNpcDialogueRules(id, entry.dialogueRules);
     const dialogueTree = resolveNpcDialogueTree(id, entry.dialogueTree);
     const schedule = resolveNpcSchedule(id, entry.schedule, boundsHalfExtent);
-    const quests = resolveNpcQuests(id, entry.quests, energyEnabled);
+    const quests = resolveNpcQuests(id, entry.quests, energyEnabled, toolIds);
     if (quests !== undefined) {
       if (dialogueTree === undefined) {
         throw new Error(`world-host: npc "${id}" quests require a dialogueTree on the same NPC`);
@@ -2136,10 +2331,20 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
     const collision = resolveWorldCollision(world.worldId, world.collision);
     const scene = resolveWorldScene(world.worldId, world.scene, settings.boundsHalfExtent);
     const restSpots = resolveWorldRestSpots(world.worldId, world.restSpots, settings.boundsHalfExtent);
+    // Tools are world-level and resolved before NPCs so quest reward ids can
+    // be checked against the configured set.
+    const tools = resolveWorldTools(world.worldId, world.tools);
+    const toolIds = tools === undefined ? undefined : new Set(tools.map((tool) => tool.id));
     const energy = gardenDefaults ? resolveGardenEnergy(world.worldId, world.garden?.energy) : undefined;
     // Quests are resolved after energy so an energy reward is accepted only
     // when this world actually enables Garden energy.
-    const npcs = resolveWorldNpcs(world.worldId, world.npcs, settings.boundsHalfExtent, energy !== undefined);
+    const npcs = resolveWorldNpcs(
+      world.worldId,
+      world.npcs,
+      settings.boundsHalfExtent,
+      energy !== undefined,
+      toolIds,
+    );
     // Prerequisites may cross NPCs, so their references and cycles are checked
     // only once every NPC in this world has been resolved.
     validateWorldQuestRequires(npcs);
@@ -2176,6 +2381,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
       scene,
       restSpots,
       npcs,
+      ...(tools === undefined ? {} : { tools }),
       spawn,
     };
   });

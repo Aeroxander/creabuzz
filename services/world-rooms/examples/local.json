@@ -13,6 +13,11 @@
       "name": "Creaton Plaza",
       "kind": "plaza",
       "description": "No claims: presence, chat, emotes and portals.",
+      "tools": [
+        { "id": "hoe", "name": "Hoe", "effect": "plantEnergyDiscount", "value": 1 },
+        { "id": "watering-can", "name": "Watering Can", "effect": "waterEnergyDiscount", "value": 1 },
+        { "id": "sickle", "name": "Sickle", "effect": "harvestBonus", "value": 1 }
+      ],
       "playerCapacity": 32,
       "environment": {
         "dayLengthSeconds": 240,
@@ -372,7 +377,8 @@
               "reward": {
                 "items": {
                   "carrot": 2
-                }
+                },
+                "tools": ["hoe"]
               }
             }
           ],
@@ -440,6 +446,11 @@
       "name": "Claim Garden",
       "kind": "garden",
       "description": "Optional claims, plots and simple crops on the same protocol.",
+      "tools": [
+        { "id": "hoe", "name": "Hoe", "effect": "plantEnergyDiscount", "value": 1 },
+        { "id": "watering-can", "name": "Watering Can", "effect": "waterEnergyDiscount", "value": 1 },
+        { "id": "sickle", "name": "Sickle", "effect": "harvestBonus", "value": 1 }
+      ],
       "playerCapacity": 32,
       "environment": {
         "dayLengthSeconds": 240,
@@ -824,7 +835,8 @@
               "reward": {
                 "items": {
                   "carrot": 2
-                }
+                },
+                "tools": ["hoe"]
               }
             }
           ],

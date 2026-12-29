@@ -8,6 +8,7 @@ import {
   type NpcDefinition,
   type RestSpotDefinition,
   type ScenePropDefinition,
+  type ToolDefinition,
   type WorldDefinition,
   type WorldEnvironmentDefinition,
   type WorldHostConfig,
@@ -144,6 +145,17 @@ const DEMO_ENVIRONMENT: WorldEnvironmentDefinition = {
   },
 };
 
+/**
+ * Host-local demo tools shared by both worlds. Their effects only apply in the
+ * Garden: the Hoe and Watering Can each shave one energy off planting and
+ * watering, and the Sickle adds one bonus item to every harvest.
+ */
+const DEMO_TOOLS: ToolDefinition[] = [
+  { id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1 },
+  { id: "watering-can", name: "Watering Can", effect: "waterEnergyDiscount", value: 1 },
+  { id: "sickle", name: "Sickle", effect: "harvestBonus", value: 1 },
+];
+
 const DEMO_PLAZA_COLLISION: DemoCollision = {
   boxes: [
     ...DEMO_PILLAR_BOXES,
@@ -258,8 +270,8 @@ const DEMO_PIP_NPC: NpcDefinition = {
  * Bram the elder: a stationary quest-giver in both demo worlds. He offers the
  * host-local `turnip-errand` quest through his dialogue tree and defaults to
  * the wren avatar. Everything is host-local, so it adds no manifest or save
- * fields; his items-only reward keeps him valid in the plaza as well as the
- * energy-enabled garden.
+ * fields; his reward grants carrots plus the world-level Hoe, so it stays
+ * valid in the plaza as well as the energy-enabled garden.
  */
 const DEMO_BRAM_NPC: NpcDefinition = {
   id: "bram",
@@ -273,7 +285,7 @@ const DEMO_BRAM_NPC: NpcDefinition = {
       id: "turnip-errand",
       title: "Bram's Turnip Errand",
       need: { item: "turnip", count: 1 },
-      reward: { items: { carrot: 2 } },
+      reward: { items: { carrot: 2 }, tools: ["hoe"] },
     },
   ],
   dialogueTree: {
@@ -313,6 +325,7 @@ export const DEFAULT_WORLDS: WorldDefinition[] = [
     collision: DEMO_PLAZA_COLLISION,
     scene: DEMO_PLAZA_SCENE,
     restSpots: DEMO_REST_SPOTS,
+    tools: DEMO_TOOLS,
     npcs: [DEMO_GUIDE_NPC, DEMO_MOSS_NPC, DEMO_PIP_NPC, DEMO_BRAM_NPC],
   },
   {
@@ -329,6 +342,7 @@ export const DEFAULT_WORLDS: WorldDefinition[] = [
     collision: DEMO_GARDEN_COLLISION,
     scene: DEMO_GARDEN_SCENE,
     restSpots: DEMO_REST_SPOTS,
+    tools: DEMO_TOOLS,
     npcs: [DEMO_GUIDE_NPC, DEMO_MOSS_NPC, DEMO_PIP_NPC, DEMO_BRAM_NPC],
   },
 ];

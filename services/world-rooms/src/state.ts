@@ -1,7 +1,7 @@
 import type { JsonValue } from "@creaton/game-framework";
 import type { ClaimStore } from "@creaton/game-claims";
 import type { SoftState, TransferLedgerSnapshot } from "@creaton/game-world-sdk";
-import type { WorldKind } from "./config.js";
+import { MAX_PLAYER_TOOLS, MAX_TOOL_ID_LENGTH, type WorldKind } from "./config.js";
 
 /**
  * Snapshot format. Version 2 stores Garden claims as a `ClaimStore` from
@@ -36,6 +36,12 @@ export interface StoredPlayer {
    * exports/imports or portal payloads.
    */
   quests?: StoredPlayerQuests;
+  /**
+   * Host-local tool ids unlocked by NPC quest rewards, in grant order. Absent
+   * until the player first unlocks a tool; never part of portable soft state,
+   * soft exports/imports or portal payloads.
+   */
+  tools?: string[];
   updatedAt: number;
 }
 
@@ -239,6 +245,19 @@ export function validateWorldSave(value: unknown): value is WorldSave {
         }
       }
     }
+    // Owned tools are host-local and optional so old saves without them load
+    // unchanged; present values must be a bounded list of unique trimmed ids.
+    if (player.tools !== undefined) {
+      if (!Array.isArray(player.tools) || player.tools.length > MAX_PLAYER_TOOLS) return false;
+      const seenTools = new Set<string>();
+      for (const tool of player.tools) {
+        if (typeof tool !== "string") return false;
+        const id = tool.trim();
+        if (id.length === 0 || id.length > MAX_TOOL_ID_LENGTH) return false;
+        if (seenTools.has(id)) return false;
+        seenTools.add(id);
+      }
+    }
   }
   for (const crop of Object.values(value.crops)) {
     if (!isRecord(crop) || typeof crop.crop !== "string" || typeof crop.plantedAt !== "number" || typeof crop.watered !== "boolean") {
@@ -330,9 +349,24 @@ export function setStoredQuestStatus(
 }
 
 /**
+ * Grant host-local tool ids to one player after a successful quest hand-in.
+ * The list is created lazily, keeps first-grant order and ignores ids the
+ * player already owns. The state validator caps the list, so grants stop at
+ * the bound rather than producing an unloadable save.
+ */
+export function grantStoredTools(player: StoredPlayer, toolIds: readonly string[]): void {
+  if (toolIds.length === 0) return;
+  const owned = player.tools ?? (player.tools = []);
+  for (const toolId of toolIds) {
+    if (owned.length >= MAX_PLAYER_TOOLS) break;
+    if (!owned.includes(toolId)) owned.push(toolId);
+  }
+}
+
+/**
  * Portable soft view of one player: display name, inventory counts and imported
  * profile fields. Claims, plots, crops, host-local gardening energy and NPC
- * quest progress are deliberately absent.
+ * quest progress and owned tools are deliberately absent.
  */
 export function softStateOf(player: StoredPlayer | undefined): SoftState {
   if (!player) return {};

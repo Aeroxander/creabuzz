@@ -169,6 +169,19 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   demo), still capped at max and rounded to 3 decimals; `/worlds.energy.regenPerSecond` remains the base rate. There is
   no 3D scene lighting, cloud/rain physics, forecast, rain auto-watering, cross-host calendar or off-season weather
   restriction; overlays and HUD are presentation only.
+- **Tools:** worlds can define up to 8 optional tools (`{ id, name, effect, value }`; effects `plantEnergyDiscount`,
+  `waterEnergyDiscount`, `harvestEnergyDiscount`, `harvestBonus`; discounts >0..10000, harvest bonus integer 1..10).
+  Players own none initially and unlock tools only through quest rewards (`reward.tools`); ownership is stored per
+  player in `StoredPlayer.tools`, deduplicated and host-local (never exported or portalled). Owned tools still in the
+  world's config apply host-side to direct and `interact` actions: matching discounts sum and reduce the energy cost,
+  clamped at 0 (the `not_enough_energy` check uses the reduced cost; energy disabled makes discounts moot), and
+  `harvestBonus` values sum into the harvest count on top of the season bonus (`inventory + 1 + seasonBonus +
+  toolBonus`), direct or via `interact`, with or without energy. `/worlds.tools` advertises the config and
+  `world:interest.self.tools` lists owned tools in config order (present only when tools are configured, empty until
+  unlocked); `/lab/world` shows `Tools: <names>` (`world-lab-tools`) when any tool is owned, and the debug hook exposes
+  `tools`. The demo worlds define `hoe` (plant −1 energy), `watering-can` (water −1 energy) and `sickle` (+1 harvest),
+  and Bram's errand grants the Hoe: the first planting costs 3 energy, the next after the hand-in costs 2. There is no
+  tool shop, starting tool, switching, durability, trading or client-computed effect.
 - **Host restart / auto-reconnect:** if the room closes unexpectedly (for example the host is restarted), `/lab/world`
   keeps the selected world, shows `Connection lost — waiting for the host…` plus a `world-lab-reconnecting` notice and a
   `world-lab-reconnect-now` Retry button, and probes the same host's `/worlds` about once a second. Once the host answers
@@ -220,7 +233,8 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   `quest_not_ready`) without moving the node or consuming anything (the 250 ms cooldown is checked after eligibility and
   before mutation). Accept is idempotent; a completion adds `quest: { npcId, questId, status }` to the tree result and
   broadcasts `world:event` `quest` after `npc:talk` (`accepted`/`completed`, rendered in chat as
-  `<player> accepted “<title>”`). Quest progress is per player, persisted as `StoredPlayer.quests`
+  `<player> accepted “<title>”`). Quest rewards may also include `tools` (configured tool ids), which are granted
+  permanently to the player on completion. Quest progress is per player, persisted as `StoredPlayer.quests`
   (`npcId → questId → active|done`), host-local and excluded from exports/portals. When any NPC configures quests,
   `world:interest.self.quests` lists the player's stored-status quests with live `have`/`count`; `/lab/world` shows a
   **Quests** tracker (`world-lab-quests`, `world-lab-quest-<npcId>-<questId>`) with `title — item have/count · reward
@@ -233,7 +247,8 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   has four villagers: **Guide** (Wren; greeting/patrolling schedule, base lines and low-energy/turnip/patrolling rules),
   **Moss** the gardener (avatar `gardener`, stationary at (6.5, 6), `tending`, carrot rule), **Pip** the merchant
   (avatar `merchant`, stationary at (11.5, 1.5), `trading`, tomato rule) and **Bram** the elder (default Wren avatar,
-  stationary at (3.5, 1.5), a dialogue tree with `Bram's Turnip Errand`: bring 1 turnip for 2 carrots). Routes,
+  stationary at (3.5, 1.5), a dialogue tree with `Bram's Turnip Errand`: bring 1 turnip for 2 carrots and the **Hoe**
+  tool). Routes,
   collision and dialogue are host config; NPCs do not block players, are never persisted and are not in the signed
   manifest.
 - **Scene composition:** host `/worlds` may advertise decorative `scene.props` (validated `tree`, `cafe-set`, `well`,
@@ -333,6 +348,17 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
 - a **live-demo environment check** on `:4200` Garden: the demo host advertised the 240 s day / 45 s clear-rain-heat
   cycle for both worlds; the Garden HUD read `Day · 16:21 · Rain · regen ×1.5` with the daylight and rain overlays
   present;
+- a **tools run** in a Garden (energy max 20 starting 12, costs 3/2/1, regen 0; tools `hoe`
+  plantEnergyDiscount 1, `watering-can` waterEnergyDiscount 1, `sickle` harvestBonus 1; Bram's errand reward carrot ×1
+  + `tools: ["hoe"]`): at join debug `tools` was `[]` and no `world-lab-tools` row rendered. Alice accepted Bram's
+  errand and farmed a turnip with E: plant/water/harvest changed energy by exactly **3 / 2 / 1** (12 → 9 → 7 → 6) and
+  inventory held `turnip × 1`. Handing it in granted `carrot × 1`, the **Hoe** (`tools: [{ id: "hoe", name: "Hoe",
+  effect: "plantEnergyDiscount", value: 1 }]`), `Tools: Hoe` in the HUD, and `✓ Bram's Turnip Errand`. Farming a second
+  turnip on the same plot: plant changed energy by **2** (6 → 4, the Hoe discount), while water still cost 2 and
+  harvest still cost 1 (no Watering Can/Sickle), energy ended at 1, inventory `carrot × 1 · turnip × 1`, and no second
+  harvest bonus appeared. Screenshot: [images/one-game-world-lab-tools.png](images/one-game-world-lab-tools.png). On a
+  host without tools config, `/worlds.tools` was null, debug `tools` was `[]` and no Tools HUD rendered;
+- a **live-demo tools check** on `:4200`: `/worlds` exposed `hoe`, `watering-can` and `sickle` for both demo worlds;
 - a **villager NPC run** with two clients against a host whose Guide was walking: both clients loaded
   `sprout.glb` and `villager.glb`, reported `avatar: "sprout"`, `npcAvatar: "villager"` (fallback false) and the HUD
   `Host NPC avatar: villager (Idle/Walk/Run/Jump/Use)`. The Guide played `Walk`/`walk` at speed 1.6 with identical
@@ -436,13 +462,13 @@ Automated unit tests cover the pure layer: **55 new tests** across collision, ch
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
 4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **86** (69 + 4 manifest-verification + 4
 protocol-template + 4 NPC-talk-helper + 5 scene-transform tests), framework **45** (36 + manifest gameplay + 8 browser
-template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **244 tests** (42 existing + 7
+template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **263 tests** (42 existing + 7
 collision/config/`/worlds` + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1
 legacy-move-gate + 1 crop-selection + 10 NPC route/interest + 11 NPC dialogue + 13 dialogue-rule + 9 NPC schedule + 9
 scene-prop + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain
-+ 15 environment tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree
-node/choice payloads, `quest` accept/complete events, `rest`, seasonal harvest counts, environment phases/weather and
-regen scaling, energy and duplicate suppression).
++ 15 environment + 19 tools tests; Garden/runtime event assertions cover `data.from`, generic `player:action`,
+`npc:talk`, tree node/choice payloads, `quest` accept/complete events, `rest`, seasonal harvest counts, environment
+phases/weather and regen scaling, tool grants/discounts/harvest bonuses, energy and duplicate suppression).
 `one check` reports 0 errors and `one build` passes.
 
 A Chromium + WebGPU Playwright run against the built lab verified the end-to-end flow:
@@ -476,10 +502,11 @@ Idle).
   per-player dialogue (`talk`, `npc:talk`) are now in place, the world lab renders host NPCs with the skinned villager
   avatar and host-advertised Baku café/tree/homestead scenery; legacy `move` is disabled by default. Still missing: the
   lab's `FarmModel` as host Garden (the host Garden is authoritative; optional gardening energy, rest spots and seasons
-  are in place, but tools are not built), NPC needs/utility AI, deeper quests (fetch quests with host-local state,
+  are in place, and quest-unlocked tools modify costs/harvest), NPC needs/utility AI, deeper quests (fetch quests with host-local state,
   rewards and single prerequisites/cross-NPC chains are in place alongside contextual rules and branching dialogue
   trees), additional distinct villager designs/animations (three palette rigs exist), deeper weather (day/night and a
-  weather cycle with energy-regen effects are in place) and converted CC0 asset packs. Gameplay data does not travel through portals; the target host enforces its own
+  weather cycle with energy-regen effects are in place), deeper tools (switching/durability/trading) and converted CC0
+  asset packs. Gameplay data does not travel through portals; the target host enforces its own
   signed rules. The world lab verifies manifest signatures/expiry/host+world binding before using `gameplay`; session
   proofs/portal consent now come from shared `playerSessionProofTemplate`/`portalConsentTemplate` builders and commands
   from `buildCommandEnvelope` (signed with the app's NIP-07/passkey/local signer), so the duplicated browser protocol
@@ -515,9 +542,10 @@ Idle).
   with a favored crop and growth multiplier or fallow) speeds the favored crop's growth when planted in season (frozen
   into the crop record) and yields +1 when harvested during that same season; `world:interest.season` drives a HUD
   readout with progress/countdown. **Environment:** an optional host-clock day/night and weather cycle supplies HUD
-  clock/phase/weather, daylight-tint and rain overlays, and a weather multiplier on Garden energy regeneration. Still
-  missing: tools, deeper weather (3D lighting, forecasts, rain affecting crops), economy, and the lab's standalone
-  `FarmModel` becoming the host Garden.
+  clock/phase/weather, daylight-tint and rain overlays, and a weather multiplier on Garden energy regeneration.
+  **Tools:** quest-unlocked world tools reduce plant/water/harvest energy costs and/or add harvest items, applied
+  host-side and shown as `Tools: <names>`. Still missing: tool switching/durability/shops, deeper weather (3D lighting,
+  forecasts, rain affecting crops), economy, and the lab's standalone `FarmModel` becoming the host Garden.
 - **No pointer/ray interaction in `/lab/world`, mouse click-to-move or gamepad remapping yet.** The world lab now
   supports proximity + E for the next Garden step and on-screen touch D-pad/Jump/E controls for phones/tablets; it still
   uses nearest-in-range + E, has no target picking, camera-relative touch look beyond the existing drag orbit, and no
@@ -548,10 +576,10 @@ Idle).
    obstacle replanning, crowd separation and additional
    villager characters (the guide rig exists now); NPC state/save semantics, signed/content-owned routes and a typed
    `NpcDecisionProvider` seam for optional server-side models.
-5. **Game loop.** Add tools, deeper weather (3D lighting, forecasts, crop effects) and a combined homestead/town world
-   with claims and social groups, and a multi-player vertical slice; host-restart persistence is browser-verified with
-   auto-reconnect, and seasonal growth/yield rules plus a day/night-weather cycle with energy-regen effects are in
-   place.
+5. **Game loop.** Add deeper tools (switching, durability, trading/shops), deeper weather (3D lighting, forecasts, crop
+   effects) and a combined homestead/town world with claims and social groups, and a multi-player vertical slice;
+   host-restart persistence is browser-verified with auto-reconnect, and seasonal growth/yield rules, a
+   day/night-weather cycle with energy-regen effects and quest-unlocked stat tools are in place.
 6. **Content pipeline.** Extend the Baku pipeline: more villager characters/outfits and additional sets, convert/curate
    CC0 packs, add LODs/texture(KTX2)/collider tooling and performance budgets; visual approval and device coverage need
    a human.
@@ -566,7 +594,7 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 244 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment tests
+pnpm --filter @creaton/world-rooms test        # 263 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment + 19 tools tests
 
 # web client/package tests + build
 cd gameweb

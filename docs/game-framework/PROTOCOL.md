@@ -226,7 +226,16 @@ clock: `/worlds.environment` carries the resolved config (else null) and `world:
 energyRegenMultiplier, progress, remainingSeconds } }` only when configured (weather only when a cycle is configured;
 the same value for every observer of a tick). Weather scales Garden energy regeneration host-side by
 `energyRegenMultiplier` (cap/rounding unchanged; `/worlds.energy.regenPerSecond` stays the base); day/night and weather
-are presentation plus that regen modifier, not client-settable, saved, signed or exported. A host-local `rest { spotId }` command targets one host-configured rest spot (bench):
+are presentation plus that regen modifier, not client-settable, saved, signed or exported. Optional host-local **tools**
+(`tools: [{ id, name, effect, value }]`, effects `plantEnergyDiscount`/`waterEnergyDiscount`/`harvestEnergyDiscount`/
+`harvestBonus`) are advertised in `/worlds.tools`; players own none initially and unlock them only through host-validated
+quest rewards `reward.tools` (ids must name configured tools). On quest completion the host grants the ids to
+`StoredPlayer.tools` (persisted host-locally, never exported/imported/portalled). Owned tools still present in config
+apply host-side to direct and `interact` Garden actions: matching energy discounts sum and reduce the charged cost
+(clamped at 0; the `not_enough_energy` check uses the reduced cost), and `harvestBonus` values sum into the harvest
+`count` (stacking with the seasonal +1). `world:interest.self.tools` (present only when the world configures tools,
+`[]` until a tool is owned) lists owned tools in config order as `{ id, name, effect, value }`. Clients never choose or
+grant tools or compute the effects. A host-local `rest { spotId }` command targets one host-configured rest spot (bench):
 the host re-checks the spot id, the authoritative player distance to the spot centre against its advertised `radius`,
 a per-session/per-spot `cooldownSeconds`, and then energy fullness (`invalid_rest`, `not_joined`, `unknown_rest_spot`,
 `too_far`, `rest_cooldown`, `energy_full`). With `garden.energy` enabled it restores the player's energy to `max` and
@@ -260,7 +269,7 @@ and the prerequisite is not `done` for that player, the talk fails with `quest_l
 first."`) before any mutation/node advance/event/cooldown stamp. Already-active/done accepts remain idempotent, and
 completion is unaffected; locked quests are not exposed in interest until accepted. Effects apply only to selected choices (never a bare restart talk), and the cooldown is checked after
 eligibility but before mutation. On success the host consumes the needed items (removing zero keys), grants reward items,
-adds the Garden-energy reward clamped to max, marks the quest `done`, broadcasts `npc:talk` then `world:event` `quest`
+adds the Garden-energy reward clamped to max, grants reward tools to `StoredPlayer.tools`, marks the quest `done`, broadcasts `npc:talk` then `world:event` `quest`
 (`{ from, name, npcId, questId, title, status: "accepted" | "completed", at }`), and adds
 `quest: { npcId, questId, status }` to the talk result only when state changed. Quest progress is per-player, persisted
 host-locally in the world save (`StoredPlayer.quests`, `npcId → questId → "active" | "done"`), and never exported,
@@ -457,6 +466,8 @@ interface InterestPayload {
                            count: number; have: number; status: "active" | "done";
                            reward: { items: Record<string, number>; energy: number | null } }>;
             // present (possibly []) only when at least one NPC configures quests
+          tools?: Array<{ id: string; name: string; effect: string; value: number }>;
+            // present (possibly []) only when the world configures tools; owned tools only
         };
   season?: { index: number; id: string; name: string; crop: string | null; growthMultiplier: number;
              progress: number; remainingSeconds: number };  // only when the Garden enables seasons

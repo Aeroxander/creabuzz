@@ -218,6 +218,14 @@ interface EnvironmentView {
   weather?: WeatherView;
 }
 
+/** One owned tool from `world:interest.self.tools` (present only when the world defines tools). */
+interface ToolView {
+  id: string;
+  name: string;
+  effect: string;
+  value: number;
+}
+
 /** One per-player quest entry from `world:interest.self.quests` (present only when the host defines quests). */
 interface QuestView {
   npcId: string;
@@ -279,6 +287,7 @@ interface InterestPayload {
     energy?: number;
     energyMax?: number;
     quests?: QuestView[];
+    tools?: ToolView[];
   };
   players: PlayerView[];
   plots: PlotView[];
@@ -602,6 +611,7 @@ export function OneGameWorldLab() {
   const [season, setSeason] = useState<SeasonView | null>(null);
   const [selfQuests, setSelfQuests] = useState<QuestView[]>([]);
   const [environment, setEnvironment] = useState<EnvironmentView | null>(null);
+  const [selfTools, setSelfTools] = useState<ToolView[]>([]);
   const [avatarAssets, setAvatarAssets] = useState<AvatarAssets | "loading" | "failed">("loading");
   const [npcAssets, setNpcAssets] = useState<Record<string, AvatarAssets> | "loading">("loading");
 
@@ -927,6 +937,7 @@ export function OneGameWorldLab() {
     let lastSeason: SeasonView | null = null;
     let lastQuests: QuestView[] = [];
     let lastEnvironment: EnvironmentView | null = null;
+    let lastTools: ToolView[] = [];
     let raf = 0;
     const orbit = cameraOrbitRef.current;
 
@@ -948,6 +959,8 @@ export function OneGameWorldLab() {
     lastQuests = [];
     setEnvironment(null);
     lastEnvironment = null;
+    setSelfTools([]);
+    lastTools = [];
     setCommandError(null);
     setStatus(`Joining ${activeWorld.name}…`);
     keysRef.current.clear();
@@ -1070,6 +1083,19 @@ export function OneGameWorldLab() {
           : null;
       lastEnvironment = incomingEnvironment;
       setEnvironment(incomingEnvironment);
+      // Owned tools are host-local and only sent when the world configures tools; older hosts omit the field.
+      const incomingTools: ToolView[] = Array.isArray(payload.self.tools)
+        ? payload.self.tools.filter(
+            (tool): tool is ToolView =>
+              tool != null &&
+              typeof tool.id === "string" &&
+              typeof tool.name === "string" &&
+              typeof tool.effect === "string" &&
+              typeof tool.value === "number",
+          )
+        : [];
+      lastTools = incomingTools;
+      setSelfTools(incomingTools);
 
       const serverY = payload.self.y ?? 0;
       lastServerSelf = {
@@ -1481,6 +1507,7 @@ export function OneGameWorldLab() {
       season: lastSeason,
       quests: lastQuests,
       environment: lastEnvironment,
+      tools: lastTools,
       plots: lastPlots,
       animation: {
         state: selfAnimation?.snapshot.state ?? null,
@@ -1654,6 +1681,8 @@ export function OneGameWorldLab() {
       lastQuests = [];
       setEnvironment(null);
       lastEnvironment = null;
+      setSelfTools([]);
+      lastTools = [];
       roomMetaRef.current = null;
       roomRef.current = null;
       debugRef.current = null;
@@ -2609,6 +2638,11 @@ export function OneGameWorldLab() {
           {environment ? (
             <p className="mt-1 font-mono text-xs text-muted" data-testid="world-lab-environment">
               {environmentHudText(environment)}
+            </p>
+          ) : null}
+          {selfTools.length > 0 ? (
+            <p className="mt-1 font-mono text-xs text-mint-ink" data-testid="world-lab-tools">
+              Tools: {selfTools.map((tool) => tool.name).join(" · ")}
             </p>
           ) : null}
           {dialogue ? (

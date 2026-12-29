@@ -141,6 +141,11 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
           ]
         }
       },
+      "tools": [                        // optional world tools; unlocked per player via quest rewards
+        { "id": "hoe", "name": "Hoe", "effect": "plantEnergyDiscount", "value": 1 },
+        { "id": "watering-can", "name": "Watering Can", "effect": "waterEnergyDiscount", "value": 1 },
+        { "id": "sickle", "name": "Sickle", "effect": "harvestBonus", "value": 1 }
+      ],
       "restSpots": [                    // optional benches/rest spots; omitted = none
         { "id": "bench", "name": "bench", "x": 3.2, "z": 4, "radius": 2.2, "cooldownSeconds": 10 }
       ],
@@ -199,7 +204,7 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   `(6.5, 6)` with activity `tending`, base lines and a carrot rule), **Pip** (avatar `merchant`; stationary at
   `(11.5, 1.5)` with activity `trading`, base lines and a tomato rule) and **Bram** (kind `elder`, default `wren`
   avatar; stationary at `(3.5, 1.5)`; a dialogue tree with one fetch quest, `Bram's Turnip Errand`: bring 1 turnip for
-  2 carrots; no energy reward so the same NPC config is valid in both worlds).
+  2 carrots and the **Hoe** tool; no energy reward so the same NPC config is valid in both worlds).
 - `scene.props` are **decorative only**, rendered by the reference client from the Baku-generated GLBs:
   `/world-assets/spike/{tree,cafe-set}.glb` and `/world-assets/homestead/{well,bench,lantern,fence}.glb`. Supported
   assets are `tree`, `cafe-set`, `well`, `bench`, `lantern` and `fence`; each prop has finite `x`/`z` within
@@ -274,7 +279,24 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   regeneration host-side by `energyRegenMultiplier` (all stored players including offline; cap/rounding unchanged);
   `/worlds.energy.regenPerSecond` remains the base rate, and weather with no Garden energy has no gameplay effect.
   Environment is derived, not saved, signed or exported. The CLI demo and `examples/local.json` enable it in both worlds
-  with a 240 s day and a 45 s clear/rain/heat cycle (regen ×1/×1.5/×0.75). the legacy absolute `move {x,z,yaw?,jump?}` command is rejected with
+  with a 240 s day and a 45 s clear/rain/heat cycle (regen ×1/×1.5/×0.75).
+- `tools` defines **optional world tools** unlocked per player by quest rewards (no shop/starter tools this round).
+  Each entry has a trimmed unique `id` (1..32 chars), `name` (1..40 chars), `effect` one of `plantEnergyDiscount`,
+  `waterEnergyDiscount`, `harvestEnergyDiscount` or `harvestBonus`, and `value` (finite >0..10000 for discounts; integer
+  1..10 for `harvestBonus`); 1..8 entries; malformed values fail startup with `world-host: tools for <worldId> ...`.
+  Quest rewards may list `tools: [id, ...]` (1..8 unique ids that must name configured tools; a tool can also be the
+  only reward); completing the quest grants those ids permanently to that player's `StoredPlayer.tools` (ordered,
+  deduplicated, capped at 32, validated on load, persisted; **host-local**, never in soft exports/imports or portals).
+  Owned tools still present in the world's config apply host-side to direct and `interact` Garden actions: matching
+  energy discounts sum and reduce the action's energy cost (clamped at 0; the `not_enough_energy` check uses the
+  reduced cost; energy disabled means discounts have no effect), and `harvestBonus` values sum into the harvest count
+  (`inventory + 1 + seasonBonus + toolBonus`, direct/`interact`, with or without energy). Result/event shapes are
+  unchanged. `/worlds.tools` exposes the resolved tool list (else null); `world:interest.self.tools` is present only
+  when the world configures tools (empty `[]` until a tool is owned) and lists owned tools in config order as
+  `{ id, name, effect, value }`. `/lab/world` shows `Tools: <names>` (`world-lab-tools`) when any tool is owned. The
+  CLI demo and `examples/local.json` define `hoe` (plantEnergyDiscount 1), `watering-can` (waterEnergyDiscount 1) and
+  `sickle` (harvestBonus 1) in both worlds, and Bram's errand rewards 2 carrots plus the Hoe.
+- `allowLegacyMove` is **false by default**: the legacy absolute `move {x,z,yaw?,jump?}` command is rejected with
   `legacy_move_disabled` on public/default hosts. Set `"allowLegacyMove": true` only for old clients/tests that cannot
   send `walk` input intents. The reference client `/lab/world` uses `walk`. `/worlds` exposes the host-level flag.
 - **Signed gameplay descriptor:** every manifest now carries `gameplay` with `schema: "creaton.gameplay.v1"` —
@@ -341,7 +363,7 @@ admin routes. Colyseus matchmaking routes use the same allowlist.
 | GET | `/health` | `{ ok, serverId, url, protocolVersion, worlds: HostHealth[] }`; each world reports manifest expiry/expiring-soon, tick, players, capacity, uptime |
 | GET | `/.well-known/creaton-worlds.json` | `{ protocolVersion, serverId, manifests: SignedWorldManifest[] }` |
 | GET | `/.well-known/creaton-worlds/:worldId.json` | one signed manifest, or 404 |
-| GET | `/worlds` | live directory: `{ serverId, allowLegacyMove, worlds }`; each world has world metadata, signed manifest (with `gameplay`), runtime `roomId` (ephemeral), player count, plus convenience `collision` (`boxes`/`circles`), `boundsHalfExtent`, `playerRadius`, `interactionRange` (Garden, else null), `spawn` for client prediction/prompts, host-local decorative `scene` (`{ props: [{ asset, x, z, yaw, scale }] }`), `energy` (resolved Garden energy config, else null), `restSpots` (resolved `{ id, name, x, z, radius, cooldownSeconds }[]`, always present, empty when none), `seasons` (resolved `{ lengthSeconds, cycle: [{ id, name, crop, growthMultiplier }] }`, else null) and `environment` (resolved `{ dayLengthSeconds, weather?: { lengthSeconds, cycle: [{ id, name, energyRegenMultiplier }] } }`, else null) |
+| GET | `/worlds` | live directory: `{ serverId, allowLegacyMove, worlds }`; each world has world metadata, signed manifest (with `gameplay`), runtime `roomId` (ephemeral), player count, plus convenience `collision` (`boxes`/`circles`), `boundsHalfExtent`, `playerRadius`, `interactionRange` (Garden, else null), `spawn` for client prediction/prompts, host-local decorative `scene` (`{ props: [{ asset, x, z, yaw, scale }] }`), `energy` (resolved Garden energy config, else null), `restSpots` (resolved `{ id, name, x, z, radius, cooldownSeconds }[]`, always present, empty when none), `seasons` (resolved `{ lengthSeconds, cycle: [{ id, name, crop, growthMultiplier }] }`, else null) `environment` (resolved `{ dayLengthSeconds, weather?: { lengthSeconds, cycle: [{ id, name, energyRegenMultiplier }] } }`, else null) and `tools` (resolved `{ id, name, effect, value }[]`, else null) |
 | GET | `/directory` | seed-host directory: own worlds + trusted manifests + lazily fetched `directoryPeerUrls` + verified kind-37025 offers from `directoryRelayUrls`; returns `{hosts, errors}` |
 | GET | `/offers` | signed NIP-01 kind-37025 world offers as JSON, one per world/shard; 503 if a manifest expired. With `offerRelayUrls` configured the CLI also publishes these to relays. |
 | POST | `/portals/issue` | source host co-signs a player-consented ticket (player secret never sent) |
@@ -544,6 +566,9 @@ the source manifest from trust, verifies the export
 - Garden energy: optional; `max`/`starting`/costs/regen finite within `[0, 10000]` and costs/starting/regen `≤ max`;
   per-player energy persisted only in the world save, never in soft exports; every tick regenerates all stored players
   (weather may multiply the regen rate).
+- Tools: optional; 1..8 entries, ids ≤32 chars, names ≤40 chars, effect in the four supported values, discount value
+  >0..10000, harvestBonus integer 1..10; quest `reward.tools` 1..8 unique ids naming configured tools; owned tools
+  persist in the player save and never appear in soft exports or portals.
 - Environment: optional; `dayLengthSeconds` 1..86400 (default 600), weather `lengthSeconds` 1..86400 (default 60), 1..8
   weather entries with id/name ≤32 chars and `energyRegenMultiplier` 0..4 (default 1); derived from the host wall clock,
   never persisted or in manifests/exports.
@@ -650,8 +675,9 @@ under the dialogue line (`world-lab-dialogue-choices`, one `world-lab-dialogue-c
 
 **Quests.** An NPC with a `dialogueTree` may also define `quests` (1..4): each has a trimmed unique `id` (≤32 chars), a
 `title` (1..60 chars), a `need` fetch target (`item` 1..32 chars, integer `count` 1..1000) and a `reward` with `items`
-(1..8 entries, keys 1..32 chars, integer counts 1..1000) and/or `energy` (finite >0 and ≤10000; allowed only when the
-world's Garden enables energy). A quest may also declare `requires: { npcId, questId }` (both trimmed, 1..32 chars): the
+(1..8 entries, keys 1..32 chars, integer counts 1..1000), `energy` (finite >0 and ≤10000; allowed only when the
+world's Garden enables energy) and/or `tools` (1..8 unique ids naming configured world tools); at least one of
+items/energy/tools is required. A quest may also declare `requires: { npcId, questId }` (both trimmed, 1..32 chars): the
 referenced NPC must exist in the same world and define that quest; the dependency graph across all quests in the world
 must be acyclic (self-references and cycles fail startup with `world-host: npc "<id>" quests[i].requires ...`; forward
 and cross-NPC references are allowed, so a chain can span two villagers in one world). At least one reward kind is
@@ -670,7 +696,8 @@ required item in the player's inventory; otherwise the talk fails with no mutati
 don't have everything for that errand yet."). The tree's normal 250 ms cooldown applies and is checked after eligibility
 but before any mutation, so a rate-limited hand-in consumes nothing. On success (after cooldown) the host consumes the
 required count (deleting the inventory key at zero), adds the reward items, adds/clamps the energy reward to the
-Garden's current pool, marks the quest `done`, advances the node, broadcasts `npc:talk` followed by `world:event`
+Garden's current pool, grants any reward tools to `StoredPlayer.tools` (deduplicated), marks the quest `done`,
+advances the node, broadcasts `npc:talk` followed by `world:event`
 `{ type:"quest", data:{ from, name, npcId, questId, title, status:"accepted"|"completed", at } }` when state changed, and
 adds `quest: { npcId, questId, status }` to the talk result only for that change. Quest state lives on the player as
 `StoredPlayer.quests` (`npcId → questId → "active" | "done"`), is validated on save load, persists across restarts, and
@@ -680,8 +707,8 @@ is **host-local**: soft exports/imports and portals never include or clear it. `
 count capped at `count`. `/lab/world` shows a **Quests** tracker (`world-lab-quests`, rows
 `world-lab-quest-<npcId>-<questId>`) with `item have/count · reward` while active and `✓ <title>` when done, and chat
 lines for accept/complete events. Locked quests are not listed in interest/tracker until accepted. The demo NPCs and
-`examples/local.json` include Bram with that tree and a 1-turnip/2-carrot errand (items-only reward, valid in plaza and
-Garden); the other demo villagers keep their line/rule dialogue.
+`examples/local.json` include Bram with that tree and a 1-turnip errand rewarding 2 carrots and the Hoe (no energy
+reward, so the same config is valid in plaza and Garden); the other demo villagers keep their line/rule dialogue.
 
 **Garden interaction.** A Garden world's `garden.interactionRange` (default 2 m) is the maximum distance from a plot's
 rectangle edge for the `interact` command. `interact` with `{ plotId?, crop? }` picks the nearest plot in range (or the

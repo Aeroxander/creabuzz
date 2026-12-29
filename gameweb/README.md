@@ -171,6 +171,11 @@ world). The page:
   only when `weather.id === "rain"` (`world-lab-rain`). The debug hook exposes `environment`; hosts without environment
   omit the key, so no HUD or overlays render. The client only presents host-clock state; weather's regen multiplier is
   applied host-side;
+- shows **owned tools** when `world:interest.self.tools` is non-empty: a mint line under the environment/hint area
+  (`world-lab-tools`, e.g. `Tools: Hoe` or `Tools: Hoe · Watering Can · Sickle`), and the debug hook exposes `tools`
+  (`{ id, name, effect, value }[]`). Tools are unlocked only by completing host quests (Bram's errand in the demo grants
+  the Hoe); the HUD is hidden until a tool is owned or when the host omits tools, and the client never computes costs,
+  bonuses or ownership — discounts/harvest bonuses apply host-side;
 - supports **branching NPC dialogue**: when the host sends `npc:talk` for a tree NPC, the dialogue line renders as
   usual and the speaking player's client shows the node's host-configured choices as buttons
   (`world-lab-dialogue-choices`, `world-lab-dialogue-choice-<id>`). Clicking sends `talk { npcId, choiceId }`; the host
@@ -296,6 +301,15 @@ Verified in Chromium with WebGPU:
   On a host without environment config, debug `environment` was null, no `/worlds.environment` or HUD/overlays existed,
   and the dialogue-tree regression stayed green. A live-demo check on `:4200` read `Day · 16:21 · Rain · regen ×1.5`
   with both overlays present.
+- **Tools:** in a Garden (energy max 20 starting 12, costs 3/2/1, regen 0; tools hoe plantEnergyDiscount 1,
+  watering-can waterEnergyDiscount 1, sickle harvestBonus 1; Bram's errand reward carrot ×1 + `tools: ["hoe"]`), debug
+  `tools` was `[]` and no `world-lab-tools` row rendered at join. Alice accepted Bram's errand and farmed a turnip: plant,
+  water and harvest changed energy by exactly **3 / 2 / 1** (12 → 9 → 7 → 6). Handing it in granted `carrot × 1`, the
+  Hoe (`tools: [{ id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1 }]`), `Tools: Hoe` and
+  `✓ Bram's Turnip Errand`. A second turnip then cost **2** to plant (6 → 4) while water stayed 2 and harvest 1 (no
+  Watering Can/Sickle), ending at 1 energy with inventory `carrot 1 · turnip 1` and no harvest bonus. A host without
+  tools showed null `/worlds.tools`, debug `tools: []` and no HUD. Screenshot:
+  `docs/game-framework/images/one-game-world-lab-tools.png`.
 - **Host restart + reconnect:** with grow 4 s and energy max 50 / starting 20 / costs 2-1-1 / regen 0.1/s, Alice claimed
   plot-2, planted, watered (stage 1, energy 17.22), walked to x=0.94 and let the host save. Playwright stopped the host
   with SIGTERM; both clients showed the reconnect notice. Restarting the host on the same data dir made both auto-rejoin
@@ -463,7 +477,7 @@ trading`). The HUD shows `Host NPC avatar: villager (Idle/Walk/Run/Jump/Use)` in
 reports `npcAvatar` / `npcAvatarFallback` / `npcAvatars` and per-NPC `avatar`. The demo has four villagers: Guide (Wren,
 greeting/patrolling), Moss (gardener, tending by the well/fences), Pip (merchant, trading near the café) and Bram
 (elder with the default Wren rig, standing at (3.5, 1.5) with a dialogue tree and the `Bram's Turnip Errand` fetch quest
-for 2 carrots). When E is not
+for 2 carrots and the Hoe tool). When E is not
 focused on a Garden plot, it
 prompts `E — Talk to <name>` for the nearest talkable NPC within the shared 2.5 m range,
 sends host-local `talk { npcId }`, and shows broadcast `npc:talk` lines in `world-lab-dialogue` and the chat log
@@ -489,12 +503,14 @@ currently only scales Garden energy regen; there is no 3D lighting, cloud/rain p
 cross-host calendar. Branching dialogue trees are fixed host-configured text/choices; quests are fetch errands with
 host-local per-player status, item/energy rewards and one optional prerequisite (same- or cross-NPC chains, acyclic by
 config validation; locked accepts fail with `quest_locked`). There are no multi-objective steps, repeatable or timed
-objectives, locked-choice filtering or a quest log/history beyond active/done rows. Terrain slopes/steps/Jolt, NPC
-needs/deeper quests, tools, deeper weather and a low-end/mobile device performance matrix plus further asset production
-(more villager characters/outfits and clips, converted CC0 packs, LOD/texture pipeline) remain future work (fixed timed
-schedules are host-side and the HUD shows their activity); host-restart persistence with auto-reconnect, bench rest,
-seasonal Garden play, day/night-weather presentation and regen, branching dialogue, fetch quests, prerequisite chains
-and the demo quest-giver Bram are browser-verified; legacy absolute `move` is disabled by default on the host,
+objectives, locked-choice filtering or a quest log/history beyond active/done rows. Tool ownership is permanent and
+tool effects are flat energy discounts and/or harvest item bonuses; there is no tool shop, starting tool, switching,
+durability or trading, and quest rewards are the only unlock path. Terrain slopes/steps/Jolt, NPC needs/deeper quests,
+deeper tools, deeper weather and a low-end/mobile device performance matrix plus further asset production (more villager
+characters/outfits and clips, converted CC0 packs, LOD/texture pipeline) remain future work (fixed timed schedules are
+host-side and the HUD shows their activity); host-restart persistence with auto-reconnect, bench rest, seasonal Garden
+play, day/night-weather presentation and regen, branching dialogue, fetch quests, prerequisite chains, quest-unlocked
+tools and the demo quest-giver Bram are browser-verified; legacy absolute `move` is disabled by default on the host,
 and browser protocol helpers come from the shared framework. The controller is flat-ground with a height seam.
 
 ## Verified on the One web build

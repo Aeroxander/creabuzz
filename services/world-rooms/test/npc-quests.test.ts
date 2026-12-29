@@ -633,8 +633,8 @@ test("npc quest need counts and reward item maps are bounded, typed and non-empt
 
   assertQuestRejected([rawQuest("q1", { reward: undefined })], /world-host: npc "guide" quests\[0\]\.reward must be an object$/, "missing reward");
   assertQuestRejected([rawQuest("q1", { reward: "carrot" })], /world-host: npc "guide" quests\[0\]\.reward must be an object$/, "string reward");
-  assertQuestRejected([rawQuest("q1", { reward: { items: undefined } })], /world-host: npc "guide" quests\[0\]\.reward must supply items or energy$/, "empty reward");
-  assertQuestRejected([rawQuest("q1", { reward: {} })], /world-host: npc "guide" quests\[0\]\.reward must supply items or energy$/, "no reward fields");
+  assertQuestRejected([rawQuest("q1", { reward: { items: undefined } })], /world-host: npc "guide" quests\[0\]\.reward must supply items, energy or tools$/, "empty reward");
+  assertQuestRejected([rawQuest("q1", { reward: {} })], /world-host: npc "guide" quests\[0\]\.reward must supply items, energy or tools$/, "no reward fields");
   assertQuestRejected([rawQuest("q1", { reward: { items: "carrot" } })], /world-host: npc "guide" quests\[0\]\.reward\.items must be an object when present$/, "string items");
   assertQuestRejected([rawQuest("q1", { reward: { items: [] } })], /world-host: npc "guide" quests\[0\]\.reward\.items must be an object when present$/, "array items");
   assertQuestRejected(
@@ -1730,7 +1730,7 @@ test("CLI and example demo configs define Bram's turnip quest in both worlds, an
     id: "turnip-errand",
     title: "Bram's Turnip Errand",
     need: { item: "turnip", count: 1 },
-    reward: { items: { carrot: 2 }, energy: null },
+    reward: { items: { carrot: 2 }, energy: null, tools: ["hoe"] },
   };
 
   for (const [label, worlds] of [
