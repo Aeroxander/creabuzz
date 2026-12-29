@@ -268,8 +268,9 @@ test("talk config defaults dialogue to [], trims lines, and keeps only documente
     speed: 1.5,
     loop: true,
     dialogue: ["Welcome!", "The garden is north."],
+    schedule: [],
   });
-  assert.deepEqual(Object.keys(npcs[0]!), ["id", "name", "kind", "route", "speed", "loop", "dialogue"]);
+  assert.deepEqual(Object.keys(npcs[0]!), ["id", "name", "kind", "route", "speed", "loop", "dialogue", "schedule"]);
   assert.equal("dialogueColor" in npcs[0]!, false);
   assert.deepEqual(npcs[1]!.dialogue, []);
   assert.equal("color" in npcs[1]!, false);
@@ -395,10 +396,10 @@ test("talk validates its payload, refuses unknown or silent NPCs, and exposes ta
 
     const views = a.latestInterest().npcs;
     assert.deepEqual(views, [
-      { id: "guide", name: "Guide", kind: "guide", x: GUIDE_POSE.x, z: GUIDE_POSE.z, yaw: 0, speed: 0, talkable: true },
-      { id: "silent", name: "Silent", kind: "silent", x: GUIDE_POSE.x, z: GUIDE_POSE.z, yaw: 0, speed: 0, talkable: false },
+      { id: "guide", name: "Guide", kind: "guide", x: GUIDE_POSE.x, z: GUIDE_POSE.z, yaw: 0, speed: 0, talkable: true, activity: null },
+      { id: "silent", name: "Silent", kind: "silent", x: GUIDE_POSE.x, z: GUIDE_POSE.z, yaw: 0, speed: 0, talkable: false, activity: null },
     ]);
-    assert.deepEqual(Object.keys(views[0]!), ["id", "name", "kind", "x", "z", "yaw", "speed", "talkable"]);
+    assert.deepEqual(Object.keys(views[0]!), ["id", "name", "kind", "x", "z", "yaw", "speed", "talkable", "activity"]);
 
     const invalidPayloads: Array<{ name: string; payload: JsonValue }> = [
       { name: "missing npcId", payload: {} },

@@ -65,7 +65,11 @@ const DEMO_PILLAR_COLLISION = {
   circles: [],
 } satisfies NonNullable<WorldDefinition["collision"]>;
 
-/** A gentle looping demo actor that stays in the free centre/left area, clear of the pillars. */
+/**
+ * A gentle demo actor that stays in the free centre/left area, clear of the
+ * pillars. It greets players at a station near spawn for the first 30s of each
+ * 90s cycle, then patrols the original route for the remaining 60s.
+ */
 const DEMO_GUIDE_NPC: NpcDefinition = {
   id: "guide",
   name: "Guide",
@@ -83,6 +87,21 @@ const DEMO_GUIDE_NPC: NpcDefinition = {
     { x: -2, z: 8 },
     { x: -2, z: 0 },
     { x: -10, z: 0 },
+  ],
+  schedule: [
+    { from: 0, to: 30, activity: "greeting", route: [{ x: -2, z: 0 }] },
+    {
+      from: 30,
+      to: 90,
+      activity: "patrolling",
+      route: [
+        { x: -10, z: -8 },
+        { x: -10, z: 8 },
+        { x: -2, z: 8 },
+        { x: -2, z: 0 },
+        { x: -10, z: 0 },
+      ],
+    },
   ],
 };
 

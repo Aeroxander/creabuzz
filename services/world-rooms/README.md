@@ -16,17 +16,21 @@ require single-use signed kind-27000 player session proofs (the One Game world l
 `GET /directory` is a seed-host discovery view over own worlds, trusted manifests, optional `directoryPeerUrls` and
 verified kind-37025 offers queried from configured relays; `offerRelayUrls` publishes this host's offers via NIP-98.
 
-Worlds can also configure deterministic **host NPCs** (`npcs`: id/name/kind/route/speed/loop plus optional `dialogue`;
-at most 32, ≤128 route points, speed ≤20, 1..16 lines of ≤280 chars). The runtime builds a 1 m A* grid over the
-collision layout, path-finds every route leg at creation (an unreachable route rejects runtime creation), advances
-followers once per tick and sends every NPC in `world:interest.npcs` (`talkable` included) to all observers. NPC state is
-ephemeral, not in snapshots/exports or the signed manifest `gameplay` descriptor, and never blocks players. The
+Worlds can also configure deterministic **host NPCs** (`npcs`: id/name/kind/route/speed/loop plus optional `dialogue` and
+`schedule`; at most 32, ≤128 route points, speed ≤20, 1..16 lines of ≤280 chars, 1..16 contiguous schedule segments with
+cycle ≤86400 s and activity ≤64 chars). The runtime builds a 1 m A* grid over the collision layout, path-finds every
+active route/schedule leg at creation (any unreachable route rejects runtime creation), advances followers once per
+tick and sends every NPC in `world:interest.npcs` (`talkable`, `activity` included) to all observers. Schedules are
+fixed cycles keyed by the persisted world clock: the host selects the `[from,to)` segment for
+`elapsedSeconds % cycleSeconds`, resets to the segment's route start on a change (`nearestWalkable`), and reports the
+segment's `activity` (null when unscheduled); a one-point segment stands still. NPC/schedule state is ephemeral, not in
+snapshots/exports or the signed manifest `gameplay` descriptor, and never blocks players. The
 host-local `talk { npcId }` command re-checks the shared 2.5 m range against the authoritative pose, rejects silent
 NPCs, muted players and repeat attempts within 250 ms, and reports `invalid_talk`/`unknown_npc`/`too_far`/
 `npc_no_dialogue`/`muted`/`talk_rate_limited`; success returns the selected line and broadcasts `npc:talk`
 (`{from,name,npcId,kind,line,lineIndex,at}`) to every client plus generic `player:action` `talk` for `Use`. Per-player
 line cursors cycle and wrap and are session-ephemeral (reset on reconnect). The CLI defaults and `examples/local.json`
-include a looping, talkable `Guide`.
+include a looping, talkable `Guide` with a 90 s `greeting` (0..30) / `patrolling` (30..90) schedule.
 
 Beyond the kernel, the host has a **host-local private social layer** (`/social/*`, `social.json`): friend requests,
 directed blocks, invite-only/open groups (towns) with owner/moderator/member roles, and player reports. Reports use the
@@ -91,5 +95,7 @@ rejection, authoritative jump/double-jump/landing, the host-validated `interact`
 7 `walk` input tests for speeds, stale input, jump, collision and legacy-move switching, 5 spawn/manifest-mirror tests,
 the legacy-move gate/default check, crop-selection/interact inventory tests and 10 NPC route/interest tests
 (config/validation, movement around obstacles, loop/stop/unreachable route, interest equality, no player/persistence
-impact) plus 11 NPC dialogue tests (config, talkable view, cycling/wrap, per-player cursors, 2.5 m range, errors,
-cooldown, mute, broadcast payloads, save/reconnect isolation; 86 tests total).
+impact), 11 NPC dialogue tests (config, talkable view, cycling/wrap, per-player cursors, 2.5 m range, errors,
+cooldown, mute, broadcast payloads, save/reconnect isolation) and 9 NPC schedule tests (config/contiguity/limits,
+phase selection, boundaries/wrap, route reset, one-point/loop:false, unreachable segments, multi-client activity
+equality, restart/clock behavior; 95 tests total).

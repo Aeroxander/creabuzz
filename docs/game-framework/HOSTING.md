@@ -78,7 +78,11 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
       "npcs": [                         // optional deterministic host-side actors; omitted = none
         { "id": "guide", "name": "Guide", "kind": "guide", "speed": 1.4, "loop": true,
           "route": [{ "x": -10, "z": -8 }, { "x": -10, "z": 8 }, { "x": -2, "z": 8 }],
-          "dialogue": ["Welcome, traveler.", "Press E near a plot to garden."] }   // optional; 1..16 lines, ≤280 chars
+          "dialogue": ["Welcome, traveler.", "Press E near a plot to garden."],   // optional; 1..16 lines, ≤280 chars
+          "schedule": [                 // optional contiguous cycle; segment routes override the base route
+            { "from": 0, "to": 30, "activity": "greeting", "route": [{ "x": -2, "z": 0 }] },
+            { "from": 30, "to": 90, "activity": "patrolling", "route": [{ "x": -10, "z": -8 }, { "x": -10, "z": 8 }] }
+          ] }
       ],
       "spawn": { "x": 0, "z": 0 },      // optional default spawn for newly created players (within bounds)
       "garden": {
@@ -110,6 +114,9 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   non-empty `id` (unique per world after trim) and `name`, plus a `route` of 1..128 finite `{x,z}` waypoints within
   ±`boundsHalfExtent`; `kind` defaults to `"npc"`, `speed` (units/s) to `1.5` and `loop` to `true`. Optional
   `dialogue` is an array of 1..16 scripted lines (trimmed, non-empty, ≤280 chars each); omitted entries are silent.
+  Optional `schedule` is an array of 1..16 contiguous `{from, to, activity, route}` segments (any input order; sorted at
+  resolution) starting at `from: 0`, with finite `to > from`, non-empty `activity` ≤64 chars and a valid route; the last
+  `to` is the cycle length and must be ≤86400 s. Gaps, overlaps, a non-zero first `from` and empty arrays fail startup.
   Limits: at most 32 NPCs per world and `speed` in `(0, 20]`; malformed entries fail startup rather than being dropped.
   When a world has NPCs the runtime builds a 1 m grid over the `collision` layout (boxes plus circle AABBs padded by 0.5),
   snaps a blocked start to the nearest walkable cell and path-finds every forward (and loop-back) leg at creation; an
@@ -117,9 +124,10 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   `PathFollower` once (loop-back/stop consumes the tick; residual time is not carried) independently of player presence.
   A route with `loop:false` stops at its last point with `speed: 0`; a one-point route stands still. Every observer's
   `world:interest.npcs` carries all of the world's NPCs (`id`, `name`, `kind`, `x`, `z`, `yaw`, current `speed`,
-  `talkable`), with no distance filtering. They never block players or write player state, are not part of the signed
-  manifest `gameplay` descriptor and are not exported across portals; clients render and animate them from interest
-  only. The CLI defaults and `examples/local.json` include a looping, talkable `Guide` for plaza and garden.
+  `talkable`, `activity`), with no distance filtering. They never block players or write player state, are not part of
+  the signed manifest `gameplay` descriptor and are not exported across portals; clients render and animate them from
+  interest only. The CLI defaults and `examples/local.json` include a looping, talkable `Guide` with a 90 s greeting /
+  patrolling schedule for plaza and garden.
 - `allowLegacyMove` is **false by default**: the legacy absolute `move {x,z,yaw?,jump?}` command is rejected with
   `legacy_move_disabled` on public/default hosts. Set `"allowLegacyMove": true` only for old clients/tests that cannot
   send `walk` input intents. The reference client `/lab/world` uses `walk`. `/worlds` exposes the host-level flag.
@@ -372,8 +380,9 @@ the source manifest from trust, verifies the export
 - Export import age: default 3600 seconds (`maxExportAgeSeconds`).
 - Chat: length and minimum interval from the ruleset; movement: speed/bounds from the ruleset.
 - Collision: at most 256 boxes and 256 circles per world; player collision radius 0.38 (`PLAYER_RADIUS`).
-- NPCs: at most 32 per world, 128 route points each, speed in `(0, 20]`; all routes are path-found and validated when
-  the runtime is created.
+- NPCs: at most 32 per world, 128 route points each, speed in `(0, 20]`, up to 16 schedule segments with a cycle of at
+  most 86400 s and activity strings ≤64 chars; all active routes are path-found and validated when the runtime is
+  created.
 
 ### Host-authoritative movement and collision
 
@@ -410,8 +419,20 @@ Clients reconcile from `world:interest.self` when predicted and accepted positio
 
 **Host NPCs.** NPCs use `@creaton/game-play`'s `NavigationGrid` and `PathFollower` inside the world runtime, not in the
 client. Every leg is validated at runtime creation, so a bad route is an operator error instead of an NPC stuck against a
-wall. NPC state is ephemeral: a restart sends every NPC back to `route[0]`. Clients treat interest `npcs` as
-server-authoritative targets and interpolate/render them alongside remote players.
+wall. NPC state is ephemeral: a restart sends every NPC back to the start of whichever base route or schedule segment
+matches the persisted world clock. Clients treat interest `npcs` as server-authoritative targets and interpolate/render
+them alongside remote players.
+
+**NPC schedules.** An optional `schedule` is a repeating cycle of `[from, to)` segments keyed by the persisted world
+clock's `elapsedSeconds`; each segment supplies an `activity` and `route`. When a schedule exists its segment routes are
+what run and are all reachability-validated at creation (the base `route` is still shape-validated but not walked); any
+unreachable segment rejects runtime creation. On each tick after the clock advances, the host evaluates
+`elapsedSeconds % cycleSeconds` and picks the segment with `from <= phase < to`. When the active segment changes, the
+NPC resets to that segment's start (snapped with `nearestWalkable`, fresh follower, yaw reset; the transition tick is
+reset-only), then walks/loops or stops per the NPC's `loop`; a one-point segment stands still. Switching away and back
+restarts that segment. `world:interest.npcs[].activity` reports the active segment's activity (`null` when the NPC has no
+schedule) and the client HUD shows it next to the NPC. Schedules are static host config, not signed, and the activity/NPC
+state is ephemeral; there is no needs/utility AI, per-activity dialogue, hiding or automatic travel between segments.
 
 **Talking to NPCs.** A configured `dialogue` list makes an NPC talkable (`talkable: true` in interest). The host-local
 `talk { npcId }` command trims the id, requires the player's authoritative position to be within the shared

@@ -50,6 +50,7 @@ import {
 } from "@creaton/game-world-sdk";
 import type {
   GardenPlotDefinition,
+  NpcRoutePoint,
   ResolvedHostConfig,
   ResolvedNpcDefinition,
   ResolvedWorldDefinition,
@@ -166,10 +167,28 @@ interface GridEntity extends InterestEntity {
   plotId?: string;
 }
 
+/** Precomputed path state for one NPC route or schedule segment. */
+interface NpcRoutePlan {
+  /** Snapped/normalized waypoints; the first point is the snapped walkable start. */
+  waypoints: NavPoint[];
+  /** First leg for a multi-point route; `null` means a one-point route. */
+  firstLeg: NavPoint[] | null;
+}
+
+/** Precomputed route plus timing and activity for one schedule segment. */
+interface NpcScheduleSegment {
+  from: number;
+  to: number;
+  activity: string;
+  plan: NpcRoutePlan;
+}
+
 interface NpcRunner {
   id: string;
   name: string;
   kind: string;
+  /** Travel speed from the NPC definition; reused when a segment resets the follower. */
+  speed: number;
   /** Resolved route: the first point is the snapped walkable start cell centre. */
   waypoints: NavPoint[];
   follower: PathFollower;
@@ -181,6 +200,12 @@ interface NpcRunner {
   stopped: boolean;
   /** Scripted lines spoken by `talk`; empty means the NPC is silent. */
   dialogue: string[];
+  /** Precomputed schedule segments; empty when the NPC has no schedule. */
+  schedule: NpcScheduleSegment[];
+  /** Index of the active schedule segment, or -1 when unscheduled. */
+  activeSegmentIndex: number;
+  /** Active segment activity, or `null` when the NPC has no schedule. */
+  activity: string | null;
 }
 
 export interface PlayerView {
@@ -217,6 +242,8 @@ export interface NpcView {
   speed: number;
   /** Whether the NPC has scripted dialogue the `talk` command can speak. */
   talkable: boolean;
+  /** Active schedule activity, or `null` when the NPC has no schedule. */
+  activity: string | null;
 }
 
 export interface JoinSessionOptions {
@@ -268,6 +295,19 @@ function buildNpcLeg(grid: NavigationGrid, from: NavPoint, to: NavPoint): NavPoi
   for (const cell of cells) push(cell);
   push(to);
   return points;
+}
+
+/**
+ * Pick the schedule segment active at `elapsedSeconds`. The clock wraps at the
+ * final segment's `to`, so `phase` is always in `[0, cycleSeconds)` and a
+ * contiguous schedule always yields a segment. Boundaries are half-open:
+ * `from <= phase < to`, so a switch happens exactly at the segment's `from`.
+ */
+function activeScheduleSegmentIndex(schedule: NpcScheduleSegment[], elapsedSeconds: number): number {
+  const cycleSeconds = schedule[schedule.length - 1]!.to;
+  const phase = elapsedSeconds % cycleSeconds;
+  const index = schedule.findIndex((segment) => segment.from <= phase && phase < segment.to);
+  return index === -1 ? schedule.length - 1 : index;
 }
 
 function worldSeed(rules: JsonValue, worldId: string): string {
@@ -430,15 +470,24 @@ export class WorldRuntime {
     }
   }
 
-  /** Validate one NPC's full route against the grid and initialize its follower. */
-  private createNpcRunner(grid: NavigationGrid, definition: ResolvedNpcDefinition): NpcRunner {
-    const unreachable = (): Error => new Error(`world-host: npc "${definition.id}" route is unreachable`);
+  /**
+   * Validate one NPC route against the grid and precompute its path state.
+   * Every forward leg plus the would-be loop-back leg (when `loop` is true) is
+   * pathfound up front, so an unreachable route is rejected at creation. The
+   * same preparation is used for the base route and every schedule segment.
+   * Returns `null` when any leg cannot be found.
+   */
+  private prepareNpcRoute(
+    grid: NavigationGrid,
+    definition: ResolvedNpcDefinition,
+    route: NpcRoutePoint[],
+  ): NpcRoutePlan | null {
     // Start at route[0], snapped to the nearest walkable cell centre when the
     // configured point is not a walkable cell centre (or is blocked).
-    const start = grid.nearestWalkable(definition.route[0]!.x, definition.route[0]!.z);
-    if (start === null) throw unreachable();
+    const start = grid.nearestWalkable(route[0]!.x, route[0]!.z);
+    if (start === null) return null;
     const waypoints: NavPoint[] = [{ x: start.x, z: start.z }];
-    for (const point of definition.route.slice(1)) {
+    for (const point of route.slice(1)) {
       const last = waypoints[waypoints.length - 1]!;
       // Consecutive duplicates would create zero-length legs without changing
       // the path the actor walks.
@@ -455,44 +504,104 @@ export class WorldRuntime {
 
     // Walk every leg once at creation: forward legs plus the loop-back leg.
     for (let index = 1; index < waypoints.length; index += 1) {
-      if (buildNpcLeg(grid, waypoints[index - 1]!, waypoints[index]!) === null) throw unreachable();
+      if (buildNpcLeg(grid, waypoints[index - 1]!, waypoints[index]!) === null) return null;
     }
     if (definition.loop && waypoints.length > 1) {
-      if (buildNpcLeg(grid, waypoints[waypoints.length - 1]!, waypoints[0]!) === null) throw unreachable();
+      if (buildNpcLeg(grid, waypoints[waypoints.length - 1]!, waypoints[0]!) === null) return null;
     }
+    const firstLeg = waypoints.length > 1 ? buildNpcLeg(grid, waypoints[0]!, waypoints[1]!) : null;
+    if (waypoints.length > 1 && firstLeg === null) return null;
+    return { waypoints, firstLeg };
+  }
 
-    const follower = new PathFollower({ speed: definition.speed });
+  /**
+   * Install a precomputed route plan on an NPC with a fresh follower: position
+   * at `route[0]` snapped via `nearestWalkable`, precomputed path state, and
+   * `stopped` for a one-point route. Used at creation and on every schedule
+   * segment change, so switching away and back always restarts that segment.
+   */
+  private enterNpcRoute(npc: NpcRunner, plan: NpcRoutePlan): void {
+    npc.waypoints = plan.waypoints.map((point) => ({ x: point.x, z: point.z }));
+    // A fresh follower resets yaw and any leftover path from the previous
+    // segment; speed and loop still come from the NPC definition.
+    npc.follower = new PathFollower({ speed: npc.speed });
+    npc.targetIndex = 0;
+    if (plan.firstLeg !== null) {
+      npc.follower.setPath(plan.firstLeg);
+      npc.targetIndex = 1;
+      npc.stopped = false;
+      return;
+    }
+    // A single-point route has nowhere to walk; the NPC stands at its start.
+    npc.follower.setPath(npc.waypoints);
+    npc.stopped = true;
+  }
+
+  /**
+   * Validate every route the NPC will walk and initialize it for the current
+   * clock. When a schedule is present the base route is skipped for
+   * reachability and is never walked; only segment routes are validated and
+   * used. The segment matching the loaded clock (elapsed time persists across
+   * restarts) is selected here and always starts from its route beginning.
+   */
+  private createNpcRunner(grid: NavigationGrid, definition: ResolvedNpcDefinition): NpcRunner {
+    const unreachable = (): Error => new Error(`world-host: npc "${definition.id}" route is unreachable`);
+    const baseRoute = definition.schedule.length === 0 ? this.prepareNpcRoute(grid, definition, definition.route) : null;
+    if (definition.schedule.length === 0 && baseRoute === null) throw unreachable();
+    // Every segment is pathfound now, including loop-back legs, so a bad later
+    // segment rejects runtime creation instead of surfacing mid-cycle.
+    const schedule = definition.schedule.map((entry): NpcScheduleSegment => {
+      const plan = this.prepareNpcRoute(grid, definition, entry.route);
+      if (plan === null) throw unreachable();
+      return { from: entry.from, to: entry.to, activity: entry.activity, plan };
+    });
     const runner: NpcRunner = {
       id: definition.id,
       name: definition.name,
       kind: definition.kind,
-      waypoints,
-      follower,
+      speed: definition.speed,
+      waypoints: [],
+      follower: new PathFollower({ speed: definition.speed }),
       targetIndex: 0,
       loop: definition.loop,
       stopped: true,
       dialogue: [...definition.dialogue],
+      schedule,
+      activeSegmentIndex: -1,
+      activity: null,
     };
-    if (waypoints.length > 1) {
-      const firstLeg = buildNpcLeg(grid, waypoints[0]!, waypoints[1]!);
-      if (firstLeg === null) throw unreachable();
-      follower.setPath(firstLeg);
-      runner.targetIndex = 1;
-      runner.stopped = false;
+    if (baseRoute !== null) {
+      this.enterNpcRoute(runner, baseRoute);
     } else {
-      // A single-point route has nowhere to walk; the NPC stands at its start.
-      follower.setPath(waypoints);
+      const index = activeScheduleSegmentIndex(schedule, this.clock.elapsedSeconds);
+      runner.activeSegmentIndex = index;
+      runner.activity = schedule[index]!.activity;
+      this.enterNpcRoute(runner, schedule[index]!.plan);
     }
     return runner;
   }
 
   /**
-   * Advance every NPC by `dt` seconds. Routes are static and every leg was
+   * Advance every NPC by `dt` seconds and apply schedule transitions. The
+   * clock has already advanced for this tick. A schedule change resets the NPC
+   * to the new segment's route start (fresh follower and precomputed path) and
+   * spends this tick's movement budget on that transition; an unchanged
+   * segment keeps advancing normally. Routes are static and every leg was
    * validated at creation, so a failure here is defensive: the NPC is stopped
    * and the error logged rather than retried every tick.
    */
   private tickNpcs(dt: number): void {
     for (const npc of this.npcRunners) {
+      if (npc.schedule.length > 0) {
+        const index = activeScheduleSegmentIndex(npc.schedule, this.clock.elapsedSeconds);
+        if (index !== npc.activeSegmentIndex) {
+          const segment = npc.schedule[index]!;
+          npc.activeSegmentIndex = index;
+          npc.activity = segment.activity;
+          this.enterNpcRoute(npc, segment.plan);
+          continue;
+        }
+      }
       if (npc.stopped) continue;
       npc.follower.update(dt);
       let transitions = 0;
@@ -541,6 +650,7 @@ export class WorldRuntime {
         yaw: state.yaw,
         speed: npc.stopped ? 0 : state.speed,
         talkable: npc.dialogue.length > 0,
+        activity: npc.activity,
       };
     });
   }

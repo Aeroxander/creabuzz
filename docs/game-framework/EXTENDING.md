@@ -149,13 +149,15 @@ console, mute/ban persistence or appeals workflow; those are product surfaces to
 
 ## 6. NPCs: scripts, Jev and LLMs
 
-The reference host now has a minimal **route + scripted-dialogue** NPC layer: each world's `npcs` config supplies
-waypoints, speed, `loop` and optional `dialogue` lines; the runtime path-finds the route once at creation with the shared
-`NavigationGrid`/`PathFollower`, advances it deterministically on the tick, replicates every NPC in
-`world:interest.npcs` to all observers and handles `talk {npcId}` by range-checking the authoritative pose and cycling
-that player's scripted lines. State/cursors/cooldown are ephemeral; there are no schedules, needs, branching/quest-aware
-dialogue, player-written text or model calls yet. That is the concrete seam this section extends; anything below
-remains future work.
+The reference host now has a minimal **route + schedule + scripted-dialogue** NPC layer: each world's `npcs` config
+supplies waypoints, speed, `loop`, optional `dialogue` lines and an optional contiguous `schedule` of timed
+`[from,to)` activity segments with per-segment routes (keyed by the persisted world clock, reset to the segment start on
+a change). The runtime path-finds the active routes once at creation with the shared `NavigationGrid`/`PathFollower`,
+advances them deterministically on the tick, replicates every NPC (including its `activity`) in `world:interest.npcs`
+to all observers and handles `talk {npcId}` by range-checking the authoritative pose and cycling that player's scripted
+lines. State/cursors/cooldown are ephemeral; schedules are fixed cycles with no needs/utility AI, and there is no
+branching/quest-aware dialogue, activity-specific dialogue, player-written text or model call yet. That is the concrete
+seam this section extends; anything below remains future work.
 
 Kernel seam: `NpcDecisionProvider` with bounded `facts`, `allowedActions`, server-chosen `seed` and optional dialogue.
 Recommended layering (from the earlier design discussion):
@@ -260,10 +262,10 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    solo Sprout Hollow lab (A* NPC, local farm loop). `/lab/world` sends host-simulated `walk` input intents (legacy
    absolute `move` is disabled by default; `allowLegacyMove` opts in) and manifest gameplay data
    (collision/bounds/radius/interaction range/spawn) is signed in each world manifest. The host now simulates configured
-   A* NPC routes and sends them in `world:interest.npcs`; `/lab/world` renders/interpolates them and talks to them with
-   E (`talk` → `npc:talk` scripted lines), while the solo lab's NPC is still local. Browser manifest verification,
-   shared browser session-proof/consent/command helpers and the default legacy-`move` gate are in place. Next: NPC
-   schedules/branching dialogue, tools/energy, save/load and the lab farm becoming host gameplay. The controller is flat-ground today. Keep Godot as a single-client pivot decision, not a second client maintained in parallel.
+   A* NPC routes, timed schedules/activities and sends them in `world:interest.npcs`; `/lab/world` renders/interpolates
+   them and talks to them with E (`talk` → `npc:talk` scripted lines), while the solo lab's NPC is still local. Browser
+   manifest verification, shared browser session-proof/consent/command helpers and the default legacy-`move` gate are
+   in place. Next: NPC needs/branching dialogue, tools/energy, save/load and the lab farm becoming host gameplay. The controller is flat-ground today. Keep Godot as a single-client pivot decision, not a second client maintained in parallel.
 7. **Optional trust/execution layers.** Trustgraphs for host/player trust and moderation weighting; TEE for premium
    hosts; WAVS for deterministic season/payout settlement if there is a real multi-operator need; ZK only for a narrow
    high-value claim. In that order of necessity, with tests for the exact claim each proves.

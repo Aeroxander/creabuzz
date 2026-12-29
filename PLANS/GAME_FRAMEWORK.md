@@ -39,16 +39,18 @@ The generic v0 plan below is implemented on `gameframework`:
   `Use` on garden actions. `/lab/play` remains the solo Sprout Hollow farm/A* NPC lab. `/lab/world` sends `walk` input
   intents that the host simulates with the shared `CharacterController` (collision, acceleration, authoritative jump,
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
-  `player:action` events and remote positions are interpolated. New players start at the configured spawn. 55 gameweb
-  gameplay tests (55 + 4 NPC-talk helpers) + 4 package smoke tests + framework 45 + SDK 15 + 44 new host tests
-  (world-rooms 86) + browser evidence. The host now simulates configured A* NPC routes deterministically, replicates
-  them in `world:interest.npcs` to every observer and serves scripted per-player dialogue via `talk {npcId}` /
-  `npc:talk` (2.5 m shared range, 250 ms cooldown, 1..16 lines, ephemeral cursors; routes/dialogue are host config,
-  not signed gameplay). `/lab/world` renders/interpolates NPCs, prompts talkable ones on E (Garden plots keep priority)
+  `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
+  81 tests (55 gameplay + 4 NPC-talk helpers + 4 manifest + 4 protocol-template + 14 existing app); 4 package smoke
+  tests; framework 45; SDK 15; 53 new host tests (world-rooms 95); browser evidence. The host simulates configured A*
+  NPC routes deterministically, replicates them in `world:interest.npcs` to every observer, follows fixed timed
+  schedules (contiguous 0..cycle segments with activity labels; segment routes validated at creation; reset to segment
+  start on change) and serves scripted per-player dialogue via `talk {npcId}` / `npc:talk` (2.5 m shared range, 250 ms
+  cooldown, 1..16 lines, ephemeral cursors; routes/schedules/dialogue are host config, not signed gameplay).
+  `/lab/world` renders/interpolates NPCs with activity labels, prompts talkable ones on E (Garden plots keep priority)
   and shows broadcast dialogue. Still partial: the controller is flat-ground without slopes/steps or Jolt, NPC
-  schedules/branching dialogue are absent, and the lab's standalone farm is not host gameplay. Legacy absolute `move`
-  is disabled by default (`allowLegacyMove` opt-in). The world lab verifies manifests before using signed gameplay,
-  and browser proofs/consent/commands now use shared framework helpers.
+  needs/utility AI and branching dialogue are absent, and the lab's standalone farm is not host gameplay. Legacy
+  absolute `move` is disabled by default (`allowLegacyMove` opt-in). The world lab verifies manifests before using
+  signed gameplay, and browser proofs/consent/commands now use shared framework helpers.
 - **Federation proof:** two independent CLI hosts in `services/world-rooms/test/federation.test.ts`, with signed auth
   for join, accept, export and import.
 - **Kind registry:** `crates/buzz-core/src/kind.rs` registers `KIND_WORLD_OFFER` (37025, parameterized replaceable) and
@@ -64,7 +66,8 @@ The generic v0 plan below is implemented on `gameframework`:
   interpolated remotes; remote `Use` replays from host Garden events. `/lab/world` now uses `walk` input intents,
   generic `player:action`, range-checked E interaction and signed `manifest.gameplay` (collision/range/spawn); legacy
   absolute `move` is disabled by default (`allowLegacyMove` opt-in); the host simulates configured A* NPC routes
-  replicated through interest and scripted NPC dialogue through `talk`/`npc:talk`.
+  replicated through interest, fixed timed activity schedules (`activity` in interest) and scripted NPC dialogue
+  through `talk`/`npc:talk`.
 
 See [docs/game-framework/README.md](../docs/game-framework/README.md) for what is verified and what is not done
 (account revocation/rate limits, relay deployment, portable/cross-host social state, player moderator roles/audit,

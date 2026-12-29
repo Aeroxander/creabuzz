@@ -136,11 +136,14 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   `focus`/`serverSelf.inventory`.
 - Remote positions, height and yaw are interpolated toward each 10 Hz interest update at display rate (exponential
   smoothing; large corrections snap), so remote motion no longer snaps at the tick rate.
-- **Host NPCs and scripted dialogue:** the runtime simulates configured NPC routes with the shared
-  `NavigationGrid`/`PathFollower` and sends every observer `world:interest.npcs` (`id`, `name`, `kind`, `x`, `z`, `yaw`,
-  current `speed`, `talkable`). `/lab/world` renders them as sprout avatars (box fallback), interpolates their
-  transforms, animates from the host-reported speed (`Walk` when moving, `Idle` when stopped) and lists them under
-  **Host NPCs** in the Players panel (`world-lab-npcs`). A Garden plot in range keeps priority; otherwise the client
+- **Host NPCs, schedules and scripted dialogue:** the runtime simulates configured NPC routes with the shared
+  `NavigationGrid`/`PathFollower`, optionally following a contiguous timed `schedule` of activity segments keyed by the
+  persisted world clock, and sends every observer `world:interest.npcs` (`id`, `name`, `kind`, `x`, `z`, `yaw`, current
+  `speed`, `talkable`, `activity`). On a segment change the host resets the NPC to that segment's start; an active
+  one-point segment stands still. `/lab/world` renders them as sprout avatars (box fallback), interpolates their
+  transforms, animates from the host-reported speed (`Walk` when moving, `Idle` when stopped) and lists them with their
+  current `activity` under **Host NPCs** in the Players panel (`world-lab-npcs`, e.g. `Guide guide · greeting`). A
+  Garden plot in range keeps priority; otherwise the client
   uses the shared `findNearestTalkableNpc`/`NPC_TALK_RANGE` (2.5 m) helper to prompt `E — Talk to <name>` for the
   nearest talkable NPC, skipping silent walkers. Pressing E sends host-local `talk { npcId }`; the host re-checks the
   actor's authoritative distance, dialogue presence, mute state and a 250 ms per-session cooldown. Success returns the
@@ -182,6 +185,13 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   the live demo with a walking `Guide` was also verified: the Guide passed within talk range, E showed
   `Welcome, traveler. Mind the pillars.` in the HUD/chat, and the avatar/garden/crop/tamper/travel/NPC-motion
   regressions passed;
+- a **host NPC schedule run** with two clients against an 8 s cycle (0..4 s `greeting` at a one-point station; 4..8 s
+  `patrolling` on a four-point route) observed both clients reporting the same activity. In `greeting` the Guide stood
+  at the snapped station `(0.5, 1.5)` with `clip: "Idle"`, the HUD read `Guide guide · greeting`, the interaction prompt was
+  `E — Talk to Guide`, and talking returned line 0. On `patrolling` both clients switched activity, the HUD read
+  `Guide guide · patrolling`, the NPC reset to the patrol route start and walked >0.4 m with `Walk`. The next wrap
+  returned both to `greeting`, reset to the station and idled again. Screenshot:
+  [images/one-game-world-lab-npc-schedule.png](images/one-game-world-lab-npc-schedule.png);
 - a Garden button regression run with two clients still synced claim → plant → water → harvest through the host,
   showed the `Use` animation on the claiming client, replayed `Use` on the observer's remote avatar and cleared the crop
   for the observer after harvest;
@@ -203,10 +213,10 @@ Automated unit tests cover the pure layer: **55 new tests** across collision, ch
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
 4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **81** (69 + 4 manifest-verification + 4
 protocol-template + 4 NPC-talk-helper tests), framework **45** (36 + manifest gameplay + 8 browser template/command tests), SDK **15** (14 +
-gameplay pass-through) and the host has **86 tests** (42 existing + 7 collision/config/`/worlds`
+gameplay pass-through) and the host has **95 tests** (42 existing + 7 collision/config/`/worlds`
 + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1 legacy-move-gate + 1 crop-selection
-+ 10 NPC route/interest + 11 NPC dialogue tests; Garden/runtime event assertions cover `data.from`, generic
-`player:action`, `npc:talk` and duplicate suppression).
++ 10 NPC route/interest + 11 NPC dialogue + 9 NPC schedule tests; Garden/runtime event assertions cover `data.from`,
+generic `player:action`, `npc:talk` and duplicate suppression).
 `one check` reports 0 errors and `one build` passes.
 
 A Chromium + WebGPU Playwright run against the built lab verified the end-to-end flow:
@@ -236,10 +246,10 @@ Idle).
   authoritative `interact`/E proximity, generic `player:action` events, remote vertical/action replay,
   prediction/reconciliation, interpolated remotes and animated avatars are wired. Collision, bounds, radius,
   interaction range and spawn are carried in the signed manifest `gameplay` descriptor (with `/worlds` fallback).
-  Host-side A* NPCs with interest replication, client rendering/animation and scripted per-player dialogue (`talk`,
-  `npc:talk`) are now in place; legacy `move` is disabled by default. Still missing: the lab's `FarmModel` as host
-  Garden (the host Garden is authoritative, but save/load and tools/energy are not built), and NPC schedules/needs,
-  branching/state-aware dialogue or player-written text. Gameplay data does not travel through portals; the target host enforces its own
+  Host-side A* NPCs with interest replication, client rendering/animation, timed schedules/activities and scripted
+  per-player dialogue (`talk`, `npc:talk`) are now in place; legacy `move` is disabled by default. Still missing: the
+  lab's `FarmModel` as host Garden (the host Garden is authoritative, but save/load and tools/energy are not built), and
+  NPC needs/utility AI, branching/state-aware dialogue, activity-specific dialogue or player-written text. Gameplay data does not travel through portals; the target host enforces its own
   signed rules. The world lab verifies manifest signatures/expiry/host+world binding before using `gameplay`; session
   proofs/portal consent now come from shared `playerSessionProofTemplate`/`portalConsentTemplate` builders and commands
   from `buildCommandEnvelope` (signed with the app's NIP-07/passkey/local signer), so the duplicated browser protocol
@@ -252,10 +262,13 @@ Idle).
   root-motion extraction or animation events; clip/state tuning is hand-authored. `Use` and `Jump` are single clips.
 - **Navigation is static and route-based.** Host NPCs use one 1 m grid built once from boxes and circle AABBs; every
   route leg is path-found at runtime creation and there is no dynamic rebuild, moving-obstacle replanning, off-mesh
-  links, crowd separation or behaviour tree. Dialogue is a simple scripted per-player line cycle (≤16 lines, ≤280 chars,
-  250 ms cooldown, 2.5 m shared range) with no branching, quest memory, schedule/needs, voice/sound, player-written text
-  or model call; talking does not affect NPC movement. NPC state/cursors/cooldown are ephemeral and reset on restart or
-  reconnect. The `/lab/play` solo lab still uses its own local A* walker. NPCs are demo walkers, not simulated villagers.
+  links, crowd separation or behaviour tree. Schedules are fixed contiguous cycles (≤16 segments, ≤86400 s) keyed by
+  the world clock: on a segment boundary the NPC teleports to the segment start; there is no needs/utility AI, dynamic
+  route choice, day/night lighting, hiding/despawn, or per-activity dialogue. Dialogue is a simple scripted per-player
+  line cycle (≤16 lines, ≤280 chars, 250 ms cooldown, 2.5 m shared range) with no branching, quest memory,
+  activity-specific lines, voice/sound, player-written text or model call; talking does not affect NPC movement. NPC
+  state/cursors/cooldown are ephemeral and reset on restart or reconnect. The `/lab/play` solo lab still uses its own
+  local A* walker. NPCs are demo walkers, not simulated villagers.
 - **Farm loop.** Turnip/carrot/tomato selection, crop-aware E prompts, harvest and a Pocket inventory are wired through
   host-authoritative Garden claims/crops. Still missing: persistence across host restarts, seasons, tools/energy,
   economy, and the lab's standalone `FarmModel` becoming the host Garden.
@@ -273,9 +286,10 @@ Idle).
    add falling/step-up logic and server/client reconciliation tests.
 3. **Animation depth.** More clips per action, state-machine events, blend trees/layers for upper-body tool use,
    root-motion handling and a tool/harvest action set; continue the Baku/glTF pipeline for humanoid villagers.
-4. **NPC depth.** Branching/state-aware dialogue trees and quests, schedules/needs, dynamic obstacle replanning, crowd
-   separation and real villager assets; NPC state/save semantics, signed/content-owned routes and a typed
-   `NpcDecisionProvider` seam for optional server-side models.
+4. **NPC depth.** Needs/utility-based activity selection (beyond fixed timed schedules), branching/state-aware and
+   activity-specific dialogue trees/quests, dynamic obstacle replanning, crowd separation and real villager assets; NPC
+   state/save semantics, signed/content-owned routes and a typed `NpcDecisionProvider` seam for optional server-side
+   models.
 5. **Game loop.** Save/load farm state across restarts, tools/energy, seasons, a combined homestead/town world with
    claims and social groups, and a multi-player vertical slice.
 
@@ -289,7 +303,7 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 86 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 NPC dialogue tests
+pnpm --filter @creaton/world-rooms test        # 95 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 9 schedule tests
 
 # web client/package tests + build
 cd gameweb

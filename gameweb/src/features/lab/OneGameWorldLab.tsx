@@ -138,6 +138,7 @@ interface NpcView {
   yaw: number;
   speed: number;
   talkable?: boolean;
+  activity?: string | null;
 }
 
 type InteractionFocus =
@@ -1050,6 +1051,7 @@ export function OneGameWorldLab() {
         yaw: avatar.renderYaw,
         targetYaw: avatar.targetYaw,
         talkable: lastNpcs.find((npc) => npc.id === id)?.talkable !== false,
+        activity: lastNpcs.find((npc) => npc.id === id)?.activity ?? null,
       })),
       dialogue: dialogueRef.current,
       collision: {
@@ -1743,7 +1745,10 @@ export function OneGameWorldLab() {
                       <span className="truncate font-semibold">
                         {npc.name}
                         {" "}
-                        <span className="font-mono text-2xs font-normal text-muted">{npc.kind}</span>
+                        <span className="font-mono text-2xs font-normal text-muted">
+                          {npc.kind}
+                          {npc.activity ? ` · ${npc.activity}` : ""}
+                        </span>
                       </span>
                       <span className="font-mono text-muted">
                         {npc.x.toFixed(1)} / {npc.z.toFixed(1)}

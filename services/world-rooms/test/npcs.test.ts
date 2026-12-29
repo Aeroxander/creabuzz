@@ -159,12 +159,12 @@ test("npc config resolves defaults, copies only documented fields, and keeps wor
   ]);
   assert.deepEqual(resolved.worlds[0]!.npcs, []);
   assert.deepEqual(resolved.worlds[1]!.npcs, [
-    { id: "guide", name: "Guide", kind: "npc", route: [{ x: 1, z: 2 }, { x: -3, z: 4 }], speed: 1.5, loop: true, dialogue: [] },
-    { id: "courier", name: "Courier", kind: "courier", route: [{ x: 0, z: 0 }], speed: 4, loop: false, dialogue: [] },
-    { id: "speedy", name: "Speedy", kind: "npc", route: [{ x: 24, z: -24 }], speed: 20, loop: true, dialogue: [] },
+    { id: "guide", name: "Guide", kind: "npc", route: [{ x: 1, z: 2 }, { x: -3, z: 4 }], speed: 1.5, loop: true, dialogue: [], schedule: [] },
+    { id: "courier", name: "Courier", kind: "courier", route: [{ x: 0, z: 0 }], speed: 4, loop: false, dialogue: [], schedule: [] },
+    { id: "speedy", name: "Speedy", kind: "npc", route: [{ x: 24, z: -24 }], speed: 20, loop: true, dialogue: [], schedule: [] },
   ]);
   assert.deepEqual(resolved.worlds[2]!.npcs, []);
-  assert.deepEqual(Object.keys(resolved.worlds[1]!.npcs[0]!).sort(), ["dialogue", "id", "kind", "loop", "name", "route", "speed"]);
+  assert.deepEqual(Object.keys(resolved.worlds[1]!.npcs[0]!).sort(), ["dialogue", "id", "kind", "loop", "name", "route", "schedule", "speed"]);
   assert.equal("color" in resolved.worlds[1]!.npcs[0]!, false);
   assert.equal("extra" in resolved.worlds[1]!.npcs[0]!.route[0]!, false);
   assert.equal("flag" in resolved.worlds[1]!.npcs[1]!, false);
@@ -284,7 +284,7 @@ test("npc walks an A* route around a box, loops, and sends identical interest vi
 
     const initial = a.latest("world:interest") as InterestPayload;
     assert.deepEqual(initial.npcs, [
-      { id: "guide", name: "Guide", kind: "guide", x: ROUTE[0]!.x, z: ROUTE[0]!.z, yaw: 0, speed: 4, talkable: false },
+      { id: "guide", name: "Guide", kind: "guide", x: ROUTE[0]!.x, z: ROUTE[0]!.z, yaw: 0, speed: 4, talkable: false, activity: null },
     ]);
     assert.deepEqual(b.latest("world:interest").npcs, initial.npcs);
 
@@ -296,7 +296,7 @@ test("npc walks an A* route around a box, loops, and sends identical interest vi
       assert.deepEqual(payloadA.npcs, payloadB.npcs, `observers must receive identical NPC views at tick ${tick}`);
       assert.equal(payloadA.npcs.length, 1);
       const view = payloadA.npcs[0]!;
-      assert.deepEqual(Object.keys(view).sort(), ["id", "kind", "name", "speed", "talkable", "x", "yaw", "z"]);
+      assert.deepEqual(Object.keys(view).sort(), ["activity", "id", "kind", "name", "speed", "talkable", "x", "yaw", "z"]);
       assert.equal(view.id, "guide");
       assert.equal(view.name, "Guide");
       assert.equal(view.kind, "guide");
@@ -587,7 +587,7 @@ test("npc simulation leaves player state and saves unchanged, and resets to the 
       await join(restarted, "sA-restarted", b, PLAYER_A_KEYS, "Ada");
       const payload = b.latest("world:interest") as InterestPayload;
       assert.deepEqual(payload.npcs, [
-        { id: "ghost", name: "Ghost", kind: "ghost", x: -2.5, z: 0.5, yaw: 0, speed: 4, talkable: false },
+        { id: "ghost", name: "Ghost", kind: "ghost", x: -2.5, z: 0.5, yaw: 0, speed: 4, talkable: false, activity: null },
       ]);
       restarted.tick(100);
       const moved = (b.latest("world:interest") as InterestPayload).npcs[0]!;
@@ -621,6 +621,16 @@ test("example host config resolves a demo NPC for both worlds outside the pillar
     assert.equal(npc.loop, true);
     assert.equal(npc.dialogue.length, 3, `${world.worldId} guide should have three dialogue lines`);
     assert.ok(npc.dialogue.every((line) => line.length > 0 && line.length <= 280));
+    assert.deepEqual(
+      npc.schedule.map((entry) => ({ from: entry.from, to: entry.to, activity: entry.activity })),
+      [
+        { from: 0, to: 30, activity: "greeting" },
+        { from: 30, to: 90, activity: "patrolling" },
+      ],
+      `${world.worldId} guide should cycle greeting (30s) then patrolling (60s)`,
+    );
+    assert.deepEqual(npc.schedule[0]!.route, [{ x: -2, z: 0 }]);
+    assert.deepEqual(npc.schedule[1]!.route, npc.route, "the patrolling segment should keep the original base route");
     for (const point of npc.route) {
       for (const pillar of world.collision.boxes) {
         const overlaps =

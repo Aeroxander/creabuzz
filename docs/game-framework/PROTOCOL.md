@@ -394,16 +394,18 @@ interface InterestPayload {
   plots: Array<{ plotId: string; x: number; z: number; width: number; depth: number; owner: string | null;
                  crop: { crop: string; plantedAt: number; watered: boolean; stage: 0|1|2|3; readyAt: number } | null }>;
   npcs: Array<{ id: string; name: string; kind: string; x: number; z: number; yaw: number; speed: number;
-                 talkable: boolean }>;
+                 talkable: boolean; activity: string | null }>;
 }
 ```
 
 `npcs` is a host-local extension for the reference world rooms (the kernel does not define NPCs); `speed` is the
 current follower speed and `0` when the actor is stopped. `talkable` is true when the NPC has scripted dialogue; clients
-should prompt only those actors, while the host re-checks dialogue, range and session state on the command. Clients
-receive every configured NPC on every interest tick and must treat its transform as authoritative. NPC routes,
-dialogue lines and talk state are host config/session state and are not part of the signed manifest `gameplay`
-descriptor or portal exports.
+should prompt only those actors, while the host re-checks dialogue, range and session state on the command. `activity`
+is the active schedule segment's label, or `null` when the NPC has no schedule; a host with schedules picks the segment
+for `elapsedSeconds % cycleSeconds` using half-open `[from, to)` intervals and resets the NPC to that segment's route
+start on a change. Clients receive every configured NPC on every interest tick and must treat its transform and
+activity as authoritative. NPC routes, schedules, dialogue lines and talk state are host config/session state and are
+not part of the signed manifest `gameplay` descriptor or portal exports.
 
 The host sends `world:interest` and `world:event` to clients and receives `world:command`; results go back on
 `world:command-result` with the originating `commandId`. Chat/emote, Garden, generic `player:action` and `npc:talk`

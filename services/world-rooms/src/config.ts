@@ -39,6 +39,30 @@ export interface NpcRoutePoint {
   z: number;
 }
 
+/**
+ * One time-of-day-style schedule segment. Segments are expressed in world
+ * clock seconds and form a contiguous cycle starting at `from: 0`. During
+ * `[from, to)` the NPC walks `route` and reports `activity` to clients.
+ */
+export interface NpcScheduleEntry {
+  /** Cycle-relative start time in seconds; finite, >= 0. */
+  from: number;
+  /** Cycle-relative end time in seconds; finite, > `from`, <= 86400. */
+  to: number;
+  /** Activity label replicated while this segment is active; trimmed, 1..64 chars. */
+  activity: string;
+  /** Route walked during this segment; same validation as the base `route`. */
+  route: NpcRoutePoint[];
+}
+
+/** Normalized schedule segment with trimmed activity and copied route points. */
+export interface ResolvedNpcScheduleEntry {
+  from: number;
+  to: number;
+  activity: string;
+  route: NpcRoutePoint[];
+}
+
 /** Host-configured non-player character that walks a fixed route and optionally speaks scripted dialogue. */
 export interface NpcDefinition {
   /** Unique identifier within its world; trimmed. */
@@ -49,6 +73,15 @@ export interface NpcDefinition {
   kind?: string;
   /** Route waypoints in travel order; 1..128 points within ±`boundsHalfExtent`. */
   route: NpcRoutePoint[];
+  /**
+   * Optional deterministic schedule: contiguous `[from, to)` segments starting
+   * at 0, supplied in any order and sorted on resolve. The final `to` (at most
+   * 86400) is the cycle length. When present, the active segment's route is
+   * what runs and the base `route` is still shape-validated but never walked
+   * (and need not be walkable/reachable). Omit to walk the base `route` with
+   * `activity: null`. An empty array is rejected.
+   */
+  schedule?: NpcScheduleEntry[];
   /** Travel speed in units per second; finite, > 0 and <= 20. Defaults to 1.5. */
   speed?: number;
   /** Loop back to the first route point after the last one. Defaults to true. */
@@ -70,6 +103,12 @@ export interface ResolvedNpcDefinition {
   loop: boolean;
   /** Normalized scripted dialogue lines; empty for a silent NPC. */
   dialogue: string[];
+  /**
+   * Normalized schedule sorted by `from`; always present (`[]` when omitted).
+   * When non-empty, `route` above is informational only and segment routes are
+   * the ones the runtime validates and walks.
+   */
+  schedule: ResolvedNpcScheduleEntry[];
 }
 
 export interface WorldDefinition {
@@ -160,7 +199,7 @@ export interface ResolvedWorldDefinition {
   garden?: Required<GardenWorldOptions>;
   /** Normalized collision layout (only ids and finite numeric bounds are kept). */
   collision: { boxes: BoxCollider[]; circles: CircleCollider[] };
-  /** Normalized NPC definitions (only id/name/kind/route/speed/loop/dialogue are kept). */
+  /** Normalized NPC definitions (only id/name/kind/route/speed/loop/dialogue/schedule are kept). */
   npcs: ResolvedNpcDefinition[];
   /** Validated default spawn for newly created players. */
   spawn: { x: number; z: number };
@@ -230,6 +269,12 @@ export const DEFAULT_NPC_KIND = "npc";
 export const MAX_NPC_DIALOGUE_LINES = 16;
 /** Upper bound on one scripted dialogue line, in characters after trimming. */
 export const MAX_NPC_DIALOGUE_LINE_LENGTH = 280;
+/** Upper bound on schedule segments per NPC. */
+export const MAX_NPC_SCHEDULE_SEGMENTS = 16;
+/** Upper bound on one schedule cycle, in seconds (24 hours). */
+export const MAX_NPC_SCHEDULE_SECONDS = 86400;
+/** Upper bound on one activity label, in characters after trimming. */
+export const MAX_NPC_ACTIVITY_LENGTH = 64;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -329,6 +374,104 @@ function resolveWorldSpawn(worldId: string, raw: unknown, boundsHalfExtent: numb
 }
 
 /**
+ * Validate and normalize one NPC route (the base route or one schedule
+ * segment). Only `x` and `z` are copied, so unknown point fields never reach
+ * the runtime. `label` carries the owning NPC prefix, keeping the existing
+ * `npc "<id>" route ...` error wording for the base route while schedule
+ * segments report `npc "<id>" schedule[i].route ...`.
+ */
+function resolveNpcRoute(rawRoute: unknown, label: string, boundsHalfExtent: number): NpcRoutePoint[] {
+  if (!Array.isArray(rawRoute)) throw new Error(`world-host: ${label} must be an array`);
+  if (rawRoute.length < 1 || rawRoute.length > MAX_NPC_ROUTE_POINTS) {
+    throw new Error(`world-host: ${label} must contain between 1 and ${MAX_NPC_ROUTE_POINTS} points`);
+  }
+  return rawRoute.map((point, pointIndex): NpcRoutePoint => {
+    const pointLabel = `${label}[${pointIndex}]`;
+    if (!isRecord(point)) throw new Error(`world-host: ${pointLabel} must be an object`);
+    if (
+      typeof point.x !== "number" ||
+      !Number.isFinite(point.x) ||
+      typeof point.z !== "number" ||
+      !Number.isFinite(point.z)
+    ) {
+      throw new Error(`world-host: ${pointLabel} must have finite x and z`);
+    }
+    if (Math.abs(point.x) > boundsHalfExtent || Math.abs(point.z) > boundsHalfExtent) {
+      throw new Error(`world-host: ${pointLabel} must be within ±${boundsHalfExtent} of the origin`);
+    }
+    return { x: point.x, z: point.z };
+  });
+}
+
+/**
+ * Validate and normalize one NPC's optional schedule. Entries may be supplied
+ * in any order; they are sorted by `from` and must then cover `[0, final.to)`
+ * without gaps or overlaps, with the final `to` at most 24 hours. The final
+ * `to` is the cycle length used by the runtime. All failures start with
+ * `world-host: npc "<id>" schedule ...` so an operator can find the actor.
+ */
+function resolveNpcSchedule(id: string, raw: unknown, boundsHalfExtent: number): ResolvedNpcScheduleEntry[] {
+  if (raw === undefined) return [];
+  const prefix = `npc "${id}" schedule`;
+  if (!Array.isArray(raw)) throw new Error(`world-host: ${prefix} must be an array when present`);
+  if (raw.length < 1 || raw.length > MAX_NPC_SCHEDULE_SEGMENTS) {
+    throw new Error(
+      `world-host: ${prefix} must contain between 1 and ${MAX_NPC_SCHEDULE_SEGMENTS} segments`,
+    );
+  }
+  const entries = raw.map((rawEntry, index): ResolvedNpcScheduleEntry => {
+    const label = `${prefix}[${index}]`;
+    if (!isRecord(rawEntry)) throw new Error(`world-host: ${label} must be an object`);
+    const { from, to } = rawEntry;
+    if (typeof from !== "number" || !Number.isFinite(from)) {
+      throw new Error(`world-host: ${label}.from must be a finite number`);
+    }
+    if (typeof to !== "number" || !Number.isFinite(to)) {
+      throw new Error(`world-host: ${label}.to must be a finite number`);
+    }
+    if (from < 0) throw new Error(`world-host: ${label}.from must be non-negative`);
+    if (!(to > from)) throw new Error(`world-host: ${label}.to must be greater than from`);
+    if (typeof rawEntry.activity !== "string") {
+      throw new Error(`world-host: ${label}.activity must be a non-empty string`);
+    }
+    const activity = rawEntry.activity.trim();
+    if (activity.length === 0) {
+      throw new Error(`world-host: ${label}.activity must be a non-empty string`);
+    }
+    if (activity.length > MAX_NPC_ACTIVITY_LENGTH) {
+      throw new Error(`world-host: ${label}.activity must be at most ${MAX_NPC_ACTIVITY_LENGTH} characters`);
+    }
+    const route = resolveNpcRoute(rawEntry.route, `${label}.route`, boundsHalfExtent);
+    return { from, to, activity, route };
+  });
+  entries.sort((left, right) => left.from - right.from);
+  if (entries[0]!.from !== 0) {
+    throw new Error(`world-host: ${prefix} must start at 0, got ${entries[0]!.from}`);
+  }
+  for (let index = 1; index < entries.length; index += 1) {
+    const previous = entries[index - 1]!;
+    const current = entries[index]!;
+    if (current.from > previous.to) {
+      throw new Error(
+        `world-host: ${prefix} has a gap: segment ${index} starts at ${current.from} but segment ${index - 1} ends at ${previous.to}`,
+      );
+    }
+    if (current.from < previous.to) {
+      throw new Error(
+        `world-host: ${prefix} has an overlap: segment ${index} starts at ${current.from} but segment ${index - 1} ends at ${previous.to}`,
+      );
+    }
+  }
+  const final = entries[entries.length - 1]!;
+  if (final.to > MAX_NPC_SCHEDULE_SECONDS) {
+    throw new Error(
+      `world-host: ${prefix} must end at or before ${MAX_NPC_SCHEDULE_SECONDS} seconds, got ${final.to}`,
+    );
+  }
+  return entries;
+}
+
+/**
  * Validate and normalize one world's NPCs. Unknown fields are never copied into
  * the runtime, and malformed definitions are rejected with `world-host: npc ...`
  * errors so an operator typo cannot silently remove or move an actor. Route
@@ -363,26 +506,10 @@ function resolveWorldNpcs(worldId: string, raw: unknown, boundsHalfExtent: numbe
       if (trimmed.length > 0) kind = trimmed;
     }
 
-    if (!Array.isArray(entry.route)) throw new Error(`world-host: npc "${id}" route must be an array`);
-    if (entry.route.length < 1 || entry.route.length > MAX_NPC_ROUTE_POINTS) {
-      throw new Error(`world-host: npc "${id}" route must contain between 1 and ${MAX_NPC_ROUTE_POINTS} points`);
-    }
-    const route = entry.route.map((point, pointIndex): NpcRoutePoint => {
-      const pointLabel = `npc "${id}" route[${pointIndex}]`;
-      if (!isRecord(point)) throw new Error(`world-host: ${pointLabel} must be an object`);
-      if (
-        typeof point.x !== "number" ||
-        !Number.isFinite(point.x) ||
-        typeof point.z !== "number" ||
-        !Number.isFinite(point.z)
-      ) {
-        throw new Error(`world-host: ${pointLabel} must have finite x and z`);
-      }
-      if (Math.abs(point.x) > boundsHalfExtent || Math.abs(point.z) > boundsHalfExtent) {
-        throw new Error(`world-host: ${pointLabel} must be within ±${boundsHalfExtent} of the origin`);
-      }
-      return { x: point.x, z: point.z };
-    });
+    // The base route is always required and shape-validated. When a schedule
+    // is present this route is not walked and is not checked for reachability
+    // in the runtime; only the schedule's segment routes run.
+    const route = resolveNpcRoute(entry.route, `npc "${id}" route`, boundsHalfExtent);
 
     let speed = DEFAULT_NPC_SPEED;
     if (entry.speed !== undefined) {
@@ -424,7 +551,9 @@ function resolveWorldNpcs(worldId: string, raw: unknown, boundsHalfExtent: numbe
       });
     }
 
-    return { id, name, kind, route, speed, loop, dialogue };
+    const schedule = resolveNpcSchedule(id, entry.schedule, boundsHalfExtent);
+
+    return { id, name, kind, route, speed, loop, dialogue, schedule };
   });
 }
 
