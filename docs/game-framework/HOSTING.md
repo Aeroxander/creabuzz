@@ -77,7 +77,8 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
       },
       "npcs": [                         // optional deterministic host-side actors; omitted = none
         { "id": "guide", "name": "Guide", "kind": "guide", "speed": 1.4, "loop": true,
-          "route": [{ "x": -10, "z": -8 }, { "x": -10, "z": 8 }, { "x": -2, "z": 8 }] }
+          "route": [{ "x": -10, "z": -8 }, { "x": -10, "z": 8 }, { "x": -2, "z": 8 }],
+          "dialogue": ["Welcome, traveler.", "Press E near a plot to garden."] }   // optional; 1..16 lines, ≤280 chars
       ],
       "spawn": { "x": 0, "z": 0 },      // optional default spawn for newly created players (within bounds)
       "garden": {
@@ -107,17 +108,18 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   when a player is first created; existing saved positions are kept.
 - `npcs` are host-controlled visual actors (not players, not persistent and not in `WorldSave`). Each entry needs a
   non-empty `id` (unique per world after trim) and `name`, plus a `route` of 1..128 finite `{x,z}` waypoints within
-  ±`boundsHalfExtent`; `kind` defaults to `"npc"`, `speed` (units/s) to `1.5` and `loop` to `true`. Limits: at most 32
-  NPCs per world and `speed` in `(0, 20]`; malformed entries fail startup rather than being dropped. When a world has
-  NPCs the runtime builds a 1 m grid over the `collision` layout (boxes plus circle AABBs padded by 0.5), snaps a blocked
-  start to the nearest walkable cell and path-finds every forward (and loop-back) leg at creation; an unreachable route
-  fails runtime creation with `world-host: npc "<id>" route is unreachable`. Ticks advance each `PathFollower` once
-  (loop-back/stop consumes the tick; residual time is not carried) independently of player presence. A route with
-  `loop:false` stops at its last point with `speed: 0`; a one-point route stands still. Every observer's
-  `world:interest.npcs` carries all of the world's NPCs (`id`, `name`, `kind`, `x`, `z`, `yaw`, current `speed`), with
-  no distance filtering. They never block players or write player state, are not part of the signed manifest `gameplay`
-  descriptor and are not exported across portals; clients render and animate them from interest only. The CLI defaults
-  and `examples/local.json` include a looping `Guide` for plaza and garden.
+  ±`boundsHalfExtent`; `kind` defaults to `"npc"`, `speed` (units/s) to `1.5` and `loop` to `true`. Optional
+  `dialogue` is an array of 1..16 scripted lines (trimmed, non-empty, ≤280 chars each); omitted entries are silent.
+  Limits: at most 32 NPCs per world and `speed` in `(0, 20]`; malformed entries fail startup rather than being dropped.
+  When a world has NPCs the runtime builds a 1 m grid over the `collision` layout (boxes plus circle AABBs padded by 0.5),
+  snaps a blocked start to the nearest walkable cell and path-finds every forward (and loop-back) leg at creation; an
+  unreachable route fails runtime creation with `world-host: npc "<id>" route is unreachable`. Ticks advance each
+  `PathFollower` once (loop-back/stop consumes the tick; residual time is not carried) independently of player presence.
+  A route with `loop:false` stops at its last point with `speed: 0`; a one-point route stands still. Every observer's
+  `world:interest.npcs` carries all of the world's NPCs (`id`, `name`, `kind`, `x`, `z`, `yaw`, current `speed`,
+  `talkable`), with no distance filtering. They never block players or write player state, are not part of the signed
+  manifest `gameplay` descriptor and are not exported across portals; clients render and animate them from interest
+  only. The CLI defaults and `examples/local.json` include a looping, talkable `Guide` for plaza and garden.
 - `allowLegacyMove` is **false by default**: the legacy absolute `move {x,z,yaw?,jump?}` command is rejected with
   `legacy_move_disabled` on public/default hosts. Set `"allowLegacyMove": true` only for old clients/tests that cannot
   send `walk` input intents. The reference client `/lab/world` uses `walk`. `/worlds` exposes the host-level flag.
@@ -409,8 +411,21 @@ Clients reconcile from `world:interest.self` when predicted and accepted positio
 **Host NPCs.** NPCs use `@creaton/game-play`'s `NavigationGrid` and `PathFollower` inside the world runtime, not in the
 client. Every leg is validated at runtime creation, so a bad route is an operator error instead of an NPC stuck against a
 wall. NPC state is ephemeral: a restart sends every NPC back to `route[0]`. Clients treat interest `npcs` as
-server-authoritative targets and interpolate/render them alongside remote players; there is no NPC command, dialogue,
-schedule, needs, crowd avoidance or dynamic obstacle replanning yet.
+server-authoritative targets and interpolate/render them alongside remote players.
+
+**Talking to NPCs.** A configured `dialogue` list makes an NPC talkable (`talkable: true` in interest). The host-local
+`talk { npcId }` command trims the id, requires the player's authoritative position to be within the shared
+`NPC_TALK_RANGE` (2.5 m centre-to-centre from `@creaton/game-play`) of the NPC's current follower pose, and rejects
+silent NPCs, muted players, and repeat talk from the same session within 250 ms. Error codes are `invalid_talk`,
+`not_joined`, `muted`, `unknown_npc`, `too_far`, `npc_no_dialogue` and `talk_rate_limited`. Success returns
+`{ npcId, name, kind, line, lineIndex, at }` and broadcasts `world:event` `npc:talk` with
+`{ from, name, npcId, kind, line, lineIndex, at }` to every client (the speaker included), plus the generic
+`player:action` `{ from, action: "talk", npcId }` so avatars play `Use`. Each player has an independent per-NPC line
+cursor starting at index 0 and wrapping modulo the number of lines; the cursor and last-talk time live on the ephemeral
+session record, so they are never persisted and reset on reconnect. Talking never changes NPC movement. NPCs keep their
+line cursor when a player disconnects; there is no branching, quest state, schedule/needs, player-written text or model
+call in this layer. `/lab/world` prompts only talkable NPCs, sends `talk` on E when an NPC (rather than a Garden plot) is
+focused, and shows the broadcast line in the HUD and chat log for all clients.
 
 **Garden interaction.** A Garden world's `garden.interactionRange` (default 2 m) is the maximum distance from a plot's
 rectangle edge for the `interact` command. `interact` with `{ plotId?, crop? }` picks the nearest plot in range (or the

@@ -13,3 +13,4 @@ export * from "./animation-state.ts";
 export * from "./interaction.ts";
 export * from "./navigation.ts";
 export * from "./farm.ts";
+export * from "./npc.ts";

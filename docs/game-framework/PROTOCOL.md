@@ -203,8 +203,14 @@ Collision layout and interaction range are host config, not signed kernel data a
 `{ plotId, crop? }` lets the host pick the nearest plot within range and advance the next valid gardening step (crop
 selection at the plant step; default turnip); successful action commands broadcast a generic `player:action` event
 (`data: { from, action, plotId? }`), Garden events also carry `data.from`, and `world:interest.self.inventory` carries the
-player's crop counts, so clients replay `Use` and show pockets. `walk` is a reference-host command, not a
-kernel envelope change.
+player's crop counts, so clients replay `Use` and show pockets. A host-local `talk { npcId }` command targets one NPC:
+the host requires the player to be within the shared `NPC_TALK_RANGE` (2.5 m) of the NPC's current pose, rejects silent
+NPCs, muted players and same-session attempts within 250 ms (`invalid_talk`, `unknown_npc`, `too_far`,
+`npc_no_dialogue`, `muted`, `talk_rate_limited`), and returns `{ npcId, name, kind, line, lineIndex, at }`. It broadcasts
+`world:event` `npc:talk` (`{ from, name, npcId, kind, line, lineIndex, at }`) to every client and the generic
+`player:action` `{ from, action:"talk", npcId }`. Each session cycles lines per NPC from index 0 and wraps; cursors and
+the 250 ms cooldown are ephemeral (reset on reconnect, never in saves/exports). `walk`, `interact` and `talk` are
+reference-host commands, not kernel envelope changes.
 
 Client note: every player-signed operation, including portal consent, is now a kind-27000 Nostr event, so NIP-07 and
 passkey signers can handle the whole flow through ordinary Nostr event signing. The legacy raw BIP-340 consent path
@@ -387,18 +393,21 @@ interface InterestPayload {
   players: Array<{ pubkey: string; name: string; x: number; z: number; yaw: number }>;
   plots: Array<{ plotId: string; x: number; z: number; width: number; depth: number; owner: string | null;
                  crop: { crop: string; plantedAt: number; watered: boolean; stage: 0|1|2|3; readyAt: number } | null }>;
-  npcs: Array<{ id: string; name: string; kind: string; x: number; z: number; yaw: number; speed: number }>;
+  npcs: Array<{ id: string; name: string; kind: string; x: number; z: number; yaw: number; speed: number;
+                 talkable: boolean }>;
 }
 ```
 
 `npcs` is a host-local extension for the reference world rooms (the kernel does not define NPCs); `speed` is the
-current follower speed and `0` when the actor is stopped. Clients receive every configured NPC on every interest tick
-and must treat its transform as authoritative. NPC routes are host config and are not part of the signed manifest
-`gameplay` descriptor or portal exports.
+current follower speed and `0` when the actor is stopped. `talkable` is true when the NPC has scripted dialogue; clients
+should prompt only those actors, while the host re-checks dialogue, range and session state on the command. Clients
+receive every configured NPC on every interest tick and must treat its transform as authoritative. NPC routes,
+dialogue lines and talk state are host config/session state and are not part of the signed manifest `gameplay`
+descriptor or portal exports.
 
 The host sends `world:interest` and `world:event` to clients and receives `world:command`; results go back on
-`world:command-result` with the originating `commandId`. Chat/emote and Garden events are broadcast as
-`world:event { type, data }`. Colyseus schema is the room metadata channel; interest is the entity channel.
+`world:command-result` with the originating `commandId`. Chat/emote, Garden, generic `player:action` and `npc:talk`
+events are broadcast as `world:event { type, data }`. Colyseus schema is the room metadata channel; interest is the entity channel.
 
 Confidence in an entity's position depends on the host and the room tick; this is a reference interest filter, not a
 large-scale MMO interest architecture.

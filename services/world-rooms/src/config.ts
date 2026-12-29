@@ -39,7 +39,7 @@ export interface NpcRoutePoint {
   z: number;
 }
 
-/** Host-configured non-player character that walks a fixed route. Visual actors only. */
+/** Host-configured non-player character that walks a fixed route and optionally speaks scripted dialogue. */
 export interface NpcDefinition {
   /** Unique identifier within its world; trimmed. */
   id: string;
@@ -53,6 +53,11 @@ export interface NpcDefinition {
   speed?: number;
   /** Loop back to the first route point after the last one. Defaults to true. */
   loop?: boolean;
+  /**
+   * Scripted lines spoken in order by the `talk` command; 1..16 trimmed
+   * non-empty strings of at most 280 characters. Omit for a silent NPC.
+   */
+  dialogue?: string[];
 }
 
 /** Normalized NPC definition with every optional field resolved. */
@@ -63,6 +68,8 @@ export interface ResolvedNpcDefinition {
   route: NpcRoutePoint[];
   speed: number;
   loop: boolean;
+  /** Normalized scripted dialogue lines; empty for a silent NPC. */
+  dialogue: string[];
 }
 
 export interface WorldDefinition {
@@ -153,7 +160,7 @@ export interface ResolvedWorldDefinition {
   garden?: Required<GardenWorldOptions>;
   /** Normalized collision layout (only ids and finite numeric bounds are kept). */
   collision: { boxes: BoxCollider[]; circles: CircleCollider[] };
-  /** Normalized NPC definitions (only id/name/kind/route/speed/loop are kept). */
+  /** Normalized NPC definitions (only id/name/kind/route/speed/loop/dialogue are kept). */
   npcs: ResolvedNpcDefinition[];
   /** Validated default spawn for newly created players. */
   spawn: { x: number; z: number };
@@ -219,6 +226,10 @@ export const MAX_NPC_ROUTE_POINTS = 128;
 export const DEFAULT_NPC_SPEED = 1.5;
 export const MAX_NPC_SPEED = 20;
 export const DEFAULT_NPC_KIND = "npc";
+/** Upper bound on scripted dialogue lines per NPC. */
+export const MAX_NPC_DIALOGUE_LINES = 16;
+/** Upper bound on one scripted dialogue line, in characters after trimming. */
+export const MAX_NPC_DIALOGUE_LINE_LENGTH = 280;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -389,7 +400,31 @@ function resolveWorldNpcs(worldId: string, raw: unknown, boundsHalfExtent: numbe
       loop = entry.loop;
     }
 
-    return { id, name, kind, route, speed, loop };
+    // Dialogue is optional: an omitted field keeps the NPC silent, while a
+    // provided value must be a usable script. Player text is never mixed in.
+    let dialogue: string[] = [];
+    if (entry.dialogue !== undefined) {
+      if (!Array.isArray(entry.dialogue)) {
+        throw new Error(`world-host: npc "${id}" dialogue must be an array of strings when present`);
+      }
+      if (entry.dialogue.length < 1 || entry.dialogue.length > MAX_NPC_DIALOGUE_LINES) {
+        throw new Error(
+          `world-host: npc "${id}" dialogue must contain between 1 and ${MAX_NPC_DIALOGUE_LINES} lines`,
+        );
+      }
+      dialogue = entry.dialogue.map((rawLine, lineIndex): string => {
+        const lineLabel = `npc "${id}" dialogue[${lineIndex}]`;
+        if (typeof rawLine !== "string") throw new Error(`world-host: ${lineLabel} must be a string`);
+        const line = rawLine.trim();
+        if (line.length === 0) throw new Error(`world-host: ${lineLabel} must be a non-empty string`);
+        if (line.length > MAX_NPC_DIALOGUE_LINE_LENGTH) {
+          throw new Error(`world-host: ${lineLabel} must be at most ${MAX_NPC_DIALOGUE_LINE_LENGTH} characters`);
+        }
+        return line;
+      });
+    }
+
+    return { id, name, kind, route, speed, loop, dialogue };
   });
 }
 

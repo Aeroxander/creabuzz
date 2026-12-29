@@ -40,13 +40,15 @@ The generic v0 plan below is implemented on `gameframework`:
   intents that the host simulates with the shared `CharacterController` (collision, acceleration, authoritative jump,
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. 55 gameweb
-  gameplay tests + 4 package smoke tests + framework 45 + SDK 15 + 33 new host tests (world-rooms 75) + browser
-  evidence. The host now simulates configured A* NPC routes deterministically and replicates them in
-  `world:interest.npcs` to every observer for `/lab/world` to render/animate (ephemeral, route-only, no dialogue;
-  routes are host config not signed gameplay). Still partial: the controller is flat-ground without slopes/steps or
-  Jolt, and the lab's standalone farm is not host gameplay. Legacy absolute `move` is disabled by default
-  (`allowLegacyMove` opt-in). The world lab verifies manifests before using signed gameplay, and browser
-  proofs/consent/commands now use shared framework helpers.
+  gameplay tests (55 + 4 NPC-talk helpers) + 4 package smoke tests + framework 45 + SDK 15 + 44 new host tests
+  (world-rooms 86) + browser evidence. The host now simulates configured A* NPC routes deterministically, replicates
+  them in `world:interest.npcs` to every observer and serves scripted per-player dialogue via `talk {npcId}` /
+  `npc:talk` (2.5 m shared range, 250 ms cooldown, 1..16 lines, ephemeral cursors; routes/dialogue are host config,
+  not signed gameplay). `/lab/world` renders/interpolates NPCs, prompts talkable ones on E (Garden plots keep priority)
+  and shows broadcast dialogue. Still partial: the controller is flat-ground without slopes/steps or Jolt, NPC
+  schedules/branching dialogue are absent, and the lab's standalone farm is not host gameplay. Legacy absolute `move`
+  is disabled by default (`allowLegacyMove` opt-in). The world lab verifies manifests before using signed gameplay,
+  and browser proofs/consent/commands now use shared framework helpers.
 - **Federation proof:** two independent CLI hosts in `services/world-rooms/test/federation.test.ts`, with signed auth
   for join, accept, export and import.
 - **Kind registry:** `crates/buzz-core/src/kind.rs` registers `KIND_WORLD_OFFER` (37025, parameterized replaceable) and
@@ -61,8 +63,8 @@ The generic v0 plan below is implemented on `gameframework`:
   predicts with it and renders animated sprout avatars with follow camera/reconciliation, authoritative jump and
   interpolated remotes; remote `Use` replays from host Garden events. `/lab/world` now uses `walk` input intents,
   generic `player:action`, range-checked E interaction and signed `manifest.gameplay` (collision/range/spawn); legacy
-  absolute `move` is disabled by default (`allowLegacyMove` opt-in), and the host simulates configured A* NPC routes
-  replicated through interest.
+  absolute `move` is disabled by default (`allowLegacyMove` opt-in); the host simulates configured A* NPC routes
+  replicated through interest and scripted NPC dialogue through `talk`/`npc:talk`.
 
 See [docs/game-framework/README.md](../docs/game-framework/README.md) for what is verified and what is not done
 (account revocation/rate limits, relay deployment, portable/cross-host social state, player moderator roles/audit,

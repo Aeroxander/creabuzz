@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   AnimationStateMachine,
   CharacterController,
+  findNearestTalkableNpc,
   PLAYER_RADIUS,
   type BoxCollider,
   type CircleCollider,
@@ -136,14 +137,19 @@ interface NpcView {
   z: number;
   yaw: number;
   speed: number;
+  talkable?: boolean;
 }
+
+type InteractionFocus =
+  | { kind: "plot"; plotId: string; prompt: string; actionable: boolean }
+  | { kind: "npc"; npcId: string; prompt: string; actionable: true };
 
 type SeedCrop = "turnip" | "carrot" | "tomato";
 const SEED_CROPS: readonly SeedCrop[] = ["turnip", "carrot", "tomato"];
 
 interface ChatLine {
   id: string;
-  kind: "chat" | "emote" | "event";
+  kind: "chat" | "emote" | "event" | "npc";
   who: string;
   text: string;
   from?: string;
@@ -258,6 +264,9 @@ function describeEvent(event: any): ChatLine | null {
   if (event?.type === "garden:planted") return { id, kind: "event", who: "garden", text: `${data.crop} planted in ${data.plotId}` };
   if (event?.type === "garden:watered") return { id, kind: "event", who: "garden", text: `${data.plotId} watered` };
   if (event?.type === "garden:harvested") return { id, kind: "event", who: "garden", text: `${data.crop} harvested (x${data.count})` };
+  if (event?.type === "npc:talk") {
+    return { id, kind: "npc", who: data.name || "NPC", text: `“${String(data.line ?? "")}”` };
+  }
   return null;
 }
 
@@ -290,6 +299,7 @@ export function OneGameWorldLab() {
   const [npcs, setNpcs] = useState<NpcView[]>([]);
   const [hudSelf, setHudSelf] = useState<{ pubkey: string; x: number; z: number } | null>(null);
   const [chatLog, setChatLog] = useState<ChatLine[]>([]);
+  const [dialogue, setDialogue] = useState<{ npcName: string; line: string; at: number } | null>(null);
   const [chatText, setChatText] = useState("");
   const [selectedPlotId, setSelectedPlotId] = useState<string | null>(null);
   const [targetHostInput, setTargetHostInput] = useState("");
@@ -305,7 +315,7 @@ export function OneGameWorldLab() {
   const [discoveringTarget, setDiscoveringTarget] = useState(false);
   const [inviteCopied, setInviteCopied] = useState(false);
   const [socialActionError, setSocialActionError] = useState<string | null>(null);
-  const [interactHint, setInteractHint] = useState("Walk near a Garden plot and press E.");
+  const [interactHint, setInteractHint] = useState("Walk near a plot or NPC and press E.");
   const [seed, setSeed] = useState<SeedCrop>("turnip");
   const [selfInventory, setSelfInventory] = useState<Record<string, number>>({});
   const [avatarAssets, setAvatarAssets] = useState<AvatarAssets | "loading" | "failed">("loading");
@@ -316,8 +326,9 @@ export function OneGameWorldLab() {
   const localRef = useRef({ x: 0, z: 0 });
   const jumpRequestedRef = useRef(false);
   const interactRequestedRef = useRef(false);
-  const interactFocusRef = useRef<{ plotId: string; prompt: string; actionable: boolean } | null>(null);
-  const interactHintRef = useRef("Walk near a Garden plot and press E.");
+  const interactFocusRef = useRef<InteractionFocus | null>(null);
+  const interactHintRef = useRef("Walk near a plot or NPC and press E.");
+  const dialogueRef = useRef<{ npcName: string; line: string; at: number } | null>(null);
   const seedRef = useRef<SeedCrop>("turnip");
   const cameraOrbitRef = useRef({ ...INITIAL_CAMERA_ORBIT });
   const cameraDragRef = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -566,6 +577,7 @@ export function OneGameWorldLab() {
     const npcEntities = new Map<string, RemoteAvatar>();
     const plotEntities = new Map<string, { signature: string; ids: number[] }>();
     let lastPlots: PlotView[] = [];
+    let lastNpcs: NpcView[] = [];
     let selfEntity: number | null = null;
     let selfAnimation: AnimationStateMachine | null = null;
     let selfClip = "Idle";
@@ -580,6 +592,8 @@ export function OneGameWorldLab() {
     setPlots([]);
     setNpcs([]);
     setChatLog([]);
+    dialogueRef.current = null;
+    setDialogue(null);
     setHudSelf(null);
     setSelfInventory({});
     setCommandError(null);
@@ -588,7 +602,7 @@ export function OneGameWorldLab() {
     jumpRequestedRef.current = false;
     interactRequestedRef.current = false;
     interactFocusRef.current = null;
-    interactHintRef.current = "Walk near a Garden plot and press E.";
+    interactHintRef.current = "Walk near a plot or NPC and press E.";
     localRef.current = { x: 0, z: 0 };
 
     const spawnAvatar = (x: number, z: number, yaw: number, self: boolean): number => {
@@ -623,6 +637,7 @@ export function OneGameWorldLab() {
       setPlots(payload.plots ?? []);
       setNpcs(payload.npcs ?? []);
       lastPlots = payload.plots ?? [];
+      lastNpcs = payload.npcs ?? [];
       setHudSelf(payload.self);
       setSelfInventory(payload.self.inventory ?? {});
 
@@ -855,44 +870,69 @@ export function OneGameWorldLab() {
           }
         }
 
-        // Host-validated proximity interaction: the plot prompt is derived locally, while E sends `interact` with the
-        // chosen plot and the host re-checks range/ownership/state before applying the next gardening step.
-        let focus: { plotId: string; prompt: string; actionable: boolean } | null = null;
+        // Host-validated proximity interaction: prompts are derived locally, while E sends `interact` for a plot or
+        // `talk` for a host NPC. The host re-checks range, ownership/state or dialogue before applying anything.
+        // A Garden plot in range wins over an NPC so tending crops next to a walker stays predictable.
+        let focus: InteractionFocus | null = null;
         if (activeWorld.kind === "garden") {
           let bestDistance = Number.POSITIVE_INFINITY;
           for (const plot of lastPlots) {
             const distance = distanceToPlot(plot, activeController.state.x, activeController.state.z);
             if (distance <= interactionRange && distance < bestDistance) {
               bestDistance = distance;
-              focus = { plotId: plot.plotId, ...plotPromptFor(plot, seedRef.current) };
+              focus = { kind: "plot", plotId: plot.plotId, ...plotPromptFor(plot, seedRef.current) };
             }
           }
         }
+        if (focus === null) {
+          const candidate = findNearestTalkableNpc(
+            { x: activeController.state.x, z: activeController.state.z },
+            lastNpcs,
+          );
+          if (candidate) {
+            focus = { kind: "npc", npcId: candidate.id, prompt: `Talk to ${candidate.name}`, actionable: true };
+          }
+        }
+        const hasTalkableNpc = lastNpcs.some((npc) => npc.talkable !== false);
         interactFocusRef.current = focus;
         interactHintRef.current = focus
           ? focus.actionable
             ? `E — ${focus.prompt}`
             : focus.prompt
           : activeWorld.kind === "garden"
-            ? "Walk near a plot and press E."
-            : "Plots are only in the Garden sandbox.";
+            ? hasTalkableNpc
+              ? "Walk near a plot or NPC and press E."
+              : "Walk near a plot and press E."
+            : hasTalkableNpc
+              ? "Walk near an NPC and press E."
+              : "Plots are only in the Garden sandbox.";
         if (interactRequestedRef.current) {
           interactRequestedRef.current = false;
           if (focus && activeRoom && meta && (!activeRoom.connection || activeRoom.connection.isOpen !== false)) {
             if (focus.actionable) {
               activeRoom.send(
                 "world:command",
-                buildCommandEnvelope({
-                  playerPubkey: meta.playerPubkey,
-                  worldId: meta.worldId,
-                  shardId: meta.shardId,
-                  rulesetHash: meta.rulesetHash,
-                  type: "interact",
-                  payload: { plotId: focus.plotId, crop: seedRef.current },
-                }),
+                focus.kind === "npc"
+                  ? buildCommandEnvelope({
+                      playerPubkey: meta.playerPubkey,
+                      worldId: meta.worldId,
+                      shardId: meta.shardId,
+                      rulesetHash: meta.rulesetHash,
+                      type: "talk",
+                      payload: { npcId: focus.npcId },
+                    })
+                  : buildCommandEnvelope({
+                      playerPubkey: meta.playerPubkey,
+                      worldId: meta.worldId,
+                      shardId: meta.shardId,
+                      rulesetHash: meta.rulesetHash,
+                      type: "interact",
+                      payload: { plotId: focus.plotId, crop: seedRef.current },
+                    }),
               );
             } else {
-              setCommandError("That turnip is still growing.");
+              const growingPlot = lastPlots.find((plot) => plot.plotId === focus.plotId);
+              setCommandError(`That ${growingPlot?.crop?.crop ?? seedRef.current} is still growing.`);
             }
           }
         }
@@ -998,6 +1038,8 @@ export function OneGameWorldLab() {
       })),
       npcs: [...npcEntities].map(([id, avatar]) => ({
         id,
+        name: lastNpcs.find((npc) => npc.id === id)?.name ?? id,
+        kind: lastNpcs.find((npc) => npc.id === id)?.kind ?? "npc",
         clip: avatar.clip,
         state: avatar.animation.snapshot.state,
         speed: avatar.speed,
@@ -1007,7 +1049,9 @@ export function OneGameWorldLab() {
         targetZ: avatar.targetZ,
         yaw: avatar.renderYaw,
         targetYaw: avatar.targetYaw,
+        talkable: lastNpcs.find((npc) => npc.id === id)?.talkable !== false,
       })),
+      dialogue: dialogueRef.current,
       collision: {
         boxes: collisionWorld.boxes.length,
         circles: collisionWorld.circles.length,
@@ -1063,6 +1107,18 @@ export function OneGameWorldLab() {
               if (avatar) avatar.animation.triggerUse();
             }
           }
+          if (eventType === "npc:talk") {
+            const spokenLine = typeof data.line === "string" ? data.line : "";
+            if (spokenLine) {
+              const spoken = {
+                npcName: typeof data.name === "string" && data.name ? data.name : "NPC",
+                line: spokenLine,
+                at: typeof data.at === "number" ? data.at : Date.now(),
+              };
+              dialogueRef.current = spoken;
+              setDialogue(spoken);
+            }
+          }
         });
         room.onMessage("world:command-result", (result: any) => {
           if (cancelled) return;
@@ -1090,7 +1146,9 @@ export function OneGameWorldLab() {
       jumpRequestedRef.current = false;
       interactRequestedRef.current = false;
       interactFocusRef.current = null;
-      interactHintRef.current = "Walk near a Garden plot and press E.";
+      interactHintRef.current = "Walk near a plot or NPC and press E.";
+      dialogueRef.current = null;
+      setDialogue(null);
       roomMetaRef.current = null;
       roomRef.current = null;
       debugRef.current = null;
@@ -1911,7 +1969,8 @@ export function OneGameWorldLab() {
             local controller predicts against the host&apos;s advertised collision layout; the host simulates the same
             jump/gravity arc, clamps step speed/collision and owns the accepted position. Remote players are smoothly
             interpolated, and their garden actions replay the host-validated event as a <span className="font-mono">Use</span>{" "}
-            animation. Chat and emotes broadcast through Colyseus.
+            animation. Press E near a host NPC to talk, or near a Garden plot to tend it. Chat and emotes broadcast through
+            Colyseus.
           </p>
           <p className="mt-1 font-mono text-2xs text-muted" data-testid="world-lab-avatar">
             {avatarAssets === "loading"
@@ -1923,6 +1982,17 @@ export function OneGameWorldLab() {
           <p className="mt-1 font-mono text-xs text-mint-ink" data-testid="world-lab-interact-hint">
             {interactHint}
           </p>
+          {dialogue ? (
+            <p
+              aria-live="polite"
+              className="mt-1 text-xs text-ink"
+              data-testid="world-lab-dialogue"
+              role="status"
+            >
+              <span className="font-semibold text-mint-ink">{dialogue.npcName}</span>{" "}
+              <span>{dialogue.line}</span>
+            </p>
+          ) : null}
           <div className="mt-3 flex flex-wrap gap-2">
             {["wave", "sparkle", "dance", "heart"].map((emote) => (
               <button className="btn btn-ghost btn-sm text-ink" disabled={!activeWorld} key={emote} onClick={() => sendAction("emote", { emote })} type="button">

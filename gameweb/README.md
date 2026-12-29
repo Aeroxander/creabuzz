@@ -286,7 +286,7 @@ TypeScript, shared by the host and the web client, and covered by 55 `one test` 
   `PathFollower` to walk a six-waypoint loop around the café, crate and tree, with its own animation state machine.
 - **HUD/test hook:** `window.__oneGamePlayLab.snapshot()` exposes read-only state (player, animation, events, focus,
   plots, inventory, NPC, audio, asset flags) for Playwright; it exposes no controls. The controls hint and test ids are
-  `play-*`; `one check`, `one test` (77 total, including 4 manifest-verification and 4 protocol-template tests) and `one build` pass. The whole
+  `play-*`; `one check`, `one test` (81 total, including 4 manifest-verification, 4 protocol-template and 4 NPC-talk helper tests) and `one build` pass. The whole
   HUD/debug overlay (badge, Sprout Hollow intro/controls/notice/perf, Sprout/Garden/Neighbour cards) is **closed by
   default** for a clean game view; the **Debug** button (`play-debug-toggle`) opens it, and **Close debug** or the
   intro × (`play-info-close`) hides it again. Reloads start closed again.
@@ -294,13 +294,16 @@ TypeScript, shared by the host and the web client, and covered by 55 `one test` 
 The lab itself is solo and local (its `FarmModel` and NPC are not the host's). The shared collision/controller and
 animation modules are integrated into `/lab/world` for prediction, host-enforced obstacles, avatars, authoritative
 jump, interpolated remotes, `walk` input intents, generic `player:action` events, proximity E interaction and
-**host NPCs**: `/lab/world` renders and interpolates `world:interest.npcs` with sprout avatars, animates from the
-host-reported speed and lists them under **Host NPCs** (`world-lab-npcs`, `world-lab-npc-<id>`). It consumes verified
+**host NPCs and dialogue**: `/lab/world` renders and interpolates `world:interest.npcs` with sprout avatars, animates
+from the host-reported speed and lists them under **Host NPCs** (`world-lab-npcs`, `world-lab-npc-<id>`). When E is not
+focused on a Garden plot, it prompts `E — Talk to <name>` for the nearest talkable NPC within the shared 2.5 m range,
+sends host-local `talk { npcId }`, and shows broadcast `npc:talk` lines in `world-lab-dialogue` and the chat log
+(`focus.kind === "npc"` in the test hook; silent NPCs are skipped). It consumes verified
 signed `manifest.gameplay` data (collision/interaction/spawn) with `/worlds` fallback. In the world lab, the Seed
 selector (turnip/carrot/tomato), crop-aware E prompts and a **Pocket** inventory readout (`world-lab-inventory`) come
-from host-authoritative Garden state. Terrain slopes/steps/Jolt, NPC dialogue/schedules and save/load remain future
-work; legacy absolute `move` is disabled by default on the host, and browser protocol helpers come from the shared
-framework. The controller is flat-ground with a height seam.
+from host-authoritative Garden state. Terrain slopes/steps/Jolt, NPC schedules/branching dialogue and save/load remain
+future work; legacy absolute `move` is disabled by default on the host, and browser protocol helpers come from the
+shared framework. The controller is flat-ground with a height seam.
 
 ## Verified on the One web build
 

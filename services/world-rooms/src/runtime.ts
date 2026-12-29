@@ -15,10 +15,12 @@ import {
 } from "@creaton/game-framework";
 import {
   CharacterController,
+  findNearestTalkableNpc,
   GRAVITY,
   JUMP_SPEED,
   moveWithCollisions,
   NavigationGrid,
+  NPC_TALK_RANGE,
   PathFollower,
   PLAYER_RADIUS,
   type BoxCollider,
@@ -80,6 +82,7 @@ const PLAYER_ACTION_TYPES = new Set([
   "remove-member",
   "transfer-claim",
   "leave-claim",
+  "talk",
 ]);
 
 const PUBKEY_RE = /^[0-9a-f]{64}$/;
@@ -102,6 +105,8 @@ const MAX_NPC_LEG_TRANSITIONS_PER_TICK = 8;
 /** WebSocket close code used when a host moderator kicks a player. */
 export const MODERATION_KICK_CLOSE_CODE = 4001;
 const MUTED_ERROR = "You are muted by a host moderator.";
+/** Minimum milliseconds between two successful `talk` commands from one session. */
+const TALK_COOLDOWN_MS = 250;
 
 export interface SessionTransport {
   /** Send a named message to this client only. */
@@ -139,6 +144,13 @@ interface SessionRecord {
   inputStaleTicks: number;
   lastMoveAt?: number;
   lastChatAt?: number;
+  /** Ephemeral cooldown timestamp of the last successful `talk`, in epoch seconds. */
+  lastTalkAt?: number;
+  /**
+   * Ephemeral per-NPC line cursor (next line index modulo the NPC's dialogue
+   * length). Reconnect creates a fresh session, so sequences restart at line 0.
+   */
+  npcTalkCounts?: Record<string, number>;
 }
 
 interface WalkInput {
@@ -167,6 +179,8 @@ interface NpcRunner {
   loop: boolean;
   /** True once the NPC finished (loop:false) or was stopped after an unreachable leg. */
   stopped: boolean;
+  /** Scripted lines spoken by `talk`; empty means the NPC is silent. */
+  dialogue: string[];
 }
 
 export interface PlayerView {
@@ -201,6 +215,8 @@ export interface NpcView {
   yaw: number;
   /** Current travel speed in units per second; `0` when the NPC is stopped. */
   speed: number;
+  /** Whether the NPC has scripted dialogue the `talk` command can speak. */
+  talkable: boolean;
 }
 
 export interface JoinSessionOptions {
@@ -362,6 +378,7 @@ export class WorldRuntime {
     this.router.register("walk", (context) => this.handleWalk(context));
     this.router.register("chat", (context) => this.handleChat(context));
     this.router.register("emote", (context) => this.handleEmote(context));
+    this.router.register("talk", (context) => this.handleTalk(context));
     this.router.setFallback(async (context) => {
       const handled = await this.features.command(this.featureContext(context.now), context.command);
       return handled ?? { ok: false, error: "Unknown command.", code: "unknown_command" };
@@ -454,6 +471,7 @@ export class WorldRuntime {
       targetIndex: 0,
       loop: definition.loop,
       stopped: true,
+      dialogue: [...definition.dialogue],
     };
     if (waypoints.length > 1) {
       const firstLeg = buildNpcLeg(grid, waypoints[0]!, waypoints[1]!);
@@ -522,6 +540,7 @@ export class WorldRuntime {
         z: state.z,
         yaw: state.yaw,
         speed: npc.stopped ? 0 : state.speed,
+        talkable: npc.dialogue.length > 0,
       };
     });
   }
@@ -1058,6 +1077,61 @@ export class WorldRuntime {
     return { ok: true, result: { emote, at: context.now } };
   }
 
+  /**
+   * Speak one scripted line of a nearby NPC. The host owns NPC pose and the
+   * dialogue cursor; the client only names the NPC it focused. Talking never
+   * changes NPC state, so the actor keeps walking.
+   */
+  private handleTalk(context: { state: WorldSave; command: CommandEnvelope; now: number }): CommandResult {
+    const payload = context.command.payload;
+    const npcId = isRecord(payload) && typeof payload.npcId === "string" ? payload.npcId.trim() : "";
+    if (!npcId) return { ok: false, error: "Choose an NPC to talk to.", code: "invalid_talk" };
+    const session = this.session(context.command.playerPubkey);
+    const player = context.state.players[context.command.playerPubkey];
+    if (!session || !player) return { ok: false, error: "Join the world before talking.", code: "not_joined" };
+    if (this.moderation?.isMuted(context.command.playerPubkey)) {
+      return { ok: false, error: MUTED_ERROR, code: "muted" };
+    }
+    const npc = this.npcRunners.find((runner) => runner.id === npcId);
+    if (!npc) return { ok: false, error: "That NPC is not here.", code: "unknown_npc" };
+    // Re-check the shared inclusive centre-to-centre range against the NPC's
+    // current authoritative pose; client-supplied coordinates are never used.
+    const inRange =
+      findNearestTalkableNpc(
+        { x: player.x, z: player.z },
+        [{ id: npc.id, x: npc.follower.state.x, z: npc.follower.state.z }],
+        NPC_TALK_RANGE,
+      ) !== null;
+    if (!inRange) return { ok: false, error: `${npc.name} is too far away to talk to.`, code: "too_far" };
+    if (npc.dialogue.length === 0) {
+      return { ok: false, error: `${npc.name} has nothing to say right now.`, code: "npc_no_dialogue" };
+    }
+    if (
+      session.lastTalkAt !== undefined &&
+      Math.round((context.now - session.lastTalkAt) * 1000) < TALK_COOLDOWN_MS
+    ) {
+      return { ok: false, error: "Slow down a little before talking again.", code: "talk_rate_limited" };
+    }
+    const counts = session.npcTalkCounts ?? (session.npcTalkCounts = {});
+    const lineIndex = (counts[npc.id] ?? 0) % npc.dialogue.length;
+    const line = npc.dialogue[lineIndex]!;
+    counts[npc.id] = (lineIndex + 1) % npc.dialogue.length;
+    session.lastTalkAt = context.now;
+    this.broadcastEvent({
+      type: "npc:talk",
+      data: {
+        from: player.pubkey,
+        name: npc.name,
+        npcId: npc.id,
+        kind: npc.kind,
+        line,
+        lineIndex,
+        at: context.now,
+      },
+    });
+    return { ok: true, result: { npcId: npc.id, name: npc.name, kind: npc.kind, line, lineIndex, at: context.now } };
+  }
+
   /** Run one client command through validation, per-player idempotency and feature modules. */
   async handleCommand(sessionId: string, raw: unknown): Promise<CommandResult & { commandId?: string }> {
     const commandId = isRecord(raw) && typeof raw.commandId === "string" ? raw.commandId : undefined;
@@ -1080,6 +1154,7 @@ export class WorldRuntime {
             from: session.pubkey,
             action: rawType,
             ...(typeof rawPayload.plotId === "string" ? { plotId: rawPayload.plotId } : {}),
+            ...(typeof rawPayload.npcId === "string" ? { npcId: rawPayload.npcId } : {}),
           },
         });
       }

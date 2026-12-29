@@ -136,11 +136,18 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   `focus`/`serverSelf.inventory`.
 - Remote positions, height and yaw are interpolated toward each 10 Hz interest update at display rate (exponential
   smoothing; large corrections snap), so remote motion no longer snaps at the tick rate.
-- **Host NPCs:** the runtime simulates configured NPC routes with the shared `NavigationGrid`/`PathFollower` and sends
-  every observer `world:interest.npcs` (`id`, `name`, `kind`, `x`, `z`, `yaw`, current `speed`). `/lab/world` renders
-  them as sprout avatars (box fallback), interpolates their transforms, animates from the host-reported speed (`Walk`
-  when moving, `Idle` when stopped) and lists them under **Host NPCs** in the Players panel (`world-lab-npcs`). Routes
-  and collision are host config; NPCs do not block players, are never persisted and are not in the signed manifest.
+- **Host NPCs and scripted dialogue:** the runtime simulates configured NPC routes with the shared
+  `NavigationGrid`/`PathFollower` and sends every observer `world:interest.npcs` (`id`, `name`, `kind`, `x`, `z`, `yaw`,
+  current `speed`, `talkable`). `/lab/world` renders them as sprout avatars (box fallback), interpolates their
+  transforms, animates from the host-reported speed (`Walk` when moving, `Idle` when stopped) and lists them under
+  **Host NPCs** in the Players panel (`world-lab-npcs`). A Garden plot in range keeps priority; otherwise the client
+  uses the shared `findNearestTalkableNpc`/`NPC_TALK_RANGE` (2.5 m) helper to prompt `E — Talk to <name>` for the
+  nearest talkable NPC, skipping silent walkers. Pressing E sends host-local `talk { npcId }`; the host re-checks the
+  actor's authoritative distance, dialogue presence, mute state and a 250 ms per-session cooldown. Success returns the
+  selected line and broadcasts `npc:talk` to **every** client, so the speaker and observers see it in the chat log and
+  the HUD dialogue line (`world-lab-dialogue`); the generic `player:action` for `talk` plays `Use`. Lines cycle per
+  player per NPC from index 0 and wrap; cursors/cooldown are session-ephemeral and reset on reconnect. Routes, collision
+  and dialogue are host config; NPCs do not block players, are never persisted and are not in the signed manifest.
 
 Integration evidence (two Chromium/WebGPU clients against a live host with one test box obstacle):
 
@@ -163,6 +170,18 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   (`targetDelta 0`, render delta 0.02), the HUD showed `Guide guide` with live coordinates, alice's walk did not stop
   the NPC and the avatar/collision regression stayed green; the screenshot is
   [images/one-game-world-lab-npcs.png](images/one-game-world-lab-npcs.png);
+- a **host NPC dialogue run** with two clients against a talk-enabled host (a stationary `Greeter` with three lines and a
+  silent walker) showed `talkable` true/false, `focus: { kind: "npc", npcId: "greeter", prompt: "Talk to Greeter" }` and
+  the prompt `E — Talk to Greeter` while skipping the silent NPC. Alice's first E broadcast line 0 to both clients'
+  HUD/chat (`Greeter “Welcome to the plaza, traveler.”`); Bob's own first talk also returned line 0 (fresh event
+  timestamp), Alice's next talk returned line 1 and Bob's next own talk returned line 1 with a fresh timestamp,
+  confirming independent per-player cursors. Alice's 3-line sequence wrapped back to line 0. A second press inside the
+  250 ms cooldown produced `Slow down a little before talking again.` without advancing the line. Walking beyond 2.5 m
+  cleared the prompt/focus while the dialogue stayed visible in the HUD. The screenshot is
+  [images/one-game-world-lab-npc-talk.png](images/one-game-world-lab-npc-talk.png);
+  the live demo with a walking `Guide` was also verified: the Guide passed within talk range, E showed
+  `Welcome, traveler. Mind the pillars.` in the HUD/chat, and the avatar/garden/crop/tamper/travel/NPC-motion
+  regressions passed;
 - a Garden button regression run with two clients still synced claim → plant → water → harvest through the host,
   showed the `Use` animation on the claiming client, replayed `Use` on the observer's remote avatar and cleared the crop
   for the observer after harvest;
@@ -182,11 +201,12 @@ Screenshots: [images/one-game-world-lab-avatar.png](images/one-game-world-lab-av
 
 Automated unit tests cover the pure layer: **55 new tests** across collision, character, animation, interaction,
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
-4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **77** (69 + 4 manifest-verification + 4
-protocol-template tests), framework **45** (36 + manifest gameplay + 8 browser template/command tests), SDK **15** (14 +
-gameplay pass-through) and the host has **75 tests** (42 existing + 7 collision/config/`/worlds`
+4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **81** (69 + 4 manifest-verification + 4
+protocol-template + 4 NPC-talk-helper tests), framework **45** (36 + manifest gameplay + 8 browser template/command tests), SDK **15** (14 +
+gameplay pass-through) and the host has **86 tests** (42 existing + 7 collision/config/`/worlds`
 + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1 legacy-move-gate + 1 crop-selection
-+ 10 NPC tests; Garden/runtime event assertions cover `data.from`, generic `player:action` and duplicate suppression).
++ 10 NPC route/interest + 11 NPC dialogue tests; Garden/runtime event assertions cover `data.from`, generic
+`player:action`, `npc:talk` and duplicate suppression).
 `one check` reports 0 errors and `one build` passes.
 
 A Chromium + WebGPU Playwright run against the built lab verified the end-to-end flow:
@@ -216,9 +236,10 @@ Idle).
   authoritative `interact`/E proximity, generic `player:action` events, remote vertical/action replay,
   prediction/reconciliation, interpolated remotes and animated avatars are wired. Collision, bounds, radius,
   interaction range and spawn are carried in the signed manifest `gameplay` descriptor (with `/worlds` fallback).
-  Host-side A* NPCs with interest replication and client rendering/animation are now in place; legacy `move` is disabled
-  by default. Still missing: the lab's `FarmModel` as host Garden (the host Garden is authoritative, but save/load and
-  tools/energy are not built), and NPC dialogue/schedules. Gameplay data does not travel through portals; the target host enforces its own
+  Host-side A* NPCs with interest replication, client rendering/animation and scripted per-player dialogue (`talk`,
+  `npc:talk`) are now in place; legacy `move` is disabled by default. Still missing: the lab's `FarmModel` as host
+  Garden (the host Garden is authoritative, but save/load and tools/energy are not built), and NPC schedules/needs,
+  branching/state-aware dialogue or player-written text. Gameplay data does not travel through portals; the target host enforces its own
   signed rules. The world lab verifies manifest signatures/expiry/host+world binding before using `gameplay`; session
   proofs/portal consent now come from shared `playerSessionProofTemplate`/`portalConsentTemplate` builders and commands
   from `buildCommandEnvelope` (signed with the app's NIP-07/passkey/local signer), so the duplicated browser protocol
@@ -231,8 +252,10 @@ Idle).
   root-motion extraction or animation events; clip/state tuning is hand-authored. `Use` and `Jump` are single clips.
 - **Navigation is static and route-based.** Host NPCs use one 1 m grid built once from boxes and circle AABBs; every
   route leg is path-found at runtime creation and there is no dynamic rebuild, moving-obstacle replanning, off-mesh
-  links, crowd separation, behaviour tree, dialogue, schedules/needs or interaction. NPC state is ephemeral and resets on
-  restart. The `/lab/play` solo lab still uses its own local A* walker. NPCs are demo walkers, not simulated villagers.
+  links, crowd separation or behaviour tree. Dialogue is a simple scripted per-player line cycle (≤16 lines, ≤280 chars,
+  250 ms cooldown, 2.5 m shared range) with no branching, quest memory, schedule/needs, voice/sound, player-written text
+  or model call; talking does not affect NPC movement. NPC state/cursors/cooldown are ephemeral and reset on restart or
+  reconnect. The `/lab/play` solo lab still uses its own local A* walker. NPCs are demo walkers, not simulated villagers.
 - **Farm loop.** Turnip/carrot/tomato selection, crop-aware E prompts, harvest and a Pocket inventory are wired through
   host-authoritative Garden claims/crops. Still missing: persistence across host restarts, seasons, tools/energy,
   economy, and the lab's standalone `FarmModel` becoming the host Garden.
@@ -250,8 +273,9 @@ Idle).
    add falling/step-up logic and server/client reconciliation tests.
 3. **Animation depth.** More clips per action, state-machine events, blend trees/layers for upper-body tool use,
    root-motion handling and a tool/harvest action set; continue the Baku/glTF pipeline for humanoid villagers.
-4. **NPC depth.** Host-authored dialogue/talk interactions, schedules/needs, dynamic obstacle replanning, crowd
-   separation and real villager assets; NPC state/save semantics and signed/content-owned routes.
+4. **NPC depth.** Branching/state-aware dialogue trees and quests, schedules/needs, dynamic obstacle replanning, crowd
+   separation and real villager assets; NPC state/save semantics, signed/content-owned routes and a typed
+   `NpcDecisionProvider` seam for optional server-side models.
 5. **Game loop.** Save/load farm state across restarts, tools/energy, seasons, a combined homestead/town world with
    claims and social groups, and a multi-player vertical slice.
 
@@ -265,12 +289,12 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 75 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC tests
+pnpm --filter @creaton/world-rooms test        # 86 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 NPC dialogue tests
 
 # web client/package tests + build
 cd gameweb
 ~/.local/bin/one check
-~/.local/bin/one test          # 77 tests, including the 55 gameplay + 4 manifest + 4 protocol-template tests
+~/.local/bin/one test          # 81 tests, including 55 gameplay + 4 NPC-talk helper + 4 manifest + 4 protocol-template tests
 ~/.local/bin/one build
 ~/.local/bin/one serve --port 3100
 # open http://127.0.0.1:3100/lab/play in a WebGPU browser
@@ -280,8 +304,9 @@ For the multiplayer world lab, start a host (`pnpm --filter @creaton/world-rooms
 `services/world-rooms/examples/local.json`), then open
 `http://127.0.0.1:3100/lab/world?host=http%3A%2F%2F127.0.0.1%3A4200&world=plaza`. A world's `collision` boxes/circles
 can be edited in the host config (see [`examples/local.json`](../../services/world-rooms/examples/local.json) for the
-four-pillar demo); `/worlds` advertises the resolved layout. The demo configs include a looping `Guide` NPC whose
-route and collision are resolved at startup; edit `npcs` in the same config to author more. The browser runs used the Playwright Chromium already
+four-pillar demo); `/worlds` advertises the resolved layout. The demo configs include a looping, talkable `Guide` NPC
+whose route, collision and dialogue are resolved at startup; walk up to the Guide and press E (or edit `npcs` in the
+same config to author more). A Garden plot in range takes E priority over a nearby NPC. The browser runs used the Playwright Chromium already
 present for the repo (`--enable-unsafe-webgpu --ignore-gpu-blocklist --enable-gpu`). Read-only hooks:
 `window.__oneGamePlayLab.snapshot()` for `/lab/play` and `window.__oneGameWorldLab.snapshot()` for `/lab/world`.
 

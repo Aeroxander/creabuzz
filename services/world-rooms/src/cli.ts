@@ -72,6 +72,11 @@ const DEMO_GUIDE_NPC: NpcDefinition = {
   kind: "guide",
   speed: 1.4,
   loop: true,
+  dialogue: [
+    "Welcome, traveler! Good to see you out here.",
+    "The garden is just through the portal, north of the plaza.",
+    "Whatever you grow there goes straight into your pocket.",
+  ],
   route: [
     { x: -10, z: -8 },
     { x: -10, z: 8 },
