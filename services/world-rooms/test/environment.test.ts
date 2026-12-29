@@ -1,0 +1,1223 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer, type AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import {
+  createPlayerSessionProofEvent,
+  createPortalTicket,
+  generateServerKeypair,
+  serverKeypairFromHex,
+  type CommandEnvelope,
+  type JsonValue,
+  type ServerKeypair,
+} from "@creaton/game-framework";
+import { DEFAULT_WORLDS } from "../src/cli.js";
+import {
+  DEFAULT_DAY_LENGTH_SECONDS,
+  DEFAULT_WEATHER_ENERGY_REGEN_MULTIPLIER,
+  DEFAULT_WEATHER_LENGTH_SECONDS,
+  MAX_DAY_LENGTH_SECONDS,
+  MAX_WEATHER_ENERGY_REGEN_MULTIPLIER,
+  MAX_WEATHER_ENTRIES,
+  MAX_WEATHER_ENTRY_ID_LENGTH,
+  MAX_WEATHER_ENTRY_NAME_LENGTH,
+  MAX_WEATHER_LENGTH_SECONDS,
+  MIN_DAY_LENGTH_SECONDS,
+  MIN_WEATHER_ENERGY_REGEN_MULTIPLIER,
+  MIN_WEATHER_ENTRIES,
+  MIN_WEATHER_LENGTH_SECONDS,
+  resolveHostConfig,
+  type GardenEnergyOptions,
+  type ResolvedWorldDefinition,
+  type ResolvedWorldEnvironment,
+  type WorldDefinition,
+  type WorldEnvironmentDefinition,
+  type WorldHostConfig,
+} from "../src/config.js";
+import { timeOfDayAt, weatherAt } from "../src/environment.js";
+import { manifestForWorld, WorldRuntime, type InterestPayload, type SessionTransport } from "../src/runtime.js";
+import { createWorldHost } from "../src/server.js";
+import { ensureStoredPlayer, validateWorldSave } from "../src/state.js";
+
+const HOST_KEYS = serverKeypairFromHex("66".repeat(32));
+const OWNER_KEYS = serverKeypairFromHex("11".repeat(32));
+const OTHER_KEYS = serverKeypairFromHex("22".repeat(32));
+const THIRD_KEYS = serverKeypairFromHex("33".repeat(32));
+const OWNER = OWNER_KEYS.pubkey;
+const OTHER = OTHER_KEYS.pubkey;
+
+/** Long interest range so players are always mutually visible. */
+const RULES: JsonValue = {
+  tickRateHz: 10,
+  movement: { speedUnitsPerSecond: 6, boundsHalfExtent: 24 },
+  interest: { enterRadius: 100, exitRadius: 110, cellSize: 20 },
+  chat: { maxLength: 240, minIntervalMs: 0 },
+  maxPlayers: 8,
+};
+
+/**
+ * Wall clock aligned to midnight and to every weather window below:
+ * `T0 % 240 === 0` and `T0 % 60 === 0`.
+ */
+const T0 = 1_800_000_000;
+
+const CLEAR = { id: "clear", name: "Clear", energyRegenMultiplier: 1 };
+const RAIN = { id: "rain", name: "Rain", energyRegenMultiplier: 1.5 };
+const HEAT = { id: "heat", name: "Heat", energyRegenMultiplier: 0.75 };
+const STOP = { id: "stop", name: "Stop", energyRegenMultiplier: 0 };
+
+/** 4-minute day and four 60-second weather windows: clear, rain, heat, stop. */
+const ENVIRONMENT: WorldEnvironmentDefinition = {
+  dayLengthSeconds: 240,
+  weather: { lengthSeconds: 60, cycle: [CLEAR, RAIN, HEAT, STOP] },
+};
+
+const RESOLVED_ENVIRONMENT: ResolvedWorldEnvironment = {
+  dayLengthSeconds: 240,
+  weather: { lengthSeconds: 60, cycle: [CLEAR, RAIN, HEAT, STOP] },
+};
+
+/** The exact demo environment required in both worlds of both demo configs. */
+const DEMO_ENVIRONMENT: WorldEnvironmentDefinition = {
+  dayLengthSeconds: 240,
+  weather: {
+    lengthSeconds: 45,
+    cycle: [
+      { id: "clear", name: "Clear", energyRegenMultiplier: 1 },
+      { id: "rain", name: "Rain", energyRegenMultiplier: 1.5 },
+      { id: "heat", name: "Heat", energyRegenMultiplier: 0.75 },
+    ],
+  },
+};
+const RESOLVED_DEMO_ENVIRONMENT: ResolvedWorldEnvironment = {
+  dayLengthSeconds: 240,
+  weather: {
+    lengthSeconds: 45,
+    cycle: [
+      { id: "clear", name: "Clear", energyRegenMultiplier: 1 },
+      { id: "rain", name: "Rain", energyRegenMultiplier: 1.5 },
+      { id: "heat", name: "Heat", energyRegenMultiplier: 0.75 },
+    ],
+  },
+};
+
+const ENERGY: GardenEnergyOptions = {
+  max: 10,
+  starting: 5,
+  plantCost: 0,
+  waterCost: 0,
+  harvestCost: 0,
+  regenPerSecond: 1.5,
+};
+
+function resolveWorlds(worlds: WorldDefinition[]): ResolvedWorldDefinition[] {
+  return resolveHostConfig({
+    serverId: "environment-config-test",
+    url: "http://127.0.0.1:4999",
+    dataDir: "/tmp/creaton-environment-config-unused",
+    keypair: HOST_KEYS,
+    ruleset: { rules: RULES },
+    worlds,
+  }).worlds;
+}
+
+function resolveEnvironment(raw: unknown, worldId = "garden"): ResolvedWorldEnvironment | undefined {
+  const world: WorldDefinition = {
+    worldId,
+    name: "World",
+    kind: "garden",
+    ...(raw === undefined ? {} : { environment: raw as WorldEnvironmentDefinition }),
+  };
+  return resolveWorlds([world])[0]!.environment;
+}
+
+function assertEnvironmentError(raw: unknown, message: string): void {
+  assert.throws(
+    () => resolveEnvironment(raw),
+    (error: unknown) => {
+      assert.equal((error as Error).message, message);
+      return true;
+    },
+    `expected ${message}`,
+  );
+}
+
+function worldOf(
+  worldId: string,
+  kind: "plaza" | "garden",
+  environment?: WorldEnvironmentDefinition,
+): WorldDefinition {
+  return {
+    worldId,
+    name: worldId,
+    kind,
+    playerCapacity: 8,
+    ...(environment === undefined ? {} : { environment }),
+  };
+}
+
+function plazaWorld(environment?: WorldEnvironmentDefinition): WorldDefinition {
+  return worldOf("plaza", "plaza", environment);
+}
+
+function gardenWorld(
+  params: { environment?: WorldEnvironmentDefinition; energy?: GardenEnergyOptions | null } = {},
+): WorldDefinition {
+  const energy = params.energy === undefined ? ENERGY : params.energy;
+  return {
+    worldId: "garden",
+    name: "Garden",
+    kind: "garden",
+    playerCapacity: 8,
+    ...(params.environment === undefined ? {} : { environment: params.environment }),
+    garden: {
+      growSeconds: 20,
+      plots: [
+        { plotId: "plot-1", x: 0, z: 0, width: 5, depth: 5 },
+        { plotId: "plot-2", x: 10, z: 0, width: 5, depth: 5 },
+      ],
+      ...(energy === null ? {} : { energy }),
+    },
+  };
+}
+
+async function readExampleWorlds(): Promise<WorldDefinition[]> {
+  const raw = JSON.parse(await readFile(new URL("../examples/local.json", import.meta.url), "utf8")) as Partial<WorldHostConfig>;
+  assert.ok(Array.isArray(raw.worlds));
+  return raw.worlds;
+}
+
+async function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as AddressInfo;
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Config
+// ---------------------------------------------------------------------------
+
+test("environment config is optional, defaults clocks and weather, trims fields and drops unknown data", () => {
+  assert.equal(DEFAULT_DAY_LENGTH_SECONDS, 600);
+  assert.equal(MIN_DAY_LENGTH_SECONDS, 1);
+  assert.equal(MAX_DAY_LENGTH_SECONDS, 86400);
+  assert.equal(DEFAULT_WEATHER_LENGTH_SECONDS, 60);
+  assert.equal(MIN_WEATHER_LENGTH_SECONDS, 1);
+  assert.equal(MAX_WEATHER_LENGTH_SECONDS, 86400);
+  assert.equal(MIN_WEATHER_ENTRIES, 1);
+  assert.equal(MAX_WEATHER_ENTRIES, 8);
+  assert.equal(DEFAULT_WEATHER_ENERGY_REGEN_MULTIPLIER, 1);
+  assert.equal(MIN_WEATHER_ENERGY_REGEN_MULTIPLIER, 0);
+  assert.equal(MAX_WEATHER_ENERGY_REGEN_MULTIPLIER, 4);
+  assert.equal(MAX_WEATHER_ENTRY_ID_LENGTH, 32);
+  assert.equal(MAX_WEATHER_ENTRY_NAME_LENGTH, 32);
+
+  // Omitted (or explicitly undefined) keeps the resolved world's exact prior shape.
+  const omitted = resolveWorlds([plazaWorld()])[0]!;
+  assert.equal(omitted.environment, undefined);
+  assert.equal(Object.hasOwn(omitted, "environment"), false);
+  assert.deepEqual(Object.keys(omitted).sort(), [
+    "collision",
+    "features",
+    "kind",
+    "name",
+    "npcs",
+    "playerCapacity",
+    "restSpots",
+    "roomType",
+    "scene",
+    "shardId",
+    "spawn",
+    "worldId",
+  ]);
+
+  // Minimal environment: day length defaults to 600 and weather stays absent.
+  const minimal = resolveEnvironment({ unknown: "dropped" });
+  assert.deepEqual(minimal, { dayLengthSeconds: 600 });
+  assert.deepEqual(Object.keys(minimal!).sort(), ["dayLengthSeconds"]);
+  assert.equal(Object.hasOwn(minimal!, "weather"), false);
+  assert.equal(JSON.stringify(minimal).includes("unknown"), false);
+
+  // Minimal weather: length defaults to 60, multiplier defaults to 1, and only
+  // documented keys survive.
+  const weatherOnly = resolveEnvironment({
+    weather: {
+      unknown: "dropped",
+      cycle: [{ id: "  clear ", name: "  Clear  ", extra: "dropped" }],
+    },
+  } as unknown as WorldEnvironmentDefinition);
+  assert.deepEqual(weatherOnly, {
+    dayLengthSeconds: 600,
+    weather: { lengthSeconds: 60, cycle: [{ id: "clear", name: "Clear", energyRegenMultiplier: 1 }] },
+  });
+  assert.deepEqual(Object.keys(weatherOnly!).sort(), ["dayLengthSeconds", "weather"]);
+  assert.deepEqual(Object.keys(weatherOnly!.weather!).sort(), ["cycle", "lengthSeconds"]);
+  assert.deepEqual(Object.keys(weatherOnly!.weather!.cycle[0]!).sort(), ["energyRegenMultiplier", "id", "name"]);
+  assert.equal(JSON.stringify(weatherOnly).includes("extra"), false);
+  assert.equal(JSON.stringify(weatherOnly).includes("unknown"), false);
+
+  // Bounds: day/weather lengths 1..86400 and up to 8 weather entries; ids and
+  // names may be 32 chars and multipliers may be 0 or 4.
+  const eight = Array.from({ length: MAX_WEATHER_ENTRIES }, (_, index) => ({
+    id: `w${index}`,
+    name: `W${index}`,
+    ...(index === 0 ? { energyRegenMultiplier: MIN_WEATHER_ENERGY_REGEN_MULTIPLIER } : {}),
+    ...(index === 7 ? { energyRegenMultiplier: MAX_WEATHER_ENERGY_REGEN_MULTIPLIER } : {}),
+  }));
+  const bounds = resolveEnvironment({
+    dayLengthSeconds: MIN_DAY_LENGTH_SECONDS,
+    weather: { lengthSeconds: MAX_WEATHER_LENGTH_SECONDS, cycle: eight },
+  })!;
+  assert.equal(bounds.dayLengthSeconds, MIN_DAY_LENGTH_SECONDS);
+  assert.equal(bounds.weather!.lengthSeconds, MAX_WEATHER_LENGTH_SECONDS);
+  assert.equal(bounds.weather!.cycle.length, MAX_WEATHER_ENTRIES);
+  assert.deepEqual(bounds.weather!.cycle[0], { id: "w0", name: "W0", energyRegenMultiplier: 0 });
+  assert.deepEqual(bounds.weather!.cycle[7], { id: "w7", name: "W7", energyRegenMultiplier: 4 });
+  assert.deepEqual(bounds.weather!.cycle[1], { id: "w1", name: "W1", energyRegenMultiplier: 1 });
+
+  const max = resolveEnvironment({
+    dayLengthSeconds: MAX_DAY_LENGTH_SECONDS,
+    weather: {
+      lengthSeconds: MIN_WEATHER_LENGTH_SECONDS,
+      cycle: [{ id: "a".repeat(32), name: "n".repeat(32), energyRegenMultiplier: 4 }],
+    },
+  })!;
+  assert.equal(max.dayLengthSeconds, MAX_DAY_LENGTH_SECONDS);
+  assert.equal(max.weather!.lengthSeconds, MIN_WEATHER_LENGTH_SECONDS);
+  assert.equal(max.weather!.cycle[0]!.id.length, 32);
+  assert.equal(max.weather!.cycle[0]!.name.length, 32);
+});
+
+test("environment config rejects malformed options with world-host: environment errors", () => {
+  const prefix = "world-host: environment for garden";
+  const validEntry = { id: "clear", name: "Clear" };
+  const entry = (overrides: Record<string, unknown>) => ({ cycle: [{ ...validEntry, ...overrides }] });
+  const withWeather = (weather: unknown) => ({ weather });
+
+  // Non-object environment.
+  for (const raw of [null, "clear", 7, true, [], ["clear"]]) {
+    assertEnvironmentError(raw, `${prefix} must be an object`);
+  }
+
+  // dayLengthSeconds: optional finite number from 1 to 86400.
+  for (const dayLengthSeconds of [0, 0.5, 86401, -1, Number.NaN, Number.POSITIVE_INFINITY, "600", null, true]) {
+    assertEnvironmentError(
+      { dayLengthSeconds, weather: entry({}) },
+      `${prefix}.dayLengthSeconds must be a finite number between 1 and 86400`,
+    );
+  }
+
+  // weather must be an object when present.
+  for (const weather of [null, "rain", 7, true, []]) {
+    assertEnvironmentError(withWeather(weather), `${prefix}.weather must be an object`);
+  }
+
+  // weather.lengthSeconds: optional finite number from 1 to 86400.
+  for (const lengthSeconds of [0, 0.5, 86401, -1, Number.NaN, Number.POSITIVE_INFINITY, "60", null, true]) {
+    assertEnvironmentError(
+      { weather: { lengthSeconds, cycle: [validEntry] } },
+      `${prefix}.weather.lengthSeconds must be a finite number between 1 and 86400`,
+    );
+  }
+
+  // cycle must be an array of 1..8 entries.
+  for (const cycle of [undefined, null, {}, "clear", 7]) {
+    assertEnvironmentError({ weather: { cycle } }, `${prefix}.weather.cycle must be an array`);
+  }
+  assertEnvironmentError({ weather: { cycle: [] } }, `${prefix}.weather.cycle must contain between 1 and 8 entries`);
+  assertEnvironmentError(
+    { weather: { cycle: Array.from({ length: 9 }, (_, index) => ({ id: `w${index}`, name: `W${index}` })) } },
+    `${prefix}.weather.cycle must contain between 1 and 8 entries`,
+  );
+
+  // Each cycle entry must be an object.
+  for (const rawEntry of [null, "clear", 7, true, []]) {
+    assertEnvironmentError({ weather: { cycle: [rawEntry] } }, `${prefix}.weather.cycle[0] must be an object`);
+  }
+
+  // id: required, trimmed, 1..32 characters, unique after trimming.
+  for (const id of [undefined, null, 7, true, "", "   "]) {
+    assertEnvironmentError({ weather: entry({ id }) }, `${prefix}.weather.cycle[0].id must be a non-empty string`);
+  }
+  assertEnvironmentError(
+    { weather: entry({ id: "a".repeat(33) }) },
+    `${prefix}.weather.cycle[0].id must be at most 32 characters`,
+  );
+  assertEnvironmentError(
+    { weather: { cycle: [{ id: " clear ", name: "Clear" }, { id: "clear", name: "Clear again" }] } },
+    `${prefix}.weather.cycle id "clear" is duplicated`,
+  );
+
+  // name: required, trimmed, 1..32 characters.
+  for (const name of [undefined, null, 7, true, "", "   "]) {
+    assertEnvironmentError({ weather: entry({ name }) }, `${prefix}.weather.cycle[0].name must be a non-empty string`);
+  }
+  assertEnvironmentError(
+    { weather: entry({ name: "n".repeat(33) }) },
+    `${prefix}.weather.cycle[0].name must be at most 32 characters`,
+  );
+
+  // energyRegenMultiplier: optional finite number from 0 to 4.
+  for (const energyRegenMultiplier of [4.01, -0.01, -1, 5, Number.NaN, Number.POSITIVE_INFINITY, "1", null, true]) {
+    assertEnvironmentError(
+      { weather: entry({ energyRegenMultiplier }) },
+      `${prefix}.weather.cycle[0].energyRegenMultiplier must be a finite number between 0 and 4`,
+    );
+  }
+});
+
+test("environment resolves on both world kinds, is not Garden-gated, and leaves garden options untouched", () => {
+  const resolved = resolveWorlds([
+    worldOf("plaza", "plaza", ENVIRONMENT),
+    gardenWorld({ environment: ENVIRONMENT }),
+  ]);
+
+  assert.deepEqual(resolved[0]!.environment, RESOLVED_ENVIRONMENT);
+  assert.deepEqual(resolved[1]!.environment, RESOLVED_ENVIRONMENT);
+  assert.deepEqual(resolved[0]!.garden, undefined);
+  assert.deepEqual(resolved[1]!.garden, {
+    growSeconds: 20,
+    interactionRange: 2,
+    plots: [
+      { plotId: "plot-1", x: 0, z: 0, width: 5, depth: 5 },
+      { plotId: "plot-2", x: 10, z: 0, width: 5, depth: 5 },
+    ],
+    crops: ["turnip", "carrot", "tomato"],
+    inactivitySeconds: null,
+    maxClaimsPerPlayer: 4,
+    energy: { max: 10, starting: 5, plantCost: 0, waterCost: 0, harvestCost: 0, regenPerSecond: 1.5 },
+  });
+
+  // Invalid environments fail on a Plaza too: the feature is not tied to Garden.
+  assert.throws(
+    () => resolveWorlds([worldOf("plaza", "plaza", { dayLengthSeconds: 0 })]),
+    /world-host: environment for plaza\.dayLengthSeconds must be a finite number between 1 and 86400/,
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Pure clock functions
+// ---------------------------------------------------------------------------
+
+test("timeOfDayAt maps hours, wraps, normalizes negatives, rounds and classifies phase boundaries", () => {
+  const view = (now: number, dayLength = 600) => timeOfDayAt(dayLength, now);
+
+  assert.deepEqual(view(0), { hour: 0, phase: "night", darkness: 0.45 });
+  assert.deepEqual(view(25), { hour: 1, phase: "night", darkness: 0.45 });
+  assert.deepEqual(view(137.5), { hour: 5.5, phase: "dawn", darkness: 0.2 });
+  assert.deepEqual(view(187.5), { hour: 7.5, phase: "day", darkness: 0 });
+  assert.deepEqual(view(450), { hour: 18, phase: "dusk", darkness: 0.2 });
+  assert.deepEqual(view(500), { hour: 20, phase: "night", darkness: 0.45 });
+  assert.deepEqual(view(300), { hour: 12, phase: "day", darkness: 0 });
+  assert.deepEqual(view(460), { hour: 18.4, phase: "dusk", darkness: 0.2 });
+
+  // A full day wraps back to midnight; the last representable instant rounds to 24.
+  assert.deepEqual(view(600), { hour: 0, phase: "night", darkness: 0.45 });
+  assert.deepEqual(view(600 + 137.5), { hour: 5.5, phase: "dawn", darkness: 0.2 });
+  assert.deepEqual(view(599.9), { hour: 24, phase: "night", darkness: 0.45 });
+
+  // Negative host times normalize into the day and never produce -0.
+  assert.deepEqual(view(-1), { hour: 23.96, phase: "night", darkness: 0.45 });
+  assert.deepEqual(view(-137.5), { hour: 18.5, phase: "dusk", darkness: 0.2 });
+  const midnight = view(-600);
+  assert.deepEqual(midnight, { hour: 0, phase: "night", darkness: 0.45 });
+  assert.equal(Object.is(midnight.hour, -0), false);
+
+  // Hours round to two decimals; a rounded hour at a boundary selects the new phase.
+  assert.equal(view(1.3).hour, 0.05);
+  assert.equal(view(1.4).hour, 0.06);
+  assert.equal(view(137.2).hour, 5.49);
+  assert.equal(view(137.2).phase, "night");
+  assert.equal(view(137.8).hour, 5.51);
+  assert.equal(view(137.8).phase, "dawn");
+
+  // A short day uses the same 24-hour phase mapping.
+  assert.deepEqual(view(60, 240), { hour: 6, phase: "dawn", darkness: 0.2 });
+  assert.deepEqual(view(150, 240), { hour: 15, phase: "day", darkness: 0 });
+  assert.deepEqual(view(240, 240), { hour: 0, phase: "night", darkness: 0.45 });
+});
+
+test("weatherAt selects cycle boundaries, wraps, normalizes negatives and rounds progress/remaining", () => {
+  const weather = RESOLVED_ENVIRONMENT.weather!;
+
+  assert.deepEqual(weatherAt(weather, 0), {
+    index: 0,
+    id: "clear",
+    name: "Clear",
+    energyRegenMultiplier: 1,
+    progress: 0,
+    remainingSeconds: 60,
+  });
+  assert.deepEqual(weatherAt(weather, 30), {
+    index: 0,
+    id: "clear",
+    name: "Clear",
+    energyRegenMultiplier: 1,
+    progress: 0.5,
+    remainingSeconds: 30,
+  });
+  assert.deepEqual(weatherAt(weather, 59.5), {
+    index: 0,
+    id: "clear",
+    name: "Clear",
+    energyRegenMultiplier: 1,
+    progress: 0.9917,
+    remainingSeconds: 0.5,
+  });
+  assert.equal(weatherAt(weather, 60).id, "rain");
+  assert.equal(weatherAt(weather, 60).index, 1);
+  assert.equal(weatherAt(weather, 60).energyRegenMultiplier, 1.5);
+  assert.equal(weatherAt(weather, 120).id, "heat");
+  assert.equal(weatherAt(weather, 120).index, 2);
+  assert.equal(weatherAt(weather, 120).energyRegenMultiplier, 0.75);
+  assert.equal(weatherAt(weather, 180).id, "stop");
+  assert.equal(weatherAt(weather, 180).index, 3);
+  assert.equal(weatherAt(weather, 180).energyRegenMultiplier, 0);
+
+  // The cycle repeats forever.
+  assert.equal(weatherAt(weather, 240).id, "clear");
+  assert.equal(weatherAt(weather, 240).index, 0);
+  assert.equal(weatherAt(weather, 300).id, "rain");
+
+  // Negative times wrap into the previous windows.
+  assert.deepEqual(weatherAt(weather, -1), {
+    index: 3,
+    id: "stop",
+    name: "Stop",
+    energyRegenMultiplier: 0,
+    progress: 0.9833,
+    remainingSeconds: 1,
+  });
+  assert.deepEqual(weatherAt(weather, -60), {
+    index: 3,
+    id: "stop",
+    name: "Stop",
+    energyRegenMultiplier: 0,
+    progress: 0,
+    remainingSeconds: 60,
+  });
+  assert.deepEqual(weatherAt(weather, -240), {
+    index: 0,
+    id: "clear",
+    name: "Clear",
+    energyRegenMultiplier: 1,
+    progress: 0,
+    remainingSeconds: 60,
+  });
+
+  // progress rounds to four decimals and remainingSeconds to three.
+  const rounded = weatherAt(weather, 40.123456);
+  assert.equal(rounded.progress, 0.6687);
+  assert.equal(rounded.remainingSeconds, 19.877);
+
+  // A single-entry cycle always reports index 0.
+  const single = { lengthSeconds: 5, cycle: [{ id: "only", name: "Only", energyRegenMultiplier: 2 }] };
+  assert.deepEqual(weatherAt(single, 12), {
+    index: 0,
+    id: "only",
+    name: "Only",
+    energyRegenMultiplier: 2,
+    progress: 0.4,
+    remainingSeconds: 3,
+  });
+  assert.equal(weatherAt(single, -1).index, 0);
+  assert.equal(weatherAt(single, -1).progress, 0.8);
+});
+
+// ---------------------------------------------------------------------------
+// Runtime helpers
+// ---------------------------------------------------------------------------
+
+class MockTransport implements SessionTransport {
+  readonly messages: Array<{ type: "world:interest" | "world:event"; payload: unknown }> = [];
+  send(type: "world:interest" | "world:event", payload: unknown): void {
+    this.messages.push({ type, payload });
+  }
+  latest(type: "world:interest" | "world:event"): any {
+    return [...this.messages].reverse().find((message) => message.type === type)?.payload;
+  }
+}
+
+interface TestClock {
+  nowMs: () => number;
+  seconds: () => number;
+  set: (seconds: number) => void;
+}
+
+function makeClock(startSeconds = T0): TestClock {
+  let nowMs = startSeconds * 1000;
+  return {
+    nowMs: () => nowMs,
+    seconds: () => nowMs / 1000,
+    set: (seconds: number) => {
+      nowMs = seconds * 1000;
+    },
+  };
+}
+
+let authCounter = 0;
+let commandCounter = 0;
+
+function authFor(runtime: WorldRuntime, keypair: ServerKeypair, atSeconds: number) {
+  authCounter += 1;
+  const issuedAt = Math.floor(atSeconds);
+  return createPlayerSessionProofEvent(
+    {
+      purpose: "join",
+      playerPubkey: keypair.pubkey,
+      serverId: runtime.config.serverId,
+      worldId: runtime.world.worldId,
+      shardId: runtime.world.shardId,
+      nonce: `environment-auth-${authCounter}`,
+      issuedAt,
+      expiresAt: issuedAt + 120,
+    },
+    keypair.secretKey,
+    { now: issuedAt },
+  );
+}
+
+async function join(
+  runtime: WorldRuntime,
+  sessionId: string,
+  transport: SessionTransport,
+  keypair: ServerKeypair,
+  name: string,
+  atSeconds: number,
+): Promise<void> {
+  const joined = await runtime.joinSession(sessionId, transport, {
+    pubkey: keypair.pubkey,
+    name,
+    auth: authFor(runtime, keypair, atSeconds),
+  });
+  assert.equal(joined.ok, true, `join failed: ${JSON.stringify(joined)}`);
+}
+
+function commandFor(
+  runtime: WorldRuntime,
+  playerPubkey: string,
+  type: string,
+  payload: JsonValue,
+  atSeconds: number,
+): CommandEnvelope {
+  commandCounter += 1;
+  return {
+    protocolVersion: "creaton-game-world/0.1",
+    commandId: `environment-cmd-${commandCounter}`,
+    playerPubkey,
+    worldId: runtime.world.worldId,
+    shardId: runtime.world.shardId,
+    rulesetHash: runtime.rulesetHash,
+    type,
+    payload,
+    issuedAt: Math.floor(atSeconds),
+  };
+}
+
+async function send(
+  runtime: WorldRuntime,
+  sessionId: string,
+  clock: TestClock,
+  playerPubkey: string,
+  type: string,
+  payload: JsonValue,
+) {
+  const result = await runtime.handleCommand(
+    sessionId,
+    commandFor(runtime, playerPubkey, type, payload, clock.seconds()),
+  );
+  const { commandId: _commandId, ...rest } = result;
+  return rest;
+}
+
+async function openRuntime(
+  world: WorldDefinition,
+  options: { dataDir: string; now: () => number },
+): Promise<{ runtime: WorldRuntime; config: ReturnType<typeof resolveHostConfig> }> {
+  const config = resolveHostConfig({
+    serverId: "environment-runtime",
+    url: "http://127.0.0.1:4999",
+    dataDir: options.dataDir,
+    keypair: HOST_KEYS,
+    ruleset: { gameId: "environment-runtime-test", engine: "creaton-world-sdk", engineVersion: "0.1.0", rules: RULES },
+    worlds: [world],
+  });
+  const resolvedWorld = config.worlds[0]!;
+  const manifest = manifestForWorld(config, resolvedWorld);
+  const runtime = await WorldRuntime.create({ world: resolvedWorld, config, manifest, now: options.now });
+  return { runtime, config };
+}
+
+async function runtimeInTemp(world: WorldDefinition, clock: TestClock, label: string) {
+  const dataDir = await mkdtemp(path.join(tmpdir(), `creaton-environment-${label}-`));
+  const opened = await openRuntime(world, { dataDir, now: clock.nowMs });
+  return {
+    runtime: opened.runtime,
+    config: opened.config,
+    dataDir,
+    cleanup: async () => {
+      await rm(dataDir, { recursive: true, force: true });
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Interest
+// ---------------------------------------------------------------------------
+
+test("interest omits environment for worlds without it and adds only timeOfDay when weather is not configured", async () => {
+  const clock = makeClock();
+  const plain = await runtimeInTemp(plazaWorld(), clock, "interest-plain");
+  try {
+    const a = new MockTransport();
+    const b = new MockTransport();
+    await join(plain.runtime, "sA", a, OWNER_KEYS, "Ada", clock.seconds());
+    await join(plain.runtime, "sB", b, OTHER_KEYS, "Bob", clock.seconds());
+    plain.runtime.tick(1000);
+    const payload = a.latest("world:interest") as InterestPayload;
+    assert.equal(Object.hasOwn(payload, "environment"), false);
+    assert.deepEqual(Object.keys(payload).sort(), [
+      "npcs",
+      "players",
+      "plots",
+      "self",
+      "serverTime",
+      "shardId",
+      "tick",
+      "worldId",
+      "worldTimeSeconds",
+    ]);
+    assert.deepEqual(payload.self, { pubkey: OWNER, x: 0, z: 0, y: 0, inventory: {} });
+    assert.deepEqual(b.latest("world:interest").self, { pubkey: OTHER, x: 0, z: 0, y: 0, inventory: {} });
+  } finally {
+    await plain.runtime.dispose();
+    await plain.cleanup();
+  }
+
+  const dayOnlyClock = makeClock();
+  const dayOnly = await runtimeInTemp(plazaWorld({ dayLengthSeconds: 240 }), dayOnlyClock, "interest-day-only");
+  try {
+    const a = new MockTransport();
+    await join(dayOnly.runtime, "sA", a, OWNER_KEYS, "Ada", dayOnlyClock.seconds());
+    const joined = a.latest("world:interest") as InterestPayload;
+    assert.deepEqual(joined.environment, {
+      timeOfDay: { hour: 0, phase: "night", darkness: 0.45 },
+    });
+    assert.deepEqual(Object.keys(joined.environment!).sort(), ["timeOfDay"]);
+    assert.equal(Object.hasOwn(joined.environment!, "weather"), false);
+
+    dayOnlyClock.set(T0 + 60);
+    dayOnly.runtime.tick(1000);
+    const later = a.latest("world:interest") as InterestPayload;
+    assert.deepEqual(later.environment, {
+      timeOfDay: { hour: 6, phase: "dawn", darkness: 0.2 },
+    });
+    assert.equal(Object.hasOwn(later.environment!, "weather"), false);
+  } finally {
+    await dayOnly.runtime.dispose();
+    await dayOnly.cleanup();
+  }
+});
+
+test("interest environment includes weather, is identical for observers per tick, changes across ticks and uses the join clock", async () => {
+  const clock = makeClock();
+  const { runtime, cleanup } = await runtimeInTemp(plazaWorld(ENVIRONMENT), clock, "interest-weather");
+  try {
+    const a = new MockTransport();
+    const b = new MockTransport();
+    await join(runtime, "sA", a, OWNER_KEYS, "Ada", clock.seconds());
+    await join(runtime, "sB", b, OTHER_KEYS, "Bob", clock.seconds());
+
+    // Join interest uses the current host clock: midnight, clear weather.
+    const joined = a.latest("world:interest") as InterestPayload;
+    assert.deepEqual(joined.environment, {
+      timeOfDay: { hour: 0, phase: "night", darkness: 0.45 },
+      weather: { index: 0, id: "clear", name: "Clear", energyRegenMultiplier: 1, progress: 0, remainingSeconds: 60 },
+    });
+    assert.deepEqual(b.latest("world:interest").environment, joined.environment);
+
+    // 06:00 next tick: dawn and the rain window.
+    clock.set(T0 + 60);
+    runtime.tick(1000);
+    const rain = {
+      timeOfDay: { hour: 6, phase: "dawn", darkness: 0.2 },
+      weather: { index: 1, id: "rain", name: "Rain", energyRegenMultiplier: 1.5, progress: 0, remainingSeconds: 60 },
+    };
+    assert.deepEqual(a.latest("world:interest").environment, rain);
+    assert.deepEqual(b.latest("world:interest").environment, rain);
+    assert.deepEqual(a.latest("world:interest").environment, b.latest("world:interest").environment);
+
+    // 15:00: full daylight, halfway through the heat window.
+    clock.set(T0 + 150);
+    runtime.tick(1000);
+    const heat = {
+      timeOfDay: { hour: 15, phase: "day", darkness: 0 },
+      weather: { index: 2, id: "heat", name: "Heat", energyRegenMultiplier: 0.75, progress: 0.5, remainingSeconds: 30 },
+    };
+    assert.deepEqual(a.latest("world:interest").environment, heat);
+    assert.deepEqual(b.latest("world:interest").environment, heat);
+
+    // A player joining now sees the same current clock as the observers.
+    const c = new MockTransport();
+    await join(runtime, "sC", c, THIRD_KEYS, "Cid", clock.seconds());
+    assert.deepEqual(c.latest("world:interest").environment, heat);
+
+    // 18:00: dusk and the zero-multiplier window.
+    clock.set(T0 + 180);
+    runtime.tick(1000);
+    const stop = {
+      timeOfDay: { hour: 18, phase: "dusk", darkness: 0.2 },
+      weather: { index: 3, id: "stop", name: "Stop", energyRegenMultiplier: 0, progress: 0, remainingSeconds: 60 },
+    };
+    assert.deepEqual(a.latest("world:interest").environment, stop);
+    assert.deepEqual(b.latest("world:interest").environment, stop);
+    assert.deepEqual(c.latest("world:interest").environment, stop);
+
+    // The next day wraps back to midnight and clear weather.
+    clock.set(T0 + 240);
+    runtime.tick(1000);
+    assert.deepEqual(a.latest("world:interest").environment, joined.environment);
+    assert.deepEqual(b.latest("world:interest").environment, joined.environment);
+
+    const payload = a.latest("world:interest") as InterestPayload;
+    assert.deepEqual(Object.keys(payload).sort(), [
+      "environment",
+      "npcs",
+      "players",
+      "plots",
+      "self",
+      "serverTime",
+      "shardId",
+      "tick",
+      "worldId",
+      "worldTimeSeconds",
+    ]);
+  } finally {
+    await runtime.dispose();
+    await cleanup();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// /worlds and derived-only boundaries
+// ---------------------------------------------------------------------------
+
+test("GET /worlds exposes resolved environment or null while manifests, saves and base energy regen stay unchanged", async () => {
+  const dataDir = await mkdtemp(path.join(tmpdir(), "creaton-environment-worlds-"));
+  const port = await freePort();
+  const keypair = generateServerKeypair();
+  const worlds: WorldDefinition[] = [
+    worldOf("plaza", "plaza"),
+    gardenWorld({ energy: { max: 10, starting: 5, regenPerSecond: 1.5 } }),
+    worldOf("env-plaza", "plaza", ENVIRONMENT),
+    { ...gardenWorld({ environment: { dayLengthSeconds: 600 }, energy: { max: 10, starting: 5, regenPerSecond: 1.5 } }), worldId: "env-garden" },
+  ];
+  const host = await createWorldHost({
+    serverId: "environment-worlds-host",
+    url: `http://127.0.0.1:${port}`,
+    dataDir,
+    keypair,
+    ruleset: { gameId: "environment-worlds-test", engine: "creaton-world-sdk", engineVersion: "0.1.0", rules: RULES },
+    origins: [`http://127.0.0.1:${port}`],
+    worlds,
+  });
+  try {
+    await host.listen(port, "127.0.0.1");
+    const response = await fetch(`http://127.0.0.1:${port}/worlds`);
+    assert.equal(response.status, 200);
+    const body = (await response.json()) as { worlds: any[] };
+    assert.deepEqual(
+      body.worlds.map((world) => world.worldId),
+      ["plaza", "garden", "env-plaza", "env-garden"],
+    );
+    assert.equal(body.worlds[0]!.environment, null);
+    assert.equal(body.worlds[1]!.environment, null);
+    assert.deepEqual(body.worlds[2]!.environment, RESOLVED_ENVIRONMENT);
+    assert.deepEqual(body.worlds[2]!.environment, host.runtimes.get("env-plaza")!.world.environment);
+    assert.deepEqual(body.worlds[3]!.environment, { dayLengthSeconds: 600 });
+    assert.equal(Object.hasOwn(body.worlds[3]!.environment, "weather"), false);
+    assert.deepEqual(body.worlds[3]!.environment, host.runtimes.get("env-garden")!.world.environment);
+
+    // /worlds.energy.regenPerSecond stays the configured base rate; weather only scales ticks.
+    assert.deepEqual(body.worlds[3]!.energy, { max: 10, starting: 5, plantCost: 4, waterCost: 2, harvestCost: 3, regenPerSecond: 1.5 });
+
+    for (const world of body.worlds) {
+      assert.equal("environment" in world.manifest, false, `${world.worldId} manifest`);
+      assert.equal("environment" in world.manifest.gameplay, false, `${world.worldId} gameplay`);
+      assert.equal(JSON.stringify(world.manifest).includes('"environment":'), false, `${world.worldId} manifest text`);
+
+      const runtime = host.runtimes.get(world.worldId)!;
+      assert.equal(Object.hasOwn(runtime.state, "environment"), false, `${world.worldId} WorldSave`);
+      assert.equal(JSON.stringify(runtime.state).includes('"environment":'), false, `${world.worldId} save text`);
+      assert.equal(validateWorldSave(runtime.state), true);
+      assert.deepEqual(Object.keys(runtime.state).sort(), [
+        "claims",
+        "clock",
+        "crops",
+        "formatVersion",
+        "kind",
+        "ledger",
+        "players",
+        "rulesetHash",
+        "shardId",
+        "worldId",
+      ]);
+    }
+
+    // Flush the environment-enabled world and confirm the persisted file carries no environment.
+    const envGarden = host.runtimes.get("env-garden")!;
+    envGarden.tick(1000);
+    await envGarden.flush();
+    const saved = await readFile(envGarden.storePath, "utf8");
+    assert.equal(saved.includes('"environment"'), false);
+  } finally {
+    await host.shutdown();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("soft exports and imports neither carry nor overwrite the target world's environment", async () => {
+  const sourceDir = await mkdtemp(path.join(tmpdir(), "creaton-environment-export-source-"));
+  const targetDir = await mkdtemp(path.join(tmpdir(), "creaton-environment-export-target-"));
+  const source = await openRuntime(plazaWorld(ENVIRONMENT), { dataDir: sourceDir, now: () => Date.now() });
+  const target = await openRuntime(plazaWorld({ dayLengthSeconds: 100 }), { dataDir: targetDir, now: () => Date.now() });
+  try {
+    const sourcePlayer = ensureStoredPlayer(source.runtime.state, OWNER, "Ada", 100);
+    sourcePlayer.inventory = { turnip: 2 };
+    const envelope = source.runtime.createPlayerExport(OWNER);
+    assert.deepEqual(envelope.payload.entries.map((entry) => entry.key).sort(), ["displayName", "inventory.turnip"]);
+    assert.equal(Object.hasOwn(envelope, "environment"), false);
+    assert.equal(JSON.stringify(envelope).includes('"environment":'), false);
+
+    // The target already has local state and its own environment; merge must
+    // apply only portable soft fields and leave both the environment config and
+    // its derived data untouched.
+    const targetPlayer = ensureStoredPlayer(target.runtime.state, OWNER, "Ada", 100);
+    targetPlayer.inventory = { carrot: 1 };
+    const merged = target.runtime.importSoft({
+      envelope,
+      mode: "merge",
+      sourceManifest: source.runtime.manifest,
+    });
+    assert.equal(merged.ok, true);
+    assert.deepEqual(target.runtime.state.players[OWNER]!.inventory, { carrot: 1, turnip: 2 });
+    assert.deepEqual(target.runtime.world.environment, { dayLengthSeconds: 100 });
+    assert.equal(Object.hasOwn(target.runtime.state, "environment"), false);
+    assert.equal(Object.hasOwn(target.runtime.state.players[OWNER]!, "environment"), false);
+    assert.equal(JSON.stringify(target.runtime.state).includes('"environment":'), false);
+    assert.equal(validateWorldSave(target.runtime.state), true);
+
+    // A fresh host receiving the same portable state keeps its own environment.
+    const freshDir = await mkdtemp(path.join(tmpdir(), "creaton-environment-export-fresh-"));
+    const fresh = await openRuntime(plazaWorld(ENVIRONMENT), { dataDir: freshDir, now: () => Date.now() });
+    try {
+      const created = fresh.runtime.importSoft({
+        envelope: source.runtime.createPlayerExport(OWNER),
+        mode: "new-character",
+        sourceManifest: source.runtime.manifest,
+      });
+      assert.equal(created.ok, true);
+      assert.deepEqual(fresh.runtime.world.environment, RESOLVED_ENVIRONMENT);
+      assert.deepEqual(fresh.runtime.state.players[OWNER]!.inventory, { turnip: 2 });
+      assert.equal(Object.hasOwn(fresh.runtime.state.players[OWNER]!, "environment"), false);
+      assert.equal(Object.hasOwn(fresh.runtime.state, "environment"), false);
+    } finally {
+      await fresh.runtime.dispose();
+      await rm(freshDir, { recursive: true, force: true });
+    }
+  } finally {
+    await source.runtime.dispose();
+    await target.runtime.dispose();
+    await rm(sourceDir, { recursive: true, force: true });
+    await rm(targetDir, { recursive: true, force: true });
+  }
+});
+
+test("portal tickets consume without carrying environment or adding it to state", async () => {
+  const dataDir = await mkdtemp(path.join(tmpdir(), "creaton-environment-portal-"));
+  const opened = await openRuntime(plazaWorld(ENVIRONMENT), { dataDir, now: () => Date.now() });
+  const { runtime } = opened;
+  const playerKeys = serverKeypairFromHex("44".repeat(32));
+  try {
+    ensureStoredPlayer(runtime.state, OWNER, "Ada", 100);
+    const nowSec = Math.floor(Date.now() / 1000);
+    const ticket = createPortalTicket(
+      {
+        rulesetHash: runtime.manifest.rulesetHash,
+        playerPubkey: playerKeys.pubkey,
+        sourceServerId: runtime.manifest.serverId,
+        targetWorldId: runtime.world.worldId,
+        targetShardId: runtime.world.shardId,
+        nonce: "environment-portal-nonce-1",
+        issuedAt: nowSec,
+        expiresAt: nowSec + 120,
+      },
+      HOST_KEYS.secretKey,
+      playerKeys.secretKey,
+    );
+    assert.equal(Object.hasOwn(ticket, "environment"), false);
+    assert.equal(JSON.stringify(ticket).includes('"environment":'), false);
+
+    const accepted = runtime.acceptPortal(ticket, runtime.manifest, nowSec);
+    assert.equal(accepted.ok, true, JSON.stringify(accepted));
+    assert.equal(Object.hasOwn(runtime.state, "environment"), false);
+    assert.equal(JSON.stringify(runtime.state).includes('"environment":'), false);
+    assert.deepEqual(runtime.world.environment, RESOLVED_ENVIRONMENT);
+    assert.equal(validateWorldSave(runtime.state), true);
+
+    // The single-use ledger is persisted with the state (it is flushed by the accept path).
+    await runtime.flush();
+    assert.equal(runtime.state.ledger.portalNonces.includes(ticket.nonce), true);
+
+    // Single-use ledger still applies to tickets issued by an environment-configured host.
+    const replay = runtime.acceptPortal(ticket, runtime.manifest, nowSec);
+    assert.deepEqual(replay, { ok: false, reason: "portal_nonce_replayed" });
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Garden energy regeneration
+// ---------------------------------------------------------------------------
+
+test("Garden energy regen keeps the base rate without an environment or without a weather cycle", async () => {
+  for (const [label, world] of [
+    ["no environment", gardenWorld()],
+    ["environment without weather", gardenWorld({ environment: { dayLengthSeconds: 240 } })],
+  ] as const) {
+    const clock = makeClock();
+    const { runtime, cleanup } = await runtimeInTemp(world, clock, `base-${label.replaceAll(" ", "-")}`);
+    try {
+      const a = new MockTransport();
+      await join(runtime, "sA", a, OWNER_KEYS, "Ada", clock.seconds());
+      runtime.tick(1000);
+      assert.equal(runtime.state.players[OWNER]!.energy, 5, `${label}: first tick initializes to starting`);
+      clock.set(T0 + 1);
+      runtime.tick(250);
+      assert.equal(runtime.state.players[OWNER]!.energy, 5.375, `${label}: base regen 1.5/s for 0.25s`);
+      clock.set(T0 + 2);
+      runtime.tick(1000);
+      assert.equal(runtime.state.players[OWNER]!.energy, 6.875, `${label}: base regen for 1s`);
+    } finally {
+      await runtime.dispose();
+      await cleanup();
+    }
+  }
+});
+
+test("weather scales Garden energy regeneration across clear, rain and heat windows for online and offline players", async () => {
+  const clock = makeClock();
+  const { runtime, cleanup } = await runtimeInTemp(gardenWorld({ environment: ENVIRONMENT }), clock, "regen-weather");
+  try {
+    const a = new MockTransport();
+    const b = new MockTransport();
+    await join(runtime, "sA", a, OWNER_KEYS, "Ada", clock.seconds());
+    await join(runtime, "sB", b, OTHER_KEYS, "Bob", clock.seconds());
+    runtime.tick(1000);
+    assert.equal(runtime.state.players[OWNER]!.energy, 5);
+    assert.equal(runtime.state.players[OTHER]!.energy, 5);
+
+    // Bob disconnects: his stored player keeps regenerating at the same weather rate.
+    await runtime.leaveSession("sB");
+    assert.equal(runtime.world.garden?.energy?.regenPerSecond, 1.5, "configured base rate stays unchanged");
+
+    // clear (×1): 1.5/s for 0.25s = 0.375.
+    clock.set(T0 + 1);
+    runtime.tick(250);
+    assert.equal(runtime.state.players[OWNER]!.energy, 5.375);
+    assert.equal(runtime.state.players[OTHER]!.energy, 5.375);
+
+    // rain (×1.5): 2.25/s for 0.333s = 0.74925 -> 6.12425 rounded to 6.124.
+    clock.set(T0 + 60);
+    runtime.tick(333);
+    assert.equal(runtime.state.players[OWNER]!.energy, 6.124);
+    assert.equal(runtime.state.players[OTHER]!.energy, 6.124);
+
+    // heat (×0.75): 1.125/s for 0.25s = 0.28125 -> 6.40525 rounded to 6.405.
+    clock.set(T0 + 120);
+    runtime.tick(250);
+    assert.equal(runtime.state.players[OWNER]!.energy, 6.405);
+    assert.equal(runtime.state.players[OTHER]!.energy, 6.405);
+
+    // The cycle wraps: T0 + 300 is back in the rain window after a full day.
+    clock.set(T0 + 300);
+    runtime.tick(333);
+    assert.equal(runtime.state.players[OWNER]!.energy, 7.154);
+    assert.equal(runtime.state.players[OTHER]!.energy, 7.154);
+    assert.equal(a.latest("world:interest").environment.weather.id, "rain");
+    assert.equal(a.latest("world:interest").self.energy, 7.154);
+  } finally {
+    await runtime.dispose();
+    await cleanup();
+  }
+});
+
+test("zero weather multiplier stops regen, missing offline energy still initializes, and regen caps at max", async () => {
+  const clock = makeClock();
+  const { runtime, cleanup } = await runtimeInTemp(gardenWorld({ environment: ENVIRONMENT }), clock, "regen-zero-cap");
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, OWNER_KEYS, "Ada", clock.seconds());
+    runtime.tick(1000);
+    assert.equal(runtime.state.players[OWNER]!.energy, 5);
+
+    // stop (×0) during the [180, 240) window: no regeneration at all.
+    runtime.state.players[OWNER]!.energy = 5.123;
+    clock.set(T0 + 180);
+    runtime.tick(1000);
+    assert.equal(runtime.state.players[OWNER]!.energy, 5.123);
+
+    // A stored offline player with no energy initializes to starting on its
+    // first tick even while the weather multiplier is zero, and then stays put.
+    ensureStoredPlayer(runtime.state, OTHER, "Bob", 100);
+    assert.equal(runtime.state.players[OTHER]!.energy, undefined);
+    clock.set(T0 + 181);
+    runtime.tick(1000);
+    assert.equal(runtime.state.players[OTHER]!.energy, 5);
+    assert.equal(runtime.state.players[OWNER]!.energy, 5.123);
+    clock.set(T0 + 182);
+    runtime.tick(1000);
+    assert.equal(runtime.state.players[OTHER]!.energy, 5);
+    assert.equal(runtime.state.players[OWNER]!.energy, 5.123);
+
+    // Once the cycle wraps to clear, both players regenerate again.
+    clock.set(T0 + 240);
+    runtime.tick(250);
+    assert.equal(runtime.state.players[OWNER]!.energy, 5.498);
+    assert.equal(runtime.state.players[OTHER]!.energy, 5.375);
+
+    // Regen caps at max while the multiplier is above 1 (rain: +2.25/s).
+    runtime.state.players[OWNER]!.energy = 9.9;
+    runtime.state.players[OTHER]!.energy = 9.9;
+    clock.set(T0 + 300);
+    runtime.tick(1000);
+    assert.equal(runtime.state.players[OWNER]!.energy, 10);
+    assert.equal(runtime.state.players[OTHER]!.energy, 10);
+  } finally {
+    await runtime.dispose();
+    await cleanup();
+  }
+});
+
+test("a Garden without energy stays unaffected by weather", async () => {
+  const clock = makeClock();
+  const { runtime, cleanup } = await runtimeInTemp(
+    gardenWorld({ environment: ENVIRONMENT, energy: null }),
+    clock,
+    "garden-no-energy",
+  );
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, OWNER_KEYS, "Ada", clock.seconds());
+    runtime.tick(1000);
+    clock.set(T0 + 60);
+    runtime.tick(1000);
+
+    assert.equal(Object.hasOwn(runtime.state.players[OWNER]!, "energy"), false);
+    const payload = a.latest("world:interest") as InterestPayload;
+    assert.equal(Object.hasOwn(payload.self, "energy"), false);
+    assert.equal(Object.hasOwn(payload.self, "energyMax"), false);
+    assert.deepEqual(payload.environment, {
+      timeOfDay: { hour: 6, phase: "dawn", darkness: 0.2 },
+      weather: { index: 1, id: "rain", name: "Rain", energyRegenMultiplier: 1.5, progress: 0, remainingSeconds: 60 },
+    });
+
+    // Gardening still works with zero energy cost and no energy field created.
+    assert.equal((await send(runtime, "sA", clock, OWNER, "claim", { plotId: "plot-1" })).ok, true);
+    assert.equal((await send(runtime, "sA", clock, OWNER, "plant", { plotId: "plot-1", crop: "turnip" })).ok, true);
+    assert.equal(Object.hasOwn(runtime.state.players[OWNER]!, "energy"), false);
+  } finally {
+    await runtime.dispose();
+    await cleanup();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Demo configs
+// ---------------------------------------------------------------------------
+
+test("both demo configs configure the environment in both worlds, open with it, and keep existing demo data", async () => {
+  const exampleWorlds = await readExampleWorlds();
+
+  for (const [label, worlds] of [
+    ["CLI defaults", DEFAULT_WORLDS],
+    ["examples/local.json", exampleWorlds],
+  ] as const) {
+    const plaza = worlds.find((world) => world.worldId === "plaza")!;
+    const garden = worlds.find((world) => world.worldId === "garden")!;
+    assert.deepEqual(plaza.environment, DEMO_ENVIRONMENT, `${label}: plaza environment`);
+    assert.deepEqual(garden.environment, DEMO_ENVIRONMENT, `${label}: garden environment`);
+    assert.equal(plaza.garden, undefined, `${label}: plaza has no garden options`);
+    assert.equal(garden.garden?.growSeconds, 20, `${label}: garden growSeconds`);
+    assert.equal(garden.garden?.energy?.max, 100, `${label}: garden energy max`);
+    assert.equal(garden.garden?.energy?.regenPerSecond, 1.5, `${label}: garden energy base regen`);
+    assert.ok(garden.garden?.seasons, `${label}: garden seasons remain configured`);
+
+    // Existing demo actors survive the environment addition in both worlds.
+    for (const world of [plaza, garden]) {
+      assert.deepEqual(world.npcs?.map((npc) => npc.id), ["guide", "moss", "pip", "bram"], `${label}/${world.worldId}: npcs`);
+      const bram = world.npcs?.find((npc) => npc.id === "bram");
+      assert.deepEqual(bram?.quests?.map((quest) => quest.id), ["turnip-errand"], `${label}/${world.worldId}: Bram quest`);
+      assert.equal(bram?.dialogueTree?.start, "greet", `${label}/${world.worldId}: Bram tree`);
+    }
+
+    const resolved = resolveWorlds(worlds);
+    for (const world of resolved) {
+      assert.deepEqual(world.environment, RESOLVED_DEMO_ENVIRONMENT, `${label}/${world.worldId}: resolved environment`);
+    }
+  }
+
+  // Both configs open both worlds and advertise the resolved environment.
+  for (const [label, worlds] of [
+    ["cli", DEFAULT_WORLDS],
+    ["examples", exampleWorlds],
+  ] as const) {
+    const dataDir = await mkdtemp(path.join(tmpdir(), `creaton-environment-demo-${label}-`));
+    const port = await freePort();
+    const keypair = generateServerKeypair();
+    const host = await createWorldHost({
+      serverId: `environment-demo-${label}`,
+      url: `http://127.0.0.1:${port}`,
+      dataDir,
+      keypair,
+      ruleset: { gameId: `environment-demo-${label}`, engine: "creaton-world-sdk", engineVersion: "0.1.0", rules: RULES },
+      origins: [`http://127.0.0.1:${port}`],
+      worlds,
+    });
+    try {
+      await host.listen(port, "127.0.0.1");
+      assert.deepEqual([...host.runtimes.keys()].sort(), ["garden", "plaza"], `${label} runtimes`);
+      const response = await fetch(`http://127.0.0.1:${port}/worlds`);
+      assert.equal(response.status, 200);
+      const body = (await response.json()) as { worlds: any[] };
+      assert.deepEqual(
+        body.worlds.map((world) => world.worldId),
+        ["plaza", "garden"],
+        `${label} worlds`,
+      );
+      for (const world of body.worlds) {
+        assert.deepEqual(world.environment, RESOLVED_DEMO_ENVIRONMENT, `${label}/${world.worldId}: /worlds environment`);
+        assert.equal(JSON.stringify(world.manifest).includes('"environment":'), false, `${label}/${world.worldId}: manifest`);
+        const runtime = host.runtimes.get(world.worldId)!;
+        assert.equal(runtime.world.npcs.some((npc) => npc.id === "bram"), true, `${label}/${world.worldId}: Bram present`);
+        assert.deepEqual(
+          runtime.world.npcs.find((npc) => npc.id === "bram")!.quests?.map((quest) => quest.id),
+          ["turnip-errand"],
+          `${label}/${world.worldId}: Bram quest resolved`,
+        );
+      }
+    } finally {
+      await host.shutdown();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  }
+});

@@ -20,7 +20,9 @@ import type {
   ResolvedGardenEnergyOptions,
   ResolvedGardenSeasons,
   ResolvedWorldDefinition,
+  ResolvedWorldEnvironment,
 } from "./config.js";
+import { weatherAt } from "./environment.js";
 import type { CropRecord, WorldSave } from "./state.js";
 
 /** Resolved Garden options; all base fields are required while `energy` stays optional. */
@@ -599,17 +601,27 @@ function reclaimInactiveGardenClaims(context: FeatureContext<WorldSave>, policy:
  * amount (clamped), while an existing value regenerates by
  * `regenPerSecond * dtSeconds` and caps at `max`. Values are rounded to three
  * decimals so persisted numbers stay deterministic. No-op when the Garden has
- * no energy config.
+ * no energy config. When the world configures weather, the current weather's
+ * `energyRegenMultiplier` scales the regeneration rate; without weather (or
+ * without an environment) the base rate is used unchanged.
  */
-function tickGardenEnergy(context: FeatureContext<WorldSave>, options: GardenOptions, dtSeconds: number): void {
+function tickGardenEnergy(
+  context: FeatureContext<WorldSave>,
+  options: GardenOptions,
+  dtSeconds: number,
+  environment?: ResolvedWorldEnvironment,
+): void {
   const energy = options.energy;
   if (!energy) return;
   const dt = Number.isFinite(dtSeconds) && dtSeconds > 0 ? dtSeconds : 0;
+  const weatherMultiplier =
+    environment?.weather === undefined ? 1 : weatherAt(environment.weather, context.now).energyRegenMultiplier;
+  const regenPerSecond = energy.regenPerSecond * weatherMultiplier;
   for (const player of Object.values(context.state.players)) {
     player.energy =
       player.energy === undefined
         ? normalizeGardenEnergy(energy.starting, energy)
-        : normalizeGardenEnergy(player.energy + energy.regenPerSecond * dt, energy);
+        : normalizeGardenEnergy(player.energy + regenPerSecond * dt, energy);
   }
 }
 
@@ -619,7 +631,10 @@ function tickGardenEnergy(context: FeatureContext<WorldSave>, options: GardenOpt
  * still work. Commands go through the same validation/idempotency router as
  * core commands via the SDK fallback hook.
  */
-export function createGardenModule(options: GardenOptions): WorldFeatureModule<WorldSave> {
+export function createGardenModule(
+  options: GardenOptions,
+  environment?: ResolvedWorldEnvironment,
+): WorldFeatureModule<WorldSave> {
   const policy = gardenClaimPolicy(options);
   return {
     id: "garden",
@@ -628,7 +643,7 @@ export function createGardenModule(options: GardenOptions): WorldFeatureModule<W
     },
     onTick(context, dtSeconds) {
       reclaimInactiveGardenClaims(context, policy);
-      tickGardenEnergy(context, options, dtSeconds);
+      tickGardenEnergy(context, options, dtSeconds, environment);
     },
   };
 }

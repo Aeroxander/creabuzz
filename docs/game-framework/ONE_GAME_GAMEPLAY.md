@@ -156,8 +156,19 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   `plantedAt`) for timing checks. The plant step freezes the effective growth duration in the host crop record, and
   harvesting the current season's favored crop yields +1 in the host result count; because the existing harvest event
   already carries `count`, both clients show the bonus (`turnip harvested (x2)`, Pocket `turnip × 2`) without extra
-  client logic. Seasons affect growth speed and harvest yield only; there are no seasonal visuals, weather, forecasts or
+  client logic. Seasons affect growth speed and harvest yield only; there are no seasonal visuals, forecasts or
   off-season planting restrictions yet.
+- **Environment (day/night and weather):** when the host configures `environment`, the same once-per-tick clock produces
+  `world:interest.environment` with `timeOfDay: { hour, phase, darkness }` and (when a weather cycle exists) `weather:
+  { index, id, name, energyRegenMultiplier, progress, remainingSeconds }`. `/lab/world` shows `Day · 16:21 · Rain ·
+  regen ×1.5` under the interaction hint (`world-lab-environment`; clear weather omits the regen suffix; the clock is
+  HH:MM from the host hour), a fixed daylight tint overlay with alpha equal to `darkness` (`world-lab-daylight`, e.g.
+  0.45 at night, 0.2 at dawn/dusk, 0 at day) and animated rain streaks during weather id `rain` (`world-lab-rain`). The
+  debug hook exposes `environment`, which resets on world switch. Weather's gameplay effect is host-side: Garden energy
+  regeneration is multiplied by the current weather's `energyRegenMultiplier` (clear 1, rain 1.5, heat 0.75 in the
+  demo), still capped at max and rounded to 3 decimals; `/worlds.energy.regenPerSecond` remains the base rate. There is
+  no 3D scene lighting, cloud/rain physics, forecast, rain auto-watering, cross-host calendar or off-season weather
+  restriction; overlays and HUD are presentation only.
 - **Host restart / auto-reconnect:** if the room closes unexpectedly (for example the host is restarted), `/lab/world`
   keeps the selected world, shows `Connection lost — waiting for the host…` plus a `world-lab-reconnecting` notice and a
   `world-lab-reconnect-now` Retry button, and probes the same host's `/worlds` about once a second. Once the host answers
@@ -309,6 +320,19 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   walking from spawn to Bram showed `Talk to Bram` and E opened the tree; `offer` → `accept` set the quest active with
   tracker `Bram's Turnip Errand — turnip 0/1 · reward carrot ×2`, the accepted chat line, and debug `quests` carrying the
   active row. Screenshot: [images/one-game-world-lab-demo-quest.png](images/one-game-world-lab-demo-quest.png);
+- an **environment run** with one client in a Garden (day length 10 s, weather length 4 s cycling clear/rain/heat at
+  regen ×1/×1.5/×0.75, base regen 0.5/s, energy start 10): 174 samples over 16.5 s saw all four phases (`day`,
+  `dusk`, `night`, `dawn`) and all three weather states. HUD lines included `Day · 17:12 · Heat · regen ×0.75`,
+  `Dusk · 18:04 · Heat · regen ×0.75`, `Night · 20:01 · Clear` and `Dawn · 05:31 · Rain · regen ×1.5`; the daylight
+  overlay alpha tracked darkness (0 at day, 0.2 at dawn/dusk, 0.45 at night), and the rain overlay existed only during
+  rain (1 during rain, 0 during heat/clear). Measured energy regen over contiguous runs averaged **0.507/s clear,
+  0.739/s rain, 0.381/s heat** (expected 0.5 / 0.75 / 0.375), confirming the weather multiplier in the real client.
+  Screenshot: [images/one-game-world-lab-environment.png](images/one-game-world-lab-environment.png). On a host without
+  environment config, `/worlds.environment` was null, debug `environment` was null, and no environment HUD/daylight/rain
+  elements rendered; the dialogue-tree browser regression stayed green;
+- a **live-demo environment check** on `:4200` Garden: the demo host advertised the 240 s day / 45 s clear-rain-heat
+  cycle for both worlds; the Garden HUD read `Day · 16:21 · Rain · regen ×1.5` with the daylight and rain overlays
+  present;
 - a **villager NPC run** with two clients against a host whose Guide was walking: both clients loaded
   `sprout.glb` and `villager.glb`, reported `avatar: "sprout"`, `npcAvatar: "villager"` (fallback false) and the HUD
   `Host NPC avatar: villager (Idle/Walk/Run/Jump/Use)`. The Guide played `Walk`/`walk` at speed 1.6 with identical
@@ -412,12 +436,13 @@ Automated unit tests cover the pure layer: **55 new tests** across collision, ch
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
 4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **86** (69 + 4 manifest-verification + 4
 protocol-template + 4 NPC-talk-helper + 5 scene-transform tests), framework **45** (36 + manifest gameplay + 8 browser
-template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **229 tests** (42 existing + 7
+template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **244 tests** (42 existing + 7
 collision/config/`/worlds` + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1
 legacy-move-gate + 1 crop-selection + 10 NPC route/interest + 11 NPC dialogue + 13 dialogue-rule + 9 NPC schedule + 9
 scene-prop + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain
-tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice
-payloads, `quest` accept/complete events, `rest`, seasonal harvest counts, energy and duplicate suppression).
++ 15 environment tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree
+node/choice payloads, `quest` accept/complete events, `rest`, seasonal harvest counts, environment phases/weather and
+regen scaling, energy and duplicate suppression).
 `one check` reports 0 errors and `one build` passes.
 
 A Chromium + WebGPU Playwright run against the built lab verified the end-to-end flow:
@@ -453,7 +478,8 @@ Idle).
   lab's `FarmModel` as host Garden (the host Garden is authoritative; optional gardening energy, rest spots and seasons
   are in place, but tools are not built), NPC needs/utility AI, deeper quests (fetch quests with host-local state,
   rewards and single prerequisites/cross-NPC chains are in place alongside contextual rules and branching dialogue
-  trees), additional distinct villager designs/animations (three palette rigs exist) and converted CC0 asset packs. Gameplay data does not travel through portals; the target host enforces its own
+  trees), additional distinct villager designs/animations (three palette rigs exist), deeper weather (day/night and a
+  weather cycle with energy-regen effects are in place) and converted CC0 asset packs. Gameplay data does not travel through portals; the target host enforces its own
   signed rules. The world lab verifies manifest signatures/expiry/host+world binding before using `gameplay`; session
   proofs/portal consent now come from shared `playerSessionProofTemplate`/`portalConsentTemplate` builders and commands
   from `buildCommandEnvelope` (signed with the app's NIP-07/passkey/local signer), so the duplicated browser protocol
@@ -488,7 +514,9 @@ Idle).
   `E — Rest at the <name>` and shows the event in chat. **Seasons:** an optional host-wall-clock cycle (≤8 seasons, each
   with a favored crop and growth multiplier or fallow) speeds the favored crop's growth when planted in season (frozen
   into the crop record) and yields +1 when harvested during that same season; `world:interest.season` drives a HUD
-  readout with progress/countdown. Still missing: tools, weather/day-night, economy, and the lab's standalone
+  readout with progress/countdown. **Environment:** an optional host-clock day/night and weather cycle supplies HUD
+  clock/phase/weather, daylight-tint and rain overlays, and a weather multiplier on Garden energy regeneration. Still
+  missing: tools, deeper weather (3D lighting, forecasts, rain affecting crops), economy, and the lab's standalone
   `FarmModel` becoming the host Garden.
 - **No pointer/ray interaction in `/lab/world`, mouse click-to-move or gamepad remapping yet.** The world lab now
   supports proximity + E for the next Garden step and on-screen touch D-pad/Jump/E controls for phones/tablets; it still
@@ -520,9 +548,10 @@ Idle).
    obstacle replanning, crowd separation and additional
    villager characters (the guide rig exists now); NPC state/save semantics, signed/content-owned routes and a typed
    `NpcDecisionProvider` seam for optional server-side models.
-5. **Game loop.** Add tools, weather/day-night and a combined homestead/town world with claims and social groups, and
-   a multi-player vertical slice; host-restart persistence is browser-verified with auto-reconnect, and seasonal
-   growth/yield rules are in place.
+5. **Game loop.** Add tools, deeper weather (3D lighting, forecasts, crop effects) and a combined homestead/town world
+   with claims and social groups, and a multi-player vertical slice; host-restart persistence is browser-verified with
+   auto-reconnect, and seasonal growth/yield rules plus a day/night-weather cycle with energy-regen effects are in
+   place.
 6. **Content pipeline.** Extend the Baku pipeline: more villager characters/outfits and additional sets, convert/curate
    CC0 packs, add LODs/texture(KTX2)/collider tooling and performance budgets; visual approval and device coverage need
    a human.
@@ -537,7 +566,7 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 229 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain tests
+pnpm --filter @creaton/world-rooms test        # 244 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment tests
 
 # web client/package tests + build
 cd gameweb

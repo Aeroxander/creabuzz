@@ -122,6 +122,67 @@ export interface ResolvedGardenWorldOptions {
   seasons?: ResolvedGardenSeasons;
 }
 
+/**
+ * One segment of an optional host wall-clock weather cycle. While the segment
+ * is active it scales Garden energy regeneration for every stored player.
+ * Unknown fields are dropped on resolve.
+ */
+export interface WorldWeatherEntryDefinition {
+  /** Unique identifier within the cycle; trimmed, 1..32 characters. */
+  id: string;
+  /** Display name shown to clients; trimmed, 1..32 characters. */
+  name: string;
+  /** Multiplier applied to Garden energy regeneration; finite, 0..4. Defaults to 1. */
+  energyRegenMultiplier?: number;
+}
+
+/**
+ * Optional host wall-clock weather cycle. The host wall clock selects the
+ * active segment; weather is derived, never persisted or signed. Unknown
+ * fields are dropped on resolve.
+ */
+export interface WorldWeatherDefinition {
+  /** Seconds one weather segment lasts; finite, 1..86400. Defaults to 60. */
+  lengthSeconds?: number;
+  /** Weather segments in cycle order; 1..8 entries. */
+  cycle: WorldWeatherEntryDefinition[];
+}
+
+/**
+ * Optional host wall-clock environment for one world: time of day plus an
+ * optional weather cycle. Environment is derived from the host clock and is
+ * never persisted, signed, exported or ported. Unknown fields are dropped on
+ * resolve.
+ */
+export interface WorldEnvironmentDefinition {
+  /** Seconds one full day/night cycle lasts; finite, 1..86400. Defaults to 600. */
+  dayLengthSeconds?: number;
+  /** Optional weather cycle; omitted means no weather and no regen scaling. */
+  weather?: WorldWeatherDefinition;
+}
+
+/** Normalized weather segment with every optional field resolved. */
+export interface ResolvedWorldWeatherEntry {
+  id: string;
+  name: string;
+  energyRegenMultiplier: number;
+}
+
+/** Normalized weather cycle with every default resolved. */
+export interface ResolvedWorldWeather {
+  lengthSeconds: number;
+  cycle: ResolvedWorldWeatherEntry[];
+}
+
+/**
+ * Normalized environment settings with every default resolved. `weather` is
+ * omitted when the input did not configure a weather cycle.
+ */
+export interface ResolvedWorldEnvironment {
+  dayLengthSeconds: number;
+  weather?: ResolvedWorldWeather;
+}
+
 /** Host-authoritative static collision layout for one world on the XZ plane. */
 export interface WorldCollisionDefinition {
   boxes?: BoxCollider[];
@@ -510,6 +571,12 @@ export interface WorldDefinition {
   playerCapacity?: number;
   features?: string[];
   garden?: GardenWorldOptions;
+  /**
+   * Optional host wall-clock environment (time of day and an optional weather
+   * cycle). Derived from the host clock: never signed manifest gameplay,
+   * persisted state, or exported/ported. Omitted means no environment.
+   */
+  environment?: WorldEnvironmentDefinition;
   /** Static obstacles the host enforces when moving players. Omitted means an empty layout. */
   collision?: WorldCollisionDefinition;
   /**
@@ -596,6 +663,8 @@ export interface ResolvedWorldDefinition {
   playerCapacity: number;
   features: string[];
   garden?: ResolvedGardenWorldOptions;
+  /** Normalized host wall-clock environment; present only when configured. */
+  environment?: ResolvedWorldEnvironment;
   /** Normalized collision layout (only ids and finite numeric bounds are kept). */
   collision: { boxes: BoxCollider[]; circles: CircleCollider[] };
   /** Normalized decorative props in config order; always present (`{ props: [] }` when omitted). */
@@ -685,6 +754,32 @@ export const MAX_GARDEN_SEASON_GROWTH_MULTIPLIER = 4;
 const MAX_GARDEN_SEASON_ID_LENGTH = 32;
 /** Upper bound on a Garden season name, in characters after trimming. */
 const MAX_GARDEN_SEASON_NAME_LENGTH = 32;
+/** Default duration of one full world day/night cycle, in seconds. */
+export const DEFAULT_DAY_LENGTH_SECONDS = 600;
+/** Smallest allowed world day/night cycle duration, in seconds. */
+export const MIN_DAY_LENGTH_SECONDS = 1;
+/** Largest allowed world day/night cycle duration, in seconds. */
+export const MAX_DAY_LENGTH_SECONDS = 86400;
+/** Default duration of one weather segment, in seconds. */
+export const DEFAULT_WEATHER_LENGTH_SECONDS = 60;
+/** Smallest allowed weather segment duration, in seconds. */
+export const MIN_WEATHER_LENGTH_SECONDS = 1;
+/** Largest allowed weather segment duration, in seconds. */
+export const MAX_WEATHER_LENGTH_SECONDS = 86400;
+/** Smallest number of weather entries in one cycle. */
+export const MIN_WEATHER_ENTRIES = 1;
+/** Upper bound on weather entries per cycle, so a huge config stays bounded. */
+export const MAX_WEATHER_ENTRIES = 8;
+/** Default Garden energy regeneration multiplier for a weather segment. */
+export const DEFAULT_WEATHER_ENERGY_REGEN_MULTIPLIER = 1;
+/** Smallest allowed weather energy regeneration multiplier (0 stops regeneration). */
+export const MIN_WEATHER_ENERGY_REGEN_MULTIPLIER = 0;
+/** Largest allowed weather energy regeneration multiplier. */
+export const MAX_WEATHER_ENERGY_REGEN_MULTIPLIER = 4;
+/** Upper bound on a weather entry id, in characters after trimming. */
+export const MAX_WEATHER_ENTRY_ID_LENGTH = 32;
+/** Upper bound on a weather entry name, in characters after trimming. */
+export const MAX_WEATHER_ENTRY_NAME_LENGTH = 32;
 
 export const DEFAULT_HOST_ORIGINS = ["http://localhost:3100", "http://127.0.0.1:3100"];
 /** Upper bound per obstacle kind, so a huge or malformed config cannot stall host startup. */
@@ -1116,6 +1211,94 @@ function resolveGardenSeasons(
     return { id, name, crop, growthMultiplier };
   });
   return { lengthSeconds, cycle };
+}
+
+/**
+ * Validate and normalize one world's optional host wall-clock environment.
+ * Omitted `environment` disables the feature and keeps the resolved world's
+ * exact prior shape. Only `dayLengthSeconds` and per-weather `id`/`name`/
+ * `energyRegenMultiplier` are copied, so unknown fields never reach `/worlds`.
+ * `weather` is omitted from the result when not configured. All failures start
+ * with `world-host: environment for <worldId> ...`.
+ */
+function resolveWorldEnvironment(worldId: string, raw: unknown): ResolvedWorldEnvironment | undefined {
+  if (raw === undefined) return undefined;
+  const label = `world-host: environment for ${worldId}`;
+  if (!isRecord(raw)) throw new Error(`${label} must be an object`);
+  let dayLengthSeconds = DEFAULT_DAY_LENGTH_SECONDS;
+  if (raw.dayLengthSeconds !== undefined) {
+    if (
+      typeof raw.dayLengthSeconds !== "number" ||
+      !Number.isFinite(raw.dayLengthSeconds) ||
+      raw.dayLengthSeconds < MIN_DAY_LENGTH_SECONDS ||
+      raw.dayLengthSeconds > MAX_DAY_LENGTH_SECONDS
+    ) {
+      throw new Error(
+        `${label}.dayLengthSeconds must be a finite number between ${MIN_DAY_LENGTH_SECONDS} and ${MAX_DAY_LENGTH_SECONDS}`,
+      );
+    }
+    dayLengthSeconds = raw.dayLengthSeconds;
+  }
+  let weather: ResolvedWorldWeather | undefined;
+  if (raw.weather !== undefined) {
+    if (!isRecord(raw.weather)) throw new Error(`${label}.weather must be an object`);
+    let lengthSeconds = DEFAULT_WEATHER_LENGTH_SECONDS;
+    if (raw.weather.lengthSeconds !== undefined) {
+      if (
+        typeof raw.weather.lengthSeconds !== "number" ||
+        !Number.isFinite(raw.weather.lengthSeconds) ||
+        raw.weather.lengthSeconds < MIN_WEATHER_LENGTH_SECONDS ||
+        raw.weather.lengthSeconds > MAX_WEATHER_LENGTH_SECONDS
+      ) {
+        throw new Error(
+          `${label}.weather.lengthSeconds must be a finite number between ${MIN_WEATHER_LENGTH_SECONDS} and ${MAX_WEATHER_LENGTH_SECONDS}`,
+        );
+      }
+      lengthSeconds = raw.weather.lengthSeconds;
+    }
+    if (!Array.isArray(raw.weather.cycle)) throw new Error(`${label}.weather.cycle must be an array`);
+    if (raw.weather.cycle.length < MIN_WEATHER_ENTRIES || raw.weather.cycle.length > MAX_WEATHER_ENTRIES) {
+      throw new Error(
+        `${label}.weather.cycle must contain between ${MIN_WEATHER_ENTRIES} and ${MAX_WEATHER_ENTRIES} entries`,
+      );
+    }
+    const seenIds = new Set<string>();
+    const cycle = raw.weather.cycle.map((entry, index): ResolvedWorldWeatherEntry => {
+      const entryLabel = `${label}.weather.cycle[${index}]`;
+      if (!isRecord(entry)) throw new Error(`${entryLabel} must be an object`);
+      if (typeof entry.id !== "string") throw new Error(`${entryLabel}.id must be a non-empty string`);
+      const id = entry.id.trim();
+      if (id.length === 0) throw new Error(`${entryLabel}.id must be a non-empty string`);
+      if (id.length > MAX_WEATHER_ENTRY_ID_LENGTH) {
+        throw new Error(`${entryLabel}.id must be at most ${MAX_WEATHER_ENTRY_ID_LENGTH} characters`);
+      }
+      if (seenIds.has(id)) throw new Error(`${label}.weather.cycle id "${id}" is duplicated`);
+      seenIds.add(id);
+      if (typeof entry.name !== "string") throw new Error(`${entryLabel}.name must be a non-empty string`);
+      const name = entry.name.trim();
+      if (name.length === 0) throw new Error(`${entryLabel}.name must be a non-empty string`);
+      if (name.length > MAX_WEATHER_ENTRY_NAME_LENGTH) {
+        throw new Error(`${entryLabel}.name must be at most ${MAX_WEATHER_ENTRY_NAME_LENGTH} characters`);
+      }
+      let energyRegenMultiplier = DEFAULT_WEATHER_ENERGY_REGEN_MULTIPLIER;
+      if (entry.energyRegenMultiplier !== undefined) {
+        if (
+          typeof entry.energyRegenMultiplier !== "number" ||
+          !Number.isFinite(entry.energyRegenMultiplier) ||
+          entry.energyRegenMultiplier < MIN_WEATHER_ENERGY_REGEN_MULTIPLIER ||
+          entry.energyRegenMultiplier > MAX_WEATHER_ENERGY_REGEN_MULTIPLIER
+        ) {
+          throw new Error(
+            `${entryLabel}.energyRegenMultiplier must be a finite number between ${MIN_WEATHER_ENERGY_REGEN_MULTIPLIER} and ${MAX_WEATHER_ENERGY_REGEN_MULTIPLIER}`,
+          );
+        }
+        energyRegenMultiplier = entry.energyRegenMultiplier;
+      }
+      return { id, name, energyRegenMultiplier };
+    });
+    weather = { lengthSeconds, cycle };
+  }
+  return { dayLengthSeconds, ...(weather === undefined ? {} : { weather }) };
 }
 
 /**
@@ -1949,6 +2132,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
     if (seenRoomTypes.has(roomType)) throw new Error(`world-host: duplicate roomType ${roomType}`);
     seenRoomTypes.add(roomType);
     const gardenDefaults = world.kind === "garden";
+    const environment = resolveWorldEnvironment(world.worldId, world.environment);
     const collision = resolveWorldCollision(world.worldId, world.collision);
     const scene = resolveWorldScene(world.worldId, world.scene, settings.boundsHalfExtent);
     const restSpots = resolveWorldRestSpots(world.worldId, world.restSpots, settings.boundsHalfExtent);
@@ -1987,6 +2171,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
       features:
         world.features ?? (world.kind === "garden" ? ["presence", "chat", "emotes", "portals", "claims", "garden"] : ["presence", "chat", "emotes", "portals"]),
       ...(garden === undefined ? {} : { garden }),
+      ...(environment === undefined ? {} : { environment }),
       collision,
       scene,
       restSpots,

@@ -118,6 +118,21 @@ yield one. Seasons are host-local and derived: never in the save, manifest, expo
 verified the HUD (`Season Spring · turnip growth ×2 · +1 harvest · 34% · 20s left`), a 2003 ms turnip growth vs the 4 s
 base, `turnip × 2` + `turnip harvested (x2)` on both clients, and no season HUD on an older host.
 
+Worlds can also configure an **environment** (`environment: { dayLengthSeconds?, weather? }`; `dayLengthSeconds` 1..86400
+default 600; weather `lengthSeconds` 1..86400 default 60 and `cycle` of 1..8 entries with trimmed unique `id`/`name` ≤32
+chars and `energyRegenMultiplier` 0..4 default 1; malformed values fail startup with `world-host: environment for
+<worldId> ...`). Pure helpers in `src/environment.ts` derive `timeOfDayAt(dayLengthSeconds, now)` = `{ hour, phase,
+darkness }` (phases night <5.5 or ≥20 h, dawn 5.5..7.5, day 7.5..18, dusk 18..20; darkness 0.45/0.2/0/0.2) and
+`weatherAt(weather, now)` = `{ index, id, name, energyRegenMultiplier, progress, remainingSeconds }` from host wall time.
+`/worlds.environment` exposes the resolved config or null; `world:interest.environment` adds
+`{ timeOfDay, weather? }` only when configured (weather only with a cycle), computed from the same per-tick clock read
+for all observers. When the world has weather and Garden energy, `tickGardenEnergy` multiplies regen by the current
+weather's `energyRegenMultiplier` for every stored player (existing cap/rounding; `/worlds.energy.regenPerSecond` stays
+the base). Environment is derived, never persisted/signed/exported. Demo worlds both use a 240 s day and 45 s
+clear/rain/heat cycle (×1/×1.5/×0.75). A browser run with a 10 s day / 4 s weather cycle observed all four phases and
+three weather states, matching overlay alpha (0/0.2/0.45), rain overlay only during rain, and measured regen 0.507/s
+clear, 0.739/s rain, 0.381/s heat; a no-env host showed no keys/HUD/overlays.
+
 Worlds can also declare decorative **scene props** (`scene.props`: supported Baku assets `tree`, `cafe-set`, `well`,
 `bench`, `lantern`, `fence`; at most 64, finite x/z within bounds, yaw radians, scale 0.25..4; malformed/unknown entries
 fail startup). Props are purely visual: they are not signed, not persisted and do not derive collision — declare matching
@@ -161,8 +176,8 @@ energy (the restored crop then grew and harvested). Successful actions emit a ge
 events also carry `data.from`; clients replay remote `Use` from these host-validated events. The protocol uses the
 reference client's `walk` intents (legacy absolute `move` is opt-in); host NPCs walk A* routes and can speak scripted
 lines through `talk`, while the client's solo farm/A* lab remains separate. New players start at the configured spawn (existing saved positions are
-kept). The CLI default demo worlds and `examples/local.json` include the four decorative pillars as boxes and four NPCs
-(`guide`, `moss`, `pip`, `bram`), including a looping `Guide` and quest-giver Bram.
+kept). The CLI default demo worlds and `examples/local.json` include the four decorative pillars as boxes, four NPCs
+(`guide`, `moss`, `pip`, `bram`) including a looping `Guide` and quest-giver Bram, and the day/night-weather environment.
 
 ## Run
 
@@ -226,5 +241,7 @@ order/cap/done, range/mute/unknown-NPC gates, no-quest worlds/self shape and man
 (same-/cross-NPC `requires` shapes/trimming, unknown NPC/quest, self/two-/three-node cycles and cross-NPC cycles,
 multi-level chains allowed, locked accept with no mutation/node/event/cooldown, prerequisite-only-active lock, unlock
 after done, idempotent active/done accepts, full cross-NPC chain runtime + tracker order/cap/locked absence, per-player
-independence, restart persistence, export/import exclusion, manifest unchanged, demo Bram tree/quest/open/flow;
-229 tests total).
+independence, restart persistence, export/import exclusion, manifest unchanged, demo Bram tree/quest/open/flow) and 15
+environment tests (config/limits/errors, pure `timeOfDayAt`/`weatherAt` boundaries/wrap/rounding, `/worlds` and interest
+exposure/observer parity/absence, no manifest/save/export data, energy regen under base/clear/rain/heat/zero/cap/
+offline, Garden without energy, demo configs; 244 tests total).

@@ -14,6 +14,17 @@
       "kind": "plaza",
       "description": "No claims: presence, chat, emotes and portals.",
       "playerCapacity": 32,
+      "environment": {
+        "dayLengthSeconds": 240,
+        "weather": {
+          "lengthSeconds": 45,
+          "cycle": [
+            { "id": "clear", "name": "Clear", "energyRegenMultiplier": 1 },
+            { "id": "rain", "name": "Rain", "energyRegenMultiplier": 1.5 },
+            { "id": "heat", "name": "Heat", "energyRegenMultiplier": 0.75 }
+          ]
+        }
+      },
       "collision": {
         "boxes": [
           {
@@ -430,6 +441,17 @@
       "kind": "garden",
       "description": "Optional claims, plots and simple crops on the same protocol.",
       "playerCapacity": 32,
+      "environment": {
+        "dayLengthSeconds": 240,
+        "weather": {
+          "lengthSeconds": 45,
+          "cycle": [
+            { "id": "clear", "name": "Clear", "energyRegenMultiplier": 1 },
+            { "id": "rain", "name": "Rain", "energyRegenMultiplier": 1.5 },
+            { "id": "heat", "name": "Heat", "energyRegenMultiplier": 0.75 }
+          ]
+        }
+      },
       "garden": {
         "growSeconds": 20,
         "energy": {

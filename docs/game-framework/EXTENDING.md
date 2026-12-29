@@ -279,10 +279,12 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    state) and host fetch quests on tree NPCs (`quests` + `acceptQuest`/`completeQuest` choices, persisted per-player
    status, item/energy rewards, HUD quest tracker, `quest` events, optional single prerequisite `requires` for
    same-/cross-NPC acyclic chains and `quest_locked` on premature accepts). The demo worlds include quest-giver Bram.
-   Host-restart persistence with client auto-reconnect is browser-verified. Next: NPC needs and deeper quests
-   (multi-objective steps, repeatable/timed objectives, locked-choice filtering), tools/weather, and content-pipeline
-   work (more villager characters/outfits and clips, converted CC0 packs, LODs/textures/collider tooling). The
-   controller is flat-ground today. Keep Godot as a single-client pivot decision,
+   An optional world environment derives host-clock day/night phases and a weather cycle, shown as HUD/overlays and
+   scaling Garden energy regeneration via `energyRegenMultiplier`; it is derived, host-local and never persisted or
+   exported. Host-restart persistence with client auto-reconnect is browser-verified. Next: NPC needs and deeper quests
+   (multi-objective steps, repeatable/timed objectives, locked-choice filtering), tools and deeper weather (3D lighting,
+   forecasts, crop effects), and content-pipeline work (more villager characters/outfits and clips, converted CC0 packs,
+   LODs/textures/collider tooling). The controller is flat-ground today. Keep Godot as a single-client pivot decision,
    not a second client maintained in parallel.
 7. **Optional trust/execution layers.** Trustgraphs for host/player trust and moderation weighting; TEE for premium
    hosts; WAVS for deterministic season/payout settlement if there is a real multi-operator need; ZK only for a narrow

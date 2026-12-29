@@ -1,4 +1,5 @@
 export * from "./config.js";
+export * from "./environment.js";
 export * from "./garden.js";
 export * from "./moderation.js";
 export * from "./runtime.js";

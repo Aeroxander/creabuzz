@@ -219,7 +219,14 @@ a tick). The season's `growthMultiplier` applies only to its favored `crop` at p
 effective `growSeconds` on the crop, so growth stages/`readyAt`/`interact` keep that duration after the season turns;
 harvesting the current season's favored crop yields one extra item in the existing `count` (result and event shapes are
 unchanged), while out-of-season/non-favored harvests yield one. Seasons are host config/derived state, not signed
-manifest data, saves or portal payloads. A host-local `rest { spotId }` command targets one host-configured rest spot (bench):
+manifest data, saves or portal payloads. Optional host-local **environment** (`environment: { dayLengthSeconds?,
+weather?: { lengthSeconds?, cycle: [{ id, name, energyRegenMultiplier? }] } }`) is likewise derived from the host wall
+clock: `/worlds.environment` carries the resolved config (else null) and `world:interest.environment` carries
+`{ timeOfDay: { hour, phase: "night"|"dawn"|"day"|"dusk", darkness }, weather?: { index, id, name,
+energyRegenMultiplier, progress, remainingSeconds } }` only when configured (weather only when a cycle is configured;
+the same value for every observer of a tick). Weather scales Garden energy regeneration host-side by
+`energyRegenMultiplier` (cap/rounding unchanged; `/worlds.energy.regenPerSecond` stays the base); day/night and weather
+are presentation plus that regen modifier, not client-settable, saved, signed or exported. A host-local `rest { spotId }` command targets one host-configured rest spot (bench):
 the host re-checks the spot id, the authoritative player distance to the spot centre against its advertised `radius`,
 a per-session/per-spot `cooldownSeconds`, and then energy fullness (`invalid_rest`, `not_joined`, `unknown_rest_spot`,
 `too_far`, `rest_cooldown`, `energy_full`). With `garden.energy` enabled it restores the player's energy to `max` and
@@ -453,6 +460,10 @@ interface InterestPayload {
         };
   season?: { index: number; id: string; name: string; crop: string | null; growthMultiplier: number;
              progress: number; remainingSeconds: number };  // only when the Garden enables seasons
+  environment?: { timeOfDay: { hour: number; phase: "night" | "dawn" | "day" | "dusk"; darkness: number };
+                  weather?: { index: number; id: string; name: string; energyRegenMultiplier: number;
+                              progress: number; remainingSeconds: number } };
+                  // only when the world configures an environment; weather only with a cycle
   players: Array<{ pubkey: string; name: string; x: number; z: number; yaw: number }>;
   plots: Array<{ plotId: string; x: number; z: number; width: number; depth: number; owner: string | null;
                  crop: { crop: string; plantedAt: number; watered: boolean; stage: 0|1|2|3; readyAt: number } | null }>;

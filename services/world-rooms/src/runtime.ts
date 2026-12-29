@@ -63,6 +63,7 @@ import type {
   RuntimeSettings,
 } from "./config.js";
 import { runtimeSettings } from "./config.js";
+import { timeOfDayAt, weatherAt, type EnvironmentView } from "./environment.js";
 import {
   createGardenModule,
   gardenPlotView,
@@ -294,6 +295,11 @@ export interface InterestPayload {
   plots: GardenPlotView[];
   /** Active host-clock season; present only when this world's Garden enables seasons. */
   season?: SeasonView;
+  /**
+   * Derived host wall-clock environment (time of day, optional weather);
+   * present only when the world configures an environment.
+   */
+  environment?: EnvironmentView;
   /** Every NPC in the world, regardless of observer distance. Empty when none are configured. */
   npcs: NpcView[];
 }
@@ -487,7 +493,7 @@ export class WorldRuntime {
     this.features = new FeatureRegistry<WorldSave>();
     if (this.world.kind === "garden" && this.world.garden) {
       const garden = this.world.garden;
-      this.features.register(createGardenModule(garden));
+      this.features.register(createGardenModule(garden, this.world.environment));
       for (const plot of garden.plots) {
         this.plotMap.set(plot.plotId, plot);
         this.grid.upsert({ id: plotEntityId(plot.plotId), kind: "plot", plotId: plot.plotId, x: plot.x, z: plot.z });
@@ -1067,6 +1073,16 @@ export class WorldRuntime {
     // so worlds without energy keep the exact prior self shape.
     const gardenEnergy = this.world.garden?.energy;
     const gardenSeasons = this.world.garden?.seasons;
+    const worldEnvironment = this.world.environment;
+    const environment: EnvironmentView | undefined =
+      worldEnvironment === undefined
+        ? undefined
+        : {
+            timeOfDay: timeOfDayAt(worldEnvironment.dayLengthSeconds, now),
+            ...(worldEnvironment.weather === undefined
+              ? {}
+              : { weather: weatherAt(worldEnvironment.weather, now) }),
+          };
     // Quest tracking is opt-in per world: only a world with at least one quest
     // adds `quests`, so quest-free worlds keep the exact prior self shape.
     const quests = this.worldHasQuests() ? this.questViews(player) : undefined;
@@ -1093,6 +1109,7 @@ export class WorldRuntime {
       players,
       plots,
       ...(gardenSeasons === undefined ? {} : { season: seasonAt(gardenSeasons, now) }),
+      ...(environment === undefined ? {} : { environment }),
       npcs: this.npcViews(),
     };
     try {

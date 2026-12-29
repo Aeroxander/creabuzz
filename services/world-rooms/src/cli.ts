@@ -9,6 +9,7 @@ import {
   type RestSpotDefinition,
   type ScenePropDefinition,
   type WorldDefinition,
+  type WorldEnvironmentDefinition,
   type WorldHostConfig,
 } from "./config.js";
 import { createWorldHost } from "./server.js";
@@ -125,6 +126,22 @@ const DEMO_GARDEN_SEASONS: GardenSeasonsOptions = {
     { id: "autumn", name: "Autumn", crop: "carrot", growthMultiplier: 2 },
     { id: "winter", name: "Winter", growthMultiplier: 1 },
   ],
+};
+
+/**
+ * Shared demo weather: a 4-minute day/night cycle and a 45-second weather
+ * cycle (clear 1×, rain 1.5×, heat 0.75× Garden energy regen) in both worlds.
+ */
+const DEMO_ENVIRONMENT: WorldEnvironmentDefinition = {
+  dayLengthSeconds: 240,
+  weather: {
+    lengthSeconds: 45,
+    cycle: [
+      { id: "clear", name: "Clear", energyRegenMultiplier: 1 },
+      { id: "rain", name: "Rain", energyRegenMultiplier: 1.5 },
+      { id: "heat", name: "Heat", energyRegenMultiplier: 0.75 },
+    ],
+  },
 };
 
 const DEMO_PLAZA_COLLISION: DemoCollision = {
@@ -292,6 +309,7 @@ export const DEFAULT_WORLDS: WorldDefinition[] = [
     name: "Creaton Plaza",
     kind: "plaza",
     description: "No claims: presence, chat, emotes and portals.",
+    environment: DEMO_ENVIRONMENT,
     collision: DEMO_PLAZA_COLLISION,
     scene: DEMO_PLAZA_SCENE,
     restSpots: DEMO_REST_SPOTS,
@@ -302,6 +320,7 @@ export const DEFAULT_WORLDS: WorldDefinition[] = [
     name: "Claim Garden",
     kind: "garden",
     description: "Optional claims, plots and simple crops on the same protocol.",
+    environment: DEMO_ENVIRONMENT,
     garden: {
       growSeconds: 20,
       energy: { max: 100, starting: 100, plantCost: 5, waterCost: 2, harvestCost: 3, regenPerSecond: 1.5 },

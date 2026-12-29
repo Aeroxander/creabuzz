@@ -143,7 +143,18 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
       },
       "restSpots": [                    // optional benches/rest spots; omitted = none
         { "id": "bench", "name": "bench", "x": 3.2, "z": 4, "radius": 2.2, "cooldownSeconds": 10 }
-      ]
+      ],
+      "environment": {                  // optional host-clock day/night + weather; omitted = disabled
+        "dayLengthSeconds": 240,
+        "weather": {
+          "lengthSeconds": 45,
+          "cycle": [
+            { "id": "clear", "name": "Clear", "energyRegenMultiplier": 1 },
+            { "id": "rain", "name": "Rain", "energyRegenMultiplier": 1.5 },
+            { "id": "heat", "name": "Heat", "energyRegenMultiplier": 0.75 }
+          ]
+        }
+      }
     }
   ]
 }
@@ -250,7 +261,20 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   progress, remainingSeconds }` only when enabled, computed once per tick for every observer. Season state is derived,
   not persisted, signed or exported. The CLI demo and `examples/local.json` configure a 120 s four-season cycle on the
   **garden** (spring/turnip ×2, summer/tomato ×2, autumn/carrot ×2, winter fallow); the plaza has none.
-- `allowLegacyMove` is **false by default**: the legacy absolute `move {x,z,yaw?,jump?}` command is rejected with
+- `environment` adds **optional host-wall-clock day/night and weather**, disabled when omitted. `dayLengthSeconds`
+  defaults to 600 and must be finite 1..86400; `weather` is optional and has `lengthSeconds` (default 60, 1..86400) and
+  `cycle` (1..8 entries with trimmed unique `id` and `name` ≤32 chars and `energyRegenMultiplier` 0..4, default 1; unknown
+  fields dropped). Malformed values fail startup with `world-host: environment for <worldId> ...`. The time of day maps
+  the wall-clock cycle onto 24 hours: `hour = (now mod dayLength) / dayLength × 24`; phases are `night` (<5.5 or ≥20 h),
+  `dawn` (5.5–7.5), `day` (7.5–18) and `dusk` (18–20), with darkness 0.45/0.2/0/0.2. Weather selects
+  `floor(now / lengthSeconds) mod cycle.length` with `progress` and `remainingSeconds`. `/worlds` exposes the resolved
+  `environment` config (else null); `world:interest` adds `environment: { timeOfDay: { hour, phase, darkness }, weather?:
+  { index, id, name, energyRegenMultiplier, progress, remainingSeconds } }` only when enabled (weather only when a cycle
+  is configured), computed from the same per-tick clock read for every observer. Weather multiplies Garden energy
+  regeneration host-side by `energyRegenMultiplier` (all stored players including offline; cap/rounding unchanged);
+  `/worlds.energy.regenPerSecond` remains the base rate, and weather with no Garden energy has no gameplay effect.
+  Environment is derived, not saved, signed or exported. The CLI demo and `examples/local.json` enable it in both worlds
+  with a 240 s day and a 45 s clear/rain/heat cycle (regen ×1/×1.5/×0.75). the legacy absolute `move {x,z,yaw?,jump?}` command is rejected with
   `legacy_move_disabled` on public/default hosts. Set `"allowLegacyMove": true` only for old clients/tests that cannot
   send `walk` input intents. The reference client `/lab/world` uses `walk`. `/worlds` exposes the host-level flag.
 - **Signed gameplay descriptor:** every manifest now carries `gameplay` with `schema: "creaton.gameplay.v1"` —
@@ -317,7 +341,7 @@ admin routes. Colyseus matchmaking routes use the same allowlist.
 | GET | `/health` | `{ ok, serverId, url, protocolVersion, worlds: HostHealth[] }`; each world reports manifest expiry/expiring-soon, tick, players, capacity, uptime |
 | GET | `/.well-known/creaton-worlds.json` | `{ protocolVersion, serverId, manifests: SignedWorldManifest[] }` |
 | GET | `/.well-known/creaton-worlds/:worldId.json` | one signed manifest, or 404 |
-| GET | `/worlds` | live directory: `{ serverId, allowLegacyMove, worlds }`; each world has world metadata, signed manifest (with `gameplay`), runtime `roomId` (ephemeral), player count, plus convenience `collision` (`boxes`/`circles`), `boundsHalfExtent`, `playerRadius`, `interactionRange` (Garden, else null), `spawn` for client prediction/prompts, host-local decorative `scene` (`{ props: [{ asset, x, z, yaw, scale }] }`), `energy` (resolved Garden energy config, else null), `restSpots` (resolved `{ id, name, x, z, radius, cooldownSeconds }[]`, always present, empty when none) and `seasons` (resolved `{ lengthSeconds, cycle: [{ id, name, crop, growthMultiplier }] }`, else null) |
+| GET | `/worlds` | live directory: `{ serverId, allowLegacyMove, worlds }`; each world has world metadata, signed manifest (with `gameplay`), runtime `roomId` (ephemeral), player count, plus convenience `collision` (`boxes`/`circles`), `boundsHalfExtent`, `playerRadius`, `interactionRange` (Garden, else null), `spawn` for client prediction/prompts, host-local decorative `scene` (`{ props: [{ asset, x, z, yaw, scale }] }`), `energy` (resolved Garden energy config, else null), `restSpots` (resolved `{ id, name, x, z, radius, cooldownSeconds }[]`, always present, empty when none), `seasons` (resolved `{ lengthSeconds, cycle: [{ id, name, crop, growthMultiplier }] }`, else null) and `environment` (resolved `{ dayLengthSeconds, weather?: { lengthSeconds, cycle: [{ id, name, energyRegenMultiplier }] } }`, else null) |
 | GET | `/directory` | seed-host directory: own worlds + trusted manifests + lazily fetched `directoryPeerUrls` + verified kind-37025 offers from `directoryRelayUrls`; returns `{hosts, errors}` |
 | GET | `/offers` | signed NIP-01 kind-37025 world offers as JSON, one per world/shard; 503 if a manifest expired. With `offerRelayUrls` configured the CLI also publishes these to relays. |
 | POST | `/portals/issue` | source host co-signs a player-consented ticket (player secret never sent) |
@@ -518,7 +542,11 @@ the source manifest from trust, verifies the export
 - Scene props: at most 64 per world, supported assets `tree`/`cafe-set`/`well`/`bench`/`lantern`/`fence`, x/z within
   bounds, yaw finite radians, scale in `[0.25, 4]`. Scene is host-local `/worlds` data and never signed.
 - Garden energy: optional; `max`/`starting`/costs/regen finite within `[0, 10000]` and costs/starting/regen `≤ max`;
-  per-player energy persisted only in the world save, never in soft exports; every tick regenerates all stored players.
+  per-player energy persisted only in the world save, never in soft exports; every tick regenerates all stored players
+  (weather may multiply the regen rate).
+- Environment: optional; `dayLengthSeconds` 1..86400 (default 600), weather `lengthSeconds` 1..86400 (default 60), 1..8
+  weather entries with id/name ≤32 chars and `energyRegenMultiplier` 0..4 (default 1); derived from the host wall clock,
+  never persisted or in manifests/exports.
 
 ### Host-authoritative movement and collision
 

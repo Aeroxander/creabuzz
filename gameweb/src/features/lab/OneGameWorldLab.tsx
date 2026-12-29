@@ -197,6 +197,27 @@ interface SeasonView {
   remainingSeconds: number;
 }
 
+interface TimeOfDayView {
+  hour: number;
+  phase: "night" | "dawn" | "day" | "dusk";
+  darkness: number;
+}
+
+interface WeatherView {
+  index: number;
+  id: string;
+  name: string;
+  energyRegenMultiplier: number;
+  progress: number;
+  remainingSeconds: number;
+}
+
+/** Host-clock day/night and weather state from `world:interest.environment` (present only when configured). */
+interface EnvironmentView {
+  timeOfDay: TimeOfDayView;
+  weather?: WeatherView;
+}
+
 /** One per-player quest entry from `world:interest.self.quests` (present only when the host defines quests). */
 interface QuestView {
   npcId: string;
@@ -263,6 +284,7 @@ interface InterestPayload {
   plots: PlotView[];
   npcs?: NpcView[];
   season?: SeasonView;
+  environment?: EnvironmentView;
 }
 
 /** One host-configured reply on the active dialogue-tree node. */
@@ -449,6 +471,29 @@ function questRewardText(quest: QuestView): string {
   return parts.length > 0 ? parts.join(", ") : "none";
 }
 
+const ENVIRONMENT_PHASE_LABELS: Record<TimeOfDayView["phase"], string> = {
+  night: "Night",
+  dawn: "Dawn",
+  day: "Day",
+  dusk: "Dusk",
+};
+
+/** HUD line for the host environment: phase + HH:MM clock, then weather and its non-neutral regen multiplier. */
+function environmentHudText(environment: EnvironmentView): string {
+  const hour = ((environment.timeOfDay.hour % 24) + 24) % 24;
+  const wholeHours = Math.floor(hour);
+  const minutes = Math.floor((hour - wholeHours) * 60);
+  const clock = `${String(wholeHours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+  let text = `${ENVIRONMENT_PHASE_LABELS[environment.timeOfDay.phase] ?? "Day"} · ${clock}`;
+  if (environment.weather) {
+    text += ` · ${environment.weather.name}`;
+    if (environment.weather.energyRegenMultiplier !== 1) {
+      text += ` · regen ×${environment.weather.energyRegenMultiplier}`;
+    }
+  }
+  return text;
+}
+
 /**
  * A momentary on-screen control for touch/small screens. Pointer capture keeps the press active while a finger
  * drifts, and pointerup/cancel/lost-capture always release the held movement key so the avatar cannot get stuck.
@@ -556,6 +601,7 @@ export function OneGameWorldLab() {
   const [selfEnergy, setSelfEnergy] = useState<{ current: number; max: number } | null>(null);
   const [season, setSeason] = useState<SeasonView | null>(null);
   const [selfQuests, setSelfQuests] = useState<QuestView[]>([]);
+  const [environment, setEnvironment] = useState<EnvironmentView | null>(null);
   const [avatarAssets, setAvatarAssets] = useState<AvatarAssets | "loading" | "failed">("loading");
   const [npcAssets, setNpcAssets] = useState<Record<string, AvatarAssets> | "loading">("loading");
 
@@ -880,6 +926,7 @@ export function OneGameWorldLab() {
     let lastEnergy: { current: number; max: number } | null = null;
     let lastSeason: SeasonView | null = null;
     let lastQuests: QuestView[] = [];
+    let lastEnvironment: EnvironmentView | null = null;
     let raf = 0;
     const orbit = cameraOrbitRef.current;
 
@@ -899,6 +946,8 @@ export function OneGameWorldLab() {
     lastSeason = null;
     setSelfQuests([]);
     lastQuests = [];
+    setEnvironment(null);
+    lastEnvironment = null;
     setCommandError(null);
     setStatus(`Joining ${activeWorld.name}…`);
     keysRef.current.clear();
@@ -1010,6 +1059,17 @@ export function OneGameWorldLab() {
         : [];
       lastQuests = incomingQuests;
       setSelfQuests(incomingQuests);
+      // Day/night and weather are host-clock derived and sent only when the world configures an environment.
+      const incomingEnvironment =
+        payload.environment &&
+        payload.environment.timeOfDay &&
+        typeof payload.environment.timeOfDay.hour === "number" &&
+        typeof payload.environment.timeOfDay.darkness === "number" &&
+        typeof payload.environment.timeOfDay.phase === "string"
+          ? payload.environment
+          : null;
+      lastEnvironment = incomingEnvironment;
+      setEnvironment(incomingEnvironment);
 
       const serverY = payload.self.y ?? 0;
       lastServerSelf = {
@@ -1420,6 +1480,7 @@ export function OneGameWorldLab() {
       energy: lastEnergy,
       season: lastSeason,
       quests: lastQuests,
+      environment: lastEnvironment,
       plots: lastPlots,
       animation: {
         state: selfAnimation?.snapshot.state ?? null,
@@ -1591,6 +1652,8 @@ export function OneGameWorldLab() {
       setDialogueChoices([]);
       setSelfQuests([]);
       lastQuests = [];
+      setEnvironment(null);
+      lastEnvironment = null;
       roomMetaRef.current = null;
       roomRef.current = null;
       debugRef.current = null;
@@ -1985,6 +2048,22 @@ export function OneGameWorldLab() {
         world={world}
       />
       <div className="pointer-events-none fixed inset-0 bg-gradient-to-b from-black/70 via-transparent to-black/70" />
+      {environment ? (
+        <>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-0"
+            data-testid="world-lab-daylight"
+            style={{ backgroundColor: `rgba(8, 12, 38, ${environment.timeOfDay.darkness})` }}
+          />
+          {environment.weather?.id === "rain" ? (
+            <>
+              <div aria-hidden="true" className="creaton-rain pointer-events-none fixed inset-0" data-testid="world-lab-rain" />
+              <style>{`@keyframes creaton-rain-fall { from { background-position: 0 0, 0 0; } to { background-position: 44px 132px, -67px 190px; } } .creaton-rain { background-image: repeating-linear-gradient(105deg, transparent 0 18px, rgba(188, 214, 255, 0.32) 18px 19px), repeating-linear-gradient(100deg, transparent 0 29px, rgba(188, 214, 255, 0.18) 29px 30px); background-size: 44px 132px, 67px 190px; animation: creaton-rain-fall 0.75s linear infinite; }`}</style>
+            </>
+          ) : null}
+        </>
+      ) : null}
       <div className={`relative z-10 mx-auto flex min-h-dvh max-w-xl flex-col gap-3 p-4 ${touchControls ? "pb-44" : "pb-24"}`}>
         <div className="flex items-center justify-between gap-2">
           <Link className="btn btn-ghost btn-sm text-ink" href="/play">
@@ -2527,6 +2606,11 @@ export function OneGameWorldLab() {
           <p className="mt-1 font-mono text-xs text-mint-ink" data-testid="world-lab-interact-hint">
             {interactHint}
           </p>
+          {environment ? (
+            <p className="mt-1 font-mono text-xs text-muted" data-testid="world-lab-environment">
+              {environmentHudText(environment)}
+            </p>
+          ) : null}
           {dialogue ? (
             <p
               aria-live="polite"
