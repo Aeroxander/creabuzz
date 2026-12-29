@@ -24,6 +24,7 @@ import {
 import { DialogueTrades, GardenActions, InteractHint } from "./world/ActionCards";
 import { AtmosphereOverlay } from "./world/AtmosphereOverlay";
 import { ChatPanel, MobileChatSheet } from "./world/ChatPanel";
+import { CookbookTab } from "./world/CookbookTab";
 import { HowToPlayTab } from "./world/HowToPlayTab";
 import { LabToolsTab } from "./world/LabToolsTab";
 import { MenuModal } from "./world/MenuModal";
@@ -457,6 +458,14 @@ export function OneGameWorldLab() {
   const activeWorld = worlds.find((world) => world.worldId === selectedWorldId) ?? null;
   const selectedPlot = plots.find((plot) => plot.plotId === selectedPlotId) ?? plots[0] ?? null;
   const targetWorld = targetWorlds.find((world) => world.worldId === targetWorldId) ?? null;
+
+  // The Cookbook only exists in worlds that advertise cooking; leave the tab if the world changes.
+  useEffect(() => {
+    if (menuTab === "cook" && activeWorld?.cooking === undefined) setMenuTab("world");
+  }, [menuTab, activeWorld?.cooking]);
+  // The tab that actually exists, so the nav highlight and panel never point at a missing section.
+  const visibleMenuTab: MenuTab =
+    menuTab === "cook" && activeWorld?.cooking === undefined ? "world" : menuTab;
 
   const [{ world, camera, sunEntity, skyEntity, lightingBaseline }] = useState(() => {
     const world = World.create();
@@ -2423,7 +2432,7 @@ export function OneGameWorldLab() {
 
   // ---- Menu panel ----------------------------------------------------------
   const menuPanel =
-    menuTab === "world" ? (
+    visibleMenuTab === "world" ? (
       <TravelPanel
         activeWorld={activeWorld}
         connected={connected}
@@ -2450,9 +2459,16 @@ export function OneGameWorldLab() {
         traveling={traveling}
         worlds={worlds}
       />
-    ) : menuTab === "play" ? (
+    ) : visibleMenuTab === "play" ? (
       <HowToPlayTab />
-    ) : menuTab === "settings" ? (
+    ) : visibleMenuTab === "cook" ? (
+      <CookbookTab
+        activeWorld={activeWorld}
+        onAction={sendAction}
+        selfEnergy={selfEnergy}
+        selfInventory={selfInventory}
+      />
+    ) : visibleMenuTab === "settings" ? (
       <SettingsTab lowPower={lowPower} onChangeLowPower={changeLowPower} perfHud={perfHud} />
     ) : (
       <LabToolsTab
@@ -2543,11 +2559,12 @@ export function OneGameWorldLab() {
       {menuOpen ? (
         <MenuModal
           activeWorldName={activeWorld?.name ?? null}
-          menuTab={menuTab}
+          menuTab={visibleMenuTab}
           onClose={() => setMenuOpen(false)}
           onCloseLab={closeLab}
           onMenuTabChange={setMenuTab}
           onOpenSocial={openSocialFromMenu}
+          showCookbook={activeWorld?.cooking !== undefined}
           status={status}
         >
           {menuPanel}

@@ -40,6 +40,10 @@ export function HowToPlayTab() {
             Garden: walk to a plot and press <span className={KBD_CLASS}>E</span> to claim, plant, water and harvest; rest
             at the bench to recover energy.
           </li>
+          <li>
+            Cookbook: open the Cookbook tab in this menu to cook crops into dishes, eat dishes for stamina or
+            ship them for coins.
+          </li>
           <li>Chat and emote from the bottom-right panel; invite a friend from the Friends button.</li>
           <li>Travel to another world from the World &amp; travel tab in this menu.</li>
         </ul>

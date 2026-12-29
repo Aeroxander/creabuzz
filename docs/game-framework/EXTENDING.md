@@ -329,7 +329,10 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    `upgradeTool { toolId }` consumes the source and its price, grants the target at full charges, moves an equipped
    source in equip worlds, and exposes owned-source offers as `self.toolUpgrades` for the Pocket's upgrade buttons and
    the `tool:upgraded` event (the Garden demo adds Copper Hoe/Watering Can/Sickle for 60/80/100 coins; the Plaza stays
-   base-only). Talkable NPCs can
+   base-only). Camp cooking is another opt-in host-local layer: `garden.cooking.recipes` defines bounded ingredients,
+   optional stamina-restoring and shippable dishes; `cook { recipeId }` and `eat { item }` validate all inputs before
+   mutating, dishes live in the ordinary inventory and `ship` uses the recipe price (demo: Turnip Stew, Carrot Soup and
+   Tomato Salad). There is no kitchen/station proximity, buff, gift or spoilage layer yet. Talkable NPCs can
    also offer barter `trades` with optional per-player `stock`: purchases are tracked in host-local
    `StoredPlayer.tradeCounts`, checked host-side (`trade_out_of_stock`) and exposed read-only as `trades[].remaining` for
    the sold-out HUD (demo Pip sells tools at stock 1 and exchanges turnips for carrots at stock 2). Worlds may also enable

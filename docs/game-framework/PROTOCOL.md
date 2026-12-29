@@ -320,6 +320,21 @@ and raising it adds remaining. Coin balances live per player in host-local `Stor
 optional so old saves load, validated on load, persisted, never carried or cleared by soft exports/imports or portals;
 absent = configured `coins.starting`; additions clamp at 1e9; coin-free worlds ignore stale values). Results/events are
 unchanged (no coin field); trades add no manifest fields and are host config only.
+A host-local **camp-cooking** config (`garden.cooking.recipes`, 1..8 entries, optional in `/worlds.cooking` only when
+configured) defines 1..4 ingredient stacks (counts 1..99), an optional result item (default recipe id; unique and
+distinct from crop ids, seeds and harvest items), optional `energy` (1..10000; requires Garden energy) and optional
+`sellPrice` (1..1e9; requires Garden shipping); every recipe needs at least one of the last two and cannot consume its
+own result. `cook { recipeId }` checks the joined player, recipe (`invalid_recipe`/`unknown_recipe`) and every
+ingredient stack (`missing_ingredients`, nothing consumed) before consuming the stacks and adding one dish; it returns
+`{ recipeId, item, count }` and broadcasts `garden:cooked` (`{ from, name, recipeId, recipeName, item, count }`).
+`eat { item }` requires an owned dish (`unknown_meal`/`meal_not_owned`), enabled Garden energy (`energy_not_configured`),
+an edible recipe (`meal_no_energy`) and stamina below maximum (`energy_full`) before consuming one dish and restoring
+`min(energy, max - current)`; it returns `{ item, energy, energyMax, restored }` and broadcasts `garden:ate`
+(`{ from, name, recipeId, recipeName, item, energy, energyMax, restored }`). Dishes are ordinary host-local inventory
+entries (no new save field or manifest/portal data); `ship { item, count? }` accepts a dish result at its recipe
+`sellPrice` exactly like a harvested crop. Clients never set prices, stamina gains, ingredients or results; the
+reference client uses `/worlds.cooking` and interest inventory/energy only for labels and readiness. Cooking config is
+unsigned host config, not part of the signed manifest or portal exports.
 A host-local `talk { npcId, choiceId? }` command targets one NPC:
 the host requires the player to be within the shared `NPC_TALK_RANGE` (2.5 m) of the NPC's current pose, rejects silent
 NPCs, muted players and same-session attempts within 250 ms (`invalid_talk`, `unknown_npc`, `too_far`,
@@ -420,7 +435,7 @@ broadcasts `npc:talk` with `{ from, name, npcId, kind, line, nodeId, choices, at
 and sent to every observer, while only the speaking client renders the buttons. A terminal node clears the player's
 active node so a later bare talk restarts at `start`; active nodes are per-player/per-NPC session state (never saved or
 exported, reset on reconnect). Plain line/rule NPCs keep their exact cursor, result and event shapes and ignore
-`choiceId`. `walk`, `interact`, `talk`, `rest`, `trade`, `equipTool` and `upgradeTool` are reference-host commands, not kernel envelope changes.
+`choiceId`. `walk`, `interact`, `talk`, `rest`, `trade`, `cook`, `eat`, `ship`, `equipTool` and `upgradeTool` are reference-host commands, not kernel envelope changes.
 
 Client note: every player-signed operation, including portal consent, is now a kind-27000 Nostr event, so NIP-07 and
 passkey signers can handle the whole flow through ordinary Nostr event signing. The legacy raw BIP-340 consent path

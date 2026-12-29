@@ -6,7 +6,8 @@ optional claims/garden, NPCs, dialogue/quests, trades, coins, tools, seasons, pe
 composed by the reference host (`services/world-rooms`), which keeps the generic Colyseus/HTTP transport, portals,
 directory, social and moderation surface. The Garden also has an opt-in shared-day farm loop: a host calendar with
 weekdays, seasons and daily weather, watered-night crop growth from a crop table, daily stamina, tilling, a seed shop
-and shipping that pays out at the next day rollover.
+and shipping that pays out at the next day rollover. Camp cooking turns harvested crops into dishes that restore
+stamina when eaten or ship for more coins than their ingredients.
 
 This package sits on the generic protocol kernel (`@creaton/game-framework`) and world SDK (`@creaton/game-world-sdk`);
 it does not replace them. FPS/racing genre packages are deliberately **not** pre-built: they would bring their own
@@ -16,14 +17,14 @@ runtime/tick model (deterministic rollback for racing, high-rate simulated input
 
 | Module | What it owns |
 | --- | --- |
-| [`src/config.ts`](src/config.ts) | World/host config types and resolution: garden/claims, energy, seasons, shared calendar, crop table, shipping, pests, tools, NPCs, dialogue trees, quests, trades, coins, rest spots, scene props, environment and spawned worlds |
+| [`src/config.ts`](src/config.ts) | World/host config types and resolution: garden/claims, energy, seasons, shared calendar, crop table, shipping, cooking recipes, pests, tools, NPCs, dialogue trees, quests, trades, coins, rest spots, scene props, environment and spawned worlds |
 | [`src/runtime.ts`](src/runtime.ts) | `WorldRuntime` — authoritative simulation, interest snapshots, commands, NPC A*/schedules/utility AI, dialogue/quests/trades/coins, persistence and portal/export hooks; `manifestForWorld` / `worldGenreFields` |
 | [`src/state.ts`](src/state.ts) | `WorldSave` schema, soft-state mapping, tool/quest/trade/NPC counters, calendar/tilled/shipment state and structural validation |
-| [`src/garden.ts`](src/garden.ts) | Optional garden `WorldFeatureModule` (claims, plots, crops, tilling, energy, seasons, calendar growth, shipping, pests, tools, weather watering) |
+| [`src/garden.ts`](src/garden.ts) | Optional garden `WorldFeatureModule` (claims, plots, crops, tilling, energy, seasons, calendar growth, shipping, cooking, pests, tools, weather watering) |
 | [`src/calendar.ts`](src/calendar.ts) | Pure shared-calendar helpers: date/weekday/year math, per-day deterministic weather, crop stage progress, calendar and environment views, shipping cutoff |
 | [`src/environment.ts`](src/environment.ts) | Day/night and weather clock helpers |
 | [`src/demo.ts`](src/demo.ts) | `DEFAULT_WORLDS`: the Plaza + Garden demo composition (five NPCs, seed trades, daily farm calendar, nature/homestead scenes, collision, environment) |
-| `test/` | 105 tests for config, runtime, garden, shared calendar, tool upgrades, NPC rules, walk/spawn and quest chains; the other 496 integration tests live in `services/world-rooms/test` |
+| `test/` | 112 tests for config, runtime, garden, shared calendar, tool upgrades, camp cooking, NPC rules, walk/spawn and quest chains; the other 498 integration tests live in `services/world-rooms/test` |
 
 Two small worlds share the same protocol/client:
 
@@ -303,23 +304,39 @@ worlds omit the legacy `season` payload. NPC utility scoring also uses this cale
   `StoredPlayer.shipment` while the host hour is before `cutoffHour`; after the cutoff it returns `shipping_closed`.
   At the next shared-day rollover the bin pays `sellPrice × count` coins (clamped to the coin cap), clears the
   shipment and emits `garden:shipment-paid`. Unknown/shipped items are refused with `not_shippable`/`not_enough_items`.
+- `garden.cooking` adds `{ recipes: { <id>: { name?, ingredients: { <item>: count }, resultItem?, energy?,
+  sellPrice? } } }` (1..8 recipes, 1..4 ingredient stacks with counts 1..99). `energy` (1..10000) requires Garden
+  energy; `sellPrice` (1..1e9) requires Garden shipping; every recipe needs at least one so it can be eaten or sold.
+  Results default to the recipe id and must be unique and distinct from every crop id, seed and harvest item; an
+  ingredient may not be the recipe's own result. `cook { recipeId }` checks all ingredients first, then
+  consumes exactly those stacks, adds one dish, emits `garden:cooked` (`{ from, name, recipeId, recipeName, item,
+  count }`) and returns `{ recipeId, item, count }`; a short stack returns `missing_ingredients` with nothing
+  consumed. `eat { item }` consumes an owned dish and restores its `energy` up to the Garden maximum, emits
+  `garden:ate` (`{ from, name, recipeId, recipeName, item, energy, energyMax, restored }`) and returns
+  `{ item, energy, energyMax, restored }`; refusals are `invalid_meal`, `unknown_meal`, `meal_not_owned`,
+  `energy_not_configured`, `meal_no_energy` and `energy_full`, all before mutation. Dishes live in the existing
+  inventory and `ship` accepts a recipe result at its `sellPrice`; prepared dishes survive restarts but no new save
+  field, manifest or portal data is added.
 - The rollover emits one `garden:new-day` event with the new date and weather forecast, and the host's interest plot
   views add `tilled`, `daysGrown`, `daysToReady`, `harvests` (legacy views keep their exact shape). `till` is an
   idempotent free no-op once tilled; `already_watered` prevents double-watering the same day. Releasing/reclaiming a
   claim clears its tilled flag and crop; `tilled`, `calendar`, `shipment`, `daysGrown` and `harvests` are validated as
   optional host-local save fields and never enter soft exports, portals, manifests or `/worlds` (except the static
   resolved config).
-- `/worlds` additionally advertises `calendar`, `cropTable`, `crops` and `shipping` only when configured; the client
+- `/worlds` additionally advertises `calendar`, `cropTable`, `crops`, `shipping` and `cooking` only when configured; the client
   uses `/worlds.cropTable` for seed names and sale prices, shows the `world-lab-calendar` date/clock/weather chip,
-  dynamic seed options/inventory counts, tilled plot rows and the shipping card with pending value and cutoff status.
+  dynamic seed options/inventory counts, tilled plot rows, the shipping card with pending value and cutoff status,
+  and a Cookbook menu tab with recipe readiness plus Eat buttons for prepared dishes.
   Legacy worlds still show the `world-lab-season` chip and use `turnip`/`carrot`/`tomato` directly.
 
 Calendar mode currently has one deterministic clear/rain weather axis, no storms/crop damage, no greenhouse, no
-animals, no festivals/hearts/cooking, no offline stock or price simulation, and one shared calendar per world (no
+animals, no festivals/hearts, no offline stock or price simulation, and one shared calendar per world (no
 per-player sleep-to-skip). Pests are rejected together with `calendar` rather than silently ignored; combining
 `calendar` and `pests` fails startup. The demo Garden uses 6-minute days, 10-day seasons, crops turnip [1,1,1] spring,
 carrot [1,1,2] spring/autumn and tomato [1,2,2] summer with regrow 2; seeds cost 4/6/10 coins, shipping cuts off at
-17:00, and the starting coin balance is 30. The browser run recorded in this change exercised the seed shop, tilling,
+17:00, and the starting coin balance is 30. The demo Garden adds Turnip Stew (2 turnip + 1 carrot, +30 stamina,
+sells for 32), Carrot Soup (2 carrots, +22 stamina, sells for 28) and Tomato Salad (2 tomatoes + 1 turnip, +40
+stamina, sells for 56). The browser run recorded in this change exercised the seed shop, tilling,
 three watered nights with daily stamina, harvest, shipping, next-day payout (30 → 26 → 34 coins) and the calendar HUD.
 
 Worlds can also configure an **environment** (`environment: { dayLengthSeconds?, weather? }`; `dayLengthSeconds` 1..86400
@@ -694,24 +711,26 @@ revocation/rate limiting and a hardened public service are not finished. Read
 ## Test
 
 ```sh
-# genre layer: config, runtime, garden, calendar, tool upgrades, NPCs, quests, environment (105 tests)
+# genre layer: config, runtime, garden, calendar, tool upgrades, camp cooking, NPCs, quests, environment (112 tests)
 pnpm --filter @creaton/game-mmorpg check
 pnpm --filter @creaton/game-mmorpg test
 
-# host transport + genre integration (496 tests; 601 total with the genre layer)
+# host transport + genre integration (498 tests; 610 total with the genre layer)
 pnpm --filter @creaton/world-rooms check
 pnpm --filter @creaton/world-rooms test
 ```
 
-The pure package test files moved here (`garden`, `calendar-farm`, `calendar-runtime`, `tool-upgrades`, `npc-dialogue-trees`,
-`npc-quest-chains`, `npc-schedules`, `npc-talk`, `runtime`, `walk`, `spawn`); the remaining 496 tests stay with the
-host because they drive a real in-process/Colyseus host or the example config. The 105 package tests are the original
-90 plus 12 shared-calendar and 3 tool-upgrade tests; the combined suite is now 601.
+The pure package test files moved here (`garden`, `calendar-farm`, `calendar-runtime`, `tool-upgrades`, `cooking`, `npc-dialogue-trees`,
+`npc-quest-chains`, `npc-schedules`, `npc-talk`, `runtime`, `walk`, `spawn`); the remaining 498 tests stay with the
+host because they drive a real in-process/Colyseus host or the example config. The 112 package tests are the original
+90 plus 12 shared-calendar, 3 tool-upgrade and 7 camp-cooking tests; the combined suite is now 610.
 
 Tests: 11 calendar-farm tests (dates/weekdays/weather/clock views, config and demo resolution, till/seed/stamina costs,
 watered-night growth, rain watering, season/winter clearing, regrow harvests, shipping cutoff and next-day payout,
 save validation) plus one calendar-runtime test (interest calendar/environment/shipment, daily stamina without regen,
-shared rollover and payout), and the existing Garden claims/roles/transfer/reclaim/timing, Plaza
+shared rollover and payout), 7 camp-cooking tests (recipe config/defaults/order, malformed bounds/collisions,
+energy/shipping requirements, demo recipes, all-or-nothing cook and missing-stack errors, eat ownership/clamping/full/
+no-energy refusals, dish shipping and next-day payout alongside crops), and the existing Garden claims/roles/transfer/reclaim/timing, Plaza
 interest/movement/idempotency, Garden restart persistence and
 single-writer lock, soft-import modes/replay/overwrite refusal, in-process host + Colyseus SDK integration, host
 moderation and admin CORS preflight, relay offer publish/query with a mock relay, host-local social/report flows
@@ -851,4 +870,4 @@ baseline equality; connected-player detours with per-tick radius clearance and t
 non-avoidance; target/start-cell holds with speed 0 and recovery; inclusive radius boundary and radius changes; multiple
 players; connected-only rules (offline/record-less ignored, disconnect resumes); base/schedule/utility routes with timers
 and resets during holds; loop/multi-tick/large-dt resume; determinism; separation combination; interest shape/speed,
-no events, unchanged player state; 601 tests total across this package and the host integration suite).
+no events, unchanged player state; 610 tests total across this package and the host integration suite).

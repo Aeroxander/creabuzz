@@ -1,5 +1,15 @@
 import type { ReactNode } from "react";
-import { BookOpen, FlaskConical, Globe2, LogOut, type LucideIcon, Settings, Users, X } from "lucide-react";
+import {
+  BookOpen,
+  CookingPot,
+  FlaskConical,
+  Globe2,
+  LogOut,
+  type LucideIcon,
+  Settings,
+  Users,
+  X,
+} from "lucide-react";
 import { Link } from "one";
 import { ICON_HUD_BUTTON_CLASS } from "./styles";
 import type { MenuTab } from "./types";
@@ -7,6 +17,7 @@ import type { MenuTab } from "./types";
 const MENU_TABS: ReadonlyArray<{ id: MenuTab; label: string; icon: LucideIcon }> = [
   { id: "world", label: "World & travel", icon: Globe2 },
   { id: "play", label: "How to play", icon: BookOpen },
+  { id: "cook", label: "Cookbook", icon: CookingPot },
   { id: "settings", label: "Settings", icon: Settings },
   { id: "lab", label: "Lab tools", icon: FlaskConical },
 ];
@@ -20,6 +31,7 @@ export function MenuModal({
   onClose,
   onOpenSocial,
   onCloseLab,
+  showCookbook = false,
   children,
 }: {
   menuTab: MenuTab;
@@ -29,8 +41,11 @@ export function MenuModal({
   onClose: () => void;
   onOpenSocial: () => void;
   onCloseLab: () => void;
+  /** Render the Cookbook tab only when the active world advertises cooking recipes. */
+  showCookbook?: boolean;
   children: ReactNode;
 }) {
+  const tabs = MENU_TABS.filter(({ id }) => id !== "cook" || showCookbook);
   return (
     <div
       aria-label="Game menu"
@@ -67,7 +82,7 @@ export function MenuModal({
             aria-label="Menu sections"
             className="flex shrink-0 gap-1 overflow-x-auto sm:w-44 sm:flex-col sm:overflow-visible"
           >
-            {MENU_TABS.map(({ id, label, icon: Icon }) => (
+            {tabs.map(({ id, label, icon: Icon }) => (
               <button
                 aria-current={menuTab === id ? "page" : undefined}
                 className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold whitespace-nowrap transition ${

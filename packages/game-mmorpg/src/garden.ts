@@ -20,6 +20,7 @@ import type {
   ResolvedGardenEnergyOptions,
   ResolvedGardenCrop,
   ResolvedGardenCropTable,
+  ResolvedGardenRecipe,
   ResolvedGardenShipping,
   ResolvedGardenSeasons,
   ResolvedToolDefinition,
@@ -269,6 +270,31 @@ function consumeToolCharges(
     if (remaining === undefined || remaining <= 0) continue;
     setStoredToolUses(player, tool.id, remaining - 1);
   }
+}
+
+/** Find the configured recipe whose prepared dish is `item`, preserving config order. */
+function recipeForResult(
+  options: GardenOptions,
+  item: string,
+): { id: string; recipe: ResolvedGardenRecipe } | undefined {
+  if (options.cooking === undefined) return undefined;
+  for (const [id, recipe] of Object.entries(options.cooking.recipes)) {
+    if (recipe.resultItem === item) return { id, recipe };
+  }
+  return undefined;
+}
+
+/** Ingredient stacks whose owned inventory count is below the recipe requirement. */
+function missingRecipeIngredients(
+  recipe: ResolvedGardenRecipe,
+  inventory: Record<string, number>,
+): Array<{ item: string; need: number; have: number }> {
+  const missing: Array<{ item: string; need: number; have: number }> = [];
+  for (const [item, need] of Object.entries(recipe.ingredients)) {
+    const have = inventory[item] ?? 0;
+    if (have < need) missing.push({ item, need, have });
+  }
+  return missing;
 }
 
 /** Current energy for a player, treating an absent value as the configured starting amount. */
@@ -923,14 +949,16 @@ function handleGardenCommand(
         count = payload.count;
       }
       const definition = cropForHarvestItem(cropTable, item);
-      if (definition === undefined) return fail("That item cannot be shipped.", "not_shippable");
+      const recipe = definition === undefined ? recipeForResult(options, item) : undefined;
+      const unitPrice = definition?.sellPrice ?? recipe?.recipe.sellPrice;
+      if (unitPrice === undefined) return fail("That item cannot be shipped.", "not_shippable");
       const clock = calendarClockAt(calendar, state.calendar, context.now);
       if (!shippingOpenAtHour(shipping.cutoffHour, clock.timeOfDay.hour)) {
         return fail(`Shipping is closed for today. It closes at ${hourLabel(shipping.cutoffHour)}.`, "shipping_closed");
       }
       const have = player.inventory[item] ?? 0;
       if (have < count) return fail("You don't have that many to ship.", "not_enough_items");
-      const value = count * definition.sellPrice;
+      const value = count * unitPrice;
       if (!Number.isSafeInteger(value)) return fail("That shipment is too large.", "invalid_shipment");
       const items: Record<string, number> = player.shipment === undefined ? {} : { ...player.shipment.items };
       items[item] = (items[item] ?? 0) + count;
@@ -943,6 +971,81 @@ function handleGardenCommand(
         data: { from: command.playerPubkey, item, count, value, pendingValue },
       });
       return { ok: true, result: { item, count, value, pendingValue } };
+    }
+    case "cook": {
+      const cooking = options.cooking;
+      if (cooking === undefined) return undefined;
+      const recipeId = typeof payload.recipeId === "string" ? payload.recipeId.trim() : "";
+      if (recipeId.length === 0) return fail("Choose a recipe to cook.", "invalid_recipe");
+      if (!Object.hasOwn(cooking.recipes, recipeId)) {
+        return fail("That recipe is not available here.", "unknown_recipe");
+      }
+      const recipe = cooking.recipes[recipeId]!;
+      const missing = missingRecipeIngredients(recipe, player.inventory);
+      if (missing.length > 0) {
+        const needs = missing
+          .map(({ item, need, have }) => `${need} ${item} (have ${have})`)
+          .join(", ");
+        return fail(`You don't have the ingredients for ${recipe.name}: need ${needs}.`, "missing_ingredients");
+      }
+      for (const [ingredient, count] of Object.entries(recipe.ingredients)) {
+        const left = (player.inventory[ingredient] ?? 0) - count;
+        if (left > 0) player.inventory[ingredient] = left;
+        else delete player.inventory[ingredient];
+      }
+      player.inventory[recipe.resultItem] = (player.inventory[recipe.resultItem] ?? 0) + 1;
+      context.emit({
+        type: "garden:cooked",
+        data: {
+          from: command.playerPubkey,
+          name: player.name,
+          recipeId,
+          recipeName: recipe.name,
+          item: recipe.resultItem,
+          count: 1,
+        },
+      });
+      return { ok: true, result: { recipeId, item: recipe.resultItem, count: 1 } };
+    }
+    case "eat": {
+      if (options.cooking === undefined) return undefined;
+      const item = typeof payload.item === "string" ? payload.item.trim() : "";
+      if (item.length === 0) return fail("Choose a dish to eat.", "invalid_meal");
+      const match = recipeForResult(options, item);
+      if (match === undefined) return fail("That item is not a cooked dish.", "unknown_meal");
+      const { id: recipeId, recipe } = match;
+      if ((player.inventory[item] ?? 0) < 1) {
+        return fail(`You don't have ${recipe.name}.`, "meal_not_owned");
+      }
+      if (options.energy === undefined) {
+        return fail("This world doesn't track energy.", "energy_not_configured");
+      }
+      if (recipe.energy === undefined) {
+        return fail(`${recipe.name} can't be eaten for energy.`, "meal_no_energy");
+      }
+      const current = currentEnergy(player, options.energy);
+      const max = normalizeGardenEnergy(options.energy.max, options.energy);
+      if (current >= max) return fail("You're already full of energy.", "energy_full");
+      const remaining = (player.inventory[item] ?? 0) - 1;
+      if (remaining > 0) player.inventory[item] = remaining;
+      else delete player.inventory[item];
+      const energy = normalizeGardenEnergy(Math.min(max, current + recipe.energy), options.energy);
+      const restored = roundGardenEnergy(energy - current);
+      player.energy = energy;
+      context.emit({
+        type: "garden:ate",
+        data: {
+          from: command.playerPubkey,
+          name: player.name,
+          recipeId,
+          recipeName: recipe.name,
+          item,
+          energy,
+          energyMax: max,
+          restored,
+        },
+      });
+      return { ok: true, result: { item, energy, energyMax: max, restored } };
     }
     case "interact": {
       // Proximity-based one-key gardening: the host picks the nearest plot within interactionRange of the player's

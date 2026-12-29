@@ -21,19 +21,19 @@ The generic v0 plan below is implemented on `gameframework`:
   host: world config + authoritative runtime, optional claims/garden (plots, crops, energy, seasons, pests, tools),
   NPCs (A*, schedules, utility AI, dialogue trees, quests, trades, host-local coins), day/night + weather environment,
   and the Plaza/Garden demo worlds. The Garden demo now includes an opt-in Harvest-Moon-style shared calendar, crop
-  table, tilled daily crops, daily stamina, seed shop, next-day shipping payout and coin tool upgrades. **105 package
+  table, tilled daily crops, daily stamina, seed shop, next-day shipping payout, coin tool upgrades and camp cooking. **112 package
   tests.** It consumes the generic SDK; it is not a second framework.
 - **Reference host service:** `services/world-rooms` — Colyseus/HTTP transport composing `@creaton/game-mmorpg` for
   the demo, with manifests, offers, health, seed-host `/directory`, auth-gated portals/exports/imports, relay offer
   publication/discovery (`offerRelayUrls`/`directoryRelayUrls`), a host-local private social graph (friend requests,
   directed blocks, invite-only/open groups with owner/moderator/member roles), player reports with admin resolution,
-  host-wide admin ban/mute/kick moderation and a one-command CLI. **496 host integration tests** (previously 586 in one
-  package; 601 combined with the genre package). The host does not contain farm rules or demo content.
+  host-wide admin ban/mute/kick moderation and a one-command CLI. **498 host integration tests** (previously 586 in one
+  package; 610 combined with the genre package). The host does not contain farm rules or demo content.
 - **Reference client:** `gameweb` `/lab/world` — world-agnostic One Game client in a **game HUD** (top-left profile +
   Friends button opening a drawer with invite link, mutual friends, follow/mute and the host-local **Private social &
   groups** panel; top-right **Menu** + **Close**; right Nearby; bottom-left Pocket with items/energy/tools/Seed;
   bottom-centre hint + Garden/dialogue/trades card; bottom-right Chat with emotes; a modal Menu with **World & travel**,
-  How to play, Settings and Lab tools; URL-less auto-connect remembering host/world and preferring Garden; in-menu
+  How to play, Cookbook, Settings and Lab tools; URL-less auto-connect remembering host/world and preferring Garden; in-menu
   portal travel; Close → `/play`; app tab bar hidden; responsive desktop/mobile trees) with signed joins, interest
   rendering, movement, chat, emotes, Garden actions, **event-based portal consent + browser travel across hosts**,
   mutual-follow friends/private mutes/invite links, a host-local **Private social & groups** panel
@@ -60,9 +60,9 @@ The generic v0 plan below is implemented on `gameframework`:
   intents that the host simulates with the shared `CharacterController` (collision, acceleration, authoritative jump,
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
-  110 tests (55 gameplay + 12 world-lighting + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
-  protocol-template + 14 existing app + 6 shared-calendar helpers + 4 tool-upgrade helpers); 4 package smoke tests; framework 45; SDK 15; 544 new host tests
-  (601 combined: 105 in `game-mmorpg`, 496 host integration in `world-rooms`); browser evidence.
+  118 tests (55 gameplay + 12 world-lighting + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
+  protocol-template + 14 existing app + 6 shared-calendar helpers + 4 tool-upgrade helpers + 8 camp-cooking helpers); 4 package smoke tests; framework 45; SDK 15; 544 new host tests
+  (610 combined: 112 in `game-mmorpg`, 498 host integration in `world-rooms`); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence`/`oak-tree`/`pine-tree`/`bush`/`flower-bush`/`flowers`/`grass`/`rock`/`mushroom` assets ≤64 props with
   x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision derived; one shared `SCENE_ASSET_FILES` table

@@ -33,7 +33,7 @@ screens of the old app are intentionally left out.
 - `@colyseus/sdk` for matchmaking/room joins
 - Existing Godot Web export in an iframe, unchanged
 - `src/ui`, `src/app`, `src/lib` and the selected feature screens are ported from `app/src` and keep the same Tailwind classes and design tokens (`src/styles/app.css` + `retro.css`). A small TanStack Router shim lives in `compat/tanstack-router.tsx`.
-- `/lab/world`'s container is `src/features/lab/OneGameWorldLab.tsx` (session state, effects, input, Colyseus join, shared-calendar/shipment/tool-upgrade parsing and the test hook). Its HUD, menu/travel, social drawer, nearby, pocket, chat, action cards, toasts and touch controls are focused components under `src/features/lab/world/` (23 components in 20 files); the container dropped from 4,132 to 2,403 lines after the HUD split, then grew to 2,594 with the shared-calendar, tilling, shipping and tool-upgrade wiring.
+- `/lab/world`'s container is `src/features/lab/OneGameWorldLab.tsx` (session state, effects, input, Colyseus join, shared-calendar/shipment/tool-upgrade parsing and the test hook). Its HUD, menu/travel, social drawer, nearby, pocket, chat, action cards, toasts and touch controls are focused components under `src/features/lab/world/` (24 components in 21 files); the container dropped from 4,132 to 2,403 lines after the HUD split, then grew to 2,611 with the shared-calendar, tilling, shipping, tool-upgrade and Cookbook wiring.
 
 ## Why some features were left out
 
@@ -60,14 +60,14 @@ cd gameweb
 bun install
 one check
 one test
-node scripts/test-unit.mjs   # portable 110-test run without the One binary (Node 24 + installed tsx)
+node scripts/test-unit.mjs   # portable 118-test run without the One binary (Node 24 + installed tsx)
 one build
 one serve --port 3100
 ```
 
 The tests live in `tests/*.one.test.ts`. `one test` is the canonical runner; `node scripts/test-unit.mjs` (or
-`pnpm test:unit`) runs the same 16 pure helper files without One, using `test-support/` shims for `one/test` and the
-Node 24 test runner. It needs no `one` binary on PATH, and covers all 110 unit tests; keep using `one test` for
+`pnpm test:unit`) runs the same 17 pure helper files without One, using `test-support/` shims for `one/test` and the
+Node 24 test runner. It needs no `one` binary on PATH, and covers all 118 unit tests; keep using `one test` for
 One-runtime/browser behaviour. See [`test-support/`](test-support/).
 
 `one dev` serves on port 3000. The app talks to the relay at the page origin by default (as the old app does); the
@@ -143,13 +143,15 @@ The screen is a **game HUD**, not a column of lab cards. One of two trees mounts
 - **Top-right** — **Menu** (`world-lab-menu-button`) and **Close** (`world-lab-close` → `/play`), plus a chat toggle on
   mobile. The **Menu** is a modal with tabs: **World & travel** (current world, one-click destination cards for the other
   worlds on this host, destination/import selects, Travel button, and an expandable "Travel to another host" discovery
-  form), **How to play** (controls and things to do), **Settings** (performance/low-power/telemetry), and **Lab tools**
+  form), **How to play** (controls and things to do), **Cookbook** (only when the world advertises cooking recipes: recipe
+  readiness and Eat buttons), **Settings** (performance/low-power/telemetry), and **Lab tools**
   (world host/connect, world tabs, signed-manifest line, avatar asset status, reference-client notes and lab links).
   Its footer links Friends & social, Home and Close world lab; Escape closes the menu.
 - **Right (desktop)** — Nearby card (`world-lab-nearby`): Players in range (`world-lab-players`, self row + remote names
   and coordinates), Host NPCs (`world-lab-npcs`, activity and needs rows) and the no-claims note for non-Garden worlds.
   On mobile a **Nearby** pill in the top bar opens the same card.
-- **Bottom-left** — **Pocket** (`world-lab-pocket`): item counts (`world-lab-inventory`), energy bar + full readout
+- **Bottom-left** — **Pocket** (`world-lab-pocket`): item counts (`world-lab-inventory`, including owned cooked dishes),
+  energy bar + full readout
   (`world-lab-energy`), tools/equipped buttons (`world-lab-tools`), tool upgrade buttons (`world-lab-tool-upgrades`),
   coins when configured (`world-lab-coins`) and, in
   Garden worlds, the Seed selector (`world-lab-seed`).
@@ -221,6 +223,16 @@ The page:
   (`garden:new-day`, `garden:shipment-paid`). A browser run at 24 s/day verified buy seed 30→26 coins, till/plant/water,
   three watered nights with daily stamina, harvest `Turnip ×1`, `Shipping: 8 coins pending`, next-day `Coins 34`, and a
   non-overlapping 390×844 mobile HUD; legacy worlds still show the old `world-lab-season` chip and direct plant flow;
+- shows **camp cooking** when `/worlds.cooking` is present: the Menu gains a `world-lab-menu-tab-cook` **Cookbook** tab
+  (hidden on worlds without cooking). Recipes render in `/worlds.cooking` order (`world-lab-recipe-<id>`) with
+  crop-aware ingredient counts, stamina/coin benefits and a `world-lab-cook-<id>` button (`aria-label="Cook <name>"`)
+  that is disabled while any ingredient stack is short and sends `cook { recipeId }`. Owned cooked dishes appear in the
+  Cookbook's `world-lab-prepared-dishes` section with `world-lab-eat-<item>` buttons (disabled at full stamina), in the
+  Pocket inventory line, and in the Shipping card as `world-lab-ship-<item>` buttons at the recipe's `sellPrice`.
+  `garden:cooked`, `garden:ate` and dish shipping log to chat (`cooked Turnip Stew`, `ate Turnip Stew (+30 energy)` and
+  the existing shipped line). The client uses the static `/worlds.cooking` catalog only for labels, readiness and
+  prices; the host still validates and applies every cook/eat/ship action. The debug hook keeps exposing `energy`,
+  `serverSelf.inventory`, `coins` and `shipment`, so cooked dishes need no new debug field.
 - shows **Garden seasons** when the host configures `garden.seasons`: `world:interest.season` drives the top-centre
   season chip (`world-lab-season`, e.g. `Season Spring · turnip growth ×2 · +1 harvest · 34% · 20s left`; fallow seasons read
   `Season Winter · fallow · 52% · 9s left`). The host freezes a favored crop's growth duration at planting and adds +1
@@ -863,7 +875,7 @@ TypeScript, shared by the host and the web client, and covered by 55 `one test` 
   `PathFollower` to walk a six-waypoint loop around the café, crate and tree, with its own animation state machine.
 - **HUD/test hook:** `window.__oneGamePlayLab.snapshot()` exposes read-only state (player, animation, events, focus,
   plots, inventory, NPC, audio, asset flags) for Playwright; it exposes no controls. The controls hint and test ids are
-  `play-*`; `one check`, `one test` (110 total, including 12 world-lighting, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform, 2 performance-helper, 6 shared-calendar helper and 4 tool-upgrade helper tests), the portable `node scripts/test-unit.mjs` (same 110 without the One binary) and `one build` pass. The whole
+  `play-*`; `one check`, `one test` (118 total, including 12 world-lighting, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform, 2 performance-helper, 6 shared-calendar helper, 4 tool-upgrade helper and 8 camp-cooking helper tests), the portable `node scripts/test-unit.mjs` (same 118 without the One binary) and `one build` pass. The whole
   HUD/debug overlay (badge, Sprout Hollow intro/controls/notice/perf, Sprout/Garden/Neighbour cards) is **closed by
   default** for a clean game view; the **Debug** button (`play-debug-toggle`) opens it, and **Close debug** or the
   intro × (`play-info-close`) hides it again. Reloads start closed again.

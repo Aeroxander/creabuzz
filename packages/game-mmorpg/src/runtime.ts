@@ -3650,6 +3650,7 @@ export function worldGenreFields(world: ResolvedWorldDefinition): Record<string,
       ? {}
       : { crops: world.garden.crops, cropTable: world.garden.cropTable }),
     ...(world.garden?.shipping === undefined ? {} : { shipping: world.garden.shipping }),
+    ...(world.garden?.cooking === undefined ? {} : { cooking: world.garden.cooking }),
     environment: world.environment ?? null,
     tools: world.tools ?? null,
     ...(world.tools === undefined ? {} : { toolMode: world.toolMode }),

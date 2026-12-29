@@ -10,7 +10,7 @@ shared, pure TypeScript package `@creaton/game-play`, wires them into a small pl
 connects collision, prediction and the animated avatar to the multiplayer world (`/lab/world` + `services/world-rooms`).
 
 > **Code placement (2026-12):** the host-side game layer described below — world config/runtime, Garden/claims, shared
-> day calendar, daily crops/stamina/shipping, NPCs, quests, trades, coins, tools, seasons, pests, environment and the
+> day calendar, daily crops/stamina/shipping/cooking, NPCs, quests, trades, coins, tools, seasons, pests, environment and the
 > demo worlds — now lives in
 > [`packages/game-mmorpg`](../../packages/game-mmorpg). The `services/world-rooms` reference host supplies Colyseus/HTTP
 > transport, portals, directory, social/moderation and the CLI, and composes the genre package. "The host" below means
@@ -138,6 +138,20 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   `CropRecord.daysGrown`/`harvests`, `StoredPlayer.shipment`) are host-local. Pests are rejected with `calendar`
   rather than silently ignored. Full config/rules are in
   [`packages/game-mmorpg/README.md`](../../packages/game-mmorpg/README.md#shared-day-calendar-opt-in-farm-loop).
+- **Camp cooking:** the Garden can add `garden.cooking` recipes (1..8; optional name and result item; 1..4 ingredient
+  stacks with counts 1..99; optional `energy` 1..10000 requiring Garden energy and `sellPrice` 1..1e9 requiring Garden
+  shipping, at least one per recipe). Result items must be unique and distinct from crop ids, seeds and harvest items;
+  a recipe cannot consume its own result. `cook { recipeId }` checks the recipe and every ingredient stack before
+  consuming anything, consumes the stacks, adds one dish, emits `garden:cooked` and returns `{ recipeId, item,
+  count }`; a short stack is refused with `missing_ingredients`, `invalid_recipe` or `unknown_recipe`. `eat { item }`
+  consumes an owned dish only when the Garden tracks energy, the recipe has an `energy` value and stamina is not full
+  (`invalid_meal`, `unknown_meal`, `meal_not_owned`, `energy_not_configured`, `meal_no_energy`, `energy_full`), restores
+  `min(energy, max - current)`, emits `garden:ate` and returns `{ item, energy, energyMax, restored }`. Dishes are
+  ordinary inventory entries with no new save field; `ship` accepts a recipe result at its `sellPrice` and pays it at
+  the next day rollover like crops. The demo Garden adds Turnip Stew (2 turnip + 1 carrot, +30 stamina, 32 coins),
+  Carrot Soup (2 carrots, +22 stamina, 28 coins) and Tomato Salad (2 tomatoes + 1 turnip, +40 stamina, 56 coins); the
+  Plaza has no cooking. Exact validation and refusals are in
+  [`packages/game-mmorpg/README.md`](../../packages/game-mmorpg/README.md#shared-day-calendar-opt-in-farm-loop).
 
 **Reference client (`/lab/world`).**
 
@@ -194,6 +208,14 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   energy 19), shipped under the cutoff (`Shipping: 8 coins pending`), and saw the next rollover pay `Coins 34`; mobile
   390×844 HUD layout stayed non-overlapping. The legacy seasons/environment/pest bullets below describe timer worlds
   and the Plaza; in a calendar Garden the daily clock and clear/rain roll supersede their sub-day gameplay effects.
+- **Cookbook HUD:** when `/worlds.cooking` is present, the menu adds a **Cookbook** tab listing recipes in config order
+  with owned/required ingredient counts, stamina/coin benefits and a Cook button per recipe (disabled while any stack is
+  short). The Cookbook also lists prepared dishes with Eat buttons (disabled at full stamina), while the Pocket
+  inventory line appends owned dishes and the Shipping card adds dish buttons at their configured sell prices. The
+  commands are the normal `cook { recipeId }`, `eat { item }` and `ship { item, count: 1 }` actions; the client only
+  uses `/worlds.cooking` for labels and readiness and never applies host costs or gains. Kitchen/station placement is
+  not required: cooking is a menu action rather than a proximity interaction, and that is the deliberate limit of this
+  slice.
 - **Garden seasons:** when the host configures `garden.seasons`, `/worlds.seasons` advertises the cycle and every
   `world:interest` tick adds `season: { index, id, name, crop, growthMultiplier, progress, remainingSeconds }` (the host
   reads its clock once per tick so every observer of that tick gets the same value). `/lab/world` shows the top-centre
@@ -1151,8 +1173,9 @@ Idle).
   trees), additional distinct villager designs/animations (three palette rigs exist; Tilly adds a fifth demo NPC),
   deeper weather (day/night, weather
   with energy-regen, planting-time growth and rain auto-watering effects plus a next-weather forecast are in place),
-  deeper tools/economy (general shop UI, starting tools; barter and coin trades, stock limits, opt-in tool switching and
-  tool durability exist; coins are optional and the current demo enables them for seeds/shipping), physical-device performance/long-session
+  deeper tools/economy (general shop UI, starting tools; barter and coin trades, stock limits, opt-in tool switching,
+  tool durability, tool upgrades and camp cooking exist; coins are optional and the current demo enables them for
+  seeds/shipping), physical-device performance/long-session
   coverage and the remaining CC0 crop/interior packs (the Quaternius nature pack is done). Gameplay data does not travel through portals; the target host enforces its own
   signed rules. The world lab verifies manifest signatures/expiry/host+world binding before using `gameplay`; session
   proofs/portal consent now come from shared `playerSessionProofTemplate`/`portalConsentTemplate` builders and commands
@@ -1202,7 +1225,9 @@ Idle).
   plant/water/harvest energy costs and/or add harvest items, applied
   host-side and shown as `Tools: <names>` (or as switchable buttons in opt-in `toolMode: "equip"` worlds); talkable NPCs
   can also barter items or optional coins for tools/items (`trade`) with a Trades row on focus; coin worlds show a
-  `Coins N` HUD line. **Performance:** live FPS/draw telemetry and a persisted low-power mode
+  `Coins N` HUD line. **Cooking:** optional Garden recipes (`garden.cooking`) turn ingredient stacks into dishes through
+  the all-or-nothing `cook` command; dishes restore stamina with `eat`, appear in the Pocket and can be shipped for
+  coins at their recipe price. **Performance:** live FPS/draw telemetry and a persisted low-power mode
   (30 fps cap, dynamic resolution; default on mobile/narrow viewports) keep the reference lab usable on weaker devices.
   **Weather depth:** planting-time weather growth (stacking with seasons), next-weather forecast, a HUD line, free rain
   auto-watering of dry crops and optional host-timed crop pests (afterSeconds + optional weather filter; freeze growth
@@ -1270,15 +1295,15 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/game-mmorpg check
-pnpm --filter @creaton/game-mmorpg test        # 105 genre tests (config/runtime/garden/calendar/tool upgrades/NPC rules)
+pnpm --filter @creaton/game-mmorpg test        # 112 genre tests (config/runtime/garden/calendar/tool upgrades/camp cooking/NPC rules)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 496 host integration tests (host + genre; 601 combined with game-mmorpg)
+pnpm --filter @creaton/world-rooms test        # 498 host integration tests (host + genre; 610 combined with game-mmorpg)
 
 # web client/package tests + build
 cd gameweb
 ~/.local/bin/one check
-~/.local/bin/one test          # 110 tests, including 55 gameplay + 12 world-lighting + 4 NPC-talk helper + 5 scene-transform + 2 performance-helper + 4 manifest + 4 protocol-template + 6 shared-calendar helper + 4 tool-upgrade helper tests
-node scripts/test-unit.mjs     # the same 110 pure tests without the One binary (Node 24 + tsx + test-support shims)
+~/.local/bin/one test          # 118 tests, including 55 gameplay + 12 world-lighting + 4 NPC-talk helper + 5 scene-transform + 2 performance-helper + 4 manifest + 4 protocol-template + 6 shared-calendar helper + 4 tool-upgrade helper + 8 camp-cooking helper tests
+node scripts/test-unit.mjs     # the same 118 pure tests without the One binary (Node 24 + tsx + test-support shims)
 ~/.local/bin/one build
 ~/.local/bin/one serve --port 3100
 # open http://127.0.0.1:3100/lab/play in a WebGPU browser

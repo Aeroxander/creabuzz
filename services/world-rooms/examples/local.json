@@ -1105,6 +1105,39 @@
         },
         "shipping": {
           "cutoffHour": 17
+        },
+        "cooking": {
+          "recipes": {
+            "turnip-stew": {
+              "name": "Turnip Stew",
+              "ingredients": {
+                "turnip": 2,
+                "carrot": 1
+              },
+              "resultItem": "turnip-stew",
+              "energy": 30,
+              "sellPrice": 32
+            },
+            "carrot-soup": {
+              "name": "Carrot Soup",
+              "ingredients": {
+                "carrot": 2
+              },
+              "resultItem": "carrot-soup",
+              "energy": 22,
+              "sellPrice": 28
+            },
+            "tomato-salad": {
+              "name": "Tomato Salad",
+              "ingredients": {
+                "tomato": 2,
+                "turnip": 1
+              },
+              "resultItem": "tomato-salad",
+              "energy": 40,
+              "sellPrice": 56
+            }
+          }
         }
       },
       "collision": {

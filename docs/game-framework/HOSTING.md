@@ -326,6 +326,28 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   turnip [1,1,1] spring (sell 8), carrot [1,1,2] spring/autumn (sell 12), tomato [1,2,2] summer with regrow 2 (sell 20),
   30 starting coins, Pip's seed trades (4/6/10 coins) and a 17:00 cutoff. Full rules and browser evidence are in
   [packages/game-mmorpg/README.md](../../packages/game-mmorpg/README.md).
+- `garden.cooking` adds **opt-in camp cooking**. `recipes` is an object of 1..8 recipes in config order; recipe ids are
+  trimmed 1..32 chars. Each recipe has an optional `name` (trimmed 1..40, default id), `ingredients` (1..4 trimmed
+  unique item ids, each integer count 1..99), optional `resultItem` (trimmed 1..32, default recipe id), optional
+  `energy` (integer 1..10000; requires `garden.energy`) and optional `sellPrice` (integer 1..1000000000; requires
+  `garden.shipping`); every recipe must set at least one of `energy`/`sellPrice`. Result items must be unique and must
+  not collide with any crop id, seed item or harvest item, and a recipe's ingredients may not include its own result.
+  Malformed config fails startup under `world-host: garden cooking for <worldId> ...` (including
+  `requires Garden energy or shipping`, `.recipes must be an object`, `.ingredients must contain between 1 and 4
+  items`, `.energy requires Garden energy`, `.sellPrice requires garden shipping`, and result collision errors).
+  `cook { recipeId }` checks the recipe (`invalid_recipe`, `unknown_recipe`) and that every ingredient stack is owned
+  (`missing_ingredients` with the short stacks) before consuming anything; success consumes the ingredient stacks
+  (removing empty ones), adds one result, emits `garden:cooked` (`{ from, name, recipeId, recipeName, item, count }`)
+  and returns `{ recipeId, item, count }`. `eat { item }` finds the recipe by result item, requires an owned dish
+  (`unknown_meal`, `meal_not_owned`), enabled Garden energy (`energy_not_configured`), an edible recipe
+  (`meal_no_energy`) and current stamina below maximum (`energy_full`) before consuming one dish; it restores
+  `min(recipe.energy, max - current)`, emits `garden:ate` (`{ from, name, recipeId, recipeName, item, energy,
+  energyMax, restored }`) and returns `{ item, energy, energyMax, restored }`. Dishes live in the existing per-player
+  inventory; no new save field or manifest/portal data is added. `ship` accepts a recipe result when it has
+  `sellPrice` (pending shipment and next-day payout use that price; recipes without `sellPrice` remain
+  `not_shippable`). The demo Garden defines Turnip Stew (2 turnip + 1 carrot, +30 stamina, 32 coins), Carrot Soup
+  (2 carrots, +22 stamina, 28 coins) and Tomato Salad (2 tomatoes + 1 turnip, +40 stamina, 56 coins); the Plaza has no
+  cooking. `/lab/world` adds a Cookbook menu tab, dish counts in the Pocket and dish ship buttons.
 - `garden.pests` adds **optional crop pests**: `afterSeconds` (integer 1..86400, default 10) is how long after planting a
   crop may be infested, and optional `weather` (1..8 unique trimmed ids naming configured environment weather entries;
   requires a world weather cycle) restricts spawning to those weather ids at the tick. Non-object or invalid values fail
@@ -553,7 +575,7 @@ admin routes. Colyseus matchmaking routes use the same allowlist.
 | GET | `/health` | `{ ok, serverId, url, protocolVersion, worlds: HostHealth[] }`; each world reports manifest expiry/expiring-soon, tick, players, capacity, uptime |
 | GET | `/.well-known/creaton-worlds.json` | `{ protocolVersion, serverId, manifests: SignedWorldManifest[] }` |
 | GET | `/.well-known/creaton-worlds/:worldId.json` | one signed manifest, or 404 |
-| GET | `/worlds` | live directory: `{ serverId, allowLegacyMove, worlds }`; each world has world metadata, signed manifest (with `gameplay`), runtime `roomId` (ephemeral), player count, plus convenience `collision` (`boxes`/`circles`), `boundsHalfExtent`, `playerRadius`, `interactionRange` (Garden, else null), `spawn` for client prediction/prompts, host-local decorative `scene` (`{ props: [{ asset, x, z, yaw, scale }] }`), `energy` (resolved Garden energy config, else null), `restSpots` (resolved `{ id, name, x, z, radius, cooldownSeconds }[]`, always present, empty when none), `seasons` (resolved `{ lengthSeconds, cycle: [{ id, name, crop, growthMultiplier }] }`, else null), optional Garden `calendar` (`{ dayLengthSeconds, seasonDays, start, weather }`), `crops` (ordered ids), `cropTable` (resolved entries with `id`, `name`, `seasons`, `days`, `regrow`, `harvest`, `seedItem`, `harvestItem`, `sellPrice`) and `shipping` (`{ cutoffHour }`), `environment` (resolved `{ dayLengthSeconds, weather?: { lengthSeconds, cycle: [{ id, name, energyRegenMultiplier }] } }`, else null) and `tools` (resolved `{ id, name, effect, value }[]`, else null) |
+| GET | `/worlds` | live directory: `{ serverId, allowLegacyMove, worlds }`; each world has world metadata, signed manifest (with `gameplay`), runtime `roomId` (ephemeral), player count, plus convenience `collision` (`boxes`/`circles`), `boundsHalfExtent`, `playerRadius`, `interactionRange` (Garden, else null), `spawn` for client prediction/prompts, host-local decorative `scene` (`{ props: [{ asset, x, z, yaw, scale }] }`), `energy` (resolved Garden energy config, else null), `restSpots` (resolved `{ id, name, x, z, radius, cooldownSeconds }[]`, always present, empty when none), `seasons` (resolved `{ lengthSeconds, cycle: [{ id, name, crop, growthMultiplier }] }`, else null), optional Garden `calendar` (`{ dayLengthSeconds, seasonDays, start, weather }`), `crops` (ordered ids), `cropTable` (resolved entries with `id`, `name`, `seasons`, `days`, `regrow`, `harvest`, `seedItem`, `harvestItem`, `sellPrice`), `shipping` (`{ cutoffHour }`) and, only when configured, `cooking` (`{ recipes: { <id>: { name, ingredients, resultItem, energy?, sellPrice? } } }`), `environment` (resolved `{ dayLengthSeconds, weather?: { lengthSeconds, cycle: [{ id, name, energyRegenMultiplier }] } }`, else null) and `tools` (resolved `{ id, name, effect, value }[]`, else null) |
 | GET | `/directory` | seed-host directory: own worlds + trusted manifests + lazily fetched `directoryPeerUrls` + verified kind-37025 offers from `directoryRelayUrls`; returns `{hosts, errors}` |
 | GET | `/offers` | signed NIP-01 kind-37025 world offers as JSON, one per world/shard; 503 if a manifest expired. With `offerRelayUrls` configured the CLI also publishes these to relays. |
 | POST | `/portals/issue` | source host co-signs a player-consented ticket (player secret never sent) |
@@ -778,6 +800,11 @@ the source manifest from trust, verifies the export
   `daysGrown`/`harvests` integers (0..1e6); players may carry `shipment { items: positive integer counts,
   value: non-negative integer ≤1e15 }`; all are optional so old saves load unchanged, and none enter soft exports,
   imports, manifests or portals. Interest `self.shipment` is present only for shipping-enabled calendar Gardens.
+- Cooking: optional `garden.cooking` recipes (1..8; 1..4 ingredient stacks, counts 1..99; unique results not colliding
+  with crop/seed/harvest keys; at least one of `energy` 1..10000 or `sellPrice` 1..1e9; `energy` requires Garden
+  energy, `sellPrice` requires Garden shipping; ids/names bounded; no self-result ingredients). Dishes are ordinary
+  per-player inventory entries, so they persist with inventory and are never exported/imported/portalled; `cook` and
+  `eat` validate all inputs before mutating; `ship` uses the recipe `sellPrice`; no new save fields.
 - Tools: optional; 1..8 entries, ids ≤32 chars, names ≤40 chars, effect in the four supported values, discount value
   >0..10000, harvestBonus integer 1..10, optional `uses` integer 1..10000, optional `upgradeFrom` (another configured
   tool id) with `upgradeCost` integer 1..1000000000 (both together, only with world `coins`, one upgrade per source, no
@@ -1404,8 +1431,8 @@ travel** panel set the target host to `http://127.0.0.1:4211`, choose **Find wor
 click **Travel**. The lab signs the auth proofs, export, consent and ticket flow for you.
 
 The automated proof is `pnpm --filter @creaton/world-rooms test` (specifically
-`test/federation.test.ts`; the host suite is 496 integration tests, plus 105 genre tests in
-`pnpm --filter @creaton/game-mmorpg test`, 601 combined). It starts two CLI processes with temporary data dirs and verifies:
+`test/federation.test.ts`; the host suite is 498 integration tests, plus 112 genre tests in
+`pnpm --filter @creaton/game-mmorpg test`, 610 combined). It starts two CLI processes with temporary data dirs and verifies:
 
 1. both hosts sign different manifests with the same ruleset hash;
 2. a player joins A's Plaza with a signed join proof, and A exports signed soft state with an export proof;

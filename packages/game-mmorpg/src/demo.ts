@@ -206,6 +206,36 @@ const DEMO_GARDEN_SHIPPING: NonNullable<GardenWorldOptions["shipping"]> = {
 };
 
 /**
+ * Shared demo camp-cooking recipes. Each dish is worth a little more than its
+ * raw ingredients when shipped and restores daily stamina when eaten.
+ */
+const DEMO_GARDEN_COOKING: NonNullable<GardenWorldOptions["cooking"]> = {
+  recipes: {
+    "turnip-stew": {
+      name: "Turnip Stew",
+      ingredients: { turnip: 2, carrot: 1 },
+      resultItem: "turnip-stew",
+      energy: 30,
+      sellPrice: 32,
+    },
+    "carrot-soup": {
+      name: "Carrot Soup",
+      ingredients: { carrot: 2 },
+      resultItem: "carrot-soup",
+      energy: 22,
+      sellPrice: 28,
+    },
+    "tomato-salad": {
+      name: "Tomato Salad",
+      ingredients: { tomato: 2, turnip: 1 },
+      resultItem: "tomato-salad",
+      energy: 40,
+      sellPrice: 56,
+    },
+  },
+};
+
+/**
  * Host-local base demo tools shared by both worlds. Their effects only apply
  * in the Garden: the Hoe shaves one energy off tilling and planting, the
  * Watering Can one off watering, and the Sickle adds one bonus item to every
@@ -548,7 +578,7 @@ export const DEFAULT_WORLDS: WorldDefinition[] = [
     worldId: "garden",
     name: "Claim Garden",
     kind: "garden",
-    description: "Shared day calendar, plots, daily crops, stamina, seed shop and shipping on the same protocol.",
+    description: "Shared day calendar, plots, daily crops, stamina, seed shop, cooking and shipping on the same protocol.",
     environment: DEMO_ENVIRONMENT,
     garden: {
       growSeconds: 20,
@@ -562,6 +592,7 @@ export const DEFAULT_WORLDS: WorldDefinition[] = [
       },
       cropTable: DEMO_GARDEN_CROP_TABLE,
       shipping: DEMO_GARDEN_SHIPPING,
+      cooking: DEMO_GARDEN_COOKING,
     },
     collision: DEMO_GARDEN_COLLISION,
     scene: DEMO_GARDEN_SCENE,

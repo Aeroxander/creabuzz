@@ -4,9 +4,11 @@ import { SEED_CROPS } from "./types";
 import type {
   CalendarView,
   ChatLine,
+  CookingInfo,
   EnvironmentView,
   PlotView,
   QuestView,
+  RecipeInfo,
   SeasonView,
   SeedCrop,
   TimeOfDayView,
@@ -192,6 +194,23 @@ export function describeEvent(event: any): ChatLine | null {
       text: `shipped ${data.item} ×${data.count} (+${data.value} coins)${pending}`,
     };
   }
+  if (event?.type === "garden:cooked") {
+    return {
+      id,
+      kind: "event",
+      who: data.name || shortKey(data.from),
+      text: `cooked ${data.recipeName || data.item || "a dish"}`,
+    };
+  }
+  if (event?.type === "garden:ate") {
+    const restored = typeof data.restored === "number" ? data.restored : 0;
+    return {
+      id,
+      kind: "event",
+      who: data.name || shortKey(data.from),
+      text: `ate ${data.recipeName || data.item || "a dish"} (+${restored} energy)`,
+    };
+  }
   if (event?.type === "garden:shipment-paid") {
     const items =
       data.items && typeof data.items === "object"
@@ -320,6 +339,170 @@ export function seedOptionsFor(world: WorldInfo | null): SeedOption[] {
 /** Default seed selection for a world: its first calendar crop, or "turnip" for legacy Gardens. */
 export function defaultSeedFor(world: WorldInfo | null): SeedCrop {
   return seedOptionsFor(world)[0]?.id ?? "turnip";
+}
+
+/** One configured recipe with its `/worlds.cooking` key. */
+export interface RecipeEntry {
+  id: string;
+  recipe: RecipeInfo;
+}
+
+/** Recipes advertised by a world in `/worlds.cooking` order (empty when cooking is absent or malformed). */
+export function recipeEntries(cooking: CookingInfo | null | undefined): RecipeEntry[] {
+  if (!cooking || typeof cooking.recipes !== "object" || cooking.recipes === null) return [];
+  return Object.entries(cooking.recipes).map(([id, recipe]) => ({ id, recipe }));
+}
+
+/** Display label for an inventory item id: crop names from `cropTable`, otherwise the raw item id. */
+export function itemLabel(world: WorldInfo | null | undefined, item: string): string {
+  const cropTable = world?.cropTable;
+  if (cropTable) {
+    for (const crop of Object.values(cropTable)) {
+      if (crop.harvestItem === item) return crop.name || crop.id;
+    }
+    for (const crop of Object.values(cropTable)) {
+      if (crop.seedItem === item) return `${crop.name || crop.id} seeds`;
+    }
+  }
+  return item;
+}
+
+/** One recipe ingredient's owned and required counts; `missing` is how many more the player needs. */
+export interface IngredientStatus {
+  /** Inventory item id consumed by the recipe. */
+  item: string;
+  /** Display label resolved from the world's crop table, or the item id. */
+  label: string;
+  have: number;
+  required: number;
+  missing: number;
+}
+
+/** Owned/required counts for every ingredient of a recipe, in configured ingredient order. */
+export function ingredientStatuses(
+  recipe: RecipeInfo,
+  inventory: Record<string, number>,
+  world?: WorldInfo | null,
+): IngredientStatus[] {
+  return Object.entries(recipe.ingredients).map(([item, required]) => {
+    const have = inventory[item] ?? 0;
+    return {
+      item,
+      label: itemLabel(world, item),
+      have,
+      required,
+      missing: Math.max(0, required - have),
+    };
+  });
+}
+
+/** Ingredients the player is short on, in recipe order; empty when the recipe can be cooked. */
+export function missingIngredients(
+  recipe: RecipeInfo,
+  inventory: Record<string, number>,
+  world?: WorldInfo | null,
+): IngredientStatus[] {
+  return ingredientStatuses(recipe, inventory, world).filter((status) => status.missing > 0);
+}
+
+/** One owned cooked dish, in recipe display order. */
+export interface PreparedDish {
+  /** Recipe that produced the dish (the first recipe wins if a host repeats a result item). */
+  recipeId: string;
+  /** Inventory item id (`resultItem`). */
+  item: string;
+  name: string;
+  count: number;
+  /** Stamina restored when eaten; present only when the dish is edible. */
+  energy?: number;
+  /** Coins paid per dish when shipped; present only when the dish is shippable. */
+  sellPrice?: number;
+}
+
+/** Owned cooked dishes (`inventory > 0`) in recipe order; absent cooking yields none. */
+export function preparedDishes(
+  cooking: CookingInfo | null | undefined,
+  inventory: Record<string, number>,
+): PreparedDish[] {
+  const dishes: PreparedDish[] = [];
+  const seen = new Set<string>();
+  for (const { id, recipe } of recipeEntries(cooking)) {
+    const item = recipe.resultItem;
+    if (typeof item !== "string" || item.length === 0 || seen.has(item)) continue;
+    const count = inventory[item] ?? 0;
+    if (count <= 0) continue;
+    seen.add(item);
+    dishes.push({
+      recipeId: id,
+      item,
+      name: recipe.name || item,
+      count,
+      ...(typeof recipe.energy === "number" ? { energy: recipe.energy } : {}),
+      ...(typeof recipe.sellPrice === "number" ? { sellPrice: recipe.sellPrice } : {}),
+    });
+  }
+  return dishes;
+}
+
+/** Inventory-line summary for owned dishes, e.g. "Turnip Stew ×2 · Carrot Soup ×1". */
+export function preparedDishesText(dishes: PreparedDish[]): string {
+  return dishes.map((dish) => `${dish.name} ×${dish.count}`).join(" · ");
+}
+
+/** One owned crop or dish that the existing `ship` command can take, with its unit sell price. */
+export interface ShippableItem {
+  kind: "crop" | "dish";
+  /** Crop id or recipe id; unique within its kind. */
+  id: string;
+  /** Inventory item id sent to the host. */
+  item: string;
+  name: string;
+  count: number;
+  sellPrice: number;
+}
+
+/**
+ * Owned shippable crops (crop-table order) followed by owned dishes with a `sellPrice`
+ * (recipe order). Crops are aggregated exactly as the existing Shipping row did.
+ */
+export function shippableItems(
+  world: WorldInfo | null | undefined,
+  inventory: Record<string, number>,
+): ShippableItem[] {
+  const items: ShippableItem[] = [];
+  const seen = new Set<string>();
+  if (world?.cropTable) {
+    for (const crop of Object.values(world.cropTable)) {
+      const count = inventory[crop.harvestItem] ?? 0;
+      if (count <= 0 || seen.has(crop.harvestItem)) continue;
+      seen.add(crop.harvestItem);
+      items.push({
+        kind: "crop",
+        id: crop.id,
+        item: crop.harvestItem,
+        name: crop.name || crop.id,
+        count,
+        sellPrice: crop.sellPrice,
+      });
+    }
+  }
+  for (const { id, recipe } of recipeEntries(world?.cooking)) {
+    if (typeof recipe.sellPrice !== "number") continue;
+    const item = recipe.resultItem;
+    if (typeof item !== "string" || item.length === 0) continue;
+    const count = inventory[item] ?? 0;
+    if (count <= 0 || seen.has(item)) continue;
+    seen.add(item);
+    items.push({
+      kind: "dish",
+      id,
+      item,
+      name: recipe.name || item,
+      count,
+      sellPrice: recipe.sellPrice,
+    });
+  }
+  return items;
 }
 
 /** Human-readable reward summary for the quest tracker. */

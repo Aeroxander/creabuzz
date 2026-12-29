@@ -46,6 +46,8 @@ export interface WorldInfo {
   cropTable?: Record<string, CropInfo>;
   /** Optional calendar Garden shipping bin settings. */
   shipping?: ShippingInfo;
+  /** Optional camp-cooking recipes advertised by a Garden; absent on worlds without cooking. */
+  cooking?: CookingInfo;
   /** Browser-side manifest verification result (signed/expiry/server/world binding). */
   manifestVerified?: boolean;
   /** Manifest hash when verification succeeded. */
@@ -115,6 +117,25 @@ export interface CropInfo {
 /** Calendar Garden shipping bin config from `/worlds.shipping`. */
 export interface ShippingInfo {
   cutoffHour: number;
+}
+
+/** One camp-cooking recipe from `/worlds.cooking.recipes`. */
+export interface RecipeInfo {
+  /** Display name of the cooked dish. */
+  name: string;
+  /** Ingredient inventory item ids and the counts one cook consumes. */
+  ingredients: Record<string, number>;
+  /** Inventory item id produced by one cook. */
+  resultItem: string;
+  /** Stamina restored when eaten; present only when eating is configured. */
+  energy?: number;
+  /** Coins paid per dish when shipped; present only when shipping is configured. */
+  sellPrice?: number;
+}
+
+/** Camp-cooking recipe table from `/worlds.cooking`, in config/display order. */
+export interface CookingInfo {
+  recipes: Record<string, RecipeInfo>;
 }
 
 /** Pending shipment contents from `world:interest.self.shipment` in shipping-enabled calendar Gardens. */
@@ -361,7 +382,7 @@ export interface ChatLine {
 }
 
 /** Game menu sections, in tab order. */
-export type MenuTab = "world" | "play" | "settings" | "lab";
+export type MenuTab = "world" | "play" | "cook" | "settings" | "lab";
 
 /** Profile import mode offered by portal travel. */
 export type ImportMode = "new-character" | "merge" | "visitor-snapshot";

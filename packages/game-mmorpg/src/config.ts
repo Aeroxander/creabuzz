@@ -209,6 +209,44 @@ export interface ResolvedGardenShipping {
   cutoffHour: number;
 }
 
+/**
+ * One camp-cooking recipe in an opt-in Garden. Unknown fields are dropped on
+ * resolve. A recipe produces one `resultItem` from 1..4 ingredient stacks.
+ * `energy` makes the dish edible and requires Garden energy; `sellPrice` makes
+ * it shippable and requires Garden shipping. At least one must be configured.
+ */
+export interface GardenRecipeOptions {
+  /** Display name; trimmed 1..40 characters. Defaults to the recipe id. */
+  name?: string;
+  /** Ingredient item counts: 1..4 entries; each count is an integer 1..99. */
+  ingredients: Record<string, number>;
+  /** Inventory item produced; trimmed 1..32 characters. Defaults to the recipe id. */
+  resultItem?: string;
+  /** Stamina restored when eaten; integer 1..10000. Requires Garden energy. */
+  energy?: number;
+  /** Coins paid per dish when shipped; integer 1..1000000000. Requires Garden shipping. */
+  sellPrice?: number;
+}
+
+/** Optional cooking recipes keyed by recipe id (1..8 entries). */
+export interface GardenCookingOptions {
+  recipes: Record<string, GardenRecipeOptions>;
+}
+
+/** Normalized cooking recipe with defaults resolved. */
+export interface ResolvedGardenRecipe {
+  name: string;
+  ingredients: Record<string, number>;
+  resultItem: string;
+  energy?: number;
+  sellPrice?: number;
+}
+
+/** Normalized cooking recipe table, in configured recipe order. */
+export type ResolvedGardenCooking = {
+  recipes: Record<string, ResolvedGardenRecipe>;
+};
+
 export interface GardenWorldOptions {
   /** Seconds from planting to harvest once watered. Defaults to 20. */
   growSeconds?: number;
@@ -252,6 +290,11 @@ export interface GardenWorldOptions {
    * omitted means shipping is disabled.
    */
   shipping?: GardenShippingOptions;
+  /**
+   * Optional camp-cooking recipes. Omitted means cooking is disabled and the
+   * resolved Garden keeps its exact prior shape; unknown fields are dropped.
+   */
+  cooking?: GardenCookingOptions;
 }
 
 /** Normalized Garden options. All existing fields stay required; `energy`, `seasons` and `pests` stay optional. */
@@ -268,6 +311,7 @@ export interface ResolvedGardenWorldOptions {
   calendar?: ResolvedGardenCalendar;
   cropTable?: ResolvedGardenCropTable;
   shipping?: ResolvedGardenShipping;
+  cooking?: ResolvedGardenCooking;
 }
 
 /** Effects a host-configured tool can apply to its owner, only inside a Garden. */
@@ -1441,6 +1485,14 @@ export const MAX_GARDEN_STAGE_DAYS = 30;
 export const MAX_GARDEN_HARVEST = 99;
 /** Default shipping cutoff hour (17:00). */
 export const DEFAULT_GARDEN_SHIPPING_CUTOFF_HOUR = 17;
+/** Maximum number of camp-cooking recipes configured in one Garden. */
+export const MAX_GARDEN_RECIPES = 8;
+/** Maximum ingredient stacks in one camp-cooking recipe. */
+export const MAX_GARDEN_RECIPE_INGREDIENTS = 4;
+/** Maximum count of one ingredient consumed by one cook. */
+export const MAX_GARDEN_RECIPE_INGREDIENT_COUNT = 99;
+/** Maximum stamina restored by eating one cooked dish. */
+export const MAX_GARDEN_RECIPE_ENERGY = 10000;
 /** Default duration of one full world day/night cycle, in seconds. */
 export const DEFAULT_DAY_LENGTH_SECONDS = 600;
 /** Smallest allowed world day/night cycle duration, in seconds. */
@@ -2579,6 +2631,157 @@ function resolveGardenShipping(
     cutoffHour = raw.cutoffHour;
   }
   return { cutoffHour };
+}
+
+/**
+ * Validate and normalize one Garden's optional camp-cooking recipes. Omitted
+ * `cooking` disables the feature and keeps the resolved Garden's exact prior
+ * shape. Only documented fields are copied; recipe ids keep config order,
+ * results must be unique and must not collide with crop/seed inventory keys,
+ * and a recipe can be eaten only in an energy-enabled Garden or shipped only
+ * when shipping is configured. All failures start with
+ * `world-host: garden cooking for <worldId> ...`.
+ */
+function resolveGardenCooking(
+  worldId: string,
+  raw: unknown,
+  cropTable: ResolvedGardenCropTable | undefined,
+  energy: ResolvedGardenEnergyOptions | undefined,
+  shipping: ResolvedGardenShipping | undefined,
+): ResolvedGardenCooking | undefined {
+  if (raw === undefined) return undefined;
+  const label = `world-host: garden cooking for ${worldId}`;
+  if (!isRecord(raw)) throw new Error(`${label} must be an object`);
+  if (energy === undefined && shipping === undefined) {
+    throw new Error(`${label} requires Garden energy or shipping`);
+  }
+  if (!isRecord(raw.recipes)) throw new Error(`${label}.recipes must be an object`);
+  const entries = Object.entries(raw.recipes);
+  if (entries.length < 1 || entries.length > MAX_GARDEN_RECIPES) {
+    throw new Error(`${label}.recipes must contain between 1 and ${MAX_GARDEN_RECIPES} recipes`);
+  }
+  // Reserved inventory keys: seeds, harvested crops and crop ids themselves.
+  // A dish result must not overwrite or become one of these.
+  const reservedItems = new Set<string>();
+  if (cropTable !== undefined) {
+    for (const [cropId, crop] of Object.entries(cropTable)) {
+      reservedItems.add(cropId);
+      reservedItems.add(crop.seedItem);
+      reservedItems.add(crop.harvestItem);
+    }
+  }
+  const usedResults = new Set<string>();
+  const recipes: Record<string, ResolvedGardenRecipe> = {};
+  for (const [rawId, rawRecipe] of entries) {
+    const id = rawId.trim();
+    if (id.length === 0 || id.length > 32 || id !== rawId) {
+      throw new Error(`${label} recipe ids must be trimmed non-empty strings of at most 32 characters`);
+    }
+    const recipeLabel = `${label}.${id}`;
+    if (!isRecord(rawRecipe)) throw new Error(`${recipeLabel} must be an object`);
+    let name = id;
+    if (rawRecipe.name !== undefined) {
+      if (typeof rawRecipe.name !== "string") throw new Error(`${recipeLabel}.name must be a non-empty string`);
+      name = rawRecipe.name.trim();
+      if (name.length === 0 || name.length > 40) {
+        throw new Error(`${recipeLabel}.name must be a non-empty string of at most 40 characters`);
+      }
+    }
+    let resultItem = id;
+    if (rawRecipe.resultItem !== undefined) {
+      if (typeof rawRecipe.resultItem !== "string") {
+        throw new Error(`${recipeLabel}.resultItem must be a non-empty string`);
+      }
+      resultItem = rawRecipe.resultItem.trim();
+      if (resultItem.length === 0 || resultItem.length > 32) {
+        throw new Error(`${recipeLabel}.resultItem must be a non-empty string of at most 32 characters`);
+      }
+    }
+    if (reservedItems.has(resultItem)) {
+      throw new Error(`${recipeLabel}.resultItem must not collide with a crop, seed or harvest item, got "${resultItem}"`);
+    }
+    if (usedResults.has(resultItem)) {
+      throw new Error(`${label} recipe resultItem "${resultItem}" is used by more than one recipe`);
+    }
+    if (!isRecord(rawRecipe.ingredients)) {
+      throw new Error(`${recipeLabel}.ingredients must be an object`);
+    }
+    const ingredientEntries = Object.entries(rawRecipe.ingredients);
+    if (ingredientEntries.length < 1 || ingredientEntries.length > MAX_GARDEN_RECIPE_INGREDIENTS) {
+      throw new Error(
+        `${recipeLabel}.ingredients must contain between 1 and ${MAX_GARDEN_RECIPE_INGREDIENTS} items`,
+      );
+    }
+    const ingredients: Record<string, number> = {};
+    for (const [rawIngredient, rawCount] of ingredientEntries) {
+      if (typeof rawIngredient !== "string") {
+        throw new Error(`${recipeLabel} ingredient ids must be non-empty strings`);
+      }
+      const ingredient = rawIngredient.trim();
+      if (ingredient.length === 0 || ingredient.length > 32) {
+        throw new Error(
+          `${recipeLabel} ingredient ids must be non-empty strings of at most 32 characters`,
+        );
+      }
+      if (Object.hasOwn(ingredients, ingredient)) {
+        throw new Error(`${recipeLabel} ingredient "${ingredient}" is duplicated`);
+      }
+      if (
+        typeof rawCount !== "number" ||
+        !Number.isInteger(rawCount) ||
+        rawCount < 1 ||
+        rawCount > MAX_GARDEN_RECIPE_INGREDIENT_COUNT
+      ) {
+        throw new Error(
+          `${recipeLabel}.ingredients.${ingredient} must be an integer between 1 and ${MAX_GARDEN_RECIPE_INGREDIENT_COUNT}`,
+        );
+      }
+      ingredients[ingredient] = rawCount;
+    }
+    if (Object.hasOwn(ingredients, resultItem)) {
+      throw new Error(`${recipeLabel}.ingredients must not include its own resultItem "${resultItem}"`);
+    }
+    let recipeEnergy: number | undefined;
+    if (rawRecipe.energy !== undefined) {
+      if (energy === undefined) throw new Error(`${recipeLabel}.energy requires Garden energy`);
+      if (
+        typeof rawRecipe.energy !== "number" ||
+        !Number.isInteger(rawRecipe.energy) ||
+        rawRecipe.energy < 1 ||
+        rawRecipe.energy > MAX_GARDEN_RECIPE_ENERGY
+      ) {
+        throw new Error(
+          `${recipeLabel}.energy must be an integer between 1 and ${MAX_GARDEN_RECIPE_ENERGY}`,
+        );
+      }
+      recipeEnergy = rawRecipe.energy;
+    }
+    let sellPrice: number | undefined;
+    if (rawRecipe.sellPrice !== undefined) {
+      if (shipping === undefined) throw new Error(`${recipeLabel}.sellPrice requires garden shipping`);
+      if (
+        typeof rawRecipe.sellPrice !== "number" ||
+        !Number.isInteger(rawRecipe.sellPrice) ||
+        rawRecipe.sellPrice < 1 ||
+        rawRecipe.sellPrice > MAX_COINS
+      ) {
+        throw new Error(`${recipeLabel}.sellPrice must be an integer between 1 and ${MAX_COINS}`);
+      }
+      sellPrice = rawRecipe.sellPrice;
+    }
+    if (recipeEnergy === undefined && sellPrice === undefined) {
+      throw new Error(`${recipeLabel} must configure energy or sellPrice`);
+    }
+    usedResults.add(resultItem);
+    recipes[id] = {
+      name,
+      ingredients,
+      resultItem,
+      ...(recipeEnergy === undefined ? {} : { energy: recipeEnergy }),
+      ...(sellPrice === undefined ? {} : { sellPrice }),
+    };
+  }
+  return { recipes };
 }
 
 /**
@@ -4572,6 +4775,9 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
     const shipping = gardenDefaults
       ? resolveGardenShipping(world.worldId, world.garden?.shipping, calendar, cropTable, coins)
       : undefined;
+    const cooking = gardenDefaults
+      ? resolveGardenCooking(world.worldId, world.garden?.cooking, cropTable, energy, shipping)
+      : undefined;
     const garden = gardenDefaults
       ? {
           growSeconds: nonNegative(world.garden?.growSeconds, 20),
@@ -4586,6 +4792,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
           ...(calendar === undefined ? {} : { calendar }),
           ...(cropTable === undefined ? {} : { cropTable }),
           ...(shipping === undefined ? {} : { shipping }),
+          ...(cooking === undefined ? {} : { cooking }),
         }
       : undefined;
     return {

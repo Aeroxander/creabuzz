@@ -1,7 +1,10 @@
 import {
   hourLabel,
   ownedToolUpgrades,
+  preparedDishes,
+  preparedDishesText,
   seedOptionsFor,
+  shippableItems,
   toolHudLabel,
   toolUpgradeLabel,
 } from "./helpers";
@@ -69,12 +72,14 @@ export function PocketPanel({
         : []
       ).join(" · ")
     : "";
-  const inventoryText = produceText.length > 0 ? `${seedInventoryText} · ${produceText}` : seedInventoryText;
+  // Owned cooked dishes follow seeds and produce without changing either when none are owned.
+  const dishText = preparedDishesText(preparedDishes(activeWorld?.cooking, selfInventory));
+  const inventoryText = [seedInventoryText, produceText, dishText]
+    .filter((part) => part.length > 0)
+    .join(" · ");
   const shipping = calendarMode ? activeWorld?.shipping : undefined;
   const shippingOpen = calendar !== null && shipping !== undefined && calendar.hour < shipping.cutoffHour;
-  const shippable = cropTable
-    ? Object.values(cropTable).filter((crop) => (selfInventory[crop.harvestItem] ?? 0) > 0)
-    : [];
+  const shippable = shippableItems(activeWorld, selfInventory);
   return (
     <section className={CARD_CLASS} data-testid="world-lab-pocket">
       <div className="flex items-center justify-between gap-2">
@@ -132,16 +137,16 @@ export function PocketPanel({
           </p>
           {shippable.length > 0 ? (
             <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {shippable.map((crop) => (
+              {shippable.map((entry) => (
                 <button
                   className="rounded-full border border-white/10 bg-black/25 px-2.5 py-1 text-xs font-semibold text-ink transition hover:bg-white/10 disabled:opacity-40"
-                  data-testid={`world-lab-ship-${crop.harvestItem}`}
+                  data-testid={`world-lab-ship-${entry.item}`}
                   disabled={!shippingOpen}
-                  key={crop.id}
-                  onClick={() => onAction("ship", { item: crop.harvestItem, count: 1 })}
+                  key={`${entry.kind}-${entry.id}`}
+                  onClick={() => onAction("ship", { item: entry.item, count: 1 })}
                   type="button"
                 >
-                  Ship {crop.name || crop.id} (+{crop.sellPrice})
+                  Ship {entry.name} (+{entry.sellPrice})
                 </button>
               ))}
             </div>
