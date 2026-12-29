@@ -13,6 +13,7 @@ import {
 import { findNearestTalkableNpc, NPC_TALK_RANGE } from "@creaton/game-play";
 import { DEFAULT_WORLDS } from "../src/cli.js";
 import {
+  DEFAULT_GARDEN_PLOTS,
   DEFAULT_NPC_AVATAR,
   SUPPORTED_NPC_AVATARS,
   resolveHostConfig,
@@ -457,10 +458,10 @@ const EXPECTED_BISCUIT: ResolvedNpcDefinition = {
   kind: "animal",
   avatar: "dog",
   route: [
-    { x: -7, z: -10 },
-    { x: 7, z: -10 },
-    { x: 7, z: -8 },
-    { x: -7, z: -8 },
+    { x: -11, z: -16 },
+    { x: -6, z: -16 },
+    { x: -6, z: -12 },
+    { x: -11, z: -12 },
   ],
   speed: 1.2,
   loop: true,
@@ -902,12 +903,40 @@ test("both demo worlds open, expose all demo avatars, and keep Wren (id guide) n
           assert.deepEqual(
             animals.map((view) => ({ id: view.id, x: view.x, z: view.z, speed: view.speed })),
             [
-              { id: "biscuit", x: -6.5, z: -9.5, speed: 1.2 },
+              { id: "biscuit", x: -10.5, z: -15.5, speed: 1.2 },
               { id: "nutmeg", x: -15.5, z: -10.5, speed: 0.7 },
               { id: "clover", x: 12.5, z: -9.5, speed: 0.9 },
               { id: "poppy", x: 13.5, z: 2.5, speed: 0.8 },
             ],
             `${label}/${world.worldId}: animal loop starts and speeds`,
+          );
+          // Interaction regression guard: a player within NPC_TALK_RANGE of Biscuit
+          // must never also be within the plots' interaction range, otherwise the
+          // client's plot-first focus offers "Claim plot" and E cannot pet him.
+          // Sample every leg densely, and keep 0.75 m of margin for the runtime's
+          // walkable-cell snapping (at most sqrt(0.5^2 + 0.5^2) per routed point).
+          const plots = world.garden?.plots ?? DEFAULT_GARDEN_PLOTS;
+          const plotRange = world.garden?.interactionRange ?? 2;
+          const route = world.npcs!.find((npc) => npc.id === "biscuit")!.route!;
+          let nearestPlot = Number.POSITIVE_INFINITY;
+          for (let index = 0; index < route.length; index += 1) {
+            const from = route[index]!;
+            const to = route[(index + 1) % route.length]!;
+            const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / 0.1));
+            for (let step = 0; step < steps; step += 1) {
+              const t = step / steps;
+              const x = from.x + (to.x - from.x) * t;
+              const z = from.z + (to.z - from.z) * t;
+              for (const plot of plots) {
+                const dx = Math.max(plot.x - plot.width / 2 - x, 0, x - (plot.x + plot.width / 2));
+                const dz = Math.max(plot.z - plot.depth / 2 - z, 0, z - (plot.z + plot.depth / 2));
+                nearestPlot = Math.min(nearestPlot, Math.hypot(dx, dz));
+              }
+            }
+          }
+          assert.ok(
+            nearestPlot > NPC_TALK_RANGE + plotRange + 0.75,
+            `${label}/garden: Biscuit's loop (${nearestPlot.toFixed(2)} m from plots) must stay clear of plot focus for players in talk range`,
           );
           for (const animal of animals) {
             assert.equal(
@@ -1121,21 +1150,32 @@ test("demo Garden opens with all four animals walking open ground; Biscuit's fir
 
         // The animals keep walking their loops at their configured gentle speeds
         // (below the animation Run threshold) and stay inside the Garden bounds.
-        const beforeWalk = new Map(
-          a.latestInterest().npcs
-            .filter((view) => (DEMO_ANIMAL_IDS as readonly string[]).includes(view.id))
-            .map((view) => [view.id, { x: view.x, z: view.z }]),
+        const walkedPath = new Map(
+          a
+            .latestInterest()
+            .npcs.filter((view) => (DEMO_ANIMAL_IDS as readonly string[]).includes(view.id))
+            .map((view) => [view.id, { x: view.x, z: view.z, distance: 0 }]),
         );
-        // 15 s keeps every animal well short of completing its loop (and the
-        // follower spends up to one tick per waypoint transition), so each one
-        // must have moved a meaningful distance from its snapshot position.
-        for (let tick = 0; tick < 15; tick += 1) runtime.tick(1000);
+        // Sum the per-second displacement instead of comparing only the start
+        // and end positions: Biscuit's shorter side-yard loop can bring him
+        // back near his starting point after 15 s even though he walked the
+        // whole time. The follower also loses up to one tick at waypoint turns.
+        for (let tick = 0; tick < 15; tick += 1) {
+          runtime.tick(1000);
+          const views = a.latestInterest().npcs;
+          for (const id of DEMO_ANIMAL_IDS) {
+            const view = animalView(views, id);
+            const last = walkedPath.get(id)!;
+            last.distance += Math.hypot(view.x - last.x, view.z - last.z);
+            last.x = view.x;
+            last.z = view.z;
+          }
+        }
         const walked = a.latestInterest();
         for (const id of DEMO_ANIMAL_IDS) {
           const view = animalView(walked.npcs, id);
-          const start = beforeWalk.get(id)!;
           assert.ok(
-            Math.hypot(view.x - start.x, view.z - start.z) > 1,
+            walkedPath.get(id)!.distance > 1,
             `${label}/${id}: animal keeps walking its loop`,
           );
           assert.ok(Math.abs(view.x) <= 24 && Math.abs(view.z) <= 24, `${label}/${id}: animal stays inside the Garden bounds`);

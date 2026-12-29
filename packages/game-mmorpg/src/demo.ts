@@ -800,11 +800,14 @@ const DEMO_BISCUIT_NPC: NpcDefinition = {
   avatar: "dog",
   speed: 1.2,
   loop: true,
+  // The clear side yard west of the farmhouse, outside both the building collision
+  // boxes and the crop plots' interaction radius (so pressing E beside Biscuit
+  // talks to him instead of offering to claim a plot).
   route: [
-    { x: -7, z: -10 },
-    { x: 7, z: -10 },
-    { x: 7, z: -8 },
-    { x: -7, z: -8 },
+    { x: -11, z: -16 },
+    { x: -6, z: -16 },
+    { x: -6, z: -12 },
+    { x: -11, z: -12 },
   ],
   dialogue: [
     "Biscuit's tail thumps the yard dust, twice, then a third time for luck.",

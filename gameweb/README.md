@@ -1107,7 +1107,7 @@ sends host-local `talk { npcId }`, and shows broadcast `npc:talk` lines in `worl
 different things when patrolling, when you carry turnips and when energy is low, while cycling base lines otherwise.
 The Garden's four animals use the same NPC mechanics (loop route, A* navigation, interest rows, talk and friendship)
 with no schedule, trade, quest, need or dialogue rule. Biscuit (id `biscuit`, kind `animal`, avatar `dog`, 1.2 m/s)
-loops the open yard in front of the farmhouse between (-7, -10)/(7, -10)/(7, -8)/(-7, -8); he is talkable, and his six
+loops the clear side yard west of the farmhouse between (-11, -16)/(-6, -16)/(-6, -12)/(-11, -12); he is talkable, and his six
 original action lines cover tail thumps, a hopeful sit and pocket sniffing. His first accepted talk raises friendship
 by the configured +2, and his only Journal card is the **Companions** card. Nutmeg (hen, 0.7 m/s) loops the open
 ground in front of the coop (x -16..-11, z -11..-9); Clover (cow, 0.9 m/s) loops in front of the barn (x 12..17,
