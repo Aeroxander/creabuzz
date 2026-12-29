@@ -202,12 +202,12 @@ What the tests cover, mapped to the acceptance list:
   `PathFollower`, and the full farm lifecycle/inventory/failures. Chromium/WebGPU browser evidence covers Idle/Walk/Run/
   Jump/Use clips, crate collision, till→plant→water→grow→harvest, the café chime and an NPC walking A* waypoints.
 - **Gameplay host/world integration:** `@creaton/game-play` has 4 package smoke tests; framework **45** (manifest
-  gameplay + browser templates/command tests), SDK **15** (gameplay pass-through) and **79** new host tests (world-rooms **121**,
+  gameplay + browser templates/command tests), SDK **15** (gameplay pass-through) and **92** new host tests (world-rooms **134**,
   including box/circle stop+slide, unchanged bounds semantics, config validation, `/worlds`/manifest gameplay mirror,
   authoritative jump/double-jump/landing, the proximity `interact` loop, 7 `walk` input tests, 5 spawn tests, the
-  legacy-move gate, crop-selection/inventory, 10 host-NPC route/interest tests, 11 NPC dialogue tests, 9 NPC schedule
-  tests, 9 scene-prop tests and 17 garden-energy tests; browser protocol templates, 4 NPC-talk helpers and 5
-  scene-transform helpers are unit-tested in gameweb).
+  legacy-move gate, crop-selection/inventory, 10 host-NPC route/interest tests, 11 NPC dialogue tests, 13
+  contextual-dialogue-rule tests, 9 NPC schedule tests, 9 scene-prop tests and 17 garden-energy tests; browser protocol
+  templates, 4 NPC-talk helpers and 5 scene-transform helpers are unit-tested in gameweb).
   Chromium/WebGPU two-client evidence against a live host covers signed `manifest.gameplay` consumption
   (`gameplaySource: "manifest"`), the client-predicted box stop matched by host acceptance, Walk/Run/Jump clips on the
   sprout avatar (host `self.y = 0.45`, remote jump/landing), camera orbit, interpolated remote `Walk`→`Idle`, chat, an
@@ -219,8 +219,10 @@ What the tests cover, mapped to the acceptance list:
   3 props / 63 entities; full homestead scene: nine props / six assets loaded / **105 prop entities** per client,
   unchanged while walking, absent from signed `manifest.gameplay`), a two-client villager NPC run (both clients loaded
   sprout.glb + villager.glb, reported `npcAvatar: "villager"` and walked the Guide with the villager rig while players
-  stayed sprout), a two-client gardening-energy run (free claim, plant/water/harvest costs, exhaustion rejection,
-  regeneration and replant, per-player isolation, HUD `world-lab-energy`, absent when disabled), a **real host-restart
+  stayed sprout), a two-client contextual-dialogue run (base lines in greeting → activity-specific patrolling line →
+  turnip-in-pocket line beating the activity rule, broadcast to the observer), a two-client gardening-energy run (free
+  claim, plant/water/harvest costs, exhaustion rejection, regeneration and replant, per-player isolation, HUD
+  `world-lab-energy`, absent when disabled), a **real host-restart
   run** (clients showed the reconnect notice while the host was down, auto-rejoined the restarted host with the same data
   dir, kept position/claim/crop/inventory/energy, then grew and harvested the restored crop) and the cross-host portal
   flow with the target host join. The browser suite was rerun under both `walk` and signed gameplay;
@@ -272,10 +274,11 @@ Yes, the core loop can now start on this foundation:
   Idle/Walk/Run/Jump/Use state machine, proximity interaction, A* navigation and a farm loop; `/lab/play` exercises
   them). The host imports it for authoritative collision, walk/jump simulation, Garden interaction, configured NPC
   routes and the shared talk-range helper, while `/lab/world` predicts with it and renders/interpolates remote players
-  and NPCs (players as sprout, host NPCs as the skinned villager; E dialogue and schedule activity), while
-  host-advertised Baku café/tree/homestead props are composed into the multiplayer scene. Next: NPC needs/branching
-  dialogue, tools/seasons and content-pipeline work (more villager characters/animations, converted CC0 packs,
-  LODs/textures); host-restart persistence with auto-reconnect is now browser-verified. No built-in
+  and NPCs (players as sprout, host NPCs as the skinned villager; E dialogue with contextual activity/inventory/energy
+  rules and schedule activity), while
+  host-advertised Baku café/tree/homestead props are composed into the multiplayer scene. Next: NPC needs and
+  branching/quest dialogue, tools/seasons and content-pipeline work (more villager characters/animations, converted CC0
+  packs, LODs/textures); host-restart persistence with auto-reconnect is now browser-verified. No built-in
   character controller/state machine exists in One, and Jolt does not currently resolve in the web build. Keep the
   protocol engine-agnostic, but plan one primary client; if native reach or richer physics become hard requirements,
   decide then whether to pivot rather than run Godot in parallel;

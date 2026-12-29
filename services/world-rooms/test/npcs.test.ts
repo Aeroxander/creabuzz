@@ -159,12 +159,12 @@ test("npc config resolves defaults, copies only documented fields, and keeps wor
   ]);
   assert.deepEqual(resolved.worlds[0]!.npcs, []);
   assert.deepEqual(resolved.worlds[1]!.npcs, [
-    { id: "guide", name: "Guide", kind: "npc", route: [{ x: 1, z: 2 }, { x: -3, z: 4 }], speed: 1.5, loop: true, dialogue: [], schedule: [] },
-    { id: "courier", name: "Courier", kind: "courier", route: [{ x: 0, z: 0 }], speed: 4, loop: false, dialogue: [], schedule: [] },
-    { id: "speedy", name: "Speedy", kind: "npc", route: [{ x: 24, z: -24 }], speed: 20, loop: true, dialogue: [], schedule: [] },
+    { id: "guide", name: "Guide", kind: "npc", route: [{ x: 1, z: 2 }, { x: -3, z: 4 }], speed: 1.5, loop: true, dialogue: [], dialogueRules: [], schedule: [] },
+    { id: "courier", name: "Courier", kind: "courier", route: [{ x: 0, z: 0 }], speed: 4, loop: false, dialogue: [], dialogueRules: [], schedule: [] },
+    { id: "speedy", name: "Speedy", kind: "npc", route: [{ x: 24, z: -24 }], speed: 20, loop: true, dialogue: [], dialogueRules: [], schedule: [] },
   ]);
   assert.deepEqual(resolved.worlds[2]!.npcs, []);
-  assert.deepEqual(Object.keys(resolved.worlds[1]!.npcs[0]!).sort(), ["dialogue", "id", "kind", "loop", "name", "route", "schedule", "speed"]);
+  assert.deepEqual(Object.keys(resolved.worlds[1]!.npcs[0]!).sort(), ["dialogue", "dialogueRules", "id", "kind", "loop", "name", "route", "schedule", "speed"]);
   assert.equal("color" in resolved.worlds[1]!.npcs[0]!, false);
   assert.equal("extra" in resolved.worlds[1]!.npcs[0]!.route[0]!, false);
   assert.equal("flag" in resolved.worlds[1]!.npcs[1]!, false);

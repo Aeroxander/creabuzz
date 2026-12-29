@@ -52,6 +52,7 @@ import type {
   GardenPlotDefinition,
   NpcRoutePoint,
   ResolvedHostConfig,
+  ResolvedNpcDialogueRule,
   ResolvedNpcDefinition,
   ResolvedWorldDefinition,
   RuntimeSettings,
@@ -148,10 +149,19 @@ interface SessionRecord {
   /** Ephemeral cooldown timestamp of the last successful `talk`, in epoch seconds. */
   lastTalkAt?: number;
   /**
-   * Ephemeral per-NPC line cursor (next line index modulo the NPC's dialogue
-   * length). Reconnect creates a fresh session, so sequences restart at line 0.
+   * Ephemeral per-NPC dialogue cursor: the selected pool (`base` or `rule:<i>`)
+   * and the next line index within that pool. Selecting a different pool starts
+   * at line 0. Reconnect creates a fresh session, so sequences restart at line 0.
    */
-  npcTalkCounts?: Record<string, number>;
+  npcTalkCursors?: Record<string, NpcTalkCursor>;
+}
+
+/** Ephemeral cursor for one player's conversation with one NPC. */
+interface NpcTalkCursor {
+  /** Pool selected at the last successful talk: `base` or `rule:<index>`. */
+  poolKey: string;
+  /** Next line index within the selected pool. */
+  index: number;
 }
 
 interface WalkInput {
@@ -200,6 +210,8 @@ interface NpcRunner {
   stopped: boolean;
   /** Scripted lines spoken by `talk`; empty means the NPC is silent. */
   dialogue: string[];
+  /** Contextual dialogue rules evaluated in config order at talk time. */
+  dialogueRules: ResolvedNpcDialogueRule[];
   /** Precomputed schedule segments; empty when the NPC has no schedule. */
   schedule: NpcScheduleSegment[];
   /** Index of the active schedule segment, or -1 when unscheduled. */
@@ -576,6 +588,7 @@ export class WorldRuntime {
       loop: definition.loop,
       stopped: true,
       dialogue: [...definition.dialogue],
+      dialogueRules: definition.dialogueRules.map((rule) => ({ ...rule, lines: [...rule.lines] })),
       schedule,
       activeSegmentIndex: -1,
       activity: null,
@@ -659,7 +672,7 @@ export class WorldRuntime {
         z: state.z,
         yaw: state.yaw,
         speed: npc.stopped ? 0 : state.speed,
-        talkable: npc.dialogue.length > 0,
+        talkable: npc.dialogue.length > 0 || npc.dialogueRules.length > 0,
         activity: npc.activity,
       };
     });
@@ -1213,9 +1226,45 @@ export class WorldRuntime {
   }
 
   /**
+   * Whether one dialogue rule matches the live authoritative state. Supplied
+   * conditions are ANDed: activity must equal the NPC's active schedule
+   * activity, inventory must have at least `minCount` of `hasItem`, and energy
+   * bounds are inclusive against the same normalized value interest exposes.
+   * Energy conditions never match when the world's Garden does not enable energy.
+   */
+  private npcDialogueRuleMatches(rule: ResolvedNpcDialogueRule, npc: NpcRunner, player: StoredPlayer): boolean {
+    if (rule.activity !== undefined && (npc.activity === null || npc.activity !== rule.activity)) return false;
+    if (rule.hasItem !== undefined && (player.inventory[rule.hasItem] ?? 0) < (rule.minCount ?? 1)) return false;
+    if (rule.minEnergy !== undefined || rule.maxEnergy !== undefined) {
+      const energy = this.world.garden?.energy;
+      if (energy === undefined) return false;
+      const current = normalizeGardenEnergy(player.energy ?? energy.starting, energy);
+      if (rule.minEnergy !== undefined && current < rule.minEnergy) return false;
+      if (rule.maxEnergy !== undefined && current > rule.maxEnergy) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Choose the dialogue pool for one talk from live state: the first matching
+   * rule in config order supplies `rule:<index>`, otherwise the base `dialogue`
+   * supplies `base`. The pool key lets the session cursor reset to line 0 when
+   * the selected pool changes.
+   */
+  private selectNpcDialogue(npc: NpcRunner, player: StoredPlayer): { poolKey: string; lines: string[] } {
+    for (let index = 0; index < npc.dialogueRules.length; index += 1) {
+      const rule = npc.dialogueRules[index]!;
+      if (!this.npcDialogueRuleMatches(rule, npc, player)) continue;
+      return { poolKey: `rule:${index}`, lines: rule.lines };
+    }
+    return { poolKey: "base", lines: npc.dialogue };
+  }
+
+  /**
    * Speak one scripted line of a nearby NPC. The host owns NPC pose and the
-   * dialogue cursor; the client only names the NPC it focused. Talking never
-   * changes NPC state, so the actor keeps walking.
+   * dialogue cursor and selects the line pool from authoritative state; the
+   * client only names the NPC it focused. Talking never changes NPC state, so
+   * the actor keeps walking.
    */
   private handleTalk(context: { state: WorldSave; command: CommandEnvelope; now: number }): CommandResult {
     const payload = context.command.payload;
@@ -1238,7 +1287,8 @@ export class WorldRuntime {
         NPC_TALK_RANGE,
       ) !== null;
     if (!inRange) return { ok: false, error: `${npc.name} is too far away to talk to.`, code: "too_far" };
-    if (npc.dialogue.length === 0) {
+    const { poolKey, lines } = this.selectNpcDialogue(npc, player);
+    if (lines.length === 0) {
       return { ok: false, error: `${npc.name} has nothing to say right now.`, code: "npc_no_dialogue" };
     }
     if (
@@ -1247,10 +1297,13 @@ export class WorldRuntime {
     ) {
       return { ok: false, error: "Slow down a little before talking again.", code: "talk_rate_limited" };
     }
-    const counts = session.npcTalkCounts ?? (session.npcTalkCounts = {});
-    const lineIndex = (counts[npc.id] ?? 0) % npc.dialogue.length;
-    const line = npc.dialogue[lineIndex]!;
-    counts[npc.id] = (lineIndex + 1) % npc.dialogue.length;
+    const cursors = session.npcTalkCursors ?? (session.npcTalkCursors = {});
+    const previous = cursors[npc.id];
+    // A changed pool (including returning to an earlier one) restarts at its
+    // first line; the same pool keeps cycling and wrapping within its lines.
+    const lineIndex = previous !== undefined && previous.poolKey === poolKey ? previous.index % lines.length : 0;
+    const line = lines[lineIndex]!;
+    cursors[npc.id] = { poolKey, index: (lineIndex + 1) % lines.length };
     session.lastTalkAt = context.now;
     this.broadcastEvent({
       type: "npc:talk",

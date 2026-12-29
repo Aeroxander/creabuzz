@@ -79,6 +79,11 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
         { "id": "guide", "name": "Guide", "kind": "guide", "speed": 1.4, "loop": true,
           "route": [{ "x": -10, "z": -8 }, { "x": -10, "z": 8 }, { "x": -2, "z": 8 }],
           "dialogue": ["Welcome, traveler.", "Press E near a plot to garden."],   // optional; 1..16 lines, ≤280 chars
+          "dialogueRules": [            // optional contextual lines; first matching rule wins, else base dialogue
+            { "maxEnergy": 10, "lines": ["You look worn out. Rest a little."] },
+            { "hasItem": "turnip", "minCount": 1, "lines": ["Fine turnip!"] },
+            { "activity": "patrolling", "lines": ["I'm making my rounds."] }
+          ],
           "schedule": [                 // optional contiguous cycle; segment routes override the base route
             { "from": 0, "to": 30, "activity": "greeting", "route": [{ "x": -2, "z": 0 }] },
             { "from": 30, "to": 90, "activity": "patrolling", "route": [{ "x": -10, "z": -8 }, { "x": -10, "z": 8 }] }
@@ -139,8 +144,9 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   `world:interest.npcs` carries all of the world's NPCs (`id`, `name`, `kind`, `x`, `z`, `yaw`, current `speed`,
   `talkable`, `activity`), with no distance filtering. They never block players or write player state, are not part of
   the signed manifest `gameplay` descriptor and are not exported across portals; clients render and animate them from
-  interest only. The CLI defaults and `examples/local.json` include a looping, talkable `Guide` with a 90 s greeting /
-  patrolling schedule for plaza and garden.
+  interest only. Optional `dialogueRules` (1..8 per NPC) add contextual talk lines; see "Talking to NPCs" below. The CLI
+  defaults and `examples/local.json` include a looping, talkable `Guide` with a 90 s greeting / patrolling schedule,
+  three base lines and three dialogue rules (low energy, turnips in pocket, patrolling) for plaza and garden.
 - `scene.props` are **decorative only**, rendered by the reference client from the Baku-generated GLBs:
   `/world-assets/spike/{tree,cafe-set}.glb` and `/world-assets/homestead/{well,bench,lantern,fence}.glb`. Supported
   assets are `tree`, `cafe-set`, `well`, `bench`, `lantern` and `fence`; each prop has finite `x`/`z` within
@@ -427,7 +433,9 @@ the source manifest from trust, verifies the export
 - Chat: length and minimum interval from the ruleset; movement: speed/bounds from the ruleset.
 - Collision: at most 256 boxes and 256 circles per world; player collision radius 0.38 (`PLAYER_RADIUS`).
 - NPCs: at most 32 per world, 128 route points each, speed in `(0, 20]`, up to 16 schedule segments with a cycle of at
-  most 86400 s and activity strings ≤64 chars; all active routes are path-found and validated when the runtime is
+  most 86400 s and activity strings ≤64 chars; optional `dialogueRules` ≤8 per NPC (conditions `activity`/`hasItem`
+  ≤64 chars, `minCount` integer 1..1,000,000 only with `hasItem`, `minEnergy`/`maxEnergy` in `[0, 10000]` with
+  `minEnergy ≤ maxEnergy`, 1..16 lines ≤280 chars); all active routes are path-found and validated when the runtime is
   created.
 - Scene props: at most 64 per world, supported assets `tree`/`cafe-set`/`well`/`bench`/`lantern`/`fence`, x/z within
   bounds, yaw finite radians, scale in `[0.25, 4]`. Scene is host-local `/worlds` data and never signed.
@@ -485,21 +493,32 @@ NPC resets to that segment's start (snapped with `nearestWalkable`, fresh follow
 reset-only), then walks/loops or stops per the NPC's `loop`; a one-point segment stands still. Switching away and back
 restarts that segment. `world:interest.npcs[].activity` reports the active segment's activity (`null` when the NPC has no
 schedule) and the client HUD shows it next to the NPC. Schedules are static host config, not signed, and the activity/NPC
-state is ephemeral; there is no needs/utility AI, per-activity dialogue, hiding or automatic travel between segments.
+state is ephemeral; there is no needs/utility AI, hiding or automatic travel between segments. Contextual dialogue rules
+can vary spoken lines by active activity, player inventory or energy (see below).
 
-**Talking to NPCs.** A configured `dialogue` list makes an NPC talkable (`talkable: true` in interest). The host-local
-`talk { npcId }` command trims the id, requires the player's authoritative position to be within the shared
-`NPC_TALK_RANGE` (2.5 m centre-to-centre from `@creaton/game-play`) of the NPC's current follower pose, and rejects
-silent NPCs, muted players, and repeat talk from the same session within 250 ms. Error codes are `invalid_talk`,
-`not_joined`, `muted`, `unknown_npc`, `too_far`, `npc_no_dialogue` and `talk_rate_limited`. Success returns
-`{ npcId, name, kind, line, lineIndex, at }` and broadcasts `world:event` `npc:talk` with
-`{ from, name, npcId, kind, line, lineIndex, at }` to every client (the speaker included), plus the generic
-`player:action` `{ from, action: "talk", npcId }` so avatars play `Use`. Each player has an independent per-NPC line
-cursor starting at index 0 and wrapping modulo the number of lines; the cursor and last-talk time live on the ephemeral
-session record, so they are never persisted and reset on reconnect. Talking never changes NPC movement. NPCs keep their
-line cursor when a player disconnects; there is no branching, quest state, schedule/needs, player-written text or model
-call in this layer. `/lab/world` prompts only talkable NPCs, sends `talk` on E when an NPC (rather than a Garden plot) is
-focused, and shows the broadcast line in the HUD and chat log for all clients.
+**Talking to NPCs.** A configured `dialogue` list or at least one `dialogueRules` entry makes an NPC talkable
+(`talkable: true` in interest). The host-local `talk { npcId }` command trims the id, requires the player's
+authoritative position to be within the shared `NPC_TALK_RANGE` (2.5 m centre-to-centre from `@creaton/game-play`) of
+the NPC's current follower pose, and rejects silent NPCs, muted players, and repeat talk from the same session within
+250 ms. Error codes are `invalid_talk`, `not_joined`, `muted`, `unknown_npc`, `too_far`, `npc_no_dialogue` and
+`talk_rate_limited`. Success returns `{ npcId, name, kind, line, lineIndex, at }` and broadcasts `world:event`
+`npc:talk` with `{ from, name, npcId, kind, line, lineIndex, at }` to every client (the speaker included), plus the
+generic `player:action` `{ from, action: "talk", npcId }` so avatars play `Use`.
+
+**Contextual dialogue rules.** Each `dialogueRules` entry is `{ activity?, hasItem?, minCount?, minEnergy?, maxEnergy?,
+lines }` with 1..8 rules per NPC, at least one condition per rule, and 1..16 lines (≤280 chars each). Rules are evaluated
+in config order on every talk against live host state; all supplied conditions must hold: `activity` equals the NPC's
+active schedule activity; `hasItem` requires that inventory count to be at least `minCount` (default 1); `minEnergy`/
+`maxEnergy` are inclusive bounds on the player's host-authoritative energy and only match when the Garden enables
+energy (with energy disabled such a rule never matches). The **first matching rule** supplies the line pool; if none
+match, the base `dialogue` is used. If the chosen pool is empty, `npc_no_dialogue` is returned. Rules only select
+host-configured text; client payloads other than `npcId` are ignored and never influence selection. Each player has an
+independent per-NPC cursor that remembers the selected pool (`base` or rule index) and its position: switching to a
+different pool starts at line 0, repeated talks cycle/wrap within that pool, and returning to an earlier pool restarts
+it. Cursors and the single 250 ms cooldown live on the ephemeral session record (per player/per NPC; never persisted;
+reset on reconnect). Talking never changes NPC movement. There is still no branching conversation choice, quest state,
+needs/utility AI, player-written text or model call. `/lab/world` prompts talkable NPCs, sends `talk` on E when an NPC
+(rather than a Garden plot) is focused, and shows the broadcast line in the HUD and chat log for all clients.
 
 **Garden interaction.** A Garden world's `garden.interactionRange` (default 2 m) is the maximum distance from a plot's
 rectangle edge for the `interact` command. `interact` with `{ plotId?, crop? }` picks the nearest plot in range (or the

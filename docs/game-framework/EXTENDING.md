@@ -149,15 +149,16 @@ console, mute/ban persistence or appeals workflow; those are product surfaces to
 
 ## 6. NPCs: scripts, Jev and LLMs
 
-The reference host now has a minimal **route + schedule + scripted-dialogue** NPC layer: each world's `npcs` config
-supplies waypoints, speed, `loop`, optional `dialogue` lines and an optional contiguous `schedule` of timed
-`[from,to)` activity segments with per-segment routes (keyed by the persisted world clock, reset to the segment start on
-a change). The runtime path-finds the active routes once at creation with the shared `NavigationGrid`/`PathFollower`,
-advances them deterministically on the tick, replicates every NPC (including its `activity`) in `world:interest.npcs`
-to all observers and handles `talk {npcId}` by range-checking the authoritative pose and cycling that player's scripted
-lines. State/cursors/cooldown are ephemeral; schedules are fixed cycles with no needs/utility AI, and there is no
-branching/quest-aware dialogue, activity-specific dialogue, player-written text or model call yet. That is the concrete
-seam this section extends; anything below remains future work.
+The reference host now has a **route + schedule + contextual scripted-dialogue** NPC layer: each world's `npcs` config
+supplies waypoints, speed, `loop`, optional `dialogue` lines, optional `dialogueRules` (activity/inventory/energy
+conditions selecting a line pool, first match else base) and an optional contiguous `schedule` of timed `[from,to)`
+activity segments with per-segment routes (keyed by the persisted world clock, reset to the segment start on a change).
+The runtime path-finds the active routes once at creation with the shared `NavigationGrid`/`PathFollower`, advances them
+deterministically on the tick, replicates every NPC (including its `activity`) in `world:interest.npcs` to all observers
+and handles `talk {npcId}` by range-checking the authoritative pose and cycling the host-selected scripted pool (pool
+changes restart at line 0). State/pool cursors/cooldown are ephemeral; schedules are fixed cycles with no needs/utility
+AI, and there is no branching/quest-aware conversation choice, player-written text or model call yet. That is the
+concrete seam this section extends; anything below remains future work.
 
 Kernel seam: `NpcDecisionProvider` with bounded `facts`, `allowedActions`, server-chosen `seed` and optional dialogue.
 Recommended layering (from the earlier design discussion):

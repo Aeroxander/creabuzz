@@ -140,6 +140,40 @@ export interface ResolvedNpcScheduleEntry {
   route: NpcRoutePoint[];
 }
 
+/**
+ * One contextual dialogue rule. At talk time the first matching rule in config
+ * order supplies the lines; when none match the base `dialogue` is used. Every
+ * supplied condition must hold for the rule to match. Unknown fields are
+ * dropped on resolve.
+ */
+export interface NpcDialogueRule {
+  /** Matches only while the NPC's active schedule activity equals this value exactly. */
+  activity?: string;
+  /** Inventory item id whose count is compared against `minCount`. */
+  hasItem?: string;
+  /** Minimum inventory count for `hasItem`; only allowed with `hasItem`, defaults to 1. */
+  minCount?: number;
+  /** Inclusive minimum player energy; only matches when the world's Garden enables energy. */
+  minEnergy?: number;
+  /** Inclusive maximum player energy; only matches when the world's Garden enables energy. */
+  maxEnergy?: number;
+  /** Lines spoken while this rule matches; 1..16 trimmed strings of at most 280 characters. */
+  lines: string[];
+}
+
+/**
+ * Normalized dialogue rule that keeps only the supplied conditions (trimmed)
+ * plus `lines`. `minCount` is always resolved when `hasItem` is present.
+ */
+export interface ResolvedNpcDialogueRule {
+  activity?: string;
+  hasItem?: string;
+  minCount?: number;
+  minEnergy?: number;
+  maxEnergy?: number;
+  lines: string[];
+}
+
 /** Host-configured non-player character that walks a fixed route and optionally speaks scripted dialogue. */
 export interface NpcDefinition {
   /** Unique identifier within its world; trimmed. */
@@ -168,6 +202,12 @@ export interface NpcDefinition {
    * non-empty strings of at most 280 characters. Omit for a silent NPC.
    */
   dialogue?: string[];
+  /**
+   * Optional contextual line pools checked in order at talk time. When a rule
+   * matches, its lines replace the base `dialogue`; when none match, the base
+   * `dialogue` is used. An empty array is rejected; omit for no rules.
+   */
+  dialogueRules?: NpcDialogueRule[];
 }
 
 /** Normalized NPC definition with every optional field resolved. */
@@ -180,6 +220,12 @@ export interface ResolvedNpcDefinition {
   loop: boolean;
   /** Normalized scripted dialogue lines; empty for a silent NPC. */
   dialogue: string[];
+  /**
+   * Normalized contextual dialogue rules in config order; always present (`[]`
+   * when omitted). Only supplied conditions, `minCount` for `hasItem`, and
+   * normalized `lines` are kept.
+   */
+  dialogueRules: ResolvedNpcDialogueRule[];
   /**
    * Normalized schedule sorted by `from`; always present (`[]` when omitted).
    * When non-empty, `route` above is informational only and segment routes are
@@ -283,7 +329,7 @@ export interface ResolvedWorldDefinition {
   collision: { boxes: BoxCollider[]; circles: CircleCollider[] };
   /** Normalized decorative props in config order; always present (`{ props: [] }` when omitted). */
   scene: { props: ResolvedScenePropDefinition[] };
-  /** Normalized NPC definitions (only id/name/kind/route/speed/loop/dialogue/schedule are kept). */
+  /** Normalized NPC definitions (only id/name/kind/route/speed/loop/dialogue/dialogueRules/schedule are kept). */
   npcs: ResolvedNpcDefinition[];
   /** Validated default spawn for newly created players. */
   spawn: { x: number; z: number };
@@ -369,6 +415,14 @@ export const MAX_NPC_SCHEDULE_SEGMENTS = 16;
 export const MAX_NPC_SCHEDULE_SECONDS = 86400;
 /** Upper bound on one activity label, in characters after trimming. */
 export const MAX_NPC_ACTIVITY_LENGTH = 64;
+/** Upper bound on contextual dialogue rules per NPC. */
+export const MAX_NPC_DIALOGUE_RULES = 8;
+/** Upper bound on a dialogue rule's `minCount`. */
+export const MAX_NPC_DIALOGUE_MIN_COUNT = 1_000_000;
+/** Smallest allowed energy boundary in a dialogue rule. */
+export const MIN_NPC_DIALOGUE_ENERGY = 0;
+/** Largest allowed energy boundary in a dialogue rule. */
+export const MAX_NPC_DIALOGUE_ENERGY = 10000;
 /** Upper bound on decorative props per world, so a huge config stays bounded. */
 export const MAX_SCENE_PROPS = 64;
 /** Smallest allowed decorative prop scale. */
@@ -665,6 +719,132 @@ function resolveNpcSchedule(id: string, raw: unknown, boundsHalfExtent: number):
 }
 
 /**
+ * Validate and normalize one NPC's optional contextual dialogue rules. Rules
+ * keep their config order and each may supply any non-empty combination of
+ * `activity`, `hasItem`, `minEnergy` and `maxEnergy`; `minCount` is only valid
+ * with `hasItem` and defaults to 1 there. All failures start with
+ * `world-host: npc "<id>" dialogueRules ...` so an operator can find the actor.
+ */
+function resolveNpcDialogueRules(id: string, raw: unknown): ResolvedNpcDialogueRule[] {
+  if (raw === undefined) return [];
+  const prefix = `npc "${id}" dialogueRules`;
+  if (!Array.isArray(raw)) throw new Error(`world-host: ${prefix} must be an array when present`);
+  if (raw.length < 1 || raw.length > MAX_NPC_DIALOGUE_RULES) {
+    throw new Error(
+      `world-host: ${prefix} must contain between 1 and ${MAX_NPC_DIALOGUE_RULES} rules`,
+    );
+  }
+  return raw.map((rawRule, index): ResolvedNpcDialogueRule => {
+    const label = `${prefix}[${index}]`;
+    if (!isRecord(rawRule)) throw new Error(`world-host: ${label} must be an object`);
+
+    let activity: string | undefined;
+    if (rawRule.activity !== undefined) {
+      if (typeof rawRule.activity !== "string") {
+        throw new Error(`world-host: ${label}.activity must be a non-empty string`);
+      }
+      activity = rawRule.activity.trim();
+      if (activity.length === 0) {
+        throw new Error(`world-host: ${label}.activity must be a non-empty string`);
+      }
+      if (activity.length > MAX_NPC_ACTIVITY_LENGTH) {
+        throw new Error(`world-host: ${label}.activity must be at most ${MAX_NPC_ACTIVITY_LENGTH} characters`);
+      }
+    }
+
+    let hasItem: string | undefined;
+    if (rawRule.hasItem !== undefined) {
+      if (typeof rawRule.hasItem !== "string") {
+        throw new Error(`world-host: ${label}.hasItem must be a non-empty string`);
+      }
+      hasItem = rawRule.hasItem.trim();
+      if (hasItem.length === 0) {
+        throw new Error(`world-host: ${label}.hasItem must be a non-empty string`);
+      }
+      if (hasItem.length > MAX_NPC_ACTIVITY_LENGTH) {
+        throw new Error(`world-host: ${label}.hasItem must be at most ${MAX_NPC_ACTIVITY_LENGTH} characters`);
+      }
+    }
+
+    let minCount: number | undefined;
+    if (rawRule.minCount !== undefined) {
+      if (hasItem === undefined) {
+        throw new Error(`world-host: ${label}.minCount is only allowed with hasItem`);
+      }
+      if (
+        typeof rawRule.minCount !== "number" ||
+        !Number.isFinite(rawRule.minCount) ||
+        !Number.isInteger(rawRule.minCount) ||
+        rawRule.minCount < 1 ||
+        rawRule.minCount > MAX_NPC_DIALOGUE_MIN_COUNT
+      ) {
+        throw new Error(
+          `world-host: ${label}.minCount must be an integer between 1 and ${MAX_NPC_DIALOGUE_MIN_COUNT}`,
+        );
+      }
+      minCount = rawRule.minCount;
+    } else if (hasItem !== undefined) {
+      minCount = 1;
+    }
+
+    const energyBound = (field: "minEnergy" | "maxEnergy"): number | undefined => {
+      const value = rawRule[field];
+      if (value === undefined) return undefined;
+      if (
+        typeof value !== "number" ||
+        !Number.isFinite(value) ||
+        value < MIN_NPC_DIALOGUE_ENERGY ||
+        value > MAX_NPC_DIALOGUE_ENERGY
+      ) {
+        throw new Error(
+          `world-host: ${label}.${field} must be a finite number between ${MIN_NPC_DIALOGUE_ENERGY} and ${MAX_NPC_DIALOGUE_ENERGY}`,
+        );
+      }
+      return value;
+    };
+    const minEnergy = energyBound("minEnergy");
+    const maxEnergy = energyBound("maxEnergy");
+    if (minEnergy !== undefined && maxEnergy !== undefined && minEnergy > maxEnergy) {
+      throw new Error(`world-host: ${label}.minEnergy must be less than or equal to maxEnergy`);
+    }
+
+    if (activity === undefined && hasItem === undefined && minEnergy === undefined && maxEnergy === undefined) {
+      throw new Error(
+        `world-host: ${label} must supply at least one of activity, hasItem, minEnergy or maxEnergy`,
+      );
+    }
+
+    if (!Array.isArray(rawRule.lines)) {
+      throw new Error(`world-host: ${label}.lines must be an array of strings`);
+    }
+    if (rawRule.lines.length < 1 || rawRule.lines.length > MAX_NPC_DIALOGUE_LINES) {
+      throw new Error(
+        `world-host: ${label}.lines must contain between 1 and ${MAX_NPC_DIALOGUE_LINES} lines`,
+      );
+    }
+    const lines = rawRule.lines.map((rawLine, lineIndex): string => {
+      const lineLabel = `${label}.lines[${lineIndex}]`;
+      if (typeof rawLine !== "string") throw new Error(`world-host: ${lineLabel} must be a string`);
+      const line = rawLine.trim();
+      if (line.length === 0) throw new Error(`world-host: ${lineLabel} must be a non-empty string`);
+      if (line.length > MAX_NPC_DIALOGUE_LINE_LENGTH) {
+        throw new Error(`world-host: ${lineLabel} must be at most ${MAX_NPC_DIALOGUE_LINE_LENGTH} characters`);
+      }
+      return line;
+    });
+
+    return {
+      ...(activity === undefined ? {} : { activity }),
+      ...(hasItem === undefined ? {} : { hasItem }),
+      ...(minCount === undefined ? {} : { minCount }),
+      ...(minEnergy === undefined ? {} : { minEnergy }),
+      ...(maxEnergy === undefined ? {} : { maxEnergy }),
+      lines,
+    };
+  });
+}
+
+/**
  * Validate and normalize one world's NPCs. Unknown fields are never copied into
  * the runtime, and malformed definitions are rejected with `world-host: npc ...`
  * errors so an operator typo cannot silently remove or move an actor. Route
@@ -744,9 +924,10 @@ function resolveWorldNpcs(worldId: string, raw: unknown, boundsHalfExtent: numbe
       });
     }
 
+    const dialogueRules = resolveNpcDialogueRules(id, entry.dialogueRules);
     const schedule = resolveNpcSchedule(id, entry.schedule, boundsHalfExtent);
 
-    return { id, name, kind, route, speed, loop, dialogue, schedule };
+    return { id, name, kind, route, speed, loop, dialogue, dialogueRules, schedule };
   });
 }
 

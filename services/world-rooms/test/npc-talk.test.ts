@@ -268,9 +268,20 @@ test("talk config defaults dialogue to [], trims lines, and keeps only documente
     speed: 1.5,
     loop: true,
     dialogue: ["Welcome!", "The garden is north."],
+    dialogueRules: [],
     schedule: [],
   });
-  assert.deepEqual(Object.keys(npcs[0]!), ["id", "name", "kind", "route", "speed", "loop", "dialogue", "schedule"]);
+  assert.deepEqual(Object.keys(npcs[0]!), [
+    "id",
+    "name",
+    "kind",
+    "route",
+    "speed",
+    "loop",
+    "dialogue",
+    "dialogueRules",
+    "schedule",
+  ]);
   assert.equal("dialogueColor" in npcs[0]!, false);
   assert.deepEqual(npcs[1]!.dialogue, []);
   assert.equal("color" in npcs[1]!, false);
@@ -796,15 +807,15 @@ test("talk counters and cooldown are ephemeral, stay out of WorldSave, and reset
       clock.advance(250);
     }
 
-    assert.equal("npcTalkCounts" in runtime.state, false);
+    assert.equal("npcTalkCursors" in runtime.state, false);
     assert.equal("lastTalkAt" in runtime.state, false);
-    assert.equal("npcTalkCounts" in runtime.state.players[PLAYER_A]!, false);
+    assert.equal("npcTalkCursors" in runtime.state.players[PLAYER_A]!, false);
 
     await runtime.flush();
     const raw = await readFile(path.join(dataDir, "worlds", "plaza.json"), "utf8");
     const saved = JSON.parse(raw) as Record<string, unknown>;
     assert.equal("npcs" in saved, false);
-    assert.equal("npcTalkCounts" in saved, false);
+    assert.equal("npcTalkCursors" in saved, false);
     assert.equal("lastTalkAt" in saved, false);
     for (const line of GUIDE_LINES) {
       assert.equal(raw.includes(line), false, "dialogue must not be persisted in WorldSave");

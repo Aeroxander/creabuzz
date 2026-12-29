@@ -216,9 +216,12 @@ the host requires the player to be within the shared `NPC_TALK_RANGE` (2.5 m) of
 NPCs, muted players and same-session attempts within 250 ms (`invalid_talk`, `unknown_npc`, `too_far`,
 `npc_no_dialogue`, `muted`, `talk_rate_limited`), and returns `{ npcId, name, kind, line, lineIndex, at }`. It broadcasts
 `world:event` `npc:talk` (`{ from, name, npcId, kind, line, lineIndex, at }`) to every client and the generic
-`player:action` `{ from, action:"talk", npcId }`. Each session cycles lines per NPC from index 0 and wraps; cursors and
-the 250 ms cooldown are ephemeral (reset on reconnect, never in saves/exports). `walk`, `interact` and `talk` are
-reference-host commands, not kernel envelope changes.
+`player:action` `{ from, action:"talk", npcId }`. The host may select the line pool from host-local `dialogueRules`
+evaluated against authoritative state (NPC activity, player inventory, player energy; first matching rule, else base
+dialogue); `lineIndex` is the index within the chosen pool. Each session keeps a per-NPC cursor for the selected pool:
+changing pool starts at index 0, repeated talks cycle/wrap, returning to an earlier pool restarts it. Cursors and the
+250 ms cooldown are ephemeral (reset on reconnect, never in saves/exports). Client payload fields other than `npcId`
+never affect selection. `walk`, `interact` and `talk` are reference-host commands, not kernel envelope changes.
 
 Client note: every player-signed operation, including portal consent, is now a kind-27000 Nostr event, so NIP-07 and
 passkey signers can handle the whole flow through ordinary Nostr event signing. The legacy raw BIP-340 consent path
@@ -408,7 +411,7 @@ interface InterestPayload {
 ```
 
 `npcs` is a host-local extension for the reference world rooms (the kernel does not define NPCs); `speed` is the
-current follower speed and `0` when the actor is stopped. `talkable` is true when the NPC has scripted dialogue; clients
+current follower speed and `0` when the actor is stopped. `talkable` is true when the NPC has base scripted dialogue or at least one contextual dialogue rule; clients
 should prompt only those actors, while the host re-checks dialogue, range and session state on the command. `activity`
 is the active schedule segment's label, or `null` when the NPC has no schedule; a host with schedules picks the segment
 for `elapsedSeconds % cycleSeconds` using half-open `[from, to)` intervals and resets the NPC to that segment's route

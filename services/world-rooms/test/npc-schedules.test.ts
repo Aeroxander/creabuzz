@@ -272,6 +272,7 @@ test("schedule config exposes limits, defaults to [], and sorts/normalizes entri
     "speed",
     "loop",
     "dialogue",
+    "dialogueRules",
     "schedule",
   ]);
 });

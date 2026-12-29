@@ -29,8 +29,13 @@ host-local `talk { npcId }` command re-checks the shared 2.5 m range against the
 NPCs, muted players and repeat attempts within 250 ms, and reports `invalid_talk`/`unknown_npc`/`too_far`/
 `npc_no_dialogue`/`muted`/`talk_rate_limited`; success returns the selected line and broadcasts `npc:talk`
 (`{from,name,npcId,kind,line,lineIndex,at}`) to every client plus generic `player:action` `talk` for `Use`. Per-player
-line cursors cycle and wrap and are session-ephemeral (reset on reconnect). The CLI defaults and `examples/local.json`
-include a looping, talkable `Guide` with a 90 s `greeting` (0..30) / `patrolling` (30..90) schedule.
+cursors are per player/per NPC and pool-aware (switching line pools starts at line 0; same pool cycles/wraps;
+session-ephemeral, reset on reconnect). Optional `dialogueRules` (≤8 per NPC) select the line pool host-side in config
+order from live state: active `activity`, `hasItem`/`minCount` inventory, and inclusive `minEnergy`/`maxEnergy` bounds
+(only when Garden energy is enabled); first match wins, else base `dialogue`; an empty chosen pool returns
+`npc_no_dialogue`. Rules only choose configured lines; client payload fields beyond `npcId` are ignored. The CLI
+defaults and `examples/local.json` include a looping, talkable `Guide` with a 90 s `greeting` (0..30) / `patrolling`
+(30..90) schedule, three base lines and three rules (low energy, turnip in pocket, patrolling).
 
 Worlds can also declare decorative **scene props** (`scene.props`: supported Baku assets `tree`, `cafe-set`, `well`,
 `bench`, `lantern`, `fence`; at most 64, finite x/z within bounds, yaw radians, scale 0.25..4; malformed/unknown entries
@@ -118,6 +123,7 @@ impact), 11 NPC dialogue tests (config, talkable view, cycling/wrap, per-player 
 cooldown, mute, broadcast payloads, save/reconnect isolation) and 9 NPC schedule tests (config/contiguity/limits,
 phase selection, boundaries/wrap, route reset, one-point/loop:false, unreachable segments, multi-client activity
 equality, restart/clock behavior), 9 scene-prop tests (config validation/defaults, `/worlds` exposure, manifest
-separation, demo props/collision) and 17 garden-energy tests (config/defaults/limits, state and old saves,
-costs/interact/exhaustion, independence, regen/rounding, restart persistence, exports, interest//worlds; 121 tests
-total).
+separation, demo props/collision), 17 garden-energy tests (config/defaults/limits, state and old saves,
+costs/interact/exhaustion, independence, regen/rounding, restart persistence, exports, interest//worlds) and 13
+contextual-dialogue-rule tests (config/limits, activity/inventory/energy selection, precedence/fallback, pool cursors,
+events/cooldown, demo rules; 134 tests total).

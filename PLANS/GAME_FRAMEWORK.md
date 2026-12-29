@@ -41,7 +41,7 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   86 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 4 manifest + 4 protocol-template + 14
-  existing app); 4 package smoke tests; framework 45; SDK 15; 79 new host tests (world-rooms 121); browser evidence.
+  existing app); 4 package smoke tests; framework 45; SDK 15; 92 new host tests (world-rooms 134); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
@@ -56,7 +56,11 @@ The generic v0 plan below is implemented on `gameframework`:
   NPC routes deterministically, replicates them in `world:interest.npcs` to every observer, follows fixed timed
   schedules (contiguous 0..cycle segments with activity labels; segment routes validated at creation; reset to segment
   start on change) and serves scripted per-player dialogue via `talk {npcId}` / `npc:talk` (2.5 m shared range, 250 ms
-  cooldown, 1..16 lines, ephemeral cursors; routes/schedules/dialogue are host config, not signed gameplay).
+  cooldown, 1..16 lines, ephemeral per-pool cursors; routes/schedules/dialogue are host config, not signed gameplay).
+  Contextual `dialogueRules` (≤8 per NPC, host-evaluated in order against active activity, player inventory
+  `hasItem`/`minCount` and inclusive energy bounds when energy is enabled; first match else base lines, pool switch
+  restarts at line 0) drive the demo Guide's low-energy, turnip-in-pocket and patrolling lines. A two-client browser run
+  verified base cycling → activity line → inventory line beating activity, broadcast to the observer.
   `/lab/world` renders/interpolates NPCs (host NPCs use the skinned villager Wren; players stay sprout), with activity
   labels, prompts talkable ones on E (Garden plots keep priority), shows broadcast dialogue and composes the Baku
   café/tree/homestead scene. Optional Garden **energy** (config-gated; max/starting/costs/regen; plant/water/harvest
@@ -65,9 +69,9 @@ The generic v0 plan below is implemented on `gameframework`:
   costs 5/2/3, regen 1.5/s) and shown in the world-lab HUD (`world-lab-energy`). A real browser host-restart run verified
   that clients show a reconnect notice while the host is down, auto-rejoin the restarted host on the same data dir, and
   keep position, claim/crop, inventory and energy; the restored crop then grew and harvested. Still partial: the
-  controller is flat-ground without slopes/steps or Jolt, NPC needs/utility AI and branching dialogue are absent, no
-  additional villager characters/CC0 packs are built yet, tools/seasons are absent, and the lab's standalone farm is not
-  host gameplay. Legacy
+  controller is flat-ground without slopes/steps or Jolt, NPC needs/utility AI and branching/quest dialogue are absent
+  (contextual dialogue rules are in place), no additional villager characters/CC0 packs are built yet, tools/seasons are
+  absent, and the lab's standalone farm is not host gameplay. Legacy
   absolute `move` is disabled by default (`allowLegacyMove` opt-in). The world lab verifies manifests before using
   signed gameplay, and browser proofs/consent/commands now use shared framework helpers.
 - **Federation proof:** two independent CLI hosts in `services/world-rooms/test/federation.test.ts`, with signed auth

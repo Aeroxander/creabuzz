@@ -196,6 +196,11 @@ Verified in Chromium with WebGPU:
   plant was rejected ("You're too tired. Rest a little before gardening.") and the plot stayed empty; after regen reached
   ~3.11 E planted again (~0.16). Bob never acted and stayed at `5.0 / 5`; the energy HUD is absent on hosts without the
   config.
+- **Contextual dialogue:** against a Guide at a station on a 12 s greeting/patrolling cycle with energy max 20 and grow
+  2 s, Alice's first two talks in greeting returned base line 0 and base line 1; after the cycle switched to patrolling,
+  the activity rule line fired (`I'm making my rounds. Mind the pillars on your way.`). After farming a turnip, the
+  inventory rule beat the still-active patrolling rule (`I see turnips in your pocket. Fine work!`); Bob received every
+  line in his chat log. Screenshot: `docs/game-framework/images/one-game-world-lab-dialogue-rules.png`.
 - **Host restart + reconnect:** with grow 4 s and energy max 50 / starting 20 / costs 2-1-1 / regen 0.1/s, Alice claimed
   plot-2, planted, watered (stage 1, energy 17.22), walked to x=0.94 and let the host save. Playwright stopped the host
   with SIGTERM; both clients showed the reconnect notice. Restarting the host on the same data dir made both auto-rejoin
@@ -347,7 +352,10 @@ the HUD says so), animates from the host-reported speed and lists them with thei
 `npcAvatar` / `npcAvatarFallback`. When E is not focused on a Garden plot, it
 prompts `E — Talk to <name>` for the nearest talkable NPC within the shared 2.5 m range,
 sends host-local `talk { npcId }`, and shows broadcast `npc:talk` lines in `world-lab-dialogue` and the chat log
-(`focus.kind === "npc"` in the test hook; silent NPCs are skipped). **World scene:** `/lab/world` also renders
+(`focus.kind === "npc"` in the test hook; silent NPCs are skipped). Hosts may configure contextual `dialogueRules`
+(active activity, player inventory count, gardening energy) that pick the line pool for each talk; the demo Guide says
+different things when patrolling, when you carry turnips and when energy is low, while cycling base lines otherwise.
+**World scene:** `/lab/world` also renders
 host-local decorative `scene.props` from `/worlds` using the Baku `spike/tree.glb`/`spike/cafe-set.glb` and the
 homestead pack's `homestead/well.glb`/`bench.glb`/`lantern.glb`/`fence.glb` (allowlisted and cached; each GLB part is
 composed under the prop's yaw/uniform scale by `scene-props.ts`). The demo plaza has nine props: café at (5.2, -2.8),

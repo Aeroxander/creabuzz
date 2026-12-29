@@ -145,6 +145,11 @@ const DEMO_GUIDE_NPC: NpcDefinition = {
     "The garden is just through the portal, north of the plaza.",
     "Whatever you grow there goes straight into your pocket.",
   ],
+  dialogueRules: [
+    { maxEnergy: 10, lines: ["You look worn out. Rest a little—the plants will wait."] },
+    { hasItem: "turnip", minCount: 1, lines: ["I see turnips in your pocket. Fine work!"] },
+    { activity: "patrolling", lines: ["I'm making my rounds. Mind the pillars on your way."] },
+  ],
   route: [
     { x: -10, z: -8 },
     { x: -10, z: 8 },
