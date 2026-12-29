@@ -1,0 +1,865 @@
+{
+  "schema": "creaton.world-assets.hm-animals/1",
+  "pack": {
+    "id": "creaton-world-assets-hm-animals",
+    "title": "Creaton farm animals — Biscuit the dog, Nutmeg the hen, Clover the cow and Poppy the sheep",
+    "summary": "Four original, procedurally modelled and skinned low-poly farm animals for the cozy /lab/world game, matching the warm storybook-chibi cast (big readable heads, chunky bodies, short legs, warm saturated earthy palette, glossy expressive eyes). Each GLB is a self-contained glTF 2.0 binary with Idle (2.4 s loop) and Walk (1.0 s loop); Biscuit also has Run (0.8 s loop). Faces +Z, origin at the feet centre on y = 0, in-place clips, flat-shaded flat-Principled materials with no textures, UVs, fonts, morph targets or third-party assets.",
+    "generatorScripts": "scripts/world-assets/hm-animals/",
+    "generator": "scripts/world-assets/hm-animals/hm-animals.mjs",
+    "assetsDir": "gameweb/public/world-assets/hm/animals/",
+    "previewsDir": "gameweb/public/world-assets/hm/previews/animals/",
+    "rebuild": "bash scripts/world-assets/hm-animals/run.sh",
+    "validate": "node scripts/world-assets/hm-animals/validate.mjs",
+    "docs": "scripts/world-assets/hm-animals/README.md"
+  },
+  "license": "Original procedural work created for Creaton; no third-party, extracted or reference-pack art, names, story text or code included. Reference only: genre mood.",
+  "originalWork": true,
+  "inspiration": "The cozy farm-life genre and the idea of a chibi farm-animal cast; all names, designs, meshes, palettes, rigs and clips are original Creaton work.",
+  "provenance": {
+    "authored": "New procedural geometry, materials, rigs and clip tables written for this pack (December 2026).",
+    "technicalBase": "GLB container/animation writer adapted from this repo’s scripts/world-assets/hm-characters/hm-characters.mjs; generic flat-shaded mesh primitives adapted from scripts/world-assets/hm-characters/lib/mesh.mjs (originally adapted from scripts/world-assets/villager/villager.mjs). No third-party code or assets.",
+    "referenceOnly": "The user-supplied Harvest Moon: Back to Nature decompilation and HM_BTN_HD_PACK texture/sprite replacement pack were available only as high-level reference for animal poses and colour mood. No file from either was opened into the generator, imported, traced, copied, sampled, embedded or included in tracked files. No Harvest Moon / Story of Seasons art, sprites, textures, names, story text or code is present."
+  },
+  "technicalContract": {
+    "format": "glTF 2.0 binary (.glb), one embedded buffer, JSON + BIN chunks",
+    "skinned": true,
+    "units": "metres",
+    "up": "+Y",
+    "facing": "+Z (nose / beak / face point +Z); +X is the animal’s left",
+    "origin": "at the centre of the feet footprint, soles/hooves at y = 0",
+    "root": "Root joint at (0, 0, 0); never animated",
+    "rigPattern": "<Name>Rig -> Root -> Body -> {Chest -> Neck -> Head -> ears/beak/comb/horns, tail chain} and Body -> leg chains + accessories; mesh node <Name>Body; skin <Name>Skin",
+    "weights": "hard weights [1,0,0,0] (flat-shaded low-poly, one joint per vertex)",
+    "clips": {
+      "Idle": {
+        "duration": "2.4 s",
+        "loop": true,
+        "notes": "Biscuit: breathing, curious head tilt, ear flop, tail wag; Nutmeg: look-around + peck + wing ruffle; Clover: breathing, ear flicks, tail swish, bell swing; Poppy: wool breathing, head tilt, ear flop, tail wiggle."
+      },
+      "Walk": {
+        "duration": "1.0 s",
+        "loop": true,
+        "notes": "In-place diagonal trot for dog/cow/sheep, two-legged waddle + head-bob for the hen; every key grounded."
+      },
+      "Run": {
+        "duration": "0.8 s",
+        "loop": true,
+        "optional": true,
+        "only": "dog",
+        "notes": "Bouncy diagonal run with a small designed flight lift (max ~4 cm)."
+      }
+    },
+    "inPlace": "Root has no animation channels. Only Body has a translation channel: a small lateral weight shift plus the grounding offset, returning to its start value.",
+    "ground": "At every Idle/Walk key the lowest skinned vertex is solved to y = 0; between keys the lowest vertex stays within about [-1.2 cm, +3 cm] (Run: [0, +7 cm]). Validated by independent FK skinning from the GLB bytes.",
+    "load": "Standard glTF 2.0 skinned loader (e.g. three.js GLTFLoader / engine Scene.prefab(bytes) + Animation.clip({ glb, animation: \"Idle\" | \"Walk\" | \"Run\" })). Clip names are exactly Idle, Walk and (dog only) Run.",
+    "noTextures": true,
+    "noMorphTargets": true,
+    "materials": "Principled baseColorFactor only (sRGB palette converted to linear), matte fur roughness 0.84–0.93, glossier eyes/noses, a little metallic on brass tags, bells and buckles; doubleSided flat-shaded faces."
+  },
+  "animals": [
+    {
+      "id": "dog",
+      "name": "Biscuit",
+      "role": "farm dog",
+      "file": "dog.glb",
+      "bytes": 618116,
+      "sha256": "8b9a248f4709f043473fc98e8c4599d14c63a63a165fd229ef4acf2f5e2a8afb",
+      "height": 0.74,
+      "length": 0.9604,
+      "width": 0.5129,
+      "groundY": 0,
+      "footprint": [
+        0,
+        0.02
+      ],
+      "triangles": 5688,
+      "vertices": 12452,
+      "materials": 16,
+      "materialNames": [
+        "HmDogHoney",
+        "HmDogHoneyLight",
+        "HmDogCream",
+        "HmDogEar",
+        "HmDogEarInner",
+        "HmDogEye",
+        "HmDogEyeShine",
+        "HmDogNose",
+        "HmDogBrow",
+        "HmDogBlush",
+        "HmDogTongue",
+        "HmDogMouth",
+        "HmDogCollarRed",
+        "HmDogLeaf",
+        "HmDogLeafDark",
+        "HmDogBrass"
+      ],
+      "joints": 17,
+      "jointNames": [
+        "Root",
+        "Body",
+        "Chest",
+        "Neck",
+        "Head",
+        "Ear.L",
+        "Ear.R",
+        "Tail1",
+        "Tail2",
+        "LegFL",
+        "PawFL",
+        "LegFR",
+        "PawFR",
+        "LegBL",
+        "PawBL",
+        "LegBR",
+        "PawBR"
+      ],
+      "clips": [
+        {
+          "duration": 2.4,
+          "keys": 5,
+          "channels": 10,
+          "loop": true,
+          "inPlace": true,
+          "groundKeyMin": 0,
+          "groundKeyMax": 0,
+          "groundBetweenMin": 0,
+          "groundBetweenMax": 0
+        },
+        {
+          "duration": 1,
+          "keys": 9,
+          "channels": 17,
+          "loop": true,
+          "inPlace": true,
+          "groundKeyMin": 0,
+          "groundKeyMax": 0,
+          "groundBetweenMin": -0.004,
+          "groundBetweenMax": 0.0172
+        },
+        {
+          "duration": 0.8,
+          "keys": 9,
+          "channels": 17,
+          "loop": true,
+          "inPlace": true,
+          "groundKeyMin": 0,
+          "groundKeyMax": 0.03,
+          "groundBetweenMin": -0.0018,
+          "groundBetweenMax": 0.0417
+        }
+      ],
+      "rig": {
+        "armature": "DogRig",
+        "meshNode": "DogBody",
+        "skin": "DogSkin",
+        "rootNode": "Root",
+        "hierarchy": {
+          "Body": "Root",
+          "Chest": "Body",
+          "Neck": "Chest",
+          "Head": "Neck",
+          "Ear.L": "Head",
+          "Ear.R": "Head",
+          "Tail1": "Body",
+          "Tail2": "Tail1",
+          "LegFL": "Body",
+          "PawFL": "LegFL",
+          "LegFR": "Body",
+          "PawFR": "LegFR",
+          "LegBL": "Body",
+          "PawBL": "LegBL",
+          "LegBR": "Body",
+          "PawBR": "LegBR"
+        }
+      },
+      "budgets": "0.55–0.75 m tall, 0.75–1 m long, ≤ 12000 tris, ≤ 2000000 bytes",
+      "grounding": {
+        "Idle": {
+          "duration": 2.4,
+          "keys": 5,
+          "channels": 10,
+          "loop": true,
+          "inPlace": true,
+          "groundKeyMin": 0,
+          "groundKeyMax": 0,
+          "groundBetweenMin": 0,
+          "groundBetweenMax": 0
+        },
+        "Walk": {
+          "duration": 1,
+          "keys": 9,
+          "channels": 17,
+          "loop": true,
+          "inPlace": true,
+          "groundKeyMin": 0,
+          "groundKeyMax": 0,
+          "groundBetweenMin": -0.004,
+          "groundBetweenMax": 0.0172
+        },
+        "Run": {
+          "duration": 0.8,
+          "keys": 9,
+          "channels": 17,
+          "loop": true,
+          "inPlace": true,
+          "groundKeyMin": 0,
+          "groundKeyMax": 0.03,
+          "groundBetweenMin": -0.0018,
+          "groundBetweenMax": 0.0417
+        }
+      },
+      "repeatable": true,
+      "previews": {
+        "hero": {
+          "file": "previews/animals/dog.png",
+          "valid": true,
+          "bytes": 762584,
+          "width": 1024,
+          "height": 768
+        },
+        "turnaround": {
+          "file": "previews/animals/dog-turnaround.png",
+          "valid": true,
+          "bytes": 957205,
+          "width": 1960,
+          "height": 682
+        }
+      },
+      "path": "gameweb/public/world-assets/hm/animals/dog.glb"
+    },
+    {
+      "id": "hen",
+      "name": "Nutmeg",
+      "role": "farm hen",
+      "file": "hen.glb",
+      "bytes": 621092,
+      "sha256": "109a63e9063c49cc922a7d8a00d65c3f4347f89093e5692d3bd47d79a78e9b66",
+      "height": 0.48,
+      "length": 0.5052,
+      "width": 0.356,
+      "groundY": 0,
+      "footprint": [
+        0,
+        0.022
+      ],
+      "triangles": 5696,
+      "vertices": 12756,
+      "materials": 13,
+      "materialNames": [
+        "HmHenBuff",
+        "HmHenBuffLight",
+        "HmHenCream",
+        "HmHenSpeckle",
+        "HmHenWing",
+        "HmHenTailDark",
+        "HmHenComb",
+        "HmHenBeak",
+        "HmHenBeakDark",
+        "HmHenLegGold",
+        "HmHenEye",
+        "HmHenEyeShine",
+        "HmHenBlush"
+      ],
+      "joints": 14,
+      "jointNames": [
+        "Root",
+        "Body",
+        "Chest",
+        "Neck",
+        "Head",
+        "Comb",
+        "Beak",
+        "Wing.L",
+        "Wing.R",
+        "Tail",
+        "Leg.L",
+        "Shank.L",
+        "Leg.R",
+        "Shank.R"
+      ],
+      "clips": [
+        {
+          "duration": 2.4,
+          "keys": 7,
+          "channels": 11,
+          "loop": true,
+          "inPlace": true,
+          "groundKeyMin": 0,
+          "groundKeyMax": 0,
+          "groundBetweenMin": 0,
+          "groundBetweenMax": 0
+        },
+        {
+          "duration": 1,
+          "keys": 9,
+          "channels": 14,
+          "loop": true,
+          "inPlace": true,
+          "groundKeyMin": 0,
+          "groundKeyMax": 0,
+          "groundBetweenMin": -0.0001,
+          "groundBetweenMax": 0.003
+        }
+      ],
+      "rig": {
+        "armature": "HenRig",
+        "meshNode": "HenBody",
+        "skin": "HenSkin",
+        "rootNode": "Root",
+        "hierarchy": {
+          "Body": "Root",
+          "Chest": "Body",
+          "Neck": "Chest",
+          "Head": "Neck",
+          "Comb": "Head",
+          "Beak": "Head",
+          "Wing.L": "Body",
+          "Wing.R": "Body",
+          "Tail": "Body",
+          "Leg.L": "Body",
+          "Shank.L": "Leg.L",
+          "Leg.R": "Body",
+          "Shank.R": "Leg.R"
+        }
+      },
+      "budgets": "0.35–0.5 m tall, ≤ 12000 tris, ≤ 2000000 bytes",
+      "grounding": {
+        "Idle": {
+          "duration": 2.4,
+          "keys": 7,
+          "channels": 11,
+          "loop": true,
+          "inPlace": true,
+          "groundKeyMin": 0,
+          "groundKeyMax": 0,
+          "groundBetweenMin": 0,
+          "groundBetweenMax": 0
+        },
+        "Walk": {
+          "duration": 1,
+          "keys": 9,
+          "channels": 14,
+          "loop": true,
+          "inPlace": true,
+          "groundKeyMin": 0,
+          "groundKeyMax": 0,
+          "groundBetweenMin": -0.0001,
+          "groundBetweenMax": 0.003
+        }
+      },
+      "repeatable": true,
+      "previews": {
+        "hero": {
+          "file": "previews/animals/hen.png",
+          "valid": true,
+          "bytes": 753220,
+          "width": 1024,
+          "height": 768
+        },
+        "turnaround": {
+          "file": "previews/animals/hen-turnaround.png",
+          "valid": true,
+          "bytes": 953820,
+          "width": 1960,
+          "height": 682
+        }
+      },
+      "path": "gameweb/public/world-assets/hm/animals/hen.glb"
+    },
+    {
+      "id": "cow",
+      "name": "Clover",
+      "role": "farm cow",
+      "file": "cow.glb",
+      "bytes": 627892,
+      "sha256": "69a383b8cb950269f70c7bf8a9008e561ede28b32411b95e869d8567f4999937",
+      "height": 1.3253,
+      "length": 1.3793,
+      "width": 0.8185,
+      "groundY": 0,
+      "footprint": [
+        0,
+        -0.008
+      ],
+      "triangles": 5992,
+      "vertices": 12710,
+      "materials": 18,
+      "materialNames": [
+        "HmCowCream",
+        "HmCowCreamLight",
+        "HmCowPatch",
+        "HmCowPatchLight",
+        "HmCowMuzzlePink",
+        "HmCowUdder",
+        "HmCowHorn",
+        "HmCowHornTip",
+        "HmCowHoof",
+        "HmCowEye",
+        "HmCowEyeShine",
+        "HmCowBrow",
+        "HmCowBlush",
+        "HmCowCollarRed",
+        "HmCowBrass",
+        "HmCowDarkBrown",
+        "HmCowInnerEar",
+        "HmCowMouth"
+      ],
+      "joints": 18,
+      "jointNames": [
+        "Root",
+        "Body",
+        "Chest",
+        "Neck",
+        "Head",
+        "Ear.L",
+        "Ear.R",
+        "Tail1",
+        "Tail2",
+        "LegFL",
+        "PawFL",
+        "LegFR",
+        "PawFR",
+        "LegBL",
+        "PawBL",
+        "LegBR",
+        "PawBR",
+        "Bell"
+      ],
+      "clips": [
+        {
+          "duration": 2.4,
+          "keys": 5,
+          "channels": 11,
+          "loop": true,
+          "inPlace": true,
+          "groundKeyMin": 0,
+          "groundKeyMax": 0,
+          "groundBetweenMin": 0,
+          "groundBetweenMax": 0.0002
+        },
+        {
+          "duration": 1,
+          "keys": 9,
+          "channels": 18,
+          "loop": true,
+          "inPlace": true,
+          "groundKeyMin": 0,
+          "groundKeyMax": 0,
+          "groundBetweenMin": -0.0039,
+          "groundBetweenMax": 0.0129
+        }
+      ],
+      "rig": {
+        "armature": "CowRig",
+        "meshNode": "CowBody",
+        "skin": "CowSkin",
+        "rootNode": "Root",
+        "hierarchy": {
+          "Body": "Root",
+          "Chest": "Body",
+          "Neck": "Chest",
+          "Head": "Neck",
+          "Ear.L": "Head",
+          "Ear.R": "Head",
+          "Tail1": "Body",
+          "Tail2": "Tail1",
+          "LegFL": "Body",
+          "PawFL": "LegFL",
+          "LegFR": "Body",
+          "PawFR": "LegFR",
+          "LegBL": "Body",
+          "PawBL": "LegBL",
+          "LegBR": "Body",
+          "PawBR": "LegBR",
+          "Bell": "Chest"
+        }
+      },
+      "budgets": "1.1–1.35 m tall, ≤ 12000 tris, ≤ 2000000 bytes",
+      "grounding": {
+        "Idle": {
+          "duration": 2.4,
+          "keys": 5,
+          "channels": 11,
+          "loop": true,
+          "inPlace": true,
+          "groundKeyMin": 0,
+          "groundKeyMax": 0,
+          "groundBetweenMin": 0,
+          "groundBetweenMax": 0.0002
+        },
+        "Walk": {
+          "duration": 1,
+          "keys": 9,
+          "channels": 18,
+          "loop": true,
+          "inPlace": true,
+          "groundKeyMin": 0,
+          "groundKeyMax": 0,
+          "groundBetweenMin": -0.0039,
+          "groundBetweenMax": 0.0129
+        }
+      },
+      "repeatable": true,
+      "previews": {
+        "hero": {
+          "file": "previews/animals/cow.png",
+          "valid": true,
+          "bytes": 757451,
+          "width": 1024,
+          "height": 768
+        },
+        "turnaround": {
+          "file": "previews/animals/cow-turnaround.png",
+          "valid": true,
+          "bytes": 960923,
+          "width": 1960,
+          "height": 682
+        }
+      },
+      "path": "gameweb/public/world-assets/hm/animals/cow.glb"
+    },
+    {
+      "id": "sheep",
+      "name": "Poppy",
+      "role": "farm sheep",
+      "file": "sheep.glb",
+      "bytes": 672740,
+      "sha256": "a6c7e222ee8865f0f876b5f2c08bf7bf1f1418c3a4e6167218f0f9b09dababec",
+      "height": 0.925,
+      "length": 0.9941,
+      "width": 0.6045,
+      "groundY": 0,
+      "footprint": [
+        0,
+        -0.01
+      ],
+      "triangles": 6280,
+      "vertices": 13712,
+      "materials": 16,
+      "materialNames": [
+        "HmSheepWool",
+        "HmSheepWoolShade",
+        "HmSheepMocha",
+        "HmSheepMuzzle",
+        "HmSheepHorn",
+        "HmSheepHornShade",
+        "HmSheepHoof",
+        "HmSheepEye",
+        "HmSheepEyeShine",
+        "HmSheepBrow",
+        "HmSheepBlush",
+        "HmSheepInnerEar",
+        "HmSheepCollar",
+        "HmSheepBrass",
+        "HmSheepDarkBrown",
+        "HmSheepMouth"
+      ],
+      "joints": 19,
+      "jointNames": [
+        "Root",
+        "Body",
+        "Chest",
+        "Neck",
+        "Head",
+        "Ear.L",
+        "Ear.R",
+        "Horn.L",
+        "Horn.R",
+        "Tail",
+        "Bell",
+        "LegFL",
+        "PawFL",
+        "LegFR",
+        "PawFR",
+        "LegBL",
+        "PawBL",
+        "LegBR",
+        "PawBR"
+      ],
+      "clips": [
+        {
+          "duration": 2.4,
+          "keys": 5,
+          "channels": 12,
+          "loop": true,
+          "inPlace": true,
+          "groundKeyMin": 0,
+          "groundKeyMax": 0,
+          "groundBetweenMin": 0,
+          "groundBetweenMax": 0
+        },
+        {
+          "duration": 1,
+          "keys": 9,
+          "channels": 20,
+          "loop": true,
+          "inPlace": true,
+          "groundKeyMin": 0,
+          "groundKeyMax": 0,
+          "groundBetweenMin": -0.0033,
+          "groundBetweenMax": 0.0039
+        }
+      ],
+      "rig": {
+        "armature": "SheepRig",
+        "meshNode": "SheepBody",
+        "skin": "SheepSkin",
+        "rootNode": "Root",
+        "hierarchy": {
+          "Body": "Root",
+          "Chest": "Body",
+          "Neck": "Chest",
+          "Head": "Neck",
+          "Ear.L": "Head",
+          "Ear.R": "Head",
+          "Horn.L": "Head",
+          "Horn.R": "Head",
+          "Tail": "Body",
+          "Bell": "Chest",
+          "LegFL": "Body",
+          "PawFL": "LegFL",
+          "LegFR": "Body",
+          "PawFR": "LegFR",
+          "LegBL": "Body",
+          "PawBL": "LegBL",
+          "LegBR": "Body",
+          "PawBR": "LegBR"
+        }
+      },
+      "budgets": "0.75–0.95 m tall, ≤ 12000 tris, ≤ 2000000 bytes",
+      "grounding": {
+        "Idle": {
+          "duration": 2.4,
+          "keys": 5,
+          "channels": 12,
+          "loop": true,
+          "inPlace": true,
+          "groundKeyMin": 0,
+          "groundKeyMax": 0,
+          "groundBetweenMin": 0,
+          "groundBetweenMax": 0
+        },
+        "Walk": {
+          "duration": 1,
+          "keys": 9,
+          "channels": 20,
+          "loop": true,
+          "inPlace": true,
+          "groundKeyMin": 0,
+          "groundKeyMax": 0,
+          "groundBetweenMin": -0.0033,
+          "groundBetweenMax": 0.0039
+        }
+      },
+      "repeatable": true,
+      "previews": {
+        "hero": {
+          "file": "previews/animals/sheep.png",
+          "valid": true,
+          "bytes": 764299,
+          "width": 1024,
+          "height": 768
+        },
+        "turnaround": {
+          "file": "previews/animals/sheep-turnaround.png",
+          "valid": true,
+          "bytes": 950144,
+          "width": 1960,
+          "height": 682
+        }
+      },
+      "path": "gameweb/public/world-assets/hm/animals/sheep.glb"
+    }
+  ],
+  "integration": {
+    "publicDir": "/world-assets/hm/animals/",
+    "manifestUrl": "/world-assets/hm/animals/manifest.json",
+    "previewUrlBase": "/world-assets/hm/previews/animals/",
+    "ids": [
+      "dog",
+      "hen",
+      "cow",
+      "sheep"
+    ],
+    "files": {
+      "dog": "gameweb/public/world-assets/hm/animals/dog.glb",
+      "hen": "gameweb/public/world-assets/hm/animals/hen.glb",
+      "cow": "gameweb/public/world-assets/hm/animals/cow.glb",
+      "sheep": "gameweb/public/world-assets/hm/animals/sheep.glb"
+    },
+    "clips": {
+      "dog": [
+        "Idle",
+        "Walk",
+        "Run"
+      ],
+      "hen": [
+        "Idle",
+        "Walk"
+      ],
+      "cow": [
+        "Idle",
+        "Walk"
+      ],
+      "sheep": [
+        "Idle",
+        "Walk"
+      ]
+    },
+    "suggestedHostNpcIds": {
+      "dog": "biscuit",
+      "hen": "nutmeg",
+      "cow": "clover",
+      "sheep": "poppy"
+    },
+    "defaultClip": "Idle",
+    "stationeryClip": "Idle",
+    "movingClip": "Walk",
+    "notes": "Play Idle when a host NPC is stationary and Walk while it moves; both loop cleanly. For a faster movement state Biscuit can play Run. All four face +Z with the feet centre at the origin, so existing NPC placement/steering code can drop them in like the human cast. Sizes are larger than the 1.3 m chibi humans for cow/sheep and smaller for dog/hen, so pick a sensible follow distance/camera target height per species."
+  },
+  "previews": {
+    "dir": "gameweb/public/world-assets/hm/previews/animals/",
+    "heroes": [
+      {
+        "id": "dog",
+        "file": "dog.png"
+      },
+      {
+        "id": "hen",
+        "file": "hen.png"
+      },
+      {
+        "id": "cow",
+        "file": "cow.png"
+      },
+      {
+        "id": "sheep",
+        "file": "sheep.png"
+      }
+    ],
+    "turnarounds": [
+      {
+        "id": "dog",
+        "file": "dog-turnaround.png"
+      },
+      {
+        "id": "hen",
+        "file": "hen-turnaround.png"
+      },
+      {
+        "id": "cow",
+        "file": "cow-turnaround.png"
+      },
+      {
+        "id": "sheep",
+        "file": "sheep-turnaround.png"
+      }
+    ],
+    "renderer": "Baku 0.7.5 / Blender 5.3 EEVEE; preview-only garden stage and studio backdrop (never exported into a GLB)."
+  },
+  "validation": {
+    "generatorSelfCheck": {
+      "description": "Built into hm-animals.mjs; runs on every generation and exits non-zero on failure.",
+      "checks": [
+        "GLB container, chunks, embedded buffer, accessors, no textures/extensions/morph targets",
+        "Nodes (armature + joints + skinned mesh), rest translations, hierarchy, skin joints and inverse bind matrices",
+        "Unit flat normals, winding agreement, degenerate triangles, hard weights, joint coverage, material list and PBR values",
+        "Bounds, height/length/width budgets, min y = 0, footprint centre, byte/triangle budgets",
+        "Clip names/durations, strictly increasing keys, loop closure, in-place (Root untouched, only Body bobs), Body horizontal drift limit",
+        "Grounding audit over every key plus 8 sub-key samples using forward kinematics on the real skinned mesh"
+      ],
+      "result": "PASS — see the generator output; rebuilt GLBs match the saved bytes exactly"
+    },
+    "independentValidator": {
+      "script": "scripts/world-assets/hm-animals/validate.mjs",
+      "description": "Re-parses each GLB from bytes, rebuilds the skeleton, inverse bind matrices, skinning and clip interpolation independently of the generator, checks the full contract, rebuilds each animal in memory for SHA-256 repeatability, runs Khronos glTF-Validator, checks previews and writes this manifest.",
+      "result": "PASS",
+      "animals": [
+        {
+          "id": "dog",
+          "ok": true,
+          "errors": [],
+          "repeatable": true
+        },
+        {
+          "id": "hen",
+          "ok": true,
+          "errors": [],
+          "repeatable": true
+        },
+        {
+          "id": "cow",
+          "ok": true,
+          "errors": [],
+          "repeatable": true
+        },
+        {
+          "id": "sheep",
+          "ok": true,
+          "errors": [],
+          "repeatable": true
+        }
+      ]
+    },
+    "khronos": {
+      "available": true,
+      "module": "/tmp/gltf-validator/node_modules/gltf-validator",
+      "validatorVersion": "2.0.0-dev.3.10",
+      "errors": 0,
+      "warnings": 0,
+      "infos": 0,
+      "hints": 0,
+      "files": {
+        "dog.glb": {
+          "errors": 0,
+          "warnings": 0,
+          "infos": 0,
+          "hints": 0,
+          "messages": []
+        },
+        "hen.glb": {
+          "errors": 0,
+          "warnings": 0,
+          "infos": 0,
+          "hints": 0,
+          "messages": []
+        },
+        "cow.glb": {
+          "errors": 0,
+          "warnings": 0,
+          "infos": 0,
+          "hints": 0,
+          "messages": []
+        },
+        "sheep.glb": {
+          "errors": 0,
+          "warnings": 0,
+          "infos": 0,
+          "hints": 0,
+          "messages": []
+        }
+      }
+    },
+    "repeatability": {
+      "method": "Rebuild each animal in memory with the deterministic generator and compare the bytes with the files on disk.",
+      "result": "PASS (4/4 byte-identical)",
+      "sha256": {
+        "dog": "8b9a248f4709f043473fc98e8c4599d14c63a63a165fd229ef4acf2f5e2a8afb",
+        "hen": "109a63e9063c49cc922a7d8a00d65c3f4347f89093e5692d3bd47d79a78e9b66",
+        "cow": "69a383b8cb950269f70c7bf8a9008e561ede28b32411b95e869d8567f4999937",
+        "sheep": "a6c7e222ee8865f0f876b5f2c08bf7bf1f1418c3a4e6167218f0f9b09dababec"
+      }
+    },
+    "warnings": [],
+    "tooling": {
+      "node": "Node v24.15.0 (repo Hermit toolchain); generator and validator use built-in modules only",
+      "baku": "Baku 0.7.5 with bundled Blender for hero + studio previews",
+      "khronos": "gltf-validator 2.0.0-dev.3.10"
+    }
+  },
+  "notDelivered": [
+    "No in-engine browser smoke test was run from this asset task; the GLBs follow the same skinned glTF 2.0 contract as the existing character pack and were structurally validated, re-skinned independently and rendered in Baku.",
+    "No human eyeball pass: the authoring model has no image input, so visual checks relied on geometry/FK audits, procedural preview renders and pixel/entropy checks of the PNGs.",
+    "The optional hen peck/eat clip is folded into the hen Idle (a peck + look-around) rather than shipped as a separate clip, so the clip set stays exactly Idle + Walk (plus dog Run)."
+  ]
+}
