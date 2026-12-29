@@ -576,7 +576,10 @@ The kernel declares the contract; the world SDK owns the grid.
   sent. Garden plots are static interest entities; crops/claims are views over authoritative state. Host NPCs are
   host-local visual actors sent to every observer (no distance filter); they are not kernel entities, have no session,
   and are not persisted. A world may configure host-local `npcSeparation`; it only nudges overlapping NPCs apart on the
-  host, and clients receive the resulting authoritative x/z with no extra fields and cannot influence separation.
+  host, and clients receive the resulting authoritative x/z with no extra fields and cannot influence separation. A world
+  may also configure host-local `npcPlayerAvoidance`: walking NPCs then A* detour around connected players near their
+  current leg, or wait (`speed: 0`) when no detour exists, so only the authoritative x/z/speed they report changes — no
+  extra fields, events, saves or client control.
 - The reference host does **not** sync entities through Colyseus schema. Synced room state only carries tiny metadata
   (`worldId`, `shardId`, `rulesetHash`, `tick`, `time`, `playerCount`). Each client receives a grouped
   `world:interest` message per tick with only its visible entities:

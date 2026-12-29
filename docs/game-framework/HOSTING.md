@@ -177,8 +177,9 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   worlds and [`examples/local.json`](examples/local.json) include four pillar boxes at x/z ±12 that match the client's
   decorative pillars. `spawn` defaults to `{x:0,z:0}`, must be finite and within ±`boundsHalfExtent`, and is used only
   when a player is first created; existing saved positions are kept.
-- `npcs` are host-controlled visual actors (not players). Routes/schedules/dialogue remain host config, and an optional
-  world-level `npcSeparation` nudges overlapping NPCs apart after each tick (see "Crowd separation" below), but utility
+- `npcs` are host-controlled visual actors (not players). Routes/schedules/dialogue remain host config; optional
+  world-level `npcSeparation` nudges overlapping NPCs apart and `npcPlayerAvoidance` lets walkers detour around connected
+  players (see below), but utility
   NPCs persist their current **need values** in `WorldSave.npcNeeds` (see "Needs-driven NPCs" below). Each entry needs a
   non-empty `id` (unique per world after trim) and `name`, plus a `route` of 1..128 finite `{x,z}` waypoints within
   ±`boundsHalfExtent`; `kind` defaults to `"npc"`, `speed` (units/s) to `1.5` and `loop` to `true`. Optional
@@ -676,6 +677,7 @@ the source manifest from trust, verifies the export
   text ≤280 chars, 0..4 choices per node with unique ids ≤32 chars, labels ≤60 chars and `next` naming an existing
   node, `start` naming a node, not combined with `dialogue`/`dialogueRules`); optional world-level
   `npcSeparation` (`radius` 0.5..5 default 1.5, `strength` 0..1 default 0.5; host-local, never in `/worlds` or manifest);
+  optional world-level `npcPlayerAvoidance` (`radius` 0.5..5 default 1.2; host-local, never in `/worlds` or manifest);
   optional world-level `filterDialogueChoices` boolean (default false; hides unavailable quest choices, see above); optional quests (1..4 per NPC, id ≤32,
   title ≤60, need either legacy item ≤32 + integer count 1..1000 or 1..4 item entries with keys ≤32 and integer counts
   1..1000 (forms not combinable), reward items ≤8 with integer counts 1..1000, energy reward >0 and
@@ -797,14 +799,43 @@ the navigation grid and walkable (collision boxes/circles + padding); otherwise 
 from the old position, else leaves that NPC where it was — separation never pushes an NPC into a wall or out of bounds
 and never snaps to a grid centre. Only `follower.state.x/z` change: `yaw`, `speed`, `done`, `stopped`, route targets,
 activity/schedule/utility state, timers and needs are untouched, so a nudged NPC continues toward the same target next
-tick and there is no repathing, teleport to a route start, hiding or player avoidance (host NPCs still neither block nor
-avoid players). Separation applies to base-route, schedule and utility NPCs equally, only when configured; demo worlds
+tick and there is no repathing, teleport to a route start or hiding (host NPCs still neither block nor avoid players
+through separation; optional `npcPlayerAvoidance` handles connected-player avoidance separately, below). Separation
+applies to base-route, schedule and utility NPCs equally, only when configured; demo worlds
 configure none. It is host-local simulation config: `/worlds`, the signed manifest, saves, exports and portals add
 nothing, and interest carries only the resulting authoritative x/z. A browser run (two identical-route `twin-a`/`twin-b`
 walkers in a Garden, route `(-8,5) → (-8,-2) → (-3,-2)` looped at 1.4 u/s) kept them 1.798–1.859 m apart (avg 1.819;
 107 samples) with `npcSeparation: { radius: 1.8, strength: 1 }`, while the same world without `npcSeparation` reported
 distance 0 for all 107 samples; `/worlds` exposed no separation config. Screenshots:
 `images/one-game-world-lab-crowd-separation.png` and `images/one-game-world-lab-crowd-separation-baseline.png`.
+
+**NPC player avoidance (dynamic replanning).** An optional world-level `npcPlayerAvoidance` (`{ radius? }`; radius finite
+0.5..5 default 1.2; unknown fields dropped; resolved present only when configured) lets walking NPCs detour around or wait
+for connected players. Malformed values fail startup with `world-host: world "<worldId>" npcPlayerAvoidance must be an
+object` or `...npcPlayerAvoidance.radius must be a finite number between 0.5 and 5`. Only sessions currently connected
+whose pubkey has a stored player record count (`this.sessions` + `state.players`), read from their authoritative stored
+x/z; offline/stored-only players and sessions without a player record do not block. Before moving an NPC toward its
+current target waypoint, the host checks the distance from every connected player to the closed segment from the NPC's
+current position to that target (projection clamped; zero-length segment uses the current position); a player at or
+within `radius` (`<=`) blocks the leg. When blocked, the host builds a temporary 1 m `NavigationGrid` with the same
+bounds, padding and static obstacles as the NPC grid plus one square box of half-size `radius` per connected player and
+runs A* from the current position to the same target. If a detour exists (and keeps at least `radius` clearance from every
+player), the NPC follows it (`follower.setPath`); if not (target or current cell blocked, or no route around all players)
+the NPC **waits**: it does not move that tick, reports `speed: 0` and keeps its path/target/yaw. Once the leg is clear
+again the host rebuilds the normal leg from the current position to the same target on the static grid (keeping an active
+detour if the straight leg would bend back inside `radius`, and retrying later) and the NPC resumes; a detour always ends
+at the exact target waypoint, so normal waypoint/target/loop transitions are unchanged. `playerAvoiding` is ephemeral and
+reset by schedule/utility route resets. Schedule and utility timers/needs keep advancing while waiting; optional
+`npcSeparation` still runs after the tick and may nudge positions. Only the follower's path/state and the internal
+avoidance flag change: waypoints, target index, route/schedule/utility config, saves, events and interest shapes are
+untouched (interest carries the resulting authoritative x/z and speed). Players are not blocked or moved by NPC
+avoidance, and clients cannot control which players block NPCs beyond their own authoritative position. Demo worlds
+configure none. A browser run (Garden with one walker on `(-5,8) → (-5,-4)` at 1.0 u/s and a player standing at
+`(-4.5, 0)` on its snapped path): without avoidance the walker passed 0.204 m from the player with no sideways deviation
+and reached its end waypoint; with `npcPlayerAvoidance: { radius: 1.2 }` it deviated up to 2.0 m sideways, kept 1.205 m
+minimum distance while passing (radius 1.2; client-interpolated samples), reached and stopped at the end waypoint (165
+samples), and `/worlds` exposed no avoidance config. Screenshots:
+`images/one-game-world-lab-npc-avoidance.png` and `images/one-game-world-lab-npc-avoidance-baseline.png`.
 
 **Needs-driven NPCs (utility AI).** An NPC may instead configure `needs` (1..4: `{ id, start?, max?, growthPerSecond?,
 weight? }`; id trimmed unique 1..32 chars, start finite 0..10000 default 0, max finite >0..10000 default 100 with
@@ -903,8 +934,9 @@ and after a real host restart on the same data dir the client auto-reconnected t
 (`work 26/100` → `work 29/100`) with Tilly re-tending at `(-4.5, 1.5)`; Guide rendered no needs row. The live demo showed
 Tilly's row (`work 4/100 · rest 26/100` → `work 5/100 · rest 2/100`) while the other four NPCs exposed none. The model
 is deterministic by default and bounded: weather/day-night and player-presence modifiers, need persistence, optional
-seeded `utilityRandomness` with persisted draw counters, optional world-level `npcSeparation` crowd separation and the
-needs HUD are in place, but there is no per-player identity weighting, dynamic obstacle replanning or LLM provider.
+seeded `utilityRandomness` with persisted draw counters, optional world-level `npcSeparation` crowd separation,
+`npcPlayerAvoidance` connected-player detours/waits and the needs HUD are in place, but there is no per-player identity
+weighting, moving-platform/other-obstacle replanning or LLM provider.
 
 **Talking to NPCs.** A configured `dialogue` list, at least one `dialogueRules` entry, or a `dialogueTree` makes an
 NPC talkable (`talkable: true` in interest). The host-local `talk { npcId }` command trims the id, requires the player's

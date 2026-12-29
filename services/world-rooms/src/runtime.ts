@@ -301,6 +301,12 @@ interface NpcRunner {
   loop: boolean;
   /** True once the NPC finished (loop:false) or was stopped after an unreachable leg. */
   stopped: boolean;
+  /**
+   * Ephemeral player-avoidance state: true while the current leg is a
+   * host-built detour or the NPC is holding for a blocking player. Never
+   * persisted or exposed; cleared by `enterNpcRoute`.
+   */
+  playerAvoiding: boolean;
   /** Scripted lines for linear talk; empty for a silent or dialogue-tree NPC. */
   dialogue: string[];
   /** Contextual dialogue rules for linear talk, evaluated in config order at talk time. */
@@ -591,6 +597,46 @@ type AppliedQuestEffect =
     };
 
 /**
+ * The static navigation obstacles for one world: configured boxes copied and
+ * circles rasterised through their axis-aligned bounding boxes, because
+ * NavigationGrid consumes boxes only. The main NPC grid and any temporary
+ * player-avoidance grid share this exact mapping.
+ */
+function npcNavigationObstacles(world: ResolvedWorldDefinition): BoxCollider[] {
+  return [
+    ...world.collision.boxes.map((box) => ({ ...box })),
+    ...world.collision.circles.map((circle) => ({
+      ...(circle.id === undefined ? {} : { id: circle.id }),
+      minX: circle.x - circle.radius,
+      maxX: circle.x + circle.radius,
+      minZ: circle.z - circle.radius,
+      maxZ: circle.z + circle.radius,
+    })),
+  ];
+}
+
+/**
+ * Euclidean distance from the point `(px, pz)` to the closed segment from
+ * `(ax, az)` to `(bx, bz)`. The projection is clamped to `[0, 1]`, so a point
+ * behind the segment's start or past its end is measured from that endpoint;
+ * a zero-length segment measures from the shared point.
+ */
+function distanceToSegment(
+  px: number,
+  pz: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+): number {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const lengthSq = dx * dx + dz * dz;
+  const t = lengthSq === 0 ? 0 : Math.min(1, Math.max(0, ((px - ax) * dx + (pz - az) * dz) / lengthSq));
+  return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
+}
+
+/**
  * Build one follower leg from `from` to the route waypoint `to`.
  *
  * The navigation grid snaps endpoints to cell centres, so the leg prepends the
@@ -788,8 +834,9 @@ export class WorldRuntime {
    * dropping an actor. Routes, schedules, active activities, timers and poses
    * stay ephemeral; only utility need values and random draw counters are
    * mirrored into WorldSave by `syncNpcNeeds` and `syncNpcUtilityDraws`. An
-   * optional world `npcSeparation` nudges overlapping NPCs after each tick but
-   * is never persisted or reflected in the resolved save shape.
+   * optional world `npcSeparation` nudges overlapping NPCs after each tick and
+   * `npcPlayerAvoidance` lets moving NPCs detour around or wait for connected
+   * players; neither is persisted or reflected in the resolved save shape.
    */
   private initNpcs(): void {
     const definitions = this.world.npcs;
@@ -802,18 +849,7 @@ export class WorldRuntime {
       return;
     }
     const half = this.settings.boundsHalfExtent;
-    // Circles are rasterised through their axis-aligned bounding boxes because
-    // NavigationGrid consumes boxes only.
-    const obstacles: BoxCollider[] = [
-      ...this.world.collision.boxes.map((box) => ({ ...box })),
-      ...this.world.collision.circles.map((circle) => ({
-        ...(circle.id === undefined ? {} : { id: circle.id }),
-        minX: circle.x - circle.radius,
-        maxX: circle.x + circle.radius,
-        minZ: circle.z - circle.radius,
-        maxZ: circle.z + circle.radius,
-      })),
-    ];
+    const obstacles = npcNavigationObstacles(this.world);
     let grid: NavigationGrid;
     try {
       grid = new NavigationGrid({
@@ -890,9 +926,10 @@ export class WorldRuntime {
    * at `route[0]` snapped via `nearestWalkable`, precomputed path state, and
    * `stopped` for a one-point route. Used at creation and on every schedule
    * segment or utility activity change, so switching away and back always
-   * restarts that route.
+   * restarts that route and clears any ephemeral player-avoidance detour state.
    */
   private enterNpcRoute(npc: NpcRunner, plan: NpcRoutePlan): void {
+    npc.playerAvoiding = false;
     npc.waypoints = plan.waypoints.map((point) => ({ x: point.x, z: point.z }));
     // A fresh follower resets yaw and any leftover path from the previous
     // segment; speed and loop still come from the NPC definition.
@@ -1034,6 +1071,7 @@ export class WorldRuntime {
       targetIndex: 0,
       loop: definition.loop,
       stopped: true,
+      playerAvoiding: false,
       dialogue: [...definition.dialogue],
       dialogueRules: definition.dialogueRules.map((rule) => ({ ...rule, lines: [...rule.lines] })),
       ...(definition.dialogueTree === undefined
@@ -1156,11 +1194,7 @@ export class WorldRuntime {
     // Only connected sessions with a stored player record can be present. The
     // positions are fixed for this decision; nothing here changes a running
     // activity or its timer.
-    const playerPositions: Array<{ x: number; z: number }> = [];
-    for (const session of this.sessions.values()) {
-      const player = this.state.players[session.pubkey];
-      if (player !== undefined) playerPositions.push({ x: player.x, z: player.z });
-    }
+    const playerPositions = this.connectedPlayerPositions();
     const jitter = npc.utilityJitter;
     const drawBase = npc.utilityDraws;
     let bestIndex = 0;
@@ -1236,14 +1270,187 @@ export class WorldRuntime {
   }
 
   /**
+   * Positions of currently connected players: only sessions whose pubkey has a
+   * stored player record, read from that record's authoritative x/z. Offline
+   * stored players are absent from `sessions`, and a connected session without
+   * a stored record contributes no position.
+   */
+  private connectedPlayerPositions(): NavPoint[] {
+    const positions: NavPoint[] = [];
+    for (const session of this.sessions.values()) {
+      const player = this.state.players[session.pubkey];
+      if (player !== undefined) positions.push({ x: player.x, z: player.z });
+    }
+    return positions;
+  }
+
+  /**
+   * Build a temporary detour for one NPC's current leg around connected
+   * players. The grid is fresh on every blocked tick (never cached): it uses
+   * the same bounds, cell size, padding and static obstacles as the main NPC
+   * grid, plus one axis-aligned box per connected player at `radius` (the grid
+   * applies its own padding). Returns `null` when no route exists or when
+   * building the grid fails; the caller then holds the NPC in place.
+   */
+  private buildNpcPlayerDetour(
+    npc: NpcRunner,
+    target: NavPoint,
+    players: readonly NavPoint[],
+    radius: number,
+  ): NavPoint[] | null {
+    try {
+      const half = this.settings.boundsHalfExtent;
+      const obstacles: BoxCollider[] = [
+        ...npcNavigationObstacles(this.world),
+        ...players.map((player) => ({
+          minX: player.x - radius,
+          maxX: player.x + radius,
+          minZ: player.z - radius,
+          maxZ: player.z + radius,
+        })),
+      ];
+      const grid = new NavigationGrid({
+        minX: -half,
+        maxX: half,
+        minZ: -half,
+        maxZ: half,
+        cellSize: NPC_NAV_CELL_SIZE,
+        obstacles,
+        padding: NPC_NAV_PADDING,
+      });
+      const state = npc.follower.state;
+      const leg = buildNpcLeg(grid, { x: state.x, z: state.z }, target);
+      if (leg === null) return null;
+      let detour = leg;
+      // `buildNpcLeg` starts at the NPC's exact position and then visits the
+      // centre of its start cell. A blocked tick replans from wherever the
+      // previous tick left the follower, which is usually partway through that
+      // cell; keeping the centre would send the follower backwards to it and
+      // the NPC could oscillate there forever. Drop that redundant centre when
+      // the exact position is not already on it: the first segment then stays
+      // inside the same walkable start cell and continues to the next cell
+      // centre, while every later waypoint is unchanged.
+      if (leg.length > 2) {
+        const startCentre = grid.nearestWalkable(state.x, state.z);
+        if (startCentre !== null && (startCentre.x !== state.x || startCentre.z !== state.z)) {
+          detour = [leg[0]!, ...leg.slice(2)];
+        }
+      }
+      // A detour that still passes within the avoidance radius (for example
+      // when the target itself is within it) is not a usable detour: hold
+      // instead of walking closer.
+      return this.npcLegClearsPlayers(detour, players, radius) ? detour : null;
+    } catch (error) {
+      console.error(
+        `world-rooms: npc "${npc.id}" player-avoidance grid failed in ${this.world.worldId}; holding NPC`,
+        error,
+      );
+      return null;
+    }
+  }
+
+  /**
+   * Whether every segment of a candidate leg keeps at least `radius` from every
+   * connected player. The straight-segment predicate can be clear while a
+   * static A* leg bends back toward a player; rebuilding such a leg would make
+   * the NPC walk back into the avoidance radius and possibly stop in a blocked
+   * cell. The detour is kept in that case instead.
+   */
+  private npcLegClearsPlayers(
+    leg: readonly NavPoint[],
+    players: readonly NavPoint[],
+    radius: number,
+  ): boolean {
+    for (let index = 1; index < leg.length; index += 1) {
+      const from = leg[index - 1]!;
+      const to = leg[index]!;
+      for (const player of players) {
+        if (distanceToSegment(player.x, player.z, from.x, from.z, to.x, to.z) <= radius) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Optional host-authoritative player avoidance for one moving NPC. With no
+   * `npcPlayerAvoidance` configured this is a no-op, so unconfigured worlds
+   * behave exactly as before. Otherwise, while the follower is moving toward
+   * `waypoints[targetIndex]`, a connected player within `radius` of the closed
+   * segment from the NPC's current position to that target triggers a detour:
+   * the NPC is replanned around every connected player with a temporary grid.
+   * If no detour exists the NPC holds for this tick with speed 0. Once the leg
+   * is clear again and a detour was in effect, the normal leg is rebuilt from
+   * the exact current position to the same target on the static grid.
+   * Returns true when the caller must skip movement and leg transitions
+   * (blocked hold or the defensive unreachable stop).
+   */
+  private applyNpcPlayerAvoidance(npc: NpcRunner): boolean {
+    const avoidance = this.world.npcPlayerAvoidance;
+    if (avoidance === undefined) return false;
+    const state = npc.follower.state;
+    // A follower that reached its target before this tick takes the normal
+    // transition path; avoidance only applies while a leg is still underway.
+    if (state.done) return false;
+    const target = npc.waypoints[npc.targetIndex];
+    if (target === undefined) return false;
+    const players = this.connectedPlayerPositions();
+    const radius = avoidance.radius;
+    const blocked = players.some(
+      (player) =>
+        distanceToSegment(player.x, player.z, state.x, state.z, target.x, target.z) <= radius,
+    );
+    if (blocked) {
+      const detour = this.buildNpcPlayerDetour(npc, target, players, radius);
+      if (detour === null) {
+        // No route around every blocking player: wait in place this tick. The
+        // current path and yaw stay untouched and no transition runs.
+        npc.playerAvoiding = true;
+        state.speed = 0;
+        return true;
+      }
+      npc.follower.setPath(detour);
+      npc.playerAvoiding = true;
+      return false;
+    }
+    if (!npc.playerAvoiding) return false;
+    // The leg is clear again: rebuild the normal leg on the static grid from
+    // the exact current position to the same target waypoint.
+    const normalLeg = buildNpcLeg(this.navigationGrid!, { x: state.x, z: state.z }, target);
+    if (normalLeg === null) {
+      console.error(
+        `world-rooms: npc "${npc.id}" route is unreachable at waypoint ${npc.targetIndex} in ${this.world.worldId}; stopping NPC`,
+      );
+      npc.follower.clear();
+      npc.stopped = true;
+      npc.playerAvoiding = false;
+      return true;
+    }
+    if (!this.npcLegClearsPlayers(normalLeg, players, radius)) {
+      // The straight segment is clear, but the static leg would bend back
+      // inside the avoidance radius. Keep following the existing detour and
+      // retry the normal rebuild on a later tick.
+      return false;
+    }
+    npc.follower.setPath(normalLeg);
+    npc.playerAvoiding = false;
+    return false;
+  }
+
+  /**
    * Advance one NPC's follower along its current route by `dt` seconds,
    * chaining zero-length or finished legs the same way for base routes,
    * schedule segments and utility activities. Routes are static and every leg
    * was validated at creation, so an unreachable leg here is defensive: the
    * NPC is stopped and the error logged rather than retried every tick.
+   * When the world configures `npcPlayerAvoidance`, a moving NPC may detour
+   * around connected players or hold in place before the follower update; see
+   * `applyNpcPlayerAvoidance`.
    */
   private advanceNpcFollower(npc: NpcRunner, dt: number): void {
     if (npc.stopped) return;
+    if (this.applyNpcPlayerAvoidance(npc)) return;
     npc.follower.update(dt);
     let transitions = 0;
     while (npc.follower.state.done && !npc.stopped && transitions < MAX_NPC_LEG_TRANSITIONS_PER_TICK) {
@@ -1288,7 +1495,8 @@ export class WorldRuntime {
    * route starts first), an optional configured separation pass nudges
    * overlapping NPCs within walkable space, then need/draw values are mirrored
    * and interest snapshots follow. Worlds without `npcSeparation` skip that
-   * pass entirely.
+   * pass entirely. Optional `npcPlayerAvoidance` is applied per runner before
+   * its follower update; unconfigured worlds skip it entirely.
    */
   private tickNpcs(dt: number, now: number): void {
     for (const npc of this.npcRunners) {

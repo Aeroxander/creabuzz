@@ -41,7 +41,7 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   100 tests (55 gameplay + 12 world-lighting + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
-  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 520 new host tests (world-rooms 562); browser evidence.
+  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 543 new host tests (world-rooms 585); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
@@ -320,7 +320,22 @@ The generic v0 plan below is implemented on `gameframework`:
   repathing or player avoidance); demo configs configure none. A browser run (two identical-route `twin-a`/`twin-b`
   walkers looped at 1.4 u/s) kept 1.798–1.859 m (avg 1.819, 107 samples) with `npcSeparation: { radius: 1.8, strength: 1 }`
   vs distance 0 for all 107 samples without it; `/worlds` exposed nothing. Screenshots:
-  `docs/game-framework/images/one-game-world-lab-crowd-separation.png` and `...-baseline.png`.
+  `docs/game-framework/images/one-game-world-lab-crowd-separation.png` and `...-baseline.png`. An optional world-level
+  `npcPlayerAvoidance` (`radius` 0.5..5 default 1.2; errors `world-host: world "<id>" npcPlayerAvoidance ...`; host-local,
+  never in `/worlds`/manifest/save) makes walking NPCs avoid connected players: if a connected session's stored player
+  lies on the closed segment from the NPC's current position to its current target waypoint within `radius`, the host
+  builds a temporary same-bounds/same-padding nav grid with the static obstacles plus one player box per connected player
+  and A*-plans a detour (used only when it keeps `radius` clearance from every player); if no detour exists (target/own
+  cell blocked, no route) the NPC waits (`speed: 0`, no movement/target advance). Once clear, the normal leg is rebuilt
+  from the current position to the same target on the static grid (an active detour is kept if the straight leg would
+  bend back inside `radius`, retried later); `playerAvoiding` is ephemeral and reset by schedule/utility resets; timers
+  and needs keep advancing while waiting, and separation still runs after the tick. Only follower path/state changes:
+  waypoints, target index, saves, events and interest shapes are untouched (interest carries x/z and speed 0 while
+  held); players are not blocked or moved. A browser run (Garden walker `(-5,8) → (-5,-4)` at 1.0 u/s, player at
+  `(-4.5,0)` on the snapped path) passed 0.204 m from the player with 0 m sideways deviation without avoidance, while
+  `npcPlayerAvoidance: { radius: 1.2 }` deviated up to 2.0 m, kept 1.205 m minimum distance while passing and
+  reached/stopped at the end waypoint (165 samples; `/worlds` exposed nothing). Screenshots:
+  `docs/game-framework/images/one-game-world-lab-npc-avoidance.png` and `...-baseline.png`.
   Active activity id, remaining timer and pose stay ephemeral and `activity`, poses/speed remain authoritative. The demo
   gains a fifth NPC **Tilly** (gardener, speed 1.4) cycling resting at (2.5,6.5) 8 s → strolling 12 s → tending at
   (-4.5,1.5) 10 s → resting; both demo configs updated and demo tests extended. A browser run against a 4× faster Tilly
@@ -380,13 +395,14 @@ The generic v0 plan below is implemented on `gameframework`:
   spring/turnip, summer/tomato, autumn/carrot, winter-fallow cycle. A real browser host-restart run verified
   that clients show a reconnect notice while the host is down, auto-rejoin the restarted host on the same data dir, and
   keep position, claim/crop, inventory and energy; the restored crop then grew and harvested. Still partial: the
-  controller is flat-ground without slopes/steps or Jolt, random/branching quest objectives, dynamic obstacle replanning
-  are absent (optional host-level NPC crowd separation exists; contextual rules, branching
+  controller is flat-ground without slopes/steps or Jolt, random/branching quest objectives, moving-platform/other
+  dynamic-obstacle replanning are absent (optional host-level NPC crowd separation and connected-player avoidance exist;
+  contextual rules, branching
   dialogue trees with host-side choice filtering, fetch quests including multi-item, repeatable, timed and sequential
   quests with per-step rewards/step lines, single-prerequisite/cross-NPC chains and
   needs-driven utility NPCs with weather/day-night and player-presence modifiers, optional seeded random weighting,
-  persisted need values/random-draw counters and a needs HUD, plus optional NPC crowd separation
-  are in place, with demo quest-giver Bram, merchant Pip and utility-AI Tilly),
+  persisted need values/random-draw counters and a needs HUD, plus optional NPC crowd separation and connected-player
+  avoidance are in place, with demo quest-giver Bram, merchant Pip and utility-AI Tilly),
   no additional distinct
   villager designs/CC0 packs are built yet, deeper tools/economy (a general shop UI, starting tools) and deeper
   weather simulation (cloud/rain physics, cross-host calendar) are absent though quest-unlocked stat tools with optional

@@ -1018,6 +1018,24 @@ export interface ResolvedNpcSeparation {
   strength: number;
 }
 
+/**
+ * Optional host-local NPC player avoidance. While an NPC walks toward its
+ * current target waypoint, a connected player within `radius` of the straight
+ * segment from the NPC to that target makes the host replan a detour around
+ * connected players; when no detour exists the NPC waits in place. Purely a
+ * host simulation detail: never signed into the manifest, exposed through
+ * `/worlds`, persisted in a save, exported or portalled.
+ */
+export interface NpcPlayerAvoidanceDefinition {
+  /** Distance from the NPC's current leg at which a player triggers a detour; finite 0.5..5. Defaults to 1.2. */
+  radius?: number;
+}
+
+/** Normalized host-local NPC player avoidance. */
+export interface ResolvedNpcPlayerAvoidance {
+  radius: number;
+}
+
 export interface WorldDefinition {
   worldId: string;
   name: string;
@@ -1062,6 +1080,12 @@ export interface WorldDefinition {
    * and keeps the exact prior runtime behavior and resolved world shape.
    */
   npcSeparation?: NpcSeparationDefinition;
+  /**
+   * Optional host-local NPC player avoidance. Omitted means NPCs walk straight
+   * through connected players as before and keeps the exact prior runtime
+   * behavior and resolved world shape.
+   */
+  npcPlayerAvoidance?: NpcPlayerAvoidanceDefinition;
   /**
    * Optional host-local tools unlocked through NPC quest rewards or barter
    * trades. Effects only matter in Garden worlds; tools are never signed into
@@ -1170,6 +1194,8 @@ export interface ResolvedWorldDefinition {
   coins?: ResolvedWorldCoins;
   /** Normalized host-local NPC crowd separation; present only when configured. */
   npcSeparation?: ResolvedNpcSeparation;
+  /** Normalized host-local NPC player avoidance; present only when configured. */
+  npcPlayerAvoidance?: ResolvedNpcPlayerAvoidance;
   /** Resolved tool application mode; always present (`"stack"` by default). */
   toolMode: ToolMode;
   /** Present only when the world enables dialogue-choice filtering. */
@@ -3690,6 +3716,34 @@ function resolveWorldNpcSeparation(worldId: string, raw: unknown): ResolvedNpcSe
 }
 
 /**
+ * Validate and normalize one world's optional host-local NPC player avoidance.
+ * Only `radius` is copied, so unknown fields never reach the runtime. Omitted
+ * `npcPlayerAvoidance` returns `undefined` so unconfigured worlds keep their
+ * exact resolved shape and runtime behavior.
+ */
+function resolveWorldNpcPlayerAvoidance(
+  worldId: string,
+  raw: unknown,
+): ResolvedNpcPlayerAvoidance | undefined {
+  if (raw === undefined) return undefined;
+  const prefix = `world-host: world "${worldId}" npcPlayerAvoidance`;
+  if (!isRecord(raw)) throw new Error(`${prefix} must be an object`);
+  let radius = 1.2;
+  if (raw.radius !== undefined) {
+    if (
+      typeof raw.radius !== "number" ||
+      !Number.isFinite(raw.radius) ||
+      raw.radius < 0.5 ||
+      raw.radius > 5
+    ) {
+      throw new Error(`${prefix}.radius must be a finite number between 0.5 and 5`);
+    }
+    radius = raw.radius;
+  }
+  return { radius };
+}
+
+/**
  * Validate and normalize one world's NPCs. Unknown fields are never copied into
  * the runtime, and malformed definitions are rejected with `world-host: npc ...`
  * errors so an operator typo cannot silently remove or move an actor. Route
@@ -3932,6 +3986,10 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
     );
     const coins = resolveWorldCoins(world.worldId, world.coins);
     const npcSeparation = resolveWorldNpcSeparation(world.worldId, world.npcSeparation);
+    const npcPlayerAvoidance = resolveWorldNpcPlayerAvoidance(
+      world.worldId,
+      world.npcPlayerAvoidance,
+    );
     const toolIds = tools === undefined ? undefined : new Set(tools.map((tool) => tool.id));
     const energy = gardenDefaults ? resolveGardenEnergy(world.worldId, world.garden?.energy) : undefined;
     // Quests are resolved after energy so an energy reward is accepted only
@@ -3988,6 +4046,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
       ...(tools === undefined ? {} : { tools }),
       ...(coins === undefined ? {} : { coins }),
       ...(npcSeparation === undefined ? {} : { npcSeparation }),
+      ...(npcPlayerAvoidance === undefined ? {} : { npcPlayerAvoidance }),
       toolMode,
       ...(filterDialogueChoices === undefined ? {} : { filterDialogueChoices }),
       spawn,

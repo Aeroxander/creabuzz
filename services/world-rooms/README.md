@@ -28,7 +28,7 @@ fixed cycles keyed by the persisted world clock: the host selects the `[from,to)
 segment's `activity` (null when unscheduled); a one-point segment stands still. Base NPC, schedule and dialogue state is
 ephemeral; utility-AI need values persist in `WorldSave.npcNeeds` and optional random draw counters in
 `WorldSave.npcUtilityDraws` (see below). An optional world-level `npcSeparation` nudges overlapping NPCs apart after each
-tick (host-local only). NPCs are not in exports or the signed
+tick and `npcPlayerAvoidance` lets walkers detour around or wait for connected players (both host-local only). NPCs are not in exports or the signed
 manifest `gameplay` descriptor, and never block players. The
 host-local `talk { npcId }` command re-checks the shared 2.5 m range against the authoritative pose, rejects silent
 NPCs, muted players and repeat attempts within 250 ms, and reports `invalid_talk`/`unknown_npc`/`too_far`/
@@ -388,6 +388,28 @@ browser run with two identical-route walkers kept 1.798–1.859 m apart (avg 1.8
 { radius: 1.8, strength: 1 }`, while the same world without it reported distance 0 for all 107 samples; `/worlds` exposed
 no separation config.
 
+An optional world-level `npcPlayerAvoidance` (`{ radius? }`; radius finite 0.5..5 default 1.2; unknown fields dropped;
+resolved only when configured) lets walking NPCs avoid connected players: malformed values fail startup with
+`world-host: world "<worldId>" npcPlayerAvoidance must be an object` or `...npcPlayerAvoidance.radius must be a finite
+number between 0.5 and 5`. Only connected sessions with a stored player count (offline/stored-only players and
+record-less sessions do not); before moving toward the current target waypoint the host checks each such player's
+distance to the closed segment current position → target (projection clamped, zero-length uses the current position); a
+player at or within `radius` blocks the leg. When blocked the host builds a temporary same-bounds/same-padding nav grid
+with the static obstacles plus one box per connected player of half-size `radius`, and A*-plans a detour from the current
+position to the same target; the detour is used only when it keeps at least `radius` clearance from every player. If no
+detour exists (target/current cell blocked or no route around all players) the NPC waits: no movement that tick,
+`speed: 0`, path/target/yaw kept. Once clear, the host rebuilds the normal leg from the current position to the same
+target on the static grid (keeping an active detour if the straight leg would bend back inside `radius`, retrying later)
+and resumes; a detour ends at the exact target waypoint so normal target/loop transitions are unchanged. `playerAvoiding`
+is ephemeral and reset by schedule/utility resets; timers/needs keep advancing while waiting and `npcSeparation` still
+runs after the tick. Only follower path/state and the internal flag change: waypoints, target index, saves, events and
+interest shapes are untouched (interest carries the authoritative x/z and speed 0 while held); players are not moved or
+blocked, and clients cannot steer NPCs beyond their own authoritative position. Demo worlds configure none. A browser run
+(Garden walker `(-5,8) → (-5,-4)` at 1.0 u/s, player at `(-4.5,0)` on the snapped path) passed 0.204 m from the player
+with no sideways deviation without avoidance; with `npcPlayerAvoidance: { radius: 1.2 }` the walker deviated up to 2.0 m,
+kept 1.205 m minimum distance while passing and reached/stopped at the end waypoint (165 samples; `/worlds` exposed
+nothing).
+
 NPCs can replace their fixed route/schedule with **needs-driven utility AI** (deterministic unless optional
 `utilityRandomness` adds seeded jitter) (`needs` 1..4 + `activities`
 1..8, configured together and never with `schedule`; `needs`: unique id ≤32 chars, start 0..10000 default 0, max >0..10000
@@ -465,9 +487,12 @@ alpha | -2.5 / 0.5 | bored 0/100` and `Wanderer tester · alpha | 3.5 / 0.5 | bo
 and the garden save after stopping the host held `npcUtilityDraws: { wanderer: 24 }` (8 decisions × 3 draws; no `steady`
 entry) with `npcNeeds` for `steady`/`tilly`/`wanderer`. A crowd-separation browser run (two identical-route `twin-a`/`twin-b`
 Garden walkers) kept them 1.798–1.859 m apart (avg 1.819, 107 samples) with `npcSeparation: { radius: 1.8, strength: 1 }`,
-while the same world without it reported distance 0 for all 107 samples; `/worlds` exposed no separation config. There is
-no per-player identity weighting, dynamic replanning or LLM/decision-provider seam (optional NPC–NPC crowd separation
-exists).
+while the same world without it reported distance 0 for all 107 samples; `/worlds` exposed no separation config. A
+connected-player avoidance browser run (Garden walker at 1.0 u/s, player on its snapped path) passed 0.204 m from the
+player with no sideways deviation without avoidance; with `npcPlayerAvoidance: { radius: 1.2 }` the walker deviated up to
+2.0 m, kept 1.205 m minimum distance while passing and reached/stopped at the end waypoint (165 samples). There is no
+per-player identity weighting, moving-platform/other-obstacle replanning or LLM/decision-provider seam (optional NPC–NPC
+crowd separation and connected-player avoidance exist).
 
 Worlds can also declare decorative **scene props** (`scene.props`: supported Baku assets `tree`, `cafe-set`, `well`,
 `bench`, `lantern`, `fence`; at most 64, finite x/z within bounds, yaw radians, scale 0.25..4; malformed/unknown entries
@@ -675,4 +700,10 @@ destination; no line → node text; accept/final unchanged; interest/manifest/`/
 (`npcSeparation` config defaults/bounds/errors/omitted shape and demo/config non-exposure; identical-route coincidence
 without config vs deterministic separation with it; half/full pushes, stationary pairs, strength scaling, deterministic
 zero-distance fallback, radius boundary; walkable/axis-slide/bounds clamping; schedule reset ordering, route
-continuation/utility state preservation; interest shape and player isolation; 562 tests total).
+continuation/utility state preservation; interest shape and player isolation), 23 avoidance tests (`npcPlayerAvoidance`
+config defaults/bounds/errors/omitted shape and demo/config/manifest/`/worlds`/save non-exposure; legacy straight-through
+baseline equality; connected-player detours with per-tick radius clearance and target progression; off-leg/behind
+non-avoidance; target/start-cell holds with speed 0 and recovery; inclusive radius boundary and radius changes; multiple
+players; connected-only rules (offline/record-less ignored, disconnect resumes); base/schedule/utility routes with timers
+and resets during holds; loop/multi-tick/large-dt resume; determinism; separation combination; interest shape/speed,
+no events, unchanged player state; 585 tests total).

@@ -323,10 +323,14 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    rain/heat/night and prefers tending to resting when watched). Optional world-level `npcSeparation` (`radius` 0.5..5
    default 1.5, `strength` 0..1 default 0.5; validated host-local config, absent from `/worlds`/manifest/saves) nudges
    overlapping NPCs apart after each tick on walkable cells (both movers half each, mover vs stationary full, stationary
-   pairs stay; deterministic zero-distance fallback; no repathing, teleport or player avoidance). Host-restart persistence with client
+   pairs stay; deterministic zero-distance fallback; no repathing, teleport or player avoidance through separation).
+   Optional world-level `npcPlayerAvoidance` (`radius` 0.5..5 default 1.2) makes walking NPCs A* detour around
+   connected players within `radius` of their current leg, or wait (`speed: 0`) when no detour exists, then rebuild the
+   normal leg when clear (deterministic, walkable, same target; no save/event/interest fields; players are not blocked).
+   Host-restart persistence with client
    auto-reconnect is browser-verified.
-   Next: deeper quests (random/branching objectives), dynamic
-   obstacle replanning or per-player identity weighting, or a decision-provider seam, deeper tools/economy (general shop UI, starting tools), deeper weather (cloud/rain physics, cross-host calendar),
+   Next: deeper quests (random/branching objectives), moving-platform/other
+   dynamic-obstacle replanning, behaviour trees or per-player identity weighting, or a decision-provider seam, deeper tools/economy (general shop UI, starting tools), deeper weather (cloud/rain physics, cross-host calendar),
    physical-device and long-session performance coverage, and content-pipeline work (more villager characters/outfits and
    clips, converted CC0 packs, LODs/textures/collider tooling). The controller is flat-ground today. Keep Godot as a single-client pivot decision,
    not a second client maintained in parallel.
