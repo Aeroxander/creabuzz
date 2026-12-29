@@ -92,7 +92,7 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
           "route": [{ "x": 4, "z": -4 }],
           "quests": [                   // optional quests; each needs accept + complete choices in the tree
             { "id": "turnip-errand", "title": "Bram's Turnip Errand",
-              "need": { "item": "turnip", "count": 2 },
+              "need": { "item": "turnip", "count": 2 }, // or "need": { "items": { "carrot": 2, "turnip": 1 } }
               "reward": { "items": { "carrot": 1 }, "energy": 5 } }
           ],
           "dialogueTree": {             // optional branching conversation; not combinable with dialogue/dialogueRules
@@ -600,7 +600,8 @@ the source manifest from trust, verifies the export
   `minEnergy ≤ maxEnergy`, 1..16 lines ≤280 chars); optional `dialogueTree` (1..16 nodes, unique node ids ≤32 chars,
   text ≤280 chars, 0..4 choices per node with unique ids ≤32 chars, labels ≤60 chars and `next` naming an existing
   node, `start` naming a node, not combined with `dialogue`/`dialogueRules`); optional quests (1..4 per NPC, id ≤32,
-  title ≤60, need item ≤32 and integer count 1..1000, reward items ≤8 with integer counts 1..1000, energy reward >0 and
+  title ≤60, need either legacy item ≤32 + integer count 1..1000 or 1..4 item entries with keys ≤32 and integer counts
+  1..1000 (forms not combinable), reward items ≤8 with integer counts 1..1000, energy reward >0 and
   ≤10000 only when Garden energy is enabled, optional `requires { npcId, questId }` each ≤32 chars naming a quest on an
   NPC in the same world, acyclic dependency graph, each quest referenced by accept and complete choices, choice effects
   mutually exclusive and naming an existing quest on that NPC); `avatar` must be `wren`, `gardener` or `merchant`
@@ -802,10 +803,16 @@ under the dialogue line (`world-lab-dialogue-choices`, one `world-lab-dialogue-c
 `talk { npcId, choiceId }` on click.
 
 **Quests.** An NPC with a `dialogueTree` may also define `quests` (1..4): each has a trimmed unique `id` (≤32 chars), a
-`title` (1..60 chars), a `need` fetch target (`item` 1..32 chars, integer `count` 1..1000) and a `reward` with `items`
-(1..8 entries, keys 1..32 chars, integer counts 1..1000), `energy` (finite >0 and ≤10000; allowed only when the
-world's Garden enables energy) and/or `tools` (1..8 unique ids naming configured world tools); at least one of
-items/energy/tools is required. A quest may also declare `requires: { npcId, questId }` (both trimmed, 1..32 chars): the
+`title` (1..60 chars), a `need` fetch target and a `reward` with `items` (1..8 entries, keys 1..32 chars, integer counts
+1..1000), `energy` (finite >0 and ≤10000; allowed only when the world's Garden enables energy) and/or `tools` (1..8
+unique ids naming configured world tools); at least one of items/energy/tools is required. `need` is either the legacy
+single-item form `{ item: string (≤32 chars), count: integer 1..1000 }` or the multi-objective form
+`{ items: Record<string, number> }` (plain object, 1..4 entries, trimmed keys 1..32 chars unique after trimming,
+integer counts 1..1000, map order preserved); supplying both forms or neither fails startup under
+`world-host: npc "<id>" quests[i].need ...` (`need must supply item/count or items`, `need must not combine item/count
+with items`, `need.items must contain between 1 and 4 entries`, `need.items key "<item>" is duplicated`,
+`need.items["<item>"] must be an integer between 1 and 1000`, etc.; legacy errors are unchanged). Internally every
+quest resolves to `need: { items: [{ item, count }, ...] }` in config/map order. A quest may also declare `requires: { npcId, questId }` (both trimmed, 1..32 chars): the
 referenced NPC must exist in the same world and define that quest; the dependency graph across all quests in the world
 must be acyclic (self-references and cycles fail startup with `world-host: npc "<id>" quests[i].requires ...`; forward
 and cross-NPC references are allowed, so a chain can span two villagers in one world). At least one reward kind is
@@ -818,25 +825,36 @@ for that NPC/quest and never resets active/done status. When an accept would new
 prerequisite, the prerequisite must already be `done` for that player; otherwise the choice fails with
 `{ ok:false, code:"quest_locked", error:"Finish the earlier errand first." }` and no mutation, node advance, event or
 cooldown stamp. Accepting an already-active/done quest stays idempotent even if the prerequisite state is unusual.
-**Complete** requires an `active` quest and enough of the
-required item in the player's inventory; otherwise the talk fails with no mutation, node advance or event
-(`quest_not_active` — "That errand is not active." / "That errand is already complete." — or `quest_not_ready` — "You
-don't have everything for that errand yet."). The tree's normal 250 ms cooldown applies and is checked after eligibility
-but before any mutation, so a rate-limited hand-in consumes nothing. On success (after cooldown) the host consumes the
-required count (deleting the inventory key at zero), adds the reward items, adds/clamps the energy reward to the
-Garden's current pool, grants any reward tools to `StoredPlayer.tools` (deduplicated), marks the quest `done`,
+**Complete** requires an `active` quest and **every** required item stack in the player's inventory (all-or-nothing:
+2 carrots + 1 turnip needs both stacks; having only one is not a partial hand-in); otherwise the talk fails with no
+mutation, node advance or event (`quest_not_active` — "That errand is not active." / "That errand is already complete."
+— or `quest_not_ready` — "You don't have everything for that errand yet."), leaving inventory, cooldown and active node
+untouched. The tree's normal 250 ms cooldown applies and is checked after eligibility but before any mutation, so a
+rate-limited hand-in consumes nothing. On success (after cooldown) the host consumes every required stack (deleting
+inventory keys at zero), then adds the reward items (so an item both required and rewarded nets out), adds/clamps the
+energy reward to the Garden's current pool, grants any reward tools to `StoredPlayer.tools` (deduplicated), marks the
+quest `done`,
 advances the node, broadcasts `npc:talk` followed by `world:event`
 `{ type:"quest", data:{ from, name, npcId, questId, title, status:"accepted"|"completed", at } }` when state changed, and
 adds `quest: { npcId, questId, status }` to the talk result only for that change. Quest state lives on the player as
 `StoredPlayer.quests` (`npcId → questId → "active" | "done"`), is validated on save load, persists across restarts, and
 is **host-local**: soft exports/imports and portals never include or clear it. `world:interest.self.quests` is present
 (possibly `[]`) only when at least one NPC in the world configures quests, in NPC/quest config order, with
-`{ npcId, npcName, questId, title, item, count, have, status, reward: { items, energy } }`; `have` is the live inventory
-count capped at `count`. `/lab/world` shows a **Quests** tracker (`world-lab-quests`, rows
-`world-lab-quest-<npcId>-<questId>`) with `item have/count · reward` while active and `✓ <title>` when done, and chat
-lines for accept/complete events. Locked quests are not listed in interest/tracker until accepted. The demo NPCs and
-`examples/local.json` include Bram with that tree and a 1-turnip errand rewarding 2 carrots and the Hoe (no energy
-reward, so the same config is valid in plaza and Garden); the other demo villagers keep their line/rule dialogue.
+`{ npcId, npcName, questId, title, item, count, have, status, reward: { items, energy } }` for quests with exactly one
+required stack (legacy single-item quests **and** `items` with one entry), with `have` the live inventory count capped at
+`count`. Quest rows with two or more stacks instead carry `{ npcId, npcName, questId, title, items: [{ item, count, have },
+...], status, reward }` in config order, each `have` capped at its `count`, and omit the legacy `item`/`count`/`have`
+keys; row ordering, stored-status filtering, done rows and reward objects are the same. `/lab/world` shows a **Quests**
+tracker (`world-lab-quests`, rows `world-lab-quest-<npcId>-<questId>`) with `item have/count · reward` (joining several
+stacks as `carrot 2/2 · turnip 1/1`) while active and `✓ <title>` when done, and chat lines for accept/complete events.
+Locked quests are not listed in interest/tracker until accepted. Quest saves keep the same `StoredPlayer.quests` status
+map; multi-item quests require no new save fields and add nothing to manifests, `/worlds` or exports. The demo NPCs and
+`examples/local.json` are unchanged: Bram still has the legacy 1-turnip errand rewarding 2 carrots and the Hoe (no
+energy reward, so the same config is valid in plaza and Garden) and its tracker row stays single-item; the other demo
+villagers keep their line/rule dialogue. A browser run with a custom multi-objective quest (`items: { carrot: 2, turnip:
+1 }`, reward tomato ×1) showed the tracker `carrot 0/2 · turnip 0/1` → `carrot 1/2` → `carrot 2/2` → `carrot 2/2 ·
+turnip 1/1`, refused an early hand-in with "You don't have everything for that errand yet." without mutation, then
+consumed 2 carrots + 1 turnip and granted 1 tomato on hand-in (done row `✓`, chat completed, energy 50 → 41).
 
 **Trading with NPCs.** Any talkable NPC (base `dialogue`, at least one `dialogueRules` entry or a `dialogueTree`) may
 define `trades` (1..8 per NPC): each is `{ id, label, give: { items: { <item>: count } }, receive: { items?: { ... },

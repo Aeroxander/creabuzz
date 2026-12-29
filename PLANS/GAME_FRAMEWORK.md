@@ -41,7 +41,7 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   88 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
-  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 340 new host tests (world-rooms 382); browser evidence.
+  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 347 new host tests (world-rooms 389); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
@@ -72,14 +72,19 @@ The generic v0 plan below is implemented on `gameframework`:
   active nodes are per-player/per-NPC session state, terminal nodes clear them, and nothing is saved/exported. A
   two-client browser run verified E → `greet` (3 choices) → `about` → `restless` → terminal `farewell`, observer lines
   without buttons, E restart and chat delivery; plain line/rule dialogue regressions stayed green. Optional **quests**
-  on tree NPCs (`quests`: 1..4 fetch quests with id/title/need{item,count}/reward{items,energy}; each must be
+  on tree NPCs (`quests`: 1..4 fetch quests with id/title/need/reward{items,energy,tools}; each must be
   referenced by an accept and a complete choice, effects mutually exclusive per choice, energy rewards only when
-  Garden energy is enabled) let a choice set a quest active (idempotent) or hand it in. Hand-in requires `active` and
-  sufficient authoritative inventory, consumes items, grants reward items and clamped energy, persists
+  Garden energy is enabled) let a choice set a quest active (idempotent) or hand it in. A need is either legacy
+  `{item,count}` or multi-objective `{items: Record<item,count>}` (1..4 stacks, trimmed unique keys, integer counts
+  1..1000; forms not combinable; malformed fails `world-host: npc "<id>" quests[i].need ...`; both resolve to ordered
+  stacks). Hand-in requires `active` and **every** required stack in authoritative inventory (all-or-nothing; partial sets
+  fail `quest_not_ready`), consumes all stacks, grants reward items/clamped energy/tools, persists
   `StoredPlayer.quests` (npcId → questId → active/done, host-local, not exported/portaled), and fails atomically
   (`quest_not_active`/`quest_not_ready`) before the 250 ms cooldown/mutation. Success emits `npc:talk` then a `quest`
   event (`accepted`/`completed`), adds `quest` to the talk result, and surfaces read-only `self.quests` tracker rows in
-  interest when any NPC defines quests. A two-client browser run verified accept → tracker/reward text → incomplete
+  interest when any NPC defines quests. Single-stack quests keep `item`/`count`/`have`; multi-objective rows carry
+  `items: [{item,count,have}]` (config order, capped haves) and omit the legacy fields; `/lab/world` joins them in the
+  tracker (e.g. `carrot 2/2 · turnip 1/1`). No save/manifest/export shape changes. A two-client browser run verified accept → tracker/reward text → incomplete
   hand-in refusals with unchanged node/state → farm (energy 6→3→1→0) → hand-in (turnip consumed, carrot ×1, energy 0→4,
   `✓ Bram's Turnip Errand`, accepted/completed chat on both clients; observer had no tracker). Quests can declare one
   prerequisite `requires { npcId, questId }` on a quest of the same or another villager in the same world (forward/cross-NPC
@@ -91,7 +96,11 @@ The generic v0 plan below is implemented on `gameframework`:
   are valid). A
   two-client browser run verified Mara's carrot-soup quest locked before Bram's errand, unlocked afterward, then
   completed (+3 energy, energy 4→7, both rows ✓, chat events on both clients); a live-demo check verified Bram's tree and
-  active tracker on `:4200`. Optional world **environment** (`dayLengthSeconds` 1..86400 default 600; optional weather
+  active tracker on `:4200`. A multi-objective browser run (Mira's Basket Order: 2 carrots + 1 turnip → tomato ×1, grow
+  2 s, energy 60/50 costs 1/1/1) showed the active row with `items` and no legacy fields, tracker `carrot 0/2 · turnip
+  0/1` → `carrot 1/2` → `carrot 2/2` → `carrot 2/2 · turnip 1/1`, an early hand-in refused with no mutation, and a
+  successful hand-in consuming both stacks and granting tomato ×1 (✓ row, completed chat, energy 50 → 41); demo Bram's
+  single-item tracker stayed unchanged (`turnip 0/1`). Optional world **environment** (`dayLengthSeconds` 1..86400 default 600; optional weather
   `lengthSeconds` 1..86400 default 60 and 1..8 entries with id/name ≤32 chars, `energyRegenMultiplier` 0..4 default 1 and
   `cropGrowthMultiplier` 0.25..4 default 1) derives `timeOfDay { hour, phase, darkness }` (night/dawn/day/dusk, darkness
   0.45/0.2/0/0.2) and optional `weather { index, id, name, energyRegenMultiplier, cropGrowthMultiplier, progress,
@@ -240,9 +249,9 @@ The generic v0 plan below is implemented on `gameframework`:
   spring/turnip, summer/tomato, autumn/carrot, winter-fallow cycle. A real browser host-restart run verified
   that clients show a reconnect notice while the host is down, auto-rejoin the restarted host on the same data dir, and
   keep position, claim/crop, inventory and energy; the restored crop then grew and harvested. Still partial: the
-  controller is flat-ground without slopes/steps or Jolt, deeper quests (multi-objective steps, repeatable/timed
+  controller is flat-ground without slopes/steps or Jolt, deeper quests (sequential multi-step, repeatable/timed
   objectives, locked-choice filtering), dynamic replanning/crowd separation or random utility weighting are absent
-  (contextual rules, branching dialogue trees, fetch quests, single-prerequisite/cross-NPC chains and deterministic
+  (contextual rules, branching dialogue trees, fetch quests including multi-item objectives, single-prerequisite/cross-NPC chains and deterministic
   needs-driven utility NPCs with weather/day-night and player-presence modifiers, persisted need values and a needs HUD
   are in place, with demo quest-giver Bram, merchant Pip and utility-AI Tilly),
   no additional distinct

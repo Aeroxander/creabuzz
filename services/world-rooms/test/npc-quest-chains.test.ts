@@ -430,13 +430,13 @@ test("npc quest prerequisites resolve same-NPC and cross-NPC references and are 
     {
       id: "first",
       title: "Quest first",
-      need: { item: "turnip", count: 1 },
+      need: { items: [{ item: "turnip", count: 1 }] },
       reward: { items: { carrot: 1 }, energy: null },
     },
     {
       id: "second",
       title: "Quest second",
-      need: { item: "turnip", count: 1 },
+      need: { items: [{ item: "turnip", count: 1 }] },
       reward: { items: { carrot: 1 }, energy: null },
       requires: { npcId: "guide", questId: "first" },
     },
@@ -449,7 +449,7 @@ test("npc quest prerequisites resolve same-NPC and cross-NPC references and are 
     {
       id: "return",
       title: "Quest return",
-      need: { item: "turnip", count: 1 },
+      need: { items: [{ item: "turnip", count: 1 }] },
       reward: { items: { carrot: 1 }, energy: null },
       requires: { npcId: "guide", questId: "second" },
     },
@@ -944,6 +944,176 @@ test("a cross-NPC chain unlocks after the earlier quest is done and tracks both 
         ["fetch", "completed"],
         ["return", "accepted"],
         ["return", "completed"],
+      ],
+    );
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("multi-item quests work with cross-NPC prerequisites, all-or-nothing hand-in and ordered tracker rows", async () => {
+  const world = gardenWorld([
+    {
+      id: "guide",
+      name: "Guide",
+      kind: "guide",
+      route: [{ ...GUIDE_POSE }],
+      speed: 1.5,
+      loop: true,
+      dialogueTree: treeFor(["gather"], ["gather"]),
+      quests: [
+        {
+          id: "gather",
+          title: "Gather Basket",
+          need: { items: { turnip: 1, carrot: 1 } },
+          reward: { items: { carrot: 2 } },
+        },
+      ],
+    },
+    {
+      id: "elder",
+      name: "Elder",
+      kind: "elder",
+      route: [{ ...ELDER_POSE }],
+      speed: 1.5,
+      loop: true,
+      dialogueTree: treeFor(["deliver"], ["deliver"]),
+      quests: [
+        {
+          id: "deliver",
+          title: "Deliver Basket",
+          need: { items: { carrot: 2, tomato: 1 } },
+          reward: { items: { tomato: 2 } },
+          requires: { npcId: "guide", questId: "gather" },
+        },
+      ],
+    },
+  ]);
+  const { runtime, dataDir, clock } = await makeRuntime("multi-cross-npc", world);
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    const player = runtime.state.players[PLAYER_A]!;
+
+    // Accept and partially fill the first multi-item quest: the hand-in is
+    // refused with nothing consumed, and the elder's dependent quest stays
+    // locked until the first quest is actually done.
+    standAt(runtime, PLAYER_A, GUIDE_POSE);
+    await talkAndChoose(runtime, "sA", PLAYER_A, "guide", "a0", clock);
+    assert.deepEqual(plain(player.quests), { guide: { gather: "active" } });
+    player.inventory = { turnip: 1 };
+    clock.advance(250);
+    assert.deepEqual(
+      failureOf(await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "c0", clock)),
+      { code: "quest_not_ready", error: "You don't have everything for that errand yet." },
+    );
+    assert.deepEqual(player.inventory, { turnip: 1 });
+    assert.equal(player.quests!.guide!.gather, "active");
+
+    standAt(runtime, PLAYER_A, ELDER_POSE);
+    assert.deepEqual(failureOf(await talkAndChoose(runtime, "sA", PLAYER_A, "elder", "a0", clock)), QUEST_LOCKED);
+    assert.equal(Object.hasOwn(player.quests!, "elder"), false, "the locked elder quest stores nothing");
+    assert.equal(a.countEvents("quest"), 1);
+
+    // Completing the first multi-item quest consumes both stacks and grants
+    // the carrots the elder's multi-item quest requires.
+    standAt(runtime, PLAYER_A, GUIDE_POSE);
+    player.inventory = { turnip: 1, carrot: 1 };
+    await talkAndChoose(runtime, "sA", PLAYER_A, "guide", "c0", clock);
+    assert.equal(player.quests!.guide!.gather, "done");
+    assert.deepEqual(player.inventory, { carrot: 2 });
+
+    standAt(runtime, PLAYER_A, ELDER_POSE);
+    await talkAndChoose(runtime, "sA", PLAYER_A, "elder", "a0", clock);
+    assert.deepEqual(plain(player.quests), { guide: { gather: "done" }, elder: { deliver: "active" } });
+
+    // Plenty of carrots but no tomato: the dependent multi-item hand-in fails
+    // atomically and leaves the active node and cooldown usable.
+    player.inventory = { carrot: 3 };
+    clock.advance(250);
+    assert.deepEqual(
+      failureOf(await talkChoiceAs(runtime, "sA", PLAYER_A, "elder", "c0", clock)),
+      { code: "quest_not_ready", error: "You don't have everything for that errand yet." },
+    );
+    assert.deepEqual(player.inventory, { carrot: 3 });
+    assert.equal(player.quests!.elder!.deliver, "active");
+
+    // Tracker rows in NPC then quest config order, with per-stack have values
+    // capped at the requirement.
+    runtime.tick(100);
+    assert.deepEqual(a.latestInterest().self.quests, [
+      {
+        npcId: "guide",
+        npcName: "Guide",
+        questId: "gather",
+        title: "Gather Basket",
+        items: [
+          { item: "turnip", count: 1, have: 0 },
+          { item: "carrot", count: 1, have: 1 },
+        ],
+        status: "done",
+        reward: { items: { carrot: 2 }, energy: null },
+      },
+      {
+        npcId: "elder",
+        npcName: "Elder",
+        questId: "deliver",
+        title: "Deliver Basket",
+        items: [
+          { item: "carrot", count: 2, have: 2 },
+          { item: "tomato", count: 1, have: 0 },
+        ],
+        status: "active",
+        reward: { items: { tomato: 2 }, energy: null },
+      },
+    ]);
+
+    // Fill the missing tomato at the same timestamp: the refused hand-in did
+    // not consume the cooldown or advance the node, so the chain completes.
+    player.inventory = { carrot: 3, tomato: 1 };
+    const done = successResultOf(await talkChoiceAs(runtime, "sA", PLAYER_A, "elder", "c0", clock)) as Record<
+      string,
+      unknown
+    >;
+    assert.deepEqual(done.quest, { npcId: "elder", questId: "deliver", status: "completed" });
+    assert.deepEqual(player.inventory, { carrot: 1, tomato: 2 });
+    assert.equal(player.quests!.elder!.deliver, "done");
+
+    runtime.tick(100);
+    assert.deepEqual(a.latestInterest().self.quests, [
+      {
+        npcId: "guide",
+        npcName: "Guide",
+        questId: "gather",
+        title: "Gather Basket",
+        items: [
+          { item: "turnip", count: 1, have: 0 },
+          { item: "carrot", count: 1, have: 1 },
+        ],
+        status: "done",
+        reward: { items: { carrot: 2 }, energy: null },
+      },
+      {
+        npcId: "elder",
+        npcName: "Elder",
+        questId: "deliver",
+        title: "Deliver Basket",
+        items: [
+          { item: "carrot", count: 2, have: 1 },
+          { item: "tomato", count: 1, have: 1 },
+        ],
+        status: "done",
+        reward: { items: { tomato: 2 }, energy: null },
+      },
+    ]);
+    assert.deepEqual(
+      a.events("quest").map((event) => [event.data.questId, event.data.status]),
+      [
+        ["gather", "accepted"],
+        ["gather", "completed"],
+        ["deliver", "accepted"],
+        ["deliver", "completed"],
       ],
     );
   } finally {

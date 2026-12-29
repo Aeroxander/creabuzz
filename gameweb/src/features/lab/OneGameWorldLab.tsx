@@ -238,10 +238,13 @@ interface QuestView {
   npcName: string;
   questId: string;
   title: string;
-  item: string;
-  count: number;
+  /** Single-requirement quests carry item/count/have; multi-requirement quests carry `items` instead. */
+  item?: string;
+  count?: number;
   /** Required item count the player currently holds, capped at `count`. */
-  have: number;
+  have?: number;
+  /** Multi-objective quest needs, in config order; `have` is capped at each `count`. */
+  items?: Array<{ item: string; count: number; have: number }>;
   status: "active" | "done";
   reward: { items: Record<string, number>; energy: number | null };
 }
@@ -539,6 +542,14 @@ function questRewardText(quest: QuestView): string {
   const parts = Object.entries(quest.reward.items ?? {}).map(([item, count]) => `${item} ×${count}`);
   if (typeof quest.reward.energy === "number") parts.push(`+${quest.reward.energy} energy`);
   return parts.length > 0 ? parts.join(", ") : "none";
+}
+
+/** Human-readable progress summary for single- or multi-objective quests. */
+function questNeedsText(quest: QuestView): string {
+  if (quest.items && quest.items.length > 0) {
+    return quest.items.map((entry) => `${entry.item} ${entry.have}/${entry.count}`).join(" · ");
+  }
+  return `${quest.item ?? "?"} ${quest.have ?? 0}/${quest.count ?? 0}`;
 }
 
 const ENVIRONMENT_PHASE_LABELS: Record<TimeOfDayView["phase"], string> = {
@@ -1228,16 +1239,31 @@ export function OneGameWorldLab() {
       // Quests are host-local and only sent when the world defines any; older hosts omit the field.
       const incomingQuests: QuestView[] = Array.isArray(payload.self.quests)
         ? payload.self.quests.filter(
-            (quest): quest is QuestView =>
-              quest != null &&
-              typeof quest.npcId === "string" &&
-              typeof quest.npcName === "string" &&
-              typeof quest.questId === "string" &&
-              typeof quest.title === "string" &&
-              typeof quest.item === "string" &&
-              typeof quest.count === "number" &&
-              typeof quest.have === "number" &&
-              (quest.status === "active" || quest.status === "done"),
+            (quest): quest is QuestView => {
+              if (
+                quest == null ||
+                typeof quest.npcId !== "string" ||
+                typeof quest.npcName !== "string" ||
+                typeof quest.questId !== "string" ||
+                typeof quest.title !== "string" ||
+                (quest.status !== "active" && quest.status !== "done")
+              ) {
+                return false;
+              }
+              const legacy =
+                typeof quest.item === "string" && typeof quest.count === "number" && typeof quest.have === "number";
+              const multi =
+                Array.isArray(quest.items) &&
+                quest.items.length > 0 &&
+                quest.items.every(
+                  (entry) =>
+                    entry != null &&
+                    typeof entry.item === "string" &&
+                    typeof entry.count === "number" &&
+                    typeof entry.have === "number",
+                );
+              return legacy || multi;
+            },
           )
         : [];
       lastQuests = incomingQuests;
@@ -2657,7 +2683,7 @@ export function OneGameWorldLab() {
                       <span className="font-semibold">{quest.title}</span>
                       <span className="text-muted">
                         {" "}
-                        — {quest.item} {quest.have}/{quest.count} · reward {questRewardText(quest)}
+                        — {questNeedsText(quest)} · reward {questRewardText(quest)}
                       </span>
                     </>
                   )}

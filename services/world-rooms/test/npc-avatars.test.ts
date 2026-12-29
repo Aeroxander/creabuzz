@@ -319,7 +319,7 @@ const EXPECTED_BRAM: ResolvedNpcDefinition = {
     {
       id: "turnip-errand",
       title: "Bram's Turnip Errand",
-      need: { item: "turnip", count: 1 },
+      need: { items: [{ item: "turnip", count: 1 }] },
       reward: { items: { carrot: 2 }, energy: null, tools: ["hoe"] },
     },
   ],

@@ -210,10 +210,12 @@ world). The page:
   and `dialogueChoices`; plain line/rule NPCs still show no buttons and keep their existing behavior;
 - shows a **Quests** tracker when the host sends `world:interest.self.quests`: each active row reads
   `Title — item have/count · reward carrot ×1, +4 energy` (`world-lab-quests`, row
-  `world-lab-quest-<npcId>-<questId>`), and completed quests read `✓ Title`. Quest accept/complete broadcast events add
-  chat lines (`<player> accepted “<title>”` / `completed “<title>”`), and the debug hook exposes `quests`. Hosts
-  without quest config omit the field, so the tracker stays hidden; the client only displays quest state — all
-  validation, inventory/energy changes and persistence happen host-side;
+  `world-lab-quest-<npcId>-<questId>`) for single-item quests, or `Title — carrot 2/2 · turnip 1/1 · reward tomato ×1`
+  for multi-objective hosts (the row's `items` array; each `have` is capped at its `count`), and completed quests read
+  `✓ Title`. Quest accept/complete broadcast events add chat lines (`<player> accepted “<title>”` /
+  `completed “<title>”`), and the debug hook exposes `quests` (either row shape). Hosts without quest config omit the
+  field, so the tracker stays hidden; the client only displays quest state — all validation, inventory/energy changes,
+  all-or-nothing multi-item consumption and persistence happen host-side;
 - **reconnect:** if the room closes unexpectedly (for example the host restarts), the page keeps the selected world,
   shows `Connection lost — waiting for the host…` with a `world-lab-reconnecting` notice and a `world-lab-reconnect-now`
   Retry button, probes `/worlds` about once a second, and re-runs the normal signed join once the host answers again.
@@ -313,6 +315,16 @@ Verified in Chromium with WebGPU:
   Mara's tree at `greet`; `handin` completed it: the carrot was consumed, energy went 4 → 7, the tracker showed two `✓`
   rows, both chat logs carried completed events, and Bob had no tracker of his own. Screenshot:
   `docs/game-framework/images/one-game-world-lab-quest-chain.png`.
+- **Multi-objective quest:** in a Garden with Mira at (2.2, 2.2) offering `Mira's Basket Order` (`items: { carrot: 2,
+  turnip: 1 }` → tomato ×1; grow 2 s, energy max 60/start 50, costs 1/1/1), accepting showed debug `quests` carrying
+  `items: [{carrot,2,have:0},{turnip,1,have:0}]` with **no** legacy `item`/`count`/`have` fields and tracker
+  `Mira's Basket Order — carrot 0/2 · turnip 0/1 · reward tomato ×1`. Re-talking (tree restarts at `greet`) and
+  clicking hand-in with an empty basket was refused with `You don't have everything for that errand yet.`; the quest
+  stayed active, inventory stayed empty and the node stayed at `greet`. Farming 2 carrots and 1 turnip (crop selector)
+  moved the tracker through `carrot 1/2 · turnip 0/1` → `carrot 2/2 · turnip 0/1` → `carrot 2/2 · turnip 1/1` (haves
+  2 and 1; energy 50 → 41). Handing in at Mira set `✓ Mira's Basket Order`, logged
+  `completed “Mira's Basket Order”`, consumed both carrots and the turnip and granted `tomato ×1`; the done row retained
+  `items` with haves 0. Screenshot: `docs/game-framework/images/one-game-world-lab-quest-multi.png`.
 - **Demo quest-giver:** against the live demo host (`:4200` Garden, then four NPCs including Bram at (3.5, 1.5)), walking
   from spawn to Bram showed `Talk to Bram`; `offer` → `accept` set the quest active with tracker
   `Bram's Turnip Errand — turnip 0/1 · reward carrot ×2`, the accepted chat line, and debug `quests` holding the active
@@ -623,9 +635,10 @@ restrictions). Environment is a host-clock day/night and weather cycle with HUD/
 forecast, host-side energy-regen and planting-time crop-growth multipliers (weather at planting is frozen on the crop
 and stacks with seasons), and free rain auto-watering of dry crops when a weather entry sets `watersCrops`; there is no
 3D lighting, cloud/rain physics, pests or cross-host calendar. Branching dialogue trees are fixed host-configured text/choices; quests are fetch errands with
-host-local per-player status, item/energy rewards and one optional prerequisite (same- or cross-NPC chains, acyclic by
-config validation; locked accepts fail with `quest_locked`). There are no multi-objective steps, repeatable or timed
-objectives, locked-choice filtering or a quest log/history beyond active/done rows. Tool ownership is permanent and
+host-local per-player status, item/energy/tool rewards, optional multi-objective item needs (1–4 stacks handed in
+all-or-nothing) and one optional prerequisite (same- or cross-NPC chains, acyclic by config validation; locked accepts
+fail with `quest_locked`). Multi-objective rows render `items` in the tracker; there are no sequential steps,
+repeatable or timed objectives, locked-choice filtering or a quest log/history beyond active/done rows. Tool ownership is permanent and
 tool effects are flat energy discounts and/or harvest item bonuses; tools are unlocked by quest rewards or barter
 trades at NPCs (Pip sells the Watering Can and Sickle and exchanges turnips for carrots, each with a per-player stock
 limit persisted host-side), with no currency, starting tool or durability; tool switching is opt-in via host
@@ -640,7 +653,7 @@ dynamic obstacle replanning, crowd separation or decision-provider seam. Terrain
 further asset production (more villager characters/outfits and clips, converted CC0 packs, LOD/texture pipeline) remain
 future work (fixed timed schedules are host-side and the HUD shows their activity); host-restart persistence with
 auto-reconnect, bench rest, seasonal Garden play, day/night-weather presentation, forecast, regen, crop-growth and rain
-auto-watering, branching dialogue, fetch quests, prerequisite chains, quest-unlocked tools with opt-in equip-mode
+auto-watering, branching dialogue, fetch quests (including multi-objective needs), prerequisite chains, quest-unlocked tools with opt-in equip-mode
 switching, stock-limited NPC barter trades, needs-driven utility NPCs with weather/time and player-presence weighting, the needs HUD
 with persisted need values,
 low-power rendering/telemetry and the demo quest-giver Bram/merchant Pip/Tilly are

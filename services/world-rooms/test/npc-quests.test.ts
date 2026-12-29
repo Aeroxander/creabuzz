@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -19,6 +20,7 @@ import {
   MAX_QUEST_ENERGY_REWARD,
   MAX_QUEST_ID_LENGTH,
   MAX_QUEST_ITEM_LENGTH,
+  MAX_QUEST_NEED_ITEMS,
   MAX_QUEST_REWARD_ITEMS,
   MAX_QUEST_TITLE_LENGTH,
   resolveHostConfig,
@@ -35,6 +37,7 @@ import {
   type RuntimeModeration,
   type SessionTransport,
 } from "../src/runtime.js";
+import { createWorldHost } from "../src/server.js";
 import {
   emptyWorldSave,
   ensureStoredPlayer,
@@ -306,6 +309,17 @@ async function makeRuntime(label: string, world: WorldDefinition, options: { clo
   return { runtime, dataDir, clock };
 }
 
+async function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as AddressInfo;
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
 let authCounter = 0;
 
 async function join(
@@ -398,6 +412,11 @@ function plain<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+/** Legacy single-requirement tracker rows carry `have`; multi-requirement rows carry `items`. */
+function haveOf(quest: QuestView): number | undefined {
+  return "have" in quest ? quest.have : undefined;
+}
+
 // ---------------------------------------------------------------------------
 // Configuration
 // ---------------------------------------------------------------------------
@@ -447,12 +466,13 @@ test("npc quest config resolves quests, effect choices and defaults while droppi
     {
       id: "turnip-run",
       title: "Turnip Run",
-      need: { item: "turnip", count: 2 },
+      need: { items: [{ item: "turnip", count: 2 }] },
       reward: { items: { carrot: 1, tomato: 2 }, energy: 3 },
     },
   ]);
   assert.deepEqual(Object.keys(guide!.quests![0]!), ["id", "title", "need", "reward"]);
-  assert.deepEqual(Object.keys(guide!.quests![0]!.need), ["item", "count"]);
+  assert.deepEqual(Object.keys(guide!.quests![0]!.need), ["items"]);
+  assert.deepEqual(Object.keys(guide!.quests![0]!.need.items[0]!), ["item", "count"]);
   assert.deepEqual(Object.keys(guide!.quests![0]!.reward), ["items", "energy"]);
   assert.equal("icon" in guide!.quests![0]!, false);
   assert.equal("note" in guide!.quests![0]!.need, false);
@@ -569,7 +589,7 @@ test("npc quest ids, titles and need items enforce trimmed limits, types and uni
   const quest = atCaps.worlds[0]!.npcs[0]!.quests![0]!;
   assert.equal(quest.id.length, MAX_QUEST_ID_LENGTH);
   assert.equal(quest.title.length, MAX_QUEST_TITLE_LENGTH);
-  assert.equal(quest.need.item.length, MAX_QUEST_ITEM_LENGTH);
+  assert.equal(quest.need.items[0]!.item.length, MAX_QUEST_ITEM_LENGTH);
 
   const trimmed = resolveQuestConfig([
     rawQuestNpc([rawQuest(" q1 ", { title: "  Title  ", need: { item: " turnip ", count: 1 } })], rawQuestTree(["q1"], ["q1"])),
@@ -577,7 +597,7 @@ test("npc quest ids, titles and need items enforce trimmed limits, types and uni
   assert.deepEqual(trimmed.worlds[0]!.npcs[0]!.quests![0], {
     id: "q1",
     title: "Title",
-    need: { item: "turnip", count: 1 },
+    need: { items: [{ item: "turnip", count: 1 }] },
     reward: { items: { carrot: 1 }, energy: null },
   });
 
@@ -621,7 +641,7 @@ test("npc quest need counts and reward item maps are bounded, typed and non-empt
     [1000, "maximum"],
   ] as const) {
     const resolved = resolveQuestConfig([rawQuestNpc([rawQuest("q1", { need: { item: "turnip", count } })])]);
-    assert.equal(resolved.worlds[0]!.npcs[0]!.quests![0]!.need.count, count, label);
+    assert.equal(resolved.worlds[0]!.npcs[0]!.quests![0]!.need.items[0]!.count, count, label);
   }
   for (const count of [0, 1001, -1, 1.5, "2", null, true, Number.NaN, Number.POSITIVE_INFINITY]) {
     assertQuestRejected(
@@ -674,6 +694,159 @@ test("npc quest need counts and reward item maps are bounded, typed and non-empt
     [rawQuest("q1", { reward: { items: { " turnip ": 1, turnip: 2 } } })],
     /world-host: npc "guide" quests\[0\]\.reward\.items key "turnip" is duplicated$/,
     "duplicate trimmed reward item keys",
+  );
+});
+
+test("npc quest needs accept legacy item/count and multi-item maps, normalizing both to an ordered items array", () => {
+  assert.equal(MAX_QUEST_NEED_ITEMS, 4);
+  const resolveNeed = (need: unknown) =>
+    resolveQuestConfig([rawQuestNpc([rawQuest("q1", { need })])]).worlds[0]!.npcs[0]!.quests![0]!.need;
+
+  // The legacy single-stack form becomes a one-entry array and keeps its
+  // existing trimming, count validation and unknown-field dropping.
+  const legacy = resolveNeed({ item: " turnip ", count: 2, note: "ignored" });
+  assert.deepEqual(legacy, { items: [{ item: "turnip", count: 2 }] });
+  assert.deepEqual(Object.keys(legacy), ["items"]);
+  assert.deepEqual(Object.keys(legacy.items[0]!), ["item", "count"]);
+  assert.equal("item" in legacy, false);
+  assert.equal("count" in legacy, false);
+  assert.equal("note" in legacy, false);
+
+  // The new form accepts one, two and the maximum of four entries. Its map
+  // order is preserved and unknown need fields are dropped.
+  assert.deepEqual(resolveNeed({ items: { " turnip ": 1 }, extra: "ignored" }), {
+    items: [{ item: "turnip", count: 1 }],
+  });
+  assert.deepEqual(resolveNeed({ items: { turnip: 2, carrot: 1 } }), {
+    items: [
+      { item: "turnip", count: 2 },
+      { item: "carrot", count: 1 },
+    ],
+  });
+  const four = resolveNeed({ items: { turnip: 1, carrot: 2, tomato: 3, potato: 4 } });
+  assert.equal(four.items.length, MAX_QUEST_NEED_ITEMS);
+  assert.deepEqual(
+    four.items.map(({ item, count }) => [item, count]),
+    [
+      ["turnip", 1],
+      ["carrot", 2],
+      ["tomato", 3],
+      ["potato", 4],
+    ],
+  );
+
+  // Keys are trimmed and remain distinct after trimming.
+  assert.deepEqual(resolveNeed({ items: { " turnip ": 2, " carrot ": 1 } }), {
+    items: [
+      { item: "turnip", count: 2 },
+      { item: "carrot", count: 1 },
+    ],
+  });
+
+  // Key length and count caps are accepted at their bounds.
+  assert.deepEqual(resolveNeed({ items: { ["k".repeat(MAX_QUEST_ITEM_LENGTH)]: MAX_QUEST_COUNT } }), {
+    items: [{ item: "k".repeat(MAX_QUEST_ITEM_LENGTH), count: MAX_QUEST_COUNT }],
+  });
+});
+
+test("npc quest need shapes reject both forms, malformed maps and bad counts with exact errors", () => {
+  const rejected = (need: unknown, pattern: RegExp, message: string): void =>
+    assertQuestRejected([rawQuest("q1", { need })], pattern, message);
+
+  for (const need of ["turnip", 7, true, null, []]) {
+    rejected(need, /world-host: npc "guide" quests\[0\]\.need must be an object$/, `need ${JSON.stringify(need)}`);
+  }
+  // Neither form: no item/count and no items map.
+  for (const [label, need] of [
+    ["empty need", {}],
+    ["unknown only", { note: "ignored" }],
+    ["undefined items", { items: undefined }],
+  ] as const) {
+    rejected(
+      need,
+      /world-host: npc "guide" quests\[0\]\.need must supply item\/count or items$/,
+      label,
+    );
+  }
+  // Both forms: items may not be combined with item and/or count.
+  for (const [label, need] of [
+    ["items plus both", { item: "turnip", count: 1, items: { turnip: 1 } }],
+    ["items plus item", { item: "turnip", items: { turnip: 1 } }],
+    ["items plus count", { count: 1, items: { turnip: 1 } }],
+  ] as const) {
+    rejected(
+      need,
+      /world-host: npc "guide" quests\[0\]\.need must not combine item\/count with items$/,
+      label,
+    );
+  }
+
+  for (const items of ["turnip", 7, true, null, []]) {
+    rejected(
+      { items },
+      /world-host: npc "guide" quests\[0\]\.need\.items must be an object$/,
+      `items ${JSON.stringify(items)}`,
+    );
+  }
+  const stacks = (count: number) =>
+    Object.fromEntries(Array.from({ length: count }, (_, index) => [`item${index}`, 1]));
+  for (const [label, items] of [
+    ["empty items", {}],
+    ["five items", stacks(5)],
+  ] as const) {
+    rejected(
+      { items },
+      /world-host: npc "guide" quests\[0\]\.need\.items must contain between 1 and 4 entries$/,
+      label,
+    );
+  }
+
+  for (const key of ["", "   "]) {
+    rejected(
+      { items: { [key]: 1 } },
+      /world-host: npc "guide" quests\[0\]\.need\.items key must be a non-empty string$/,
+      `empty items key ${JSON.stringify(key)}`,
+    );
+  }
+  rejected(
+    { items: { ["k".repeat(MAX_QUEST_ITEM_LENGTH + 1)]: 1 } },
+    /world-host: npc "guide" quests\[0\]\.need\.items key must be at most 32 characters$/,
+    "long items key",
+  );
+  rejected(
+    { items: { " turnip ": 1, turnip: 2 } },
+    /world-host: npc "guide" quests\[0\]\.need\.items key "turnip" is duplicated$/,
+    "duplicate trimmed items keys",
+  );
+
+  for (const count of [0, 1001, -1, 1.5, "2", null, true, Number.NaN, Number.POSITIVE_INFINITY]) {
+    rejected(
+      { items: { turnip: count } },
+      /world-host: npc "guide" quests\[0\]\.need\.items\["turnip"\] must be an integer between 1 and 1000$/,
+      `items count ${String(count)}`,
+    );
+  }
+
+  // The legacy form keeps its exact errors.
+  rejected(
+    { item: "   ", count: 1 },
+    /world-host: npc "guide" quests\[0\]\.need\.item must be a non-empty string$/,
+    "legacy blank item",
+  );
+  rejected(
+    { item: "turnip", count: 0 },
+    /world-host: npc "guide" quests\[0\]\.need\.count must be an integer between 1 and 1000$/,
+    "legacy bad count",
+  );
+  rejected(
+    { count: 1 },
+    /world-host: npc "guide" quests\[0\]\.need\.item must be a non-empty string$/,
+    "legacy missing item",
+  );
+  rejected(
+    { item: "turnip" },
+    /world-host: npc "guide" quests\[0\]\.need\.count must be an integer between 1 and 1000$/,
+    "legacy missing count",
   );
 });
 
@@ -972,6 +1145,63 @@ test("quest progress persists in the world save across flush and restart, includ
   }
 });
 
+test("multi-item quest status persists in the unchanged status map across a restart", async () => {
+  const multi: NpcQuestDefinition = {
+    id: "basket",
+    title: "Basket",
+    need: { items: { carrot: 2, turnip: 1 } },
+    reward: { items: { tomato: 1 } },
+  };
+  const world = questWorld([simpleQuestNpc("guide", "Guide", [multi])]);
+  const clock = makeClock();
+  const dataDir = await mkdtemp(path.join(tmpdir(), "creaton-npc-quests-multi-persist-"));
+  try {
+    let runtime = await openRuntime(dataDir, world, clock);
+    try {
+      const a = new MockTransport();
+      await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+      await talkAs(runtime, "sA", PLAYER_A, "guide", clock);
+      clock.advance(250);
+      await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "accept-0", clock);
+      clock.advance(250);
+      runtime.state.players[PLAYER_A]!.inventory = { carrot: 2, turnip: 1 };
+      const done = await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "complete-0", clock);
+      assert.equal(done.ok, true);
+      await runtime.flush();
+    } finally {
+      await runtime.dispose();
+    }
+
+    runtime = await openRuntime(dataDir, world, clock);
+    try {
+      assert.equal(validateWorldSave(runtime.state), true);
+      assert.deepEqual(plain(runtime.state.players[PLAYER_A]!.quests), { guide: { basket: "done" } });
+      assert.deepEqual(runtime.state.players[PLAYER_A]!.inventory, { tomato: 1 });
+      const a = new MockTransport();
+      await join(runtime, "sA-2", a, PLAYER_A_KEYS, clock, "Ada");
+      runtime.tick(100);
+      assert.deepEqual(a.latestInterest().self.quests, [
+        {
+          npcId: "guide",
+          npcName: "Guide",
+          questId: "basket",
+          title: "Basket",
+          items: [
+            { item: "carrot", count: 2, have: 0 },
+            { item: "turnip", count: 1, have: 0 },
+          ],
+          status: "done",
+          reward: { items: { tomato: 1 }, energy: null },
+        },
+      ]);
+    } finally {
+      await runtime.dispose();
+    }
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
 test("soft exports and imports neither carry nor clear quest progress", async () => {
   const world = questWorld();
   const source = await makeRuntime("export-source", world);
@@ -1030,6 +1260,110 @@ test("soft exports and imports neither carry nor clear quest progress", async ()
     await rm(source.dataDir, { recursive: true, force: true });
     await rm(target.dataDir, { recursive: true, force: true });
     await rm(fresh.dataDir, { recursive: true, force: true });
+  }
+});
+
+test("multi-item quest needs stay host-local: saves, exports/imports, manifests and /worlds are unchanged", async () => {
+  const multi: NpcQuestDefinition = {
+    id: "basket",
+    title: "Basket",
+    need: { items: { carrot: 2, turnip: 1 } },
+    reward: { items: { tomato: 1 } },
+  };
+  const multiWorld = questWorld([simpleQuestNpc("guide", "Guide", [multi])]);
+  const withoutQuestsWorld = questWorld([guideNpc({ dialogueTree: PLAIN_TREE, quests: undefined })]);
+
+  // The signed manifest never carries quest needs, reward items or ids.
+  const withMultiConfig = resolveQuestHost([multiWorld]);
+  const withoutQuestsConfig = resolveQuestHost([withoutQuestsWorld]);
+  const withMultiManifest = manifestForWorld(withMultiConfig, withMultiConfig.worlds[0]!, 1_700_000_000);
+  const withoutQuestsManifest = manifestForWorld(withoutQuestsConfig, withoutQuestsConfig.worlds[0]!, 1_700_000_000);
+  assert.deepEqual(withMultiManifest.gameplay, withoutQuestsManifest.gameplay);
+  assert.deepEqual({ ...withMultiManifest, signature: "" }, { ...withoutQuestsManifest, signature: "" });
+  const manifestJson = JSON.stringify(withMultiManifest);
+  for (const marker of ["basket", "carrot", "turnip", '"quests"', '"need"']) {
+    assert.equal(manifestJson.includes(marker), false, `the signed manifest never carries ${marker}`);
+  }
+
+  const source = await makeRuntime("multi-compat-source", multiWorld);
+  try {
+    const a = new MockTransport();
+    await join(source.runtime, "sA", a, PLAYER_A_KEYS, source.clock, "Ada");
+    await talkAs(source.runtime, "sA", PLAYER_A, "guide", source.clock);
+    source.clock.advance(250);
+    await talkChoiceAs(source.runtime, "sA", PLAYER_A, "guide", "accept-0", source.clock);
+    source.runtime.state.players[PLAYER_A]!.inventory = { carrot: 2, turnip: 1 };
+
+    // Saves keep only the existing status map; no need or item-list data is added.
+    await source.runtime.flush();
+    const saved = JSON.parse(await readFile(source.runtime.storePath, "utf8")) as {
+      players: Record<string, Record<string, unknown>>;
+    };
+    assert.equal(validateWorldSave(saved), true);
+    assert.deepEqual(plain(saved.players[PLAYER_A]!.quests), { guide: { basket: "active" } });
+    assert.equal("need" in saved.players[PLAYER_A]!, false);
+    assert.equal("needs" in saved.players[PLAYER_A]!, false);
+    assert.equal("questNeeds" in saved.players[PLAYER_A]!, false);
+
+    // Soft exports carry inventory but never the need or quest progress.
+    const envelope = source.runtime.createPlayerExport(PLAYER_A);
+    const keys = envelope.payload.entries.map((entry) => entry.key).sort();
+    assert.deepEqual(keys, ["displayName", "inventory.carrot", "inventory.turnip"]);
+    const exportJson = JSON.stringify(envelope);
+    for (const marker of ["basket", '"quests"', '"need"', '"items"']) {
+      assert.equal(exportJson.includes(marker), false, `the export payload never mentions ${marker}`);
+    }
+    const soft = softStateOf(source.runtime.state.players[PLAYER_A]!);
+    assert.equal(Object.keys(soft).some((key) => /quest|need/i.test(key)), false);
+
+    // Importing into a player with this multi quest done leaves the status map
+    // alone while still merging the soft inventory.
+    const target = await makeRuntime("multi-compat-target", multiWorld);
+    try {
+      const targetPlayer = ensureStoredPlayer(target.runtime.state, PLAYER_A, "Ada", 100);
+      setStoredQuestStatus(targetPlayer, "guide", "basket", "done");
+      target.clock.advance(1000);
+      const merged = target.runtime.importSoft({
+        envelope,
+        mode: "merge",
+        sourceManifest: source.runtime.manifest,
+        now: target.clock.seconds(),
+      });
+      assert.equal(merged.ok, true, JSON.stringify(merged));
+      assert.deepEqual(plain(target.runtime.state.players[PLAYER_A]!.quests), { guide: { basket: "done" } });
+      assert.deepEqual(target.runtime.state.players[PLAYER_A]!.inventory, { carrot: 2, turnip: 1 });
+    } finally {
+      await target.runtime.dispose();
+      await rm(target.dataDir, { recursive: true, force: true });
+    }
+  } finally {
+    await source.runtime.dispose();
+    await rm(source.dataDir, { recursive: true, force: true });
+  }
+
+  // `/worlds` does not advertise quests, needs or their item maps.
+  const hostDataDir = await mkdtemp(path.join(tmpdir(), "creaton-npc-quests-multi-worlds-"));
+  const port = await freePort();
+  const host = await createWorldHost({
+    serverId: "npc-quests-multi-worlds",
+    url: `http://127.0.0.1:${port}`,
+    dataDir: hostDataDir,
+    keypair: HOST_KEYS,
+    ruleset: { gameId: "npc-quests-test", engine: "creaton-world-sdk", engineVersion: "0.1.0", rules: RULES },
+    origins: [`http://127.0.0.1:${port}`],
+    worlds: [multiWorld],
+  });
+  try {
+    await host.listen(port, "127.0.0.1");
+    const response = await fetch(`http://127.0.0.1:${port}/worlds`);
+    assert.equal(response.status, 200);
+    const body = await response.text();
+    for (const marker of ["basket", '"quests"', '"need"', '"items"']) {
+      assert.equal(body.includes(marker), false, `/worlds exposes no ${marker}`);
+    }
+  } finally {
+    await host.shutdown();
+    await rm(hostDataDir, { recursive: true, force: true });
   }
 });
 
@@ -1119,7 +1453,7 @@ test("accepting a quest via a choice updates state and interest, clears the term
 
     runtime.state.players[PLAYER_A]!.inventory.turnip = 5;
     runtime.tick(100);
-    assert.equal(a.latestInterest().self.quests![0]!.have, 2, "have is capped at count");
+    assert.equal(haveOf(a.latestInterest().self.quests![0]!), 2, "have is capped at count");
     assert.deepEqual(Object.keys(a.latestInterest().self.quests![0]!), [
       "npcId",
       "npcName",
@@ -1469,6 +1803,146 @@ test("a quest that requires and rewards the same item consumes first and then gr
   }
 });
 
+test("multi-item hand-in needs every stack, is all-or-nothing, and grants items, energy and tools on success", async () => {
+  const multi: NpcQuestDefinition = {
+    id: "basket",
+    title: "Basket",
+    need: { items: { carrot: 2, turnip: 1 } },
+    reward: { items: { carrot: 1, tomato: 2 }, energy: 3, tools: ["hoe"] },
+  };
+  const world = questWorld([simpleQuestNpc("guide", "Guide", [multi])], {
+    tools: [{ id: "hoe", name: "Hoe", effect: "harvestBonus", value: 2 }],
+    toolMode: "equip",
+  });
+  const { runtime, dataDir, clock } = await makeRuntime("multi-basket", world);
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    const player = runtime.state.players[PLAYER_A]!;
+    const snapshot = () =>
+      plain({
+        inventory: player.inventory,
+        energy: player.energy,
+        quests: player.quests,
+        tools: player.tools,
+        equippedTool: player.equippedTool,
+      });
+
+    // Handing in before accepting is still refused with the queued error and
+    // consumes nothing.
+    await talkAs(runtime, "sA", PLAYER_A, "guide", clock);
+    clock.advance(250);
+    player.inventory = { carrot: 4, turnip: 1 };
+    const beforeInactive = snapshot();
+    assert.deepEqual(
+      failureOf(await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "complete-0", clock)),
+      QUEST_NOT_ACTIVE,
+    );
+    assert.deepEqual(snapshot(), beforeInactive, "an inactive quest mutates nothing");
+    assert.equal(a.countEvents("quest"), 0);
+    assert.equal(a.countEvents("npc:talk"), 1);
+
+    // The refusal neither stamped the cooldown nor moved the active node, so
+    // accepting at the same timestamp works.
+    const accepted = successResultOf(
+      await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "accept-0", clock),
+    ) as Record<string, unknown>;
+    assert.deepEqual(accepted.quest, { npcId: "guide", questId: "basket", status: "accepted" });
+    assert.equal(player.quests!.guide!.basket, "active");
+
+    // A ready hand-in inside the accept cooldown is rate-limited and consumes
+    // nothing; the failed attempt does not advance the node or change state.
+    player.inventory = { carrot: 4, turnip: 1 };
+    const beforeRateLimited = snapshot();
+    assert.deepEqual(
+      failureOf(await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "complete-0", clock)),
+      RATE_LIMITED,
+    );
+    assert.deepEqual(snapshot(), beforeRateLimited, "a rate-limited hand-in mutates nothing");
+    assert.equal(a.countEvents("quest"), 1);
+    assert.equal(a.countEvents("npc:talk"), 2);
+    clock.advance(250);
+
+    // Missing one stack, short one stack, or holding plenty of one stack while
+    // missing another all refuse with quest_not_ready and leave every part of
+    // the player, the active node and the cooldown untouched.
+    for (const [label, inventory] of [
+      ["missing turnip", { carrot: 4 }],
+      ["short carrot", { carrot: 1, turnip: 2 }],
+      ["missing carrot", { turnip: 2 }],
+      ["short turnip", { carrot: 2, turnip: 0 }],
+    ] as const) {
+      player.inventory = { ...inventory };
+      const before = snapshot();
+      assert.deepEqual(
+        failureOf(await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "complete-0", clock)),
+        QUEST_NOT_READY,
+        label,
+      );
+      assert.deepEqual(snapshot(), before, `${label}: nothing is consumed or granted`);
+      assert.equal(a.countEvents("quest"), 1, `${label}: no quest event`);
+      assert.equal(a.countEvents("npc:talk"), 2, `${label}: no talk event`);
+    }
+
+    // Retrying at the same timestamp after the refusals succeeds, proving they
+    // left the cooldown and active node untouched.
+    // 4 carrots - 2 consumed + 1 rewarded = 3; 2 turnips - 1 consumed = 1;
+    // the unrelated potato is kept. Energy 4 + 3 = 7 and the tool is equipped.
+    player.inventory = { carrot: 4, turnip: 2, potato: 1 };
+    assert.equal(player.energy, undefined, "no failed attempt granted energy");
+    const at = clock.seconds();
+    const done = successResultOf(
+      await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "complete-0", clock),
+    ) as Record<string, unknown>;
+    assert.deepEqual(done.quest, { npcId: "guide", questId: "basket", status: "completed" });
+    assert.equal(done.nodeId, "hub");
+    assert.deepEqual(done.choices, [
+      { id: "accept-0", label: "Accept basket." },
+      { id: "complete-0", label: "Complete basket." },
+    ]);
+    assert.deepEqual(player.inventory, { carrot: 3, turnip: 1, potato: 1, tomato: 2 });
+    assert.equal(player.energy, 7);
+    assert.deepEqual(player.tools, ["hoe"]);
+    assert.equal(player.equippedTool, "hoe");
+    assert.equal(player.quests!.guide!.basket, "done");
+
+    // The same npc:talk then quest events are emitted, after which the generic
+    // player:action event follows.
+    assert.deepEqual(a.events().slice(-3).map((event) => event.type), ["npc:talk", "quest", "player:action"]);
+    assert.deepEqual(a.events("quest").at(-1), {
+      type: "quest",
+      data: {
+        from: PLAYER_A,
+        name: "Ada",
+        npcId: "guide",
+        questId: "basket",
+        title: "Basket",
+        status: "completed",
+        at,
+      },
+    });
+
+    // A repeated hand-in after completion is refused as already complete and
+    // changes nothing, even at the same timestamp.
+    const beforeRepeat = snapshot();
+    assert.deepEqual(
+      failureOf(await talkChoiceAs(runtime, "sA", PLAYER_A, "guide", "complete-0", clock)),
+      QUEST_ALREADY_DONE,
+    );
+    assert.deepEqual(snapshot(), beforeRepeat, "a repeated hand-in mutates nothing");
+    assert.equal(a.countEvents("quest"), 2);
+    assert.equal(a.countEvents("npc:talk"), 3);
+
+    // The save keeps only the status map; the multi-item need adds no fields.
+    await runtime.flush();
+    assert.equal(validateWorldSave(JSON.parse(JSON.stringify(runtime.state))), true);
+    assert.deepEqual(plain(player.quests), { guide: { basket: "done" } });
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
 test("interest quest rows follow NPC config order then quest config order and omit untracked quests", async () => {
   const questsFor = (prefix: string, count: number): NpcQuestDefinition[] =>
     Array.from({ length: count }, (_, index) => ({
@@ -1537,6 +2011,130 @@ test("interest quest rows follow NPC config order then quest config order and om
   }
 });
 
+test("interest rows keep the legacy single-stack shape and expose ordered items for multi-stack quests", async () => {
+  const first = simpleQuestNpc("first", "First", [
+    { id: "q1", title: "Single", need: { item: "turnip", count: 2 }, reward: { items: { tomato: 1 } } },
+    { id: "q2", title: "Multi", need: { items: { carrot: 2, turnip: 1 } }, reward: { energy: 2 } },
+  ]);
+  const second = simpleQuestNpc("second", "Second", [
+    { id: "r1", title: "Single Via Items", need: { items: { turnip: 3 } }, reward: { items: { tomato: 1 } } },
+    { id: "r2", title: "Untracked", need: { items: { tomato: 2, carrot: 4 } }, reward: { items: { carrot: 1 } } },
+  ]);
+  const { runtime, dataDir, clock } = await makeRuntime("mixed-views", questWorld([first, second]));
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    const player = runtime.state.players[PLAYER_A]!;
+    player.inventory = { turnip: 5, carrot: 1 };
+    // Insert statuses out of config order: rows must still follow NPC then quest order.
+    setStoredQuestStatus(player, "second", "r1", "active");
+    setStoredQuestStatus(player, "first", "q2", "done");
+    setStoredQuestStatus(player, "first", "q1", "active");
+    runtime.tick(100);
+
+    const legacyKeys = ["npcId", "npcName", "questId", "title", "item", "count", "have", "status", "reward"];
+    const multiKeys = ["npcId", "npcName", "questId", "title", "items", "status", "reward"];
+    const rows = a.latestInterest().self.quests!;
+    assert.deepEqual(rows, [
+      {
+        npcId: "first",
+        npcName: "First",
+        questId: "q1",
+        title: "Single",
+        item: "turnip",
+        count: 2,
+        have: 2,
+        status: "active",
+        reward: { items: { tomato: 1 }, energy: null },
+      },
+      {
+        npcId: "first",
+        npcName: "First",
+        questId: "q2",
+        title: "Multi",
+        items: [
+          { item: "carrot", count: 2, have: 1 },
+          { item: "turnip", count: 1, have: 1 },
+        ],
+        status: "done",
+        reward: { items: {}, energy: 2 },
+      },
+      {
+        npcId: "second",
+        npcName: "Second",
+        questId: "r1",
+        title: "Single Via Items",
+        item: "turnip",
+        count: 3,
+        have: 3,
+        status: "active",
+        reward: { items: { tomato: 1 }, energy: null },
+      },
+    ]);
+    assert.deepEqual(Object.keys(rows[0]!), legacyKeys, "legacy single-stack row keys");
+    assert.deepEqual(Object.keys(rows[1]!), multiKeys, "multi-stack row keys");
+    assert.deepEqual(Object.keys(rows[2]!), legacyKeys, "items-with-one-entry keeps the legacy row keys");
+    for (const key of ["item", "count", "have"]) {
+      assert.equal(key in rows[1]!, false, `multi-stack row omits legacy "${key}"`);
+    }
+    assert.equal("items" in rows[0]!, false, "single-stack row has no items array");
+    assert.equal("items" in rows[2]!, false, "items-with-one-entry row has no items array");
+    const multi = rows[1] as Extract<QuestView, { items: unknown }>;
+    assert.deepEqual(
+      multi.items.map((stack) => Object.keys(stack)),
+      [
+        ["item", "count", "have"],
+        ["item", "count", "have"],
+      ],
+    );
+    assert.equal(rows.some((row) => row.questId === "r2"), false, "untracked quests stay omitted");
+
+    // `have` follows the live inventory for every tracked row, done rows
+    // included, and is capped per required stack.
+    player.inventory = { turnip: 2, carrot: 4, tomato: 10 };
+    runtime.tick(100);
+    assert.deepEqual(a.latestInterest().self.quests, [
+      {
+        npcId: "first",
+        npcName: "First",
+        questId: "q1",
+        title: "Single",
+        item: "turnip",
+        count: 2,
+        have: 2,
+        status: "active",
+        reward: { items: { tomato: 1 }, energy: null },
+      },
+      {
+        npcId: "first",
+        npcName: "First",
+        questId: "q2",
+        title: "Multi",
+        items: [
+          { item: "carrot", count: 2, have: 2 },
+          { item: "turnip", count: 1, have: 1 },
+        ],
+        status: "done",
+        reward: { items: {}, energy: 2 },
+      },
+      {
+        npcId: "second",
+        npcName: "Second",
+        questId: "r1",
+        title: "Single Via Items",
+        item: "turnip",
+        count: 3,
+        have: 2,
+        status: "active",
+        reward: { items: { tomato: 1 }, energy: null },
+      },
+    ]);
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
 test("quest state, inventory and trackers are independent per player", async () => {
   const { runtime, dataDir, clock } = await makeRuntime("independent", questWorld());
   try {
@@ -1568,11 +2166,11 @@ test("quest state, inventory and trackers are independent per player", async () 
 
     runtime.tick(100);
     assert.deepEqual(
-      a.latestInterest().self.quests?.map((quest) => [quest.questId, quest.status, quest.have]),
+      a.latestInterest().self.quests?.map((quest) => [quest.questId, quest.status, haveOf(quest)]),
       [["turnip-run", "done", 0]],
     );
     assert.deepEqual(
-      b.latestInterest().self.quests?.map((quest) => [quest.questId, quest.status, quest.have]),
+      b.latestInterest().self.quests?.map((quest) => [quest.questId, quest.status, haveOf(quest)]),
       [["turnip-run", "active", 0]],
     );
     assert.deepEqual(runtime.state.players[PLAYER_A]!.inventory, { carrot: 1, tomato: 2 });
@@ -1729,7 +2327,7 @@ test("CLI and example demo configs define Bram's turnip quest in both worlds, an
   const expectedQuest = {
     id: "turnip-errand",
     title: "Bram's Turnip Errand",
-    need: { item: "turnip", count: 1 },
+    need: { items: [{ item: "turnip", count: 1 }] },
     reward: { items: { carrot: 2 }, energy: null, tools: ["hoe"] },
   };
 
@@ -1737,6 +2335,15 @@ test("CLI and example demo configs define Bram's turnip quest in both worlds, an
     ["CLI defaults", DEFAULT_WORLDS],
     ["examples/local.json", raw.worlds],
   ] as const) {
+    for (const world of worlds) {
+      const rawBram = world.npcs?.find((npc) => npc.id === "bram");
+      assert.deepEqual(
+        rawBram?.quests?.[0]?.need,
+        { item: "turnip", count: 1 },
+        `${label}/${world.worldId}: Bram's raw need stays the legacy { item, count } form`,
+      );
+      assert.deepEqual(Object.keys(rawBram!.quests![0]!.need), ["item", "count"]);
+    }
     const resolved = resolveQuestHost(worlds);
     assert.deepEqual(resolved.worlds.map((world) => world.worldId), ["plaza", "garden"], label);
     for (const world of resolved.worlds) {
@@ -1854,9 +2461,21 @@ test("CLI and example demo configs define Bram's turnip quest in both worlds, an
 
           runtime.tick(100);
           assert.deepEqual(
-            a.latestInterest().self.quests?.map((quest) => [quest.npcId, quest.questId, quest.status]),
-            [["bram", "turnip-errand", "done"]],
-            `${label}/${world.worldId}: completed quest appears in the tracker`,
+            a.latestInterest().self.quests,
+            [
+              {
+                npcId: "bram",
+                npcName: "Bram",
+                questId: "turnip-errand",
+                title: "Bram's Turnip Errand",
+                item: "turnip",
+                count: 1,
+                have: 0,
+                status: "done",
+                reward: { items: { carrot: 2 }, energy: null },
+              },
+            ],
+            `${label}/${world.worldId}: completed quest appears in the legacy single-stack tracker row`,
           );
         } finally {
           await runtime.dispose();

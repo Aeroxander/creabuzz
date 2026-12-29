@@ -386,19 +386,40 @@ export interface NpcTradeView {
   remaining?: number;
 }
 
-/** One player-tracked NPC quest as exposed through `world:interest.self.quests`. */
-export interface QuestView {
-  npcId: string;
-  npcName: string;
-  questId: string;
-  title: string;
+/** One required stack on a multi-requirement quest tracker row. */
+export interface QuestNeedView {
   item: string;
   count: number;
   /** `min(count, player.inventory[item] ?? 0)`; capped at the required count. */
   have: number;
+}
+
+interface QuestViewBase {
+  npcId: string;
+  npcName: string;
+  questId: string;
+  title: string;
   status: QuestStatus;
   reward: { items: Record<string, number>; energy: number | null };
 }
+
+/**
+ * One player-tracked NPC quest as exposed through `world:interest.self.quests`.
+ * Single-requirement quests (exactly one required stack, whether configured as
+ * `{ item, count }` or `{ items }`) keep the legacy `item`/`count`/`have`
+ * fields; multi-requirement quests expose `items` instead and omit them.
+ */
+export type QuestView =
+  | (QuestViewBase & {
+      item: string;
+      count: number;
+      /** `min(count, player.inventory[item] ?? 0)`; capped at the required count. */
+      have: number;
+    })
+  | (QuestViewBase & {
+      /** Required stacks in config order, with each `have` capped at its `count`. */
+      items: QuestNeedView[];
+    });
 
 /** One current need value as exposed through `world:interest.npcs[].needs`. */
 export interface NpcNeedView {
@@ -868,7 +889,7 @@ export class WorldRuntime {
       quests: (definition.quests ?? []).map((quest) => ({
         id: quest.id,
         title: quest.title,
-        need: { ...quest.need },
+        need: { items: quest.need.items.map((entry) => ({ ...entry })) },
         reward: {
           items: { ...quest.reward.items },
           energy: quest.reward.energy,
@@ -1445,17 +1466,37 @@ export class WorldRuntime {
       for (const quest of npc.quests) {
         const status = getStoredQuestStatus(player, npc.id, quest.id);
         if (status === undefined) continue;
-        views.push({
-          npcId: npc.id,
-          npcName: npc.name,
-          questId: quest.id,
-          title: quest.title,
-          item: quest.need.item,
-          count: quest.need.count,
-          have: Math.min(quest.need.count, player.inventory[quest.need.item] ?? 0),
-          status,
-          reward: { items: { ...quest.reward.items }, energy: quest.reward.energy },
-        });
+        const reward = { items: { ...quest.reward.items }, energy: quest.reward.energy };
+        if (quest.need.items.length === 1) {
+          // Legacy single-stack rows keep their exact prior shape, including a
+          // config that spelled the same one stack with `items`.
+          const { item, count } = quest.need.items[0]!;
+          views.push({
+            npcId: npc.id,
+            npcName: npc.name,
+            questId: quest.id,
+            title: quest.title,
+            item,
+            count,
+            have: Math.min(count, player.inventory[item] ?? 0),
+            status,
+            reward,
+          });
+        } else {
+          views.push({
+            npcId: npc.id,
+            npcName: npc.name,
+            questId: quest.id,
+            title: quest.title,
+            items: quest.need.items.map(({ item, count }) => ({
+              item,
+              count,
+              have: Math.min(count, player.inventory[item] ?? 0),
+            })),
+            status,
+            reward,
+          });
+        }
       }
     }
     return views;
@@ -2200,7 +2241,9 @@ export class WorldRuntime {
         if (status === "done") {
           return { ok: false, error: "That errand is already complete.", code: "quest_not_active" };
         }
-        if ((player.inventory[quest.need.item] ?? 0) < quest.need.count) {
+        // Every required stack must be present in full; a short stack refuses
+        // the whole hand-in before anything is consumed or granted.
+        if (quest.need.items.some(({ item, count }) => (player.inventory[item] ?? 0) < count)) {
           return { ok: false, error: "You don't have everything for that errand yet.", code: "quest_not_ready" };
         }
         applied = { quest, status: "completed" };
@@ -2221,11 +2264,16 @@ export class WorldRuntime {
       if (applied.status === "accepted") {
         setStoredQuestStatus(player, npc.id, quest.id, "active");
       } else {
-        const remaining = (player.inventory[quest.need.item] ?? 0) - quest.need.count;
-        if (remaining > 0) {
-          player.inventory[quest.need.item] = remaining;
-        } else {
-          delete player.inventory[quest.need.item];
+        // Consume every required stack before granting anything, so an item
+        // that is both required and rewarded nets out correctly and a zero
+        // balance removes its inventory key.
+        for (const { item, count } of quest.need.items) {
+          const remaining = (player.inventory[item] ?? 0) - count;
+          if (remaining > 0) {
+            player.inventory[item] = remaining;
+          } else {
+            delete player.inventory[item];
+          }
         }
         for (const [item, count] of Object.entries(quest.reward.items)) {
           player.inventory[item] = (player.inventory[item] ?? 0) + count;

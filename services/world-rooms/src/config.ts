@@ -542,15 +542,21 @@ export interface ResolvedNpcDialogueTree {
 }
 
 /**
- * Inventory required to hand in one NPC quest. Unknown fields are dropped on
- * resolve.
+ * Inventory required to hand in one NPC quest. Either the legacy single-stack
+ * form `{ item, count }` or the multi-stack form `{ items }`; the two forms
+ * cannot be combined. Unknown fields are dropped on resolve.
  */
-export interface NpcQuestNeedDefinition {
-  /** Inventory item id; trimmed, 1..32 characters. */
-  item: string;
-  /** Required count; an integer 1..1000. */
-  count: number;
-}
+export type NpcQuestNeedDefinition =
+  | {
+      /** Inventory item id; trimmed, 1..32 characters. */
+      item: string;
+      /** Required count; an integer 1..1000. */
+      count: number;
+    }
+  | {
+      /** Required stacks; 1..4 entries with keys trimmed, 1..32 characters and unique after trimming. */
+      items: Record<string, number>;
+    };
 
 /**
  * Rewards granted when one NPC quest is completed. At least one of `items`
@@ -602,10 +608,19 @@ export interface NpcQuestDefinition {
   requires?: NpcQuestRequirementDefinition;
 }
 
-/** Normalized quest requirement. */
-export interface ResolvedNpcQuestNeed {
+/** One normalized required stack of an NPC quest. */
+export interface ResolvedNpcQuestNeedItem {
   item: string;
   count: number;
+}
+
+/**
+ * Normalized quest requirement: every accepted form becomes an ordered array
+ * of stack requirements. A legacy `{ item, count }` need is one entry; a
+ * multi-stack `{ items }` need preserves map order.
+ */
+export interface ResolvedNpcQuestNeed {
+  items: ResolvedNpcQuestNeedItem[];
 }
 
 /**
@@ -1175,6 +1190,8 @@ export const MAX_QUEST_TITLE_LENGTH = 60;
 export const MAX_QUEST_ITEM_LENGTH = 32;
 /** Upper bound on an NPC quest's required or rewarded item count. */
 export const MAX_QUEST_COUNT = 1000;
+/** Upper bound on distinct required item entries in one NPC quest need. */
+export const MAX_QUEST_NEED_ITEMS = 4;
 /** Upper bound on a quest prerequisite's `npcId` and `questId`, in characters after trimming. */
 export const MAX_QUEST_REQUIREMENT_ID_LENGTH = 32;
 /** Upper bound on distinct item entries in one NPC quest reward. */
@@ -2589,20 +2606,47 @@ function resolveNpcQuests(
 
     const rawNeed = rawQuest.need;
     if (!isRecord(rawNeed)) throw new Error(`world-host: ${label}.need must be an object`);
-    if (typeof rawNeed.item !== "string") throw new Error(`world-host: ${label}.need.item must be a non-empty string`);
-    const item = rawNeed.item.trim();
-    if (item.length === 0) throw new Error(`world-host: ${label}.need.item must be a non-empty string`);
-    if (item.length > MAX_QUEST_ITEM_LENGTH) {
-      throw new Error(`world-host: ${label}.need.item must be at most ${MAX_QUEST_ITEM_LENGTH} characters`);
+    // A need is either the legacy `{ item, count }` form or the multi-stack
+    // `{ items }` form. Supplying both is ambiguous, and supplying neither
+    // leaves nothing to hand in, so both are rejected before any field checks.
+    const hasItems = rawNeed.items !== undefined;
+    const hasLegacy = rawNeed.item !== undefined || rawNeed.count !== undefined;
+    if (hasItems && hasLegacy) {
+      throw new Error(`world-host: ${label}.need must not combine item/count with items`);
     }
-    if (
-      typeof rawNeed.count !== "number" ||
-      !Number.isFinite(rawNeed.count) ||
-      !Number.isInteger(rawNeed.count) ||
-      rawNeed.count < 1 ||
-      rawNeed.count > MAX_QUEST_COUNT
-    ) {
-      throw new Error(`world-host: ${label}.need.count must be an integer between 1 and ${MAX_QUEST_COUNT}`);
+    if (!hasItems && !hasLegacy) {
+      throw new Error(`world-host: ${label}.need must supply item/count or items`);
+    }
+    let need: ResolvedNpcQuestNeed;
+    if (hasItems) {
+      need = {
+        items: resolveItemStacks(
+          rawNeed.items,
+          `world-host: ${label}.need.items`,
+          MAX_QUEST_NEED_ITEMS,
+          MAX_QUEST_COUNT,
+          MAX_QUEST_ITEM_LENGTH,
+        ),
+      };
+    } else {
+      if (typeof rawNeed.item !== "string") {
+        throw new Error(`world-host: ${label}.need.item must be a non-empty string`);
+      }
+      const item = rawNeed.item.trim();
+      if (item.length === 0) throw new Error(`world-host: ${label}.need.item must be a non-empty string`);
+      if (item.length > MAX_QUEST_ITEM_LENGTH) {
+        throw new Error(`world-host: ${label}.need.item must be at most ${MAX_QUEST_ITEM_LENGTH} characters`);
+      }
+      if (
+        typeof rawNeed.count !== "number" ||
+        !Number.isFinite(rawNeed.count) ||
+        !Number.isInteger(rawNeed.count) ||
+        rawNeed.count < 1 ||
+        rawNeed.count > MAX_QUEST_COUNT
+      ) {
+        throw new Error(`world-host: ${label}.need.count must be an integer between 1 and ${MAX_QUEST_COUNT}`);
+      }
+      need = { items: [{ item, count: rawNeed.count }] };
     }
 
     const rawReward = rawQuest.reward;
@@ -2732,7 +2776,7 @@ function resolveNpcQuests(
     return {
       id: questId,
       title,
-      need: { item, count: rawNeed.count },
+      need,
       reward: {
         items,
         energy: rewardEnergy,
@@ -2744,39 +2788,58 @@ function resolveNpcQuests(
 }
 
 /**
- * Validate and normalize one side's item counts for a barter trade. The map
- * must hold 1..4 entries with keys trimmed to 1..32 characters and unique after
- * trimming, and each count must be an integer 1..1000. Unknown fields are
- * never copied because only map entries are read.
+ * Validate and normalize an ordered item-count map (a quest need's `items` or
+ * one side of a barter trade). The map must hold `maxEntries` entries with keys
+ * trimmed to 1..32 characters and unique after trimming, and each count must
+ * be an integer 1..`maxCount`. Unknown fields are never copied because only
+ * map entries are read.
  */
-function resolveNpcTradeItems(raw: unknown, label: string): Record<string, number> {
+function resolveItemStacks(
+  raw: unknown,
+  label: string,
+  maxEntries: number,
+  maxCount: number,
+  maxKeyLength: number,
+): ResolvedNpcQuestNeedItem[] {
   if (!isRecord(raw)) throw new Error(`${label} must be an object`);
   const entries = Object.entries(raw);
-  if (entries.length < 1 || entries.length > MAX_TRADE_ITEMS) {
-    throw new Error(`${label} must contain between 1 and ${MAX_TRADE_ITEMS} entries`);
+  if (entries.length < 1 || entries.length > maxEntries) {
+    throw new Error(`${label} must contain between 1 and ${maxEntries} entries`);
   }
-  const items: Record<string, number> = {};
+  const stacks: ResolvedNpcQuestNeedItem[] = [];
+  const seen = new Set<string>();
   for (const [rawItem, rawCount] of entries) {
     const item = rawItem.trim();
     if (item.length === 0) throw new Error(`${label} key must be a non-empty string`);
-    if (item.length > MAX_TRADE_ITEM_LENGTH) {
-      throw new Error(`${label} key must be at most ${MAX_TRADE_ITEM_LENGTH} characters`);
+    if (item.length > maxKeyLength) {
+      throw new Error(`${label} key must be at most ${maxKeyLength} characters`);
     }
-    if (Object.hasOwn(items, item)) {
+    if (seen.has(item)) {
       throw new Error(`${label} key "${item}" is duplicated`);
     }
+    seen.add(item);
     if (
       typeof rawCount !== "number" ||
       !Number.isFinite(rawCount) ||
       !Number.isInteger(rawCount) ||
       rawCount < 1 ||
-      rawCount > MAX_TRADE_COUNT
+      rawCount > maxCount
     ) {
-      throw new Error(`${label}["${item}"] must be an integer between 1 and ${MAX_TRADE_COUNT}`);
+      throw new Error(`${label}["${item}"] must be an integer between 1 and ${maxCount}`);
     }
-    items[item] = rawCount;
+    stacks.push({ item, count: rawCount });
   }
-  return items;
+  return stacks;
+}
+
+/** Validate and normalize one side's item counts for a barter trade. */
+function resolveNpcTradeItems(raw: unknown, label: string): Record<string, number> {
+  return Object.fromEntries(
+    resolveItemStacks(raw, label, MAX_TRADE_ITEMS, MAX_TRADE_COUNT, MAX_TRADE_ITEM_LENGTH).map((stack) => [
+      stack.item,
+      stack.count,
+    ]),
+  );
 }
 
 /**

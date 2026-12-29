@@ -64,27 +64,38 @@ their existing cursor/result/event shapes and ignore `choiceId`. A two-client br
 `greet`, clicks through `about` → `restless` → terminal `farewell`, observer lines without buttons, E restart and chat
 delivery; the plain-dialogue browser regression stayed green.
 
-A tree NPC can also define **quests** (`quests`: 1..4 per NPC; each `{ id, title, need: { item, count }, reward: {
-items?, energy?, tools? } }`; id ≤32 chars unique per NPC, title ≤60, item ≤32, count integer 1..1000, reward items 1..8
-integer counts 1..1000, energy finite >0 and ≤10000 only when Garden energy is enabled, tools 1..8 ids naming configured
-world tools, at least one reward kind; malformed
-config fails startup with `world-host: npc "<id>" quests ...`). Quests require a `dialogueTree`; every quest must be
+A tree NPC can also define **quests** (`quests`: 1..4 per NPC; each `{ id, title, need, reward: { items?, energy?,
+tools? } }`; id ≤32 chars unique per NPC, title ≤60, reward items 1..8 integer counts 1..1000, energy finite >0 and
+≤10000 only when Garden energy is enabled, tools 1..8 ids naming configured world tools, at least one reward kind).
+`need` is either legacy `{ item: string ≤32, count: integer 1..1000 }` or multi-objective `{ items: Record<string,
+number> }` (plain object, 1..4 entries, trimmed unique keys ≤32 chars, integer counts 1..1000, map order preserved);
+supplying both or neither is rejected. Malformed config fails startup with `world-host: npc "<id>" quests ...` (e.g.
+`quests[i].need must supply item/count or items`, `quests[i].need must not combine item/count with items`,
+`quests[i].need.items must contain between 1 and 4 entries`); every quest resolves internally to `need: { items:
+[{ item, count }, ...] }`. Quests require a `dialogueTree`; every quest must be
 referenced by at least one choice with `acceptQuest` and at least one with `completeQuest`; a choice sets at most one
 effect and must name a quest on the same NPC. A bare `talk {npcId}` never applies an effect. Accept is idempotent (sets
-`active` only when no status exists; active/done unchanged, no event). Complete requires status `active` and enough
-inventory: absent → `quest_not_active` "That errand is not active."; done → `quest_not_active` "That errand is already
-complete."; insufficient → `quest_not_ready` "You don't have everything for that errand yet." — all before the 250 ms
-cooldown and with no mutation, node advance or events. After cooldown, completion consumes the needed items (deleting
-the key at 0), adds reward items, adds/clamps reward energy via the Garden's current pool, grants reward tools into
-`StoredPlayer.tools`, and marks `done`. The talk
+`active` only when no status exists; active/done unchanged, no event). Complete requires status `active` and **every**
+required item stack in the player's inventory (all-or-nothing; having only some stacks is not a partial hand-in):
+absent → `quest_not_active` "That errand is not active."; done → `quest_not_active` "That errand is already complete.";
+any stack short → `quest_not_ready` "You don't have everything for that errand yet." — all before the 250 ms cooldown
+and with no mutation, node advance or events. After cooldown, completion consumes every required stack (deleting keys
+at 0), then adds reward items (an item required and rewarded nets out), adds/clamps reward energy via the Garden's
+current pool, grants reward tools into `StoredPlayer.tools`, and marks `done`. The talk
 result gains `quest: { npcId, questId, status }` only when state changed; events are `npc:talk` then `world:event`
 `quest` (`{ from, name, npcId, questId, title, status: "accepted" | "completed", at }`). Quest state persists per player
 as `StoredPlayer.quests` (`npcId → questId → "active" | "done"`), validated on load, host-local and never in
 exports/imports/portals. When any NPC defines quests, `world:interest.self.quests` lists the player's stored-status
-quests (NPC/quest config order, `have = min(inventory[item], count)`, reward map + energy) and the client shows a
-**Quests** tracker. A two-client browser run verified accept, tracker/reward text, both incomplete hand-in refusals,
-farming (energy 6→3→1→0), hand-in (turnip consumed, carrot ×1, energy 0→4, `✓` tracker, accepted/completed chat) and
-the observer's lack of a tracker.
+quests in NPC/quest config order. Single-stack quests keep the legacy `{ item, count, have }` fields (`have =
+min(inventory[item], count)`); multi-objective quests carry `items: [{ item, count, have }, ...]` in config order with
+each `have` capped at its `count`, and omit the legacy three fields. The client shows a **Quests** tracker (joining
+multi rows as e.g. `carrot 2/2 · turnip 1/1`); saves keep the same `StoredPlayer.quests` status map and no manifest/
+`/worlds`/export fields are added. A two-client browser run verified accept, tracker/reward text, both incomplete
+hand-in refusals, farming (energy 6→3→1→0), hand-in (turnip consumed, carrot ×1, energy 0→4, `✓` tracker,
+accepted/completed chat) and the observer's lack of a tracker. A multi-objective browser run (2 carrots + 1 turnip →
+tomato ×1) showed the active row with `items` and no legacy fields, tracker progress `carrot 0/2 · turnip 0/1` →
+`1/2` → `2/2` → `carrot 2/2 · turnip 1/1`, an early hand-in refused with no mutation, and a successful hand-in consuming
+both stacks and granting tomato ×1 (energy 50 → 41); the demo's single-item Bram tracker stays unchanged.
 
 A quest can declare a prerequisite `requires: { npcId, questId }` (both trimmed 1..32 chars) naming a quest on the same
 or another NPC in the same world. Startup validates that the NPC exists, the quest exists on it, and the whole-world
@@ -425,4 +436,8 @@ isolation; host restart; demo configs stay stack; manifest unchanged), 13 trade-
 bounds/errors/trim; save `tradeCounts` validation/old saves/export-import non-leak; per-player limits, exactly-at-limit
 and unlimited trades; `trade_out_of_stock` ordering after already-owned and before affordability with no mutation;
 remaining in interest only for stocked trades; lowered/raised/removed stock; persistence/restart; muted players;
-equip-mode tool trades; demo Pip's three trades and loop; 382 tests total).
+equip-mode tool trades; demo Pip's three trades and loop), 7 multi-quest tests (multi-item `need` config accepted,
+normalized array, every malformed form rejected, legacy single form and one-entry `items` still legacy tracker rows;
+all-or-nothing completion with `quest_not_ready` and no mutation; consumption/rewards/tools/energy/events/net rewards;
+mixed single/multi interest views; multi quest across a prerequisite chain and save restart; manifest/export/import/
+`/worlds` unchanged; demo Bram untouched; 389 tests total).
