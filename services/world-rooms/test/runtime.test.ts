@@ -196,7 +196,7 @@ test("plaza runtime filters interest by radius, enforces movement and replays co
     runtime.tick(50);
     assert.deepEqual(a.latest("world:interest").players, []);
     assert.deepEqual(b.latest("world:interest").players, []);
-    assert.deepEqual(a.latest("world:interest").self, { pubkey: PLAYER_A, x: 12, z: 0, y: 0 });
+    assert.deepEqual(a.latest("world:interest").self, { pubkey: PLAYER_A, x: 12, z: 0, y: 0, inventory: {} });
 
     // Move back inside range; both see each other again.
     assert.equal((await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "move", { x: 2, z: 0 }))).ok, true);
@@ -207,7 +207,7 @@ test("plaza runtime filters interest by radius, enforces movement and replays co
     // Bounds clamp.
     await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "move", { x: 1000, z: -1000 }));
     runtime.tick(50);
-    assert.deepEqual(a.latest("world:interest").self, { pubkey: PLAYER_A, x: 24, z: -24, y: 0 });
+    assert.deepEqual(a.latest("world:interest").self, { pubkey: PLAYER_A, x: 24, z: -24, y: 0, inventory: {} });
 
     // Chat broadcasts once; a duplicate command id returns the cached success and does not broadcast again.
     const chatCommand = commandFor(runtime, PLAYER_A, "chat", { text: "hello plaza" });
@@ -287,6 +287,11 @@ test("garden runtime enforces claims and ownership, exports only soft state, and
     runtime.tick(50);
     const plotsForA = a.latest("world:interest").plots as any[];
     assert.ok(plotsForA.some((plot) => plot.plotId === "plot-1" && plot.owner === PLAYER_A && plot.crop === null));
+    // The interest self payload carries the acting player's inventory, as a copy.
+    const selfAfterHarvest = a.latest("world:interest").self;
+    assert.deepEqual(selfAfterHarvest, { pubkey: PLAYER_A, x: 0, z: 0, y: 0, inventory: { turnip: 1 } });
+    selfAfterHarvest.inventory.turnip = 99;
+    assert.equal(runtime.state.players[PLAYER_A]?.inventory.turnip, 1);
 
     // Export contains soft profile fields only; claims/plots/crops are never in the payload.
     const envelope = runtime.createPlayerExport(PLAYER_A);

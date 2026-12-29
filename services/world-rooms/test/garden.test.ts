@@ -510,3 +510,77 @@ test("interact advances the nearest in-range plot and rejects out-of-range or mi
     code: "not_plot_owner",
   });
 });
+
+test("interact honors a crop selection for planting, defaults to turnip and rejects unsupported crops", async () => {
+  const { state, send, events } = fixture(options({ crops: ["turnip", "carrot", "tomato"], growSeconds: 0 }));
+  state.players[OWNER]!.x = 0;
+  state.players[OWNER]!.z = 0;
+
+  // The claim step ignores a supplied crop, even one that is not supported.
+  assert.deepEqual(await send("interact", { crop: "banana" }), {
+    ok: true,
+    result: { action: "claim", plotId: "plot-1", owner: OWNER },
+  });
+  assert.equal(state.claims.claims["plot-1"]?.owner, OWNER);
+  assert.equal(Object.hasOwn(state.crops, "plot-1"), false);
+
+  // An unsupported or non-string crop is refused at the plant step and nothing is planted.
+  assert.deepEqual(await send("interact", { crop: "banana" }), {
+    ok: false,
+    error: "That crop is not supported here.",
+    code: "unknown_crop",
+  });
+  assert.equal(Object.hasOwn(state.crops, "plot-1"), false);
+  assert.deepEqual(await send("interact", { crop: 7 }), {
+    ok: false,
+    error: "That crop is not supported here.",
+    code: "unknown_crop",
+  });
+  assert.equal(Object.hasOwn(state.crops, "plot-1"), false);
+
+  // A carrot selection reaches the delegated plant handler: result, event and plot row agree.
+  assert.deepEqual(await send("interact", { crop: "carrot" }), {
+    ok: true,
+    result: { action: "plant", plotId: "plot-1", crop: "carrot", plantedAt: 100, watered: false },
+  });
+  assert.equal(state.crops["plot-1"]?.crop, "carrot");
+  assert.equal(state.crops["plot-1"]?.plantedAt, 100);
+  assert.equal(state.crops["plot-1"]?.watered, false);
+
+  // The water and harvest steps ignore a supplied crop and keep the planted carrot.
+  assert.deepEqual(await send("interact", { crop: "banana" }), {
+    ok: true,
+    result: { action: "water", plotId: "plot-1", watered: true },
+  });
+  assert.equal(state.crops["plot-1"]?.crop, "carrot");
+  assert.equal(state.crops["plot-1"]?.watered, true);
+  assert.deepEqual(await send("interact", { crop: "banana" }), {
+    ok: true,
+    result: { action: "harvest", plotId: "plot-1", crop: "carrot", count: 1 },
+  });
+  assert.equal(state.players[OWNER]?.inventory.carrot, 1);
+
+  // A tomato selection plants and harvests a tomato the same way.
+  assert.deepEqual(await send("interact", { crop: "tomato" }), {
+    ok: true,
+    result: { action: "plant", plotId: "plot-1", crop: "tomato", plantedAt: 100, watered: false },
+  });
+  assert.equal(state.crops["plot-1"]?.crop, "tomato");
+  assert.equal((await send("interact", {}))?.ok, true);
+  assert.deepEqual(await send("interact", {}), {
+    ok: true,
+    result: { action: "harvest", plotId: "plot-1", crop: "tomato", count: 1 },
+  });
+  assert.equal(state.players[OWNER]?.inventory.tomato, 1);
+
+  // With no crop selection the plant step keeps the turnip default.
+  assert.deepEqual(await send("interact", {}), {
+    ok: true,
+    result: { action: "plant", plotId: "plot-1", crop: "turnip", plantedAt: 100, watered: false },
+  });
+  assert.equal(state.crops["plot-1"]?.crop, "turnip");
+  assert.deepEqual(
+    events.filter((event) => event.type === "garden:planted").map((event) => (event.data as { crop?: string }).crop),
+    ["carrot", "tomato", "turnip"],
+  );
+});

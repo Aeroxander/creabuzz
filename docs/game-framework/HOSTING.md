@@ -388,9 +388,11 @@ mode. `/lab/world` only uses `walk`.
 Clients reconcile from `world:interest.self` when predicted and accepted positions/heights diverge.
 
 **Garden interaction.** A Garden world's `garden.interactionRange` (default 2 m) is the maximum distance from a plot's
-rectangle edge for the `interact` command. `interact` with `{ plotId? }` picks the nearest plot in range (or the given
-one), then advances the next valid step: claim (unclaimed) → plant turnip (claimed, no crop) → water (unwatered) →
-harvest (stage 3 ready); a growing crop returns `crop_not_ready`. It delegates to the normal handlers, so ownership and
+rectangle edge for the `interact` command. `interact` with `{ plotId?, crop? }` picks the nearest plot in range (or the
+given one), then advances the next valid step: claim (unclaimed) → plant (claimed, no crop) → water (unwatered) → harvest
+(stage 3 ready); a growing crop returns `crop_not_ready`. At the plant step `crop` selects any supported crop from the
+world's `garden.crops` list (default `turnip`); an unsupported/non-string crop returns `unknown_crop`. `crop` is ignored on
+non-plant steps. It delegates to the normal handlers, so ownership and
 role checks are re-validated and the normal Garden events fire. `/lab/world` shows the equivalent prompt and sends
 `interact` on E; the direct `claim`/`plant`/`water`/`harvest` commands still exist.
 

@@ -127,10 +127,13 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   world still joins with the original boxes.
 - The camera is now a follow-orbit camera: drag on the canvas to orbit, wheel to zoom; movement is camera-relative.
 - **E interaction:** each frame the client computes the nearest Garden plot within the advertised `interactionRange`
-  (same rectangle-edge distance as the host) and shows a prompt (`E — Claim plot`, `Plant turnip`, `Water turnip`,
-  `Harvest turnip`, or `Turnip is growing…`). Pressing E sends `interact` with that `plotId`; the host validates range
-  and advances the next step. The existing plot buttons still work for direct/legacy access. The prompt/hint is exposed
-  as `world-lab-interact-hint` and in the test hook's `focus`.
+  (same rectangle-edge distance as the host) and shows a prompt (`E — Claim plot`, `E — Plant <seed>`, `Water <crop>`,
+  `Harvest <crop>`, or `<Crop> is growing…`). A **Seed** selector (turnip/carrot/tomato) is sent as `interact.crop` at the
+  plant step; the host plants that supported crop (default turnip) and ignores `crop` on other steps. Pressing E sends
+  `interact` with the chosen `plotId`/seed; the host validates range, crop and state and advances the next step. The
+  existing plot buttons use the selected seed too. `world:interest.self.inventory` drives a **Pocket** readout
+  (`turnip × N · carrot × N · tomato × N`); prompt/hint is exposed as `world-lab-interact-hint` and in the test hook's
+  `focus`/`serverSelf.inventory`.
 - Remote positions, height and yaw are interpolated toward each 10 Hz interest update at display rate (exponential
   smoothing; large corrections snap), so remote motion no longer snaps at the tick rate.
 
@@ -147,6 +150,9 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
 - an **E-only Garden loop** at plot-2 from spawn (prompt `E — Claim plot`) claimed, planted, watered, observed the
   growing prompt/error, waited for stage 3 and harvested; the observer saw the claim/crop sync and replayed `Use` on the
   remote avatar from the host action event;
+- a **multi-crop run** selected carrot in the Seed selector, claimed/planted/watered/harvested only with E: the rows went
+  `carrot stage 0` → `carrot stage 1` → `carrot stage 3`, prompts became `Water carrot`/`Harvest carrot`, the Pocket
+  showed `carrot × 1`, and `serverSelf.inventory` was `{ carrot: 1 }`; the garden button and avatar regressions passed;
 - a Garden button regression run with two clients still synced claim → plant → water → harvest through the host,
   showed the `Use` animation on the claiming client, replayed `Use` on the observer's remote avatar and cleared the crop
   for the observer after harvest;
@@ -168,8 +174,8 @@ Automated unit tests cover the pure layer: **55 new tests** across collision, ch
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
 4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **77** (69 + 4 manifest-verification + 4
 protocol-template tests), framework **45** (36 + manifest gameplay + 8 browser template/command tests), SDK **15** (14 +
-gameplay pass-through) and the host has **64 tests** (42 existing + 7 collision/config/`/worlds`
-+ 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1 legacy-move-gate tests; Garden/runtime event assertions
+gameplay pass-through) and the host has **65 tests** (42 existing + 7 collision/config/`/worlds`
++ 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1 legacy-move-gate + 1 crop-selection tests; Garden/runtime event assertions
 cover `data.from`, generic `player:action` and duplicate suppression). `one check` reports 0 errors and `one build` passes.
 
 A Chromium + WebGPU Playwright run against the built lab verified the end-to-end flow:
@@ -243,7 +249,7 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 64 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate
+pnpm --filter @creaton/world-rooms test        # 65 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection
 
 # web client/package tests + build
 cd gameweb

@@ -33,9 +33,10 @@ stops after 4 ticks. The legacy absolute `move` command is disabled by default (
 opt in with `allowLegacyMove: true` (old clients/tests), with its original step/bounds/collision/jump semantics and
 safe mode switching. `/worlds` reports the host-level allowLegacyMove flag.
 
-Garden `interact` accepts `{ plotId? }`, picks the nearest plot within `garden.interactionRange` (default 2m, advertised
-in `/worlds`) of the player's rectangle edge and advances claim → plant turnip → water → harvest with the normal
-ownership/role checks. Successful actions emit a generic `player:action` event (`from`, `action`, `plotId?`) and Garden
+Garden `interact` accepts `{ plotId?, crop? }`, picks the nearest plot within `garden.interactionRange` (default 2m,
+advertised in `/worlds`) of the player's rectangle edge and advances claim → plant (turnip/carrot/tomato via `crop`) →
+water → harvest with the normal ownership/role checks; an unsupported crop returns `unknown_crop`. `world:interest.self`
+includes a copy of the player's `inventory` for client pockets. Successful actions emit a generic `player:action` event (`from`, `action`, `plotId?`) and Garden
 events also carry `data.from`; clients replay remote `Use` from these host-validated events. The protocol still uses
 the reference client's `walk` intents (legacy absolute `move` is opt-in), and the client
 farm/A* lab is not host gameplay. New players start at the configured spawn (existing saved positions are kept). The CLI
@@ -74,5 +75,5 @@ moderation and admin CORS preflight, relay offer publish/query with a mock relay
 auth, portal consent, ruleset mismatch, export/import, offers). Collision/vertical/interaction/walk tests cover
 box/circle stop+slide, unchanged empty-obstacle bounds, `/worlds` advertising the layout/range, malformed-config
 rejection, authoritative jump/double-jump/landing, the host-validated `interact` loop, generic `player:action` events
-7 `walk` input tests for speeds, stale input, jump, collision and legacy-move switching, 5 spawn/manifest-mirror tests
-and the legacy-move gate/default check (64 tests total).
+7 `walk` input tests for speeds, stale input, jump, collision and legacy-move switching, 5 spawn/manifest-mirror tests,
+the legacy-move gate/default check and crop-selection/interact inventory tests (65 tests total).

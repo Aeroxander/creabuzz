@@ -40,7 +40,7 @@ The generic v0 plan below is implemented on `gameframework`:
   intents that the host simulates with the shared `CharacterController` (collision, acceleration, authoritative jump,
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. 55 gameweb
-  gameplay tests + 4 package smoke tests + framework 45 + SDK 15 + 22 new host tests (world-rooms 64) + browser
+  gameplay tests + 4 package smoke tests + framework 45 + SDK 15 + 23 new host tests (world-rooms 65) + browser
   evidence. Still partial: the controller is flat-ground without slopes/steps or Jolt, and the lab farm/A* NPCs are not host
   gameplay. Legacy absolute `move` is disabled by default (`allowLegacyMove` opt-in). The world lab verifies manifests
   before using signed gameplay, and browser proofs/consent/commands now use shared framework helpers.

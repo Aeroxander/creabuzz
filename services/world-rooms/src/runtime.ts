@@ -149,7 +149,7 @@ export interface InterestPayload {
   serverTime: number;
   worldId: string;
   shardId: string;
-  self: { pubkey: string; x: number; z: number; y: number };
+  self: { pubkey: string; x: number; z: number; y: number; inventory: Record<string, number> };
   players: PlayerView[];
   plots: GardenPlotView[];
 }
@@ -560,7 +560,7 @@ export class WorldRuntime {
       serverTime: now,
       worldId: this.world.worldId,
       shardId: this.world.shardId,
-      self: { pubkey: session.pubkey, x: player.x, z: player.z, y: session.vertical.y },
+      self: { pubkey: session.pubkey, x: player.x, z: player.z, y: session.vertical.y, inventory: { ...player.inventory } },
       players,
       plots,
     };

@@ -355,9 +355,9 @@ function handleGardenCommand(
     }
     case "interact": {
       // Proximity-based one-key gardening: the host picks the nearest plot within interactionRange of the player's
-      // rectangle edge (or the supplied plotId) and advances the next valid step (claim -> plant turnip -> water ->
-      // harvest). The host re-validates ownership/state by delegating to the normal action; the player cannot act on a
-      // plot from across the map.
+      // rectangle edge (or the supplied plotId) and advances the next valid step (claim -> plant -> water -> harvest).
+      // Planting uses the optional `crop` selection, defaulting to turnip. The host re-validates ownership/state by
+      // delegating to the normal action; the player cannot act on a plot from across the map.
       const requestedPlot = payload.plotId === undefined ? undefined : plotById(options, payload.plotId);
       if (payload.plotId !== undefined && !requestedPlot) return fail("That plot does not exist.", "unknown_plot");
       const candidates = requestedPlot ? [requestedPlot] : options.plots;
@@ -383,10 +383,20 @@ function handleGardenCommand(
       else if (!crop.watered) nextAction = "water";
       else if (cropStage(crop, context.now, options.growSeconds) >= 3) nextAction = "harvest";
       else return fail("That crop is still growing.", "crop_not_ready");
+      // The plant step honors an optional crop selection; any other step ignores
+      // it. Unlike the `plant` command, a supplied non-string crop is refused
+      // rather than silently falling back to the default.
+      let plantCrop = "turnip";
+      if (nextAction === "plant" && payload.crop !== undefined) {
+        if (typeof payload.crop !== "string" || !options.crops.includes(payload.crop)) {
+          return fail("That crop is not supported here.", "unknown_crop");
+        }
+        plantCrop = payload.crop;
+      }
       const nested: CommandEnvelope = {
         ...command,
         type: nextAction,
-        payload: nextAction === "plant" ? { plotId: chosen.plotId, crop: "turnip" } : { plotId: chosen.plotId },
+        payload: nextAction === "plant" ? { plotId: chosen.plotId, crop: plantCrop } : { plotId: chosen.plotId },
       };
       const nestedResult = handleGardenCommand(context, nested, options, policy);
       if (!nestedResult) return fail("Nothing happened.", "interaction_failed");

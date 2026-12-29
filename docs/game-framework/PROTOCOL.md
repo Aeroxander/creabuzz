@@ -200,9 +200,10 @@ the host's `allowLegacyMove: true` for old clients/tests; its clamp/step/collisi
 using the layout advertised in `GET /worlds` (`collision`, `boundsHalfExtent`, `playerRadius`, `interactionRange`).
 Collision layout and interaction range are host config, not signed kernel data and not carried through portals;
 `/worlds` is a reference-host HTTP extension, not a protocol requirement. A Garden `interact` command with optional
-`{ plotId }` lets the host pick the nearest plot within range and advance the next valid gardening step; successful
-action commands broadcast a generic `player:action` event (`data: { from, action, plotId? }`), and Garden events also
-carry `data.from`, so clients replay the acting avatar's `Use` animation. `walk` is a reference-host command, not a
+`{ plotId, crop? }` lets the host pick the nearest plot within range and advance the next valid gardening step (crop
+selection at the plant step; default turnip); successful action commands broadcast a generic `player:action` event
+(`data: { from, action, plotId? }`), Garden events also carry `data.from`, and `world:interest.self.inventory` carries the
+player's crop counts, so clients replay `Use` and show pockets. `walk` is a reference-host command, not a
 kernel envelope change.
 
 Client note: every player-signed operation, including portal consent, is now a kind-27000 Nostr event, so NIP-07 and

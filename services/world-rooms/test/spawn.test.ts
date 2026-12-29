@@ -172,7 +172,7 @@ test("configured spawn places a newly joined player there", async () => {
     assert.equal(runtime.state.players[PLAYER]?.x, 4);
     assert.equal(runtime.state.players[PLAYER]?.z, -5);
     runtime.tick(50);
-    assert.deepEqual(transport.latest("world:interest").self, { pubkey: PLAYER, x: 4, z: -5, y: 0 });
+    assert.deepEqual(transport.latest("world:interest").self, { pubkey: PLAYER, x: 4, z: -5, y: 0, inventory: {} });
   } finally {
     await runtime.dispose();
     await rm(dataDir, { recursive: true, force: true });
@@ -219,7 +219,7 @@ test("a saved player keeps their existing position instead of being reset to the
     assert.equal(restarted.runtime.state.players[PLAYER]?.x, 8);
     assert.equal(restarted.runtime.state.players[PLAYER]?.z, 6);
     restarted.runtime.tick(50);
-    assert.deepEqual(restartedTransport.latest("world:interest").self, { pubkey: PLAYER, x: 8, z: 6, y: 0 });
+    assert.deepEqual(restartedTransport.latest("world:interest").self, { pubkey: PLAYER, x: 8, z: 6, y: 0, inventory: {} });
   } finally {
     if (first) await first.runtime.dispose().catch(() => undefined);
     if (restarted) await restarted.runtime.dispose().catch(() => undefined);

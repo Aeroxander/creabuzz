@@ -142,9 +142,11 @@ world). The page:
 - remote avatars show Idle/Walk/Run/Jump from interest; the acting client and observers replay `Use` from the host's
   generic `player:action`/Garden events (`data.from`) after the host accepts an action, not from a local-only guess;
 - shows an **E prompt** for the nearest Garden plot within the host-advertised `interactionRange` of the plot's edge
-  (`Claim plot`, `Plant turnip`, `Water turnip`, `Harvest turnip`, or `Turnip is growing…`). E sends the new `interact`
-  command with that plot; the host re-checks range, ownership and state and advances the next step. The plot action
-  buttons still exist for direct access and send the explicit `claim` / `plant` / `water` / `harvest` commands;
+  (`Claim plot`, `Plant <seed>`, `Water <crop>`, `Harvest <crop>`, or `<Crop> is growing…`). A **Seed** selector
+  (turnip/carrot/tomato) is sent as `interact.crop` at the plant step; the host validates and plants it. E sends
+  `interact` with that plot/seed; the host re-checks range, ownership, crop and state and advances the next step. The
+  plot action buttons still exist for direct access and send `claim` / `plant` (selected seed) / `water` / `harvest`.
+  A **Pocket** readout (`world-lab-inventory`) shows `turnip/carrot/tomato` counts from `world:interest.self.inventory`;
 - has a **portal travel** panel: see the host's seed directory (own + trusted + configured peers), discover another
   host/world, export the soft profile, sign player consent, request
   the source co-signature, consume the ticket at the target with a fresh auth proof, optionally import the soft
@@ -175,9 +177,10 @@ Verified in Chromium with WebGPU:
   `/lab/world` rejected both worlds (`manifest_bad_signature`), showed "This host advertises no verifiably signed
   worlds", rendered no world tabs and never joined. The real-host runs above verified normally; a target host's
   manifest also verified during portal travel.
-- **E-only Garden loop:** at spawn the prompt read `E — Claim plot` for plot-2; pressing E claim → plant → water showed
-  the growing prompt (and an E press then surfaced `That turnip is still growing.`), waited for stage 3, then harvest.
-  The observer saw the claim/crop state sync and the remote `Use` animation.
+- **E-only Garden loops:** turnip (plot-2, from spawn) and carrot (selected in the Seed selector) both ran claim → plant
+  → water → growing prompt/error → wait stage 3 → harvest using E only; the observer saw claim/crop state sync and remote
+  `Use`. Carrot prompts read `Plant carrot`/`Water carrot`/`Harvest carrot`; the Pocket showed `carrot × 1` and the
+  server reported `inventory: {carrot:1}`.
 - Two authenticated clients joined a live Plaza, saw each other in range, exchanged chat/emotes, and later both
   travelled to the Garden host; a claim made by one appeared for the other.
 - The **browser portal flow across two hosts** worked: Player A exported from Host A Plaza, signed consent, Host A

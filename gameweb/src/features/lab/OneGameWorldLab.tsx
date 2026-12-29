@@ -122,10 +122,13 @@ interface InterestPayload {
   tick: number;
   worldId: string;
   shardId: string;
-  self: { pubkey: string; x: number; z: number; y?: number };
+  self: { pubkey: string; x: number; z: number; y?: number; inventory?: Record<string, number> };
   players: PlayerView[];
   plots: PlotView[];
 }
+
+type SeedCrop = "turnip" | "carrot" | "tomato";
+const SEED_CROPS: readonly SeedCrop[] = ["turnip", "carrot", "tomato"];
 
 interface ChatLine {
   id: string;
@@ -209,12 +212,13 @@ function distanceToPlot(plot: PlotView, x: number, z: number): number {
 }
 
 /** Client-side prompt for the next step; the host still validates ownership and state for the actual `interact`. */
-function plotPromptFor(plot: PlotView): { prompt: string; actionable: boolean } {
+function plotPromptFor(plot: PlotView, seed: SeedCrop): { prompt: string; actionable: boolean } {
   if (!plot.owner) return { prompt: "Claim plot", actionable: true };
-  if (!plot.crop) return { prompt: "Plant turnip", actionable: true };
-  if (!plot.crop.watered) return { prompt: "Water turnip", actionable: true };
-  if (plot.crop.stage >= 3) return { prompt: "Harvest turnip", actionable: true };
-  return { prompt: "Turnip is growing…", actionable: false };
+  if (!plot.crop) return { prompt: `Plant ${seed}`, actionable: true };
+  const crop = plot.crop.crop;
+  if (!plot.crop.watered) return { prompt: `Water ${crop}`, actionable: true };
+  if (plot.crop.stage >= 3) return { prompt: `Harvest ${crop}`, actionable: true };
+  return { prompt: `${crop.charAt(0).toUpperCase()}${crop.slice(1)} is growing…`, actionable: false };
 }
 
 function describeEvent(event: any): ChatLine | null {
@@ -290,6 +294,8 @@ export function OneGameWorldLab() {
   const [inviteCopied, setInviteCopied] = useState(false);
   const [socialActionError, setSocialActionError] = useState<string | null>(null);
   const [interactHint, setInteractHint] = useState("Walk near a Garden plot and press E.");
+  const [seed, setSeed] = useState<SeedCrop>("turnip");
+  const [selfInventory, setSelfInventory] = useState<Record<string, number>>({});
   const [avatarAssets, setAvatarAssets] = useState<AvatarAssets | "loading" | "failed">("loading");
 
   const roomRef = useRef<ColyseusRoom | null>(null);
@@ -300,6 +306,7 @@ export function OneGameWorldLab() {
   const interactRequestedRef = useRef(false);
   const interactFocusRef = useRef<{ plotId: string; prompt: string; actionable: boolean } | null>(null);
   const interactHintRef = useRef("Walk near a Garden plot and press E.");
+  const seedRef = useRef<SeedCrop>("turnip");
   const cameraOrbitRef = useRef({ ...INITIAL_CAMERA_ORBIT });
   const cameraDragRef = useRef<{ id: number; x: number; y: number } | null>(null);
   const debugRef = useRef<(() => Record<string, unknown>) | null>(null);
@@ -552,7 +559,7 @@ export function OneGameWorldLab() {
     let controller: CharacterController | null = null;
     let lastFrame = 0;
     let lastInputSentAt = 0;
-    let lastServerSelf: { x: number; z: number; y: number } | null = null;
+    let lastServerSelf: { x: number; z: number; y: number; inventory: Record<string, number> } | null = null;
     let raf = 0;
     const orbit = cameraOrbitRef.current;
 
@@ -560,6 +567,7 @@ export function OneGameWorldLab() {
     setPlots([]);
     setChatLog([]);
     setHudSelf(null);
+    setSelfInventory({});
     setCommandError(null);
     setStatus(`Joining ${activeWorld.name}…`);
     keysRef.current.clear();
@@ -599,9 +607,15 @@ export function OneGameWorldLab() {
       setPlots(payload.plots ?? []);
       lastPlots = payload.plots ?? [];
       setHudSelf(payload.self);
+      setSelfInventory(payload.self.inventory ?? {});
 
       const serverY = payload.self.y ?? 0;
-      lastServerSelf = { x: payload.self.x, z: payload.self.z, y: serverY };
+      lastServerSelf = {
+        x: payload.self.x,
+        z: payload.self.z,
+        y: serverY,
+        inventory: { ...(payload.self.inventory ?? {}) },
+      };
       if (controller === null) {
         controller = new CharacterController(collisionWorld, { spawn: { x: payload.self.x, z: payload.self.z, y: serverY } });
         localRef.current = { x: payload.self.x, z: payload.self.z };
@@ -783,7 +797,7 @@ export function OneGameWorldLab() {
             const distance = distanceToPlot(plot, activeController.state.x, activeController.state.z);
             if (distance <= interactionRange && distance < bestDistance) {
               bestDistance = distance;
-              focus = { plotId: plot.plotId, ...plotPromptFor(plot) };
+              focus = { plotId: plot.plotId, ...plotPromptFor(plot, seedRef.current) };
             }
           }
         }
@@ -807,7 +821,7 @@ export function OneGameWorldLab() {
                   shardId: meta.shardId,
                   rulesetHash: meta.rulesetHash,
                   type: "interact",
-                  payload: { plotId: focus.plotId },
+                  payload: { plotId: focus.plotId, crop: seedRef.current },
                 }),
               );
             } else {
@@ -1623,6 +1637,32 @@ export function OneGameWorldLab() {
               Target plot: <span className="font-mono text-ink">{selectedPlot?.plotId ?? "none in range"}</span>. Claims and
               crops are an optional Garden module; the Plaza has none of these commands.
             </p>
+            <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
+              <label className="text-2xs font-semibold text-muted" htmlFor="world-lab-seed">
+                Seed
+                <select
+                  className="mt-1 block rounded-lg border border-white/10 bg-black/30 px-2 py-1.5 text-xs text-ink"
+                  data-testid="world-lab-seed"
+                  id="world-lab-seed"
+                  onChange={(event) => {
+                    const next = event.target.value as SeedCrop;
+                    if (!SEED_CROPS.includes(next)) return;
+                    setSeed(next);
+                    seedRef.current = next;
+                  }}
+                  value={seed}
+                >
+                  {SEED_CROPS.map((crop) => (
+                    <option key={crop} value={crop}>
+                      {crop}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="font-mono text-xs text-muted" data-testid="world-lab-inventory">
+                Pocket: {SEED_CROPS.map((crop) => `${crop} × ${selfInventory[crop] ?? 0}`).join(" · ")}
+              </p>
+            </div>
             <div className="mt-3 flex flex-wrap gap-2">
               <button
                 className="btn btn-secondary btn-sm"
@@ -1637,10 +1677,10 @@ export function OneGameWorldLab() {
                 className="btn btn-ghost btn-sm text-ink"
                 data-testid="world-lab-plant"
                 disabled={!selectedPlot}
-                onClick={() => selectedPlot && sendAction("plant", { plotId: selectedPlot.plotId, crop: "turnip" })}
+                onClick={() => selectedPlot && sendAction("plant", { plotId: selectedPlot.plotId, crop: seed })}
                 type="button"
               >
-                Plant turnip
+                Plant {seed}
               </button>
               <button
                 className="btn btn-ghost btn-sm text-ink"

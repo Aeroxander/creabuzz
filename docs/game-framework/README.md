@@ -196,13 +196,15 @@ What the tests cover, mapped to the acceptance list:
   `PathFollower`, and the full farm lifecycle/inventory/failures. Chromium/WebGPU browser evidence covers Idle/Walk/Run/
   Jump/Use clips, crate collision, till→plant→water→grow→harvest, the café chime and an NPC walking A* waypoints.
 - **Gameplay host/world integration:** `@creaton/game-play` has 4 package smoke tests; framework **45** (manifest
-  gameplay + browser templates/command tests), SDK **15** (gameplay pass-through) and **22** new host tests (world-rooms **64**,
+  gameplay + browser templates/command tests), SDK **15** (gameplay pass-through) and **23** new host tests (world-rooms **65**,
   including box/circle stop+slide, unchanged bounds semantics, config validation, `/worlds`/manifest gameplay mirror,
-  authoritative jump/double-jump/landing, the proximity `interact` loop, 7 `walk` input tests, 5 spawn tests and the legacy-move gate; the browser protocol templates are unit-tested in gameweb).
+  authoritative jump/double-jump/landing, the proximity `interact` loop, 7 `walk` input tests, 5 spawn tests, the legacy-move gate and crop-selection/inventory tests; browser protocol templates are
+  unit-tested in gameweb).
   Chromium/WebGPU two-client evidence against a live host covers signed `manifest.gameplay` consumption
   (`gameplaySource: "manifest"`), the client-predicted box stop matched by host acceptance, Walk/Run/Jump clips on the
   sprout avatar (host `self.y = 0.45`, remote jump/landing), camera orbit, interpolated remote `Walk`→`Idle`, chat, an
-  E-only claim→plant→water→grow→harvest loop with remote `Use` from `player:action`, Garden claim/crop sync, and the
+  E-only claim→plant→water→grow→harvest loops (turnip and carrot via the seed selector), Pocket inventory sync,
+  remote `Use` from `player:action`, Garden claim/crop sync, and the
   cross-host portal flow with the target host join. The browser suite was rerun under both `walk` and signed gameplay;
   gameweb has 77 tests including 4 manifest-verification and 4 protocol-template unit tests, and a tampered-`gameplay` browser run was rejected
   (`manifest_bad_signature`, no worlds/join) while valid hosts verified.
