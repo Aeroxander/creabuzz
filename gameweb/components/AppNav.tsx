@@ -14,6 +14,8 @@ const TABS = [
 /** The gameweb bottom navigation: Play, Hosting, Studio, Make, You. */
 export function AppNav() {
   const path = usePathname()
+  // The world lab is a full-screen game with its own menu and Close control; a second bottom nav would cover its HUD.
+  if (path === '/lab/world' || path.startsWith('/lab/world/')) return null
   return (
     <nav aria-label="Main" className="tabbar fixed inset-x-0 bottom-0 z-30" data-testid="tab-bar">
       <ul className="mx-auto grid h-16 max-w-lg grid-cols-6">

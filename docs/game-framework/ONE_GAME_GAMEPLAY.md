@@ -150,8 +150,8 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   without energy the same bench rest works as a flavor action and still broadcasts the event.
 - **Garden seasons:** when the host configures `garden.seasons`, `/worlds.seasons` advertises the cycle and every
   `world:interest` tick adds `season: { index, id, name, crop, growthMultiplier, progress, remainingSeconds }` (the host
-  reads its clock once per tick so every observer of that tick gets the same value). `/lab/world` shows a season readout
-  below Energy (`world-lab-season`), e.g. `Season Spring · turnip growth ×2 · +1 harvest · 34% · 20s left` or
+  reads its clock once per tick so every observer of that tick gets the same value). `/lab/world` shows the top-centre
+  season chip (`world-lab-season`), e.g. `Season Spring · turnip growth ×2 · +1 harvest · 34% · 20s left` or
   `Season Winter · fallow · 52% · 9s left`, and the test hook exposes `season` plus `plots` (`crop.stage`, `readyAt`,
   `plantedAt`) for timing checks. The plant step freezes the effective growth duration in the host crop record, and
   harvesting the current season's favored crop yields +1 in the host result count; because the existing harvest event
@@ -161,7 +161,7 @@ The host enforces the same XZ collision geometry the client predicts with; no se
 - **Environment (day/night and weather):** when the host configures `environment`, the same once-per-tick clock produces
   `world:interest.environment` with `timeOfDay: { hour, phase, darkness }` and (when a weather cycle exists) `weather:
   { index, id, name, energyRegenMultiplier, cropGrowthMultiplier, watersCrops, progress, remainingSeconds, next: { index,
-  id, name } }`. `/lab/world` shows a line under the interaction hint (`world-lab-environment`, HH:MM from the host
+  id, name } }`. `/lab/world` shows the top-centre environment chip (`world-lab-environment`, HH:MM from the host
   hour), e.g. `Night · 04:11 · Rain · regen ×1.5 · growth ×1.25 · waters crops · next Heat in 1s`; neutral multipliers
   (1) are omitted, `waters crops` appears only when the flag is true, and clear reads
   `Night · 01:35 · Clear · next Rain in 2s`. It also renders a fixed daylight tint overlay with alpha equal to
@@ -386,8 +386,23 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   and reached/stopped at the end waypoint (165 samples; `/worlds` exposed no avoidance config). Screenshots:
   [images/one-game-world-lab-npc-avoidance.png](images/one-game-world-lab-npc-avoidance.png) and
   [images/one-game-world-lab-npc-avoidance-baseline.png](images/one-game-world-lab-npc-avoidance-baseline.png).
-- **Performance and low-power rendering:** `/lab/world` has a `world-lab-performance` card with a **Low-power mode**
-  checkbox (`world-lab-low-power`) and a live readout (`world-lab-perf`, e.g. `30 fps · 114 draws · 151 instances ·
+- **Game HUD and menu:** `/lab/world` is a game HUD and opens with **no query string required** (remembered host/world,
+  local default `http://127.0.0.1:4200`, Garden preferred). Top-left: profile chip + **Friends** button, which opens a
+  left drawer with invite link, mutual friends, in-range follow/mute and the host-local private
+  friends/blocks/groups/reports. Top-centre: environment + season chips. Top-right: **Menu** and **Close** (Close leaves
+  for `/play`; the global bottom tab bar is hidden on this screen). Right: Nearby (players, NPCs/needs, world features).
+  Bottom-left: **Pocket** (items, energy bar/readout, tools, coins, Seed). Bottom-centre: interaction-hint chip +
+  contextual card (Garden plots/actions, or dialogue/choices/trades). Bottom-right: **Chat** with emotes, auto-scrolling
+  log and input (collapsible on desktop, sheet on mobile). The **Menu** modal has **World & travel** (one-click destination
+  cards for the other worlds on this host + portal Travel button + expandable other-host discovery), **How to play**,
+  **Settings** (low-power/performance telemetry) and **Lab tools** (host/connect/worlds/manifest/avatar status/lab links),
+  plus Friends & social, Home and Close world lab in its footer. Escape closes the menu/drawer/sheets; movement keys are
+  ignored while the menu or drawer is open. The tree switches at 1024 px (`world-lab-hud-desktop` / `world-lab-hud-mobile`)
+  so test hooks stay unique. On mobile the Pocket/action stack sits above the touch controls, Chat and Nearby open from
+  top-bar buttons, and the Garden card appears when a plot is focused. `?host=`/`?world=` remain optional deep links
+  (invites); world choice and travel are in-game UI.
+- **Performance and low-power rendering:** `/lab/world` has a `world-lab-performance` section in the Menu's **Settings**
+  tab with a **Low-power mode** checkbox (`world-lab-low-power`) and a live readout (`world-lab-perf`, e.g. `30 fps · 114 draws · 151 instances ·
   scale 0.52 · 721×515`). `Scene.View.onFrame` writes fps/draws/instances/renderScale/dpr/backing size/frame/sim/render
   timing into a ref at display rate; React only copies a summary at 2 Hz, so telemetry adds no per-frame rerenders.
   The debug hook exposes `lowPower` and `perf`. Medium quality (`Scene.quality.medium`) is the fine-pointer desktop
@@ -410,12 +425,13 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   reuses the previously verified world entry and still performs the normal authenticated join; if the host's
   ruleset/config changed, the join fails and a page refresh re-discovers/verifies worlds.
 - **Touch controls:** on coarse-pointer devices (phones/tablets) or narrow viewports (<768px) `/lab/world` renders a
-  bottom-left D-pad (forward/back/left/right) and bottom-right **Jump** / **E** buttons above the global tab bar
-  (`world-touch-controls`, `world-touch-forward`/`-back`/`-left`/`-right`/`-jump`/`-interact`, with accessible labels).
-  Held direction buttons feed the same `keysRef` codes as WASD and release on pointerup/cancel/lost-capture (pointer
-  capture keeps a drifting finger from sticking a key); Jump/Interact set the same one-shot refs as Space/E. The HUD
-  gains bottom padding when controls are shown, controls have `touch-action: none`, and fine-pointer desktop at 1400px
-  renders none of them. No gamepad remapping, click-to-move or target picking yet.
+  bottom-left D-pad (forward/back/left/right) and bottom-right **Jump** / **E** buttons anchored above the bottom safe
+  area (the global tab bar is hidden on `/lab/world`) (`world-touch-controls`,
+  `world-touch-forward`/`-back`/`-left`/`-right`/`-jump`/`-interact`, with accessible labels). Held direction buttons feed
+  the same `keysRef` codes as WASD and release on pointerup/cancel/lost-capture (pointer capture keeps a drifting finger
+  from sticking a key); Jump/Interact set the same one-shot refs as Space/E. The mobile Pocket/action stack sits above
+  the controls, controls have `touch-action: none`, and fine-pointer desktop at 1400px renders none of them. No gamepad
+  remapping, click-to-move or target picking yet.
 - Remote positions, height and yaw are interpolated toward each 10 Hz interest update at display rate (exponential
   smoothing; large corrections snap), so remote motion no longer snaps at the tick rate.
 - **Host NPCs, schedules and scripted dialogue:** the runtime simulates configured NPC routes with the shared
@@ -514,11 +530,12 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   for untimed/done/unaccepted rows). Active rows of quests with `steps` show the current step's need as their need display
   (single `item`/`count`/`have` or multi-stack `items[]`; the shape can change between steps) and carry `step` (1-based
   current hand-in) and `stepCount` (`steps.length + 1`); done stepped rows show the final `need` and omit both step
-  fields. `/lab/world` shows a **Quests** tracker (`world-lab-quests`,
+  fields. `/lab/world` shows a **Quests** tracker in the left column (mobile: the middle column) (`world-lab-quests`,
   `world-lab-quest-<npcId>-<questId>`) with `title — item have/count · reward ...` for single-stack quests and
   `title — carrot have/2 · turnip have/1 · reward ...` for multi-objective ones while active, and `✓ title` when done;
   repeatable rows append a `↻` marker after the title, active stepped rows prefix the need with `Step N/M · `, and
-  active timed rows append a countdown (`· Ns left`, ceil of `remainingSeconds`). Quest saves keep the same
+  active timed rows append a countdown (`· Ns left`, ceil of `remainingSeconds`), and the tracker header reports
+  `N active` (e.g. `QUESTS | 1 active | …`). Quest saves keep the same
   `StoredPlayer.quests` status map plus the host-local `questAcceptedAt` timer and `questSteps` progress maps;
   multi-objective, repeatable, timed and sequential quests add nothing to manifests, `/worlds` or exports. A quest can declare a host-config **prerequisite** `requires: { npcId,
   questId }` pointing at another quest on the same or another villager in the same world (the dependency graph is
@@ -555,6 +572,23 @@ The host enforces the same XZ collision geometry the client predicts with; no se
 
 Integration evidence (two Chromium/WebGPU clients against a live host with one test box obstacle):
 
+- a **game HUD audit** opened `/lab/world` with **no query string** on two desktop clients (1400×1050, 1280×900) and a
+  390×844 touch mobile. Both desktops auto-connected to `Claim Garden` at `http://127.0.0.1:4200`; at 1400/1280/1024
+  there was no page scroll and no overlapping panel: Chat bottom-right (`1064..1384 × 828..1034` at 1400), Pocket
+  bottom-left, Garden card bottom-centre, Nearby right column, profile+Friends top-left, Menu+Close top-right, app tab
+  bar absent. Chat/emote crossed both ways; Friends opened the drawer with invite + private social; Menu tabs showed
+  World & travel, How to play, Settings (low power + telemetry) and Lab tools (host/worlds/manifest/avatar status);
+  Escape closed both overlays. **Portal travel** in the menu went Garden → Plaza ("Arrived in Creaton Plaza — soft
+  profile imported"; Garden controls gone, World features shown) and back to Garden with the other player still there.
+  **Close** navigated a test client to `/play`. At 390×844 the compact HUD mounted, Pocket sat above the touch controls
+  (bottom 656 vs controls top 672), Chat opened as a sheet and delivered a message to the desktop client, Nearby opened
+  from its pill, and the menu/friends drawer worked. Re-ran on the new HUD with all green: timed quests, crop pests,
+  stock-limited trades and dialogue-choice filtering. Screenshots:
+  [images/one-game-world-lab-hud-desktop.png](images/one-game-world-lab-hud-desktop.png),
+  [images/one-game-world-lab-hud-menu.png](images/one-game-world-lab-hud-menu.png),
+  [images/one-game-world-lab-hud-social.png](images/one-game-world-lab-hud-social.png),
+  [images/one-game-world-lab-hud-mobile.png](images/one-game-world-lab-hud-mobile.png),
+  [images/one-game-world-lab-hud-mobile-chat.png](images/one-game-world-lab-hud-mobile-chat.png);
 - the host `/worlds` response advertised `collision.boxes` (1), `boundsHalfExtent: 24`, `playerRadius: 0.38` and the
   manifest carried the same values plus `spawn` under signed `gameplay`; the client test hook reported
   `gameplaySource: "manifest"`; the clients each loaded the five-clip sprout and saw the other's avatar;
@@ -1083,6 +1117,12 @@ Idle).
   auto-watering of dry crops and optional host-timed crop pests (afterSeconds + optional weather filter; freeze growth
   until a free E clear). Still missing: a general shop UI and starting tools, deeper economy, and the lab's
   standalone `FarmModel` becoming the host Garden.
+- **Client entry and UX:** `/lab/world` now uses a responsive game HUD with an in-game menu, friends drawer, bottom
+  Pocket, contextual action card, bottom-right Chat and in-menu portal travel (no URL editing; URL-less auto-connect;
+  Close → `/play`), but it is still the reference-client route with generated `Traveler <hex>` names: there is no lobby,
+  name picker, party/co-op quest or shared-plot UI, player–player collision, name tags/chat bubbles or audio yet. Friends,
+  private groups and reports are behind the top-left Friends button; world travel and low-power/telemetry settings are in
+  the Menu.
 - **No pointer/ray interaction in `/lab/world`, mouse click-to-move or gamepad remapping yet.** The world lab now
   supports proximity + E for the next Garden step and on-screen touch D-pad/Jump/E controls for phones/tablets; it still
   uses nearest-in-range + E, has no target picking and no camera-relative touch look beyond the existing drag orbit.

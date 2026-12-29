@@ -3,6 +3,20 @@ import { Link } from "one";
 import { Animation, Scene, World, type ModelViewerPart } from "one/game";
 import { useEffect, useRef, useState } from "react";
 import {
+  BookOpen,
+  ChevronDown,
+  ChevronUp,
+  FlaskConical,
+  Globe2,
+  LogOut,
+  Menu,
+  MessageCircle,
+  Send,
+  Settings,
+  Users,
+  X,
+} from "lucide-react";
+import {
   AnimationStateMachine,
   CharacterController,
   findNearestTalkableNpc,
@@ -35,6 +49,23 @@ import {
  */
 
 const DEFAULT_HOST = "http://localhost:4200";
+/** Where this browser last connected, so the game opens without a query string. */
+const HOST_STORAGE_KEY = "creaton.world.host";
+const WORLD_STORAGE_KEY = "creaton.world.world";
+const MENU_TABS = [
+  { id: "world", label: "World & travel", icon: Globe2 },
+  { id: "play", label: "How to play", icon: BookOpen },
+  { id: "settings", label: "Settings", icon: Settings },
+  { id: "lab", label: "Lab tools", icon: FlaskConical },
+] as const;
+type MenuTab = (typeof MENU_TABS)[number]["id"];
+/** Local development defaults to the reference host on this machine; remote hosts can be set in Lab tools. */
+function localDefaultHost(): string {
+  if (typeof window === "undefined") return DEFAULT_HOST;
+  const hostname = window.location.hostname;
+  if (hostname === "127.0.0.1" || hostname === "localhost") return "http://127.0.0.1:4200";
+  return `http://${hostname}:4200`;
+}
 const DEFAULT_BOUNDS_HALF_EXTENT = 24;
 const AVATAR_GLB = "/world-assets/spike/sprout.glb";
 /** Villager rigs available to host NPCs, keyed by the host's `avatar` value. Keep in sync with host config. */
@@ -786,6 +817,20 @@ export function OneGameWorldLab() {
   } | null>(null);
   const [avatarAssets, setAvatarAssets] = useState<AvatarAssets | "loading" | "failed">("loading");
   const [npcAssets, setNpcAssets] = useState<Record<string, AvatarAssets> | "loading">("loading");
+  /** Game menu (world travel, help, settings, lab tools). */
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuTab, setMenuTab] = useState<MenuTab>("world");
+  /** Top-left friends/social drawer. */
+  const [socialOpen, setSocialOpen] = useState(false);
+  /** Desktop chat dock collapse. */
+  const [chatCollapsed, setChatCollapsed] = useState(false);
+  /** Narrow-layout toggles: chat sheet and nearby panel. */
+  const [chatOpen, setChatOpen] = useState(false);
+  const [nearbyOpen, setNearbyOpen] = useState(false);
+  /** One HUD tree at a time: wide desktop corners or the compact mobile column. */
+  const [wideLayout, setWideLayout] = useState(true);
+  /** Kind of the interaction currently focused (drives the mobile garden action card). */
+  const [focusKind, setFocusKind] = useState<InteractionFocus["kind"] | null>(null);
 
   const roomRef = useRef<ColyseusRoom | null>(null);
   const roomMetaRef = useRef<RoomMeta | null>(null);
@@ -815,6 +860,10 @@ export function OneGameWorldLab() {
   const cameraOrbitRef = useRef({ ...INITIAL_CAMERA_ORBIT });
   const cameraDragRef = useRef<{ id: number; x: number; y: number } | null>(null);
   const debugRef = useRef<(() => Record<string, unknown>) | null>(null);
+  const chatLogRef = useRef<HTMLDivElement | null>(null);
+  const lastWorldRef = useRef<string | null>(null);
+  const menuOpenRef = useRef(false);
+  const socialOpenRef = useRef(false);
   const queryWorldRef = useRef<string | null>(null);
   const pendingWorldRef = useRef<string | null>(null);
   /** Mirrors `reconnecting` for the long-lived join effect without adding it to that effect's dependencies. */
@@ -905,6 +954,58 @@ export function OneGameWorldLab() {
       narrow.removeEventListener("change", update);
     };
   }, []);
+
+  // Wide desktop corners vs compact mobile column. Only one HUD tree mounts, so test hooks and controls stay unique.
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 1024px)");
+    const update = () => {
+      setWideLayout(media.matches);
+      if (media.matches) {
+        setChatOpen(false);
+        setNearbyOpen(false);
+      }
+    };
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+
+  // Keep overlay state in refs so the movement key handler can ignore input while a menu or drawer is open.
+  useEffect(() => {
+    menuOpenRef.current = menuOpen;
+  }, [menuOpen]);
+  useEffect(() => {
+    socialOpenRef.current = socialOpen;
+  }, [socialOpen]);
+
+  // Escape closes the top layer: menu, friends drawer, then the mobile chat/nearby sheets.
+  useEffect(() => {
+    if (!menuOpen && !socialOpen && !chatOpen && !nearbyOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (menuOpen) {
+        setMenuOpen(false);
+        event.preventDefault();
+      } else if (socialOpen) {
+        setSocialOpen(false);
+        event.preventDefault();
+      } else if (chatOpen) {
+        setChatOpen(false);
+        event.preventDefault();
+      } else if (nearbyOpen) {
+        setNearbyOpen(false);
+        event.preventDefault();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [menuOpen, socialOpen, chatOpen, nearbyOpen]);
+
+  // Keep the newest chat line visible when the log grows, the drawer expands or the mobile sheet opens.
+  useEffect(() => {
+    const node = chatLogRef.current;
+    if (node) node.scrollTop = node.scrollHeight;
+  }, [chatLog, social.mutes.muted, wideLayout, chatCollapsed, chatOpen]);
 
   // Load both skinned five-clip avatars once: sprout for players, villager for host NPCs. Joining waits for both so
   // spawns never race the assets; if sprout fails the lab uses boxes, if villager fails NPCs fall back to sprout.
@@ -998,6 +1099,7 @@ export function OneGameWorldLab() {
     const timer = window.setInterval(() => {
       setInteractHint(interactHintRef.current);
       const focus = interactFocusRef.current;
+      setFocusKind(focus?.kind ?? null);
       const trades = focus?.kind === "npc" ? npcTradesRef.current[focus.npcId] ?? [] : [];
       const key =
         focus?.kind === "npc" && trades.length > 0
@@ -1013,19 +1115,36 @@ export function OneGameWorldLab() {
     return () => window.clearInterval(timer);
   }, []);
 
-  // Read optional ?host=...&world=... query parameters for automated and shared demos.
+  // URL params stay supported as optional deep links/invites, but the game opens without them: a remembered host or
+  // the local reference host on this machine is used, and the last world (or a Garden world) is preferred.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const host = params.get("host");
+    const hostParam = params.get("host");
     const worldParam = params.get("world");
     queryWorldRef.current = worldParam;
-    if (host) {
-      const normalized = host.replace(/\/+$/, "");
-      setHostUrl(normalized);
-      setHostInput(normalized);
+    let storedHost: string | null = null;
+    let storedWorld: string | null = null;
+    try {
+      storedHost = window.localStorage.getItem(HOST_STORAGE_KEY);
+      storedWorld = window.localStorage.getItem(WORLD_STORAGE_KEY);
+    } catch {
+      // Storage can be unavailable in privacy modes; fall back to the local host and default world.
     }
+    lastWorldRef.current = storedWorld;
+    const normalized = ((hostParam && hostParam.trim()) || storedHost || localDefaultHost()).replace(/\/+$/, "");
+    setHostUrl(normalized);
+    setHostInput(normalized);
     setQueryReady(true);
   }, []);
+
+  useEffect(() => {
+    if (!selectedWorldId) return;
+    try {
+      window.localStorage.setItem(WORLD_STORAGE_KEY, selectedWorldId);
+    } catch {
+      // Remembering the last world is a convenience only.
+    }
+  }, [selectedWorldId]);
 
   // Discover the host's worlds. The directory is just an index; manifests/offers remain the signed records.
   useEffect(() => {
@@ -1050,6 +1169,11 @@ export function OneGameWorldLab() {
         const list = verified.valid;
         setHostServerId(serverId);
         setWorlds(list);
+        try {
+          window.localStorage.setItem(HOST_STORAGE_KEY, hostUrl);
+        } catch {
+          // Remembering the host is a convenience only.
+        }
         if (verified.invalid.length > 0) {
           setConnectionError(
             `Ignored ${verified.invalid.length} world(s) whose signed manifest failed verification (${verified.invalid
@@ -1064,7 +1188,11 @@ export function OneGameWorldLab() {
             return pending;
           }
           if (previous && list.some((world) => world.worldId === previous)) return previous;
-          return (wantedWorld && list.some((world) => world.worldId === wantedWorld) ? wantedWorld : list[0]?.worldId) ?? null;
+          if (wantedWorld && list.some((world) => world.worldId === wantedWorld)) return wantedWorld;
+          const stored = lastWorldRef.current;
+          if (stored && list.some((world) => world.worldId === stored)) return stored;
+          // No URL or remembered choice: open the Garden (the richer module) when the host has one.
+          return (list.find((world) => world.kind === "garden") ?? list[0])?.worldId ?? null;
         });
         if (wantedWorld !== null) queryWorldRef.current = null;
         if (list.length === 0) {
@@ -2156,6 +2284,8 @@ export function OneGameWorldLab() {
       (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
     const down = (event: KeyboardEvent) => {
       if (isTyping(event.target)) return;
+      // Menus, drawers and sheets own the keyboard while open (Escape closes them in its own listener).
+      if (menuOpenRef.current || socialOpenRef.current) return;
       if (event.code === "KeyE") {
         event.preventDefault();
         interactRequestedRef.current = true;
@@ -2463,6 +2593,24 @@ export function OneGameWorldLab() {
 
   const visibleChatLog = chatLog.filter((line) => !line.from || !social.mutes.muted.has(line.from));
 
+  /** Leave the world: close the session and return to the Play hub. */
+  const closeLab = () => {
+    setMenuOpen(false);
+    setSocialOpen(false);
+    if (typeof window !== "undefined") window.location.assign("/play");
+  };
+
+  /** Aim the existing portal flow at another world on this host, one click from the menu. */
+  const selectSameHostTarget = (worldId: string) => {
+    if (!hostServerId) return;
+    setTargetHostUrl(hostUrl);
+    setTargetHostInput(hostUrl);
+    setTargetHostServerId(hostServerId);
+    setTargetWorlds(worlds);
+    setTargetWorldId(worldId);
+    setTravelError(null);
+  };
+
   const changeLowPower = (next: boolean) => {
     lowPowerRef.current = next;
     setLowPower(next);
@@ -2472,6 +2620,1301 @@ export function OneGameWorldLab() {
       // The toggle still applies for this page even if persistence is unavailable.
     }
   };
+
+  // ---------------------------------------------------------------------------
+  // Game HUD
+  // ---------------------------------------------------------------------------
+  const friendCount = social.friends.length;
+  const activeQuestCount = selfQuests.filter((quest) => quest.status === "active").length;
+  const inWorld = activeWorld !== null && playerPubkey !== null;
+  const connected = status.startsWith("Connected");
+  const statusDotClass = connected ? "bg-mint-ink" : reconnecting ? "bg-warn animate-pulse" : "bg-danger";
+  const hasStatusToast = Boolean(connectionError || reconnecting || identityError || viewError || commandError);
+  const hudButtonClass =
+    "pointer-events-auto inline-flex h-10 items-center gap-1.5 rounded-full border border-white/10 bg-black/35 px-3 text-xs font-semibold text-ink backdrop-blur transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-mint-ink";
+  const iconHudButtonClass =
+    "pointer-events-auto inline-flex size-10 shrink-0 items-center justify-center rounded-full border border-white/10 bg-black/35 text-ink backdrop-blur transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-mint-ink";
+  const chipHudClass =
+    "pointer-events-auto inline-flex h-9 items-center gap-1.5 rounded-full border border-white/10 bg-black/35 px-3 text-xs font-semibold text-ink backdrop-blur transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-mint-ink";
+  const cardClass = "pointer-events-auto glass-text rounded-2xl p-3.5";
+  const kbdClass = "rounded bg-white/10 px-1.5 py-0.5 font-mono text-2xs text-ink";
+
+  const openMenu = (tab?: MenuTab) => {
+    if (tab !== undefined) setMenuTab(tab);
+    setMenuOpen(true);
+    setSocialOpen(false);
+    setChatOpen(false);
+    setNearbyOpen(false);
+  };
+
+  // ---- Top bar -------------------------------------------------------------
+  const profileChip = (
+    <div
+      className="glass-text pointer-events-auto flex min-w-0 max-w-[min(17rem,60vw)] items-center gap-1 rounded-2xl py-1 pr-1 pl-1.5"
+      data-testid="world-lab-profile"
+    >
+      <span
+        aria-hidden="true"
+        className="flex size-9 shrink-0 items-center justify-center rounded-full bg-mint-ink/15 text-sm font-bold text-mint-ink"
+      >
+        {(displayName || "T").slice(0, 1).toUpperCase()}
+      </span>
+      <span className="min-w-0 pr-1">
+        <span className="block truncate text-sm leading-tight font-semibold">{displayName}</span>
+        <span className="mt-0.5 flex items-center gap-1.5 text-2xs text-muted">
+          <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${statusDotClass}`} />
+          <span className="truncate" data-testid="world-lab-status">
+            {status}
+          </span>
+        </span>
+      </span>
+      <button
+        aria-label={`Friends and social${friendCount > 0 ? ` (${friendCount} mutual friends)` : ""}`}
+        className="btn btn-ghost btn-sm shrink-0 px-2 text-ink"
+        data-testid="world-lab-friends-button"
+        onClick={() => {
+          setSocialOpen(true);
+          setMenuOpen(false);
+          setChatOpen(false);
+          setNearbyOpen(false);
+        }}
+        type="button"
+      >
+        <Users aria-hidden="true" size={16} />
+        <span className="hidden sm:inline">Friends</span>
+        {friendCount > 0 ? (
+          <span className="rounded-full bg-white/10 px-1.5 font-mono text-2xs">{friendCount}</span>
+        ) : null}
+      </button>
+    </div>
+  );
+
+  const envChips = (
+    <>
+      {environment ? (
+        <p
+          className="glass max-w-full rounded-2xl px-3 py-1 text-center font-mono text-2xs text-muted"
+          data-testid="world-lab-environment"
+        >
+          {environmentHudText(environment)}
+        </p>
+      ) : null}
+      {season ? (
+        <p
+          className="glass max-w-full rounded-2xl px-3 py-1 text-center font-mono text-2xs text-mint-ink"
+          data-testid="world-lab-season"
+        >
+          {seasonHudText(season)}
+        </p>
+      ) : null}
+    </>
+  );
+
+  const topBarButtons = (
+    <>
+      {!wideLayout ? (
+        <button
+          aria-expanded={chatOpen}
+          aria-label={chatOpen ? "Hide chat" : "Open chat"}
+          className={iconHudButtonClass}
+          data-testid="world-lab-chat-toggle"
+          onClick={() => {
+            setChatOpen((open) => !open);
+            setNearbyOpen(false);
+          }}
+          type="button"
+        >
+          <MessageCircle aria-hidden="true" size={18} />
+        </button>
+      ) : null}
+      <button
+        aria-label="Open menu"
+        className={hudButtonClass}
+        data-testid="world-lab-menu-button"
+        onClick={() => openMenu()}
+        type="button"
+      >
+        <Menu aria-hidden="true" size={17} />
+        <span className="hidden sm:inline">Menu</span>
+      </button>
+      <button
+        aria-label="Close One Game world lab"
+        className={hudButtonClass}
+        data-testid="world-lab-close"
+        onClick={closeLab}
+        type="button"
+      >
+        <X aria-hidden="true" size={17} />
+        <span className="hidden sm:inline">Close</span>
+      </button>
+    </>
+  );
+
+  // ---- Connection/status toasts -------------------------------------------
+  const statusToasts = (
+    <>
+      {connectionError ? (
+        <p
+          className="glass-text pointer-events-auto rounded-xl border border-danger/40 px-3 py-2 text-xs text-danger"
+          data-testid="world-lab-connection-error"
+        >
+          {connectionError}
+        </p>
+      ) : null}
+      {reconnecting ? (
+        <p
+          className="glass-text pointer-events-auto rounded-xl border border-warn/40 px-3 py-2 text-xs text-warn"
+          data-testid="world-lab-reconnecting"
+        >
+          Connection lost — waiting for the host to come back. Your saved position, crops, inventory and energy will
+          resync automatically.{" "}
+          <button
+            className="underline"
+            data-testid="world-lab-reconnect-now"
+            onClick={() => setJoinAttempt((attempt) => attempt + 1)}
+            type="button"
+          >
+            Retry now
+          </button>
+        </p>
+      ) : null}
+      {identityError ? (
+        <p
+          className="glass-text pointer-events-auto rounded-xl border border-danger/40 px-3 py-2 text-xs text-danger"
+          data-testid="world-lab-identity-error"
+        >
+          {identityError}
+        </p>
+      ) : null}
+      {viewError ? (
+        <p
+          className="glass-text pointer-events-auto rounded-xl border border-warn/40 px-3 py-2 text-xs text-warn"
+          data-testid="world-lab-view-error"
+        >
+          WebGPU could not start: {viewError}. The HUD still works; try Chrome, Edge or Safari with WebGPU.
+        </p>
+      ) : null}
+      {commandError ? (
+        <p
+          className="glass-text pointer-events-auto rounded-xl border border-warn/40 px-3 py-2 text-xs text-warn"
+          data-testid="world-lab-command-error"
+        >
+          {commandError}
+        </p>
+      ) : null}
+    </>
+  );
+
+  // ---- Welcome / connection card ------------------------------------------
+  const welcomeCard = (
+    <section className={`${cardClass} w-full`}>
+      <p className="text-2xs font-semibold tracking-[0.18em] text-mint-ink uppercase">One Game</p>
+      <h1 className="headline mt-1 text-3xl">{activeWorld ? activeWorld.name : "Finding a world…"}</h1>
+      <p className="mt-1 text-sm text-muted">
+        {activeWorld
+          ? "You're connected. The world is loading around you."
+          : connectionError
+            ? "The world host could not be reached. Check that the host is running, or set another one in Lab tools."
+            : "Connecting to the world host and checking its signed worlds."}
+      </p>
+      <p className="mt-2 font-mono text-xs text-mint-ink">{status}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          className="btn btn-secondary btn-sm"
+          data-testid="world-lab-welcome-retry"
+          onClick={() => setRefreshToken((value) => value + 1)}
+          type="button"
+        >
+          Try again
+        </button>
+        <button className="btn btn-ghost btn-sm text-ink" onClick={() => openMenu("lab")} type="button">
+          Connection settings
+        </button>
+      </div>
+    </section>
+  );
+
+  // ---- Quests --------------------------------------------------------------
+  const questsCard = (
+    <section className={cardClass} data-testid="world-lab-quests">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-2xs font-semibold tracking-wide text-muted uppercase">Quests</h2>
+        <span className="font-mono text-2xs text-muted">{activeQuestCount} active</span>
+      </div>
+      <ul className="mt-2 flex flex-col gap-1.5 text-xs">
+        {selfQuests.map((quest) => (
+          <li data-testid={`world-lab-quest-${quest.npcId}-${quest.questId}`} key={`${quest.npcId}:${quest.questId}`}>
+            {quest.status === "done" ? (
+              <span className="text-mint-ink">
+                ✓ {quest.title}
+                {questRepeatableMark(quest)}
+              </span>
+            ) : (
+              <>
+                <span className="font-semibold">{quest.title}</span>
+                {questRepeatableMark(quest)}
+                <span className="text-muted">
+                  {" "}
+                  — {questStepText(quest)}
+                  {questNeedsText(quest)} · reward {questRewardText(quest)}
+                  {questTimerText(quest)}
+                </span>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+
+  // ---- Nearby players, NPCs and world features ----------------------------
+  const nearbyCard = (
+    <section className={cardClass} data-testid="world-lab-nearby">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-2xs font-semibold tracking-wide text-muted uppercase">Nearby</h2>
+        <span className="font-mono text-2xs text-muted">
+          {players.length} {players.length === 1 ? "player" : "players"} · {npcs.length} NPCs
+        </span>
+      </div>
+      <div className="mt-2">
+        <h3 className="text-2xs font-semibold tracking-wide text-muted uppercase">Players in range</h3>
+        <ul className="mt-1.5 flex flex-col gap-1.5 text-xs" data-testid="world-lab-players">
+          <li className="flex items-center justify-between gap-3" data-testid="world-lab-self-row">
+            <span className="truncate font-semibold">{displayName} (you)</span>
+            <span className="font-mono text-muted" data-testid="world-lab-self-pos">
+              {hudSelf ? `${hudSelf.x.toFixed(1)} / ${hudSelf.z.toFixed(1)}` : "—"}
+            </span>
+          </li>
+          {players
+            .filter((player) => player.pubkey !== playerPubkey)
+            .map((player) => (
+              <li
+                className="flex items-center justify-between gap-3"
+                data-testid={`world-lab-player-${player.pubkey.slice(0, 8)}`}
+                key={player.pubkey}
+              >
+                <span className="truncate font-semibold">{player.name || shortKey(player.pubkey)}</span>
+                <span className="font-mono text-muted">
+                  {player.x.toFixed(1)} / {player.z.toFixed(1)}
+                </span>
+              </li>
+            ))}
+        </ul>
+        {players.length === 0 && activeWorld ? <p className="mt-2 text-xs text-muted">No one else in range.</p> : null}
+      </div>
+      {npcs.length > 0 ? (
+        <div className="mt-3 border-t border-white/10 pt-3" data-testid="world-lab-npcs">
+          <h3 className="text-2xs font-semibold tracking-wide text-muted uppercase">Host NPCs</h3>
+          <ul className="mt-1.5 flex flex-col gap-1.5 text-xs">
+            {npcs.map((npc) => (
+              <li className="flex flex-col gap-1" data-testid={`world-lab-npc-${npc.id}`} key={npc.id}>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="truncate font-semibold">
+                    {npc.name}{" "}
+                    <span className="font-mono text-2xs font-normal text-muted">
+                      {npc.kind}
+                      {npc.activity ? ` · ${npc.activity}` : ""}
+                    </span>
+                  </span>
+                  <span className="font-mono text-muted">
+                    {npc.x.toFixed(1)} / {npc.z.toFixed(1)}
+                  </span>
+                </div>
+                {npc.needs && npc.needs.length > 0 ? (
+                  <div
+                    className="flex flex-wrap gap-1 font-mono text-2xs text-muted"
+                    data-testid={`world-lab-npc-needs-${npc.id}`}
+                  >
+                    {npc.needs.map((need) => (
+                      <span className="rounded bg-white/5 px-1.5 py-0.5" key={need.id}>
+                        {need.id} {Math.round(need.value)}/{Math.round(need.max)}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {activeWorld && activeWorld.kind !== "garden" ? (
+        <div className="mt-3 border-t border-white/10 pt-3">
+          <h3 className="text-2xs font-semibold tracking-wide text-muted uppercase">World features</h3>
+          <p className="mt-1 text-xs text-muted">
+            This world has no claims module. Presence, chat, emotes and portals use the same protocol as the Garden
+            sandbox.
+          </p>
+        </div>
+      ) : null}
+    </section>
+  );
+
+  // ---- Interaction hint, dialogue/trades, garden actions ------------------
+  const hintChip = (
+    <div className="pointer-events-none flex justify-center">
+      <p
+        className="glass pointer-events-auto max-w-full rounded-full px-3 py-1.5 text-center font-mono text-2xs text-mint-ink"
+        data-testid="world-lab-interact-hint"
+      >
+        {interactHint}
+      </p>
+    </div>
+  );
+
+  const gardenCard = (
+    <section className={cardClass} data-testid="world-lab-garden-actions">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-2xs font-semibold tracking-wide text-muted uppercase">Garden</h2>
+        <p className="text-2xs text-muted">
+          Target plot: <span className="font-mono text-ink">{selectedPlot?.plotId ?? "none in range"}</span>
+        </p>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-1.5" data-testid="world-lab-plots">
+        {plots.map((plot) => {
+          const selected = selectedPlot?.plotId === plot.plotId;
+          return (
+            <button
+              aria-pressed={selected}
+              className={`rounded-xl border px-2.5 py-1.5 text-left text-xs transition ${
+                selected ? "border-mint-ink/60 bg-mint-ink/10" : "border-white/10 bg-black/20 hover:bg-white/5"
+              }`}
+              data-testid={`world-lab-plot-button-${plot.plotId}`}
+              key={plot.plotId}
+              onClick={() => setSelectedPlotId(plot.plotId)}
+              type="button"
+            >
+              <span className="block" data-testid={`world-lab-plot-${plot.plotId}`}>
+                <span className="font-semibold">{plot.plotId}</span>
+                <span className="text-muted">
+                  {" "}
+                  {plot.owner ? shortKey(plot.owner) : "unclaimed"}
+                  {plot.crop
+                    ? ` · ${plot.crop.crop} stage ${plot.crop.stage}${plot.crop.pest ? " · pests" : ""}`
+                    : ""}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+        {plots.length === 0 ? <span className="text-xs text-muted">No plots in range.</span> : null}
+      </div>
+      <div className="mt-2.5 flex flex-wrap gap-1.5">
+        <button
+          className="btn btn-secondary btn-sm"
+          data-testid="world-lab-claim"
+          disabled={!selectedPlot}
+          onClick={() => selectedPlot && sendAction("claim", { plotId: selectedPlot.plotId })}
+          type="button"
+        >
+          Claim plot
+        </button>
+        <button
+          className="btn btn-ghost btn-sm text-ink"
+          data-testid="world-lab-plant"
+          disabled={!selectedPlot}
+          onClick={() => selectedPlot && sendAction("plant", { plotId: selectedPlot.plotId, crop: seed })}
+          type="button"
+        >
+          Plant {seed}
+        </button>
+        <button
+          className="btn btn-ghost btn-sm text-ink"
+          data-testid="world-lab-water"
+          disabled={!selectedPlot}
+          onClick={() => selectedPlot && sendAction("water", { plotId: selectedPlot.plotId })}
+          type="button"
+        >
+          Water
+        </button>
+        <button
+          className="btn btn-ghost btn-sm text-ink"
+          data-testid="world-lab-harvest"
+          disabled={!selectedPlot}
+          onClick={() => selectedPlot && sendAction("harvest", { plotId: selectedPlot.plotId })}
+          type="button"
+        >
+          Harvest
+        </button>
+      </div>
+    </section>
+  );
+
+  const dialogueTradesCard = (
+    <section className={cardClass}>
+      {dialogue ? (
+        <p aria-live="polite" className="text-sm text-ink" data-testid="world-lab-dialogue" role="status">
+          <span className="font-semibold text-mint-ink">{dialogue.npcName}</span> <span>{dialogue.line}</span>
+        </p>
+      ) : null}
+      {dialogue && dialogueChoices.length > 0 ? (
+        <div
+          aria-label="Dialogue choices"
+          className="mt-2 flex flex-wrap gap-2"
+          data-testid="world-lab-dialogue-choices"
+          role="group"
+        >
+          {dialogueChoices.map((choice) => (
+            <button
+              className="btn btn-ghost btn-sm text-ink"
+              data-testid={`world-lab-dialogue-choice-${choice.id}`}
+              key={choice.id}
+              onClick={() => {
+                const npcId = dialogueRef.current?.npcId;
+                if (npcId) sendAction("talk", { npcId, choiceId: choice.id });
+              }}
+              type="button"
+            >
+              {choice.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {focusTrades ? (
+        <div
+          className={`${dialogue ? "mt-3 border-t border-white/10 pt-3" : ""} flex flex-wrap items-center gap-2`}
+          data-testid="world-lab-trades"
+        >
+          <span className="text-2xs font-semibold tracking-wide text-muted uppercase">Trades</span>
+          {focusTrades.trades.map((trade) => {
+            const soldOut = trade.remaining === 0;
+            return (
+              <span className="inline-flex items-center gap-1.5" key={trade.id}>
+                <button
+                  className="rounded-full border border-white/10 bg-black/25 px-2.5 py-1 text-xs font-semibold text-ink transition hover:bg-white/10 disabled:opacity-40"
+                  data-testid={`world-lab-trade-${trade.id}`}
+                  disabled={soldOut}
+                  onClick={() => sendAction("trade", { npcId: focusTrades.npcId, tradeId: trade.id })}
+                  type="button"
+                >
+                  {trade.label}
+                </button>
+                {typeof trade.remaining === "number" ? (
+                  <span
+                    className={`font-mono text-2xs ${soldOut ? "text-warn" : "text-muted"}`}
+                    data-testid={`world-lab-trade-stock-${trade.id}`}
+                  >
+                    {soldOut ? "Sold out" : `${trade.remaining} left`}
+                  </span>
+                ) : null}
+              </span>
+            );
+          })}
+        </div>
+      ) : null}
+    </section>
+  );
+
+  const showGardenCard = activeWorld?.kind === "garden" && (wideLayout || focusKind === "plot");
+  const actionCard = dialogue || focusTrades ? dialogueTradesCard : showGardenCard ? gardenCard : null;
+
+  // ---- Pocket (items, energy, tools, seed) ---------------------------------
+  const pocketCard = (
+    <section className={cardClass} data-testid="world-lab-pocket">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-2xs font-semibold tracking-wide text-muted uppercase">Pocket</h2>
+        {selfCoins !== null ? (
+          <p className="font-mono text-xs text-mint-ink" data-testid="world-lab-coins">
+            Coins {selfCoins}
+          </p>
+        ) : null}
+      </div>
+      <p className="mt-1.5 font-mono text-xs text-muted" data-testid="world-lab-inventory">
+        Pocket: {SEED_CROPS.map((crop) => `${crop} × ${selfInventory[crop] ?? 0}`).join(" · ")}
+      </p>
+      {selfEnergy ? (
+        <div className="mt-2">
+          <div
+            aria-label="Energy"
+            aria-valuemax={selfEnergy.max}
+            aria-valuemin={0}
+            aria-valuenow={selfEnergy.current}
+            className="h-1.5 overflow-hidden rounded-full bg-white/10"
+            role="progressbar"
+          >
+            <span
+              className="block h-full rounded-full bg-mint-ink transition-[width]"
+              style={{
+                width: `${Math.max(0, Math.min(100, (selfEnergy.current / selfEnergy.max) * 100))}%`,
+              }}
+            />
+          </div>
+          <p className="mt-1 font-mono text-2xs text-mint-ink" data-testid="world-lab-energy">
+            Energy {selfEnergy.current.toFixed(1)} / {selfEnergy.max}
+            {activeWorld?.energy
+              ? ` · plant ${activeWorld.energy.plantCost} · water ${activeWorld.energy.waterCost} · harvest ${activeWorld.energy.harvestCost} · +${activeWorld.energy.regenPerSecond}/s`
+              : ""}
+          </p>
+        </div>
+      ) : null}
+      {selfTools.length > 0 ? (
+        equippedTool ? (
+          <div
+            aria-label="Equipped tool"
+            className="mt-2 flex flex-wrap items-center gap-1.5"
+            data-testid="world-lab-tools"
+            role="group"
+          >
+            <span className="font-mono text-2xs text-mint-ink">Tools:</span>
+            {selfTools.map((tool) => {
+              const active = tool.id === equippedTool;
+              return (
+                <button
+                  aria-pressed={active}
+                  className={`rounded-full px-2 py-1 text-2xs font-semibold ${
+                    active ? "bg-mint-ink text-night" : "bg-white/10 text-muted hover:bg-white/20"
+                  }`}
+                  data-testid={`world-lab-tool-${tool.id}`}
+                  key={tool.id}
+                  onClick={() => sendAction("equipTool", { toolId: tool.id })}
+                  type="button"
+                >
+                  {toolHudLabel(tool)}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="mt-2 font-mono text-2xs text-mint-ink" data-testid="world-lab-tools">
+            Tools: {selfTools.map(toolHudLabel).join(" · ")}
+          </p>
+        )
+      ) : null}
+      {activeWorld?.kind === "garden" ? (
+        <label
+          className="mt-2 flex items-center justify-between gap-2 text-2xs font-semibold text-muted"
+          htmlFor="world-lab-seed"
+        >
+          Seed
+          <select
+            className="rounded-lg border border-white/10 bg-black/30 px-2 py-1 text-xs text-ink"
+            data-testid="world-lab-seed"
+            id="world-lab-seed"
+            onChange={(event) => {
+              const next = event.target.value as SeedCrop;
+              if (!SEED_CROPS.includes(next)) return;
+              setSeed(next);
+              seedRef.current = next;
+            }}
+            value={seed}
+          >
+            {SEED_CROPS.map((crop) => (
+              <option key={crop} value={crop}>
+                {crop}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+    </section>
+  );
+
+  // ---- Chat (bottom-right dock on desktop, sheet on mobile) ----------------
+  const chatCard = (
+    <section aria-label="Chat" className="pointer-events-auto glass-text flex min-h-0 flex-col rounded-2xl p-3" data-testid="world-lab-chat">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-2xs font-semibold tracking-wide text-muted uppercase">Chat</h2>
+        {wideLayout ? (
+          <button
+            aria-expanded={!chatCollapsed}
+            aria-label={chatCollapsed ? "Expand chat" : "Minimise chat"}
+            className="inline-flex size-7 items-center justify-center rounded-full text-muted transition hover:bg-white/10 hover:text-ink"
+            data-testid="world-lab-chat-collapse"
+            onClick={() => setChatCollapsed((value) => !value)}
+            type="button"
+          >
+            {chatCollapsed ? <ChevronUp aria-hidden="true" size={15} /> : <ChevronDown aria-hidden="true" size={15} />}
+          </button>
+        ) : (
+          <button
+            aria-label="Close chat"
+            className="inline-flex size-7 items-center justify-center rounded-full text-muted transition hover:bg-white/10 hover:text-ink"
+            data-testid="world-lab-chat-close"
+            onClick={() => setChatOpen(false)}
+            type="button"
+          >
+            <X aria-hidden="true" size={15} />
+          </button>
+        )}
+      </div>
+      {chatCollapsed && wideLayout ? (
+        <p className="mt-1 truncate text-2xs text-muted">
+          {visibleChatLog.length > 0
+            ? `${visibleChatLog[visibleChatLog.length - 1]!.who} ${visibleChatLog[visibleChatLog.length - 1]!.text}`
+            : "No messages yet."}
+        </p>
+      ) : (
+        <>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {["wave", "sparkle", "dance", "heart"].map((emote) => (
+              <button
+                className="rounded-full border border-white/10 bg-black/25 px-2.5 py-1 text-2xs font-semibold text-ink transition hover:bg-white/10 disabled:opacity-40"
+                disabled={!activeWorld}
+                key={emote}
+                onClick={() => sendAction("emote", { emote })}
+                type="button"
+              >
+                {emote}
+              </button>
+            ))}
+          </div>
+          <div
+            className="mt-2 max-h-40 min-h-16 flex-1 overflow-y-auto rounded-xl border border-white/10 bg-black/25 p-2 text-xs"
+            data-testid="world-lab-chat-log"
+            ref={chatLogRef}
+          >
+            {visibleChatLog.length === 0 ? <p className="text-muted">Chat and world events appear here.</p> : null}
+            {visibleChatLog.map((line) => (
+              <p className="py-0.5" key={line.id}>
+                <span className="font-semibold text-mint-ink">{line.who}</span>{" "}
+                {line.kind === "emote" ? "sent " : ""}
+                {line.text}
+              </p>
+            ))}
+          </div>
+          <form className="mt-2 flex items-center gap-1.5" onSubmit={handleChat}>
+            <label className="sr-only" htmlFor="world-lab-chat">
+              Chat message
+            </label>
+            <input
+              className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-ink"
+              data-testid="world-lab-chat-input"
+              id="world-lab-chat"
+              maxLength={240}
+              onChange={(event) => setChatText(event.target.value)}
+              placeholder="Say something to the world"
+              value={chatText}
+            />
+            <button
+              aria-label="Send chat"
+              className="btn btn-secondary btn-sm h-10 px-3"
+              data-testid="world-lab-chat-send"
+              disabled={!activeWorld || !chatText.trim()}
+              type="submit"
+            >
+              <Send aria-hidden="true" size={14} />
+              <span className="hidden sm:inline">Send</span>
+            </button>
+          </form>
+        </>
+      )}
+    </section>
+  );
+
+  // ---- Menu tabs -----------------------------------------------------------
+  const otherWorlds = worlds.filter((world) => world.worldId !== activeWorld?.worldId);
+
+  const worldTab = (
+    <div className="flex flex-col gap-3" data-testid="world-lab-travel">
+      <section className="rounded-2xl border border-white/10 bg-black/20 p-3">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <p className="text-2xs font-semibold tracking-wide text-muted uppercase">You are in</p>
+            <p className="mt-0.5 text-base font-semibold">{activeWorld?.name ?? "Not connected yet"}</p>
+            <p className="mt-0.5 text-2xs text-muted">
+              {activeWorld
+                ? `${activeWorld.kind} · ${activeWorld.worldId} · ${players.length} in range`
+                : "Set a world host from Lab tools, or close the menu and retry."}
+            </p>
+          </div>
+          <span className="rounded-full bg-white/10 px-2.5 py-1 font-mono text-2xs text-muted">
+            {connected ? "Connected" : status}
+          </span>
+        </div>
+      </section>
+      <section className="rounded-2xl border border-white/10 bg-black/20 p-3">
+        <h3 className="text-2xs font-semibold tracking-wide text-muted uppercase">Travel to another world</h3>
+        <p className="mt-1 text-xs text-muted">
+          Portal travel carries your soft profile — display name, inventory and profile fields. Claims and land stay
+          behind; the target must trust this host&apos;s signed manifest.
+        </p>
+        <div className="mt-2 flex flex-col gap-1.5">
+          {otherWorlds.map((worldInfo) => {
+            const selected = targetWorldId === worldInfo.worldId && targetHostUrl === hostUrl;
+            return (
+              <button
+                aria-pressed={selected}
+                className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-2 text-left transition ${
+                  selected ? "border-mint-ink/60 bg-mint-ink/10" : "border-white/10 bg-black/20 hover:bg-white/5"
+                }`}
+                data-testid={`world-lab-quick-travel-${worldInfo.worldId}`}
+                key={worldInfo.worldId}
+                onClick={() => selectSameHostTarget(worldInfo.worldId)}
+                type="button"
+              >
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-semibold">{worldInfo.name}</span>
+                  <span className="block text-2xs text-muted">
+                    {worldInfo.kind} · {worldInfo.players ?? 0} / {worldInfo.capacity ?? "?"} players
+                  </span>
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-2xs font-semibold ${
+                    selected ? "bg-mint-ink text-night" : "bg-white/10 text-muted"
+                  }`}
+                >
+                  {selected ? "Selected" : "Travel here"}
+                </span>
+              </button>
+            );
+          })}
+          {otherWorlds.length === 0 ? (
+            <p className="text-xs text-muted">
+              This host has no other worlds to visit. You can discover another host below.
+            </p>
+          ) : null}
+        </div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          <label className="text-xs font-semibold text-muted" htmlFor="world-lab-target-world">
+            Destination world
+            <select
+              className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-xs text-ink"
+              data-testid="world-lab-target-world"
+              id="world-lab-target-world"
+              onChange={(event) => setTargetWorldId(event.target.value || null)}
+              value={targetWorldId ?? ""}
+            >
+              {targetWorlds.length === 0 ? <option value="">No target worlds</option> : null}
+              {targetWorlds.map((worldInfo) => (
+                <option key={worldInfo.worldId} value={worldInfo.worldId}>
+                  {worldInfo.name} · {worldInfo.kind}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-xs font-semibold text-muted" htmlFor="world-lab-import-mode">
+            Profile import
+            <select
+              className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-xs text-ink"
+              data-testid="world-lab-import-mode"
+              id="world-lab-import-mode"
+              onChange={(event) => setImportMode(event.target.value as "new-character" | "merge" | "visitor-snapshot")}
+              value={importMode}
+            >
+              <option value="new-character">new-character (empty profile only)</option>
+              <option value="merge">merge (refuse conflicts)</option>
+              <option value="visitor-snapshot">visitor-snapshot (do not merge)</option>
+            </select>
+          </label>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            className="btn btn-secondary btn-sm"
+            data-testid="world-lab-travel-button"
+            disabled={!activeWorld || !targetWorld || traveling || discoveringTarget}
+            onClick={() => void handleTravel()}
+            type="button"
+          >
+            {traveling ? "Travelling…" : targetWorld ? `Travel to ${targetWorld.name}` : "Travel"}
+          </button>
+          <span className="text-2xs text-muted">
+            {activeWorld && targetWorld
+              ? `${activeWorld.name} → ${targetWorld.name} on ${targetHostServerId ? shortKey(targetHostServerId) : "target host"}`
+              : "Join a source world and choose a target."}
+          </span>
+        </div>
+        {travelStatus ? (
+          <p className="mt-2 text-xs text-mint-ink" data-testid="world-lab-travel-status">
+            {travelStatus}
+          </p>
+        ) : null}
+        {travelError ? (
+          <p className="mt-2 text-xs text-danger" data-testid="world-lab-travel-error">
+            {travelError}
+          </p>
+        ) : null}
+      </section>
+      <details className="rounded-2xl border border-white/10 bg-black/20 p-3" data-testid="world-lab-other-hosts">
+        <summary className="cursor-pointer text-2xs font-semibold tracking-wide text-muted uppercase">
+          Travel to another host
+        </summary>
+        <form
+          className="mt-2 flex flex-wrap items-end gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void discoverTarget();
+          }}
+        >
+          <label className="min-w-48 flex-1 text-xs font-semibold text-muted" htmlFor="world-lab-target-host">
+            Target host
+            <input
+              className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-mono text-xs text-ink"
+              data-testid="world-lab-target-host"
+              id="world-lab-target-host"
+              onChange={(event) => setTargetHostInput(event.target.value)}
+              spellCheck={false}
+              value={targetHostInput}
+            />
+          </label>
+          <button
+            className="btn btn-secondary btn-sm"
+            data-testid="world-lab-target-discover"
+            disabled={discoveringTarget}
+            type="submit"
+          >
+            {discoveringTarget ? "Looking…" : "Find worlds"}
+          </button>
+        </form>
+        {directoryHosts.length > 0 ? (
+          <div className="mt-3 border-t border-white/10 pt-3" data-testid="world-lab-directory">
+            <p className="text-xs font-semibold text-muted">
+              Seed directory from {hostServerId ? shortKey(hostServerId) : "this host"}
+            </p>
+            <div className="mt-2 flex flex-col gap-1.5">
+              {directoryHosts.map((directoryHost) => (
+                <div className="flex flex-wrap items-center gap-2" key={directoryHost.serverId}>
+                  <span className="font-mono text-2xs text-muted">{directoryHost.serverId}</span>
+                  {directoryHost.manifests.map((directoryWorld) => (
+                    <button
+                      className="rounded-full bg-white/10 px-2.5 py-1 text-xs font-semibold text-ink hover:bg-white/20"
+                      data-testid={`world-lab-directory-${directoryHost.serverId}-${directoryWorld.worldId}`}
+                      key={`${directoryHost.serverId}-${directoryWorld.worldId}`}
+                      onClick={() => void discoverTarget(directoryWorld.url || directoryHost.url, directoryWorld.worldId)}
+                      type="button"
+                    >
+                      {directoryWorld.name} · {directoryWorld.worldId}
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </div>
+            <p className="mt-2 text-2xs text-muted">
+              Discovery is not trust: portals still require the target to trust the source manifest.
+            </p>
+          </div>
+        ) : null}
+      </details>
+    </div>
+  );
+
+  const playTab = (
+    <div className="flex flex-col gap-3">
+      <section className="rounded-2xl border border-white/10 bg-black/20 p-3">
+        <h3 className="text-2xs font-semibold tracking-wide text-muted uppercase">Controls</h3>
+        <dl className="mt-2 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 text-xs text-muted">
+          <dt>
+            <span className={kbdClass}>W A S D</span>
+          </dt>
+          <dd>Move (camera-relative)</dd>
+          <dt>
+            <span className={kbdClass}>Shift</span>
+          </dt>
+          <dd>Run</dd>
+          <dt>
+            <span className={kbdClass}>Space</span>
+          </dt>
+          <dd>Jump</dd>
+          <dt>
+            <span className={kbdClass}>E</span>
+          </dt>
+          <dd>Talk, interact or tend the focused plot</dd>
+          <dt>
+            <span className={kbdClass}>Drag</span>
+          </dt>
+          <dd>Orbit the camera — wheel zooms</dd>
+        </dl>
+        <p className="mt-2 text-2xs text-muted">
+          On phones and tablets an on-screen pad, Jump and E buttons appear automatically.
+        </p>
+      </section>
+      <section className="rounded-2xl border border-white/10 bg-black/20 p-3">
+        <h3 className="text-2xs font-semibold tracking-wide text-muted uppercase">What to do</h3>
+        <ul className="mt-2 flex list-disc flex-col gap-1 pl-4 text-xs text-muted">
+          <li>Talk to villagers — they hand out errands, trades and directions.</li>
+          <li>
+            Garden: walk to a plot and press <span className={kbdClass}>E</span> to claim, plant, water and harvest; rest
+            at the bench to recover energy.
+          </li>
+          <li>Chat and emote from the bottom-right panel; invite a friend from the Friends button.</li>
+          <li>Travel to another world from the World &amp; travel tab in this menu.</li>
+        </ul>
+      </section>
+    </div>
+  );
+
+  const settingsTab = (
+    <div className="flex flex-col gap-3">
+      <section
+        className="rounded-2xl border border-white/10 bg-black/20 p-3"
+        data-testid="world-lab-performance"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-2xs font-semibold tracking-wide text-muted uppercase">Performance &amp; quality</h3>
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-ink">
+            <input
+              checked={lowPower}
+              className="accent-mint-ink"
+              data-testid="world-lab-low-power"
+              onChange={(event) => changeLowPower(event.target.checked)}
+              type="checkbox"
+            />
+            Low-power mode
+          </label>
+        </div>
+        <p className="mt-2 font-mono text-2xs text-muted" data-testid="world-lab-perf">
+          {perfSummaryText(perfHud)}
+        </p>
+        <p className="mt-1 text-2xs text-muted">
+          Quality: {lowPower ? "low — 30 fps cap, reduced resolution and shadows" : "medium"}. Low-power mode starts on
+          coarse-pointer or narrow viewports (phones/tablets) and the choice is remembered on this device.
+        </p>
+      </section>
+      <section className="rounded-2xl border border-white/10 bg-black/20 p-3">
+        <h3 className="text-2xs font-semibold tracking-wide text-muted uppercase">Layout</h3>
+        <p className="mt-1 text-xs text-muted">
+          Friends and private groups live behind the Friends button in the top-left. Chat is docked bottom-right on
+          desktop and opens from the chat button on smaller screens. The menu opens with the Menu button or Escape.
+        </p>
+      </section>
+    </div>
+  );
+
+  const labTab = (
+    <div className="flex flex-col gap-3">
+      <section className="rounded-2xl border border-white/10 bg-black/20 p-3">
+        <h3 className="text-2xs font-semibold tracking-wide text-muted uppercase">World host</h3>
+        <form
+          className="mt-2 flex flex-wrap items-end gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            handleConnect();
+          }}
+        >
+          <label className="min-w-48 flex-1 text-xs font-semibold text-muted" htmlFor="world-lab-host">
+            World host
+            <input
+              className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-mono text-xs text-ink"
+              data-testid="world-lab-host-input"
+              id="world-lab-host"
+              onChange={(event) => setHostInput(event.target.value)}
+              spellCheck={false}
+              value={hostInput}
+            />
+          </label>
+          <button className="btn btn-secondary btn-sm" data-testid="world-lab-connect" disabled={loadingWorlds} type="submit">
+            {loadingWorlds ? "Connecting…" : "Connect"}
+          </button>
+        </form>
+        <div className="mt-3 flex flex-wrap gap-2" data-testid="world-lab-worlds">
+          {worlds.map((worldInfo) => (
+            <button
+              aria-pressed={worldInfo.worldId === selectedWorldId}
+              className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
+                worldInfo.worldId === selectedWorldId ? "bg-mint-ink text-night" : "bg-white/10 text-ink"
+              }`}
+              data-testid={`world-tab-${worldInfo.worldId}`}
+              key={worldInfo.worldId}
+              onClick={() => setSelectedWorldId(worldInfo.worldId)}
+              type="button"
+            >
+              {worldInfo.name} · {worldInfo.kind}
+            </button>
+          ))}
+          {worlds.length === 0 ? <span className="text-xs text-muted">No worlds loaded.</span> : null}
+        </div>
+        {activeWorld ? (
+          <p className="mt-2 font-mono text-2xs text-muted" data-testid="world-lab-manifest">
+            {activeWorld.manifestVerified
+              ? `Signed manifest verified · ${(activeWorld.verifiedManifestHash ?? "").slice(0, 24)}…`
+              : `Manifest not verified · ${activeWorld.manifestReason ?? "unknown"}`}
+          </p>
+        ) : null}
+      </section>
+      <section className="rounded-2xl border border-white/10 bg-black/20 p-3">
+        <h3 className="text-2xs font-semibold tracking-wide text-muted uppercase">Reference client</h3>
+        <p className="mt-1 text-xs text-muted">
+          A world-agnostic reference client for the Creaton game-framework protocol. The host owns players, claims and
+          crops; this page only renders the entities in interest range and sends commands.
+        </p>
+        <p className="mt-2 text-xs text-muted">
+          WASD moves camera-relative, Shift runs, Space jumps; drag the scene to orbit and use the wheel to zoom. The
+          local controller predicts against the host&apos;s advertised collision layout; the host simulates the same
+          jump/gravity arc, clamps step speed/collision and owns the accepted position. Remote players are smoothly
+          interpolated, and their garden actions replay the host-validated event as a <span className="font-mono">Use</span>{" "}
+          animation. Press E near a host NPC to talk, or near a Garden plot to tend it. Chat and emotes broadcast through
+          Colyseus.
+        </p>
+        <p className="mt-2 font-mono text-2xs text-muted" data-testid="world-lab-avatar">
+          {avatarAssets === "loading"
+            ? "Loading five-clip sprout avatar…"
+            : avatarAssets === "failed"
+              ? "Box avatar fallback (sprout asset unavailable)"
+              : "Five-clip sprout avatar (Idle/Walk/Run/Jump/Use)"}
+        </p>
+        <p className="mt-1 font-mono text-2xs text-muted" data-testid="world-lab-npc-avatar">
+          {npcAssets === "loading"
+            ? "Loading villager NPC avatars…"
+            : Object.keys(npcAssets).length === 0
+              ? "Host NPC avatar: sprout fallback (villager assets unavailable)"
+              : "Host NPC avatar: villager (Idle/Walk/Run/Jump/Use)"}
+        </p>
+        <p className="mt-2 text-2xs text-muted">
+          Labs: <Link className="text-mint-ink underline" href="/lab/one-game">FPS</Link> ·{" "}
+          <Link className="text-mint-ink underline" href="/lab/engine">Engine</Link> ·{" "}
+          <Link className="text-mint-ink underline" href="/lab/assets">Assets</Link> ·{" "}
+          <Link className="text-mint-ink underline" href="/lab/play">Play</Link> ·{" "}
+          <Link className="text-mint-ink underline" href="/lab/moderation">Moderation</Link>
+        </p>
+      </section>
+    </div>
+  );
+
+  const menuOverlay = (
+    <div
+      aria-label="Game menu"
+      aria-modal="true"
+      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
+      role="dialog"
+    >
+      <button
+        aria-label="Close menu"
+        className="absolute inset-0 cursor-default bg-black/65 backdrop-blur-sm"
+        onClick={() => setMenuOpen(false)}
+        tabIndex={-1}
+        type="button"
+      />
+      <div className="glass-text relative flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl border border-white/10 p-4 shadow-2xl sm:max-h-[min(44rem,calc(100dvh-2rem))] sm:rounded-3xl">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-2xs font-semibold tracking-[0.18em] text-mint-ink uppercase">Menu</p>
+            <h2 className="headline mt-0.5 truncate text-2xl">{activeWorld ? activeWorld.name : "One Game"}</h2>
+            <p className="mt-0.5 font-mono text-2xs text-muted">{status}</p>
+          </div>
+          <button
+            aria-label="Close menu"
+            className={iconHudButtonClass}
+            data-testid="world-lab-menu-close-x"
+            onClick={() => setMenuOpen(false)}
+            type="button"
+          >
+            <X aria-hidden="true" size={18} />
+          </button>
+        </div>
+        <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3 sm:flex-row">
+          <nav
+            aria-label="Menu sections"
+            className="flex shrink-0 gap-1 overflow-x-auto sm:w-44 sm:flex-col sm:overflow-visible"
+          >
+            {MENU_TABS.map(({ id, label, icon: Icon }) => (
+              <button
+                aria-current={menuTab === id ? "page" : undefined}
+                className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold whitespace-nowrap transition ${
+                  menuTab === id ? "bg-mint-ink/15 text-mint-ink" : "text-muted hover:bg-white/5 hover:text-ink"
+                }`}
+                data-testid={`world-lab-menu-tab-${id}`}
+                key={id}
+                onClick={() => setMenuTab(id)}
+                type="button"
+              >
+                <Icon aria-hidden="true" size={16} />
+                {label}
+              </button>
+            ))}
+          </nav>
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1" data-testid={`world-lab-menu-panel-${menuTab}`}>
+            {menuTab === "world" ? worldTab : menuTab === "play" ? playTab : menuTab === "settings" ? settingsTab : labTab}
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
+          <button
+            className="btn btn-ghost btn-sm text-ink"
+            onClick={() => {
+              setMenuOpen(false);
+              setSocialOpen(true);
+            }}
+            type="button"
+          >
+            <Users aria-hidden="true" size={15} />
+            Friends &amp; social
+          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link className="btn btn-ghost btn-sm text-ink" href="/" onClick={() => setMenuOpen(false)}>
+              Home
+            </Link>
+            <button
+              className="btn btn-secondary btn-sm"
+              data-testid="world-lab-menu-close"
+              onClick={closeLab}
+              type="button"
+            >
+              <LogOut aria-hidden="true" size={15} />
+              Close world lab
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  const socialOverlay = (
+    <div
+      aria-label="Friends and social"
+      aria-modal="true"
+      className="fixed inset-0 z-50 flex justify-start"
+      role="dialog"
+    >
+      <button
+        aria-label="Close friends and social"
+        className="absolute inset-0 cursor-default bg-black/65 backdrop-blur-sm"
+        onClick={() => setSocialOpen(false)}
+        tabIndex={-1}
+        type="button"
+      />
+      <div className="glass-text relative flex h-full w-[min(30rem,100vw)] flex-col overflow-hidden rounded-r-3xl border-r border-white/10 p-4 shadow-2xl">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-2xs font-semibold tracking-[0.18em] text-mint-ink uppercase">Social</p>
+            <h2 className="headline mt-0.5 truncate text-2xl">Friends &amp; groups</h2>
+            <p className="mt-0.5 truncate text-2xs text-muted">
+              {displayName} · {friendCount} mutual friends
+            </p>
+          </div>
+          <button
+            aria-label="Close friends and social"
+            className={iconHudButtonClass}
+            data-testid="world-lab-social-close"
+            onClick={() => setSocialOpen(false)}
+            type="button"
+          >
+            <X aria-hidden="true" size={18} />
+          </button>
+        </div>
+        <div className="mt-3 min-h-0 flex-1 overflow-y-auto pr-1">
+          <div className="flex flex-col gap-3">
+            {inviteUrl ? (
+              <section className={cardClass} data-testid="world-lab-invite">
+                <h3 className="text-2xs font-semibold tracking-wide text-muted uppercase">Invite a friend</h3>
+                <p className="mt-1 text-xs text-muted">Send this link; they open the same world as a second player.</p>
+                <p
+                  className="mt-1.5 break-all rounded-lg border border-white/10 bg-black/25 px-2 py-1.5 font-mono text-2xs text-muted"
+                  data-testid="world-lab-invite-link"
+                >
+                  {inviteUrl}
+                </p>
+                <button
+                  className="btn btn-secondary btn-sm mt-2"
+                  data-testid="world-lab-invite-copy"
+                  disabled={!inviteUrl}
+                  onClick={() => void copyInvite()}
+                  type="button"
+                >
+                  {inviteCopied ? "Invite link copied" : "Copy invite link"}
+                </button>
+              </section>
+            ) : null}
+            <section className={cardClass} data-testid="world-lab-social">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-2xs font-semibold tracking-wide text-muted uppercase">Friends &amp; safety</h3>
+              </div>
+              <p className="mt-1 text-xs text-muted">
+                Friends are mutual follows on your Nostr identity (NIP-02); follow and private mute lists travel with
+                your account. Muted players&apos; chat is hidden here. This is the social MVP; host moderation and private
+                friend-request lists are the next layer.
+              </p>
+              {socialActionError ? (
+                <p className="mt-2 text-xs text-danger" data-testid="world-lab-social-error">
+                  {socialActionError}
+                </p>
+              ) : null}
+              {social.error ? <p className="mt-2 text-xs text-warn">{social.error}</p> : null}
+              <div className="mt-3 grid gap-4">
+                <div>
+                  <h4 className="text-xs font-semibold text-muted">Mutual friends ({social.friends.length})</h4>
+                  <ul className="mt-1.5 flex flex-col gap-1 text-xs" data-testid="world-lab-friends">
+                    {social.friends.map((friend) => (
+                      <li
+                        className="flex items-center justify-between gap-2"
+                        data-testid={`world-lab-friend-${friend.slice(0, 8)}`}
+                        key={friend}
+                      >
+                        <span className="truncate font-semibold">
+                          {friendProfiles?.[friend] ? nameOf(friendProfiles, friend) : shortKey(friend)}
+                        </span>
+                        <button
+                          className="btn btn-ghost btn-sm text-ink"
+                          disabled={social.pending}
+                          onClick={() => void runSocial(() => social.unfollow(friend))}
+                          type="button"
+                        >
+                          Unfollow
+                        </button>
+                      </li>
+                    ))}
+                    {social.friends.length === 0 ? (
+                      <li className="text-muted">
+                        {!social.followersReady && !social.followersFailed
+                          ? "Loading friends…"
+                          : "No mutual friends yet. Follow someone in range and have them follow back."}
+                      </li>
+                    ) : null}
+                  </ul>
+                </div>
+                <div>
+                  <h4 className="text-xs font-semibold text-muted">Players in range</h4>
+                  <ul className="mt-1.5 flex flex-col gap-1 text-xs" data-testid="world-lab-player-actions">
+                    {players
+                      .filter((player) => player.pubkey !== playerPubkey)
+                      .map((player) => {
+                        const following = social.following.has(player.pubkey);
+                        const muted = social.mutes.muted.has(player.pubkey);
+                        const short = player.pubkey.slice(0, 8);
+                        return (
+                          <li className="flex flex-wrap items-center justify-between gap-2" key={player.pubkey}>
+                            <span className="min-w-0 flex-1 truncate font-semibold">
+                              {player.name || shortKey(player.pubkey)}
+                            </span>
+                            <span className="flex gap-1">
+                              <button
+                                className="btn btn-ghost btn-sm text-ink"
+                                data-testid={`world-lab-follow-${short}`}
+                                disabled={social.pending}
+                                onClick={() =>
+                                  void runSocial(() =>
+                                    following ? social.unfollow(player.pubkey) : social.follow(player.pubkey, true),
+                                  )
+                                }
+                                type="button"
+                              >
+                                {following ? "Following" : "Follow"}
+                              </button>
+                              <button
+                                className="btn btn-ghost btn-sm text-ink"
+                                data-testid={`world-lab-mute-${short}`}
+                                disabled={social.pending}
+                                onClick={() =>
+                                  void runSocial(() =>
+                                    muted ? social.showAgain(player.pubkey) : social.hide(player.pubkey),
+                                  )
+                                }
+                                type="button"
+                              >
+                                {muted ? "Unmute" : "Mute"}
+                              </button>
+                            </span>
+                          </li>
+                        );
+                      })}
+                    {players.filter((player) => player.pubkey !== playerPubkey).length === 0 ? (
+                      <li className="text-muted">No other players in range to follow or mute.</li>
+                    ) : null}
+                  </ul>
+                </div>
+              </div>
+            </section>
+            {activeWorld && hostServerId && playerPubkey ? (
+              <WorldSocialPanel
+                hostServerId={hostServerId}
+                hostUrl={hostUrl}
+                playerPubkey={playerPubkey}
+                players={players}
+                shardId={activeWorld.shardId}
+                worldId={activeWorld.worldId}
+              />
+            ) : null}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <main className="relative min-h-dvh overflow-x-hidden bg-night" data-testid="one-game-world-lab">
@@ -2516,804 +3959,179 @@ export function OneGameWorldLab() {
           ) : null}
         </>
       ) : null}
-      <div className={`relative z-10 mx-auto flex min-h-dvh max-w-xl flex-col gap-3 p-4 ${touchControls ? "pb-44" : "pb-24"}`}>
-        <div className="flex items-center justify-between gap-2">
-          <Link className="btn btn-ghost btn-sm text-ink" href="/play">
-            ← Play
-          </Link>
-          <div className="flex items-center gap-2">
-            <Link className="btn btn-ghost btn-sm text-ink" href="/lab/one-game">
-              FPS lab
-            </Link>
-            <span className="rounded-full bg-white/10 px-3 py-1 text-2xs font-semibold tracking-wide text-mint-ink uppercase">
-              one/game × world-rooms
-            </span>
+
+      {wideLayout ? (
+        <div className="pointer-events-none fixed inset-0 z-20" data-testid="world-lab-hud-desktop">
+          <header className="absolute inset-x-0 top-0 z-30 flex items-start justify-between gap-3 p-4">
+            <div className="pointer-events-none min-w-0">{profileChip}</div>
+            <div className="pointer-events-none flex shrink-0 items-center gap-1.5">{topBarButtons}</div>
+          </header>
+          <div className="pointer-events-none absolute inset-x-0 top-[4.5rem] z-20 flex flex-wrap items-center justify-center gap-1.5 px-4">
+            {envChips}
           </div>
+          {hasStatusToast ? (
+            <div className="pointer-events-none absolute top-[7rem] left-1/2 z-40 flex w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-2">
+              {statusToasts}
+            </div>
+          ) : null}
+          {inWorld ? (
+            <>
+              <div className="pointer-events-none absolute top-[7rem] bottom-[15rem] left-4 z-20 w-64 overflow-y-auto">
+                {selfQuests.length > 0 ? questsCard : null}
+              </div>
+              <div className="pointer-events-none absolute top-[7rem] right-4 bottom-[20rem] z-20 w-80 overflow-y-auto">
+                {nearbyCard}
+              </div>
+              <div className="pointer-events-none absolute bottom-4 left-4 z-20 w-64">{pocketCard}</div>
+              <div className="pointer-events-none absolute bottom-4 left-1/2 z-20 flex w-[21rem] -translate-x-1/2 flex-col gap-2">
+                {hintChip}
+                {actionCard}
+              </div>
+              <div className="pointer-events-none absolute right-4 bottom-4 z-30 w-80">{chatCard}</div>
+            </>
+          ) : (
+            <div className="absolute inset-0 flex items-center justify-center p-4">
+              <div className="pointer-events-auto w-full max-w-md">{welcomeCard}</div>
+            </div>
+          )}
         </div>
-
-        <section className="glass rounded-2xl p-4">
-          <h1 className="headline text-3xl">One Game world lab</h1>
-          <p className="mt-1 text-sm text-muted">
-            A world-agnostic reference client for the Creaton game-framework protocol. The host owns players, claims and
-            crops; this page only renders the entities in interest range and sends commands.
-          </p>
-          <p className="mt-2 font-mono text-xs text-mint-ink" data-testid="world-lab-status">
-            {status}
-          </p>
-          {connectionError ? (
-            <p className="mt-1 text-xs text-danger" data-testid="world-lab-connection-error">
-              {connectionError}
-            </p>
-          ) : null}
-          {reconnecting ? (
-            <p className="mt-1 text-xs text-warn" data-testid="world-lab-reconnecting">
-              Connection lost — waiting for the host to come back. Your saved position, crops, inventory and energy will
-              resync automatically.{" "}
-              <button
-                className="underline"
-                data-testid="world-lab-reconnect-now"
-                onClick={() => setJoinAttempt((attempt) => attempt + 1)}
-                type="button"
-              >
-                Retry now
-              </button>
-            </p>
-          ) : null}
-          {identityError ? (
-            <p className="mt-1 text-xs text-danger" data-testid="world-lab-identity-error">
-              {identityError}
-            </p>
-          ) : null}
-          {viewError ? (
-            <p className="mt-1 text-xs text-warn" data-testid="world-lab-view-error">
-              WebGPU could not start: {viewError}. The HUD still works; try Chrome, Edge or Safari with WebGPU.
-            </p>
-          ) : null}
-          {commandError ? (
-            <p className="mt-1 text-xs text-warn" data-testid="world-lab-command-error">
-              {commandError}
-            </p>
-          ) : null}
-        </section>
-
-        {activeWorld && hostServerId && playerPubkey ? (
-          <WorldSocialPanel
-            hostServerId={hostServerId}
-            hostUrl={hostUrl}
-            playerPubkey={playerPubkey}
-            players={players}
-            shardId={activeWorld.shardId}
-            worldId={activeWorld.worldId}
-          />
-        ) : null}
-
-        <section className="glass rounded-2xl p-4">
-          <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); handleConnect(); }}>
-            <label className="min-w-48 flex-1 text-xs font-semibold text-muted" htmlFor="world-lab-host">
-              World host
-              <input
-                className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-mono text-xs text-ink"
-                data-testid="world-lab-host-input"
-                id="world-lab-host"
-                onChange={(event) => setHostInput(event.target.value)}
-                spellCheck={false}
-                value={hostInput}
-              />
-            </label>
-            <button className="btn btn-secondary btn-sm" data-testid="world-lab-connect" disabled={loadingWorlds} type="submit">
-              {loadingWorlds ? "Connecting…" : "Connect"}
-            </button>
-          </form>
-          <div className="mt-3 flex flex-wrap gap-2" data-testid="world-lab-worlds">
-            {worlds.map((worldInfo) => (
-              <button
-                aria-pressed={worldInfo.worldId === selectedWorldId}
-                className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
-                  worldInfo.worldId === selectedWorldId ? "bg-mint-ink text-night" : "bg-white/10 text-ink"
-                }`}
-                data-testid={`world-tab-${worldInfo.worldId}`}
-                key={worldInfo.worldId}
-                onClick={() => setSelectedWorldId(worldInfo.worldId)}
-                type="button"
-              >
-                {worldInfo.name} · {worldInfo.kind}
-              </button>
-            ))}
-            {worlds.length === 0 ? <span className="text-xs text-muted">No worlds loaded.</span> : null}
-          </div>
-          {activeWorld ? (
-            <p className="mt-2 font-mono text-2xs text-muted" data-testid="world-lab-manifest">
-              {activeWorld.manifestVerified
-                ? `Signed manifest verified · ${(activeWorld.verifiedManifestHash ?? "").slice(0, 24)}…`
-                : `Manifest not verified · ${activeWorld.manifestReason ?? "unknown"}`}
-            </p>
-          ) : null}
-        </section>
-
-        <section className="glass rounded-2xl p-4" data-testid="world-lab-travel">
-          <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">Portal travel</h2>
-          <p className="mt-1 text-xs text-muted">
-            Export soft state, sign a player-consented ticket, consume it at the target, then optionally import the soft
-            profile. The source and target must share a ruleset; the target must trust the source manifest. Claims and
-            land never travel.
-          </p>
-          <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void discoverTarget(); }}>
-            <label className="min-w-48 flex-1 text-xs font-semibold text-muted" htmlFor="world-lab-target-host">
-              Target host
-              <input
-                className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-mono text-xs text-ink"
-                data-testid="world-lab-target-host"
-                id="world-lab-target-host"
-                onChange={(event) => setTargetHostInput(event.target.value)}
-                spellCheck={false}
-                value={targetHostInput}
-              />
-            </label>
-            <button className="btn btn-secondary btn-sm" data-testid="world-lab-target-discover" disabled={discoveringTarget} type="submit">
-              {discoveringTarget ? "Looking…" : "Find worlds"}
-            </button>
-          </form>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            <label className="text-xs font-semibold text-muted" htmlFor="world-lab-target-world">
-              Target world
-              <select
-                className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-xs text-ink"
-                data-testid="world-lab-target-world"
-                id="world-lab-target-world"
-                onChange={(event) => setTargetWorldId(event.target.value || null)}
-                value={targetWorldId ?? ""}
-              >
-                {targetWorlds.length === 0 ? <option value="">No target worlds</option> : null}
-                {targetWorlds.map((worldInfo) => (
-                  <option key={worldInfo.worldId} value={worldInfo.worldId}>
-                    {worldInfo.name} · {worldInfo.kind}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="text-xs font-semibold text-muted" htmlFor="world-lab-import-mode">
-              Soft import mode
-              <select
-                className="mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-xs text-ink"
-                data-testid="world-lab-import-mode"
-                id="world-lab-import-mode"
-                onChange={(event) => setImportMode(event.target.value as "new-character" | "merge" | "visitor-snapshot")}
-                value={importMode}
-              >
-                <option value="new-character">new-character (empty profile only)</option>
-                <option value="merge">merge (refuse conflicts)</option>
-                <option value="visitor-snapshot">visitor-snapshot (do not merge)</option>
-              </select>
-            </label>
-          </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button
-              className="btn btn-secondary btn-sm"
-              data-testid="world-lab-travel-button"
-              disabled={!activeWorld || !targetWorld || traveling || discoveringTarget}
-              onClick={() => void handleTravel()}
-              type="button"
-            >
-              {traveling ? "Travelling…" : targetWorld ? `Travel to ${targetWorld.name}` : "Travel"}
-            </button>
-            <span className="text-xs text-muted">
-              {activeWorld && targetWorld
-                ? `${activeWorld.name} → ${targetWorld.name} on ${targetHostServerId ? shortKey(targetHostServerId) : "target host"}`
-                : "Join a source world and choose a target."}
-            </span>
-          </div>
-          {travelStatus ? (
-            <p className="mt-2 text-xs text-mint-ink" data-testid="world-lab-travel-status">
-              {travelStatus}
-            </p>
-          ) : null}
-          {travelError ? (
-            <p className="mt-2 text-xs text-danger" data-testid="world-lab-travel-error">
-              {travelError}
-            </p>
-          ) : null}
-          {directoryHosts.length > 0 ? (
-            <div className="mt-3 border-t border-white/10 pt-3" data-testid="world-lab-directory">
-              <p className="text-xs font-semibold text-muted">
-                Seed directory from {hostServerId ? shortKey(hostServerId) : "this host"}
-              </p>
-              <div className="mt-2 flex flex-col gap-1.5">
-                {directoryHosts.map((directoryHost) => (
-                  <div className="flex flex-wrap items-center gap-2" key={directoryHost.serverId}>
-                    <span className="font-mono text-2xs text-muted">{directoryHost.serverId}</span>
-                    {directoryHost.manifests.map((directoryWorld) => (
-                      <button
-                        className="rounded-full bg-white/10 px-2.5 py-1 text-xs font-semibold text-ink hover:bg-white/20"
-                        data-testid={`world-lab-directory-${directoryHost.serverId}-${directoryWorld.worldId}`}
-                        key={`${directoryHost.serverId}-${directoryWorld.worldId}`}
-                        onClick={() => void discoverTarget(directoryWorld.url || directoryHost.url, directoryWorld.worldId)}
-                        type="button"
-                      >
-                        {directoryWorld.name} · {directoryWorld.worldId}
-                      </button>
-                    ))}
-                  </div>
-                ))}
-              </div>
-              <p className="mt-2 text-2xs text-muted">
-                Discovery is not trust: portals still require the target to trust the source manifest.
-              </p>
+      ) : (
+        <div className="pointer-events-none fixed inset-0 z-20 flex flex-col gap-2 p-3" data-testid="world-lab-hud-mobile">
+          <header className="flex flex-col gap-2">
+            <div className="flex items-start justify-between gap-2">
+              <div className="pointer-events-none min-w-0">{profileChip}</div>
+              <div className="pointer-events-none flex shrink-0 items-center gap-1">{topBarButtons}</div>
             </div>
-          ) : null}
-        </section>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <section className="glass rounded-2xl p-4">
-            <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">Players in range</h2>
-            <ul className="mt-2 flex flex-col gap-1.5 text-xs" data-testid="world-lab-players">
-              <li className="flex items-center justify-between gap-3" data-testid="world-lab-self-row">
-                <span className="truncate font-semibold">{displayName} (you)</span>
-                <span className="font-mono text-muted" data-testid="world-lab-self-pos">
-                  {hudSelf ? `${hudSelf.x.toFixed(1)} / ${hudSelf.z.toFixed(1)}` : "—"}
-                </span>
-              </li>
-              {players
-                .filter((player) => player.pubkey !== playerPubkey)
-                .map((player) => (
-                  <li className="flex items-center justify-between gap-3" data-testid={`world-lab-player-${player.pubkey.slice(0, 8)}`} key={player.pubkey}>
-                    <span className="truncate font-semibold">{player.name || shortKey(player.pubkey)}</span>
-                    <span className="font-mono text-muted">
-                      {player.x.toFixed(1)} / {player.z.toFixed(1)}
-                    </span>
-                  </li>
-                ))}
-            </ul>
-            {players.length === 0 && activeWorld ? <p className="mt-2 text-xs text-muted">No one else in range.</p> : null}
-            {npcs.length > 0 ? (
-              <div className="mt-3 border-t border-white/10 pt-3" data-testid="world-lab-npcs">
-                <p className="text-2xs font-semibold tracking-wide text-muted uppercase">Host NPCs</p>
-                <ul className="mt-1.5 flex flex-col gap-1.5 text-xs">
-                  {npcs.map((npc) => (
-                    <li className="flex flex-col gap-1" data-testid={`world-lab-npc-${npc.id}`} key={npc.id}>
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="truncate font-semibold">
-                          {npc.name}
-                          {" "}
-                          <span className="font-mono text-2xs font-normal text-muted">
-                            {npc.kind}
-                            {npc.activity ? ` · ${npc.activity}` : ""}
-                          </span>
-                        </span>
-                        <span className="font-mono text-muted">
-                          {npc.x.toFixed(1)} / {npc.z.toFixed(1)}
-                        </span>
-                      </div>
-                      {npc.needs && npc.needs.length > 0 ? (
-                        <div
-                          className="flex flex-wrap gap-1 font-mono text-2xs text-muted"
-                          data-testid={`world-lab-npc-needs-${npc.id}`}
-                        >
-                          {npc.needs.map((need) => (
-                            <span className="rounded bg-white/5 px-1.5 py-0.5" key={need.id}>
-                              {need.id} {Math.round(need.value)}/{Math.round(need.max)}
-                            </span>
-                          ))}
-                        </div>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-          </section>
-
-          <section className="glass rounded-2xl p-4">
-            <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">
-              {activeWorld?.kind === "garden" ? "Plots in range" : "World features"}
-            </h2>
-            {activeWorld?.kind === "garden" ? (
-              <ul className="mt-2 flex flex-col gap-1.5 text-xs" data-testid="world-lab-plots">
-                {plots.map((plot) => (
-                  <li className="flex items-center justify-between gap-3" data-testid={`world-lab-plot-${plot.plotId}`} key={plot.plotId}>
-                    <button
-                      className={`flex w-full items-center justify-between gap-3 rounded-lg px-1 py-0.5 text-left ${
-                        selectedPlot?.plotId === plot.plotId ? "bg-white/10" : ""
-                      }`}
-                      data-testid={`world-lab-plot-button-${plot.plotId}`}
-                      onClick={() => setSelectedPlotId(plot.plotId)}
-                      type="button"
-                    >
-                      <span className="font-semibold">{plot.plotId}</span>
-                      <span className="text-right text-muted">
-                        {plot.owner ? shortKey(plot.owner) : "unclaimed"}
-                        {plot.crop
-                          ? ` · ${plot.crop.crop} stage ${plot.crop.stage}${plot.crop.pest ? " · pests" : ""}`
-                          : ""}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-                {plots.length === 0 ? <li className="text-muted">No plots in range.</li> : null}
-              </ul>
-            ) : (
-              <p className="mt-2 text-xs text-muted">
-                This world has no claims module. Presence, chat, emotes and portals use the same protocol as the Garden
-                sandbox.
-              </p>
-            )}
-          </section>
-        </div>
-
-        {selfQuests.length > 0 ? (
-          <section className="glass rounded-2xl p-4" data-testid="world-lab-quests">
-            <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">Quests</h2>
-            <ul className="mt-2 flex flex-col gap-1.5 text-xs">
-              {selfQuests.map((quest) => (
-                <li data-testid={`world-lab-quest-${quest.npcId}-${quest.questId}`} key={`${quest.npcId}:${quest.questId}`}>
-                  {quest.status === "done" ? (
-                    <span className="text-mint-ink">
-                      ✓ {quest.title}
-                      {questRepeatableMark(quest)}
-                    </span>
-                  ) : (
-                    <>
-                      <span className="font-semibold">{quest.title}</span>
-                      {questRepeatableMark(quest)}
-                      <span className="text-muted">
-                        {" "}
-                        — {questStepText(quest)}
-                        {questNeedsText(quest)} · reward {questRewardText(quest)}
-                        {questTimerText(quest)}
-                      </span>
-                    </>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-
-        {activeWorld?.kind === "garden" ? (
-          <section className="glass rounded-2xl p-4" data-testid="world-lab-garden-actions">
-            <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">Claims &amp; garden actions</h2>
-            <p className="mt-1 text-xs text-muted">
-              Target plot: <span className="font-mono text-ink">{selectedPlot?.plotId ?? "none in range"}</span>. Claims and
-              crops are an optional Garden module; the Plaza has none of these commands.
-            </p>
-            <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
-              <label className="text-2xs font-semibold text-muted" htmlFor="world-lab-seed">
-                Seed
-                <select
-                  className="mt-1 block rounded-lg border border-white/10 bg-black/30 px-2 py-1.5 text-xs text-ink"
-                  data-testid="world-lab-seed"
-                  id="world-lab-seed"
-                  onChange={(event) => {
-                    const next = event.target.value as SeedCrop;
-                    if (!SEED_CROPS.includes(next)) return;
-                    setSeed(next);
-                    seedRef.current = next;
-                  }}
-                  value={seed}
-                >
-                  {SEED_CROPS.map((crop) => (
-                    <option key={crop} value={crop}>
-                      {crop}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <p className="font-mono text-xs text-muted" data-testid="world-lab-inventory">
-                Pocket: {SEED_CROPS.map((crop) => `${crop} × ${selfInventory[crop] ?? 0}`).join(" · ")}
-              </p>
-            </div>
-            {selfEnergy ? (
-              <p className="mt-1 font-mono text-xs text-mint-ink" data-testid="world-lab-energy">
-                Energy {selfEnergy.current.toFixed(1)} / {selfEnergy.max}
-                {activeWorld?.energy
-                  ? ` · plant ${activeWorld.energy.plantCost} · water ${activeWorld.energy.waterCost} · harvest ${activeWorld.energy.harvestCost} · +${activeWorld.energy.regenPerSecond}/s`
-                  : ""}
-              </p>
-            ) : null}
-            {selfCoins !== null ? (
-              <p className="mt-1 font-mono text-xs text-mint-ink" data-testid="world-lab-coins">
-                Coins {selfCoins}
-              </p>
-            ) : null}
-            {season ? (
-              <p className="mt-1 font-mono text-xs text-mint-ink" data-testid="world-lab-season">
-                {seasonHudText(season)}
-              </p>
-            ) : null}
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button
-                className="btn btn-secondary btn-sm"
-                data-testid="world-lab-claim"
-                disabled={!selectedPlot}
-                onClick={() => selectedPlot && sendAction("claim", { plotId: selectedPlot.plotId })}
-                type="button"
-              >
-                Claim plot
-              </button>
-              <button
-                className="btn btn-ghost btn-sm text-ink"
-                data-testid="world-lab-plant"
-                disabled={!selectedPlot}
-                onClick={() => selectedPlot && sendAction("plant", { plotId: selectedPlot.plotId, crop: seed })}
-                type="button"
-              >
-                Plant {seed}
-              </button>
-              <button
-                className="btn btn-ghost btn-sm text-ink"
-                data-testid="world-lab-water"
-                disabled={!selectedPlot}
-                onClick={() => selectedPlot && sendAction("water", { plotId: selectedPlot.plotId })}
-                type="button"
-              >
-                Water
-              </button>
-              <button
-                className="btn btn-ghost btn-sm text-ink"
-                data-testid="world-lab-harvest"
-                disabled={!selectedPlot}
-                onClick={() => selectedPlot && sendAction("harvest", { plotId: selectedPlot.plotId })}
-                type="button"
-              >
-                Harvest
-              </button>
-            </div>
-          </section>
-        ) : null}
-
-        <section className="glass rounded-2xl p-4" data-testid="world-lab-social">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">Friends &amp; safety</h2>
-            <button
-              className="btn btn-ghost btn-sm text-ink"
-              data-testid="world-lab-invite-copy"
-              disabled={!inviteUrl}
-              onClick={() => void copyInvite()}
-              type="button"
-            >
-              {inviteCopied ? "Invite link copied" : "Copy invite link"}
-            </button>
-          </div>
-          <p className="mt-1 text-xs text-muted">
-            Friends are mutual follows on your Nostr identity (NIP-02); follow and private mute lists travel with your
-            account. Muted players&apos; chat is hidden here. This is the social MVP; host moderation and private
-            friend-request lists are the next layer.
-          </p>
-          {inviteUrl ? (
-            <p className="mt-2 break-all font-mono text-2xs text-muted" data-testid="world-lab-invite-link">
-              {inviteUrl}
-            </p>
-          ) : null}
-          {socialActionError ? (
-            <p className="mt-2 text-xs text-danger" data-testid="world-lab-social-error">
-              {socialActionError}
-            </p>
-          ) : null}
-          {social.error ? <p className="mt-2 text-xs text-warn">{social.error}</p> : null}
-          <div className="mt-3 grid gap-4 sm:grid-cols-2">
-            <div>
-              <h3 className="text-xs font-semibold text-muted">Mutual friends ({social.friends.length})</h3>
-              <ul className="mt-1.5 flex flex-col gap-1 text-xs" data-testid="world-lab-friends">
-                {social.friends.map((friend) => (
-                  <li className="flex items-center justify-between gap-2" data-testid={`world-lab-friend-${friend.slice(0, 8)}`} key={friend}>
-                    <span className="truncate font-semibold">
-                      {friendProfiles?.[friend] ? nameOf(friendProfiles, friend) : shortKey(friend)}
-                    </span>
-                    <button
-                      className="btn btn-ghost btn-sm text-ink"
-                      disabled={social.pending}
-                      onClick={() => void runSocial(() => social.unfollow(friend))}
-                      type="button"
-                    >
-                      Unfollow
-                    </button>
-                  </li>
-                ))}
-                {social.friends.length === 0 ? (
-                  <li className="text-muted">
-                    {!social.followersReady && !social.followersFailed ? "Loading friends…" : "No mutual friends yet. Follow someone in range and have them follow back."}
-                  </li>
-                ) : null}
-              </ul>
-            </div>
-            <div>
-              <h3 className="text-xs font-semibold text-muted">Players in range</h3>
-              <ul className="mt-1.5 flex flex-col gap-1 text-xs" data-testid="world-lab-player-actions">
-                {players
-                  .filter((player) => player.pubkey !== playerPubkey)
-                  .map((player) => {
-                    const following = social.following.has(player.pubkey);
-                    const muted = social.mutes.muted.has(player.pubkey);
-                    const short = player.pubkey.slice(0, 8);
-                    return (
-                      <li className="flex flex-wrap items-center justify-between gap-2" key={player.pubkey}>
-                        <span className="min-w-0 flex-1 truncate font-semibold">{player.name || shortKey(player.pubkey)}</span>
-                        <span className="flex gap-1">
-                          <button
-                            className="btn btn-ghost btn-sm text-ink"
-                            data-testid={`world-lab-follow-${short}`}
-                            disabled={social.pending}
-                            onClick={() => void runSocial(() => (following ? social.unfollow(player.pubkey) : social.follow(player.pubkey, true)))}
-                            type="button"
-                          >
-                            {following ? "Following" : "Follow"}
-                          </button>
-                          <button
-                            className="btn btn-ghost btn-sm text-ink"
-                            data-testid={`world-lab-mute-${short}`}
-                            disabled={social.pending}
-                            onClick={() => void runSocial(() => (muted ? social.showAgain(player.pubkey) : social.hide(player.pubkey)))}
-                            type="button"
-                          >
-                            {muted ? "Unmute" : "Mute"}
-                          </button>
-                        </span>
-                      </li>
-                    );
-                  })}
-                {players.filter((player) => player.pubkey !== playerPubkey).length === 0 ? (
-                  <li className="text-muted">No other players in range to follow or mute.</li>
-                ) : null}
-              </ul>
-            </div>
-          </div>
-        </section>
-
-        <section className="glass rounded-2xl p-4" data-testid="world-lab-performance">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">Performance &amp; quality</h2>
-            <label className="flex cursor-pointer items-center gap-2 text-xs text-ink">
-              <input
-                checked={lowPower}
-                className="accent-mint-ink"
-                data-testid="world-lab-low-power"
-                onChange={(event) => changeLowPower(event.target.checked)}
-                type="checkbox"
-              />
-              Low-power mode
-            </label>
-          </div>
-          <p className="mt-1 font-mono text-2xs text-muted" data-testid="world-lab-perf">
-            {perfSummaryText(perfHud)}
-          </p>
-          <p className="mt-1 text-2xs text-muted">
-            Quality: {lowPower ? "low — 30 fps cap, reduced resolution and shadows" : "medium"}. Low-power mode starts on
-            coarse-pointer or narrow viewports (phones/tablets) and the choice is remembered on this device.
-          </p>
-        </section>
-
-        <section className="glass rounded-2xl p-4">
-          <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">Move, talk, emote</h2>
-          <p className="mt-1 text-xs text-muted">
-            WASD moves camera-relative, Shift runs, Space jumps; drag the scene to orbit and use the wheel to zoom. The
-            local controller predicts against the host&apos;s advertised collision layout; the host simulates the same
-            jump/gravity arc, clamps step speed/collision and owns the accepted position. Remote players are smoothly
-            interpolated, and their garden actions replay the host-validated event as a <span className="font-mono">Use</span>{" "}
-            animation. Press E near a host NPC to talk, or near a Garden plot to tend it. Chat and emotes broadcast through
-            Colyseus.
-          </p>
-          <p className="mt-1 font-mono text-2xs text-muted" data-testid="world-lab-avatar">
-            {avatarAssets === "loading"
-              ? "Loading five-clip sprout avatar…"
-              : avatarAssets === "failed"
-                ? "Box avatar fallback (sprout asset unavailable)"
-                : "Five-clip sprout avatar (Idle/Walk/Run/Jump/Use)"}
-          </p>
-          <p className="mt-1 font-mono text-2xs text-muted" data-testid="world-lab-npc-avatar">
-            {npcAssets === "loading"
-              ? "Loading villager NPC avatars…"
-              : Object.keys(npcAssets).length === 0
-                ? "Host NPC avatar: sprout fallback (villager assets unavailable)"
-                : "Host NPC avatar: villager (Idle/Walk/Run/Jump/Use)"}
-          </p>
-          <p className="mt-1 font-mono text-xs text-mint-ink" data-testid="world-lab-interact-hint">
-            {interactHint}
-          </p>
-          {environment ? (
-            <p className="mt-1 font-mono text-xs text-muted" data-testid="world-lab-environment">
-              {environmentHudText(environment)}
-            </p>
-          ) : null}
-          {selfTools.length > 0 ? (
-            equippedTool ? (
-              <div
-                className="mt-1 flex flex-wrap items-center gap-1.5"
-                data-testid="world-lab-tools"
-                role="group"
-                aria-label="Equipped tool"
-              >
-                <span className="font-mono text-xs text-mint-ink">Tools:</span>
-                {selfTools.map((tool) => {
-                  const active = tool.id === equippedTool;
-                  return (
-                    <button
-                      aria-pressed={active}
-                      className={`btn btn-ghost btn-sm ${active ? "bg-white/15 text-ink" : "text-muted"}`}
-                      data-testid={`world-lab-tool-${tool.id}`}
-                      key={tool.id}
-                      onClick={() => sendAction("equipTool", { toolId: tool.id })}
-                      type="button"
-                    >
-                      {toolHudLabel(tool)}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className="mt-1 font-mono text-xs text-mint-ink" data-testid="world-lab-tools">
-                Tools: {selfTools.map(toolHudLabel).join(" · ")}
-              </p>
-            )
-          ) : null}
-          {dialogue ? (
-            <p
-              aria-live="polite"
-              className="mt-1 text-xs text-ink"
-              data-testid="world-lab-dialogue"
-              role="status"
-            >
-              <span className="font-semibold text-mint-ink">{dialogue.npcName}</span>{" "}
-              <span>{dialogue.line}</span>
-            </p>
-          ) : null}
-          {dialogue && dialogueChoices.length > 0 ? (
-            <div
-              aria-label="Dialogue choices"
-              className="mt-2 flex flex-wrap gap-2"
-              data-testid="world-lab-dialogue-choices"
-              role="group"
-            >
-              {dialogueChoices.map((choice) => (
+            <div className="pointer-events-none flex flex-wrap items-center gap-1.5">{envChips}</div>
+            {inWorld ? (
+              <div className="pointer-events-none flex flex-wrap items-center gap-2">
                 <button
-                  className="btn btn-ghost btn-sm text-ink"
-                  data-testid={`world-lab-dialogue-choice-${choice.id}`}
-                  key={choice.id}
+                  aria-expanded={nearbyOpen}
+                  className={chipHudClass}
+                  data-testid="world-lab-nearby-toggle"
                   onClick={() => {
-                    const npcId = dialogueRef.current?.npcId;
-                    if (npcId) sendAction("talk", { npcId, choiceId: choice.id });
+                    setNearbyOpen((open) => !open);
+                    setChatOpen(false);
                   }}
                   type="button"
                 >
-                  {choice.label}
-                </button>
-              ))}
-            </div>
-          ) : null}
-          {focusTrades ? (
-            <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="world-lab-trades">
-              <span className="text-2xs font-semibold tracking-wide text-muted uppercase">Trades</span>
-              {focusTrades.trades.map((trade) => {
-                const soldOut = trade.remaining === 0;
-                return (
-                  <span className="inline-flex items-center gap-1.5" key={trade.id}>
-                    <button
-                      className="btn btn-ghost btn-sm text-ink"
-                      data-testid={`world-lab-trade-${trade.id}`}
-                      disabled={soldOut}
-                      onClick={() => sendAction("trade", { npcId: focusTrades.npcId, tradeId: trade.id })}
-                      type="button"
-                    >
-                      {trade.label}
-                    </button>
-                    {typeof trade.remaining === "number" ? (
-                      <span
-                        className={`font-mono text-2xs ${soldOut ? "text-warn" : "text-muted"}`}
-                        data-testid={`world-lab-trade-stock-${trade.id}`}
-                      >
-                        {soldOut ? "Sold out" : `${trade.remaining} left`}
-                      </span>
-                    ) : null}
+                  <Users aria-hidden="true" size={16} />
+                  Nearby
+                  <span className="font-mono text-2xs text-muted">
+                    {players.length} · {npcs.length}
                   </span>
-                );
-              })}
+                </button>
+              </div>
+            ) : null}
+          </header>
+          {hasStatusToast ? <div className="pointer-events-none flex flex-col gap-2">{statusToasts}</div> : null}
+          {!inWorld ? (
+            <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto py-2">
+              <div className="pointer-events-auto w-full max-w-md">{welcomeCard}</div>
             </div>
-          ) : null}
-          <div className="mt-3 flex flex-wrap gap-2">
-            {["wave", "sparkle", "dance", "heart"].map((emote) => (
-              <button className="btn btn-ghost btn-sm text-ink" disabled={!activeWorld} key={emote} onClick={() => sendAction("emote", { emote })} type="button">
-                {emote}
-              </button>
-            ))}
-          </div>
-          <div className="mt-3 max-h-40 overflow-y-auto rounded-lg border border-white/10 bg-black/25 p-2 text-xs" data-testid="world-lab-chat-log">
-            {visibleChatLog.length === 0 ? <p className="text-muted">Chat and world events appear here.</p> : null}
-            {visibleChatLog.map((line) => (
-              <p className="py-0.5" key={line.id}>
-                <span className="font-semibold text-mint-ink">{line.who}</span>{" "}
-                {line.kind === "emote" ? "sent " : ""}
-                {line.text}
-              </p>
-            ))}
-          </div>
-          <form className="mt-2 flex gap-2" onSubmit={handleChat}>
-            <label className="sr-only" htmlFor="world-lab-chat">
-              Chat message
-            </label>
-            <input
-              className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-ink"
-              data-testid="world-lab-chat-input"
-              id="world-lab-chat"
-              maxLength={240}
-              onChange={(event) => setChatText(event.target.value)}
-              placeholder="Say something to the world"
-              value={chatText}
-            />
-            <button className="btn btn-secondary btn-sm" data-testid="world-lab-chat-send" disabled={!activeWorld || !chatText.trim()} type="submit">
-              Send
-            </button>
-          </form>
-        </section>
-      </div>
+          ) : (
+            <>
+              <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
+                {nearbyOpen ? (
+                  <div className="pointer-events-auto max-h-[45dvh] overflow-y-auto">{nearbyCard}</div>
+                ) : null}
+                {selfQuests.length > 0 ? <div className="pointer-events-auto">{questsCard}</div> : null}
+              </div>
+              <div className={`pointer-events-none mt-auto flex flex-col gap-2 ${touchControls ? "mb-44" : "mb-1"}`}>
+                {hintChip}
+                {actionCard ? (
+                  <div className="pointer-events-auto max-h-[40dvh] overflow-y-auto">{actionCard}</div>
+                ) : null}
+                <div className="pointer-events-auto">{pocketCard}</div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {!wideLayout && inWorld && chatOpen ? (
+        <div
+          className={`fixed inset-x-3 z-40 ${touchControls ? "bottom-44" : "bottom-3"}`}
+          data-testid="world-lab-chat-sheet"
+        >
+          {chatCard}
+        </div>
+      ) : null}
+
+      {menuOpen ? menuOverlay : null}
+      {socialOpen ? socialOverlay : null}
+
       {touchControls ? (
         <div
-          className="pointer-events-none fixed inset-x-0 z-20 flex items-end justify-between gap-3 px-4 pb-2"
+          className="pointer-events-none fixed inset-x-0 z-30 flex items-end justify-between gap-3 px-4 pb-2"
           data-testid="world-touch-controls"
-          style={{ bottom: "calc(var(--tabbar-height, 64px) + env(safe-area-inset-bottom, 0px))" }}
+          style={{ bottom: "calc(env(safe-area-inset-bottom, 0px) + 8px)" }}
         >
-        <div className="pointer-events-auto grid grid-cols-3 gap-1.5" data-testid="world-touch-dpad">
-          <span aria-hidden="true" />
-          <HoldButton
-            label="Move forward"
-            onPress={() => keysRef.current.add("KeyW")}
-            onRelease={() => keysRef.current.delete("KeyW")}
-            testId="world-touch-forward"
-          >
-            ↑
-          </HoldButton>
-          <span aria-hidden="true" />
-          <HoldButton
-            label="Move left"
-            onPress={() => keysRef.current.add("KeyA")}
-            onRelease={() => keysRef.current.delete("KeyA")}
-            testId="world-touch-left"
-          >
-            ←
-          </HoldButton>
-          <span aria-hidden="true" className="flex size-12 items-center justify-center text-2xs text-muted select-none">
-            Move
-          </span>
-          <HoldButton
-            label="Move right"
-            onPress={() => keysRef.current.add("KeyD")}
-            onRelease={() => keysRef.current.delete("KeyD")}
-            testId="world-touch-right"
-          >
-            →
-          </HoldButton>
-          <span aria-hidden="true" />
-          <HoldButton
-            label="Move back"
-            onPress={() => keysRef.current.add("KeyS")}
-            onRelease={() => keysRef.current.delete("KeyS")}
-            testId="world-touch-back"
-          >
-            ↓
-          </HoldButton>
-          <span aria-hidden="true" />
-        </div>
-        <div className="pointer-events-auto flex items-end gap-2">
-          <button
-            aria-label="Jump"
-            className="flex size-14 touch-none items-center justify-center rounded-full border border-white/20 bg-black/55 text-xs font-semibold text-ink backdrop-blur select-none active:bg-white/20"
-            data-testid="world-touch-jump"
-            onClick={() => {
-              jumpRequestedRef.current = true;
-            }}
-            type="button"
-          >
-            Jump
-          </button>
-          <button
-            aria-label="Interact"
-            className="flex size-16 touch-none items-center justify-center rounded-full border border-mint-ink/50 bg-mint-ink/20 text-lg font-semibold text-mint-ink backdrop-blur select-none active:bg-mint-ink/35"
-            data-testid="world-touch-interact"
-            onClick={() => {
-              interactRequestedRef.current = true;
-            }}
-            type="button"
-          >
-            E
-          </button>
-        </div>
+          <div className="pointer-events-auto grid grid-cols-3 gap-1.5" data-testid="world-touch-dpad">
+            <span aria-hidden="true" />
+            <HoldButton
+              label="Move forward"
+              onPress={() => keysRef.current.add("KeyW")}
+              onRelease={() => keysRef.current.delete("KeyW")}
+              testId="world-touch-forward"
+            >
+              ↑
+            </HoldButton>
+            <span aria-hidden="true" />
+            <HoldButton
+              label="Move left"
+              onPress={() => keysRef.current.add("KeyA")}
+              onRelease={() => keysRef.current.delete("KeyA")}
+              testId="world-touch-left"
+            >
+              ←
+            </HoldButton>
+            <span aria-hidden="true" className="flex size-12 items-center justify-center text-2xs text-muted select-none">
+              Move
+            </span>
+            <HoldButton
+              label="Move right"
+              onPress={() => keysRef.current.add("KeyD")}
+              onRelease={() => keysRef.current.delete("KeyD")}
+              testId="world-touch-right"
+            >
+              →
+            </HoldButton>
+            <span aria-hidden="true" />
+            <HoldButton
+              label="Move back"
+              onPress={() => keysRef.current.add("KeyS")}
+              onRelease={() => keysRef.current.delete("KeyS")}
+              testId="world-touch-back"
+            >
+              ↓
+            </HoldButton>
+            <span aria-hidden="true" />
+          </div>
+          <div className="pointer-events-auto flex items-end gap-2">
+            <button
+              aria-label="Jump"
+              className="flex size-14 touch-none items-center justify-center rounded-full border border-white/20 bg-black/55 text-xs font-semibold text-ink backdrop-blur select-none active:bg-white/20"
+              data-testid="world-touch-jump"
+              onClick={() => {
+                jumpRequestedRef.current = true;
+              }}
+              type="button"
+            >
+              Jump
+            </button>
+            <button
+              aria-label="Interact"
+              className="flex size-16 touch-none items-center justify-center rounded-full border border-mint-ink/50 bg-mint-ink/20 text-lg font-semibold text-mint-ink backdrop-blur select-none active:bg-mint-ink/35"
+              data-testid="world-touch-interact"
+              onClick={() => {
+                interactRequestedRef.current = true;
+              }}
+              type="button"
+            >
+              E
+            </button>
+          </div>
         </div>
       ) : null}
     </main>

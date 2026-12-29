@@ -22,14 +22,27 @@ The generic v0 plan below is implemented on `gameframework`:
   relay offer publication/discovery (`offerRelayUrls`/`directoryRelayUrls`), a host-local private social graph (friend
   requests, directed blocks, invite-only/open groups with owner/moderator/member roles), player reports with admin
   resolution, host-wide admin ban/mute/kick moderation and a one-command CLI.
-- **Reference client:** `gameweb` `/lab/world` — world-agnostic One Game client with signed joins, interest rendering,
-  movement, chat, emotes, Garden actions, **event-based portal consent + browser travel across hosts**, mutual-follow
-  friends/private mutes/invite links, a host-local **Private social & groups** panel (friends/blocks/groups/reports),
-  NIP-07 extension sign-in (plus passkey/local/recovery-key), WebGPU fallback and the `/lab/moderation` operator lab;
+- **Reference client:** `gameweb` `/lab/world` — world-agnostic One Game client in a **game HUD** (top-left profile +
+  Friends button opening a drawer with invite link, mutual friends, follow/mute and the host-local **Private social &
+  groups** panel; top-right **Menu** + **Close**; right Nearby; bottom-left Pocket with items/energy/tools/Seed;
+  bottom-centre hint + Garden/dialogue/trades card; bottom-right Chat with emotes; a modal Menu with **World & travel**,
+  How to play, Settings and Lab tools; URL-less auto-connect remembering host/world and preferring Garden; in-menu
+  portal travel; Close → `/play`; app tab bar hidden; responsive desktop/mobile trees) with signed joins, interest
+  rendering, movement, chat, emotes, Garden actions, **event-based portal consent + browser travel across hosts**,
+  mutual-follow friends/private mutes/invite links, a host-local **Private social & groups** panel
+  (friends/blocks/groups/reports), NIP-07 extension sign-in (plus passkey/local/recovery-key), WebGPU fallback and the
+  `/lab/moderation` operator lab;
   `/lab/one-game`, `/lab/assets`, `/lab/engine` remain. The engine spike found One Game viable with a custom gameplay
   layer (skinned animation, custom controller/collision, picking, audio) but missing built-in controller/state
   machine/streaming, and Jolt does not resolve in the web build yet. One Game is the single primary client; Godot is
-  only a decision-trigger fallback, not a parallel client.
+  only a decision-trigger fallback, not a parallel client. The HUD audit opened `/lab/world` with no query string at
+  1400×1050, 1280×900, 1024×768 and 390×844 with no page scroll or panel overlap: Chat bottom-right (e.g.
+  `1064..1384 × 828..1034` at 1400), Pocket bottom-left, Garden card bottom-centre, Nearby right, profile+Friends
+  top-left, Menu+Close top-right; chat/emote both ways, Friends drawer with invite + private social, Menu tabs, Escape
+  close, in-menu portal travel Garden ↔ Plaza, and Close → `/play`. At 390×844 the compact HUD mounted with Pocket above
+  the touch controls and Chat as a sheet that delivered a message to the desktop client. Timed quests, crop pests,
+  stock trades and dialogue-choice filtering re-ran green on the new HUD. Screenshots:
+  `docs/game-framework/images/one-game-world-lab-hud-{desktop,menu,social,mobile,mobile-chat}.png`.
 - **One Game gameplay layer:** `packages/game-play` (`@creaton/game-play`, shared by host and web) — pure, deterministic
   modules for XZ collision/wall sliding, character controller (walk/run/jump/gravity/grounding), five-state animation
   with real Idle/Walk/Run/Jump/Use clips, proximity interaction, grid A* + waypoint follower and a local farm loop.
@@ -410,7 +423,10 @@ The generic v0 plan below is implemented on `gameframework`:
   trades and quest coin rewards), deterministic host-timed crop pests and day/night phases plus a
   weather cycle with HUD overlays, forecast, energy-regen, planting-time growth, rain auto-watering effects and
   environment-driven 3D lighting are in place, physical-device/long-session performance coverage is still missing though an emulated browser device budget and
-  low-power mode are in place, and the lab's standalone farm is not host gameplay. Legacy
+  low-power mode are in place, and the lab's standalone farm is not host gameplay. The client is now a responsive game HUD
+  with an in-game menu, friends drawer, bottom Pocket/Chat, in-menu portal travel and URL-less auto-connect, but it is
+  still the `/lab/world` reference route: no lobby, name picker, party/co-op UI, player collision, name tags/chat bubbles
+  or audio yet. Legacy
   absolute `move` is disabled by default (`allowLegacyMove` opt-in). The world lab verifies manifests before using
   signed gameplay, and browser proofs/consent/commands now use shared framework helpers.
 - **Federation proof:** two independent CLI hosts in `services/world-rooms/test/federation.test.ts`, with signed auth

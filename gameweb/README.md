@@ -20,7 +20,7 @@ screens of the old app are intentionally left out.
 | `/you` | Current account and sign out |
 | `/u/[pubkey]` | Simple maker profile with their games |
 | `/lab/one-game` | One Game lab: a one/game WebGPU scene reading a live Colyseus FPS room |
-| `/lab/world` | One Game world lab: joins a `world-rooms` host and renders interest-filtered players and plots |
+| `/lab/world` | One Game world lab: a game HUD around a `world-rooms` host (profile/friends, Menu, Nearby, Pocket, actions, bottom-right Chat) that renders interest-filtered players and plots |
 | `/lab/assets` | One Game asset lab: loads the Baku-generated GLB spike into a `one/game` scene and shows previews |
 | `/lab/engine` | One Game capability lab: skinned GLB animation, custom character controller/collision, pointer picking, interaction and Web Audio |
 | `/lab/play` | One Game gameplay lab (Sprout Hollow): reusable controller/collision, real Idle/Walk/Run/Jump/Use clips, farm loop, proximity interactions and an NPC walking A* paths |
@@ -116,8 +116,50 @@ cd services/world-rooms
 pnpm exec tsx src/cli.ts --port 4200
 ```
 
-Then open `http://localhost:3100/lab/world` (or `?host=http://127.0.0.1:4200&world=garden` to jump straight to a
-world). The page:
+Then open `http://127.0.0.1:3100/lab/world` — **no query string is needed**. With no parameters the page uses the
+host remembered from the last visit or, on a local machine, the reference host at `http://127.0.0.1:4200` (any other
+hostname defaults to `<hostname>:4200`); it remembers the last world and otherwise prefers a Garden world. `?host=` and
+`?world=` remain optional deep links for invites/automation (the invite link generated in the Friends drawer includes
+them), but choosing a world, connecting to another host and **portal travel** all happen in the in-game menu. A
+top-right **Close** button (or Menu → Close world lab) leaves the session and returns to `/play`; the global bottom tab
+bar is hidden on this screen so the game has its own menu.
+
+The screen is a **game HUD**, not a column of lab cards. One of two trees mounts (`world-lab-hud-desktop` at ≥1024 px,
+`world-lab-hud-mobile` below), keeping every `world-lab-*` test hook unique:
+
+- **Top-left** — the profile chip (`world-lab-profile`: avatar initial, `Traveler <hex>` name, connection/world status
+  `world-lab-status`) and the **Friends** button (`world-lab-friends-button`). Friends opens a left-side **Friends &
+  groups** drawer with the invite link, mutual friends, in-range follow/mute and the host-local private
+  friends/blocks/groups/reports; Escape or its X closes it. Movement keys are ignored while the drawer or menu is open.
+- **Top-centre** — a second row under the top bar with the environment and season chips (`world-lab-environment`,
+  `world-lab-season`) at full text; on narrow screens they wrap.
+- **Top-right** — **Menu** (`world-lab-menu-button`) and **Close** (`world-lab-close` → `/play`), plus a chat toggle on
+  mobile. The **Menu** is a modal with tabs: **World & travel** (current world, one-click destination cards for the other
+  worlds on this host, destination/import selects, Travel button, and an expandable "Travel to another host" discovery
+  form), **How to play** (controls and things to do), **Settings** (performance/low-power/telemetry), and **Lab tools**
+  (world host/connect, world tabs, signed-manifest line, avatar asset status, reference-client notes and lab links).
+  Its footer links Friends & social, Home and Close world lab; Escape closes the menu.
+- **Right (desktop)** — Nearby card (`world-lab-nearby`): Players in range (`world-lab-players`, self row + remote names
+  and coordinates), Host NPCs (`world-lab-npcs`, activity and needs rows) and the no-claims note for non-Garden worlds.
+  On mobile a **Nearby** pill in the top bar opens the same card.
+- **Bottom-left** — **Pocket** (`world-lab-pocket`): item counts (`world-lab-inventory`), energy bar + full readout
+  (`world-lab-energy`), tools/equipped buttons (`world-lab-tools`), coins when configured (`world-lab-coins`) and, in
+  Garden worlds, the Seed selector (`world-lab-seed`).
+- **Bottom-centre** — the interaction-hint chip (`world-lab-interact-hint`) above a contextual card: in Garden worlds a
+  **Garden** card with plot chips (`world-lab-plots`, `world-lab-plot-<id>`, `world-lab-plot-button-<id>`) and
+  Claim/Plant/Water/Harvest buttons (`world-lab-claim`/`-plant`/`-water`/`-harvest`); when talking to an NPC or beside a
+  merchant the same slot shows the dialogue line/choices (`world-lab-dialogue`, `world-lab-dialogue-choices`) and trade
+  offers (`world-lab-trades`, `world-lab-trade-<id>`). Dialogue/trades take precedence over the Garden card; on mobile
+  the Garden card appears when a plot is focused.
+- **Bottom-right** — **Chat**: emote buttons (`wave`/`sparkle`/`dance`/`heart`), the log (`world-lab-chat-log`,
+  auto-scrolled to the newest line) and the input/Send (`world-lab-chat-input`/`world-lab-chat-send`). On desktop it is
+  collapsible (`world-lab-chat-collapse`) and shows the last line when collapsed; on mobile it opens as a sheet from the
+  top-bar chat button (`world-lab-chat-toggle`, `world-lab-chat-sheet`, `world-lab-chat-close`).
+- **Mobile (<1024 px)** — a compact column: top bar, environment/season chips, Nearby toggle, then the Pocket and
+  contextual card anchored above the on-screen touch controls; quest rows sit in the middle when active. Touch controls
+  are anchored to the bottom safe area (no tab bar underneath).
+
+The page:
 
 - discovers the host's worlds from `/worlds` and **verifies every manifest** with the shared framework (`verifyManifest`/
   `manifestHash` from `@creaton/game-framework`): signature, expiry and server/world binding. Invalid/expired worlds
@@ -142,11 +184,11 @@ world). The page:
 - remote avatars show Idle/Walk/Run/Jump from interest; the acting client and observers replay `Use` from the host's
   generic `player:action`/Garden events (`data.from`) after the host accepts an action, not from a local-only guess;
 - shows an **E prompt** for the nearest Garden plot within the host-advertised `interactionRange` of the plot's edge
-  (`Claim plot`, `Plant <seed>`, `Water <crop>`, `Harvest <crop>`, or `<Crop> is growing…`). A **Seed** selector
-  (turnip/carrot/tomato) is sent as `interact.crop` at the plant step; the host validates and plants it. E sends
-  `interact` with that plot/seed; the host re-checks range, ownership, crop and state and advances the next step. The
-  plot action buttons still exist for direct access and send `claim` / `plant` (selected seed) / `water` / `harvest`.
-  A **Pocket** readout (`world-lab-inventory`) shows `turnip/carrot/tomato` counts from `world:interest.self.inventory`;
+  (`Claim plot`, `Plant <seed>`, `Water <crop>`, `Harvest <crop>`, or `<Crop> is growing…`). A **Seed** selector in
+  the bottom-left Pocket (turnip/carrot/tomato) is sent as `interact.crop` at the plant step; the host validates and
+  plants it. E sends `interact` with that plot/seed; the host re-checks range, ownership, crop and state and advances the
+  next step. The bottom-centre Garden card also has direct action buttons that send `claim` / `plant` (selected seed) /
+  `water` / `harvest`. The **Pocket** (`world-lab-inventory`) shows `turnip/carrot/tomato` counts from `world:interest.self.inventory`;
   when the host enables optional `garden.energy`, an **Energy** readout (`world-lab-energy`, e.g. `Energy 100.0 / 100 ·
   plant 5 · water 2 · harvest 3 · +1.5/s`) comes from `self.energy`/`energyMax` and `/worlds.energy`, the host rejects
   unaffordable actions with `not_enough_energy` (shown in `world-lab-command-error`), and the test hook exposes
@@ -157,8 +199,8 @@ world). The page:
   Energy HUD and both clients' chat logs with `<name> rested at the <spotName>` from the broadcast `rest` event. A
   refusal shows the host message in `world-lab-command-error` (e.g. `You just rested. Take a moment before resting
   again.`), the debug hook reports `restSpots` (count), and the idle hint lists plot/NPC/bench when nothing is focused;
-- shows **Garden seasons** when the host configures `garden.seasons`: `world:interest.season` drives a readout below
-  Energy (`world-lab-season`, e.g. `Season Spring · turnip growth ×2 · +1 harvest · 34% · 20s left`; fallow seasons read
+- shows **Garden seasons** when the host configures `garden.seasons`: `world:interest.season` drives the top-centre
+  season chip (`world-lab-season`, e.g. `Season Spring · turnip growth ×2 · +1 harvest · 34% · 20s left`; fallow seasons read
   `Season Winter · fallow · 52% · 9s left`). The host freezes a favored crop's growth duration at planting and adds +1
   to the harvest result count in season; the existing harvest row/chat automatically shows the bonus (`turnip × 2`,
   `turnip harvested (x2)`). The readout disappears when the host omits seasons; the debug hook exposes `season` and
@@ -170,7 +212,7 @@ world). The page:
   (growing or harvestable). Chat logs `pests appeared on <plot>` and `cleared pests on <plot>` from the two garden
   events; the debug hook's `plots` include `crop.pest`. The client computes no spawn/freeze/clear logic — all of it is
   host-side, and pest-free hosts show no pests;
-- shows the **environment** when the host sends `world:interest.environment`: a readout under the interaction hint
+- shows the **environment** when the host sends `world:interest.environment`: a top-centre chip
   (`world-lab-environment`, e.g. `Night · 04:11 · Rain · regen ×1.5 · growth ×1.25 · waters crops · next Heat in 1s`,
   `Night · 01:35 · Clear · next Rain in 2s`; HH:MM from the host hour). The regen and growth suffixes appear only when
   the corresponding weather multiplier is not 1, `waters crops` appears only when `weather.watersCrops` is true, and the
@@ -192,7 +234,7 @@ world). The page:
   environment keep the static 70,000-lux baseline, baseline sky/ambient and inert lanterns (`mode: "static"`). Lighting
   is presentation only and resets on world switch/reconnect; the existing `world-lab-daylight` tint and `world-lab-rain`
   streaks remain;
-- shows **owned tools** when `world:interest.self.tools` is non-empty: a mint line under the environment/hint area
+- shows **owned tools** when `world:interest.self.tools` is non-empty: in the bottom-left Pocket
   (`world-lab-tools`). In stack-mode hosts (the demo) this is plain text (e.g. `Tools: Hoe` or `Tools: Hoe · Watering
   Can · Sickle`); when `world:interest.self.equippedTool` is non-null (equip-mode hosts) it renders clickable
   `world-lab-tool-<id>` buttons with the active one `aria-pressed="true"`, and clicking sends host-local
@@ -203,17 +245,17 @@ world). The page:
   (Pip sells the Watering Can/Sickle); the HUD is hidden until a tool is owned or when the host omits tools, and the
   client never computes costs, bonuses, charges or ownership — discounts/harvest bonuses and charge consumption apply
   host-side (the demo tools are unlimited);
-- shows a **Trades** row when the focused talkable NPC advertises `trades` in `world:interest.npcs` (`world-lab-trades`,
+- shows **Trades** in the bottom-centre action card when the focused talkable NPC advertises `trades` in `world:interest.npcs` (`world-lab-trades`,
   one button per offer as `world-lab-trade-<id>` with the configured label; e.g. `Watering Can (2 carrots)`). Stocked
   offers also show a `world-lab-trade-stock-<id>` chip (`N left`, or `Sold out` with the button disabled at zero); the
   chip/disabled state refreshes live from per-observer `remaining` in interest. Clicking sends host-local
-  `trade { npcId, tradeId }`; the host validates range/ownership/stock/inventory and the row disappears when focus leaves
+  `trade { npcId, tradeId }`; the host validates range/ownership/stock/inventory and the trades disappear when focus leaves
   the merchant or the NPC has no trades. The debug hook exposes `tradeFocus` (`npcId` + offers including any `remaining`);
   a successful trade adds the chat line `<name> traded: <label>` from the `trade` event, updates Pocket/Tools from
   interest, and a refusal (e.g. `You already own that tool.`, `That trade is sold out.`, `You don't have what that trade
   needs.`) appears in `world-lab-command-error`. The client never computes prices, stock or rewards; there is no
   currency;
-- exposes **performance controls and telemetry** in a `world-lab-performance` card: a **Low-power mode** checkbox
+- exposes **performance controls and telemetry** in the Menu's **Settings** tab (`world-lab-performance`): a **Low-power mode** checkbox
   (`world-lab-low-power`) switches the renderer between `Scene.quality.medium` and a low tier (`Scene.quality.low` plus
   a 30 fps cap and dynamic resolution scaling 0.5–1 with `frameMs: 24`). Low-power starts enabled on coarse-pointer or
   narrow (<768 px) viewports, the user's choice is stored in `localStorage` (`creaton.worldLab.lowPower`) and survives a
@@ -231,7 +273,7 @@ world). The page:
   is empty — it computes no availability itself. Terminal nodes hide the container; E sends a bare `talk` and restarts
   at the tree root. The debug hook exposes `dialogue` (`npcId`/`nodeId`) and `dialogueChoices`; plain line/rule NPCs
   still show no buttons and keep their existing behavior;
-- shows a **Quests** tracker when the host sends `world:interest.self.quests`: each active row reads
+- shows a **Quests** tracker in the left column (mobile: the middle column) when the host sends `world:interest.self.quests`: each active row reads
   `Title — item have/count · reward carrot ×1, +4 energy` (`world-lab-quests`, row
   `world-lab-quest-<npcId>-<questId>`) for single-item quests, or `Title — carrot 2/2 · turnip 1/1 · reward tomato ×1`
   for multi-objective hosts (the row's `items` array; each `have` is capped at its `count`), and completed quests read
@@ -243,32 +285,36 @@ world). The page:
   render `expired “<title>”` in chat. Quest accept/complete broadcast events add chat lines (`<player> accepted
   “<title>”` / `completed “<title>”`), and the debug hook exposes `quests` (either row shape, including `repeatable`,
   timer and `step`/`stepCount` fields when set). Reward text includes `N coins` when the host sends `reward.coins`
-  (coin-configured quests only). Hosts without quest config omit the field, so the tracker stays hidden; the client only
+  (coin-configured quests only). The tracker header adds an `N active` count (innerText starts `QUESTS | 1 active | …`).
+  Hosts without quest config omit the field, so the tracker stays hidden; the client only
   displays quest state — all validation, timers/expiry, step progress, inventory/energy/coin changes, all-or-nothing
   multi-item consumption and persistence happen host-side;
-- shows a **coin balance** (`world-lab-coins`, e.g. `Coins 4`) when the host sends `world:interest.self.coins`; only
+- shows a **coin balance** in the bottom-left Pocket (`world-lab-coins`, e.g. `Coins 4`) when the host sends `world:interest.self.coins`; only
   coin-configured worlds include it (the demo is coin-free, so no line renders). The debug hook exposes `coins`
   (`number | null`), and the client never prices trades or changes balances;
 - **reconnect:** if the room closes unexpectedly (for example the host restarts), the page keeps the selected world,
-  shows `Connection lost — waiting for the host…` with a `world-lab-reconnecting` notice and a `world-lab-reconnect-now`
+  shows a top-centre toast `Connection lost — waiting for the host…` (`world-lab-reconnecting`) with a `world-lab-reconnect-now`
   Retry button, probes `/worlds` about once a second, and re-runs the normal signed join once the host answers again.
   It then clears the notice and re-syncs position, claims/crops, inventory and energy from host snapshots. Intentional
   world switches/portal travel do not trigger reconnect; reconnect reuses the previously verified world entry and a
   changed host ruleset/config requires a refresh to re-discover worlds;
 - has **on-screen touch controls** on coarse-pointer devices (phones/tablets) or narrow viewports (<768px): a bottom-left
-  D-pad (forward/back/left/right) and bottom-right **Jump** and **E** buttons, lifted above the global tab bar
-  (`world-touch-controls`, `world-touch-forward`/`-back`/`-left`/`-right`/`-jump`/`-interact`, accessible labels). Holding
-  a direction feeds the same key state as WASD and releases on pointerup/cancel/lost-capture; Jump/E use the same one-shot
-  refs as Space/E. The HUD gains bottom padding while shown; fine-pointer desktop at 1400px renders none of them, and no
+  D-pad (forward/back/left/right) and bottom-right **Jump** and **E** buttons, anchored above the bottom safe area (the
+  global tab bar is hidden on `/lab/world`) (`world-touch-controls`,
+  `world-touch-forward`/`-back`/`-left`/`-right`/`-jump`/`-interact`, accessible labels). Holding a direction feeds the
+  same key state as WASD and releases on pointerup/cancel/lost-capture; Jump/E use the same one-shot refs as Space/E. The
+  mobile Pocket and action stack sit above the controls; fine-pointer desktop at 1400px renders none of them, and no
   gamepad remapping or click-to-move exists yet;
-- has a **portal travel** panel: see the host's seed directory (own + trusted + configured peers), discover another
-  host/world, export the soft profile, sign player consent, request
-  the source co-signature, consume the ticket at the target with a fresh auth proof, optionally import the soft
-  profile (`new-character` / `merge` / `visitor-snapshot`), then switch and join the target;
-- has a **Friends & Safety** panel: mutual NIP-02 follows as friends, follow/unfollow and private NIP-51 mute/unmute for
-  players in range, muted chat hidden locally, and a copyable world invite link. This is a client-side social MVP;
-  it is separate from the host-local private layer and from host administration;
-- has a **Private social & groups** panel (shown once a world is selected): host-local private friends with
+- offers **portal travel** in **Menu → World & travel**: destination cards for the other worlds on the current host
+  (one click selects; the default is the other world), plus destination/profile-import selects and the **Travel** button;
+  an expandable **Travel to another host** form shows the seed directory (own + trusted + configured peers) and
+  discovers another host/world. Travel exports the soft profile, signs player consent, requests the source
+  co-signature, consumes the ticket at the target with a fresh auth proof, optionally imports the soft profile
+  (`new-character` / `merge` / `visitor-snapshot`), then switches and joins the target (status/errors stay in the tab);
+- has a **Friends & groups** drawer opened from the top-left Friends button: invite link + copy button, mutual NIP-02
+  follows as friends, follow/unfollow and private NIP-51 mute/unmute for players in range, muted chat hidden locally.
+  This is a client-side social MVP; it is separate from the host-local private layer and from host administration;
+- the same drawer embeds the **Private social & groups** panel (loaded once a world is selected): host-local private friends with
   request/accept/decline/remove, directed block/unblock, invite-only or open groups/towns with invite/accept/join/leave,
   owner/moderator promotion and removal, and a player report form (target, reason, optional detail). These lists are
   stored on the host and are not portable across hosts; the report queue is reviewed in the moderation lab;
@@ -277,6 +323,24 @@ world). The page:
 
 Verified in Chromium with WebGPU:
 
+- **Game HUD audit (two desktop clients 1400×1050 and 1280×900, plus a 390×844 touch mobile):** opening `/lab/world`
+  with **no query string** connected both players to `Claim Garden` at `http://127.0.0.1:4200` and remembered host/world.
+  At 1400/1280/1024 the desktop HUD had no horizontal or vertical page scroll and no overlapping panels: chat
+  bottom-right (e.g. `1064..1384 × 828..1034` at 1400), Pocket bottom-left, Garden card bottom-centre, Nearby right
+  column, profile+Friends top-left, Menu+Close top-right; the app tab bar was absent. Chat and emotes crossed both ways;
+  the Friends drawer opened with invite + private social; the Menu tabs showed World & travel, How to play, Settings
+  (low power + telemetry) and Lab tools (host, worlds, manifest, avatar status); Escape closed both overlays. **Portal
+  travel** from the menu went `Claim Garden → Creaton Plaza` ("Arrived in Creaton Plaza — soft profile imported",
+  Garden actions gone, World features shown) and back to `Claim Garden` where the other player was still present.
+  **Close** navigated a test client to `/play`. At 390×844 the compact HUD mounted (desktop tree absent), Pocket sat
+  above the touch controls, chat opened as a sheet and delivered a message to the desktop client, Nearby opened from its
+  pill, and the menu/friends drawer worked. Re-ran on the new HUD with all green: timed quests, crop pests,
+  stock-limited trades and dialogue-choice filtering. Screenshots:
+  [one-game-world-lab-hud-desktop.png](../docs/game-framework/images/one-game-world-lab-hud-desktop.png),
+  [one-game-world-lab-hud-menu.png](../docs/game-framework/images/one-game-world-lab-hud-menu.png),
+  [one-game-world-lab-hud-social.png](../docs/game-framework/images/one-game-world-lab-hud-social.png),
+  [one-game-world-lab-hud-mobile.png](../docs/game-framework/images/one-game-world-lab-hud-mobile.png),
+  [one-game-world-lab-hud-mobile-chat.png](../docs/game-framework/images/one-game-world-lab-hud-mobile-chat.png);
 - **Gameplay integration (two clients, live host with a test collision box):** `/worlds` advertised the box, bounds 24,
   radius 0.38 and Garden `interactionRange: 2`; both clients loaded the sprout avatar and saw each other. Walking into
   the box stopped at `x≈1.62` with a collision event and the host accepted `x≈1.6`; Walk/Run/Jump clips, camera orbit,
