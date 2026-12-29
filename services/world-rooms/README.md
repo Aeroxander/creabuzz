@@ -29,14 +29,15 @@ descriptor (`schema: "creaton.gameplay.v1"`: collision, `boundsHalfExtent`, `pla
 intents (`{ moveX, moveZ, sprint?, jump? }`, world-space
 direction); the host runs the shared `CharacterController` per session in ≤1/60s tick substeps — collision sliding,
 walk/run acceleration, grounded-only jump/gravity, flat-ground landing and `y` broadcast in interest. Unrefreshed input
-stops after 4 ticks. The legacy absolute `move` command is still accepted with step/bounds/collision/jump semantics
-for compatibility; switching modes transfers the accepted pose and clears held input.
+stops after 4 ticks. The legacy absolute `move` command is disabled by default (`legacy_move_disabled`); operators can
+opt in with `allowLegacyMove: true` (old clients/tests), with its original step/bounds/collision/jump semantics and
+safe mode switching. `/worlds` reports the host-level allowLegacyMove flag.
 
 Garden `interact` accepts `{ plotId? }`, picks the nearest plot within `garden.interactionRange` (default 2m, advertised
 in `/worlds`) of the player's rectangle edge and advances claim → plant turnip → water → harvest with the normal
 ownership/role checks. Successful actions emit a generic `player:action` event (`from`, `action`, `plotId?`) and Garden
 events also carry `data.from`; clients replay remote `Use` from these host-validated events. The protocol still uses
-the reference client's `walk` intents (legacy absolute `move` remains accepted for compatibility), and the client
+the reference client's `walk` intents (legacy absolute `move` is opt-in), and the client
 farm/A* lab is not host gameplay. New players start at the configured spawn (existing saved positions are kept). The CLI
 default demo worlds and `examples/local.json` include the four decorative pillars as boxes.
 
@@ -73,5 +74,5 @@ moderation and admin CORS preflight, relay offer publish/query with a mock relay
 auth, portal consent, ruleset mismatch, export/import, offers). Collision/vertical/interaction/walk tests cover
 box/circle stop+slide, unchanged empty-obstacle bounds, `/worlds` advertising the layout/range, malformed-config
 rejection, authoritative jump/double-jump/landing, the host-validated `interact` loop, generic `player:action` events
-7 `walk` input tests for speeds, stale input, jump, collision and legacy-move switching, and 5 spawn/manifest-mirror
-tests (63 tests total).
+7 `walk` input tests for speeds, stale input, jump, collision and legacy-move switching, 5 spawn/manifest-mirror tests
+and the legacy-move gate/default check (64 tests total).

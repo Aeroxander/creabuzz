@@ -53,6 +53,7 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   },
   "manifestTtlSeconds": 3600,
   "origins": ["http://localhost:3100", "http://127.0.0.1:3100"],
+  "allowLegacyMove": false,          // extra opt-in for old absolute-move clients; default false
   "adminToken": "optional shared secret for /exports, /imports, /reports* and /moderation*",
   "trustedSourceManifests": [],         // or use trustedSourceUrls
   "trustedSourceUrls": ["http://127.0.0.1:4210/.well-known/creaton-worlds/plaza.json"],
@@ -100,6 +101,9 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   worlds and [`examples/local.json`](examples/local.json) include four pillar boxes at x/z ±12 that match the client's
   decorative pillars. `spawn` defaults to `{x:0,z:0}`, must be finite and within ±`boundsHalfExtent`, and is used only
   when a player is first created; existing saved positions are kept.
+- `allowLegacyMove` is **false by default**: the legacy absolute `move {x,z,yaw?,jump?}` command is rejected with
+  `legacy_move_disabled` on public/default hosts. Set `"allowLegacyMove": true` only for old clients/tests that cannot
+  send `walk` input intents. The reference client `/lab/world` uses `walk`. `/worlds` exposes the host-level flag.
 - **Signed gameplay descriptor:** every manifest now carries `gameplay` with `schema: "creaton.gameplay.v1"` —
   `{ schema, collision, boundsHalfExtent, playerRadius, interactionRange, spawn }` — covered by the manifest signature
   and hash. `/worlds` keeps the equivalent convenience fields (`collision`, `boundsHalfExtent`, `playerRadius`,
@@ -162,7 +166,7 @@ admin routes. Colyseus matchmaking routes use the same allowlist.
 | GET | `/health` | `{ ok, serverId, url, protocolVersion, worlds: HostHealth[] }`; each world reports manifest expiry/expiring-soon, tick, players, capacity, uptime |
 | GET | `/.well-known/creaton-worlds.json` | `{ protocolVersion, serverId, manifests: SignedWorldManifest[] }` |
 | GET | `/.well-known/creaton-worlds/:worldId.json` | one signed manifest, or 404 |
-| GET | `/worlds` | live directory: world metadata, signed manifest (with `gameplay`), runtime `roomId` (ephemeral), player count, plus convenience `collision` (`boxes`/`circles`), `boundsHalfExtent`, `playerRadius`, `interactionRange` (Garden, else null) and `spawn` for client prediction/prompts |
+| GET | `/worlds` | live directory: `{ serverId, allowLegacyMove, worlds }`; each world has world metadata, signed manifest (with `gameplay`), runtime `roomId` (ephemeral), player count, plus convenience `collision` (`boxes`/`circles`), `boundsHalfExtent`, `playerRadius`, `interactionRange` (Garden, else null) and `spawn` for client prediction/prompts |
 | GET | `/directory` | seed-host directory: own worlds + trusted manifests + lazily fetched `directoryPeerUrls` + verified kind-37025 offers from `directoryRelayUrls`; returns `{hosts, errors}` |
 | GET | `/offers` | signed NIP-01 kind-37025 world offers as JSON, one per world/shard; 503 if a manifest expired. With `offerRelayUrls` configured the CLI also publishes these to relays. |
 | POST | `/portals/issue` | source host co-signs a player-consented ticket (player secret never sent) |
@@ -372,12 +376,14 @@ sent immediately on Space rather than waiting for the next 10 Hz input tick. The
    centre clamp. Double jumps are ignored; vertical state is ephemeral per connection (not persisted), so a rejoin
    starts on the ground.
 
-**Legacy absolute `move`** (`payload: { x, z, yaw?, jump? }`) is still accepted with its original behaviour for
-compatibility and existing tests: clamp the target to ±`boundsHalfExtent`, limit the step to `moveSpeed * dt + 0.75`
-(`dt` clamped 0.05..1 s), resolve through `moveWithCollisions`, snap unblocked targets to the step-clamped endpoint,
-and simulate jump/gravity with the same shared constants. `move` still starts a jump only when grounded. Switching
-between modes transfers the accepted position/vertical state and clears held walk input, so mixing is safe; a client
-should use one mode.
+**Legacy absolute `move` is disabled by default.** With `allowLegacyMove` omitted/false, `move` returns
+`{ ok:false, code:"legacy_move_disabled", error:"Legacy absolute move is disabled on this host; use walk input intents." }`.
+Operators may explicitly set `"allowLegacyMove": true` for old clients/tests; the behaviour is then the original one:
+clamp the target to ±`boundsHalfExtent`, limit the step to `moveSpeed * dt + 0.75` (`dt` clamped 0.05..1 s), resolve
+through `moveWithCollisions`, snap unblocked targets to the step-clamped endpoint, and simulate jump/gravity with the
+same shared constants. A legacy `move` starts a jump only when grounded. When enabled, switching between modes
+transfers the accepted position/vertical state and clears held walk input, so mixing is safe; a client should use one
+mode. `/lab/world` only uses `walk`.
 
 Clients reconcile from `world:interest.self` when predicted and accepted positions/heights diverge.
 
@@ -392,8 +398,8 @@ Successful action commands (including `interact` and the claim/role/transfer act
 `world:event` `player:action` with `data: { from, action, plotId? }`; Garden events also carry `data.from`. Clients
 replay the acting avatar's `Use` animation from these host-validated events; duplicate command replays do not re-emit
 the event. Collision layout, interaction range and spawn are signed in the host's manifest `gameplay` descriptor (see
-above) but are not carried across portals; a target host enforces its own signed rules. Legacy absolute `move` remains
-accepted; the vertical model is flat-ground only (no terrain/slopes).
+above) but are not carried across portals; a target host enforces its own signed rules. Legacy absolute `move` is opt-in
+(`allowLegacyMove`, default false); the vertical model is flat-ground only (no terrain/slopes).
 
 ## Private social graph, groups and reports (host-local)
 

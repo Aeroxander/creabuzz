@@ -660,6 +660,13 @@ export class WorldRuntime {
   }
 
   private handleMove(context: { state: WorldSave; command: CommandEnvelope; now: number }): CommandResult {
+    if (!this.config.allowLegacyMove) {
+      return {
+        ok: false,
+        error: "Legacy absolute move is disabled on this host; use walk input intents.",
+        code: "legacy_move_disabled",
+      };
+    }
     const payload = context.command.payload;
     if (!isRecord(payload) || typeof payload.x !== "number" || typeof payload.z !== "number") {
       return { ok: false, error: "Move needs a finite x/z target.", code: "invalid_move" };

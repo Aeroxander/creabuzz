@@ -43,7 +43,7 @@ These are enforced by the kernel/host and covered by tests:
 | One writer per shard | Advisory pid lock; second runtime refuses while live; stale locks reclaimed once. |
 | Restart persistence | Atomic fsync+rename JSON snapshots; clock, players, claims/crops and ledgers survive restart. A failed save keeps the dirty flag and retries; shutdown waits for queued writes before releasing the lock. |
 | Interest is filtered | Spatial grid with radius/hysteresis; two-client runtime + browser tests show a far player is not sent; self is not duplicated in the player list. |
-| Server-authoritative movement/action | The reference client sends `walk` input intents; the host runs the shared `CharacterController` over the XZ collision layout from signed manifest `gameplay` (`boxes`/`circles`, radius 0.38) with ≤1/60 s substeps, grounded-only jump/gravity and flat-ground landing, clears input unrefreshed for >4 ticks, and broadcasts accepted `x`/`z`/`yaw`/`y` in interest. A legacy absolute `move` command is still accepted with bounds/step clamp + collision. Host checks ownership/timing and owns inventory/claim state. `interact` is range-checked against the plot rectangle and re-validates ownership/role/state; successful actions emit generic `player:action` (`from`, `action`, `plotId?`) plus Garden events for remote `Use` replay. Client prediction/visuals are advisory. |
+| Server-authoritative movement/action | The reference client sends `walk` input intents; the host runs the shared `CharacterController` over the XZ collision layout from signed manifest `gameplay` (`boxes`/`circles`, radius 0.38) with ≤1/60 s substeps, grounded-only jump/gravity and flat-ground landing, clears input unrefreshed for >4 ticks, and broadcasts accepted `x`/`z`/`yaw`/`y` in interest. A legacy absolute `move` command is disabled by default (`legacy_move_disabled`); a host can opt in with `allowLegacyMove: true` (bounds/step clamp + collision still apply). Host checks ownership/timing and owns inventory/claim state. `interact` is range-checked against the plot rectangle and re-validates ownership/role/state; successful actions emit generic `player:action` (`from`, `action`, `plotId?`) plus Garden events for remote `Use` replay. Client prediction/visuals are advisory. |
 
 ## What a host can still do
 
@@ -187,10 +187,10 @@ Before shipping any token, item, currency or redeemable thing:
 - The gameplay transport is still partial: the reference client's `walk` input intents are host-simulated by the shared
   `CharacterController` (collision, speed/acceleration, grounded-only jump, substeps, stale-input stop) and `y` is
   broadcast; `interact` is range-checked and generic `player:action` events drive remote `Use` only after host
-  acceptance. But the **legacy absolute `move` command remains accepted** with step/bounds/collision clamping, so a
-  modified client can still request any target within the speed/step envelope via `move`; disabling/gating `move` for
-  public worlds is follow-up work. Neither mode lets a client pass collision, exceed its allowance, interact from out of
-  range or advance a plot without permission checks. Interaction range, collision layout and spawn are validated host
+  acceptance. The legacy absolute `move` command is **disabled by default**; a host may explicitly set
+  `allowLegacyMove: true` for old clients/tests, in which case it retains bounds/step/collision clamping and a modified
+  client could request targets within that envelope via `move`. Neither mode lets a client pass collision, exceed its
+  allowance, interact from out of range or advance a plot without permission checks. Interaction range, collision layout and spawn are validated host
   config (≤256 collision entries per kind; spawn within bounds) and are carried in the signed manifest `gameplay`
   descriptor. The kernel treats `gameplay` as opaque JSON: it is covered by the manifest signature/hash (tampering fails
   `manifest_bad_signature`), but `verifyManifest` does not schema-validate it; verifiers should validate the schema
@@ -199,9 +199,9 @@ Before shipping any token, item, currency or redeemable thing:
   samples plus interpolation; host tick rate bounds update frequency. Vertical state is ephemeral and flat-ground only.
   Do not treat client-side prediction/animation as anti-cheat evidence.
 - The `/lab/world` browser client now verifies manifest signatures, expiry and server/world binding before using
-  `manifest.gameplay`; tampered/expired worlds are dropped and unverified joins/targets refused. Remaining browser
-  cleanup: session-proof construction and command envelopes still live in app code rather than a shared browser
-  protocol module.
+  `manifest.gameplay`; tampered/expired worlds are dropped and unverified joins/targets refused. Browser session-proof and
+  portal-consent templates plus command envelopes now come from the shared framework (signed by the app's signer), so
+  there is one field-order/tag definition rather than app-local copies.
 - Add automatic manifest refresh/rotation with a rotation record and old-key trust window.
 - Kind-37025 relay ingest/scope/publication and host `offerRelayUrls`/`directoryRelayUrls` are implemented in the repo;
   production relays still need redeployment, and global ranking/moderation of offers is not built. Relay-discovered

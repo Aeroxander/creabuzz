@@ -118,6 +118,7 @@ function hostConfig(
     dataDir,
     keypair,
     ...(adminToken === undefined ? {} : { adminToken }),
+    allowLegacyMove: true,
     ruleset: { gameId: "moderation-test", engine: "creaton-world-sdk", engineVersion: "0.1.0", rules: RULES },
     origins: ["http://localhost:3100", `http://127.0.0.1:${port}`],
     worlds,

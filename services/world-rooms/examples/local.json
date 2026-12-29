@@ -2,6 +2,7 @@
   "serverId": "local-host",
   "url": "http://localhost:4200",
   "dataDir": ".data/local",
+  "allowLegacyMove": false,
   "origins": ["http://localhost:3100", "http://127.0.0.1:3100"],
   "worlds": [
     {

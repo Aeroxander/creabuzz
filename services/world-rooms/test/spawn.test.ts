@@ -77,6 +77,7 @@ async function openRuntime(world: WorldDefinition, dataDir: string, keypair: Ser
     url: "http://127.0.0.1:4999",
     dataDir,
     keypair,
+    allowLegacyMove: true,
     ruleset: { gameId: "spawn-runtime-test", engine: "creaton-world-sdk", engineVersion: "0.1.0", rules: RULES },
     worlds: [world],
   });

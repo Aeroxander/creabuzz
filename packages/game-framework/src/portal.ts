@@ -1,6 +1,6 @@
 import { finalizeEvent, verifyEvent } from "nostr-tools/pure";
 import type { JsonValue } from "./canonical.js";
-import { PLAYER_SESSION_KIND, PLAYER_SESSION_TAG } from "./auth.js";
+import { PLAYER_SESSION_KIND, PLAYER_SESSION_TAG, type UnsignedNostrEvent } from "./auth.js";
 import { signDomain, serverPublicKey, verifyDomain } from "./crypto.js";
 import { DOMAINS, PROTOCOL_VERSION, invalid, VALID, type VerificationResult } from "./constants.js";
 import { verifyManifest, type SignedWorldManifest } from "./manifest.js";
@@ -182,6 +182,34 @@ export function signPortalConsent(input: PortalTicketInput, playerSecretKey: Uin
 }
 
 /**
+ * Build the unsigned template for event-based portal consent: a kind-27000
+ * NIP-01 event whose content JSON and tags mirror the exact journey fields.
+ * `created_at` is `options.now` (floored Unix seconds) when supplied, otherwise
+ * the current time. Validation and errors match
+ * {@link createPortalConsentEvent} (except that no signing key is checked,
+ * since the template is unsigned).
+ *
+ * The template is browser-safe: NIP-07/passkey signers can sign it and the
+ * source host verifies the signed event with {@link verifyPortalConsentEvent}.
+ */
+export function portalConsentTemplate(
+  input: PortalTicketInput,
+  options: { now?: number } = {},
+): UnsignedNostrEvent {
+  validatePortalConsentInput(input);
+  const now = options.now ?? Math.floor(Date.now() / 1000);
+  if (typeof now !== "number" || !Number.isFinite(now)) {
+    throw new Error("portal: now must be a finite Unix timestamp in seconds");
+  }
+  return {
+    kind: PLAYER_SESSION_KIND,
+    created_at: Math.floor(now),
+    tags: portalConsentTags(input),
+    content: JSON.stringify(portalConsentContent(input)),
+  };
+}
+
+/**
  * Sign player consent for a portal journey as an ephemeral NIP-01 kind-27000
  * event so NIP-07/passkey signers can consent without a raw BIP-340 message
  * signature. The event is never published to a relay.
@@ -197,23 +225,11 @@ export function createPortalConsentEvent(
   playerSecretKey: Uint8Array,
   options: { now?: number } = {},
 ): NostrEvent {
-  validatePortalConsentInput(input);
-  const now = options.now ?? Math.floor(Date.now() / 1000);
-  if (typeof now !== "number" || !Number.isFinite(now)) {
-    throw new Error("portal: now must be a finite Unix timestamp in seconds");
-  }
+  const template = portalConsentTemplate(input, options);
   if (serverPublicKey(playerSecretKey) !== input.playerPubkey) {
     throw new Error("portal: player secret key does not match playerPubkey");
   }
-  return finalizeEvent(
-    {
-      kind: PLAYER_SESSION_KIND,
-      created_at: Math.floor(now),
-      tags: portalConsentTags(input),
-      content: JSON.stringify(portalConsentContent(input)),
-    },
-    playerSecretKey,
-  ) as NostrEvent;
+  return finalizeEvent(template, playerSecretKey) as NostrEvent;
 }
 
 /**

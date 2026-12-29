@@ -218,6 +218,7 @@ test("GET /worlds exposes the configured collision layout, boundsHalfExtent and 
     assert.equal(response.status, 200);
     const body = (await response.json()) as { serverId: string; worlds: any[] };
     assert.equal(body.serverId, "collision-host");
+    assert.equal((body as { allowLegacyMove?: boolean }).allowLegacyMove, false);
     assert.deepEqual(
       body.worlds.map((world) => world.worldId),
       ["plaza", "garden"],
@@ -302,6 +303,7 @@ async function makeRuntime(label: string, collision?: WorldDefinition["collision
     url: "http://127.0.0.1:4999",
     dataDir,
     keypair: HOST_KEYS,
+    allowLegacyMove: true,
     ruleset: { gameId: "collision-runtime-test", engine: "creaton-world-sdk", engineVersion: "0.1.0", rules: RULES },
     worlds: [world],
   });

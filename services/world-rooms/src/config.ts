@@ -85,6 +85,11 @@ export interface WorldHostConfig {
   manifestTtlSeconds?: number;
   /** Browser origins allowed to call the HTTP and WebSocket surface. Defaults to local gameweb origins. */
   origins?: string[];
+  /**
+   * Keep the legacy absolute `move {x,z}` command available for old clients.
+   * Disabled by default: the reference client uses `walk` input intents.
+   */
+  allowLegacyMove?: boolean;
   /** Optional shared secret required on /exports and /imports. */
   adminToken?: string;
   /** Manifests trusted for incoming portals and soft imports, by serverId. */
@@ -128,6 +133,8 @@ export interface ResolvedHostConfig {
   ruleset: RulesetSettings;
   manifestTtlSeconds: number;
   origins: string[];
+  /** Legacy absolute `move` availability; default false. */
+  allowLegacyMove: boolean;
   adminToken?: string;
   trustedSourceManifests: SignedWorldManifest[];
   trustedSourceUrls: string[];
@@ -359,6 +366,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
     ruleset,
     manifestTtlSeconds: Math.max(60, Math.floor(config.manifestTtlSeconds ?? 3600)),
     origins: config.origins ?? DEFAULT_HOST_ORIGINS,
+    allowLegacyMove: config.allowLegacyMove === true,
     ...(config.adminToken === undefined ? {} : { adminToken: config.adminToken }),
     trustedSourceManifests: config.trustedSourceManifests ?? [],
     trustedSourceUrls: config.trustedSourceUrls ?? [],

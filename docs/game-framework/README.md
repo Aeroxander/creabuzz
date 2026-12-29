@@ -24,7 +24,7 @@ implemented and verified.
 | Two-host federation proof | [`services/world-rooms/test/federation.test.ts`](../../services/world-rooms/test/federation.test.ts) | Two independent CLI processes, same ruleset; signed auth for join/accept/export/import; player-consented portal A→B; replay and ruleset-mismatch refusal; soft export A→B with overwrite/replay refusal; claims stay local |
 | 3D asset pipeline spike | [`gameweb` `/lab/assets`](../../gameweb/src/features/lab/OneGameAssetLab.tsx) + [`scripts/world-assets/spike`](../../scripts/world-assets/spike/README.md) | Baku headless-Blender/Psychoscript generates an original low-poly tree, five turnip growth stages and a café set (8 static GLBs); a Node-generated, Baku-previewed skinned **sprout** adds five clips (Idle/Walk/Run/Jump/Use). GLBs load into live One Game labs and Baku previews/contact sheet are shown. Procedural only (no packs converted yet); 9 GLBs, 16,106 tris, ~1.1 MB, glTF Validator clean |
 | One Game capability spike | [`gameweb` `/lab/engine`](../../gameweb/src/features/lab/OneGameEngineLab.tsx) + [ONE_GAME_CAPABILITY.md](ONE_GAME_CAPABILITY.md) | Proven in Chromium: skinned GLB clips + crossfade, custom character controller with circle/AABB collision and wall sliding, pointer ray-picking, proximity/`E` interaction, Web Audio. Gaps: no built-in character controller, animation state machine/IK, nav/terrain, streaming music; Jolt ships in the One runtime but `one/game/physics` does not resolve in the web build (One 3.27.1 bundler defect); WebGPU only. Verdict: viable web client with a custom gameplay layer. **One Game is the single planned client; Godot is only a decision-trigger fallback, not a parallel client** |
-| One Game gameplay layer | [`packages/game-play`](../../packages/game-play) (`@creaton/game-play`, shared by host + web) + [`/lab/play`](../../gameweb/src/features/lab/OneGamePlayLab.tsx) + [ONE_GAME_GAMEPLAY.md](ONE_GAME_GAMEPLAY.md) | Pure, tested modules: XZ collision with wall sliding, character controller (walk/run/jump/gravity/grounding/events), five-state animation machine with real Idle/Walk/Run/Jump/Use clips, proximity interaction, grid A* + waypoint follower, and a local till→plant→water→grow→harvest farm loop. Host imports it for the `walk` CharacterController simulation (collision, jump/gravity, `y` broadcast), authoritative `interact` and proximity checks; `/lab/world` imports it for prediction, avatars, animation, E prompts and interpolated remotes, replaying `Use` from host `player:action`/Garden events; `/lab/play` is the full solo Sprout Hollow lab (Baku tree/café/crops, A* NPC, farm loop, audio). Browser-verified across both labs; disabling the legacy `move` command and manifest-carried collision/interaction data remain future work |
+| One Game gameplay layer | [`packages/game-play`](../../packages/game-play) (`@creaton/game-play`, shared by host + web) + [`/lab/play`](../../gameweb/src/features/lab/OneGamePlayLab.tsx) + [ONE_GAME_GAMEPLAY.md](ONE_GAME_GAMEPLAY.md) | Pure, tested modules: XZ collision with wall sliding, character controller (walk/run/jump/gravity/grounding/events), five-state animation machine with real Idle/Walk/Run/Jump/Use clips, proximity interaction, grid A* + waypoint follower, and a local till→plant→water→grow→harvest farm loop. Host imports it for the `walk` CharacterController simulation (collision, jump/gravity, `y` broadcast), authoritative `interact` and proximity checks; `/lab/world` imports it for prediction, avatars, animation, E prompts and interpolated remotes, replaying `Use` from host `player:action`/Garden events; `/lab/play` is the full solo Sprout Hollow lab (Baku tree/café/crops, A* NPC, farm loop, audio). Browser-verified across both labs; legacy `move` is disabled by default (`allowLegacyMove` opt-in), and manifest-carried collision/interaction data is verified by the browser |
 | Docs | this directory | Protocol envelope, hosting guide, threat model, extension points |
 
 ## What is intentionally not done yet
@@ -63,9 +63,10 @@ implemented and verified.
   and default spawn are signed into each manifest's `gameplay` descriptor (tamper-checked); `/worlds` mirrors them for
   older clients and `/lab/world` verifies the manifest (signature/expiry/server+world binding via the linked framework)
   before using the manifest copy; tampered worlds are dropped and unverified joins are refused. Still missing:
-  disabling/gating the legacy absolute `move` command (kept for compatibility), portal-carried gameplay trust (today
-  each target host enforces its own signed rules), sharing the remaining browser session-proof/command-envelope
-  helpers, the lab's `FarmModel` as the host Garden, and A* NPCs on the host. The controller is flat-ground (height seam
+  portal-carried gameplay trust (today each target host enforces its own signed rules), the lab's `FarmModel` as the
+  host Garden, and A* NPCs on the host. Legacy absolute `move` is disabled by default (`allowLegacyMove` opt-in);
+  browser session-proof/portal-consent templates and command envelopes are built by the shared framework and signed by
+  the app's signer. The controller is flat-ground (height seam
   only), animation is a five-state machine, and navigation is a static grid; slopes/steps, Jolt rigid bodies, save/load
   and villager behaviours are future work.
 
@@ -194,16 +195,16 @@ What the tests cover, mapped to the acceptance list:
   transitions/use lock/playback, interaction nearest/range/dynamic updates, A* routing/no-corner-cutting/unreachable/
   `PathFollower`, and the full farm lifecycle/inventory/failures. Chromium/WebGPU browser evidence covers Idle/Walk/Run/
   Jump/Use clips, crate collision, till→plant→water→grow→harvest, the café chime and an NPC walking A* waypoints.
-- **Gameplay host/world integration:** `@creaton/game-play` has 4 package smoke tests; framework **37** (manifest
-  gameplay signature coverage), SDK **15** (gameplay pass-through) and **21** new host tests (world-rooms **63**,
+- **Gameplay host/world integration:** `@creaton/game-play` has 4 package smoke tests; framework **45** (manifest
+  gameplay + browser templates/command tests), SDK **15** (gameplay pass-through) and **22** new host tests (world-rooms **64**,
   including box/circle stop+slide, unchanged bounds semantics, config validation, `/worlds`/manifest gameplay mirror,
-  authoritative jump/double-jump/landing, the proximity `interact` loop, 7 `walk` input tests and 5 spawn tests).
+  authoritative jump/double-jump/landing, the proximity `interact` loop, 7 `walk` input tests, 5 spawn tests and the legacy-move gate; the browser protocol templates are unit-tested in gameweb).
   Chromium/WebGPU two-client evidence against a live host covers signed `manifest.gameplay` consumption
   (`gameplaySource: "manifest"`), the client-predicted box stop matched by host acceptance, Walk/Run/Jump clips on the
   sprout avatar (host `self.y = 0.45`, remote jump/landing), camera orbit, interpolated remote `Walk`→`Idle`, chat, an
   E-only claim→plant→water→grow→harvest loop with remote `Use` from `player:action`, Garden claim/crop sync, and the
   cross-host portal flow with the target host join. The browser suite was rerun under both `walk` and signed gameplay;
-  gameweb has 73 tests including 4 manifest-verification unit tests, and a tampered-`gameplay` browser run was rejected
+  gameweb has 77 tests including 4 manifest-verification and 4 protocol-template unit tests, and a tampered-`gameplay` browser run was rejected
   (`manifest_bad_signature`, no worlds/join) while valid hosts verified.
 - **Account UX:** passkey/local/recovery-key and NIP-07 browser-extension sign-in tests cover precedence, explicit
   extension choice, reload restore, missing-extension blocking, sign-out and recovery-key switching (13 tests).

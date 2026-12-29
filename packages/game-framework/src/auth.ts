@@ -16,6 +16,19 @@ export const PLAYER_SESSION_TAG = "creaton-player-session";
 /** Operations a proof can authorise. Each proof is single-purpose and single-use. */
 export type PlayerSessionPurpose = "join" | "portal-accept" | "export" | "import" | "social";
 
+/**
+ * An unsigned NIP-01 event template. It carries the exact fields a signer
+ * needs (kind, created_at, tags and content) but no id, pubkey or signature, so
+ * browser signers (NIP-07, passkeys) can sign the same event shape the host
+ * verifies without rebuilding the protocol fields themselves.
+ */
+export interface UnsignedNostrEvent {
+  kind: number;
+  created_at: number;
+  tags: string[][];
+  content: string;
+}
+
 const PURPOSES: readonly PlayerSessionPurpose[] = ["join", "portal-accept", "export", "import", "social"];
 const DEFAULT_MAX_LIFETIME_SECONDS = 300;
 const CLOCK_SKEW_SECONDS = 60;
@@ -68,19 +81,19 @@ function optionalNonEmptyString(value: unknown): value is string | undefined {
 }
 
 /**
- * Sign a player session proof with the player's key. The proof is a complete
- * NIP-01 event: kind 27000, content JSON in the documented field order, and
- * tags mirroring every content field. `created_at` is `options.now` (Unix
- * seconds) when supplied.
+ * Build the unsigned template for a player session proof: kind 27000, content
+ * JSON in the documented field order, and tags mirroring every content field.
+ * `created_at` is `options.now` (Unix seconds) when supplied, otherwise the
+ * current time. Validation and errors match {@link createPlayerSessionProofEvent}
+ * (except that no signing key is checked, since the template is unsigned).
  *
- * Throws on malformed input or when the signing key does not match
- * `playerPubkey`. The event is ephemeral and must not be published.
+ * The template is browser-safe: callers sign it with any NIP-01 signer and the
+ * host verifies the signed event with {@link verifyPlayerSessionProofEvent}.
  */
-export function createPlayerSessionProofEvent(
+export function playerSessionProofTemplate(
   input: PlayerSessionProofInput,
-  secretKey: Uint8Array,
   options: { now?: number } = {},
-): NostrEvent {
+): UnsignedNostrEvent {
   if (!isPurpose(input.purpose)) {
     throw new Error("auth: purpose must be join, portal-accept, export, import or social");
   }
@@ -104,10 +117,6 @@ export function createPlayerSessionProofEvent(
   const createdAt = options.now ?? Math.floor(Date.now() / 1000);
   if (typeof createdAt !== "number" || !Number.isFinite(createdAt)) {
     throw new Error("auth: now must be a finite Unix timestamp in seconds");
-  }
-  const signer = serverPublicKey(secretKey);
-  if (signer !== input.playerPubkey) {
-    throw new Error("auth: playerPubkey does not match the signing key");
   }
 
   const content = {
@@ -133,10 +142,28 @@ export function createPlayerSessionProofEvent(
   if (input.worldId !== undefined) tags.push(["world", input.worldId]);
   if (input.shardId !== undefined) tags.push(["shard", input.shardId]);
 
-  return finalizeEvent(
-    { kind: PLAYER_SESSION_KIND, created_at: Math.floor(createdAt), tags, content: JSON.stringify(content) },
-    secretKey,
-  ) as NostrEvent;
+  return { kind: PLAYER_SESSION_KIND, created_at: Math.floor(createdAt), tags, content: JSON.stringify(content) };
+}
+
+/**
+ * Sign a player session proof with the player's key. The proof is a complete
+ * NIP-01 event: kind 27000, content JSON in the documented field order, and
+ * tags mirroring every content field. `created_at` is `options.now` (Unix
+ * seconds) when supplied.
+ *
+ * Throws on malformed input or when the signing key does not match
+ * `playerPubkey`. The event is ephemeral and must not be published.
+ */
+export function createPlayerSessionProofEvent(
+  input: PlayerSessionProofInput,
+  secretKey: Uint8Array,
+  options: { now?: number } = {},
+): NostrEvent {
+  const template = playerSessionProofTemplate(input, options);
+  if (serverPublicKey(secretKey) !== input.playerPubkey) {
+    throw new Error("auth: playerPubkey does not match the signing key");
+  }
+  return finalizeEvent(template, secretKey) as NostrEvent;
 }
 
 /** Stable proof id: the NIP-01 event id the host records as consumed. */

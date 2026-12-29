@@ -56,6 +56,7 @@ async function makeRuntime(
     url: "http://127.0.0.1:4999",
     dataDir,
     keypair,
+    allowLegacyMove: true,
     ruleset: { gameId: "runtime-test", engine: "creaton-world-sdk", engineVersion: "0.1.0", rules: RULES },
     worlds: [world],
   });
@@ -602,5 +603,54 @@ test("jump is host-authoritative: vertical motion broadcasts, double-jump is ign
   } finally {
     await runtime.dispose();
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("legacy absolute move is disabled by default and only works with explicit allowLegacyMove", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "creaton-runtime-legacy-gate-"));
+  const optInDir = await mkdtemp(path.join(tmpdir(), "creaton-runtime-legacy-optin-"));
+  const baseConfig = {
+    serverId: "host-gate",
+    url: "http://127.0.0.1:4999",
+    keypair: generateServerKeypair(),
+    ruleset: { gameId: "runtime-test", engine: "creaton-world-sdk", engineVersion: "0.1.0", rules: RULES },
+    worlds: [PLAZA],
+  };
+  try {
+    const config = resolveHostConfig({ ...baseConfig, dataDir: dir });
+    assert.equal(config.allowLegacyMove, false);
+    const manifest = manifestForWorld(config, config.worlds[0]!);
+    const runtime = await WorldRuntime.create({ world: config.worlds[0]!, config, manifest });
+    try {
+      const transport = new MockTransport();
+      assert.equal((await runtime.joinSession("gate", transport, { pubkey: PLAYER_A, name: "Gate", auth: authFor(runtime, PLAYER_A_KEYS) })).ok, true);
+      const denied = await runtime.handleCommand("gate", commandFor(runtime, PLAYER_A, "move", { x: 3, z: 0 }));
+      assert.equal(denied.ok, false);
+      assert.equal(codeOf(denied), "legacy_move_disabled");
+      assert.equal(runtime.state.players[PLAYER_A]?.x, 0);
+      // Input-intent movement remains available on the same host.
+      assert.equal((await runtime.handleCommand("gate", commandFor(runtime, PLAYER_A, "walk", { moveX: 1, moveZ: 0 }))).ok, true);
+      runtime.tick(200);
+      assert.ok((runtime.state.players[PLAYER_A]?.x ?? 0) > 0.1);
+    } finally {
+      await runtime.dispose();
+    }
+
+    const optInConfig = resolveHostConfig({ ...baseConfig, dataDir: optInDir, allowLegacyMove: true });
+    assert.equal(optInConfig.allowLegacyMove, true);
+    const optInManifest = manifestForWorld(optInConfig, optInConfig.worlds[0]!);
+    const optInRuntime = await WorldRuntime.create({ world: optInConfig.worlds[0]!, config: optInConfig, manifest: optInManifest });
+    try {
+      const transport = new MockTransport();
+      assert.equal((await optInRuntime.joinSession("legacy", transport, { pubkey: PLAYER_A, name: "Legacy", auth: authFor(optInRuntime, PLAYER_A_KEYS) })).ok, true);
+      const accepted = await optInRuntime.handleCommand("legacy", commandFor(optInRuntime, PLAYER_A, "move", { x: 3, z: 0 }));
+      assert.equal(accepted.ok, true);
+      assert.equal(optInRuntime.state.players[PLAYER_A]?.x, 3);
+    } finally {
+      await optInRuntime.dispose();
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+    await rm(optInDir, { recursive: true, force: true });
   }
 });

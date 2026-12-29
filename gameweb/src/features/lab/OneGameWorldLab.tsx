@@ -10,6 +10,7 @@ import {
   type CircleCollider,
   type CollisionWorld,
 } from "@creaton/game-play";
+import { buildCommandEnvelope, type JsonValue } from "@creaton/game-framework";
 import { useAccount } from "../../lib/account";
 import { nameOf, useProfiles } from "../../lib/profiles";
 import { buildPlayerSessionProof, buildPortalConsentEvent, ensureLabPubkey, randomNonce } from "./world-auth";
@@ -25,7 +26,6 @@ import { checkWorldManifest, gameplayFromManifest, type GameplayManifestData } f
  */
 
 const DEFAULT_HOST = "http://localhost:4200";
-const PROTOCOL_VERSION = "creaton-game-world/0.1";
 const DEFAULT_BOUNDS_HALF_EXTENT = 24;
 const AVATAR_GLB = "/world-assets/spike/sprout.glb";
 const INITIAL_CAMERA_ORBIT = { yaw: 0, pitch: 0.58, radius: 12 };
@@ -144,11 +144,6 @@ interface RoomMeta {
 
 function shortKey(pubkey: string | undefined | null): string {
   return pubkey ? `${pubkey.slice(0, 6)}…${pubkey.slice(-4)}` : "someone";
-}
-
-function newCommandId(): string {
-  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  return `cmd-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
 }
 
 function clampNumber(value: number, min: number, max: number): number {
@@ -749,22 +744,22 @@ export function OneGameWorldLab() {
           // Input intents: the host runs the same CharacterController; the client never sends an accepted position.
           const sendWalk = (jumpFlag: boolean) => {
             lastInputSentAt = now;
-            activeRoom.send("world:command", {
-              protocolVersion: PROTOCOL_VERSION,
-              commandId: newCommandId(),
-              playerPubkey: meta.playerPubkey,
-              worldId: meta.worldId,
-              shardId: meta.shardId,
-              rulesetHash: meta.rulesetHash,
-              type: "walk",
-              payload: {
-                moveX: Math.round(moveX * 1000) / 1000,
-                moveZ: Math.round(moveZ * 1000) / 1000,
-                sprint,
-                ...(jumpFlag ? { jump: true } : {}),
-              },
-              issuedAt: Math.floor(Date.now() / 1000),
-            });
+            activeRoom.send(
+              "world:command",
+              buildCommandEnvelope({
+                playerPubkey: meta.playerPubkey,
+                worldId: meta.worldId,
+                shardId: meta.shardId,
+                rulesetHash: meta.rulesetHash,
+                type: "walk",
+                payload: {
+                  moveX: Math.round(moveX * 1000) / 1000,
+                  moveZ: Math.round(moveZ * 1000) / 1000,
+                  sprint,
+                  ...(jumpFlag ? { jump: true } : {}),
+                },
+              }),
+            );
           };
           if (jump) {
             // Send the jump immediately so the authoritative arc starts without waiting for the next 10 Hz input tick.
@@ -804,17 +799,17 @@ export function OneGameWorldLab() {
           interactRequestedRef.current = false;
           if (focus && activeRoom && meta && (!activeRoom.connection || activeRoom.connection.isOpen !== false)) {
             if (focus.actionable) {
-              activeRoom.send("world:command", {
-                protocolVersion: PROTOCOL_VERSION,
-                commandId: newCommandId(),
-                playerPubkey: meta.playerPubkey,
-                worldId: meta.worldId,
-                shardId: meta.shardId,
-                rulesetHash: meta.rulesetHash,
-                type: "interact",
-                payload: { plotId: focus.plotId },
-                issuedAt: Math.floor(Date.now() / 1000),
-              });
+              activeRoom.send(
+                "world:command",
+                buildCommandEnvelope({
+                  playerPubkey: meta.playerPubkey,
+                  worldId: meta.worldId,
+                  shardId: meta.shardId,
+                  rulesetHash: meta.rulesetHash,
+                  type: "interact",
+                  payload: { plotId: focus.plotId },
+                }),
+              );
             } else {
               setCommandError("That turnip is still growing.");
             }
@@ -1109,24 +1104,24 @@ export function OneGameWorldLab() {
     };
   }, []);
 
-  const sendAction = (type: string, payload: Record<string, unknown>) => {
+  const sendAction = (type: string, payload: Record<string, JsonValue>) => {
     const room = roomRef.current;
     const meta = roomMetaRef.current;
     if (!room || !meta) {
       setCommandError("Join a world before sending commands.");
       return;
     }
-    room.send("world:command", {
-      protocolVersion: PROTOCOL_VERSION,
-      commandId: newCommandId(),
-      playerPubkey: meta.playerPubkey,
-      worldId: meta.worldId,
-      shardId: meta.shardId,
-      rulesetHash: meta.rulesetHash,
-      type,
-      payload,
-      issuedAt: Math.floor(Date.now() / 1000),
-    });
+    room.send(
+      "world:command",
+      buildCommandEnvelope({
+        playerPubkey: meta.playerPubkey,
+        worldId: meta.worldId,
+        shardId: meta.shardId,
+        rulesetHash: meta.rulesetHash,
+        type,
+        payload,
+      }),
+    );
   };
 
   const handleConnect = () => {

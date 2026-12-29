@@ -1,39 +1,28 @@
 import { getPublicKey } from "nostr-tools/pure";
+import {
+  PLAYER_SESSION_KIND,
+  PLAYER_SESSION_TAG,
+  PROTOCOL_VERSION,
+  playerSessionProofTemplate,
+  portalConsentTemplate,
+  type NostrEvent,
+  type PlayerSessionPurpose,
+  type PortalTicketInput,
+  type UnsignedNostrEvent,
+} from "@creaton/game-framework";
 import { existingUserPubkey, getOrCreateIdentity, nsecToBytes, signAsUser } from "../../core/client/identity";
 
 /**
  * Browser-side signing helpers for the world protocol. The host verifies
- * these with @creaton/game-framework. Keep the constants and field order in
- * sync with docs/game-framework/PROTOCOL.md and packages/game-framework/src/auth.ts.
+ * these with @creaton/game-framework; the event templates come from the same
+ * package so field order, tags and constants cannot drift in the browser.
  */
 
-export const WORLD_PROTOCOL_VERSION = "creaton-game-world/0.1";
-export const PLAYER_SESSION_KIND = 27000;
-export const PLAYER_SESSION_TAG = "creaton-player-session";
+export { PLAYER_SESSION_KIND, PLAYER_SESSION_TAG, PROTOCOL_VERSION as WORLD_PROTOCOL_VERSION };
+export type { PlayerSessionPurpose };
 
-export type PlayerSessionPurpose = "join" | "portal-consent" | "portal-accept" | "export" | "import" | "social";
-
-export interface PlayerSessionProof {
-  id: string;
-  pubkey: string;
-  created_at: number;
-  kind: number;
-  tags: string[][];
-  content: string;
-  sig: string;
-}
-
-export interface PortalConsentInput {
-  rulesetHash: string;
-  playerPubkey: string;
-  sourceServerId: string;
-  targetWorldId: string;
-  targetShardId?: string;
-  nonce: string;
-  exportId?: string;
-  issuedAt: number;
-  expiresAt: number;
-}
+export type PlayerSessionProof = NostrEvent;
+export type PortalConsentInput = PortalTicketInput;
 
 /** Return the NIP-07/local identity pubkey, creating a stored local identity if needed. */
 export function ensureLabPubkey(): string {
@@ -48,7 +37,7 @@ export function randomNonce(bytes = 16): string {
   return Array.from(data, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function signSessionEvent(template: { kind: number; created_at: number; tags: string[][]; content: string }): Promise<PlayerSessionProof> {
+function signSessionEvent(template: UnsignedNostrEvent): Promise<PlayerSessionProof> {
   return signAsUser(template) as Promise<PlayerSessionProof>;
 }
 
@@ -70,29 +59,20 @@ export async function buildPlayerSessionProof(input: {
   const issuedAt = Math.floor(Date.now() / 1000);
   const expiresAt = issuedAt + (input.ttlSeconds ?? 120);
   const nonce = randomNonce();
-  const content = JSON.stringify({
-    protocolVersion: WORLD_PROTOCOL_VERSION,
-    purpose: input.purpose,
-    playerPubkey: input.playerPubkey,
-    serverId: input.serverId,
-    ...(input.worldId === undefined ? {} : { worldId: input.worldId }),
-    ...(input.shardId === undefined ? {} : { shardId: input.shardId }),
-    nonce,
-    issuedAt,
-    expiresAt,
-  });
-  const tags: string[][] = [
-    ["t", PLAYER_SESSION_TAG],
-    ["purpose", input.purpose],
-    ["server", input.serverId],
-    ["player", input.playerPubkey],
-    ["nonce", nonce],
-    ["expiration", String(expiresAt)],
-    ["protocol", WORLD_PROTOCOL_VERSION],
-  ];
-  if (input.worldId !== undefined) tags.push(["world", input.worldId]);
-  if (input.shardId !== undefined) tags.push(["shard", input.shardId]);
-  const signed = await signSessionEvent({ kind: PLAYER_SESSION_KIND, created_at: issuedAt, tags, content });
+  const template = playerSessionProofTemplate(
+    {
+      purpose: input.purpose,
+      playerPubkey: input.playerPubkey,
+      serverId: input.serverId,
+      worldId: input.worldId,
+      shardId: input.shardId,
+      nonce,
+      issuedAt,
+      expiresAt,
+    },
+    { now: issuedAt },
+  );
+  const signed = await signSessionEvent(template);
   if (signed.pubkey !== input.playerPubkey) {
     throw new Error("The active signer is not the player identity used for this world session.");
   }
@@ -106,38 +86,7 @@ export async function buildPlayerSessionProof(input: {
  * ticket. It is ephemeral and never published.
  */
 export async function buildPortalConsentEvent(input: PortalConsentInput): Promise<PlayerSessionProof> {
-  const nonce = input.nonce;
-  const content = JSON.stringify({
-    protocolVersion: WORLD_PROTOCOL_VERSION,
-    purpose: "portal-consent",
-    playerPubkey: input.playerPubkey,
-    rulesetHash: input.rulesetHash,
-    sourceServerId: input.sourceServerId,
-    targetWorldId: input.targetWorldId,
-    ...(input.targetShardId === undefined ? {} : { targetShardId: input.targetShardId }),
-    nonce,
-    ...(input.exportId === undefined ? {} : { exportId: input.exportId }),
-    issuedAt: input.issuedAt,
-    expiresAt: input.expiresAt,
-  });
-  const tags: string[][] = [
-    ["t", PLAYER_SESSION_TAG],
-    ["purpose", "portal-consent"],
-    ["player", input.playerPubkey],
-    ["ruleset", input.rulesetHash],
-    ["source", input.sourceServerId],
-    ["target", input.targetWorldId],
-  ];
-  if (input.targetShardId !== undefined) tags.push(["shard", input.targetShardId]);
-  tags.push(["nonce", nonce]);
-  if (input.exportId !== undefined) tags.push(["export", input.exportId]);
-  tags.push(["expiration", String(input.expiresAt)], ["protocol", WORLD_PROTOCOL_VERSION]);
-  const signed = await signSessionEvent({
-    kind: PLAYER_SESSION_KIND,
-    created_at: Math.floor(Date.now() / 1000),
-    tags,
-    content,
-  });
+  const signed = await signSessionEvent(portalConsentTemplate(input));
   if (signed.pubkey !== input.playerPubkey) {
     throw new Error("The active signer is not the player identity used for this portal consent.");
   }

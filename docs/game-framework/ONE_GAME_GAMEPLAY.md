@@ -92,9 +92,10 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   grid and `world:interest`. Unrefreshed input expires after **4 ticks** (then input clears and the controller
   decelerates to rest). Invalid payloads are rejected (`invalid_walk`; primitive payloads are caught earlier by the
   router as `command_payload`). The consuming client never sends a position or vertical state.
-- **Legacy `move` retained**: `move { x, z, yaw?, jump? }` still works with its original clamp/step/collision/vertical
-  path for compatibility and existing tests. Switching between modes (legacy → walk → legacy) transfers the accepted
-  position/vertical/yaw and clears the held input; mixing is safe but only one mode should drive a given client.
+- **Legacy `move` opt-in**: `move { x, z, yaw?, jump? }` is disabled by default (`legacy_move_disabled`); a host can set
+  `allowLegacyMove: true` for old clients/tests, preserving its clamp/step/collision/vertical path. Switching between
+  modes (legacy → walk → legacy) transfers the accepted position/vertical/yaw and clears the held input. `/worlds`
+  exposes the host-level flag; `/lab/world` only uses `walk`.
 - **Authoritative vertical/jump:** both modes keep ephemeral per-session `{ y, vy, grounded }` (not persisted; a rejoin
   starts on the ground), start a jump only when grounded, and advance gravity using the shared `JUMP_SPEED` (5.4) /
   `GRAVITY` (16) constants with ~1/60 s substeps. `world:interest` carries `y` in `self` and every `players[]` entry, so
@@ -165,10 +166,10 @@ Screenshots: [images/one-game-world-lab-avatar.png](images/one-game-world-lab-av
 
 Automated unit tests cover the pure layer: **55 new tests** across collision, character, animation, interaction,
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
-4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **73** (69 + 4 browser manifest-verification
-unit tests), framework **37** (36 + manifest gameplay signature coverage), SDK **15** (14 + gameplay pass-through) and the
-host has **63 tests** (42 existing + 7 collision/config/`/worlds`
-+ 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror tests; Garden/runtime event assertions
+4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **77** (69 + 4 manifest-verification + 4
+protocol-template tests), framework **45** (36 + manifest gameplay + 8 browser template/command tests), SDK **15** (14 +
+gameplay pass-through) and the host has **64 tests** (42 existing + 7 collision/config/`/worlds`
++ 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1 legacy-move-gate tests; Garden/runtime event assertions
 cover `data.from`, generic `player:action` and duplicate suppression). `one check` reports 0 errors and `one build` passes.
 
 A Chromium + WebGPU Playwright run against the built lab verified the end-to-end flow:
@@ -198,11 +199,11 @@ Idle).
   authoritative `interact`/E proximity, generic `player:action` events, remote vertical/action replay,
   prediction/reconciliation, interpolated remotes and animated avatars are wired. Collision, bounds, radius,
   interaction range and spawn are carried in the signed manifest `gameplay` descriptor (with `/worlds` fallback).
-  Still missing: disabling/gating the legacy absolute `move` command (kept for compatibility), the lab's `FarmModel`
-  as host Garden, and NPCs in the host. Gameplay data does not travel through portals; the target host enforces its own
-  signed rules. The world lab verifies manifest signatures/expiry/host+world binding before using `gameplay`; it still
-  constructs session proofs/command envelopes in app code rather than a shared browser protocol module (only manifest
-  verification is shared so far). Vertical simulation is flat-ground with the shared constants; the client still
+  Still missing: the lab's `FarmModel` as host Garden, and NPCs in the host (legacy `move` is disabled by default). Gameplay data does not travel through portals; the target host enforces its own
+  signed rules. The world lab verifies manifest signatures/expiry/host+world binding before using `gameplay`; session
+  proofs/portal consent now come from shared `playerSessionProofTemplate`/`portalConsentTemplate` builders and commands
+  from `buildCommandEnvelope` (signed with the app's NIP-07/passkey/local signer), so the duplicated browser protocol
+  constants/tags/field order are gone. Vertical simulation is flat-ground with the shared constants; the client still
   predicts locally and the host remains the acceptance boundary.
 - **Flat ground only.** `groundHeight` is a seam and can raise/lower the landing plane, but there are no ramps, slopes,
   steps, stairs, heightfields, moving platforms or kinematic rigid bodies. The controller is 2D ground-plane movement
@@ -221,10 +222,8 @@ Idle).
 
 ## Next steps
 
-1. **Harden the transport.** Gate or deprecate the legacy absolute `move` command once no old clients remain, and
-   decide whether gameplay descriptors should influence portal acceptance/trust beyond each host's own rules. Share the
-   remaining browser protocol/auth helpers (session-proof construction and command envelopes) through a browser-safe
-   framework subpath instead of app-local copies.
+1. **Harden the transport.** Decide whether gameplay descriptors should influence portal acceptance/trust beyond each
+   host's own rules; browser session-proof/portal-consent templates and command envelopes now share the framework.
 2. **Controller depth.** Ramps/steps/height, slopes and moving obstacles; retest `one/game/physics` after One upgrades;
    add falling/step-up logic and server/client reconciliation tests.
 3. **Animation depth.** More clips per action, state-machine events, blend trees/layers for upper-body tool use,
@@ -241,15 +240,15 @@ Idle).
 . ./bin/activate-hermit
 pnpm --filter @creaton/game-play check
 pnpm --filter @creaton/game-play test          # 4 package smoke tests
-pnpm --filter @creaton/game-framework test     # 37 tests (manifest gameplay coverage)
+pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 63 tests, incl. collision/config//worlds + jump + interact + walk + spawn
+pnpm --filter @creaton/world-rooms test        # 64 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate
 
 # web client/package tests + build
 cd gameweb
 ~/.local/bin/one check
-~/.local/bin/one test          # 73 tests, including the 55 gameplay + 4 manifest-verification tests
+~/.local/bin/one test          # 77 tests, including the 55 gameplay + 4 manifest + 4 protocol-template tests
 ~/.local/bin/one build
 ~/.local/bin/one serve --port 3100
 # open http://127.0.0.1:3100/lab/play in a WebGPU browser

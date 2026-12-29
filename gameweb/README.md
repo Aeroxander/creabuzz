@@ -126,8 +126,10 @@ world). The page:
   `manifest.gameplay` descriptor (`collision`, `boundsHalfExtent`, `playerRadius`, `interactionRange`, `spawn`) and
   falls back to the `/worlds` convenience fields for older hosts (`gameplaySource` in the test hook), then joins the
   selected Colyseus shard;
-- signs single-use kind-27000 player session proofs for joins, portal acceptance, exports, imports and the host-local
-  social endpoints (purpose `social`);
+- signs single-use kind-27000 player session proofs and portal-consent events from the shared framework templates
+  (`playerSessionProofTemplate`/`portalConsentTemplate`) with the active NIP-07/passkey/local signer, for joins, portal
+  acceptance, exports, imports and the host-local social endpoints (purpose `social`); commands are built with the
+  shared `buildCommandEnvelope`;
 - renders in-range players as the skinned five-clip sprout and Garden plots with `one/game`; claims/crops appear only
   when the world sends them in `world:interest`. If the sprout asset fails to load it falls back to the original boxes;
 - runs the shared `CharacterController` locally as prediction: camera-relative WASD/arrows, Shift run, Space jump,
@@ -281,7 +283,7 @@ TypeScript, shared by the host and the web client, and covered by 55 `one test` 
   `PathFollower` to walk a six-waypoint loop around the café, crate and tree, with its own animation state machine.
 - **HUD/test hook:** `window.__oneGamePlayLab.snapshot()` exposes read-only state (player, animation, events, focus,
   plots, inventory, NPC, audio, asset flags) for Playwright; it exposes no controls. The controls hint and test ids are
-  `play-*`; `one check`, `one test` (73 total, including 4 manifest-verification tests) and `one build` pass. The whole
+  `play-*`; `one check`, `one test` (77 total, including 4 manifest-verification and 4 protocol-template tests) and `one build` pass. The whole
   HUD/debug overlay (badge, Sprout Hollow intro/controls/notice/perf, Sprout/Garden/Neighbour cards) is **closed by
   default** for a clean game view; the **Debug** button (`play-debug-toggle`) opens it, and **Close debug** or the
   intro × (`play-info-close`) hides it again. Reloads start closed again.
@@ -290,8 +292,8 @@ The lab itself is solo and local (its `FarmModel`, NPC and A* grid are not the h
 and animation modules are integrated into `/lab/world` for prediction, host-enforced obstacles, avatars, authoritative
 jump, interpolated remotes, `walk` input intents, generic `player:action` events and proximity E interaction, and it
 consumes verified signed `manifest.gameplay` data (collision/interaction/spawn) with `/worlds` fallback. Terrain
-slopes/steps/Jolt, host-side A* NPCs, sharing the remaining session-proof/command-envelope helpers and disabling the
-legacy `move` command remain future work. The controller is flat-ground with a height seam.
+slopes/steps/Jolt and host-side A* NPCs remain future work; legacy absolute `move` is now disabled by default on the
+host, and browser protocol helpers now come from the shared framework. The controller is flat-ground with a height seam.
 
 ## Verified on the One web build
 

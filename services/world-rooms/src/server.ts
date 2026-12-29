@@ -394,6 +394,7 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
       app.get("/worlds", (_request, response) => {
         response.json({
           serverId: config.serverId,
+          allowLegacyMove: config.allowLegacyMove,
           worlds: [...runtimes.values()].map((runtime) => ({
             worldId: runtime.world.worldId,
             name: runtime.world.name,

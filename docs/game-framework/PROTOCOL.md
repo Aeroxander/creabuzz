@@ -160,6 +160,9 @@ published to a relay. The world protocol envelopes stay at `creaton-game-world/0
   `auth_required`/`auth_missing`, `auth_wrong_kind`, `auth_bad_signature`, `auth_wrong_purpose`, `auth_wrong_server`,
   `auth_wrong_player`, `auth_wrong_world`, `auth_wrong_shard`, `auth_expired`, `auth_not_yet_valid`, `auth_replayed`,
   `auth_lifetime_too_long`, `auth_bad_content`, `auth_invalid`.
+- **Browser builders:** the framework exports `playerSessionProofTemplate`, `portalConsentTemplate` and
+  `buildCommandEnvelope` so browser clients (NIP-07/passkey/local signers) build the exact same unsigned event templates
+  and envelopes without copying constants/tags/field order; signing still happens in the client's signer.
 - **Replay ledger:** consumed proof ids live in the host's persisted `TransferLedger` (`usedAuthProofs`, optional on old
   snapshots). The reference host consumes the id and flushes before admitting a join / returning an export, so a crash
   cannot permit replay here.
@@ -191,7 +194,8 @@ has nothing to do with land claims. Endpoint shapes, limits, privacy and failure
 (`{ moveX, moveZ, sprint?, jump? }`): the host runs the shared `CharacterController` over the world's XZ `collision`
 layout/bounds, substeps at ≤1/60 s, accepts only a grounded `jump` and broadcasts accepted `x`/`z`/`yaw` plus `y` in
 `world:interest`; input unrefreshed for more than four ticks clears and the controller decelerates. The legacy absolute
-`move { x, z, yaw?, jump? }` command is still accepted with its clamp/step/collision/jump semantics for compatibility.
+`move { x, z, yaw?, jump? }` command is disabled by default (`legacy_move_disabled`) and can be explicitly re-enabled with
+the host's `allowLegacyMove: true` for old clients/tests; its clamp/step/collision/jump semantics are unchanged.
 `world:interest` carries `y` for self and other players. The client predicts with the same `@creaton/game-play` rules
 using the layout advertised in `GET /worlds` (`collision`, `boundsHalfExtent`, `playerRadius`, `interactionRange`).
 Collision layout and interaction range are host config, not signed kernel data and not carried through portals;

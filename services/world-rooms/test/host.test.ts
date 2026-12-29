@@ -159,6 +159,7 @@ test("world host serves manifests/offers, syncs interest in Plaza and same proto
     dataDir,
     keypair,
     adminToken: ADMIN_TOKEN,
+    allowLegacyMove: true,
     ruleset: { gameId: "host-integration-test", engine: "creaton-world-sdk", engineVersion: "0.1.0", rules: RULES },
     origins: ["http://localhost:3100", `http://127.0.0.1:${port}`],
     worlds: [
