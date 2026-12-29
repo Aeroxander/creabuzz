@@ -2172,6 +2172,38 @@ export class WorldRuntime {
   }
 
   /**
+   * Whether one configured choice's quest effect can currently succeed for
+   * this player, using only authoritative host state (stored quest statuses
+   * and inventory). Choices without a quest effect are always available.
+   * Accept requires that accepting would activate the quest (no status, or a
+   * done repeatable quest) and that its prerequisite, when configured, is
+   * done; complete requires an active quest with every required stack present.
+   */
+  private dialogueChoiceAvailable(
+    npc: NpcRunner,
+    player: StoredPlayer,
+    choice: ResolvedNpcDialogueChoice,
+  ): boolean {
+    if (choice.acceptQuest !== undefined) {
+      const quest = npc.quests.find((candidate) => candidate.id === choice.acceptQuest);
+      if (quest === undefined) return false;
+      const status = getStoredQuestStatus(player, npc.id, quest.id);
+      if (status !== undefined && !(status === "done" && quest.repeatable === true)) return false;
+      if (quest.requires !== undefined) {
+        return getStoredQuestStatus(player, quest.requires.npcId, quest.requires.questId) === "done";
+      }
+      return true;
+    }
+    if (choice.completeQuest !== undefined) {
+      const quest = npc.quests.find((candidate) => candidate.id === choice.completeQuest);
+      if (quest === undefined) return false;
+      if (getStoredQuestStatus(player, npc.id, quest.id) !== "active") return false;
+      return quest.need.items.every(({ item, count }) => (player.inventory[item] ?? 0) >= count);
+    }
+    return true;
+  }
+
+  /**
    * Advance one player's branching conversation with a nearby NPC. Without a
    * `choiceId` the conversation restarts at `tree.start`; with one, the trimmed
    * id must name a choice on that player's current active node. Choice
@@ -2204,6 +2236,15 @@ export class WorldRuntime {
       const activeNode = tree.nodes.find((candidate) => candidate.id === activeNodeId);
       selectedChoice = activeNode?.choices.find((candidate) => candidate.id === choiceId);
       if (selectedChoice === undefined) {
+        return { ok: false, error: UNKNOWN_DIALOGUE_CHOICE_ERROR, code: "unknown_dialogue_choice" };
+      }
+      // Under filtering a configured but currently hidden choice is treated
+      // exactly like an unknown one: refuse it before resolving the target
+      // node, the talk cooldown and any effect, mutation, advance or event.
+      if (
+        this.world.filterDialogueChoices === true &&
+        !this.dialogueChoiceAvailable(npc, player, selectedChoice)
+      ) {
         return { ok: false, error: UNKNOWN_DIALOGUE_CHOICE_ERROR, code: "unknown_dialogue_choice" };
       }
       // Startup validation guarantees every `next` names an existing node.
@@ -2340,7 +2381,15 @@ export class WorldRuntime {
       delete session.npcDialogueNodes[npc.id];
     }
     session.lastTalkAt = context.now;
-    const choices = node.choices.map(({ id, label }) => ({ id, label }));
+    // Filtering happens after any effect so the offered replies reflect the
+    // player's post-effect quest status and inventory. A node whose configured
+    // choices are all hidden stays active and simply offers `choices: []`.
+    const choices = node.choices
+      .filter(
+        (choice) =>
+          this.world.filterDialogueChoices !== true || this.dialogueChoiceAvailable(npc, player, choice),
+      )
+      .map(({ id, label }) => ({ id, label }));
     this.broadcastEvent({
       type: "npc:talk",
       data: {

@@ -65,6 +65,23 @@ their existing cursor/result/event shapes and ignore `choiceId`. A two-client br
 `greet`, clicks through `about` → `restless` → terminal `farewell`, observer lines without buttons, E restart and chat
 delivery; the plain-dialogue browser regression stayed green.
 
+An optional world-level **`filterDialogueChoices: true`** (default false; non-boolean fails `world-host: world
+"<worldId>" filterDialogueChoices must be a boolean`) makes the host omit quest-effect choices that cannot currently
+succeed for the speaking player from both the `talk` result and the `npc:talk` event `choices`: choices without a quest
+effect always remain; an `acceptQuest` choice only when it would activate (no stored status, or `done` + repeatable) and
+its prerequisite is `done`; a `completeQuest` choice only when the quest is `active` and every required stack is present
+(multi-objective aware). The stored active node is unchanged, so a node with all choices hidden returns `choices: []`;
+bare talk still restarts at `start`. Sending a choice that exists in config but is unavailable to that player fails
+`unknown_dialogue_choice` ("That reply is not available.") before the cooldown, effects, mutation or node advance; with
+the flag off, all configured choices are returned and legacy `quest_locked` / `quest_not_active` / `quest_not_ready`
+paths apply. Filtering uses authoritative quest/inventory state, never client input; saves, manifests, exports and
+`/worlds` are unchanged and the reference client needs no changes. Both demo configs set the flag; Bram's `greet` shows
+only offer/bye before accepting and offer/handin/bye once the active errand is ready. A browser run (`filterDialogueChoices:
+true`, repeatable `turnip-run`) saw fresh greet `['offer','bye']` (no hand-in button), errand `['accept','decline']`,
+accepted-without-turnip `['later']`, greet after farming `['offer','handin','bye']`, hand-in → carrot ×1, greet after
+done `['offer','bye']`, errand after done `['accept','decline']`, re-accept → accepted `['later']`; the live demo Bram
+greet showed offer/bye (0 hand-in buttons) and the repeatable two-cycle run still passed.
+
 A tree NPC can also define **quests** (`quests`: 1..4 per NPC; each `{ id, title, need, reward: { items?, energy?,
 tools? } }`; id ≤32 chars unique per NPC, title ≤60, reward items 1..8 integer counts 1..1000, energy finite >0 and
 ≤10000 only when Garden energy is enabled, tools 1..8 ids naming configured world tools, at least one reward kind).
@@ -479,4 +496,7 @@ non-leak; unlimited tools never consume; initial full charges; per-action consum
 and harvestBonus, clamp-at-0, refused actions consuming nothing, energy-disabled discount exemption, stack and equip
 modes, exhausted tools with active stack tools, `interact` consuming once, quest/trade grant initialization, repeatable
 re-grant refill, raised/lowered/removed `uses`, stale ids, persistence/restart, interest `uses`/`usesLeft`; demo tools
-unchanged; 416 tests total).
+unchanged), 13 choice-filter tests (config default/true/false/non-boolean, resolved shape, demo configs, flag-off
+regression, single/multi/repeatable/prerequisite availability matrices, per-player and observer filtering, filtered
+result/event lists, hidden-choice direct sends with no mutation/node/event/cooldown, all-hidden nodes, terminal nodes,
+quest-free/linear worlds, manifest/`/worlds`/save/export unchanged; 429 tests total).

@@ -41,7 +41,7 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   88 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
-  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 374 new host tests (world-rooms 416); browser evidence.
+  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 387 new host tests (world-rooms 429); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
@@ -110,7 +110,18 @@ The generic v0 plan below is implemented on `gameframework`:
   Run ↻` with carrot 1; duplicate hand-in without re-accept returned "That errand is already complete." unchanged;
   offer → accept re-activated it; second farm + hand-in gave carrot 2 total and accepted/completed chat counts of 2,
   energy 50 → 47 → 44. On the live demo a fresh identity completed repeatable Bram twice: tracker `↻`, first hand-in
-  carrot 2 + Hoe, re-accept active again, second hand-in carrot 4, chat counts 2/2. Optional world **environment** (`dayLengthSeconds` 1..86400 default 600; optional weather
+  carrot 2 + Hoe, re-accept active again, second hand-in carrot 4, chat counts 2/2. Optional world-level
+  `filterDialogueChoices` (boolean, default false; non-boolean fails `world-host: world "<worldId>"
+  filterDialogueChoices must be a boolean`) hides quest choices that cannot succeed for the speaking player: non-effect
+  choices always, accept only when it would activate and its prerequisite is done, complete only when active and every
+  required stack is present. It filters both the `talk` result and `npc:talk` event `choices`; stored active nodes and
+  wire shapes are unchanged; a node with no available choices returns `[]`; direct sends of hidden ids fail
+  `unknown_dialogue_choice` before cooldown/mutation, while flag-off hosts keep legacy `quest_locked`/`quest_not_active`/
+  `quest_not_ready` paths. Demo worlds enable it. A browser run (repeatable `turnip-run`) saw fresh greet
+  `['offer','bye']`, errand `['accept','decline']`, accepted-without-turnip `['later']`, greet after farming
+  `['offer','handin','bye']`, greet after done `['offer','bye']`, errand after done `['accept','decline']`, and
+  re-accept → accepted `['later']`; the live demo Bram greet showed offer/bye (0 hand-in buttons) and the repeatable
+  two-cycle run still passed. Optional world **environment** (`dayLengthSeconds` 1..86400 default 600; optional weather
   `lengthSeconds` 1..86400 default 60 and 1..8 entries with id/name ≤32 chars, `energyRegenMultiplier` 0..4 default 1 and
   `cropGrowthMultiplier` 0.25..4 default 1) derives `timeOfDay { hour, phase, darkness }` (night/dawn/day/dusk, darkness
   0.45/0.2/0/0.2) and optional `weather { index, id, name, energyRegenMultiplier, cropGrowthMultiplier, progress,
@@ -273,9 +284,10 @@ The generic v0 plan below is implemented on `gameframework`:
   spring/turnip, summer/tomato, autumn/carrot, winter-fallow cycle. A real browser host-restart run verified
   that clients show a reconnect notice while the host is down, auto-rejoin the restarted host on the same data dir, and
   keep position, claim/crop, inventory and energy; the restored crop then grew and harvested. Still partial: the
-  controller is flat-ground without slopes/steps or Jolt, deeper quests (sequential multi-step, timed objectives,
-  locked-choice filtering), dynamic replanning/crowd separation or random utility weighting are absent
-  (contextual rules, branching dialogue trees, fetch quests including multi-item and repeatable quests, single-prerequisite/cross-NPC chains and deterministic
+  controller is flat-ground without slopes/steps or Jolt, deeper quests (sequential multi-step, timed objectives),
+  dynamic replanning/crowd separation or random utility weighting are absent
+  (contextual rules, branching dialogue trees with host-side choice filtering, fetch quests including multi-item and
+  repeatable quests, single-prerequisite/cross-NPC chains and deterministic
   needs-driven utility NPCs with weather/day-night and player-presence modifiers, persisted need values and a needs HUD
   are in place, with demo quest-giver Bram, merchant Pip and utility-AI Tilly),
   no additional distinct

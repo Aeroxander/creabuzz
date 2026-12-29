@@ -430,6 +430,7 @@ export const DEFAULT_WORLDS: WorldDefinition[] = [
     scene: DEMO_PLAZA_SCENE,
     restSpots: DEMO_REST_SPOTS,
     tools: DEMO_TOOLS,
+    filterDialogueChoices: true,
     npcs: [DEMO_GUIDE_NPC, DEMO_MOSS_NPC, DEMO_PIP_NPC, DEMO_BRAM_NPC, DEMO_TILLY_NPC],
   },
   {
@@ -447,6 +448,7 @@ export const DEFAULT_WORLDS: WorldDefinition[] = [
     scene: DEMO_GARDEN_SCENE,
     restSpots: DEMO_REST_SPOTS,
     tools: DEMO_TOOLS,
+    filterDialogueChoices: true,
     npcs: [DEMO_GUIDE_NPC, DEMO_MOSS_NPC, DEMO_PIP_NPC, DEMO_BRAM_NPC, DEMO_TILLY_NPC],
   },
 ];

@@ -2938,7 +2938,6 @@ test("CLI and example demo configs define Bram's repeatable turnip quest in both
           assert.equal(greet.line, expectedTree.nodes[0]!.text);
           assert.deepEqual(greet.choices, [
             { id: "offer", label: "What do you need?" },
-            { id: "handin", label: "Here's your turnip." },
             { id: "bye", label: "Not today." },
           ]);
 
@@ -2962,7 +2961,14 @@ test("CLI and example demo configs define Bram's repeatable turnip quest in both
 
           player.inventory.turnip = 1;
           clock.advance(250);
-          await talkAs(runtime, "sA", PLAYER_A, "bram", clock);
+          const greetWithTurnip = successResultOf(
+            await talkAs(runtime, "sA", PLAYER_A, "bram", clock),
+          ) as Record<string, unknown>;
+          assert.deepEqual(greetWithTurnip.choices, [
+            { id: "offer", label: "What do you need?" },
+            { id: "handin", label: "Here's your turnip." },
+            { id: "bye", label: "Not today." },
+          ]);
           clock.advance(250);
           const completed = successResultOf(
             await talkChoiceAs(runtime, "sA", PLAYER_A, "bram", "handin", clock),
@@ -2976,7 +2982,15 @@ test("CLI and example demo configs define Bram's repeatable turnip quest in both
           // re-activates it, and a second hand-in grants the same rewards again.
           player.inventory = { carrot: 2, turnip: 1 };
           clock.advance(250);
-          await talkAs(runtime, "sA", PLAYER_A, "bram", clock);
+          const greetDoneWithTurnip = successResultOf(
+            await talkAs(runtime, "sA", PLAYER_A, "bram", clock),
+          ) as Record<string, unknown>;
+          // A done quest can be re-accepted, but its hand-in stays hidden until
+          // the player accepts it again.
+          assert.deepEqual(greetDoneWithTurnip.choices, [
+            { id: "offer", label: "What do you need?" },
+            { id: "bye", label: "Not today." },
+          ]);
           clock.advance(250);
           const errandAgain = successResultOf(
             await talkChoiceAs(runtime, "sA", PLAYER_A, "bram", "offer", clock),
@@ -2992,7 +3006,14 @@ test("CLI and example demo configs define Bram's repeatable turnip quest in both
           assert.deepEqual(player.inventory, { carrot: 2, turnip: 1 });
 
           clock.advance(250);
-          await talkAs(runtime, "sA", PLAYER_A, "bram", clock);
+          const greetReactivated = successResultOf(
+            await talkAs(runtime, "sA", PLAYER_A, "bram", clock),
+          ) as Record<string, unknown>;
+          assert.deepEqual(greetReactivated.choices, [
+            { id: "offer", label: "What do you need?" },
+            { id: "handin", label: "Here's your turnip." },
+            { id: "bye", label: "Not today." },
+          ]);
           clock.advance(250);
           const completedAgain = successResultOf(
             await talkChoiceAs(runtime, "sA", PLAYER_A, "bram", "handin", clock),
@@ -3006,6 +3027,19 @@ test("CLI and example demo configs define Bram's repeatable turnip quest in both
             `${label}/${world.worldId}: two carrots per completion, the second turnip consumed`,
           );
           assert.deepEqual(player.tools, ["hoe"], `${label}/${world.worldId}: the Hoe is granted once`);
+
+          clock.advance(250);
+          const greetAfterSecondHandin = successResultOf(
+            await talkAs(runtime, "sA", PLAYER_A, "bram", clock),
+          ) as Record<string, unknown>;
+          assert.deepEqual(
+            greetAfterSecondHandin.choices,
+            [
+              { id: "offer", label: "What do you need?" },
+              { id: "bye", label: "Not today." },
+            ],
+            `${label}/${world.worldId}: hand-in is hidden again after completion`,
+          );
 
           runtime.tick(100);
           assert.deepEqual(

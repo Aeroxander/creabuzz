@@ -208,8 +208,9 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   `(11.5, 1.5)` with activity `trading`, base lines, a tomato rule and three stock-limited barter trades — Watering Can
   for 2 carrots (stock 1), Sickle for 2 turnips (stock 1) and Carrot for 1 turnip (stock 2)) and **Bram** (kind `elder`, default `wren`
   avatar; stationary at `(3.5, 1.5)`; a dialogue tree with one repeatable fetch quest, `Bram's Turnip Errand`: bring 1
-  turnip for 2 carrots and the **Hoe** tool, and accept it again after each completion; no energy reward so the same NPC
-  config is valid in both worlds) and **Tilly** (kind
+  turnip for 2 carrots and the **Hoe** tool, and accept it again after each completion; the demo worlds enable
+  `filterDialogueChoices` so unusable quest replies are hidden; no energy reward so the same NPC config is valid in both
+  worlds) and **Tilly** (kind
   `gardener`, `gardener` avatar, speed 1.4; needs-driven utility AI: rests at `(2.5, 6.5)` for 8 s, strolls a three-point
   route for 12 s and tends at `(-4.5, 1.5)` for 10 s, repeating as needs change; one talk line).
 - `scene.props` are **decorative only**, rendered by the reference client from the Baku-generated GLBs:
@@ -626,7 +627,8 @@ the source manifest from trust, verifies the export
   ≤64 chars, `minCount` integer 1..1,000,000 only with `hasItem`, `minEnergy`/`maxEnergy` in `[0, 10000]` with
   `minEnergy ≤ maxEnergy`, 1..16 lines ≤280 chars); optional `dialogueTree` (1..16 nodes, unique node ids ≤32 chars,
   text ≤280 chars, 0..4 choices per node with unique ids ≤32 chars, labels ≤60 chars and `next` naming an existing
-  node, `start` naming a node, not combined with `dialogue`/`dialogueRules`); optional quests (1..4 per NPC, id ≤32,
+  node, `start` naming a node, not combined with `dialogue`/`dialogueRules`); optional world-level
+  `filterDialogueChoices` boolean (default false; hides unavailable quest choices, see above); optional quests (1..4 per NPC, id ≤32,
   title ≤60, need either legacy item ≤32 + integer count 1..1000 or 1..4 item entries with keys ≤32 and integer counts
   1..1000 (forms not combinable), reward items ≤8 with integer counts 1..1000, energy reward >0 and
   ≤10000 only when Garden energy is enabled, optional `repeatable` boolean (default false), optional `requires { npcId,
@@ -821,7 +823,28 @@ checks mute and the 250 ms talk cooldown, and ignores client-supplied node ids. 
 starts (or restarts) at `start`; `talk { npcId, choiceId }` must name a choice on that player's current node. A missing,
 empty, non-string or unknown `choiceId`, or any `choiceId` when no node with choices is active, fails with
 `{ ok:false, code:"unknown_dialogue_choice", error:"That reply is not available." }`; the cooldown is checked before
-the active node changes, so a rate-limited reply does not advance the conversation. On success the host sets the
+the active node changes, so a rate-limited reply does not advance the conversation. **Choice filtering:** an optional
+world-level `filterDialogueChoices: true` (default false; non-boolean fails `world-host: world "<worldId>"
+filterDialogueChoices must be a boolean`) makes the host compute the choices available to the speaking player at each
+node from authoritative state: choices without a quest effect are always available; an `acceptQuest` choice only when
+it would activate (no stored status, or `done` + `repeatable`) and its prerequisite (if any) is `done`; a `completeQuest`
+choice only when the quest is `active` and every required stack is present (multi-objective aware). Unavailable quest
+choices are omitted from both the command result and the `npc:talk` event (observers receive the speaker's list), in
+config order; the active node id is still stored and a node with zero available choices returns `choices: []`. Directly
+sending a choice that exists in config but is unavailable to that player returns `unknown_dialogue_choice` ("That reply
+is not available.") before the cooldown, effects, mutation or node advance, so locked accepts and not-ready hand-ins
+cannot be forced. With the flag off/unset every configured choice is returned and the legacy `quest_locked` /
+`quest_not_active` / `quest_not_ready` paths apply exactly as before. Filtering is derived host-side (never from client
+input); saves, manifests, `/worlds`, events' other fields and client code are unchanged. Both CLI demo worlds and
+`examples/local.json` enable it, so Bram's `greet` shows only offer/bye before accepting (hand-in hidden) and
+offer/handin/bye once the active errand is ready; after completion the repeatable accept returns at `errand` while the
+hand-in stays hidden at `greet`. A browser run (Mira's repeatable turnip-run with the same tree shape) showed:
+fresh greet `['offer','bye']` with no hand-in button; errand `['accept','decline']`; accepted without a turnip
+`['later']`; after farming, greet `['offer','handin','bye']`; hand-in → done with carrot ×1; greet after done
+`['offer','bye']`; errand after done `['accept','decline']`; re-accept → accepted `['later']`. On the live demo, a fresh
+player's `greet` rendered only offer/bye (0 hand-in buttons), `errand` accept/decline and a terminal `accepted`; an
+active quest with no turnip still showed offer/bye, and the repeatable two-cycle run (carrots 2 then 4, accepted/completed
+chat counts 2 each) passed with filtering enabled. On success the host sets the
 player's active node to the chosen node's target (or clears it on a terminal node) and broadcasts `world:event`
 `npc:talk` with `{ from, name, npcId, kind, line, nodeId, choices: [{ id, label }], at }`; the command result is
 `{ npcId, name, kind, line, nodeId, choices, at }` (no `lineIndex`). Choice labels are host-configured and sent to all

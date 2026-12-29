@@ -908,6 +908,14 @@ export interface WorldDefinition {
    */
   toolMode?: ToolMode;
   /**
+   * When true, dialogue-tree `talk` results, `npc:talk` events and direct
+   * choice validation omit quest-effect choices that cannot currently succeed
+   * for the speaking player. Host-local presentation only: never signed
+   * manifest gameplay, persisted world state, or exported/ported. Defaults to
+   * false, which keeps every configured choice and the existing quest errors.
+   */
+  filterDialogueChoices?: boolean;
+  /**
    * Default spawn position on the XZ plane for newly created players. Defaults
    * to `{ x: 0, z: 0 }`. Must be finite and within ±`boundsHalfExtent`.
    */
@@ -992,6 +1000,8 @@ export interface ResolvedWorldDefinition {
   tools?: ResolvedToolDefinition[];
   /** Resolved tool application mode; always present (`"stack"` by default). */
   toolMode: ToolMode;
+  /** Present only when the world enables dialogue-choice filtering. */
+  filterDialogueChoices?: boolean;
   /** Validated default spawn for newly created players. */
   spawn: { x: number; z: number };
 }
@@ -1640,6 +1650,20 @@ function resolveWorldToolMode(
     return raw;
   }
   return "stack";
+}
+
+/**
+ * Validate one world's optional dialogue-choice filtering flag. Omitted or
+ * false resolves to `undefined` (the field is absent, preserving exact prior
+ * resolved-world shapes); only the exact booleans `true` and `false` are
+ * accepted. Any other value fails startup.
+ */
+function resolveWorldFilterDialogueChoices(worldId: string, raw: unknown): true | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== "boolean") {
+    throw new Error(`world-host: world "${worldId}" filterDialogueChoices must be a boolean`);
+  }
+  return raw ? true : undefined;
 }
 
 /**
@@ -3354,6 +3378,10 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
     // be checked against the configured set.
     const tools = resolveWorldTools(world.worldId, world.tools);
     const toolMode = resolveWorldToolMode(world.worldId, world.toolMode, tools);
+    const filterDialogueChoices = resolveWorldFilterDialogueChoices(
+      world.worldId,
+      world.filterDialogueChoices,
+    );
     const toolIds = tools === undefined ? undefined : new Set(tools.map((tool) => tool.id));
     const energy = gardenDefaults ? resolveGardenEnergy(world.worldId, world.garden?.energy) : undefined;
     // Quests are resolved after energy so an energy reward is accepted only
@@ -3404,6 +3432,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
       npcs,
       ...(tools === undefined ? {} : { tools }),
       toolMode,
+      ...(filterDialogueChoices === undefined ? {} : { filterDialogueChoices }),
       spawn,
     };
   });

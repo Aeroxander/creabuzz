@@ -13,6 +13,7 @@
       "name": "Creaton Plaza",
       "kind": "plaza",
       "description": "No claims: presence, chat, emotes and portals.",
+      "filterDialogueChoices": true,
       "tools": [
         { "id": "hoe", "name": "Hoe", "effect": "plantEnergyDiscount", "value": 1 },
         { "id": "watering-can", "name": "Watering Can", "effect": "waterEnergyDiscount", "value": 1 },
@@ -585,6 +586,7 @@
       "name": "Claim Garden",
       "kind": "garden",
       "description": "Optional claims, plots and simple crops on the same protocol.",
+      "filterDialogueChoices": true,
       "tools": [
         { "id": "hoe", "name": "Hoe", "effect": "plantEnergyDiscount", "value": 1 },
         { "id": "watering-can", "name": "Watering Can", "effect": "waterEnergyDiscount", "value": 1 },

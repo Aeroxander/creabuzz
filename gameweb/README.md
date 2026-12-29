@@ -207,9 +207,12 @@ world). The page:
   usual and the speaking player's client shows the node's host-configured choices as buttons
   (`world-lab-dialogue-choices`, `world-lab-dialogue-choice-<id>`). Clicking sends `talk { npcId, choiceId }`; the host
   validates the choice against the player's current node and returns the next node/choices. Observers and players who
-  did not speak see the line but no buttons (`data.from === playerPubkey` gates choices). Terminal nodes hide the
-  container; E sends a bare `talk` and restarts at the tree root. The debug hook exposes `dialogue` (`npcId`/`nodeId`)
-  and `dialogueChoices`; plain line/rule NPCs still show no buttons and keep their existing behavior;
+  did not speak see the line but no buttons (`data.from === playerPubkey` gates choices). Hosts may enable world
+  `filterDialogueChoices`, in which case the host sends only currently usable quest choices (e.g. hand-in only when the
+  quest is active and the items are held); the client just renders the list it receives and hides the container when it
+  is empty — it computes no availability itself. Terminal nodes hide the container; E sends a bare `talk` and restarts
+  at the tree root. The debug hook exposes `dialogue` (`npcId`/`nodeId`) and `dialogueChoices`; plain line/rule NPCs
+  still show no buttons and keep their existing behavior;
 - shows a **Quests** tracker when the host sends `world:interest.self.quests`: each active row reads
   `Title — item have/count · reward carrot ×1, +4 energy` (`world-lab-quests`, row
   `world-lab-quest-<npcId>-<questId>`) for single-item quests, or `Title — carrot 2/2 · turnip 1/1 · reward tomato ×1`
@@ -338,6 +341,16 @@ Verified in Chromium with WebGPU:
   `docs/game-framework/images/one-game-world-lab-quest-repeat.png`. On the live demo, a fresh player completed Bram's
   repeatable errand twice: tracker `Bram's Turnip Errand ↻ — turnip 0/1 · reward carrot ×2` → `✓ Bram's Turnip Errand ↻`
   with carrot 2 + Hoe, re-accept active again, second hand-in carrot 4, accepted/completed chat counts 2 each.
+- **Choice filtering:** in a Garden with `filterDialogueChoices: true` and repeatable `turnip-run` (tree nodes greet
+  [offer, handin, bye], errand [accept, decline], accepted [handin, later]), the fresh `greet` returned only
+  `['offer','bye']` with **no** hand-in button in the DOM; `errand` returned `['accept','decline']`; `accepted` without a
+  turnip returned only `['later']`. After farming, `greet` returned `['offer','handin','bye']`; hand-in granted carrot ×1
+  and marked the quest done. After completion `greet` returned `['offer','bye']`, `offer` → `errand` returned
+  `['accept','decline']` (repeatable re-accept), and re-accepting set `accepted` back to `['later']`. On the live demo,
+  a fresh player's Bram `greet` rendered only offer/bye (0 hand-in buttons), `errand` accept/decline and a terminal
+  `accepted`; an active quest with no turnip still showed only offer/bye, and the repeatable two-cycle run (carrots 2
+  then 4, accepted/completed chat counts 2 each) passed with filtering enabled. Screenshot:
+  `docs/game-framework/images/one-game-world-lab-choice-filter.png`.
 - **Demo quest-giver:** against the live demo host (`:4200` Garden, then four NPCs including Bram at (3.5, 1.5)), walking
   from spawn to Bram showed `Talk to Bram`; `offer` → `accept` set the quest active with tracker
   `Bram's Turnip Errand ↻ — turnip 0/1 · reward carrot ×2`, the accepted chat line, and debug `quests` holding the active
@@ -658,10 +671,11 @@ forecast, host-side energy-regen and planting-time crop-growth multipliers (weat
 and stacks with seasons), and free rain auto-watering of dry crops when a weather entry sets `watersCrops`; there is no
 3D lighting, cloud/rain physics, pests or cross-host calendar. Branching dialogue trees are fixed host-configured text/choices; quests are fetch errands with
 host-local per-player status, item/energy/tool rewards, optional multi-objective item needs (1–4 stacks handed in
-all-or-nothing) and one optional prerequisite (same- or cross-NPC chains, acyclic by config validation; locked accepts
-fail with `quest_locked`). Repeatable quests can be re-accepted after done and completed again for fresh rewards
-(`repeatable: true`, `↻` marker); multi-objective rows render `items` in the tracker; there are no sequential steps,
-timed objectives, locked-choice filtering or a quest log/history beyond active/done rows. Tool ownership is permanent and
+all-or-nothing) and one optional prerequisite (same- or cross-NPC chains, acyclic by config validation; on hosts without
+choice filtering locked accepts fail with `quest_locked`). Repeatable quests can be re-accepted after done and completed
+again for fresh rewards (`repeatable: true`, `↻` marker); multi-objective rows render `items` in the tracker; hosts with
+`filterDialogueChoices` hide unusable quest choices from the buttons (the demo does); there are no sequential steps,
+timed objectives or a quest log/history beyond active/done rows. Tool ownership is permanent and
 tool effects are flat energy discounts and/or harvest item bonuses; tools are unlocked by quest rewards or barter
 trades at NPCs (Pip sells the Watering Can and Sickle and exchanges turnips for carrots, each with a per-player stock
 limit persisted host-side), with no currency or starting tool; per-tool durability is opt-in via host `uses` (remaining
@@ -677,7 +691,7 @@ dynamic obstacle replanning, crowd separation or decision-provider seam. Terrain
 further asset production (more villager characters/outfits and clips, converted CC0 packs, LOD/texture pipeline) remain
 future work (fixed timed schedules are host-side and the HUD shows their activity); host-restart persistence with
 auto-reconnect, bench rest, seasonal Garden play, day/night-weather presentation, forecast, regen, crop-growth and rain
-auto-watering, branching dialogue, fetch quests (including multi-objective needs and repeatable quests), prerequisite chains, quest-unlocked tools with optional durability and opt-in equip-mode
+auto-watering, branching dialogue with choice filtering, fetch quests (including multi-objective needs and repeatable quests), prerequisite chains, quest-unlocked tools with optional durability and opt-in equip-mode
 switching, stock-limited NPC barter trades, needs-driven utility NPCs with weather/time and player-presence weighting, the needs HUD
 with persisted need values,
 low-power rendering/telemetry and the demo quest-giver Bram/merchant Pip/Tilly are

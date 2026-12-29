@@ -322,7 +322,16 @@ fails with `quest_locked` (`"Finish the earlier errand first."`) before any muta
 Already-active accepts and done non-repeatable accepts remain idempotent, and completion is unaffected; locked quests are
 not exposed in interest until accepted. A repeatable quest stays `done` after completion until accepted again; handing
 it in without that re-accept still fails "That errand is already complete.", and each completed cycle grants its
-configured rewards again (clamped energy, deduped tools). Effects apply only to selected choices (never a bare restart talk), and the cooldown is checked after
+configured rewards again (clamped energy, deduped tools). A host may also set world-level
+`filterDialogueChoices: true` (default false). When enabled, the host omits choices whose quest effect cannot currently
+succeed for the speaking player from both the `talk` result and the `npc:talk` event `choices`: non-effect choices
+always remain, an `acceptQuest` choice only when it would activate and its prerequisite (if any) is `done`, and a
+`completeQuest` choice only when the quest is `active` and every required stack is present. The stored active node is
+unchanged (a node with all choices filtered returns `choices: []`); observers receive the speaker's list. Sending a
+choice that exists on the active node but is filtered for that player fails with `unknown_dialogue_choice` before the
+cooldown, effects, node advance or any mutation, so the legacy `quest_locked` / `quest_not_active` / `quest_not_ready`
+codes only arise on hosts without filtering. Filtering is derived host-side from authoritative quest/inventory state
+(never client input) and the wire shape is unchanged. Effects apply only to selected choices (never a bare restart talk), and the cooldown is checked after
 eligibility but before mutation. On success the host consumes every required stack (removing zero keys), then grants reward items (so an
 item both required and rewarded nets out), adds the Garden-energy reward clamped to max, grants reward tools to
 `StoredPlayer.tools`, marks the quest `done`, broadcasts `npc:talk` then `world:event` `quest`

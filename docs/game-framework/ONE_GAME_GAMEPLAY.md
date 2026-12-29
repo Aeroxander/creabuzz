@@ -339,7 +339,17 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   choices as buttons under the dialogue line (`world-lab-dialogue-choices`, `world-lab-dialogue-choice-<id>`), only on
   the speaker's client; clicking one sends `talk { npcId, choiceId }`. The host validates the choice against that
   player's current node (never a client node id), enforces the same range/mute/250 ms cooldown (checked before the node
-  advances), and updates the per-session/per-NPC active node. Terminal nodes (no choices) hide the buttons and clear the
+  advances), and updates the per-session/per-NPC active node. With world-level `filterDialogueChoices: true` (optional
+  boolean, default false; non-boolean fails `world-host: world "<worldId>" filterDialogueChoices must be a boolean`), the
+  host also computes the speaking player's **available choices** at each node and returns/broadcasts only those:
+  non-effect choices always remain; `acceptQuest` only when it would activate (no status, or `done` + `repeatable`) and
+  its prerequisite (if any) is `done`; `completeQuest` only when the quest is `active` and every required stack is
+  present (multi-objective aware). Hidden choices render no buttons; a direct `choiceId` for a configured-but-unavailable
+  choice fails `unknown_dialogue_choice` before the cooldown, effects, mutation or node advance; the active node is still
+  stored, so a node with all choices hidden returns `choices: []` and a later bare talk restarts at `start`. With the
+  flag off, every configured choice is returned and legacy `quest_locked` / `quest_not_active` / `quest_not_ready` codes
+  apply; filtering is derived host-side from quest/inventory state and needs no client or wire-shape change (save,
+  manifest and `/worlds` untouched). Terminal nodes (no choices) hide the buttons and clear the
   active node, so the next E restarts at `start`; observers see every line but never the buttons. Tree state is
   ephemeral and not saved or exported. Tree choices may also carry host-config **quest effects**: `acceptQuest` starts a
   fetch quest and `completeQuest` hands it in. A quest's `need` is either the legacy single-item `{ item, count }` or a
@@ -378,7 +388,7 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   Can for 2 carrots (stock 1), Sickle for 2 turnips (stock 1) and Carrot for 1 turnip (stock 2)), **Bram** the elder
   (default Wren avatar, stationary at (3.5, 1.5), a dialogue tree with `Bram's Turnip
   Errand`: bring 1 turnip for 2 carrots and the **Hoe** tool, repeatable — accept and hand in again for 2 carrots each
-  cycle) and **Tilly** the gardener (avatar `gardener`, needs-driven
+  cycle; choice filtering hides the hand-in until the errand is active and the turnip is held) and **Tilly** the gardener (avatar `gardener`, needs-driven
   utility AI cycling resting at (2.5, 6.5) → strolling → tending at (-4.5, 1.5) in clear daytime, preferring rest in
   rain/heat/night via weather/time modifiers, liking an audience within 4 m of the tend patch and being shy about
   resting within 5 m of the rest spot via player-presence modifiers, one talk line). Routes, collision, schedules and
@@ -476,6 +486,17 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   `Bram's Turnip Errand ↻ — turnip 0/1 · reward carrot ×2`; after farming plot-1 and handing in, `✓ Bram's Turnip
   Errand ↻` with carrot 2 + Hoe; re-accepting showed the active row again; a second farm and hand-in gave carrot 4.
   Accepted and completed chat messages each appeared twice and the final tracker was `✓ Bram's Turnip Errand ↻`;
+- a **dialogue-choice-filter run** in a Garden with `filterDialogueChoices: true` and a repeatable quest (`turnip-run`:
+  1 turnip → carrot ×1; grow 2 s, energy max 60 starting 50, costs 1/1/1; tree nodes greet [offer, handin, bye], errand
+  [accept, decline], accepted [handin, later]): a fresh player's `greet` returned only `['offer','bye']` (no hand-in
+  button in the DOM), `errand` returned `['accept','decline']`, and `accepted` without a turnip returned only
+  `['later']`. After farming, `greet` returned `['offer','handin','bye']`; hand-in → done with carrot ×1. After
+  completion `greet` returned `['offer','bye']`, `offer` → `errand` returned `['accept','decline']` (repeatable re-accept
+  still offered), and re-accepting activated the quest with `accepted` back to `['later']`. Screenshot:
+  [images/one-game-world-lab-choice-filter.png](images/one-game-world-lab-choice-filter.png). On the live demo a fresh
+  player's Bram `greet` rendered only `offer`/`bye` (0 hand-in buttons), `errand` accept/decline and a terminal
+  `accepted`; an active quest with no turnip still showed only offer/bye, while the repeatable two-cycle run (carrots 2
+  then 4, accepted/completed chat counts 2 each) passed with filtering enabled;
 - a **multi-objective quest run** in a Garden with a custom quest (`items: { carrot: 2, turnip: 1 }`, reward tomato ×1;
   grow 2 s, energy max 60 starting 50, costs 1/1/1, regen 0; Mira at (2.2, 2.2) with a dialogue tree): accepting showed the
   active row `items: [{item:"carrot",count:2,have:0},{item:"turnip",count:1,have:0}]` with no legacy `item`/`count`/`have`
@@ -729,12 +750,12 @@ Automated unit tests cover the pure layer: **55 new tests** across collision, ch
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
 4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **88** (69 + 4 manifest-verification + 4
 protocol-template + 4 NPC-talk-helper + 5 scene-transform + 2 performance-helper tests), framework **45** (36 + manifest gameplay + 8 browser
-template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **416 tests** (42 existing + 7
+template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **429 tests** (42 existing + 7
 collision/config/`/worlds` + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1
 legacy-move-gate + 1 crop-selection + 10 NPC route/interest + 11 NPC dialogue + 13 dialogue-rule + 9 NPC schedule + 9
 scene-prop + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain
 + 15 environment + 9 weather-growth + 10 rain-watering + 19 tools + 20 trade + 18 utility-AI + 12 utility-environment
-+ 13 utility-presence + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 20 tool-durability tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice
++ 13 utility-presence + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 20 tool-durability + 13 choice-filter tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice
 payloads, `quest` accept/complete events, `rest`, `trade`, seasonal harvest counts, environment
 phases/weather/forecast and regen/growth/watering, tool grants/discounts/harvest bonuses, energy and duplicate
 suppression).
@@ -803,8 +824,8 @@ Idle).
   item/energy/tool rewards; multi-objective quests with 1..4 item stacks handed in all-or-nothing; repeatable quests
   re-accepted from done with fresh rewards; one optional prerequisite pointing at a same/cross-NPC quest in the same
   world, acyclic). There is still no sequential multi-step
-  quest, timed/random objective, dialogue choice filtering for locked quests, quest log UI/history beyond
-  active/done rows, voice/sound, player-written text or model call; talking does
+  quest, timed/random objective, quest log UI/history beyond active/done rows, voice/sound, player-written text or model
+  call; talking does
   not affect NPC movement. NPC activity/timer/pose state, dialogue cursors, active tree nodes and cooldowns are ephemeral
   and reset on restart or reconnect; utility need values and quest status persist in the world save. The `/lab/play` solo lab still uses its own
   local A* walker. NPCs are scripted/utility demo actors, not full simulated villagers.
@@ -853,9 +874,9 @@ Idle).
 3. **Animation depth.** More clips per action, state-machine events, blend trees/layers for upper-body tool use,
    root-motion handling and a tool/harvest action set; extend the Baku/glTF pipeline with more villager characters,
    outfits and clips (sitting, carrying, waving, tool use).
-4. **NPC depth.** Deeper quests (sequential steps, timed objectives, filtering locked dialogue choices)
+4. **NPC depth.** Deeper quests (sequential steps, timed objectives)
    beyond single prerequisites, cross-NPC chains, multi-item and repeatable fetch quests (fetch quests, contexts,
-   multi-objective needs, repeatable quests, branching dialogue trees exist now), dynamic obstacle replanning, crowd separation/behaviour trees, random utility weighting, and additional
+   multi-objective needs, repeatable quests, choice filtering and branching dialogue trees exist now), dynamic obstacle replanning, crowd separation/behaviour trees, random utility weighting, and additional
    villager characters (the guide rig exists now); NPC state/save semantics, signed/content-owned routes and a typed
    `NpcDecisionProvider` seam for optional server-side models.
 5. **Game loop.** Add deeper tools (currency shops), deeper weather (3D lighting,
@@ -878,7 +899,7 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 416 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment + 9 weather-growth + 10 rain-watering + 39 tools + 20 trade + 18 utility-AI + 12 utility-environment + 13 utility-presence + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest tests
+pnpm --filter @creaton/world-rooms test        # 429 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment + 9 weather-growth + 10 rain-watering + 39 tools + 20 trade + 18 utility-AI + 12 utility-environment + 13 utility-presence + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 13 choice-filter tests
 
 # web client/package tests + build
 cd gameweb
