@@ -41,7 +41,7 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   86 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 4 manifest + 4 protocol-template + 14
-  existing app); 4 package smoke tests; framework 45; SDK 15; 100 new host tests (world-rooms 142); browser evidence.
+  existing app); 4 package smoke tests; framework 45; SDK 15; 114 new host tests (world-rooms 156); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
@@ -70,7 +70,14 @@ The generic v0 plan below is implemented on `gameframework`:
   café/tree/homestead scene. Optional Garden **energy** (config-gated; max/starting/costs/regen; plant/water/harvest
   charged once including through `interact`; `not_enough_energy`; per-player persisted pool, tick regen; `self.energy`/
   `energyMax` in interest and `/worlds.energy`; excluded from soft exports) is enabled in the demo garden (100 max,
-  costs 5/2/3, regen 1.5/s) and shown in the world-lab HUD (`world-lab-energy`). A real browser host-restart run verified
+  costs 5/2/3, regen 1.5/s) and shown in the world-lab HUD (`world-lab-energy`). Host-configured **rest spots**
+  (`restSpots`: ≤8 benches per world with id/name/x/z/radius/cooldown, host-local `/worlds.restSpots`) back a
+  host-authoritative `rest {spotId}` command: range and per-session/per-spot cooldown are re-checked host-side before
+  `energy_full`; with energy enabled it refills the pool to max (`{spotId,name,at,energy,energyMax,restored}`), without
+  energy it is a flavor action, and every success broadcasts `rest` (chat `<name> rested at the <spotName>`). The
+  demo worlds place a bench spot at (3.2, 4) matching the bench prop/collision. A two-client browser run verified Alice
+  farming down to 2.28, resting to 10/10 at the bench, broadcast chat, and the cooldown refusal on an immediate second
+  E; `/lab/world` prompts `E — Rest at the <name>` after plot/NPC priority. A real browser host-restart run verified
   that clients show a reconnect notice while the host is down, auto-rejoin the restarted host on the same data dir, and
   keep position, claim/crop, inventory and energy; the restored crop then grew and harvested. Still partial: the
   controller is flat-ground without slopes/steps or Jolt, NPC needs/utility AI and branching/quest dialogue are absent

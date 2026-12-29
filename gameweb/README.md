@@ -151,6 +151,12 @@ world). The page:
   plant 5 · water 2 · harvest 3 · +1.5/s`) comes from `self.energy`/`energyMax` and `/worlds.energy`, the host rejects
   unaffordable actions with `not_enough_energy` (shown in `world-lab-command-error`), and the test hook exposes
   `energy: { current, max }` / `serverSelf.energy`. Without the config the readout is absent;
+- shows **rest-spot focus** after Garden plots and talkable NPCs: when the locally predicted position is within a
+  host-advertised `/worlds.restSpots` radius, the prompt is `Rest at the <name>` (hint `E — Rest at the bench`) and E
+  sends `rest { spotId }`. The host re-checks authoritative range, cooldown and energy fullness; success updates the
+  Energy HUD and both clients' chat logs with `<name> rested at the <spotName>` from the broadcast `rest` event. A
+  refusal shows the host message in `world-lab-command-error` (e.g. `You just rested. Take a moment before resting
+  again.`), the debug hook reports `restSpots` (count), and the idle hint lists plot/NPC/bench when nothing is focused;
 - **reconnect:** if the room closes unexpectedly (for example the host restarts), the page keeps the selected world,
   shows `Connection lost — waiting for the host…` with a `world-lab-reconnecting` notice and a `world-lab-reconnect-now`
   Retry button, probes `/worlds` about once a second, and re-runs the normal signed join once the host answers again.
@@ -206,6 +212,13 @@ Verified in Chromium with WebGPU:
   clients preloaded all three villager GLBs plus sprout, reported the three loaded rigs and `npcAvatar: "villager"`, and
   each NPC carried its own avatar and idled on both clients; the HUD listed all three names/activities and E from spawn
   focused the 2.12 m-distant Guide. The live demo loaded all three villagers, all six scene assets and 105 prop entities.
+- **Bench rest:** with energy max 10 and plant/water/harvest costs 5/2/1, grow 1 s, regen 0.1/s and a `bench` rest spot
+  at (3.2, 4) radius 2.2 cooldown 10 s, Alice farmed a turnip (energy 2.12, `turnip × 1`) then walked to (2.6, 2.4):
+  focus `{ kind: "rest", spotId: "bench", prompt: "Rest at the bench" }`, hint `E — Rest at the bench`, energy 2.28. E
+  restored it to 10/10, the HUD read `Energy 10.0 / 10 · plant 5 · water 2 · harvest 1 · +0.1/s`, and both Alice and Bob
+  saw `Traveler 81ae7b rested at the bench` in chat. A second E immediately after was refused with `You just rested.
+  Take a moment before resting again.` while energy stayed 10. Screenshot:
+  `docs/game-framework/images/one-game-world-lab-rest.png`.
 - **Contextual dialogue:** against a Guide at a station on a 12 s greeting/patrolling cycle with energy max 20 and grow
   2 s, Alice's first two talks in greeting returned base line 0 and base line 1; after the cycle switched to patrolling,
   the activity rule line fired (`I'm making my rounds. Mind the pillars on your way.`). After farming a turnip, the
@@ -394,11 +407,12 @@ missing asset reports `scene.error` without blocking the join; the test hook exp
 `scene: { props, entities, loaded, error }`. It consumes verified
 signed `manifest.gameplay` data (collision/interaction/spawn) with `/worlds` fallback. In the world lab, the Seed
 selector (turnip/carrot/tomato), crop-aware E prompts, a **Pocket** inventory readout (`world-lab-inventory`) and the
-optional **Energy** readout (`world-lab-energy`) come from host-authoritative Garden state. Terrain slopes/steps/Jolt,
+optional **Energy** readout (`world-lab-energy`) come from host-authoritative Garden state. Rest spots are simple bench
+refills with a per-session cooldown (no sleep/day cycle, buffs or multi-player ownership). Terrain slopes/steps/Jolt,
 NPC needs/branching dialogue, tools/seasons, a low-end/mobile device performance matrix and further asset production
 (more villager characters/outfits and clips, converted CC0 packs, LOD/texture pipeline) remain future work (fixed timed
-schedules are host-side and the HUD shows their activity); host-restart persistence with auto-reconnect and mobile touch
-controls are browser-verified; legacy absolute `move` is disabled by default on the host,
+schedules are host-side and the HUD shows their activity); host-restart persistence with auto-reconnect, bench rest and
+mobile touch controls are browser-verified; legacy absolute `move` is disabled by default on the host,
 and browser protocol helpers come from the shared framework. The controller is flat-ground with a height seam.
 
 ## Verified on the One web build

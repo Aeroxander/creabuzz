@@ -410,6 +410,7 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
             manifest: runtime.manifest,
             collision: runtime.world.collision,
             scene: runtime.world.scene,
+            restSpots: runtime.world.restSpots,
             boundsHalfExtent: runtime.settings.boundsHalfExtent,
             playerRadius: PLAYER_RADIUS,
             interactionRange: runtime.world.garden?.interactionRange ?? null,

@@ -137,7 +137,17 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   `energyMax` drive an **Energy** readout (`world-lab-energy`, e.g. `Energy 100.0 / 100 · plant 5 · water 2 · harvest 3 ·
   +1.5/s` from `/worlds.energy`) and the test hook's `energy`; the host charges plant/water/harvest once (claim is free)
   and an unaffordable action shows `not_enough_energy` without mutating crops, inventory, claims or energy. Without the
-  config no energy readout or fields appear.
+  config no energy readout or fields appear. A Garden plot in range keeps priority; next comes the nearest talkable
+  NPC, and then a host-advertised **rest spot** (bench) when the locally predicted position is within its advertised
+  `radius` (`/worlds.restSpots`). The focus is `{ kind: "rest", spotId, prompt: "Rest at the <name>" }`, the hint reads
+  `E — Rest at the bench`, and E sends host-local `rest { spotId }`; the host re-checks the authoritative player
+  distance, the per-session cooldown and energy fullness. A successful rest restores energy to `max` (when the Garden
+  enables energy), updates the HUD, and broadcasts `world:event` `rest` to every client, which renders
+  `<name> rested at the <spotName>` in chat (e.g. `Traveler 81ae7b rested at the bench`); a second press inside the
+  cooldown shows `You just rested. Take a moment before resting again.`, and a rest at full energy shows
+  `You're already fully rested.`. When no target is focused the idle hint lists every interaction the world offers
+  (e.g. `Walk near a plot, an NPC or a bench and press E.`), and the debug hook reports `restSpots` (count). On worlds
+  without energy the same bench rest works as a flavor action and still broadcasts the event.
 - **Host restart / auto-reconnect:** if the room closes unexpectedly (for example the host is restarted), `/lab/world`
   keeps the selected world, shows `Connection lost — waiting for the host…` plus a `world-lab-reconnecting` notice and a
   `world-lab-reconnect-now` Retry button, and probes the same host's `/worlds` about once a second. Once the host answers
@@ -235,6 +245,15 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   `Moss gardener · tending` and `Pip merchant · trading`; E from spawn (Guide 2.12 m away) focused Guide. The live demo
   simultaneously loaded all three villagers, all six scene assets and 105 prop entities. Screenshot:
   [images/one-game-world-lab-villagers.png](images/one-game-world-lab-villagers.png);
+- a **bench-rest run** with two clients in a Garden (energy max 10, costs plant 5 / water 2 / harvest 1, regen 0.1/s,
+  grow 1 s; `bench` rest spot at `(3.2, 4)`, radius 2.2, 10 s cooldown): Alice claimed plot-2 and claimed/planted/
+  watered/harvested a turnip with E, dropping her energy to 2.12 with `turnip × 1` in her pocket. She walked to
+  `(2.6, 2.4)` (focus `{ kind: "rest", spotId: "bench", prompt: "Rest at the bench" }`, hint `E — Rest at the bench`,
+  energy 2.28). E restored the pool from 2.28 to 10; the
+  HUD read `Energy 10.0 / 10 · plant 5 · water 2 · harvest 1 · +0.1/s`, and both Alice's and Bob's chat logs gained
+  `Traveler 81ae7b rested at the bench`. A second E immediately after was refused with
+  `You just rested. Take a moment before resting again.` and energy stayed 10. Screenshot:
+  [images/one-game-world-lab-rest.png](images/one-game-world-lab-rest.png);
 - a **real host-restart run** (Playwright spawned the host itself on port 4212 with a dedicated data dir; grow 4 s;
   energy max 50 / starting 20 / costs 2/1/1 / regen 0.1/s): Alice claimed plot-2, planted and watered (row
   `turnip stage 1`, energy 17.22), walked to x=0.94 and let the host save. After a graceful SIGTERM the host stayed down
@@ -306,11 +325,11 @@ Automated unit tests cover the pure layer: **55 new tests** across collision, ch
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
 4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **86** (69 + 4 manifest-verification + 4
 protocol-template + 4 NPC-talk-helper + 5 scene-transform tests), framework **45** (36 + manifest gameplay + 8 browser
-template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **142 tests** (42 existing + 7
+template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **156 tests** (42 existing + 7
 collision/config/`/worlds` + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1
 legacy-move-gate + 1 crop-selection + 10 NPC route/interest + 11 NPC dialogue + 13 dialogue-rule + 9 NPC schedule + 9
-scene-prop + 17 garden-energy + 8 NPC-avatar tests; Garden/runtime event assertions cover `data.from`, generic
-`player:action`, `npc:talk`, energy and duplicate suppression).
+scene-prop + 17 garden-energy + 8 NPC-avatar + 14 rest-spot tests; Garden/runtime event assertions cover `data.from`,
+generic `player:action`, `npc:talk`, `rest`, energy and duplicate suppression).
 `one check` reports 0 errors and `one build` passes.
 
 A Chromium + WebGPU Playwright run against the built lab verified the end-to-end flow:
@@ -370,8 +389,11 @@ Idle).
   per-player gardening energy (plant/water/harvest costs, exhaustion, regen, persistence) are wired through
   host-authoritative Garden claims/crops; host snapshots persist claims, crops, inventory and energy across restarts,
   and a real browser restart playthrough verified auto-reconnect plus restored position/claim/crop/inventory/energy and
-  post-restart harvest. Still missing: tools, seasons, economy, and the lab's standalone `FarmModel` becoming the host
-  Garden.
+  post-restart harvest. **Rest spots:** host-configured benches (≤8 per world) give a proximity `rest { spotId }`
+  command that refills energy to full when a Garden enables energy (or is a flavor action otherwise), with
+  host-authoritative range and per-session/per-spot cooldown checks and a broadcast `rest` event; the client prompts
+  `E — Rest at the <name>` and shows the event in chat. Still missing: tools, seasons, economy, and the lab's standalone
+  `FarmModel` becoming the host Garden.
 - **No pointer/ray interaction in `/lab/world`, mouse click-to-move or gamepad remapping yet.** The world lab now
   supports proximity + E for the next Garden step and on-screen touch D-pad/Jump/E controls for phones/tablets; it still
   uses nearest-in-range + E, has no target picking, camera-relative touch look beyond the existing drag orbit, and no
@@ -416,7 +438,7 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 142 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar tests
+pnpm --filter @creaton/world-rooms test        # 156 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot tests
 
 # web client/package tests + build
 cd gameweb

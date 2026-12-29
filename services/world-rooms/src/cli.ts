@@ -5,6 +5,7 @@ import { loadOrCreateServerKeypair } from "@creaton/game-world-sdk";
 import {
   DEFAULT_HOST_ORIGINS,
   type NpcDefinition,
+  type RestSpotDefinition,
   type ScenePropDefinition,
   type WorldDefinition,
   type WorldHostConfig,
@@ -100,6 +101,14 @@ const DEMO_HOMESTEAD_PROPS: ScenePropDefinition[] = [
   { asset: "fence", x: 3, z: 8.6, scale: 1 },
   { asset: "fence", x: 5, z: 8.6, scale: 1 },
   { asset: "fence", x: 7, z: 8.6, scale: 1 },
+];
+
+/**
+ * Rest spot matching the decorative bench prop at (3.2, 4) and its collision
+ * box in both demo worlds. Rest spots add no collision of their own.
+ */
+const DEMO_REST_SPOTS: RestSpotDefinition[] = [
+  { id: "bench", name: "bench", x: 3.2, z: 4, radius: 2.2, cooldownSeconds: 10 },
 ];
 
 const DEMO_PLAZA_COLLISION: DemoCollision = {
@@ -220,6 +229,7 @@ export const DEFAULT_WORLDS: WorldDefinition[] = [
     description: "No claims: presence, chat, emotes and portals.",
     collision: DEMO_PLAZA_COLLISION,
     scene: DEMO_PLAZA_SCENE,
+    restSpots: DEMO_REST_SPOTS,
     npcs: [DEMO_GUIDE_NPC, DEMO_MOSS_NPC, DEMO_PIP_NPC],
   },
   {
@@ -233,6 +243,7 @@ export const DEFAULT_WORLDS: WorldDefinition[] = [
     },
     collision: DEMO_GARDEN_COLLISION,
     scene: DEMO_GARDEN_SCENE,
+    restSpots: DEMO_REST_SPOTS,
     npcs: [DEMO_GUIDE_NPC, DEMO_MOSS_NPC, DEMO_PIP_NPC],
   },
 ];

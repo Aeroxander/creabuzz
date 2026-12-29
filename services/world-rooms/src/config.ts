@@ -110,6 +110,36 @@ export interface ResolvedScenePropDefinition {
   scale: number;
 }
 
+/**
+ * One host-configured rest spot (bench) on the XZ plane. Resting at a spot
+ * restores gardening energy when the world's Garden enables energy and acts as
+ * a flavor action otherwise. Rest spots are host-local convenience data: they
+ * never enter the signed manifest, collision, or the world save.
+ */
+export interface RestSpotDefinition {
+  /** Unique identifier within its world; trimmed, 1..64 characters. */
+  id: string;
+  /** Display name shown to clients; trimmed, 1..40 characters. Defaults to `"bench"`. */
+  name?: string;
+  /** Position on the XZ plane; finite and within ±`boundsHalfExtent`. */
+  x: number;
+  z: number;
+  /** Inclusive centre-to-centre rest range in metres. Defaults to 2.2. */
+  radius?: number;
+  /** Per-session seconds before the same spot can be used again. Defaults to 10. */
+  cooldownSeconds?: number;
+}
+
+/** Normalized rest spot with every optional field resolved. */
+export interface ResolvedRestSpot {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  radius: number;
+  cooldownSeconds: number;
+}
+
 /** One waypoint of an NPC route on the XZ plane. */
 export interface NpcRoutePoint {
   x: number;
@@ -262,6 +292,12 @@ export interface WorldDefinition {
    * they are not collision, signed manifest gameplay, or persisted world state.
    */
   scene?: { props?: ScenePropDefinition[] };
+  /**
+   * Rest spots advertised to clients through `/worlds`. Host-local convenience:
+   * they are not signed manifest gameplay or persisted world state. Omitted
+   * means none (`[]`).
+   */
+  restSpots?: RestSpotDefinition[];
   /** Deterministic host-driven NPCs. Omitted means no NPCs (`[]`). */
   npcs?: NpcDefinition[];
   /**
@@ -339,6 +375,8 @@ export interface ResolvedWorldDefinition {
   collision: { boxes: BoxCollider[]; circles: CircleCollider[] };
   /** Normalized decorative props in config order; always present (`{ props: [] }` when omitted). */
   scene: { props: ResolvedScenePropDefinition[] };
+  /** Normalized rest spots in config order; always present (`[]` when omitted). */
+  restSpots: ResolvedRestSpot[];
   /** Normalized NPC definitions (only id/name/kind/avatar/route/speed/loop/dialogue/dialogueRules/schedule are kept). */
   npcs: ResolvedNpcDefinition[];
   /** Validated default spawn for newly created players. */
@@ -440,6 +478,22 @@ export const MAX_SCENE_PROPS = 64;
 export const MIN_SCENE_PROP_SCALE = 0.25;
 /** Largest allowed decorative prop scale. */
 export const MAX_SCENE_PROP_SCALE = 4;
+/** Upper bound on host-configured rest spots per world, so a huge config stays bounded. */
+export const MAX_REST_SPOTS = 8;
+/** Default inclusive centre-to-centre rest range, in metres. */
+export const DEFAULT_REST_RADIUS = 2.2;
+/** Smallest allowed rest range, in metres. */
+export const MIN_REST_RADIUS = 0.5;
+/** Largest allowed rest range, in metres. */
+export const MAX_REST_RADIUS = 8;
+/** Default per-session cooldown before the same rest spot can be used again. */
+export const DEFAULT_REST_COOLDOWN_SECONDS = 10;
+/** Largest allowed rest cooldown, in seconds. */
+export const MAX_REST_COOLDOWN_SECONDS = 3600;
+/** Upper bound on a rest spot id, in characters after trimming. */
+const MAX_REST_SPOT_ID_LENGTH = 64;
+/** Upper bound on a rest spot name, in characters after trimming. */
+const MAX_REST_SPOT_NAME_LENGTH = 40;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -596,6 +650,89 @@ function resolveWorldScene(worldId: string, raw: unknown, boundsHalfExtent: numb
     return { asset, x: positions.x, z: positions.z, yaw, scale };
   });
   return { props };
+}
+
+/**
+ * Validate and normalize one world's rest spots. Only `id`/`name`/`x`/`z`/
+ * `radius`/`cooldownSeconds` are copied, so unknown fields never reach
+ * `/worlds`. Malformed values are rejected rather than dropped, because an
+ * operator typo would otherwise silently remove or misplace a rest spot. An
+ * empty array is valid. All failures start with `world-host: restSpots ...`.
+ * This never touches collision, the signed manifest, or persisted state.
+ */
+function resolveWorldRestSpots(worldId: string, raw: unknown, boundsHalfExtent: number): ResolvedRestSpot[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) throw new Error(`world-host: restSpots for ${worldId} must be an array`);
+  if (raw.length > MAX_REST_SPOTS) {
+    throw new Error(`world-host: restSpots for ${worldId} supports at most ${MAX_REST_SPOTS} entries`);
+  }
+  const seenIds = new Set<string>();
+  return raw.map((entry, index): ResolvedRestSpot => {
+    const label = `restSpots[${index}] for ${worldId}`;
+    if (!isRecord(entry)) throw new Error(`world-host: ${label} must be an object`);
+    if (typeof entry.id !== "string") throw new Error(`world-host: ${label}.id must be a non-empty string`);
+    const id = entry.id.trim();
+    if (id.length === 0) throw new Error(`world-host: ${label}.id must be a non-empty string`);
+    if (id.length > MAX_REST_SPOT_ID_LENGTH) {
+      throw new Error(`world-host: ${label}.id must be at most ${MAX_REST_SPOT_ID_LENGTH} characters`);
+    }
+    if (seenIds.has(id)) throw new Error(`world-host: restSpots id "${id}" is duplicated in ${worldId}`);
+    seenIds.add(id);
+
+    let name = "bench";
+    if (entry.name !== undefined) {
+      if (typeof entry.name !== "string") throw new Error(`world-host: ${label}.name must be a non-empty string`);
+      name = entry.name.trim();
+      if (name.length === 0) throw new Error(`world-host: ${label}.name must be a non-empty string`);
+      if (name.length > MAX_REST_SPOT_NAME_LENGTH) {
+        throw new Error(`world-host: ${label}.name must be at most ${MAX_REST_SPOT_NAME_LENGTH} characters`);
+      }
+    }
+
+    const positions: Record<"x" | "z", number> = { x: 0, z: 0 };
+    for (const axis of ["x", "z"] as const) {
+      const value = entry[axis];
+      if (typeof value !== "number" || !Number.isFinite(value)) {
+        throw new Error(`world-host: ${label}.${axis} must be a finite number`);
+      }
+      if (Math.abs(value) > boundsHalfExtent) {
+        throw new Error(`world-host: ${label}.${axis} must be within ±${boundsHalfExtent} of the origin`);
+      }
+      positions[axis] = value;
+    }
+
+    let radius = DEFAULT_REST_RADIUS;
+    if (entry.radius !== undefined) {
+      if (
+        typeof entry.radius !== "number" ||
+        !Number.isFinite(entry.radius) ||
+        entry.radius < MIN_REST_RADIUS ||
+        entry.radius > MAX_REST_RADIUS
+      ) {
+        throw new Error(
+          `world-host: ${label}.radius must be a finite number between ${MIN_REST_RADIUS} and ${MAX_REST_RADIUS}`,
+        );
+      }
+      radius = entry.radius;
+    }
+
+    let cooldownSeconds = DEFAULT_REST_COOLDOWN_SECONDS;
+    if (entry.cooldownSeconds !== undefined) {
+      if (
+        typeof entry.cooldownSeconds !== "number" ||
+        !Number.isFinite(entry.cooldownSeconds) ||
+        entry.cooldownSeconds < 0 ||
+        entry.cooldownSeconds > MAX_REST_COOLDOWN_SECONDS
+      ) {
+        throw new Error(
+          `world-host: ${label}.cooldownSeconds must be a finite number between 0 and ${MAX_REST_COOLDOWN_SECONDS}`,
+        );
+      }
+      cooldownSeconds = entry.cooldownSeconds;
+    }
+
+    return { id, name, x: positions.x, z: positions.z, radius, cooldownSeconds };
+  });
 }
 
 /**
@@ -1013,6 +1150,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
     const gardenDefaults = world.kind === "garden";
     const collision = resolveWorldCollision(world.worldId, world.collision);
     const scene = resolveWorldScene(world.worldId, world.scene, settings.boundsHalfExtent);
+    const restSpots = resolveWorldRestSpots(world.worldId, world.restSpots, settings.boundsHalfExtent);
     const npcs = resolveWorldNpcs(world.worldId, world.npcs, settings.boundsHalfExtent);
     const spawn = resolveWorldSpawn(world.worldId, world.spawn, settings.boundsHalfExtent);
     const energy = gardenDefaults ? resolveGardenEnergy(world.worldId, world.garden?.energy) : undefined;
@@ -1040,6 +1178,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
       ...(garden === undefined ? {} : { garden }),
       collision,
       scene,
+      restSpots,
       npcs,
       spawn,
     };

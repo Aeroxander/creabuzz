@@ -136,6 +136,8 @@ interface WorldInfo {
   scene?: { props?: SceneProp[] };
   /** Host-local Garden energy settings (unsigned convenience; `/worlds` only, null when disabled). */
   energy?: GardenEnergyInfo | null;
+  /** Host-local benches/rest spots advertised by the host; empty for older hosts. */
+  restSpots?: RestSpot[];
   /** Browser-side manifest verification result (signed/expiry/server/world binding). */
   manifestVerified?: boolean;
   /** Manifest hash when verification succeeded. */
@@ -158,6 +160,15 @@ interface GardenEnergyInfo {
   waterCost: number;
   harvestCost: number;
   regenPerSecond: number;
+}
+
+interface RestSpot {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  radius: number;
+  cooldownSeconds: number;
 }
 
 interface DirectoryWorld {
@@ -227,7 +238,8 @@ interface NpcView {
 
 type InteractionFocus =
   | { kind: "plot"; plotId: string; prompt: string; actionable: boolean }
-  | { kind: "npc"; npcId: string; prompt: string; actionable: true };
+  | { kind: "npc"; npcId: string; prompt: string; actionable: true }
+  | { kind: "rest"; spotId: string; prompt: string; actionable: true };
 
 type SeedCrop = "turnip" | "carrot" | "tomato";
 const SEED_CROPS: readonly SeedCrop[] = ["turnip", "carrot", "tomato"];
@@ -351,6 +363,14 @@ function describeEvent(event: any): ChatLine | null {
   if (event?.type === "garden:harvested") return { id, kind: "event", who: "garden", text: `${data.crop} harvested (x${data.count})` };
   if (event?.type === "npc:talk") {
     return { id, kind: "npc", who: data.name || "NPC", text: `“${String(data.line ?? "")}”` };
+  }
+  if (event?.type === "rest") {
+    return {
+      id,
+      kind: "event",
+      who: data.name || shortKey(data.from),
+      text: `rested at the ${data.spotName || "bench"}`,
+    };
   }
   return null;
 }
@@ -1128,42 +1148,57 @@ export function OneGameWorldLab() {
             focus = { kind: "npc", npcId: candidate.id, prompt: `Talk to ${candidate.name}`, actionable: true };
           }
         }
+        if (focus === null) {
+          let bestRest = Number.POSITIVE_INFINITY;
+          let nearestSpot: RestSpot | null = null;
+          for (const spot of activeWorld.restSpots ?? []) {
+            const distance = Math.hypot(activeController.state.x - spot.x, activeController.state.z - spot.z);
+            if (distance <= spot.radius && distance < bestRest) {
+              bestRest = distance;
+              nearestSpot = spot;
+            }
+          }
+          if (nearestSpot) {
+            focus = { kind: "rest", spotId: nearestSpot.id, prompt: `Rest at the ${nearestSpot.name}`, actionable: true };
+          }
+        }
         const hasTalkableNpc = lastNpcs.some((npc) => npc.talkable !== false);
+        const hasRestSpot = (activeWorld.restSpots ?? []).length > 0;
+        const idleHints: string[] = [];
+        if (activeWorld.kind === "garden") idleHints.push("a plot");
+        if (hasTalkableNpc) idleHints.push("an NPC");
+        if (hasRestSpot) idleHints.push("a bench");
+        const idleHint =
+          idleHints.length === 0
+            ? "Plots are only in the Garden sandbox."
+            : idleHints.length === 1
+              ? `Walk near ${idleHints[0]} and press E.`
+              : idleHints.length === 2
+                ? `Walk near ${idleHints[0]} or ${idleHints[1]} and press E.`
+                : `Walk near ${idleHints[0]}, ${idleHints[1]} or ${idleHints[2]} and press E.`;
         interactFocusRef.current = focus;
         interactHintRef.current = focus
           ? focus.actionable
             ? `E — ${focus.prompt}`
             : focus.prompt
-          : activeWorld.kind === "garden"
-            ? hasTalkableNpc
-              ? "Walk near a plot or NPC and press E."
-              : "Walk near a plot and press E."
-            : hasTalkableNpc
-              ? "Walk near an NPC and press E."
-              : "Plots are only in the Garden sandbox.";
+          : idleHint;
         if (interactRequestedRef.current) {
           interactRequestedRef.current = false;
           if (focus && activeRoom && meta && (!activeRoom.connection || activeRoom.connection.isOpen !== false)) {
             if (focus.actionable) {
               activeRoom.send(
                 "world:command",
-                focus.kind === "npc"
-                  ? buildCommandEnvelope({
-                      playerPubkey: meta.playerPubkey,
-                      worldId: meta.worldId,
-                      shardId: meta.shardId,
-                      rulesetHash: meta.rulesetHash,
-                      type: "talk",
-                      payload: { npcId: focus.npcId },
-                    })
-                  : buildCommandEnvelope({
-                      playerPubkey: meta.playerPubkey,
-                      worldId: meta.worldId,
-                      shardId: meta.shardId,
-                      rulesetHash: meta.rulesetHash,
-                      type: "interact",
-                      payload: { plotId: focus.plotId, crop: seedRef.current },
-                    }),
+                buildCommandEnvelope({
+                  playerPubkey: meta.playerPubkey,
+                  worldId: meta.worldId,
+                  shardId: meta.shardId,
+                  rulesetHash: meta.rulesetHash,
+                  ...(focus.kind === "npc"
+                    ? { type: "talk", payload: { npcId: focus.npcId } }
+                    : focus.kind === "rest"
+                      ? { type: "rest", payload: { spotId: focus.spotId } }
+                      : { type: "interact", payload: { plotId: focus.plotId, crop: seedRef.current } }),
+                }),
               );
             } else {
               const growingPlot = lastPlots.find((plot) => plot.plotId === focus.plotId);
@@ -1305,6 +1340,7 @@ export function OneGameWorldLab() {
         bounds: collisionWorld.bounds,
       },
       focus: interactFocusRef.current,
+      restSpots: (activeWorld.restSpots ?? []).length,
       interactionRange,
       gameplaySource: worldGameplay ? "manifest" : "worlds",
       manifestVerified: activeWorld.manifestVerified === true,
@@ -1430,6 +1466,7 @@ export function OneGameWorldLab() {
     activeWorld?.kind,
     activeWorld?.interactionRange,
     activeWorld?.scene,
+    activeWorld?.restSpots,
     hostUrl,
     hostServerId,
     playerPubkey,

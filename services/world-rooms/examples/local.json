@@ -152,6 +152,16 @@
           }
         ]
       },
+      "restSpots": [
+        {
+          "id": "bench",
+          "name": "bench",
+          "x": 3.2,
+          "z": 4,
+          "radius": 2.2,
+          "cooldownSeconds": 10
+        }
+      ],
       "npcs": [
         {
           "id": "guide",
@@ -471,6 +481,16 @@
           }
         ]
       },
+      "restSpots": [
+        {
+          "id": "bench",
+          "name": "bench",
+          "x": 3.2,
+          "z": 4,
+          "radius": 2.2,
+          "cooldownSeconds": 10
+        }
+      ],
       "npcs": [
         {
           "id": "guide",

@@ -59,7 +59,14 @@ import type {
   RuntimeSettings,
 } from "./config.js";
 import { runtimeSettings } from "./config.js";
-import { createGardenModule, gardenPlotView, normalizeGardenEnergy, plotEntityId, type GardenPlotView } from "./garden.js";
+import {
+  createGardenModule,
+  gardenPlotView,
+  normalizeGardenEnergy,
+  plotEntityId,
+  roundGardenEnergy,
+  type GardenPlotView,
+} from "./garden.js";
 
 import {
   applySoftState,
@@ -149,6 +156,12 @@ interface SessionRecord {
   lastChatAt?: number;
   /** Ephemeral cooldown timestamp of the last successful `talk`, in epoch seconds. */
   lastTalkAt?: number;
+  /**
+   * Ephemeral per-spot cooldown timestamps of the last successful `rest`, in
+   * epoch seconds. Never persisted: reconnect creates a fresh session, so
+   * cooldowns reset.
+   */
+  restCooldowns?: Record<string, number>;
   /**
    * Ephemeral per-NPC dialogue cursor: the selected pool (`base` or `rule:<i>`)
    * and the next line index within that pool. Selecting a different pool starts
@@ -445,6 +458,7 @@ export class WorldRuntime {
     this.router.register("walk", (context) => this.handleWalk(context));
     this.router.register("chat", (context) => this.handleChat(context));
     this.router.register("emote", (context) => this.handleEmote(context));
+    this.router.register("rest", (context) => this.handleRest(context));
     this.router.register("talk", (context) => this.handleTalk(context));
     this.router.setFallback(async (context) => {
       const handled = await this.features.command(this.featureContext(context.now), context.command);
@@ -1230,6 +1244,69 @@ export class WorldRuntime {
     }
     this.broadcastEvent({ type: "emote", data: { from: player.pubkey, name: player.name, emote, at: context.now } });
     return { ok: true, result: { emote, at: context.now } };
+  }
+
+  /**
+   * Rest at a configured bench. The host validates the spot, the player's
+   * stored position (never client-supplied coordinates), the per-session
+   * cooldown and, when the Garden enables energy, the current energy before
+   * mutating anything. On success the cooldown is recorded, energy is restored
+   * to full (when enabled), and every client receives one `rest` event.
+   */
+  private handleRest(context: { state: WorldSave; command: CommandEnvelope; now: number }): CommandResult {
+    const payload = context.command.payload;
+    const spotId = isRecord(payload) && typeof payload.spotId === "string" ? payload.spotId.trim() : "";
+    if (!spotId) return { ok: false, error: "Choose a rest spot.", code: "invalid_rest" };
+    const session = this.session(context.command.playerPubkey);
+    const player = context.state.players[context.command.playerPubkey];
+    if (!session || !player) return { ok: false, error: "Join the world before resting.", code: "not_joined" };
+    const spot = this.world.restSpots.find((candidate) => candidate.id === spotId);
+    if (!spot) return { ok: false, error: "That resting spot is not here.", code: "unknown_rest_spot" };
+    if (Math.hypot(player.x - spot.x, player.z - spot.z) > spot.radius) {
+      return { ok: false, error: "That resting spot is too far away.", code: "too_far" };
+    }
+    const last = session.restCooldowns !== undefined && Object.hasOwn(session.restCooldowns, spot.id)
+      ? session.restCooldowns[spot.id]
+      : undefined;
+    if (last !== undefined && spot.cooldownSeconds > 0 && context.now - last < spot.cooldownSeconds) {
+      return {
+        ok: false,
+        error: "You just rested. Take a moment before resting again.",
+        code: "rest_cooldown",
+      };
+    }
+
+    const now = context.now;
+    const energy = this.world.garden?.energy;
+    let result: Record<string, string | number>;
+    if (energy !== undefined) {
+      const previous = normalizeGardenEnergy(player.energy ?? energy.starting, energy);
+      if (previous >= energy.max - 1e-9) {
+        return { ok: false, error: "You're already fully rested.", code: "energy_full" };
+      }
+      const restoredTo = normalizeGardenEnergy(energy.max, energy);
+      player.energy = restoredTo;
+      result = {
+        spotId: spot.id,
+        name: spot.name,
+        at: now,
+        energy: restoredTo,
+        energyMax: energy.max,
+        restored: roundGardenEnergy(restoredTo - previous),
+      };
+    } else {
+      // Flavor rest: no energy to restore, but the success still respects and
+      // records the configured cooldown.
+      result = { spotId: spot.id, name: spot.name, at: now };
+    }
+
+    const cooldowns = session.restCooldowns ?? (session.restCooldowns = Object.create(null) as Record<string, number>);
+    cooldowns[spot.id] = now;
+    this.broadcastEvent({
+      type: "rest",
+      data: { from: player.pubkey, name: player.name, spotId: spot.id, spotName: spot.name, at: now },
+    });
+    return { ok: true, result };
   }
 
   /**

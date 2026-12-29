@@ -211,7 +211,16 @@ player's crop counts, so clients replay `Use` and show pockets. A host with `gar
 (host-local convenience, null when disabled): plant/water/harvest are charged once (including through `interact`) and
 an unaffordable action returns `not_enough_energy` without mutating crops, inventory, claims or energy; claims/roles are
 free. Energy is per-player, regenerated on the tick, persisted only in the host save and never included in soft
-exports/imports or portal transfers (each host keeps its own pool). A host-local `talk { npcId }` command targets one NPC:
+exports/imports or portal transfers (each host keeps its own pool). A host-local `rest { spotId }` command targets one host-configured rest spot (bench):
+the host re-checks the spot id, the authoritative player distance to the spot centre against its advertised `radius`,
+a per-session/per-spot `cooldownSeconds`, and then energy fullness (`invalid_rest`, `not_joined`, `unknown_rest_spot`,
+`too_far`, `rest_cooldown`, `energy_full`). With `garden.energy` enabled it restores the player's energy to `max` and
+returns `{ spotId, name, at, energy, energyMax, restored }`; otherwise it is a flavor action
+returning `{ spotId, name, at }`. Every success broadcasts `world:event` `rest`
+(`{ from, name, spotId, spotName, at }`) to every client; cooldowns are ephemeral (per session, reset on reconnect,
+never in saves/exports) and failures do not extend them. Rest spots are host config exposed in `/worlds.restSpots`
+(always present, empty when none), not part of the signed manifest `gameplay` descriptor or portal exports.
+A host-local `talk { npcId }` command targets one NPC:
 the host requires the player to be within the shared `NPC_TALK_RANGE` (2.5 m) of the NPC's current pose, rejects silent
 NPCs, muted players and same-session attempts within 250 ms (`invalid_talk`, `unknown_npc`, `too_far`,
 `npc_no_dialogue`, `muted`, `talk_rate_limited`), and returns `{ npcId, name, kind, line, lineIndex, at }`. It broadcasts
@@ -221,7 +230,7 @@ evaluated against authoritative state (NPC activity, player inventory, player en
 dialogue); `lineIndex` is the index within the chosen pool. Each session keeps a per-NPC cursor for the selected pool:
 changing pool starts at index 0, repeated talks cycle/wrap, returning to an earlier pool restarts it. Cursors and the
 250 ms cooldown are ephemeral (reset on reconnect, never in saves/exports). Client payload fields other than `npcId`
-never affect selection. `walk`, `interact` and `talk` are reference-host commands, not kernel envelope changes.
+never affect selection. `walk`, `interact`, `talk` and `rest` are reference-host commands, not kernel envelope changes.
 
 Client note: every player-signed operation, including portal consent, is now a kind-27000 Nostr event, so NIP-07 and
 passkey signers can handle the whole flow through ordinary Nostr event signing. The legacy raw BIP-340 consent path
@@ -424,8 +433,8 @@ not part of the signed manifest `gameplay` descriptor or portal exports. The ref
 is cosmetic client presentation, not protocol data.
 
 The host sends `world:interest` and `world:event` to clients and receives `world:command`; results go back on
-`world:command-result` with the originating `commandId`. Chat/emote, Garden, generic `player:action` and `npc:talk`
-events are broadcast as `world:event { type, data }`. Colyseus schema is the room metadata channel; interest is the entity channel.
+`world:command-result` with the originating `commandId`. Chat/emote, Garden, generic `player:action`, `npc:talk` and
+`rest` events are broadcast as `world:event { type, data }`. Colyseus schema is the room metadata channel; interest is the entity channel.
 
 Confidence in an entity's position depends on the host and the room tick; this is a reference interest filter, not a
 large-scale MMO interest architecture.

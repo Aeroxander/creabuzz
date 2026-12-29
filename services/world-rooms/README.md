@@ -41,6 +41,19 @@ defaults and `examples/local.json` include a looping, talkable `Guide` with a 90
 stationary **Moss** (avatar `gardener`, activity `tending` at (6.5,6), carrot rule) and **Pip** (avatar `merchant`,
 activity `trading` at (11.5,1.5), tomato rule).
 
+Worlds can also declare **rest spots** (`restSpots`: up to 8; each `{ id, name?, x, z, radius?, cooldownSeconds? }`;
+defaults name `bench`, radius 2.2, cooldown 10 s; id trimmed/unique ≤64 chars, name 1..40, radius 0.5..8, cooldown
+0..3600; malformed values fail startup with `world-host: restSpots ...`; empty array allowed). The resolved list is
+always present in `/worlds.restSpots` and is host-local (not signed gameplay, not persisted, not portal data). `rest
+{ spotId }` checks the id, authoritative distance from the stored player position to the spot centre against `radius`,
+then the per-session/per-spot cooldown, then energy fullness (`invalid_rest`, `not_joined`, `unknown_rest_spot`,
+`too_far`, `rest_cooldown`, `energy_full`). With Garden energy enabled it restores the pool to `max` and returns
+`{ spotId, name, at, energy, energyMax, restored }`; without energy it is a flavor action returning `{ spotId, name,
+at }`. Success broadcasts `world:event` `rest` (`{ from, name, spotId, spotName, at }`); cooldowns are ephemeral and
+failures never extend them. The CLI defaults and `examples/local.json` place a `bench` rest spot at (3.2, 4) radius
+2.2 with a 10 s cooldown in both worlds, matching the bench prop and its collision box. A two-client browser run
+verified farming a turnip down to 2.28 energy, resting to 10/10 at the bench, broadcast chat and the cooldown refusal.
+
 Worlds can also declare decorative **scene props** (`scene.props`: supported Baku assets `tree`, `cafe-set`, `well`,
 `bench`, `lantern`, `fence`; at most 64, finite x/z within bounds, yaw radians, scale 0.25..4; malformed/unknown entries
 fail startup). Props are purely visual: they are not signed, not persisted and do not derive collision — declare matching
@@ -128,7 +141,10 @@ cooldown, mute, broadcast payloads, save/reconnect isolation) and 9 NPC schedule
 phase selection, boundaries/wrap, route reset, one-point/loop:false, unreachable segments, multi-client activity
 equality, restart/clock behavior), 9 scene-prop tests (config validation/defaults, `/worlds` exposure, manifest
 separation, demo props/collision), 17 garden-energy tests (config/defaults/limits, state and old saves,
-costs/interact/exhaustion, independence, regen/rounding, restart persistence, exports, interest//worlds) and 13
+costs/interact/exhaustion, independence, regen/rounding, restart persistence, exports, interest//worlds), 13
 contextual-dialogue-rule tests (config/limits, activity/inventory/energy selection, precedence/fallback, pool cursors,
-events/cooldown, demo rules) and 8 NPC-avatar tests (default/wren/gardener/merchant, invalid values, NpcView avatar,
-demo three-NPC data, both demo worlds opening; 142 tests total).
+events/cooldown, demo rules), 8 NPC-avatar tests (default/wren/gardener/merchant, invalid values, NpcView avatar,
+demo three-NPC data, both demo worlds opening) and 14 rest-spot tests (config defaults/limits/demo bench/bounds,
+`/worlds` exposure, range/unknown/invalid/not-joined checks, energy restore/rounding/cap, flavor rest without energy,
+cooldown ordering vs `energy_full`, zero cooldown and exact boundary, per-player/per-spot independence, ephemeral
+cooldown across reconnect/save/restart, broadcast payload and no generic `player:action`; 156 tests total).

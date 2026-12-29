@@ -110,7 +110,10 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
         "energy": {                      // optional per-player gardening stamina; omitted = disabled
           "max": 100, "starting": 100, "plantCost": 5, "waterCost": 2, "harvestCost": 3, "regenPerSecond": 1.5
         }
-      }
+      },
+      "restSpots": [                    // optional benches/rest spots; omitted = none
+        { "id": "bench", "name": "bench", "x": 3.2, "z": 4, "radius": 2.2, "cooldownSeconds": 10 }
+      ]
     }
   ]
 }
@@ -183,6 +186,18 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   `energy: { max, starting, plantCost, waterCost, harvestCost, regenPerSecond }`; without the config those fields are
   absent/null and behavior is unchanged. The CLI demo and `examples/local.json` enable it on the **garden** world with
   `{ max:100, starting:100, plantCost:5, waterCost:2, harvestCost:3, regenPerSecond:1.5 }` (plaza disabled).
+- `restSpots` adds **optional benches/rest spots** (`id` trimmed unique ≤64 chars; `name` 1..40 chars, default `bench`;
+  finite `x`/`z` within `±boundsHalfExtent`; `radius` 0.5..8, default 2.2; `cooldownSeconds` 0..3600, default 10; at most
+  8 per world; empty array allowed; unknown fields dropped). Malformed values fail startup with
+  `world-host: restSpots ...`. A `rest { spotId }` command is range-checked on the host against the authoritative
+  player position (`player` to spot centre ≤ `radius`), then checked for a per-session/per-spot cooldown before
+  `energy_full`. When the world's Garden enables energy, rest restores the player's pool to `max` and returns
+  `{ spotId, name, at, energy, energyMax, restored }`; without energy it is a flavor action returning `{ spotId, name,
+  at }`. Every success broadcasts `world:event { type:"rest", data:{ from, name, spotId, spotName, at } }`. Cooldowns
+  live only in the session (never saved, reset by reconnect) and failures do not extend them. The CLI demo and
+  `examples/local.json` put a `bench` rest spot at `(3.2, 4)` with radius 2.2 and a 10 s cooldown in both worlds,
+  matching the decorative bench prop and its `2.28..4.12 × 3.61..4.39` collision box; the client prompts
+  `E — Rest at the bench` inside that radius.
 - `allowLegacyMove` is **false by default**: the legacy absolute `move {x,z,yaw?,jump?}` command is rejected with
   `legacy_move_disabled` on public/default hosts. Set `"allowLegacyMove": true` only for old clients/tests that cannot
   send `walk` input intents. The reference client `/lab/world` uses `walk`. `/worlds` exposes the host-level flag.
@@ -250,7 +265,7 @@ admin routes. Colyseus matchmaking routes use the same allowlist.
 | GET | `/health` | `{ ok, serverId, url, protocolVersion, worlds: HostHealth[] }`; each world reports manifest expiry/expiring-soon, tick, players, capacity, uptime |
 | GET | `/.well-known/creaton-worlds.json` | `{ protocolVersion, serverId, manifests: SignedWorldManifest[] }` |
 | GET | `/.well-known/creaton-worlds/:worldId.json` | one signed manifest, or 404 |
-| GET | `/worlds` | live directory: `{ serverId, allowLegacyMove, worlds }`; each world has world metadata, signed manifest (with `gameplay`), runtime `roomId` (ephemeral), player count, plus convenience `collision` (`boxes`/`circles`), `boundsHalfExtent`, `playerRadius`, `interactionRange` (Garden, else null), `spawn` for client prediction/prompts, host-local decorative `scene` (`{ props: [{ asset, x, z, yaw, scale }] }`) and `energy` (resolved Garden energy config, else null) |
+| GET | `/worlds` | live directory: `{ serverId, allowLegacyMove, worlds }`; each world has world metadata, signed manifest (with `gameplay`), runtime `roomId` (ephemeral), player count, plus convenience `collision` (`boxes`/`circles`), `boundsHalfExtent`, `playerRadius`, `interactionRange` (Garden, else null), `spawn` for client prediction/prompts, host-local decorative `scene` (`{ props: [{ asset, x, z, yaw, scale }] }`), `energy` (resolved Garden energy config, else null) and `restSpots` (resolved `{ id, name, x, z, radius, cooldownSeconds }[]`, always present, empty when none) |
 | GET | `/directory` | seed-host directory: own worlds + trusted manifests + lazily fetched `directoryPeerUrls` + verified kind-37025 offers from `directoryRelayUrls`; returns `{hosts, errors}` |
 | GET | `/offers` | signed NIP-01 kind-37025 world offers as JSON, one per world/shard; 503 if a manifest expired. With `offerRelayUrls` configured the CLI also publishes these to relays. |
 | POST | `/portals/issue` | source host co-signs a player-consented ticket (player secret never sent) |
