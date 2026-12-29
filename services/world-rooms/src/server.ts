@@ -415,6 +415,7 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
             playerRadius: PLAYER_RADIUS,
             interactionRange: runtime.world.garden?.interactionRange ?? null,
             energy: runtime.world.garden?.energy ?? null,
+            seasons: runtime.world.garden?.seasons ?? null,
             spawn: runtime.world.spawn,
           })),
         });

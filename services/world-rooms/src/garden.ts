@@ -15,13 +15,33 @@ import {
 } from "@creaton/game-claims";
 import type { CommandEnvelope, JsonValue } from "@creaton/game-framework";
 import type { CommandResult, FeatureContext, WorldFeatureModule } from "@creaton/game-world-sdk";
-import type { GardenPlotDefinition, ResolvedGardenEnergyOptions, ResolvedWorldDefinition } from "./config.js";
+import type {
+  GardenPlotDefinition,
+  ResolvedGardenEnergyOptions,
+  ResolvedGardenSeasons,
+  ResolvedWorldDefinition,
+} from "./config.js";
 import type { CropRecord, WorldSave } from "./state.js";
 
 /** Resolved Garden options; all base fields are required while `energy` stays optional. */
 export type GardenOptions = NonNullable<ResolvedWorldDefinition["garden"]>;
 
 export type CropStage = 0 | 1 | 2 | 3;
+
+/** Active Garden season as seen by clients and command evaluation. */
+export interface SeasonView {
+  /** Zero-based index into the resolved season cycle. */
+  index: number;
+  id: string;
+  name: string;
+  /** Favored crop, or `null` for a fallow season. */
+  crop: string | null;
+  growthMultiplier: number;
+  /** Position through the current season, 0..1, rounded to four decimals. */
+  progress: number;
+  /** Seconds left in the current season, rounded to three decimals. */
+  remainingSeconds: number;
+}
 
 /** Stable failure code when a player lacks the energy for a gardening action. */
 export const NOT_ENOUGH_ENERGY_CODE = "not_enough_energy";
@@ -37,6 +57,48 @@ const ENERGY_DECIMALS = 1000;
  */
 export function roundGardenEnergy(value: number): number {
   return Math.round(value * ENERGY_DECIMALS) / ENERGY_DECIMALS;
+}
+
+/** Round a frozen crop growth duration to three decimals. */
+function roundGrowSeconds(value: number): number {
+  const rounded = Math.round(value * 1000) / 1000;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+/** Avoid negative zero in rounded season views. */
+function roundSeasonNumber(value: number, factor: number): number {
+  const rounded = Math.round(value * factor) / factor;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+/**
+ * Select the active Garden season for a host wall-clock time in seconds.
+ * Seasons repeat forever: `index = floor(now / length) mod cycle.length`, with
+ * negative times normalized into the cycle. `progress` and `remainingSeconds`
+ * describe the position inside the current `lengthSeconds` window. Purely a
+ * function of its arguments, so tests inject the clock through `context.now`.
+ */
+export function seasonAt(seasons: ResolvedGardenSeasons, nowSeconds: number): SeasonView {
+  const length = seasons.lengthSeconds;
+  const cycleLength = seasons.cycle.length;
+  const slot = Math.floor(nowSeconds / length);
+  const position = nowSeconds - slot * length;
+  const index = ((slot % cycleLength) + cycleLength) % cycleLength;
+  const season = seasons.cycle[index]!;
+  return {
+    index,
+    id: season.id,
+    name: season.name,
+    crop: season.crop,
+    growthMultiplier: season.growthMultiplier,
+    progress: roundSeasonNumber(position / length, 10000),
+    remainingSeconds: roundSeasonNumber(length - position, 1000),
+  };
+}
+
+/** Growth duration a crop uses: its planting-time duration when frozen, else the configured base. */
+function cropGrowSeconds(crop: CropRecord, options: GardenOptions): number {
+  return crop.growSeconds ?? options.growSeconds;
 }
 
 /**
@@ -239,7 +301,8 @@ export interface GardenPlotView {
 /** Interest-facing view of one plot. Only sent to clients within interest range. */
 export function gardenPlotView(state: WorldSave, plot: GardenPlotDefinition, options: GardenOptions, now: number): GardenPlotView {
   const crop = state.crops[plot.plotId];
-  const stage = crop ? cropStage(crop, now, options.growSeconds) : undefined;
+  const growSeconds = crop ? cropGrowSeconds(crop, options) : options.growSeconds;
+  const stage = crop ? cropStage(crop, now, growSeconds) : undefined;
   return {
     plotId: plot.plotId,
     x: plot.x,
@@ -253,7 +316,7 @@ export function gardenPlotView(state: WorldSave, plot: GardenPlotDefinition, opt
           plantedAt: crop.plantedAt,
           watered: crop.watered,
           stage: stage ?? 0,
-          readyAt: crop.plantedAt + options.growSeconds,
+          readyAt: crop.plantedAt + growSeconds,
         }
       : null,
   };
@@ -391,7 +454,20 @@ function handleGardenCommand(
         if (charged) return charged;
       }
       state.claims = touched.store;
-      state.crops[allowed.plot.plotId] = { crop, plantedAt: context.now, watered: false };
+      // Freeze the effective growth duration at planting while seasons are
+      // enabled. Only the favored crop gets the multiplier; a fallow or
+      // non-favored planting stores the base duration. With seasons disabled
+      // the record keeps its original shape exactly.
+      const plantingSeason = options.seasons === undefined ? undefined : seasonAt(options.seasons, context.now);
+      const planted: CropRecord = { crop, plantedAt: context.now, watered: false };
+      if (plantingSeason !== undefined) {
+        planted.growSeconds =
+          plantingSeason.crop === crop
+            ? roundGrowSeconds(options.growSeconds / plantingSeason.growthMultiplier)
+            : options.growSeconds;
+        if (plantingSeason.crop === crop) planted.season = plantingSeason.id;
+      }
+      state.crops[allowed.plot.plotId] = planted;
       context.emit({ type: "garden:planted", data: { plotId: allowed.plot.plotId, crop, from: command.playerPubkey } });
       return { ok: true, result: { plotId: allowed.plot.plotId, crop, plantedAt: context.now, watered: false } };
     }
@@ -416,7 +492,7 @@ function handleGardenCommand(
       if (!allowed.ok) return allowed.result;
       const crop = state.crops[allowed.plot.plotId];
       if (!crop) return fail("Nothing is growing there.", "plot_empty");
-      const stage = cropStage(crop, context.now, options.growSeconds);
+      const stage = cropStage(crop, context.now, cropGrowSeconds(crop, options));
       if (stage < 3) return fail("That crop is not ready yet.", "crop_not_ready");
       const touched = planTouchForAction(state, allowed.plot.plotId, command.playerPubkey, policy, context.now);
       if (!touched.ok) return touched.result;
@@ -426,7 +502,11 @@ function handleGardenCommand(
       }
       state.claims = touched.store;
       delete state.crops[allowed.plot.plotId];
-      const count = (player.inventory[crop.crop] ?? 0) + 1;
+      // The harvest bonus keys off the season at harvest time, not the season
+      // the crop was planted in. A favored harvest yields one extra item.
+      const harvestSeason = options.seasons === undefined ? undefined : seasonAt(options.seasons, context.now);
+      const bonus = harvestSeason?.crop === crop.crop ? 1 : 0;
+      const count = (player.inventory[crop.crop] ?? 0) + 1 + bonus;
       player.inventory[crop.crop] = count;
       context.emit({ type: "garden:harvested", data: { plotId: allowed.plot.plotId, crop: crop.crop, count, from: command.playerPubkey } });
       return { ok: true, result: { plotId: allowed.plot.plotId, crop: crop.crop, count } };
@@ -459,7 +539,7 @@ function handleGardenCommand(
       if (!claim) nextAction = "claim";
       else if (!crop) nextAction = "plant";
       else if (!crop.watered) nextAction = "water";
-      else if (cropStage(crop, context.now, options.growSeconds) >= 3) nextAction = "harvest";
+      else if (cropStage(crop, context.now, cropGrowSeconds(crop, options)) >= 3) nextAction = "harvest";
       else return fail("That crop is still growing.", "crop_not_ready");
       // The plant step honors an optional crop selection; any other step ignores
       // it. Unlike the `plant` command, a supplied non-string crop is refused

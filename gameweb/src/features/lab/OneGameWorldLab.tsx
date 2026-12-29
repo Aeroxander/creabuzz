@@ -138,6 +138,8 @@ interface WorldInfo {
   energy?: GardenEnergyInfo | null;
   /** Host-local benches/rest spots advertised by the host; empty for older hosts. */
   restSpots?: RestSpot[];
+  /** Host-local Garden season config (unsigned convenience; null when seasons are disabled). */
+  seasons?: GardenSeasonsInfo | null;
   /** Browser-side manifest verification result (signed/expiry/server/world binding). */
   manifestVerified?: boolean;
   /** Manifest hash when verification succeeded. */
@@ -169,6 +171,30 @@ interface RestSpot {
   z: number;
   radius: number;
   cooldownSeconds: number;
+}
+
+interface GardenSeasonInfo {
+  id: string;
+  name: string;
+  crop: string | null;
+  growthMultiplier: number;
+}
+
+interface GardenSeasonsInfo {
+  lengthSeconds: number;
+  cycle: GardenSeasonInfo[];
+}
+
+/** Host-authoritative current season, sent in `world:interest.season` only when seasons are enabled. */
+interface SeasonView {
+  index: number;
+  id: string;
+  name: string;
+  crop: string | null;
+  growthMultiplier: number;
+  /** 0..1 through the current season. */
+  progress: number;
+  remainingSeconds: number;
 }
 
 interface DirectoryWorld {
@@ -221,6 +247,7 @@ interface InterestPayload {
   players: PlayerView[];
   plots: PlotView[];
   npcs?: NpcView[];
+  season?: SeasonView;
 }
 
 interface NpcView {
@@ -375,6 +402,16 @@ function describeEvent(event: any): ChatLine | null {
   return null;
 }
 
+/** One-line season readout for the Garden HUD; progress and countdown update from host interest. */
+function seasonHudText(season: SeasonView): string {
+  const focus = season.crop
+    ? `${season.crop} growth ×${season.growthMultiplier} · +1 harvest`
+    : "fallow";
+  const percent = Math.round(Math.min(Math.max(season.progress, 0), 1) * 100);
+  const seconds = Math.max(0, Math.ceil(season.remainingSeconds));
+  return `Season ${season.name} · ${focus} · ${percent}% · ${seconds}s left`;
+}
+
 /**
  * A momentary on-screen control for touch/small screens. Pointer capture keeps the press active while a finger
  * drifts, and pointerup/cancel/lost-capture always release the held movement key so the avatar cannot get stuck.
@@ -473,6 +510,7 @@ export function OneGameWorldLab() {
   const [seed, setSeed] = useState<SeedCrop>("turnip");
   const [selfInventory, setSelfInventory] = useState<Record<string, number>>({});
   const [selfEnergy, setSelfEnergy] = useState<{ current: number; max: number } | null>(null);
+  const [season, setSeason] = useState<SeasonView | null>(null);
   const [avatarAssets, setAvatarAssets] = useState<AvatarAssets | "loading" | "failed">("loading");
   const [npcAssets, setNpcAssets] = useState<Record<string, AvatarAssets> | "loading">("loading");
 
@@ -788,6 +826,7 @@ export function OneGameWorldLab() {
       energyMax?: number;
     } | null = null;
     let lastEnergy: { current: number; max: number } | null = null;
+    let lastSeason: SeasonView | null = null;
     let raf = 0;
     const orbit = cameraOrbitRef.current;
 
@@ -801,6 +840,8 @@ export function OneGameWorldLab() {
     setSelfInventory({});
     setSelfEnergy(null);
     lastEnergy = null;
+    setSeason(null);
+    lastSeason = null;
     setCommandError(null);
     setStatus(`Joining ${activeWorld.name}…`);
     keysRef.current.clear();
@@ -888,6 +929,13 @@ export function OneGameWorldLab() {
           : null;
       lastEnergy = energy;
       setSelfEnergy(energy);
+      // Season is host-clock state present only when the Garden configures seasons; older hosts omit it.
+      const incomingSeason =
+        payload.season && typeof payload.season.id === "string" && typeof payload.season.name === "string"
+          ? payload.season
+          : null;
+      lastSeason = incomingSeason;
+      setSeason(incomingSeason);
 
       const serverY = payload.self.y ?? 0;
       lastServerSelf = {
@@ -1296,6 +1344,8 @@ export function OneGameWorldLab() {
         : null,
       serverSelf: lastServerSelf,
       energy: lastEnergy,
+      season: lastSeason,
+      plots: lastPlots,
       animation: {
         state: selfAnimation?.snapshot.state ?? null,
         clip: selfClip,
@@ -2187,6 +2237,11 @@ export function OneGameWorldLab() {
                 {activeWorld?.energy
                   ? ` · plant ${activeWorld.energy.plantCost} · water ${activeWorld.energy.waterCost} · harvest ${activeWorld.energy.harvestCost} · +${activeWorld.energy.regenPerSecond}/s`
                   : ""}
+              </p>
+            ) : null}
+            {season ? (
+              <p className="mt-1 font-mono text-xs text-mint-ink" data-testid="world-lab-season">
+                {seasonHudText(season)}
               </p>
             ) : null}
             <div className="mt-3 flex flex-wrap gap-2">

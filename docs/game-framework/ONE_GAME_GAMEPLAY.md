@@ -148,6 +148,16 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   `You're already fully rested.`. When no target is focused the idle hint lists every interaction the world offers
   (e.g. `Walk near a plot, an NPC or a bench and press E.`), and the debug hook reports `restSpots` (count). On worlds
   without energy the same bench rest works as a flavor action and still broadcasts the event.
+- **Garden seasons:** when the host configures `garden.seasons`, `/worlds.seasons` advertises the cycle and every
+  `world:interest` tick adds `season: { index, id, name, crop, growthMultiplier, progress, remainingSeconds }` (the host
+  reads its clock once per tick so every observer of that tick gets the same value). `/lab/world` shows a season readout
+  below Energy (`world-lab-season`), e.g. `Season Spring · turnip growth ×2 · +1 harvest · 34% · 20s left` or
+  `Season Winter · fallow · 52% · 9s left`, and the test hook exposes `season` plus `plots` (`crop.stage`, `readyAt`,
+  `plantedAt`) for timing checks. The plant step freezes the effective growth duration in the host crop record, and
+  harvesting the current season's favored crop yields +1 in the host result count; because the existing harvest event
+  already carries `count`, both clients show the bonus (`turnip harvested (x2)`, Pocket `turnip × 2`) without extra
+  client logic. Seasons affect growth speed and harvest yield only; there are no seasonal visuals, weather, forecasts or
+  off-season planting restrictions yet.
 - **Host restart / auto-reconnect:** if the room closes unexpectedly (for example the host is restarted), `/lab/world`
   keeps the selected world, shows `Connection lost — waiting for the host…` plus a `world-lab-reconnecting` notice and a
   `world-lab-reconnect-now` Retry button, and probes the same host's `/worlds` about once a second. Once the host answers
@@ -254,6 +264,16 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   `Traveler 81ae7b rested at the bench`. A second E immediately after was refused with
   `You just rested. Take a moment before resting again.` and energy stayed 10. Screenshot:
   [images/one-game-world-lab-rest.png](images/one-game-world-lab-rest.png);
+- a **Garden seasons run** with two clients against a one-season spring cycle (length 30 s, turnip growth ×2, base grow
+  4 s, energy max 10 with plant/water/harvest costs 5/2/1, regen 0.1/s): `/worlds.seasons` reported the cycle and both
+  HUDs read `Season Spring · turnip growth ×2 · +1 harvest · 34% · 20s left`, changing to `39% · 19s left` 1.3 s
+  later while the debug `season` advanced (index 0, crop `turnip`, multiplier 2). Alice claimed plot-2 and planted and
+  watered a turnip with E; the crop reached stage 3 in 2003 ms (`readyAt − plantedAt = 2.000 s`) rather than the 4 s
+  base. Harvesting it with E gave `turnip × 2` in the Pocket and `garden turnip harvested (x2)` in both Alice's and
+  Bob's chat logs, with energy 10 → 2.22 (5 + 2 + 1 spent, regen applied). Screenshot:
+  [images/one-game-world-lab-seasons.png](images/one-game-world-lab-seasons.png). On an older host without season
+  config, `/worlds.seasons` was null, the HUD row was absent and debug `season` was null; the Garden and mobile-touch
+  regressions stayed green;
 - a **real host-restart run** (Playwright spawned the host itself on port 4212 with a dedicated data dir; grow 4 s;
   energy max 50 / starting 20 / costs 2/1/1 / regen 0.1/s): Alice claimed plot-2, planted and watered (row
   `turnip stage 1`, energy 17.22), walked to x=0.94 and let the host save. After a graceful SIGTERM the host stayed down
@@ -325,11 +345,11 @@ Automated unit tests cover the pure layer: **55 new tests** across collision, ch
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
 4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **86** (69 + 4 manifest-verification + 4
 protocol-template + 4 NPC-talk-helper + 5 scene-transform tests), framework **45** (36 + manifest gameplay + 8 browser
-template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **156 tests** (42 existing + 7
+template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **172 tests** (42 existing + 7
 collision/config/`/worlds` + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1
 legacy-move-gate + 1 crop-selection + 10 NPC route/interest + 11 NPC dialogue + 13 dialogue-rule + 9 NPC schedule + 9
-scene-prop + 17 garden-energy + 8 NPC-avatar + 14 rest-spot tests; Garden/runtime event assertions cover `data.from`,
-generic `player:action`, `npc:talk`, `rest`, energy and duplicate suppression).
+scene-prop + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season tests; Garden/runtime event assertions cover
+`data.from`, generic `player:action`, `npc:talk`, `rest`, seasonal harvest counts, energy and duplicate suppression).
 `one check` reports 0 errors and `one build` passes.
 
 A Chromium + WebGPU Playwright run against the built lab verified the end-to-end flow:
@@ -392,7 +412,10 @@ Idle).
   post-restart harvest. **Rest spots:** host-configured benches (≤8 per world) give a proximity `rest { spotId }`
   command that refills energy to full when a Garden enables energy (or is a flavor action otherwise), with
   host-authoritative range and per-session/per-spot cooldown checks and a broadcast `rest` event; the client prompts
-  `E — Rest at the <name>` and shows the event in chat. Still missing: tools, seasons, economy, and the lab's standalone
+  `E — Rest at the <name>` and shows the event in chat. **Seasons:** an optional host-wall-clock cycle (≤8 seasons, each
+  with a favored crop and growth multiplier or fallow) speeds the favored crop's growth when planted in season (frozen
+  into the crop record) and yields +1 when harvested during that same season; `world:interest.season` drives a HUD
+  readout with progress/countdown. Still missing: tools, weather/day-night, economy, and the lab's standalone
   `FarmModel` becoming the host Garden.
 - **No pointer/ray interaction in `/lab/world`, mouse click-to-move or gamepad remapping yet.** The world lab now
   supports proximity + E for the next Garden step and on-screen touch D-pad/Jump/E controls for phones/tablets; it still
@@ -422,8 +445,9 @@ Idle).
    choices (contextual state/activity rules exist now), dynamic obstacle replanning, crowd separation and additional
    villager characters (the guide rig exists now); NPC state/save semantics, signed/content-owned routes and a typed
    `NpcDecisionProvider` seam for optional server-side models.
-5. **Game loop.** Add tools, seasons and a combined homestead/town world with claims and social groups, and a
-   multi-player vertical slice; host-restart persistence is now browser-verified with auto-reconnect.
+5. **Game loop.** Add tools, weather/day-night and a combined homestead/town world with claims and social groups, and
+   a multi-player vertical slice; host-restart persistence is browser-verified with auto-reconnect, and seasonal
+   growth/yield rules are in place.
 6. **Content pipeline.** Extend the Baku pipeline: more villager characters/outfits and additional sets, convert/curate
    CC0 packs, add LODs/texture(KTX2)/collider tooling and performance budgets; visual approval and device coverage need
    a human.
@@ -438,7 +462,7 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 156 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot tests
+pnpm --filter @creaton/world-rooms test        # 172 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season tests
 
 # web client/package tests + build
 cd gameweb

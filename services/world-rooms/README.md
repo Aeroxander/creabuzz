@@ -54,6 +54,22 @@ failures never extend them. The CLI defaults and `examples/local.json` place a `
 2.2 with a 10 s cooldown in both worlds, matching the bench prop and its collision box. A two-client browser run
 verified farming a turnip down to 2.28 energy, resting to 10/10 at the bench, broadcast chat and the cooldown refusal.
 
+Garden worlds can also configure **seasons** (`garden.seasons`: `{ lengthSeconds?, cycle }`; 1..8 seasons, unique trimmed
+`id`/`name` ≤32 chars, optional `crop` from the world's `crops`, `growthMultiplier` 0.25..4 default 1, `lengthSeconds`
+1..86400 default 60; malformed values fail startup with `world-host: garden seasons for <worldId> ...`). The season is a
+pure function of host wall time (`index = floor(now / lengthSeconds) mod cycle.length`), exposed as `/worlds.seasons`
+(resolved config or null) and `world:interest.season` (`{ index, id, name, crop, growthMultiplier, progress,
+remainingSeconds }`, present only when enabled and computed from one clock read per tick). A season's multiplier applies
+only to its favored crop at planting: the host freezes the effective `growSeconds` (`base / multiplier`, 3 decimals)
+onto the crop record (`CropRecord.growSeconds`; favored plantings also record the informational `season` id), and
+stages/`readyAt`/harvest/`interact` use that frozen duration. Old crop records fall back to the configured base; with
+seasons disabled records keep their original shape. Harvesting the current season's favored crop yields one extra item
+in the existing `count` (direct or via `interact`, energy charged once); out-of-season, non-favored and fallow harvests
+yield one. Seasons are host-local and derived: never in the save, manifest, exports or portals. Demo garden:
+`lengthSeconds 120`, spring/turnip ×2, summer/tomato ×2, autumn/carrot ×2, winter fallow. A two-client browser run
+verified the HUD (`Season Spring · turnip growth ×2 · +1 harvest · 34% · 20s left`), a 2003 ms turnip growth vs the 4 s
+base, `turnip × 2` + `turnip harvested (x2)` on both clients, and no season HUD on an older host.
+
 Worlds can also declare decorative **scene props** (`scene.props`: supported Baku assets `tree`, `cafe-set`, `well`,
 `bench`, `lantern`, `fence`; at most 64, finite x/z within bounds, yaw radians, scale 0.25..4; malformed/unknown entries
 fail startup). Props are purely visual: they are not signed, not persisted and do not derive collision — declare matching
@@ -147,4 +163,8 @@ events/cooldown, demo rules), 8 NPC-avatar tests (default/wren/gardener/merchant
 demo three-NPC data, both demo worlds opening) and 14 rest-spot tests (config defaults/limits/demo bench/bounds,
 `/worlds` exposure, range/unknown/invalid/not-joined checks, energy restore/rounding/cap, flavor rest without energy,
 cooldown ordering vs `energy_full`, zero cooldown and exact boundary, per-player/per-spot independence, ephemeral
-cooldown across reconnect/save/restart, broadcast payload and no generic `player:action`; 156 tests total).
+cooldown across reconnect/save/restart, broadcast payload and no generic `player:action`), 16 season tests (config
+defaults/bounds/validation, `seasonAt` boundaries/wrap/progress/remaining, `/worlds` + interest exposure and observer
+identity, frozen favored/non-favored/fallow growth, growth across season change, in/out-of-season and fallow harvest
+bonuses, direct and `interact` paths/result+event shapes, energy charged once, old-save fallback, persistence across
+restart, disabled-world behavior and demo configs; 172 tests total).

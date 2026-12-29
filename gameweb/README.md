@@ -157,6 +157,12 @@ world). The page:
   Energy HUD and both clients' chat logs with `<name> rested at the <spotName>` from the broadcast `rest` event. A
   refusal shows the host message in `world-lab-command-error` (e.g. `You just rested. Take a moment before resting
   again.`), the debug hook reports `restSpots` (count), and the idle hint lists plot/NPC/bench when nothing is focused;
+- shows **Garden seasons** when the host configures `garden.seasons`: `world:interest.season` drives a readout below
+  Energy (`world-lab-season`, e.g. `Season Spring · turnip growth ×2 · +1 harvest · 34% · 20s left`; fallow seasons read
+  `Season Winter · fallow · 52% · 9s left`). The host freezes a favored crop's growth duration at planting and adds +1
+  to the harvest result count in season; the existing harvest row/chat automatically shows the bonus (`turnip × 2`,
+  `turnip harvested (x2)`). The readout disappears when the host omits seasons; the debug hook exposes `season` and
+  `plots` (`crop.stage`/`readyAt`/`plantedAt`); there are no seasonal visuals or weather yet;
 - **reconnect:** if the room closes unexpectedly (for example the host restarts), the page keeps the selected world,
   shows `Connection lost — waiting for the host…` with a `world-lab-reconnecting` notice and a `world-lab-reconnect-now`
   Retry button, probes `/worlds` about once a second, and re-runs the normal signed join once the host answers again.
@@ -219,6 +225,13 @@ Verified in Chromium with WebGPU:
   saw `Traveler 81ae7b rested at the bench` in chat. A second E immediately after was refused with `You just rested.
   Take a moment before resting again.` while energy stayed 10. Screenshot:
   `docs/game-framework/images/one-game-world-lab-rest.png`.
+- **Garden seasons:** against a one-season spring cycle (30 s; turnip growth ×2; base grow 4 s; energy max 10, costs
+  5/2/1, regen 0.1/s), both HUDs read `Season Spring · turnip growth ×2 · +1 harvest · 34% · 20s left` and then
+  `39% · 19s left` 1.3 s later, with debug `season` advancing identically. Alice farmed a turnip with E: it reached
+  stage 3 in 2003 ms (`readyAt − plantedAt = 2.000 s`) rather than the 4 s base, harvesting gave `turnip × 2` in the
+  Pocket and `turnip harvested (x2)` in both chat logs, and energy went 10 → 2.22 (5 + 2 + 1 spent, regen applied). An
+  older host without season config showed `seasons: null` in `/worlds`, no season HUD and debug `season: null`.
+  Screenshot: `docs/game-framework/images/one-game-world-lab-seasons.png`.
 - **Contextual dialogue:** against a Guide at a station on a 12 s greeting/patrolling cycle with energy max 20 and grow
   2 s, Alice's first two talks in greeting returned base line 0 and base line 1; after the cycle switched to patrolling,
   the activity rule line fired (`I'm making my rounds. Mind the pillars on your way.`). After farming a turnip, the
@@ -408,11 +421,13 @@ missing asset reports `scene.error` without blocking the join; the test hook exp
 signed `manifest.gameplay` data (collision/interaction/spawn) with `/worlds` fallback. In the world lab, the Seed
 selector (turnip/carrot/tomato), crop-aware E prompts, a **Pocket** inventory readout (`world-lab-inventory`) and the
 optional **Energy** readout (`world-lab-energy`) come from host-authoritative Garden state. Rest spots are simple bench
-refills with a per-session cooldown (no sleep/day cycle, buffs or multi-player ownership). Terrain slopes/steps/Jolt,
-NPC needs/branching dialogue, tools/seasons, a low-end/mobile device performance matrix and further asset production
-(more villager characters/outfits and clips, converted CC0 packs, LOD/texture pipeline) remain future work (fixed timed
-schedules are host-side and the HUD shows their activity); host-restart persistence with auto-reconnect, bench rest and
-mobile touch controls are browser-verified; legacy absolute `move` is disabled by default on the host,
+refills with a per-session cooldown (no sleep/day cycle, buffs or multi-player ownership); seasons are a fixed host-clock
+cycle that only changes favored-crop growth speed and in-season harvest yield (no weather, forecasts, visuals or
+off-season planting restrictions). Terrain slopes/steps/Jolt, NPC needs/branching dialogue, tools, a low-end/mobile
+device performance matrix and further asset production (more villager characters/outfits and clips, converted CC0 packs,
+LOD/texture pipeline) remain future work (fixed timed schedules are host-side and the HUD shows their activity);
+host-restart persistence with auto-reconnect, bench rest, seasonal Garden play and mobile touch controls are
+browser-verified; legacy absolute `move` is disabled by default on the host,
 and browser protocol helpers come from the shared framework. The controller is flat-ground with a height seam.
 
 ## Verified on the One web build

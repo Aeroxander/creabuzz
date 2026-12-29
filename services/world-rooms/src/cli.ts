@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { loadOrCreateServerKeypair } from "@creaton/game-world-sdk";
 import {
   DEFAULT_HOST_ORIGINS,
+  type GardenSeasonsOptions,
   type NpcDefinition,
   type RestSpotDefinition,
   type ScenePropDefinition,
@@ -110,6 +111,21 @@ const DEMO_HOMESTEAD_PROPS: ScenePropDefinition[] = [
 const DEMO_REST_SPOTS: RestSpotDefinition[] = [
   { id: "bench", name: "bench", x: 3.2, z: 4, radius: 2.2, cooldownSeconds: 10 },
 ];
+
+/**
+ * Four-season demo cycle for the Garden world. Spring favors turnips, summer
+ * tomatoes and autumn carrots (each growing twice as fast in season and
+ * yielding one bonus harvest item); winter is fallow.
+ */
+const DEMO_GARDEN_SEASONS: GardenSeasonsOptions = {
+  lengthSeconds: 120,
+  cycle: [
+    { id: "spring", name: "Spring", crop: "turnip", growthMultiplier: 2 },
+    { id: "summer", name: "Summer", crop: "tomato", growthMultiplier: 2 },
+    { id: "autumn", name: "Autumn", crop: "carrot", growthMultiplier: 2 },
+    { id: "winter", name: "Winter", growthMultiplier: 1 },
+  ],
+};
 
 const DEMO_PLAZA_COLLISION: DemoCollision = {
   boxes: [
@@ -240,6 +256,7 @@ export const DEFAULT_WORLDS: WorldDefinition[] = [
     garden: {
       growSeconds: 20,
       energy: { max: 100, starting: 100, plantCost: 5, waterCost: 2, harvestCost: 3, regenPerSecond: 1.5 },
+      seasons: DEMO_GARDEN_SEASONS,
     },
     collision: DEMO_GARDEN_COLLISION,
     scene: DEMO_GARDEN_SCENE,

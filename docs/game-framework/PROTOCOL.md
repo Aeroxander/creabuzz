@@ -211,7 +211,15 @@ player's crop counts, so clients replay `Use` and show pockets. A host with `gar
 (host-local convenience, null when disabled): plant/water/harvest are charged once (including through `interact`) and
 an unaffordable action returns `not_enough_energy` without mutating crops, inventory, claims or energy; claims/roles are
 free. Energy is per-player, regenerated on the tick, persisted only in the host save and never included in soft
-exports/imports or portal transfers (each host keeps its own pool). A host-local `rest { spotId }` command targets one host-configured rest spot (bench):
+exports/imports or portal transfers (each host keeps its own pool). Optional host-local **Garden seasons** derive from
+the host wall clock (`index = floor(now / lengthSeconds) mod cycle.length`) and are advertised only when configured:
+`/worlds.seasons` carries `{ lengthSeconds, cycle: [{ id, name, crop, growthMultiplier }] }` and `world:interest.season`
+carries `{ index, id, name, crop, growthMultiplier, progress, remainingSeconds }` (the same value for every observer of
+a tick). The season's `growthMultiplier` applies only to its favored `crop` at planting: the host stores the frozen
+effective `growSeconds` on the crop, so growth stages/`readyAt`/`interact` keep that duration after the season turns;
+harvesting the current season's favored crop yields one extra item in the existing `count` (result and event shapes are
+unchanged), while out-of-season/non-favored harvests yield one. Seasons are host config/derived state, not signed
+manifest data, saves or portal payloads. A host-local `rest { spotId }` command targets one host-configured rest spot (bench):
 the host re-checks the spot id, the authoritative player distance to the spot centre against its advertised `radius`,
 a per-session/per-spot `cooldownSeconds`, and then energy fullness (`invalid_rest`, `not_joined`, `unknown_rest_spot`,
 `too_far`, `rest_cooldown`, `energy_full`). With `garden.energy` enabled it restores the player's energy to `max` and
@@ -411,6 +419,8 @@ interface InterestPayload {
   shardId: string;
   self: { pubkey: string; x: number; z: number;   // self is not repeated in players
           energy?: number; energyMax?: number };  // only when the Garden enables energy
+  season?: { index: number; id: string; name: string; crop: string | null; growthMultiplier: number;
+             progress: number; remainingSeconds: number };  // only when the Garden enables seasons
   players: Array<{ pubkey: string; name: string; x: number; z: number; yaw: number }>;
   plots: Array<{ plotId: string; x: number; z: number; width: number; depth: number; owner: string | null;
                  crop: { crop: string; plantedAt: number; watered: boolean; stage: 0|1|2|3; readyAt: number } | null }>;

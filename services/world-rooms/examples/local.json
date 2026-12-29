@@ -355,6 +355,34 @@
           "waterCost": 2,
           "harvestCost": 3,
           "regenPerSecond": 1.5
+        },
+        "seasons": {
+          "lengthSeconds": 120,
+          "cycle": [
+            {
+              "id": "spring",
+              "name": "Spring",
+              "crop": "turnip",
+              "growthMultiplier": 2
+            },
+            {
+              "id": "summer",
+              "name": "Summer",
+              "crop": "tomato",
+              "growthMultiplier": 2
+            },
+            {
+              "id": "autumn",
+              "name": "Autumn",
+              "crop": "carrot",
+              "growthMultiplier": 2
+            },
+            {
+              "id": "winter",
+              "name": "Winter",
+              "growthMultiplier": 1
+            }
+          ]
         }
       },
       "collision": {

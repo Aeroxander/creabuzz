@@ -109,6 +109,15 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
         "crops": ["turnip", "carrot", "tomato"],
         "energy": {                      // optional per-player gardening stamina; omitted = disabled
           "max": 100, "starting": 100, "plantCost": 5, "waterCost": 2, "harvestCost": 3, "regenPerSecond": 1.5
+        },
+        "seasons": {                     // optional host-wall-clock season cycle; omitted = disabled
+          "lengthSeconds": 120,
+          "cycle": [
+            { "id": "spring", "name": "Spring", "crop": "turnip", "growthMultiplier": 2 },
+            { "id": "summer", "name": "Summer", "crop": "tomato", "growthMultiplier": 2 },
+            { "id": "autumn", "name": "Autumn", "crop": "carrot", "growthMultiplier": 2 },
+            { "id": "winter", "name": "Winter" }
+          ]
         }
       },
       "restSpots": [                    // optional benches/rest spots; omitted = none
@@ -198,6 +207,24 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   `examples/local.json` put a `bench` rest spot at `(3.2, 4)` with radius 2.2 and a 10 s cooldown in both worlds,
   matching the decorative bench prop and its `2.28..4.12 × 3.61..4.39` collision box; the client prompts
   `E — Rest at the bench` inside that radius.
+- `garden.seasons` adds **optional host-wall-clock seasons**. `cycle` is required (1..8 entries; each needs a trimmed
+  unique `id` and a `name` of 1..32 chars; the host follows the `crops` list, so a season's optional `crop` must be in
+  it; `growthMultiplier` is finite 0.25..4, default 1; omitting `crop` makes a fallow season). `lengthSeconds` defaults
+  to 60 and must be finite 1..86400. Malformed values fail startup with `world-host: garden seasons for <worldId> ...`.
+  The season is a pure function of host wall time: `index = floor(now / lengthSeconds) mod cycle.length`, with
+  `progress` (0..1, 4 decimals) and `remainingSeconds` (3 decimals). A season's `growthMultiplier` applies **only to its
+  favored crop**: at planting the host freezes the effective duration (`base growSeconds / multiplier`, rounded to
+  3 decimals) onto the crop record; non-favored and fallow plantings store the base duration. Growth stages,
+  `readyAt`, harvest readiness and `interact` use the stored duration, so a crop keeps its planting-time speed after
+  the season changes; old crop records without it fall back to the configured base. With seasons disabled, crop records
+  keep their original shape and behavior. Harvesting the **current** season's favored crop yields one extra item
+  (`count = previous + 2`); a crop planted in-season but harvested out of season gets no bonus, and non-favored/fallow
+  harvests yield one. The bonus applies to direct `harvest` and `interact`, with the energy harvest cost charged once;
+  `harvest` result and `garden:harvested` data keep their shapes and carry the bonus count. `/worlds` exposes the
+  resolved config as `seasons` (else null); `world:interest` adds `season: { index, id, name, crop, growthMultiplier,
+  progress, remainingSeconds }` only when enabled, computed once per tick for every observer. Season state is derived,
+  not persisted, signed or exported. The CLI demo and `examples/local.json` configure a 120 s four-season cycle on the
+  **garden** (spring/turnip ×2, summer/tomato ×2, autumn/carrot ×2, winter fallow); the plaza has none.
 - `allowLegacyMove` is **false by default**: the legacy absolute `move {x,z,yaw?,jump?}` command is rejected with
   `legacy_move_disabled` on public/default hosts. Set `"allowLegacyMove": true` only for old clients/tests that cannot
   send `walk` input intents. The reference client `/lab/world` uses `walk`. `/worlds` exposes the host-level flag.
@@ -265,7 +292,7 @@ admin routes. Colyseus matchmaking routes use the same allowlist.
 | GET | `/health` | `{ ok, serverId, url, protocolVersion, worlds: HostHealth[] }`; each world reports manifest expiry/expiring-soon, tick, players, capacity, uptime |
 | GET | `/.well-known/creaton-worlds.json` | `{ protocolVersion, serverId, manifests: SignedWorldManifest[] }` |
 | GET | `/.well-known/creaton-worlds/:worldId.json` | one signed manifest, or 404 |
-| GET | `/worlds` | live directory: `{ serverId, allowLegacyMove, worlds }`; each world has world metadata, signed manifest (with `gameplay`), runtime `roomId` (ephemeral), player count, plus convenience `collision` (`boxes`/`circles`), `boundsHalfExtent`, `playerRadius`, `interactionRange` (Garden, else null), `spawn` for client prediction/prompts, host-local decorative `scene` (`{ props: [{ asset, x, z, yaw, scale }] }`), `energy` (resolved Garden energy config, else null) and `restSpots` (resolved `{ id, name, x, z, radius, cooldownSeconds }[]`, always present, empty when none) |
+| GET | `/worlds` | live directory: `{ serverId, allowLegacyMove, worlds }`; each world has world metadata, signed manifest (with `gameplay`), runtime `roomId` (ephemeral), player count, plus convenience `collision` (`boxes`/`circles`), `boundsHalfExtent`, `playerRadius`, `interactionRange` (Garden, else null), `spawn` for client prediction/prompts, host-local decorative `scene` (`{ props: [{ asset, x, z, yaw, scale }] }`), `energy` (resolved Garden energy config, else null), `restSpots` (resolved `{ id, name, x, z, radius, cooldownSeconds }[]`, always present, empty when none) and `seasons` (resolved `{ lengthSeconds, cycle: [{ id, name, crop, growthMultiplier }] }`, else null) |
 | GET | `/directory` | seed-host directory: own worlds + trusted manifests + lazily fetched `directoryPeerUrls` + verified kind-37025 offers from `directoryRelayUrls`; returns `{hosts, errors}` |
 | GET | `/offers` | signed NIP-01 kind-37025 world offers as JSON, one per world/shard; 503 if a manifest expired. With `offerRelayUrls` configured the CLI also publishes these to relays. |
 | POST | `/portals/issue` | source host co-signs a player-consented ticket (player secret never sent) |

@@ -31,6 +31,14 @@ export interface CropRecord {
   crop: string;
   plantedAt: number;
   watered: boolean;
+  /**
+   * Effective growth duration frozen at planting while Garden seasons are
+   * enabled. Absent on crops planted before seasons (or while seasons are
+   * disabled), which fall back to the configured `growSeconds`.
+   */
+  growSeconds?: number;
+  /** Favored season id that shortened this crop's growth at planting time. */
+  season?: string;
 }
 
 export interface WorldClockData {
@@ -212,6 +220,15 @@ export function validateWorldSave(value: unknown): value is WorldSave {
     if (!isRecord(crop) || typeof crop.crop !== "string" || typeof crop.plantedAt !== "number" || typeof crop.watered !== "boolean") {
       return false;
     }
+    // Season fields are optional so old saves still load; present values must
+    // be well formed.
+    if (
+      crop.growSeconds !== undefined &&
+      (typeof crop.growSeconds !== "number" || !Number.isFinite(crop.growSeconds) || crop.growSeconds < 0)
+    ) {
+      return false;
+    }
+    if (crop.season !== undefined && typeof crop.season !== "string") return false;
   }
   return true;
 }

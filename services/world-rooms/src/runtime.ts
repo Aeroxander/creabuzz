@@ -65,7 +65,9 @@ import {
   normalizeGardenEnergy,
   plotEntityId,
   roundGardenEnergy,
+  seasonAt,
   type GardenPlotView,
+  type SeasonView,
 } from "./garden.js";
 
 import {
@@ -264,6 +266,8 @@ export interface InterestPayload {
   };
   players: PlayerView[];
   plots: GardenPlotView[];
+  /** Active host-clock season; present only when this world's Garden enables seasons. */
+  season?: SeasonView;
   /** Every NPC in the world, regardless of observer distance. Empty when none are configured. */
   npcs: NpcView[];
 }
@@ -940,10 +944,9 @@ export class WorldRuntime {
     }
   }
 
-  private sendInterest(session: SessionRecord): void {
+  private sendInterest(session: SessionRecord, now = this.nowSeconds()): void {
     const player = this.state.players[session.pubkey];
     if (!player) return;
-    const now = this.nowSeconds();
     const visible = this.grid.updateObserver(`player:${session.pubkey}`, { x: player.x, z: player.z });
     const players: PlayerView[] = [];
     const plots: GardenPlotView[] = [];
@@ -971,6 +974,7 @@ export class WorldRuntime {
     // Energy is host-local: only an energy-enabled Garden adds these two keys,
     // so worlds without energy keep the exact prior self shape.
     const gardenEnergy = this.world.garden?.energy;
+    const gardenSeasons = this.world.garden?.seasons;
     const payload: InterestPayload = {
       tick: this.clock.tick,
       worldTimeSeconds: this.clock.elapsedSeconds,
@@ -992,6 +996,7 @@ export class WorldRuntime {
       },
       players,
       plots,
+      ...(gardenSeasons === undefined ? {} : { season: seasonAt(gardenSeasons, now) }),
       npcs: this.npcViews(),
     };
     try {
@@ -1009,12 +1014,15 @@ export class WorldRuntime {
     if (this.disposed) return;
     const dt = Math.min(Math.max(dtMs / 1000, 0), 1);
     if (dt <= 0) return;
+    // Read the host clock once per tick so every observer's interest snapshot
+    // (including the active season) is computed from the same instant.
+    const now = this.nowSeconds();
     this.clock.advance(dt);
     this.state.clock = this.clock.snapshot();
     // Feature ticks run before interest snapshots so reclaimed claims and their
     // cleared crops are reflected immediately. Modules are synchronous here,
     // but the SDK hook is async; a rejection is logged and the loop continues.
-    void this.features.tick(this.featureContext(this.nowSeconds()), dt).catch((error) => {
+    void this.features.tick(this.featureContext(now), dt).catch((error) => {
       console.error(`world-rooms: feature tick failed for ${this.world.worldId}; continuing`, error);
     });
     // Controller-mode movement: advance the shared CharacterController the client predicts
@@ -1087,7 +1095,7 @@ export class WorldRuntime {
     // NPCs advance once per tick, independent of players and interest, before
     // the interest snapshots so every observer gets the same post-step pose.
     this.tickNpcs(dt);
-    for (const session of this.sessions.values()) this.sendInterest(session);
+    for (const session of this.sessions.values()) this.sendInterest(session, now);
     this.markDirty();
     if (this.now() - this.lastSaveAttemptAt >= 1000) this.scheduleFlush();
   }

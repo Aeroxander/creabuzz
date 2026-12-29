@@ -42,6 +42,49 @@ export interface ResolvedGardenEnergyOptions {
   regenPerSecond: number;
 }
 
+/**
+ * One segment of an optional host-configured Garden season cycle. The host
+ * wall clock selects the active segment; the segment's favored crop grows
+ * faster while planted in it and yields a bonus when harvested during it.
+ * Unknown fields are dropped on resolve.
+ */
+export interface GardenSeasonOptions {
+  /** Unique identifier within the cycle; trimmed, 1..32 characters. */
+  id: string;
+  /** Display name shown to clients; trimmed, 1..32 characters. */
+  name: string;
+  /** Crop favored by this season; must be one of the resolved Garden crops. Omit for a fallow season. */
+  crop?: string;
+  /** Growth multiplier for the favored crop only; finite, 0.25..4. Defaults to 1. */
+  growthMultiplier?: number;
+}
+
+/**
+ * Optional host-authoritative Garden seasons driven by the host wall clock.
+ * Presence enables seasons; every field except `cycle` is optional. Unknown
+ * fields are dropped on resolve.
+ */
+export interface GardenSeasonsOptions {
+  /** Seconds one season lasts; finite, 1..86400. Defaults to 60. */
+  lengthSeconds?: number;
+  /** Seasons in cycle order; 1..8 entries. */
+  cycle: GardenSeasonOptions[];
+}
+
+/** Normalized season segment with fallow seasons expressed as `crop: null`. */
+export interface ResolvedGardenSeason {
+  id: string;
+  name: string;
+  crop: string | null;
+  growthMultiplier: number;
+}
+
+/** Normalized Garden season settings with every default resolved. */
+export interface ResolvedGardenSeasons {
+  lengthSeconds: number;
+  cycle: ResolvedGardenSeason[];
+}
+
 export interface GardenWorldOptions {
   /** Seconds from planting to harvest once watered. Defaults to 20. */
   growSeconds?: number;
@@ -60,6 +103,11 @@ export interface GardenWorldOptions {
    * worlds behave exactly as before; unknown fields are dropped on resolve.
    */
   energy?: GardenEnergyOptions;
+  /**
+   * Optional wall-clock seasons. Omitted means seasons are disabled and worlds
+   * behave exactly as before; unknown fields are dropped on resolve.
+   */
+  seasons?: GardenSeasonsOptions;
 }
 
 /** Normalized Garden options. All existing fields stay required; `energy` stays optional. */
@@ -71,6 +119,7 @@ export interface ResolvedGardenWorldOptions {
   inactivitySeconds: number | null;
   maxClaimsPerPlayer: number | null;
   energy?: ResolvedGardenEnergyOptions;
+  seasons?: ResolvedGardenSeasons;
 }
 
 /** Host-authoritative static collision layout for one world on the XZ plane. */
@@ -442,6 +491,24 @@ export const DEFAULT_GARDEN_ENERGY_WATER_COST = 2;
 export const DEFAULT_GARDEN_ENERGY_HARVEST_COST = 3;
 /** Default energy regenerated per second when energy is enabled. */
 export const DEFAULT_GARDEN_ENERGY_REGEN_PER_SECOND = 1;
+/** Upper bound on Garden seasons per cycle, so a huge config stays bounded. */
+export const MAX_GARDEN_SEASONS = 8;
+/** Default duration of one Garden season, in seconds. */
+export const DEFAULT_GARDEN_SEASON_LENGTH_SECONDS = 60;
+/** Smallest allowed Garden season duration, in seconds. */
+export const MIN_GARDEN_SEASON_LENGTH_SECONDS = 1;
+/** Largest allowed Garden season duration, in seconds. */
+export const MAX_GARDEN_SEASON_LENGTH_SECONDS = 86400;
+/** Default growth multiplier for a season's favored crop. */
+export const DEFAULT_GARDEN_SEASON_GROWTH_MULTIPLIER = 1;
+/** Smallest allowed season growth multiplier. */
+export const MIN_GARDEN_SEASON_GROWTH_MULTIPLIER = 0.25;
+/** Largest allowed season growth multiplier. */
+export const MAX_GARDEN_SEASON_GROWTH_MULTIPLIER = 4;
+/** Upper bound on a Garden season id, in characters after trimming. */
+const MAX_GARDEN_SEASON_ID_LENGTH = 32;
+/** Upper bound on a Garden season name, in characters after trimming. */
+const MAX_GARDEN_SEASON_NAME_LENGTH = 32;
 
 export const DEFAULT_HOST_ORIGINS = ["http://localhost:3100", "http://127.0.0.1:3100"];
 /** Upper bound per obstacle kind, so a huge or malformed config cannot stall host startup. */
@@ -766,6 +833,85 @@ function resolveGardenEnergy(worldId: string, raw: unknown): ResolvedGardenEnerg
     harvestCost: energyNumber("harvestCost", DEFAULT_GARDEN_ENERGY_HARVEST_COST),
     regenPerSecond: energyNumber("regenPerSecond", DEFAULT_GARDEN_ENERGY_REGEN_PER_SECOND),
   };
+}
+
+/**
+ * Validate and normalize one Garden world's optional seasons. Omitted `seasons`
+ * disables the feature; a supplied value must be an object with a `cycle` of
+ * 1..8 seasons. Only `lengthSeconds` and per-season `id`/`name`/`crop`/
+ * `growthMultiplier` are copied, so unknown fields never reach `/worlds`. A
+ * season without `crop` is fallow (no growth boost and no harvest bonus). All
+ * failures start with `world-host: garden seasons for <worldId> ...`.
+ */
+function resolveGardenSeasons(
+  worldId: string,
+  raw: unknown,
+  crops: string[],
+): ResolvedGardenSeasons | undefined {
+  if (raw === undefined) return undefined;
+  const label = `world-host: garden seasons for ${worldId}`;
+  if (!isRecord(raw)) throw new Error(`${label} must be an object`);
+  let lengthSeconds = DEFAULT_GARDEN_SEASON_LENGTH_SECONDS;
+  if (raw.lengthSeconds !== undefined) {
+    if (
+      typeof raw.lengthSeconds !== "number" ||
+      !Number.isFinite(raw.lengthSeconds) ||
+      raw.lengthSeconds < MIN_GARDEN_SEASON_LENGTH_SECONDS ||
+      raw.lengthSeconds > MAX_GARDEN_SEASON_LENGTH_SECONDS
+    ) {
+      throw new Error(
+        `${label}.lengthSeconds must be a finite number between ${MIN_GARDEN_SEASON_LENGTH_SECONDS} and ${MAX_GARDEN_SEASON_LENGTH_SECONDS}`,
+      );
+    }
+    lengthSeconds = raw.lengthSeconds;
+  }
+  if (!Array.isArray(raw.cycle)) throw new Error(`${label}.cycle must be an array`);
+  if (raw.cycle.length < 1 || raw.cycle.length > MAX_GARDEN_SEASONS) {
+    throw new Error(`${label}.cycle must contain between 1 and ${MAX_GARDEN_SEASONS} entries`);
+  }
+  const seenIds = new Set<string>();
+  const cycle = raw.cycle.map((entry, index): ResolvedGardenSeason => {
+    const entryLabel = `${label}.cycle[${index}]`;
+    if (!isRecord(entry)) throw new Error(`${entryLabel} must be an object`);
+    if (typeof entry.id !== "string") throw new Error(`${entryLabel}.id must be a non-empty string`);
+    const id = entry.id.trim();
+    if (id.length === 0) throw new Error(`${entryLabel}.id must be a non-empty string`);
+    if (id.length > MAX_GARDEN_SEASON_ID_LENGTH) {
+      throw new Error(`${entryLabel}.id must be at most ${MAX_GARDEN_SEASON_ID_LENGTH} characters`);
+    }
+    if (seenIds.has(id)) throw new Error(`${label}.cycle id "${id}" is duplicated`);
+    seenIds.add(id);
+    if (typeof entry.name !== "string") throw new Error(`${entryLabel}.name must be a non-empty string`);
+    const name = entry.name.trim();
+    if (name.length === 0) throw new Error(`${entryLabel}.name must be a non-empty string`);
+    if (name.length > MAX_GARDEN_SEASON_NAME_LENGTH) {
+      throw new Error(`${entryLabel}.name must be at most ${MAX_GARDEN_SEASON_NAME_LENGTH} characters`);
+    }
+    let crop: string | null = null;
+    if (entry.crop !== undefined) {
+      if (typeof entry.crop !== "string") throw new Error(`${entryLabel}.crop must be a string when present`);
+      if (!crops.includes(entry.crop)) {
+        throw new Error(`${entryLabel}.crop must be one of ${crops.join(", ")}`);
+      }
+      crop = entry.crop;
+    }
+    let growthMultiplier = DEFAULT_GARDEN_SEASON_GROWTH_MULTIPLIER;
+    if (entry.growthMultiplier !== undefined) {
+      if (
+        typeof entry.growthMultiplier !== "number" ||
+        !Number.isFinite(entry.growthMultiplier) ||
+        entry.growthMultiplier < MIN_GARDEN_SEASON_GROWTH_MULTIPLIER ||
+        entry.growthMultiplier > MAX_GARDEN_SEASON_GROWTH_MULTIPLIER
+      ) {
+        throw new Error(
+          `${entryLabel}.growthMultiplier must be a finite number between ${MIN_GARDEN_SEASON_GROWTH_MULTIPLIER} and ${MAX_GARDEN_SEASON_GROWTH_MULTIPLIER}`,
+        );
+      }
+      growthMultiplier = entry.growthMultiplier;
+    }
+    return { id, name, crop, growthMultiplier };
+  });
+  return { lengthSeconds, cycle };
 }
 
 /**
@@ -1154,15 +1300,20 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
     const npcs = resolveWorldNpcs(world.worldId, world.npcs, settings.boundsHalfExtent);
     const spawn = resolveWorldSpawn(world.worldId, world.spawn, settings.boundsHalfExtent);
     const energy = gardenDefaults ? resolveGardenEnergy(world.worldId, world.garden?.energy) : undefined;
+    const crops = world.garden?.crops ?? DEFAULT_GARDEN_CROPS;
+    const seasons = gardenDefaults
+      ? resolveGardenSeasons(world.worldId, world.garden?.seasons, crops)
+      : undefined;
     const garden = gardenDefaults
       ? {
           growSeconds: nonNegative(world.garden?.growSeconds, 20),
           interactionRange: positive(world.garden?.interactionRange, 2),
           plots: world.garden?.plots ?? DEFAULT_GARDEN_PLOTS,
-          crops: world.garden?.crops ?? DEFAULT_GARDEN_CROPS,
+          crops,
           inactivitySeconds: optionalNonNegative(world.garden?.inactivitySeconds),
           maxClaimsPerPlayer: optionalCount(world.garden?.maxClaimsPerPlayer, DEFAULT_GARDEN_MAX_CLAIMS),
           ...(energy === undefined ? {} : { energy }),
+          ...(seasons === undefined ? {} : { seasons }),
         }
       : undefined;
     return {
