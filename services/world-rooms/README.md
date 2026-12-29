@@ -39,7 +39,8 @@ order from live state: active `activity`, `hasItem`/`minCount` inventory, and in
 defaults and `examples/local.json` include a looping, talkable `Guide` with a 90 s `greeting` (0..30) / `patrolling`
 (30..90) schedule, three base lines and three rules (low energy, turnip in pocket, patrolling). Both worlds also include
 stationary **Moss** (avatar `gardener`, activity `tending` at (6.5,6), carrot rule), **Pip** (avatar `merchant`,
-activity `trading` at (11.5,1.5), tomato rule) and **Bram** (kind `elder`, default `wren` avatar, stationary at
+activity `trading` at (11.5,1.5), tomato rule and two barter trades: Watering Can for 2 carrots and Sickle for 2
+turnips) and **Bram** (kind `elder`, default `wren` avatar, stationary at
 (3.5,1.5), a five-node dialogue tree and `Bram's Turnip Errand`: bring 1 turnip for 2 carrots and the Hoe tool).
 
 NPCs can also define a **dialogue tree** (`dialogueTree: { start, nodes }`): 1..16 nodes with unique trimmed `id`
@@ -161,6 +162,24 @@ value }`; `/lab/world` shows `Tools: <names>` (`world-lab-tools`). Demo worlds d
 Bram's errand rewards 2 carrots + the Hoe. A browser run verified no tools/HUD at join, first-loop costs 3/2/1, the
 hand-in granting `Hoe` (`Tools: Hoe`), and the next planting costing 2 while water/harvest stayed 2/1; a no-tools host
 had null `/worlds.tools`, empty `tools` and no HUD.
+
+Talkable NPCs can also define **barter trades** (`trades`: 1..8 per NPC; `{ id, label, give: { items }, receive: { items?,
+tools? } }`; unique trimmed id ≤32/label ≤60 chars; give items 1..4 entries and receive items 1..4 entries with trimmed
+keys ≤32 chars and integer counts 1..1000; receive tools 1..4 unique ids naming configured world tools; at least one
+receive kind; NPC needs `dialogue`, `dialogueRules` or `dialogueTree`; malformed values fail
+`world-host: npc "<id>" trades ...`). `world:interest.npcs` adds `trades: [{ id, label }]` only for NPCs with trades, in
+config order. New host command `trade { npcId, tradeId }` checks ids/session/NPC/trade/authoritative 2.5 m range/already
+owned receive tool/affordable give inventory (`invalid_trade`, `not_joined`, `unknown_npc`, `unknown_trade`, `too_far`,
+`trade_already_owned`, `trade_cannot_afford`) and mutates nothing on failure; there is no mute gate or extra cooldown.
+Success consumes give items (zero keys deleted), adds receive items, grants receive tools into `StoredPlayer.tools`,
+returns `{ npcId, tradeId, label, at }`, broadcasts `world:event` `trade` (`{from,name,npcId,tradeId,label,at}`) plus
+generic `player:action` `trade`, and leaves dialogue cursors/nodes/cooldown, energy, claims and quests untouched. Items
+and tools already persist; trading adds no save/manifest/export fields. Item-only trades repeat while affordable; tool
+trades are refused once owned. Demo Pip trades Watering Can (2 carrots) and Sickle (2 turnips) in both worlds; Bram's
+errand gives 2 carrots + Hoe, so the demo loop is farm → hand in → buy the Watering Can → farm faster → buy the Sickle.
+A browser run verified the three-loop sequence (base costs 3/2/1; Bram reward; Watering Can purchase + already-owned
+refusal; discounted 2/1/1 loop; Sickle purchase; final 2/1/1 loop yielding 2 turnips) and a live-demo check found both
+trades on Pip at (11.5,1.5).
 
 Worlds can also declare decorative **scene props** (`scene.props`: supported Baku assets `tree`, `cafe-set`, `well`,
 `bench`, `lantern`, `fence`; at most 64, finite x/z within bounds, yaw radians, scale 0.25..4; malformed/unknown entries
@@ -284,4 +303,8 @@ weather changes, old crops/saves, interact/harvest readiness, 3-key records with
 validation, old/malformed saves, persistence and export/import exclusion, grants on completion/idempotency/per-player,
 interest and `/worlds` shapes, plant/water/harvest discounts cumulative/clamped/free and via `interact`, harvestBonus
 with/without energy and stacked with seasons, unowned/missing config tools ignored, demo tools + Bram reward/Hoe
-unlock; 282 tests total).
+unlock), 20 trade tests (config/limits/errors including non-talkable rejection, give/receive validation and unknown
+tools; item-for-item, item-for-tool and combined trades; result/event/player:action shapes; range/unknown/invalid/
+not-joined failures with no mutation; already-owned refusal; unaffordable refusal; repeatable item trades; muted players
+allowed; dialogue/cooldown preservation; per-player independence; persistence; export/import exclusion; interest
+trades ordering/omission; manifest/save unchanged; demo Pip trades and Bram→Pip loop; 302 tests total).

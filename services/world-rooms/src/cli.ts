@@ -6,6 +6,7 @@ import {
   DEFAULT_HOST_ORIGINS,
   type GardenSeasonsOptions,
   type NpcDefinition,
+  type NpcTradeDefinition,
   type RestSpotDefinition,
   type ScenePropDefinition,
   type ToolDefinition,
@@ -250,6 +251,26 @@ const DEMO_MOSS_NPC: NpcDefinition = {
 };
 
 /**
+ * Pip's barter trades, shared by both demo worlds. Both worlds configure the
+ * Watering Can and Sickle; Bram's errand rewards two carrots plus the Hoe, so a
+ * player can farm a turnip, hand it to Bram, then buy the Watering Can from Pip.
+ */
+const DEMO_PIP_TRADES: NpcTradeDefinition[] = [
+  {
+    id: "watering-can-for-carrots",
+    label: "Watering Can (2 carrots)",
+    give: { items: { carrot: 2 } },
+    receive: { tools: ["watering-can"] },
+  },
+  {
+    id: "sickle-for-turnips",
+    label: "Sickle (2 turnips)",
+    give: { items: { turnip: 2 } },
+    receive: { tools: ["sickle"] },
+  },
+];
+
+/**
  * Pip the merchant: a stationary villager trading near the plaza's east side.
  * Uses the merchant avatar and speaks about tomatoes when the player carries one.
  */
@@ -265,6 +286,7 @@ const DEMO_PIP_NPC: NpcDefinition = {
   dialogueRules: [
     { hasItem: "tomato", minCount: 1, lines: ["Tomatoes! Fine stock—you grew those yourself?"] },
   ],
+  trades: DEMO_PIP_TRADES,
   schedule: [{ from: 0, to: 86400, activity: "trading", route: [{ x: 11.5, z: 1.5 }] }],
 };
 

@@ -253,6 +253,20 @@ const EXPECTED_PIP: ResolvedNpcDefinition = {
     "Come back when you've something to trade.",
   ],
   dialogueRules: [{ hasItem: "tomato", minCount: 1, lines: ["Tomatoes! Fine stock—you grew those yourself?"] }],
+  trades: [
+    {
+      id: "watering-can-for-carrots",
+      label: "Watering Can (2 carrots)",
+      give: { items: { carrot: 2 } },
+      receive: { items: {}, tools: ["watering-can"] },
+    },
+    {
+      id: "sickle-for-turnips",
+      label: "Sickle (2 turnips)",
+      give: { items: { turnip: 2 } },
+      receive: { items: {}, tools: ["sickle"] },
+    },
+  ],
   schedule: [{ from: 0, to: 86400, activity: "trading", route: [{ x: 11.5, z: 1.5 }] }],
 };
 

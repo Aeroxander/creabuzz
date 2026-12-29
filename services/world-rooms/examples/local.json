@@ -340,6 +340,36 @@
               ]
             }
           ],
+          "trades": [
+            {
+              "id": "watering-can-for-carrots",
+              "label": "Watering Can (2 carrots)",
+              "give": {
+                "items": {
+                  "carrot": 2
+                }
+              },
+              "receive": {
+                "tools": [
+                  "watering-can"
+                ]
+              }
+            },
+            {
+              "id": "sickle-for-turnips",
+              "label": "Sickle (2 turnips)",
+              "give": {
+                "items": {
+                  "turnip": 2
+                }
+              },
+              "receive": {
+                "tools": [
+                  "sickle"
+                ]
+              }
+            }
+          ],
           "schedule": [
             {
               "from": 0,
@@ -796,6 +826,36 @@
               "lines": [
                 "Tomatoes! Fine stock—you grew those yourself?"
               ]
+            }
+          ],
+          "trades": [
+            {
+              "id": "watering-can-for-carrots",
+              "label": "Watering Can (2 carrots)",
+              "give": {
+                "items": {
+                  "carrot": 2
+                }
+              },
+              "receive": {
+                "tools": [
+                  "watering-can"
+                ]
+              }
+            },
+            {
+              "id": "sickle-for-turnips",
+              "label": "Sickle (2 turnips)",
+              "give": {
+                "items": {
+                  "turnip": 2
+                }
+              },
+              "receive": {
+                "tools": [
+                  "sickle"
+                ]
+              }
             }
           ],
           "schedule": [

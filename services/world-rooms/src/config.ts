@@ -520,6 +520,66 @@ export interface ResolvedNpcQuest {
   requires?: ResolvedNpcQuestRequirement;
 }
 
+/**
+ * Inventory a player hands over for one barter trade. Unknown fields are
+ * dropped on resolve.
+ */
+export interface NpcTradeGiveDefinition {
+  /** Item counts consumed on trade; 1..4 entries with keys trimmed, 1..32 chars. */
+  items: Record<string, number>;
+}
+
+/**
+ * Items and/or tools a player receives for one barter trade. At least one of
+ * `items` (non-empty) or `tools` (non-empty) is required; tools must name
+ * configured world tools. Unknown fields are dropped on resolve.
+ */
+export interface NpcTradeReceiveDefinition {
+  /** Item counts granted on trade; 1..4 entries with keys trimmed, 1..32 chars. */
+  items?: Record<string, number>;
+  /** Tool ids granted on trade; 1..4 trimmed, unique ids naming configured world tools. */
+  tools?: string[];
+}
+
+/**
+ * One host-configured NPC barter trade. Trades exchange inventory (and
+ * optionally configured world tools) without currency and never enter the
+ * signed manifest, soft exports/imports or portal payloads. Unknown fields are
+ * dropped on resolve.
+ */
+export interface NpcTradeDefinition {
+  /** Unique identifier within its NPC; trimmed, 1..32 characters. */
+  id: string;
+  /** Display label shown to clients; trimmed, 1..60 characters. */
+  label: string;
+  /** Inventory the player must hand over. */
+  give: NpcTradeGiveDefinition;
+  /** Items and/or tools the player receives. */
+  receive: NpcTradeReceiveDefinition;
+}
+
+/** Normalized trade cost with only the validated inventory entries. */
+export interface ResolvedNpcTradeGive {
+  items: Record<string, number>;
+}
+
+/**
+ * Normalized trade reward; both `items` and `tools` are always present (`{}`
+ * and `[]` when that side was omitted).
+ */
+export interface ResolvedNpcTradeReceive {
+  items: Record<string, number>;
+  tools: string[];
+}
+
+/** Normalized NPC barter trade with trimmed fields and resolved reward defaults. */
+export interface ResolvedNpcTrade {
+  id: string;
+  label: string;
+  give: ResolvedNpcTradeGive;
+  receive: ResolvedNpcTradeReceive;
+}
+
 /** Avatar models the reference client can render for an NPC. */
 export const SUPPORTED_NPC_AVATARS = ["wren", "gardener", "merchant"] as const;
 
@@ -577,6 +637,13 @@ export interface NpcDefinition {
    * and requires a `dialogueTree` on the same NPC. Omit for no quests.
    */
   quests?: NpcQuestDefinition[];
+  /**
+   * Optional host-local barter trades listed through `world:interest.npcs[]`
+   * and executed by the `trade` command. The NPC must be talkable (non-empty
+   * `dialogue`, at least one `dialogueRules` entry, or a `dialogueTree`).
+   * Omit for no trades.
+   */
+  trades?: NpcTradeDefinition[];
 }
 
 /** Normalized NPC definition with every optional field resolved. */
@@ -613,6 +680,11 @@ export interface ResolvedNpcDefinition {
    * without quests keep their exact shape.
    */
   quests?: ResolvedNpcQuest[];
+  /**
+   * Normalized barter trades in config order; present only when configured,
+   * so NPCs without trades keep their exact shape.
+   */
+  trades?: ResolvedNpcTrade[];
 }
 
 export interface WorldDefinition {
@@ -648,9 +720,10 @@ export interface WorldDefinition {
   /** Deterministic host-driven NPCs. Omitted means no NPCs (`[]`). */
   npcs?: NpcDefinition[];
   /**
-   * Optional host-local tools unlocked through NPC quest rewards. Effects only
-   * matter in Garden worlds; tools are never signed into the manifest, stored
-   * at the world-save top level, exported or portalled. Omitted means none.
+   * Optional host-local tools unlocked through NPC quest rewards or barter
+   * trades. Effects only matter in Garden worlds; tools are never signed into
+   * the manifest, stored at the world-save top level, exported or portalled.
+   * Omitted means none.
    */
   tools?: ToolDefinition[];
   /**
@@ -732,7 +805,7 @@ export interface ResolvedWorldDefinition {
   scene: { props: ResolvedScenePropDefinition[] };
   /** Normalized rest spots in config order; always present (`[]` when omitted). */
   restSpots: ResolvedRestSpot[];
-  /** Normalized NPC definitions (only id/name/kind/avatar/route/speed/loop/dialogue/dialogueRules/schedule/dialogueTree/quests are kept). */
+  /** Normalized NPC definitions (only id/name/kind/avatar/route/speed/loop/dialogue/dialogueRules/schedule/dialogueTree/quests/trades are kept). */
   npcs: ResolvedNpcDefinition[];
   /** Normalized tools in config order; present only when configured. */
   tools?: ResolvedToolDefinition[];
@@ -917,6 +990,20 @@ export const MIN_TOOL_HARVEST_BONUS = 1;
 export const MAX_TOOL_HARVEST_BONUS = 10;
 /** Upper bound on tool ids granted by one NPC quest reward. */
 export const MAX_QUEST_REWARD_TOOLS = 8;
+/** Upper bound on barter trades configured on one NPC. */
+export const MAX_NPC_TRADES = 8;
+/** Upper bound on a barter trade id, in characters after trimming. */
+export const MAX_TRADE_ID_LENGTH = 32;
+/** Upper bound on a barter trade label, in characters after trimming. */
+export const MAX_TRADE_LABEL_LENGTH = 60;
+/** Upper bound on a barter trade item id, in characters after trimming. */
+export const MAX_TRADE_ITEM_LENGTH = 32;
+/** Upper bound on a barter trade's item count. */
+export const MAX_TRADE_COUNT = 1000;
+/** Upper bound on distinct item entries on one side of a barter trade. */
+export const MAX_TRADE_ITEMS = 4;
+/** Upper bound on tool ids granted by one barter trade. */
+export const MAX_TRADE_TOOLS = 4;
 /** Upper bound on tool ids one player may own, so a save stays bounded. */
 export const MAX_PLAYER_TOOLS = 32;
 /** Tool effects accepted by world configuration. */
@@ -2051,6 +2138,143 @@ function resolveNpcQuests(
 }
 
 /**
+ * Validate and normalize one side's item counts for a barter trade. The map
+ * must hold 1..4 entries with keys trimmed to 1..32 characters and unique after
+ * trimming, and each count must be an integer 1..1000. Unknown fields are
+ * never copied because only map entries are read.
+ */
+function resolveNpcTradeItems(raw: unknown, label: string): Record<string, number> {
+  if (!isRecord(raw)) throw new Error(`${label} must be an object`);
+  const entries = Object.entries(raw);
+  if (entries.length < 1 || entries.length > MAX_TRADE_ITEMS) {
+    throw new Error(`${label} must contain between 1 and ${MAX_TRADE_ITEMS} entries`);
+  }
+  const items: Record<string, number> = {};
+  for (const [rawItem, rawCount] of entries) {
+    const item = rawItem.trim();
+    if (item.length === 0) throw new Error(`${label} key must be a non-empty string`);
+    if (item.length > MAX_TRADE_ITEM_LENGTH) {
+      throw new Error(`${label} key must be at most ${MAX_TRADE_ITEM_LENGTH} characters`);
+    }
+    if (Object.hasOwn(items, item)) {
+      throw new Error(`${label} key "${item}" is duplicated`);
+    }
+    if (
+      typeof rawCount !== "number" ||
+      !Number.isFinite(rawCount) ||
+      !Number.isInteger(rawCount) ||
+      rawCount < 1 ||
+      rawCount > MAX_TRADE_COUNT
+    ) {
+      throw new Error(`${label}["${item}"] must be an integer between 1 and ${MAX_TRADE_COUNT}`);
+    }
+    items[item] = rawCount;
+  }
+  return items;
+}
+
+/**
+ * Validate and normalize one NPC's optional barter trades. Only
+ * `id`/`label`/`give`/`receive` are copied, so unknown fields never reach the
+ * runtime. Every trade needs a non-empty give inventory and at least one
+ * receive item or tool; receive tool ids must name configured world tools
+ * (`toolIds`), which are resolved before NPCs. Omitted `trades` returns
+ * `undefined` so NPCs without trades keep their exact prior shape. All failures
+ * start with `world-host: npc "<id>" trades ...`.
+ */
+function resolveNpcTrades(
+  id: string,
+  raw: unknown,
+  toolIds: ReadonlySet<string> | undefined,
+): ResolvedNpcTrade[] | undefined {
+  if (raw === undefined) return undefined;
+  const prefix = `world-host: npc "${id}" trades`;
+  if (!Array.isArray(raw)) throw new Error(`${prefix} must be an array when present`);
+  if (raw.length < 1 || raw.length > MAX_NPC_TRADES) {
+    throw new Error(`${prefix} must contain between 1 and ${MAX_NPC_TRADES} trades`);
+  }
+  const seenIds = new Set<string>();
+  return raw.map((rawTrade, index): ResolvedNpcTrade => {
+    const label = `${prefix}[${index}]`;
+    if (!isRecord(rawTrade)) throw new Error(`${label} must be an object`);
+
+    if (typeof rawTrade.id !== "string") throw new Error(`${label}.id must be a non-empty string`);
+    const tradeId = rawTrade.id.trim();
+    if (tradeId.length === 0) throw new Error(`${label}.id must be a non-empty string`);
+    if (tradeId.length > MAX_TRADE_ID_LENGTH) {
+      throw new Error(`${label}.id must be at most ${MAX_TRADE_ID_LENGTH} characters`);
+    }
+    if (seenIds.has(tradeId)) throw new Error(`${prefix} id "${tradeId}" is duplicated`);
+    seenIds.add(tradeId);
+
+    if (typeof rawTrade.label !== "string") throw new Error(`${label}.label must be a non-empty string`);
+    const tradeLabel = rawTrade.label.trim();
+    if (tradeLabel.length === 0) throw new Error(`${label}.label must be a non-empty string`);
+    if (tradeLabel.length > MAX_TRADE_LABEL_LENGTH) {
+      throw new Error(`${label}.label must be at most ${MAX_TRADE_LABEL_LENGTH} characters`);
+    }
+
+    if (!isRecord(rawTrade.give)) throw new Error(`${label}.give must be an object`);
+    const giveItems = resolveNpcTradeItems(rawTrade.give.items, `${label}.give.items`);
+
+    if (!isRecord(rawTrade.receive)) throw new Error(`${label}.receive must be an object`);
+    let receiveItems: Record<string, number> = {};
+    if (rawTrade.receive.items !== undefined) {
+      if (!isRecord(rawTrade.receive.items)) {
+        throw new Error(`${label}.receive.items must be an object when present`);
+      }
+      receiveItems = resolveNpcTradeItems(rawTrade.receive.items, `${label}.receive.items`);
+    }
+    let receiveTools: string[] = [];
+    if (rawTrade.receive.tools !== undefined) {
+      // Tools are world-level, so a trade may only name ids the world
+      // configures. A world without tools rejects the field outright.
+      if (toolIds === undefined) {
+        throw new Error(`${label}.receive.tools is only allowed when the world configures tools`);
+      }
+      if (!Array.isArray(rawTrade.receive.tools)) {
+        throw new Error(`${label}.receive.tools must be an array when present`);
+      }
+      if (rawTrade.receive.tools.length < 1 || rawTrade.receive.tools.length > MAX_TRADE_TOOLS) {
+        throw new Error(
+          `${label}.receive.tools must contain between 1 and ${MAX_TRADE_TOOLS} entries`,
+        );
+      }
+      const seenTools = new Set<string>();
+      receiveTools = rawTrade.receive.tools.map((rawTool, toolIndex): string => {
+        const toolLabel = `${label}.receive.tools[${toolIndex}]`;
+        if (typeof rawTool !== "string") {
+          throw new Error(`${toolLabel} must be a non-empty string`);
+        }
+        const toolId = rawTool.trim();
+        if (toolId.length === 0) throw new Error(`${toolLabel} must be a non-empty string`);
+        if (toolId.length > MAX_TOOL_ID_LENGTH) {
+          throw new Error(`${toolLabel} must be at most ${MAX_TOOL_ID_LENGTH} characters`);
+        }
+        if (seenTools.has(toolId)) {
+          throw new Error(`${label}.receive.tools id "${toolId}" is duplicated`);
+        }
+        seenTools.add(toolId);
+        if (!toolIds.has(toolId)) {
+          throw new Error(`${toolLabel} must name a configured tool, got "${toolId}"`);
+        }
+        return toolId;
+      });
+    }
+    if (Object.keys(receiveItems).length === 0 && receiveTools.length === 0) {
+      throw new Error(`${label}.receive must supply items or tools`);
+    }
+
+    return {
+      id: tradeId,
+      label: tradeLabel,
+      give: { items: giveItems },
+      receive: { items: receiveItems, tools: receiveTools },
+    };
+  });
+}
+
+/**
  * Cross-check quest prerequisites across every NPC in one world: each
  * `requires` must name an existing NPC in the same world and a quest that NPC
  * defines, and the dependency graph must be acyclic. Runs after all NPCs of
@@ -2286,6 +2510,7 @@ function resolveWorldNpcs(
     const dialogueTree = resolveNpcDialogueTree(id, entry.dialogueTree);
     const schedule = resolveNpcSchedule(id, entry.schedule, boundsHalfExtent);
     const quests = resolveNpcQuests(id, entry.quests, energyEnabled, toolIds);
+    const trades = resolveNpcTrades(id, entry.trades, toolIds);
     if (quests !== undefined) {
       if (dialogueTree === undefined) {
         throw new Error(`world-host: npc "${id}" quests require a dialogueTree on the same NPC`);
@@ -2295,6 +2520,11 @@ function resolveWorldNpcs(
     // a choice may only name a quest that exists on that same NPC.
     if (dialogueTree !== undefined && (quests !== undefined || dialogueTreeHasQuestEffects(dialogueTree))) {
       validateNpcQuestEffects(id, quests ?? [], dialogueTree);
+    }
+    // The client only surfaces trade buttons for the focused talkable NPC, so
+    // an NPC offering trades must be able to open a conversation.
+    if (trades !== undefined && dialogue.length === 0 && dialogueRules.length === 0 && dialogueTree === undefined) {
+      throw new Error(`world-host: npc "${id}" trades require dialogue, dialogueRules or a dialogueTree`);
     }
 
     return {
@@ -2310,6 +2540,7 @@ function resolveWorldNpcs(
       schedule,
       ...(dialogueTree === undefined ? {} : { dialogueTree }),
       ...(quests === undefined ? {} : { quests }),
+      ...(trades === undefined ? {} : { trades }),
     };
   });
 }

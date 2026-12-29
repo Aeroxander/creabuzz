@@ -37,9 +37,9 @@ export interface StoredPlayer {
    */
   quests?: StoredPlayerQuests;
   /**
-   * Host-local tool ids unlocked by NPC quest rewards, in grant order. Absent
-   * until the player first unlocks a tool; never part of portable soft state,
-   * soft exports/imports or portal payloads.
+   * Host-local tool ids unlocked by NPC quest rewards or barter trades, in
+   * grant order. Absent until the player first unlocks a tool; never part of
+   * portable soft state, soft exports/imports or portal payloads.
    */
   tools?: string[];
   updatedAt: number;
@@ -350,10 +350,10 @@ export function setStoredQuestStatus(
 }
 
 /**
- * Grant host-local tool ids to one player after a successful quest hand-in.
- * The list is created lazily, keeps first-grant order and ignores ids the
- * player already owns. The state validator caps the list, so grants stop at
- * the bound rather than producing an unloadable save.
+ * Grant host-local tool ids to one player after a successful quest hand-in or
+ * barter trade. The list is created lazily, keeps first-grant order and
+ * ignores ids the player already owns. The state validator caps the list, so
+ * grants stop at the bound rather than producing an unloadable save.
  */
 export function grantStoredTools(player: StoredPlayer, toolIds: readonly string[]): void {
   if (toolIds.length === 0) return;

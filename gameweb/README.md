@@ -176,9 +176,17 @@ world). The page:
   presents host-clock state; weather's regen/growth/watering and forecast are applied/computed host-side;
 - shows **owned tools** when `world:interest.self.tools` is non-empty: a mint line under the environment/hint area
   (`world-lab-tools`, e.g. `Tools: Hoe` or `Tools: Hoe · Watering Can · Sickle`), and the debug hook exposes `tools`
-  (`{ id, name, effect, value }[]`). Tools are unlocked only by completing host quests (Bram's errand in the demo grants
-  the Hoe); the HUD is hidden until a tool is owned or when the host omits tools, and the client never computes costs,
-  bonuses or ownership — discounts/harvest bonuses apply host-side;
+  (`{ id, name, effect, value }[]`). Tools are unlocked by completing host quests (Bram's errand in the demo grants the
+  Hoe) or by bartering at a merchant (Pip sells the Watering Can/Sickle); the HUD is hidden until a tool is owned or when
+  the host omits tools, and the client never computes costs, bonuses or ownership — discounts/harvest bonuses apply
+  host-side;
+- shows a **Trades** row when the focused talkable NPC advertises `trades` in `world:interest.npcs` (`world-lab-trades`,
+  one button per offer as `world-lab-trade-<id>` with the configured label; e.g. `Watering Can (2 carrots)`). Clicking
+  sends host-local `trade { npcId, tradeId }`; the host validates range/ownership/inventory and the row disappears when
+  focus leaves the merchant or the NPC has no trades. The debug hook exposes `tradeFocus` (`npcId` + offers); a
+  successful trade adds the chat line `<name> traded: <label>` from the `trade` event, updates Pocket/Tools from
+  interest, and a refusal (e.g. `You already own that tool.`, `You don't have what that trade needs.`) appears in
+  `world-lab-command-error`. The client never computes prices or grants rewards; there is no currency;
 - exposes **performance controls and telemetry** in a `world-lab-performance` card: a **Low-power mode** checkbox
   (`world-lab-low-power`) switches the renderer between `Scene.quality.medium` and a low tier (`Scene.quality.low` plus
   a 30 fps cap and dynamic resolution scaling 0.5–1 with `frameMs: 24`). Low-power starts enabled on coarse-pointer or
@@ -345,6 +353,16 @@ Verified in Chromium with WebGPU:
   `Dusk · 18:00 · Rain · waters crops · next Heat in 3s`. Harvesting cost only 1 energy (7 → 6) and gave `turnip × 1`;
   heat later read `Dusk · 19:21 · Heat · next Clear in 3s` with no `waters crops` marker. Screenshot:
   `docs/game-framework/images/one-game-world-lab-rain-watering.png`.
+- **Trading:** in a Garden (grow 1 s, energy start 16 with plant/water/harvest costs 3/2/1 and regen 0; Bram's errand
+  rewards carrot ×1 + Hoe; Pip at (0.5, 2.5) trades Watering Can for 1 carrot and Sickle for 1 turnip), the first turnip
+  cost 3/2/1 energy (16 → 10); handing it to Bram gave `carrot × 1`, the Hoe and `Tools: Hoe`. Focusing Pip showed two
+  trade buttons; buying the Watering Can consumed the carrot, added the tool (`Tools: Hoe · Watering Can`) and logged
+  `traded: Watering Can (1 carrot)`. A second click was refused with `You already own that tool.` and changed nothing.
+  A second turnip cost 2 (plant) / 1 (water) / 1 (harvest); its turnip bought the Sickle (`Tools: Hoe · Watering Can ·
+  Sickle`, chat `traded: Sickle (1 turnip)`). A third turnip cost 2/1/1 and harvested for **2 turnips** (energy ended at
+  2), and the Trades row disappeared after leaving Pip. Screenshot:
+  `docs/game-framework/images/one-game-world-lab-trades.png`. A live-demo check walked to Pip at (11.5, 1.5) and found
+  `Talk to Pip` with both demo trades (`Watering Can (2 carrots)`, `Sickle (2 turnips)`).
 - **Host restart + reconnect:** with grow 4 s and energy max 50 / starting 20 / costs 2-1-1 / regen 0.1/s, Alice claimed
   plot-2, planted, watered (stage 1, energy 17.22), walked to x=0.94 and let the host save. Playwright stopped the host
   with SIGTERM; both clients showed the reconnect notice. Restarting the host on the same data dir made both auto-rejoin
@@ -510,9 +528,9 @@ from the host-reported speed and lists them with their current host schedule act
 (`world-lab-npcs`, `world-lab-npc-<id>`, e.g. `Guide guide · greeting`, `Moss gardener · tending`, `Pip merchant ·
 trading`). The HUD shows `Host NPC avatar: villager (Idle/Walk/Run/Jump/Use)` in `world-lab-npc-avatar`; the test hook
 reports `npcAvatar` / `npcAvatarFallback` / `npcAvatars` and per-NPC `avatar`. The demo has four villagers: Guide (Wren,
-greeting/patrolling), Moss (gardener, tending by the well/fences), Pip (merchant, trading near the café) and Bram
-(elder with the default Wren rig, standing at (3.5, 1.5) with a dialogue tree and the `Bram's Turnip Errand` fetch quest
-for 2 carrots and the Hoe tool). When E is not
+greeting/patrolling), Moss (gardener, tending by the well/fences), Pip (merchant, trading near the café with two barter
+trades: Watering Can for 2 carrots and Sickle for 2 turnips) and Bram (elder with the default Wren rig, standing at
+(3.5, 1.5) with a dialogue tree and the `Bram's Turnip Errand` fetch quest for 2 carrots and the Hoe tool). When E is not
 focused on a Garden plot, it
 prompts `E — Talk to <name>` for the nearest talkable NPC within the shared 2.5 m range,
 sends host-local `talk { npcId }`, and shows broadcast `npc:talk` lines in `world-lab-dialogue` and the chat log
@@ -540,16 +558,17 @@ and stacks with seasons), and free rain auto-watering of dry crops when a weathe
 host-local per-player status, item/energy rewards and one optional prerequisite (same- or cross-NPC chains, acyclic by
 config validation; locked accepts fail with `quest_locked`). There are no multi-objective steps, repeatable or timed
 objectives, locked-choice filtering or a quest log/history beyond active/done rows. Tool ownership is permanent and
-tool effects are flat energy discounts and/or harvest item bonuses; there is no tool shop, starting tool, switching,
-durability or trading, and quest rewards are the only unlock path. Render quality is a user-selectable low-power tier
+tool effects are flat energy discounts and/or harvest item bonuses; tools are unlocked by quest rewards or barter
+trades at NPCs (Pip sells the Watering Can and Sickle), with no currency, shop stock limits, starting tool, switching or
+durability. Render quality is a user-selectable low-power tier
 (30 fps cap, dynamic resolution) with live FPS/draw telemetry and a browser/emulated device budget; physical
 iOS/Android/low-end GPU devices, long sessions and larger worlds are still unmeasured. Terrain slopes/steps/Jolt, NPC
 needs/deeper quests, deeper tools, deeper weather and further asset production (more villager characters/outfits and
 clips, converted CC0 packs, LOD/texture pipeline) remain future work (fixed timed schedules are host-side and the HUD
 shows their activity); host-restart persistence with auto-reconnect, bench rest, seasonal Garden play,
 day/night-weather presentation, forecast, regen, crop-growth and rain auto-watering, branching dialogue, fetch quests,
-prerequisite chains, quest-unlocked tools, low-power rendering/telemetry and the demo quest-giver Bram are
-browser-verified; legacy absolute `move` is disabled by default on the host,
+prerequisite chains, quest-unlocked tools, NPC barter trades, low-power rendering/telemetry and the demo quest-giver
+Bram/merchant Pip are browser-verified; legacy absolute `move` is disabled by default on the host,
 and browser protocol helpers come from the shared framework. The controller is flat-ground with a height seam.
 
 ### Performance and device budget

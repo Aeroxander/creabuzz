@@ -59,6 +59,7 @@ import type {
   ResolvedNpcDialogueTree,
   ResolvedNpcDefinition,
   ResolvedNpcQuest,
+  ResolvedNpcTrade,
   ResolvedWorldDefinition,
   ToolEffect,
   RuntimeSettings,
@@ -105,6 +106,7 @@ const PLAYER_ACTION_TYPES = new Set([
   "transfer-claim",
   "leave-claim",
   "talk",
+  "trade",
 ]);
 
 const PUBKEY_RE = /^[0-9a-f]{64}$/;
@@ -253,6 +255,8 @@ interface NpcRunner {
   dialogueTree?: ResolvedNpcDialogueTree;
   /** Quests offered by this NPC in config order; empty when none are configured. */
   quests: ResolvedNpcQuest[];
+  /** Barter trades offered by this NPC in config order; empty when none are configured. */
+  trades: ResolvedNpcTrade[];
   /** Precomputed schedule segments; empty when the NPC has no schedule. */
   schedule: NpcScheduleSegment[];
   /** Index of the active schedule segment, or -1 when unscheduled. */
@@ -320,6 +324,12 @@ export interface InterestPayload {
   npcs: NpcView[];
 }
 
+/** One barter trade advertised for a talkable NPC through `world:interest.npcs[].trades`. */
+export interface NpcTradeView {
+  id: string;
+  label: string;
+}
+
 /** One player-tracked NPC quest as exposed through `world:interest.self.quests`. */
 export interface QuestView {
   npcId: string;
@@ -350,6 +360,11 @@ export interface NpcView {
   talkable: boolean;
   /** Active schedule activity, or `null` when the NPC has no schedule. */
   activity: string | null;
+  /**
+   * Barter trades in config order; present only when the NPC configures
+   * `trades`, so NPCs without trades keep their exact prior view shape.
+   */
+  trades?: NpcTradeView[];
 }
 
 export interface JoinSessionOptions {
@@ -526,6 +541,7 @@ export class WorldRuntime {
     this.router.register("emote", (context) => this.handleEmote(context));
     this.router.register("rest", (context) => this.handleRest(context));
     this.router.register("talk", (context) => this.handleTalk(context));
+    this.router.register("trade", (context) => this.handleTrade(context));
     this.router.setFallback(async (context) => {
       const handled = await this.features.command(this.featureContext(context.now), context.command);
       return handled ?? { ok: false, error: "Unknown command.", code: "unknown_command" };
@@ -698,6 +714,12 @@ export class WorldRuntime {
         },
         ...(quest.requires === undefined ? {} : { requires: { ...quest.requires } }),
       })),
+      trades: (definition.trades ?? []).map((trade) => ({
+        id: trade.id,
+        label: trade.label,
+        give: { items: { ...trade.give.items } },
+        receive: { items: { ...trade.receive.items }, tools: [...trade.receive.tools] },
+      })),
       schedule,
       activeSegmentIndex: -1,
       activity: null,
@@ -784,6 +806,7 @@ export class WorldRuntime {
         speed: npc.stopped ? 0 : state.speed,
         talkable: npc.dialogue.length > 0 || npc.dialogueRules.length > 0 || npc.dialogueTree !== undefined,
         activity: npc.activity,
+        ...(npc.trades.length === 0 ? {} : { trades: npc.trades.map(({ id, label }) => ({ id, label })) }),
       };
     });
   }
@@ -1569,6 +1592,79 @@ export class WorldRuntime {
       },
     });
     return { ok: true, result: { npcId: npc.id, name: npc.name, kind: npc.kind, line, lineIndex, at: context.now } };
+  }
+
+  /**
+   * Execute one host-authoritative barter trade with a nearby NPC. The client
+   * only names the focused NPC and the trade; range, ownership, affordability
+   * and all inventory/tool changes are validated and applied from authoritative
+   * state. Every check runs before the first mutation, so a refused trade
+   * leaves inventory, tools, dialogue cursors and cooldowns untouched. Barter
+   * is not chat: there is no mute gate and no talk or trade cooldown.
+   */
+  private handleTrade(context: { state: WorldSave; command: CommandEnvelope; now: number }): CommandResult {
+    const payload = context.command.payload;
+    const npcId = isRecord(payload) && typeof payload.npcId === "string" ? payload.npcId.trim() : "";
+    const tradeId = isRecord(payload) && typeof payload.tradeId === "string" ? payload.tradeId.trim() : "";
+    if (!npcId || !tradeId) {
+      return { ok: false, error: "Choose a trade.", code: "invalid_trade" };
+    }
+    const session = this.session(context.command.playerPubkey);
+    const player = context.state.players[context.command.playerPubkey];
+    if (!session || !player) return { ok: false, error: "Join the world before trading.", code: "not_joined" };
+    const npc = this.npcRunners.find((runner) => runner.id === npcId);
+    if (!npc) return { ok: false, error: "That NPC is not here.", code: "unknown_npc" };
+    const trade = npc.trades.find((candidate) => candidate.id === tradeId);
+    if (!trade) return { ok: false, error: "That trade is not available.", code: "unknown_trade" };
+    // Re-check the shared inclusive centre-to-centre talk range against the
+    // authoritative NPC pose; client-supplied coordinates are never used.
+    const inRange =
+      findNearestTalkableNpc(
+        { x: player.x, z: player.z },
+        [{ id: npc.id, x: npc.follower.state.x, z: npc.follower.state.z }],
+        NPC_TALK_RANGE,
+      ) !== null;
+    if (!inRange) return { ok: false, error: `${npc.name} is too far away to trade with.`, code: "too_far" };
+    // Ownership is checked before affordability so an already-owned reward is
+    // never paid for, and both checks run before any mutation.
+    const owned = new Set(player.tools ?? []);
+    if (trade.receive.tools.some((toolId) => owned.has(toolId))) {
+      return { ok: false, error: "You already own that tool.", code: "trade_already_owned" };
+    }
+    for (const [item, count] of Object.entries(trade.give.items)) {
+      if ((player.inventory[item] ?? 0) < count) {
+        return { ok: false, error: "You don't have what that trade needs.", code: "trade_cannot_afford" };
+      }
+    }
+    // Consume the give side first (removing keys that reach zero), then add the
+    // receive side, so an item on both sides nets out correctly.
+    for (const [item, count] of Object.entries(trade.give.items)) {
+      const remaining = (player.inventory[item] ?? 0) - count;
+      if (remaining > 0) {
+        player.inventory[item] = remaining;
+      } else {
+        delete player.inventory[item];
+      }
+    }
+    for (const [item, count] of Object.entries(trade.receive.items)) {
+      player.inventory[item] = (player.inventory[item] ?? 0) + count;
+    }
+    grantStoredTools(player, trade.receive.tools);
+    this.broadcastEvent({
+      type: "trade",
+      data: {
+        from: player.pubkey,
+        name: player.name,
+        npcId: npc.id,
+        tradeId: trade.id,
+        label: trade.label,
+        at: context.now,
+      },
+    });
+    return {
+      ok: true,
+      result: { npcId: npc.id, tradeId: trade.id, label: trade.label, at: context.now },
+    };
   }
 
   /**

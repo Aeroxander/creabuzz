@@ -41,7 +41,7 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   88 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
-  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 240 new host tests (world-rooms 282); browser evidence.
+  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 260 new host tests (world-rooms 302); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
@@ -124,7 +124,22 @@ The generic v0 plan below is implemented on `gameframework`:
   Demo worlds define hoe(plant −1)/watering-can(water −1)/sickle(+1 harvest), and Bram's errand rewards 2 carrots + the
   Hoe. A browser run verified no tools/HUD at join, a first turnip loop costing plant/water/harvest 3/2/1 energy
   (12→9→7→6), the hand-in unlocking `Hoe` with `Tools: Hoe`, and a second planting costing 2 (water 2, harvest 1, no
-  sickle bonus); a host without tools showed null `/worlds.tools`, empty `tools` and no HUD. The world lab now has a
+  sickle bonus); a host without tools showed null `/worlds.tools`, empty `tools` and no HUD. Talkable NPCs can also
+  configure **barter trades** (`trades`: 1..8 `{id, label, give:{items}, receive:{items?, tools?}}`; bounded
+  ids/labels/items/counts, receive tools must name configured world tools, at least one receive kind; NPC must be
+  talkable; malformed fails `world-host: npc "<id>" trades ...`). Interest `npcs[].trades` carries `{id,label}` only for
+  NPCs with trades; the client shows a Trades row (world-lab-trades, world-lab-trade-<id>) while that NPC is focused.
+  Host `trade {npcId, tradeId}` checks ids/session/NPC/trade/2.5 m authoritative range/already-owned receive tool/affordable
+  give inventory (`invalid_trade`, `not_joined`, `unknown_npc`, `unknown_trade`, `too_far`, `trade_already_owned`,
+  `trade_cannot_afford`), mutates nothing on failure, and on success consumes give items (zero keys deleted), adds receive
+  items, grants receive tools into StoredPlayer.tools, returns `{npcId, tradeId, label, at}`, broadcasts world:event
+  `trade` (chat `<name> traded: <label>`) plus generic `player:action` trade, and leaves dialogue state/cooldown, energy,
+  claims and quests untouched. No mute gate/extra cooldown; item-only trades repeat while affordable, tool trades refuse
+  once owned; no new save/manifest fields. Demo Pip (both worlds) trades Watering Can for 2 carrots and Sickle for 2
+  turnips; Bram's errand gives 2 carrots + Hoe, forming a farm→hand-in→tool→faster-farm loop. A browser run verified the
+  full three-loop sequence (first loop 3/2/1 costs, Bram reward, Pip Watering Can purchase + already-owned refusal, second
+  loop 2/1/1, Sickle purchase, third loop 2/1/1 yielding 2 turnips; trade row hidden away from Pip), and a live-demo
+  check found both trades on Pip at (11.5,1.5). The world lab now has a
   **performance card**: live renderer telemetry (`world-lab-perf`: fps/draws/instances/renderScale/backing from
   `Scene.View.onFrame` into a ref, copied to React at 2 Hz; debug `perf`) and a persisted **Low-power mode** toggle
   (`world-lab-low-power`) switching `Scene.quality.medium` to `Scene.quality.low` plus a 30 fps cap and dynamic
@@ -164,11 +179,11 @@ The generic v0 plan below is implemented on `gameframework`:
   controller is flat-ground without slopes/steps or Jolt, NPC needs/utility AI and deeper quests (multi-objective steps,
   repeatable/timed objectives, locked-choice filtering) are absent (contextual rules, branching dialogue trees, fetch
   quests and single-prerequisite/cross-NPC chains are in place, with demo quest-giver Bram), no additional distinct
-  villager designs/CC0 packs are built yet, deeper tools (switching/durability/trading/shops) and deeper weather (3D
-  lighting, pests) are absent though quest-unlocked stat tools and day/night phases plus a weather cycle with HUD
-  overlays, forecast, energy-regen, planting-time growth and rain auto-watering effects are in place, physical-device/
-  long-session performance coverage is still missing though an emulated browser device budget and low-power mode are in
-  place, and the lab's standalone farm is not host gameplay. Legacy
+  villager designs/CC0 packs are built yet, deeper tools (switching/durability/currency shops/stock limits) and deeper
+  weather (3D lighting, pests) are absent though quest-unlocked stat tools, NPC barter trades and day/night phases plus a
+  weather cycle with HUD overlays, forecast, energy-regen, planting-time growth and rain auto-watering effects are in
+  place, physical-device/long-session performance coverage is still missing though an emulated browser device budget and
+  low-power mode are in place, and the lab's standalone farm is not host gameplay. Legacy
   absolute `move` is disabled by default (`allowLegacyMove` opt-in). The world lab verifies manifests before using
   signed gameplay, and browser proofs/consent/commands now use shared framework helpers.
 - **Federation proof:** two independent CLI hosts in `services/world-rooms/test/federation.test.ts`, with signed auth

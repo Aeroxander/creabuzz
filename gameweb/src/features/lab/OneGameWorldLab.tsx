@@ -319,6 +319,8 @@ interface NpcView {
   speed: number;
   talkable?: boolean;
   activity?: string | null;
+  /** Host-configured barter offers for this NPC; absent when the NPC has no trades. */
+  trades?: Array<{ id: string; label: string }>;
 }
 
 type InteractionFocus =
@@ -506,6 +508,15 @@ function describeEvent(event: any): ChatLine | null {
       text: data.status === "completed" ? `completed “${title}”` : `accepted “${title}”`,
     };
   }
+  if (event?.type === "trade") {
+    const label = typeof data.label === "string" ? data.label : "a trade";
+    return {
+      id,
+      kind: "event",
+      who: data.name || shortKey(data.from),
+      text: `traded: ${label}`,
+    };
+  }
   return null;
 }
 
@@ -664,6 +675,10 @@ export function OneGameWorldLab() {
   const [inviteCopied, setInviteCopied] = useState(false);
   const [socialActionError, setSocialActionError] = useState<string | null>(null);
   const [interactHint, setInteractHint] = useState("Walk near a plot or NPC and press E.");
+  const [focusTrades, setFocusTrades] = useState<{
+    npcId: string;
+    trades: Array<{ id: string; label: string }>;
+  } | null>(null);
   const [seed, setSeed] = useState<SeedCrop>("turnip");
   const [selfInventory, setSelfInventory] = useState<Record<string, number>>({});
   const [selfEnergy, setSelfEnergy] = useState<{ current: number; max: number } | null>(null);
@@ -701,6 +716,9 @@ export function OneGameWorldLab() {
     nodeId?: string;
   } | null>(null);
   const dialogueChoicesRef = useRef<DialogueChoice[]>([]);
+  const npcTradesRef = useRef<Record<string, Array<{ id: string; label: string }>>>({});
+  const focusTradesRef = useRef<{ npcId: string; trades: Array<{ id: string; label: string }> } | null>(null);
+  const focusTradesKeyRef = useRef("");
   const seedRef = useRef<SeedCrop>("turnip");
   const cameraOrbitRef = useRef({ ...INITIAL_CAMERA_ORBIT });
   const cameraDragRef = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -864,9 +882,20 @@ export function OneGameWorldLab() {
     perfRef.current.lastTimestamp = 0;
   }, [lowPower]);
 
-  // Poll the interaction prompt computed in the render loop at 10 Hz (no per-frame React renders).
+  // Poll the interaction prompt and focused-NPC trades computed in the render loop at 10 Hz (no per-frame renders).
   useEffect(() => {
-    const timer = window.setInterval(() => setInteractHint(interactHintRef.current), 100);
+    const timer = window.setInterval(() => {
+      setInteractHint(interactHintRef.current);
+      const focus = interactFocusRef.current;
+      const trades = focus?.kind === "npc" ? npcTradesRef.current[focus.npcId] ?? [] : [];
+      const key = focus?.kind === "npc" && trades.length > 0 ? `${focus.npcId}:${trades.map((trade) => trade.id).join(",")}` : "";
+      if (key !== focusTradesKeyRef.current) {
+        focusTradesKeyRef.current = key;
+        const next = focus?.kind === "npc" && trades.length > 0 ? { npcId: focus.npcId, trades } : null;
+        focusTradesRef.current = next;
+        setFocusTrades(next);
+      }
+    }, 100);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -1069,6 +1098,10 @@ export function OneGameWorldLab() {
     lastEnvironment = null;
     setSelfTools([]);
     lastTools = [];
+    npcTradesRef.current = {};
+    focusTradesRef.current = null;
+    focusTradesKeyRef.current = "";
+    setFocusTrades(null);
     setCommandError(null);
     setStatus(`Joining ${activeWorld.name}…`);
     keysRef.current.clear();
@@ -1145,6 +1178,15 @@ export function OneGameWorldLab() {
       setNpcs(payload.npcs ?? []);
       lastPlots = payload.plots ?? [];
       lastNpcs = payload.npcs ?? [];
+      const tradeMap: Record<string, Array<{ id: string; label: string }>> = {};
+      for (const npc of payload.npcs ?? []) {
+        if (!Array.isArray(npc.trades)) continue;
+        const trades = npc.trades
+          .filter((trade) => trade && typeof trade.id === "string" && typeof trade.label === "string")
+          .map((trade) => ({ id: trade.id, label: trade.label }));
+        if (trades.length > 0) tradeMap[npc.id] = trades;
+      }
+      npcTradesRef.current = tradeMap;
       setHudSelf(payload.self);
       setSelfInventory(payload.self.inventory ?? {});
       const energy =
@@ -1667,6 +1709,7 @@ export function OneGameWorldLab() {
       })),
       dialogue: dialogueRef.current,
       dialogueChoices: dialogueChoicesRef.current,
+      tradeFocus: focusTradesRef.current,
       scene: {
         props: sceneProps.length,
         entities: scenePropIds.length,
@@ -1808,6 +1851,10 @@ export function OneGameWorldLab() {
       lastEnvironment = null;
       setSelfTools([]);
       lastTools = [];
+      npcTradesRef.current = {};
+      focusTradesRef.current = null;
+      focusTradesKeyRef.current = "";
+      setFocusTrades(null);
       roomMetaRef.current = null;
       roomRef.current = null;
       debugRef.current = null;
@@ -2850,6 +2897,22 @@ export function OneGameWorldLab() {
                   type="button"
                 >
                   {choice.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {focusTrades ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="world-lab-trades">
+              <span className="text-2xs font-semibold tracking-wide text-muted uppercase">Trades</span>
+              {focusTrades.trades.map((trade) => (
+                <button
+                  className="btn btn-ghost btn-sm text-ink"
+                  data-testid={`world-lab-trade-${trade.id}`}
+                  key={trade.id}
+                  onClick={() => sendAction("trade", { npcId: focusTrades.npcId, tradeId: trade.id })}
+                  type="button"
+                >
+                  {trade.label}
                 </button>
               ))}
             </div>

@@ -198,11 +198,13 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   write player state, are not part of the signed manifest `gameplay` descriptor and are not exported across portals;
   clients render and animate them from interest only. Optional `dialogueRules` (1..8 per NPC) add contextual talk lines,
   and optional `dialogueTree` replaces line/rule dialogue with a branching conversation of nodes and choices; optional
-  `quests` add fetch quests accepted/completed through those choices; see "Talking to NPCs" below. The CLI defaults and
+  `quests` add fetch quests accepted/completed through those choices and optional `trades` add barter offers; see
+  "Talking to NPCs" and "Trading with NPCs" below. The CLI defaults and
   `examples/local.json` include four NPCs in plaza and garden: **Guide** (avatar `wren`; 90 s greeting/patrolling
   schedule, three base lines and low-energy/turnip/patrolling rules), **Moss** (avatar `gardener`; stationary at
   `(6.5, 6)` with activity `tending`, base lines and a carrot rule), **Pip** (avatar `merchant`; stationary at
-  `(11.5, 1.5)` with activity `trading`, base lines and a tomato rule) and **Bram** (kind `elder`, default `wren`
+  `(11.5, 1.5)` with activity `trading`, base lines, a tomato rule and two barter trades — Watering Can for 2 carrots
+  and Sickle for 2 turnips) and **Bram** (kind `elder`, default `wren`
   avatar; stationary at `(3.5, 1.5)`; a dialogue tree with one fetch quest, `Bram's Turnip Errand`: bring 1 turnip for
   2 carrots and the **Hoe** tool; no energy reward so the same NPC config is valid in both worlds).
 - `scene.props` are **decorative only**, rendered by the reference client from the Baku-generated GLBs:
@@ -580,6 +582,9 @@ the source manifest from trust, verifies the export
 - Tools: optional; 1..8 entries, ids ≤32 chars, names ≤40 chars, effect in the four supported values, discount value
   >0..10000, harvestBonus integer 1..10; quest `reward.tools` 1..8 unique ids naming configured tools; owned tools
   persist in the player save and never appear in soft exports or portals.
+- Trades: optional; 1..8 per NPC (NPC must be talkable), id ≤32 / label ≤60 chars, give items 1..4 entries (keys ≤32
+  chars, integer counts 1..1000), receive items 1..4 and/or tools 1..4 unique ids naming configured world tools, at least
+  one receive kind; trades are host config and add no save/manifest fields.
 - Environment: optional; `dayLengthSeconds` 1..86400 (default 600), weather `lengthSeconds` 1..86400 (default 60), 1..8
   weather entries with id/name ≤32 chars, `energyRegenMultiplier` 0..4 (default 1), `cropGrowthMultiplier` 0.25..4
   (default 1) and `watersCrops` boolean (default false); derived from the host wall clock, never persisted or in
@@ -721,6 +726,29 @@ count capped at `count`. `/lab/world` shows a **Quests** tracker (`world-lab-que
 lines for accept/complete events. Locked quests are not listed in interest/tracker until accepted. The demo NPCs and
 `examples/local.json` include Bram with that tree and a 1-turnip errand rewarding 2 carrots and the Hoe (no energy
 reward, so the same config is valid in plaza and Garden); the other demo villagers keep their line/rule dialogue.
+
+**Trading with NPCs.** Any talkable NPC (base `dialogue`, at least one `dialogueRules` entry or a `dialogueTree`) may
+define `trades` (1..8 per NPC): each is `{ id, label, give: { items: { <item>: count } }, receive: { items?: { ... },
+tools?: [toolId] } }`. Limits: trimmed unique `id` ≤32 chars, trimmed `label` ≤60 chars; `give.items` 1..4 entries and
+`receive.items` (when present) 1..4 entries, item keys trimmed 1..32 chars unique with integer counts 1..1000;
+`receive.tools` (when present) 1..4 unique ids ≤32 chars each naming a configured world tool; at least one of receive
+items/tools is required; unknown fields dropped; malformed values fail startup with `world-host: npc "<id>" trades ...`.
+Trades are host config, not signed, saved or exported. Every observer's `world:interest.npcs` entry adds `trades:
+[{ id, label }]` only for NPCs with trades (config order). The host-local `trade { npcId, tradeId }` command checks, in
+order: ids (`invalid_trade` — "Choose a trade."), joined player (`not_joined`), NPC (`unknown_npc`), trade
+(`unknown_trade`), authoritative range (shared 2.5 m; `too_far` — "<name> is too far away to trade with."), whether the
+player already owns any receive tool (`trade_already_owned` — "You already own that tool."), then affordability of every
+give item (`trade_cannot_afford` — "You don't have what that trade needs."). Failures mutate nothing. There is no mute
+gate and no extra cooldown (trading is not chat; the command idempotency cache still applies). Success consumes the give
+items (deleting zero keys), adds receive items, grants receive tools into `StoredPlayer.tools`, returns
+`{ npcId, tradeId, label, at }`, broadcasts `world:event` `{ type:"trade", data:{ from, name, npcId, tradeId, label, at } }`
+and the generic `player:action` `{ from, action:"trade", npcId }` so avatars play `Use`. It does not touch dialogue
+nodes/cursors, talk cooldown, energy, claims or quests. Item-only trades repeat as long as the player can pay; a tool
+trade is refused once owned. Inventory and tools already persist; trades add no save fields. `/lab/world` shows a
+**Trades** row (`world-lab-trades`, buttons `world-lab-trade-<id>` with the label) only while the focused talkable NPC
+has trades, and chat shows `<name> traded: <label>`. The demo NPCs and `examples/local.json` give **Pip** two trades:
+Watering Can for 2 carrots and Sickle for 2 turnips; Bram's errand rewards exactly 2 carrots + the Hoe, so the loop is
+grow a turnip → hand it to Bram → buy the Watering Can from Pip → farm faster.
 
 **Garden interaction.** A Garden world's `garden.interactionRange` (default 2 m) is the maximum distance from a plot's
 rectangle edge for the `interact` command. `interact` with `{ plotId?, crop? }` picks the nearest plot in range (or the

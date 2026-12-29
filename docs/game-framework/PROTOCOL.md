@@ -249,6 +249,18 @@ returning `{ spotId, name, at }`. Every success broadcasts `world:event` `rest`
 (`{ from, name, spotId, spotName, at }`) to every client; cooldowns are ephemeral (per session, reset on reconnect,
 never in saves/exports) and failures do not extend them. Rest spots are host config exposed in `/worlds.restSpots`
 (always present, empty when none), not part of the signed manifest `gameplay` descriptor or portal exports.
+A host-local `trade { npcId, tradeId }` command performs one barter offer configured on a talkable NPC (`trades`: `{ id,
+label, give: { items }, receive: { items?, tools? } }`; 1..8 per NPC, bounded ids/labels/items/counts, receive tools
+must name configured world tools, at least one receive kind). `world:interest.npcs` carries only `{ id, label }` per
+trade (for NPCs with trades), and clients render a Trades row for the focused merchant. The host checks ids
+(`invalid_trade`), joined player (`not_joined`), NPC (`unknown_npc`), trade (`unknown_trade`), the shared 2.5 m
+authoritative range (`too_far`), whether the player already owns a receive tool (`trade_already_owned`), then whether the
+inventory covers every give item (`trade_cannot_afford`); failures mutate nothing. There is no mute gate or extra
+cooldown. Success consumes the give items (zero keys removed), adds receive items, grants receive tools into
+`StoredPlayer.tools`, returns `{ npcId, tradeId, label, at }`, broadcasts `world:event` `trade` (`{ from, name, npcId,
+tradeId, label, at }`) plus the generic `player:action` `{ from, action:"trade", npcId }`, and leaves dialogue
+nodes/cursors, talk cooldown, energy, claims and quests untouched. Inventory/tools persistence is unchanged; trades add
+no save or manifest fields and are host config only.
 A host-local `talk { npcId, choiceId? }` command targets one NPC:
 the host requires the player to be within the shared `NPC_TALK_RANGE` (2.5 m) of the NPC's current pose, rejects silent
 NPCs, muted players and same-session attempts within 250 ms (`invalid_talk`, `unknown_npc`, `too_far`,
@@ -285,7 +297,7 @@ broadcasts `npc:talk` with `{ from, name, npcId, kind, line, nodeId, choices, at
 and sent to every observer, while only the speaking client renders the buttons. A terminal node clears the player's
 active node so a later bare talk restarts at `start`; active nodes are per-player/per-NPC session state (never saved or
 exported, reset on reconnect). Plain line/rule NPCs keep their exact cursor, result and event shapes and ignore
-`choiceId`. `walk`, `interact`, `talk` and `rest` are reference-host commands, not kernel envelope changes.
+`choiceId`. `walk`, `interact`, `talk`, `rest` and `trade` are reference-host commands, not kernel envelope changes.
 
 Client note: every player-signed operation, including portal consent, is now a kind-27000 Nostr event, so NIP-07 and
 passkey signers can handle the whole flow through ordinary Nostr event signing. The legacy raw BIP-340 consent path
@@ -485,7 +497,7 @@ interface InterestPayload {
   plots: Array<{ plotId: string; x: number; z: number; width: number; depth: number; owner: string | null;
                  crop: { crop: string; plantedAt: number; watered: boolean; stage: 0|1|2|3; readyAt: number } | null }>;
   npcs: Array<{ id: string; name: string; kind: string; avatar: string; x: number; z: number; yaw: number; speed: number;
-                 talkable: boolean; activity: string | null }>;
+                 talkable: boolean; activity: string | null; trades?: Array<{ id: string; label: string }> }>;
 }
 ```
 
