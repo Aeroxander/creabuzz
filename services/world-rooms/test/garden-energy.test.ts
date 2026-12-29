@@ -71,10 +71,10 @@ const RULES: JsonValue = {
 const DEMO_ENERGY: ResolvedGardenEnergyOptions = {
   max: 100,
   starting: 100,
-  plantCost: 5,
+  plantCost: 2,
   waterCost: 2,
-  harvestCost: 3,
-  regenPerSecond: 1.5,
+  harvestCost: 1,
+  regenPerSecond: 0,
 };
 
 function energyConfig(overrides: Partial<ResolvedGardenEnergyOptions> = {}): ResolvedGardenEnergyOptions {

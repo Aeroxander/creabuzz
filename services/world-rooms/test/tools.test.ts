@@ -2256,7 +2256,8 @@ test("completing demo Bram's errand unlocks the Hoe and applies its -1 plant cos
         const completed = await talkChoiceAs(runtime, "sA", PLAYER_A, "bram", "handin", clock);
         assert.equal(completed.ok, true, `${label}: Bram hand-in`);
         assert.deepEqual(player.tools, ["hoe"], `${label}: Hoe unlocked`);
-        assert.deepEqual(player.inventory, { carrot: 2 }, `${label}: carrot reward still applies`);
+        assert.equal(player.inventory.carrot, 2, `${label}: carrot reward still applies`);
+        assert.deepEqual(Object.keys(player.inventory), ["carrot"], `${label}: no other reward items`);
 
         runtime.tick(100);
         assert.deepEqual(
@@ -2265,16 +2266,26 @@ test("completing demo Bram's errand unlocks the Hoe and applies its -1 plant cos
           `${label}: Hoe exposed in self.tools`,
         );
 
-        // The demo garden starts at 100 energy and charges 5 per plant; the Hoe
-        // turns that into 4, so planting after the errand leaves 96.
+        // The demo garden starts at 100 energy and charges 2 per till/plant;
+        // the Hoe turns each into 1, so tilling and planting after the errand
+        // leaves 98. Daily planting also needs tilled soil and a seed.
         assert.equal(player.energy, 100, `${label}: starting energy`);
         assert.equal((await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "claim", { plotId: "plot-1" }, clock))).ok, true);
+        const tilled = await runtime.handleCommand(
+          "sA",
+          commandFor(runtime, PLAYER_A, "till", { plotId: "plot-1" }, clock),
+        );
+        assert.equal(tilled.ok, true, `${label}: till with Hoe`);
+        assert.equal(player.energy, 99, `${label}: till cost 2 - 1 = 1`);
+        player.inventory["turnip-seed"] = 1;
         const planted = await runtime.handleCommand(
           "sA",
           commandFor(runtime, PLAYER_A, "plant", { plotId: "plot-1", crop: "turnip" }, clock),
         );
         assert.equal(planted.ok, true, `${label}: plant with Hoe`);
-        assert.equal(player.energy, 96, `${label}: plant cost 5 - 1 = 4`);
+        assert.equal(player.energy, 98, `${label}: plant cost 2 - 1 = 1`);
+        assert.equal(player.inventory["turnip-seed"], undefined, `${label}: seed consumed`);
+        assert.equal(runtime.state.tilled?.["plot-1"], true, `${label}: plot stays tilled`);
       } finally {
         await runtime.dispose();
       }

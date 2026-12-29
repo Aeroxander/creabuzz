@@ -253,12 +253,19 @@ Before shipping any token, item, currency or redeemable thing:
   (host-clock deadlines with expiry events; ordered intermediate hand-ins with host-owned progress, optional per-step
   rewards and step lines) are supported, but there is no branching or random quest objective, quest reward beyond
   inventory/energy/tools/coins, or client-side quest state (repeatable, timed and sequential quests reuse the host
-  status map plus host-owned acceptance-timer and step-progress maps). Garden
+  status map plus host-owned acceptance-timer and step-progress maps). Legacy Garden
   seasons are derived from the host wall clock, not persisted or client-settable; they are host-local and are not
   carried through portals. A modified client cannot choose the season or claim the growth/harvest bonus: the host
   recomputes both from its own clock and persisted crop record, and the bonus is only extra host-local inventory.
-  Seasons are an optional fixed cycle (no weather simulation or cross-host calendar). Environment (day/night phase,
-  weather and next-weather forecast) is a fixed wall-clock cycle: no cloud/rain physics, cross-host
+  Seasons are optional; a Garden may instead use the per-world shared day calendar (host-owned `calendar.anchor`/day
+  index, daily deterministic clear/rain roll, host-computed watered-night growth and season checks). The calendar is
+  per-host, not synchronized across hosts, and the host owns the date/weather/crop table, so a modified client cannot
+  set the date, choose a crop's season, advance growth without a watered night, plant without a seed item, or forge a
+  shipment price/count; `ship` re-checks pocket inventory, the host-clock cutoff and the configured sell price, and
+  payout happens only at the host day rollover. The client's seed selector, tilled rows and shipping card are
+  presentation derived from host data. Tilling/day/shipment state is host-local and excluded from exports/portals.
+  Environment (day/night phase, weather and next-weather forecast) is a fixed wall-clock cycle for legacy worlds; in a
+  calendar Garden the shared day clock and daily weather supersede it: no cloud/rain physics, cross-host
   calendar or weather effects beyond the host-computed energy-regeneration multiplier, planting-time crop-growth
   multiplier, free rain auto-watering of dry crops and optional deterministic host-timed crop pests (`afterSeconds`
   plus optional weather filter; freeze growth until cleared). The client's darkness/rain overlays, HUD and 3D lighting
@@ -271,7 +278,8 @@ Before shipping any token, item, currency or redeemable thing:
   clamped, excluded from exports/portals); clients cannot set prices/rewards/stock/balances or grant tools or coins.
   There is no general shop UI or hard-value currency; per-player stock limits, coin balances and tool durability (`uses`,
   host-owned `StoredPlayer.toolUses` charges) are host-side, and tool switching is opt-in (`toolMode: "equip"`,
-  host-validated `equipTool`) and the demo worlds remain `stack` (demo tools are unlimited and the demo is coin-free).
+  host-validated `equipTool`) and the demo worlds remain `stack` (demo tools are unlimited; the current demo enables 30
+  starting coins for seeds and shipping, while coin-free configs still work).
   Schedules are fixed cycles and their segment resets can teleport an NPC; optional needs-driven utility NPCs are
   deterministic, bounded host state (weather/day-night modifiers and player-presence preferences are host config, with
   presence derived from authoritative player positions at the activity route start; need values persist in the validated

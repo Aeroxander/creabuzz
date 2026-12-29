@@ -13,21 +13,30 @@
       "name": "Creaton Plaza",
       "kind": "plaza",
       "description": "No claims: presence, chat, emotes and portals.",
-      "filterDialogueChoices": true,
-      "tools": [
-        { "id": "hoe", "name": "Hoe", "effect": "plantEnergyDiscount", "value": 1 },
-        { "id": "watering-can", "name": "Watering Can", "effect": "waterEnergyDiscount", "value": 1 },
-        { "id": "sickle", "name": "Sickle", "effect": "harvestBonus", "value": 1 }
-      ],
-      "playerCapacity": 32,
       "environment": {
-        "dayLengthSeconds": 240,
+        "dayLengthSeconds": 360,
         "weather": {
           "lengthSeconds": 45,
           "cycle": [
-            { "id": "clear", "name": "Clear", "energyRegenMultiplier": 1, "cropGrowthMultiplier": 1 },
-            { "id": "rain", "name": "Rain", "energyRegenMultiplier": 1.5, "cropGrowthMultiplier": 1.25, "watersCrops": true },
-            { "id": "heat", "name": "Heat", "energyRegenMultiplier": 0.75, "cropGrowthMultiplier": 0.8 }
+            {
+              "id": "clear",
+              "name": "Clear",
+              "energyRegenMultiplier": 1,
+              "cropGrowthMultiplier": 1
+            },
+            {
+              "id": "rain",
+              "name": "Rain",
+              "energyRegenMultiplier": 1.5,
+              "cropGrowthMultiplier": 1.25,
+              "watersCrops": true
+            },
+            {
+              "id": "heat",
+              "name": "Heat",
+              "energyRegenMultiplier": 0.75,
+              "cropGrowthMultiplier": 0.8
+            }
           ]
         }
       },
@@ -482,6 +491,30 @@
           "cooldownSeconds": 10
         }
       ],
+      "tools": [
+        {
+          "id": "hoe",
+          "name": "Hoe",
+          "effect": "plantEnergyDiscount",
+          "value": 1
+        },
+        {
+          "id": "watering-can",
+          "name": "Watering Can",
+          "effect": "waterEnergyDiscount",
+          "value": 1
+        },
+        {
+          "id": "sickle",
+          "name": "Sickle",
+          "effect": "harvestBonus",
+          "value": 1
+        }
+      ],
+      "coins": {
+        "starting": 30
+      },
+      "filterDialogueChoices": true,
       "npcs": [
         {
           "id": "guide",
@@ -588,7 +621,7 @@
           "route": [
             {
               "x": 6.5,
-              "z": 6.0
+              "z": 6
             }
           ],
           "dialogue": [
@@ -612,7 +645,7 @@
               "route": [
                 {
                   "x": 6.5,
-                  "z": 6.0
+                  "z": 6
                 }
               ]
             }
@@ -645,6 +678,42 @@
             }
           ],
           "trades": [
+            {
+              "id": "buy-turnip-seeds",
+              "label": "Turnip seeds (4 coins)",
+              "give": {
+                "coins": 4
+              },
+              "receive": {
+                "items": {
+                  "turnip-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-carrot-seeds",
+              "label": "Carrot seeds (6 coins)",
+              "give": {
+                "coins": 6
+              },
+              "receive": {
+                "items": {
+                  "carrot-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-tomato-seeds",
+              "label": "Tomato seeds (10 coins)",
+              "give": {
+                "coins": 10
+              },
+              "receive": {
+                "items": {
+                  "tomato-seed": 1
+                }
+              }
+            },
             {
               "id": "watering-can-for-carrots",
               "label": "Watering Can (2 carrots)",
@@ -729,7 +798,9 @@
                 "items": {
                   "carrot": 2
                 },
-                "tools": ["hoe"]
+                "tools": [
+                  "hoe"
+                ]
               },
               "repeatable": true
             }
@@ -834,9 +905,17 @@
                 }
               ],
               "utility": 0.5,
-              "weatherUtility": { "rain": -10, "heat": -2 },
-              "timeOfDayUtility": { "night": -6 },
-              "playerUtility": { "radius": 4, "near": 6 },
+              "weatherUtility": {
+                "rain": -10,
+                "heat": -2
+              },
+              "timeOfDayUtility": {
+                "night": -6
+              },
+              "playerUtility": {
+                "radius": 4,
+                "near": 6
+              },
               "satisfies": "work",
               "relief": 30,
               "durationSeconds": 10
@@ -851,9 +930,17 @@
                 }
               ],
               "utility": 0,
-              "weatherUtility": { "rain": 12, "heat": 2 },
-              "timeOfDayUtility": { "night": 12 },
-              "playerUtility": { "radius": 5, "near": -12 },
+              "weatherUtility": {
+                "rain": 12,
+                "heat": 2
+              },
+              "timeOfDayUtility": {
+                "night": 12
+              },
+              "playerUtility": {
+                "radius": 5,
+                "near": -12
+              },
               "satisfies": "rest",
               "relief": 30,
               "durationSeconds": 8
@@ -876,8 +963,13 @@
                 }
               ],
               "utility": 5.5,
-              "weatherUtility": { "rain": -12, "heat": -3 },
-              "timeOfDayUtility": { "night": -8 },
+              "weatherUtility": {
+                "rain": -12,
+                "heat": -3
+              },
+              "timeOfDayUtility": {
+                "night": -8
+              },
               "durationSeconds": 12
             }
           ]
@@ -888,22 +980,31 @@
       "worldId": "garden",
       "name": "Claim Garden",
       "kind": "garden",
-      "description": "Optional claims, plots and simple crops on the same protocol.",
-      "filterDialogueChoices": true,
-      "tools": [
-        { "id": "hoe", "name": "Hoe", "effect": "plantEnergyDiscount", "value": 1 },
-        { "id": "watering-can", "name": "Watering Can", "effect": "waterEnergyDiscount", "value": 1 },
-        { "id": "sickle", "name": "Sickle", "effect": "harvestBonus", "value": 1 }
-      ],
-      "playerCapacity": 32,
+      "description": "Shared day calendar, plots, daily crops, stamina, seed shop and shipping on the same protocol.",
       "environment": {
-        "dayLengthSeconds": 240,
+        "dayLengthSeconds": 360,
         "weather": {
           "lengthSeconds": 45,
           "cycle": [
-            { "id": "clear", "name": "Clear", "energyRegenMultiplier": 1, "cropGrowthMultiplier": 1 },
-            { "id": "rain", "name": "Rain", "energyRegenMultiplier": 1.5, "cropGrowthMultiplier": 1.25, "watersCrops": true },
-            { "id": "heat", "name": "Heat", "energyRegenMultiplier": 0.75, "cropGrowthMultiplier": 0.8 }
+            {
+              "id": "clear",
+              "name": "Clear",
+              "energyRegenMultiplier": 1,
+              "cropGrowthMultiplier": 1
+            },
+            {
+              "id": "rain",
+              "name": "Rain",
+              "energyRegenMultiplier": 1.5,
+              "cropGrowthMultiplier": 1.25,
+              "watersCrops": true
+            },
+            {
+              "id": "heat",
+              "name": "Heat",
+              "energyRegenMultiplier": 0.75,
+              "cropGrowthMultiplier": 0.8
+            }
           ]
         }
       },
@@ -912,10 +1013,10 @@
         "energy": {
           "max": 100,
           "starting": 100,
-          "plantCost": 5,
+          "plantCost": 2,
           "waterCost": 2,
-          "harvestCost": 3,
-          "regenPerSecond": 1.5
+          "harvestCost": 1,
+          "regenPerSecond": 0
         },
         "seasons": {
           "lengthSeconds": 120,
@@ -944,6 +1045,66 @@
               "growthMultiplier": 1
             }
           ]
+        },
+        "calendar": {
+          "dayLengthSeconds": 360,
+          "seasonDays": 10,
+          "start": {
+            "season": "spring",
+            "day": 1,
+            "year": 1,
+            "weekday": 0
+          },
+          "weather": {
+            "seed": "creaton-demo-weather",
+            "rainChance": 0.25
+          }
+        },
+        "cropTable": {
+          "turnip": {
+            "name": "Turnip",
+            "seasons": [
+              "spring"
+            ],
+            "days": [
+              1,
+              1,
+              1
+            ],
+            "harvest": 1,
+            "sellPrice": 8
+          },
+          "carrot": {
+            "name": "Carrot",
+            "seasons": [
+              "spring",
+              "autumn"
+            ],
+            "days": [
+              1,
+              1,
+              2
+            ],
+            "harvest": 1,
+            "sellPrice": 12
+          },
+          "tomato": {
+            "name": "Tomato",
+            "seasons": [
+              "summer"
+            ],
+            "days": [
+              1,
+              2,
+              2
+            ],
+            "regrow": 2,
+            "harvest": 1,
+            "sellPrice": 20
+          }
+        },
+        "shipping": {
+          "cutoffHour": 17
         }
       },
       "collision": {
@@ -1380,9 +1541,33 @@
           "x": 3.2,
           "z": 4,
           "radius": 2.2,
-          "cooldownSeconds": 10
+          "cooldownSeconds": 600
         }
       ],
+      "tools": [
+        {
+          "id": "hoe",
+          "name": "Hoe",
+          "effect": "plantEnergyDiscount",
+          "value": 1
+        },
+        {
+          "id": "watering-can",
+          "name": "Watering Can",
+          "effect": "waterEnergyDiscount",
+          "value": 1
+        },
+        {
+          "id": "sickle",
+          "name": "Sickle",
+          "effect": "harvestBonus",
+          "value": 1
+        }
+      ],
+      "coins": {
+        "starting": 30
+      },
+      "filterDialogueChoices": true,
       "npcs": [
         {
           "id": "guide",
@@ -1489,7 +1674,7 @@
           "route": [
             {
               "x": 6.5,
-              "z": 6.0
+              "z": 6
             }
           ],
           "dialogue": [
@@ -1513,7 +1698,7 @@
               "route": [
                 {
                   "x": 6.5,
-                  "z": 6.0
+                  "z": 6
                 }
               ]
             }
@@ -1546,6 +1731,42 @@
             }
           ],
           "trades": [
+            {
+              "id": "buy-turnip-seeds",
+              "label": "Turnip seeds (4 coins)",
+              "give": {
+                "coins": 4
+              },
+              "receive": {
+                "items": {
+                  "turnip-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-carrot-seeds",
+              "label": "Carrot seeds (6 coins)",
+              "give": {
+                "coins": 6
+              },
+              "receive": {
+                "items": {
+                  "carrot-seed": 1
+                }
+              }
+            },
+            {
+              "id": "buy-tomato-seeds",
+              "label": "Tomato seeds (10 coins)",
+              "give": {
+                "coins": 10
+              },
+              "receive": {
+                "items": {
+                  "tomato-seed": 1
+                }
+              }
+            },
             {
               "id": "watering-can-for-carrots",
               "label": "Watering Can (2 carrots)",
@@ -1630,7 +1851,9 @@
                 "items": {
                   "carrot": 2
                 },
-                "tools": ["hoe"]
+                "tools": [
+                  "hoe"
+                ]
               },
               "repeatable": true
             }
@@ -1735,9 +1958,17 @@
                 }
               ],
               "utility": 0.5,
-              "weatherUtility": { "rain": -10, "heat": -2 },
-              "timeOfDayUtility": { "night": -6 },
-              "playerUtility": { "radius": 4, "near": 6 },
+              "weatherUtility": {
+                "rain": -10,
+                "heat": -2
+              },
+              "timeOfDayUtility": {
+                "night": -6
+              },
+              "playerUtility": {
+                "radius": 4,
+                "near": 6
+              },
               "satisfies": "work",
               "relief": 30,
               "durationSeconds": 10
@@ -1752,9 +1983,17 @@
                 }
               ],
               "utility": 0,
-              "weatherUtility": { "rain": 12, "heat": 2 },
-              "timeOfDayUtility": { "night": 12 },
-              "playerUtility": { "radius": 5, "near": -12 },
+              "weatherUtility": {
+                "rain": 12,
+                "heat": 2
+              },
+              "timeOfDayUtility": {
+                "night": 12
+              },
+              "playerUtility": {
+                "radius": 5,
+                "near": -12
+              },
               "satisfies": "rest",
               "relief": 30,
               "durationSeconds": 8
@@ -1777,8 +2016,13 @@
                 }
               ],
               "utility": 5.5,
-              "weatherUtility": { "rain": -12, "heat": -3 },
-              "timeOfDayUtility": { "night": -8 },
+              "weatherUtility": {
+                "rain": -12,
+                "heat": -3
+              },
+              "timeOfDayUtility": {
+                "night": -8
+              },
               "durationSeconds": 12
             }
           ]

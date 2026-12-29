@@ -3,6 +3,7 @@
 // protocol and SDK know nothing about these types; the reference host composes
 // this package (or another genre package) on top of them.
 export * from "./config.js";
+export * from "./calendar.js";
 export * from "./demo.js";
 export * from "./environment.js";
 export * from "./garden.js";

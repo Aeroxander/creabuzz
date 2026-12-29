@@ -20,13 +20,15 @@ The generic v0 plan below is implemented on `gameframework`:
 - **First genre package:** `packages/game-mmorpg` — the persistent-world MMORPG/farm layer extracted from the reference
   host: world config + authoritative runtime, optional claims/garden (plots, crops, energy, seasons, pests, tools),
   NPCs (A*, schedules, utility AI, dialogue trees, quests, trades, host-local coins), day/night + weather environment,
-  and the Plaza/Garden demo worlds. **90 package tests.** It consumes the generic SDK; it is not a second framework.
+  and the Plaza/Garden demo worlds. The Garden demo now includes an opt-in Harvest-Moon-style shared calendar, crop
+  table, tilled daily crops, daily stamina, seed shop and next-day shipping payout. **102 package tests.** It consumes
+  the generic SDK; it is not a second framework.
 - **Reference host service:** `services/world-rooms` — Colyseus/HTTP transport composing `@creaton/game-mmorpg` for
   the demo, with manifests, offers, health, seed-host `/directory`, auth-gated portals/exports/imports, relay offer
   publication/discovery (`offerRelayUrls`/`directoryRelayUrls`), a host-local private social graph (friend requests,
   directed blocks, invite-only/open groups with owner/moderator/member roles), player reports with admin resolution,
   host-wide admin ban/mute/kick moderation and a one-command CLI. **496 host integration tests** (previously 586 in one
-  package; 586 combined with the genre package). The host does not contain farm rules or demo content.
+  package; 598 combined with the genre package). The host does not contain farm rules or demo content.
 - **Reference client:** `gameweb` `/lab/world` — world-agnostic One Game client in a **game HUD** (top-left profile +
   Friends button opening a drawer with invite link, mutual friends, follow/mute and the host-local **Private social &
   groups** panel; top-right **Menu** + **Close**; right Nearby; bottom-left Pocket with items/energy/tools/Seed;
@@ -58,9 +60,9 @@ The generic v0 plan below is implemented on `gameframework`:
   intents that the host simulates with the shared `CharacterController` (collision, acceleration, authoritative jump,
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
-  100 tests (55 gameplay + 12 world-lighting + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
-  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 544 new host tests (586 combined: 90 in
-  `game-mmorpg`, 496 host integration in `world-rooms`); browser evidence.
+  106 tests (55 gameplay + 12 world-lighting + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
+  protocol-template + 14 existing app + 6 shared-calendar helpers); 4 package smoke tests; framework 45; SDK 15; 544 new host tests
+  (598 combined: 102 in `game-mmorpg`, 496 host integration in `world-rooms`); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence`/`oak-tree`/`pine-tree`/`bush`/`flower-bush`/`flowers`/`grass`/`rock`/`mushroom` assets ≤64 props with
   x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision derived; one shared `SCENE_ASSET_FILES` table
@@ -199,8 +201,9 @@ The generic v0 plan below is implemented on `gameframework`:
   props; hosts without environment keep the static baseline (`lighting.mode: "static"`). A browser run saw all four phases and clear/rain/heat with matching overlay alpha and measured regen
   0.507/s clear, 0.739/s rain, 0.381/s heat; a later weather-growth run measured frozen planting durations 3.000 / 2.400
   / 3.750 s (base 3 s, clear/rain/heat) with the forecast/growth HUD and normal harvests; a no-env host showed no
-  keys/HUD/overlays, and the live demo read `Night · 00:10 · Rain · regen ×1.5 · growth ×1.25 · next Heat in 14s`. Demo
-  worlds use a 240 s day and 45 s clear/rain/heat cycle (growth ×1/×1.25/×0.8). A 3D-lighting browser run (Garden 16 s
+  keys/HUD/overlays, and the live demo read `Night · 00:10 · Rain · regen ×1.5 · growth ×1.25 · next Heat in 14s`. The
+  demo worlds use a 360 s day and 45 s clear/rain/heat cycle (growth ×1/×1.25/×0.8); the Garden's calendar mode rolls
+  weather daily and uses neutral legacy multipliers, while these earlier runs used 240 s days. A 3D-lighting browser run (Garden 16 s
   day, 8 s clear/rain/heat; 280 samples over 24 s) covered all four phases and three weathers: clear day 70,000 lux /
   ambient 1000 / clouds 0.12 / lantern 0; clear night 6,000 lux / ambient 380 / clouds 0.15 / lantern 1,500; rain day
   43,400 lux / cooled sun / ambient 850 / clouds 0.92; heat day 75,600 lux / warm sun / ambient 1050 / clouds 0.28; sun
@@ -289,7 +292,8 @@ The generic v0 plan below is implemented on `gameframework`:
   and buys `Sell turnip (2 coins)`) saw `Coins 2`; buying with 2 refused with "You don't have enough coins." unchanged;
   selling gave `Coins 4`; buying gave `Coins 1`/stock `1 left`; another purchase refused; a second sale+purchase reached
   `Coins 0`, carrot ×2, `Sold out`/disabled; save held `coins: 0` and `tradeCounts.pip["buy-carrot"]=2`; after a real
-  restart `Coins 0`, carrot ×2 and sold-out persisted. Live demo remained coin-free. Optional `garden.pests` (`afterSeconds`
+  restart `Coins 0`, carrot ×2 and sold-out persisted. That live demo remained coin-free before the seed-shop/shipping
+  slice; the current demo starts at 30 coins. Optional `garden.pests` (`afterSeconds`
   integer 1..86400 default 10; optional `weather` 1..8 configured weather ids requiring environment weather; malformed
   fails `world-host: garden pests for <worldId> ...`; omitted = pest-free, demo has none) add deterministic crop pests:
   each crop gets at most one pest once `now - plantedAt >= afterSeconds` and the weather filter matches (host tick), with

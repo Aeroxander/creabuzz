@@ -18,15 +18,39 @@ import type { CommandResult, FeatureContext, WorldFeatureModule } from "@creaton
 import type {
   GardenPlotDefinition,
   ResolvedGardenEnergyOptions,
+  ResolvedGardenCrop,
+  ResolvedGardenCropTable,
+  ResolvedGardenShipping,
   ResolvedGardenSeasons,
   ResolvedToolDefinition,
+  ResolvedWorldCoins,
   ResolvedWorldDefinition,
   ResolvedWorldEnvironment,
   ToolEffect,
   ToolMode,
 } from "./config.js";
+import {
+  calendarClockAt,
+  calendarCropProgress,
+  calendarDateAt,
+  calendarWeatherAt,
+  cropAllowedInSeason,
+  cropForHarvestItem,
+  cropTotalDays,
+  currentCalendarDayIndex,
+  ensureCalendarState,
+  shippingOpenAtHour,
+  type CalendarCropProgress,
+  type CalendarWeatherView,
+} from "./calendar.js";
 import { weatherAt } from "./environment.js";
-import { remainingToolUses, setStoredToolUses, type CropRecord, type WorldSave } from "./state.js";
+import {
+  addStoredCoins,
+  remainingToolUses,
+  setStoredToolUses,
+  type CropRecord,
+  type WorldSave,
+} from "./state.js";
 
 /** Resolved Garden options; all base fields are required while `energy` stays optional. */
 export type GardenOptions = NonNullable<ResolvedWorldDefinition["garden"]>;
@@ -314,6 +338,17 @@ function fail(error: string, code: string): CommandResult {
   return { ok: false, error, code };
 }
 
+/** Format a calendar hour as a 24-hour HH:MM label. */
+function hourLabel(hour: number): string {
+  const clamped = Math.min(Math.max(hour, 0), 24);
+  const whole = Math.floor(clamped);
+  const minutes = Math.round((clamped - whole) * 60);
+  const carry = minutes === 60 ? 1 : 0;
+  const shownHour = Math.min(24, whole + carry);
+  const shownMinutes = carry === 1 ? 0 : minutes;
+  return `${String(shownHour).padStart(2, "0")}:${String(shownMinutes).padStart(2, "0")}`;
+}
+
 function plotById(options: GardenOptions, plotId: unknown): GardenPlotDefinition | undefined {
   if (typeof plotId !== "string") return undefined;
   return options.plots.find((plot) => plot.plotId === plotId);
@@ -445,20 +480,78 @@ export interface GardenPlotView {
   width: number;
   depth: number;
   owner: string | null;
+  /** Present only in day-based calendar Gardens. */
+  tilled?: boolean;
   crop: {
     crop: string;
     plantedAt: number;
     watered: boolean;
     stage: CropStage;
-    readyAt: number;
+    readyAt?: number;
     /** Present only while pests are active on this crop. */
     pest?: true;
+    /** Present only in day-based calendar Gardens: watered nights accumulated. */
+    daysGrown?: number;
+    /** Present only in day-based calendar Gardens: watered nights until ready. */
+    daysToReady?: number;
+    /** Present only in day-based calendar Gardens: harvests already taken. */
+    harvests?: number;
   } | null;
+}
+
+/** Whether a plot is tilled in a day-based calendar Garden. */
+export function isPlotTilled(state: WorldSave, plotId: string): boolean {
+  return state.tilled !== undefined && Object.hasOwn(state.tilled, plotId) && state.tilled[plotId] === true;
+}
+
+/** Mark a plot tilled in a day-based calendar Garden. */
+function setPlotTilled(state: WorldSave, plotId: string): void {
+  if (state.tilled === undefined) state.tilled = {};
+  state.tilled[plotId] = true;
+}
+
+/** Clear tilled state when a claim is released or reclaimed. */
+function clearPlotTilled(state: WorldSave, plotId: string): void {
+  if (state.tilled !== undefined && Object.hasOwn(state.tilled, plotId)) delete state.tilled[plotId];
+}
+
+/** Daily crop progress for one crop record, or undefined for a legacy/missing definition. */
+function dailyCropProgress(
+  crop: CropRecord,
+  options: GardenOptions,
+): { progress: CalendarCropProgress; definition: ResolvedGardenCrop } | undefined {
+  if (options.calendar === undefined || options.cropTable === undefined) return undefined;
+  const definition = options.cropTable[crop.crop];
+  if (definition === undefined) return undefined;
+  return { progress: calendarCropProgress(crop, definition), definition };
 }
 
 /** Interest-facing view of one plot. Only sent to clients within interest range. */
 export function gardenPlotView(state: WorldSave, plot: GardenPlotDefinition, options: GardenOptions, now: number): GardenPlotView {
   const crop = state.crops[plot.plotId];
+  if (options.calendar !== undefined) {
+    const daily = crop === undefined ? undefined : dailyCropProgress(crop, options);
+    return {
+      plotId: plot.plotId,
+      x: plot.x,
+      z: plot.z,
+      width: plot.width,
+      depth: plot.depth,
+      owner: claimFor(state, plot.plotId)?.owner ?? null,
+      tilled: isPlotTilled(state, plot.plotId),
+      crop: crop
+        ? {
+            crop: crop.crop,
+            plantedAt: crop.plantedAt,
+            watered: crop.watered,
+            stage: daily?.progress.stage ?? 0,
+            daysGrown: daily?.progress.daysGrown ?? (crop.daysGrown ?? 0),
+            daysToReady: daily?.progress.daysToReady ?? 0,
+            harvests: daily?.progress.harvests ?? (crop.harvests ?? 0),
+          }
+        : null,
+    };
+  }
   const growSeconds = crop ? cropGrowSeconds(crop, options) : options.growSeconds;
   const stage = crop ? cropStage(crop, now, growSeconds) : undefined;
   return {
@@ -499,10 +592,14 @@ function handleGardenCommand(
   tools?: readonly ResolvedToolDefinition[],
   environment?: ResolvedWorldEnvironment,
   toolMode: ToolMode = "stack",
+  coins?: ResolvedWorldCoins,
 ): CommandResult | undefined {
   const state = context.state;
   const player = playerOf(state, command.playerPubkey);
   if (!player) return fail("Join the world before acting.", "player_not_joined");
+  // Day calendars lazily initialize their anchor if a command arrives before
+  // the first simulation tick (or in a direct module test).
+  if (options.calendar !== undefined) ensureCalendarState(state, options.calendar, context.now);
   const payload = isRecord(command.payload) ? command.payload : {};
   // `stack` keeps every owned id active; `equip` resolves exactly one tool.
   // Among active tools only those with charges left (or unlimited) contribute.
@@ -546,6 +643,7 @@ function handleGardenCommand(
       state.claims = left.store;
       if (left.claim === null) {
         delete state.crops[owned.plot.plotId];
+        clearPlotTilled(state, owned.plot.plotId);
         context.emit({ type: "garden:unclaimed", data: { plotId: owned.plot.plotId, owner: command.playerPubkey, from: command.playerPubkey } });
         return { ok: true, result: { plotId: owned.plot.plotId, owner: null } };
       }
@@ -564,6 +662,7 @@ function handleGardenCommand(
       state.claims = left.store;
       if (left.claim === null) {
         delete state.crops[claimId];
+        clearPlotTilled(state, claimId);
         context.emit({ type: "garden:unclaimed", data: { plotId: claimId, owner: command.playerPubkey, from: command.playerPubkey } });
       } else if (wasOwner) {
         context.emit({
@@ -612,6 +711,23 @@ function handleGardenCommand(
       if (state.crops[allowed.plot.plotId]) return fail("Something is already growing there.", "plot_occupied");
       const crop = typeof payload.crop === "string" ? payload.crop : "turnip";
       if (!options.crops.includes(crop)) return fail("That crop is not supported here.", "unknown_crop");
+      const calendar = options.calendar;
+      const cropDefinition = calendar === undefined ? undefined : options.cropTable?.[crop];
+      if (calendar !== undefined) {
+        if (cropDefinition === undefined) return fail("That crop is not supported here.", "unknown_crop");
+        if (!isPlotTilled(state, allowed.plot.plotId)) return fail("Till the soil first.", "plot_not_tilled");
+        const date = calendarDateAt(
+          calendar,
+          options.seasons!,
+          currentCalendarDayIndex(calendar, state.calendar, context.now),
+        );
+        if (!cropAllowedInSeason(cropDefinition, date.season.id)) {
+          return fail(`That crop is out of season. ${cropDefinition.name} grows in ${cropDefinition.seasons.join(", ")}.`, "wrong_season");
+        }
+        if ((player.inventory[cropDefinition.seedItem] ?? 0) < 1) {
+          return fail(`You need ${cropDefinition.name} seeds.`, "no_seed");
+        }
+      }
       const touched = planTouchForAction(state, allowed.plot.plotId, command.playerPubkey, policy, context.now);
       if (!touched.ok) return touched.result;
       // Charge only after every ownership/role/state/touch check passed, and
@@ -626,6 +742,22 @@ function handleGardenCommand(
         consumeToolCharges(player, tools, activeTools, "plantEnergyDiscount");
       }
       state.claims = touched.store;
+      if (calendar !== undefined && cropDefinition !== undefined) {
+        // Daily crops consume one seed only after every check and energy charge
+        // passed, and grow on watered nights rather than via frozen durations.
+        const seedsLeft = (player.inventory[cropDefinition.seedItem] ?? 0) - 1;
+        if (seedsLeft > 0) player.inventory[cropDefinition.seedItem] = seedsLeft;
+        else delete player.inventory[cropDefinition.seedItem];
+        state.crops[allowed.plot.plotId] = {
+          crop,
+          plantedAt: context.now,
+          watered: false,
+          daysGrown: 0,
+          harvests: 0,
+        };
+        context.emit({ type: "garden:planted", data: { plotId: allowed.plot.plotId, crop, from: command.playerPubkey } });
+        return { ok: true, result: { plotId: allowed.plot.plotId, crop, plantedAt: context.now, watered: false } };
+      }
       // Freeze the effective growth duration at planting. Seasons shorten only
       // the favored crop; weather divides every crop planted during its window.
       // The two stack multiplicatively. With neither feature enabled the record
@@ -650,6 +782,9 @@ function handleGardenCommand(
       if (!allowed.ok) return allowed.result;
       const crop = state.crops[allowed.plot.plotId];
       if (!crop) return fail("Plant something first.", "plot_empty");
+      if (options.calendar !== undefined && crop.watered) {
+        return fail("Already watered today.", "already_watered");
+      }
       const touched = planTouchForAction(state, allowed.plot.plotId, command.playerPubkey, policy, context.now);
       if (!touched.ok) return touched.result;
       if (options.energy) {
@@ -674,7 +809,11 @@ function handleGardenCommand(
       // Pest clearing is deliberately a separate free E step. A direct harvest
       // refuses before readiness, claim touch, energy or any mutation/event.
       if (crop.pest !== undefined) return fail(PESTS_PRESENT_ERROR, PESTS_PRESENT_CODE);
-      const stage = cropStage(crop, context.now, cropGrowSeconds(crop, options));
+      const daily = options.calendar === undefined ? undefined : dailyCropProgress(crop, options);
+      if (options.calendar !== undefined && daily === undefined) {
+        return fail("That crop is not supported here.", "unknown_crop");
+      }
+      const stage = daily === undefined ? cropStage(crop, context.now, cropGrowSeconds(crop, options)) : daily.progress.stage;
       if (stage < 3) return fail("That crop is not ready yet.", "crop_not_ready");
       const touched = planTouchForAction(state, allowed.plot.plotId, command.playerPubkey, policy, context.now);
       if (!touched.ok) return touched.result;
@@ -688,6 +827,42 @@ function handleGardenCommand(
         consumeToolCharges(player, tools, activeTools, "harvestEnergyDiscount");
       }
       state.claims = touched.store;
+      if (daily !== undefined) {
+        const { definition, progress } = daily;
+        const toolBonus = ownedToolValue(tools, activeTools, "harvestBonus");
+        const count = definition.harvest + toolBonus;
+        player.inventory[definition.harvestItem] = (player.inventory[definition.harvestItem] ?? 0) + count;
+        consumeToolCharges(player, tools, activeTools, "harvestBonus");
+        if (definition.regrow !== null) {
+          // A regrowing crop returns to the stage boundary that leaves exactly
+          // `regrow` watered nights to readiness, keeping its tender state.
+          const totalDays = cropTotalDays(definition);
+          const regrowDays = Math.min(definition.regrow, totalDays);
+          crop.daysGrown = Math.max(0, totalDays - regrowDays);
+          crop.watered = false;
+          crop.harvests = progress.harvests + 1;
+          context.emit({
+            type: "garden:harvested",
+            data: { plotId: allowed.plot.plotId, crop: crop.crop, count, regrowing: true, from: command.playerPubkey },
+          });
+          return {
+            ok: true,
+            result: {
+              plotId: allowed.plot.plotId,
+              crop: crop.crop,
+              count,
+              regrowing: true,
+              daysToReady: regrowDays,
+            },
+          };
+        }
+        delete state.crops[allowed.plot.plotId];
+        context.emit({
+          type: "garden:harvested",
+          data: { plotId: allowed.plot.plotId, crop: crop.crop, count, from: command.playerPubkey },
+        });
+        return { ok: true, result: { plotId: allowed.plot.plotId, crop: crop.crop, count } };
+      }
       delete state.crops[allowed.plot.plotId];
       // The harvest bonus keys off the season at harvest time, not the season
       // the crop was planted in. A favored harvest yields one extra item.
@@ -699,6 +874,75 @@ function handleGardenCommand(
       consumeToolCharges(player, tools, activeTools, "harvestBonus");
       context.emit({ type: "garden:harvested", data: { plotId: allowed.plot.plotId, crop: crop.crop, count, from: command.playerPubkey } });
       return { ok: true, result: { plotId: allowed.plot.plotId, crop: crop.crop, count } };
+    }
+    case "till": {
+      if (options.calendar === undefined) return undefined;
+      const allowed = requirePlotAction(state, command.playerPubkey, options, payload.plotId, "build", policy);
+      if (!allowed.ok) return allowed.result;
+      if (state.crops[allowed.plot.plotId]) return fail("Something is already growing there.", "plot_occupied");
+      // Repeating till is a free no-op so the E flow and direct buttons never
+      // waste stamina on already-prepared soil.
+      if (isPlotTilled(state, allowed.plot.plotId)) {
+        return { ok: true, result: { plotId: allowed.plot.plotId, tilled: true } };
+      }
+      const touched = planTouchForAction(state, allowed.plot.plotId, command.playerPubkey, policy, context.now);
+      if (!touched.ok) return touched.result;
+      if (options.energy) {
+        const charged = chargeEnergy(
+          player,
+          options.energy,
+          effectiveEnergyCost(tools, activeTools, "plantEnergyDiscount", options.energy.plantCost),
+        );
+        if (charged) return charged;
+        consumeToolCharges(player, tools, activeTools, "plantEnergyDiscount");
+      }
+      state.claims = touched.store;
+      setPlotTilled(state, allowed.plot.plotId);
+      context.emit({ type: "garden:tilled", data: { plotId: allowed.plot.plotId, from: command.playerPubkey } });
+      return { ok: true, result: { plotId: allowed.plot.plotId, tilled: true } };
+    }
+    case "ship": {
+      const calendar = options.calendar;
+      const shipping = options.shipping;
+      const cropTable = options.cropTable;
+      if (calendar === undefined || shipping === undefined || cropTable === undefined || coins === undefined) {
+        return undefined;
+      }
+      const item = typeof payload.item === "string" ? payload.item.trim() : "";
+      if (item.length === 0) return fail("Choose something to ship.", "invalid_shipment");
+      let count = 1;
+      if (payload.count !== undefined) {
+        if (
+          typeof payload.count !== "number" ||
+          !Number.isInteger(payload.count) ||
+          payload.count < 1 ||
+          payload.count > 999
+        ) {
+          return fail("Ship between 1 and 999 items at a time.", "invalid_shipment");
+        }
+        count = payload.count;
+      }
+      const definition = cropForHarvestItem(cropTable, item);
+      if (definition === undefined) return fail("That item cannot be shipped.", "not_shippable");
+      const clock = calendarClockAt(calendar, state.calendar, context.now);
+      if (!shippingOpenAtHour(shipping.cutoffHour, clock.timeOfDay.hour)) {
+        return fail(`Shipping is closed for today. It closes at ${hourLabel(shipping.cutoffHour)}.`, "shipping_closed");
+      }
+      const have = player.inventory[item] ?? 0;
+      if (have < count) return fail("You don't have that many to ship.", "not_enough_items");
+      const value = count * definition.sellPrice;
+      if (!Number.isSafeInteger(value)) return fail("That shipment is too large.", "invalid_shipment");
+      const items: Record<string, number> = player.shipment === undefined ? {} : { ...player.shipment.items };
+      items[item] = (items[item] ?? 0) + count;
+      const pendingValue = (player.shipment?.value ?? 0) + value;
+      player.shipment = { items, value: pendingValue };
+      if (have === count) delete player.inventory[item];
+      else player.inventory[item] = have - count;
+      context.emit({
+        type: "garden:shipped",
+        data: { from: command.playerPubkey, item, count, value, pendingValue },
+      });
+      return { ok: true, result: { item, count, value, pendingValue } };
     }
     case "interact": {
       // Proximity-based one-key gardening: the host picks the nearest plot within interactionRange of the player's
@@ -755,10 +999,18 @@ function handleGardenCommand(
         });
         return { ok: true, result: { plotId: chosen.plotId, crop: crop.crop, pestsCleared: true } };
       }
-      let nextAction: "claim" | "plant" | "water" | "harvest";
+      let nextAction: "claim" | "till" | "plant" | "water" | "harvest";
       if (!claim) nextAction = "claim";
-      else if (!crop) nextAction = "plant";
-      else if (!crop.watered) nextAction = "water";
+      else if (!crop) nextAction = options.calendar !== undefined && !isPlotTilled(state, chosen.plotId) ? "till" : "plant";
+      else if (options.calendar !== undefined) {
+        const daily = dailyCropProgress(crop, options);
+        // A mature crop is harvested without another watering, even though the
+        // overnight rollover cleared its watered flag. This must precede the
+        // water step so pressing E on a ready crop never wastes stamina.
+        if (daily !== undefined && daily.progress.stage >= 3) nextAction = "harvest";
+        else if (!crop.watered) nextAction = "water";
+        else return fail("That crop is still growing.", "crop_not_ready");
+      } else if (!crop.watered) nextAction = "water";
       else if (cropStage(crop, context.now, cropGrowSeconds(crop, options)) >= 3) nextAction = "harvest";
       else return fail("That crop is still growing.", "crop_not_ready");
       // The plant step honors an optional crop selection; any other step ignores
@@ -776,7 +1028,7 @@ function handleGardenCommand(
         type: nextAction,
         payload: nextAction === "plant" ? { plotId: chosen.plotId, crop: plantCrop } : { plotId: chosen.plotId },
       };
-      const nestedResult = handleGardenCommand(context, nested, options, policy, tools, environment, toolMode);
+      const nestedResult = handleGardenCommand(context, nested, options, policy, tools, environment, toolMode, coins);
       if (!nestedResult) return fail("Nothing happened.", "interaction_failed");
       if (!nestedResult.ok) return nestedResult;
       return {
@@ -807,10 +1059,121 @@ function reclaimInactiveGardenClaims(context: FeatureContext<WorldSave>, policy:
   context.state.claims = result.store;
   for (const claimId of result.reclaimed) {
     delete context.state.crops[claimId];
+    clearPlotTilled(context.state, claimId);
   }
   for (const claimId of result.reclaimed) {
     context.emit({ type: "garden:reclaimed", data: { plotId: claimId } });
   }
+}
+
+/**
+ * Apply every shared day boundary that passed since the last tick. For each
+ * day that ended, watered crops advance one stage, dry crops do not, rain
+ * counts as watering, and crops whose season has ended (including winter) are
+ * cleared while tilled soil remains. At each rollover every stored player's
+ * stamina returns to maximum, and shipments accepted during the previous day
+ * are paid in coins and cleared. One `garden:new-day` event plus one
+ * `garden:shipment-paid` event per paying player closes the rollover.
+ */
+function tickGardenCalendar(
+  context: FeatureContext<WorldSave>,
+  options: GardenOptions,
+  coins?: ResolvedWorldCoins,
+): void {
+  const calendar = options.calendar;
+  const seasons = options.seasons;
+  const cropTable = options.cropTable;
+  if (calendar === undefined || seasons === undefined || cropTable === undefined) return;
+  const state = context.state;
+  ensureCalendarState(state, calendar, context.now);
+  // Calendar worlds never run the legacy per-second energy tick, so materialize
+  // each player's starting stamina here. Without this, day-one energy would be
+  // implicit until the first action or rollover.
+  if (options.energy !== undefined) {
+    const starting = normalizeGardenEnergy(options.energy.starting, options.energy);
+    for (const player of Object.values(state.players)) {
+      if (player.energy === undefined) player.energy = starting;
+    }
+  }
+  const targetDay = currentCalendarDayIndex(calendar, state.calendar, context.now);
+  const fromDay = state.calendar!.dayIndex;
+  if (targetDay <= fromDay) return;
+  let paidFirstBoundary = false;
+  for (let dayIndex = fromDay + 1; dayIndex <= targetDay; dayIndex += 1) {
+    const endingDate = calendarDateAt(calendar, seasons, dayIndex - 1);
+    const endingWeather = calendarWeatherAt(calendar, dayIndex - 1, state.clock.seed);
+    for (const [plotId, crop] of Object.entries(state.crops)) {
+      const definition = cropTable[crop.crop];
+      if (definition === undefined) {
+        delete state.crops[plotId];
+        continue;
+      }
+      // Rain satisfies the day even though the crop may have been planted or
+      // watered by hand; only an allowed season advances growth.
+      const wateredForDay = crop.watered || endingWeather.watersCrops;
+      if (wateredForDay && cropAllowedInSeason(definition, endingDate.season.id)) {
+        const totalDays = cropTotalDays(definition);
+        crop.daysGrown = Math.min(totalDays, (crop.daysGrown ?? 0) + 1);
+      }
+      // Soil dries overnight; today's weather is applied after the rollover.
+      crop.watered = false;
+    }
+    state.calendar!.dayIndex = dayIndex;
+    const newDate = calendarDateAt(calendar, seasons, dayIndex);
+    for (const [plotId, crop] of Object.entries(state.crops)) {
+      const definition = cropTable[crop.crop];
+      if (definition === undefined || !cropAllowedInSeason(definition, newDate.season.id)) {
+        delete state.crops[plotId];
+      }
+    }
+    // Only the first boundary can settle a bin that existed before this tick;
+    // no command runs inside the catch-up loop, so later boundaries are empty.
+    if (!paidFirstBoundary && coins !== undefined) {
+      paidFirstBoundary = true;
+      for (const player of Object.values(state.players)) {
+        const shipment = player.shipment;
+        if (shipment === undefined) continue;
+        if (shipment.value > 0) {
+          addStoredCoins(player, coins, shipment.value);
+          context.emit({
+            type: "garden:shipment-paid",
+            data: {
+              from: player.pubkey,
+              name: player.name,
+              value: shipment.value,
+              items: { ...shipment.items },
+            },
+          });
+        }
+        delete player.shipment;
+      }
+    }
+  }
+  if (options.energy !== undefined) {
+    const full = normalizeGardenEnergy(options.energy.max, options.energy);
+    for (const player of Object.values(state.players)) {
+      player.energy = full;
+    }
+  }
+  const finalDate = calendarDateAt(calendar, seasons, targetDay);
+  const finalWeather = calendarWeatherAt(calendar, targetDay, state.clock.seed);
+  const forecast = calendarWeatherAt(calendar, targetDay + 1, state.clock.seed);
+  context.emit({
+    type: "garden:new-day",
+    data: {
+      dayIndex: finalDate.dayIndex,
+      year: finalDate.year,
+      seasonId: finalDate.season.id,
+      seasonName: finalDate.season.name,
+      day: finalDate.day,
+      weekday: finalDate.weekday.name,
+      weatherId: finalWeather.id,
+      weatherName: finalWeather.name,
+      forecastId: forecast.id,
+      forecastName: forecast.name,
+      at: context.now,
+    },
+  });
 }
 
 /**
@@ -822,9 +1185,24 @@ function reclaimInactiveGardenClaims(context: FeatureContext<WorldSave>, policy:
  * are cleared by {@link reclaimInactiveGardenClaims} before this runs, so their
  * crops are never resurrected.
  */
-function tickWeatherWatering(context: FeatureContext<WorldSave>, environment?: ResolvedWorldEnvironment): void {
-  const watersCrops =
-    environment?.weather === undefined ? false : weatherAt(environment.weather, context.now).watersCrops;
+function tickWeatherWatering(
+  context: FeatureContext<WorldSave>,
+  options: GardenOptions,
+  environment?: ResolvedWorldEnvironment,
+): void {
+  let watersCrops: boolean;
+  if (options.calendar !== undefined) {
+    const dayIndex = currentCalendarDayIndex(options.calendar, context.state.calendar, context.now);
+    watersCrops = calendarWeatherAt(
+      options.calendar,
+      dayIndex,
+      context.state.clock.seed,
+      environment,
+    ).watersCrops;
+  } else {
+    watersCrops =
+      environment?.weather === undefined ? false : weatherAt(environment.weather, context.now).watersCrops;
+  }
   if (!watersCrops) return;
   for (const crop of Object.values(context.state.crops)) {
     if (crop.watered === false) crop.watered = true;
@@ -906,18 +1284,21 @@ export function createGardenModule(
   environment?: ResolvedWorldEnvironment,
   tools?: readonly ResolvedToolDefinition[],
   toolMode: ToolMode = "stack",
+  coins?: ResolvedWorldCoins,
 ): WorldFeatureModule<WorldSave> {
   const policy = gardenClaimPolicy(options);
   return {
     id: "garden",
     onCommand(context, command) {
-      return handleGardenCommand(context, command, options, policy, tools, environment, toolMode);
+      return handleGardenCommand(context, command, options, policy, tools, environment, toolMode, coins);
     },
     onTick(context, dtSeconds) {
       reclaimInactiveGardenClaims(context, policy);
-      tickWeatherWatering(context, environment);
+      if (options.calendar !== undefined) tickGardenCalendar(context, options, coins);
+      tickWeatherWatering(context, options, environment);
       tickGardenPests(context, options, environment);
-      tickGardenEnergy(context, options, dtSeconds, environment);
+      // Daily stamina is restored by sleep/day rollover, never per second.
+      if (options.calendar === undefined) tickGardenEnergy(context, options, dtSeconds, environment);
     },
   };
 }

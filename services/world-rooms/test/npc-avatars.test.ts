@@ -255,6 +255,27 @@ const EXPECTED_PIP: ResolvedNpcDefinition = {
   dialogueRules: [{ hasItem: "tomato", minCount: 1, lines: ["Tomatoes! Fine stock—you grew those yourself?"] }],
   trades: [
     {
+      id: "buy-turnip-seeds",
+      label: "Turnip seeds (4 coins)",
+      give: { items: {}, coins: 4 },
+      receive: { items: { "turnip-seed": 1 }, tools: [] },
+      stock: null,
+    },
+    {
+      id: "buy-carrot-seeds",
+      label: "Carrot seeds (6 coins)",
+      give: { items: {}, coins: 6 },
+      receive: { items: { "carrot-seed": 1 }, tools: [] },
+      stock: null,
+    },
+    {
+      id: "buy-tomato-seeds",
+      label: "Tomato seeds (10 coins)",
+      give: { items: {}, coins: 10 },
+      receive: { items: { "tomato-seed": 1 }, tools: [] },
+      stock: null,
+    },
+    {
       id: "watering-can-for-carrots",
       label: "Watering Can (2 carrots)",
       give: { items: { carrot: 2 } },

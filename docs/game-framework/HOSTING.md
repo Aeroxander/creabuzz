@@ -213,8 +213,9 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   `examples/local.json` include five NPCs in plaza and garden: **Guide** (avatar `wren`; 90 s greeting/patrolling
   schedule, three base lines and low-energy/turnip/patrolling rules), **Moss** (avatar `gardener`; stationary at
   `(6.5, 6)` with activity `tending`, base lines and a carrot rule), **Pip** (avatar `merchant`; stationary at
-  `(11.5, 1.5)` with activity `trading`, base lines, a tomato rule and three stock-limited barter trades — Watering Can
-  for 2 carrots (stock 1), Sickle for 2 turnips (stock 1) and Carrot for 1 turnip (stock 2)) and **Bram** (kind `elder`, default `wren`
+  `(11.5, 1.5)` with activity `trading`, base lines, a tomato rule, three seed trades for coins (Turnip seeds 4,
+  Carrot seeds 6, Tomato seeds 10) and three stock-limited barter trades — Watering Can for 2 carrots (stock 1), Sickle
+  for 2 turnips (stock 1) and Carrot for 1 turnip (stock 2)) and **Bram** (kind `elder`, default `wren`
   avatar; stationary at `(3.5, 1.5)`; a dialogue tree with one repeatable fetch quest, `Bram's Turnip Errand`: bring 1
   turnip for 2 carrots and the **Hoe** tool, and accept it again after each completion; the demo worlds enable
   `filterDialogueChoices` so unusable quest replies are hidden; no energy reward so the same NPC config is valid in both
@@ -262,7 +263,8 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   host starts/keeps its own pool. When enabled, `world:interest.self` adds `energy` and `energyMax` and `/worlds` adds
   `energy: { max, starting, plantCost, waterCost, harvestCost, regenPerSecond }`; without the config those fields are
   absent/null and behavior is unchanged. The CLI demo and `examples/local.json` enable it on the **garden** world with
-  `{ max:100, starting:100, plantCost:5, waterCost:2, harvestCost:3, regenPerSecond:1.5 }` (plaza disabled).
+  `{ max:100, starting:100, plantCost:2, waterCost:2, harvestCost:1, regenPerSecond:0 }` (daily stamina; plaza
+  disabled). In a calendar Garden (below) `regenPerSecond` is ignored and every shared-day rollover restores `max`.
 - `restSpots` adds **optional benches/rest spots** (`id` trimmed unique ≤64 chars; `name` 1..40 chars, default `bench`;
   finite `x`/`z` within `±boundsHalfExtent`; `radius` 0.5..8, default 2.2; `cooldownSeconds` 0..3600, default 10; at most
   8 per world; empty array allowed; unknown fields dropped). Malformed values fail startup with
@@ -272,8 +274,9 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   `{ spotId, name, at, energy, energyMax, restored }`; without energy it is a flavor action returning `{ spotId, name,
   at }`. Every success broadcasts `world:event { type:"rest", data:{ from, name, spotId, spotName, at } }`. Cooldowns
   live only in the session (never saved, reset by reconnect) and failures do not extend them. The CLI demo and
-  `examples/local.json` put a `bench` rest spot at `(3.2, 4)` with radius 2.2 and a 10 s cooldown in both worlds,
-  matching the decorative bench prop and its `2.28..4.12 × 3.61..4.39` collision box; the client prompts
+  `examples/local.json` put a `bench` rest spot at `(3.2, 4)` with radius 2.2 and a 10 s cooldown in the Plaza,
+  matching the decorative bench prop and its `2.28..4.12 × 3.61..4.39` collision box; the demo Garden keeps the
+  location but uses a 600 s cooldown so the bench is a daily pause rather than a repeatable refill. The client prompts
   `E — Rest at the bench` inside that radius.
 - `garden.seasons` adds **optional host-wall-clock seasons**. `cycle` is required (1..8 entries; each needs a trimmed
   unique `id` and a `name` of 1..32 chars; the host follows the `crops` list, so a season's optional `crop` must be in
@@ -292,7 +295,37 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   resolved config as `seasons` (else null); `world:interest` adds `season: { index, id, name, crop, growthMultiplier,
   progress, remainingSeconds }` only when enabled, computed once per tick for every observer. Season state is derived,
   not persisted, signed or exported. The CLI demo and `examples/local.json` configure a 120 s four-season cycle on the
-  **garden** (spring/turnip ×2, summer/tomato ×2, autumn/carrot ×2, winter fallow); the plaza has none.
+  **garden** (spring/turnip ×2, summer/tomato ×2, autumn/carrot ×2, winter fallow) for legacy helpers; the demo
+  Garden's shared calendar (below) uses the same season ids/names for its 10-day seasons, so those legacy growth
+  fields are ignored there. The plaza has none.
+- `garden.calendar` adds an **opt-in shared day calendar** (the Harvest-Moon-style loop). It requires
+  `garden.seasons` and `garden.cropTable`; omitting it leaves legacy timer crops and resolved shapes unchanged.
+  `dayLengthSeconds` is finite 1..86400 (default 360), `seasonDays` integer 1..30 (default 10), optional `start`
+  (`season` must name a configured season, `day` 1..`seasonDays`, `year` 1..9999, `weekday` 0..6 Monday=0;
+  defaults first season/day 1/year 1/Monday) and optional `weather { seed? ≤64 chars, rainChance? 0..1 default 0.2 }`.
+  The host persists `WorldSave.calendar { anchor, dayIndex }`; the date is shared and survives restarts, weather is
+  deterministic per day (`clear`/`rain`; rain waters crops for that day), and the calendar drives
+  `world:interest.calendar` plus the calendar-derived `environment` (legacy weather entries supply display names only;
+  calendar worlds omit the legacy `season` view). `garden.cropTable` maps crop ids to
+  `{ name?, seasons (1..8 configured ids), days ([d1,d2,d3], each 1..30), regrow? (1..30, at most the total days), harvest? (1..99, default 1),
+  seedItem? (default `<id>-seed`), harvestItem? (unique, default id), sellPrice? (1..1e9, default 1) }`; 1..32 crops,
+  and an explicit `garden.crops` list must match the table exactly. Crops live on `CropRecord.daysGrown`/`harvests`
+  (optional validated integers); only watered nights advance growth; rain satisfies the day; soil dries overnight;
+  out-of-season crops are cleared at the rollover (winter included) while tilled soil stays. `till` requires build
+  permission, charges `plantCost` (Hoe discounts apply), is a free no-op when already tilled, and `interact` advances
+  claim → till → plant → water → harvest. Planting requires tilled soil, an allowed season and one `seedItem`; failures
+  are `plot_not_tilled`, `wrong_season` (with the crop's allowed seasons), `no_seed`, and `already_watered` for a
+  second water in one day. Harvest yields `harvest + tool harvestBonus` of `harvestItem`; regrow crops keep the plot
+  with `daysGrown = totalDays - regrow` and increment `harvests`. Every rollover restores all players' stamina to
+  `max`; stale claims release their crop and `tilled` flag. `garden.shipping { cutoffHour? 0..24, default 17 }`
+  requires calendar, crop table and world `coins`: `ship { item, count? 1..999 }` moves harvested produce from pocket
+  to `StoredPlayer.shipment` while the calendar hour is before the cutoff (`shipping_closed` after it, `not_shippable`
+  for non-crop items, `not_enough_items` when short), and the next rollover pays `sellPrice × count` coins, clears the
+  shipment and emits `garden:shipment-paid`; the rollover also emits `garden:new-day`. `garden.calendar` cannot be
+  combined with `garden.pests` (startup error). The demo Garden configures a 6-minute day, 10-day seasons,
+  turnip [1,1,1] spring (sell 8), carrot [1,1,2] spring/autumn (sell 12), tomato [1,2,2] summer with regrow 2 (sell 20),
+  30 starting coins, Pip's seed trades (4/6/10 coins) and a 17:00 cutoff. Full rules and browser evidence are in
+  [packages/game-mmorpg/README.md](../../packages/game-mmorpg/README.md).
 - `garden.pests` adds **optional crop pests**: `afterSeconds` (integer 1..86400, default 10) is how long after planting a
   crop may be infested, and optional `weather` (1..8 unique trimmed ids naming configured environment weather entries;
   requires a world weather cycle) restricts spawning to those weather ids at the tick. Non-object or invalid values fail
@@ -342,8 +375,10 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   old crop records falling back to the configured base. A world with seasons or weather writes `growSeconds` (a
   `season` marker only for favored crops); a world with neither keeps the old 3-key crop record. Weather still applies
   with no Garden energy; time-of-day-only environments do not affect growth. Environment is derived, not saved, signed
-  or exported. The CLI demo and `examples/local.json` enable it in both worlds with a 240 s day and a 45 s clear/rain/heat
-  cycle (regen ×1/×1.5/×0.75; growth ×1/×1.25/×0.8; rain has `watersCrops: true`). The host sends only this environment
+  or exported. The CLI demo and `examples/local.json` enable it in both worlds with a 360 s day and a 45 s clear/rain/heat
+  cycle (regen ×1/×1.5/×0.75; growth ×1/×1.25/×0.8; rain has `watersCrops: true`). In the Garden's calendar mode the
+  sub-day gameplay multipliers are superseded by the daily roll (neutral multipliers); the Plaza and legacy worlds
+  keep them. The host sends only this environment
   data: the reference client's HUD, overlays and 3D lighting (sun/sky/ambient and lantern glow) are presentation-only
   and add no wire fields, host state or gameplay effects.
 - `tools` defines **optional world tools** unlocked per player by quest rewards (no shop/starter tools this round).
@@ -416,7 +451,7 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   `images/one-game-world-lab-tool-durability.png`.
 - `coins` enables an optional host-local **currency**: `{ starting?: number }` with integer `starting` 0..1000000000
   (default 0; non-object or invalid starting fails `world-host: world "<worldId>" coins ...`). Omitted means coin-free
-  (the demo worlds are coin-free). Balances live per player in optional `StoredPlayer.coins` (integer 0..1000000000,
+  (the demo worlds use `starting: 30` for the seed shop and shipping; omit the field for a coin-free world). Balances live per player in optional `StoredPlayer.coins` (integer 0..1000000000,
   validated on load; old saves load; absent = configured starting; host-local and never carried or cleared by soft
   exports/imports or portals; stale values ignored in coin-free worlds). Every addition clamps at 1000000000 and balances
   are never negative. Quest rewards (`reward.coins`, integer 1..1e9) and trades (`give.coins` / `receive.coins`, integer
@@ -500,7 +535,7 @@ admin routes. Colyseus matchmaking routes use the same allowlist.
 | GET | `/health` | `{ ok, serverId, url, protocolVersion, worlds: HostHealth[] }`; each world reports manifest expiry/expiring-soon, tick, players, capacity, uptime |
 | GET | `/.well-known/creaton-worlds.json` | `{ protocolVersion, serverId, manifests: SignedWorldManifest[] }` |
 | GET | `/.well-known/creaton-worlds/:worldId.json` | one signed manifest, or 404 |
-| GET | `/worlds` | live directory: `{ serverId, allowLegacyMove, worlds }`; each world has world metadata, signed manifest (with `gameplay`), runtime `roomId` (ephemeral), player count, plus convenience `collision` (`boxes`/`circles`), `boundsHalfExtent`, `playerRadius`, `interactionRange` (Garden, else null), `spawn` for client prediction/prompts, host-local decorative `scene` (`{ props: [{ asset, x, z, yaw, scale }] }`), `energy` (resolved Garden energy config, else null), `restSpots` (resolved `{ id, name, x, z, radius, cooldownSeconds }[]`, always present, empty when none), `seasons` (resolved `{ lengthSeconds, cycle: [{ id, name, crop, growthMultiplier }] }`, else null) `environment` (resolved `{ dayLengthSeconds, weather?: { lengthSeconds, cycle: [{ id, name, energyRegenMultiplier }] } }`, else null) and `tools` (resolved `{ id, name, effect, value }[]`, else null) |
+| GET | `/worlds` | live directory: `{ serverId, allowLegacyMove, worlds }`; each world has world metadata, signed manifest (with `gameplay`), runtime `roomId` (ephemeral), player count, plus convenience `collision` (`boxes`/`circles`), `boundsHalfExtent`, `playerRadius`, `interactionRange` (Garden, else null), `spawn` for client prediction/prompts, host-local decorative `scene` (`{ props: [{ asset, x, z, yaw, scale }] }`), `energy` (resolved Garden energy config, else null), `restSpots` (resolved `{ id, name, x, z, radius, cooldownSeconds }[]`, always present, empty when none), `seasons` (resolved `{ lengthSeconds, cycle: [{ id, name, crop, growthMultiplier }] }`, else null), optional Garden `calendar` (`{ dayLengthSeconds, seasonDays, start, weather }`), `crops` (ordered ids), `cropTable` (resolved entries with `id`, `name`, `seasons`, `days`, `regrow`, `harvest`, `seedItem`, `harvestItem`, `sellPrice`) and `shipping` (`{ cutoffHour }`), `environment` (resolved `{ dayLengthSeconds, weather?: { lengthSeconds, cycle: [{ id, name, energyRegenMultiplier }] } }`, else null) and `tools` (resolved `{ id, name, effect, value }[]`, else null) |
 | GET | `/directory` | seed-host directory: own worlds + trusted manifests + lazily fetched `directoryPeerUrls` + verified kind-37025 offers from `directoryRelayUrls`; returns `{hosts, errors}` |
 | GET | `/offers` | signed NIP-01 kind-37025 world offers as JSON, one per world/shard; 503 if a manifest expired. With `offerRelayUrls` configured the CLI also publishes these to relays. |
 | POST | `/portals/issue` | source host co-signs a player-consented ticket (player secret never sent) |
@@ -720,6 +755,11 @@ the source manifest from trust, verifies the export
   integer 0..1e9 (host-local, validated on load, never exported/imported/portalled, additions clamped); quest
   `reward.coins` and trade `give.coins`/`receive.coins` integer 1..1e9 only when coins are configured; coin affordability
   checked after item affordability (`trade_not_enough_coins`); interest exposes `self.coins` only for coin worlds.
+- Shared calendar: optional `WorldSave.calendar { anchor (finite), dayIndex (non-negative integer) }` and
+  `WorldSave.tilled` (plain map of plot ids to `true`) are host-local; crop records may carry validated
+  `daysGrown`/`harvests` integers (0..1e6); players may carry `shipment { items: positive integer counts,
+  value: non-negative integer ≤1e15 }`; all are optional so old saves load unchanged, and none enter soft exports,
+  imports, manifests or portals. Interest `self.shipment` is present only for shipping-enabled calendar Gardens.
 - Tools: optional; 1..8 entries, ids ≤32 chars, names ≤40 chars, effect in the four supported values, discount value
   >0..10000, harvestBonus integer 1..10, optional `uses` integer 1..10000; optional `toolMode` `"stack"` (default) or
   `"equip"` (requires tools); quest `reward.tools` 1..8 unique ids naming configured tools; owned tools, optional
@@ -1207,7 +1247,8 @@ soft exports/imports or portals; stale npc/trade ids are ignored, removing `stoc
 lowered stock can make it sold out immediately and a raised stock adds remaining. `/lab/world` shows a **Trades** row
 (`world-lab-trades`, buttons `world-lab-trade-<id>` with the label) only while the focused talkable NPC has trades, with
 a stock chip (`world-lab-trade-stock-<id>`: `N left` or `Sold out`) for stocked trades and the button disabled at zero;
-chat shows `<name> traded: <label>`. The demo NPCs and `examples/local.json` give **Pip** three trades: Watering Can for
+chat shows `<name> traded: <label>`. The demo NPCs and `examples/local.json` give **Pip** six trades: three seed trades
+for coins (Turnip seeds 4, Carrot seeds 6, Tomato seeds 10) plus Watering Can for
 2 carrots (`stock: 1`), Sickle for 2 turnips (`stock: 1`) and Carrot for 1 turnip (`stock: 2`, repeatable twice); Bram's
 repeatable errand still rewards 2 carrots + the Hoe each cycle, so the loop is grow a turnip → hand it to Bram or
 exchange turnips for carrots
@@ -1343,8 +1384,8 @@ travel** panel set the target host to `http://127.0.0.1:4211`, choose **Find wor
 click **Travel**. The lab signs the auth proofs, export, consent and ticket flow for you.
 
 The automated proof is `pnpm --filter @creaton/world-rooms test` (specifically
-`test/federation.test.ts`; the host suite is 496 integration tests, plus 90 genre tests in
-`pnpm --filter @creaton/game-mmorpg test`, 586 combined). It starts two CLI processes with temporary data dirs and verifies:
+`test/federation.test.ts`; the host suite is 496 integration tests, plus 102 genre tests in
+`pnpm --filter @creaton/game-mmorpg test`, 598 combined). It starts two CLI processes with temporary data dirs and verifies:
 
 1. both hosts sign different manifests with the same ruleset hash;
 2. a player joins A's Plaza with a signed join proof, and A exports signed soft state with an export proof;

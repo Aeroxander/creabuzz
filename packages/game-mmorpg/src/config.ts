@@ -111,6 +111,104 @@ export interface ResolvedGardenPests {
 /** Alias matching the `*Options` naming used by energy settings. */
 export type ResolvedGardenPestsOptions = ResolvedGardenPests;
 
+/**
+ * Optional day-based farm calendar for one Garden world. Presence enables the
+ * shared host calendar: one world day lasts `dayLengthSeconds`, seasons advance
+ * every `seasonDays` days, and weather is rolled deterministically per day.
+ * Requires Garden `seasons` (for season ids/names) and `cropTable` (for daily
+ * growth and sale prices). Unknown fields are dropped on resolve.
+ */
+export interface GardenCalendarOptions {
+  /** Seconds one shared world day lasts; finite 1..86400. Defaults to 360. */
+  dayLengthSeconds?: number;
+  /** Days in each season; integer 1..30. Defaults to 10. */
+  seasonDays?: number;
+  /** Optional starting date. Defaults to the first configured season, day 1 of year 1. */
+  start?: {
+    /** Configured Garden season id to start in. Defaults to the first season in cycle order. */
+    season?: string;
+    /** Day of the starting season; integer 1..seasonDays. Defaults to 1. */
+    day?: number;
+    /** Starting year; integer 1..9999. Defaults to 1. */
+    year?: number;
+    /** Starting weekday index, Monday = 0 .. Sunday = 6. Defaults to 0. */
+    weekday?: number;
+  };
+  /** Nightly deterministic weather roll. Clear weather is the default; rain waters crops for the day. */
+  weather?: {
+    /** Stable seed string for the roll. Defaults to the world's clock seed. */
+    seed?: string;
+    /** Probability of rain on any given day, 0..1. Defaults to 0.2. */
+    rainChance?: number;
+  };
+}
+
+/** Normalized day-based Garden calendar with every default resolved. */
+export interface ResolvedGardenCalendar {
+  dayLengthSeconds: number;
+  seasonDays: number;
+  start: { season: string; day: number; year: number; weekday: number };
+  weather: { seed: string; rainChance: number };
+}
+
+/**
+ * One crop in a day-based Garden crop table. A crop grows only on watered
+ * nights, advancing one day per watered night. `days` gives the number of
+ * watered nights spent in stages 0→1, 1→2 and 2→3. `regrow` is the number of
+ * watered nights after a harvest until the crop is ready again; omit it for a
+ * single-harvest crop. `seedItem` is consumed when planting and `harvestItem`
+ * is produced when harvesting. Unknown fields are dropped on resolve.
+ */
+export interface GardenCropOptions {
+  /** Display name; trimmed 1..40 characters. Defaults to the crop id. */
+  name?: string;
+  /** Configured season ids in which this crop may be planted and grown; 1..8 unique ids. */
+  seasons: string[];
+  /** Watered nights per growth stage, exactly three integers 1..30. */
+  days: number[];
+  /** Watered nights from harvest back to ready; integer 1..30. Omit for a single harvest. */
+  regrow?: number;
+  /** Items produced per harvest; integer 1..99. Defaults to 1. */
+  harvest?: number;
+  /** Inventory item consumed to plant; trimmed 1..32 characters. Defaults to `<cropId>-seed`. */
+  seedItem?: string;
+  /** Inventory item produced by harvest; trimmed 1..32 characters. Defaults to the crop id. Must be unique. */
+  harvestItem?: string;
+  /** Coins paid per harvested item when shipped; integer 1..1000000000. Defaults to 1. */
+  sellPrice?: number;
+}
+
+/** Normalized crop-table entry with every default resolved. */
+export interface ResolvedGardenCrop {
+  id: string;
+  name: string;
+  seasons: string[];
+  days: [number, number, number];
+  regrow: number | null;
+  harvest: number;
+  seedItem: string;
+  harvestItem: string;
+  sellPrice: number;
+}
+
+/** Normalized Garden crop table keyed by crop id. */
+export type ResolvedGardenCropTable = Record<string, ResolvedGardenCrop>;
+
+/**
+ * Optional shipping bin for a day-based Garden. Shipments are accepted before
+ * `cutoffHour` and paid in coins at the next shared-day rollover. Requires
+ * Garden `calendar`, `cropTable` and world `coins`. Unknown fields are dropped.
+ */
+export interface GardenShippingOptions {
+  /** Local world hour after which shipping closes; finite 0..24. Defaults to 17. */
+  cutoffHour?: number;
+}
+
+/** Normalized shipping settings. */
+export interface ResolvedGardenShipping {
+  cutoffHour: number;
+}
+
 export interface GardenWorldOptions {
   /** Seconds from planting to harvest once watered. Defaults to 20. */
   growSeconds?: number;
@@ -139,6 +237,21 @@ export interface GardenWorldOptions {
    * exactly as before; unknown fields are dropped on resolve.
    */
   pests?: GardenPestsOptions;
+  /**
+   * Optional day-based shared calendar. Omitted means legacy time-based crops
+   * and the exact prior behavior; unknown fields are dropped on resolve.
+   */
+  calendar?: GardenCalendarOptions;
+  /**
+   * Optional daily crop table. Required with `calendar`; omitted keeps the
+   * legacy crops list unchanged. Unknown fields are dropped on resolve.
+   */
+  cropTable?: Record<string, GardenCropOptions>;
+  /**
+   * Optional shipping bin. Requires `calendar`, `cropTable` and world `coins`;
+   * omitted means shipping is disabled.
+   */
+  shipping?: GardenShippingOptions;
 }
 
 /** Normalized Garden options. All existing fields stay required; `energy`, `seasons` and `pests` stay optional. */
@@ -152,6 +265,9 @@ export interface ResolvedGardenWorldOptions {
   energy?: ResolvedGardenEnergyOptions;
   seasons?: ResolvedGardenSeasons;
   pests?: ResolvedGardenPests;
+  calendar?: ResolvedGardenCalendar;
+  cropTable?: ResolvedGardenCropTable;
+  shipping?: ResolvedGardenShipping;
 }
 
 /** Effects a host-configured tool can apply to its owner, only inside a Garden. */
@@ -1292,6 +1408,24 @@ export const MIN_GARDEN_PEST_AFTER_SECONDS = 1;
 export const MAX_GARDEN_PEST_AFTER_SECONDS = 86400;
 /** Upper bound on weather ids that can enable pests. */
 export const MAX_GARDEN_PEST_WEATHER_ENTRIES = 8;
+/** Default duration of one day-based Garden world day, in seconds. */
+export const DEFAULT_GARDEN_DAY_LENGTH_SECONDS = 360;
+/** Default number of days in one day-based Garden season. */
+export const DEFAULT_GARDEN_SEASON_DAYS = 10;
+/** Smallest number of days in one day-based Garden season. */
+export const MIN_GARDEN_SEASON_DAYS = 1;
+/** Largest number of days in one day-based Garden season. */
+export const MAX_GARDEN_SEASON_DAYS = 30;
+/** Default probability of rain on a day-based Garden day. */
+export const DEFAULT_GARDEN_RAIN_CHANCE = 0.2;
+/** Maximum number of entries in a day-based Garden crop table. */
+export const MAX_GARDEN_CROPS = 32;
+/** Maximum watered nights per crop growth stage. */
+export const MAX_GARDEN_STAGE_DAYS = 30;
+/** Maximum items produced by one harvest. */
+export const MAX_GARDEN_HARVEST = 99;
+/** Default shipping cutoff hour (17:00). */
+export const DEFAULT_GARDEN_SHIPPING_CUTOFF_HOUR = 17;
 /** Default duration of one full world day/night cycle, in seconds. */
 export const DEFAULT_DAY_LENGTH_SECONDS = 600;
 /** Smallest allowed world day/night cycle duration, in seconds. */
@@ -2061,6 +2195,299 @@ function resolveGardenPests(
     });
   }
   return { afterSeconds, ...(weather === undefined ? {} : { weather }) };
+}
+
+/**
+ * Validate and normalize one day-based Garden crop table. Only the documented
+ * fields are copied. Season references and uniqueness of harvested items are
+ * checked here; the calendar resolver checks season ids against the world's
+ * configured seasons.
+ */
+function resolveGardenCropTable(worldId: string, raw: unknown): ResolvedGardenCropTable | undefined {
+  if (raw === undefined) return undefined;
+  const label = `world-host: garden cropTable for ${worldId}`;
+  if (!isRecord(raw)) throw new Error(`${label} must be an object`);
+  const entries = Object.entries(raw);
+  if (entries.length < 1 || entries.length > MAX_GARDEN_CROPS) {
+    throw new Error(`${label} must contain between 1 and ${MAX_GARDEN_CROPS} crops`);
+  }
+  const table: ResolvedGardenCropTable = {};
+  const harvestItems = new Set<string>();
+  for (const [rawId, rawCrop] of entries) {
+    const id = rawId.trim();
+    if (id.length === 0 || id.length > 32 || id !== rawId) {
+      throw new Error(`${label} crop ids must be trimmed non-empty strings of at most 32 characters`);
+    }
+    const cropLabel = `${label}.${id}`;
+    if (!isRecord(rawCrop)) throw new Error(`${cropLabel} must be an object`);
+    let name = id;
+    if (rawCrop.name !== undefined) {
+      if (typeof rawCrop.name !== "string") throw new Error(`${cropLabel}.name must be a non-empty string`);
+      name = rawCrop.name.trim();
+      if (name.length === 0 || name.length > 40) {
+        throw new Error(`${cropLabel}.name must be a non-empty string of at most 40 characters`);
+      }
+    }
+    if (!Array.isArray(rawCrop.seasons) || rawCrop.seasons.length < 1 || rawCrop.seasons.length > MAX_GARDEN_SEASONS) {
+      throw new Error(`${cropLabel}.seasons must contain between 1 and ${MAX_GARDEN_SEASONS} season ids`);
+    }
+    const seenSeasons = new Set<string>();
+    const seasons = rawCrop.seasons.map((value, index): string => {
+      if (typeof value !== "string") throw new Error(`${cropLabel}.seasons[${index}] must be a non-empty string`);
+      const seasonId = value.trim();
+      if (seasonId.length === 0 || seasonId.length > MAX_GARDEN_SEASON_ID_LENGTH) {
+        throw new Error(`${cropLabel}.seasons[${index}] must be a non-empty string of at most ${MAX_GARDEN_SEASON_ID_LENGTH} characters`);
+      }
+      if (seenSeasons.has(seasonId)) throw new Error(`${cropLabel}.seasons id "${seasonId}" is duplicated`);
+      seenSeasons.add(seasonId);
+      return seasonId;
+    });
+    if (!Array.isArray(rawCrop.days) || rawCrop.days.length !== 3) {
+      throw new Error(`${cropLabel}.days must contain exactly three integers`);
+    }
+    const days = rawCrop.days.map((value, index): number => {
+      if (
+        typeof value !== "number" ||
+        !Number.isInteger(value) ||
+        value < 1 ||
+        value > MAX_GARDEN_STAGE_DAYS
+      ) {
+        throw new Error(`${cropLabel}.days[${index}] must be an integer between 1 and ${MAX_GARDEN_STAGE_DAYS}`);
+      }
+      return value;
+    }) as [number, number, number];
+    let regrow: number | null = null;
+    if (rawCrop.regrow !== undefined) {
+      if (
+        typeof rawCrop.regrow !== "number" ||
+        !Number.isInteger(rawCrop.regrow) ||
+        rawCrop.regrow < 1 ||
+        rawCrop.regrow > MAX_GARDEN_STAGE_DAYS
+      ) {
+        throw new Error(`${cropLabel}.regrow must be an integer between 1 and ${MAX_GARDEN_STAGE_DAYS}`);
+      }
+      regrow = rawCrop.regrow;
+      const totalDays = days[0] + days[1] + days[2];
+      if (regrow > totalDays) {
+        throw new Error(
+          `${cropLabel}.regrow must not exceed the total growth days (${totalDays})`,
+        );
+      }
+    }
+    let harvest = 1;
+    if (rawCrop.harvest !== undefined) {
+      if (
+        typeof rawCrop.harvest !== "number" ||
+        !Number.isInteger(rawCrop.harvest) ||
+        rawCrop.harvest < 1 ||
+        rawCrop.harvest > MAX_GARDEN_HARVEST
+      ) {
+        throw new Error(`${cropLabel}.harvest must be an integer between 1 and ${MAX_GARDEN_HARVEST}`);
+      }
+      harvest = rawCrop.harvest;
+    }
+    const itemField = (field: "seedItem" | "harvestItem", fallback: string): string => {
+      const value = rawCrop[field];
+      if (value === undefined) return fallback;
+      if (typeof value !== "string") throw new Error(`${cropLabel}.${field} must be a non-empty string`);
+      const item = value.trim();
+      if (item.length === 0 || item.length > 32) {
+        throw new Error(`${cropLabel}.${field} must be a non-empty string of at most 32 characters`);
+      }
+      return item;
+    };
+    const seedItem = itemField("seedItem", `${id}-seed`);
+    const harvestItem = itemField("harvestItem", id);
+    if (harvestItems.has(harvestItem)) {
+      throw new Error(`${label} harvestItem "${harvestItem}" is used by more than one crop`);
+    }
+    harvestItems.add(harvestItem);
+    let sellPrice = 1;
+    if (rawCrop.sellPrice !== undefined) {
+      if (
+        typeof rawCrop.sellPrice !== "number" ||
+        !Number.isInteger(rawCrop.sellPrice) ||
+        rawCrop.sellPrice < 1 ||
+        rawCrop.sellPrice > 1000000000
+      ) {
+        throw new Error(`${cropLabel}.sellPrice must be an integer between 1 and 1000000000`);
+      }
+      sellPrice = rawCrop.sellPrice;
+    }
+    table[id] = {
+      id,
+      name,
+      seasons,
+      days,
+      regrow,
+      harvest,
+      seedItem,
+      harvestItem,
+      sellPrice,
+    };
+  }
+  return table;
+}
+
+/**
+ * Validate and normalize one Garden's optional shared day calendar. Requires
+ * a crop table and configured seasons; every crop season reference and the
+ * starting season must name a configured season.
+ */
+function resolveGardenCalendar(
+  worldId: string,
+  raw: unknown,
+  seasons: ResolvedGardenSeasons | undefined,
+  cropTable: ResolvedGardenCropTable | undefined,
+): ResolvedGardenCalendar | undefined {
+  if (raw === undefined) return undefined;
+  const label = `world-host: garden calendar for ${worldId}`;
+  if (!isRecord(raw)) throw new Error(`${label} must be an object`);
+  if (seasons === undefined) throw new Error(`${label} requires configured garden seasons`);
+  if (cropTable === undefined) throw new Error(`${label} requires a garden cropTable`);
+  const seasonIds = new Set(seasons.cycle.map((season) => season.id));
+  for (const crop of Object.values(cropTable)) {
+    for (const seasonId of crop.seasons) {
+      if (!seasonIds.has(seasonId)) {
+        throw new Error(`${label}: crop "${crop.id}" season "${seasonId}" must name a configured season`);
+      }
+    }
+  }
+  let dayLengthSeconds = DEFAULT_GARDEN_DAY_LENGTH_SECONDS;
+  if (raw.dayLengthSeconds !== undefined) {
+    if (
+      typeof raw.dayLengthSeconds !== "number" ||
+      !Number.isFinite(raw.dayLengthSeconds) ||
+      raw.dayLengthSeconds < MIN_DAY_LENGTH_SECONDS ||
+      raw.dayLengthSeconds > MAX_DAY_LENGTH_SECONDS
+    ) {
+      throw new Error(
+        `${label}.dayLengthSeconds must be a finite number between ${MIN_DAY_LENGTH_SECONDS} and ${MAX_DAY_LENGTH_SECONDS}`,
+      );
+    }
+    dayLengthSeconds = raw.dayLengthSeconds;
+  }
+  let seasonDays = DEFAULT_GARDEN_SEASON_DAYS;
+  if (raw.seasonDays !== undefined) {
+    if (
+      typeof raw.seasonDays !== "number" ||
+      !Number.isInteger(raw.seasonDays) ||
+      raw.seasonDays < MIN_GARDEN_SEASON_DAYS ||
+      raw.seasonDays > MAX_GARDEN_SEASON_DAYS
+    ) {
+      throw new Error(
+        `${label}.seasonDays must be an integer between ${MIN_GARDEN_SEASON_DAYS} and ${MAX_GARDEN_SEASON_DAYS}`,
+      );
+    }
+    seasonDays = raw.seasonDays;
+  }
+  let startSeason = seasons.cycle[0]!.id;
+  let startDay = 1;
+  let startYear = 1;
+  let startWeekday = 0;
+  if (raw.start !== undefined) {
+    if (!isRecord(raw.start)) throw new Error(`${label}.start must be an object`);
+    if (raw.start.season !== undefined) {
+      if (typeof raw.start.season !== "string") throw new Error(`${label}.start.season must be a non-empty string`);
+      const season = raw.start.season.trim();
+      if (!seasonIds.has(season)) {
+        throw new Error(`${label}.start.season "${season}" must name a configured season`);
+      }
+      startSeason = season;
+    }
+    if (raw.start.day !== undefined) {
+      if (
+        typeof raw.start.day !== "number" ||
+        !Number.isInteger(raw.start.day) ||
+        raw.start.day < 1 ||
+        raw.start.day > seasonDays
+      ) {
+        throw new Error(`${label}.start.day must be an integer between 1 and ${seasonDays}`);
+      }
+      startDay = raw.start.day;
+    }
+    if (raw.start.year !== undefined) {
+      if (
+        typeof raw.start.year !== "number" ||
+        !Number.isInteger(raw.start.year) ||
+        raw.start.year < 1 ||
+        raw.start.year > 9999
+      ) {
+        throw new Error(`${label}.start.year must be an integer between 1 and 9999`);
+      }
+      startYear = raw.start.year;
+    }
+    if (raw.start.weekday !== undefined) {
+      if (
+        typeof raw.start.weekday !== "number" ||
+        !Number.isInteger(raw.start.weekday) ||
+        raw.start.weekday < 0 ||
+        raw.start.weekday > 6
+      ) {
+        throw new Error(`${label}.start.weekday must be an integer between 0 and 6`);
+      }
+      startWeekday = raw.start.weekday;
+    }
+  }
+  let weatherSeed = "";
+  let rainChance = DEFAULT_GARDEN_RAIN_CHANCE;
+  if (raw.weather !== undefined) {
+    if (!isRecord(raw.weather)) throw new Error(`${label}.weather must be an object`);
+    if (raw.weather.seed !== undefined) {
+      if (typeof raw.weather.seed !== "string") throw new Error(`${label}.weather.seed must be a string`);
+      weatherSeed = raw.weather.seed.trim();
+      if (weatherSeed.length > 64) throw new Error(`${label}.weather.seed must be at most 64 characters`);
+    }
+    if (raw.weather.rainChance !== undefined) {
+      if (
+        typeof raw.weather.rainChance !== "number" ||
+        !Number.isFinite(raw.weather.rainChance) ||
+        raw.weather.rainChance < 0 ||
+        raw.weather.rainChance > 1
+      ) {
+        throw new Error(`${label}.weather.rainChance must be a finite number between 0 and 1`);
+      }
+      rainChance = raw.weather.rainChance;
+    }
+  }
+  return {
+    dayLengthSeconds,
+    seasonDays,
+    start: { season: startSeason, day: startDay, year: startYear, weekday: startWeekday },
+    weather: { seed: weatherSeed, rainChance },
+  };
+}
+
+/**
+ * Validate and normalize one day-based Garden shipping bin. Requires a
+ * calendar, crop table and world coins so accepted shipments can be paid.
+ */
+function resolveGardenShipping(
+  worldId: string,
+  raw: unknown,
+  calendar: ResolvedGardenCalendar | undefined,
+  cropTable: ResolvedGardenCropTable | undefined,
+  coins: ResolvedWorldCoins | undefined,
+): ResolvedGardenShipping | undefined {
+  if (raw === undefined) return undefined;
+  const label = `world-host: garden shipping for ${worldId}`;
+  if (!isRecord(raw)) throw new Error(`${label} must be an object`);
+  if (calendar === undefined) throw new Error(`${label} requires a garden calendar`);
+  if (cropTable === undefined) throw new Error(`${label} requires a garden cropTable`);
+  if (coins === undefined) throw new Error(`${label} requires world coins`);
+  let cutoffHour = DEFAULT_GARDEN_SHIPPING_CUTOFF_HOUR;
+  if (raw.cutoffHour !== undefined) {
+    if (
+      typeof raw.cutoffHour !== "number" ||
+      !Number.isFinite(raw.cutoffHour) ||
+      raw.cutoffHour < 0 ||
+      raw.cutoffHour > 24
+    ) {
+      throw new Error(`${label}.cutoffHour must be a finite number between 0 and 24`);
+    }
+    cutoffHour = raw.cutoffHour;
+  }
+  return { cutoffHour };
 }
 
 /**
@@ -4010,12 +4437,49 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
     // only once every NPC in this world has been resolved.
     validateWorldQuestRequires(npcs);
     const spawn = resolveWorldSpawn(world.worldId, world.spawn, settings.boundsHalfExtent);
-    const crops = world.garden?.crops ?? DEFAULT_GARDEN_CROPS;
+    const rawCalendar = world.garden?.calendar;
+    const cropTable = gardenDefaults
+      ? resolveGardenCropTable(world.worldId, world.garden?.cropTable)
+      : undefined;
+    if (gardenDefaults && cropTable !== undefined && rawCalendar === undefined) {
+      throw new Error(`world-host: garden cropTable for ${world.worldId} requires a garden calendar`);
+    }
+    if (gardenDefaults && world.garden?.shipping !== undefined && rawCalendar === undefined) {
+      throw new Error(`world-host: garden shipping for ${world.worldId} requires a garden calendar`);
+    }
+    // In calendar mode the crop table defines the crop set; a configured
+    // `crops` list must name exactly that set so ordering stays operator-chosen.
+    const crops =
+      world.garden?.crops ?? (cropTable === undefined ? DEFAULT_GARDEN_CROPS : Object.keys(cropTable));
+    if (cropTable !== undefined && world.garden?.crops !== undefined) {
+      const configured = new Set(crops);
+      const tableIds = new Set(Object.keys(cropTable));
+      if (
+        configured.size !== crops.length ||
+        configured.size !== tableIds.size ||
+        [...tableIds].some((id) => !configured.has(id))
+      ) {
+        throw new Error(
+          `world-host: garden cropTable for ${world.worldId} must match the configured garden crops exactly`,
+        );
+      }
+    }
     const seasons = gardenDefaults
       ? resolveGardenSeasons(world.worldId, world.garden?.seasons, crops)
       : undefined;
     const pests = gardenDefaults
       ? resolveGardenPests(world.worldId, world.garden?.pests, environment)
+      : undefined;
+    const calendar = gardenDefaults
+      ? resolveGardenCalendar(world.worldId, rawCalendar, seasons, cropTable)
+      : undefined;
+    // Pests freeze legacy time-based growth; the daily calendar has no pest
+    // phase, so combining them would silently ignore one feature.
+    if (calendar !== undefined && pests !== undefined) {
+      throw new Error(`world-host: garden calendar for ${world.worldId} cannot be combined with pests`);
+    }
+    const shipping = gardenDefaults
+      ? resolveGardenShipping(world.worldId, world.garden?.shipping, calendar, cropTable, coins)
       : undefined;
     const garden = gardenDefaults
       ? {
@@ -4028,6 +4492,9 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
           ...(energy === undefined ? {} : { energy }),
           ...(seasons === undefined ? {} : { seasons }),
           ...(pests === undefined ? {} : { pests }),
+          ...(calendar === undefined ? {} : { calendar }),
+          ...(cropTable === undefined ? {} : { cropTable }),
+          ...(shipping === undefined ? {} : { shipping }),
         }
       : undefined;
     return {

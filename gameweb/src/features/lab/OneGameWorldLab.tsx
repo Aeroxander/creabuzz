@@ -41,6 +41,7 @@ import { DesktopHud, MobileHud } from "./world/WorldHud";
 import {
   clampNumber,
   collisionWorldFor,
+  defaultSeedFor,
   DEFAULT_HOST,
   describeEvent,
   distanceToPlot,
@@ -48,11 +49,13 @@ import {
   HOST_STORAGE_KEY,
   localDefaultHost,
   plotPromptFor,
+  seedOptionsFor,
   verifyWorldList,
   WORLD_STORAGE_KEY,
 } from "./world/helpers";
 import type {
   AvatarAssets,
+  CalendarView,
   ChatLine,
   DialogueChoice,
   DirectoryHost,
@@ -69,6 +72,7 @@ import type {
   RestSpot,
   SeasonView,
   SeedCrop,
+  ShipmentView,
   ToolView,
   WorldInfo,
 } from "./world/types";
@@ -130,6 +134,79 @@ async function fetchAvatarAssets(url: string): Promise<AvatarAssets> {
     Use: Animation.clip({ glb: bytes, animation: "Use" }),
   };
   return { prefab: Scene.prefab(bytes), clips };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function parseCalendarWeather(value: unknown): CalendarView["weather"] | null {
+  if (!isRecord(value)) return null;
+  if (value.id !== "clear" && value.id !== "rain") return null;
+  if (typeof value.name !== "string") return null;
+  if (typeof value.watersCrops !== "boolean") return null;
+  return { id: value.id, name: value.name, watersCrops: value.watersCrops };
+}
+
+/** Validate `world:interest.calendar`; older hosts and malformed payloads hide the calendar HUD. */
+function parseCalendarView(value: unknown): CalendarView | null {
+  if (!isRecord(value)) return null;
+  const { dayIndex, year, day, daysInSeason, hour, phase, dayProgress, remainingSeconds, season, weekday } = value;
+  if (
+    !isFiniteNumber(dayIndex) ||
+    !isFiniteNumber(year) ||
+    !isFiniteNumber(day) ||
+    !isFiniteNumber(daysInSeason) ||
+    !isFiniteNumber(hour) ||
+    !isFiniteNumber(dayProgress) ||
+    !isFiniteNumber(remainingSeconds)
+  ) {
+    return null;
+  }
+  if (phase !== "night" && phase !== "dawn" && phase !== "day" && phase !== "dusk") return null;
+  if (
+    !isRecord(season) ||
+    !isFiniteNumber(season.index) ||
+    typeof season.id !== "string" ||
+    typeof season.name !== "string"
+  ) {
+    return null;
+  }
+  if (!isRecord(weekday) || !isFiniteNumber(weekday.index) || typeof weekday.name !== "string") return null;
+  const weather = parseCalendarWeather(value.weather);
+  const forecast = parseCalendarWeather(value.forecast);
+  if (!weather || !forecast) return null;
+  return {
+    dayIndex,
+    year,
+    season: { index: season.index, id: season.id, name: season.name },
+    day,
+    daysInSeason,
+    weekday: { index: weekday.index, name: weekday.name },
+    hour,
+    phase,
+    dayProgress,
+    remainingSeconds,
+    weather,
+    forecast,
+  };
+}
+
+/** Validate `world:interest.self.shipment`; absent or malformed shipping state stays hidden. */
+function parseShipmentView(value: unknown): ShipmentView | null {
+  if (!isRecord(value)) return null;
+  const { items: rawItems, value: total } = value;
+  if (!isFiniteNumber(total) || total < 0 || !isRecord(rawItems)) return null;
+  const items: Record<string, number> = {};
+  for (const [item, count] of Object.entries(rawItems)) {
+    if (!isFiniteNumber(count) || count < 0) return null;
+    items[item] = count;
+  }
+  return { items, value: total };
 }
 
 interface RemoteAvatar {
@@ -269,6 +346,10 @@ export function OneGameWorldLab() {
   /** Host-local coin balance; null until a coin-configured host sends `self.coins`. */
   const [selfCoins, setSelfCoins] = useState<number | null>(null);
   const [season, setSeason] = useState<SeasonView | null>(null);
+  /** Shared day calendar; null on legacy worlds or until a calendar-mode host sends interest. */
+  const [calendar, setCalendar] = useState<CalendarView | null>(null);
+  /** Pending shipping bin contents; null when the calendar world has no shipping config. */
+  const [selfShipment, setSelfShipment] = useState<ShipmentView | null>(null);
   const [selfQuests, setSelfQuests] = useState<QuestView[]>([]);
   const [environment, setEnvironment] = useState<EnvironmentView | null>(null);
   const [selfTools, setSelfTools] = useState<ToolView[]>([]);
@@ -325,6 +406,8 @@ export function OneGameWorldLab() {
   } | null>(null);
   const focusTradesKeyRef = useRef("");
   const seedRef = useRef<SeedCrop>("turnip");
+  /** World whose default seed has been applied; keeps user picks across same-world interest refreshes. */
+  const seedWorldRef = useRef<string | null>(null);
   const cameraOrbitRef = useRef({ ...INITIAL_CAMERA_ORBIT });
   const cameraDragRef = useRef<{ id: number; x: number; y: number } | null>(null);
   const debugRef = useRef<(() => Record<string, unknown>) | null>(null);
@@ -393,6 +476,18 @@ export function OneGameWorldLab() {
     ...staticLighting(lightingBaseline),
     lanternCount: 0,
   });
+
+  // Default the seed picker from the active world: first calendar crop for shared-calendar Gardens, "turnip"
+  // for legacy Gardens. A same-world interest refresh keeps the user's choice as long as it is still valid.
+  useEffect(() => {
+    const worldId = activeWorld?.worldId ?? null;
+    const allowed = seedOptionsFor(activeWorld).map((option) => option.id);
+    if (seedWorldRef.current === worldId && allowed.includes(seedRef.current)) return;
+    seedWorldRef.current = worldId;
+    const next = defaultSeedFor(activeWorld);
+    setSeed(next);
+    seedRef.current = next;
+  }, [activeWorld]);
 
   // The host now requires a signed player session proof. Use the Creaton identity when present; otherwise create a
   // durable local identity for this browser (the same identity a Nostr login would use) so joins/exports/portals can be signed.
@@ -785,6 +880,8 @@ export function OneGameWorldLab() {
     let lastEnergy: { current: number; max: number } | null = null;
     let lastCoins: number | null = null;
     let lastSeason: SeasonView | null = null;
+    let lastCalendar: CalendarView | null = null;
+    let lastShipment: ShipmentView | null = null;
     let lastQuests: QuestView[] = [];
     let lastEnvironment: EnvironmentView | null = null;
     let lastTools: ToolView[] = [];
@@ -836,6 +933,10 @@ export function OneGameWorldLab() {
     lastCoins = null;
     setSeason(null);
     lastSeason = null;
+    setCalendar(null);
+    lastCalendar = null;
+    setSelfShipment(null);
+    lastShipment = null;
     setSelfQuests([]);
     lastQuests = [];
     setEnvironment(null);
@@ -973,6 +1074,14 @@ export function OneGameWorldLab() {
           : null;
       lastSeason = incomingSeason;
       setSeason(incomingSeason);
+      // Shared day calendar (date, clock, weather, forecast) is sent only by calendar-mode Gardens.
+      const incomingCalendar = parseCalendarView(payload.calendar);
+      lastCalendar = incomingCalendar;
+      setCalendar(incomingCalendar);
+      // Pending shipping bin contents are host-local and sent only in calendar Gardens with shipping enabled.
+      const incomingShipment = parseShipmentView(payload.self.shipment);
+      lastShipment = incomingShipment;
+      setSelfShipment(incomingShipment);
       // Quests are host-local and only sent when the world defines any; older hosts omit the field.
       const incomingQuests: QuestView[] = Array.isArray(payload.self.quests)
         ? payload.self.quests.filter(
@@ -1168,7 +1277,13 @@ export function OneGameWorldLab() {
       const seenPlots = new Set<string>();
       for (const plot of payload.plots ?? []) {
         seenPlots.add(plot.plotId);
-        const signature = `${plot.owner ?? ""}|${plot.crop ? `${plot.crop.crop}:${plot.crop.watered}:${plot.crop.stage}` : ""}`;
+        // Include tilled soil and daily crop progress so a calendar Garden respawns the plot visuals when
+        // either changes, even if the derived stage stays the same between watered nights.
+        const signature = `${plot.owner ?? ""}|${plot.tilled === true ? "tilled" : plot.tilled === false ? "untilled" : ""}|${
+          plot.crop
+            ? `${plot.crop.crop}:${plot.crop.watered}:${plot.crop.stage}:${plot.crop.daysGrown ?? ""}:${plot.crop.daysToReady ?? ""}:${plot.crop.harvests ?? ""}`
+            : ""
+        }`;
         const existing = plotEntities.get(plot.plotId);
         if (existing?.signature === signature) continue;
         if (existing) for (const id of existing.ids) world.despawn(id);
@@ -1177,9 +1292,25 @@ export function OneGameWorldLab() {
         ids.push(
           world.spawn(
             Scene.Transform({ position: [plot.x, 0.09, plot.z] }),
-            Scene.Model({ mesh: base, material: Scene.standard, color: Scene.color(plot.owner ? "#7b5a35" : "#3c4656") }),
+            Scene.Model({
+              mesh: base,
+              material: Scene.standard,
+              color: Scene.color(plot.tilled === true ? "#52351f" : plot.owner ? "#7b5a35" : "#3c4656"),
+            }),
           ),
         );
+        if (plot.tilled === true) {
+          // Simple furrow ridges in the existing box style make tilled soil distinct from an untilled claim.
+          const row = Scene.mesh(Scene.geometry.box({ size: [plot.width * 0.84, 0.04, plot.depth * 0.1] }));
+          for (const offset of [-1 / 3, 0, 1 / 3]) {
+            ids.push(
+              world.spawn(
+                Scene.Transform({ position: [plot.x, 0.2, plot.z + offset * plot.depth] }),
+                Scene.Model({ mesh: row, material: Scene.standard, color: Scene.color("#3a2515") }),
+              ),
+            );
+          }
+        }
         if (plot.owner) {
           const marker = Scene.mesh(Scene.geometry.box({ size: [0.25, 0.7, 0.25] }));
           ids.push(
@@ -1463,6 +1594,8 @@ export function OneGameWorldLab() {
       energy: lastEnergy,
       coins: lastCoins,
       season: lastSeason,
+      calendar: lastCalendar,
+      shipment: lastShipment,
       quests: lastQuests,
       environment: lastEnvironment,
       lighting: lightingRef.current,
@@ -1619,6 +1752,11 @@ export function OneGameWorldLab() {
           if (cancelled) return;
           roomRef.current = null;
           roomMetaRef.current = null;
+          // The shared calendar and pending shipment belong to the lost session; wait for fresh interest.
+          setCalendar(null);
+          lastCalendar = null;
+          setSelfShipment(null);
+          lastShipment = null;
           reconnectingRef.current = true;
           setReconnecting(true);
           setConnectionError(null);
@@ -1660,6 +1798,10 @@ export function OneGameWorldLab() {
       lastQuests = [];
       setEnvironment(null);
       lastEnvironment = null;
+      setCalendar(null);
+      lastCalendar = null;
+      setSelfShipment(null);
+      lastShipment = null;
       setSelfTools([]);
       lastTools = [];
       setEquippedTool(null);
@@ -2124,6 +2266,7 @@ export function OneGameWorldLab() {
     setChatOpen(false);
   };
   const changeSeed = (next: SeedCrop) => {
+    if (!seedOptionsFor(activeWorld).some((option) => option.id === next)) return;
     setSeed(next);
     seedRef.current = next;
   };
@@ -2142,7 +2285,7 @@ export function OneGameWorldLab() {
       statusDotClass={statusDotClass}
     />
   );
-  const envChips = <EnvironmentChips environment={environment} season={season} />;
+  const envChips = <EnvironmentChips calendar={calendar} environment={environment} season={season} />;
   const topBarButtons = (
     <TopBarButtons
       chatOpen={chatOpen}
@@ -2185,10 +2328,12 @@ export function OneGameWorldLab() {
   const pocket = (
     <PocketPanel
       activeWorld={activeWorld}
+      calendar={calendar}
       equippedTool={equippedTool}
       onAction={sendAction}
       onSeedChange={changeSeed}
       seed={seed}
+      shipment={selfShipment}
       selfCoins={selfCoins}
       selfEnergy={selfEnergy}
       selfInventory={selfInventory}
@@ -2207,6 +2352,7 @@ export function OneGameWorldLab() {
     />
   ) : showGardenCard ? (
     <GardenActions
+      canTill={activeWorld?.calendar !== undefined}
       onAction={sendAction}
       onSelectPlot={setSelectedPlotId}
       plots={plots}

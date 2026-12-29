@@ -4,7 +4,9 @@ Persistent-world MMORPG/farm **genre layer** for the Creaton game framework. It 
 content that used to live in `services/world-rooms`: world config/resolution, the authoritative runtime, save schema,
 optional claims/garden, NPCs, dialogue/quests, trades, coins, tools, seasons, pests and the world environment. It is
 composed by the reference host (`services/world-rooms`), which keeps the generic Colyseus/HTTP transport, portals,
-directory, social and moderation surface.
+directory, social and moderation surface. The Garden also has an opt-in shared-day farm loop: a host calendar with
+weekdays, seasons and daily weather, watered-night crop growth from a crop table, daily stamina, tilling, a seed shop
+and shipping that pays out at the next day rollover.
 
 This package sits on the generic protocol kernel (`@creaton/game-framework`) and world SDK (`@creaton/game-world-sdk`);
 it does not replace them. FPS/racing genre packages are deliberately **not** pre-built: they would bring their own
@@ -14,20 +16,22 @@ runtime/tick model (deterministic rollback for racing, high-rate simulated input
 
 | Module | What it owns |
 | --- | --- |
-| [`src/config.ts`](src/config.ts) | World/host config types and resolution: garden/claims, energy, seasons, pests, tools, NPCs, dialogue trees, quests, trades, coins, rest spots, scene props, environment and spawned worlds |
+| [`src/config.ts`](src/config.ts) | World/host config types and resolution: garden/claims, energy, seasons, shared calendar, crop table, shipping, pests, tools, NPCs, dialogue trees, quests, trades, coins, rest spots, scene props, environment and spawned worlds |
 | [`src/runtime.ts`](src/runtime.ts) | `WorldRuntime` — authoritative simulation, interest snapshots, commands, NPC A*/schedules/utility AI, dialogue/quests/trades/coins, persistence and portal/export hooks; `manifestForWorld` / `worldGenreFields` |
-| [`src/state.ts`](src/state.ts) | `WorldSave` schema, soft-state mapping, tool/quest/trade/NPC counters and structural validation |
-| [`src/garden.ts`](src/garden.ts) | Optional garden `WorldFeatureModule` (claims, plots, crops, energy, seasons, pests, tools, weather watering) |
+| [`src/state.ts`](src/state.ts) | `WorldSave` schema, soft-state mapping, tool/quest/trade/NPC counters, calendar/tilled/shipment state and structural validation |
+| [`src/garden.ts`](src/garden.ts) | Optional garden `WorldFeatureModule` (claims, plots, crops, tilling, energy, seasons, calendar growth, shipping, pests, tools, weather watering) |
+| [`src/calendar.ts`](src/calendar.ts) | Pure shared-calendar helpers: date/weekday/year math, per-day deterministic weather, crop stage progress, calendar and environment views, shipping cutoff |
 | [`src/environment.ts`](src/environment.ts) | Day/night and weather clock helpers |
-| [`src/demo.ts`](src/demo.ts) | `DEFAULT_WORLDS`: the Plaza + Garden demo composition (five NPCs, nature/homestead scenes, collision, environment) |
-| `test/` | 90 tests for config, runtime, garden, NPC rules, walk/spawn and quest chains; the other 496 integration tests live in `services/world-rooms/test` |
+| [`src/demo.ts`](src/demo.ts) | `DEFAULT_WORLDS`: the Plaza + Garden demo composition (five NPCs, seed trades, daily farm calendar, nature/homestead scenes, collision, environment) |
+| `test/` | 102 tests for config, runtime, garden, shared calendar, NPC rules, walk/spawn and quest chains; the other 496 integration tests live in `services/world-rooms/test` |
 
 Two small worlds share the same protocol/client:
 
 - **Plaza** — presence, interest-filtered players, movement, chat and emotes. **No claims module.**
 - **Garden** — the same protocol plus the optional `@creaton/game-claims` module: fixed plots, claims with
   owner/co-owner/trusted/visitor roles, role grants, transfer, leave/promotion, plant/water/harvest, growth
-  timestamps and inventory counts. Garden saves use the v0.2 `ClaimStore` format.
+  timestamps and inventory counts; the demo also enables the shared-day calendar (till / plant / water / harvest,
+  daily stamina, a seed shop and shipping). Garden saves use the v0.2 `ClaimStore` format.
 
 One live shard per world in v0, atomic JSON snapshots, a single-writer lock, persisted portal-nonce/export-id ledgers,
 signed manifests and offers, plus HTTP portal/export/import routes. Joins, portal acceptance, exports and imports
@@ -61,8 +65,9 @@ order from live state: active `activity`, `hasItem`/`minCount` inventory, and in
 defaults and `examples/local.json` include a looping, talkable `Guide` with a 90 s `greeting` (0..30) / `patrolling`
 (30..90) schedule, three base lines and three rules (low energy, turnip in pocket, patrolling). Both worlds also include
 stationary **Moss** (avatar `gardener`, activity `tending` at (6.5,6), carrot rule), **Pip** (avatar `merchant`,
-activity `trading` at (11.5,1.5), tomato rule and three stock-limited barter trades: Watering Can for 2 carrots (stock
-1), Sickle for 2 turnips (stock 1) and Carrot for 1 turnip (stock 2)), **Bram** (kind `elder`, default `wren` avatar, stationary at
+activity `trading` at (11.5,1.5), tomato rule, three seed trades for coins — Turnip seeds 4, Carrot seeds 6, Tomato
+seeds 10 — and three stock-limited barter trades: Watering Can for 2 carrots (stock 1), Sickle for 2 turnips (stock 1)
+and Carrot for 1 turnip (stock 2)), **Bram** (kind `elder`, default `wren` avatar, stationary at
 (3.5,1.5), a five-node dialogue tree and repeatable `Bram's Turnip Errand`: bring 1 turnip for 2 carrots and the Hoe
 tool per cycle) and
 **Tilly** (kind `gardener`, `gardener` avatar, speed 1.4; needs-driven utility AI cycling resting at (2.5,6.5) 8 s,
@@ -240,10 +245,82 @@ onto the crop record (`CropRecord.growSeconds`; favored plantings also record th
 stages/`readyAt`/harvest/`interact` use that frozen duration. Old crop records fall back to the configured base; with
 seasons disabled records keep their original shape. Harvesting the current season's favored crop yields one extra item
 in the existing `count` (direct or via `interact`, energy charged once); out-of-season, non-favored and fallow harvests
-yield one. Seasons are host-local and derived: never in the save, manifest, exports or portals. Demo garden:
-`lengthSeconds 120`, spring/turnip ×2, summer/tomato ×2, autumn/carrot ×2, winter fallow. A two-client browser run
-verified the HUD (`Season Spring · turnip growth ×2 · +1 harvest · 34% · 20s left`), a 2003 ms turnip growth vs the 4 s
-base, `turnip × 2` + `turnip harvested (x2)` on both clients, and no season HUD on an older host.
+yield one. Seasons are host-local and derived: never in the save, manifest, exports or portals. The demo Garden's
+calendar drives season names and dates (10 days per season), so its legacy season fields (`lengthSeconds 120`,
+spring/turnip ×2, summer/tomato ×2, autumn/carrot ×2, winter fallow) are retained only for legacy helpers and other
+time-based worlds. A two-client browser run verified the legacy season HUD (`Season Spring · turnip growth ×2 · +1
+harvest · 34% · 20s left`), a 2003 ms turnip growth vs the 4 s base, `turnip × 2` + `turnip harvested (x2)` on both
+clients, and no season HUD on an older host.
+
+### Shared day calendar (opt-in farm loop)
+
+`garden.calendar` turns the Garden from an arcade timer into a shared Harvest-Moon-style farm loop. Presence requires
+`garden.seasons` (season ids/names) and `garden.cropTable`; omitting it keeps every legacy behavior and resolved shape
+unchanged. The resolved calendar is:
+
+```ts
+{
+  dayLengthSeconds: 360,          // 1..86400, default 360
+  seasonDays: 10,                 // integer 1..30, default 10
+  start: { season: "spring", day: 1, year: 1, weekday: 0 }, // optional; weekday 0 = Monday
+  weather: { seed: "creaton-demo-weather", rainChance: 0.25 } // rainChance 0..1, default 0.2
+}
+```
+
+The host stores one anchor and last-applied day index in `WorldSave.calendar`; the calendar is shared by every
+player and persists across restarts. A day rolls on the host wall clock at
+`anchor + n * dayLengthSeconds` (the first anchor is the host-clock boundary when the world initializes). `dayIndex`
+counts shared days since that anchor; dates wrap through the configured season cycle and a year counts every
+`seasonDays * cycle.length` days. Every day has deterministic weather from
+`seed(weather.seed || clock.seed, dayIndex)`; only `clear` and `rain` exist, and rain satisfies that day's watering.
+The shared clock also drives `world:interest.calendar` (season/day/weekday/year, hour, phase, day progress, remaining
+seconds, today's weather and tomorrow's forecast) and `world:interest.environment` (calendar time-of-day and daily
+weather, with configured weather entries supplying display names and neutral regen/growth multipliers). Calendar
+worlds omit the legacy `season` payload. NPC utility scoring also uses this calendar environment.
+
+`garden.cropTable` maps crop ids (the `garden.crops` order may be supplied explicitly and must then match exactly) to
+`{ name?, seasons, days: [d1,d2,d3], regrow?, harvest?, seedItem?, harvestItem?, sellPrice? }`:
+
+- `seasons` are 1..8 configured season ids in which the crop may be planted and grown; `days` are three integers
+  1..30 giving watered nights in stages 0→1, 1→2 and 2→3; `regrow` is the watered nights from harvest back to ready
+  (1..30, no more than the total `days`; omit for single-harvest); `harvest` defaults to 1 (1..99); `seedItem` defaults to `<id>-seed`; `harvestItem`
+  defaults to the crop id (must be unique); `sellPrice` defaults to 1 (1..1e9).
+- Planting consumes one `seedItem` and a `till` is required first. Season and seed checks happen before stamina or
+  claim-touch; an out-of-season crop returns `wrong_season`, a missing seed returns `no_seed`, and an untilled plot
+  returns `plot_not_tilled`. `interact` advances claim → till → plant → water → harvest.
+- Crops store `daysGrown` and `harvests`. Each shared-day rollover adds one day to a crop only if it was watered that
+  day (manual water or rain) and its season is still valid; soil dries overnight, rain on the new day waters again,
+  and at the season boundary (including winter) an out-of-season crop is cleared while tilled soil remains. Stage
+  boundaries are cumulative `days`; harvest requires stage 3. A regrow crop stays on the plot with `daysGrown`
+  reduced so exactly `regrow` more watered nights are needed, and keeps its `harvests` count; other crops are removed.
+  `harvest` yields `harvestItem × (harvest + tool harvestBonus)`.
+- Stamina stays the existing `garden.energy` pool, but in calendar mode `regenPerSecond` is ignored: every shared-day
+  rollover restores every player to `max`, and benches/rest spots keep their normal full-rest behavior and cooldown
+  (the demo Garden uses a 600 s bench cooldown vs the Plaza's 10 s, so a bench is not an unlimited refill).
+  `plantCost` is charged for both tilling and planting, `waterCost` for watering and `harvestCost` for harvesting.
+- `garden.shipping` adds `{ cutoffHour?: number }` (0..24, default 17) and requires `calendar`, `cropTable` and world
+  `coins`. `ship { item, count? }` (count 1..999) removes harvested produce from the player's pocket and records
+  `StoredPlayer.shipment` while the host hour is before `cutoffHour`; after the cutoff it returns `shipping_closed`.
+  At the next shared-day rollover the bin pays `sellPrice × count` coins (clamped to the coin cap), clears the
+  shipment and emits `garden:shipment-paid`. Unknown/shipped items are refused with `not_shippable`/`not_enough_items`.
+- The rollover emits one `garden:new-day` event with the new date and weather forecast, and the host's interest plot
+  views add `tilled`, `daysGrown`, `daysToReady`, `harvests` (legacy views keep their exact shape). `till` is an
+  idempotent free no-op once tilled; `already_watered` prevents double-watering the same day. Releasing/reclaiming a
+  claim clears its tilled flag and crop; `tilled`, `calendar`, `shipment`, `daysGrown` and `harvests` are validated as
+  optional host-local save fields and never enter soft exports, portals, manifests or `/worlds` (except the static
+  resolved config).
+- `/worlds` additionally advertises `calendar`, `cropTable`, `crops` and `shipping` only when configured; the client
+  uses `/worlds.cropTable` for seed names and sale prices, shows the `world-lab-calendar` date/clock/weather chip,
+  dynamic seed options/inventory counts, tilled plot rows and the shipping card with pending value and cutoff status.
+  Legacy worlds still show the `world-lab-season` chip and use `turnip`/`carrot`/`tomato` directly.
+
+Calendar mode currently has one deterministic clear/rain weather axis, no storms/crop damage, no greenhouse, no
+animals, no festivals/hearts/cooking, no offline stock or price simulation, and one shared calendar per world (no
+per-player sleep-to-skip). Pests are rejected together with `calendar` rather than silently ignored; combining
+`calendar` and `pests` fails startup. The demo Garden uses 6-minute days, 10-day seasons, crops turnip [1,1,1] spring,
+carrot [1,1,2] spring/autumn and tomato [1,2,2] summer with regrow 2; seeds cost 4/6/10 coins, shipping cuts off at
+17:00, and the starting coin balance is 30. The browser run recorded in this change exercised the seed shop, tilling,
+three watered nights with daily stamina, harvest, shipping, next-day payout (30 → 26 → 34 coins) and the calendar HUD.
 
 Worlds can also configure an **environment** (`environment: { dayLengthSeconds?, weather? }`; `dayLengthSeconds` 1..86400
 default 600; weather `lengthSeconds` 1..86400 default 60 and `cycle` of 1..8 entries with trimmed unique `id`/`name` ≤32
@@ -263,8 +340,10 @@ kept only when neither is configured). While the active weather has `watersCrops
 reclaim → weather watering → energy regen) sets `watered = true` on every still-dry crop for free — no water energy
 charge, claim-touch/`lastActiveAt` extension or `garden:watered` event — across all plots/owners including offline
 players; already-watered crops are untouched, dry crops stay dry under flag-false weather, and a rain-watered crop stays
-watered. Environment is derived, never persisted/signed/exported. Demo worlds both use a 240 s day and 45 s
-clear/rain/heat cycle (regen ×1/×1.5/×0.75, growth ×1/×1.25/×0.8, rain `watersCrops: true`). Browser runs observed all
+watered. Environment is derived, never persisted/signed/exported. Both demo worlds use a 360 s day/night cycle and a
+45 s clear/rain/heat cycle (regen ×1/×1.5/×0.75, growth ×1/×1.25/×0.8, rain `watersCrops: true`); the Garden's daily
+calendar supersedes that sub-day weather for gameplay and shows one daily clear/rain roll with neutral multipliers,
+while the Plaza and legacy worlds keep the sub-day cycle. Browser runs observed all
 four phases/three weather states with matching overlay alpha (0/0.2/0.45), rain overlay only during rain, measured regen
 0.507/s clear, 0.739/s rain, 0.381/s heat, frozen planting durations 3.000 s clear / 2.400 s rain / 3.750 s heat with
 the forecast/growth HUD, and a turnip planted in clear and left unwatered being auto-watered by rain (energy unchanged
@@ -373,7 +452,8 @@ sold out (carrot 2, tomato 1, energy 41) while Bob still had `2 left`; the live 
 
 Worlds can also enable an optional host-local **currency**: `coins: { starting?: integer 0..1000000000 }` (default 0;
 non-object or invalid fails `world-host: world "<worldId>" coins must be an object` / `... coins.starting must be an
-integer between 0 and 1000000000`). Omitted means coin-free (both demo worlds/configs are coin-free). Player balances live
+integer between 0 and 1000000000`). Omitted means coin-free (both demo worlds enable `starting: 30` for the seed shop
+and shipping; omit the field for a coin-free world). Player balances live
 in optional `StoredPlayer.coins` (integer 0..1e9; validated on load; old saves load; absent = configured starting;
 additions clamp at 1e9 and balances never go negative; host-local and never carried or cleared by
 soft exports/imports/portals; stale values ignored in coin-free worlds). Quest `reward.coins` and trade
@@ -389,7 +469,8 @@ coins. A browser run (`coins.starting: 2`; Pip sells `Carrot (3 coins)` stock 2 
 HUD `Coins 2`; buying with 2 coins was refused with "You don't have enough coins." (stock/inventory unchanged); selling
 gave `Coins 4`; buying gave `Coins 1`/stock `1 left`; a second purchase was refused; a second sale+purchase reached
 `Coins 0`, carrot ×2 and `Sold out`/disabled; saved `coins: 0` and `tradeCounts.pip["buy-carrot"] = 2`; after a real
-restart `Coins 0`, carrot ×2 and sold-out persisted. A live demo check confirmed coin-free behavior.
+restart `Coins 0`, carrot ×2 and sold-out persisted. That run used a coin-free config; the current demo starts both
+worlds at 30 coins so seeds can be bought before the first harvest.
 
 An optional world-level `npcSeparation` (`{ radius?, strength? }`; radius finite 0.5..5 default 1.5, strength finite 0..1
 default 0.5; unknown fields dropped; resolved only when configured) nudges overlapping NPCs apart after every NPC tick,
@@ -549,7 +630,8 @@ stamina: `max` (required, ≤10000), `starting` (default max), `plantCost`/`wate
 unaffordable action fails with `not_enough_energy` before mutating state. Energy persists in `StoredPlayer.energy`,
 regenerates for all stored players each tick, is capped at max, and is never exported/imported or carried by portals.
 When enabled `world:interest.self` carries `energy`/`energyMax` and `/worlds` exposes the resolved `energy` config (else
-null); the demo garden enables `{max:100, starting:100, plantCost:5, waterCost:2, harvestCost:3, regenPerSecond:1.5}`.
+null); the demo garden enables `{max:100, starting:100, plantCost:2, waterCost:2, harvestCost:1, regenPerSecond:0}`
+(daily stamina; `regenPerSecond` is ignored in calendar mode).
 A real browser host-restart run verified that the reference client shows a reconnect notice while the host is down,
 auto-rejoins the restarted host with the same data dir, and restores the persisted position, claim/crop, inventory and
 energy (the restored crop then grew and harvested). Successful actions emit a generic `player:action` event (`from`, `action`, `plotId?`) and Garden
@@ -588,20 +670,25 @@ revocation/rate limiting and a hardened public service are not finished. Read
 ## Test
 
 ```sh
-# genre layer: config, runtime, garden, NPCs, quests, environment (90 tests)
+# genre layer: config, runtime, garden, calendar, NPCs, quests, environment (102 tests)
 pnpm --filter @creaton/game-mmorpg check
 pnpm --filter @creaton/game-mmorpg test
 
-# host transport + genre integration (496 tests; shares the same 586 total)
+# host transport + genre integration (496 tests; 598 total with the genre layer)
 pnpm --filter @creaton/world-rooms check
 pnpm --filter @creaton/world-rooms test
 ```
 
-The 8 pure package test files moved here (`garden`, `npc-dialogue-trees`, `npc-quest-chains`, `npc-schedules`,
-`npc-talk`, `runtime`, `walk`, `spawn`); the remaining 496 tests stay with the host because they drive a real
-in-process/Colyseus host or the example config. Both halves were part of the previous 586-test host suite.
+The pure package test files moved here (`garden`, `calendar-farm`, `calendar-runtime`, `npc-dialogue-trees`,
+`npc-quest-chains`, `npc-schedules`, `npc-talk`, `runtime`, `walk`, `spawn`); the remaining 496 tests stay with the
+host because they drive a real in-process/Colyseus host or the example config. The 102 package tests are the original
+90 plus 12 shared-calendar tests; the combined suite is now 598.
 
-Tests: Garden claims/roles/transfer/reclaim/timing, Plaza interest/movement/idempotency, Garden restart persistence and
+Tests: 11 calendar-farm tests (dates/weekdays/weather/clock views, config and demo resolution, till/seed/stamina costs,
+watered-night growth, rain watering, season/winter clearing, regrow harvests, shipping cutoff and next-day payout,
+save validation) plus one calendar-runtime test (interest calendar/environment/shipment, daily stamina without regen,
+shared rollover and payout), and the existing Garden claims/roles/transfer/reclaim/timing, Plaza
+interest/movement/idempotency, Garden restart persistence and
 single-writer lock, soft-import modes/replay/overwrite refusal, in-process host + Colyseus SDK integration, host
 moderation and admin CORS preflight, relay offer publish/query with a mock relay, host-local social/report flows
 (friends, blocks, groups/roles, reports, resolution, banned actors), and a two-process federation test (signed session
@@ -740,4 +827,4 @@ baseline equality; connected-player detours with per-tick radius clearance and t
 non-avoidance; target/start-cell holds with speed 0 and recovery; inclusive radius boundary and radius changes; multiple
 players; connected-only rules (offline/record-less ignored, disconnect resumes); base/schedule/utility routes with timers
 and resets during holds; loop/multi-tick/large-dt resume; determinism; separation combination; interest shape/speed,
-no events, unchanged player state; 586 tests total across this package and the host integration suite).
+no events, unchanged player state; 598 tests total across this package and the host integration suite).

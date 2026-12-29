@@ -72,6 +72,12 @@ import type {
 import { runtimeSettings } from "./config.js";
 import { timeOfDayAt, weatherAt, type EnvironmentView } from "./environment.js";
 import {
+  calendarEnvironmentView,
+  calendarViewAt,
+  ensureCalendarState,
+  type CalendarView,
+} from "./calendar.js";
+import {
   createGardenModule,
   effectiveToolIds,
   gardenPlotView,
@@ -404,11 +410,22 @@ export interface InterestPayload {
      * shape. Read-only display data; effects always use host state.
      */
     equippedTool?: string | null;
+    /**
+     * Host-local shipping bin contents awaiting the next shared-day payday.
+     * Present only in calendar Gardens that configure shipping, even when
+     * empty, so the HUD can show the pending total.
+     */
+    shipment?: { items: Record<string, number>; value: number };
   };
   players: PlayerView[];
   plots: GardenPlotView[];
-  /** Active host-clock season; present only when this world's Garden enables seasons. */
+  /** Active legacy host-clock season; present only when the Garden enables seasons without a calendar. */
   season?: SeasonView;
+  /**
+   * Shared day calendar, date, clock, current weather and tomorrow's forecast.
+   * Present only when the Garden enables the day-based calendar mode.
+   */
+  calendar?: CalendarView;
   /**
    * Derived host wall-clock environment (time of day, optional weather);
    * present only when the world configures an environment.
@@ -800,8 +817,21 @@ export class WorldRuntime {
     this.features = new FeatureRegistry<WorldSave>();
     if (this.world.kind === "garden" && this.world.garden) {
       const garden = this.world.garden;
+      // Shared day calendars start on the host clock boundary and persist
+      // their anchor, so a restart continues the same date and weather rolls.
+      if (garden.calendar !== undefined && garden.seasons !== undefined) {
+        if (ensureCalendarState(this.state, garden.calendar, this.nowSeconds())) {
+          this.markDirty();
+        }
+      }
       this.features.register(
-        createGardenModule(garden, this.world.environment, this.world.tools, this.world.toolMode),
+        createGardenModule(
+          garden,
+          this.world.environment,
+          this.world.tools,
+          this.world.toolMode,
+          this.world.coins,
+        ),
       );
       for (const plot of garden.plots) {
         this.plotMap.set(plot.plotId, plot);
@@ -1186,11 +1216,11 @@ export class WorldRuntime {
    * only here, at creation and activity boundaries.
    */
   private chooseUtilityActivity(npc: NpcRunner, now: number): number {
-    const environment = this.world.environment;
-    const weatherId =
-      environment?.weather === undefined ? undefined : weatherAt(environment.weather, now).id;
-    const phase =
-      environment === undefined ? undefined : timeOfDayAt(environment.dayLengthSeconds, now).phase;
+    // Calendar worlds use the shared day's weather and time-of-day phase for
+    // utility scoring; legacy worlds keep the wall-clock environment cycle.
+    const environment = this.environmentAt(now);
+    const weatherId = environment?.weather?.id;
+    const phase = environment?.timeOfDay.phase;
     // Only connected sessions with a stored player record can be present. The
     // positions are fixed for this decision; nothing here changes a running
     // activity or its timer.
@@ -2137,6 +2167,49 @@ export class WorldRuntime {
     return resolveEquippedToolId(this.world.tools, player.tools, player.equippedTool) ?? null;
   }
 
+  /**
+   * Current derived environment: calendar worlds use the shared day's phase
+   * and daily weather (with legacy entries only supplying names); legacy
+   * worlds keep the configured wall-clock weather cycle.
+   */
+  private environmentAt(now: number): EnvironmentView | undefined {
+    const garden = this.world.garden;
+    if (garden?.calendar !== undefined && garden.seasons !== undefined) {
+      if (ensureCalendarState(this.state, garden.calendar, now)) this.markDirty();
+      return calendarEnvironmentView(
+        garden.calendar,
+        garden.seasons,
+        this.state.calendar,
+        this.state.clock.seed,
+        now,
+        this.world.environment,
+      );
+    }
+    const environment = this.world.environment;
+    if (environment === undefined) return undefined;
+    return {
+      timeOfDay: timeOfDayAt(environment.dayLengthSeconds, now),
+      ...(environment.weather === undefined
+        ? {}
+        : { weather: weatherAt(environment.weather, now) }),
+    };
+  }
+
+  /** Current shared calendar view, present only for day-based Garden worlds. */
+  private calendarAt(now: number): CalendarView | undefined {
+    const garden = this.world.garden;
+    if (garden?.calendar === undefined || garden.seasons === undefined) return undefined;
+    if (ensureCalendarState(this.state, garden.calendar, now)) this.markDirty();
+    return calendarViewAt(
+      garden.calendar,
+      garden.seasons,
+      this.state.calendar,
+      this.state.clock.seed,
+      now,
+      this.world.environment,
+    );
+  }
+
   private sendInterest(session: SessionRecord, now = this.nowSeconds()): void {
     const player = this.state.players[session.pubkey];
     if (!player) return;
@@ -2171,16 +2244,9 @@ export class WorldRuntime {
     // coin-free worlds keep the exact prior self shape.
     const worldCoins = this.world.coins;
     const gardenSeasons = this.world.garden?.seasons;
-    const worldEnvironment = this.world.environment;
-    const environment: EnvironmentView | undefined =
-      worldEnvironment === undefined
-        ? undefined
-        : {
-            timeOfDay: timeOfDayAt(worldEnvironment.dayLengthSeconds, now),
-            ...(worldEnvironment.weather === undefined
-              ? {}
-              : { weather: weatherAt(worldEnvironment.weather, now) }),
-          };
+    const calendar = this.calendarAt(now);
+    const environment = this.environmentAt(now);
+    const shipping = this.world.garden?.shipping;
     // Quest tracking is opt-in per world: only a world with at least one quest
     // adds `quests`, so quest-free worlds keep the exact prior self shape.
     const quests = this.worldHasQuests() ? this.questViews(player, now) : undefined;
@@ -2207,12 +2273,21 @@ export class WorldRuntime {
               energyMax: gardenEnergy.max,
             }),
         ...(worldCoins === undefined ? {} : { coins: effectiveCoins(player, worldCoins) }),
+        ...(shipping === undefined || worldCoins === undefined
+          ? {}
+          : {
+              shipment: {
+                items: { ...(player.shipment?.items ?? {}) },
+                value: player.shipment?.value ?? 0,
+              },
+            }),
         ...(quests === undefined ? {} : { quests }),
         ...(tools === undefined ? {} : { tools, equippedTool: this.equippedToolId(player) }),
       },
       players,
       plots,
-      ...(gardenSeasons === undefined ? {} : { season: seasonAt(gardenSeasons, now) }),
+      ...(gardenSeasons === undefined || calendar !== undefined ? {} : { season: seasonAt(gardenSeasons, now) }),
+      ...(calendar === undefined ? {} : { calendar }),
       ...(environment === undefined ? {} : { environment }),
       npcs: this.npcViews(player),
     };
@@ -3440,6 +3515,11 @@ export function worldGenreFields(world: ResolvedWorldDefinition): Record<string,
     interactionRange: world.garden?.interactionRange ?? null,
     energy: world.garden?.energy ?? null,
     seasons: world.garden?.seasons ?? null,
+    ...(world.garden?.calendar === undefined ? {} : { calendar: world.garden.calendar }),
+    ...(world.garden?.cropTable === undefined
+      ? {}
+      : { crops: world.garden.crops, cropTable: world.garden.cropTable }),
+    ...(world.garden?.shipping === undefined ? {} : { shipping: world.garden.shipping }),
     environment: world.environment ?? null,
     tools: world.tools ?? null,
     ...(world.tools === undefined ? {} : { toolMode: world.toolMode }),

@@ -137,7 +137,11 @@ export function MobileHud({
             ) : null}
             {quests ? <div className="pointer-events-auto">{quests}</div> : null}
           </div>
-          <div className={`pointer-events-none mt-auto flex flex-col gap-2 ${touchControls ? "mb-44" : "mb-1"}`}>
+          <div
+            className={`pointer-events-none mt-auto flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain ${
+              touchControls ? "mb-44" : "mb-1"
+            }`}
+          >
             {hint}
             {action ? (
               <div className="pointer-events-auto max-h-[40dvh] overflow-y-auto">{action}</div>

@@ -1,8 +1,16 @@
-import { toolHudLabel } from "./helpers";
+import { hourLabel, seedOptionsFor, toolHudLabel } from "./helpers";
 import { CARD_CLASS } from "./styles";
-import { SEED_CROPS, type SeedCrop, type SendAction, type ToolView, type WorldInfo } from "./types";
+import {
+  SEED_CROPS,
+  type CalendarView,
+  type SeedCrop,
+  type SendAction,
+  type ShipmentView,
+  type ToolView,
+  type WorldInfo,
+} from "./types";
 
-/** Pocket card: coins, seed inventory, energy, owned tools and the Garden seed picker. */
+/** Pocket card: coins, seed inventory, energy, owned tools, shipping and the Garden seed picker. */
 export function PocketPanel({
   activeWorld,
   selfCoins,
@@ -13,6 +21,8 @@ export function PocketPanel({
   seed,
   onSeedChange,
   onAction,
+  calendar = null,
+  shipment = null,
 }: {
   activeWorld: WorldInfo | null;
   selfCoins: number | null;
@@ -23,7 +33,37 @@ export function PocketPanel({
   seed: SeedCrop;
   onSeedChange: (seed: SeedCrop) => void;
   onAction: SendAction;
+  calendar?: CalendarView | null;
+  shipment?: ShipmentView | null;
 }) {
+  const cropTable = activeWorld?.cropTable;
+  const calendarMode = Boolean(activeWorld?.calendar && cropTable);
+  const seedOptions = seedOptionsFor(activeWorld);
+  const selectedSeed = seedOptions.some((option) => option.id === seed) ? seed : (seedOptions[0]?.id ?? seed);
+  const seedInventoryText = calendarMode
+    ? `Pocket: ${seedOptions
+        .map(({ id }) => {
+          const crop = cropTable?.[id];
+          return `${crop?.name ?? id} ${selfInventory[crop?.seedItem ?? id] ?? 0}`;
+        })
+        .join(" · ")}`
+    : `Pocket: ${SEED_CROPS.map((crop) => `${crop} × ${selfInventory[crop] ?? 0}`).join(" · ")}`;
+  // Harvested produce lives in the same pocket as seeds; show it alongside the
+  // seed counts once there is something to ship or hand in.
+  const produceText = calendarMode
+    ? (cropTable
+        ? Object.values(cropTable)
+            .filter((crop) => (selfInventory[crop.harvestItem] ?? 0) > 0)
+            .map((crop) => `${crop.name || crop.id} ×${selfInventory[crop.harvestItem] ?? 0}`)
+        : []
+      ).join(" · ")
+    : "";
+  const inventoryText = produceText.length > 0 ? `${seedInventoryText} · ${produceText}` : seedInventoryText;
+  const shipping = calendarMode ? activeWorld?.shipping : undefined;
+  const shippingOpen = calendar !== null && shipping !== undefined && calendar.hour < shipping.cutoffHour;
+  const shippable = cropTable
+    ? Object.values(cropTable).filter((crop) => (selfInventory[crop.harvestItem] ?? 0) > 0)
+    : [];
   return (
     <section className={CARD_CLASS} data-testid="world-lab-pocket">
       <div className="flex items-center justify-between gap-2">
@@ -35,7 +75,7 @@ export function PocketPanel({
         ) : null}
       </div>
       <p className="mt-1.5 font-mono text-xs text-muted" data-testid="world-lab-inventory">
-        Pocket: {SEED_CROPS.map((crop) => `${crop} × ${selfInventory[crop] ?? 0}`).join(" · ")}
+        {inventoryText}
       </p>
       {selfEnergy ? (
         <div className="mt-2">
@@ -57,9 +97,44 @@ export function PocketPanel({
           <p className="mt-1 font-mono text-2xs text-mint-ink" data-testid="world-lab-energy">
             Energy {selfEnergy.current.toFixed(1)} / {selfEnergy.max}
             {activeWorld?.energy
-              ? ` · plant ${activeWorld.energy.plantCost} · water ${activeWorld.energy.waterCost} · harvest ${activeWorld.energy.harvestCost} · +${activeWorld.energy.regenPerSecond}/s`
+              ? ` · plant ${activeWorld.energy.plantCost} · water ${activeWorld.energy.waterCost} · harvest ${activeWorld.energy.harvestCost} · ${
+                  calendarMode ? "daily stamina" : `+${activeWorld.energy.regenPerSecond}/s`
+                }`
               : ""}
           </p>
+        </div>
+      ) : null}
+      {calendarMode && shipping !== undefined && (shippable.length > 0 || (shipment?.value ?? 0) > 0) ? (
+        <div className="mt-2 border-t border-white/10 pt-2" data-testid="world-lab-shipping">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-2xs font-semibold tracking-wide text-muted uppercase">Shipping</h2>
+            <p className="font-mono text-xs text-mint-ink" data-testid="world-lab-shipping-value">
+              Shipping: {shipment?.value ?? 0} coins pending
+            </p>
+          </div>
+          <p className="mt-1 font-mono text-2xs text-muted" data-testid="world-lab-shipping-status">
+            {calendar
+              ? shippingOpen
+                ? `Shipping open · closes at ${hourLabel(shipping.cutoffHour)}`
+                : `Shipping closed · cutoff ${hourLabel(shipping.cutoffHour)}`
+              : "Shipping status pending"}
+          </p>
+          {shippable.length > 0 ? (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {shippable.map((crop) => (
+                <button
+                  className="rounded-full border border-white/10 bg-black/25 px-2.5 py-1 text-xs font-semibold text-ink transition hover:bg-white/10 disabled:opacity-40"
+                  data-testid={`world-lab-ship-${crop.harvestItem}`}
+                  disabled={!shippingOpen}
+                  key={crop.id}
+                  onClick={() => onAction("ship", { item: crop.harvestItem, count: 1 })}
+                  type="button"
+                >
+                  Ship {crop.name || crop.id} (+{crop.sellPrice})
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
       ) : null}
       {selfTools.length > 0 ? (
@@ -106,15 +181,15 @@ export function PocketPanel({
             data-testid="world-lab-seed"
             id="world-lab-seed"
             onChange={(event) => {
-              const next = event.target.value as SeedCrop;
-              if (!SEED_CROPS.includes(next)) return;
+              const next = event.target.value;
+              if (!seedOptions.some((option) => option.id === next)) return;
               onSeedChange(next);
             }}
-            value={seed}
+            value={selectedSeed}
           >
-            {SEED_CROPS.map((crop) => (
-              <option key={crop} value={crop}>
-                {crop}
+            {seedOptions.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
               </option>
             ))}
           </select>

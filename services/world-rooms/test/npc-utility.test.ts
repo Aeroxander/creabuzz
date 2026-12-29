@@ -88,6 +88,19 @@ const DEMO_RAIN_DAY_MS = DEMO_T0_MS + 135_000;
 const DEMO_CLEAR_NIGHT_MS = DEMO_T0_MS + 225_000;
 /** T0 + 305 s is 6.5 h (dawn) and the start of a rain weather window (index 1). */
 const DEMO_RAIN_DAWN_MS = DEMO_T0_MS + 305_000;
+/**
+ * Demo instants at the demo's 6-minute (360 s) day while its legacy 45-second
+ * weather cycle still runs for the Plaza. T0 is 00:00 and a rain window.
+ */
+const DEMO_360_CLEAR_DAY_MS = DEMO_T0_MS + 225_000; // 15 h, clear
+const DEMO_360_RAIN_DAY_MS = DEMO_T0_MS + 135_000; // 9 h, rain
+const DEMO_360_CLEAR_NIGHT_MS = DEMO_T0_MS + 765_000; // 03 h on day 2, clear
+const DEMO_360_RAIN_DAWN_MS = DEMO_T0_MS + 810_000; // 06 h on day 2, rain
+/**
+ * Calendar Garden instants: the demo seed rolls day 0 clear and day 6 rainy.
+ * Each season has 10 days of 360 s.
+ */
+const DEMO_CALENDAR_RAIN_DAY_MS = DEMO_T0_MS + 6 * 360_000;
 
 interface TestClock {
   nowMs: number;
@@ -3609,7 +3622,7 @@ test("both demo worlds open, Tilly starts resting and cycles rest to stroll to t
   ] as const) {
     for (const world of worlds) {
       const dataDir = await mkdtemp(path.join(tmpdir(), "creaton-npc-utility-demo-"));
-      const clock = makeClock(DEMO_CLEAR_DAY_MS);
+      const clock = makeClock(DEMO_360_CLEAR_DAY_MS);
       const runtime = await openRuntime(dataDir, world, clock);
       try {
         const a = new MockTransport();
@@ -3723,6 +3736,9 @@ test("both demo worlds open, Tilly starts resting and cycles rest to stroll to t
         // Existing demo features are intact beside Tilly.
         assert.equal(view("bram").talkable, true, `${label}/${world.worldId}: Bram still talkable`);
         assert.deepEqual(view("pip").trades, [
+          { id: "buy-turnip-seeds", label: "Turnip seeds (4 coins)" },
+          { id: "buy-carrot-seeds", label: "Carrot seeds (6 coins)" },
+          { id: "buy-tomato-seeds", label: "Tomato seeds (10 coins)" },
           { id: "watering-can-for-carrots", label: "Watering Can (2 carrots)", remaining: 1 },
           { id: "sickle-for-turnips", label: "Sickle (2 turnips)", remaining: 1 },
           { id: "carrot-for-turnip", label: "Carrot (1 turnip)", remaining: 2 },
@@ -3738,15 +3754,16 @@ test("both demo worlds open, Tilly starts resting and cycles rest to stroll to t
   }
 });
 
-test("demo Tilly prefers resting in rain or at night at fixed demo instants in both worlds", async () => {
+test("demo Tilly prefers resting in rain or at night at fixed demo instants in the legacy Plaza and the calendar Garden", async () => {
   // Base scores after a rest relief would pick strolling (5.5) over tending
   // (0.5 base + need) and resting (0), but the demo modifiers make resting win
   // whenever rain and/or night applies. Each case starts on a fresh 8 s rest
   // timer; the boundary at tick 8 is scored at start + 7 s.
-  const cases = [
+  const legacyCases = [
     {
       label: "rain+night T0",
       startMs: DEMO_T0_MS,
+      advanceMs: 0,
       weather: "rain",
       phase: "night",
       boundaryWeather: "rain",
@@ -3754,23 +3771,67 @@ test("demo Tilly prefers resting in rain or at night at fixed demo instants in b
     },
     {
       label: "rain+day T0+135",
-      startMs: DEMO_RAIN_DAY_MS,
+      startMs: DEMO_360_RAIN_DAY_MS,
+      advanceMs: 0,
       weather: "rain",
       phase: "day",
       boundaryWeather: "rain",
       boundaryPhase: "day",
     },
     {
-      label: "clear+night T0+225",
-      startMs: DEMO_CLEAR_NIGHT_MS,
+      label: "clear+night T0+765",
+      startMs: DEMO_360_CLEAR_NIGHT_MS,
+      advanceMs: 0,
       weather: "clear",
       phase: "night",
       boundaryWeather: "clear",
       boundaryPhase: "night",
     },
     {
-      label: "rain+dawn T0+305",
-      startMs: DEMO_RAIN_DAWN_MS,
+      label: "rain+dawn T0+810",
+      startMs: DEMO_360_RAIN_DAWN_MS,
+      advanceMs: 0,
+      weather: "rain",
+      phase: "dawn",
+      boundaryWeather: "rain",
+      boundaryPhase: "dawn",
+    },
+  ] as const;
+  // The calendar Garden rolls weather once per day: day 0 is clear and day 6
+  // is rainy with the demo seed. Jump the host clock to the matching day/hour
+  // after joining instead of relying on the 45 s legacy weather cycle.
+  const calendarCases = [
+    {
+      label: "calendar rain+night day 6",
+      startMs: DEMO_T0_MS,
+      advanceMs: DEMO_CALENDAR_RAIN_DAY_MS - DEMO_T0_MS,
+      weather: "rain",
+      phase: "night",
+      boundaryWeather: "rain",
+      boundaryPhase: "night",
+    },
+    {
+      label: "calendar rain+day day 6",
+      startMs: DEMO_T0_MS,
+      advanceMs: DEMO_CALENDAR_RAIN_DAY_MS - DEMO_T0_MS + 135_000,
+      weather: "rain",
+      phase: "day",
+      boundaryWeather: "rain",
+      boundaryPhase: "day",
+    },
+    {
+      label: "calendar clear+night day 0",
+      startMs: DEMO_T0_MS,
+      advanceMs: 0,
+      weather: "clear",
+      phase: "night",
+      boundaryWeather: "clear",
+      boundaryPhase: "night",
+    },
+    {
+      label: "calendar rain+dawn day 6",
+      startMs: DEMO_T0_MS,
+      advanceMs: DEMO_CALENDAR_RAIN_DAY_MS - DEMO_T0_MS + 90_000,
       weather: "rain",
       phase: "dawn",
       boundaryWeather: "rain",
@@ -3782,6 +3843,7 @@ test("demo Tilly prefers resting in rain or at night at fixed demo instants in b
     ["examples/local.json", await readExampleWorlds()],
   ] as const) {
     for (const world of worlds) {
+      const cases = world.garden?.calendar === undefined ? legacyCases : calendarCases;
       for (const entry of cases) {
         const dataDir = await mkdtemp(path.join(tmpdir(), "creaton-npc-utility-demo-bias-"));
         const clock = makeClock(entry.startMs);
@@ -3789,6 +3851,10 @@ test("demo Tilly prefers resting in rain or at night at fixed demo instants in b
         try {
           const a = new MockTransport();
           await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+          if (entry.advanceMs > 0) {
+            clock.advance(entry.advanceMs);
+            runtime.tick(1000);
+          }
           const prefix = `${label}/${world.worldId}/${entry.label}`;
           assert.equal(a.latestInterest().environment?.weather?.id, entry.weather, `${prefix}: initial weather`);
           assert.equal(a.latestInterest().environment?.timeOfDay.phase, entry.phase, `${prefix}: initial phase`);
@@ -3848,7 +3914,7 @@ test("demo Tilly's player-presence modifiers change the choice near the tend or 
       // first 8 s boundary pick tending (10.5) instead of strolling (5.5).
       {
         const dataDir = await mkdtemp(path.join(tmpdir(), "creaton-npc-utility-demo-presence-"));
-        const clock = makeClock(DEMO_CLEAR_DAY_MS);
+        const clock = makeClock(DEMO_360_CLEAR_DAY_MS);
         const runtime = await openRuntime(dataDir, world, clock);
         try {
           const a = new MockTransport();
@@ -3886,7 +3952,7 @@ test("demo Tilly's player-presence modifiers change the choice near the tend or 
       // changes the 30 s boundary from resting (17.6) to tending (6.5 > 5.6 > 5.5).
       {
         const dataDir = await mkdtemp(path.join(tmpdir(), "creaton-npc-utility-demo-presence-"));
-        const clock = makeClock(DEMO_CLEAR_DAY_MS);
+        const clock = makeClock(DEMO_360_CLEAR_DAY_MS);
         const runtime = await openRuntime(dataDir, world, clock);
         try {
           const a = new MockTransport();

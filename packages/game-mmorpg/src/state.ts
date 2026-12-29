@@ -111,6 +111,14 @@ export interface StoredPlayer {
    * portal payloads or the world-save top level. Ignored by coin-free worlds.
    */
   coins?: number;
+  /**
+   * Host-local shipping bin contents waiting for the next shared-day payday:
+   * harvested item ids and counts plus their total sale value. Present only
+   * after the player ships something in a calendar world with shipping; never
+   * part of portable soft state, soft exports/imports, portal payloads, the
+   * world-save top level, or `/worlds`.
+   */
+  shipment?: { items: Record<string, number>; value: number };
   updatedAt: number;
 }
 
@@ -141,6 +149,14 @@ export interface CropRecord {
    * keep deriving ready time from `plantedAt + growSeconds` exactly as before.
    */
   readyAt?: number;
+  /**
+   * Watered nights accumulated in a day-based calendar Garden. Absent on
+   * legacy time-based crops and on old saves, which are treated as zero days
+   * when a calendar is added to an existing world.
+   */
+  daysGrown?: number;
+  /** Number of harvests already taken from a regrowing daily crop. */
+  harvests?: number;
 }
 
 export interface WorldClockData {
@@ -187,6 +203,20 @@ export interface WorldSave {
    * payloads.
    */
   npcUtilityDraws?: Record<string, number>;
+  /**
+   * Shared day-calendar anchor and last applied day index. Host-local
+   * simulation state, present only after a calendar Garden initializes it and
+   * absent for legacy worlds so their save shape stays unchanged. Never part
+   * of portable soft state, exports/imports, manifests, `/worlds` or portals.
+   */
+  calendar?: { anchor: number; dayIndex: number };
+  /**
+   * Tilled plot ids in a day-based calendar Garden. Host-local field state:
+   * present only after the first till and absent for legacy worlds. Never
+   * part of portable soft state, exports/imports, manifests, `/worlds` or
+   * portals.
+   */
+  tilled?: Record<string, true>;
 }
 
 export function emptyWorldSave(worldId: string, shardId: string, kind: WorldKind, rulesetHash: string, seed: string, tickRateHz: number): WorldSave {
@@ -371,6 +401,29 @@ export function validateWorldSave(value: unknown): value is WorldSave {
       }
     }
   }
+  // Shared calendar state is host-local and optional so legacy saves keep
+  // their exact shape; when present the anchor must be finite and the applied
+  // day index a non-negative integer.
+  if (value.calendar !== undefined) {
+    if (!isPlainObject(value.calendar)) return false;
+    const calendar = value.calendar;
+    if (typeof calendar.anchor !== "number" || !Number.isFinite(calendar.anchor)) return false;
+    if (
+      typeof calendar.dayIndex !== "number" ||
+      !Number.isInteger(calendar.dayIndex) ||
+      calendar.dayIndex < 0
+    ) {
+      return false;
+    }
+  }
+  // Tilled plots are host-local calendar state: optional, and when present a
+  // plain map of non-empty plot ids to true.
+  if (value.tilled !== undefined) {
+    if (!isPlainObject(value.tilled)) return false;
+    for (const [plotId, tilled] of Object.entries(value.tilled)) {
+      if (!isNonEmptyString(plotId) || tilled !== true) return false;
+    }
+  }
   for (const player of Object.values(value.players)) {
     if (!isRecord(player)) return false;
     if (typeof player.pubkey !== "string" || typeof player.name !== "string") return false;
@@ -495,6 +548,26 @@ export function validateWorldSave(value: unknown): value is WorldSave {
     ) {
       return false;
     }
+    // Pending shipments are host-local and optional; when present they carry
+    // positive integer item counts and a non-negative integer sale value.
+    if (player.shipment !== undefined) {
+      if (!isPlainObject(player.shipment) || !isPlainObject(player.shipment.items)) return false;
+      for (const [item, count] of Object.entries(player.shipment.items)) {
+        if (!isNonEmptyString(item)) return false;
+        if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > 1000000000) {
+          return false;
+        }
+      }
+      const value = player.shipment.value;
+      if (
+        typeof value !== "number" ||
+        !Number.isInteger(value) ||
+        value < 0 ||
+        value > 1000000000000000
+      ) {
+        return false;
+      }
+    }
   }
   for (const crop of Object.values(value.crops)) {
     if (!isRecord(crop) || typeof crop.crop !== "string" || typeof crop.plantedAt !== "number" || typeof crop.watered !== "boolean") {
@@ -514,6 +587,26 @@ export function validateWorldSave(value: unknown): value is WorldSave {
     // must be finite, non-negative Unix seconds.
     if (crop.pest !== undefined && !isUnixSeconds(crop.pest)) return false;
     if (crop.readyAt !== undefined && !isUnixSeconds(crop.readyAt)) return false;
+    // Daily growth counters are optional so legacy crops load unchanged; when
+    // present they are bounded non-negative integers.
+    if (
+      crop.daysGrown !== undefined &&
+      (typeof crop.daysGrown !== "number" ||
+        !Number.isInteger(crop.daysGrown) ||
+        crop.daysGrown < 0 ||
+        crop.daysGrown > 1000000)
+    ) {
+      return false;
+    }
+    if (
+      crop.harvests !== undefined &&
+      (typeof crop.harvests !== "number" ||
+        !Number.isInteger(crop.harvests) ||
+        crop.harvests < 0 ||
+        crop.harvests > 1000000)
+    ) {
+      return false;
+    }
   }
   return true;
 }

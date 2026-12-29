@@ -9,8 +9,9 @@ animation, picking, audio and a hand-written controller in one file. This layer 
 shared, pure TypeScript package `@creaton/game-play`, wires them into a small playable cozy loop (`/lab/play`) and now
 connects collision, prediction and the animated avatar to the multiplayer world (`/lab/world` + `services/world-rooms`).
 
-> **Code placement (2026-12):** the host-side game layer described below — world config/runtime, Garden/claims, NPCs,
-> quests, trades, coins, tools, seasons, pests, environment and the demo worlds — now lives in
+> **Code placement (2026-12):** the host-side game layer described below — world config/runtime, Garden/claims, shared
+> day calendar, daily crops/stamina/shipping, NPCs, quests, trades, coins, tools, seasons, pests, environment and the
+> demo worlds — now lives in
 > [`packages/game-mmorpg`](../../packages/game-mmorpg). The `services/world-rooms` reference host supplies Colyseus/HTTP
 > transport, portals, directory, social/moderation and the CLI, and composes the genre package. "The host" below means
 > that composition; host-side files that used to be under `services/world-rooms/src/{config,runtime,state,garden,environment}.ts`
@@ -113,10 +114,30 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   the authoritative event; replaying a duplicate command does not re-emit the event.
 - **Host-validated proximity interaction (`interact`):** a new Garden command picks the nearest plot within
   `garden.interactionRange` metres of the plot rectangle's edge (default 2; `GET /worlds` exposes `interactionRange`),
-  or the requested `plotId` if supplied, and advances the next valid step: claim → plant turnip → water → harvest. It
+  or the requested `plotId` if supplied, and advances the next valid step: claim → plant turnip → water → harvest
+  (calendar worlds: claim → till → plant → water → harvest). It
   delegates to the normal action handlers, so ownership/role/state are re-validated and the usual events fire. Errors:
   `no_interaction`, `unknown_plot`, `crop_not_ready`/permission codes. This gives clients a one-key proximity loop
   without trusting client-side range checks.
+- **Shared day calendar farm loop:** the Garden can opt into `garden.calendar` (requires `garden.seasons` and
+  `garden.cropTable`; omitted keeps every legacy timer behavior). The host keeps one shared date and clock for all
+  players: `dayLengthSeconds` (demo 360 s), `seasonDays` (demo 10), starting date/weekday and a deterministic daily
+  clear/rain roll. `world:interest.calendar` carries season/day/weekday/year, hour, phase, day progress, remaining
+  seconds, today's weather and tomorrow's forecast; calendar worlds omit the legacy `season` payload and derive
+  `environment` time-of-day/weather from the same daily clock. The crop table defines season locks, three growth-stage
+  day counts, harvest item/count, sell price and optional regrow nights. Planting requires tilled soil and consumes a
+  seed item; a crop advances one stage per **watered** night, rain waters the day's crops, soil dries overnight, and
+  season-end/winter clears crops while tilled soil stays. `till` charges the plant stamina cost and is a free no-op
+  when repeated; `interact` chains claim → till → plant → water → harvest and refuses double-watering with
+  `already_watered`. Harvests add to the pocket; `ship { item, count? }` moves produce into the player's shipping bin
+  before the configured cutoff hour and pays `sellPrice × count` coins at the next shared-day rollover (the demo
+  Garden cuts off at 17:00 and starts players with 30 coins and a seed shop at Pip). Shared-day rollover restores every
+  player's stamina to `max` and emits `garden:new-day`; payouts emit `garden:shipment-paid`. Energy
+  `regenPerSecond` is ignored in calendar mode. The new commands/events (`till`, `ship`, `garden:tilled`,
+  `garden:shipped`, `garden:new-day`, `garden:shipment-paid`) and the save fields (`calendar`, `tilled`,
+  `CropRecord.daysGrown`/`harvests`, `StoredPlayer.shipment`) are host-local. Pests are rejected with `calendar`
+  rather than silently ignored. Full config/rules are in
+  [`packages/game-mmorpg/README.md`](../../packages/game-mmorpg/README.md#shared-day-calendar-opt-in-farm-loop).
 
 **Reference client (`/lab/world`).**
 
@@ -155,6 +176,24 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   `You're already fully rested.`. When no target is focused the idle hint lists every interaction the world offers
   (e.g. `Walk near a plot, an NPC or a bench and press E.`), and the debug hook reports `restSpots` (count). On worlds
   without energy the same bench rest works as a flavor action and still broadcasts the event.
+- **Shared calendar HUD and daily farm flow:** when `/worlds` advertises `calendar` and `cropTable`, the top bar adds
+  `world-lab-calendar` (`Spring 5 · Friday · Year 1 · 14:30 · Rain today · Clear tomorrow`), replacing the legacy
+  season chip (`world-lab-season` remains for legacy worlds), and the Garden plot prompt gains `E — Till plot` before
+  planting. The seed selector lists the world's crop names in `crops` order from `cropTable` (still sent as
+  `interact.crop`), and `world-lab-inventory` counts seed items (`Turnip 0 · Carrot 0 · Tomato 0`) and harvested
+  produce (`Turnip ×1`). Parsed interest `calendar` / `self.shipment` are exposed in the test hook and reset on world
+  switch/reconnect. Once the pocket holds shippable produce (or a payout is pending), the Pocket shows a Shipping card
+  with `world-lab-shipping-value` (`Shipping: 8 coins pending`), `world-lab-shipping-status` (`Shipping open · closes
+  at 17:00` / closed) and one `world-lab-ship-<item>` button per held crop; clicking sends `ship { item, count: 1 }`,
+  and the next day's payout updates `world-lab-coins`. The calendar E loop is claim → till → plant → water → wait for
+  watered nights → harvest (the HUD also shows `0/3 days` / `1 harvests` on tilled rows and `world-lab-till` in the
+  Garden card). The direct `plant`/`water`/`harvest`/`till` buttons remain; legacy worlds keep the old direct-plant
+  flow, static three-seed picker and season HUD. Browser evidence: a fresh garden at 24 s/day with 20 stamina and no
+  regen bought a turnip seed (30→26 coins), tilled (`Till plot` prompt, energy 18), planted (seed 1→0, energy 14),
+  watered and waited three watered nights (daily stamina restored to 20 each rollover), harvested (`Turnip ×1`,
+  energy 19), shipped under the cutoff (`Shipping: 8 coins pending`), and saw the next rollover pay `Coins 34`; mobile
+  390×844 HUD layout stayed non-overlapping. The legacy seasons/environment/pest bullets below describe timer worlds
+  and the Plaza; in a calendar Garden the daily clock and clear/rain roll supersede their sub-day gameplay effects.
 - **Garden seasons:** when the host configures `garden.seasons`, `/worlds.seasons` advertises the cycle and every
   `world:interest` tick adds `season: { index, id, name, crop, growthMultiplier, progress, remainingSeconds }` (the host
   reads its clock once per tick so every observer of that tick gets the same value). `/lab/world` shows the top-centre
@@ -193,9 +232,9 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   dusk/night. The debug hook adds `lighting` (`mode`, `phase`, `weatherId`, `darkness`, `hour`, sun/ambient/sky colours
   and intensities, `clouds`, `lanternIntensity`, `lanternCount`); hosts without an environment keep the static
   70,000-lux baseline (`mode: "static"`). Lighting is presentation only, resets on world switch and is not in the
-  protocol, saves or `/worlds`. There is no cloud/rain physics, cross-host calendar or off-season weather restriction;
-  3D lighting, overlays and HUD are presentation only. Optional host-timed crop pests are separate fixed-cycle
-  behaviour (below), not weather simulation.
+  protocol, saves or `/worlds`. There is no cloud/rain physics or cross-host calendar; the opt-in per-world shared
+  calendar (above) adds season-locked crops and winter clearing. 3D lighting, overlays and HUD are presentation only.
+  Optional host-timed crop pests are separate fixed-cycle behaviour (below), not weather simulation.
 - **Crop pests:** a Garden may configure `garden.pests` (`afterSeconds` integer 1..86400 default 10, optional `weather`
   1..8 configured weather ids requiring a weather cycle; invalid/non-object values fail `world-host: garden pests for
   <worldId> ...`; omitted = no pests, and the demo has none). The garden tick deterministically gives each crop at most
@@ -278,12 +317,14 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   `StoredPlayer.tradeCounts` (validated on load; old saves load; persisted across restarts; never carried or cleared by
   soft exports/imports/portals; stale ids ignored; removing `stock` makes a trade unlimited again, lowering it can sell
   out immediately and raising it adds remaining). Results/events are unchanged and trades add no manifest fields. The
-  demo gives **Pip** three trades — Watering Can (2 carrots, stock 1), Sickle (2 turnips, stock 1) and Carrot (1
-  turnip, stock 2) — while the Watering Can costs 2 carrots; because Bram's errand rewards 2 carrots + the Hoe, the demo
-  loop is farm a turnip → hand it to Bram or exchange turnips for carrots with Pip (up to 2) → buy the Watering Can →
-  farm faster → buy the Sickle.
+  demo gives **Pip** six trades — three seed trades for coins (Turnip seeds 4, Carrot seeds 6, Tomato seeds 10) plus
+  Watering Can (2 carrots, stock 1), Sickle (2 turnips, stock 1) and Carrot (1 turnip, stock 2) — while the Watering Can
+  costs 2 carrots; because Bram's errand rewards 2 carrots + the Hoe, the legacy loop is farm a turnip → hand it to Bram
+  or exchange turnips for carrots with Pip (up to 2) → buy the Watering Can → farm faster → buy the Sickle. The current
+  calendar demo starts both worlds at 30 coins so seeds can be bought before the first harvest.
 - **Coins (optional currency):** a world may configure `coins: { starting?: integer 0..1000000000 }` (default 0; non-object
-  or invalid fails `world-host: world "<worldId>" coins ...`); omitted means coin-free (the demo worlds are coin-free).
+  or invalid fails `world-host: world "<worldId>" coins ...`); omitted means coin-free (the demo worlds enable
+  `starting: 30` for the seed shop and shipping; omit the field for a coin-free world).
   Quest `reward.coins` (integer 1..1e9) and trade `give.coins`/`receive.coins` (1..1e9) are accepted only when the world
   configures `coins`; wrong bounds/coin-free violations fail `world-host: npc "<id>" quests[i].reward.coins ...` /
   `trades[i].give.coins ...` / `.receive.coins ...`. Balances live per player in optional host-local
@@ -558,8 +599,9 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   is unaffected; locked quests are not listed in interest until accepted. The demo world
   has five villagers: **Guide** (Wren; greeting/patrolling schedule, base lines and low-energy/turnip/patrolling rules),
   **Moss** the gardener (avatar `gardener`, stationary at (6.5, 6), `tending`, carrot rule), **Pip** the merchant
-  (avatar `merchant`, stationary at (11.5, 1.5), `trading`, tomato rule and three stock-limited barter trades — Watering
-  Can for 2 carrots (stock 1), Sickle for 2 turnips (stock 1) and Carrot for 1 turnip (stock 2)), **Bram** the elder
+  (avatar `merchant`, stationary at (11.5, 1.5), `trading`, tomato rule, three seed trades for coins and three
+  stock-limited barter trades — Watering Can for 2 carrots (stock 1), Sickle for 2 turnips (stock 1) and Carrot for 1
+  turnip (stock 2)), **Bram** the elder
   (default Wren avatar, stationary at (3.5, 1.5), a dialogue tree with `Bram's Turnip
   Errand`: bring 1 turnip for 2 carrots and the **Hoe** tool, repeatable — accept and hand in again for 2 carrots each
   cycle; choice filtering hides the hand-in until the errand is active and the turnip is held) and **Tilly** the gardener (avatar `gardener`, needs-driven
@@ -766,9 +808,10 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   [images/one-game-world-lab-lighting-night.png](images/one-game-world-lab-lighting-night.png),
   [images/one-game-world-lab-lighting-rain.png](images/one-game-world-lab-lighting-rain.png). Visual sign-off is a
   human task;
-- a **live-demo environment check** on `:4200` Garden: the demo host advertised the 240 s day / 45 s clear-rain-heat
-  cycle for both worlds; the Garden HUD read `Day · 16:21 · Rain · regen ×1.5` with the daylight and rain overlays
-  present;
+- a **live-demo environment check** on `:4200` Garden: before the calendar slice the demo host advertised the 240 s day /
+  45 s clear-rain-heat cycle for both worlds; the Garden HUD read `Day · 16:21 · Rain · regen ×1.5` with the daylight
+  and rain overlays present. The current demo uses 360 s days; the Garden's shared calendar (above) supplies its daily
+  weather and clock, while the Plaza keeps the 45 s weather cycle;
 - a **tools run** in a Garden (energy max 20 starting 12, costs 3/2/1, regen 0; tools `hoe`
   plantEnergyDiscount 1, `watering-can` waterEnergyDiscount 1, `sickle` harvestBonus 1; Bram's errand reward carrot ×1
   + `tools: ["hoe"]`): at join debug `tools` was `[]` and no `world-lab-tools` row rendered. Alice accepted Bram's
@@ -859,7 +902,7 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   (`Coins 0`, carrot 2, stock `Sold out`, button disabled). The save held `coins: 0` and `tradeCounts.pip["buy-carrot"] =
   2`; after a real SIGTERM host restart the client auto-reconnected at Pip with `Coins 0`, carrot ×2 and the sold-out
   button persisted. Screenshot: [images/one-game-world-lab-coins.png](images/one-game-world-lab-coins.png). A live demo
-  check confirmed the demo remains coin-free (no `coins` in the debug snapshot or HUD) while filtered Bram dialogue
+  check (before the coin-enabled seed-shop/shipping slice) confirmed a coin-free demo had no `coins` in the debug snapshot or HUD while filtered Bram dialogue
   still worked;
 - a **crop-pest run** in a Garden (grow 8 s, energy max 30 starting 20, costs 1/1/1, regen 0, `pests: { afterSeconds: 2 }`):
   claim/plant/water left energy 18 and stage 1; pests appeared at ~2.1 s (`crop.pest` true, stage 1, `readyAt` unchanged,
@@ -1093,7 +1136,7 @@ Idle).
   deeper weather (day/night, weather
   with energy-regen, planting-time growth and rain auto-watering effects plus a next-weather forecast are in place),
   deeper tools/economy (general shop UI, starting tools; barter and coin trades, stock limits, opt-in tool switching and
-  tool durability exist, with coins optional and the demo coin-free), physical-device performance/long-session
+  tool durability exist; coins are optional and the current demo enables them for seeds/shipping), physical-device performance/long-session
   coverage and the remaining CC0 crop/interior packs (the Quaternius nature pack is done). Gameplay data does not travel through portals; the target host enforces its own
   signed rules. The world lab verifies manifest signatures/expiry/host+world binding before using `gameplay`; session
   proofs/portal consent now come from shared `playerSessionProofTemplate`/`portalConsentTemplate` builders and commands
@@ -1211,15 +1254,15 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/game-mmorpg check
-pnpm --filter @creaton/game-mmorpg test        # 90 genre tests (config/runtime/garden/NPC rules)
+pnpm --filter @creaton/game-mmorpg test        # 102 genre tests (config/runtime/garden/calendar/NPC rules)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 496 host integration tests (host + genre; 586 combined with game-mmorpg)
+pnpm --filter @creaton/world-rooms test        # 496 host integration tests (host + genre; 598 combined with game-mmorpg)
 
 # web client/package tests + build
 cd gameweb
 ~/.local/bin/one check
-~/.local/bin/one test          # 100 tests, including 55 gameplay + 12 world-lighting + 4 NPC-talk helper + 5 scene-transform + 2 performance-helper + 4 manifest + 4 protocol-template tests
-node scripts/test-unit.mjs     # the same 100 pure tests without the One binary (Node 24 + tsx + test-support shims)
+~/.local/bin/one test          # 106 tests, including 55 gameplay + 12 world-lighting + 4 NPC-talk helper + 5 scene-transform + 2 performance-helper + 4 manifest + 4 protocol-template + 6 shared-calendar helper tests
+node scripts/test-unit.mjs     # the same 106 pure tests without the One binary (Node 24 + tsx + test-support shims)
 ~/.local/bin/one build
 ~/.local/bin/one serve --port 3100
 # open http://127.0.0.1:3100/lab/play in a WebGPU browser

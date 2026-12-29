@@ -712,25 +712,38 @@ test("trades accept give/receive coins in bounds only with configured world coin
 });
 
 // ---------------------------------------------------------------------------
-// Config: demos stay coin-free
+// Config: demos fund the seed shop
 // ---------------------------------------------------------------------------
 
-test("demo CLI defaults and examples/local.json stay coin-free and resolve without coins", async () => {
-  assert.equal(JSON.stringify(DEFAULT_WORLDS).includes('"coins"'), false, "CLI demos configure no coins");
-  for (const raw of DEFAULT_WORLDS) assert.equal(Object.hasOwn(raw as object, "coins"), false);
-  for (const resolved of resolveWorlds(DEFAULT_WORLDS)) {
-    assert.equal(Object.hasOwn(resolved, "coins"), false, `${resolved.worldId} CLI demo stays coin-free`);
-    assert.equal(JSON.stringify(resolved).includes('"coins"'), false);
-  }
-
-  const rawText = await readFile(new URL("../examples/local.json", import.meta.url), "utf8");
-  assert.equal(rawText.includes('"coins"'), false, "example JSON configures no coins");
-  const parsed = JSON.parse(rawText) as { worlds: WorldDefinition[] };
+test("demo CLI defaults and examples/local.json fund the seed shop with 30 starting coins", async () => {
+  const parsed = JSON.parse(
+    await readFile(new URL("../examples/local.json", import.meta.url), "utf8"),
+  ) as { worlds: WorldDefinition[] };
   assert.ok(Array.isArray(parsed.worlds) && parsed.worlds.length > 0);
-  for (const raw of parsed.worlds) assert.equal(Object.hasOwn(raw, "coins"), false);
-  for (const resolved of resolveWorlds(parsed.worlds)) {
-    assert.equal(Object.hasOwn(resolved, "coins"), false, `${resolved.worldId} example world stays coin-free`);
-    assert.equal(JSON.stringify(resolved).includes('"coins"'), false);
+  for (const [label, rawWorlds] of [
+    ["CLI defaults", DEFAULT_WORLDS],
+    ["examples/local.json", parsed.worlds],
+  ] as const) {
+    for (const raw of rawWorlds) {
+      assert.deepEqual((raw as { coins?: unknown }).coins, { starting: 30 }, `${label}/${raw.worldId}: raw coins`);
+    }
+    for (const resolved of resolveWorlds(rawWorlds)) {
+      assert.deepEqual(resolved.coins, { starting: 30 }, `${label}/${resolved.worldId}: resolved coins`);
+    }
+  }
+  // The garden's seed shop is the coin sink; each coin-priced seed trade names
+  // a seed item that the crop table consumes.
+  const garden = resolveWorlds(DEFAULT_WORLDS).find((world) => world.worldId === "garden")!;
+  const seedItems = new Set(Object.values(garden.garden!.cropTable!).map((crop) => crop.seedItem));
+  const pip = garden.npcs.find((npc) => npc.id === "pip")!;
+  const seedTrades = pip.trades!.filter((trade) => trade.give.coins !== undefined);
+  assert.equal(seedTrades.length, 3);
+  for (const trade of seedTrades) {
+    assert.equal(trade.stock, null, `${trade.id}: seed trades are unlimited`);
+    assert.ok(trade.give.coins! > 0);
+    assert.equal(Object.keys(trade.receive.items).length, 1);
+    assert.ok(seedItems.has(Object.keys(trade.receive.items)[0]!), `${trade.id}: sells a configured seed`);
+    assert.equal(trade.receive.tools?.length ?? 0, 0);
   }
 });
 

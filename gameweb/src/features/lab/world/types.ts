@@ -38,6 +38,14 @@ export interface WorldInfo {
   restSpots?: RestSpot[];
   /** Host-local Garden season config (unsigned convenience; null when seasons are disabled). */
   seasons?: GardenSeasonsInfo | null;
+  /** Host-local shared-day calendar config (unsigned convenience; absent on legacy worlds). */
+  calendar?: CalendarInfo;
+  /** Crop ids available for planting in a calendar Garden, in display order. */
+  crops?: string[];
+  /** Calendar Garden crop definitions keyed by crop id. */
+  cropTable?: Record<string, CropInfo>;
+  /** Optional calendar Garden shipping bin settings. */
+  shipping?: ShippingInfo;
   /** Browser-side manifest verification result (signed/expiry/server/world binding). */
   manifestVerified?: boolean;
   /** Manifest hash when verification succeeded. */
@@ -83,6 +91,38 @@ export interface GardenSeasonsInfo {
   cycle: GardenSeasonInfo[];
 }
 
+/** Host-local shared-day Garden calendar config from `/worlds` (absent on legacy worlds). */
+export interface CalendarInfo {
+  dayLengthSeconds: number;
+  seasonDays: number;
+  start: { season: string; day: number; year: number; weekday: number };
+  weather: { seed: string; rainChance: number };
+}
+
+/** One calendar-mode crop definition from `/worlds.cropTable`. */
+export interface CropInfo {
+  id: string;
+  name: string;
+  seasons: string[];
+  days: [number, number, number];
+  regrow: number | null;
+  harvest: number;
+  seedItem: string;
+  harvestItem: string;
+  sellPrice: number;
+}
+
+/** Calendar Garden shipping bin config from `/worlds.shipping`. */
+export interface ShippingInfo {
+  cutoffHour: number;
+}
+
+/** Pending shipment contents from `world:interest.self.shipment` in shipping-enabled calendar Gardens. */
+export interface ShipmentView {
+  items: Record<string, number>;
+  value: number;
+}
+
 /** Host-authoritative current season, sent in `world:interest.season` only when seasons are enabled. */
 export interface SeasonView {
   index: number;
@@ -113,6 +153,31 @@ export interface WeatherView {
   remainingSeconds: number;
   /** Next cycle entry after the active one (wraps); used for the HUD forecast. */
   next?: { index: number; id: string; name: string };
+}
+
+/** One day's deterministic weather in a calendar world. */
+export interface CalendarWeatherView {
+  id: "clear" | "rain";
+  name: string;
+  watersCrops: boolean;
+}
+
+/** Host-clock shared calendar, date, time and weather forecast from `world:interest.calendar`. */
+export interface CalendarView {
+  dayIndex: number;
+  year: number;
+  season: { index: number; id: string; name: string };
+  /** Day within the current season, 1..seasonDays. */
+  day: number;
+  daysInSeason: number;
+  weekday: { index: number; name: string };
+  hour: number;
+  phase: TimeOfDayView["phase"];
+  dayProgress: number;
+  remainingSeconds: number;
+  weather: CalendarWeatherView;
+  /** Tomorrow's rolled weather, shown as the HUD forecast. */
+  forecast: CalendarWeatherView;
 }
 
 /** Host-clock day/night and weather state from `world:interest.environment` (present only when configured). */
@@ -189,7 +254,25 @@ export interface PlotView {
   width: number;
   depth: number;
   owner: string | null;
-  crop: { crop: string; plantedAt: number; watered: boolean; stage: number; readyAt: number; pest?: boolean } | null;
+  /** Present only in calendar Gardens: whether the soil has been tilled. */
+  tilled?: boolean;
+  crop: PlotCropView | null;
+}
+
+export interface PlotCropView {
+  crop: string;
+  plantedAt: number;
+  watered: boolean;
+  stage: number;
+  /** Present in legacy timed Gardens; calendar crops grow by watered nights instead. */
+  readyAt?: number;
+  pest?: boolean;
+  /** Present only in calendar Gardens: watered nights accumulated. */
+  daysGrown?: number;
+  /** Present only in calendar Gardens: watered nights until ready. */
+  daysToReady?: number;
+  /** Present only in calendar Gardens: harvests already taken. */
+  harvests?: number;
 }
 
 export interface InterestPayload {
@@ -210,11 +293,15 @@ export interface InterestPayload {
     tools?: ToolView[];
     /** Equip-mode active tool id; null in stack-mode worlds or when none is owned. */
     equippedTool?: string | null;
+    /** Pending shipping bin contents; sent in calendar Gardens that configure shipping. */
+    shipment?: ShipmentView;
   };
   players: PlayerView[];
   plots: PlotView[];
   npcs?: NpcView[];
   season?: SeasonView;
+  /** Shared day calendar; present only in calendar-mode Gardens. */
+  calendar?: CalendarView;
   environment?: EnvironmentView;
 }
 
@@ -246,7 +333,9 @@ export type InteractionFocus =
   | { kind: "npc"; npcId: string; prompt: string; actionable: true }
   | { kind: "rest"; spotId: string; prompt: string; actionable: true };
 
-export type SeedCrop = "turnip" | "carrot" | "tomato";
+/** Seed crop id: legacy Garden seed ids or any id from a calendar world's crop table. */
+export type SeedCrop = string;
+/** Legacy Garden seed crops, kept as the default picker when a world has no calendar crop table. */
 export const SEED_CROPS: readonly SeedCrop[] = ["turnip", "carrot", "tomato"];
 
 export interface ChatLine {

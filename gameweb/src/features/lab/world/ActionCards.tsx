@@ -21,12 +21,15 @@ export function GardenActions({
   plots,
   selectedPlot,
   seed,
+  canTill = false,
   onSelectPlot,
   onAction,
 }: {
   plots: PlotView[];
   selectedPlot: PlotView | null;
   seed: SeedCrop;
+  /** Day-based calendar Gardens add the tilling step; legacy timed Gardens plant directly. */
+  canTill?: boolean;
   onSelectPlot: (plotId: string) => void;
   onAction: SendAction;
 }) {
@@ -41,6 +44,17 @@ export function GardenActions({
       <div className="mt-2 flex flex-wrap gap-1.5" data-testid="world-lab-plots">
         {plots.map((plot) => {
           const selected = selectedPlot?.plotId === plot.plotId;
+          const daily = plot.crop
+            ? typeof plot.crop.daysGrown === "number" && typeof plot.crop.daysToReady === "number"
+              ? ` · ${plot.crop.daysGrown}/${plot.crop.daysGrown + plot.crop.daysToReady} days${
+                  typeof plot.crop.harvests === "number" && plot.crop.harvests > 0
+                    ? ` · ${plot.crop.harvests} harvests`
+                    : ""
+                }`
+              : ""
+            : "";
+          const tilled =
+            typeof plot.tilled === "boolean" ? (plot.tilled ? " · tilled" : " · untilled") : "";
           return (
             <button
               aria-pressed={selected}
@@ -58,8 +72,8 @@ export function GardenActions({
                   {" "}
                   {plot.owner ? shortKey(plot.owner) : "unclaimed"}
                   {plot.crop
-                    ? ` · ${plot.crop.crop} stage ${plot.crop.stage}${plot.crop.pest ? " · pests" : ""}`
-                    : ""}
+                    ? ` · ${plot.crop.crop} stage ${plot.crop.stage}${plot.crop.pest ? " · pests" : ""}${daily}${tilled}`
+                    : tilled}
                 </span>
               </span>
             </button>
@@ -77,6 +91,17 @@ export function GardenActions({
         >
           Claim plot
         </button>
+        {canTill ? (
+          <button
+            className="btn btn-ghost btn-sm text-ink"
+            data-testid="world-lab-till"
+            disabled={!selectedPlot}
+            onClick={() => selectedPlot && onAction("till", { plotId: selectedPlot.plotId })}
+            type="button"
+          >
+            Till
+          </button>
+        ) : null}
         <button
           className="btn btn-ghost btn-sm text-ink"
           data-testid="world-lab-plant"

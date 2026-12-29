@@ -55,6 +55,8 @@ const T0 = 1_800_000_000;
 const BENCH_SPOT: RestSpotDefinition = { id: "bench", name: "Bench", x: 0, z: 0, radius: 2.2, cooldownSeconds: 10 };
 /** Resolved bench configured by both demo worlds next to the decorative bench prop. */
 const DEMO_BENCH: ResolvedRestSpot = { id: "bench", name: "bench", x: 3.2, z: 4, radius: 2.2, cooldownSeconds: 10 };
+/** The calendar Garden keeps the same bench but makes a full stamina restore a once-a-day pause. */
+const DEMO_GARDEN_BENCH: ResolvedRestSpot = { ...DEMO_BENCH, cooldownSeconds: 600 };
 
 function energyConfig(overrides: Partial<NonNullable<GardenEnergyOptions>> = {}): GardenEnergyOptions {
   return { max: 10, starting: 10, plantCost: 4, waterCost: 2, harvestCost: 3, regenPerSecond: 1, ...overrides };
@@ -395,7 +397,8 @@ test("demo configs carry the bench rest spot in both worlds without adding colli
     const resolved = resolveWorlds(worlds);
     assert.deepEqual(resolved.map((world) => world.worldId), ["plaza", "garden"], label);
     for (const world of resolved) {
-      assert.deepEqual(world.restSpots, [DEMO_BENCH], `${label}: ${world.worldId} rest spots`);
+      const expectedBench = world.worldId === "garden" ? DEMO_GARDEN_BENCH : DEMO_BENCH;
+      assert.deepEqual(world.restSpots, [expectedBench], `${label}: ${world.worldId} rest spots`);
       // No collision or scene data is derived from rest spots.
       const stripped = { ...worlds[resolved.indexOf(world)]! };
       delete stripped.restSpots;
@@ -404,7 +407,8 @@ test("demo configs carry the bench rest spot in both worlds without adding colli
       assert.deepEqual(world.scene, withoutRest.scene, `${label}: ${world.worldId} scene unchanged`);
     }
     for (const world of worlds) {
-      assert.deepEqual(world.restSpots, [DEMO_BENCH], `${label}: raw ${world.worldId} rest spots`);
+      const expectedBench = world.worldId === "garden" ? DEMO_GARDEN_BENCH : DEMO_BENCH;
+      assert.deepEqual(world.restSpots, [expectedBench], `${label}: raw ${world.worldId} rest spots`);
     }
   }
 });
@@ -1185,7 +1189,8 @@ test("demo host exposes the bench rest spot on both worlds through /worlds while
       ["plaza", "garden"],
     );
     for (const world of body.worlds) {
-      assert.deepEqual(world.restSpots, [DEMO_BENCH], `${world.worldId} bench`);
+      const expectedBench = world.worldId === "garden" ? DEMO_GARDEN_BENCH : DEMO_BENCH;
+      assert.deepEqual(world.restSpots, [expectedBench], `${world.worldId} bench`);
       // The rest spot matches the existing decorative bench prop and collision box.
       assert.ok(
         world.scene.props.some((prop: any) => prop.asset === "bench" && prop.x === 3.2 && prop.z === 4),

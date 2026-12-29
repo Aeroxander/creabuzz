@@ -116,7 +116,7 @@ const FLAGLESS_ENVIRONMENT: WorldEnvironmentDefinition = {
 
 /** The exact demo environment required in both worlds of both demo configs. */
 const DEMO_ENVIRONMENT: WorldEnvironmentDefinition = {
-  dayLengthSeconds: 240,
+  dayLengthSeconds: 360,
   weather: {
     lengthSeconds: 45,
     cycle: [
@@ -127,7 +127,7 @@ const DEMO_ENVIRONMENT: WorldEnvironmentDefinition = {
   },
 };
 const RESOLVED_DEMO_ENVIRONMENT: ResolvedWorldEnvironment = {
-  dayLengthSeconds: 240,
+  dayLengthSeconds: 360,
   weather: {
     lengthSeconds: 45,
     cycle: [
@@ -2377,7 +2377,7 @@ test("both demo configs configure the environment in both worlds, open with it, 
     assert.equal(plaza.garden, undefined, `${label}: plaza has no garden options`);
     assert.equal(garden.garden?.growSeconds, 20, `${label}: garden growSeconds`);
     assert.equal(garden.garden?.energy?.max, 100, `${label}: garden energy max`);
-    assert.equal(garden.garden?.energy?.regenPerSecond, 1.5, `${label}: garden energy base regen`);
+    assert.equal(garden.garden?.energy?.regenPerSecond, 0, `${label}: calendar mode disables passive energy regen`);
     assert.ok(garden.garden?.seasons, `${label}: garden seasons remain configured`);
 
     // Existing demo actors survive the environment addition in both worlds.

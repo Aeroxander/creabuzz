@@ -1408,8 +1408,26 @@ test("interest npcs[].trades lists trimmed {id,label} in config order only for c
   }
 });
 
-test("both demo configs give Pip three stock-limited trades, keep the rest of Pip and other NPCs intact, and complete Bram's reward into Pip's Watering Can in both worlds", async () => {
+test("both demo configs give Pip three seed trades and three stock-limited barter trades, keep the rest of Pip and other NPCs intact, and complete Bram's reward into Pip's Watering Can in both worlds", async () => {
   const rawTrades: NpcTradeDefinition[] = [
+    {
+      id: "buy-turnip-seeds",
+      label: "Turnip seeds (4 coins)",
+      give: { coins: 4 },
+      receive: { items: { "turnip-seed": 1 } },
+    },
+    {
+      id: "buy-carrot-seeds",
+      label: "Carrot seeds (6 coins)",
+      give: { coins: 6 },
+      receive: { items: { "carrot-seed": 1 } },
+    },
+    {
+      id: "buy-tomato-seeds",
+      label: "Tomato seeds (10 coins)",
+      give: { coins: 10 },
+      receive: { items: { "tomato-seed": 1 } },
+    },
     {
       id: "watering-can-for-carrots",
       label: "Watering Can (2 carrots)",
@@ -1433,6 +1451,27 @@ test("both demo configs give Pip three stock-limited trades, keep the rest of Pi
     },
   ];
   const resolvedTrades: ResolvedNpcTrade[] = [
+    {
+      id: "buy-turnip-seeds",
+      label: "Turnip seeds (4 coins)",
+      give: { items: {}, coins: 4 },
+      receive: { items: { "turnip-seed": 1 }, tools: [] },
+      stock: null,
+    },
+    {
+      id: "buy-carrot-seeds",
+      label: "Carrot seeds (6 coins)",
+      give: { items: {}, coins: 6 },
+      receive: { items: { "carrot-seed": 1 }, tools: [] },
+      stock: null,
+    },
+    {
+      id: "buy-tomato-seeds",
+      label: "Tomato seeds (10 coins)",
+      give: { items: {}, coins: 10 },
+      receive: { items: { "tomato-seed": 1 }, tools: [] },
+      stock: null,
+    },
     {
       id: "watering-can-for-carrots",
       label: "Watering Can (2 carrots)",
@@ -1519,9 +1558,9 @@ test("both demo configs give Pip three stock-limited trades, keep the rest of Pi
           rawTrades.map(({ id, label: tradeLabel, stock }) => ({
             id,
             label: tradeLabel,
-            remaining: stock,
+            ...(stock === undefined ? {} : { remaining: stock }),
           })),
-          `${label}/${world.worldId}: Pip advertises all three stocked trades at full remaining`,
+          `${label}/${world.worldId}: Pip advertises the seed trades and all stocked trades at full remaining`,
         );
         const bramView = views.find((npc) => npc.id === "bram")!;
         assert.equal(Object.hasOwn(bramView, "trades"), false, `${label}/${world.worldId}: Bram has no trades`);
@@ -1581,6 +1620,9 @@ test("both demo configs give Pip three stock-limited trades, keep the rest of Pi
         assert.deepEqual(
           a.latestInterest().npcs.find((npc) => npc.id === "pip")!.trades,
           [
+            { id: "buy-turnip-seeds", label: "Turnip seeds (4 coins)" },
+            { id: "buy-carrot-seeds", label: "Carrot seeds (6 coins)" },
+            { id: "buy-tomato-seeds", label: "Tomato seeds (10 coins)" },
             { id: "watering-can-for-carrots", label: "Watering Can (2 carrots)", remaining: 0 },
             { id: "sickle-for-turnips", label: "Sickle (2 turnips)", remaining: 1 },
             { id: "carrot-for-turnip", label: "Carrot (1 turnip)", remaining: 0 },

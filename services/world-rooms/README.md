@@ -13,8 +13,9 @@ for the default demo, but owns only the generic hosting concerns:
   `--config`.
 - `examples/` — host config examples, including the two-world demo and the federation pair.
 
-The farm/Plaza gameplay — garden claims and crops, NPCs, dialogue and quests, trades, coins, tools, seasons, pests,
-world environment and the demo worlds — lives in
+The farm/Plaza gameplay — garden claims and crops, the shared day calendar, tilled daily crops, daily stamina, seed
+shop and shipping, NPCs, dialogue and quests, trades, coins, tools, seasons, pests, world environment and the demo
+worlds — lives in
 [`packages/game-mmorpg`](../../packages/game-mmorpg/README.md). Its host-side documentation (features, config,
 test matrix, browser evidence) moved with it.
 
@@ -38,14 +39,14 @@ The host is a **local reference, not production**. See
 
 ```sh
 pnpm --filter @creaton/game-mmorpg check   # genre layer
-pnpm --filter @creaton/game-mmorpg test    # 90 tests
+pnpm --filter @creaton/game-mmorpg test    # 102 tests
 pnpm --filter @creaton/world-rooms check   # host transports
 pnpm --filter @creaton/world-rooms test    # 496 tests (host integration, real Colyseus/HTTP/social/federation)
 ```
 
-The previous 586-test `world-rooms` suite was split without losing coverage: 90 pure package tests moved to
-`packages/game-mmorpg/test`, while the 496 integration tests that need the host, example config, moderation or social
-code stay here. **586 total.**
+The previous 586-test `world-rooms` suite was split without losing coverage: the original 90 pure package tests moved
+to `packages/game-mmorpg/test`, while the 496 integration tests that need the host, example config, moderation or
+social code stay here. The shared-calendar slice adds 12 package tests, so the current total is **598** (102 + 496).
 
 ## Boundary (what is deliberately not generic yet)
 

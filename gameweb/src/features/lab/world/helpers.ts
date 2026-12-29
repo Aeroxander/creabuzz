@@ -1,6 +1,8 @@
 import { PLAYER_RADIUS, type CollisionWorld } from "@creaton/game-play";
 import { checkWorldManifest, gameplayFromManifest, type GameplayManifestData } from "../world-manifest";
+import { SEED_CROPS } from "./types";
 import type {
+  CalendarView,
   ChatLine,
   EnvironmentView,
   PlotView,
@@ -103,12 +105,17 @@ export function distanceToPlot(plot: PlotView, x: number, z: number): number {
 /** Client-side prompt for the next step; the host still validates ownership and state for the actual `interact`. */
 export function plotPromptFor(plot: PlotView, seed: SeedCrop): { prompt: string; actionable: boolean } {
   if (!plot.owner) return { prompt: "Claim plot", actionable: true };
-  if (!plot.crop) return { prompt: `Plant ${seed}`, actionable: true };
+  if (!plot.crop) {
+    // Calendar Gardens require tilled soil before planting; legacy Garden plots omit `tilled`.
+    if (plot.tilled === false) return { prompt: "Till plot", actionable: true };
+    return { prompt: `Plant ${seed}`, actionable: true };
+  }
   const crop = plot.crop.crop;
   // A pest is always the next E step: clearing it resumes growth and unlocks harvest.
   if (plot.crop.pest) return { prompt: "Clear pests", actionable: true };
-  if (!plot.crop.watered) return { prompt: `Water ${crop}`, actionable: true };
+  // A mature crop is harvested even if the overnight rollover cleared its watered flag.
   if (plot.crop.stage >= 3) return { prompt: `Harvest ${crop}`, actionable: true };
+  if (!plot.crop.watered) return { prompt: `Water ${crop}`, actionable: true };
   return { prompt: `${crop.charAt(0).toUpperCase()}${crop.slice(1)} is growing…`, actionable: false };
 }
 
@@ -141,6 +148,48 @@ export function describeEvent(event: any): ChatLine | null {
   if (event?.type === "garden:pests") return { id, kind: "event", who: "garden", text: `pests appeared on ${data.plotId}` };
   if (event?.type === "garden:pests-cleared") {
     return { id, kind: "event", who: shortKey(data.from), text: `cleared pests on ${data.plotId}` };
+  }
+  if (event?.type === "garden:tilled") {
+    return { id, kind: "event", who: shortKey(data.from), text: `tilled ${data.plotId}` };
+  }
+  if (event?.type === "garden:shipped") {
+    const pending =
+      typeof data.pendingValue === "number" ? ` · ${data.pendingValue} coins pending` : "";
+    return {
+      id,
+      kind: "event",
+      who: shortKey(data.from),
+      text: `shipped ${data.item} ×${data.count} (+${data.value} coins)${pending}`,
+    };
+  }
+  if (event?.type === "garden:shipment-paid") {
+    const items =
+      data.items && typeof data.items === "object"
+        ? Object.entries(data.items)
+            .map(([item, count]) => `${item} ×${count}`)
+            .join(", ")
+        : "";
+    return {
+      id,
+      kind: "event",
+      who: data.name || shortKey(data.from),
+      text: `shipment paid: ${data.value} coins${items ? ` (${items})` : ""}`,
+    };
+  }
+  if (event?.type === "garden:new-day") {
+    const date = [data.seasonName, data.day]
+      .filter((part) => part !== undefined && part !== null && part !== "")
+      .join(" ");
+    const weekday = typeof data.weekday === "string" ? ` · ${data.weekday}` : "";
+    const year = typeof data.year === "number" ? ` · Year ${data.year}` : "";
+    const weather = typeof data.weatherName === "string" ? ` · ${data.weatherName} today` : "";
+    const forecast = typeof data.forecastName === "string" ? ` · ${data.forecastName} tomorrow` : "";
+    return {
+      id,
+      kind: "event",
+      who: "garden",
+      text: `new day: ${date}${weekday}${year}${weather}${forecast}`,
+    };
   }
   if (event?.type === "npc:talk") {
     return { id, kind: "npc", who: data.name || "NPC", text: `“${String(data.line ?? "")}”` };
@@ -189,6 +238,50 @@ export function seasonHudText(season: SeasonView): string {
   const percent = Math.round(Math.min(Math.max(season.progress, 0), 1) * 100);
   const seconds = Math.max(0, Math.ceil(season.remainingSeconds));
   return `Season ${season.name} · ${focus} · ${percent}% · ${seconds}s left`;
+}
+
+/** Format a calendar hour as a 24-hour HH:MM label (clamped 0..24, matching the host). */
+export function hourLabel(hour: number): string {
+  const clamped = Math.min(Math.max(hour, 0), 24);
+  const whole = Math.floor(clamped);
+  const minutes = Math.round((clamped - whole) * 60);
+  const carry = minutes === 60 ? 1 : 0;
+  const shownHour = Math.min(24, whole + carry);
+  const shownMinutes = carry === 1 ? 0 : minutes;
+  return `${String(shownHour).padStart(2, "0")}:${String(shownMinutes).padStart(2, "0")}`;
+}
+
+/** One-line shared-calendar readout for the HUD: date, weekday, year, clock, weather and forecast. */
+export function calendarHudText(calendar: CalendarView): string {
+  return `${calendar.season.name} ${calendar.day} · ${calendar.weekday.name} · Year ${calendar.year} · ${hourLabel(calendar.hour)} · ${calendar.weather.name} today · ${calendar.forecast.name} tomorrow`;
+}
+
+export interface SeedOption {
+  id: string;
+  label: string;
+}
+
+/** Seed picker options: calendar crop names when the world has a crop table, legacy seed ids otherwise. */
+export function seedOptionsFor(world: WorldInfo | null): SeedOption[] {
+  if (world?.calendar && world.cropTable) {
+    const ids =
+      Array.isArray(world.crops) && world.crops.length > 0 ? world.crops : Object.keys(world.cropTable);
+    const seen = new Set<string>();
+    const options: SeedOption[] = [];
+    for (const id of ids) {
+      const crop = world.cropTable[id];
+      if (!crop || seen.has(id)) continue;
+      seen.add(id);
+      options.push({ id, label: crop.name || id });
+    }
+    return options;
+  }
+  return SEED_CROPS.map((crop) => ({ id: crop, label: crop }));
+}
+
+/** Default seed selection for a world: its first calendar crop, or "turnip" for legacy Gardens. */
+export function defaultSeedFor(world: WorldInfo | null): SeedCrop {
+  return seedOptionsFor(world)[0]?.id ?? "turnip";
 }
 
 /** Human-readable reward summary for the quest tracker. */

@@ -6,6 +6,7 @@
 // can instead supply its own config via --config.
 
 import type {
+  GardenWorldOptions,
   GardenSeasonsOptions,
   NpcDefinition,
   NpcTradeDefinition,
@@ -124,11 +125,21 @@ const DEMO_HOMESTEAD_PROPS: ScenePropDefinition[] = [
 const DEMO_REST_SPOTS: RestSpotDefinition[] = [
   { id: "bench", name: "bench", x: 3.2, z: 4, radius: 2.2, cooldownSeconds: 10 },
 ];
+/**
+ * The calendar Garden shares the bench location but not its 10-second Plaza
+ * cooldown: a full stamina restore there should be a once-a-day pause, not a
+ * repeatable refill. Ten minutes outlasts a six-minute day.
+ */
+const DEMO_GARDEN_REST_SPOTS: RestSpotDefinition[] = [
+  { id: "bench", name: "bench", x: 3.2, z: 4, radius: 2.2, cooldownSeconds: 600 },
+];
 
 /**
- * Four-season demo cycle for the Garden world. Spring favors turnips, summer
- * tomatoes and autumn carrots (each growing twice as fast in season and
- * yielding one bonus harvest item); winter is fallow.
+ * Four-season demo cycle for the Garden world. The shared day calendar gives
+ * each season 10 six-minute days (one game hour per 15 real seconds, matching
+ * the SNES pace) and the crop table locks each crop to its growing seasons, so
+ * these legacy length/favour fields are retained only for the old
+ * time-based season helpers and are not used by calendar mode.
  */
 const DEMO_GARDEN_SEASONS: GardenSeasonsOptions = {
   lengthSeconds: 120,
@@ -141,13 +152,13 @@ const DEMO_GARDEN_SEASONS: GardenSeasonsOptions = {
 };
 
 /**
- * Shared demo weather: a 4-minute day/night cycle and a 45-second weather
- * cycle (clear 1×, rain 1.5×, heat 0.75× Garden energy regen; clear 1×,
- * rain 1.25×, heat 0.8× crop growth) in both worlds. Rain also waters every
- * dry Garden crop for free.
+ * Shared demo clock: a 6-minute day/night cycle and a legacy 45-second weather
+ * cycle. In the Garden's day-calendar mode the shared calendar drives the time
+ * of day and rolls clear/rain once per day (using these names); the legacy
+ * sub-day multipliers still apply to Plaza/legacy climates.
  */
 const DEMO_ENVIRONMENT: WorldEnvironmentDefinition = {
-  dayLengthSeconds: 240,
+  dayLengthSeconds: 360,
   weather: {
     lengthSeconds: 45,
     cycle: [
@@ -159,9 +170,45 @@ const DEMO_ENVIRONMENT: WorldEnvironmentDefinition = {
 };
 
 /**
+ * Day-based demo crops. Watered nights advance one day per stage; seasons
+ * lock planting and growth (turnip in spring, carrot in spring and autumn,
+ * tomato in summer; winter is fallow); carrots and turnips sell for 12/8
+ * coins, while tomatoes regrow after two watered nights and sell for 20.
+ */
+const DEMO_GARDEN_CROP_TABLE: NonNullable<GardenWorldOptions["cropTable"]> = {
+  turnip: {
+    name: "Turnip",
+    seasons: ["spring"],
+    days: [1, 1, 1],
+    harvest: 1,
+    sellPrice: 8,
+  },
+  carrot: {
+    name: "Carrot",
+    seasons: ["spring", "autumn"],
+    days: [1, 1, 2],
+    harvest: 1,
+    sellPrice: 12,
+  },
+  tomato: {
+    name: "Tomato",
+    seasons: ["summer"],
+    days: [1, 2, 2],
+    regrow: 2,
+    harvest: 1,
+    sellPrice: 20,
+  },
+};
+
+/** Shared demo shipping bin: accept harvested crops before 17:00, paid at the next day. */
+const DEMO_GARDEN_SHIPPING: NonNullable<GardenWorldOptions["shipping"]> = {
+  cutoffHour: 17,
+};
+
+/**
  * Host-local demo tools shared by both worlds. Their effects only apply in the
- * Garden: the Hoe and Watering Can each shave one energy off planting and
- * watering, and the Sickle adds one bonus item to every harvest.
+ * Garden: the Hoe shaves one energy off tilling and planting, the Watering Can
+ * one off watering, and the Sickle adds one bonus item to every harvest.
  */
 const DEMO_TOOLS: ToolDefinition[] = [
   { id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1 },
@@ -261,14 +308,32 @@ const DEMO_MOSS_NPC: NpcDefinition = {
 };
 
 /**
- * Pip's barter trades, shared by both demo worlds. Both worlds configure the
- * Watering Can and Sickle; Bram's errand rewards two carrots plus the Hoe, so a
- * player can farm a turnip, hand it to Bram, then buy the Watering Can from Pip.
- * Tool trades are limited to one purchase per player, while the repeatable
- * turnip-for-carrot trade is limited to two completions so players can gather
- * the two carrots the Watering Can costs.
+ * Pip's trades, shared by both demo worlds. The seed shop sells turnip, carrot
+ * and tomato seeds for coins; coins start at 30, shipped harvests pay out at
+ * the next shared day, and the older barter/tool trades remain for players who
+ * would rather deal in produce. Bram's errand still rewards two carrots plus
+ * the Hoe. Tool trades are limited to one purchase per player, while the
+ * repeatable turnip-for-carrot trade is limited to two completions.
  */
 const DEMO_PIP_TRADES: NpcTradeDefinition[] = [
+  {
+    id: "buy-turnip-seeds",
+    label: "Turnip seeds (4 coins)",
+    give: { coins: 4 },
+    receive: { items: { "turnip-seed": 1 } },
+  },
+  {
+    id: "buy-carrot-seeds",
+    label: "Carrot seeds (6 coins)",
+    give: { coins: 6 },
+    receive: { items: { "carrot-seed": 1 } },
+  },
+  {
+    id: "buy-tomato-seeds",
+    label: "Tomato seeds (10 coins)",
+    give: { coins: 10 },
+    receive: { items: { "tomato-seed": 1 } },
+  },
   {
     id: "watering-can-for-carrots",
     label: "Watering Can (2 carrots)",
@@ -440,6 +505,7 @@ export const DEFAULT_WORLDS: WorldDefinition[] = [
     scene: DEMO_PLAZA_SCENE,
     restSpots: DEMO_REST_SPOTS,
     tools: DEMO_TOOLS,
+    coins: { starting: 30 },
     filterDialogueChoices: true,
     npcs: [DEMO_GUIDE_NPC, DEMO_MOSS_NPC, DEMO_PIP_NPC, DEMO_BRAM_NPC, DEMO_TILLY_NPC],
   },
@@ -447,17 +513,26 @@ export const DEFAULT_WORLDS: WorldDefinition[] = [
     worldId: "garden",
     name: "Claim Garden",
     kind: "garden",
-    description: "Optional claims, plots and simple crops on the same protocol.",
+    description: "Shared day calendar, plots, daily crops, stamina, seed shop and shipping on the same protocol.",
     environment: DEMO_ENVIRONMENT,
     garden: {
       growSeconds: 20,
-      energy: { max: 100, starting: 100, plantCost: 5, waterCost: 2, harvestCost: 3, regenPerSecond: 1.5 },
+      energy: { max: 100, starting: 100, plantCost: 2, waterCost: 2, harvestCost: 1, regenPerSecond: 0 },
       seasons: DEMO_GARDEN_SEASONS,
+      calendar: {
+        dayLengthSeconds: 360,
+        seasonDays: 10,
+        start: { season: "spring", day: 1, year: 1, weekday: 0 },
+        weather: { seed: "creaton-demo-weather", rainChance: 0.25 },
+      },
+      cropTable: DEMO_GARDEN_CROP_TABLE,
+      shipping: DEMO_GARDEN_SHIPPING,
     },
     collision: DEMO_GARDEN_COLLISION,
     scene: DEMO_GARDEN_SCENE,
-    restSpots: DEMO_REST_SPOTS,
+    restSpots: DEMO_GARDEN_REST_SPOTS,
     tools: DEMO_TOOLS,
+    coins: { starting: 30 },
     filterDialogueChoices: true,
     npcs: [DEMO_GUIDE_NPC, DEMO_MOSS_NPC, DEMO_PIP_NPC, DEMO_BRAM_NPC, DEMO_TILLY_NPC],
   },

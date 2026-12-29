@@ -1,7 +1,7 @@
 import { Menu, MessageCircle, Users, X } from "lucide-react";
-import { environmentHudText, seasonHudText } from "./helpers";
+import { calendarHudText, environmentHudText, seasonHudText } from "./helpers";
 import { HUD_BUTTON_CLASS, ICON_HUD_BUTTON_CLASS } from "./styles";
-import type { EnvironmentView, SeasonView } from "./types";
+import type { CalendarView, EnvironmentView, SeasonView } from "./types";
 
 /** Top-left identity chip with connection state and the Friends trigger. */
 export function ProfileChip({
@@ -58,9 +58,11 @@ export function ProfileChip({
 export function EnvironmentChips({
   environment,
   season,
+  calendar,
 }: {
   environment: EnvironmentView | null;
   season: SeasonView | null;
+  calendar?: CalendarView | null;
 }) {
   return (
     <>
@@ -70,6 +72,14 @@ export function EnvironmentChips({
           data-testid="world-lab-environment"
         >
           {environmentHudText(environment)}
+        </p>
+      ) : null}
+      {calendar ? (
+        <p
+          className="glass max-w-full rounded-2xl px-3 py-1 text-center font-mono text-2xs text-mint-ink"
+          data-testid="world-lab-calendar"
+        >
+          {calendarHudText(calendar)}
         </p>
       ) : null}
       {season ? (

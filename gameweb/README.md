@@ -33,7 +33,7 @@ screens of the old app are intentionally left out.
 - `@colyseus/sdk` for matchmaking/room joins
 - Existing Godot Web export in an iframe, unchanged
 - `src/ui`, `src/app`, `src/lib` and the selected feature screens are ported from `app/src` and keep the same Tailwind classes and design tokens (`src/styles/app.css` + `retro.css`). A small TanStack Router shim lives in `compat/tanstack-router.tsx`.
-- `/lab/world`'s container is `src/features/lab/OneGameWorldLab.tsx` (session state, effects, input, Colyseus join and the test hook). Its HUD, menu/travel, social drawer, nearby, pocket, chat, action cards, toasts and touch controls are focused components under `src/features/lab/world/` (23 components in 20 files); the container dropped from 4,132 to 2,403 lines with no testid, aria-label, copy or class changes.
+- `/lab/world`'s container is `src/features/lab/OneGameWorldLab.tsx` (session state, effects, input, Colyseus join, shared-calendar/shipment parsing and the test hook). Its HUD, menu/travel, social drawer, nearby, pocket, chat, action cards, toasts and touch controls are focused components under `src/features/lab/world/` (23 components in 20 files); the container dropped from 4,132 to 2,403 lines after the HUD split, then grew to 2,549 with the shared-calendar, tilling and shipping wiring.
 
 ## Why some features were left out
 
@@ -60,14 +60,14 @@ cd gameweb
 bun install
 one check
 one test
-node scripts/test-unit.mjs   # portable 100-test run without the One binary (Node 24 + installed tsx)
+node scripts/test-unit.mjs   # portable 106-test run without the One binary (Node 24 + installed tsx)
 one build
 one serve --port 3100
 ```
 
 The tests live in `tests/*.one.test.ts`. `one test` is the canonical runner; `node scripts/test-unit.mjs` (or
-`pnpm test:unit`) runs the same 14 pure helper files without One, using `test-support/` shims for `one/test` and the
-Node 24 test runner. It needs no `one` binary on PATH, and covers all 100 unit tests; keep using `one test` for
+`pnpm test:unit`) runs the same 15 pure helper files without One, using `test-support/` shims for `one/test` and the
+Node 24 test runner. It needs no `one` binary on PATH, and covers all 106 unit tests; keep using `one test` for
 One-runtime/browser behaviour. See [`test-support/`](test-support/).
 
 `one dev` serves on port 3000. The app talks to the relay at the page origin by default (as the old app does); the
@@ -206,6 +206,20 @@ The page:
   Energy HUD and both clients' chat logs with `<name> rested at the <spotName>` from the broadcast `rest` event. A
   refusal shows the host message in `world-lab-command-error` (e.g. `You just rested. Take a moment before resting
   again.`), the debug hook reports `restSpots` (count), and the idle hint lists plot/NPC/bench when nothing is focused;
+- shows the **shared calendar farm loop** when `/worlds` advertises `calendar` and `cropTable`:
+  `world:interest.calendar` drives the top-centre `world-lab-calendar` chip (`Spring 5 · Friday · Year 1 · 14:30 ·
+  Rain today · Clear tomorrow`) in place of the legacy season chip. The Garden prompt becomes `E — Till plot` before
+  planting, and the host's `till` command charges the plant stamina cost (repeating it is free); the existing E loop
+  then continues plant → water → harvest, with `world-lab-plot-<id>` rows showing `tilled` and `N/M days`. The seed
+  selector is built from `/worlds.cropTable` in `crops` order (`Turnip`, `Carrot`, `Tomato`), the pocket counts seed
+  items and harvested produce (`Pocket: Turnip 0 · Carrot 0 · Tomato 0 · Turnip ×1`), and energy reads `daily
+  stamina` (the demo's `regenPerSecond` is 0 and each shared-day rollover restores the pool). Once produce is held or a
+  payout is pending, the Pocket shows a **Shipping** card with `world-lab-shipping-value`, `world-lab-shipping-status`
+  (open/closes at the host cutoff) and `world-lab-ship-<item>` buttons; shipping before the cutoff updates the pending
+  total, and the next day rollover pays coins into `world-lab-coins` and logs the new day/payout in chat
+  (`garden:new-day`, `garden:shipment-paid`). A browser run at 24 s/day verified buy seed 30→26 coins, till/plant/water,
+  three watered nights with daily stamina, harvest `Turnip ×1`, `Shipping: 8 coins pending`, next-day `Coins 34`, and a
+  non-overlapping 390×844 mobile HUD; legacy worlds still show the old `world-lab-season` chip and direct plant flow;
 - shows **Garden seasons** when the host configures `garden.seasons`: `world:interest.season` drives the top-centre
   season chip (`world-lab-season`, e.g. `Season Spring · turnip growth ×2 · +1 harvest · 34% · 20s left`; fallow seasons read
   `Season Winter · fallow · 52% · 9s left`). The host freezes a favored crop's growth duration at planting and adds +1
@@ -297,7 +311,8 @@ The page:
   displays quest state — all validation, timers/expiry, step progress, inventory/energy/coin changes, all-or-nothing
   multi-item consumption and persistence happen host-side;
 - shows a **coin balance** in the bottom-left Pocket (`world-lab-coins`, e.g. `Coins 4`) when the host sends `world:interest.self.coins`; only
-  coin-configured worlds include it (the demo is coin-free, so no line renders). The debug hook exposes `coins`
+  coin-configured worlds include it (the current demo enables 30 starting coins, so `Coins 30` renders; coin-free legacy
+  worlds show no line). The debug hook exposes `coins`
   (`number | null`), and the client never prices trades or changes balances;
 - **reconnect:** if the room closes unexpectedly (for example the host restarts), the page keeps the selected world,
   shows a top-centre toast `Connection lost — waiting for the host…` (`world-lab-reconnecting`) with a `world-lab-reconnect-now`
@@ -497,7 +512,7 @@ Verified in Chromium with WebGPU:
   was refused; a second sale + purchase reached `Coins 0`, carrot ×2, `Sold out` with the button disabled. The save held
   `coins: 0` and `tradeCounts.pip["buy-carrot"] = 2`; after a real SIGTERM restart the client auto-reconnected at Pip
   with `Coins 0`, carrot ×2 and the sold-out button persisted. Screenshot:
-  `docs/game-framework/images/one-game-world-lab-coins.png`. The live demo is coin-free (no `coins` in the debug snapshot
+  `docs/game-framework/images/one-game-world-lab-coins.png`. That earlier run used a coin-free live demo (no `coins` in the debug snapshot
   or HUD).
 - **Crop pests:** in a Garden with `pests: { afterSeconds: 2 }`, grow 8 s and energy 20 (costs 1/1/1, regen 0), after
   claiming, planting and watering (energy 18, stage 1) pests appeared at ~2.1 s: debug `plots` held `crop.pest: true`,
@@ -842,7 +857,7 @@ TypeScript, shared by the host and the web client, and covered by 55 `one test` 
   `PathFollower` to walk a six-waypoint loop around the café, crate and tree, with its own animation state machine.
 - **HUD/test hook:** `window.__oneGamePlayLab.snapshot()` exposes read-only state (player, animation, events, focus,
   plots, inventory, NPC, audio, asset flags) for Playwright; it exposes no controls. The controls hint and test ids are
-  `play-*`; `one check`, `one test` (100 total, including 12 world-lighting, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform and 2 performance-helper tests), the portable `node scripts/test-unit.mjs` (same 100 without the One binary) and `one build` pass. The whole
+  `play-*`; `one check`, `one test` (106 total, including 12 world-lighting, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform, 2 performance-helper and 6 shared-calendar helper tests), the portable `node scripts/test-unit.mjs` (same 106 without the One binary) and `one build` pass. The whole
   HUD/debug overlay (badge, Sprout Hollow intro/controls/notice/perf, Sprout/Garden/Neighbour cards) is **closed by
   default** for a clean game view; the **Debug** button (`play-debug-toggle`) opens it, and **Close debug** or the
   intro × (`play-info-close`) hides it again. Reloads start closed again.
@@ -887,16 +902,22 @@ without blocking the join; the test hook exposes `scene: { props, entities, load
 (embedded 512px base-colour JPEG/PNG, MASK alpha, samplers, `COLOR_0`) is exercised by the nature pack on desktop and
 mobile Chromium. It consumes verified
 signed `manifest.gameplay` data (collision/interaction/spawn) with `/worlds` fallback. In the world lab, the Seed
-selector (turnip/carrot/tomato), crop-aware E prompts, a **Pocket** inventory readout (`world-lab-inventory`) and the
-optional **Energy** readout (`world-lab-energy`) come from host-authoritative Garden state. Rest spots are simple bench
-refills with a per-session cooldown (no sleep/day cycle, buffs or multi-player ownership); seasons are a fixed host-clock
-cycle that only changes favored-crop growth speed and in-season harvest yield (no visuals or off-season planting
-restrictions). Environment is a host-clock day/night and weather cycle with HUD/overlay presentation, a next-weather
+selector (turnip/carrot/tomato in legacy modes, or the shared-calendar crop table), crop-aware E prompts, a **Pocket**
+inventory readout (`world-lab-inventory`) and the optional **Energy** readout (`world-lab-energy`) come from
+host-authoritative Garden state. Legacy-rest worlds still use simple bench refills with a per-session cooldown; the
+calendar demo keeps the same bench but uses a 600 s cooldown and restores stamina on every shared-day rollover
+(there are no buffs, sleeping cutscenes or multi-player bed ownership). Legacy seasons are a fixed host-clock cycle
+that only changes favored-crop growth speed and in-season harvest yield; in calendar mode seasons have 10 shared days,
+lock which crops can be planted/grown, clear out-of-season crops (including winter) while tilled soil remains, and add
+daily stamina, tilling, rain watering, regrowing crops, a seed shop and next-day shipping payouts. Environment is a
+host-clock day/night and weather cycle with HUD/overlay presentation, a next-weather
 forecast, host-side energy-regen and planting-time crop-growth multipliers (weather at planting is frozen on the crop
 and stacks with seasons), free rain auto-watering of dry crops when a weather entry sets `watersCrops`, and optional
 host-timed crop pests (`garden.pests`: deterministic spawn after `afterSeconds`, optional weather filter, growth frozen
 and harvest blocked until a free E clear; the demo has none); the environment also drives client-side 3D sun/sky/ambient
-lighting and lantern glow (with the existing overlays), but there is no cloud/rain physics or cross-host calendar. Branching dialogue trees are fixed host-configured text/choices; quests are fetch errands with
+lighting and lantern glow (with the existing overlays), but there is no cloud/rain physics and the shared calendar is
+per-world, not synchronized across hosts. In a calendar Garden the daily clear/rain roll and shared clock supersede
+the legacy sub-day weather regen/growth cycle. Branching dialogue trees are fixed host-configured text/choices; quests are fetch errands with
 host-local per-player status, item/energy/tool rewards, optional multi-objective item needs (1–4 stacks handed in
 all-or-nothing) and one optional prerequisite (same- or cross-NPC chains, acyclic by config validation; on hosts without
 choice filtering locked accepts fail with `quest_locked`). Repeatable quests can be re-accepted after done and completed
@@ -905,9 +926,10 @@ again for fresh rewards (`repeatable: true`, `↻` marker); multi-objective rows
 expire with an `expired` chat line; sequential quests render `Step N/M · ` for the host's current hand-in and chat
 `advanced “<title>” (n/m)`, and may configure per-step rewards (granted host-side) and step-specific response lines
 (shown through the normal dialogue/chat line); there is no quest log/history beyond active/done rows. Tool ownership is permanent and
-tool effects are flat energy discounts and/or harvest item bonuses; tools are unlocked by quest rewards or barter
-trades at NPCs (Pip sells the Watering Can and Sickle and exchanges turnips for carrots, each with a per-player stock
-limit persisted host-side), with optional host-local coins (coin-priced trades and quest coin rewards, persisted
+tools are unlocked by quest rewards or barter
+trades at NPCs (Pip sells seeds for coins, the Watering Can and Sickle, and exchanges turnips for carrots, each barter
+with a per-player stock limit persisted host-side), with optional host-local coins (the demo starts at 30 coins; seed
+trades, shipping payouts and quest coin rewards persist
 balances) but no general shop UI or starting tool; per-tool durability is opt-in via host `uses` (remaining
 charges persist in `StoredPlayer.toolUses`, exhausted tools stop contributing and show `(0/max)`), and tool switching is
 opt-in via host `toolMode: "equip"` + `equipTool`; the demo stays in stack mode with unlimited tools. Render quality is a user-selectable low-power tier
