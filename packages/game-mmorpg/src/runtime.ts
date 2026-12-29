@@ -45,6 +45,7 @@ import {
   type FeatureContext,
   type HostHealth,
   type InterestEntity,
+  type SnapshotStore,
   type SoftImportResult,
   type SoftState,
   type WorldEvent,
@@ -183,6 +184,26 @@ export interface SessionTransport {
 export interface RuntimeModeration {
   isBanned(pubkey: string): boolean;
   isMuted(pubkey: string): boolean;
+}
+
+/**
+ * Persistence seam for one world shard. Production uses `JsonFileStore`;
+ * simulation and tests may pass an in-memory or fault-injecting store. Partial
+ * persistence must fail loudly rather than returning a truncated snapshot.
+ */
+export interface RuntimeStore extends SnapshotStore<WorldSave> {
+  /** Wait for queued background writes, when the store has any. */
+  whenIdle?(): Promise<void>;
+}
+
+/**
+ * Single-writer seam for one world shard. Omit it for an in-memory simulation
+ * that owns the runtime exclusively; production passes an `InstanceLock`.
+ */
+export interface RuntimeLock {
+  readonly lockPath: string;
+  acquire(): Promise<void>;
+  release(): Promise<void>;
 }
 
 interface SessionRecord {
@@ -765,14 +786,18 @@ export class WorldRuntime {
   readonly storePath: string;
 
   roomId?: string;
-  private readonly store: JsonFileStore<WorldSave>;
-  private readonly lock: InstanceLock;
+  private readonly store: RuntimeStore;
+  private readonly lock: RuntimeLock | null;
   private readonly sessions = new Map<string, SessionRecord>();
   private readonly sessionsByPubkey = new Map<string, string>();
   private readonly plotMap = new Map<string, GardenPlotDefinition>();
   private navigationGrid?: NavigationGrid;
   private readonly moderation?: RuntimeModeration;
   private readonly now: () => number;
+  /** Deterministic id source for host-created exports; production defaults to randomUUID. */
+  private readonly newId: () => string;
+  /** Serializes command execution so check/apply/cache-set is one ordered step. */
+  private commandQueue: Promise<void> = Promise.resolve();
   private dirty = false;
   private saving: Promise<void> | null = null;
   private lastSaveAttemptAt = 0;
@@ -782,11 +807,14 @@ export class WorldRuntime {
     world: ResolvedWorldDefinition;
     config: ResolvedHostConfig;
     manifest: SignedWorldManifest;
-    store: JsonFileStore<WorldSave>;
-    lock: InstanceLock;
+    store: RuntimeStore;
+    lock: RuntimeLock | null;
+    storePath: string;
+    lockPath: string;
     state: WorldSave;
     clock: WorldClock;
     now: () => number;
+    newId?: () => string;
     moderation?: RuntimeModeration;
   }) {
     this.world = params.world;
@@ -814,11 +842,12 @@ export class WorldRuntime {
     this.ledger = TransferLedger.fromJSON(params.state.ledger);
     this.startedAt = Math.floor(params.now() / 1000);
     this.now = params.now;
+    this.newId = params.newId ?? (() => randomUUID());
     this.moderation = params.moderation;
     this.store = params.store;
     this.lock = params.lock;
-    this.lockPath = params.lock.lockPath;
-    this.storePath = params.store.filePath;
+    this.lockPath = params.lockPath;
+    this.storePath = params.storePath;
     // Equip worlds persist one active tool per player. A loaded save may
     // predate the field or name a tool the current config no longer has, so
     // resolve it to the first owned configured tool when one exists. Stack
@@ -862,7 +891,9 @@ export class WorldRuntime {
     this.initNpcs();
     this.router = new CommandRouter<WorldSave>(
       { worldId: this.world.worldId, shardId: this.world.shardId, rulesetHash: this.rulesetHash },
-      new IdempotencyCache(),
+      // Use the runtime's injected clock (milliseconds) so replay protection does
+      // not expire against real time during a simulated or replayed run.
+      new IdempotencyCache({ now: params.now }),
     );
     this.router.register("move", (context) => this.handleMove(context));
     this.router.register("walk", (context) => this.handleWalk(context));
@@ -1812,22 +1843,65 @@ export class WorldRuntime {
     moderation?: RuntimeModeration;
     now?: () => number;
   }): Promise<WorldRuntime> {
-    const { world, config, manifest } = params;
+    const worldDir = path.join(params.config.dataDir, "worlds");
+    const storePath = path.join(worldDir, `${params.world.worldId}.json`);
+    const lockPath = path.join(worldDir, `${params.world.worldId}.lock`);
+    return WorldRuntime.createWithStore({
+      ...params,
+      store: new JsonFileStore<WorldSave>(storePath, { validate: validateWorldSave }),
+      lock: new InstanceLock(lockPath),
+      storePath,
+      lockPath,
+    });
+  }
+
+  /**
+   * Open one world shard over explicit persistence and lock seams. This is the
+   * DST entry point: pass a `MemorySnapshotStore` (or a fault-injecting store),
+   * omit the lock for exclusive in-memory runs, and inject `now`/`newId` so
+   * replays are deterministic. With a lock, the same single-writer behavior as
+   * `create()` applies. Snapshots are validated here before use regardless of
+   * the store, and a failed open releases the lock.
+   */
+  static async createWithStore(params: {
+    world: ResolvedWorldDefinition;
+    config: ResolvedHostConfig;
+    manifest: SignedWorldManifest;
+    store: RuntimeStore;
+    lock?: RuntimeLock | null;
+    storePath?: string;
+    lockPath?: string;
+    /** Host-wide moderation policy; omitted means no moderation enforcement. */
+    moderation?: RuntimeModeration;
+    now?: () => number;
+    /** Deterministic id source for host-created exports; defaults to randomUUID. */
+    newId?: () => string;
+    /** Restored-snapshot guard; defaults to `validateWorldSave`. */
+    validate?: (value: unknown) => value is WorldSave;
+  }): Promise<WorldRuntime> {
+    const { world, config, manifest, store } = params;
     const now = params.now ?? (() => Date.now());
-    const worldDir = path.join(config.dataDir, "worlds");
-    const store = new JsonFileStore<WorldSave>(path.join(worldDir, `${world.worldId}.json`), { validate: validateWorldSave });
-    const lock = new InstanceLock(path.join(worldDir, `${world.worldId}.lock`));
-    await lock.acquire();
+    const lock = params.lock ?? null;
+    const validate = params.validate ?? validateWorldSave;
+    await lock?.acquire();
     try {
       const snapshot = await store.load();
       const settings = runtimeSettings(config.ruleset.rules);
       if (snapshot) {
+        if (!validate(snapshot)) {
+          throw new Error(`world-host: stored state for ${world.worldId} failed validation`);
+        }
         if (snapshot.worldId !== world.worldId || snapshot.shardId !== world.shardId || snapshot.kind !== world.kind) {
           throw new Error(`world-host: data for ${world.worldId} belongs to a different world/shard/kind; refusing to load`);
         }
         if (snapshot.rulesetHash !== manifest.rulesetHash) {
           throw new Error(
             `world-host: stored state for ${world.worldId} uses ruleset ${snapshot.rulesetHash}, but this host runs ${manifest.rulesetHash}; start a new world/data dir`,
+          );
+        }
+        if (snapshot.clock.tickRateHz !== settings.tickRateHz) {
+          throw new Error(
+            `world-host: stored state for ${world.worldId} uses tick rate ${snapshot.clock.tickRateHz}, but this host runs ${settings.tickRateHz}; start a new world/data dir`,
           );
         }
       }
@@ -1848,13 +1922,16 @@ export class WorldRuntime {
         manifest,
         store,
         lock,
+        storePath: params.storePath ?? "",
+        lockPath: params.lockPath ?? "",
         state,
         clock,
         now,
+        ...(params.newId === undefined ? {} : { newId: params.newId }),
         ...(params.moderation === undefined ? {} : { moderation: params.moderation }),
       });
     } catch (error) {
-      await lock.release().catch(() => undefined);
+      await lock?.release().catch(() => undefined);
       throw error;
     }
   }
@@ -1929,9 +2006,20 @@ export class WorldRuntime {
     }
     if (!this.dirty) return;
     this.dirty = false;
-    this.state.ledger = this.ledger.toJSON();
-    this.state.clock = this.clock.snapshot();
-    const write = this.store.save(this.state);
+    let write: Promise<void>;
+    try {
+      this.state.ledger = this.ledger.toJSON();
+      this.state.clock = this.clock.snapshot();
+      // RuntimeStore implementations must capture the snapshot when save() is
+      // called (synchronously), before any await, because state may keep
+      // mutating while the write is pending.
+      write = this.store.save(this.state);
+    } catch (error) {
+      // A synchronous store throw must still leave the world dirty for retry.
+      this.dirty = true;
+      console.error(`world-rooms: failed to persist ${this.world.worldId}; will retry`, error);
+      throw error;
+    }
     this.saving = (async () => {
       try {
         await write;
@@ -2361,12 +2449,11 @@ export class WorldRuntime {
     // Expire overdue timed quests before any feature tick or interest snapshot
     // so every observer sees the same post-expiry status and tracker rows.
     this.expireOverdueQuests(now);
-    // Feature ticks run before interest snapshots so reclaimed claims and their
-    // cleared crops are reflected immediately. Modules are synchronous here,
-    // but the SDK hook is async; a rejection is logged and the loop continues.
-    void this.features.tick(this.featureContext(now), dt).catch((error) => {
-      console.error(`world-rooms: feature tick failed for ${this.world.worldId}; continuing`, error);
-    });
+    // Feature ticks run synchronously before interest snapshots so reclaimed
+    // claims and their cleared crops are reflected immediately. The SDK tick
+    // contract is synchronous by design: an async module would otherwise race
+    // the snapshot or land after it, so such work belongs on the next tick.
+    this.features.tick(this.featureContext(now), dt);
     // Controller-mode movement: advance the shared CharacterController the client predicts
     // with. Each tick is split into substeps of at most 1/60 s and the jump press is only
     // offered to the first substep, so a host tick rate below 60 Hz still matches the
@@ -2440,6 +2527,28 @@ export class WorldRuntime {
     for (const session of this.sessions.values()) this.sendInterest(session, now);
     this.markDirty();
     if (this.now() - this.lastSaveAttemptAt >= 1000) this.scheduleFlush();
+  }
+
+  /**
+   * Wait for the only work a tick starts outside its synchronous state machine:
+   * an in-flight auto-save. Deterministic callers (`advance()`) await this so
+   * persistence ordering is explicit. An auto-save failure is already logged
+   * and leaves the world dirty for retry (see `tick`/`scheduleFlush`); callers
+   * that need the failure itself call `flush()` directly.
+   */
+  async settle(): Promise<void> {
+    if (this.saving) await this.saving.catch(() => undefined);
+    await this.store.whenIdle?.();
+  }
+
+  /**
+   * Deterministic simulation step: advance one tick, then await every piece of
+   * asynchronous work that tick started. Simulation harnesses step with this
+   * instead of `tick()` so two runs with the same inputs are comparable.
+   */
+  async advance(dtMs: number): Promise<void> {
+    this.tick(dtMs);
+    await this.settle();
   }
 
   /**
@@ -3405,8 +3514,28 @@ export class WorldRuntime {
     };
   }
 
-  /** Run one client command through validation, per-player idempotency and feature modules. */
-  async handleCommand(sessionId: string, raw: unknown): Promise<CommandResult & { commandId?: string }> {
+  /**
+   * Run one client command in arrival order. Commands are serialized through a
+   * promise chain so a duplicate retry cannot miss the idempotency cache while
+   * the first delivery is awaiting a feature handler, and two commands cannot
+   * interleave their mutations. The returned promise is the individual result.
+   */
+  handleCommand(sessionId: string, raw: unknown): Promise<CommandResult & { commandId?: string }> {
+    const run = this.commandQueue.then(
+      () => this.executeCommand(sessionId, raw),
+      () => this.executeCommand(sessionId, raw),
+    );
+    // Keep the chain alive after any failure; executeCommand already converts
+    // handler throws into an internal_error result, so this is belt-and-braces.
+    this.commandQueue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  /** Execute one already-ordered command through validation, idempotency and feature modules. */
+  private async executeCommand(sessionId: string, raw: unknown): Promise<CommandResult & { commandId?: string }> {
     const commandId = isRecord(raw) && typeof raw.commandId === "string" ? raw.commandId : undefined;
     const session = this.sessions.get(sessionId);
     if (!session) {
@@ -3453,7 +3582,7 @@ export class WorldRuntime {
     }));
     return createExportEnvelope(
       {
-        exportId: randomUUID(),
+        exportId: this.newId(),
         playerPubkey,
         sourceServerId: this.config.serverId,
         sourceServerPubkey: this.config.keypair.pubkey,
@@ -3558,11 +3687,11 @@ export class WorldRuntime {
     }
     try {
       if (this.saving) await this.saving;
-      await this.store.whenIdle();
+      await this.store.whenIdle?.();
     } catch {
       // Already logged by flush; do not block lock release on a broken disk.
     }
-    await this.lock.release();
+    await this.lock?.release();
   }
 }
 

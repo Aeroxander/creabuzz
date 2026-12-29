@@ -37,7 +37,13 @@ export interface WorldFeatureModule<S = unknown> {
   onLeave?(context: FeatureContext<S>, player: PlayerRef): void | Promise<void>;
   /** Return a result to claim a command type, or undefined to let the next module / router handle it. */
   onCommand?(context: FeatureContext<S>, command: CommandEnvelope): CommandResult | undefined | Promise<CommandResult | undefined>;
-  onTick?(context: FeatureContext<S>, dtSeconds: number): void | Promise<void>;
+  /**
+   * Advance the module by one host tick. Must be synchronous: the host runs
+   * every module before it snapshots interest, so async work here would either
+   * race the snapshot or silently land after it. Put deferred work on the next
+   * ordered tick instead.
+   */
+  onTick?(context: FeatureContext<S>, dtSeconds: number): void;
 }
 
 /**
@@ -76,7 +82,11 @@ export class FeatureRegistry<S> {
     return undefined;
   }
 
-  async tick(context: FeatureContext<S>, dtSeconds: number): Promise<void> {
-    for (const module of this.modules) await module.onTick?.(context, dtSeconds);
+  /**
+   * Run every module's tick in registration order. Synchronous by contract so
+   * a second module cannot slip behind interest snapshots at an await point.
+   */
+  tick(context: FeatureContext<S>, dtSeconds: number): void {
+    for (const module of this.modules) module.onTick?.(context, dtSeconds);
   }
 }

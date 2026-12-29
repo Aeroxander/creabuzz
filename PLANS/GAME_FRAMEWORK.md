@@ -27,8 +27,21 @@ The generic v0 plan below is implemented on `gameframework`:
   the demo, with manifests, offers, health, seed-host `/directory`, auth-gated portals/exports/imports, relay offer
   publication/discovery (`offerRelayUrls`/`directoryRelayUrls`), a host-local private social graph (friend requests,
   directed blocks, invite-only/open groups with owner/moderator/member roles), player reports with admin resolution,
-  host-wide admin ban/mute/kick moderation and a one-command CLI. **498 host integration tests** (previously 586 in one
-  package; 610 combined with the genre package). The host does not contain farm rules or demo content.
+  host-wide admin ban/mute/kick moderation, a one-command CLI and a deterministic in-memory simulator/CLI over the real
+  runtime (`sim/`). **507 host tests** (498 protocol/host integration + 9 deterministic simulation; previously 586 in
+  one package; 619 combined with the genre package). The host does not contain farm rules or demo content.
+- **Deterministic simulation and replay:** `WorldRuntime.createWithStore` accepts a host-owned `RuntimeStore`, optional
+  `RuntimeLock`, injected `now` and `newId`; `advance(dtMs)` ticks once and awaits `settle()` (an in-flight auto-save).
+  The Colyseus room steps by fixed `1000 / tickRateHz` instead of the measured delta; feature `onTick` hooks are
+  synchronous; `handleCommand` serializes commands in arrival order so idempotency check/apply/cache-set cannot race; the
+  idempotency cache has a 1024-bucket LRU cap; atomic writes clean temp files after any failure; lock read errors other
+  than `ENOENT` propagate; a join whose auth-ledger flush fails returns `auth_ledger_unavailable`. The simulator
+  (`services/world-rooms/sim`, `pnpm --filter @creaton/world-rooms sim`) runs real signed joins, a seeded policy,
+  network drop/duplicate/delay faults, graceful/crash restarts, rejected saves and corrupt-snapshot checks. Seed 12
+  over 20 simulated days reaches all four seasons, 11 harvests, 3 completed turnip errands, cooking, eating, shipping,
+  barter, rest, equip and the copper-hoe upgrade; its 616-event log replays to the same event order and state hash.
+  Nine simulation tests cover determinism/replay, gameplay coverage, network faults, restarts, auto-save retry,
+  fail-closed joins, corrupt-snapshot recovery, scripted restart equivalence and concurrent duplicate delivery.
 - **Reference client:** `gameweb` `/lab/world` — world-agnostic One Game client in a **game HUD** (top-left profile +
   Friends button opening a drawer with invite link, mutual friends, follow/mute and the host-local **Private social &
   groups** panel; top-right **Menu** + **Close**; right Nearby; bottom-left Pocket with items/energy/tools/Seed;
@@ -62,8 +75,8 @@ The generic v0 plan below is implemented on `gameframework`:
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   125 tests (55 gameplay + 12 world-lighting + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
   protocol-template + 14 existing app + 6 shared-calendar helpers + 4 tool-upgrade helpers + 8 camp-cooking helpers + 3
-  crop-visual helpers + 4 meadow helpers); 4 package smoke tests; framework 45; SDK 15; 544 new host tests
-  (610 combined: 112 in `game-mmorpg`, 498 host integration in `world-rooms`); browser evidence.
+  crop-visual helpers + 4 meadow helpers); 4 package smoke tests; framework 45; SDK 19; 544 new host tests
+  (619 combined: 112 in `game-mmorpg`, 507 host integration in `world-rooms`); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated HM-inspired `hm-*` assets plus the older
   `tree`/`cafe-set`/`well`/`bench`/`lantern`/`fence`/`oak-tree`/`pine-tree`/`bush`/`flower-bush`/`flowers`/`grass`/
   `rock`/`mushroom` assets, ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision

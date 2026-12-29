@@ -1439,8 +1439,8 @@ travel** panel set the target host to `http://127.0.0.1:4211`, choose **Find wor
 click **Travel**. The lab signs the auth proofs, export, consent and ticket flow for you.
 
 The automated proof is `pnpm --filter @creaton/world-rooms test` (specifically
-`test/federation.test.ts`; the host suite is 498 integration tests, plus 112 genre tests in
-`pnpm --filter @creaton/game-mmorpg test`, 610 combined). It starts two CLI processes with temporary data dirs and verifies:
+`test/federation.test.ts`; the host suite is 507 tests (498 protocol/host integration + 9 deterministic simulation), plus 112 genre tests in
+`pnpm --filter @creaton/game-mmorpg test`, 619 combined). It starts two CLI processes with temporary data dirs and verifies:
 
 1. both hosts sign different manifests with the same ruleset hash;
 2. a player joins A's Plaza with a signed join proof, and A exports signed soft state with an export proof;
@@ -1453,6 +1453,44 @@ The automated proof is `pnpm --filter @creaton/world-rooms test` (specifically
 
 The same flow was exercised in Chromium through the world lab's portal UI. A public relay directory/ranking is not
 built yet; target hosts are entered manually in the lab.
+
+## Deterministic simulation and replay
+
+The reference host can be driven without Colyseus, wall time or disk, which makes long gameplay sequences, restarts
+and storage faults reproducible:
+
+- `WorldRuntime.createWithStore({ world, config, manifest, store, lock?, now?, newId?, validate? })` is the
+  deterministic entry point. `WorldRuntime.create()` still wires the production `JsonFileStore` and `InstanceLock`.
+  A `RuntimeStore` supplies `load()`/`save()`/optional `whenIdle()`; omit `lock` when the in-memory run owns the shard.
+  Restored snapshots are validated before use, and a different `worldId`/`shardId`/`kind`, ruleset hash or
+  `clock.tickRateHz` is refused. A failed open releases the lock. `newId` makes host-created export ids deterministic.
+- `WorldRuntime.advance(dtMs)` ticks once and then waits for an in-flight auto-save (`settle()` does the waiting
+  alone). The Colyseus room now always steps the simulation by exactly `1000 / tickRateHz`, never by the measured
+  event-loop delta; the 10 ms timer floor only affects callback scheduling. Wall jitter and pauses therefore change
+  when ticks happen, not their size.
+- Production still injects `Date.now()`. Calendar dates/seasons, environment weather, crop/quest timestamps, timed
+  quest expiry, the save cadence and idempotency TTLs read the injected clock; a deterministic run must advance that
+  clock in lockstep with its ticks (the simulator does: 50 ms per tick at 20 Hz). Wall time remains authoritative for
+  a persistent world; a host pause does not make ticks catch up.
+- Commands are serialized in arrival order through a promise queue, so identity checks, the idempotency lookup, the
+  handler/feature module and the cache write form one ordered step. Two concurrent deliveries of the same command
+  execute once; the retry returns the cached success (`duplicate: true`) without mutating state. The idempotency
+  cache is per-player (TTL 10 minutes, at most 256 entries) with a global LRU cap of 1024 player buckets; failures
+  are not cached, and the cache is process-local (dialogue nodes and rest cooldowns are likewise ephemeral).
+- Feature `onTick` hooks are synchronous by contract. Every module ticks before movement/interest snapshots, so
+  delayed work belongs on a later tick rather than in a fire-and-forget promise.
+- A rejected auto-save leaves the world dirty and is retried on the next tick; an explicit `flush()` rejects. A join
+  whose auth-proof ledger flush fails is refused with `auth_ledger_unavailable` rather than admitting an unrecorded
+  proof. Atomic writes remove their temp file after a failed write/sync/close/rename, and a lock read error other
+  than `ENOENT` is not treated as an empty lock.
+
+The simulator in [`services/world-rooms/sim`](../../services/world-rooms/README.md#deterministic-simulation-dst) runs
+the real runtime with a seeded state-aware policy, real signed joins, network drop/duplicate/delay injection,
+graceful and crash restarts, rejected saves and snapshot-corruption checks. It records an exact event log; replaying
+it reproduces the event order, command counters and canonical state hash. `test/sim.test.ts` covers determinism,
+replay, every season/crop/quest/cooking/shipping/tool path, fault recovery, corrupt snapshots, restart equivalence
+and concurrent duplicate delivery. Current counts: **507 host tests** (498 protocol/host integration + 9 simulation),
+**112 genre tests**, **19 SDK tests**.
 
 ## Rotating manifests and keys (current v0 reality)
 

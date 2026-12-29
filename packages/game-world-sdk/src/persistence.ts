@@ -87,17 +87,29 @@ export class JsonFileStore<T> implements SnapshotStore<T> {
     const temporary = `${this.filePath}.${process.pid}.${randomUUID()}.tmp`;
     const handle = await open(temporary, "wx", 0o600);
     try {
-      await handle.writeFile(serialized, "utf8");
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    try {
+      try {
+        await handle.writeFile(serialized, "utf8");
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
       await rename(temporary, this.filePath);
     } catch (error) {
+      // Clean up on any failure after the temp file exists (write, sync, close
+      // or rename), so a failed write cannot leak one .tmp file per attempt.
       await unlink(temporary).catch(() => undefined);
       throw error;
     }
+  }
+}
+
+/** Read a lock file, distinguishing "missing" from an I/O error that must not look like a free lock. */
+async function readLockFile(lockPath: string): Promise<string> {
+  try {
+    return await readFile(lockPath, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
+    throw error;
   }
 }
 
@@ -146,7 +158,9 @@ export class InstanceLock {
         return;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-        const raw = await readFile(this.lockPath, "utf8").catch(() => "");
+        // Only ENOENT means "no holder". A transient read error must not make
+        // a live holder's lock look stale and let a second writer in.
+        const raw = await readLockFile(this.lockPath);
         let holder = 0;
         try {
           holder = (JSON.parse(raw) as { pid?: number }).pid ?? 0;
@@ -167,7 +181,7 @@ export class InstanceLock {
   async release(): Promise<void> {
     if (!this.held) return;
     this.held = false;
-    const raw = await readFile(this.lockPath, "utf8").catch(() => "");
+    const raw = await readLockFile(this.lockPath);
     let holder = 0;
     try {
       holder = (JSON.parse(raw) as { pid?: number }).pid ?? 0;

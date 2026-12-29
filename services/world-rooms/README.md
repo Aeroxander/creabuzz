@@ -11,6 +11,8 @@ for the default demo, but owns only the generic hosting concerns:
   relay offer publish/query (generic reference-host services).
 - `src/cli.ts` — argument parsing/startup; default worlds come from `@creaton/game-mmorpg` and can be overridden with
   `--config`.
+- `sim/` — deterministic simulation harness and CLI over the real runtime with an in-memory,
+  fault-injecting store (see [Deterministic simulation](#deterministic-simulation-dst)).
 - `examples/` — host config examples, including the two-world demo and the federation pair.
 
 The farm/Plaza gameplay — garden claims and crops, the shared day calendar, tilled daily crops, daily stamina, seed
@@ -40,14 +42,75 @@ The host is a **local reference, not production**. See
 ```sh
 pnpm --filter @creaton/game-mmorpg check   # genre layer
 pnpm --filter @creaton/game-mmorpg test    # 112 tests
+pnpm --filter @creaton/game-world-sdk check && pnpm --filter @creaton/game-world-sdk test   # 19 SDK tests
 pnpm --filter @creaton/world-rooms check   # host transports
-pnpm --filter @creaton/world-rooms test    # 498 tests (host integration, real Colyseus/HTTP/social/federation)
+pnpm --filter @creaton/world-rooms test    # 507 tests (498 host integration + 9 deterministic simulation)
+pnpm --filter @creaton/world-rooms sim -- --seed 12 --out /tmp/world-sim.json
+pnpm --filter @creaton/world-rooms sim -- --replay /tmp/world-sim.json
 ```
 
 The previous 586-test `world-rooms` suite was split without losing coverage: the original 90 pure package tests moved
 to `packages/game-mmorpg/test`, while the 496 integration tests that need the host, example config, moderation or
 social code stay here. The shared-calendar slice adds 12 package tests, the tool-upgrade slice 3 more and the
-camp-cooking slice 7 more, so the current total is **610** (112 + 498).
+camp-cooking slice 7 more, the HM-inspired art/crop-roster slice a few more and the deterministic-simulation slice 9,
+so the current total is **619** (112 + 507; the 19 SDK tests are separate).
+
+## Deterministic simulation (DST)
+
+`sim/` drives the **real `WorldRuntime`** with real signed join proofs, real idempotency and real feature modules; it
+does not mock the game. `WorldRuntime.createWithStore` accepts an in-memory `RuntimeStore`, an optional lock, an injected
+`now` clock and a deterministic `newId`; `WorldRuntime.advance(dtMs)` ticks once and waits for any auto-save that tick
+started, and `settle()` does the waiting alone.
+
+```sh
+# seeded run with summary output and a full event-log/final-state file
+pnpm --filter @creaton/world-rooms sim -- --seed 12 --days 20 --players 4 --out /tmp/world-sim.json
+# replay exactly that log and compare event order and final state hash
+pnpm --filter @creaton/world-rooms sim -- --replay /tmp/world-sim.json
+# all network/restart/save faults at once
+pnpm --filter @creaton/world-rooms sim -- --seed 12 --drop-rate 0.08 --duplicate-rate 0.12 \
+  --delay-rate 0.1 --delay-max-ticks 3 --restart-every 240 --fail-save-at 5,7
+```
+
+`--drop-rate`, `--duplicate-rate`, `--delay-rate`/`--delay-max-ticks`, `--restart-every` (graceful, or crash with
+`--crash`) and `--fail-save-at` inject network loss, duplicate redelivery, reordering, process restarts and rejected
+writes. `--fail-save-at` counts every 1-based `store.save()` attempt, including the join auth-ledger flushes and the
+final flush; the first four joins each flush their auth proof, so fail later attempts (for example `5,7`) to exercise
+auto-save retry. Failing attempt 1 is a useful fail-closed test: the join is refused with `auth_ledger_unavailable`.
+The CLI exits 1 on any invariant failure or replay mismatch. `--json` prints or writes the whole result.
+
+The fixed demonstration world (`sim/world.ts`) is a Garden with a 2 s day, 5-day seasons, eight radial plots in range
+of spawn, four tool definitions with an equip/copper-upgrade chain, a 40-point daily energy pool, seven crops, three
+cooking recipes, 50 starting coins, two stationary shopkeepers, a patrolling Guide, Bram's turnip errand and shipping.
+`sim/policy.ts` is a seeded, state-aware client: it buys seeds from Pip, claims/tills/plants/waters/harvests through
+both `interact` and direct plot commands, follows Bram's dialogue tree (offer → accept → hand-in) while respecting the
+250 ms talk cooldown, barters, cooks/eats, ships, rests, equips/upgrades tools, chats, emotes and walks away/back. The
+standard 20-day run exercises all four seasons, all eight plots, six of the seven crop types, three completed errands,
+cooking, eating, shipping, barter and the copper-hoe upgrade.
+
+`sim/invariants.ts` checks semantic invariants after every event and tick: `validateWorldSave` plus world/ruleset
+identity, clock/tick consistency, the persisted-vs-runtime ledger, calendar day index (never ahead of the injected
+clock, lag at most one tick), non-negative player balances/energy bounds, configured tool ownership and equip rules,
+policy trade stock per player, claims, plot bounds and non-overlap, calendar crop/tilled ownership, crop/tilling only
+on configured plots, quest shape, tool uses and NPC utility bounds. These are deliberately **not** asserted: total coin
+or item conservation (shipping, rewards, cooking and seeds legitimately create/destroy items and coins), claim ownership
+by a connected player or claim limits under `transfer-claim` (targets are arbitrary pubkeys by design).
+
+`test/sim.test.ts` (9 tests) proves: two seeded runs produce identical event logs, counters and state hashes; the
+standard run reaches every season/crop/quest/cooking/shipping/tool path; drop/duplicate/delay faults never corrupt state
+and all same-epoch duplicates hit the cache; graceful and crash restarts replay exactly; injected auto-save failures are
+retried without changing state or player-visible decisions; a failed auth-ledger flush refuses the join; a corrupt or
+wrong-tick-rate snapshot is rejected while the previous durable snapshot opens and consumed proofs stay spent; a
+scripted graceful restart plus rejoin yields the exact same state as leave/rejoin on the live runtime; and two
+concurrent deliveries of one command execute once (the retry returns the cached result).
+
+Scope and limits: one world/shard, no portals, social, moderation or federation; the policy is a deterministic test
+client rather than a bot; the idempotency cache, dialogue nodes, rest cooldowns and NPC poses are intentionally
+process-local, so a duplicate delivered after a restart re-executes (the harness only asserts cache hits within the
+same epoch), and crash restarts lose progress since the last auto-save (about 1 s simulated) while graceful restarts
+flush first. Production still injects `Date.now()` for wall-clock calendar/environment/quest semantics and steps the
+room by exactly `1 / tickRateHz`; DST injects a clock advanced in lockstep with each tick. Corruption is tested on
+open, not injected mid-run.
 
 ## Boundary (what is deliberately not generic yet)
 

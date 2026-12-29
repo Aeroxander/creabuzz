@@ -32,12 +32,20 @@ export function createGalleryModule(): WorldFeatureModule<MyWorldSave> {
 ```
 
 - Register the module in your host/runtime (`FeatureRegistry.register`). Modules are ordered; the first non-`undefined`
-  command result wins. All modules receive join/leave/tick hooks.
+  command result wins. All modules receive join/leave/tick hooks. The reference runtime serializes commands in arrival
+  order, so your `onCommand` never runs concurrently with another command on the same runtime and can own the
+  idempotency check/apply/cache-write step without an extra lock.
 - The reference runtime routes unknown command types to `FeatureRegistry.command` through `CommandRouter.setFallback`,
   so module commands still get envelope validation, identity checks and the same per-player idempotency cache.
   **Return `undefined` for commands you do not own**; returning success for unknown commands would poison the cache.
-- `onTick` is for small, bounded work. Do not scan the whole world per player per tick; use the [`InterestGrid`](../../packages/game-world-sdk/src/interest.ts)
+- `onTick` is synchronous by contract and runs for every module before movement and interest snapshots. Do not return
+  a promise or defer state changes to fire-and-forget work; do deferred work on the next ordered tick. It is for small,
+  bounded work: do not scan the whole world per player per tick; use the [`InterestGrid`](../../packages/game-world-sdk/src/interest.ts)
   for proximity work.
+- Test custom rules through the deterministic seam rather than by sleeping: `WorldRuntime.createWithStore` accepts an
+  in-memory `RuntimeStore`, an injected `now` clock and `newId`, and `advance(dtMs)`/`settle()` make tick + auto-save
+  ordering explicit. The reference simulator under [`services/world-rooms/sim`](../../services/world-rooms/README.md#deterministic-simulation-dst)
+  is a worked example with replay, restart and fault injection.
 - Modules own their persisted fields. Add them to the world snapshot with a schema/version and a validator; the runtime's
   `validateWorldSave` is structural and will need to know about them. A ruleset change/new schema version should start a
   new world namespace, not silently reinterpret old state.

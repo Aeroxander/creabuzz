@@ -24,7 +24,7 @@ runtime/tick model (deterministic rollback for racing, high-rate simulated input
 | [`src/calendar.ts`](src/calendar.ts) | Pure shared-calendar helpers: date/weekday/year math, per-day deterministic weather, crop stage progress, calendar and environment views, shipping cutoff |
 | [`src/environment.ts`](src/environment.ts) | Day/night and weather clock helpers |
 | [`src/demo.ts`](src/demo.ts) | `DEFAULT_WORLDS`: the Plaza + Garden demo composition (five NPCs, 15 seed trades, 15-crop daily farm calendar, HM-inspired farmstead/store/nature scenes, meadow-ready collision, environment) |
-| `test/` | 112 tests for config, runtime, garden, shared calendar, tool upgrades, camp cooking, NPC rules, walk/spawn and quest chains; the other 498 integration tests live in `services/world-rooms/test` |
+| `test/` | 112 tests for config, runtime, garden, shared calendar, tool upgrades, camp cooking, NPC rules, walk/spawn and quest chains; the other 507 integration tests live in `services/world-rooms/test` |
 
 Two small worlds share the same protocol/client:
 
@@ -721,6 +721,37 @@ revocation/rate limiting and a hardened public service are not finished. Read
 [HOSTING.md](../../docs/game-framework/HOSTING.md) and
 [THREAT_MODEL.md](../../docs/game-framework/THREAT_MODEL.md) before exposing it.
 
+## Deterministic runtime seam
+
+`WorldRuntime` owns an authoritative, host-only state machine that can run without a Colyseus room or disk:
+
+- `WorldRuntime.createWithStore({ world, config, manifest, store, lock?, now?, newId?, validate? })` accepts a
+  `RuntimeStore` (`load`, `save`, optional `whenIdle`), optional `RuntimeLock`, an injected clock and a deterministic
+  id source. `create()` is the production wrapper that supplies `JsonFileStore` + `InstanceLock`. Snapshots are
+  validated on load; a mismatched world/shard/kind, ruleset hash or `clock.tickRateHz` is refused and a failed open
+  releases the lock. The in-memory simulator uses this seam, so tests and replays exercise the real runtime.
+- `advance(dtMs)` runs one `tick(dtMs)` and then awaits `settle()` (an in-flight auto-save plus `whenIdle()`).
+  `settle()` alone waits without ticking. The Colyseus room steps by exactly `1000 / tickRateHz`, not the measured
+  event-loop delta, so pauses and jitter change tick timing rather than tick content. Auto-saves leave the world dirty
+  and retry after failure; explicit flushes reject; a join whose auth-proof ledger flush fails returns
+  `auth_ledger_unavailable`.
+- `handleCommand` serializes all commands on one runtime in arrival order through a promise queue. Identity,
+  idempotency lookup, guards, handler/feature module, cache write and event emit are one ordered step; concurrent
+  deliveries of one `commandId` execute once. The per-player idempotency cache (10-minute TTL, 256 entries) has a
+  1024-player global LRU cap and is process-local. Feature `onTick` hooks are synchronous and run before movement and
+  interest snapshots.
+- Production passes `Date.now()`, so persistent calendar/seasons/environment, crop/quest timestamps, timed quest
+  expiry and the save cadence use wall time. A deterministic run injects `now` and advances it in lockstep with
+  fixed ticks; the reference simulator (20 Hz, 50 ms per tick) then reproduces crop growth, weather, season changes
+  and quest expiry exactly across replay and restart.
+
+The reference simulator lives in [`services/world-rooms/sim`](../../services/world-rooms/sim) with 9 tests in
+`services/world-rooms/test/sim.test.ts`: seeded determinism, exact event replay, gameplay coverage (all seasons, crops,
+quest hand-in, cooking, eating, shipping, barter, equip/copper upgrade), drop/duplicate/delay faults, graceful/crash
+restarts, rejected auto-save retry, fail-closed joins, corrupt-snapshot rejection/recovery, scripted restart
+equivalence and concurrent duplicate delivery. See
+[`services/world-rooms/README.md`](../../services/world-rooms/README.md#deterministic-simulation-dst).
+
 ## Test
 
 ```sh
@@ -728,15 +759,15 @@ revocation/rate limiting and a hardened public service are not finished. Read
 pnpm --filter @creaton/game-mmorpg check
 pnpm --filter @creaton/game-mmorpg test
 
-# host transport + genre integration (498 tests; 610 total with the genre layer)
+# host transport + genre integration (507 tests; 619 total with the genre layer)
 pnpm --filter @creaton/world-rooms check
 pnpm --filter @creaton/world-rooms test
 ```
 
 The pure package test files moved here (`garden`, `calendar-farm`, `calendar-runtime`, `tool-upgrades`, `cooking`, `npc-dialogue-trees`,
-`npc-quest-chains`, `npc-schedules`, `npc-talk`, `runtime`, `walk`, `spawn`); the remaining 498 tests stay with the
+`npc-quest-chains`, `npc-schedules`, `npc-talk`, `runtime`, `walk`, `spawn`); the remaining 507 tests stay with the
 host because they drive a real in-process/Colyseus host or the example config. The 112 package tests are the original
-90 plus 12 shared-calendar, 3 tool-upgrade and 7 camp-cooking tests; the combined suite is now 610.
+90 plus 12 shared-calendar, 3 tool-upgrade and 7 camp-cooking tests; the combined suite is now 619.
 
 Tests: 11 calendar-farm tests (dates/weekdays/weather/clock views, config and demo resolution, till/seed/stamina costs,
 watered-night growth, rain watering, season/winter clearing, regrow harvests, shipping cutoff and next-day payout,
@@ -883,4 +914,4 @@ baseline equality; connected-player detours with per-tick radius clearance and t
 non-avoidance; target/start-cell holds with speed 0 and recovery; inclusive radius boundary and radius changes; multiple
 players; connected-only rules (offline/record-less ignored, disconnect resumes); base/schedule/utility routes with timers
 and resets during holds; loop/multi-tick/large-dt resume; determinism; separation combination; interest shape/speed,
-no events, unchanged player state; 610 tests total across this package and the host integration suite).
+no events, unchanged player state; 619 tests total across this package and the host integration suite).

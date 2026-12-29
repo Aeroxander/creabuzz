@@ -63,9 +63,14 @@ export function createWorldRoomClass(runtime: WorldRuntime): WorldRoomClass {
         }
       });
 
-      const interval = Math.max(10, Math.round(1000 / runtime.settings.tickRateHz));
-      this.setSimulationInterval((deltaTime: number) => {
-        runtime.tick(deltaTime);
+      // Fixed simulation step: the world clock advances by exactly one tick per
+      // callback, never by the event loop's measured delta. Wall jitter and
+      // pauses therefore change when ticks happen, not what a tick computes —
+      // replaying the same commands from the same snapshot stays deterministic.
+      const stepMs = 1000 / runtime.settings.tickRateHz;
+      const interval = Math.max(10, Math.round(stepMs));
+      this.setSimulationInterval(() => {
+        runtime.tick(stepMs);
         this.state.tick = runtime.clock.tick;
         this.state.worldTimeSeconds = runtime.clock.elapsedSeconds;
         this.state.playerCount = runtime.playerCount;

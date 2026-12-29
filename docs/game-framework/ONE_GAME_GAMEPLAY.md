@@ -1317,11 +1317,11 @@ Idle).
 pnpm --filter @creaton/game-play check
 pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
-pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
+pnpm --filter @creaton/game-world-sdk test     # 19 tests (SDK units incl. cache bounds, lock/persistence hardening and sync ticks)
 pnpm --filter @creaton/game-mmorpg check
 pnpm --filter @creaton/game-mmorpg test        # 112 genre tests (config/runtime/garden/calendar/tool upgrades/camp cooking/NPC rules)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 498 host integration tests (host + genre; 610 combined with game-mmorpg)
+pnpm --filter @creaton/world-rooms test        # 507 host tests (498 integration + 9 deterministic simulation; 619 combined with game-mmorpg)
 
 # web client/package tests + build
 cd gameweb

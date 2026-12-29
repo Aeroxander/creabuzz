@@ -38,6 +38,8 @@ interface CachedResult {
 export interface IdempotencyCacheOptions {
   ttlMs?: number;
   maxPerPlayer?: number;
+  /** Hard cap on player buckets; the least-recently-used bucket is evicted. */
+  maxPlayers?: number;
   /** Milliseconds clock, injectable for tests. */
   now?: () => number;
 }
@@ -50,12 +52,14 @@ export interface IdempotencyCacheOptions {
 export class IdempotencyCache {
   private readonly ttlMs: number;
   private readonly maxPerPlayer: number;
+  private readonly maxPlayers: number;
   private readonly now: () => number;
   private readonly entries = new Map<string, Map<string, CachedResult>>();
 
   constructor(options: IdempotencyCacheOptions = {}) {
     this.ttlMs = options.ttlMs ?? 10 * 60 * 1000;
     this.maxPerPlayer = Math.max(1, options.maxPerPlayer ?? 256);
+    this.maxPlayers = Math.max(1, options.maxPlayers ?? 1024);
     this.now = options.now ?? (() => Date.now());
   }
 
@@ -95,6 +99,15 @@ export class IdempotencyCache {
       const oldest = bucket.keys().next().value as string | undefined;
       if (oldest === undefined) break;
       bucket.delete(oldest);
+    }
+    // Refresh this bucket's recency, then evict the oldest buckets so a
+    // long-lived world with many one-off players cannot grow without bound.
+    this.entries.delete(playerPubkey);
+    this.entries.set(playerPubkey, bucket);
+    while (this.entries.size > this.maxPlayers) {
+      const oldestPlayer = this.entries.keys().next().value as string | undefined;
+      if (oldestPlayer === undefined || oldestPlayer === playerPubkey) break;
+      this.entries.delete(oldestPlayer);
     }
   }
 

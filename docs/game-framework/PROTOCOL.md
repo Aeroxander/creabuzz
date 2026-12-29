@@ -582,14 +582,25 @@ identity comes from the room connection, which now requires a signed kind-27000 
 command when its `playerPubkey` differs from the authenticated session's. Commands therefore inherit the session's
 auth strength; add per-command signatures later if non-repudiation or offline command relays are needed.
 
+The host executes commands in arrival order through one promise queue, so envelope validation, the identity check, the
+per-player idempotency lookup, the handler/feature module and the cache write are a single ordered step; a duplicate
+retry cannot race the original delivery, and two commands cannot interleave their mutations at an `await` point.
 `CommandRouter` validates, checks identity, then the per-player idempotency cache; a cached successful command returns
 the original result with `duplicate: true` and does **not** run the handler again. Failures are not cached. The default
-cache is TTL 10 minutes with at most 256 entries per player. Handlers validate their own payloads and mutate
-authoritative state; clients never send final state.
+cache is TTL 10 minutes with at most 256 entries per player and a global LRU cap of 1024 player buckets; the cache is
+process-local (not in snapshots), so a retry after a restart re-executes. Handlers validate their own payloads and
+mutate authoritative state; clients never send final state.
 
 Reference-handler specifics (not kernel protocol): `move` clamps to `±boundsHalfExtent`, limits each accepted step to
 `moveSpeed * dt + 0.75` units with `dt` clamped to 0.05..1s, and returns the accepted `{x,z,yaw}`. Chat strips control
 characters and enforces length/rate rules from the ruleset. Garden actions check plot ownership, overlap and crop stage.
+
+**Tick ordering.** The reference room advances a tick by exactly `1000 / tickRateHz` ms per callback (never the
+measured wall-clock delta). One tick expires overdue timed quests, runs every synchronous feature `onTick` hook,
+advances player movement/NPCs, writes interest snapshots, then marks the world dirty and may schedule an auto-save.
+Feature hooks are synchronous so a module cannot finish after the snapshot it was meant to affect. Calendar dates,
+environment weather and timed quests use the host's injected clock; a deterministic host run injects a clock advanced
+in lockstep with ticks, while production uses wall time (ticks do not catch up after a pause).
 
 ## Interest
 

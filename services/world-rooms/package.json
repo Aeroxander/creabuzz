@@ -12,6 +12,7 @@
     "start": "tsx src/cli.ts",
     "host": "tsx src/cli.ts",
     "test": "tsx --test test/*.test.ts",
+    "sim": "tsx sim/cli.ts",
     "check": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json"
   },
