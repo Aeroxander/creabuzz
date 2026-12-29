@@ -41,7 +41,7 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   86 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 4 manifest + 4 protocol-template + 14
-  existing app); 4 package smoke tests; framework 45; SDK 15; 62 new host tests (world-rooms 104); browser evidence.
+  existing app); 4 package smoke tests; framework 45; SDK 15; 79 new host tests (world-rooms 121); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
@@ -59,9 +59,13 @@ The generic v0 plan below is implemented on `gameframework`:
   cooldown, 1..16 lines, ephemeral cursors; routes/schedules/dialogue are host config, not signed gameplay).
   `/lab/world` renders/interpolates NPCs (host NPCs use the skinned villager Wren; players stay sprout), with activity
   labels, prompts talkable ones on E (Garden plots keep priority), shows broadcast dialogue and composes the Baku
-  café/tree/homestead scene. Still partial: the controller is flat-ground without slopes/steps or Jolt, NPC
-  needs/utility AI and branching dialogue are absent, no additional villager characters/CC0 packs are built yet, and the
-  lab's standalone farm is not host gameplay. Legacy
+  café/tree/homestead scene. Optional Garden **energy** (config-gated; max/starting/costs/regen; plant/water/harvest
+  charged once including through `interact`; `not_enough_energy`; per-player persisted pool, tick regen; `self.energy`/
+  `energyMax` in interest and `/worlds.energy`; excluded from soft exports) is enabled in the demo garden (100 max,
+  costs 5/2/3, regen 1.5/s) and shown in the world-lab HUD (`world-lab-energy`). Still partial: the controller is
+  flat-ground without slopes/steps or Jolt, NPC needs/utility AI and branching dialogue are absent, no additional
+  villager characters/CC0 packs are built yet, tools/seasons are absent, and the lab's standalone farm is not host
+  gameplay. Legacy
   absolute `move` is disabled by default (`allowLegacyMove` opt-in). The world lab verifies manifests before using
   signed gameplay, and browser proofs/consent/commands now use shared framework helpers.
 - **Federation proof:** two independent CLI hosts in `services/world-rooms/test/federation.test.ts`, with signed auth
@@ -80,7 +84,8 @@ The generic v0 plan below is implemented on `gameframework`:
   generic `player:action`, range-checked E interaction and signed `manifest.gameplay` (collision/range/spawn); legacy
   absolute `move` is disabled by default (`allowLegacyMove` opt-in); the host simulates configured A* NPC routes
   replicated through interest, fixed timed activity schedules (`activity` in interest), scripted NPC dialogue through
-  `talk`/`npc:talk`, and exposes decorative Baku scene props in `/worlds` for `/lab/world` to compose.
+  `talk`/`npc:talk`, exposes decorative Baku scene props in `/worlds` for `/lab/world` to compose, and offers optional
+  Garden energy with per-player costs, regen and persistence.
 
 See [docs/game-framework/README.md](../docs/game-framework/README.md) for what is verified and what is not done
 (account revocation/rate limits, relay deployment, portable/cross-host social state, player moderator roles/audit,

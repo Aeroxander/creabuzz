@@ -133,7 +133,11 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   `interact` with the chosen `plotId`/seed; the host validates range, crop and state and advances the next step. The
   existing plot buttons use the selected seed too. `world:interest.self.inventory` drives a **Pocket** readout
   (`turnip × N · carrot × N · tomato × N`); prompt/hint is exposed as `world-lab-interact-hint` and in the test hook's
-  `focus`/`serverSelf.inventory`.
+  `focus`/`serverSelf.inventory`. When the host enables optional `garden.energy`, `world:interest.self.energy` /
+  `energyMax` drive an **Energy** readout (`world-lab-energy`, e.g. `Energy 100.0 / 100 · plant 5 · water 2 · harvest 3 ·
+  +1.5/s` from `/worlds.energy`) and the test hook's `energy`; the host charges plant/water/harvest once (claim is free)
+  and an unaffordable action shows `not_enough_energy` without mutating crops, inventory, claims or energy. Without the
+  config no energy readout or fields appear.
 - Remote positions, height and yaw are interpolated toward each 10 Hz interest update at display rate (exponential
   smoothing; large corrections snap), so remote motion no longer snaps at the tick rate.
 - **Host NPCs, schedules and scripted dialogue:** the runtime simulates configured NPC routes with the shared
@@ -194,6 +198,13 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   interest targets on both clients (`targetDelta 0`), and players stayed sprout avatars. The live demo simultaneously
   loaded the villager, sprout and all six scene assets (nine props / 105 entities). Screenshot:
   [images/one-game-world-lab-villager.png](images/one-game-world-lab-villager.png);
+- a **gardening energy run** with two clients against a Garden configured with `max 5`, `starting 5`, `plantCost 3`,
+  `waterCost 1`, `harvestCost 1`, `regenPerSecond 0.5` and a 2 s grow window: both clients started at `5.0 / 5` and the
+  HUD read `Energy 5.0 / 5 · plant 3 · water 1 · harvest 1 · +0.5/s`. Claiming plot-2 cost 0; planting left ~2.05;
+  watering left ~1.10; after growth (~2.07) harvesting deducted 1 and yielded `turnip × 1` (~1.12). The next plant was
+  rejected with `You're too tired. Rest a little before gardening.` while the plot stayed empty; after regen reached
+  ~3.11 the same E press planted (energy ~0.16, error cleared). Bob never acted and stayed at `5.0 / 5` the whole time.
+  The energy HUD is absent on hosts without the config. Screenshot: [images/one-game-world-lab-energy.png](images/one-game-world-lab-energy.png);
 - a **host NPC dialogue run** with two clients against a talk-enabled host (a stationary `Greeter` with three lines and a
   silent walker) showed `talkable` true/false, `focus: { kind: "npc", npcId: "greeter", prompt: "Talk to Greeter" }` and
   the prompt `E — Talk to Greeter` while skipping the silent NPC. Alice's first E broadcast line 0 to both clients'
@@ -243,10 +254,11 @@ Automated unit tests cover the pure layer: **55 new tests** across collision, ch
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
 4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **86** (69 + 4 manifest-verification + 4
 protocol-template + 4 NPC-talk-helper + 5 scene-transform tests), framework **45** (36 + manifest gameplay + 8 browser
-template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **104 tests** (42 existing + 7
+template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **121 tests** (42 existing + 7
 collision/config/`/worlds` + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1
-legacy-move-gate + 1 crop-selection + 10 NPC route/interest + 11 NPC dialogue + 9 NPC schedule + 9 scene-prop tests;
-Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk` and duplicate suppression).
+legacy-move-gate + 1 crop-selection + 10 NPC route/interest + 11 NPC dialogue + 9 NPC schedule + 9 scene-prop + 17
+garden-energy tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, energy and
+duplicate suppression).
 `one check` reports 0 errors and `one build` passes.
 
 A Chromium + WebGPU Playwright run against the built lab verified the end-to-end flow:
@@ -279,9 +291,9 @@ Idle).
   Host-side A* NPCs with interest replication, client rendering/animation, timed schedules/activities and scripted
   per-player dialogue (`talk`, `npc:talk`) are now in place, the world lab renders host NPCs with the skinned villager
   avatar and host-advertised Baku café/tree/homestead scenery; legacy `move` is disabled by default. Still missing: the
-  lab's `FarmModel` as host Garden (the host Garden is authoritative, but tools/energy and seasons are not built), NPC
-  needs/utility AI, branching/state-aware dialogue, activity-specific dialogue, additional villager characters/animations
-  and converted CC0 asset packs. Gameplay data does not travel through portals; the target host enforces its own
+  lab's `FarmModel` as host Garden (the host Garden is authoritative; optional gardening energy is in place, but tools
+  and seasons are not built), NPC needs/utility AI, branching/state-aware dialogue, activity-specific dialogue,
+  additional villager characters/animations and converted CC0 asset packs. Gameplay data does not travel through portals; the target host enforces its own
   signed rules. The world lab verifies manifest signatures/expiry/host+world binding before using `gameplay`; session
   proofs/portal consent now come from shared `playerSessionProofTemplate`/`portalConsentTemplate` builders and commands
   from `buildCommandEnvelope` (signed with the app's NIP-07/passkey/local signer), so the duplicated browser protocol
@@ -301,10 +313,11 @@ Idle).
   activity-specific lines, voice/sound, player-written text or model call; talking does not affect NPC movement. NPC
   state/cursors/cooldown are ephemeral and reset on restart or reconnect. The `/lab/play` solo lab still uses its own
   local A* walker. NPCs are demo walkers, not simulated villagers.
-- **Farm loop.** Turnip/carrot/tomato selection, crop-aware E prompts, harvest and a Pocket inventory are wired through
-  host-authoritative Garden claims/crops; host snapshots already persist claims, crops and inventory across restarts
-  (covered by host tests). Still missing: a browser-verified restart playthrough, seasons, tools/energy, economy, and the
-  lab's standalone `FarmModel` becoming the host Garden.
+- **Farm loop.** Turnip/carrot/tomato selection, crop-aware E prompts, harvest, a Pocket inventory and optional
+  per-player gardening energy (plant/water/harvest costs, exhaustion, regen, persistence) are wired through
+  host-authoritative Garden claims/crops; host snapshots already persist claims, crops, inventory and energy across
+  restarts (covered by host tests). Still missing: a browser-verified restart playthrough, tools, seasons, economy, and
+  the lab's standalone `FarmModel` becoming the host Garden.
 - **No pointer/ray interaction in `/lab/world`, mouse click-to-move or gamepad remapping yet.** The world lab now
   supports proximity + E for the next Garden step; the lab still uses nearest-in-range + E, and no target picking is
   wired.
@@ -330,7 +343,7 @@ Idle).
    activity-specific dialogue trees/quests, dynamic obstacle replanning, crowd separation and additional villager
    characters (the guide rig exists now); NPC state/save semantics, signed/content-owned routes and a typed
    `NpcDecisionProvider` seam for optional server-side models.
-5. **Game loop.** Browser-verify host-restart farm persistence, add tools/energy and seasons, a combined
+5. **Game loop.** Browser-verify host-restart farm/energy persistence, add tools, seasons and a combined
    homestead/town world with claims and social groups, and a multi-player vertical slice.
 6. **Content pipeline.** Extend the Baku pipeline: more villager characters/outfits and additional sets, convert/curate
    CC0 packs, add LODs/texture(KTX2)/collider tooling and performance budgets; visual approval and device coverage need
@@ -346,7 +359,7 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 104 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 9 schedule + 9 scene tests
+pnpm --filter @creaton/world-rooms test        # 121 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 9 schedule + 9 scene + 17 garden-energy tests
 
 # web client/package tests + build
 cd gameweb

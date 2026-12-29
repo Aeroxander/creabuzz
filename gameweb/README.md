@@ -147,6 +147,10 @@ world). The page:
   `interact` with that plot/seed; the host re-checks range, ownership, crop and state and advances the next step. The
   plot action buttons still exist for direct access and send `claim` / `plant` (selected seed) / `water` / `harvest`.
   A **Pocket** readout (`world-lab-inventory`) shows `turnip/carrot/tomato` counts from `world:interest.self.inventory`;
+  when the host enables optional `garden.energy`, an **Energy** readout (`world-lab-energy`, e.g. `Energy 100.0 / 100 ·
+  plant 5 · water 2 · harvest 3 · +1.5/s`) comes from `self.energy`/`energyMax` and `/worlds.energy`, the host rejects
+  unaffordable actions with `not_enough_energy` (shown in `world-lab-command-error`), and the test hook exposes
+  `energy: { current, max }` / `serverSelf.energy`. Without the config the readout is absent;
 - has a **portal travel** panel: see the host's seed directory (own + trusted + configured peers), discover another
   host/world, export the soft profile, sign player consent, request
   the source co-signature, consume the ticket at the target with a fresh auth proof, optionally import the soft
@@ -181,6 +185,11 @@ Verified in Chromium with WebGPU:
   → water → growing prompt/error → wait stage 3 → harvest using E only; the observer saw claim/crop state sync and remote
   `Use`. Carrot prompts read `Plant carrot`/`Water carrot`/`Harvest carrot`; the Pocket showed `carrot × 1` and the
   server reported `inventory: {carrot:1}`.
+- **Gardening energy:** with `max 5`, costs plant 3 / water 1 / harvest 1 and regen 0.5/s, both clients started at
+  `5.0 / 5`; claiming was free, planting left ~2.05, watering ~1.10, harvesting yielded `turnip × 1` and ~1.12. The next
+  plant was rejected ("You're too tired. Rest a little before gardening.") and the plot stayed empty; after regen reached
+  ~3.11 E planted again (~0.16). Bob never acted and stayed at `5.0 / 5`; the energy HUD is absent on hosts without the
+  config.
 - Two authenticated clients joined a live Plaza, saw each other in range, exchanged chat/emotes, and later both
   travelled to the Garden host; a claim made by one appeared for the other.
 - The **browser portal flow across two hosts** worked: Player A exported from Host A Plaza, signed consent, Host A
@@ -336,11 +345,11 @@ host's signed gameplay (the demo configs declare matching café/bench/fence boxe
 missing asset reports `scene.error` without blocking the join; the test hook exposes
 `scene: { props, entities, loaded, error }`. It consumes verified
 signed `manifest.gameplay` data (collision/interaction/spawn) with `/worlds` fallback. In the world lab, the Seed
-selector (turnip/carrot/tomato), crop-aware E prompts and a **Pocket** inventory readout (`world-lab-inventory`) come
-from host-authoritative Garden state. Terrain slopes/steps/Jolt, NPC needs/branching dialogue, save/load and further
-asset production (more villager characters/outfits and clips, converted CC0 packs, LOD/texture pipeline) remain future
-work (fixed timed schedules are host-side and the HUD shows their activity); legacy absolute `move` is disabled by
-default on the host,
+selector (turnip/carrot/tomato), crop-aware E prompts, a **Pocket** inventory readout (`world-lab-inventory`) and the
+optional **Energy** readout (`world-lab-energy`) come from host-authoritative Garden state. Terrain slopes/steps/Jolt,
+NPC needs/branching dialogue, tools/seasons, browser restart persistence verification and further asset production
+(more villager characters/outfits and clips, converted CC0 packs, LOD/texture pipeline) remain future work (fixed timed
+schedules are host-side and the HUD shows their activity); legacy absolute `move` is disabled by default on the host,
 and browser protocol helpers come from the shared framework. The controller is flat-ground with a height seam.
 
 ## Verified on the One web build

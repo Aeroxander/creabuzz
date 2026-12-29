@@ -11,15 +11,72 @@ import {
   type ClaimPolicy,
   type ClaimRecord,
   type ClaimRole,
+  type ClaimStore,
 } from "@creaton/game-claims";
 import type { CommandEnvelope, JsonValue } from "@creaton/game-framework";
 import type { CommandResult, FeatureContext, WorldFeatureModule } from "@creaton/game-world-sdk";
-import type { GardenPlotDefinition, ResolvedWorldDefinition } from "./config.js";
+import type { GardenPlotDefinition, ResolvedGardenEnergyOptions, ResolvedWorldDefinition } from "./config.js";
 import type { CropRecord, WorldSave } from "./state.js";
 
-export type GardenOptions = Required<NonNullable<ResolvedWorldDefinition["garden"]>>;
+/** Resolved Garden options; all base fields are required while `energy` stays optional. */
+export type GardenOptions = NonNullable<ResolvedWorldDefinition["garden"]>;
 
 export type CropStage = 0 | 1 | 2 | 3;
+
+/** Stable failure code when a player lacks the energy for a gardening action. */
+export const NOT_ENOUGH_ENERGY_CODE = "not_enough_energy";
+/** Stable player-facing failure message paired with {@link NOT_ENOUGH_ENERGY_CODE}. */
+export const NOT_ENOUGH_ENERGY_ERROR = "You're too tired. Rest a little before gardening.";
+
+/** Precision kept for stored energy values (three decimal places). */
+const ENERGY_DECIMALS = 1000;
+
+/**
+ * Round a host-authoritative energy value to three decimals so persisted
+ * numbers are deterministic across regen steps and cost deductions.
+ */
+export function roundGardenEnergy(value: number): number {
+  return Math.round(value * ENERGY_DECIMALS) / ENERGY_DECIMALS;
+}
+
+/**
+ * Clamp energy into `[0, max]` and round it to three decimals. The returned
+ * value is never greater than `max`, even when `max` itself has more than
+ * three decimal places.
+ */
+export function normalizeGardenEnergy(value: number, energy: ResolvedGardenEnergyOptions): number {
+  if (!Number.isFinite(value)) return 0;
+  const clamped = Math.min(Math.max(value, 0), energy.max);
+  const rounded = roundGardenEnergy(clamped);
+  return rounded > energy.max ? energy.max : rounded;
+}
+
+/** Round an energy cost to the same precision used for stored energy. */
+function normalizeEnergyCost(cost: number): number {
+  return roundGardenEnergy(Math.max(0, cost));
+}
+
+/** Current energy for a player, treating an absent value as the configured starting amount. */
+function currentEnergy(player: WorldSave["players"][string], energy: ResolvedGardenEnergyOptions): number {
+  return normalizeGardenEnergy(player.energy === undefined ? energy.starting : player.energy, energy);
+}
+
+/**
+ * Charge one action's energy cost. Returns a `not_enough_energy` failure
+ * without mutating the player when the available energy is below the cost;
+ * otherwise persists the rounded remaining energy and returns undefined.
+ */
+function chargeEnergy(
+  player: WorldSave["players"][string],
+  energy: ResolvedGardenEnergyOptions,
+  cost: number,
+): CommandResult | undefined {
+  const charge = normalizeEnergyCost(cost);
+  const available = currentEnergy(player, energy);
+  if (available < charge) return fail(NOT_ENOUGH_ENERGY_ERROR, NOT_ENOUGH_ENERGY_CODE);
+  player.energy = normalizeGardenEnergy(available - charge, energy);
+  return undefined;
+}
 
 /** 0 = planted dry, 1 = watered sprout, 2 = growing, 3 = ready to harvest. */
 export function cropStage(crop: CropRecord, now: number, growSeconds: number): CropStage {
@@ -139,24 +196,28 @@ function requirePlotAction(
 }
 
 /**
- * Refresh `lastActiveAt` for a successful garden action. Inactivity reclaim is
- * driven from this timestamp; a refusal leaves the crop untouched. Permission
- * refusals keep the established `not_plot_owner` code.
+ * Validate and compute (but do not yet commit) the `lastActiveAt` refresh for
+ * a garden action. Inactivity reclaim is driven from this timestamp; a
+ * refusal leaves the claim untouched and keeps the established
+ * `not_plot_owner` code. Callers commit the returned store only after every
+ * other check (including energy) has passed, so a failed action never
+ * partially mutates the claim.
  */
-function touchForAction(
+function planTouchForAction(
   state: WorldSave,
   plotId: string,
   actor: string,
   policy: ClaimPolicy,
   now: number,
-): CommandResult | undefined {
+): { ok: true; store: ClaimStore } | { ok: false; result: CommandResult } {
   const touched = touchClaim(state.claims, plotId, actor, policy, now);
   if (!touched.ok) {
-    if (touched.reason === "not_allowed") return fail("Only the plot owner can do that.", "not_plot_owner");
-    return claimFailure(touched.reason);
+    if (touched.reason === "not_allowed") {
+      return { ok: false, result: fail("Only the plot owner can do that.", "not_plot_owner") };
+    }
+    return { ok: false, result: claimFailure(touched.reason) };
   }
-  state.claims = touched.store;
-  return undefined;
+  return { ok: true, store: touched.store };
 }
 
 export interface GardenPlotView {
@@ -321,8 +382,15 @@ function handleGardenCommand(
       if (state.crops[allowed.plot.plotId]) return fail("Something is already growing there.", "plot_occupied");
       const crop = typeof payload.crop === "string" ? payload.crop : "turnip";
       if (!options.crops.includes(crop)) return fail("That crop is not supported here.", "unknown_crop");
-      const touched = touchForAction(state, allowed.plot.plotId, command.playerPubkey, policy, context.now);
-      if (touched) return touched;
+      const touched = planTouchForAction(state, allowed.plot.plotId, command.playerPubkey, policy, context.now);
+      if (!touched.ok) return touched.result;
+      // Charge only after every ownership/role/state/touch check passed, and
+      // before mutating the crop. A refusal leaves the claim and player intact.
+      if (options.energy) {
+        const charged = chargeEnergy(player, options.energy, options.energy.plantCost);
+        if (charged) return charged;
+      }
+      state.claims = touched.store;
       state.crops[allowed.plot.plotId] = { crop, plantedAt: context.now, watered: false };
       context.emit({ type: "garden:planted", data: { plotId: allowed.plot.plotId, crop, from: command.playerPubkey } });
       return { ok: true, result: { plotId: allowed.plot.plotId, crop, plantedAt: context.now, watered: false } };
@@ -332,8 +400,13 @@ function handleGardenCommand(
       if (!allowed.ok) return allowed.result;
       const crop = state.crops[allowed.plot.plotId];
       if (!crop) return fail("Plant something first.", "plot_empty");
-      const touched = touchForAction(state, allowed.plot.plotId, command.playerPubkey, policy, context.now);
-      if (touched) return touched;
+      const touched = planTouchForAction(state, allowed.plot.plotId, command.playerPubkey, policy, context.now);
+      if (!touched.ok) return touched.result;
+      if (options.energy) {
+        const charged = chargeEnergy(player, options.energy, options.energy.waterCost);
+        if (charged) return charged;
+      }
+      state.claims = touched.store;
       crop.watered = true;
       context.emit({ type: "garden:watered", data: { plotId: allowed.plot.plotId, from: command.playerPubkey } });
       return { ok: true, result: { plotId: allowed.plot.plotId, watered: true } };
@@ -345,8 +418,13 @@ function handleGardenCommand(
       if (!crop) return fail("Nothing is growing there.", "plot_empty");
       const stage = cropStage(crop, context.now, options.growSeconds);
       if (stage < 3) return fail("That crop is not ready yet.", "crop_not_ready");
-      const touched = touchForAction(state, allowed.plot.plotId, command.playerPubkey, policy, context.now);
-      if (touched) return touched;
+      const touched = planTouchForAction(state, allowed.plot.plotId, command.playerPubkey, policy, context.now);
+      if (!touched.ok) return touched.result;
+      if (options.energy) {
+        const charged = chargeEnergy(player, options.energy, options.energy.harvestCost);
+        if (charged) return charged;
+      }
+      state.claims = touched.store;
       delete state.crops[allowed.plot.plotId];
       const count = (player.inventory[crop.crop] ?? 0) + 1;
       player.inventory[crop.crop] = count;
@@ -436,6 +514,26 @@ function reclaimInactiveGardenClaims(context: FeatureContext<WorldSave>, policy:
 }
 
 /**
+ * Advance host-authoritative energy for every stored player, including
+ * offline players. A missing value initializes to the configured starting
+ * amount (clamped), while an existing value regenerates by
+ * `regenPerSecond * dtSeconds` and caps at `max`. Values are rounded to three
+ * decimals so persisted numbers stay deterministic. No-op when the Garden has
+ * no energy config.
+ */
+function tickGardenEnergy(context: FeatureContext<WorldSave>, options: GardenOptions, dtSeconds: number): void {
+  const energy = options.energy;
+  if (!energy) return;
+  const dt = Number.isFinite(dtSeconds) && dtSeconds > 0 ? dtSeconds : 0;
+  for (const player of Object.values(context.state.players)) {
+    player.energy =
+      player.energy === undefined
+        ? normalizeGardenEnergy(energy.starting, energy)
+        : normalizeGardenEnergy(player.energy + energy.regenPerSecond * dt, energy);
+  }
+}
+
+/**
  * Optional claim/garden feature module. It is registered only for a Garden
  * world; the Plaza has no claims module and the same protocol/core commands
  * still work. Commands go through the same validation/idempotency router as
@@ -448,8 +546,9 @@ export function createGardenModule(options: GardenOptions): WorldFeatureModule<W
     onCommand(context, command) {
       return handleGardenCommand(context, command, options, policy);
     },
-    onTick(context) {
+    onTick(context, dtSeconds) {
       reclaimInactiveGardenClaims(context, policy);
+      tickGardenEnergy(context, options, dtSeconds);
     },
   };
 }

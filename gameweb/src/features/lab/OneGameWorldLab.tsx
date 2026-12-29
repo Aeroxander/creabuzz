@@ -126,6 +126,8 @@ interface WorldInfo {
   spawn?: { x: number; z: number };
   /** Host-local decorative scene props (unsigned convenience; `/worlds` only, not manifest gameplay). */
   scene?: { props?: SceneProp[] };
+  /** Host-local Garden energy settings (unsigned convenience; `/worlds` only, null when disabled). */
+  energy?: GardenEnergyInfo | null;
   /** Browser-side manifest verification result (signed/expiry/server/world binding). */
   manifestVerified?: boolean;
   /** Manifest hash when verification succeeded. */
@@ -139,6 +141,15 @@ interface SceneProp {
   z: number;
   yaw?: number;
   scale?: number;
+}
+
+interface GardenEnergyInfo {
+  max: number;
+  starting: number;
+  plantCost: number;
+  waterCost: number;
+  harvestCost: number;
+  regenPerSecond: number;
 }
 
 interface DirectoryWorld {
@@ -179,7 +190,15 @@ interface InterestPayload {
   tick: number;
   worldId: string;
   shardId: string;
-  self: { pubkey: string; x: number; z: number; y?: number; inventory?: Record<string, number> };
+  self: {
+    pubkey: string;
+    x: number;
+    z: number;
+    y?: number;
+    inventory?: Record<string, number>;
+    energy?: number;
+    energyMax?: number;
+  };
   players: PlayerView[];
   plots: PlotView[];
   npcs?: NpcView[];
@@ -375,6 +394,7 @@ export function OneGameWorldLab() {
   const [interactHint, setInteractHint] = useState("Walk near a plot or NPC and press E.");
   const [seed, setSeed] = useState<SeedCrop>("turnip");
   const [selfInventory, setSelfInventory] = useState<Record<string, number>>({});
+  const [selfEnergy, setSelfEnergy] = useState<{ current: number; max: number } | null>(null);
   const [avatarAssets, setAvatarAssets] = useState<AvatarAssets | "loading" | "failed">("loading");
   const [npcAssets, setNpcAssets] = useState<AvatarAssets | "loading" | "failed">("loading");
 
@@ -653,7 +673,15 @@ export function OneGameWorldLab() {
     let controller: CharacterController | null = null;
     let lastFrame = 0;
     let lastInputSentAt = 0;
-    let lastServerSelf: { x: number; z: number; y: number; inventory: Record<string, number> } | null = null;
+    let lastServerSelf: {
+      x: number;
+      z: number;
+      y: number;
+      inventory: Record<string, number>;
+      energy?: number;
+      energyMax?: number;
+    } | null = null;
+    let lastEnergy: { current: number; max: number } | null = null;
     let raf = 0;
     const orbit = cameraOrbitRef.current;
 
@@ -665,6 +693,8 @@ export function OneGameWorldLab() {
     setDialogue(null);
     setHudSelf(null);
     setSelfInventory({});
+    setSelfEnergy(null);
+    lastEnergy = null;
     setCommandError(null);
     setStatus(`Joining ${activeWorld.name}…`);
     keysRef.current.clear();
@@ -753,6 +783,15 @@ export function OneGameWorldLab() {
       lastNpcs = payload.npcs ?? [];
       setHudSelf(payload.self);
       setSelfInventory(payload.self.inventory ?? {});
+      const energy =
+        typeof payload.self.energy === "number" &&
+        Number.isFinite(payload.self.energy) &&
+        typeof payload.self.energyMax === "number" &&
+        Number.isFinite(payload.self.energyMax)
+          ? { current: payload.self.energy, max: payload.self.energyMax }
+          : null;
+      lastEnergy = energy;
+      setSelfEnergy(energy);
 
       const serverY = payload.self.y ?? 0;
       lastServerSelf = {
@@ -760,6 +799,7 @@ export function OneGameWorldLab() {
         z: payload.self.z,
         y: serverY,
         inventory: { ...(payload.self.inventory ?? {}) },
+        ...(energy ? { energy: energy.current, energyMax: energy.max } : {}),
       };
       if (controller === null) {
         controller = new CharacterController(collisionWorld, { spawn: { x: payload.self.x, z: payload.self.z, y: serverY } });
@@ -1139,6 +1179,7 @@ export function OneGameWorldLab() {
         ? { ...controller.state, events: { ...controller.events } }
         : null,
       serverSelf: lastServerSelf,
+      energy: lastEnergy,
       animation: {
         state: selfAnimation?.snapshot.state ?? null,
         clip: selfClip,
@@ -1952,6 +1993,14 @@ export function OneGameWorldLab() {
                 Pocket: {SEED_CROPS.map((crop) => `${crop} × ${selfInventory[crop] ?? 0}`).join(" · ")}
               </p>
             </div>
+            {selfEnergy ? (
+              <p className="mt-1 font-mono text-xs text-mint-ink" data-testid="world-lab-energy">
+                Energy {selfEnergy.current.toFixed(1)} / {selfEnergy.max}
+                {activeWorld?.energy
+                  ? ` · plant ${activeWorld.energy.plantCost} · water ${activeWorld.energy.waterCost} · harvest ${activeWorld.energy.harvestCost} · +${activeWorld.energy.regenPerSecond}/s`
+                  : ""}
+              </p>
+            ) : null}
             <div className="mt-3 flex flex-wrap gap-2">
               <button
                 className="btn btn-secondary btn-sm"

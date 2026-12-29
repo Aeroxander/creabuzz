@@ -62,7 +62,13 @@ safe mode switching. `/worlds` reports the host-level allowLegacyMove flag.
 Garden `interact` accepts `{ plotId?, crop? }`, picks the nearest plot within `garden.interactionRange` (default 2m,
 advertised in `/worlds`) of the player's rectangle edge and advances claim → plant (turnip/carrot/tomato via `crop`) →
 water → harvest with the normal ownership/role checks; an unsupported crop returns `unknown_crop`. `world:interest.self`
-includes a copy of the player's `inventory` for client pockets. Successful actions emit a generic `player:action` event (`from`, `action`, `plotId?`) and Garden
+includes a copy of the player's `inventory` for client pockets. Optional `garden.energy` adds per-player gardening
+stamina: `max` (required, ≤10000), `starting` (default max), `plantCost`/`waterCost`/`harvestCost` (4/2/3) and
+`regenPerSecond` (1); claims/roles are free, plant/water/harvest are charged once including through `interact`, and an
+unaffordable action fails with `not_enough_energy` before mutating state. Energy persists in `StoredPlayer.energy`,
+regenerates for all stored players each tick, is capped at max, and is never exported/imported or carried by portals.
+When enabled `world:interest.self` carries `energy`/`energyMax` and `/worlds` exposes the resolved `energy` config (else
+null); the demo garden enables `{max:100, starting:100, plantCost:5, waterCost:2, harvestCost:3, regenPerSecond:1.5}`. Successful actions emit a generic `player:action` event (`from`, `action`, `plotId?`) and Garden
 events also carry `data.from`; clients replay remote `Use` from these host-validated events. The protocol uses the
 reference client's `walk` intents (legacy absolute `move` is opt-in); host NPCs walk A* routes and can speak scripted
 lines through `talk`, while the client's solo farm/A* lab remains separate. New players start at the configured spawn (existing saved positions are
@@ -108,5 +114,7 @@ the legacy-move gate/default check, crop-selection/interact inventory tests and 
 impact), 11 NPC dialogue tests (config, talkable view, cycling/wrap, per-player cursors, 2.5 m range, errors,
 cooldown, mute, broadcast payloads, save/reconnect isolation) and 9 NPC schedule tests (config/contiguity/limits,
 phase selection, boundaries/wrap, route reset, one-point/loop:false, unreachable segments, multi-client activity
-equality, restart/clock behavior) and 9 scene-prop tests (config validation/defaults, `/worlds` exposure, manifest
-separation, demo props/collision; 104 tests total).
+equality, restart/clock behavior), 9 scene-prop tests (config validation/defaults, `/worlds` exposure, manifest
+separation, demo props/collision) and 17 garden-energy tests (config/defaults/limits, state and old saves,
+costs/interact/exhaustion, independence, regen/rounding, restart persistence, exports, interest//worlds; 121 tests
+total).

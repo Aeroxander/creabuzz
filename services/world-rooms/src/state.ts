@@ -19,6 +19,11 @@ export interface StoredPlayer {
   inventory: Record<string, number>;
   /** Non-reserved portable soft fields imported from another host. */
   profile: Record<string, JsonValue>;
+  /**
+   * Host-local gardening energy. Absent until an energy-enabled Garden
+   * initializes it; never part of portable soft state or exports.
+   */
+  energy?: number;
   updatedAt: number;
 }
 
@@ -194,6 +199,14 @@ export function validateWorldSave(value: unknown): value is WorldSave {
       return false;
     }
     if (!isRecord(player.inventory) || !isRecord(player.profile)) return false;
+    // Energy is host-local and optional: old saves without it still load, while
+    // a present value must be a finite non-negative number.
+    if (
+      player.energy !== undefined &&
+      (typeof player.energy !== "number" || !Number.isFinite(player.energy) || player.energy < 0)
+    ) {
+      return false;
+    }
   }
   for (const crop of Object.values(value.crops)) {
     if (!isRecord(crop) || typeof crop.crop !== "string" || typeof crop.plantedAt !== "number" || typeof crop.watered !== "boolean") {
@@ -232,7 +245,8 @@ export function ensureStoredPlayer(
 
 /**
  * Portable soft view of one player: display name, inventory counts and imported
- * profile fields. Claims, plots and crops are deliberately absent.
+ * profile fields. Claims, plots, crops and host-local gardening energy are
+ * deliberately absent.
  */
 export function softStateOf(player: StoredPlayer | undefined): SoftState {
   if (!player) return {};

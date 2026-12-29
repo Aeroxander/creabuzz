@@ -184,7 +184,10 @@ export const DEFAULT_WORLDS: WorldDefinition[] = [
     name: "Claim Garden",
     kind: "garden",
     description: "Optional claims, plots and simple crops on the same protocol.",
-    garden: { growSeconds: 20 },
+    garden: {
+      growSeconds: 20,
+      energy: { max: 100, starting: 100, plantCost: 5, waterCost: 2, harvestCost: 3, regenPerSecond: 1.5 },
+    },
     collision: DEMO_GARDEN_COLLISION,
     scene: DEMO_GARDEN_SCENE,
     npcs: [DEMO_GUIDE_NPC],

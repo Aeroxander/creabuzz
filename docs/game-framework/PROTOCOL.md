@@ -206,7 +206,12 @@ of `manifest.gameplay` or portal exports, and does not derive collision. A Garde
 `{ plotId, crop? }` lets the host pick the nearest plot within range and advance the next valid gardening step (crop
 selection at the plant step; default turnip); successful action commands broadcast a generic `player:action` event
 (`data: { from, action, plotId? }`), Garden events also carry `data.from`, and `world:interest.self.inventory` carries the
-player's crop counts, so clients replay `Use` and show pockets. A host-local `talk { npcId }` command targets one NPC:
+player's crop counts, so clients replay `Use` and show pockets. A host with `garden.energy` enabled also exposes
+`energy`/`energyMax` on `world:interest.self` (only when enabled) and the resolved energy config as `/worlds.energy`
+(host-local convenience, null when disabled): plant/water/harvest are charged once (including through `interact`) and
+an unaffordable action returns `not_enough_energy` without mutating crops, inventory, claims or energy; claims/roles are
+free. Energy is per-player, regenerated on the tick, persisted only in the host save and never included in soft
+exports/imports or portal transfers (each host keeps its own pool). A host-local `talk { npcId }` command targets one NPC:
 the host requires the player to be within the shared `NPC_TALK_RANGE` (2.5 m) of the NPC's current pose, rejects silent
 NPCs, muted players and same-session attempts within 250 ms (`invalid_talk`, `unknown_npc`, `too_far`,
 `npc_no_dialogue`, `muted`, `talk_rate_limited`), and returns `{ npcId, name, kind, line, lineIndex, at }`. It broadcasts
@@ -392,7 +397,8 @@ interface InterestPayload {
   serverTime: number;              // Unix seconds
   worldId: string;
   shardId: string;
-  self: { pubkey: string; x: number; z: number };   // self is not repeated in players
+  self: { pubkey: string; x: number; z: number;   // self is not repeated in players
+          energy?: number; energyMax?: number };  // only when the Garden enables energy
   players: Array<{ pubkey: string; name: string; x: number; z: number; yaw: number }>;
   plots: Array<{ plotId: string; x: number; z: number; width: number; depth: number; owner: string | null;
                  crop: { crop: string; plantedAt: number; watered: boolean; stage: 0|1|2|3; readyAt: number } | null }>;

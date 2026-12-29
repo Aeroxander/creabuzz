@@ -413,6 +413,7 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
             boundsHalfExtent: runtime.settings.boundsHalfExtent,
             playerRadius: PLAYER_RADIUS,
             interactionRange: runtime.world.garden?.interactionRange ?? null,
+            energy: runtime.world.garden?.energy ?? null,
             spawn: runtime.world.spawn,
           })),
         });

@@ -12,6 +12,36 @@ export interface GardenPlotDefinition {
   depth: number;
 }
 
+/**
+ * Optional host-authoritative gardening energy (stamina) for one Garden world.
+ * Presence of this object enables energy; every field is optional except
+ * `max`, which is required when enabled. Unknown fields are dropped on resolve.
+ */
+export interface GardenEnergyOptions {
+  /** Maximum energy a player can hold; finite, greater than 0 and at most 10000. */
+  max: number;
+  /** Energy a player starts with and receives when a save has none. Defaults to `max`. */
+  starting?: number;
+  /** Energy charged by one successful plant. Defaults to 4. */
+  plantCost?: number;
+  /** Energy charged by one successful water. Defaults to 2. */
+  waterCost?: number;
+  /** Energy charged by one successful harvest. Defaults to 3. */
+  harvestCost?: number;
+  /** Energy regenerated per second for every stored player. Defaults to 1. */
+  regenPerSecond?: number;
+}
+
+/** Normalized gardening energy settings with every default resolved. */
+export interface ResolvedGardenEnergyOptions {
+  max: number;
+  starting: number;
+  plantCost: number;
+  waterCost: number;
+  harvestCost: number;
+  regenPerSecond: number;
+}
+
 export interface GardenWorldOptions {
   /** Seconds from planting to harvest once watered. Defaults to 20. */
   growSeconds?: number;
@@ -25,6 +55,22 @@ export interface GardenWorldOptions {
   inactivitySeconds?: number | null;
   /** Maximum claims one player may own. `null` disables the cap. Defaults to 4. */
   maxClaimsPerPlayer?: number | null;
+  /**
+   * Optional per-player gardening energy. Omitted means energy is disabled and
+   * worlds behave exactly as before; unknown fields are dropped on resolve.
+   */
+  energy?: GardenEnergyOptions;
+}
+
+/** Normalized Garden options. All existing fields stay required; `energy` stays optional. */
+export interface ResolvedGardenWorldOptions {
+  growSeconds: number;
+  interactionRange: number;
+  plots: GardenPlotDefinition[];
+  crops: string[];
+  inactivitySeconds: number | null;
+  maxClaimsPerPlayer: number | null;
+  energy?: ResolvedGardenEnergyOptions;
 }
 
 /** Host-authoritative static collision layout for one world on the XZ plane. */
@@ -232,7 +278,7 @@ export interface ResolvedWorldDefinition {
   shardId: string;
   playerCapacity: number;
   features: string[];
-  garden?: Required<GardenWorldOptions>;
+  garden?: ResolvedGardenWorldOptions;
   /** Normalized collision layout (only ids and finite numeric bounds are kept). */
   collision: { boxes: BoxCollider[]; circles: CircleCollider[] };
   /** Normalized decorative props in config order; always present (`{ props: [] }` when omitted). */
@@ -292,6 +338,16 @@ export const DEFAULT_GARDEN_PLOTS: GardenPlotDefinition[] = [
 export const DEFAULT_GARDEN_CROPS = ["turnip", "carrot", "tomato"];
 
 export const DEFAULT_GARDEN_MAX_CLAIMS = 4;
+/** Upper bound on a Garden energy maximum, so a huge config stays bounded. */
+export const MAX_GARDEN_ENERGY = 10000;
+/** Default energy charged by a successful plant when energy is enabled. */
+export const DEFAULT_GARDEN_ENERGY_PLANT_COST = 4;
+/** Default energy charged by a successful water when energy is enabled. */
+export const DEFAULT_GARDEN_ENERGY_WATER_COST = 2;
+/** Default energy charged by a successful harvest when energy is enabled. */
+export const DEFAULT_GARDEN_ENERGY_HARVEST_COST = 3;
+/** Default energy regenerated per second when energy is enabled. */
+export const DEFAULT_GARDEN_ENERGY_REGEN_PER_SECOND = 1;
 
 export const DEFAULT_HOST_ORIGINS = ["http://localhost:3100", "http://127.0.0.1:3100"];
 /** Upper bound per obstacle kind, so a huge or malformed config cannot stall host startup. */
@@ -475,6 +531,39 @@ function resolveWorldScene(worldId: string, raw: unknown, boundsHalfExtent: numb
     return { asset, x: positions.x, z: positions.z, yaw, scale };
   });
   return { props };
+}
+
+/**
+ * Validate and normalize one Garden world's optional energy settings. Omitted
+ * `energy` disables the feature; a supplied value must be an object with a
+ * usable `max`. Only `max`/`starting`/`plantCost`/`waterCost`/`harvestCost`/
+ * `regenPerSecond` are copied, so unknown fields never reach `/worlds`. All
+ * failures start with `world-host: garden energy for <worldId> ...`.
+ */
+function resolveGardenEnergy(worldId: string, raw: unknown): ResolvedGardenEnergyOptions | undefined {
+  if (raw === undefined) return undefined;
+  const label = `world-host: garden energy for ${worldId}`;
+  if (!isRecord(raw)) throw new Error(`${label} must be an object`);
+  const { max } = raw;
+  if (typeof max !== "number" || !Number.isFinite(max) || !(max > 0) || max > MAX_GARDEN_ENERGY) {
+    throw new Error(`${label}.max must be a finite number greater than 0 and at most ${MAX_GARDEN_ENERGY}`);
+  }
+  const energyNumber = (field: "starting" | "plantCost" | "waterCost" | "harvestCost" | "regenPerSecond", fallback: number): number => {
+    const value = raw[field];
+    if (value === undefined) return fallback;
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > max) {
+      throw new Error(`${label}.${field} must be a finite number between 0 and max`);
+    }
+    return value;
+  };
+  return {
+    max,
+    starting: energyNumber("starting", max),
+    plantCost: energyNumber("plantCost", DEFAULT_GARDEN_ENERGY_PLANT_COST),
+    waterCost: energyNumber("waterCost", DEFAULT_GARDEN_ENERGY_WATER_COST),
+    harvestCost: energyNumber("harvestCost", DEFAULT_GARDEN_ENERGY_HARVEST_COST),
+    regenPerSecond: energyNumber("regenPerSecond", DEFAULT_GARDEN_ENERGY_REGEN_PER_SECOND),
+  };
 }
 
 /**
@@ -720,6 +809,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
     const scene = resolveWorldScene(world.worldId, world.scene, settings.boundsHalfExtent);
     const npcs = resolveWorldNpcs(world.worldId, world.npcs, settings.boundsHalfExtent);
     const spawn = resolveWorldSpawn(world.worldId, world.spawn, settings.boundsHalfExtent);
+    const energy = gardenDefaults ? resolveGardenEnergy(world.worldId, world.garden?.energy) : undefined;
     const garden = gardenDefaults
       ? {
           growSeconds: nonNegative(world.garden?.growSeconds, 20),
@@ -728,6 +818,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
           crops: world.garden?.crops ?? DEFAULT_GARDEN_CROPS,
           inactivitySeconds: optionalNonNegative(world.garden?.inactivitySeconds),
           maxClaimsPerPlayer: optionalCount(world.garden?.maxClaimsPerPlayer, DEFAULT_GARDEN_MAX_CLAIMS),
+          ...(energy === undefined ? {} : { energy }),
         }
       : undefined;
     return {

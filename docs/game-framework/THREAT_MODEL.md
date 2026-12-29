@@ -45,13 +45,14 @@ These are enforced by the kernel/host and covered by tests:
 | Interest is filtered | Spatial grid with radius/hysteresis; two-client runtime + browser tests show a far player is not sent; self is not duplicated in the player list. |
 | Host NPCs are server-controlled | Each world simulates its configured NPCs on the host tick with the shared A* grid/follower; every base/schedule route is validated at runtime creation and NPC state is never persisted. Schedules are static host config: the host picks `[from,to)` segments from the persisted clock and resets the NPC to the segment start; clients cannot choose activities or move NPCs. `talk {npcId}` is range-checked (shared 2.5 m) against the authoritative player/NPC poses, rejects silent NPCs, muted players and repeat attempts within 250 ms, and only ever emits host-configured dialogue lines (never player-supplied text). |
 | Scenery is presentation, not authority | Host `/worlds` scene props are validated (supported `tree`/`cafe-set`/`well`/`bench`/`lantern`/`fence` assets, ≤64 props, finite coords/yaw, scale 0.25..4) but unsigned, host-local and never part of manifest gameplay, saves or portals. The client renders only its allowlisted GLB assets and derives no collision; scene changes can only alter visuals. Host collisions for blocking props are separate config carried in signed `gameplay`. |
+| Garden energy is host-owned | Optional `garden.energy` costs are checked and deducted by the host on plant/water/harvest (including `interact`), capped at `max`, regenerated on ticks and validated as finite non-negative numbers in saves. Clients only receive `energy`/`energyMax` in interest; no command can set or grant energy. Energy is host-local, excluded from soft exports/imports and portals, and not hard value. |
 | Server-authoritative movement/action | The reference client sends `walk` input intents; the host runs the shared `CharacterController` over the XZ collision layout from signed manifest `gameplay` (`boxes`/`circles`, radius 0.38) with ≤1/60 s substeps, grounded-only jump/gravity and flat-ground landing, clears input unrefreshed for >4 ticks, and broadcasts accepted `x`/`z`/`yaw`/`y` in interest. A legacy absolute `move` command is disabled by default (`legacy_move_disabled`); a host can opt in with `allowLegacyMove: true` (bounds/step clamp + collision still apply). Host checks ownership/timing and owns inventory/claim state. `interact` is range-checked against the plot rectangle and re-validates ownership/role/state; successful actions emit generic `player:action` (`from`, `action`, `plotId?`) plus Garden events for remote `Use` replay. Client prediction/visuals are advisory. |
 
 ## What a host can still do
 
 The host is the authority for its shard. That is the v0 trust assumption, not a bug being hidden.
 
-- **Reshape soft state:** give itself or a friend crops, inventory, names, relationships or claims, or alter history.
+- **Reshape soft state:** give itself or a friend crops, inventory, energy, names, relationships or claims, or alter history.
 - **Run modified code while claiming the same ruleset hash.** The hash is a declaration; code equivalence needs
   attestation or reputation. Nothing on-chain or in the kernel proves what binary executed.
 - **Censor, kick, shadow-modify or blackhole players**, or stop serving. Host choice and exit are the mitigation.
@@ -208,8 +209,10 @@ Before shipping any token, item, currency or redeemable thing:
   before using it, and `/worlds` convenience fields are unsigned so clients should prefer the manifest copy. Portals do
   not carry gameplay data; each host enforces its own signed rules. Remote avatars infer Walk/Run/Jump from interest
   samples plus interpolation; host tick rate bounds update frequency. Vertical state is ephemeral and flat-ground only.
-  Host NPC positions, activities and dialogue come solely from host interest/events; client interpolation/animation is
-  cosmetic. NPC routes/schedules/limits/dialogue are validated host config (≤32 NPCs, ≤128 points, speed ≤20, 1..16
+  Garden energy is host-local soft state: a host enforces its own config, pool and regen, and the value is persisted
+  locally but not portable/exported; clients cannot spend or grant energy without a valid command, and the client HUD
+  is advisory. Host NPC positions, activities and dialogue come solely from host interest/events; client
+  interpolation/animation is cosmetic. NPC routes/schedules/limits/dialogue are validated host config (≤32 NPCs, ≤128 points, speed ≤20, 1..16
   lines of ≤280 chars, ≤16 contiguous schedule segments with cycle ≤86400 s and activity ≤64 chars) but are not carried
   in the signed manifest or portals; NPC state, per-player line cursors and the 250 ms talk cooldown are ephemeral.
   Schedules are fixed cycles (no needs/utility AI) and their segment resets can teleport an NPC; clients must not infer

@@ -57,7 +57,7 @@ import type {
   RuntimeSettings,
 } from "./config.js";
 import { runtimeSettings } from "./config.js";
-import { createGardenModule, gardenPlotView, plotEntityId, type GardenPlotView } from "./garden.js";
+import { createGardenModule, gardenPlotView, normalizeGardenEnergy, plotEntityId, type GardenPlotView } from "./garden.js";
 
 import {
   applySoftState,
@@ -223,7 +223,17 @@ export interface InterestPayload {
   serverTime: number;
   worldId: string;
   shardId: string;
-  self: { pubkey: string; x: number; z: number; y: number; inventory: Record<string, number> };
+  self: {
+    pubkey: string;
+    x: number;
+    z: number;
+    y: number;
+    inventory: Record<string, number>;
+    /** Current (clamped, rounded) energy; present only when this world's Garden enables energy. */
+    energy?: number;
+    /** Configured energy maximum; present only when this world's Garden enables energy. */
+    energyMax?: number;
+  };
   players: PlayerView[];
   plots: GardenPlotView[];
   /** Every NPC in the world, regardless of observer distance. Empty when none are configured. */
@@ -924,13 +934,28 @@ export class WorldRuntime {
         if (plot) plots.push(gardenPlotView(this.state, plot, this.world.garden, now));
       }
     }
+    // Energy is host-local: only an energy-enabled Garden adds these two keys,
+    // so worlds without energy keep the exact prior self shape.
+    const gardenEnergy = this.world.garden?.energy;
     const payload: InterestPayload = {
       tick: this.clock.tick,
       worldTimeSeconds: this.clock.elapsedSeconds,
       serverTime: now,
       worldId: this.world.worldId,
       shardId: this.world.shardId,
-      self: { pubkey: session.pubkey, x: player.x, z: player.z, y: session.vertical.y, inventory: { ...player.inventory } },
+      self: {
+        pubkey: session.pubkey,
+        x: player.x,
+        z: player.z,
+        y: session.vertical.y,
+        inventory: { ...player.inventory },
+        ...(gardenEnergy === undefined
+          ? {}
+          : {
+              energy: normalizeGardenEnergy(player.energy ?? gardenEnergy.starting, gardenEnergy),
+              energyMax: gardenEnergy.max,
+            }),
+      },
       players,
       plots,
       npcs: this.npcViews(),
