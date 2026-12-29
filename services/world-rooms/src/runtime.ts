@@ -13,7 +13,14 @@ import {
   type SignedWorldManifest,
   type VerificationResult,
 } from "@creaton/game-framework";
-import { GRAVITY, JUMP_SPEED, moveWithCollisions, PLAYER_RADIUS, type CollisionWorld } from "@creaton/game-play";
+import {
+  CharacterController,
+  GRAVITY,
+  JUMP_SPEED,
+  moveWithCollisions,
+  PLAYER_RADIUS,
+  type CollisionWorld,
+} from "@creaton/game-play";
 import {
   buildHostHealth,
   CommandRouter,
@@ -68,6 +75,10 @@ const PLAYER_ACTION_TYPES = new Set([
 const PUBKEY_RE = /^[0-9a-f]{64}$/;
 const COMMAND_CONTROL = /[\u0000-\u001f\u007f]/g;
 const EMOTES = new Set(["wave", "sparkle", "dance", "heart"]);
+/** Maximum controller substep, matching the client's 60 Hz character prediction. */
+const WALK_SUBSTEP_SECONDS = 1 / 60;
+/** Ticks a held walk intent stays active without a fresh `walk` command. */
+const WALK_INPUT_STALE_TICKS = 4;
 /** WebSocket close code used when a host moderator kicks a player. */
 export const MODERATION_KICK_CLOSE_CODE = 4001;
 const MUTED_ERROR = "You are muted by a host moderator.";
@@ -95,10 +106,26 @@ interface SessionRecord {
   sessionId: string;
   pubkey: string;
   transport: SessionTransport;
-  /** Ephemeral vertical state (not persisted): flat ground at y=0, jump/gravity simulation. */
+  /**
+   * Ephemeral vertical state (not persisted): flat ground at y=0. Legacy sessions
+   * integrate it here; controller-mode sessions mirror the CharacterController into it.
+   */
   vertical: { y: number; vy: number; grounded: boolean };
+  /** Present while the session moves through the shared controller (after a `walk`). */
+  controller?: CharacterController;
+  /** Latest accepted walk intent; horizontal input clears after {@link WALK_INPUT_STALE_TICKS}. */
+  walkInput?: WalkInput;
+  /** Ticks elapsed since the last accepted `walk`; reset to zero by every fresh walk. */
+  inputStaleTicks: number;
   lastMoveAt?: number;
   lastChatAt?: number;
+}
+
+interface WalkInput {
+  moveX: number;
+  moveZ: number;
+  sprint: boolean;
+  jump: boolean;
 }
 
 interface GridEntity extends InterestEntity {
@@ -249,6 +276,7 @@ export class WorldRuntime {
       new IdempotencyCache(),
     );
     this.router.register("move", (context) => this.handleMove(context));
+    this.router.register("walk", (context) => this.handleWalk(context));
     this.router.register("chat", (context) => this.handleChat(context));
     this.router.register("emote", (context) => this.handleEmote(context));
     this.router.setFallback(async (context) => {
@@ -432,6 +460,7 @@ export class WorldRuntime {
       pubkey: options.pubkey,
       transport,
       vertical: { y: 0, vy: 0, grounded: true },
+      inputStaleTicks: 0,
     };
     this.sessions.set(sessionId, session);
     this.sessionsByPubkey.set(options.pubkey, sessionId);
@@ -558,9 +587,56 @@ export class WorldRuntime {
     void this.features.tick(this.featureContext(this.nowSeconds()), dt).catch((error) => {
       console.error(`world-rooms: feature tick failed for ${this.world.worldId}; continuing`, error);
     });
-    // Authoritative vertical simulation for jump/gravity. Substep to roughly the client's 60 Hz prediction so the
-    // ballistic arc and landing time stay close while the host still broadcasts at its tick rate.
+    // Controller-mode movement: advance the shared CharacterController the client predicts
+    // with. Each tick is split into substeps of at most 1/60 s and the jump press is only
+    // offered to the first substep, so a host tick rate below 60 Hz still matches the
+    // client's fixed-step arc. A walk intent that is not refreshed within the stale window
+    // is cleared so packet loss cannot keep the character walking forever.
     for (const session of this.sessions.values()) {
+      const controller = session.controller;
+      const player = this.state.players[session.pubkey];
+      if (!controller || !player) continue;
+      const stored = session.walkInput;
+      let moveX = 0;
+      let moveZ = 0;
+      let sprint = false;
+      let jump = false;
+      if (stored) {
+        session.inputStaleTicks += 1;
+        if (session.inputStaleTicks > WALK_INPUT_STALE_TICKS) {
+          stored.moveX = 0;
+          stored.moveZ = 0;
+          stored.sprint = false;
+          stored.jump = false;
+        }
+        moveX = stored.moveX;
+        moveZ = stored.moveZ;
+        sprint = stored.sprint;
+        jump = stored.jump;
+      }
+      let remaining = dt;
+      let first = true;
+      while (remaining > 1e-9) {
+        const step = Math.min(remaining, WALK_SUBSTEP_SECONDS);
+        controller.update(step, { moveX, moveZ, sprint, jump: first && jump });
+        first = false;
+        remaining -= step;
+      }
+      // A jump is a one-shot press: the next tick only jumps again after a fresh `walk`.
+      if (stored) stored.jump = false;
+      const state = controller.state;
+      player.x = state.x;
+      player.z = state.z;
+      player.yaw = state.yaw;
+      session.vertical.y = state.y;
+      session.vertical.vy = state.vy;
+      session.vertical.grounded = state.grounded;
+      this.grid.upsert({ id: `player:${player.pubkey}`, kind: "player", pubkey: player.pubkey, x: player.x, z: player.z });
+    }
+    // Authoritative vertical simulation for legacy jump/gravity. Controller-mode sessions
+    // already integrated their arc above and must not be stepped twice.
+    for (const session of this.sessions.values()) {
+      if (session.controller) continue;
       const vertical = session.vertical;
       if (vertical.grounded && vertical.y <= 0) continue;
       let remaining = dt;
@@ -594,6 +670,18 @@ export class WorldRuntime {
     const session = this.session(context.command.playerPubkey);
     const player = context.state.players[context.command.playerPubkey];
     if (!session || !player) return { ok: false, error: "Join the world before moving.", code: "not_joined" };
+
+    if (session.controller) {
+      // Leaving controller mode: hand the shared controller's authoritative vertical state
+      // back to the legacy simulation and drop any held walk intent.
+      const state = session.controller.state;
+      session.vertical.y = state.y;
+      session.vertical.vy = state.vy;
+      session.vertical.grounded = state.grounded;
+      delete session.controller;
+      delete session.walkInput;
+      session.inputStaleTicks = 0;
+    }
 
     // Server-authoritative movement: clamp to the arena and to a bounded step since the last accepted move.
     const half = this.settings.boundsHalfExtent;
@@ -636,6 +724,49 @@ export class WorldRuntime {
     session.lastMoveAt = context.now;
     this.grid.upsert({ id: `player:${player.pubkey}`, kind: "player", pubkey: player.pubkey, x: player.x, z: player.z });
     return { ok: true, result: { x: player.x, z: player.z, yaw: player.yaw } };
+  }
+
+  /**
+   * Accept one frame of client movement intent. Input is stored on the session and the
+   * shared CharacterController advances it on later ticks; the host never trusts a
+   * client position or vertical state.
+   */
+  private handleWalk(context: { state: WorldSave; command: CommandEnvelope; now: number }): CommandResult {
+    const payload = context.command.payload;
+    if (
+      !isRecord(payload) ||
+      typeof payload.moveX !== "number" ||
+      typeof payload.moveZ !== "number" ||
+      !Number.isFinite(payload.moveX) ||
+      !Number.isFinite(payload.moveZ)
+    ) {
+      return { ok: false, error: "Walk needs finite moveX/moveZ input.", code: "invalid_walk" };
+    }
+    const session = this.session(context.command.playerPubkey);
+    const player = context.state.players[context.command.playerPubkey];
+    if (!session || !player) return { ok: false, error: "Join the world before moving.", code: "not_joined" };
+
+    if (!session.controller) {
+      // First walk (or first since a legacy move): start the shared controller from the
+      // accepted pose and carry over any legacy airborne velocity so switching does not jump.
+      const controller = new CharacterController(this.collisionWorld, {
+        spawn: { x: player.x, z: player.z, y: 0 },
+      });
+      controller.teleport(player.x, player.z, session.vertical.y);
+      controller.state.vy = session.vertical.vy;
+      controller.state.grounded = session.vertical.grounded;
+      // Keep the accepted facing until movement gives the controller a new heading.
+      controller.state.yaw = player.yaw;
+      session.controller = controller;
+    }
+    session.walkInput = {
+      moveX: Math.max(-1, Math.min(1, payload.moveX)),
+      moveZ: Math.max(-1, Math.min(1, payload.moveZ)),
+      sprint: payload.sprint === true,
+      jump: payload.jump === true,
+    };
+    session.inputStaleTicks = 0;
+    return { ok: true, result: { accepted: true } };
   }
 
   private handleChat(context: { state: WorldSave; command: CommandEnvelope; now: number }): CommandResult {

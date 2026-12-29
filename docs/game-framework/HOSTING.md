@@ -344,18 +344,31 @@ the source manifest from trust, verifies the export
 ### Host-authoritative movement and collision
 
 The reference client (`/lab/world`) predicts movement with `@creaton/game-play`'s `CharacterController`/collision rules
-and sends `move` targets at about 10 Hz (`payload: { x, z, yaw?, jump? }`). The host remains authoritative:
+and sends **input intents** (`walk`) at about 10 Hz; it never sends an accepted position. Payload:
+`{ moveX, moveZ, sprint?, jump? }`, where `moveX`/`moveZ` are the world-space desired direction components (finite
+numbers, clamped to −1..1), and `sprint`/`jump` count only when exactly `true`. Invalid payloads return
+`invalid_walk` (primitive payloads are rejected earlier by the shared command envelope as `command_payload`). A jump is
+sent immediately on Space rather than waiting for the next 10 Hz input tick. The host remains authoritative:
 
-1. it clamps the target to `±boundsHalfExtent` on each axis, so the player's **centre** stops at ±half even though the
-   shared collision module works with the 0.38 m circle;
-2. it limits the step since the last accepted move to `moveSpeed * dt + 0.75` with `dt` clamped to 0.05..1 seconds;
-3. it resolves that step through `moveWithCollisions` against the world's `collision` boxes/circles, so blocked axes
-   stop and a diagonal push slides along a wall; an unblocked step snaps to the step-clamped target;
-4. it stores the accepted `x`, `z`, `yaw` and broadcasts them in `world:interest` along with each player's `y`;
-5. when `payload.jump === true` and the session is grounded, it starts a jump; each tick advances gravity using the
-   shared `JUMP_SPEED` (5.4) / `GRAVITY` (16) constants in ~1/60 s substeps, lands at `y = 0`, and ignores double jumps.
-   Vertical state is ephemeral per connection (not persisted); a rejoin starts on the ground. The client sends the jump
-   immediately on Space rather than waiting for the next 10 Hz move tick.
+1. on the first `walk` of a session (or first since a legacy `move`) it lazily creates a shared `CharacterController`
+   over the world's collision layout at the accepted pose/vertical state; later `walk` commands replace the stored
+   input intent and reset the stale counter;
+2. each tick advances the controller in substeps of at most 1/60 s (jump offered only to the first substep); the
+   accepted `x`, `z`, `yaw` are written to the player, the interest grid is updated, and `y/vy/grounded` are mirrored
+   into the session so `world:interest` broadcasts `y` in `self` and each `players[]` entry;
+3. if no fresh `walk` arrives for **more than 4 ticks**, horizontal input/sprint/jump are cleared and the controller
+   decelerates to rest, so a stalled client cannot keep walking forever;
+4. the controller uses the shared walk/run speeds (3.2 / 5.2 m/s), jump/gravity constants (5.4 / 16), flat-ground
+   landing at `y = 0`, collision sliding against the world's `collision` boxes/circles and the same ±`boundsHalfExtent`
+   centre clamp. Double jumps are ignored; vertical state is ephemeral per connection (not persisted), so a rejoin
+   starts on the ground.
+
+**Legacy absolute `move`** (`payload: { x, z, yaw?, jump? }`) is still accepted with its original behaviour for
+compatibility and existing tests: clamp the target to ±`boundsHalfExtent`, limit the step to `moveSpeed * dt + 0.75`
+(`dt` clamped 0.05..1 s), resolve through `moveWithCollisions`, snap unblocked targets to the step-clamped endpoint,
+and simulate jump/gravity with the same shared constants. `move` still starts a jump only when grounded. Switching
+between modes transfers the accepted position/vertical state and clears held walk input, so mixing is safe; a client
+should use one mode.
 
 Clients reconcile from `world:interest.self` when predicted and accepted positions/heights diverge.
 
@@ -369,9 +382,9 @@ role checks are re-validated and the normal Garden events fire. `/lab/world` sho
 Successful action commands (including `interact` and the claim/role/transfer actions) broadcast a generic
 `world:event` `player:action` with `data: { from, action, plotId? }`; Garden events also carry `data.from`. Clients
 replay the acting avatar's `Use` animation from these host-validated events; duplicate command replays do not re-emit
-the event. There is still no input-intent move command or manifest-carried collision layout: collision and interaction
-range are host config, not signed data and not carried across portals; a target host enforces its own. The vertical model
-is flat-ground only (no terrain/slopes).
+the event. Collision layout and interaction range are still host config, not signed data and not carried across portals;
+a target host enforces its own. Legacy absolute `move` remains accepted; the vertical model is flat-ground only (no
+terrain/slopes).
 
 ## Private social graph, groups and reports (host-local)
 

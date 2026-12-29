@@ -4,9 +4,9 @@ Pure, framework-free gameplay rules shared by the Creaton world host and the One
 character control, animation state, proximity interaction, navigation and the turnip farm lifecycle live
 here once so the authoritative host and the One Game lab cannot drift apart.
 
-> **Status: shared and integrated.** `services/world-rooms` imports the collision rules, `PLAYER_RADIUS` and the
-> `JUMP_SPEED`/`GRAVITY` constants for host-authoritative per-world movement/collision and the jump arc, and `gameweb`
-> imports the package for `/lab/play` and the `/lab/world` prediction, collision, avatar and animation state. Remote
+> **Status: shared and integrated.** `services/world-rooms` imports the collision rules, `PLAYER_RADIUS`, `CharacterController` and the
+> `JUMP_SPEED`/`GRAVITY` constants for host-authoritative per-world movement, jump and input-intent (`walk`) simulation;
+> `gameweb` imports the package for `/lab/play` and the `/lab/world` prediction, collision, avatar and animation state. Remote
 > `Use` replay is derived from host Garden events; there is no generic action protocol yet.
 
 The package is TypeScript source with no runtime dependencies. It imports no React, DOM, One or Node
@@ -55,7 +55,7 @@ import {
 The world host uses the same import specifier via `"@creaton/game-play": "workspace:*"`. It keeps ownership of
 persistence, networking and authority: this package only contains the deterministic rules. The host advertises the
 per-world collision layout, `boundsHalfExtent` and `playerRadius` in `GET /worlds`, and `/lab/world` predicts with the
-same layout before the host accepts `move` targets.
+same layout before sending `walk` input intents that the host simulates with the shared `CharacterController`.
 
 ## Commands
 

@@ -127,10 +127,11 @@ world). The page:
   when the world sends them in `world:interest`. If the sprout asset fails to load it falls back to the original boxes;
 - runs the shared `CharacterController` locally as prediction: camera-relative WASD/arrows, Shift run, Space jump,
   collision against the host's advertised boxes/circles, follow-orbit camera (drag to orbit, wheel to zoom). It sends
-  `world:command` `move` targets at 10 Hz with `x`, `z`, `yaw`, and sends `jump: true` immediately when Space is
-  pressed; the host clamps step speed, resolves the same collision rules, starts a grounded-only jump and broadcasts
-  `y`. The client reconciles `x`/`z`/`y` from `world:interest.self` on clear drift and interpolates remote positions,
-  height and yaw at display rate;
+  host-simulated `walk` **input intents** (`moveX`, `moveZ`, `sprint`, `jump`) at 10 Hz while moving/decelerating
+  (zero input to stop) and sends `jump: true` immediately on Space; it never sends an accepted position. The host runs
+  the same controller, applies collision/acceleration/grounded jump and broadcasts `x`/`z`/`yaw`/`y`; the client
+  reconciles from `world:interest.self` on clear drift and interpolates remote positions, height and yaw at display
+  rate;
 - remote avatars show Idle/Walk/Run/Jump from interest; the acting client and observers replay `Use` from the host's
   generic `player:action`/Garden events (`data.from`) after the host accepts an action, not from a local-only guess;
 - shows an **E prompt** for the nearest Garden plot within the host-advertised `interactionRange` of the plot's edge
@@ -158,8 +159,9 @@ Verified in Chromium with WebGPU:
   the box stopped at `x≈1.62` with a collision event and the host accepted `x≈1.6`; Walk/Run/Jump clips, camera orbit,
   remote `Walk`→`Idle`, chat, predicted-vs-server reconciliation, Garden claim/crop sync with remote `Use` replay, and
   the cross-host portal trip into the target Garden with the sprout avatar all passed. During a jump the host reported
-  `self.y≈0.45`, the observer saw the remote `Jump` clip at `y≈0.17` and landing, and the Garden observer replayed the
-  actor's `Use` from the host action event.
+  `self.y≈0.45`, the observer saw the remote `Jump` clip and landing, and the Garden observer replayed the actor's `Use`
+  from the host action event. After switching `/lab/world` from absolute `move` targets to `walk` input intents, the
+  whole browser suite (this integration run, the Garden button run and the E-only loop) was rerun green.
 - **E-only Garden loop:** at spawn the prompt read `E — Claim plot` for plot-2; pressing E claim → plant → water showed
   the growing prompt (and an E press then surfaced `That turnip is still growing.`), waited for stage 3, then harvest.
   The observer saw the claim/crop state sync and the remote `Use` animation.
@@ -272,9 +274,9 @@ TypeScript, shared by the host and the web client, and covered by 55 `one test` 
 
 The lab itself is solo and local (its `FarmModel`, NPC and A* grid are not the host's). The shared collision/controller
 and animation modules are integrated into `/lab/world` for prediction, host-enforced obstacles, avatars, authoritative
-jump, interpolated remotes and Garden-event `Use` replay. Input-intent movement, a generic action protocol,
-server-validated interaction/E and terrain slopes/steps/Jolt remain future work. The controller is flat-ground with a
-height seam.
+jump, interpolated remotes, `walk` input intents, generic `player:action` events and proximity E interaction. Terrain
+slopes/steps/Jolt, host-side A* NPCs, manifest-carried collision/interaction data and disabling the legacy `move`
+command remain future work. The controller is flat-ground with a height seam.
 
 ## Verified on the One web build
 

@@ -23,17 +23,20 @@ non-portable; the Nostr mutual-follow/mute lists in the client are a separate la
 semantics are in [HOSTING.md](../../docs/game-framework/HOSTING.md#private-social-graph-groups-and-reports-host-local).
 
 **Movement and collision.** Each world can define XZ `collision.boxes`/`collision.circles` (validated at startup,
-≤256 per kind). `GET /worlds` advertises that layout with `boundsHalfExtent` and `playerRadius` (0.38). `move`
-targets are clamped to step speed and bounds and resolved through the shared `moveWithCollisions` rules before the
-host accepts them, so clients cannot walk through advertised obstacles; a diagonal push slides along the free axis.
-A `move` may also carry `jump: true`: grounded jumps start a host-side flat-ground gravity arc with the shared
-`JUMP_SPEED`/`GRAVITY` constants and broadcast `y` in interest (double jumps are ignored; vertical state is ephemeral).
+≤256 per kind). `GET /worlds` advertises that layout with `boundsHalfExtent`, `playerRadius` (0.38) and Garden
+`interactionRange`. The reference client sends `walk` input intents (`{ moveX, moveZ, sprint?, jump? }`, world-space
+direction); the host runs the shared `CharacterController` per session in ≤1/60s tick substeps — collision sliding,
+walk/run acceleration, grounded-only jump/gravity, flat-ground landing and `y` broadcast in interest. Unrefreshed input
+stops after 4 ticks. The legacy absolute `move` command is still accepted with step/bounds/collision/jump semantics
+for compatibility; switching modes transfers the accepted pose and clears held input.
+
 Garden `interact` accepts `{ plotId? }`, picks the nearest plot within `garden.interactionRange` (default 2m, advertised
 in `/worlds`) of the player's rectangle edge and advances claim → plant turnip → water → harvest with the normal
 ownership/role checks. Successful actions emit a generic `player:action` event (`from`, `action`, `plotId?`) and Garden
 events also carry `data.from`; clients replay remote `Use` from these host-validated events. The protocol still uses
-absolute `move` targets (no input-intent command), and the client farm/A* lab is not host gameplay. The CLI default
-demo worlds and `examples/local.json` include the four decorative pillars as boxes.
+the reference client's `walk` intents (legacy absolute `move` remains accepted for compatibility), and the client
+farm/A* lab is not host gameplay. The CLI default demo worlds and `examples/local.json` include the four decorative
+pillars as boxes.
 
 ## Run
 
@@ -65,7 +68,7 @@ Tests: Garden claims/roles/transfer/reclaim/timing, Plaza interest/movement/idem
 single-writer lock, soft-import modes/replay/overwrite refusal, in-process host + Colyseus SDK integration, host
 moderation and admin CORS preflight, relay offer publish/query with a mock relay, host-local social/report flows
 (friends, blocks, groups/roles, reports, resolution, banned actors), and a two-process federation test (signed session
-auth, portal consent, ruleset mismatch, export/import, offers). Collision/vertical/interaction tests cover box/circle
-stop+slide, unchanged empty-obstacle bounds, `/worlds` advertising the layout/range, malformed-config rejection,
-authoritative jump/double-jump/landing, the host-validated `interact` loop and generic `player:action` events
-(51 tests total).
+auth, portal consent, ruleset mismatch, export/import, offers). Collision/vertical/interaction/walk tests cover
+box/circle stop+slide, unchanged empty-obstacle bounds, `/worlds` advertising the layout/range, malformed-config
+rejection, authoritative jump/double-jump/landing, the host-validated `interact` loop, generic `player:action` events
+and 7 `walk` input tests for speeds, stale input, jump, collision and legacy-move switching (58 tests total).

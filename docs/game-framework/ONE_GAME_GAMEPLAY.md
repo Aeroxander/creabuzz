@@ -70,11 +70,21 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   pillar boxes at x/z ±12 that match the client's decorative pillars.
 - The layout is host-local config, not part of the signed manifest or portable soft state; a host can change it on
   restart, and clients fetch it with `/worlds`.
-- **Authoritative vertical/jump:** `move` now accepts an optional `jump: true`. The host keeps ephemeral per-session
-  `{ y, vy, grounded }` (not persisted; a rejoin starts on the ground), starts a jump only when grounded, and advances
-  gravity in `tick` using the shared `JUMP_SPEED` (5.4) / `GRAVITY` (16) constants with ~1/60 s substeps. `world:interest`
-  carries `y` in `self` and every `players[]` entry, so all clients see the same arc. Double jumps are ignored and landing
-  returns to `y = 0`.
+- **Input-intent movement (`walk`)**: `/lab/world` no longer sends accepted positions. It sends `walk
+  { moveX, moveZ, sprint?, jump? }` (world-space desired direction, 10 Hz while moving/decelerating; jump sent
+  immediately). The host stores the intent on the session, lazily creates a shared `CharacterController` for the
+  session (same collision/bounds/constants as the client) and advances it each tick in ≤1/60 s substeps; the jump flag
+  is offered only on the first substep. Accepted `x/z/yaw` and `y` become authoritative and are written to the interest
+  grid and `world:interest`. Unrefreshed input expires after **4 ticks** (then input clears and the controller
+  decelerates to rest). Invalid payloads are rejected (`invalid_walk`; primitive payloads are caught earlier by the
+  router as `command_payload`). The consuming client never sends a position or vertical state.
+- **Legacy `move` retained**: `move { x, z, yaw?, jump? }` still works with its original clamp/step/collision/vertical
+  path for compatibility and existing tests. Switching between modes (legacy → walk → legacy) transfers the accepted
+  position/vertical/yaw and clears the held input; mixing is safe but only one mode should drive a given client.
+- **Authoritative vertical/jump:** both modes keep ephemeral per-session `{ y, vy, grounded }` (not persisted; a rejoin
+  starts on the ground), start a jump only when grounded, and advance gravity using the shared `JUMP_SPEED` (5.4) /
+  `GRAVITY` (16) constants with ~1/60 s substeps. `world:interest` carries `y` in `self` and every `players[]` entry, so
+  all clients see the same arc. Double jumps are ignored and landing returns to `y = 0`.
 - **Action events:** successful action commands now emit a generic `world:event` `player:action` with
   `data: { from, action, plotId? }` (claim/unclaim/plant/water/harvest/interact/role/member/transfer/leave). Garden
   events also include the acting pubkey as `data.from`, so clients can replay the acting avatar's `Use` animation from
@@ -90,10 +100,10 @@ The host enforces the same XZ collision geometry the client predicts with; no se
 
 - The client builds the same collision world from the host's advertised `collision`, `boundsHalfExtent` and
   `playerRadius` and runs `CharacterController` locally for prediction: camera-relative WASD/arrows, Shift run, Space
-  jump, acceleration/deceleration and wall sliding. It sends `move` targets at 10 Hz with `x`, `z` and `yaw`; a jump is
-  sent immediately as `move { ..., jump: true }` so the host arc starts without waiting for the next tick. The host
-  remains authoritative and accepted `x`/`z`/`y` reconcile from `world:interest.self` when prediction drifts clearly
-  (position >1.25 m or height >1.0 m).
+  jump, acceleration/deceleration and wall sliding. It sends `walk { moveX, moveZ, sprint }` input intents at 10 Hz
+  while moving or decelerating (including zero input to stop), and sends `jump: true` immediately; it never sends an
+  accepted position. The host integrates the same controller and remains authoritative; accepted `x`/`z`/`y` reconcile
+  from `world:interest.self` when prediction drifts clearly (position >1.25 m or height >1.0 m).
 - Self and remote players render the skinned `sprout.glb` avatar (`Scene.prefab` + `Animation.Player`) instead of boxes;
   self animation comes from the controller's speed/grounded state; remote avatars derive Idle/Walk/Run/Jump from
   interest position deltas and `y`. Clip changes crossfade with `Animation.Blend`; the client does not trigger `Use`
@@ -125,7 +135,10 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   showed the `Use` animation on the claiming client, replayed `Use` on the observer's remote avatar and cleared the crop
   for the observer after harvest;
 - the cross-host portal flow still worked: the client exported, signed consent, consumed the ticket on a second host,
-  imported the soft profile and joined the target Garden with the sprout avatar.
+  imported the soft profile and joined the target Garden with the sprout avatar;
+- after switching `/lab/world` to `walk` input intents, the whole two-client browser suite was rerun green: collision/
+  prediction (`x 1.62` predicted vs `1.6` accepted), Walk/Run/Jump (host `self.y 0.45`, remote jump/landing), camera,
+  remote Idle, chat, Garden buttons and the E-only loop.
 
 Screenshots: [images/one-game-world-lab-avatar.png](images/one-game-world-lab-avatar.png) and
 [images/one-game-world-lab-interact.png](images/one-game-world-lab-interact.png).
@@ -134,9 +147,9 @@ Screenshots: [images/one-game-world-lab-avatar.png](images/one-game-world-lab-av
 
 Automated unit tests cover the pure layer: **55 new tests** across collision, character, animation, interaction,
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
-4 additional smoke tests (`pnpm --filter @creaton/game-play test`), and the host has **51 tests** (42 existing + 7
-collision/config/`/worlds` tests + 1 vertical/jump test + 1 interact loop test; Garden/runtime event assertions cover
-`data.from`, generic `player:action` and duplicate suppression). `one check` reports 0 errors and `one build` passes.
+4 additional smoke tests (`pnpm --filter @creaton/game-play test`), and the host has **58 tests** (42 existing + 7
+collision/config/`/worlds` tests + 1 vertical/jump test + 1 interact loop test + 7 `walk` input tests; Garden/runtime
+event assertions cover `data.from`, generic `player:action` and duplicate suppression). `one check` reports 0 errors and `one build` passes.
 
 A Chromium + WebGPU Playwright run against the built lab verified the end-to-end flow:
 
@@ -161,13 +174,13 @@ Idle).
 
 ## What is still missing (deliberate limits)
 
-- **Host integration is partial.** Movement, XZ collision, host-simulated jump/gravity, authoritative `interact`/E
-  proximity, generic `player:action` events, remote vertical/action replay, prediction/reconciliation, interpolated
-  remotes and animated avatars are wired. Still missing: input-intent commands (the protocol still uses absolute `move`
-  targets), the lab's `FarmModel` is not the host Garden, and there are no NPCs in the host. Collision layout and
-  interaction range are host-local config (not signed/portable) and are configured per world, not carried in manifests
-  or portal journeys. Vertical simulation is flat-ground with the shared constants; the client still predicts movement
-  locally and the host remains the acceptance boundary.
+- **Host integration is partial.** Input-intent `walk` movement, XZ collision, host-simulated jump/gravity,
+  authoritative `interact`/E proximity, generic `player:action` events, remote vertical/action replay,
+  prediction/reconciliation, interpolated remotes and animated avatars are wired. Still missing: disabling/gating the
+  legacy absolute `move` command (kept for compatibility), the lab's `FarmModel` as host Garden, and NPCs in the host.
+  Collision layout and interaction range are host-local config (not signed/portable) and are not carried in manifests
+  or portal journeys. Vertical simulation is flat-ground with the shared constants; the client still predicts locally
+  and the host remains the acceptance boundary.
 - **Flat ground only.** `groundHeight` is a seam and can raise/lower the landing plane, but there are no ramps, slopes,
   steps, stairs, heightfields, moving platforms or kinematic rigid bodies. The controller is 2D ground-plane movement
   with a vertical jump. Jolt still does not resolve in the One 3.27.1 web bundle (see the capability report).
@@ -185,8 +198,8 @@ Idle).
 
 ## Next steps
 
-1. **Refine the gameplay transport.** Move from absolute `move` targets to input-intent commands, and decide whether
-   collision/spawn/interaction data belongs in manifests/portal trust.
+1. **Harden the transport.** Decide whether collision/spawn/interaction data belongs in manifests/portal trust, and
+   gate or deprecate the legacy absolute `move` command once no old clients remain.
 2. **Controller depth.** Ramps/steps/height, slopes and moving obstacles; retest `one/game/physics` after One upgrades;
    add falling/step-up logic and server/client reconciliation tests.
 3. **Animation depth.** More clips per action, state-machine events, blend trees/layers for upper-body tool use,
@@ -204,7 +217,7 @@ Idle).
 pnpm --filter @creaton/game-play check
 pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 51 tests, incl. collision/config//worlds + jump + interact
+pnpm --filter @creaton/world-rooms test        # 58 tests, incl. collision/config//worlds + jump + interact + walk
 
 # web client/package tests + build
 cd gameweb

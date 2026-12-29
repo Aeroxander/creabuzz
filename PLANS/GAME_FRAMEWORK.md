@@ -35,12 +35,12 @@ The generic v0 plan below is implemented on `gameframework`:
   with real Idle/Walk/Run/Jump/Use clips, proximity interaction, grid A* + waypoint follower and a local farm loop.
   The host enforces per-world collision advertised in `/worlds`; `/lab/world` predicts with the same rules and renders
   the five-clip `sprout.glb` avatar with prediction/reconciliation, follow camera and `Use` on garden actions.
-  `/lab/play` remains the solo Sprout Hollow farm/A* NPC lab. The host now also simulates the jump/gravity arc, broadcasts
-  `y`, and carries the acting player on Garden events so clients replay remote `Use`; remote positions are interpolated.
-  55 gameweb gameplay tests + 4 package smoke tests + 9 host collision/vertical/interaction tests + browser evidence.
-  The host also range-checks Garden `interact` (E prompt in `/lab/world`) and emits generic `player:action` events.
-  Still partial: absolute `move` targets and the controller is flat-ground without slopes/steps or Jolt; the lab farm
-  and A* NPCs are not host gameplay.
+  `/lab/play` remains the solo Sprout Hollow farm/A* NPC lab. `/lab/world` now sends `walk` input intents that the host
+  simulates with the shared `CharacterController` (collision, acceleration, authoritative jump, stale-input stop) and
+  broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic `player:action` events and
+  remote positions are interpolated. 55 gameweb gameplay tests + 4 package smoke tests + 16 host
+  collision/vertical/interaction/walk tests + browser evidence. Still partial: legacy absolute `move` remains accepted,
+  the controller is flat-ground without slopes/steps or Jolt, and the lab farm/A* NPCs are not host gameplay.
 - **Federation proof:** two independent CLI hosts in `services/world-rooms/test/federation.test.ts`, with signed auth
   for join, accept, export and import.
 - **Kind registry:** `crates/buzz-core/src/kind.rs` registers `KIND_WORLD_OFFER` (37025, parameterized replaceable) and

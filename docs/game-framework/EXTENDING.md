@@ -249,9 +249,10 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    five-clip sprout avatar with Idle/Walk/Run/Jump/Use and a follow-orbit camera, and replays remote `Use` from hosted
    Garden events. The host also range-checks Garden `interact` (claim→plant→water→harvest) and `/lab/world` shows an E
    prompt for the nearest in-range plot; generic `player:action` events now drive remote `Use`. `/lab/play` remains the
-   solo Sprout Hollow lab (A* NPC, local farm loop). Next: input-intent movement, wiring the lab farm/A* NPCs to host
-   gameplay, and moving collision/interaction data into manifests/portal trust if needed. The controller is
-   flat-ground today. Keep Godot as a single-client pivot decision, not a second client maintained in parallel.
+   solo Sprout Hollow lab (A* NPC, local farm loop). `/lab/world` now sends host-simulated `walk` input intents (the
+   legacy absolute `move` remains for compatibility). Next: wire the lab farm/A* NPCs to host gameplay, and move
+   collision/interaction data into manifests/portal trust if needed. The controller is flat-ground today. Keep Godot as
+   a single-client pivot decision, not a second client maintained in parallel.
 7. **Optional trust/execution layers.** Trustgraphs for host/player trust and moderation weighting; TEE for premium
    hosts; WAVS for deterministic season/payout settlement if there is a real multi-operator need; ZK only for a narrow
    high-value claim. In that order of necessity, with tests for the exact claim each proves.

@@ -475,9 +475,7 @@ export function OneGameWorldLab() {
     let selfClip = "Idle";
     let controller: CharacterController | null = null;
     let lastFrame = 0;
-    let lastMoveSentAt = 0;
-    let lastSentX = Number.NaN;
-    let lastSentZ = Number.NaN;
+    let lastInputSentAt = 0;
     let lastServerSelf: { x: number; z: number; y: number } | null = null;
     let raf = 0;
     const orbit = cameraOrbitRef.current;
@@ -667,10 +665,9 @@ export function OneGameWorldLab() {
         const activeRoom = roomRef.current;
         const meta = roomMetaRef.current;
         if (activeRoom && meta && dt > 0 && (!activeRoom.connection || activeRoom.connection.isOpen !== false)) {
-          const sendMove = (jumpFlag: boolean) => {
-            lastMoveSentAt = now;
-            lastSentX = activeController.state.x;
-            lastSentZ = activeController.state.z;
+          // Input intents: the host runs the same CharacterController; the client never sends an accepted position.
+          const sendWalk = (jumpFlag: boolean) => {
+            lastInputSentAt = now;
             activeRoom.send("world:command", {
               protocolVersion: PROTOCOL_VERSION,
               commandId: newCommandId(),
@@ -678,22 +675,26 @@ export function OneGameWorldLab() {
               worldId: meta.worldId,
               shardId: meta.shardId,
               rulesetHash: meta.rulesetHash,
-              type: "move",
+              type: "walk",
               payload: {
-                x: Math.round(activeController.state.x * 1000) / 1000,
-                z: Math.round(activeController.state.z * 1000) / 1000,
-                yaw: Math.round(activeController.state.yaw * 1000) / 1000,
+                moveX: Math.round(moveX * 1000) / 1000,
+                moveZ: Math.round(moveZ * 1000) / 1000,
+                sprint,
                 ...(jumpFlag ? { jump: true } : {}),
               },
               issuedAt: Math.floor(Date.now() / 1000),
             });
           };
           if (jump) {
-            // Send the jump immediately so the authoritative arc starts without waiting for the next 10 Hz move tick.
-            sendMove(true);
-          } else if (now - lastMoveSentAt >= 0.1) {
-            const moved = Math.abs(activeController.state.x - lastSentX) > 0.004 || Math.abs(activeController.state.z - lastSentZ) > 0.004;
-            if (moved || activeController.state.speed > 0.05) sendMove(false);
+            // Send the jump immediately so the authoritative arc starts without waiting for the next 10 Hz input tick.
+            sendWalk(true);
+          } else if (
+            now - lastInputSentAt >= 0.1 &&
+            (forward !== 0 || right !== 0 || activeController.state.speed > 0.05)
+          ) {
+            // While keys are down (including pushing a wall) keep the host input fresh; after release keep sending zero
+            // input until the shared controller has decelerated to rest. The host also expires stale input.
+            sendWalk(false);
           }
         }
 
