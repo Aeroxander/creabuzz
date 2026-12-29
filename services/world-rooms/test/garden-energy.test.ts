@@ -14,7 +14,7 @@ import {
 } from "@creaton/game-framework";
 import { PLAYER_RADIUS } from "@creaton/game-play";
 import type { CommandResult, FeatureContext } from "@creaton/game-world-sdk";
-import { DEFAULT_WORLDS } from "../src/cli.js";
+import { DEFAULT_WORLDS } from "@creaton/game-mmorpg";
 import {
   DEFAULT_GARDEN_ENERGY_HARVEST_COST,
   DEFAULT_GARDEN_ENERGY_PLANT_COST,
@@ -38,7 +38,7 @@ import {
   type GardenOptions,
 } from "@creaton/game-mmorpg";
 import { manifestForWorld, WorldRuntime, type SessionTransport } from "@creaton/game-mmorpg";
-import { createWorldHost } from "../src/server.js";
+import { createWorldHost } from "./support/farm-host.js";
 import {
   applySoftState,
   emptyWorldSave,

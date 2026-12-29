@@ -13,7 +13,7 @@ import {
 } from "@creaton/game-framework";
 import { NPC_TALK_RANGE } from "@creaton/game-play";
 import type { CommandResult } from "@creaton/game-world-sdk";
-import { DEFAULT_WORLDS } from "../src/cli.js";
+import { DEFAULT_WORLDS } from "@creaton/game-mmorpg";
 import {
   MAX_NPC_QUESTS,
   MAX_QUEST_COUNT,
@@ -37,7 +37,7 @@ import {
   type RuntimeModeration,
   type SessionTransport,
 } from "@creaton/game-mmorpg";
-import { createWorldHost } from "../src/server.js";
+import { createWorldHost } from "./support/farm-host.js";
 import {
   emptyWorldSave,
   ensureStoredPlayer,

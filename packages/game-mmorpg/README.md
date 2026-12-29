@@ -3,8 +3,8 @@
 Persistent-world MMORPG/farm **genre layer** for the Creaton game framework. It owns the host-side simulation and
 content that used to live in `services/world-rooms`: world config/resolution, the authoritative runtime, save schema,
 optional claims/garden, NPCs, dialogue/quests, trades, coins, villager friendship, tools, seasons, pests and the world environment. It is
-composed by the reference host (`services/world-rooms`), which keeps the generic Colyseus/HTTP transport, portals,
-directory, social and moderation surface. The Garden also has an opt-in shared-day farm loop: a host calendar with
+loaded by the generic reference host (`services/world-rooms`) through its exported host adapter, while the host keeps
+the Colyseus/HTTP transport, portals, directory, social and moderation surface. The Garden also has an opt-in shared-day farm loop: a host calendar with
 weekdays, seasons and daily weather, watered-night crop growth from a crop table, daily stamina, tilling, a seed shop
 and shipping that pays out at the next day rollover. Camp cooking turns harvested crops into dishes that restore
 stamina when eaten or ship for more coins than their ingredients.
@@ -19,12 +19,13 @@ runtime/tick model (deterministic rollback for racing, high-rate simulated input
 | --- | --- |
 | [`src/config.ts`](src/config.ts) | World/host config types and resolution: garden/claims, energy, seasons, shared calendar, crop table, shipping, cooking recipes, pests, tools, NPCs, dialogue trees, quests, trades, coins, friendship, rest spots, scene props, environment and spawned worlds |
 | [`src/runtime.ts`](src/runtime.ts) | `WorldRuntime` — authoritative simulation, interest snapshots, commands, NPC A*/schedules/utility AI, dialogue/quests/trades/coins/friendship, persistence and portal/export hooks; `manifestForWorld` / `worldGenreFields` |
+| [`src/host-adapter.ts`](src/host-adapter.ts) | `WorldHostAdapter` implementation for the generic host: raw/resolved/partial config resolution, signed manifest, runtime creation, and the genre-owned fields for `GET /worlds` |
 | [`src/state.ts`](src/state.ts) | `WorldSave` schema, soft-state mapping, tool/quest/trade/NPC counters, calendar/tilled/shipment state and structural validation |
 | [`src/garden.ts`](src/garden.ts) | Optional garden `WorldFeatureModule` (claims, plots, crops, tilling, energy, seasons, calendar growth, shipping, cooking, pests, tools, weather watering) |
 | [`src/calendar.ts`](src/calendar.ts) | Pure shared-calendar helpers: date/weekday/year math, per-day deterministic weather, crop stage progress, calendar and environment views, shipping cutoff |
 | [`src/environment.ts`](src/environment.ts) | Day/night and weather clock helpers |
 | [`src/demo.ts`](src/demo.ts) | `DEFAULT_WORLDS`: the Plaza + Garden demo composition (five villagers in both, plus four original farm animals in the Garden; 15 seed trades, 15-crop daily farm calendar, HM-inspired farmstead/store/nature scenes, meadow-ready collision, environment) |
-| `test/` | 112 tests for config, runtime, garden, shared calendar, tool upgrades, camp cooking, NPC rules, walk/spawn and quest chains; the other 518 integration tests live in `services/world-rooms/test` |
+| `test/` | 112 tests for config, runtime, garden, shared calendar, tool upgrades, camp cooking, NPC rules, walk/spawn and quest chains; the other 524 integration tests live in `services/world-rooms/test` |
 
 Two small worlds share the same protocol/client:
 
@@ -729,10 +730,11 @@ The package is not a standalone process; the reference host composes it. From th
 ```sh
 . ./bin/activate-hermit
 cd services/world-rooms
-pnpm exec tsx src/cli.ts --port 4200
+pnpm exec tsx src/cli.ts --adapter @creaton/game-mmorpg/host-adapter --port 4200
 ```
 
-The host CLI imports `DEFAULT_WORLDS` from this package (override with `--config`). Host-only concerns such as
+The host CLI loads [`src/host-adapter.ts`](src/host-adapter.ts) through `@creaton/game-mmorpg/host-adapter`; on a raw
+config with no `worlds` field it falls back to `DEFAULT_WORLDS` from this package. Override with `--config`. Host-only concerns such as
 `server.ts`, `room.ts`, portal/directory routes, moderation and the social graph are documented in
 [`services/world-rooms/README.md`](../../services/world-rooms/README.md).
 
@@ -785,7 +787,7 @@ equivalence and concurrent duplicate delivery. See
 pnpm --filter @creaton/game-mmorpg check
 pnpm --filter @creaton/game-mmorpg test
 
-# host transport + genre integration (518 tests; 630 total with the genre layer)
+# host transport + genre integration (524 tests; 636 total with the genre layer)
 pnpm --filter @creaton/world-rooms check
 pnpm --filter @creaton/world-rooms test
 ```
@@ -794,7 +796,7 @@ The pure package test files moved here (`garden`, `calendar-farm`, `calendar-run
 `npc-quest-chains`, `npc-schedules`, `npc-talk`, `runtime`, `walk`, `spawn`); the remaining 509 tests stay with the
 host because they drive a real in-process/Colyseus host or the example config. The 112 package tests are the original
 90 plus 12 shared-calendar, 3 tool-upgrade and 7 camp-cooking tests; the 9 friendship tests stay host-local too, so the
-combined suite is now 630. The two animal tests cover avatar names/error text, demo/example value parity, Biscuit's
+combined farm/host suite is now 636 (the host also has the adapter-seam and gallery-conformance tests). The two animal tests cover avatar names/error text, demo/example value parity, Biscuit's
 talkable action lines and +2 friendship gain, the three silent loops, route starts/speeds and Biscuit's side-yard loop
 clearance from crop-plot interaction focus.
 
@@ -943,4 +945,4 @@ baseline equality; connected-player detours with per-tick radius clearance and t
 non-avoidance; target/start-cell holds with speed 0 and recovery; inclusive radius boundary and radius changes; multiple
 players; connected-only rules (offline/record-less ignored, disconnect resumes); base/schedule/utility routes with timers
 and resets during holds; loop/multi-tick/large-dt resume; determinism; separation combination; interest shape/speed,
-no events, unchanged player state; 630 tests total across this package and the host integration suite).
+no events, unchanged player state; 636 tests total across this package and the host integration suite).

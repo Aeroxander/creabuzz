@@ -13,7 +13,7 @@ import {
   type ServerKeypair,
 } from "@creaton/game-framework";
 import type { CommandResult } from "@creaton/game-world-sdk";
-import { DEFAULT_WORLDS } from "../src/cli.js";
+import { DEFAULT_WORLDS } from "@creaton/game-mmorpg";
 import {
   DEFAULT_GARDEN_PEST_AFTER_SECONDS,
   MAX_GARDEN_PEST_AFTER_SECONDS,
@@ -31,7 +31,7 @@ import {
 } from "@creaton/game-mmorpg";
 import { cropStage, PESTS_PRESENT_CODE, PESTS_PRESENT_ERROR } from "@creaton/game-mmorpg";
 import { manifestForWorld, WorldRuntime, type SessionTransport } from "@creaton/game-mmorpg";
-import { createWorldHost } from "../src/server.js";
+import { createWorldHost } from "./support/farm-host.js";
 import { emptyWorldSave, validateWorldSave, type WorldSave } from "@creaton/game-mmorpg";
 
 const HOST_KEYS = serverKeypairFromHex("66".repeat(32));

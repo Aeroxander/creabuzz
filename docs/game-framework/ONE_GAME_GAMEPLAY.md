@@ -1353,22 +1353,24 @@ pnpm --filter @creaton/game-play check
 pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 19 tests (SDK units incl. cache bounds, lock/persistence hardening and sync ticks)
+pnpm --filter @creaton/game-client test        # 23 browser world-SDK tests (discovery, auth, connection, travel)
+pnpm --filter @creaton/game-gallery test       # 30 second-genre tests (tag wall, caps, persistence, transfers)
 pnpm --filter @creaton/game-mmorpg check
 pnpm --filter @creaton/game-mmorpg test        # 112 genre tests (config/runtime/garden/calendar/tool upgrades/camp cooking/NPC rules)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 518 host tests (509 integration + 9 deterministic simulation; 630 combined with game-mmorpg)
+pnpm --filter @creaton/world-rooms test        # 524 host tests (515 integration + 9 deterministic simulation; 636 combined with game-mmorpg)
 
 # web client/package tests + build
 cd gameweb
 ~/.local/bin/one check
-~/.local/bin/one test          # 150 tests, including 55 gameplay + 12 world-lighting + 8 atmosphere palette + 5 Pocket-inventory + 12 Journal + 4 NPC-talk helper + 5 scene-transform + 2 performance-helper + 4 manifest + 4 protocol-template + 6 shared-calendar helper + 4 tool-upgrade helper + 8 camp-cooking helper + 3 crop-visual helper + 4 meadow helper tests
-node scripts/test-unit.mjs     # the same 150 pure tests without the One binary (Node 24 + tsx + test-support shims)
+~/.local/bin/one test          # 153 tests, including 3 world-discovery + 55 gameplay + 12 world-lighting + 8 atmosphere palette + 5 Pocket-inventory + 12 Journal + 4 NPC-talk helper + 5 scene-transform + 2 performance-helper + 4 manifest + 4 protocol-template + 6 shared-calendar helper + 4 tool-upgrade helper + 8 camp-cooking helper + 3 crop-visual helper + 4 meadow helper tests
+node scripts/test-unit.mjs     # the same 153 pure tests without the One binary (Node 24 + tsx + test-support shims)
 ~/.local/bin/one build
 ~/.local/bin/one serve --port 3100
 # open http://127.0.0.1:3100/lab/play in a WebGPU browser
 ```
 
-For the multiplayer world lab, start a host (`pnpm --filter @creaton/world-rooms exec tsx src/cli.ts --port 4200`, or
+For the multiplayer world lab, start a host (`pnpm --filter @creaton/world-rooms exec tsx src/cli.ts --adapter @creaton/game-mmorpg/host-adapter --port 4200`, or
 `services/world-rooms/examples/local.json`), then open
 `http://127.0.0.1:3100/lab/world?host=http%3A%2F%2F127.0.0.1%3A4200&world=plaza`. A world's `collision` boxes/circles
 can be edited in the host config (see [`examples/local.json`](../../services/world-rooms/examples/local.json) for the

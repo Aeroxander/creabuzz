@@ -62,11 +62,15 @@ class ChildHost {
   readonly child: ChildProcess;
   logs = "";
   constructor(configPath: string, port: number) {
-    this.child = spawn(process.execPath, ["--import", "tsx", CLI, "--config", configPath, "--port", String(port)], {
-      cwd: path.resolve(HERE, ".."),
-      env: { ...process.env, NODE_ENV: "test" },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    this.child = spawn(
+      process.execPath,
+      ["--import", "tsx", CLI, "--adapter", "@creaton/game-mmorpg/host-adapter", "--config", configPath, "--port", String(port)],
+      {
+        cwd: path.resolve(HERE, ".."),
+        env: { ...process.env, NODE_ENV: "test" },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
     const append = (chunk: Buffer) => {
       this.logs = `${this.logs}${chunk.toString("utf8")}`.slice(-12_000);
     };

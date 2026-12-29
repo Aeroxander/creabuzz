@@ -1,6 +1,6 @@
 import { type Client, Room } from "@colyseus/core";
 import { schema, t, type SchemaType } from "@colyseus/schema";
-import type { WorldRuntime } from "@creaton/game-mmorpg";
+import type { HostedWorldDescriptor, HostedWorldRuntime } from "@creaton/game-world-sdk";
 
 /** Minimal synced room metadata. Entities are never put in schema; interest messages carry them. */
 export const WorldRoomState = schema(
@@ -27,7 +27,9 @@ export type WorldRoomClass = new () => Room<{ state: WorldRoomState }>;
  * entities are sent through `world:interest`. Clients must include a signed
  * player session proof (`auth` in join options) for the claimed player key.
  */
-export function createWorldRoomClass(runtime: WorldRuntime): WorldRoomClass {
+export function createWorldRoomClass<W extends HostedWorldDescriptor, R extends HostedWorldRuntime<W>>(
+  runtime: R,
+): WorldRoomClass {
   return class ConfiguredWorldRoom extends Room<{ state: WorldRoomState }> {
     override state = new WorldRoomState();
 

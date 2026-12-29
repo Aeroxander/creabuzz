@@ -6,19 +6,22 @@ as mandatory before exposing it to anyone.
 
 > **Code placement (2026-12):** the persistent-world/farm game layer that these config options drive — `config.ts`,
 > `runtime.ts`, `state.ts`, `garden.ts`, `environment.ts` and the demo worlds — now lives in
-> [`packages/game-mmorpg`](../../packages/game-mmorpg). `services/world-rooms` is the host transport/service that composes
-> it (Colyseus, HTTP, portals, directory, social/moderation, CLI). The JSON config and CLI commands below are unchanged;
-> when a section describes game rules or runtime internals, the implementation is in the genre package.
+> [`packages/game-mmorpg`](../../packages/game-mmorpg). `services/world-rooms` is the generic host transport/service
+> (Colyseus, HTTP, portals, directory, social/moderation, CLI). It loads a genre through the `WorldHostAdapter` seam;
+> the farm adapter is [`@creaton/game-mmorpg/host-adapter`](../../packages/game-mmorpg/src/host-adapter.ts) and the
+> second-genre example is [`@creaton/game-gallery/host-adapter`](../../packages/game-gallery/src/host-adapter.ts).
+> The JSON config, defaults and demo worlds below describe the farm adapter; another genre supplies its own config
+> and interest shape. See [FRAMEWORK_V1.md](FRAMEWORK_V1.md).
 
 ## Requirements and commands
 
 ```sh
 . ./bin/activate-hermit        # pinned Node (24), pnpm and the rest of the toolchain
 cd services/world-rooms
-pnpm exec tsx src/cli.ts --port 4200
+pnpm exec tsx src/cli.ts --adapter @creaton/game-mmorpg/host-adapter --port 4200
 ```
 
-The CLI defaults to:
+The farm adapter's defaults are:
 
 - server id `local-host`, public URL `http://localhost:4200`, listen `127.0.0.1:4200`;
 - two worlds on one host: **Plaza** (no claims) and **Garden** (claims/plots/crops);
@@ -26,8 +29,15 @@ The CLI defaults to:
 - one live shard `main` per world;
 - browser origins `http://localhost:3100` and `http://127.0.0.1:3100` (the local One client).
 
-Useful flags: `--config <json>`, `--port`, `--host`, `--data-dir`, `--url`, `--server-id`, `--key-file`.
-Run from `services/world-rooms`; the client commands are in [gameweb/README.md](../../gameweb/README.md#one-game-world-lab).
+Useful flags: `--adapter <specifier>`, `--config <json>`, `--port`, `--host`, `--data-dir`, `--url`, `--server-id`,
+`--key-file`. The adapter can also come from `WORLD_HOST_ADAPTER` or an `adapter` field in the raw config; the CLI
+fails clearly when none is supplied. Package specifiers and local file paths both work. Run from
+`services/world-rooms`; the client commands are in [gameweb/README.md](../../gameweb/README.md#one-game-world-lab).
+
+The generic host has no world defaults. For the gallery genre, run
+`pnpm exec tsx src/cli.ts --adapter @creaton/game-gallery/host-adapter --port 4210` and open
+`http://localhost:3100/lab/gallery?host=http%3A%2F%2F127.0.0.1%3A4210`. Its config, wire shapes and tests are in
+[`packages/game-gallery/README.md`](../../packages/game-gallery/README.md).
 
 Example configs: [examples/local.json](../../services/world-rooms/examples/local.json),
 [examples/federation/a.json](../../services/world-rooms/examples/federation/a.json),
@@ -1456,8 +1466,8 @@ Start two independent hosts with the same ruleset, in this order (B reads A's ma
 
 ```sh
 cd services/world-rooms
-pnpm exec tsx src/cli.ts --config examples/federation/a.json --port 4210 &
-pnpm exec tsx src/cli.ts --config examples/federation/b.json --port 4211 &
+pnpm exec tsx src/cli.ts --adapter @creaton/game-mmorpg/host-adapter --config examples/federation/a.json --port 4210 &
+pnpm exec tsx src/cli.ts --adapter @creaton/game-mmorpg/host-adapter --config examples/federation/b.json --port 4211 &
 curl -s http://127.0.0.1:4210/health
 curl -s http://127.0.0.1:4211/health
 curl -s http://127.0.0.1:4211/.well-known/creaton-worlds/garden.json
@@ -1468,8 +1478,8 @@ travel** panel set the target host to `http://127.0.0.1:4211`, choose **Find wor
 click **Travel**. The lab signs the auth proofs, export, consent and ticket flow for you.
 
 The automated proof is `pnpm --filter @creaton/world-rooms test` (specifically
-`test/federation.test.ts`; the host suite is 518 tests (509 protocol/host integration + 9 deterministic simulation), plus 112 genre tests in
-`pnpm --filter @creaton/game-mmorpg test`, 630 combined). It starts two CLI processes with temporary data dirs and verifies:
+`test/federation.test.ts`; the host suite is 524 tests (515 protocol/host integration + 9 deterministic simulation), plus 112 genre tests in
+`pnpm --filter @creaton/game-mmorpg test`, 636 combined). It starts two CLI processes with temporary data dirs and verifies:
 
 1. both hosts sign different manifests with the same ruleset hash;
 2. a player joins A's Plaza with a signed join proof, and A exports signed soft state with an export proof;
@@ -1518,8 +1528,8 @@ the real runtime with a seeded state-aware policy, real signed joins, network dr
 graceful and crash restarts, rejected saves and snapshot-corruption checks. It records an exact event log; replaying
 it reproduces the event order, command counters and canonical state hash. `test/sim.test.ts` covers determinism,
 replay, every season/crop/quest/cooking/shipping/tool path, fault recovery, corrupt snapshots, restart equivalence
-and concurrent duplicate delivery. Current counts: **518 host tests** (509 protocol/host integration + 9 simulation),
-**112 genre tests**, **19 SDK tests**.
+and concurrent duplicate delivery. Current counts: **524 host tests** (515 protocol/host integration + 9 simulation),
+**112 farm-genre tests**, **19 world-SDK tests**, **23 browser-SDK tests**, **30 gallery tests** and **153 client tests**.
 
 ## Rotating manifests and keys (current v0 reality)
 

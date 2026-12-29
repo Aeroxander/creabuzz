@@ -14,7 +14,7 @@ import {
   type ServerKeypair,
 } from "@creaton/game-framework";
 import type { CommandResult, FeatureContext } from "@creaton/game-world-sdk";
-import { DEFAULT_WORLDS } from "../src/cli.js";
+import { DEFAULT_WORLDS } from "@creaton/game-mmorpg";
 import {
   MAX_PLAYER_TOOLS,
   MAX_QUEST_REWARD_TOOLS,
@@ -52,7 +52,7 @@ import {
   type RuntimeModeration,
   type SessionTransport,
 } from "@creaton/game-mmorpg";
-import { createWorldHost } from "../src/server.js";
+import { createWorldHost } from "./support/farm-host.js";
 import {
   emptyWorldSave,
   ensureStoredPlayer,

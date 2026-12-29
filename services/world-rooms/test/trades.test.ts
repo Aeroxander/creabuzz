@@ -13,7 +13,7 @@ import {
   type ServerKeypair,
 } from "@creaton/game-framework";
 import type { CommandResult } from "@creaton/game-world-sdk";
-import { DEFAULT_WORLDS } from "../src/cli.js";
+import { DEFAULT_WORLDS } from "@creaton/game-mmorpg";
 import {
   MAX_NPC_TRADES,
   MAX_TRADE_ID_LENGTH,
@@ -48,7 +48,7 @@ import {
   validateWorldSave,
   type WorldSave,
 } from "@creaton/game-mmorpg";
-import { createWorldHost } from "../src/server.js";
+import { createWorldHost } from "./support/farm-host.js";
 
 const HOST_KEYS = serverKeypairFromHex("66".repeat(32));
 const PLAYER_A_KEYS = serverKeypairFromHex("11".repeat(32));

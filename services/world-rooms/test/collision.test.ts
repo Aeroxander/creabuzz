@@ -16,7 +16,7 @@ import {
 import { isPositionFree, PLAYER_RADIUS } from "@creaton/game-play";
 import { resolveHostConfig, type WorldDefinition } from "@creaton/game-mmorpg";
 import { manifestForWorld, WorldRuntime, type SessionTransport } from "@creaton/game-mmorpg";
-import { createWorldHost } from "../src/server.js";
+import { createWorldHost } from "./support/farm-host.js";
 
 const HOST_KEYS = serverKeypairFromHex("44".repeat(32));
 const PLAYER_KEYS = serverKeypairFromHex("11".repeat(32));

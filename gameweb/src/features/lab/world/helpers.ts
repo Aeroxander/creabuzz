@@ -1,5 +1,6 @@
 import { PLAYER_RADIUS, type CollisionWorld } from "@creaton/game-play";
-import { checkWorldManifest, gameplayFromManifest, type GameplayManifestData } from "../world-manifest";
+import { verifyWorldList as verifyWorldListWithSdk } from "@creaton/game-client";
+import { gameplayFromManifest, type GameplayManifestData } from "../world-manifest";
 import { SEED_CROPS } from "./types";
 import type {
   CalendarView,
@@ -87,24 +88,7 @@ export function verifyWorldList(
   list: WorldInfo[],
   serverId?: string,
 ): { valid: WorldInfo[]; invalid: Array<{ worldId: string; reason: string }> } {
-  const valid: WorldInfo[] = [];
-  const invalid: Array<{ worldId: string; reason: string }> = [];
-  for (const world of list) {
-    const check = checkWorldManifest(world.manifest, {
-      ...(serverId === undefined ? {} : { serverId }),
-      worldId: world.worldId,
-    });
-    if (check.ok) {
-      valid.push({
-        ...world,
-        manifestVerified: true,
-        ...(check.hash === undefined ? {} : { verifiedManifestHash: check.hash }),
-      });
-    } else {
-      invalid.push({ worldId: typeof world.worldId === "string" ? world.worldId : "unknown", reason: check.reason ?? "manifest_invalid" });
-    }
-  }
-  return { valid, invalid };
+  return verifyWorldListWithSdk(list, serverId);
 }
 
 /** Build the same XZ collision world on the client that the host enforces for this world. */

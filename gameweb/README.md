@@ -62,14 +62,14 @@ cd gameweb
 bun install
 one check
 one test
-node scripts/test-unit.mjs   # portable 150-test run without the One binary (Node 24 + installed tsx)
+node scripts/test-unit.mjs   # portable 153-test run without the One binary (Node 24 + installed tsx)
 one build
 one serve --port 3100
 ```
 
 The tests live in `tests/*.one.test.ts`. `one test` is the canonical runner; `node scripts/test-unit.mjs` (or
 `pnpm test:unit`) runs the same 22 pure helper files without One, using `test-support/` shims for `one/test` and the
-Node 24 test runner. It needs no `one` binary on PATH, and covers all 150 unit tests; keep using `one test` for
+Node 24 test runner. It needs no `one` binary on PATH, and covers all 153 unit tests; keep using `one test` for
 One-runtime/browser behaviour. See [`test-support/`](test-support/).
 
 `one dev` serves on port 3000. The app talks to the relay at the page origin by default (as the old app does); the
@@ -122,8 +122,16 @@ service first (it serves Plaza and Garden on port 4200 by default):
 
 ```sh
 cd services/world-rooms
-pnpm exec tsx src/cli.ts --port 4200
+pnpm exec tsx src/cli.ts --adapter @creaton/game-mmorpg/host-adapter --port 4200
 ```
+
+The browser world protocol flow now lives in [`@creaton/game-client`](../packages/game-client/README.md): verified
+`/worlds` and `/directory` discovery, session proofs over the app signer, `WorldConnection`, command envelopes and
+the portal travel sequence. The lab keeps only rendering, interest interpretation and HUD state. A second, deliberately
+quiet client at [`/lab/gallery`](src/features/lab/GalleryLab.tsx) uses the same SDK against the gallery genre; start
+that host with `pnpm exec tsx src/cli.ts --adapter @creaton/game-gallery/host-adapter --port 4210` and open
+`http://127.0.0.1:3100/lab/gallery?host=http%3A%2F%2F127.0.0.1%3A4210`. It is the framework's second-genre/client
+proof, not a game screen.
 
 Then open `http://127.0.0.1:3100/lab/world` — **no query string is needed**. With no parameters the page uses the
 host remembered from the last visit or, on a local machine, the reference host at `http://127.0.0.1:4200` (any other
@@ -214,7 +222,7 @@ grammar, while keeping the same host state and all existing test ids.
   personal line, relationship state) without copying its art or text.
 - **Friendship hearts (host-authoritative).** Each world can enable `friendship` (demo default: talk +2 once per NPC
   per host day, trade +2, quest completion +10, max 100, 5 hearts; see
-  [HM_DIRECTION.md](../../docs/game-framework/HM_DIRECTION.md)). The host persists per-player points in
+  [HM_DIRECTION.md](../docs/game-framework/HM_DIRECTION.md)). The host persists per-player points in
   `StoredPlayer.friendship` / `friendshipTalkDays` and sends `world:interest.self.friendship`
   (`{ npcId, name, points, max, hearts, maxHearts }[]`, only when enabled). The client parses it into
   `snapshot().friendship` and renders a shared `HmHearts` row in the Nearby neighbour cards
@@ -1094,7 +1102,7 @@ TypeScript, shared by the host and the web client, and covered by 55 `one test` 
   `PathFollower` to walk a six-waypoint loop around the café, crate and tree, with its own animation state machine.
 - **HUD/test hook:** `window.__oneGamePlayLab.snapshot()` exposes read-only state (player, animation, events, focus,
   plots, inventory, NPC, audio, asset flags) for Playwright; it exposes no controls. The controls hint and test ids are
-  `play-*`; `one check`, `one test` (150 total, including 12 world-lighting, 8 atmosphere palette, 5 Pocket-inventory, 12 Journal, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform, 2 performance-helper, 6 shared-calendar helper, 4 tool-upgrade helper, 8 camp-cooking helper, 3 crop-visual helper and 4 meadow helper tests), the portable `node scripts/test-unit.mjs` (same 150 without the One binary) and `one build` pass. The whole
+  `play-*`; `one check`, `one test` (153 total, including 3 world-discovery, 12 world-lighting, 8 atmosphere palette, 5 Pocket-inventory, 12 Journal, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform, 2 performance-helper, 6 shared-calendar helper, 4 tool-upgrade helper, 8 camp-cooking helper, 3 crop-visual helper and 4 meadow helper tests), the portable `node scripts/test-unit.mjs` (same 153 without the One binary) and `one build` pass. The whole
   HUD/debug overlay (badge, Sprout Hollow intro/controls/notice/perf, Sprout/Garden/Neighbour cards) is **closed by
   default** for a clean game view; the **Debug** button (`play-debug-toggle`) opens it, and **Close debug** or the
   intro × (`play-info-close`) hides it again. Reloads start closed again.

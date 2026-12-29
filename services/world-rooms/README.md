@@ -1,37 +1,55 @@
 # @creaton/world-rooms
 
-Reference **host service** for the Creaton game framework: Colyseus rooms and the HTTP surface around the protocol
-kernel. It composes the persistent-world genre layer in [`@creaton/game-mmorpg`](../../packages/game-mmorpg/README.md)
-for the default demo, but owns only the generic hosting concerns:
+Generic reference **host service** for the Creaton game framework: Colyseus rooms and the HTTP surface around the
+protocol kernel. Genre packages plug in through the `WorldHostAdapter`/`HostedWorldRuntime` seam; the repository ships
+the farm ([`@creaton/game-mmorpg`](../../packages/game-mmorpg/README.md)) and tag-wall
+([`@creaton/game-gallery`](../../packages/game-gallery/README.md)) adapters. The host owns only the generic concerns:
 
-- `src/server.ts` — `createWorldHost`: HTTP routes (manifest/offer/directory, health, joins/portals, exports/imports,
-  admin moderation, private social), Colyseus room wiring, request auth and CORS.
-- `src/room.ts` — the Colyseus transport adapter around a world runtime.
+- `src/server.ts` — `createWorldHost(adapter, config, options)`: HTTP routes (manifest/offer/directory, health,
+  joins/portals, exports/imports, admin moderation, private social), Colyseus room wiring, request auth and CORS.
+- `src/room.ts` — the Colyseus transport adapter around a `HostedWorldRuntime`.
 - `src/social.ts`, `src/moderation.ts`, `src/relay.ts` — host-local private social graph/reports, bans/mutes, and
   relay offer publish/query (generic reference-host services).
-- `src/cli.ts` — argument parsing/startup; default worlds come from `@creaton/game-mmorpg` and can be overridden with
-  `--config`.
+- `src/cli.ts` — argument parsing/startup; loads a genre adapter from `--adapter <specifier>` (or
+  `WORLD_HOST_ADAPTER`, or an `adapter` field in the raw config) and starts the host. Package specifiers and local
+  file paths both work.
 - `sim/` — deterministic simulation harness and CLI over the real runtime with an in-memory,
   fault-injecting store (see [Deterministic simulation](#deterministic-simulation-dst)).
-- `examples/` — host config examples, including the two-world demo and the federation pair.
+- `examples/` — farm config examples, including the two-world demo and the federation pair.
 
 The farm/Plaza gameplay — garden claims and crops, the shared day calendar, tilled daily crops, daily stamina, seed
 shop, shipping and camp cooking, NPCs, dialogue and quests, trades, coins, tools, seasons, pests, world environment and the demo
 worlds — lives in
 [`packages/game-mmorpg`](../../packages/game-mmorpg/README.md). Its host-side documentation (features, config,
-test matrix, browser evidence) moved with it.
+test matrix, browser evidence) moved with it. The gallery's config, storage and wire shapes are documented in
+[`packages/game-gallery/README.md`](../../packages/game-gallery/README.md). The host transport itself contains no
+genre rules.
 
 ## Run
 
 ```sh
 . ./bin/activate-hermit
 cd services/world-rooms
-pnpm exec tsx src/cli.ts --port 4200
+pnpm exec tsx src/cli.ts --adapter @creaton/game-mmorpg/host-adapter --port 4200
 ```
 
-Default: Plaza + Garden on port 4200, data under `.data/world-host`. For local and federation example configs see
+Convenience scripts: `pnpm --filter @creaton/world-rooms dev:farm` starts the same farm demo, and
+`pnpm --filter @creaton/world-rooms dev:gallery` starts the gallery genre on port 4210. For local and
+federation example configs see
 [`examples/`](examples). The One client is `http://localhost:3100/lab/world`; the operator moderation lab is at
 `http://localhost:3100/lab/moderation` (needs `adminToken` in the host config).
+
+The gallery proof runs on its own host because one host process loads one adapter:
+
+```sh
+cd services/world-rooms
+pnpm exec tsx src/cli.ts --adapter @creaton/game-gallery/host-adapter --port 4210
+# then open:
+# http://localhost:3100/lab/gallery?host=http%3A%2F%2F127.0.0.1%3A4210
+```
+
+For the farm adapter, defaults are Plaza + Garden, data under `.data/world-host`. The generic CLI itself has no world
+defaults; the loaded adapter supplies them.
 
 The host is a **local reference, not production**. See
 [HOSTING.md](../../docs/game-framework/HOSTING.md) and
@@ -43,8 +61,10 @@ The host is a **local reference, not production**. See
 pnpm --filter @creaton/game-mmorpg check   # genre layer
 pnpm --filter @creaton/game-mmorpg test    # 112 tests
 pnpm --filter @creaton/game-world-sdk check && pnpm --filter @creaton/game-world-sdk test   # 19 SDK tests
+pnpm --filter @creaton/game-client check && pnpm --filter @creaton/game-client test          # 23 browser-SDK tests
+pnpm --filter @creaton/game-gallery check && pnpm --filter @creaton/game-gallery test       # 30 tag-wall tests
 pnpm --filter @creaton/world-rooms check   # host transports
-pnpm --filter @creaton/world-rooms test    # 518 tests (509 host integration + 9 deterministic simulation)
+pnpm --filter @creaton/world-rooms test    # 524 tests (515 host integration + 9 deterministic simulation)
 pnpm --filter @creaton/world-rooms sim -- --seed 12 --out /tmp/world-sim.json
 pnpm --filter @creaton/world-rooms sim -- --replay /tmp/world-sim.json
 ```
@@ -53,8 +73,9 @@ The previous 586-test `world-rooms` suite was split without losing coverage: the
 to `packages/game-mmorpg/test`, while the 496 integration tests that need the host, example config, moderation or
 social code stay here. The shared-calendar slice adds 12 package tests, the tool-upgrade slice 3 more and the
 camp-cooking slice 7 more, the HM-inspired art/crop-roster slice a few more, the deterministic-simulation slice 9,
-the friendship-hearts slice 9 more and the farm-animal slice 2 more, so the current total is **630** (112 + 518; the
-19 SDK tests are separate). The animal tests cover supported avatar names/error text, demo/example value parity, Biscuit's
+the friendship-hearts slice 9 more, the farm-animal slice 2 more, the host-adapter seam 5 more and the gallery
+conformance test 1 more, so the current total is **636** (112 + 524; the 19 world-SDK, 23 browser-SDK and 30
+gallery tests are separate). The animal tests cover supported avatar names/error text, demo/example value parity, Biscuit's
 talkable action lines and +2 friendship gain, the three silent loop NPCs (`npc_no_dialogue`, no points), route starts/speeds
 and Biscuit's clear side-yard loop (guarded against plot-focus capture); the GLBs and live browser checks live in the
 root animal pass docs.
@@ -116,11 +137,17 @@ flush first. Production still injects `Date.now()` for wall-clock calendar/envir
 room by exactly `1 / tickRateHz`; DST injects a clock advanced in lockstep with each tick. Corruption is tested on
 open, not injected mid-run.
 
-## Boundary (what is deliberately not generic yet)
+## Boundary (current v1)
 
-`server.ts` still imports `@creaton/game-mmorpg`'s `WorldRuntime`/config directly because the reference host is
-composing the first genre package. The genre-owned parts of `GET /worlds` are already delegated to
-`worldGenreFields(runtime.world)` so the host does not hard-code garden/NPC fields. Extracting a
-runtime/host-adapter seam so a `game-fps` or `game-racing` package can plug into the same HTTP/room plumbing is the
-next structural step; those packages are not pre-built. The protocol kernel, world SDK, claims and shared
-`game-play` rules remain genre-neutral and unchanged by this extraction.
+`server.ts`, `room.ts` and `cli.ts` import no genre package and contain no farm vocabulary; the transport knows only
+`WorldHostAdapter` and `HostedWorldRuntime` from [`@creaton/game-world-sdk`](../../packages/game-world-sdk/README.md).
+The farm and gallery adapters are loaded by the CLI and used by the reference tests as workspace dev dependencies.
+`GET /worlds` common fields (URL, capacity, manifest and hashes) are host-owned; genre extras come from
+`adapter.worldInfo(runtime)`.
+
+The Vite client is similarly split: [`@creaton/game-client`](../../packages/game-client/README.md) owns discovery,
+auth, connection, command and portal flow; rendering, interest interpretation and HUD state live in `gameweb`.
+One host process loads one adapter today; a future multi-genre host would compose multiple adapters at the service
+layer, not add genre flags to the transport. The protocol kernel, claims and shared `game-play` rules remain
+genre-neutral. Hard assets, identity binding, public hosting and Trustgraph/WAVS remain separate framework slices —
+see [FRAMEWORK_V1.md](../../docs/game-framework/FRAMEWORK_V1.md).

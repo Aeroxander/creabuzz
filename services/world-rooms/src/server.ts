@@ -23,16 +23,12 @@ import {
   type ServerKeypair,
   type SignedWorldManifest,
 } from "@creaton/game-framework";
-import { PLAYER_RADIUS } from "@creaton/game-play";
 import {
-  DEFAULT_HOST_ORIGINS,
-  manifestForWorld,
-  resolveHostConfig,
-  WorldRuntime,
-  worldGenreFields,
-  type WorldHostConfig,
-  type ResolvedHostConfig,
-} from "@creaton/game-mmorpg";
+  type HostedWorldDescriptor,
+  type HostedWorldRuntime,
+  type ResolvedWorldHostBaseConfig,
+  type WorldHostAdapter,
+} from "@creaton/game-world-sdk";
 import { ModerationService, normalizeModerationPubkey } from "./moderation.js";
 import { createWorldRoomClass, type WorldRoomClass } from "./room.js";
 import { publishRelayEvent, queryRelayWorldOffers } from "./relay.js";
@@ -49,13 +45,24 @@ const MAX_PORTAL_LIFETIME_SECONDS = 600;
 /** Headers the host's browser clients may send, including the admin token used by the moderation lab. */
 const HOST_CORS_ALLOW_HEADERS = "Content-Type, Authorization, X-World-Admin-Token";
 
-export interface WorldHost {
+/**
+ * A running world host. `config` is the genre's resolved config (for example
+ * a genre's host config), while `base` holds the common host-level
+ * settings the transport, directory, offers and moderation surfaces use.
+ */
+export interface WorldHost<
+  Config = unknown,
+  W extends HostedWorldDescriptor = HostedWorldDescriptor,
+  R extends HostedWorldRuntime<W> = HostedWorldRuntime<W>,
+> {
   readonly server: Server;
-  readonly config: ResolvedHostConfig;
+  readonly config: Config;
+  /** Common host-level resolved settings (identity, URL, data dir, origins, relay/trust lists). */
+  readonly base: ResolvedWorldHostBaseConfig;
   readonly serverId: string;
   readonly keypair: ServerKeypair;
   /** Live runtime per worldId. */
-  readonly runtimes: Map<string, WorldRuntime>;
+  readonly runtimes: Map<string, R>;
   /** Signed manifest per worldId. */
   readonly manifests: Map<string, SignedWorldManifest>;
   /** Host-wide moderation state (bans/mutes) shared by every world runtime. */
@@ -82,21 +89,42 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function normalizeOrigins(value: readonly string[] | undefined): string[] {
-  return (value ?? DEFAULT_HOST_ORIGINS).map((origin) => origin.trim()).filter((origin) => origin.length > 0);
+function normalizeOrigins(value: readonly string[]): string[] {
+  return value.map((origin) => origin.trim()).filter((origin) => origin.length > 0);
 }
 
 function boolString(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
+/** Options for {@link createWorldHost}. */
+export interface CreateWorldHostOptions {
+  /** Milliseconds clock, injectable by tests. */
+  now?: () => number;
+}
+
 /**
- * Create a reference world host: one Colyseus service, one persistent room per
- * configured world, signed manifests/offers and the portal/export HTTP surface.
+ * Create a world host for one genre adapter: one Colyseus service, one
+ * persistent room per configured world, signed manifests/offers and the
+ * portal/export HTTP surface. The adapter owns config, worlds, manifests,
+ * runtimes and the genre-specific `GET /worlds` fields; the host knows only the
+ * generic transport, moderation, social and federation surfaces.
  * Call `listen` to start it; use `shutdown` to flush and release locks.
  */
-export async function createWorldHost(configInput: WorldHostConfig, options: { now?: () => number } = {}): Promise<WorldHost> {
-  const config = resolveHostConfig({ ...configInput, origins: normalizeOrigins(configInput.origins) });
+export async function createWorldHost<
+  RawConfig,
+  Config,
+  W extends HostedWorldDescriptor,
+  R extends HostedWorldRuntime<W>,
+>(
+  adapter: WorldHostAdapter<RawConfig, Config, W, R>,
+  rawConfig: RawConfig,
+  options: CreateWorldHostOptions = {},
+): Promise<WorldHost<Config, W, R>> {
+  const config = adapter.resolveHostConfig(rawConfig);
+  const baseConfig = adapter.baseConfig(config);
+  const origins = normalizeOrigins(baseConfig.origins);
+  const base: ResolvedWorldHostBaseConfig = { ...baseConfig, origins };
   // Colyseus answers every OPTIONS preflight itself, before the express middleware below, using this global
   // default allowlist. Extend it so a browser admin client can send X-World-Admin-Token; otherwise the
   // preflight fails even though the real response advertises the header. Applied to all hosts in this process,
@@ -104,12 +132,12 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
   matchMaker.controller.DEFAULT_CORS_HEADERS["Access-Control-Allow-Headers"] = HOST_CORS_ALLOW_HEADERS;
   const nowMs = options.now ?? (() => Date.now());
   const nowSec = () => Math.floor(nowMs() / 1000);
-  const keypair = config.keypair;
+  const keypair = base.keypair;
   const manifests = new Map<string, SignedWorldManifest>();
-  const runtimes = new Map<string, WorldRuntime>();
+  const runtimes = new Map<string, R>();
   const trusted = new Map<string, SignedWorldManifest[]>();
-  const moderation = new ModerationService(config.dataDir);
-  const social = new SocialService(config.dataDir, { now: nowSec });
+  const moderation = new ModerationService(base.dataDir);
+  const social = new SocialService(base.dataDir, { now: nowSec });
 
   const addTrustedSource = (manifest: SignedWorldManifest): void => {
     const check = verifyManifest(manifest, { now: nowSec() });
@@ -150,15 +178,15 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
   try {
     await moderation.load();
     await social.load();
-    for (const world of config.worlds) {
-      const manifest = manifestForWorld(config, world, nowSec());
-      const runtime = await WorldRuntime.create({ world, config, manifest, now: nowMs, moderation });
+    for (const world of adapter.worlds(config)) {
+      const manifest = adapter.manifestForWorld(config, world, nowSec());
+      const runtime = await adapter.createRuntime({ config, world, manifest, moderation, now: nowMs });
       runtimes.set(world.worldId, runtime);
       manifests.set(world.worldId, manifest);
       // A host trusts its own worlds as portal/export sources.
       addTrustedSource(manifest);
     }
-    for (const manifest of config.trustedSourceManifests) addTrustedSource(manifest);
+    for (const manifest of base.trustedSourceManifests) addTrustedSource(manifest);
   } catch (error) {
     await cleanup();
     throw error;
@@ -169,7 +197,6 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
     rooms[runtime.roomType] = defineRoom(createWorldRoomClass(runtime) as WorldRoomClass);
   }
 
-  const origins = config.origins;
   const transport = new WebSocketTransport({
     beforeUpgrade: (request) => {
       const origin = request.headers.get("origin");
@@ -208,7 +235,7 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
         next();
       });
 
-      const pickRuntime = (worldId: unknown): WorldRuntime | undefined => {
+      const pickRuntime = (worldId: unknown): R | undefined => {
         if (typeof worldId === "string") return runtimes.get(worldId);
         if (runtimes.size === 1) return [...runtimes.values()][0];
         return undefined;
@@ -219,10 +246,10 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
        * no configured token there is no bypass and players must authenticate.
        */
       const adminAllowed = (request: Request): boolean => {
-        if (!config.adminToken) return false;
+        if (!base.adminToken) return false;
         const header = request.get("x-world-admin-token") ?? "";
         const bearer = (request.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
-        return header === config.adminToken || bearer === config.adminToken;
+        return header === base.adminToken || bearer === base.adminToken;
       };
 
       /**
@@ -230,7 +257,7 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
        * stay closed (403); with one, a missing or wrong token is 401.
        */
       const requireAdmin = (request: Request, response: Response): boolean => {
-        if (!config.adminToken) {
+        if (!base.adminToken) {
           response.status(403).json({ ok: false, error: "admin_not_configured" });
           return false;
         }
@@ -270,7 +297,7 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
       const authenticatePlayer = async (
         request: Request,
         response: Response,
-        runtime: WorldRuntime,
+        runtime: R,
         purpose: PlayerSessionPurpose,
         playerPubkey: string,
       ): Promise<boolean> => {
@@ -282,7 +309,7 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
         }
         const verified = verifyPlayerSessionProofEvent(auth as NostrEvent, {
           purpose,
-          serverId: config.serverId,
+          serverId: base.serverId,
           playerPubkey,
           worldId: runtime.world.worldId,
           shardId: runtime.world.shardId,
@@ -311,7 +338,7 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
       const socialActor = async (
         request: Request,
         response: Response,
-      ): Promise<{ playerPubkey: string; worldId: string; runtime: WorldRuntime } | null> => {
+      ): Promise<{ playerPubkey: string; worldId: string; runtime: R } | null> => {
         const body = request.body;
         if (!isRecord(body)) {
           response.status(400).json({ ok: false, error: "bad_request" });
@@ -369,8 +396,8 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
         const worlds = [...runtimes.values()].map((runtime) => runtime.health(nowSec()));
         response.json({
           ok: worlds.length > 0 && worlds.every((world) => world.ok),
-          serverId: config.serverId,
-          url: config.url,
+          serverId: base.serverId,
+          url: base.url,
           protocolVersion: PROTOCOL_VERSION,
           worlds,
         });
@@ -379,7 +406,7 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
       app.get("/.well-known/creaton-worlds.json", (_request, response) => {
         response.json({
           protocolVersion: PROTOCOL_VERSION,
-          serverId: config.serverId,
+          serverId: base.serverId,
           manifests: [...manifests.values()],
         });
       });
@@ -395,8 +422,8 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
 
       app.get("/worlds", (_request, response) => {
         response.json({
-          serverId: config.serverId,
-          allowLegacyMove: config.allowLegacyMove,
+          serverId: base.serverId,
+          allowLegacyMove: base.allowLegacyMove,
           worlds: [...runtimes.values()].map((runtime) => ({
             worldId: runtime.world.worldId,
             name: runtime.world.name,
@@ -404,17 +431,13 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
             roomType: runtime.roomType,
             shardId: runtime.world.shardId,
             roomId: runtime.roomId ?? null,
-            url: config.url,
+            url: base.url,
             players: runtime.playerCount,
             capacity: runtime.world.playerCapacity,
             rulesetHash: runtime.rulesetHash,
             manifestHash: runtime.manifestHash,
             manifest: runtime.manifest,
-            collision: runtime.world.collision,
-            ...worldGenreFields(runtime.world),
-            boundsHalfExtent: runtime.settings.boundsHalfExtent,
-            playerRadius: PLAYER_RADIUS,
-            spawn: runtime.world.spawn,
+            ...adapter.worldInfo(runtime),
           })),
         });
       });
@@ -772,7 +795,7 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
 
         for (const manifest of manifests.values()) addDirectoryManifest(manifest);
         for (const candidates of trusted.values()) for (const manifest of candidates) addDirectoryManifest(manifest);
-        for (const url of config.directoryPeerUrls) {
+        for (const url of base.directoryPeerUrls) {
           try {
             const cached = directoryCache.get(url);
             let candidates: SignedWorldManifest[];
@@ -795,7 +818,7 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
             errors.push({ url, error: error instanceof Error ? error.message : "fetch failed" });
           }
         }
-        for (const relayUrl of config.directoryRelayUrls) {
+        for (const relayUrl of base.directoryRelayUrls) {
           try {
             const cached = relayDirectoryCache.get(relayUrl);
             let relayManifests: SignedWorldManifest[];
@@ -826,7 +849,7 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
 
         response.json({
           protocolVersion: PROTOCOL_VERSION,
-          serverId: config.serverId,
+          serverId: base.serverId,
           generatedAt: now,
           hosts: [...byServer.values()].sort((a, b) => a.serverId.localeCompare(b.serverId)),
           errors,
@@ -913,7 +936,7 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
           const input = {
             rulesetHash: targetManifest.rulesetHash,
             playerPubkey,
-            sourceServerId: config.serverId,
+            sourceServerId: base.serverId,
             targetWorldId: targetManifest.worldId,
             ...(targetShardId === undefined ? {} : { targetShardId }),
             nonce,
@@ -974,8 +997,8 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
           worldId: runtime.world.worldId,
           shardId: runtime.world.shardId,
           roomType: runtime.roomType,
-          targetUrl: config.url,
-          targetServerId: config.serverId,
+          targetUrl: base.url,
+          targetServerId: base.serverId,
         });
       });
 
@@ -1100,10 +1123,11 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
   let started = false;
   let stopped = false;
 
-  const host: WorldHost = {
+  const host: WorldHost<Config, W, R> = {
     server,
     config,
-    serverId: config.serverId,
+    base,
+    serverId: base.serverId,
     keypair,
     runtimes,
     manifests,
@@ -1111,9 +1135,9 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
     social,
     addTrustedSource,
     async refreshTrustedSources(): Promise<void> {
-      if (config.trustedSourceUrls.length === 0) return;
+      if (base.trustedSourceUrls.length === 0) return;
       const failures: string[] = [];
-      for (const url of config.trustedSourceUrls) {
+      for (const url of base.trustedSourceUrls) {
         try {
           const candidates = await fetchManifestUrl(url);
           for (const manifest of candidates) {
@@ -1131,7 +1155,7 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
       if (failures.length > 0) throw new Error(`world-host: trusted source refresh failed: ${failures.join("; ")}`);
     },
     async publishOffers(): Promise<{ published: number; errors: string[] }> {
-      if (config.offerRelayUrls.length === 0) return { published: 0, errors: [] };
+      if (base.offerRelayUrls.length === 0) return { published: 0, errors: [] };
       const errors: string[] = [];
       let events: NostrEvent[];
       try {
@@ -1143,7 +1167,7 @@ export async function createWorldHost(configInput: WorldHostConfig, options: { n
         return { published: 0, errors: [`offer build failed: ${error instanceof Error ? error.message : "unknown error"}`] };
       }
       let published = 0;
-      for (const relayUrl of config.offerRelayUrls) {
+      for (const relayUrl of base.offerRelayUrls) {
         for (const event of events) {
           try {
             await publishRelayEvent(relayUrl, event, keypair.secretKey, nowSec());

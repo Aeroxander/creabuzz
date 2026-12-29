@@ -11,7 +11,7 @@ import {
   type ServerKeypair,
 } from "@creaton/game-framework";
 import { findNearestTalkableNpc, NPC_TALK_RANGE } from "@creaton/game-play";
-import { DEFAULT_WORLDS } from "../src/cli.js";
+import { DEFAULT_WORLDS } from "@creaton/game-mmorpg";
 import {
   DEFAULT_GARDEN_PLOTS,
   DEFAULT_NPC_AVATAR,

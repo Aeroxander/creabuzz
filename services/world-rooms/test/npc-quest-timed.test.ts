@@ -13,7 +13,7 @@ import {
   type ServerKeypair,
 } from "@creaton/game-framework";
 import type { CommandResult } from "@creaton/game-world-sdk";
-import { DEFAULT_WORLDS } from "../src/cli.js";
+import { DEFAULT_WORLDS } from "@creaton/game-mmorpg";
 import {
   MAX_QUEST_TIME_LIMIT_SECONDS,
   resolveHostConfig,
@@ -28,7 +28,7 @@ import {
   type InterestPayload,
   type SessionTransport,
 } from "@creaton/game-mmorpg";
-import { createWorldHost } from "../src/server.js";
+import { createWorldHost } from "./support/farm-host.js";
 import {
   MAX_QUEST_ACCEPTED_AT,
   deleteStoredQuestAcceptedAt,

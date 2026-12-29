@@ -15,6 +15,10 @@ Generic world SDK used by the reference host and available to other hosts. It kn
   `consumePortalTicket`, `SoftStateImporter` with `new-character` / `visitor-snapshot` / `merge` and one-time export ids.
 - **Host:** `createHostManifest`, `buildHostOfferDraft`, `buildHostHealth`, `loadOrCreateServerKeypair`; see the
   reference host in [`services/world-rooms`](../../services/world-rooms) for `createWorldHost`.
+- **Host adapter seam:** `WorldHostAdapter` and `HostedWorldRuntime` describe everything the generic
+  transport needs from a genre: config resolution, signed manifest, runtime creation, shard lifecycle and command
+  handling. A host creates a `WorldHostAdapter` from its genre package; the transport never imports farm types.
+  The farm adapter and the minimal gallery genre are the two consumers.
 
 See [HOSTING.md](../../docs/game-framework/HOSTING.md), [PROTOCOL.md](../../docs/game-framework/PROTOCOL.md) and
 [EXTENDING.md](../../docs/game-framework/EXTENDING.md).

@@ -14,7 +14,7 @@ import {
   type NostrEvent,
 } from "@creaton/game-framework";
 import { createHostManifest } from "@creaton/game-world-sdk";
-import { createWorldHost } from "../src/server.js";
+import { createWorldHost } from "./support/farm-host.js";
 
 async function listen(server: Server): Promise<number> {
   await new Promise<void>((resolve, reject) => {

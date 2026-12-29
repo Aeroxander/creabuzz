@@ -18,7 +18,7 @@ import {
 import { resolveHostConfig, type WorldDefinition, type WorldHostConfig } from "@creaton/game-mmorpg";
 import { InvalidPubkeyError, ModerationService, normalizeModerationPubkey } from "../src/moderation.js";
 import { manifestForWorld, WorldRuntime, type SessionTransport } from "@creaton/game-mmorpg";
-import { createWorldHost, type WorldHost } from "../src/server.js";
+import { createWorldHost, type FarmWorldHost } from "./support/farm-host.js";
 
 const RULES: JsonValue = {
   tickRateHz: 20,
@@ -499,7 +499,7 @@ test("bans and mutes survive host shutdown and reload with the same data directo
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const keypair = generateServerKeypair();
-  let host: WorldHost | undefined = await createWorldHost(hostConfig(dataDir, port, keypair, ADMIN_TOKEN));
+  let host: FarmWorldHost | undefined = await createWorldHost(hostConfig(dataDir, port, keypair, ADMIN_TOKEN));
   let a: ClientHarness | undefined;
   let b: ClientHarness | undefined;
   try {

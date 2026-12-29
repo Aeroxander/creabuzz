@@ -12,7 +12,7 @@ import {
 } from "@creaton/game-framework";
 import { NPC_TALK_RANGE } from "@creaton/game-play";
 import type { CommandResult } from "@creaton/game-world-sdk";
-import { DEFAULT_WORLDS } from "../src/cli.js";
+import { DEFAULT_WORLDS } from "@creaton/game-mmorpg";
 import {
   MAX_NPC_ACTIVITY_LENGTH,
   MAX_NPC_DIALOGUE_ENERGY,

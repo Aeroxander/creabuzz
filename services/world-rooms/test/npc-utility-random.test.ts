@@ -19,7 +19,7 @@ import {
   type NpcRoutePoint,
   type WorldDefinition,
 } from "@creaton/game-mmorpg";
-import { DEFAULT_WORLDS } from "../src/cli.js";
+import { DEFAULT_WORLDS } from "@creaton/game-mmorpg";
 import {
   manifestForWorld,
   utilityRandomUnit,
@@ -27,7 +27,7 @@ import {
   type InterestPayload,
   type SessionTransport,
 } from "@creaton/game-mmorpg";
-import { createWorldHost } from "../src/server.js";
+import { createWorldHost } from "./support/farm-host.js";
 import { emptyWorldSave, MAX_NPC_UTILITY_DRAWS, validateWorldSave } from "@creaton/game-mmorpg";
 
 const HOST_KEYS = serverKeypairFromHex("44".repeat(32));

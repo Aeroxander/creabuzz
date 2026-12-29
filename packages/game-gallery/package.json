@@ -1,0 +1,24 @@
+{
+  "name": "@creaton/game-gallery",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Creaton persistent-world gallery genre: a small host-authoritative tag wall built on the generic world SDK and host adapter seam",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./host-adapter": "./src/host-adapter.ts"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@creaton/game-framework": "workspace:*",
+    "@creaton/game-world-sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.23.16",
+    "typescript": "~6.0.0"
+  }
+}

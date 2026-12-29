@@ -12,7 +12,7 @@ import {
   type JsonValue,
   type ServerKeypair,
 } from "@creaton/game-framework";
-import { DEFAULT_WORLDS } from "../src/cli.js";
+import { DEFAULT_WORLDS } from "@creaton/game-mmorpg";
 import {
   DEFAULT_GARDEN_SEASON_GROWTH_MULTIPLIER,
   DEFAULT_GARDEN_SEASON_LENGTH_SECONDS,
@@ -33,7 +33,7 @@ import {
 } from "@creaton/game-mmorpg";
 import { seasonAt } from "@creaton/game-mmorpg";
 import { manifestForWorld, WorldRuntime, type SessionTransport } from "@creaton/game-mmorpg";
-import { createWorldHost } from "../src/server.js";
+import { createWorldHost } from "./support/farm-host.js";
 import { emptyWorldSave, validateWorldSave, type WorldSave } from "@creaton/game-mmorpg";
 
 const HOST_KEYS = serverKeypairFromHex("66".repeat(32));

@@ -1,4 +1,3 @@
-import { Client, type Room as ColyseusRoom } from "@colyseus/sdk";
 import { Animation, Scene, World, type Geometry, type ModelViewerPart } from "one/game";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -7,13 +6,13 @@ import {
   findNearestTalkableNpc,
   SCENE_ASSET_FILES,
 } from "@creaton/game-play";
-import { buildCommandEnvelope, type JsonValue } from "@creaton/game-framework";
+import { WorldConnection, discoverDirectory, discoverWorlds, travelPortal } from "@creaton/game-client";
+import type { JsonValue } from "@creaton/game-framework";
 import { useAccount } from "../../lib/account";
 import { nameOf, useProfiles } from "../../lib/profiles";
-import { buildPlayerSessionProof, buildPortalConsentEvent, ensureLabPubkey, randomNonce } from "./world-auth";
+import { ensureLabPubkey, worldSigner } from "./world-auth";
 import { useFriends } from "./use-friends";
 import { defaultLowPower, LOW_POWER_STORAGE_KEY } from "./world-performance";
-import { checkWorldManifest } from "./world-manifest";
 import {
   CROP_STAGE_SCALE,
   cropAssetStageForPart,
@@ -61,7 +60,6 @@ import {
   localDefaultHost,
   plotPromptFor,
   seedOptionsFor,
-  verifyWorldList,
   WORLD_STORAGE_KEY,
 } from "./world/helpers";
 import type {
@@ -72,12 +70,10 @@ import type {
   DirectoryHost,
   EnvironmentView,
   FriendshipView,
-  ImportMode,
   InteractionFocus,
   InterestPayload,
   MenuTab,
   NpcView,
-  PerfHud,
   PlayerView,
   PlotView,
   QuestView,
@@ -533,13 +529,6 @@ function emptyPerf(): RenderPerf {
   };
 }
 
-interface RoomMeta {
-  worldId: string;
-  shardId: string;
-  rulesetHash: string;
-  playerPubkey: string;
-}
-
 export function OneGameWorldLab() {
   const { pubkey: accountPubkey } = useAccount();
   const [labPubkey, setLabPubkey] = useState<string | null>(null);
@@ -648,8 +637,7 @@ export function OneGameWorldLab() {
   /** Kind of the interaction currently focused (drives the mobile garden action card). */
   const [focusKind, setFocusKind] = useState<InteractionFocus["kind"] | null>(null);
 
-  const roomRef = useRef<ColyseusRoom | null>(null);
-  const roomMetaRef = useRef<RoomMeta | null>(null);
+  const connectionRef = useRef<WorldConnection | null>(null);
   const perfRef = useRef<RenderPerf>(emptyPerf());
   const lowPowerRef = useRef(false);
   const keysRef = useRef(new Set<string>());
@@ -1031,15 +1019,10 @@ export function OneGameWorldLab() {
     setCommandError(null);
     void (async () => {
       try {
-        const response = await fetch(`${hostUrl}/worlds`, { cache: "no-store" });
-        if (!response.ok) throw new Error(`host answered HTTP ${response.status}`);
-        const payload = (await response.json()) as { serverId?: string; worlds?: WorldInfo[] };
+        const discovered = await discoverWorlds<WorldInfo>(hostUrl);
         if (cancelled) return;
-        const rawList = Array.isArray(payload.worlds) ? payload.worlds : [];
-        const manifestServerId = rawList[0]?.manifest?.serverId;
-        const serverId = payload.serverId ?? (typeof manifestServerId === "string" ? manifestServerId : null);
-        const verified = verifyWorldList(rawList, serverId ?? undefined);
-        const list = verified.valid;
+        const list = discovered.worlds;
+        const serverId = discovered.serverId;
         setHostServerId(serverId);
         setWorlds(list);
         try {
@@ -1047,9 +1030,9 @@ export function OneGameWorldLab() {
         } catch {
           // Remembering the host is a convenience only.
         }
-        if (verified.invalid.length > 0) {
+        if (discovered.invalid.length > 0) {
           setConnectionError(
-            `Ignored ${verified.invalid.length} world(s) whose signed manifest failed verification (${verified.invalid
+            `Ignored ${discovered.invalid.length} world(s) whose signed manifest failed verification (${discovered.invalid
               .map((entry) => `${entry.worldId}: ${entry.reason}`)
               .join(", ")}).`,
           );
@@ -1070,7 +1053,9 @@ export function OneGameWorldLab() {
         if (wantedWorld !== null) queryWorldRef.current = null;
         if (list.length === 0) {
           setStatus(
-            verified.invalid.length > 0 ? "This host advertises no verifiably signed worlds" : "This host advertises no worlds",
+            discovered.invalid.length > 0
+              ? "This host advertises no verifiably signed worlds"
+              : "This host advertises no worlds",
           );
         }
       } catch (error) {
@@ -1095,24 +1080,8 @@ export function OneGameWorldLab() {
     let cancelled = false;
     void (async () => {
       try {
-        const response = await fetch(`${hostUrl}/directory`, { cache: "no-store" });
-        if (!response.ok) return;
-        const payload = (await response.json()) as { hosts?: DirectoryHost[] };
-        const hosts = Array.isArray(payload.hosts) ? payload.hosts : [];
-        const verifiedHosts: DirectoryHost[] = [];
-        for (const host of hosts) {
-          const manifests = Array.isArray(host.manifests) ? host.manifests : [];
-          const validManifests = manifests.filter((manifest) => {
-            const worldId =
-              manifest && typeof manifest === "object" ? (manifest as { worldId?: unknown }).worldId : undefined;
-            return (
-              typeof worldId === "string" &&
-              checkWorldManifest(manifest.manifest, { serverId: host.serverId, worldId }).ok
-            );
-          });
-          if (validManifests.length > 0) verifiedHosts.push({ ...host, manifests: validManifests });
-        }
-        if (!cancelled) setDirectoryHosts(verifiedHosts);
+        const discovered = await discoverDirectory(hostUrl);
+        if (!cancelled) setDirectoryHosts(discovered.hosts);
       } catch {
         if (!cancelled) setDirectoryHosts([]);
       }
@@ -1151,7 +1120,7 @@ export function OneGameWorldLab() {
     }
     joinActiveRef.current = true;
     let cancelled = false;
-    let room: ColyseusRoom | null = null;
+    let connection: WorldConnection | null = null;
     const avatarSet = avatarAssets === "failed" ? null : avatarAssets;
     // Host NPCs use their demo-cast rig when the id is known, then the advertised `avatar` hint, then Wren, then the
     // player rig, then box.
@@ -1885,28 +1854,17 @@ export function OneGameWorldLab() {
         transform.position.set(activeController.state.x, avatarSet ? activeController.state.y : 0.9, activeController.state.z);
         transform.rotation.set(...Scene.turn(activeController.state.yaw));
 
-        const activeRoom = roomRef.current;
-        const meta = roomMetaRef.current;
-        if (activeRoom && meta && dt > 0 && (!activeRoom.connection || activeRoom.connection.isOpen !== false)) {
+        const activeConnection = connectionRef.current;
+        if (activeConnection && dt > 0 && activeConnection.isOpen) {
           // Input intents: the host runs the same CharacterController; the client never sends an accepted position.
           const sendWalk = (jumpFlag: boolean) => {
             lastInputSentAt = now;
-            activeRoom.send(
-              "world:command",
-              buildCommandEnvelope({
-                playerPubkey: meta.playerPubkey,
-                worldId: meta.worldId,
-                shardId: meta.shardId,
-                rulesetHash: meta.rulesetHash,
-                type: "walk",
-                payload: {
-                  moveX: Math.round(moveX * 1000) / 1000,
-                  moveZ: Math.round(moveZ * 1000) / 1000,
-                  sprint,
-                  ...(jumpFlag ? { jump: true } : {}),
-                },
-              }),
-            );
+            activeConnection.sendCommand("walk", {
+              moveX: Math.round(moveX * 1000) / 1000,
+              moveZ: Math.round(moveZ * 1000) / 1000,
+              sprint,
+              ...(jumpFlag ? { jump: true } : {}),
+            });
           };
           if (jump) {
             // Send the jump immediately so the authoritative arc starts without waiting for the next 10 Hz input tick.
@@ -1980,22 +1938,15 @@ export function OneGameWorldLab() {
           : idleHint;
         if (interactRequestedRef.current) {
           interactRequestedRef.current = false;
-          if (focus && activeRoom && meta && (!activeRoom.connection || activeRoom.connection.isOpen !== false)) {
+          if (focus && activeConnection && activeConnection.isOpen) {
             if (focus.actionable) {
-              activeRoom.send(
-                "world:command",
-                buildCommandEnvelope({
-                  playerPubkey: meta.playerPubkey,
-                  worldId: meta.worldId,
-                  shardId: meta.shardId,
-                  rulesetHash: meta.rulesetHash,
-                  ...(focus.kind === "npc"
-                    ? { type: "talk", payload: { npcId: focus.npcId } }
-                    : focus.kind === "rest"
-                      ? { type: "rest", payload: { spotId: focus.spotId } }
-                      : { type: "interact", payload: { plotId: focus.plotId, crop: seedRef.current } }),
-                }),
-              );
+              if (focus.kind === "npc") {
+                activeConnection.sendCommand("talk", { npcId: focus.npcId });
+              } else if (focus.kind === "rest") {
+                activeConnection.sendCommand("rest", { spotId: focus.spotId });
+              } else {
+                activeConnection.sendCommand("interact", { plotId: focus.plotId, crop: seedRef.current });
+              }
             } else {
               const growingPlot = lastPlots.find((plot) => plot.plotId === focus.plotId);
               setCommandError(`That ${growingPlot?.crop?.crop ?? seedRef.current} is still growing.`);
@@ -2077,7 +2028,7 @@ export function OneGameWorldLab() {
     raf = window.requestAnimationFrame(frame);
 
     debugRef.current = () => ({
-      joined: roomRef.current !== null,
+      joined: connectionRef.current !== null,
       worldId: activeWorld.worldId,
       avatar: avatarSet ? avatarRig : "box",
       npcAvatar: loadedNpcAvatars.length > 0 ? "hm-villagers" : avatarSet ? `${avatarRig}-fallback` : "box",
@@ -2184,28 +2135,22 @@ export function OneGameWorldLab() {
 
     void (async () => {
       try {
-        const client = new Client(hostUrl);
-        const auth = await buildPlayerSessionProof({
-          purpose: "join",
-          playerPubkey,
+        const nextConnection = new WorldConnection({
+          hostUrl,
           serverId: hostServerId,
           worldId: activeWorld.worldId,
           shardId: activeWorld.shardId,
-        });
-        room = await client.joinOrCreate(activeWorld.roomType, { playerPubkey, name: displayName, auth });
-        if (cancelled) {
-          void room.leave();
-          return;
-        }
-        roomRef.current = room;
-        roomMetaRef.current = {
-          worldId: activeWorld.worldId,
-          shardId: activeWorld.shardId,
           rulesetHash: activeWorld.rulesetHash,
+          roomType: activeWorld.roomType,
           playerPubkey,
-        };
-        room.onMessage("world:interest", (payload: InterestPayload) => applyInterest(payload));
-        room.onMessage("world:event", (event: any) => {
+          playerName: displayName,
+          signer: worldSigner,
+        });
+        connection = nextConnection;
+        /** Set by onLeave so a room that drops while joining cannot be announced as connected. */
+        let lost = false;
+        nextConnection.onInterest((payload) => applyInterest(payload as InterestPayload));
+        nextConnection.onEvent((event: any) => {
           if (cancelled) return;
           const line = describeEvent(event);
           if (line) setChatLog((previous) => [...previous.slice(-19), line]);
@@ -2249,15 +2194,16 @@ export function OneGameWorldLab() {
             setDialogueChoices(choices);
           }
         });
-        room.onMessage("world:command-result", (result: any) => {
+        nextConnection.onCommandResult((result: any) => {
           if (cancelled) return;
           if (!result.ok) setCommandError(result.error || "The host refused that command.");
           else setCommandError(null);
         });
-        room.onLeave(() => {
+        nextConnection.onLeave(() => {
           if (cancelled) return;
-          roomRef.current = null;
-          roomMetaRef.current = null;
+          lost = true;
+          if (connectionRef.current === nextConnection) connectionRef.current = null;
+          joinActiveRef.current = false;
           // The shared calendar and pending shipment belong to the lost session; wait for fresh interest.
           setCalendar(null);
           lastCalendar = null;
@@ -2270,6 +2216,16 @@ export function OneGameWorldLab() {
           setConnectionError(null);
           setStatus("Connection lost — waiting for the host…");
         });
+        await nextConnection.connect();
+        if (cancelled) {
+          void nextConnection.leave();
+          return;
+        }
+        if (lost || !nextConnection.isOpen) {
+          // The room dropped while joining; onLeave already armed the reconnect probe.
+          return;
+        }
+        connectionRef.current = nextConnection;
         joinActiveRef.current = false;
         reconnectingRef.current = false;
         setReconnecting(false);
@@ -2324,11 +2280,10 @@ export function OneGameWorldLab() {
       focusTradesRef.current = null;
       focusTradesKeyRef.current = "";
       setFocusTrades(null);
-      roomMetaRef.current = null;
-      roomRef.current = null;
+      connectionRef.current = null;
       debugRef.current = null;
-      const joined = room;
-      room = null;
+      const joined = connection;
+      connection = null;
       if (joined) void joined.leave();
       despawnAll();
       // Restore the static baseline after clearing lanterns so a world switch/unmount never leaves stale light.
@@ -2374,17 +2329,13 @@ export function OneGameWorldLab() {
       if (cancelled || probing) return;
       probing = true;
       try {
-        const response = await fetch(`${hostUrl}/worlds`, { cache: "no-store" });
-        if (response.ok) {
-          const payload = (await response.json()) as { worlds?: Array<{ worldId?: string }> };
-          if (
-            !cancelled &&
-            !joinActiveRef.current &&
-            Array.isArray(payload.worlds) &&
-            payload.worlds.some((world) => world.worldId === activeWorld.worldId)
-          ) {
-            setJoinAttempt((attempt) => attempt + 1);
-          }
+        const discovered = await discoverWorlds(hostUrl);
+        if (
+          !cancelled &&
+          !joinActiveRef.current &&
+          discovered.worlds.some((world) => world.worldId === activeWorld.worldId)
+        ) {
+          setJoinAttempt((attempt) => attempt + 1);
         }
       } catch {
         // Host still down; keep waiting.
@@ -2485,23 +2436,12 @@ export function OneGameWorldLab() {
   }, []);
 
   const sendAction = (type: string, payload: Record<string, JsonValue>) => {
-    const room = roomRef.current;
-    const meta = roomMetaRef.current;
-    if (!room || !meta) {
+    const connection = connectionRef.current;
+    if (!connection || !connection.isOpen) {
       setCommandError("Join a world before sending commands.");
       return;
     }
-    room.send(
-      "world:command",
-      buildCommandEnvelope({
-        playerPubkey: meta.playerPubkey,
-        worldId: meta.worldId,
-        shardId: meta.shardId,
-        rulesetHash: meta.rulesetHash,
-        type,
-        payload,
-      }),
-    );
+    connection.sendCommand(type, payload);
   };
 
   const handleConnect = () => {
@@ -2525,26 +2465,20 @@ export function OneGameWorldLab() {
     setTravelError(null);
     setDiscoveringTarget(true);
     try {
-      const response = await fetch(`${normalized}/worlds`, { cache: "no-store" });
-      if (!response.ok) throw new Error(`target host answered HTTP ${response.status}`);
-      const payload = (await response.json()) as { serverId?: string; worlds?: WorldInfo[] };
-      const rawList = Array.isArray(payload.worlds) ? payload.worlds : [];
-      if (rawList.length === 0) throw new Error("Target host advertises no worlds.");
-      const manifestServerId = rawList[0]?.manifest?.serverId;
-      const serverId = payload.serverId ?? (typeof manifestServerId === "string" ? manifestServerId : null);
-      const verified = verifyWorldList(rawList, serverId ?? undefined);
-      const list = verified.valid;
+      const discovered = await discoverWorlds<WorldInfo>(normalized, { errorLabel: "target host" });
+      const list = discovered.worlds;
       if (list.length === 0) {
+        if (discovered.invalid.length === 0) throw new Error("Target host advertises no worlds.");
         throw new Error(
-          `Target host advertised no verifiably signed worlds (${verified.invalid
+          `Target host advertised no verifiably signed worlds (${discovered.invalid
             .map((entry) => `${entry.worldId}: ${entry.reason}`)
             .join(", ")}).`,
         );
       }
-      if (verified.invalid.length > 0) {
-        console.warn("world lab: ignored target worlds with invalid manifests", verified.invalid);
+      if (discovered.invalid.length > 0) {
+        console.warn("world lab: ignored target worlds with invalid manifests", discovered.invalid);
       }
-      setTargetHostServerId(serverId);
+      setTargetHostServerId(discovered.serverId);
       setTargetWorlds(list);
       const preferred = preferredWorldId ? list.find((world) => world.worldId === preferredWorldId) : undefined;
       setTargetWorldId(preferred?.worldId ?? list.find((world) => world.worldId !== activeWorld?.worldId)?.worldId ?? list[0]!.worldId);
@@ -2571,100 +2505,41 @@ export function OneGameWorldLab() {
       setTravelError("Refusing to travel: the target manifest did not verify.");
       return;
     }
-    const sourceHost = hostUrl;
     const destinationHost = targetHostUrl;
     setTraveling(true);
     setTravelError(null);
     setTravelStatus("Exporting soft profile…");
     try {
-      const exportAuth = await buildPlayerSessionProof({
-        purpose: "export",
-        playerPubkey,
-        serverId: hostServerId,
-        worldId: activeWorld.worldId,
-        shardId: activeWorld.shardId,
-      });
-      const exportResponse = await fetch(`${sourceHost}/exports`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ worldId: activeWorld.worldId, playerPubkey, auth: exportAuth }),
-      });
-      const exported = (await exportResponse.json()) as any;
-      if (!exportResponse.ok || !exported.ok) throw new Error(exported.error ?? `Export failed (HTTP ${exportResponse.status}).`);
-      const envelope = exported.envelope;
-
-      const issuedAt = Math.floor(Date.now() / 1000);
-      const expiresAt = issuedAt + 120;
-      const nonce = randomNonce();
-      const consentEvent = await buildPortalConsentEvent({
-        rulesetHash: targetWorld.rulesetHash,
-        playerPubkey,
-        sourceServerId: hostServerId,
-        targetWorldId: targetWorld.worldId,
-        targetShardId: targetWorld.shardId,
-        nonce,
-        exportId: envelope.exportId,
-        issuedAt,
-        expiresAt,
-      });
-      setTravelStatus("Requesting a player-consented portal ticket…");
-      const issueResponse = await fetch(`${sourceHost}/portals/issue`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          targetManifest: targetWorld.manifest,
-          targetShardId: targetWorld.shardId,
-          playerPubkey,
-          playerConsentEvent: consentEvent,
-          nonce,
-          exportId: envelope.exportId,
-          issuedAt,
-          expiresAt,
-        }),
-      });
-      const issued = (await issueResponse.json()) as any;
-      if (!issueResponse.ok || !issued.ok) throw new Error(issued.error ?? `Portal issue failed (HTTP ${issueResponse.status}).`);
-      const ticket = issued.ticket;
-
-      setTravelStatus("Consuming the ticket at the target host…");
-      const acceptAuth = await buildPlayerSessionProof({
-        purpose: "portal-accept",
-        playerPubkey,
-        serverId: targetHostServerId,
-        worldId: targetWorld.worldId,
-        shardId: targetWorld.shardId,
-      });
-      const acceptResponse = await fetch(`${destinationHost}/portals/accept`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ticket, auth: acceptAuth }),
-      });
-      const accepted = (await acceptResponse.json()) as any;
-      if (!acceptResponse.ok || !accepted.ok) throw new Error(accepted.error ?? `Portal accept failed (HTTP ${acceptResponse.status}).`);
-
-      setTravelStatus("Importing the portable soft profile…");
-      let importNote = "soft profile imported";
-      try {
-        const importAuth = await buildPlayerSessionProof({
-          purpose: "import",
-          playerPubkey,
+      const result = await travelPortal({
+        source: {
+          hostUrl,
+          serverId: hostServerId,
+          worldId: activeWorld.worldId,
+          shardId: activeWorld.shardId,
+        },
+        target: {
+          hostUrl: targetHostUrl,
           serverId: targetHostServerId,
           worldId: targetWorld.worldId,
           shardId: targetWorld.shardId,
-        });
-        const importResponse = await fetch(`${destinationHost}/imports`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ worldId: targetWorld.worldId, mode: importMode, envelope, auth: importAuth }),
-        });
-        const imported = (await importResponse.json()) as any;
-        if (!importResponse.ok || !imported.ok) {
-          importNote = `soft profile not imported: ${imported.reason ?? imported.error ?? `HTTP ${importResponse.status}`}`;
-        } else if (importMode === "visitor-snapshot") {
-          importNote = "visitor snapshot received; local profile untouched";
-        }
-      } catch (error) {
-        importNote = `soft profile not imported: ${error instanceof Error ? error.message : "unknown error"}`;
+          rulesetHash: targetWorld.rulesetHash,
+          manifest: targetWorld.manifest,
+        },
+        playerPubkey,
+        signer: worldSigner,
+        importMode,
+        onStage: (stage) => {
+          if (stage === "export") setTravelStatus("Exporting soft profile…");
+          else if (stage === "ticket") setTravelStatus("Requesting a player-consented portal ticket…");
+          else if (stage === "accept") setTravelStatus("Consuming the ticket at the target host…");
+          else if (stage === "import") setTravelStatus("Importing the portable soft profile…");
+        },
+      });
+      let importNote = "soft profile imported";
+      if (!result.import.ok) {
+        importNote = `soft profile not imported: ${result.import.reason ?? "unknown error"}`;
+      } else if (result.import.visitorSnapshot || importMode === "visitor-snapshot") {
+        importNote = "visitor snapshot received; local profile untouched";
       }
 
       setTravelStatus(`Arrived in ${targetWorld.name} — ${importNote}`);

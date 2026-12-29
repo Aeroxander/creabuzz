@@ -12,7 +12,7 @@ import {
   type ServerKeypair,
 } from "@creaton/game-framework";
 import { issuePortalTicket, type CommandResult } from "@creaton/game-world-sdk";
-import { DEFAULT_WORLDS } from "../src/cli.js";
+import { DEFAULT_WORLDS } from "@creaton/game-mmorpg";
 import {
   MAX_COINS,
   resolveHostConfig,
@@ -31,7 +31,7 @@ import {
   type RuntimeModeration,
   type SessionTransport,
 } from "@creaton/game-mmorpg";
-import { createWorldHost } from "../src/server.js";
+import { createWorldHost } from "./support/farm-host.js";
 import {
   addStoredCoins,
   effectiveCoins,

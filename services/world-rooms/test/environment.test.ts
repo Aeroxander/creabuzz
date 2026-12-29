@@ -13,7 +13,7 @@ import {
   type JsonValue,
   type ServerKeypair,
 } from "@creaton/game-framework";
-import { DEFAULT_WORLDS } from "../src/cli.js";
+import { DEFAULT_WORLDS } from "@creaton/game-mmorpg";
 import {
   DEFAULT_DAY_LENGTH_SECONDS,
   DEFAULT_WEATHER_CROP_GROWTH_MULTIPLIER,
@@ -42,7 +42,7 @@ import {
 } from "@creaton/game-mmorpg";
 import { timeOfDayAt, weatherAt } from "@creaton/game-mmorpg";
 import { manifestForWorld, WorldRuntime, type InterestPayload, type SessionTransport } from "@creaton/game-mmorpg";
-import { createWorldHost } from "../src/server.js";
+import { createWorldHost } from "./support/farm-host.js";
 import { ensureStoredPlayer, validateWorldSave, type WorldSave } from "@creaton/game-mmorpg";
 
 const HOST_KEYS = serverKeypairFromHex("66".repeat(32));

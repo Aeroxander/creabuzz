@@ -18,7 +18,7 @@ import {
   type NpcScheduleEntry,
   type WorldDefinition,
 } from "@creaton/game-mmorpg";
-import { DEFAULT_WORLDS } from "../src/cli.js";
+import { DEFAULT_WORLDS } from "@creaton/game-mmorpg";
 import {
   manifestForWorld,
   WorldRuntime,
@@ -26,7 +26,7 @@ import {
   type NpcView,
   type SessionTransport,
 } from "@creaton/game-mmorpg";
-import { createWorldHost } from "../src/server.js";
+import { createWorldHost } from "./support/farm-host.js";
 import { validateWorldSave } from "@creaton/game-mmorpg";
 
 const HOST_KEYS = serverKeypairFromHex("44".repeat(32));

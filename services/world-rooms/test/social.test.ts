@@ -14,7 +14,7 @@ import {
   type ServerKeypair,
 } from "@creaton/game-framework";
 import type { WorldDefinition, WorldHostConfig } from "@creaton/game-mmorpg";
-import { createWorldHost, type WorldHost } from "../src/server.js";
+import { createWorldHost, type FarmWorldHost } from "./support/farm-host.js";
 import {
   isValidSocialState,
   normalizeSocialPubkey,
@@ -118,7 +118,7 @@ function hostConfig(
 }
 
 interface TestHost {
-  host: WorldHost;
+  host: FarmWorldHost;
   dataDir: string;
   port: number;
   keypair: ServerKeypair;

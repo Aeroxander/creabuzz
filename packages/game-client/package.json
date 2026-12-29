@@ -1,0 +1,23 @@
+{
+  "name": "@creaton/game-client",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Creaton browser-safe persistent-world client SDK: verified discovery, session proofs, Colyseus connection, commands and portal travel",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "tsx --test test/*.test.ts",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@colyseus/sdk": "^0.18.11",
+    "@creaton/game-framework": "file:../game-framework"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.23.16",
+    "typescript": "~6.0.0"
+  }
+}

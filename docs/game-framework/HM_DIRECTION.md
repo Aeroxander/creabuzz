@@ -238,6 +238,10 @@ does not move on real actions would be worse than waiting.
 
 ## Verification for the animal pass
 
+> Framework v1 (2026-12-30) later raised the host suite to 524/524 (515 integration + 9 simulation) and the client to
+> 153/153, and added 23 browser world-SDK tests and 30 gallery tests. The counts below record the animal pass at the
+> time it shipped; see [FRAMEWORK_V1.md](FRAMEWORK_V1.md) for the current gates.
+
 - **Asset pack:** four GLBs, 2,539,840 bytes total; 5,688 / 5,696 / 5,992 / 6,280 tris; 17 / 14 / 18 / 19 joints;
   heights 0.740 / 0.480 / 1.325 / 0.925 m with feet at y=0; 5,688–6,280 tris; no textures, images or external files.
   An independent re-parse confirmed clip names (`Idle` 2.4 s, `Walk` 1.0 s, dog `Run` 0.8 s), exact loop endpoint

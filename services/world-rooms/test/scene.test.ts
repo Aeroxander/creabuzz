@@ -12,7 +12,7 @@ import {
   verifyManifest,
   type JsonValue,
 } from "@creaton/game-framework";
-import { DEFAULT_WORLDS } from "../src/cli.js";
+import { DEFAULT_WORLDS } from "@creaton/game-mmorpg";
 import {
   MAX_SCENE_PROPS,
   MAX_SCENE_PROP_SCALE,
@@ -24,7 +24,7 @@ import {
   type WorldDefinition,
   type WorldHostConfig,
 } from "@creaton/game-mmorpg";
-import { createWorldHost } from "../src/server.js";
+import { createWorldHost } from "./support/farm-host.js";
 
 const HOST_KEYS = serverKeypairFromHex("55".repeat(32));
 const RULES: JsonValue = {

@@ -24,7 +24,7 @@ import {
 } from "@creaton/game-framework";
 import { createHostManifest } from "@creaton/game-world-sdk";
 import { resolveHostConfig, type WorldDefinition } from "@creaton/game-mmorpg";
-import { createWorldHost, type WorldHost } from "../src/server.js";
+import { createWorldHost } from "./support/farm-host.js";
 
 const RULES: JsonValue = {
   tickRateHz: 20,

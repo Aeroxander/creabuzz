@@ -70,11 +70,14 @@ A world is a persistent `worldId` plus one live shard in v0. Its host chooses:
 The protocol is engine-agnostic: a Godot, Unity, canvas or another web client can speak the same envelopes/room
 messages. `one/game` is only the reference client. That portability does **not** mean maintaining parallel clients:
 the cozy game has one primary client (currently One Game), and switching renderer would be a deliberate single-client
-pivot with its own rebuild cost. The reference host (`services/world-rooms`) composes the first genre package,
-[`@creaton/game-mmorpg`](../../packages/game-mmorpg), which maps `kind: "plaza"` to a core-only world and
-`kind: "garden"` to core + the optional garden module. To add a different genre, add a new genre package/runtime/module
-factory instead of adding genre flags to the kernel, or build your own host using `@creaton/game-world-sdk` while
-keeping the protocol envelopes.
+pivot with its own rebuild cost. The generic reference host (`services/world-rooms`) loads a genre package through the
+`WorldHostAdapter` seam in `@creaton/game-world-sdk`. The farm
+([`@creaton/game-mmorpg`](../../packages/game-mmorpg), which maps `kind: "plaza"` to a core-only world and
+`kind: "garden"` to core + the optional garden module) and the minimal tag wall
+([`@creaton/game-gallery`](../../packages/game-gallery)) are the two wired examples. To add a different genre, add a
+new genre package implementing the adapter/runtime interface instead of adding genre flags to the kernel; the generic
+CLI starts it with `--adapter <package>/host-adapter`, and the browser world SDK can discover and join it without
+knowing the genre. See [FRAMEWORK_V1.md](FRAMEWORK_V1.md).
 
 ### Genre packages vs feature modules
 
@@ -87,9 +90,10 @@ keeping the protocol envelopes.
   world SDK. `game-fps` and `game-racing` are deliberately not pre-built: an FPS brings high-rate authoritative input,
   racing brings deterministic rollback/replay, and neither is provided by the current command/interest SDK. Build them
   when a real second world needs them.
-- **Next seam:** the host service still imports `@creaton/game-mmorpg`'s config/runtime directly. Extract a
-  runtime/host-adapter interface so any genre package can plug into the same Colyseus/HTTP transport; until then, other
-  genres are best run with the SDK directly.
+- **Host adapter seam (in place):** `WorldHostAdapter`/`HostedWorldRuntime` in `@creaton/game-world-sdk` cover config
+  resolution, manifest, runtime creation, world info, join/leave, commands, tick/flush, transfers, moderation and
+  health. The host transport imports no genre package. One host process still loads one adapter; multi-genre
+  composition would be a service-layer composite, not a transport change.
 
 Federation compatibility is by ruleset hash. A modded world should use a new hash/world namespace; same-ruleset hosts
 can later exchange soft state and portals. Do not assume asset portability across changed rulesets.
@@ -280,8 +284,9 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    audit trail, rate limits/spam controls, cross-host moderation signals, and ranking/moderation for relay-discovered
    offers. Relay kind-37025 ingest/publication + host `offerRelayUrls`/`directoryRelayUrls` are implemented in the
    repo; production relay deployment and global ranking remain. Never use Nostr for fine-grained spatial interest.
-4. **Creator template + second genre.** A small template package and a non-Plaza/non-Garden world (gallery or tag)
-   built on the same SDK; this is the real genericity test beyond the reference two.
+4. **Creator template.** The second genre is in place (`@creaton/game-gallery`, a persistent tag wall, plus the
+   `/lab/gallery` client on the shared browser SDK). Next: extract a minimal creator template/quickstart from the two
+   genres and a browser SDK document, so a third-party world needs only its config, adapter, runtime and UI.
 5. **One hard asset class on an L2** with a provider interface, wallets/passkeys, host-read-only ownership and explicit
    IOU policy. No soft→hard bridge. Add threat tests and an audit before value.
 6. **Farm MMO as first game.** Homestead + town + portal, claims as optional module, offline growth timestamps,

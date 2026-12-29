@@ -12,7 +12,7 @@ import {
   type ServerKeypair,
 } from "@creaton/game-framework";
 import type { CommandResult } from "@creaton/game-world-sdk";
-import { DEFAULT_WORLDS } from "../src/cli.js";
+import { DEFAULT_WORLDS } from "@creaton/game-mmorpg";
 import {
   MAX_FRIENDSHIP_DAY_KEY_LENGTH,
   MAX_FRIENDSHIP_GAIN,

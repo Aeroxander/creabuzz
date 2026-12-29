@@ -5,7 +5,8 @@
   "description": "Persistent-world MMORPG/farm genre layer for the Creaton framework: host config, runtime, claims/garden, NPCs, quests, trades, coins, seasons and world environment",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./host-adapter": "./src/host-adapter.ts"
   },
   "scripts": {
     "check": "tsc --noEmit",
