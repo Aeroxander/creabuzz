@@ -18,8 +18,12 @@ import {
   GRAVITY,
   JUMP_SPEED,
   moveWithCollisions,
+  NavigationGrid,
+  PathFollower,
   PLAYER_RADIUS,
+  type BoxCollider,
   type CollisionWorld,
+  type NavPoint,
 } from "@creaton/game-play";
 import {
   buildHostHealth,
@@ -42,7 +46,13 @@ import {
   type SoftState,
   type WorldEvent,
 } from "@creaton/game-world-sdk";
-import type { GardenPlotDefinition, ResolvedHostConfig, ResolvedWorldDefinition, RuntimeSettings } from "./config.js";
+import type {
+  GardenPlotDefinition,
+  ResolvedHostConfig,
+  ResolvedNpcDefinition,
+  ResolvedWorldDefinition,
+  RuntimeSettings,
+} from "./config.js";
 import { runtimeSettings } from "./config.js";
 import { createGardenModule, gardenPlotView, plotEntityId, type GardenPlotView } from "./garden.js";
 
@@ -79,6 +89,16 @@ const EMOTES = new Set(["wave", "sparkle", "dance", "heart"]);
 const WALK_SUBSTEP_SECONDS = 1 / 60;
 /** Ticks a held walk intent stays active without a fresh `walk` command. */
 const WALK_INPUT_STALE_TICKS = 4;
+/** NPC navigation grid cell size in world units. */
+const NPC_NAV_CELL_SIZE = 1;
+/** NPC navigation obstacle padding: the actor's visual radius plus a small margin. */
+const NPC_NAV_PADDING = 0.5;
+/**
+ * Safety cap on zero-length leg transitions per NPC per tick. Consecutive
+ * duplicate waypoints are removed when NPCs are created, so this only guards
+ * against unexpected degeneracy and keeps tick cost bounded.
+ */
+const MAX_NPC_LEG_TRANSITIONS_PER_TICK = 8;
 /** WebSocket close code used when a host moderator kicks a player. */
 export const MODERATION_KICK_CLOSE_CODE = 4001;
 const MUTED_ERROR = "You are muted by a host moderator.";
@@ -134,6 +154,21 @@ interface GridEntity extends InterestEntity {
   plotId?: string;
 }
 
+interface NpcRunner {
+  id: string;
+  name: string;
+  kind: string;
+  /** Resolved route: the first point is the snapped walkable start cell centre. */
+  waypoints: NavPoint[];
+  follower: PathFollower;
+  /** Index into `waypoints` that the current leg targets. */
+  targetIndex: number;
+  /** Whether the route repeats after the last waypoint. */
+  loop: boolean;
+  /** True once the NPC finished (loop:false) or was stopped after an unreachable leg. */
+  stopped: boolean;
+}
+
 export interface PlayerView {
   pubkey: string;
   name: string;
@@ -152,6 +187,20 @@ export interface InterestPayload {
   self: { pubkey: string; x: number; z: number; y: number; inventory: Record<string, number> };
   players: PlayerView[];
   plots: GardenPlotView[];
+  /** Every NPC in the world, regardless of observer distance. Empty when none are configured. */
+  npcs: NpcView[];
+}
+
+/** Replicated pose of one host-authoritative NPC. */
+export interface NpcView {
+  id: string;
+  name: string;
+  kind: string;
+  x: number;
+  z: number;
+  yaw: number;
+  /** Current travel speed in units per second; `0` when the NPC is stopped. */
+  speed: number;
 }
 
 export interface JoinSessionOptions {
@@ -172,6 +221,37 @@ export interface ImportOptions {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * Build one follower leg from `from` to the route waypoint `to`.
+ *
+ * The navigation grid snaps endpoints to cell centres, so the leg prepends the
+ * NPC's exact current position and appends the exact waypoint. That keeps the
+ * actor at its real position between legs and lets it reach waypoints that are
+ * inside walkable cells but are not cell centres. Both extra segments stay
+ * inside the endpoints' cells, which are convex and walkable. Returns `null`
+ * when the grid has no route (blocked endpoint, outside bounds or disconnected).
+ */
+function buildNpcLeg(grid: NavigationGrid, from: NavPoint, to: NavPoint): NavPoint[] | null {
+  const cells = grid.findPath(from, to);
+  if (cells.length === 0) return null;
+  const points: NavPoint[] = [];
+  const push = (point: NavPoint): void => {
+    const last = points[points.length - 1];
+    if (last === undefined || last.x !== point.x || last.z !== point.z) points.push({ x: point.x, z: point.z });
+  };
+  if (cells.length === 1) {
+    // Same walkable cell: the straight segment between two points inside one
+    // cell stays inside it, so no cell-centre detour is needed.
+    push(from);
+    push(to);
+    return points;
+  }
+  push(from);
+  for (const cell of cells) push(cell);
+  push(to);
+  return points;
 }
 
 function worldSeed(rules: JsonValue, worldId: string): string {
@@ -199,6 +279,7 @@ export class WorldRuntime {
   readonly features: FeatureRegistry<WorldSave>;
   /** Shared collision rules mirroring the client's layout for this world. */
   readonly collisionWorld: CollisionWorld;
+  private readonly npcRunners: NpcRunner[] = [];
   readonly startedAt: number;
   readonly lockPath: string;
   readonly storePath: string;
@@ -209,6 +290,7 @@ export class WorldRuntime {
   private readonly sessions = new Map<string, SessionRecord>();
   private readonly sessionsByPubkey = new Map<string, string>();
   private readonly plotMap = new Map<string, GardenPlotDefinition>();
+  private navigationGrid?: NavigationGrid;
   private readonly moderation?: RuntimeModeration;
   private readonly now: () => number;
   private dirty = false;
@@ -271,6 +353,7 @@ export class WorldRuntime {
         this.grid.upsert({ id: plotEntityId(plot.plotId), kind: "plot", plotId: plot.plotId, x: plot.x, z: plot.z });
       }
     }
+    this.initNpcs();
     this.router = new CommandRouter<WorldSave>(
       { worldId: this.world.worldId, shardId: this.world.shardId, rulesetHash: this.rulesetHash },
       new IdempotencyCache(),
@@ -282,6 +365,164 @@ export class WorldRuntime {
     this.router.setFallback(async (context) => {
       const handled = await this.features.command(this.featureContext(context.now), context.command);
       return handled ?? { ok: false, error: "Unknown command.", code: "unknown_command" };
+    });
+  }
+
+  /**
+   * Build the shared navigation grid and one deterministic path follower per
+   * configured NPC. Every leg the NPC will traverse is pathfound up front so an
+   * unreachable route rejects runtime creation instead of hanging or silently
+   * dropping an actor. NPC state is ephemeral: nothing here touches WorldSave.
+   */
+  private initNpcs(): void {
+    const definitions = this.world.npcs;
+    if (definitions.length === 0) return;
+    const half = this.settings.boundsHalfExtent;
+    // Circles are rasterised through their axis-aligned bounding boxes because
+    // NavigationGrid consumes boxes only.
+    const obstacles: BoxCollider[] = [
+      ...this.world.collision.boxes.map((box) => ({ ...box })),
+      ...this.world.collision.circles.map((circle) => ({
+        ...(circle.id === undefined ? {} : { id: circle.id }),
+        minX: circle.x - circle.radius,
+        maxX: circle.x + circle.radius,
+        minZ: circle.z - circle.radius,
+        maxZ: circle.z + circle.radius,
+      })),
+    ];
+    let grid: NavigationGrid;
+    try {
+      grid = new NavigationGrid({
+        minX: -half,
+        maxX: half,
+        minZ: -half,
+        maxZ: half,
+        cellSize: NPC_NAV_CELL_SIZE,
+        obstacles,
+        padding: NPC_NAV_PADDING,
+      });
+    } catch (error) {
+      throw new Error(
+        `world-host: npc navigation grid for ${this.world.worldId} is invalid: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    this.navigationGrid = grid;
+
+    for (const definition of definitions) {
+      this.npcRunners.push(this.createNpcRunner(grid, definition));
+    }
+  }
+
+  /** Validate one NPC's full route against the grid and initialize its follower. */
+  private createNpcRunner(grid: NavigationGrid, definition: ResolvedNpcDefinition): NpcRunner {
+    const unreachable = (): Error => new Error(`world-host: npc "${definition.id}" route is unreachable`);
+    // Start at route[0], snapped to the nearest walkable cell centre when the
+    // configured point is not a walkable cell centre (or is blocked).
+    const start = grid.nearestWalkable(definition.route[0]!.x, definition.route[0]!.z);
+    if (start === null) throw unreachable();
+    const waypoints: NavPoint[] = [{ x: start.x, z: start.z }];
+    for (const point of definition.route.slice(1)) {
+      const last = waypoints[waypoints.length - 1]!;
+      // Consecutive duplicates would create zero-length legs without changing
+      // the path the actor walks.
+      if (last.x === point.x && last.z === point.z) continue;
+      waypoints.push({ x: point.x, z: point.z });
+    }
+    if (definition.loop && waypoints.length > 1) {
+      const first = waypoints[0]!;
+      const last = waypoints[waypoints.length - 1]!;
+      // A loop route that ends on its start point would only add a redundant
+      // zero-length leg before repeating the cycle.
+      if (first.x === last.x && first.z === last.z) waypoints.pop();
+    }
+
+    // Walk every leg once at creation: forward legs plus the loop-back leg.
+    for (let index = 1; index < waypoints.length; index += 1) {
+      if (buildNpcLeg(grid, waypoints[index - 1]!, waypoints[index]!) === null) throw unreachable();
+    }
+    if (definition.loop && waypoints.length > 1) {
+      if (buildNpcLeg(grid, waypoints[waypoints.length - 1]!, waypoints[0]!) === null) throw unreachable();
+    }
+
+    const follower = new PathFollower({ speed: definition.speed });
+    const runner: NpcRunner = {
+      id: definition.id,
+      name: definition.name,
+      kind: definition.kind,
+      waypoints,
+      follower,
+      targetIndex: 0,
+      loop: definition.loop,
+      stopped: true,
+    };
+    if (waypoints.length > 1) {
+      const firstLeg = buildNpcLeg(grid, waypoints[0]!, waypoints[1]!);
+      if (firstLeg === null) throw unreachable();
+      follower.setPath(firstLeg);
+      runner.targetIndex = 1;
+      runner.stopped = false;
+    } else {
+      // A single-point route has nowhere to walk; the NPC stands at its start.
+      follower.setPath(waypoints);
+    }
+    return runner;
+  }
+
+  /**
+   * Advance every NPC by `dt` seconds. Routes are static and every leg was
+   * validated at creation, so a failure here is defensive: the NPC is stopped
+   * and the error logged rather than retried every tick.
+   */
+  private tickNpcs(dt: number): void {
+    for (const npc of this.npcRunners) {
+      if (npc.stopped) continue;
+      npc.follower.update(dt);
+      let transitions = 0;
+      while (npc.follower.state.done && !npc.stopped && transitions < MAX_NPC_LEG_TRANSITIONS_PER_TICK) {
+        const lastIndex = npc.waypoints.length - 1;
+        let nextIndex: number;
+        if (npc.targetIndex >= lastIndex) {
+          if (!npc.loop || npc.waypoints.length <= 1) {
+            npc.stopped = true;
+            break;
+          }
+          nextIndex = 0;
+        } else {
+          nextIndex = npc.targetIndex + 1;
+        }
+        transitions += 1;
+        const from = { x: npc.follower.state.x, z: npc.follower.state.z };
+        const leg = buildNpcLeg(this.navigationGrid!, from, npc.waypoints[nextIndex]!);
+        if (leg === null) {
+          console.error(
+            `world-rooms: npc "${npc.id}" route is unreachable at waypoint ${nextIndex} in ${this.world.worldId}; stopping NPC`,
+          );
+          npc.follower.clear();
+          npc.stopped = true;
+          break;
+        }
+        npc.targetIndex = nextIndex;
+        npc.follower.setPath(leg);
+        // A real leg is now moving and this tick's time budget is spent. Only
+        // trivial (zero-length) legs continue within the same tick.
+        if (!npc.follower.state.done) break;
+      }
+    }
+  }
+
+  /** Current pose of every NPC, independent of interest filtering. */
+  private npcViews(): NpcView[] {
+    return this.npcRunners.map((npc) => {
+      const state = npc.follower.state;
+      return {
+        id: npc.id,
+        name: npc.name,
+        kind: npc.kind,
+        x: state.x,
+        z: state.z,
+        yaw: state.yaw,
+        speed: npc.stopped ? 0 : state.speed,
+      };
     });
   }
 
@@ -563,6 +804,7 @@ export class WorldRuntime {
       self: { pubkey: session.pubkey, x: player.x, z: player.z, y: session.vertical.y, inventory: { ...player.inventory } },
       players,
       plots,
+      npcs: this.npcViews(),
     };
     try {
       session.transport.send("world:interest", payload);
@@ -654,6 +896,9 @@ export class WorldRuntime {
         remaining -= step;
       }
     }
+    // NPCs advance once per tick, independent of players and interest, before
+    // the interest snapshots so every observer gets the same post-step pose.
+    this.tickNpcs(dt);
     for (const session of this.sessions.values()) this.sendInterest(session);
     this.markDirty();
     if (this.now() - this.lastSaveAttemptAt >= 1000) this.scheduleFlush();

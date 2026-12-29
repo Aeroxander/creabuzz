@@ -125,6 +125,17 @@ interface InterestPayload {
   self: { pubkey: string; x: number; z: number; y?: number; inventory?: Record<string, number> };
   players: PlayerView[];
   plots: PlotView[];
+  npcs?: NpcView[];
+}
+
+interface NpcView {
+  id: string;
+  name: string;
+  kind: string;
+  x: number;
+  z: number;
+  yaw: number;
+  speed: number;
 }
 
 type SeedCrop = "turnip" | "carrot" | "tomato";
@@ -276,6 +287,7 @@ export function OneGameWorldLab() {
   const [commandError, setCommandError] = useState<string | null>(null);
   const [players, setPlayers] = useState<PlayerView[]>([]);
   const [plots, setPlots] = useState<PlotView[]>([]);
+  const [npcs, setNpcs] = useState<NpcView[]>([]);
   const [hudSelf, setHudSelf] = useState<{ pubkey: string; x: number; z: number } | null>(null);
   const [chatLog, setChatLog] = useState<ChatLine[]>([]);
   const [chatText, setChatText] = useState("");
@@ -551,6 +563,7 @@ export function OneGameWorldLab() {
     const interactionRange =
       typeof worldGameplay?.interactionRange === "number" ? worldGameplay.interactionRange : activeWorld.interactionRange ?? 2;
     const playerEntities = new Map<string, RemoteAvatar>();
+    const npcEntities = new Map<string, RemoteAvatar>();
     const plotEntities = new Map<string, { signature: string; ids: number[] }>();
     let lastPlots: PlotView[] = [];
     let selfEntity: number | null = null;
@@ -565,6 +578,7 @@ export function OneGameWorldLab() {
 
     setPlayers([]);
     setPlots([]);
+    setNpcs([]);
     setChatLog([]);
     setHudSelf(null);
     setSelfInventory({});
@@ -594,9 +608,11 @@ export function OneGameWorldLab() {
 
     const despawnAll = () => {
       for (const avatar of playerEntities.values()) world.despawn(avatar.entity);
+      for (const avatar of npcEntities.values()) world.despawn(avatar.entity);
       for (const plot of plotEntities.values()) for (const id of plot.ids) world.despawn(id);
       if (selfEntity !== null) world.despawn(selfEntity);
       playerEntities.clear();
+      npcEntities.clear();
       plotEntities.clear();
       selfEntity = null;
     };
@@ -605,6 +621,7 @@ export function OneGameWorldLab() {
       if (cancelled) return;
       setPlayers(payload.players ?? []);
       setPlots(payload.plots ?? []);
+      setNpcs(payload.npcs ?? []);
       lastPlots = payload.plots ?? [];
       setHudSelf(payload.self);
       setSelfInventory(payload.self.inventory ?? {});
@@ -678,6 +695,56 @@ export function OneGameWorldLab() {
         if (seenPlayers.has(pubkey)) continue;
         world.despawn(avatar.entity);
         playerEntities.delete(pubkey);
+      }
+
+      const seenNpcs = new Set<string>();
+      for (const npc of payload.npcs ?? []) {
+        seenNpcs.add(npc.id);
+        const npcYaw = typeof npc.yaw === "number" && Number.isFinite(npc.yaw) ? npc.yaw : 0;
+        let avatar = npcEntities.get(npc.id);
+        if (avatar === undefined) {
+          avatar = {
+            entity: spawnAvatar(npc.x, npc.z, npcYaw, false),
+            animation: new AnimationStateMachine(),
+            clip: "Idle",
+            speed: 0,
+            grounded: true,
+            lastX: npc.x,
+            lastZ: npc.z,
+            lastAt: nowSec,
+            targetX: npc.x,
+            targetZ: npc.z,
+            targetY: 0,
+            targetYaw: npcYaw,
+            renderX: npc.x,
+            renderZ: npc.z,
+            renderY: 0,
+            renderYaw: npcYaw,
+          };
+          npcEntities.set(npc.id, avatar);
+        } else {
+          const dx = npc.x - avatar.lastX;
+          const dz = npc.z - avatar.lastZ;
+          const elapsed = Math.max(0.02, Math.min(nowSec - avatar.lastAt, 1));
+          const derived = Math.hypot(dx, dz) / elapsed;
+          // The host reports its current follower speed (0 when stopped), so animation cannot spike from a short
+          // interest interval or a large reconciliation jump.
+          const serverSpeed = typeof npc.speed === "number" && Number.isFinite(npc.speed) ? npc.speed : derived;
+          avatar.speed = Math.max(0, Math.min(serverSpeed, 12));
+          avatar.grounded = true;
+          avatar.targetX = npc.x;
+          avatar.targetZ = npc.z;
+          avatar.targetY = 0;
+          avatar.targetYaw = npcYaw;
+          avatar.lastX = npc.x;
+          avatar.lastZ = npc.z;
+          avatar.lastAt = nowSec;
+        }
+      }
+      for (const [id, avatar] of npcEntities) {
+        if (seenNpcs.has(id)) continue;
+        world.despawn(avatar.entity);
+        npcEntities.delete(id);
       }
 
       const seenPlots = new Set<string>();
@@ -845,7 +912,11 @@ export function OneGameWorldLab() {
         }
       }
 
-      for (const avatar of playerEntities.values()) {
+      const movingAvatars: Array<{ avatar: RemoteAvatar; isNpc: boolean }> = [
+        ...[...playerEntities.values()].map((avatar) => ({ avatar, isNpc: false })),
+        ...[...npcEntities.values()].map((avatar) => ({ avatar, isNpc: true })),
+      ];
+      for (const { avatar, isNpc } of movingAvatars) {
         // Interpolate the 10 Hz host updates so remote motion is smooth at display rate (snap on a large correction).
         const distance = Math.hypot(
           avatar.targetX - avatar.renderX,
@@ -870,7 +941,7 @@ export function OneGameWorldLab() {
         transform.rotation.set(...Scene.turn(avatar.renderYaw));
 
         if (avatarSet) {
-          avatar.speed *= Math.exp(-dt * 5);
+          if (!isNpc) avatar.speed *= Math.exp(-dt * 5);
           if (avatar.speed < 0.02) avatar.speed = 0;
           const snap = avatar.animation.update(dt, { speed: avatar.speed, grounded: avatar.grounded });
           const blending = world.has(avatar.entity, Animation.Blend);
@@ -924,6 +995,18 @@ export function OneGameWorldLab() {
         grounded: avatar.grounded,
         y: avatar.renderY,
         targetY: avatar.targetY,
+      })),
+      npcs: [...npcEntities].map(([id, avatar]) => ({
+        id,
+        clip: avatar.clip,
+        state: avatar.animation.snapshot.state,
+        speed: avatar.speed,
+        x: avatar.renderX,
+        z: avatar.renderZ,
+        targetX: avatar.targetX,
+        targetZ: avatar.targetZ,
+        yaw: avatar.renderYaw,
+        targetYaw: avatar.targetYaw,
       })),
       collision: {
         boxes: collisionWorld.boxes.length,
@@ -1593,6 +1676,25 @@ export function OneGameWorldLab() {
                 ))}
             </ul>
             {players.length === 0 && activeWorld ? <p className="mt-2 text-xs text-muted">No one else in range.</p> : null}
+            {npcs.length > 0 ? (
+              <div className="mt-3 border-t border-white/10 pt-3" data-testid="world-lab-npcs">
+                <p className="text-2xs font-semibold tracking-wide text-muted uppercase">Host NPCs</p>
+                <ul className="mt-1.5 flex flex-col gap-1.5 text-xs">
+                  {npcs.map((npc) => (
+                    <li className="flex items-center justify-between gap-3" data-testid={`world-lab-npc-${npc.id}`} key={npc.id}>
+                      <span className="truncate font-semibold">
+                        {npc.name}
+                        {" "}
+                        <span className="font-mono text-2xs font-normal text-muted">{npc.kind}</span>
+                      </span>
+                      <span className="font-mono text-muted">
+                        {npc.x.toFixed(1)} / {npc.z.toFixed(1)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
           </section>
 
           <section className="glass rounded-2xl p-4">

@@ -19,7 +19,23 @@
           { "id": "pillar-se", "minX": 11.75, "maxX": 12.25, "minZ": 11.75, "maxZ": 12.25 }
         ],
         "circles": []
-      }
+      },
+      "npcs": [
+        {
+          "id": "guide",
+          "name": "Guide",
+          "kind": "guide",
+          "speed": 1.4,
+          "loop": true,
+          "route": [
+            { "x": -10, "z": -8 },
+            { "x": -10, "z": 8 },
+            { "x": -2, "z": 8 },
+            { "x": -2, "z": 0 },
+            { "x": -10, "z": 0 }
+          ]
+        }
+      ]
     },
     {
       "worldId": "garden",
@@ -36,7 +52,23 @@
           { "id": "pillar-se", "minX": 11.75, "maxX": 12.25, "minZ": 11.75, "maxZ": 12.25 }
         ],
         "circles": []
-      }
+      },
+      "npcs": [
+        {
+          "id": "guide",
+          "name": "Guide",
+          "kind": "guide",
+          "speed": 1.4,
+          "loop": true,
+          "route": [
+            { "x": -10, "z": -8 },
+            { "x": -10, "z": 8 },
+            { "x": -2, "z": 8 },
+            { "x": -2, "z": 0 },
+            { "x": -10, "z": 0 }
+          ]
+        }
+      ]
     }
   ]
 }

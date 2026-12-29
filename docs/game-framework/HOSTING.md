@@ -75,6 +75,10 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
         "boxes": [{ "id": "crate", "minX": 2, "maxX": 4, "minZ": -1, "maxZ": 1 }],
         "circles": [{ "id": "tree", "x": -6.5, "z": -2.2, "radius": 0.8 }]
       },
+      "npcs": [                         // optional deterministic host-side actors; omitted = none
+        { "id": "guide", "name": "Guide", "kind": "guide", "speed": 1.4, "loop": true,
+          "route": [{ "x": -10, "z": -8 }, { "x": -10, "z": 8 }, { "x": -2, "z": 8 }] }
+      ],
       "spawn": { "x": 0, "z": 0 },      // optional default spawn for newly created players (within bounds)
       "garden": {
         "growSeconds": 20,              // 0 in tests for deterministic harvest
@@ -101,6 +105,19 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   worlds and [`examples/local.json`](examples/local.json) include four pillar boxes at x/z ±12 that match the client's
   decorative pillars. `spawn` defaults to `{x:0,z:0}`, must be finite and within ±`boundsHalfExtent`, and is used only
   when a player is first created; existing saved positions are kept.
+- `npcs` are host-controlled visual actors (not players, not persistent and not in `WorldSave`). Each entry needs a
+  non-empty `id` (unique per world after trim) and `name`, plus a `route` of 1..128 finite `{x,z}` waypoints within
+  ±`boundsHalfExtent`; `kind` defaults to `"npc"`, `speed` (units/s) to `1.5` and `loop` to `true`. Limits: at most 32
+  NPCs per world and `speed` in `(0, 20]`; malformed entries fail startup rather than being dropped. When a world has
+  NPCs the runtime builds a 1 m grid over the `collision` layout (boxes plus circle AABBs padded by 0.5), snaps a blocked
+  start to the nearest walkable cell and path-finds every forward (and loop-back) leg at creation; an unreachable route
+  fails runtime creation with `world-host: npc "<id>" route is unreachable`. Ticks advance each `PathFollower` once
+  (loop-back/stop consumes the tick; residual time is not carried) independently of player presence. A route with
+  `loop:false` stops at its last point with `speed: 0`; a one-point route stands still. Every observer's
+  `world:interest.npcs` carries all of the world's NPCs (`id`, `name`, `kind`, `x`, `z`, `yaw`, current `speed`), with
+  no distance filtering. They never block players or write player state, are not part of the signed manifest `gameplay`
+  descriptor and are not exported across portals; clients render and animate them from interest only. The CLI defaults
+  and `examples/local.json` include a looping `Guide` for plaza and garden.
 - `allowLegacyMove` is **false by default**: the legacy absolute `move {x,z,yaw?,jump?}` command is rejected with
   `legacy_move_disabled` on public/default hosts. Set `"allowLegacyMove": true` only for old clients/tests that cannot
   send `walk` input intents. The reference client `/lab/world` uses `walk`. `/worlds` exposes the host-level flag.
@@ -353,6 +370,8 @@ the source manifest from trust, verifies the export
 - Export import age: default 3600 seconds (`maxExportAgeSeconds`).
 - Chat: length and minimum interval from the ruleset; movement: speed/bounds from the ruleset.
 - Collision: at most 256 boxes and 256 circles per world; player collision radius 0.38 (`PLAYER_RADIUS`).
+- NPCs: at most 32 per world, 128 route points each, speed in `(0, 20]`; all routes are path-found and validated when
+  the runtime is created.
 
 ### Host-authoritative movement and collision
 
@@ -386,6 +405,12 @@ transfers the accepted position/vertical state and clears held walk input, so mi
 mode. `/lab/world` only uses `walk`.
 
 Clients reconcile from `world:interest.self` when predicted and accepted positions/heights diverge.
+
+**Host NPCs.** NPCs use `@creaton/game-play`'s `NavigationGrid` and `PathFollower` inside the world runtime, not in the
+client. Every leg is validated at runtime creation, so a bad route is an operator error instead of an NPC stuck against a
+wall. NPC state is ephemeral: a restart sends every NPC back to `route[0]`. Clients treat interest `npcs` as
+server-authoritative targets and interpolate/render them alongside remote players; there is no NPC command, dialogue,
+schedule, needs, crowd avoidance or dynamic obstacle replanning yet.
 
 **Garden interaction.** A Garden world's `garden.interactionRange` (default 2 m) is the maximum distance from a plot's
 rectangle edge for the `interact` command. `interact` with `{ plotId?, crop? }` picks the nearest plot in range (or the

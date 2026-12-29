@@ -33,6 +33,38 @@ export interface WorldCollisionDefinition {
   circles?: CircleCollider[];
 }
 
+/** One waypoint of an NPC route on the XZ plane. */
+export interface NpcRoutePoint {
+  x: number;
+  z: number;
+}
+
+/** Host-configured non-player character that walks a fixed route. Visual actors only. */
+export interface NpcDefinition {
+  /** Unique identifier within its world; trimmed. */
+  id: string;
+  /** Display name shown to clients; trimmed. */
+  name: string;
+  /** Free-form category replicated to clients. Defaults to `"npc"`. */
+  kind?: string;
+  /** Route waypoints in travel order; 1..128 points within ±`boundsHalfExtent`. */
+  route: NpcRoutePoint[];
+  /** Travel speed in units per second; finite, > 0 and <= 20. Defaults to 1.5. */
+  speed?: number;
+  /** Loop back to the first route point after the last one. Defaults to true. */
+  loop?: boolean;
+}
+
+/** Normalized NPC definition with every optional field resolved. */
+export interface ResolvedNpcDefinition {
+  id: string;
+  name: string;
+  kind: string;
+  route: NpcRoutePoint[];
+  speed: number;
+  loop: boolean;
+}
+
 export interface WorldDefinition {
   worldId: string;
   name: string;
@@ -46,6 +78,8 @@ export interface WorldDefinition {
   garden?: GardenWorldOptions;
   /** Static obstacles the host enforces when moving players. Omitted means an empty layout. */
   collision?: WorldCollisionDefinition;
+  /** Deterministic host-driven NPCs. Omitted means no NPCs (`[]`). */
+  npcs?: NpcDefinition[];
   /**
    * Default spawn position on the XZ plane for newly created players. Defaults
    * to `{ x: 0, z: 0 }`. Must be finite and within ±`boundsHalfExtent`.
@@ -119,6 +153,8 @@ export interface ResolvedWorldDefinition {
   garden?: Required<GardenWorldOptions>;
   /** Normalized collision layout (only ids and finite numeric bounds are kept). */
   collision: { boxes: BoxCollider[]; circles: CircleCollider[] };
+  /** Normalized NPC definitions (only id/name/kind/route/speed/loop are kept). */
+  npcs: ResolvedNpcDefinition[];
   /** Validated default spawn for newly created players. */
   spawn: { x: number; z: number };
 }
@@ -176,6 +212,13 @@ export const DEFAULT_GARDEN_MAX_CLAIMS = 4;
 export const DEFAULT_HOST_ORIGINS = ["http://localhost:3100", "http://127.0.0.1:3100"];
 /** Upper bound per obstacle kind, so a huge or malformed config cannot stall host startup. */
 export const MAX_COLLISION_ENTRIES = 256;
+/** Upper bound on NPCs per world, so simulation cost stays bounded. */
+export const MAX_NPCS_PER_WORLD = 32;
+/** Upper bound on waypoints per NPC route. */
+export const MAX_NPC_ROUTE_POINTS = 128;
+export const DEFAULT_NPC_SPEED = 1.5;
+export const MAX_NPC_SPEED = 20;
+export const DEFAULT_NPC_KIND = "npc";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -274,6 +317,82 @@ function resolveWorldSpawn(worldId: string, raw: unknown, boundsHalfExtent: numb
   return { x: raw.x, z: raw.z };
 }
 
+/**
+ * Validate and normalize one world's NPCs. Unknown fields are never copied into
+ * the runtime, and malformed definitions are rejected with `world-host: npc ...`
+ * errors so an operator typo cannot silently remove or move an actor. Route
+ * points are only checked against the world bounds here; walkability is checked
+ * when the runtime builds its navigation grid.
+ */
+function resolveWorldNpcs(worldId: string, raw: unknown, boundsHalfExtent: number): ResolvedNpcDefinition[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) throw new Error(`world-host: npc list for ${worldId} must be an array`);
+  if (raw.length > MAX_NPCS_PER_WORLD) {
+    throw new Error(`world-host: npc list for ${worldId} supports at most ${MAX_NPCS_PER_WORLD} entries`);
+  }
+  const seenIds = new Set<string>();
+  return raw.map((entry, index): ResolvedNpcDefinition => {
+    const label = `npc[${index}]`;
+    if (!isRecord(entry)) throw new Error(`world-host: ${label} for ${worldId} must be an object`);
+    if (typeof entry.id !== "string") throw new Error(`world-host: ${label}.id for ${worldId} must be a non-empty string`);
+    const id = entry.id.trim();
+    if (id.length === 0) throw new Error(`world-host: ${label}.id for ${worldId} must be a non-empty string`);
+    if (seenIds.has(id)) throw new Error(`world-host: npc id "${id}" is duplicated in ${worldId}`);
+    seenIds.add(id);
+
+    if (typeof entry.name !== "string" || entry.name.trim().length === 0) {
+      throw new Error(`world-host: npc "${id}" name must be a non-empty string`);
+    }
+    const name = entry.name.trim();
+
+    let kind = DEFAULT_NPC_KIND;
+    if (entry.kind !== undefined) {
+      if (typeof entry.kind !== "string") throw new Error(`world-host: npc "${id}" kind must be a string when present`);
+      const trimmed = entry.kind.trim();
+      if (trimmed.length > 0) kind = trimmed;
+    }
+
+    if (!Array.isArray(entry.route)) throw new Error(`world-host: npc "${id}" route must be an array`);
+    if (entry.route.length < 1 || entry.route.length > MAX_NPC_ROUTE_POINTS) {
+      throw new Error(`world-host: npc "${id}" route must contain between 1 and ${MAX_NPC_ROUTE_POINTS} points`);
+    }
+    const route = entry.route.map((point, pointIndex): NpcRoutePoint => {
+      const pointLabel = `npc "${id}" route[${pointIndex}]`;
+      if (!isRecord(point)) throw new Error(`world-host: ${pointLabel} must be an object`);
+      if (
+        typeof point.x !== "number" ||
+        !Number.isFinite(point.x) ||
+        typeof point.z !== "number" ||
+        !Number.isFinite(point.z)
+      ) {
+        throw new Error(`world-host: ${pointLabel} must have finite x and z`);
+      }
+      if (Math.abs(point.x) > boundsHalfExtent || Math.abs(point.z) > boundsHalfExtent) {
+        throw new Error(`world-host: ${pointLabel} must be within ±${boundsHalfExtent} of the origin`);
+      }
+      return { x: point.x, z: point.z };
+    });
+
+    let speed = DEFAULT_NPC_SPEED;
+    if (entry.speed !== undefined) {
+      if (typeof entry.speed !== "number" || !Number.isFinite(entry.speed) || !(entry.speed > 0) || entry.speed > MAX_NPC_SPEED) {
+        throw new Error(
+          `world-host: npc "${id}" speed must be a finite number greater than 0 and at most ${MAX_NPC_SPEED}`,
+        );
+      }
+      speed = entry.speed;
+    }
+
+    let loop = true;
+    if (entry.loop !== undefined) {
+      if (typeof entry.loop !== "boolean") throw new Error(`world-host: npc "${id}" loop must be a boolean when present`);
+      loop = entry.loop;
+    }
+
+    return { id, name, kind, route, speed, loop };
+  });
+}
+
 /** Parse the shared ruleset payload for runtime settings, with safe conservative defaults. */
 export function runtimeSettings(rules: JsonValue): RuntimeSettings {
   const root = isRecord(rules) ? rules : {};
@@ -330,6 +449,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
     seenRoomTypes.add(roomType);
     const gardenDefaults = world.kind === "garden";
     const collision = resolveWorldCollision(world.worldId, world.collision);
+    const npcs = resolveWorldNpcs(world.worldId, world.npcs, settings.boundsHalfExtent);
     const spawn = resolveWorldSpawn(world.worldId, world.spawn, settings.boundsHalfExtent);
     const garden = gardenDefaults
       ? {
@@ -353,6 +473,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
         world.features ?? (world.kind === "garden" ? ["presence", "chat", "emotes", "portals", "claims", "garden"] : ["presence", "chat", "emotes", "portals"]),
       ...(garden === undefined ? {} : { garden }),
       collision,
+      npcs,
       spawn,
     };
   });

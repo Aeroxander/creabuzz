@@ -369,7 +369,9 @@ The kernel declares the contract; the world SDK owns the grid.
 - An entity enters visibility inside `enterRadius` and remains until farther than `exitRadius`; this prevents edge
   flicker.
 - Only players connected right now are interest-bearing. Disconnected players stay in the host snapshot but are not
-  sent. Garden plots are static interest entities; crops/claims are views over authoritative state.
+  sent. Garden plots are static interest entities; crops/claims are views over authoritative state. Host NPCs are
+  host-local visual actors sent to every observer (no distance filter); they are not kernel entities, have no session,
+  and are not persisted.
 - The reference host does **not** sync entities through Colyseus schema. Synced room state only carries tiny metadata
   (`worldId`, `shardId`, `rulesetHash`, `tick`, `time`, `playerCount`). Each client receives a grouped
   `world:interest` message per tick with only its visible entities:
@@ -385,8 +387,14 @@ interface InterestPayload {
   players: Array<{ pubkey: string; name: string; x: number; z: number; yaw: number }>;
   plots: Array<{ plotId: string; x: number; z: number; width: number; depth: number; owner: string | null;
                  crop: { crop: string; plantedAt: number; watered: boolean; stage: 0|1|2|3; readyAt: number } | null }>;
+  npcs: Array<{ id: string; name: string; kind: string; x: number; z: number; yaw: number; speed: number }>;
 }
 ```
+
+`npcs` is a host-local extension for the reference world rooms (the kernel does not define NPCs); `speed` is the
+current follower speed and `0` when the actor is stopped. Clients receive every configured NPC on every interest tick
+and must treat its transform as authoritative. NPC routes are host config and are not part of the signed manifest
+`gameplay` descriptor or portal exports.
 
 The host sends `world:interest` and `world:event` to clients and receives `world:command`; results go back on
 `world:command-result` with the originating `commandId`. Chat/emote and Garden events are broadcast as

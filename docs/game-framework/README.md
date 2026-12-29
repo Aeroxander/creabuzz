@@ -196,16 +196,17 @@ What the tests cover, mapped to the acceptance list:
   `PathFollower`, and the full farm lifecycle/inventory/failures. Chromium/WebGPU browser evidence covers Idle/Walk/Run/
   Jump/Use clips, crate collision, till→plant→water→grow→harvest, the café chime and an NPC walking A* waypoints.
 - **Gameplay host/world integration:** `@creaton/game-play` has 4 package smoke tests; framework **45** (manifest
-  gameplay + browser templates/command tests), SDK **15** (gameplay pass-through) and **23** new host tests (world-rooms **65**,
+  gameplay + browser templates/command tests), SDK **15** (gameplay pass-through) and **33** new host tests (world-rooms **75**,
   including box/circle stop+slide, unchanged bounds semantics, config validation, `/worlds`/manifest gameplay mirror,
-  authoritative jump/double-jump/landing, the proximity `interact` loop, 7 `walk` input tests, 5 spawn tests, the legacy-move gate and crop-selection/inventory tests; browser protocol templates are
-  unit-tested in gameweb).
+  authoritative jump/double-jump/landing, the proximity `interact` loop, 7 `walk` input tests, 5 spawn tests, the
+  legacy-move gate, crop-selection/inventory and 10 host-NPC tests; browser protocol templates are unit-tested in
+  gameweb).
   Chromium/WebGPU two-client evidence against a live host covers signed `manifest.gameplay` consumption
   (`gameplaySource: "manifest"`), the client-predicted box stop matched by host acceptance, Walk/Run/Jump clips on the
   sprout avatar (host `self.y = 0.45`, remote jump/landing), camera orbit, interpolated remote `Walk`→`Idle`, chat, an
   E-only claim→plant→water→grow→harvest loops (turnip and carrot via the seed selector), Pocket inventory sync,
-  remote `Use` from `player:action`, Garden claim/crop sync, and the
-  cross-host portal flow with the target host join. The browser suite was rerun under both `walk` and signed gameplay;
+  remote `Use` from `player:action`, Garden claim/crop sync, a two-client host-NPC run (identical interest targets,
+  `Walk` animation, HUD row) and the cross-host portal flow with the target host join. The browser suite was rerun under both `walk` and signed gameplay;
   gameweb has 77 tests including 4 manifest-verification and 4 protocol-template unit tests, and a tampered-`gameplay` browser run was rejected
   (`manifest_bad_signature`, no worlds/join) while valid hosts verified.
 - **Account UX:** passkey/local/recovery-key and NIP-07 browser-extension sign-in tests cover precedence, explicit
@@ -251,8 +252,9 @@ Yes, the core loop can now start on this foundation:
   client;
 - reuse and extend the shared gameplay layer in `packages/game-play` (XZ collision/controller, real-clip
   Idle/Walk/Run/Jump/Use state machine, proximity interaction, A* navigation and a farm loop; `/lab/play` exercises
-  them). The host already imports it for authoritative collision and `/lab/world` predicts with it; next finish the
-  gameplay transport (authoritative vertical/jump and remote actions, interaction/E, interpolation). No built-in
+  them). The host imports it for authoritative collision, walk/jump simulation, Garden interaction and configured NPC
+  routes, while `/lab/world` predicts with it and renders/animated remote players and NPCs. Next: NPC dialogue/schedules,
+  tools/energy and farm save/load. No built-in
   character controller/state machine exists in One, and Jolt does not currently resolve in the web build. Keep the
   protocol engine-agnostic, but plan one primary client; if native reach or richer physics become hard requirements,
   decide then whether to pivot rather than run Godot in parallel;
@@ -270,7 +272,8 @@ Still to build **before or during** that game (framework/product work, not block
 4. hard-asset/economy work only when a concrete value feature and legal/economic design exist;
 5. optional TEE/WAVS/ZK/Trustgraphs/Jev/LLM layers where a specific claim needs them.
 
-This remains a **framework-first** pass; no Harvest Moon NPC story, seasons, economy or game content has been built.
+This remains a **framework-first** pass; route-only host NPCs exist, but no NPC story/dialogue, seasons, economy or
+full game content has been built.
 The only art so far is the small original asset-pipeline spike.
 
 ## Where to read next

@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { loadOrCreateServerKeypair } from "@creaton/game-world-sdk";
-import { DEFAULT_HOST_ORIGINS, type WorldDefinition, type WorldHostConfig } from "./config.js";
+import { DEFAULT_HOST_ORIGINS, type NpcDefinition, type WorldDefinition, type WorldHostConfig } from "./config.js";
 import { createWorldHost } from "./server.js";
 
 interface Args {
@@ -65,6 +65,22 @@ const DEMO_PILLAR_COLLISION = {
   circles: [],
 } satisfies NonNullable<WorldDefinition["collision"]>;
 
+/** A gentle looping demo actor that stays in the free centre/left area, clear of the pillars. */
+const DEMO_GUIDE_NPC: NpcDefinition = {
+  id: "guide",
+  name: "Guide",
+  kind: "guide",
+  speed: 1.4,
+  loop: true,
+  route: [
+    { x: -10, z: -8 },
+    { x: -10, z: 8 },
+    { x: -2, z: 8 },
+    { x: -2, z: 0 },
+    { x: -10, z: 0 },
+  ],
+};
+
 const DEFAULT_WORLDS: WorldDefinition[] = [
   {
     worldId: "plaza",
@@ -72,6 +88,7 @@ const DEFAULT_WORLDS: WorldDefinition[] = [
     kind: "plaza",
     description: "No claims: presence, chat, emotes and portals.",
     collision: DEMO_PILLAR_COLLISION,
+    npcs: [DEMO_GUIDE_NPC],
   },
   {
     worldId: "garden",
@@ -80,6 +97,7 @@ const DEFAULT_WORLDS: WorldDefinition[] = [
     description: "Optional claims, plots and simple crops on the same protocol.",
     garden: { growSeconds: 20 },
     collision: DEMO_PILLAR_COLLISION,
+    npcs: [DEMO_GUIDE_NPC],
   },
 ];
 
