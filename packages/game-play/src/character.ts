@@ -13,6 +13,9 @@ import type { CollisionWorld } from "./collision.ts";
 
 /** Default collision radius for a player character, in world units. */
 export const PLAYER_RADIUS = 0.38;
+/** Default jump impulse and gravity, shared so the host can simulate the same arc as client prediction. */
+export const JUMP_SPEED = 5.4;
+export const GRAVITY = 16;
 
 /** One frame of player intent. Directions are world-space, not camera-relative. */
 export interface CharacterInput {
@@ -132,8 +135,8 @@ export class CharacterController {
     this.runSpeed = options.runSpeed ?? 5.2
     this.acceleration = options.acceleration ?? 22
     this.deceleration = options.deceleration ?? 26
-    this.jumpSpeed = options.jumpSpeed ?? 5.4
-    this.gravity = options.gravity ?? 16
+    this.jumpSpeed = options.jumpSpeed ?? JUMP_SPEED
+    this.gravity = options.gravity ?? GRAVITY
     this.radius = options.radius ?? PLAYER_RADIUS
     this.groundHeight = options.groundHeight ?? (() => 0)
 

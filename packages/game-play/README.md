@@ -4,10 +4,10 @@ Pure, framework-free gameplay rules shared by the Creaton world host and the One
 character control, animation state, proximity interaction, navigation and the turnip farm lifecycle live
 here once so the authoritative host and the One Game lab cannot drift apart.
 
-> **Status: shared and integrated.** `services/world-rooms` imports the collision rules and `PLAYER_RADIUS` for
-> host-authoritative per-world movement/collision, and `gameweb` imports the package for `/lab/play` and the
-> `/lab/world` prediction, collision, avatar and animation state. Jump/vertical state and remote action events are
-> not server-authoritative yet.
+> **Status: shared and integrated.** `services/world-rooms` imports the collision rules, `PLAYER_RADIUS` and the
+> `JUMP_SPEED`/`GRAVITY` constants for host-authoritative per-world movement/collision and the jump arc, and `gameweb`
+> imports the package for `/lab/play` and the `/lab/world` prediction, collision, avatar and animation state. Remote
+> `Use` replay is derived from host Garden events; there is no generic action protocol yet.
 
 The package is TypeScript source with no runtime dependencies. It imports no React, DOM, One or Node
 runtime modules, has no side effects at module load and does not depend on rendering, input devices or a

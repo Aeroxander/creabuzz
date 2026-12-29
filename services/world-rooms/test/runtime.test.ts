@@ -195,7 +195,7 @@ test("plaza runtime filters interest by radius, enforces movement and replays co
     runtime.tick(50);
     assert.deepEqual(a.latest("world:interest").players, []);
     assert.deepEqual(b.latest("world:interest").players, []);
-    assert.deepEqual(a.latest("world:interest").self, { pubkey: PLAYER_A, x: 12, z: 0 });
+    assert.deepEqual(a.latest("world:interest").self, { pubkey: PLAYER_A, x: 12, z: 0, y: 0 });
 
     // Move back inside range; both see each other again.
     assert.equal((await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "move", { x: 2, z: 0 }))).ok, true);
@@ -206,7 +206,7 @@ test("plaza runtime filters interest by radius, enforces movement and replays co
     // Bounds clamp.
     await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "move", { x: 1000, z: -1000 }));
     runtime.tick(50);
-    assert.deepEqual(a.latest("world:interest").self, { pubkey: PLAYER_A, x: 24, z: -24 });
+    assert.deepEqual(a.latest("world:interest").self, { pubkey: PLAYER_A, x: 24, z: -24, y: 0 });
 
     // Chat broadcasts once; a duplicate command id returns the cached success and does not broadcast again.
     const chatCommand = commandFor(runtime, PLAYER_A, "chat", { text: "hello plaza" });
@@ -545,5 +545,50 @@ test("soft import is one-time, supports explicit modes and never overwrites sile
     await target.runtime.dispose();
     await rm(sourceDir, { recursive: true, force: true });
     await rm(targetDir, { recursive: true, force: true });
+  }
+});
+
+test("jump is host-authoritative: vertical motion broadcasts, double-jump is ignored and landing resets", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "creaton-runtime-vertical-"));
+  const { runtime } = await makeRuntime(PLAZA, dir);
+  try {
+    const a = new MockTransport();
+    const b = new MockTransport();
+    assert.equal((await runtime.joinSession("vA", a, { pubkey: PLAYER_A, name: "Jumper", auth: authFor(runtime, PLAYER_A_KEYS) })).ok, true);
+    assert.equal((await runtime.joinSession("vB", b, { pubkey: PLAYER_B, name: "Watcher", auth: authFor(runtime, PLAYER_B_KEYS) })).ok, true);
+    runtime.tick(50);
+    assert.equal(a.latest("world:interest").self.y, 0);
+    assert.equal(b.latest("world:interest").players.find((player: any) => player.pubkey === PLAYER_A).y, 0);
+
+    // A stationary jump is a move command carrying a jump flag; it does not need a position change.
+    assert.equal((await runtime.handleCommand("vA", commandFor(runtime, PLAYER_A, "move", { x: 0, z: 0, jump: true }))).ok, true);
+    let maxSelfY = 0;
+    let maxObservedY = 0;
+    for (let tick = 0; tick < 8; tick += 1) {
+      runtime.tick(50);
+      const self = a.latest("world:interest").self;
+      const observed = b.latest("world:interest").players.find((player: any) => player.pubkey === PLAYER_A);
+      maxSelfY = Math.max(maxSelfY, self.y);
+      maxObservedY = Math.max(maxObservedY, observed.y);
+      if (tick === 1) {
+        assert.ok(self.y > 0, "jumper should be airborne after the first ticks");
+        // A second jump request while airborne must be ignored.
+        assert.equal((await runtime.handleCommand("vA", commandFor(runtime, PLAYER_A, "move", { x: 0, z: 0, jump: true }))).ok, true);
+      }
+    }
+    // Flat-ground ballistic peak for JUMP_SPEED 5.4 / GRAVITY 16 is ~0.91m; a double jump would exceed it.
+    assert.ok(maxSelfY > 0.75 && maxSelfY < 1.05, `peak should be a single jump, got ${maxSelfY}`);
+    assert.ok(maxObservedY > 0.75, `observer should see the jump, got ${maxObservedY}`);
+    for (let tick = 0; tick < 20 && a.latest("world:interest").self.y > 0; tick += 1) runtime.tick(50);
+    assert.equal(a.latest("world:interest").self.y, 0);
+    assert.equal(b.latest("world:interest").players.find((player: any) => player.pubkey === PLAYER_A).y, 0);
+
+    // Landing restores the ability to jump again.
+    assert.equal((await runtime.handleCommand("vA", commandFor(runtime, PLAYER_A, "move", { x: 0, z: 0, jump: true }))).ok, true);
+    runtime.tick(50);
+    assert.ok(a.latest("world:interest").self.y > 0.2);
+  } finally {
+    await runtime.dispose();
+    await rm(dir, { recursive: true, force: true });
   }
 });

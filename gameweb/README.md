@@ -125,12 +125,15 @@ world). The page:
   social endpoints (purpose `social`);
 - renders in-range players as the skinned five-clip sprout and Garden plots with `one/game`; claims/crops appear only
   when the world sends them in `world:interest`. If the sprout asset fails to load it falls back to the original boxes;
-- runs the shared `CharacterController` locally as prediction: camera-relative WASD/arrows, Shift run, local Space jump
-  (visual-only for now), collision against the host's advertised boxes/circles, follow-orbit camera (drag to orbit,
-  wheel to zoom). It sends `world:command` `move` targets at 10 Hz with `x`, `z`, `yaw`; the host clamps step speed and
-  resolves the same collision rules, and the client reconciles from `world:interest.self` on clear drift;
-- sends `chat`, `emote` and the optional Garden `claim` / `plant` / `water` / `harvest` commands; garden action buttons
-  trigger the avatar's `Use` one-shot;
+- runs the shared `CharacterController` locally as prediction: camera-relative WASD/arrows, Shift run, Space jump,
+  collision against the host's advertised boxes/circles, follow-orbit camera (drag to orbit, wheel to zoom). It sends
+  `world:command` `move` targets at 10 Hz with `x`, `z`, `yaw`, and sends `jump: true` immediately when Space is
+  pressed; the host clamps step speed, resolves the same collision rules, starts a grounded-only jump and broadcasts
+  `y`. The client reconciles `x`/`z`/`y` from `world:interest.self` on clear drift and interpolates remote positions,
+  height and yaw at display rate;
+- remote avatars show Idle/Walk/Run/Jump from interest; garden action buttons trigger the local `Use` one-shot and other
+  clients replay `Use` on the acting avatar from the host's Garden event (`data.from`);
+- sends `chat`, `emote` and the optional Garden `claim` / `plant` / `water` / `harvest` commands;
 - has a **portal travel** panel: see the host's seed directory (own + trusted + configured peers), discover another
   host/world, export the soft profile, sign player consent, request
   the source co-signature, consume the ticket at the target with a fresh auth proof, optionally import the soft
@@ -150,8 +153,10 @@ Verified in Chromium with WebGPU:
 - **Gameplay integration (two clients, live host with a test collision box):** `/worlds` advertised the box, bounds 24
   and radius 0.38; both clients loaded the sprout avatar and saw each other. Walking into the box stopped at `x≈1.62`
   with a collision event and the host accepted `x≈1.6`; Walk/Run/Jump clips, camera orbit, remote `Walk`→`Idle`, chat,
-  predicted-vs-server reconciliation, Garden claim/crop sync with `Use`, and the cross-host portal trip into the target
-  Garden with the sprout avatar all passed. Jump height is local-only (see below).
+  predicted-vs-server reconciliation, Garden claim/crop sync with local and remote `Use` replay, and the cross-host
+  portal trip into the target Garden with the sprout avatar all passed. During a jump the host reported `self.y≈0.45`,
+  the observer saw the remote `Jump` clip at `y≈0.17` and landing, and the Garden observer replayed the actor's `Use`
+  from the host `garden:claimed` event.
 - Two authenticated clients joined a live Plaza, saw each other in range, exchanged chat/emotes, and later both
   travelled to the Garden host; a claim made by one appeared for the other.
 - The **browser portal flow across two hosts** worked: Player A exported from Host A Plaza, signed consent, Host A
@@ -260,9 +265,10 @@ TypeScript, shared by the host and the web client, and covered by 55 `one test` 
   `play-*`; `one check`, `one test` (69 total) and `one build` pass.
 
 The lab itself is solo and local (its `FarmModel`, NPC and A* grid are not the host's). The shared collision/controller
-and animation modules are now integrated into `/lab/world` for prediction, host-enforced obstacles and avatars; jump
-height, remote actions, interaction/E and interpolation remain future work. The controller is flat-ground with a
-height seam (no slopes, steps or Jolt rigid bodies).
+and animation modules are integrated into `/lab/world` for prediction, host-enforced obstacles, avatars, authoritative
+jump, interpolated remotes and Garden-event `Use` replay. Input-intent movement, a generic action protocol,
+server-validated interaction/E and terrain slopes/steps/Jolt remain future work. The controller is flat-ground with a
+height seam.
 
 ## Verified on the One web build
 

@@ -343,18 +343,24 @@ the source manifest from trust, verifies the export
 ### Host-authoritative movement and collision
 
 The reference client (`/lab/world`) predicts movement with `@creaton/game-play`'s `CharacterController`/collision rules
-and sends `move` targets at about 10 Hz (`payload: { x, z, yaw? }`). The host remains authoritative:
+and sends `move` targets at about 10 Hz (`payload: { x, z, yaw?, jump? }`). The host remains authoritative:
 
 1. it clamps the target to `±boundsHalfExtent` on each axis, so the player's **centre** stops at ±half even though the
    shared collision module works with the 0.38 m circle;
 2. it limits the step since the last accepted move to `moveSpeed * dt + 0.75` with `dt` clamped to 0.05..1 seconds;
 3. it resolves that step through `moveWithCollisions` against the world's `collision` boxes/circles, so blocked axes
    stop and a diagonal push slides along a wall; an unblocked step snaps to the step-clamped target;
-4. it stores the accepted `x`, `z`, `yaw` and broadcasts them in `world:interest`.
+4. it stores the accepted `x`, `z`, `yaw` and broadcasts them in `world:interest` along with each player's `y`;
+5. when `payload.jump === true` and the session is grounded, it starts a jump; each tick advances gravity using the
+   shared `JUMP_SPEED` (5.4) / `GRAVITY` (16) constants in ~1/60 s substeps, lands at `y = 0`, and ignores double jumps.
+   Vertical state is ephemeral per connection (not persisted); a rejoin starts on the ground. The client sends the jump
+   immediately on Space rather than waiting for the next 10 Hz move tick.
 
-Clients reconcile from `world:interest.self` when predicted and accepted positions diverge. There is no server-side
-vertical/jump state yet: the client's `Space` jump is visual-only and remote jump/`Use` animations are not broadcast.
-Collision layout is host config, not signed manifest data and not carried across portals; a target host enforces its own.
+Clients reconcile from `world:interest.self` when predicted and accepted positions/heights diverge. Garden action
+commands now carry the actor as `data.from` on their `world:event` payloads so other clients can replay the acting
+avatar's `Use` animation; there is no generic action protocol yet, and interaction is still initiated by the existing
+command buttons (not range-checked by the host). Collision layout is host config, not signed manifest data and not
+carried across portals; a target host enforces its own. The vertical model is flat-ground only (no terrain/slopes).
 
 ## Private social graph, groups and reports (host-local)
 

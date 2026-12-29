@@ -35,9 +35,11 @@ The generic v0 plan below is implemented on `gameframework`:
   with real Idle/Walk/Run/Jump/Use clips, proximity interaction, grid A* + waypoint follower and a local farm loop.
   The host enforces per-world collision advertised in `/worlds`; `/lab/world` predicts with the same rules and renders
   the five-clip `sprout.glb` avatar with prediction/reconciliation, follow camera and `Use` on garden actions.
-  `/lab/play` remains the solo Sprout Hollow farm/A* NPC lab. 55 gameweb gameplay tests + 4 package smoke tests + 7 host
-  collision tests + browser evidence. Still partial: jump height/remote actions are local-only, interaction is
-  button/command based, positions snap at 10 Hz, and the controller is flat-ground without slopes/steps or Jolt.
+  `/lab/play` remains the solo Sprout Hollow farm/A* NPC lab. The host now also simulates the jump/gravity arc, broadcasts
+  `y`, and carries the acting player on Garden events so clients replay remote `Use`; remote positions are interpolated.
+  55 gameweb gameplay tests + 4 package smoke tests + 8 host collision/vertical tests + browser evidence. Still partial:
+  absolute `move` targets, no generic action protocol, interaction is button/command based (not range-checked), and the
+  controller is flat-ground without slopes/steps or Jolt.
 - **Federation proof:** two independent CLI hosts in `services/world-rooms/test/federation.test.ts`, with signed auth
   for join, accept, export and import.
 - **Kind registry:** `crates/buzz-core/src/kind.rs` registers `KIND_WORLD_OFFER` (37025, parameterized replaceable) and
@@ -49,8 +51,9 @@ The generic v0 plan below is implemented on `gameframework`:
   moderation lab, relay offer publish/query, Garden-integrated claims, a Baku-generated 3D asset spike loaded into One
   Game, the One Game capability spike lab, and the reusable gameplay layer + `/lab/play` with a five-clip sprout avatar.
   The gameplay layer is now a shared `@creaton/game-play` package: the host enforces per-world collision, `/lab/world`
-  predicts with it and renders animated sprout avatars with follow camera/reconciliation; jump/remote actions remain
-  local-only.
+  predicts with it and renders animated sprout avatars with follow camera/reconciliation, authoritative jump and
+  interpolated remotes; remote `Use` replays from host Garden events. Input-intent movement, generic actions and
+  range-checked interaction remain future work.
 
 See [docs/game-framework/README.md](../docs/game-framework/README.md) for what is verified and what is not done
 (account revocation/rate limits, relay deployment, portable/cross-host social state, player moderator roles/audit,

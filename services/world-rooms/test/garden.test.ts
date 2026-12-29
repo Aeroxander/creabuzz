@@ -158,6 +158,12 @@ test("garden planting, watering and harvest are owner-only and time-gated", asyn
   assert.equal(state.players[OWNER]?.inventory.turnip, 1);
   assert.equal((await send("harvest", { plotId: "plot-1" }))?.ok, false);
   assert.ok(events.some((event) => event.type === "garden:harvested"));
+  // Garden events carry the acting player so other clients can play remote action/Use animations.
+  const fromOf = (type: string) =>
+    (events.find((event) => event.type === type) as { data?: { from?: string } } | undefined)?.data?.from;
+  assert.equal(fromOf("garden:harvested"), OWNER);
+  assert.equal(fromOf("garden:planted"), OWNER);
+  assert.equal(fromOf("garden:watered"), OWNER);
 
   // Release returns the plot and clears any crop; non-owners cannot release.
   await send("plant", { plotId: "plot-1", crop: "carrot" });

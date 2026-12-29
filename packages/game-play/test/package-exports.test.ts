@@ -4,6 +4,8 @@ import {
   AnimationStateMachine,
   CharacterController,
   FarmModel,
+  GRAVITY,
+  JUMP_SPEED,
   NavigationGrid,
   PathFollower,
   PLAYER_RADIUS,
@@ -26,6 +28,8 @@ test("package root exports the shared gameplay surface", () => {
   assert.equal(typeof PathFollower, "function");
   assert.equal(typeof FarmModel, "function");
   assert.equal(PLAYER_RADIUS, 0.38);
+  assert.equal(JUMP_SPEED, 5.4);
+  assert.equal(GRAVITY, 16);
 });
 
 test("the default controller radius keeps the player PLAYER_RADIUS inside bounds", () => {

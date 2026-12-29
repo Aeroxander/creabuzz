@@ -13,7 +13,7 @@ import {
   type SignedWorldManifest,
   type VerificationResult,
 } from "@creaton/game-framework";
-import { moveWithCollisions, PLAYER_RADIUS, type CollisionWorld } from "@creaton/game-play";
+import { GRAVITY, JUMP_SPEED, moveWithCollisions, PLAYER_RADIUS, type CollisionWorld } from "@creaton/game-play";
 import {
   buildHostHealth,
   CommandRouter,
@@ -80,6 +80,8 @@ interface SessionRecord {
   sessionId: string;
   pubkey: string;
   transport: SessionTransport;
+  /** Ephemeral vertical state (not persisted): flat ground at y=0, jump/gravity simulation. */
+  vertical: { y: number; vy: number; grounded: boolean };
   lastMoveAt?: number;
   lastChatAt?: number;
 }
@@ -95,6 +97,7 @@ export interface PlayerView {
   name: string;
   x: number;
   z: number;
+  y: number;
   yaw: number;
 }
 
@@ -104,7 +107,7 @@ export interface InterestPayload {
   serverTime: number;
   worldId: string;
   shardId: string;
-  self: { pubkey: string; x: number; z: number };
+  self: { pubkey: string; x: number; z: number; y: number };
   players: PlayerView[];
   plots: GardenPlotView[];
 }
@@ -409,7 +412,12 @@ export class WorldRuntime {
     const player = ensureStoredPlayer(this.state, options.pubkey, cleaned || fallbackName, now);
     if (!player.name) player.name = cleaned || fallbackName;
     player.updatedAt = now;
-    const session: SessionRecord = { sessionId, pubkey: options.pubkey, transport };
+    const session: SessionRecord = {
+      sessionId,
+      pubkey: options.pubkey,
+      transport,
+      vertical: { y: 0, vy: 0, grounded: true },
+    };
     this.sessions.set(sessionId, session);
     this.sessionsByPubkey.set(options.pubkey, sessionId);
     this.grid.upsert({ id: `player:${options.pubkey}`, kind: "player", pubkey: options.pubkey, x: player.x, z: player.z });
@@ -487,7 +495,16 @@ export class WorldRuntime {
         if (!other) continue;
         // Only currently connected players are interest-bearing; disconnected state stays local.
         if (!this.sessionsByPubkey.has(entity.pubkey)) continue;
-        players.push({ pubkey: other.pubkey, name: other.name, x: other.x, z: other.z, yaw: other.yaw });
+        const targetSessionId = this.sessionsByPubkey.get(other.pubkey);
+        const targetSession = targetSessionId === undefined ? undefined : this.sessions.get(targetSessionId);
+        players.push({
+          pubkey: other.pubkey,
+          name: other.name,
+          x: other.x,
+          z: other.z,
+          y: targetSession?.vertical.y ?? 0,
+          yaw: other.yaw,
+        });
       } else if (entity.kind === "plot" && entity.plotId && this.world.garden) {
         const plot = this.plotMap.get(entity.plotId);
         if (plot) plots.push(gardenPlotView(this.state, plot, this.world.garden, now));
@@ -499,7 +516,7 @@ export class WorldRuntime {
       serverTime: now,
       worldId: this.world.worldId,
       shardId: this.world.shardId,
-      self: { pubkey: session.pubkey, x: player.x, z: player.z },
+      self: { pubkey: session.pubkey, x: player.x, z: player.z, y: session.vertical.y },
       players,
       plots,
     };
@@ -526,6 +543,26 @@ export class WorldRuntime {
     void this.features.tick(this.featureContext(this.nowSeconds()), dt).catch((error) => {
       console.error(`world-rooms: feature tick failed for ${this.world.worldId}; continuing`, error);
     });
+    // Authoritative vertical simulation for jump/gravity. Substep to roughly the client's 60 Hz prediction so the
+    // ballistic arc and landing time stay close while the host still broadcasts at its tick rate.
+    for (const session of this.sessions.values()) {
+      const vertical = session.vertical;
+      if (vertical.grounded && vertical.y <= 0) continue;
+      let remaining = dt;
+      while (remaining > 0) {
+        const step = Math.min(remaining, 1 / 60);
+        vertical.vy -= GRAVITY * step;
+        vertical.y += vertical.vy * step;
+        if (vertical.y <= 0) {
+          vertical.y = 0;
+          vertical.vy = 0;
+          vertical.grounded = true;
+          break;
+        }
+        vertical.grounded = false;
+        remaining -= step;
+      }
+    }
     for (const session of this.sessions.values()) this.sendInterest(session);
     this.markDirty();
     if (this.now() - this.lastSaveAttemptAt >= 1000) this.scheduleFlush();
@@ -572,6 +609,12 @@ export class WorldRuntime {
     if (!moved.hitX && !moved.hitZ) {
       player.x = desiredX;
       player.z = desiredZ;
+    }
+    // Jump is a move-command flag so a stationary jump still reaches the host. It only starts from the ground; the
+    // next tick integrates the same JUMP_SPEED/GRAVITY constants the client's CharacterController uses.
+    if (payload.jump === true && session.vertical.grounded) {
+      session.vertical.vy = JUMP_SPEED;
+      session.vertical.grounded = false;
     }
     player.yaw = typeof payload.yaw === "number" && Number.isFinite(payload.yaw) ? payload.yaw : player.yaw;
     player.updatedAt = context.now;

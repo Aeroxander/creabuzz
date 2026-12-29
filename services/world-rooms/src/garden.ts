@@ -242,7 +242,7 @@ function handleGardenCommand(
       );
       if (!created.ok) return claimFailure(created.reason);
       state.claims = created.store;
-      context.emit({ type: "garden:claimed", data: { plotId: plot.plotId, owner: command.playerPubkey } });
+      context.emit({ type: "garden:claimed", data: { plotId: plot.plotId, owner: command.playerPubkey, from: command.playerPubkey } });
       return { ok: true, result: { plotId: plot.plotId, owner: command.playerPubkey } };
     }
     case "unclaim": {
@@ -255,12 +255,12 @@ function handleGardenCommand(
       state.claims = left.store;
       if (left.claim === null) {
         delete state.crops[owned.plot.plotId];
-        context.emit({ type: "garden:unclaimed", data: { plotId: owned.plot.plotId, owner: command.playerPubkey } });
+        context.emit({ type: "garden:unclaimed", data: { plotId: owned.plot.plotId, owner: command.playerPubkey, from: command.playerPubkey } });
         return { ok: true, result: { plotId: owned.plot.plotId, owner: null } };
       }
       context.emit({
         type: "garden:owner-changed",
-        data: { plotId: owned.plot.plotId, owner: left.claim.owner, previousOwner: command.playerPubkey },
+        data: { plotId: owned.plot.plotId, owner: left.claim.owner, previousOwner: command.playerPubkey, from: command.playerPubkey },
       });
       return { ok: true, result: { plotId: owned.plot.plotId, owner: left.claim.owner } };
     }
@@ -273,14 +273,14 @@ function handleGardenCommand(
       state.claims = left.store;
       if (left.claim === null) {
         delete state.crops[claimId];
-        context.emit({ type: "garden:unclaimed", data: { plotId: claimId, owner: command.playerPubkey } });
+        context.emit({ type: "garden:unclaimed", data: { plotId: claimId, owner: command.playerPubkey, from: command.playerPubkey } });
       } else if (wasOwner) {
         context.emit({
           type: "garden:owner-changed",
-          data: { plotId: claimId, owner: left.claim.owner, previousOwner: command.playerPubkey },
+          data: { plotId: claimId, owner: left.claim.owner, previousOwner: command.playerPubkey, from: command.playerPubkey },
         });
       } else {
-        context.emit({ type: "garden:member-left", data: { plotId: claimId, target: command.playerPubkey } });
+        context.emit({ type: "garden:member-left", data: { plotId: claimId, target: command.playerPubkey, from: command.playerPubkey } });
       }
       return { ok: true, result: { plotId: claimId, claim: left.claim as unknown as JsonValue } };
     }
@@ -291,7 +291,7 @@ function handleGardenCommand(
       const assigned = assignRole(state.claims, claimId, command.playerPubkey, target, role, policy, context.now);
       if (!assigned.ok) return claimFailure(assigned.reason);
       state.claims = assigned.store;
-      context.emit({ type: "garden:role-assigned", data: { plotId: claimId, target, role } });
+      context.emit({ type: "garden:role-assigned", data: { plotId: claimId, target, role, from: command.playerPubkey } });
       return { ok: true, result: { plotId: claimId, target, role } };
     }
     case "remove-member": {
@@ -300,7 +300,7 @@ function handleGardenCommand(
       const removed = removeMember(state.claims, claimId, command.playerPubkey, target, policy, context.now);
       if (!removed.ok) return claimFailure(removed.reason);
       state.claims = removed.store;
-      context.emit({ type: "garden:member-removed", data: { plotId: claimId, target } });
+      context.emit({ type: "garden:member-removed", data: { plotId: claimId, target, from: command.playerPubkey } });
       return { ok: true, result: { plotId: claimId, target } };
     }
     case "transfer-claim": {
@@ -311,7 +311,7 @@ function handleGardenCommand(
       state.claims = transferred.store;
       context.emit({
         type: "garden:claim-transferred",
-        data: { plotId: claimId, owner: transferred.claim.owner, previousOwner: command.playerPubkey },
+        data: { plotId: claimId, owner: transferred.claim.owner, previousOwner: command.playerPubkey, from: command.playerPubkey },
       });
       return { ok: true, result: { plotId: claimId, owner: transferred.claim.owner } };
     }
@@ -324,7 +324,7 @@ function handleGardenCommand(
       const touched = touchForAction(state, allowed.plot.plotId, command.playerPubkey, policy, context.now);
       if (touched) return touched;
       state.crops[allowed.plot.plotId] = { crop, plantedAt: context.now, watered: false };
-      context.emit({ type: "garden:planted", data: { plotId: allowed.plot.plotId, crop } });
+      context.emit({ type: "garden:planted", data: { plotId: allowed.plot.plotId, crop, from: command.playerPubkey } });
       return { ok: true, result: { plotId: allowed.plot.plotId, crop, plantedAt: context.now, watered: false } };
     }
     case "water": {
@@ -335,7 +335,7 @@ function handleGardenCommand(
       const touched = touchForAction(state, allowed.plot.plotId, command.playerPubkey, policy, context.now);
       if (touched) return touched;
       crop.watered = true;
-      context.emit({ type: "garden:watered", data: { plotId: allowed.plot.plotId } });
+      context.emit({ type: "garden:watered", data: { plotId: allowed.plot.plotId, from: command.playerPubkey } });
       return { ok: true, result: { plotId: allowed.plot.plotId, watered: true } };
     }
     case "harvest": {
@@ -350,7 +350,7 @@ function handleGardenCommand(
       delete state.crops[allowed.plot.plotId];
       const count = (player.inventory[crop.crop] ?? 0) + 1;
       player.inventory[crop.crop] = count;
-      context.emit({ type: "garden:harvested", data: { plotId: allowed.plot.plotId, crop: crop.crop, count } });
+      context.emit({ type: "garden:harvested", data: { plotId: allowed.plot.plotId, crop: crop.crop, count, from: command.playerPubkey } });
       return { ok: true, result: { plotId: allowed.plot.plotId, crop: crop.crop, count } };
     }
     default:

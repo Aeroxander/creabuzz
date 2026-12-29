@@ -43,9 +43,18 @@ interface RemoteAvatar {
   animation: AnimationStateMachine;
   clip: string;
   speed: number;
+  grounded: boolean;
   lastX: number;
   lastZ: number;
   lastAt: number;
+  targetX: number;
+  targetZ: number;
+  targetY: number;
+  targetYaw: number;
+  renderX: number;
+  renderZ: number;
+  renderY: number;
+  renderYaw: number;
 }
 
 interface WorldInfo {
@@ -86,6 +95,7 @@ interface PlayerView {
   name: string;
   x: number;
   z: number;
+  y?: number;
   yaw?: number;
 }
 
@@ -103,7 +113,7 @@ interface InterestPayload {
   tick: number;
   worldId: string;
   shardId: string;
-  self: { pubkey: string; x: number; z: number };
+  self: { pubkey: string; x: number; z: number; y?: number };
   players: PlayerView[];
   plots: PlotView[];
 }
@@ -438,6 +448,7 @@ export function OneGameWorldLab() {
     let lastMoveSentAt = 0;
     let lastSentX = Number.NaN;
     let lastSentZ = Number.NaN;
+    let lastServerSelf: { x: number; z: number; y: number } | null = null;
     let raf = 0;
     const orbit = cameraOrbitRef.current;
 
@@ -481,15 +492,20 @@ export function OneGameWorldLab() {
       setPlots(payload.plots ?? []);
       setHudSelf(payload.self);
 
+      const serverY = payload.self.y ?? 0;
+      lastServerSelf = { x: payload.self.x, z: payload.self.z, y: serverY };
       if (controller === null) {
-        controller = new CharacterController(collisionWorld, { spawn: { x: payload.self.x, z: payload.self.z } });
+        controller = new CharacterController(collisionWorld, { spawn: { x: payload.self.x, z: payload.self.z, y: serverY } });
         localRef.current = { x: payload.self.x, z: payload.self.z };
         selfEntity = spawnAvatar(payload.self.x, payload.self.z, 0, true);
         selfAnimation = avatarSet ? new AnimationStateMachine() : null;
         selfClip = "Idle";
-      } else if (Math.hypot(payload.self.x - controller.state.x, payload.self.z - controller.state.z) > 1.25) {
+      } else if (
+        Math.hypot(payload.self.x - controller.state.x, payload.self.z - controller.state.z) > 1.25 ||
+        Math.abs(serverY - controller.state.y) > 1.0
+      ) {
         // Reconcile only when prediction has drifted clearly (host clamp, collision or travel reset).
-        controller.teleport(payload.self.x, payload.self.z);
+        controller.teleport(payload.self.x, payload.self.z, serverY);
         localRef.current = { x: payload.self.x, z: payload.self.z };
       }
 
@@ -499,15 +515,25 @@ export function OneGameWorldLab() {
         if (player.pubkey === playerPubkey) continue;
         seenPlayers.add(player.pubkey);
         let avatar = playerEntities.get(player.pubkey);
+        const avatarYaw = player.yaw ?? 0;
         if (avatar === undefined) {
           avatar = {
-            entity: spawnAvatar(player.x, player.z, player.yaw ?? 0, false),
+            entity: spawnAvatar(player.x, player.z, avatarYaw, false),
             animation: new AnimationStateMachine(),
             clip: "Idle",
             speed: 0,
+            grounded: true,
             lastX: player.x,
             lastZ: player.z,
             lastAt: nowSec,
+            targetX: player.x,
+            targetZ: player.z,
+            targetY: player.y ?? 0,
+            targetYaw: avatarYaw,
+            renderX: player.x,
+            renderZ: player.z,
+            renderY: player.y ?? 0,
+            renderYaw: avatarYaw,
           };
           playerEntities.set(player.pubkey, avatar);
         } else {
@@ -516,9 +542,11 @@ export function OneGameWorldLab() {
           const elapsed = Math.max(0.02, Math.min(nowSec - avatar.lastAt, 1));
           const speed = Math.hypot(dx, dz) / elapsed;
           avatar.speed = Number.isFinite(speed) ? Math.min(speed, 12) : 0;
-          const transform = world.entity(avatar.entity).get(Scene.Transform);
-          transform.position.set(player.x, avatarSet ? 0 : 0.9, player.z);
-          transform.rotation.set(...Scene.turn(player.yaw ?? 0));
+          avatar.grounded = (player.y ?? 0) <= 0.01;
+          avatar.targetX = player.x;
+          avatar.targetZ = player.z;
+          avatar.targetY = player.y ?? 0;
+          avatar.targetYaw = avatarYaw;
           avatar.lastX = player.x;
           avatar.lastZ = player.z;
           avatar.lastAt = nowSec;
@@ -583,6 +611,7 @@ export function OneGameWorldLab() {
       lastFrame = now;
 
       if (controller && selfEntity !== null) {
+        const activeController = controller;
         const keys = keysRef.current;
         const forward = (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0);
         const right = (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0);
@@ -595,20 +624,19 @@ export function OneGameWorldLab() {
         const sprint = keys.has("ShiftLeft") || keys.has("ShiftRight");
         const jump = jumpRequestedRef.current;
         jumpRequestedRef.current = false;
-        controller.update(dt, { moveX, moveZ, sprint, jump });
-        localRef.current = { x: controller.state.x, z: controller.state.z };
+        activeController.update(dt, { moveX, moveZ, sprint, jump });
+        localRef.current = { x: activeController.state.x, z: activeController.state.z };
         const transform = world.entity(selfEntity).get(Scene.Transform);
-        transform.position.set(controller.state.x, avatarSet ? controller.state.y : 0.9, controller.state.z);
-        transform.rotation.set(...Scene.turn(controller.state.yaw));
+        transform.position.set(activeController.state.x, avatarSet ? activeController.state.y : 0.9, activeController.state.z);
+        transform.rotation.set(...Scene.turn(activeController.state.yaw));
 
         const activeRoom = roomRef.current;
         const meta = roomMetaRef.current;
-        if (activeRoom && meta && dt > 0 && now - lastMoveSentAt >= 0.1 && (!activeRoom.connection || activeRoom.connection.isOpen !== false)) {
-          const moved = Math.abs(controller.state.x - lastSentX) > 0.004 || Math.abs(controller.state.z - lastSentZ) > 0.004;
-          if (moved || controller.state.speed > 0.05) {
+        if (activeRoom && meta && dt > 0 && (!activeRoom.connection || activeRoom.connection.isOpen !== false)) {
+          const sendMove = (jumpFlag: boolean) => {
             lastMoveSentAt = now;
-            lastSentX = controller.state.x;
-            lastSentZ = controller.state.z;
+            lastSentX = activeController.state.x;
+            lastSentZ = activeController.state.z;
             activeRoom.send("world:command", {
               protocolVersion: PROTOCOL_VERSION,
               commandId: newCommandId(),
@@ -618,12 +646,20 @@ export function OneGameWorldLab() {
               rulesetHash: meta.rulesetHash,
               type: "move",
               payload: {
-                x: Math.round(controller.state.x * 1000) / 1000,
-                z: Math.round(controller.state.z * 1000) / 1000,
-                yaw: Math.round(controller.state.yaw * 1000) / 1000,
+                x: Math.round(activeController.state.x * 1000) / 1000,
+                z: Math.round(activeController.state.z * 1000) / 1000,
+                yaw: Math.round(activeController.state.yaw * 1000) / 1000,
+                ...(jumpFlag ? { jump: true } : {}),
               },
               issuedAt: Math.floor(Date.now() / 1000),
             });
+          };
+          if (jump) {
+            // Send the jump immediately so the authoritative arc starts without waiting for the next 10 Hz move tick.
+            sendMove(true);
+          } else if (now - lastMoveSentAt >= 0.1) {
+            const moved = Math.abs(activeController.state.x - lastSentX) > 0.004 || Math.abs(activeController.state.z - lastSentZ) > 0.004;
+            if (moved || activeController.state.speed > 0.05) sendMove(false);
           }
         }
 
@@ -632,7 +668,7 @@ export function OneGameWorldLab() {
             selfAnimation.triggerUse();
             useAnimRef.current = false;
           }
-          const snap = selfAnimation.update(dt, { speed: controller.state.speed, grounded: controller.state.grounded, verticalVelocity: controller.state.vy });
+          const snap = selfAnimation.update(dt, { speed: activeController.state.speed, grounded: activeController.state.grounded, verticalVelocity: activeController.state.vy });
           const blending = world.has(selfEntity, Animation.Blend);
           if (!blending && snap.clip !== selfClip) {
             const to = avatarSet.clips[snap.clip] ?? avatarSet.clips.Idle;
@@ -646,11 +682,34 @@ export function OneGameWorldLab() {
         }
       }
 
-      if (avatarSet) {
-        for (const avatar of playerEntities.values()) {
+      for (const avatar of playerEntities.values()) {
+        // Interpolate the 10 Hz host updates so remote motion is smooth at display rate (snap on a large correction).
+        const distance = Math.hypot(
+          avatar.targetX - avatar.renderX,
+          avatar.targetZ - avatar.renderZ,
+          avatar.targetY - avatar.renderY,
+        );
+        const alpha = dt > 0 ? 1 - Math.exp(-14 * dt) : 0;
+        if (distance > 6) {
+          avatar.renderX = avatar.targetX;
+          avatar.renderY = avatar.targetY;
+          avatar.renderZ = avatar.targetZ;
+          avatar.renderYaw = avatar.targetYaw;
+        } else {
+          avatar.renderX += (avatar.targetX - avatar.renderX) * alpha;
+          avatar.renderY += (avatar.targetY - avatar.renderY) * alpha;
+          avatar.renderZ += (avatar.targetZ - avatar.renderZ) * alpha;
+          const yawDelta = Math.atan2(Math.sin(avatar.targetYaw - avatar.renderYaw), Math.cos(avatar.targetYaw - avatar.renderYaw));
+          avatar.renderYaw += yawDelta * alpha;
+        }
+        const transform = world.entity(avatar.entity).get(Scene.Transform);
+        transform.position.set(avatar.renderX, avatarSet ? avatar.renderY : 0.9 + avatar.renderY, avatar.renderZ);
+        transform.rotation.set(...Scene.turn(avatar.renderYaw));
+
+        if (avatarSet) {
           avatar.speed *= Math.exp(-dt * 5);
           if (avatar.speed < 0.02) avatar.speed = 0;
-          const snap = avatar.animation.update(dt, { speed: avatar.speed, grounded: true });
+          const snap = avatar.animation.update(dt, { speed: avatar.speed, grounded: avatar.grounded });
           const blending = world.has(avatar.entity, Animation.Blend);
           if (!blending && snap.clip !== avatar.clip) {
             const to = avatarSet.clips[snap.clip] ?? avatarSet.clips.Idle;
@@ -688,6 +747,7 @@ export function OneGameWorldLab() {
       self: controller
         ? { ...controller.state, events: { ...controller.events } }
         : null,
+      serverSelf: lastServerSelf,
       animation: {
         state: selfAnimation?.snapshot.state ?? null,
         clip: selfClip,
@@ -698,6 +758,9 @@ export function OneGameWorldLab() {
         clip: avatar.clip,
         state: avatar.animation.snapshot.state,
         speed: avatar.speed,
+        grounded: avatar.grounded,
+        y: avatar.renderY,
+        targetY: avatar.targetY,
       })),
       collision: {
         boxes: collisionWorld.boxes.length,
@@ -734,6 +797,15 @@ export function OneGameWorldLab() {
           if (cancelled) return;
           const line = describeEvent(event);
           if (line) setChatLog((previous) => [...previous.slice(-19), line]);
+          // Host-validated garden actions carry the acting player. Other clients replay a Use one-shot on that avatar;
+          // the acting client already played it locally when it pressed the action button.
+          const eventType = typeof event?.type === "string" ? event.type : "";
+          const data = event?.data ?? {};
+          const actor = typeof data.from === "string" ? data.from : typeof data.owner === "string" ? data.owner : null;
+          if (eventType.startsWith("garden:") && actor && actor !== playerPubkey) {
+            const avatar = playerEntities.get(actor);
+            if (avatar) avatar.animation.triggerUse();
+          }
         });
         room.onMessage("world:command-result", (result: any) => {
           if (cancelled) return;
@@ -1498,9 +1570,10 @@ export function OneGameWorldLab() {
           <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">Move, talk, emote</h2>
           <p className="mt-1 text-xs text-muted">
             WASD moves camera-relative, Shift runs, Space jumps; drag the scene to orbit and use the wheel to zoom. The
-            local controller predicts with the host&apos;s advertised collision layout, while the host still clamps step
-            speed/collision and owns the accepted position (jump height is local-only for now). Chat and emotes broadcast
-            through Colyseus.
+            local controller predicts against the host&apos;s advertised collision layout; the host simulates the same
+            jump/gravity arc, clamps step speed/collision and owns the accepted position. Remote players are smoothly
+            interpolated, and their garden actions replay the host-validated event as a <span className="font-mono">Use</span>{" "}
+            animation. Chat and emotes broadcast through Colyseus.
           </p>
           <p className="mt-1 font-mono text-2xs text-muted" data-testid="world-lab-avatar">
             {avatarAssets === "loading"

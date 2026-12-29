@@ -26,8 +26,11 @@ semantics are in [HOSTING.md](../../docs/game-framework/HOSTING.md#private-socia
 ≤256 per kind). `GET /worlds` advertises that layout with `boundsHalfExtent` and `playerRadius` (0.38). `move`
 targets are clamped to step speed and bounds and resolved through the shared `moveWithCollisions` rules before the
 host accepts them, so clients cannot walk through advertised obstacles; a diagonal push slides along the free axis.
-Jump/vertical state and remote action animations are not server-authoritative yet. The CLI default demo worlds and
-`examples/local.json` include the four decorative pillars as boxes.
+A `move` may also carry `jump: true`: grounded jumps start a host-side flat-ground gravity arc with the shared
+`JUMP_SPEED`/`GRAVITY` constants and broadcast `y` in interest (double jumps are ignored; vertical state is ephemeral).
+Garden action events carry `data.from` so other clients can replay remote `Use` animations. There is no generic action
+protocol or range-checked interaction yet. The CLI default demo worlds and `examples/local.json` include the four
+decorative pillars as boxes.
 
 ## Run
 
@@ -59,5 +62,6 @@ Tests: Garden claims/roles/transfer/reclaim/timing, Plaza interest/movement/idem
 single-writer lock, soft-import modes/replay/overwrite refusal, in-process host + Colyseus SDK integration, host
 moderation and admin CORS preflight, relay offer publish/query with a mock relay, host-local social/report flows
 (friends, blocks, groups/roles, reports, resolution, banned actors), and a two-process federation test (signed session
-auth, portal consent, ruleset mismatch, export/import, offers). Collision tests cover box/circle stop+slide, unchanged
-empty-obstacle bounds, `/worlds` advertising the layout and malformed-config rejection (49 tests total).
+auth, portal consent, ruleset mismatch, export/import, offers). Collision/vertical tests cover box/circle stop+slide,
+unchanged empty-obstacle bounds, `/worlds` advertising the layout, malformed-config rejection and authoritative
+jump/double-jump/landing (50 tests total).
