@@ -40,8 +40,8 @@ order from live state: active `activity`, `hasItem`/`minCount` inventory, and in
 defaults and `examples/local.json` include a looping, talkable `Guide` with a 90 s `greeting` (0..30) / `patrolling`
 (30..90) schedule, three base lines and three rules (low energy, turnip in pocket, patrolling). Both worlds also include
 stationary **Moss** (avatar `gardener`, activity `tending` at (6.5,6), carrot rule), **Pip** (avatar `merchant`,
-activity `trading` at (11.5,1.5), tomato rule and two barter trades: Watering Can for 2 carrots and Sickle for 2
-turnips), **Bram** (kind `elder`, default `wren` avatar, stationary at
+activity `trading` at (11.5,1.5), tomato rule and three stock-limited barter trades: Watering Can for 2 carrots (stock
+1), Sickle for 2 turnips (stock 1) and Carrot for 1 turnip (stock 2)), **Bram** (kind `elder`, default `wren` avatar, stationary at
 (3.5,1.5), a five-node dialogue tree and `Bram's Turnip Errand`: bring 1 turnip for 2 carrots and the Hoe tool) and
 **Tilly** (kind `gardener`, `gardener` avatar, speed 1.4; needs-driven utility AI cycling resting at (2.5,6.5) 8 s,
 strolling a three-point route 12 s and tending at (-4.5,1.5) 10 s in clear daytime, with rain/heat/night modifiers biasing
@@ -187,22 +187,33 @@ trade, then loops with Hoe **2/2/1** (yield 1), Watering Can **3/1/1** (yield 1)
 after a real restart the Sickle stayed active with tools, energy 8 and 4 turnips persisted.
 
 Talkable NPCs can also define **barter trades** (`trades`: 1..8 per NPC; `{ id, label, give: { items }, receive: { items?,
-tools? } }`; unique trimmed id ≤32/label ≤60 chars; give items 1..4 entries and receive items 1..4 entries with trimmed
-keys ≤32 chars and integer counts 1..1000; receive tools 1..4 unique ids naming configured world tools; at least one
-receive kind; NPC needs `dialogue`, `dialogueRules` or `dialogueTree`; malformed values fail
-`world-host: npc "<id>" trades ...`). `world:interest.npcs` adds `trades: [{ id, label }]` only for NPCs with trades, in
-config order. New host command `trade { npcId, tradeId }` checks ids/session/NPC/trade/authoritative 2.5 m range/already
-owned receive tool/affordable give inventory (`invalid_trade`, `not_joined`, `unknown_npc`, `unknown_trade`, `too_far`,
-`trade_already_owned`, `trade_cannot_afford`) and mutates nothing on failure; there is no mute gate or extra cooldown.
-Success consumes give items (zero keys deleted), adds receive items, grants receive tools into `StoredPlayer.tools`,
-returns `{ npcId, tradeId, label, at }`, broadcasts `world:event` `trade` (`{from,name,npcId,tradeId,label,at}`) plus
-generic `player:action` `trade`, and leaves dialogue cursors/nodes/cooldown, energy, claims and quests untouched. Items
-and tools already persist; trading adds no save/manifest/export fields. Item-only trades repeat while affordable; tool
-trades are refused once owned. Demo Pip trades Watering Can (2 carrots) and Sickle (2 turnips) in both worlds; Bram's
-errand gives 2 carrots + Hoe, so the demo loop is farm → hand in → buy the Watering Can → farm faster → buy the Sickle.
-A browser run verified the three-loop sequence (base costs 3/2/1; Bram reward; Watering Can purchase + already-owned
-refusal; discounted 2/1/1 loop; Sickle purchase; final 2/1/1 loop yielding 2 turnips) and a live-demo check found both
-trades on Pip at (11.5,1.5).
+tools? }, stock? }`; unique trimmed id ≤32/label ≤60 chars; give items 1..4 entries and receive items 1..4 entries with
+trimmed keys ≤32 chars and integer counts 1..1000; receive tools 1..4 unique ids naming configured world tools; at least
+one receive kind; optional per-player `stock` integer 1..1000, omitted = unlimited; NPC needs `dialogue`,
+`dialogueRules` or `dialogueTree`; malformed values fail `world-host: npc "<id>" trades ...`, with stock errors
+`.stock must be an integer between 1 and 1000`). `world:interest.npcs` adds `trades` only for NPCs with trades, in
+config order: `{ id, label }` plus `remaining: max(0, stock - count)` only for stocked trades, computed per observer.
+New host command `trade { npcId, tradeId }` checks ids/session/NPC/trade/authoritative 2.5 m range/already owned receive
+tool/stock/affordable give inventory (`invalid_trade`, `not_joined`, `unknown_npc`, `unknown_trade`, `too_far`,
+`trade_already_owned`, `trade_out_of_stock`, `trade_cannot_afford`) and mutates nothing on failure; there is no mute
+gate or extra cooldown. Success consumes give items (zero keys deleted), adds receive items, grants receive tools into
+`StoredPlayer.tools`, increments the player's count by 1 for stocked trades only, returns `{ npcId, tradeId, label, at }`,
+broadcasts `world:event` `trade` (`{from,name,npcId,tradeId,label,at}`) plus generic `player:action` `trade`, and leaves
+dialogue cursors/nodes/cooldown, energy, claims and quests untouched. Completed counts live in the per-player host-local
+`StoredPlayer.tradeCounts` (`npcId → tradeId → integer 0..1000`; optional old saves load; validated on load; persisted;
+never exported/imported/portalled; stale ids ignored; removing `stock` makes a trade unlimited again, lowering it can
+sell out immediately, raising it adds remaining). Items, tools and counts persist; results/events and manifest fields
+are unchanged. Unlimited item trades repeat while affordable; stocked trades succeed at most `stock` times per player;
+tool trades are refused once owned. Demo Pip trades Watering Can (2 carrots, stock 1), Sickle (2 turnips, stock 1) and
+Carrot (1 turnip, stock 2) in both worlds; Bram's errand gives 2 carrots + Hoe, so the demo loop is farm → hand in or
+exchange turnips for carrots → buy the Watering Can → farm faster → buy the Sickle. A browser run verified the three-loop
+sequence (base costs 3/2/1; Bram reward; Watering Can purchase + already-owned refusal; discounted 2/1/1 loop; Sickle
+purchase; final 2/1/1 loop yielding 2 turnips) and a live-demo check found both trades on Pip at (11.5,1.5); that run
+predates stock limits. A two-client stock run (Carrot stock 2, unlimited Tomato; grow 2 s, energy start 50, costs 1/1/1)
+showed Alice's carrot chip `2 left` → `1 left` → `Sold out` (disabled) while Bob kept `2 left`, the unlimited trade had no
+chip/remaining, saved counts were `{pip: {"carrot-for-turnip": 2}}` only, and after a real host restart Alice remained
+sold out (carrot 2, tomato 1, energy 41) while Bob still had `2 left`; the live demo showed Pip's three trades at
+`1 left`/`1 left`/`2 left`.
 
 NPCs can replace their fixed route/schedule with deterministic **needs-driven utility AI** (`needs` 1..4 + `activities`
 1..8, configured together and never with `schedule`; `needs`: unique id ≤32 chars, start 0..10000 default 0, max >0..10000
@@ -410,4 +421,8 @@ tools, `/worlds.toolMode`; equippedTool save validation/old saves/export-import 
 discounts and harvest bonus, fallback order, stale ids, auto-equip on grant and keeping a valid selection, stack mode
 unchanged; `equipTool` shape/session/mode/unknown/unowned failures with no mutation, success/idempotence/extra
 fields/trim/per-player/persistence/no event; interest `equippedTool` null stack/none-owned, updates and per-player
-isolation; host restart; demo configs stay stack; manifest unchanged; 369 tests total).
+isolation; host restart; demo configs stay stack; manifest unchanged), 13 trade-stock tests (stock config
+bounds/errors/trim; save `tradeCounts` validation/old saves/export-import non-leak; per-player limits, exactly-at-limit
+and unlimited trades; `trade_out_of_stock` ordering after already-owned and before affordability with no mutation;
+remaining in interest only for stocked trades; lowered/raised/removed stock; persistence/restart; muted players;
+equip-mode tool trades; demo Pip's three trades and loop; 382 tests total).

@@ -670,6 +670,11 @@ export interface NpcTradeDefinition {
   give: NpcTradeGiveDefinition;
   /** Items and/or tools the player receives. */
   receive: NpcTradeReceiveDefinition;
+  /**
+   * Optional per-player stock: each player may complete this trade at most
+   * this many times. Integer 1..`MAX_TRADE_STOCK`; omitted means unlimited.
+   */
+  stock?: number;
 }
 
 /** Normalized trade cost with only the validated inventory entries. */
@@ -692,6 +697,8 @@ export interface ResolvedNpcTrade {
   label: string;
   give: ResolvedNpcTradeGive;
   receive: ResolvedNpcTradeReceive;
+  /** Per-player completion limit, or `null` when the trade is unlimited. */
+  stock: number | null;
 }
 
 /** Avatar models the reference client can render for an NPC. */
@@ -1200,6 +1207,8 @@ export const MAX_TRADE_LABEL_LENGTH = 60;
 export const MAX_TRADE_ITEM_LENGTH = 32;
 /** Upper bound on a barter trade's item count. */
 export const MAX_TRADE_COUNT = 1000;
+/** Upper bound on a barter trade's per-player stock. */
+export const MAX_TRADE_STOCK = 1000;
 /** Upper bound on distinct item entries on one side of a barter trade. */
 export const MAX_TRADE_ITEMS = 4;
 /** Upper bound on tool ids granted by one barter trade. */
@@ -2772,12 +2781,13 @@ function resolveNpcTradeItems(raw: unknown, label: string): Record<string, numbe
 
 /**
  * Validate and normalize one NPC's optional barter trades. Only
- * `id`/`label`/`give`/`receive` are copied, so unknown fields never reach the
- * runtime. Every trade needs a non-empty give inventory and at least one
- * receive item or tool; receive tool ids must name configured world tools
- * (`toolIds`), which are resolved before NPCs. Omitted `trades` returns
- * `undefined` so NPCs without trades keep their exact prior shape. All failures
- * start with `world-host: npc "<id>" trades ...`.
+ * `id`/`label`/`give`/`receive`/`stock` are copied, so unknown fields never
+ * reach the runtime. Every trade needs a non-empty give inventory and at least
+ * one receive item or tool; receive tool ids must name configured world tools
+ * (`toolIds`), which are resolved before NPCs. Omitted `stock` resolves to
+ * `null` (unlimited). Omitted `trades` returns `undefined` so NPCs without
+ * trades keep their exact prior shape. All failures start with
+ * `world-host: npc "<id>" trades ...`.
  */
 function resolveNpcTrades(
   id: string,
@@ -2862,11 +2872,26 @@ function resolveNpcTrades(
       throw new Error(`${label}.receive must supply items or tools`);
     }
 
+    let stock: number | null = null;
+    if (rawTrade.stock !== undefined) {
+      if (
+        typeof rawTrade.stock !== "number" ||
+        !Number.isFinite(rawTrade.stock) ||
+        !Number.isInteger(rawTrade.stock) ||
+        rawTrade.stock < 1 ||
+        rawTrade.stock > MAX_TRADE_STOCK
+      ) {
+        throw new Error(`${label}.stock must be an integer between 1 and ${MAX_TRADE_STOCK}`);
+      }
+      stock = rawTrade.stock;
+    }
+
     return {
       id: tradeId,
       label: tradeLabel,
       give: { items: giveItems },
       receive: { items: receiveItems, tools: receiveTools },
+      stock,
     };
   });
 }

@@ -184,12 +184,15 @@ world). The page:
   is hidden until a tool is owned or when the host omits tools, and the client never computes costs, bonuses or
   ownership — discounts/harvest bonuses apply host-side;
 - shows a **Trades** row when the focused talkable NPC advertises `trades` in `world:interest.npcs` (`world-lab-trades`,
-  one button per offer as `world-lab-trade-<id>` with the configured label; e.g. `Watering Can (2 carrots)`). Clicking
-  sends host-local `trade { npcId, tradeId }`; the host validates range/ownership/inventory and the row disappears when
-  focus leaves the merchant or the NPC has no trades. The debug hook exposes `tradeFocus` (`npcId` + offers); a
-  successful trade adds the chat line `<name> traded: <label>` from the `trade` event, updates Pocket/Tools from
-  interest, and a refusal (e.g. `You already own that tool.`, `You don't have what that trade needs.`) appears in
-  `world-lab-command-error`. The client never computes prices or grants rewards; there is no currency;
+  one button per offer as `world-lab-trade-<id>` with the configured label; e.g. `Watering Can (2 carrots)`). Stocked
+  offers also show a `world-lab-trade-stock-<id>` chip (`N left`, or `Sold out` with the button disabled at zero); the
+  chip/disabled state refreshes live from per-observer `remaining` in interest. Clicking sends host-local
+  `trade { npcId, tradeId }`; the host validates range/ownership/stock/inventory and the row disappears when focus leaves
+  the merchant or the NPC has no trades. The debug hook exposes `tradeFocus` (`npcId` + offers including any `remaining`);
+  a successful trade adds the chat line `<name> traded: <label>` from the `trade` event, updates Pocket/Tools from
+  interest, and a refusal (e.g. `You already own that tool.`, `That trade is sold out.`, `You don't have what that trade
+  needs.`) appears in `world-lab-command-error`. The client never computes prices, stock or rewards; there is no
+  currency;
 - exposes **performance controls and telemetry** in a `world-lab-performance` card: a **Low-power mode** checkbox
   (`world-lab-low-power`) switches the renderer between `Scene.quality.medium` and a low tier (`Scene.quality.low` plus
   a 30 fps cap and dynamic resolution scaling 0.5–1 with `frameMs: 24`). Low-power starts enabled on coarse-pointer or
@@ -375,7 +378,17 @@ Verified in Chromium with WebGPU:
   Sickle`, chat `traded: Sickle (1 turnip)`). A third turnip cost 2/1/1 and harvested for **2 turnips** (energy ended at
   2), and the Trades row disappeared after leaving Pip. Screenshot:
   `docs/game-framework/images/one-game-world-lab-trades.png`. A live-demo check walked to Pip at (11.5, 1.5) and found
-  `Talk to Pip` with both demo trades (`Watering Can (2 carrots)`, `Sickle (2 turnips)`).
+  `Talk to Pip` with both demo trades (`Watering Can (2 carrots)`, `Sickle (2 turnips)`); that run predates stock limits.
+- **Stock-limited trades:** in a Garden with two clients (grow 2 s, energy max 60/start 50, costs 1/1/1, no tools; Pip at
+  (2.2, 2.2) with `Carrot (1 turnip)` stock 2 and an unlimited `Tomato (1 turnip)` trade), Alice farmed 3 turnips
+  (energy 50 → 41, turnip × 3) and both walked to Pip. Initially both saw the carrot button enabled with **`2 left`**
+  (`tradeFocus` remaining 2) and the tomato button had **no** stock chip or `remaining`. Alice's first carrot purchase
+  showed **`1 left`** (turnip 2, carrot 1); the second showed **`Sold out`** with the button disabled (turnip 1, carrot 2)
+  while Bob still saw **`2 left`** and remaining 2. Alice's unlimited tomato purchase succeeded (tomato 1, turnip 0) with
+  no stock chip. The save held `tradeCounts.pip["carrot-for-turnip"] = 2` only. After a real host restart on the same
+  data dir both clients auto-reconnected at Pip: Alice was still sold out with carrot 2, tomato 1 and energy 41, while
+  Bob still had `2 left`. Screenshot: `docs/game-framework/images/one-game-world-lab-trade-stock.png`. On the live demo,
+  Pip showed three trades with chips `1 left`/`1 left`/`2 left` and `tradeFocus` remaining 1/1/2.
 - **Needs-driven utility AI:** against a Plaza with one utility NPC on a 4× faster cycle (rest 2 s, stroll 3 s, tend
   2.5 s; growth 2.0/3.2), 12.5 s of sampling recorded the repeating order **resting → strolling → tending → resting →
   strolling → tending**. HUD rows were `Tilly gardener · resting` at `(2.5, 6.5)`, `Tilly gardener · strolling` at
@@ -577,8 +590,9 @@ from the host-reported speed and lists them with their current host schedule act
 (`world-lab-npcs`, `world-lab-npc-<id>`, e.g. `Guide guide · greeting`, `Moss gardener · tending`, `Pip merchant ·
 trading`). The HUD shows `Host NPC avatar: villager (Idle/Walk/Run/Jump/Use)` in `world-lab-npc-avatar`; the test hook
 reports `npcAvatar` / `npcAvatarFallback` / `npcAvatars` and per-NPC `avatar`. The demo has five villagers: Guide (Wren,
-greeting/patrolling), Moss (gardener, tending by the well/fences), Pip (merchant, trading near the café with two barter
-trades: Watering Can for 2 carrots and Sickle for 2 turnips), Bram (elder with the default Wren rig, standing at
+greeting/patrolling), Moss (gardener, tending by the well/fences), Pip (merchant, trading near the café with three
+stock-limited barter trades: Watering Can for 2 carrots (stock 1), Sickle for 2 turnips (stock 1) and Carrot for 1
+turnip (stock 2)), Bram (elder with the default Wren rig, standing at
 (3.5, 1.5) with a dialogue tree and the `Bram's Turnip Errand` fetch quest for 2 carrots and the Hoe tool) and Tilly
 (gardener with needs-driven utility AI: resting at (2.5, 6.5) 8 s → strolling a three-point route 12 s → tending at
 (-4.5, 1.5) 10 s → repeating in clear daytime; her rain/heat/night preferences bias her to rest in rain, heat and at
@@ -613,8 +627,9 @@ host-local per-player status, item/energy rewards and one optional prerequisite 
 config validation; locked accepts fail with `quest_locked`). There are no multi-objective steps, repeatable or timed
 objectives, locked-choice filtering or a quest log/history beyond active/done rows. Tool ownership is permanent and
 tool effects are flat energy discounts and/or harvest item bonuses; tools are unlocked by quest rewards or barter
-trades at NPCs (Pip sells the Watering Can and Sickle), with no currency, shop stock limits, starting tool or
-durability; tool switching is opt-in via host `toolMode: "equip"` + `equipTool` and the demo stays in stack mode. Render quality is a user-selectable low-power tier
+trades at NPCs (Pip sells the Watering Can and Sickle and exchanges turnips for carrots, each with a per-player stock
+limit persisted host-side), with no currency, starting tool or durability; tool switching is opt-in via host
+`toolMode: "equip"` + `equipTool` and the demo stays in stack mode. Render quality is a user-selectable low-power tier
 (30 fps cap, dynamic resolution) with live FPS/draw telemetry and a browser/emulated device budget; physical
 iOS/Android/low-end GPU devices, long sessions and larger worlds are still unmeasured. NPC activity can be needs-driven
 and utility-based (deterministic, config-order ties, no RNG; optional `weatherUtility`/`timeOfDayUtility` and
@@ -626,7 +641,7 @@ further asset production (more villager characters/outfits and clips, converted 
 future work (fixed timed schedules are host-side and the HUD shows their activity); host-restart persistence with
 auto-reconnect, bench rest, seasonal Garden play, day/night-weather presentation, forecast, regen, crop-growth and rain
 auto-watering, branching dialogue, fetch quests, prerequisite chains, quest-unlocked tools with opt-in equip-mode
-switching, NPC barter trades, needs-driven utility NPCs with weather/time and player-presence weighting, the needs HUD
+switching, stock-limited NPC barter trades, needs-driven utility NPCs with weather/time and player-presence weighting, the needs HUD
 with persisted need values,
 low-power rendering/telemetry and the demo quest-giver Bram/merchant Pip/Tilly are
 browser-verified; legacy absolute `move` is disabled by default on the host,

@@ -264,17 +264,24 @@ returning `{ spotId, name, at }`. Every success broadcasts `world:event` `rest`
 never in saves/exports) and failures do not extend them. Rest spots are host config exposed in `/worlds.restSpots`
 (always present, empty when none), not part of the signed manifest `gameplay` descriptor or portal exports.
 A host-local `trade { npcId, tradeId }` command performs one barter offer configured on a talkable NPC (`trades`: `{ id,
-label, give: { items }, receive: { items?, tools? } }`; 1..8 per NPC, bounded ids/labels/items/counts, receive tools
-must name configured world tools, at least one receive kind). `world:interest.npcs` carries only `{ id, label }` per
-trade (for NPCs with trades), and clients render a Trades row for the focused merchant. The host checks ids
-(`invalid_trade`), joined player (`not_joined`), NPC (`unknown_npc`), trade (`unknown_trade`), the shared 2.5 m
-authoritative range (`too_far`), whether the player already owns a receive tool (`trade_already_owned`), then whether the
-inventory covers every give item (`trade_cannot_afford`); failures mutate nothing. There is no mute gate or extra
-cooldown. Success consumes the give items (zero keys removed), adds receive items, grants receive tools into
-`StoredPlayer.tools`, returns `{ npcId, tradeId, label, at }`, broadcasts `world:event` `trade` (`{ from, name, npcId,
-tradeId, label, at }`) plus the generic `player:action` `{ from, action:"trade", npcId }`, and leaves dialogue
-nodes/cursors, talk cooldown, energy, claims and quests untouched. Inventory/tools persistence is unchanged; trades add
-no save or manifest fields and are host config only.
+label, give: { items }, receive: { items?, tools? }, stock? }`; 1..8 per NPC, bounded ids/labels/items/counts, receive
+tools must name configured world tools, at least one receive kind; optional per-player `stock` integer 1..1000, omitted =
+unlimited). `world:interest.npcs[].trades` entries are `{ id, label }` plus `remaining: max(0, stock - completedCount)`
+**only** for stocked trades, computed per observer from host state; unlimited trades carry exactly `{ id, label }`.
+Clients render a Trades row for the focused merchant (the reference client shows `N left`/`Sold out` chips and disables
+a sold-out button). The host checks ids (`invalid_trade`), joined player (`not_joined`), NPC (`unknown_npc`), trade
+(`unknown_trade`), the shared 2.5 m authoritative range (`too_far`), whether the player already owns a receive tool
+(`trade_already_owned`), whether a stocked trade's count is already at its limit (`trade_out_of_stock`, "That trade is
+sold out.") and then whether the inventory covers every give item (`trade_cannot_afford`); failures mutate nothing.
+There is no mute gate or extra cooldown. Success consumes the give items (zero keys removed), adds receive items,
+grants receive tools into `StoredPlayer.tools`, increments the player's per-trade count by 1 for stocked trades only
+(capped at `stock`; unlimited trades write no count), returns `{ npcId, tradeId, label, at }`, broadcasts
+`world:event` `trade` (`{ from, name, npcId, tradeId, label, at }`) plus the generic `player:action`
+`{ from, action:"trade", npcId }`, and leaves dialogue nodes/cursors, talk cooldown, energy, claims and quests
+untouched. Completed counts live in the host-local, per-player `StoredPlayer.tradeCounts` (`npcId → tradeId → 0..1000`,
+optional so old saves load, persisted, validated on load, never carried or cleared by soft exports/imports or portals);
+stale ids are ignored, removing `stock` makes the trade unlimited again, lowering it can sell the trade out immediately
+and raising it adds remaining. Results/events are unchanged; trades add no manifest fields and are host config only.
 A host-local `talk { npcId, choiceId? }` command targets one NPC:
 the host requires the player to be within the shared `NPC_TALK_RANGE` (2.5 m) of the NPC's current pose, rejects silent
 NPCs, muted players and same-session attempts within 250 ms (`invalid_talk`, `unknown_npc`, `too_far`,
@@ -513,7 +520,8 @@ interface InterestPayload {
   plots: Array<{ plotId: string; x: number; z: number; width: number; depth: number; owner: string | null;
                  crop: { crop: string; plantedAt: number; watered: boolean; stage: 0|1|2|3; readyAt: number } | null }>;
   npcs: Array<{ id: string; name: string; kind: string; avatar: string; x: number; z: number; yaw: number; speed: number;
-                 talkable: boolean; activity: string | null; trades?: Array<{ id: string; label: string }>;
+                 talkable: boolean; activity: string | null;
+                 trades?: Array<{ id: string; label: string; remaining?: number }>; // remaining only for stocked trades
                  needs?: Array<{ id: string; value: number; max: number }> }>;
 }
 ```

@@ -205,8 +205,8 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   `examples/local.json` include five NPCs in plaza and garden: **Guide** (avatar `wren`; 90 s greeting/patrolling
   schedule, three base lines and low-energy/turnip/patrolling rules), **Moss** (avatar `gardener`; stationary at
   `(6.5, 6)` with activity `tending`, base lines and a carrot rule), **Pip** (avatar `merchant`; stationary at
-  `(11.5, 1.5)` with activity `trading`, base lines, a tomato rule and two barter trades — Watering Can for 2 carrots
-  and Sickle for 2 turnips) and **Bram** (kind `elder`, default `wren`
+  `(11.5, 1.5)` with activity `trading`, base lines, a tomato rule and three stock-limited barter trades — Watering Can
+  for 2 carrots (stock 1), Sickle for 2 turnips (stock 1) and Carrot for 1 turnip (stock 2)) and **Bram** (kind `elder`, default `wren`
   avatar; stationary at `(3.5, 1.5)`; a dialogue tree with one fetch quest, `Bram's Turnip Errand`: bring 1 turnip for
   2 carrots and the **Hoe** tool; no energy reward so the same NPC config is valid in both worlds) and **Tilly** (kind
   `gardener`, `gardener` avatar, speed 1.4; needs-driven utility AI: rests at `(2.5, 6.5)` for 8 s, strolls a three-point
@@ -617,7 +617,9 @@ the source manifest from trust, verifies the export
   rejected) and switchable at most one tool at a time in equip mode.
 - Trades: optional; 1..8 per NPC (NPC must be talkable), id ≤32 / label ≤60 chars, give items 1..4 entries (keys ≤32
   chars, integer counts 1..1000), receive items 1..4 and/or tools 1..4 unique ids naming configured world tools, at least
-  one receive kind; trades are host config and add no save/manifest fields.
+  one receive kind; optional per-player `stock` integer 1..1000; purchases tracked in host-local `StoredPlayer.tradeCounts`
+  (validated on load, never exported/imported/portalled); interest adds `remaining` only for stocked trades; trades
+  otherwise add no manifest fields.
 - Utility NPCs: `needs` 1..4 and `activities` 1..8 configured together (not with `schedule`); bounded ids/labels/
   routes/durations/utilities/reliefs, `satisfies` must name a need; optional `weatherUtility` (keys must be configured
   weather ids, values ±1000) and `timeOfDayUtility` (keys `night`/`dawn`/`day`/`dusk`, values ±1000) require the
@@ -838,26 +840,41 @@ reward, so the same config is valid in plaza and Garden); the other demo village
 
 **Trading with NPCs.** Any talkable NPC (base `dialogue`, at least one `dialogueRules` entry or a `dialogueTree`) may
 define `trades` (1..8 per NPC): each is `{ id, label, give: { items: { <item>: count } }, receive: { items?: { ... },
-tools?: [toolId] } }`. Limits: trimmed unique `id` ≤32 chars, trimmed `label` ≤60 chars; `give.items` 1..4 entries and
-`receive.items` (when present) 1..4 entries, item keys trimmed 1..32 chars unique with integer counts 1..1000;
-`receive.tools` (when present) 1..4 unique ids ≤32 chars each naming a configured world tool; at least one of receive
-items/tools is required; unknown fields dropped; malformed values fail startup with `world-host: npc "<id>" trades ...`.
-Trades are host config, not signed, saved or exported. Every observer's `world:interest.npcs` entry adds `trades:
-[{ id, label }]` only for NPCs with trades (config order). The host-local `trade { npcId, tradeId }` command checks, in
-order: ids (`invalid_trade` — "Choose a trade."), joined player (`not_joined`), NPC (`unknown_npc`), trade
-(`unknown_trade`), authoritative range (shared 2.5 m; `too_far` — "<name> is too far away to trade with."), whether the
-player already owns any receive tool (`trade_already_owned` — "You already own that tool."), then affordability of every
-give item (`trade_cannot_afford` — "You don't have what that trade needs."). Failures mutate nothing. There is no mute
+tools?: [toolId] }, stock?: number }`. Limits: trimmed unique `id` ≤32 chars, trimmed `label` ≤60 chars; `give.items`
+1..4 entries and `receive.items` (when present) 1..4 entries, item keys trimmed 1..32 chars unique with integer counts
+1..1000; `receive.tools` (when present) 1..4 unique ids ≤32 chars each naming a configured world tool; at least one of
+receive items/tools is required; optional `stock` is an integer 1..1000 (per-player purchase limit; omitted = unlimited,
+resolved as `null`); unknown fields dropped; malformed values fail startup with `world-host: npc "<id>" trades ...`
+(`stock` errors end in `.stock must be an integer between 1 and 1000`). Trades are host config, not signed; the only
+saved state is the per-player `StoredPlayer.tradeCounts` below. Every observer's `world:interest.npcs` entry adds
+`trades` for NPCs with trades (config order): `{ id, label }`, plus `remaining: max(0, stock - count)` only for stocked
+trades, computed per observer from host state. The host-local `trade { npcId, tradeId }` command checks, in order: ids
+(`invalid_trade` — "Choose a trade."), joined player (`not_joined`), NPC (`unknown_npc`), trade (`unknown_trade`),
+authoritative range (shared 2.5 m; `too_far` — "<name> is too far away to trade with."), whether the player already owns
+any receive tool (`trade_already_owned` — "You already own that tool."), **stock** (`trade_out_of_stock` — "That trade is
+sold out." when a stocked trade's count is already at its limit), then affordability of every give item
+(`trade_cannot_afford` — "You don't have what that trade needs."). The stock check sits after ownership (so a repeat
+tool purchase still reports `trade_already_owned`) and before affordability. Failures mutate nothing. There is no mute
 gate and no extra cooldown (trading is not chat; the command idempotency cache still applies). Success consumes the give
-items (deleting zero keys), adds receive items, grants receive tools into `StoredPlayer.tools`, returns
+items (deleting zero keys), adds receive items, grants receive tools into `StoredPlayer.tools`, increments the player's
+count by 1 for stocked trades only (never above `stock`; unlimited trades write no count), returns
 `{ npcId, tradeId, label, at }`, broadcasts `world:event` `{ type:"trade", data:{ from, name, npcId, tradeId, label, at } }`
 and the generic `player:action` `{ from, action:"trade", npcId }` so avatars play `Use`. It does not touch dialogue
-nodes/cursors, talk cooldown, energy, claims or quests. Item-only trades repeat as long as the player can pay; a tool
-trade is refused once owned. Inventory and tools already persist; trades add no save fields. `/lab/world` shows a
-**Trades** row (`world-lab-trades`, buttons `world-lab-trade-<id>` with the label) only while the focused talkable NPC
-has trades, and chat shows `<name> traded: <label>`. The demo NPCs and `examples/local.json` give **Pip** two trades:
-Watering Can for 2 carrots and Sickle for 2 turnips; Bram's errand rewards exactly 2 carrots + the Hoe, so the loop is
-grow a turnip → hand it to Bram → buy the Watering Can from Pip → farm faster.
+nodes/cursors, talk cooldown, energy, claims or quests. Unlimited item trades repeat as long as the player can pay; a
+stocked trade succeeds at most `stock` times per player (a second player has their own stock); a tool trade is refused
+once owned. `StoredPlayer.tradeCounts` is an optional host-local map `npcId → tradeId → integer count` (0..1000,
+validated on load; old saves load without it), persisted with the player, per-player, and never carried or cleared by
+soft exports/imports or portals; stale npc/trade ids are ignored, removing `stock` makes a trade unlimited again, a
+lowered stock can make it sold out immediately and a raised stock adds remaining. `/lab/world` shows a **Trades** row
+(`world-lab-trades`, buttons `world-lab-trade-<id>` with the label) only while the focused talkable NPC has trades, with
+a stock chip (`world-lab-trade-stock-<id>`: `N left` or `Sold out`) for stocked trades and the button disabled at zero;
+chat shows `<name> traded: <label>`. The demo NPCs and `examples/local.json` give **Pip** three trades: Watering Can for
+2 carrots (`stock: 1`), Sickle for 2 turnips (`stock: 1`) and Carrot for 1 turnip (`stock: 2`, repeatable twice); Bram's
+errand still rewards 2 carrots + the Hoe, so the loop is grow a turnip → hand it to Bram or exchange turnips for carrots
+with Pip (up to 2) → buy the Watering Can → farm faster. A two-client browser run verified Alice's carrot trade went
+`2 left` → `1 left` → `Sold out` (button disabled), Bob still had `2 left` with his own `remaining: 2`, an unlimited
+tomato trade had no chip/`remaining`, the save held `tradeCounts.pip["carrot-for-turnip"] = 2` only, and after a real
+host restart Alice was still sold out with inventory/energy intact while Bob remained at `2 left`.
 
 **Garden interaction.** A Garden world's `garden.interactionRange` (default 2 m) is the maximum distance from a plot's
 rectangle edge for the `interact` command. `interact` with `{ plotId?, crop? }` picks the nearest plot in range (or the

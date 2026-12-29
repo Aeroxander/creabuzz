@@ -254,6 +254,9 @@ const DEMO_MOSS_NPC: NpcDefinition = {
  * Pip's barter trades, shared by both demo worlds. Both worlds configure the
  * Watering Can and Sickle; Bram's errand rewards two carrots plus the Hoe, so a
  * player can farm a turnip, hand it to Bram, then buy the Watering Can from Pip.
+ * Tool trades are limited to one purchase per player, while the repeatable
+ * turnip-for-carrot trade is limited to two completions so players can gather
+ * the two carrots the Watering Can costs.
  */
 const DEMO_PIP_TRADES: NpcTradeDefinition[] = [
   {
@@ -261,12 +264,21 @@ const DEMO_PIP_TRADES: NpcTradeDefinition[] = [
     label: "Watering Can (2 carrots)",
     give: { items: { carrot: 2 } },
     receive: { tools: ["watering-can"] },
+    stock: 1,
   },
   {
     id: "sickle-for-turnips",
     label: "Sickle (2 turnips)",
     give: { items: { turnip: 2 } },
     receive: { tools: ["sickle"] },
+    stock: 1,
+  },
+  {
+    id: "carrot-for-turnip",
+    label: "Carrot (1 turnip)",
+    give: { items: { turnip: 1 } },
+    receive: { items: { carrot: 1 } },
+    stock: 2,
   },
 ];
 

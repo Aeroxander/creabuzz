@@ -1,7 +1,13 @@
 import type { JsonValue } from "@creaton/game-framework";
 import type { ClaimStore } from "@creaton/game-claims";
 import type { SoftState, TransferLedgerSnapshot } from "@creaton/game-world-sdk";
-import { MAX_NPC_NEED_VALUE, MAX_PLAYER_TOOLS, MAX_TOOL_ID_LENGTH, type WorldKind } from "./config.js";
+import {
+  MAX_NPC_NEED_VALUE,
+  MAX_PLAYER_TOOLS,
+  MAX_TOOL_ID_LENGTH,
+  MAX_TRADE_STOCK,
+  type WorldKind,
+} from "./config.js";
 
 /**
  * Snapshot format. Version 2 stores Garden claims as a `ClaimStore` from
@@ -15,6 +21,9 @@ export type QuestStatus = "active" | "done";
 
 /** Per-player quest statuses keyed by NPC id, then quest id. Host-local only. */
 export type StoredPlayerQuests = Record<string, Record<string, QuestStatus>>;
+
+/** Per-player completed trade counts keyed by NPC id, then trade id. Host-local only. */
+export type StoredPlayerTradeCounts = Record<string, Record<string, number>>;
 
 export interface StoredPlayer {
   pubkey: string;
@@ -36,6 +45,13 @@ export interface StoredPlayer {
    * exports/imports or portal payloads.
    */
   quests?: StoredPlayerQuests;
+  /**
+   * Host-local completed barter trade counts keyed by NPC id, then trade id.
+   * Absent until the player first completes a stocked trade; never part of
+   * portable soft state, soft exports/imports, portal payloads or the
+   * world-save top level.
+   */
+  tradeCounts?: StoredPlayerTradeCounts;
   /**
    * Host-local tool ids unlocked by NPC quest rewards or barter trades, in
    * grant order. Absent until the player first unlocks a tool; never part of
@@ -283,6 +299,27 @@ export function validateWorldSave(value: unknown): value is WorldSave {
         }
       }
     }
+    // Trade counts are host-local and optional so old saves without them still
+    // load; a present value must be a plain npcId -> tradeId -> integer count
+    // map bounded by the historical stock maximum (a count may exceed a stock
+    // that was lowered later). Empty maps are valid.
+    if (player.tradeCounts !== undefined) {
+      if (!isPlainObject(player.tradeCounts)) return false;
+      for (const [npcId, npcTrades] of Object.entries(player.tradeCounts)) {
+        if (!isNonEmptyString(npcId) || !isPlainObject(npcTrades)) return false;
+        for (const [tradeId, count] of Object.entries(npcTrades)) {
+          if (!isNonEmptyString(tradeId)) return false;
+          if (
+            typeof count !== "number" ||
+            !Number.isInteger(count) ||
+            count < 0 ||
+            count > MAX_TRADE_STOCK
+          ) {
+            return false;
+          }
+        }
+      }
+    }
     // Owned tools are host-local and optional so old saves without them load
     // unchanged; present values must be a bounded list of unique trimmed ids.
     if (player.tools !== undefined) {
@@ -409,10 +446,49 @@ export function grantStoredTools(player: StoredPlayer, toolIds: readonly string[
   }
 }
 
+/** Read one player's completed count for a trade without creating any state. */
+export function getStoredTradeCount(player: StoredPlayer, npcId: string, tradeId: string): number {
+  const counts = player.tradeCounts;
+  if (counts === undefined || !Object.hasOwn(counts, npcId)) return 0;
+  const npcTrades = counts[npcId];
+  if (npcTrades === undefined || !Object.hasOwn(npcTrades, tradeId)) return 0;
+  return npcTrades[tradeId] ?? 0;
+}
+
+/**
+ * Increment one player's completed count for a stocked trade, creating the NPC
+ * and player maps lazily as null-prototype records. The count never exceeds
+ * `stock`; callers check availability before applying the trade.
+ */
+export function incrementStoredTradeCount(
+  player: StoredPlayer,
+  npcId: string,
+  tradeId: string,
+  stock: number,
+): void {
+  const counts =
+    player.tradeCounts ?? (player.tradeCounts = Object.create(null) as StoredPlayerTradeCounts);
+  let npcTrades = Object.hasOwn(counts, npcId) ? counts[npcId] : undefined;
+  if (npcTrades === undefined) {
+    npcTrades = Object.create(null) as Record<string, number>;
+    counts[npcId] = npcTrades;
+  }
+  const current = Object.hasOwn(npcTrades, tradeId) ? npcTrades[tradeId] ?? 0 : 0;
+  // Define the property directly so an arbitrary configured id such as
+  // "__proto__" is stored as data instead of mutating the map prototype.
+  Object.defineProperty(npcTrades, tradeId, {
+    value: Math.min(stock, current + 1),
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
+}
+
 /**
  * Portable soft view of one player: display name, inventory counts and imported
- * profile fields. Claims, plots, crops, host-local gardening energy and NPC
- * quest progress, owned tools and the equipped tool are deliberately absent.
+ * profile fields. Claims, plots, crops, host-local gardening energy, NPC quest
+ * progress, trade counts, owned tools and the equipped tool are deliberately
+ * absent.
  */
 export function softStateOf(player: StoredPlayer | undefined): SoftState {
   if (!player) return {};

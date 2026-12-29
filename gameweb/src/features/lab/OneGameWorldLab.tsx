@@ -322,7 +322,7 @@ interface NpcView {
   talkable?: boolean;
   activity?: string | null;
   /** Host-configured barter offers for this NPC; absent when the NPC has no trades. */
-  trades?: Array<{ id: string; label: string }>;
+  trades?: Array<{ id: string; label: string; remaining?: number }>;
   /** Read-only host state for needs-driven NPCs; absent for route/schedule NPCs. */
   needs?: Array<{ id: string; value: number; max: number }>;
 }
@@ -681,7 +681,7 @@ export function OneGameWorldLab() {
   const [interactHint, setInteractHint] = useState("Walk near a plot or NPC and press E.");
   const [focusTrades, setFocusTrades] = useState<{
     npcId: string;
-    trades: Array<{ id: string; label: string }>;
+    trades: Array<{ id: string; label: string; remaining?: number }>;
   } | null>(null);
   const [seed, setSeed] = useState<SeedCrop>("turnip");
   const [selfInventory, setSelfInventory] = useState<Record<string, number>>({});
@@ -722,8 +722,11 @@ export function OneGameWorldLab() {
     nodeId?: string;
   } | null>(null);
   const dialogueChoicesRef = useRef<DialogueChoice[]>([]);
-  const npcTradesRef = useRef<Record<string, Array<{ id: string; label: string }>>>({});
-  const focusTradesRef = useRef<{ npcId: string; trades: Array<{ id: string; label: string }> } | null>(null);
+  const npcTradesRef = useRef<Record<string, Array<{ id: string; label: string; remaining?: number }>>>({});
+  const focusTradesRef = useRef<{
+    npcId: string;
+    trades: Array<{ id: string; label: string; remaining?: number }>;
+  } | null>(null);
   const focusTradesKeyRef = useRef("");
   const seedRef = useRef<SeedCrop>("turnip");
   const cameraOrbitRef = useRef({ ...INITIAL_CAMERA_ORBIT });
@@ -894,7 +897,10 @@ export function OneGameWorldLab() {
       setInteractHint(interactHintRef.current);
       const focus = interactFocusRef.current;
       const trades = focus?.kind === "npc" ? npcTradesRef.current[focus.npcId] ?? [] : [];
-      const key = focus?.kind === "npc" && trades.length > 0 ? `${focus.npcId}:${trades.map((trade) => trade.id).join(",")}` : "";
+      const key =
+        focus?.kind === "npc" && trades.length > 0
+          ? `${focus.npcId}:${trades.map((trade) => `${trade.id}:${trade.remaining ?? "u"}`).join(",")}`
+          : "";
       if (key !== focusTradesKeyRef.current) {
         focusTradesKeyRef.current = key;
         const next = focus?.kind === "npc" && trades.length > 0 ? { npcId: focus.npcId, trades } : null;
@@ -1187,12 +1193,17 @@ export function OneGameWorldLab() {
       setNpcs(payload.npcs ?? []);
       lastPlots = payload.plots ?? [];
       lastNpcs = payload.npcs ?? [];
-      const tradeMap: Record<string, Array<{ id: string; label: string }>> = {};
+      const tradeMap: Record<string, Array<{ id: string; label: string; remaining?: number }>> = {};
       for (const npc of payload.npcs ?? []) {
         if (!Array.isArray(npc.trades)) continue;
         const trades = npc.trades
           .filter((trade) => trade && typeof trade.id === "string" && typeof trade.label === "string")
-          .map((trade) => ({ id: trade.id, label: trade.label }));
+          .map((trade) => ({
+            id: trade.id,
+            label: trade.label,
+            // Stocked trades carry a per-player remaining count; unlimited trades omit it.
+            ...(typeof trade.remaining === "number" ? { remaining: trade.remaining } : {}),
+          }));
         if (trades.length > 0) tradeMap[npc.id] = trades;
       }
       npcTradesRef.current = tradeMap;
@@ -2964,17 +2975,30 @@ export function OneGameWorldLab() {
           {focusTrades ? (
             <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="world-lab-trades">
               <span className="text-2xs font-semibold tracking-wide text-muted uppercase">Trades</span>
-              {focusTrades.trades.map((trade) => (
-                <button
-                  className="btn btn-ghost btn-sm text-ink"
-                  data-testid={`world-lab-trade-${trade.id}`}
-                  key={trade.id}
-                  onClick={() => sendAction("trade", { npcId: focusTrades.npcId, tradeId: trade.id })}
-                  type="button"
-                >
-                  {trade.label}
-                </button>
-              ))}
+              {focusTrades.trades.map((trade) => {
+                const soldOut = trade.remaining === 0;
+                return (
+                  <span className="inline-flex items-center gap-1.5" key={trade.id}>
+                    <button
+                      className="btn btn-ghost btn-sm text-ink"
+                      data-testid={`world-lab-trade-${trade.id}`}
+                      disabled={soldOut}
+                      onClick={() => sendAction("trade", { npcId: focusTrades.npcId, tradeId: trade.id })}
+                      type="button"
+                    >
+                      {trade.label}
+                    </button>
+                    {typeof trade.remaining === "number" ? (
+                      <span
+                        className={`font-mono text-2xs ${soldOut ? "text-warn" : "text-muted"}`}
+                        data-testid={`world-lab-trade-stock-${trade.id}`}
+                      >
+                        {soldOut ? "Sold out" : `${trade.remaining} left`}
+                      </span>
+                    ) : null}
+                  </span>
+                );
+              })}
             </div>
           ) : null}
           <div className="mt-3 flex flex-wrap gap-2">

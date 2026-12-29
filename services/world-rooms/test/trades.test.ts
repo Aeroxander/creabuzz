@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -19,6 +20,7 @@ import {
   MAX_TRADE_ITEMS,
   MAX_TRADE_ITEM_LENGTH,
   MAX_TRADE_LABEL_LENGTH,
+  MAX_TRADE_STOCK,
   MAX_TRADE_TOOLS,
   resolveHostConfig,
   type NpcDefinition,
@@ -37,7 +39,16 @@ import {
   type RuntimeModeration,
   type SessionTransport,
 } from "../src/runtime.js";
-import { validateWorldSave, type WorldSave } from "../src/state.js";
+import {
+  emptyWorldSave,
+  ensureStoredPlayer,
+  getStoredTradeCount,
+  incrementStoredTradeCount,
+  softStateOf,
+  validateWorldSave,
+  type WorldSave,
+} from "../src/state.js";
+import { createWorldHost } from "../src/server.js";
 
 const HOST_KEYS = serverKeypairFromHex("66".repeat(32));
 const PLAYER_A_KEYS = serverKeypairFromHex("11".repeat(32));
@@ -81,6 +92,10 @@ const SICKLE_TRADE: NpcTradeDefinition = {
   give: { items: { turnip: 2 } },
   receive: { tools: ["sickle"] },
 };
+
+function stockTrade(trade: NpcTradeDefinition, stock: number): NpcTradeDefinition {
+  return { ...trade, stock };
+}
 
 // ---------------------------------------------------------------------------
 // Config helpers
@@ -374,6 +389,21 @@ function readExampleWorlds(): Promise<WorldDefinition[]> {
   });
 }
 
+async function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as AddressInfo;
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+function plain<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
 // ---------------------------------------------------------------------------
 // Config: trades
 // ---------------------------------------------------------------------------
@@ -406,6 +436,7 @@ test("trades config is optional, resolves item-for-item, item-for-tool and combi
       label: "Both",
       give: { items: { turnip: 1 } },
       receive: { items: { carrot: 1 }, tools: ["hoe", "sickle"] },
+      stock: 1,
     },
   ];
   const world: WorldDefinition = {
@@ -447,18 +478,21 @@ test("trades config is optional, resolves item-for-item, item-for-tool and combi
       label: "Item for Item",
       give: { items: { turnip: 2, carrot: 1 } },
       receive: { items: { tomato: 3 }, tools: [] },
+      stock: null,
     },
     {
       id: "tool",
       label: "Tool",
       give: { items: { turnip: 1 } },
       receive: { items: {}, tools: ["watering-can"] },
+      stock: null,
     },
     {
       id: "both",
       label: "Both",
       give: { items: { turnip: 1 } },
       receive: { items: { carrot: 1 }, tools: ["hoe", "sickle"] },
+      stock: 1,
     },
   ]);
   assert.deepEqual(Object.keys(pip).slice(-1), ["trades"], "trades stay present on the resolved NPC");
@@ -497,6 +531,64 @@ test("trades config accepts NPCs made talkable only by dialogueRules or a dialog
   const dialogueOnly = resolveWorlds([buildConfigWorld([rawTrade()])])[0]!.npcs[0]!;
   assert.deepEqual(dialogueOnly.dialogue, ["Fresh goods."]);
   assert.equal(dialogueOnly.trades?.length, 1);
+});
+
+test("trades config validates optional stock as an integer 1..MAX_TRADE_STOCK, defaults to null and drops unknown fields", () => {
+  assert.equal(MAX_TRADE_STOCK, 1000);
+  const prefix = 'world-host: npc "pip" trades[0].stock';
+  for (const stock of [
+    0,
+    -1,
+    1.5,
+    MAX_TRADE_STOCK + 1,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+    "2",
+    null,
+    true,
+    {},
+    [],
+  ]) {
+    assertTradesRejected(
+      [rawTrade({ stock })],
+      `${prefix} must be an integer between 1 and ${MAX_TRADE_STOCK}`,
+    );
+  }
+
+  const resolved = resolveWorlds([
+    buildConfigWorld([
+      rawTrade({ id: "unlimited", stockNote: "ignored" }),
+      rawTrade({ id: "one", stock: 1, bonusStock: 5 }),
+      rawTrade({ id: "max", stock: MAX_TRADE_STOCK }),
+    ]),
+  ])[0]!.npcs[0]!;
+  assert.deepEqual(resolved.trades, [
+    {
+      id: "unlimited",
+      label: "Exchange",
+      give: { items: { turnip: 2 } },
+      receive: { items: { carrot: 2 }, tools: [] },
+      stock: null,
+    },
+    {
+      id: "one",
+      label: "Exchange",
+      give: { items: { turnip: 2 } },
+      receive: { items: { carrot: 2 }, tools: [] },
+      stock: 1,
+    },
+    {
+      id: "max",
+      label: "Exchange",
+      give: { items: { turnip: 2 } },
+      receive: { items: { carrot: 2 }, tools: [] },
+      stock: MAX_TRADE_STOCK,
+    },
+  ]);
+  assert.deepEqual(Object.keys(resolved.trades![0]!), ["id", "label", "give", "receive", "stock"]);
+  assert.equal(JSON.stringify(resolved.trades).includes("stockNote"), false, "unknown fields never reach the runtime");
+  assert.equal(JSON.stringify(resolved.trades).includes("bonusStock"), false);
 });
 
 test("trades config rejects non-array, empty and over-limit trade lists with exact errors", () => {
@@ -740,6 +832,7 @@ test("item-for-item trades consume give, delete zero keys, net same-item sides, 
     assert.deepEqual(player.inventory, { carrot: 2 }, "replay does not consume or grant twice");
     assert.equal(a.countEvents("trade"), beforeTrades + 1, "replay emits no second trade event");
     assert.equal(a.countEvents("player:action"), beforeActions + 1, "replay emits no second action event");
+    assert.equal(Object.hasOwn(player, "tradeCounts"), false, "unlimited trades write no per-player counts");
   } finally {
     await runtime.dispose();
     await rm(dataDir, { recursive: true, force: true });
@@ -1024,13 +1117,17 @@ test("muted players can still trade while chat and talk remain muted", async () 
     isBanned: () => false,
     isMuted: () => true,
   };
-  const world = tradeWorld([tradeNpc("pip", [ITEM_TRADE])]);
+  const limited = stockTrade(
+    { ...ITEM_TRADE, id: "limited-carrots-for-turnips", label: "Limited Carrots for Turnips" },
+    1,
+  );
+  const world = tradeWorld([tradeNpc("pip", [ITEM_TRADE, limited])]);
   const { runtime, dataDir, clock } = await makeRuntime("muted", world, makeClock(), moderation);
   try {
     const a = new MockTransport();
     await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
     const player = runtime.state.players[PLAYER_A]!;
-    player.inventory = { turnip: 2 };
+    player.inventory = { turnip: 4 };
 
     const chat = await runtime.handleCommand(
       "sA",
@@ -1042,8 +1139,14 @@ test("muted players can still trade while chat and talk remain muted", async () 
 
     const traded = await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrots-for-turnips", clock);
     assert.equal(traded.ok, true, "trading is not chat and has no mute gate");
-    assert.deepEqual(player.inventory, { carrot: 2 });
+    assert.deepEqual(player.inventory, { turnip: 2, carrot: 2 });
     assert.equal(a.countEvents("trade"), 1);
+
+    const stocked = await tradeAs(runtime, "sA", PLAYER_A, "pip", "limited-carrots-for-turnips", clock);
+    assert.equal(stocked.ok, true, "a muted player can still complete a stocked trade");
+    assert.deepEqual(player.inventory, { carrot: 4 });
+    assert.deepEqual(plain(player.tradeCounts), { pip: { "limited-carrots-for-turnips": 1 } });
+    assert.equal(a.countEvents("trade"), 2);
   } finally {
     await runtime.dispose();
     await rm(dataDir, { recursive: true, force: true });
@@ -1305,19 +1408,28 @@ test("interest npcs[].trades lists trimmed {id,label} in config order only for c
   }
 });
 
-test("both demo configs give Pip the two trades, keep the rest of Pip and other NPCs intact, and complete Bram's reward into Pip's Watering Can in both worlds", async () => {
+test("both demo configs give Pip three stock-limited trades, keep the rest of Pip and other NPCs intact, and complete Bram's reward into Pip's Watering Can in both worlds", async () => {
   const rawTrades: NpcTradeDefinition[] = [
     {
       id: "watering-can-for-carrots",
       label: "Watering Can (2 carrots)",
       give: { items: { carrot: 2 } },
       receive: { tools: ["watering-can"] },
+      stock: 1,
     },
     {
       id: "sickle-for-turnips",
       label: "Sickle (2 turnips)",
       give: { items: { turnip: 2 } },
       receive: { tools: ["sickle"] },
+      stock: 1,
+    },
+    {
+      id: "carrot-for-turnip",
+      label: "Carrot (1 turnip)",
+      give: { items: { turnip: 1 } },
+      receive: { items: { carrot: 1 } },
+      stock: 2,
     },
   ];
   const resolvedTrades: ResolvedNpcTrade[] = [
@@ -1326,12 +1438,21 @@ test("both demo configs give Pip the two trades, keep the rest of Pip and other 
       label: "Watering Can (2 carrots)",
       give: { items: { carrot: 2 } },
       receive: { items: {}, tools: ["watering-can"] },
+      stock: 1,
     },
     {
       id: "sickle-for-turnips",
       label: "Sickle (2 turnips)",
       give: { items: { turnip: 2 } },
       receive: { items: {}, tools: ["sickle"] },
+      stock: 1,
+    },
+    {
+      id: "carrot-for-turnip",
+      label: "Carrot (1 turnip)",
+      give: { items: { turnip: 1 } },
+      receive: { items: { carrot: 1 }, tools: [] },
+      stock: 2,
     },
   ];
   const expectedPipRest = {
@@ -1395,8 +1516,12 @@ test("both demo configs give Pip the two trades, keep the rest of Pip and other 
         assert.equal(pipView.talkable, true, `${label}/${world.worldId}: Pip remains talkable`);
         assert.deepEqual(
           pipView.trades,
-          rawTrades.map(({ id, label: tradeLabel }) => ({ id, label: tradeLabel })),
-          `${label}/${world.worldId}: Pip advertises both trades`,
+          rawTrades.map(({ id, label: tradeLabel, stock }) => ({
+            id,
+            label: tradeLabel,
+            remaining: stock,
+          })),
+          `${label}/${world.worldId}: Pip advertises all three stocked trades at full remaining`,
         );
         const bramView = views.find((npc) => npc.id === "bram")!;
         assert.equal(Object.hasOwn(bramView, "trades"), false, `${label}/${world.worldId}: Bram has no trades`);
@@ -1429,6 +1554,49 @@ test("both demo configs give Pip the two trades, keep the rest of Pip and other 
           a.latestInterest().self.tools?.map((tool) => tool.id),
           ["hoe", "watering-can"],
           `${label}/${world.worldId}: interest exposes the traded tool`,
+        );
+
+        // The repeatable turnip-for-carrot trade works exactly twice, then the
+        // third attempt is sold out for this player. Stock on the tool trades
+        // is visible in interest and still lets each tool trade complete once.
+        player.inventory = { turnip: 4 };
+        assert.equal(
+          (await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrot-for-turnip", clock)).ok,
+          true,
+          `${label}/${world.worldId}: first carrot-for-turnip`,
+        );
+        assert.equal(
+          (await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrot-for-turnip", clock)).ok,
+          true,
+          `${label}/${world.worldId}: second carrot-for-turnip`,
+        );
+        assert.deepEqual(player.inventory, { turnip: 2, carrot: 2 }, `${label}/${world.worldId}: two carrot trades`);
+        assert.deepEqual(
+          failureOf(await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrot-for-turnip", clock)),
+          { code: "trade_out_of_stock", error: "That trade is sold out." },
+          `${label}/${world.worldId}: third carrot trade is sold out`,
+        );
+        assert.deepEqual(player.inventory, { turnip: 2, carrot: 2 }, `${label}/${world.worldId}: sold-out trade mutates nothing`);
+        runtime.tick(100);
+        assert.deepEqual(
+          a.latestInterest().npcs.find((npc) => npc.id === "pip")!.trades,
+          [
+            { id: "watering-can-for-carrots", label: "Watering Can (2 carrots)", remaining: 0 },
+            { id: "sickle-for-turnips", label: "Sickle (2 turnips)", remaining: 1 },
+            { id: "carrot-for-turnip", label: "Carrot (1 turnip)", remaining: 0 },
+          ],
+          `${label}/${world.worldId}: interest remaining reflects the demo stock`,
+        );
+        assert.equal(
+          (await tradeAs(runtime, "sA", PLAYER_A, "pip", "sickle-for-turnips", clock)).ok,
+          true,
+          `${label}/${world.worldId}: Sickle trade still works once`,
+        );
+        assert.deepEqual(player.tools, ["hoe", "watering-can", "sickle"]);
+        assert.deepEqual(
+          failureOf(await tradeAs(runtime, "sA", PLAYER_A, "pip", "sickle-for-turnips", clock)),
+          { code: "trade_already_owned", error: "You already own that tool." },
+          `${label}/${world.worldId}: a repeated Sickle purchase is already owned`,
         );
       } finally {
         await runtime.dispose();
@@ -1496,6 +1664,704 @@ test("equip-mode trades auto-select the first owned configured tool only when no
     assert.equal(Object.hasOwn(cara, "equippedTool"), false, "an item-only trade does not auto-equip");
   } finally {
     await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Limited-stock trades
+// ---------------------------------------------------------------------------
+
+test("stocked item trades succeed exactly stock times, then report trade_out_of_stock without mutating state or emitting events", async () => {
+  const world = tradeWorld([tradeNpc("pip", [stockTrade(ITEM_TRADE, 2)])]);
+  const { runtime, dataDir, clock } = await makeRuntime("stock-item", world);
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    const player = runtime.state.players[PLAYER_A]!;
+    player.inventory = { turnip: 5 };
+
+    assert.deepEqual(
+      successResultOf(await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrots-for-turnips", clock)),
+      { npcId: "pip", tradeId: "carrots-for-turnips", label: "Carrots for Turnips", at: clock.seconds() },
+    );
+    assert.deepEqual(plain(player.tradeCounts), { pip: { "carrots-for-turnips": 1 } }, "the first success counts one");
+    assert.equal((await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrots-for-turnips", clock)).ok, true);
+    assert.deepEqual(plain(player.tradeCounts), { pip: { "carrots-for-turnips": 2 } }, "the second success counts two");
+    assert.deepEqual(player.inventory, { turnip: 1, carrot: 4 });
+    assert.equal(a.countEvents("trade"), 2);
+    assert.equal(a.countEvents("player:action"), 2);
+
+    const before = structuredClone(player);
+    const eventCount = a.events().length;
+    assert.deepEqual(
+      failureOf(await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrots-for-turnips", clock)),
+      { code: "trade_out_of_stock", error: "That trade is sold out." },
+    );
+    assert.deepEqual(plain(player), before, "a sold-out refusal mutates nothing");
+    assert.equal(a.events().length, eventCount, "a sold-out refusal emits no events");
+    assert.equal(a.countEvents("trade"), 2);
+    assert.equal(a.countEvents("player:action"), 2);
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("a stock=1 trade succeeds once and is refused when the stored count already equals the limit", async () => {
+  const world = tradeWorld([tradeNpc("pip", [stockTrade(ITEM_TRADE, 1)])]);
+  const { runtime, dataDir, clock } = await makeRuntime("stock-one", world);
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    const player = runtime.state.players[PLAYER_A]!;
+    player.inventory = { turnip: 4 };
+
+    // Exactly at the limit before any success in this session: refused.
+    player.tradeCounts = { pip: { "carrots-for-turnips": 1 } };
+    const atLimit = structuredClone(player);
+    assert.deepEqual(
+      failureOf(await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrots-for-turnips", clock)),
+      { code: "trade_out_of_stock", error: "That trade is sold out." },
+    );
+    assert.deepEqual(player, atLimit, "an at-limit refusal mutates nothing");
+    assert.equal(a.countEvents("trade"), 0);
+    assert.equal(a.countEvents("player:action"), 0);
+
+    // Starting below the limit, exactly one completion works.
+    player.tradeCounts = { pip: { "carrots-for-turnips": 0 } };
+    assert.equal((await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrots-for-turnips", clock)).ok, true);
+    assert.deepEqual(plain(player.tradeCounts), { pip: { "carrots-for-turnips": 1 } });
+    assert.deepEqual(player.inventory, { turnip: 2, carrot: 2 });
+    const afterSuccess = structuredClone(player);
+    assert.deepEqual(
+      failureOf(await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrots-for-turnips", clock)),
+      { code: "trade_out_of_stock", error: "That trade is sold out." },
+    );
+    assert.deepEqual(player, afterSuccess, "the second completion mutates nothing");
+    assert.equal(a.countEvents("trade"), 1);
+    assert.equal(a.countEvents("player:action"), 1);
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("stocked trade counts and interest remaining are per-player while unlimited trades stay {id,label}", async () => {
+  const limited = stockTrade(
+    { ...ITEM_TRADE, id: "limited-carrots-for-turnips", label: "Limited Carrots for Turnips" },
+    2,
+  );
+  const unlimited = { ...ITEM_TRADE, id: "unlimited-carrots-for-turnips", label: "Unlimited Carrots for Turnips" };
+  const world = tradeWorld([tradeNpc("pip", [limited, unlimited])]);
+  const { runtime, dataDir, clock } = await makeRuntime("stock-per-player", world);
+  try {
+    const a = new MockTransport();
+    const b = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    await join(runtime, "sB", b, PLAYER_B_KEYS, clock, "Bob");
+    const ada = runtime.state.players[PLAYER_A]!;
+    const bob = runtime.state.players[PLAYER_B]!;
+    ada.inventory = { turnip: 10 };
+    bob.inventory = { turnip: 6 };
+
+    const pipTrades = (transport: MockTransport) =>
+      transport.latestInterest().npcs.find((npc) => npc.id === "pip")!.trades!;
+    runtime.tick(100);
+    const initial = [
+      { id: "limited-carrots-for-turnips", label: "Limited Carrots for Turnips", remaining: 2 },
+      { id: "unlimited-carrots-for-turnips", label: "Unlimited Carrots for Turnips" },
+    ];
+    assert.deepEqual(pipTrades(a), initial);
+    assert.deepEqual(pipTrades(b), initial);
+    assert.deepEqual(Object.keys(pipTrades(a)[1]!), ["id", "label"], "an unlimited trade keeps exactly {id,label}");
+
+    // A exhausts the limited trade (and uses the unlimited one twice, which must
+    // neither write nor consume a stock count).
+    assert.equal((await tradeAs(runtime, "sA", PLAYER_A, "pip", "limited-carrots-for-turnips", clock)).ok, true);
+    assert.equal((await tradeAs(runtime, "sA", PLAYER_A, "pip", "unlimited-carrots-for-turnips", clock)).ok, true);
+    assert.equal((await tradeAs(runtime, "sA", PLAYER_A, "pip", "unlimited-carrots-for-turnips", clock)).ok, true);
+    assert.deepEqual(plain(ada.tradeCounts), { pip: { "limited-carrots-for-turnips": 1 } });
+    runtime.tick(100);
+    assert.deepEqual(pipTrades(a), [
+      { id: "limited-carrots-for-turnips", label: "Limited Carrots for Turnips", remaining: 1 },
+      { id: "unlimited-carrots-for-turnips", label: "Unlimited Carrots for Turnips" },
+    ]);
+    assert.deepEqual(pipTrades(b), initial, "B still has the full stock");
+    assert.deepEqual(Object.keys(pipTrades(a)[1]!), ["id", "label"]);
+
+    assert.equal((await tradeAs(runtime, "sA", PLAYER_A, "pip", "limited-carrots-for-turnips", clock)).ok, true);
+    assert.deepEqual(plain(ada.tradeCounts), { pip: { "limited-carrots-for-turnips": 2 } });
+    assert.deepEqual(
+      failureOf(await tradeAs(runtime, "sA", PLAYER_A, "pip", "limited-carrots-for-turnips", clock)),
+      { code: "trade_out_of_stock", error: "That trade is sold out." },
+    );
+    runtime.tick(100);
+    assert.equal(pipTrades(a)[0]!.remaining, 0);
+    assert.equal(pipTrades(b)[0]!.remaining, 2, "A's sold-out trade does not affect B");
+    const beforeFresh = pipTrades(a);
+    runtime.tick(100);
+    assert.notStrictEqual(pipTrades(a)[0], beforeFresh[0], "each interest snapshot builds fresh trade views");
+
+    // B can still complete the same trade up to the shared limit.
+    assert.equal((await tradeAs(runtime, "sB", PLAYER_B, "pip", "limited-carrots-for-turnips", clock)).ok, true);
+    assert.equal((await tradeAs(runtime, "sB", PLAYER_B, "pip", "limited-carrots-for-turnips", clock)).ok, true);
+    assert.deepEqual(plain(bob.tradeCounts), { pip: { "limited-carrots-for-turnips": 2 } });
+    assert.deepEqual(
+      failureOf(await tradeAs(runtime, "sB", PLAYER_B, "pip", "limited-carrots-for-turnips", clock)),
+      { code: "trade_out_of_stock", error: "That trade is sold out." },
+    );
+    runtime.tick(100);
+    assert.equal(pipTrades(b)[0]!.remaining, 0);
+    assert.equal(Object.hasOwn(pipTrades(b)[1]!, "remaining"), false);
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("lowered stock sells out from the stored count, raised stock reveals more, and removed stock is unlimited again", async () => {
+  const dataDir = await mkdtemp(path.join(tmpdir(), "creaton-trades-stock-change-"));
+  const clock = makeClock();
+  const stockWorld = (stock: number | undefined): WorldDefinition =>
+    tradeWorld([
+      tradeNpc("pip", [{ ...ITEM_TRADE, ...(stock === undefined ? {} : { stock }) }]),
+    ]);
+  const remainingFor = (transport: MockTransport) =>
+    transport.latestInterest().npcs.find((npc) => npc.id === "pip")!.trades![0]!;
+  try {
+    let runtime = await openRuntime(dataDir, stockWorld(3), clock);
+    try {
+      const a = new MockTransport();
+      await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+      const ada = runtime.state.players[PLAYER_A]!;
+      ada.inventory = { turnip: 40 };
+      assert.equal((await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrots-for-turnips", clock)).ok, true);
+      assert.equal((await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrots-for-turnips", clock)).ok, true);
+      assert.deepEqual(plain(ada.tradeCounts), { pip: { "carrots-for-turnips": 2 } });
+      runtime.tick(100);
+      assert.equal(remainingFor(a).remaining, 1);
+      await runtime.flush();
+    } finally {
+      await runtime.dispose();
+    }
+
+    // Lowered to 1: the stored count of 2 is already at/over the limit, so the
+    // trade is sold out for A, while a fresh player still gets one completion.
+    runtime = await openRuntime(dataDir, stockWorld(1), clock);
+    try {
+      const a = new MockTransport();
+      await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+      const ada = runtime.state.players[PLAYER_A]!;
+      assert.deepEqual(plain(ada.tradeCounts), { pip: { "carrots-for-turnips": 2 } });
+      runtime.tick(100);
+      assert.equal(remainingFor(a).remaining, 0);
+      const before = structuredClone(ada);
+      assert.deepEqual(
+        failureOf(await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrots-for-turnips", clock)),
+        { code: "trade_out_of_stock", error: "That trade is sold out." },
+      );
+      assert.deepEqual(ada, before, "a lowered-stock refusal mutates nothing");
+
+      const b = new MockTransport();
+      await join(runtime, "sB", b, PLAYER_B_KEYS, clock, "Bob");
+      const bob = runtime.state.players[PLAYER_B]!;
+      bob.inventory = { turnip: 4 };
+      runtime.tick(100);
+      assert.equal(remainingFor(b).remaining, 1, "B gets the full lowered stock");
+      assert.equal((await tradeAs(runtime, "sB", PLAYER_B, "pip", "carrots-for-turnips", clock)).ok, true);
+      assert.deepEqual(plain(bob.tradeCounts), { pip: { "carrots-for-turnips": 1 } });
+      runtime.tick(100);
+      assert.equal(remainingFor(b).remaining, 0);
+      await runtime.flush();
+    } finally {
+      await runtime.dispose();
+    }
+
+    // Raised to 4: A's two completions leave two remaining and another works.
+    runtime = await openRuntime(dataDir, stockWorld(4), clock);
+    try {
+      const a = new MockTransport();
+      await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+      const ada = runtime.state.players[PLAYER_A]!;
+      ada.inventory = { turnip: 4 };
+      runtime.tick(100);
+      assert.equal(remainingFor(a).remaining, 2);
+      assert.equal((await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrots-for-turnips", clock)).ok, true);
+      assert.deepEqual(plain(ada.tradeCounts), { pip: { "carrots-for-turnips": 3 } });
+      runtime.tick(100);
+      assert.equal(remainingFor(a).remaining, 1);
+
+      const b = new MockTransport();
+      await join(runtime, "sB", b, PLAYER_B_KEYS, clock, "Bob");
+      runtime.tick(100);
+      assert.equal(remainingFor(b).remaining, 3, "B's raised stock reflects its one stored completion");
+      await runtime.flush();
+    } finally {
+      await runtime.dispose();
+    }
+
+    // Stock removed: the old count is ignored and the trade is unlimited.
+    runtime = await openRuntime(dataDir, stockWorld(undefined), clock);
+    try {
+      const a = new MockTransport();
+      await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+      const ada = runtime.state.players[PLAYER_A]!;
+      const savedCounts = plain(ada.tradeCounts);
+      runtime.tick(100);
+      assert.deepEqual(remainingFor(a), { id: "carrots-for-turnips", label: "Carrots for Turnips" });
+      assert.equal(Object.hasOwn(remainingFor(a), "remaining"), false);
+      ada.inventory = { turnip: 8 };
+      assert.equal((await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrots-for-turnips", clock)).ok, true);
+      assert.equal((await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrots-for-turnips", clock)).ok, true);
+      assert.deepEqual(plain(ada.tradeCounts), savedCounts, "unlimited trades leave historical counts untouched");
+      runtime.tick(100);
+      assert.deepEqual(remainingFor(a), { id: "carrots-for-turnips", label: "Carrots for Turnips" });
+    } finally {
+      await runtime.dispose();
+    }
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("stocked trade counts persist across flush and restart, and old saves without tradeCounts reopen at zero", async () => {
+  const world = tradeWorld([tradeNpc("pip", [stockTrade(ITEM_TRADE, 2)])]);
+  const dataDir = await mkdtemp(path.join(tmpdir(), "creaton-trades-stock-persist-"));
+  const clock = makeClock();
+  try {
+    let runtime = await openRuntime(dataDir, world, clock);
+    try {
+      const a = new MockTransport();
+      await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+      runtime.state.players[PLAYER_A]!.inventory = { turnip: 6 };
+      assert.equal((await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrots-for-turnips", clock)).ok, true);
+      await runtime.flush();
+      const saved = JSON.parse(await readFile(runtime.storePath, "utf8")) as WorldSave;
+      assert.deepEqual(saved.players[PLAYER_A]!.tradeCounts, { pip: { "carrots-for-turnips": 1 } });
+      assert.equal(validateWorldSave(saved), true);
+      assert.equal(Object.hasOwn(saved, "tradeCounts"), false, "counts are player-local, never save-top-level");
+    } finally {
+      await runtime.dispose();
+    }
+
+    runtime = await openRuntime(dataDir, world, clock);
+    try {
+      const a = new MockTransport();
+      await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+      const ada = runtime.state.players[PLAYER_A]!;
+      assert.deepEqual(ada.tradeCounts, { pip: { "carrots-for-turnips": 1 } }, "counts survive the restart");
+      runtime.tick(100);
+      assert.equal(a.latestInterest().npcs.find((npc) => npc.id === "pip")!.trades![0]!.remaining, 1);
+      assert.equal((await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrots-for-turnips", clock)).ok, true);
+      assert.deepEqual(ada.tradeCounts, { pip: { "carrots-for-turnips": 2 } });
+      runtime.tick(100);
+      assert.equal(a.latestInterest().npcs.find((npc) => npc.id === "pip")!.trades![0]!.remaining, 0);
+      assert.deepEqual(
+        failureOf(await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrots-for-turnips", clock)),
+        { code: "trade_out_of_stock", error: "That trade is sold out." },
+      );
+      await runtime.flush();
+    } finally {
+      await runtime.dispose();
+    }
+
+    // Simulate a save written before trade counts existed, then reopen it.
+    const savedPath = path.join(dataDir, "worlds", "plaza.json");
+    const oldSave = JSON.parse(await readFile(savedPath, "utf8")) as any;
+    delete oldSave.players[PLAYER_A].tradeCounts;
+    assert.equal(validateWorldSave(oldSave), true, "a save without tradeCounts still validates");
+    await writeFile(savedPath, JSON.stringify(oldSave));
+
+    runtime = await openRuntime(dataDir, world, clock);
+    try {
+      const a = new MockTransport();
+      await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+      const ada = runtime.state.players[PLAYER_A]!;
+      assert.equal(Object.hasOwn(ada, "tradeCounts"), false, "old saves reopen with no counts map");
+      runtime.tick(100);
+      assert.equal(a.latestInterest().npcs.find((npc) => npc.id === "pip")!.trades![0]!.remaining, 2);
+      ada.inventory = { turnip: 2 };
+      assert.equal((await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrots-for-turnips", clock)).ok, true);
+      assert.deepEqual(plain(ada.tradeCounts), { pip: { "carrots-for-turnips": 1 } }, "a reopened old save starts counting from zero");
+    } finally {
+      await runtime.dispose();
+    }
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("trade checks stock after target/range/ownership and before affordability", async () => {
+  const item = stockTrade(ITEM_TRADE, 1);
+  const can = stockTrade(CAN_TRADE, 1);
+  const world = tradeWorld([tradeNpc("pip", [item, can])]);
+  const { runtime, dataDir, clock } = await makeRuntime("stock-order", world);
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    const ada = runtime.state.players[PLAYER_A]!;
+    runtime.tick(100);
+    ada.inventory = {};
+    ada.tools = ["watering-can"];
+    ada.tradeCounts = {
+      pip: { "carrots-for-turnips": 1, "watering-can-for-carrots": 1 },
+    };
+    const before = structuredClone(ada);
+
+    // ids, target and range checks still win over the stock gate.
+    assert.deepEqual(
+      failureOf(await tradePayloadAs(runtime, "sA", PLAYER_A, {}, clock)),
+      { code: "invalid_trade", error: "Choose a trade." },
+    );
+    assert.deepEqual(
+      failureOf(await tradeAs(runtime, "sA", PLAYER_A, "ghost", "carrots-for-turnips", clock)),
+      { code: "unknown_npc", error: "That NPC is not here." },
+    );
+    assert.deepEqual(
+      failureOf(await tradeAs(runtime, "sA", PLAYER_A, "pip", "not-a-trade", clock)),
+      { code: "unknown_trade", error: "That trade is not available." },
+    );
+    ada.x = 100;
+    ada.z = 100;
+    assert.deepEqual(
+      failureOf(await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrots-for-turnips", clock)),
+      { code: "too_far", error: "Pip is too far away to trade with." },
+    );
+    ada.x = SPAWN.x;
+    ada.z = SPAWN.z;
+
+    // Already-owned precedes stock even when the stock is exhausted and the
+    // player cannot afford the cost.
+    assert.deepEqual(
+      failureOf(await tradeAs(runtime, "sA", PLAYER_A, "pip", "watering-can-for-carrots", clock)),
+      { code: "trade_already_owned", error: "You already own that tool." },
+    );
+    // Sold out plus unaffordable reports the sold-out trade, not affordability.
+    assert.deepEqual(
+      failureOf(await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrots-for-turnips", clock)),
+      { code: "trade_out_of_stock", error: "That trade is sold out." },
+    );
+    assert.deepEqual(ada, before, "all ordering refusals mutate nothing");
+    assert.equal(a.countEvents("trade"), 0);
+    assert.equal(a.countEvents("player:action"), 0);
+
+    // With stock available, affordability still runs before any mutation.
+    ada.tradeCounts = { pip: { "carrots-for-turnips": 0, "watering-can-for-carrots": 1 } };
+    assert.deepEqual(
+      failureOf(await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrots-for-turnips", clock)),
+      { code: "trade_cannot_afford", error: "You don't have what that trade needs." },
+    );
+    assert.deepEqual(ada.inventory, {});
+    assert.deepEqual(ada.tradeCounts, { pip: { "carrots-for-turnips": 0, "watering-can-for-carrots": 1 } });
+
+    ada.inventory = { turnip: 2 };
+    assert.equal((await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrots-for-turnips", clock)).ok, true);
+    assert.deepEqual(ada.tradeCounts, { pip: { "carrots-for-turnips": 1, "watering-can-for-carrots": 1 } });
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("a sold-out trade leaves dialogue, cooldown, inventory, tools and quests untouched", async () => {
+  const pip = tradeNpc("pip", [stockTrade(ITEM_TRADE, 1)], { dialogue: ["First line.", "Second line."] });
+  const world = tradeWorld([pip]);
+  const { runtime, dataDir, clock } = await makeRuntime("stock-dialogue-state", world);
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    const player = runtime.state.players[PLAYER_A]!;
+    player.inventory = { turnip: 10 };
+    player.tools = ["hoe"];
+    player.quests = { bram: { "turnip-errand": "active" } };
+    player.tradeCounts = { pip: { "carrots-for-turnips": 1 } };
+    const before = structuredClone(player);
+
+    // The first talk advances the cursor and starts the 250ms cooldown.
+    const firstTalk = successResultOf(await talkAs(runtime, "sA", PLAYER_A, "pip", clock)) as any;
+    assert.equal(firstTalk.line, "First line.");
+    assert.equal(firstTalk.lineIndex, 0);
+    const tradeEventsBefore = a.countEvents("trade");
+    const actionEventsBefore = a.countEvents("player:action");
+
+    assert.deepEqual(
+      failureOf(await tradeAs(runtime, "sA", PLAYER_A, "pip", "carrots-for-turnips", clock)),
+      { code: "trade_out_of_stock", error: "That trade is sold out." },
+    );
+    assert.deepEqual(player, before, "inventory, tools, quests and counts are untouched by the refusal");
+    assert.equal(a.countEvents("trade"), tradeEventsBefore);
+    assert.equal(a.countEvents("player:action"), actionEventsBefore, "the refusal emits no action event");
+
+    // The cooldown still applies immediately after the refusal, and the
+    // dialogue cursor still points at the second line once it elapses.
+    assert.deepEqual(
+      failureOf(await talkAs(runtime, "sA", PLAYER_A, "pip", clock)),
+      { code: "talk_rate_limited", error: "Slow down a little before talking again." },
+    );
+    clock.advance(250);
+    const secondTalk = successResultOf(await talkAs(runtime, "sA", PLAYER_A, "pip", clock)) as any;
+    assert.equal(secondTalk.line, "Second line.", "the refused trade neither consumed nor advanced a dialogue line");
+    assert.equal(secondTalk.lineIndex, 1);
+    assert.deepEqual(player, before, "the talks leave trade-related player state untouched");
+    assert.equal(a.countEvents("trade"), 0);
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("equip-mode stocked tool trades auto-equip and consume stock normally", async () => {
+  const world = tradeWorld([tradeNpc("pip", [stockTrade(CAN_TRADE, 1)])], { toolMode: "equip" });
+  const { runtime, dataDir, clock } = await makeRuntime("stock-equip", world);
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    const ada = runtime.state.players[PLAYER_A]!;
+    ada.inventory = { carrot: 2 };
+    assert.equal((await tradeAs(runtime, "sA", PLAYER_A, "pip", "watering-can-for-carrots", clock)).ok, true);
+    assert.deepEqual(ada.tools, ["watering-can"]);
+    assert.equal(ada.equippedTool, "watering-can", "the stocked tool trade still auto-equips the first tool");
+    assert.deepEqual(plain(ada.tradeCounts), { pip: { "watering-can-for-carrots": 1 } });
+    runtime.tick(100);
+    const interest = a.latestInterest();
+    assert.deepEqual(interest.self.tools, [
+      { id: "watering-can", name: "Watering Can", effect: "waterEnergyDiscount", value: 1 },
+    ]);
+    assert.equal(interest.self.equippedTool, "watering-can");
+    assert.deepEqual(interest.npcs.find((npc) => npc.id === "pip")!.trades, [
+      { id: "watering-can-for-carrots", label: "Watering Can (2 carrots)", remaining: 0 },
+    ]);
+    // Ownership still precedes stock for a repeat purchase.
+    assert.deepEqual(
+      failureOf(await tradeAs(runtime, "sA", PLAYER_A, "pip", "watering-can-for-carrots", clock)),
+      { code: "trade_already_owned", error: "You already own that tool." },
+    );
+
+    // A player whose stock is already used but who owns no tool is sold out and
+    // never receives or equips the tool.
+    const b = new MockTransport();
+    await join(runtime, "sB", b, PLAYER_B_KEYS, clock, "Bob");
+    const bob = runtime.state.players[PLAYER_B]!;
+    bob.inventory = { carrot: 2 };
+    bob.tradeCounts = { pip: { "watering-can-for-carrots": 1 } };
+    runtime.tick(100);
+    assert.equal(b.latestInterest().npcs.find((npc) => npc.id === "pip")!.trades![0]!.remaining, 0);
+    assert.deepEqual(
+      failureOf(await tradeAs(runtime, "sB", PLAYER_B, "pip", "watering-can-for-carrots", clock)),
+      { code: "trade_out_of_stock", error: "That trade is sold out." },
+    );
+    assert.equal(Object.hasOwn(bob, "tools"), false, "a sold-out tool trade grants nothing");
+    assert.equal(Object.hasOwn(bob, "equippedTool"), false, "a sold-out tool trade equips nothing");
+    runtime.tick(100);
+    assert.equal(b.latestInterest().self.equippedTool, null);
+    assert.equal(b.latestInterest().npcs.find((npc) => npc.id === "pip")!.trades![0]!.remaining, 0);
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("validateWorldSave accepts optional per-player trade counts and rejects malformed maps and out-of-range counts", () => {
+  const state = emptyWorldSave("garden", "main", "garden", "r".repeat(64), "seed", 10);
+  const player = ensureStoredPlayer(state, PLAYER_A, "Ada", 100);
+  assert.equal(Object.hasOwn(emptyWorldSave("garden", "main", "garden", "r".repeat(64), "seed", 10), "tradeCounts"), false);
+  assert.equal(Object.hasOwn(player, "tradeCounts"), false);
+  assert.equal(validateWorldSave(state), true, "old saves without tradeCounts");
+
+  for (const [label, tradeCounts] of [
+    ["empty map", {}],
+    ["empty npc map", { pip: {} }],
+    ["zero", { pip: { "carrots-for-turnips": 0 } }],
+    ["one", { pip: { "carrots-for-turnips": 1 } }],
+    ["historical max", { pip: { "carrots-for-turnips": MAX_TRADE_STOCK } }],
+    ["several npcs", { pip: { a: 0, b: 1000 }, bram: { c: 2 } }],
+  ] as const) {
+    player.tradeCounts = tradeCounts as typeof player.tradeCounts;
+    assert.equal(validateWorldSave(state), true, label);
+  }
+
+  const invalid: Array<[string, unknown]> = [
+    ["string", "counts"],
+    ["array", []],
+    ["null", null],
+    ["number", 3],
+    ["nested string", { pip: "1" }],
+    ["nested array", { pip: [1] }],
+    ["nested null", { pip: null }],
+    ["nested number", { pip: 4 }],
+    ["empty npc id", { "": { trade: 1 } }],
+    ["empty trade id", { pip: { "": 1 } }],
+    ["negative", { pip: { trade: -1 } }],
+    ["fraction", { pip: { trade: 1.5 } }],
+    ["over historical max", { pip: { trade: MAX_TRADE_STOCK + 1 } }],
+    ["NaN", { pip: { trade: Number.NaN } }],
+    ["Infinity", { pip: { trade: Number.POSITIVE_INFINITY } }],
+    ["string count", { pip: { trade: "1" } }],
+    ["null count", { pip: { trade: null } }],
+    ["boolean count", { pip: { trade: true } }],
+    ["missing count", { pip: { trade: undefined } }],
+  ];
+  for (const [label, tradeCounts] of invalid) {
+    const candidate = structuredClone(state);
+    (candidate.players[PLAYER_A] as { tradeCounts?: unknown }).tradeCounts = tradeCounts;
+    assert.equal(validateWorldSave(candidate), false, label);
+  }
+
+  // A non-plain outer object is rejected even when its entries look valid.
+  const custom = Object.create({ inherited: true }) as Record<string, unknown>;
+  custom.pip = { trade: 1 };
+  const nonPlain = structuredClone(state);
+  (nonPlain.players[PLAYER_A] as { tradeCounts?: unknown }).tradeCounts = custom;
+  assert.equal(validateWorldSave(nonPlain), false, "custom-prototype outer map");
+});
+
+test("trade count helpers start at zero, clamp at stock, use null prototypes and stay out of soft state", () => {
+  const state = emptyWorldSave("garden", "main", "garden", "r".repeat(64), "seed", 10);
+  const player = ensureStoredPlayer(state, PLAYER_A, "Ada", 100);
+  assert.equal(getStoredTradeCount(player, "pip", "carrots-for-turnips"), 0);
+  assert.deepEqual(softStateOf(player), { displayName: "Ada" });
+
+  incrementStoredTradeCount(player, "pip", "carrots-for-turnips", 2);
+  assert.equal(getStoredTradeCount(player, "pip", "carrots-for-turnips"), 1);
+  assert.equal(getStoredTradeCount(player, "bram", "missing"), 0, "a missing trade reads as zero");
+  assert.equal(Object.getPrototypeOf(player.tradeCounts), null, "outer count map is null-prototype");
+  assert.equal(Object.getPrototypeOf(player.tradeCounts!.pip), null, "inner count map is null-prototype");
+  incrementStoredTradeCount(player, "pip", "carrots-for-turnips", 2);
+  incrementStoredTradeCount(player, "pip", "carrots-for-turnips", 2);
+  assert.equal(getStoredTradeCount(player, "pip", "carrots-for-turnips"), 2, "increments never exceed stock");
+  // Arbitrary configured ids such as "__proto__" are stored as data, never as a
+  // prototype mutation, and still validate.
+  incrementStoredTradeCount(player, "__proto__", "__proto__", 1);
+  assert.equal(getStoredTradeCount(player, "__proto__", "__proto__"), 1);
+  assert.equal(Object.hasOwn(player.tradeCounts!, "__proto__"), true);
+  assert.equal(Object.hasOwn(player.tradeCounts!["__proto__"]!, "__proto__"), true);
+  assert.equal(({} as { polluted?: unknown }).polluted, undefined);
+  assert.equal(validateWorldSave(state), true);
+  assert.equal(validateWorldSave(JSON.parse(JSON.stringify(state))), true);
+  // Counts are host-local and never leak into the portable soft view.
+  assert.deepEqual(softStateOf(player), { displayName: "Ada" });
+});
+
+test("stock counts stay host-local: exports/imports neither carry nor clear them, and manifests and saves gain nothing", async () => {
+  const world = tradeWorld([tradeNpc("pip", [stockTrade(ITEM_TRADE, 2)])]);
+  const source = await makeRuntime("stock-export-source", world);
+  const target = await makeRuntime("stock-export-target", world);
+  const fresh = await makeRuntime("stock-export-fresh", world);
+  try {
+    const a = new MockTransport();
+    await join(source.runtime, "sA", a, PLAYER_A_KEYS, source.clock, "Ada");
+    const sourcePlayer = source.runtime.state.players[PLAYER_A]!;
+    sourcePlayer.inventory = { turnip: 6 };
+    assert.equal((await tradeAs(source.runtime, "sA", PLAYER_A, "pip", "carrots-for-turnips", source.clock)).ok, true);
+    assert.deepEqual(plain(sourcePlayer.tradeCounts), { pip: { "carrots-for-turnips": 1 } });
+
+    const envelope = source.runtime.createPlayerExport(PLAYER_A);
+    const keys = envelope.payload.entries.map((entry) => entry.key);
+    assert.equal(keys.some((key) => /trade|count/i.test(key)), false, "exports never include trade counts");
+    assert.equal(JSON.stringify(envelope).includes("carrots-for-turnips"), false, "export payload never names a trade id");
+    assert.equal(JSON.stringify(envelope).includes("tradeCounts"), false);
+
+    // A merge import into a player who already has a sold-out count keeps it.
+    const targetA = new MockTransport();
+    await join(target.runtime, "sA-target", targetA, PLAYER_A_KEYS, target.clock, "Ada");
+    const targetPlayer = target.runtime.state.players[PLAYER_A]!;
+    targetPlayer.inventory = {};
+    targetPlayer.tradeCounts = { pip: { "carrots-for-turnips": 2 } };
+    target.clock.advance(1000);
+    fresh.clock.advance(1000);
+    const merged = target.runtime.importSoft({
+      envelope,
+      mode: "merge",
+      sourceManifest: source.runtime.manifest,
+      now: target.clock.seconds(),
+    });
+    assert.equal(merged.ok, true, JSON.stringify(merged));
+    assert.deepEqual(targetPlayer.tradeCounts, { pip: { "carrots-for-turnips": 2 } }, "imports never clear trade counts");
+    assert.equal(targetPlayer.inventory.carrot, 2, "portable inventory still imports");
+    target.runtime.tick(100);
+    assert.equal(
+      targetA.latestInterest().npcs.find((npc) => npc.id === "pip")!.trades![0]!.remaining,
+      0,
+      "the sold-out target stays sold out after the import",
+    );
+
+    // A new-character import creates no trade counts and starts with full stock.
+    const created = fresh.runtime.importSoft({
+      envelope: source.runtime.createPlayerExport(PLAYER_A),
+      mode: "new-character",
+      sourceManifest: source.runtime.manifest,
+      now: fresh.clock.seconds(),
+    });
+    assert.equal(created.ok, true, JSON.stringify(created));
+    assert.equal(Object.hasOwn(fresh.runtime.state.players[PLAYER_A]!, "tradeCounts"), false);
+    const freshTransport = new MockTransport();
+    await join(fresh.runtime, "sA-fresh", freshTransport, PLAYER_A_KEYS, fresh.clock, "Ada");
+    fresh.runtime.tick(100);
+    assert.equal(freshTransport.latestInterest().npcs.find((npc) => npc.id === "pip")!.trades![0]!.remaining, 2);
+
+    // Trades and stock are host config: neither the signed manifest nor save
+    // state gains them, while the per-player counts persist inside the save.
+    const manifestRaw = JSON.stringify(source.runtime.manifest);
+    for (const needle of ['"trades"', '"tradeCounts"', '"stock"', '"remaining"', "carrots-for-turnips"]) {
+      assert.equal(manifestRaw.includes(needle), false, `manifest must not include ${needle}`);
+    }
+    await source.runtime.flush();
+    const savedRaw = await readFile(source.runtime.storePath, "utf8");
+    const saved = JSON.parse(savedRaw) as any;
+    assert.equal(Object.hasOwn(saved, "trades"), false, "the world save has no trades config");
+    assert.equal(Object.hasOwn(saved, "stock"), false);
+    assert.equal(Object.hasOwn(saved, "tradeCounts"), false, "trade counts are player-local, never top-level");
+    assert.equal(savedRaw.includes('"trades"'), false);
+    assert.equal(savedRaw.includes('"stock"'), false);
+    assert.deepEqual(saved.players[PLAYER_A].tradeCounts, { pip: { "carrots-for-turnips": 1 } });
+    assert.equal(validateWorldSave(saved), true);
+  } finally {
+    await source.runtime.dispose();
+    await target.runtime.dispose();
+    await fresh.runtime.dispose();
+    await rm(source.dataDir, { recursive: true, force: true });
+    await rm(target.dataDir, { recursive: true, force: true });
+    await rm(fresh.dataDir, { recursive: true, force: true });
+  }
+});
+
+test("GET /worlds and the signed manifest gain no trade, stock or count fields", async () => {
+  const port = await freePort();
+  const dataDir = await mkdtemp(path.join(tmpdir(), "creaton-trades-stock-worlds-"));
+  const host = await createWorldHost({
+    serverId: "trades-stock-worlds",
+    url: `http://127.0.0.1:${port}`,
+    dataDir,
+    keypair: generateServerKeypair(),
+    ruleset: { gameId: "trades-stock-worlds", engine: "creaton-world-sdk", engineVersion: "0.1.0", rules: RULES },
+    origins: [`http://127.0.0.1:${port}`],
+    worlds: [tradeWorld([tradeNpc("pip", [stockTrade(ITEM_TRADE, 2), CAN_TRADE])])],
+  });
+  try {
+    await host.listen(port, "127.0.0.1");
+    const response = await fetch(`http://127.0.0.1:${port}/worlds`);
+    assert.equal(response.status, 200);
+    const body = (await response.json()) as { worlds: any[] };
+    const world = body.worlds[0]!;
+    for (const key of ["trades", "stock", "tradeCounts", "remaining"]) {
+      assert.equal(Object.hasOwn(world, key), false, `/worlds must not expose ${key}`);
+    }
+    const worldsRaw = JSON.stringify(body);
+    for (const needle of ['"trades"', '"tradeCounts"', '"stock"', '"remaining"', "carrots-for-turnips"]) {
+      assert.equal(worldsRaw.includes(needle), false, `/worlds must not include ${needle}`);
+    }
+    for (const runtime of host.runtimes.values()) {
+      const manifestRaw = JSON.stringify(runtime.manifest);
+      for (const needle of ['"trades"', '"tradeCounts"', '"stock"', '"remaining"', "carrots-for-turnips", "watering-can-for-carrots"]) {
+        assert.equal(manifestRaw.includes(needle), false, `${runtime.world.worldId}: manifest must not include ${needle}`);
+      }
+      assert.equal(Object.hasOwn(runtime.state, "trades"), false, `${runtime.world.worldId}: save has no trades config`);
+      assert.equal(Object.hasOwn(runtime.state, "stock"), false);
+      assert.equal(Object.hasOwn(runtime.state, "tradeCounts"), false);
+    }
+  } finally {
+    await host.shutdown();
     await rm(dataDir, { recursive: true, force: true });
   }
 });

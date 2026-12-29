@@ -353,7 +353,8 @@
                 "tools": [
                   "watering-can"
                 ]
-              }
+              },
+              "stock": 1
             },
             {
               "id": "sickle-for-turnips",
@@ -367,7 +368,23 @@
                 "tools": [
                   "sickle"
                 ]
-              }
+              },
+              "stock": 1
+            },
+            {
+              "id": "carrot-for-turnip",
+              "label": "Carrot (1 turnip)",
+              "give": {
+                "items": {
+                  "turnip": 1
+                }
+              },
+              "receive": {
+                "items": {
+                  "carrot": 1
+                }
+              },
+              "stock": 2
             }
           ],
           "schedule": [
@@ -932,7 +949,8 @@
                 "tools": [
                   "watering-can"
                 ]
-              }
+              },
+              "stock": 1
             },
             {
               "id": "sickle-for-turnips",
@@ -946,7 +964,23 @@
                 "tools": [
                   "sickle"
                 ]
-              }
+              },
+              "stock": 1
+            },
+            {
+              "id": "carrot-for-turnip",
+              "label": "Carrot (1 turnip)",
+              "give": {
+                "items": {
+                  "turnip": 1
+                }
+              },
+              "receive": {
+                "items": {
+                  "carrot": 1
+                }
+              },
+              "stock": 2
             }
           ],
           "schedule": [

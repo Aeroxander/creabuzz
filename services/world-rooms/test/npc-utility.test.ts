@@ -3722,7 +3722,11 @@ test("both demo worlds open, Tilly starts resting and cycles rest to stroll to t
 
         // Existing demo features are intact beside Tilly.
         assert.equal(view("bram").talkable, true, `${label}/${world.worldId}: Bram still talkable`);
-        assert.deepEqual(view("pip").trades?.map((trade) => trade.id), ["watering-can-for-carrots", "sickle-for-turnips"]);
+        assert.deepEqual(view("pip").trades, [
+          { id: "watering-can-for-carrots", label: "Watering Can (2 carrots)", remaining: 1 },
+          { id: "sickle-for-turnips", label: "Sickle (2 turnips)", remaining: 1 },
+          { id: "carrot-for-turnip", label: "Carrot (1 turnip)", remaining: 2 },
+        ]);
         assert.deepEqual(runtime.world.npcs.find((npc) => npc.id === "bram")!.quests?.map((quest) => quest.id), ["turnip-errand"]);
         assert.deepEqual(runtime.world.tools?.map((tool) => tool.id), ["hoe", "watering-can", "sickle"]);
         assert.equal(view("tilly").talkable, true, `${label}/${world.worldId}: Tilly is talkable`);

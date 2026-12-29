@@ -204,24 +204,33 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   `world-lab-tool-<id>` buttons with `aria-pressed` when `equippedTool` is non-null; the debug hook exposes
   `equippedTool` and `tools`. The demo worlds define `hoe` (plant −1 energy), `watering-can` (water −1 energy) and
   `sickle` (+1 harvest) and stay in the default `stack` mode, where Bram's errand grants the Hoe: the first planting
-  costs 3 energy, the next after the hand-in costs 2. There is no currency shop, stock limit, starting tool, durability
-  or client-computed effect; tools can also be bought through NPC barter trades below.
+  costs 3 energy, the next after the hand-in costs 2. There is no currency shop, starting tool, durability or
+  client-computed effect; tools can also be bought through NPC barter trades below.
 - **Trading:** any talkable NPC may configure `trades` (1..8 barter offers `{ id, label, give: { items }, receive: { items?,
-  tools? } }`; bounded items/counts/labels, receive tools must name configured world tools, at least one receive kind;
-  malformed config fails `world-host: npc "<id>" trades ...`). `world:interest.npcs` carries `trades: [{ id, label }]`
-  only for NPCs with trades; when the focused talkable NPC has trades, `/lab/world` shows a **Trades** row
-  (`world-lab-trades`, buttons `world-lab-trade-<id>` with the label) and the debug hook exposes `tradeFocus`. Clicking
-  sends host-local `trade { npcId, tradeId }`; the host checks ids, session, NPC, trade, authoritative 2.5 m range, that
-  the player does not already own a receive tool, and that the inventory covers every give item — failures mutate
-  nothing (`invalid_trade`, `not_joined`, `unknown_npc`, `unknown_trade`, `too_far`, `trade_already_owned`,
-  `trade_cannot_afford`). Success consumes the give items (deleting zero keys), adds receive items, grants receive tools
-  into `StoredPlayer.tools`, returns `{ npcId, tradeId, label, at }`, broadcasts `world:event` `trade` (chat
-  `<name> traded: <label>`) plus generic `player:action` `trade`, and leaves dialogue nodes/cursors, talk cooldown,
-  energy, claims and quests untouched. There is no mute gate or extra cooldown; item-only trades repeat while affordable
-  and tool trades are refused once owned. Inventories/tools already persist across restarts; trades add no state and no
-  manifest/export data. The demo gives **Pip** two trades — Watering Can (2 carrots) and Sickle (2 turnips) — while the
-  Watering Can costs 2 carrots; because Bram's errand rewards 2 carrots + the Hoe, the demo loop is farm a turnip → hand
-  it to Bram → buy the Watering Can from Pip → farm faster → buy the Sickle.
+  tools? }, stock? }`; bounded items/counts/labels, receive tools must name configured world tools, at least one receive
+  kind; optional per-player `stock` integer 1..1000, omitted = unlimited; malformed config fails `world-host: npc "<id>"
+  trades ...`). `world:interest.npcs` carries `trades` only for NPCs with trades: `{ id, label }` plus
+  `remaining: max(0, stock − count)` for stocked trades (computed per observer; absent for unlimited trades). When the
+  focused talkable NPC has trades, `/lab/world` shows a **Trades** row (`world-lab-trades`, buttons
+  `world-lab-trade-<id>` with the label, a `world-lab-trade-stock-<id>` chip showing `N left`/`Sold out` for stocked
+  trades, and sold-out buttons disabled); the debug hook exposes `tradeFocus`. Clicking sends host-local
+  `trade { npcId, tradeId }`; the host checks ids, session, NPC, trade, authoritative 2.5 m range, that the player does
+  not already own a receive tool, that a stocked trade is not at its per-player limit, and that the inventory covers
+  every give item — failures mutate nothing (`invalid_trade`, `not_joined`, `unknown_npc`, `unknown_trade`, `too_far`,
+  `trade_already_owned`, `trade_out_of_stock`, `trade_cannot_afford`; stock is checked after ownership and before
+  affordability). Success consumes the give items (deleting zero keys), adds receive items, grants receive tools into
+  `StoredPlayer.tools`, increments the player's count by 1 for stocked trades only, returns `{ npcId, tradeId, label,
+  at }`, broadcasts `world:event` `trade` (chat `<name> traded: <label>`) plus generic `player:action` `trade`, and
+  leaves dialogue nodes/cursors, talk cooldown, energy, claims and quests untouched. There is no mute gate or extra
+  cooldown; unlimited item trades repeat while affordable, stocked trades succeed at most `stock` times per player
+  (separate per player), and tool trades are refused once owned. Completed counts live in the per-player host-local
+  `StoredPlayer.tradeCounts` (validated on load; old saves load; persisted across restarts; never carried or cleared by
+  soft exports/imports/portals; stale ids ignored; removing `stock` makes a trade unlimited again, lowering it can sell
+  out immediately and raising it adds remaining). Results/events are unchanged and trades add no manifest fields. The
+  demo gives **Pip** three trades — Watering Can (2 carrots, stock 1), Sickle (2 turnips, stock 1) and Carrot (1
+  turnip, stock 2) — while the Watering Can costs 2 carrots; because Bram's errand rewards 2 carrots + the Hoe, the demo
+  loop is farm a turnip → hand it to Bram or exchange turnips for carrots with Pip (up to 2) → buy the Watering Can →
+  farm faster → buy the Sickle.
 - **Needs-driven NPCs (utility AI):** an NPC may replace its fixed route/schedule with bounded `needs` (1..4: id, start,
   max, growthPerSecond, weight) and `activities` (1..8: id, activity label, route, utility, optional satisfies, relief,
   durationSeconds, optional weatherUtility/timeOfDayUtility/playerUtility), configured together and never with
@@ -338,8 +347,9 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   stay idempotent and completion is unaffected; locked quests are not listed in interest until accepted. The demo world
   has five villagers: **Guide** (Wren; greeting/patrolling schedule, base lines and low-energy/turnip/patrolling rules),
   **Moss** the gardener (avatar `gardener`, stationary at (6.5, 6), `tending`, carrot rule), **Pip** the merchant
-  (avatar `merchant`, stationary at (11.5, 1.5), `trading`, tomato rule and two barter trades for the Watering Can and
-  Sickle), **Bram** the elder (default Wren avatar, stationary at (3.5, 1.5), a dialogue tree with `Bram's Turnip
+  (avatar `merchant`, stationary at (11.5, 1.5), `trading`, tomato rule and three stock-limited barter trades — Watering
+  Can for 2 carrots (stock 1), Sickle for 2 turnips (stock 1) and Carrot for 1 turnip (stock 2)), **Bram** the elder
+  (default Wren avatar, stationary at (3.5, 1.5), a dialogue tree with `Bram's Turnip
   Errand`: bring 1 turnip for 2 carrots and the **Hoe** tool) and **Tilly** the gardener (avatar `gardener`, needs-driven
   utility AI cycling resting at (2.5, 6.5) → strolling → tending at (-4.5, 1.5) in clear daytime, preferring rest in
   rain/heat/night via weather/time modifiers, liking an audience within 4 m of the tend patch and being shy about
@@ -502,7 +512,20 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   cost 2/1/1 and harvesting it yielded **2 turnips** (Sickle bonus), leaving energy 2. The trade panel disappeared when
   leaving Pip's range. Screenshot: [images/one-game-world-lab-trades.png](images/one-game-world-lab-trades.png);
   a live-demo check walked to Pip at `(11.5, 1.5)` and found focus `Talk to Pip` with both demo trades
-  (`Watering Can (2 carrots)`, `Sickle (2 turnips)`) and no tools yet;
+  (`Watering Can (2 carrots)`, `Sickle (2 turnips)`) and no tools yet (this run predates stock limits);
+- a **stock-limited trade run** in a Garden with two clients (grow 2 s, energy max 60 starting 50, costs 1/1/1, regen 0,
+  no tools; Pip at `(2.2, 2.2)` with `Carrot (1 turnip)` stock 2 and an unlimited `Tomato (1 turnip)` trade): Alice
+  claimed plot-2 and farmed 3 turnips with E (energy 50 → 41, inventory turnip × 3), then both clients walked to Pip.
+  Initially Alice and Bob each saw the carrot button enabled with `2 left` (`tradeFocus` remaining 2) and the tomato
+  button had **no** stock chip or `remaining`. Alice's first purchase showed `1 left` (turnip 2, carrot 1); the second
+  showed **`Sold out`** with the button disabled (turnip 1, carrot 2) while Bob still saw **`2 left`** and remaining 2.
+  Alice's unlimited tomato purchase succeeded (tomato 1, turnip 0) with no stock chip. The save file held
+  `tradeCounts.pip["carrot-for-turnip"] = 2` for Alice and no tomato count. After a real SIGTERM host restart on the same
+  data dir both clients auto-reconnected at Pip: Alice was still sold out with carrot 2, tomato 1, energy 41, and Bob
+  still had `2 left`. Screenshot: [images/one-game-world-lab-trade-stock.png](images/one-game-world-lab-trade-stock.png);
+- a **live-demo stock check**: walking to Pip at `(11.5, 1.5)` showed three trade buttons and chips
+  `Watering Can (2 carrots)` **1 left**, `Sickle (2 turnips)` **1 left**, `Carrot (1 turnip)` **2 left**, with
+  `tradeFocus` remaining 1/1/2 and no errors;
 - a **utility-AI run** against a Plaza with one needs-driven NPC (4× faster cycle: rest 2 s, stroll 3 s, tend 2.5 s;
   work/rest growth 2.0/3.2): 12.5 s of sampling recorded the repeating order **resting → strolling → tending → resting →
   strolling → tending**. The HUD rows read `Tilly gardener · resting` at `(2.5, 6.5)`, `Tilly gardener · strolling` at
@@ -646,12 +669,12 @@ Automated unit tests cover the pure layer: **55 new tests** across collision, ch
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
 4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **88** (69 + 4 manifest-verification + 4
 protocol-template + 4 NPC-talk-helper + 5 scene-transform + 2 performance-helper tests), framework **45** (36 + manifest gameplay + 8 browser
-template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **369 tests** (42 existing + 7
+template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **382 tests** (42 existing + 7
 collision/config/`/worlds` + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1
 legacy-move-gate + 1 crop-selection + 10 NPC route/interest + 11 NPC dialogue + 13 dialogue-rule + 9 NPC schedule + 9
 scene-prop + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain
 + 15 environment + 9 weather-growth + 10 rain-watering + 19 tools + 20 trade + 18 utility-AI + 12 utility-environment
-+ 13 utility-presence + 8 needs-persistence + 16 tool-equip tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice
++ 13 utility-presence + 8 needs-persistence + 16 tool-equip + 13 trade-stock tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice
 payloads, `quest` accept/complete events, `rest`, `trade`, seasonal harvest counts, environment
 phases/weather/forecast and regen/growth/watering, tool grants/discounts/harvest bonuses, energy and duplicate
 suppression).
@@ -694,7 +717,7 @@ Idle).
   trees), additional distinct villager designs/animations (three palette rigs exist; Tilly adds a fifth demo NPC),
   deeper weather (day/night, weather
   with energy-regen, planting-time growth and rain auto-watering effects plus a next-weather forecast are in place),
-  deeper tools (durability/currency shops/stock limits; barter trades and opt-in tool switching exist), physical-device performance/long-session
+  deeper tools (durability/currency shops; barter trades with stock limits and opt-in tool switching exist), physical-device performance/long-session
   coverage and converted CC0 asset packs. Gameplay data does not travel through portals; the target host enforces its own
   signed rules. The world lab verifies manifest signatures/expiry/host+world binding before using `gameplay`; session
   proofs/portal consent now come from shared `playerSessionProofTemplate`/`portalConsentTemplate` builders and commands
@@ -773,7 +796,7 @@ Idle).
    now), dynamic obstacle replanning, crowd separation/behaviour trees, random utility weighting, and additional
    villager characters (the guide rig exists now); NPC state/save semantics, signed/content-owned routes and a typed
    `NpcDecisionProvider` seam for optional server-side models.
-5. **Game loop.** Add deeper tools (durability, currency shops/stock limits), deeper weather (3D lighting,
+5. **Game loop.** Add deeper tools (durability, currency shops), deeper weather (3D lighting,
    pests) and a
    combined homestead/town world with claims and social groups, and a multi-player vertical slice; host-restart
    persistence is browser-verified with auto-reconnect, and seasonal growth/yield rules, a day/night-weather cycle with
@@ -793,7 +816,7 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 369 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment + 9 weather-growth + 10 rain-watering + 19 tools + 20 trade + 18 utility-AI + 12 utility-environment + 13 utility-presence + 8 needs-persistence + 16 tool-equip tests
+pnpm --filter @creaton/world-rooms test        # 382 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment + 9 weather-growth + 10 rain-watering + 19 tools + 20 trade + 18 utility-AI + 12 utility-environment + 13 utility-presence + 8 needs-persistence + 16 tool-equip + 13 trade-stock tests
 
 # web client/package tests + build
 cd gameweb

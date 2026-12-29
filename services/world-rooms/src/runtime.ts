@@ -87,7 +87,9 @@ import {
   emptyWorldSave,
   ensureStoredPlayer,
   getStoredQuestStatus,
+  getStoredTradeCount,
   grantStoredTools,
+  incrementStoredTradeCount,
   setStoredQuestStatus,
   softStateOf,
   validateSoftStateMap,
@@ -377,6 +379,11 @@ export interface InterestPayload {
 export interface NpcTradeView {
   id: string;
   label: string;
+  /**
+   * Remaining completions for this observing player. Present only when the
+   * trade configures `stock`; unlimited trades keep exactly `{ id, label }`.
+   */
+  remaining?: number;
 }
 
 /** One player-tracked NPC quest as exposed through `world:interest.self.quests`. */
@@ -874,6 +881,7 @@ export class WorldRuntime {
         label: trade.label,
         give: { items: { ...trade.give.items } },
         receive: { items: { ...trade.receive.items }, tools: [...trade.receive.tools] },
+        stock: trade.stock,
       })),
       schedule,
       activeSegmentIndex: -1,
@@ -1120,8 +1128,11 @@ export class WorldRuntime {
     return changed;
   }
 
-  /** Current pose of every NPC, independent of interest filtering. */
-  private npcViews(): NpcView[] {
+  /**
+   * Current pose of every NPC, independent of interest filtering. Trade
+   * `remaining` is computed per observing player from host-local counts.
+   */
+  private npcViews(player: StoredPlayer): NpcView[] {
     return this.npcRunners.map((npc) => {
       const state = npc.follower.state;
       return {
@@ -1140,7 +1151,19 @@ export class WorldRuntime {
           : {
               needs: npc.needs.map((need) => ({ id: need.id, value: need.value, max: need.max })),
             }),
-        ...(npc.trades.length === 0 ? {} : { trades: npc.trades.map(({ id, label }) => ({ id, label })) }),
+        ...(npc.trades.length === 0
+          ? {}
+          : {
+              trades: npc.trades.map((trade): NpcTradeView => {
+                if (trade.stock === null) return { id: trade.id, label: trade.label };
+                const used = getStoredTradeCount(player, npc.id, trade.id);
+                return {
+                  id: trade.id,
+                  label: trade.label,
+                  remaining: Math.max(0, trade.stock - used),
+                };
+              }),
+            }),
       };
     });
   }
@@ -1540,7 +1563,7 @@ export class WorldRuntime {
       plots,
       ...(gardenSeasons === undefined ? {} : { season: seasonAt(gardenSeasons, now) }),
       ...(environment === undefined ? {} : { environment }),
-      npcs: this.npcViews(),
+      npcs: this.npcViews(player),
     };
     try {
       session.transport.send("world:interest", payload);
@@ -2034,6 +2057,15 @@ export class WorldRuntime {
     if (trade.receive.tools.some((toolId) => owned.has(toolId))) {
       return { ok: false, error: "You already own that tool.", code: "trade_already_owned" };
     }
+    // Stock is checked after ownership so a repeat tool purchase still reports
+    // the owned tool, and before affordability so a sold-out trade is refused
+    // before its cost is considered.
+    if (trade.stock !== null) {
+      const completed = getStoredTradeCount(player, npc.id, trade.id);
+      if (completed >= trade.stock) {
+        return { ok: false, error: "That trade is sold out.", code: "trade_out_of_stock" };
+      }
+    }
     for (const [item, count] of Object.entries(trade.give.items)) {
       if ((player.inventory[item] ?? 0) < count) {
         return { ok: false, error: "You don't have what that trade needs.", code: "trade_cannot_afford" };
@@ -2057,6 +2089,7 @@ export class WorldRuntime {
     // when the player had no valid selection; an existing active tool stays.
     // An item-only trade grants no tools and so never records a selection.
     if (trade.receive.tools.length > 0) this.ensureEquippedTool(player);
+    if (trade.stock !== null) incrementStoredTradeCount(player, npc.id, trade.id, trade.stock);
     this.broadcastEvent({
       type: "trade",
       data: {
