@@ -557,6 +557,13 @@ Verified in Chromium with WebGPU:
   stopping the host held `npcUtilityDraws: { wanderer: 24 }` (8 decisions × 3 draws; no `steady` entry) with `npcNeeds`
   for `steady`/`tilly`/`wanderer`. The client has no new code for this: it already renders the host-chosen `activity`
   label and the needs row.
+- **NPC crowd separation:** in a Garden with two added identical-route walkers (`twin-a`, `twin-b`: route `(-8,5) →
+  (-8,-2) → (-3,-2)` looped at 1.4 u/s), `npcSeparation: { radius: 1.8, strength: 1 }` kept them 1.798–1.859 m apart
+  (avg 1.819) across 107 samples while they walked the same route in parallel; the same world without `npcSeparation`
+  reported distance 0 for all 107 samples. `/worlds` exposed no separation config and the client required no changes: it
+  simply interpolates/renders the host's authoritative `npcs[].x/z`. Screenshots:
+  `docs/game-framework/images/one-game-world-lab-crowd-separation.png` and
+  `docs/game-framework/images/one-game-world-lab-crowd-separation-baseline.png`.
 - **NPC needs HUD + persistence:** against a Plaza with Guide and Tilly (Tilly `work` start 10, max 100, growth 2/s, one
   60 s `tending` activity at `(-4.5, 1.5)`), the needs row under Tilly moved `work 12/100` → `work 22/100` over 5 s
   (snapshot 11.63 → 21.59) while she stayed tending at `(-4.5, 1.5)`; Guide rendered no needs row and exposed no `needs`.
@@ -786,13 +793,14 @@ and utility-based (deterministic by default with config-order ties; optional hos
 jitter with persisted draw counters and no client control; optional `weatherUtility`/`timeOfDayUtility` and
 `playerUtility` bonuses are applied only at choice boundaries; demo Tilly cycles resting/strolling/tending in clear
 daytime, rests in rain/heat/night and prefers tending to resting when watched; need values persist host-side and render
-in a needs row, which continues after a host restart), but there is no per-player identity weighting,
-dynamic obstacle replanning, crowd separation or decision-provider seam. Terrain slopes/steps/Jolt, deeper quests, deeper tools, deeper weather simulation and
+in a needs row, which continues after a host restart); optional host-side `npcSeparation` nudges overlapping NPCs apart
+(no repathing or player avoidance), but there is no per-player identity weighting,
+dynamic obstacle replanning or decision-provider seam. Terrain slopes/steps/Jolt, deeper quests, deeper tools, deeper weather simulation and
 further asset production (more villager characters/outfits and clips, converted CC0 packs, LOD/texture pipeline) remain
 future work (fixed timed schedules are host-side and the HUD shows their activity); host-restart persistence with
 auto-reconnect, bench rest, seasonal Garden play, day/night-weather presentation, forecast, regen, crop-growth and rain
 auto-watering, environment-driven 3D lighting (sun/sky/ambient and lantern glow), crop pests (freeze/clear/harvest-block), branching dialogue with choice filtering, fetch quests (including multi-objective needs, repeatable, timed and sequential quests with countdown/expiry, ordered hand-ins and per-step rewards/step lines), prerequisite chains, quest-unlocked tools with optional durability and opt-in equip-mode
-switching, stock-limited NPC barter/coin trades, optional coins HUD, needs-driven utility NPCs with weather/time and player-presence weighting, optional seeded random utility weighting with persisted draw counters, the needs HUD
+switching, stock-limited NPC barter/coin trades, optional coins HUD, needs-driven utility NPCs with weather/time and player-presence weighting, optional seeded random utility weighting with persisted draw counters, optional NPC crowd separation (`npcSeparation`), the needs HUD
 with persisted need values,
 low-power rendering/telemetry and the demo quest-giver Bram/merchant Pip/Tilly are
 browser-verified; legacy absolute `move` is disabled by default on the host,

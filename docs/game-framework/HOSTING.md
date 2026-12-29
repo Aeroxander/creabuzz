@@ -177,7 +177,8 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   worlds and [`examples/local.json`](examples/local.json) include four pillar boxes at x/z ±12 that match the client's
   decorative pillars. `spawn` defaults to `{x:0,z:0}`, must be finite and within ±`boundsHalfExtent`, and is used only
   when a player is first created; existing saved positions are kept.
-- `npcs` are host-controlled visual actors (not players). Routes/schedules/dialogue remain host config, but utility
+- `npcs` are host-controlled visual actors (not players). Routes/schedules/dialogue remain host config, and an optional
+  world-level `npcSeparation` nudges overlapping NPCs apart after each tick (see "Crowd separation" below), but utility
   NPCs persist their current **need values** in `WorldSave.npcNeeds` (see "Needs-driven NPCs" below). Each entry needs a
   non-empty `id` (unique per world after trim) and `name`, plus a `route` of 1..128 finite `{x,z}` waypoints within
   ±`boundsHalfExtent`; `kind` defaults to `"npc"`, `speed` (units/s) to `1.5` and `loop` to `true`. Optional
@@ -674,7 +675,8 @@ the source manifest from trust, verifies the export
   `minEnergy ≤ maxEnergy`, 1..16 lines ≤280 chars); optional `dialogueTree` (1..16 nodes, unique node ids ≤32 chars,
   text ≤280 chars, 0..4 choices per node with unique ids ≤32 chars, labels ≤60 chars and `next` naming an existing
   node, `start` naming a node, not combined with `dialogue`/`dialogueRules`); optional world-level
-  `filterDialogueChoices` boolean (default false; hides unavailable quest choices, see above); optional quests (1..4 per NPC, id ≤32,
+  `npcSeparation` (`radius` 0.5..5 default 1.5, `strength` 0..1 default 0.5; host-local, never in `/worlds` or manifest);
+  optional world-level `filterDialogueChoices` boolean (default false; hides unavailable quest choices, see above); optional quests (1..4 per NPC, id ≤32,
   title ≤60, need either legacy item ≤32 + integer count 1..1000 or 1..4 item entries with keys ≤32 and integer counts
   1..1000 (forms not combinable), reward items ≤8 with integer counts 1..1000, energy reward >0 and
   ≤10000 only when Garden energy is enabled, optional `repeatable` boolean (default false), optional `timeLimitSeconds`
@@ -781,6 +783,29 @@ schedule) and the client HUD shows it next to the NPC. Schedules are static host
 schedule activity/route state is ephemeral; there is no hiding or automatic travel between segments. Contextual dialogue rules can vary spoken
 lines by active activity, player inventory or energy (see below).
 
+**Crowd separation.** An optional world-level `npcSeparation` (`{ radius?, strength? }`; `radius` finite 0.5..5 default
+1.5, `strength` finite 0..1 default 0.5; unknown fields dropped; resolved present only when configured) nudges overlapping
+host NPCs apart so they do not stack on each other. Malformed values fail startup with `world-host: world "<worldId>"
+npcSeparation must be an object`, `...npcSeparation.radius must be a finite number between 0.5 and 5` or
+`...npcSeparation.strength must be a finite number between 0 and 1`. After every NPC tick (after all route/schedule/utility
+movement and resets, before interest snapshots) each unordered pair of NPCs in config order (i < j) closer than `radius`
+is separated: "moving" means `!stopped && !done && speed > 0`; if both are moving each is pushed away along the pair
+normal by `(radius - dist) * strength / 2`, if only one is moving it is pushed by the full `(radius - dist) * strength`,
+and two stationary NPCs are left alone. An exact overlap (`dist <= 1e-6`) uses a deterministic direction derived from the
+pair indices, so identical-route NPCs separate the same way every run. A pushed point is accepted only when it is inside
+the navigation grid and walkable (collision boxes/circles + padding); otherwise the host tries an X-only then Z-only slide
+from the old position, else leaves that NPC where it was — separation never pushes an NPC into a wall or out of bounds
+and never snaps to a grid centre. Only `follower.state.x/z` change: `yaw`, `speed`, `done`, `stopped`, route targets,
+activity/schedule/utility state, timers and needs are untouched, so a nudged NPC continues toward the same target next
+tick and there is no repathing, teleport to a route start, hiding or player avoidance (host NPCs still neither block nor
+avoid players). Separation applies to base-route, schedule and utility NPCs equally, only when configured; demo worlds
+configure none. It is host-local simulation config: `/worlds`, the signed manifest, saves, exports and portals add
+nothing, and interest carries only the resulting authoritative x/z. A browser run (two identical-route `twin-a`/`twin-b`
+walkers in a Garden, route `(-8,5) → (-8,-2) → (-3,-2)` looped at 1.4 u/s) kept them 1.798–1.859 m apart (avg 1.819;
+107 samples) with `npcSeparation: { radius: 1.8, strength: 1 }`, while the same world without `npcSeparation` reported
+distance 0 for all 107 samples; `/worlds` exposed no separation config. Screenshots:
+`images/one-game-world-lab-crowd-separation.png` and `images/one-game-world-lab-crowd-separation-baseline.png`.
+
 **Needs-driven NPCs (utility AI).** An NPC may instead configure `needs` (1..4: `{ id, start?, max?, growthPerSecond?,
 weight? }`; id trimmed unique 1..32 chars, start finite 0..10000 default 0, max finite >0..10000 default 100 with
 `start <= max`, growth 0..1000 default 1, weight 0..1000 default 1) and `activities` (1..8: `{ id, activity, route,
@@ -878,8 +903,8 @@ and after a real host restart on the same data dir the client auto-reconnected t
 (`work 26/100` → `work 29/100`) with Tilly re-tending at `(-4.5, 1.5)`; Guide rendered no needs row. The live demo showed
 Tilly's row (`work 4/100 · rest 26/100` → `work 5/100 · rest 2/100`) while the other four NPCs exposed none. The model
 is deterministic by default and bounded: weather/day-night and player-presence modifiers, need persistence, optional
-seeded `utilityRandomness` with persisted draw counters and the needs HUD are in place, but there is no per-player
-identity weighting, dynamic obstacle replanning, crowd separation or LLM provider.
+seeded `utilityRandomness` with persisted draw counters, optional world-level `npcSeparation` crowd separation and the
+needs HUD are in place, but there is no per-player identity weighting, dynamic obstacle replanning or LLM provider.
 
 **Talking to NPCs.** A configured `dialogue` list, at least one `dialogueRules` entry, or a `dialogueTree` makes an
 NPC talkable (`talkable: true` in interest). The host-local `talk { npcId }` command trims the id, requires the player's

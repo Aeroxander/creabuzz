@@ -999,6 +999,25 @@ export interface ResolvedWorldCoins {
   starting: number;
 }
 
+/**
+ * Optional host-local NPC crowd separation. After every NPC tick, overlapping
+ * NPCs are nudged apart within walkable space so host NPCs do not stack on
+ * each other. Purely a host simulation detail: never signed into the manifest,
+ * exposed through `/worlds`, persisted in a save, exported or portalled.
+ */
+export interface NpcSeparationDefinition {
+  /** Minimum desired NPC-to-NPC distance; finite 0.5..5. Defaults to 1.5. */
+  radius?: number;
+  /** Fraction of the overlap resolved per tick; finite 0..1. Defaults to 0.5. */
+  strength?: number;
+}
+
+/** Normalized host-local NPC crowd separation. */
+export interface ResolvedNpcSeparation {
+  radius: number;
+  strength: number;
+}
+
 export interface WorldDefinition {
   worldId: string;
   name: string;
@@ -1038,6 +1057,11 @@ export interface WorldDefinition {
    * the world has no coins and keeps the exact prior config and runtime shape.
    */
   coins?: WorldCoinsDefinition;
+  /**
+   * Optional host-local NPC crowd separation. Omitted means no separation pass
+   * and keeps the exact prior runtime behavior and resolved world shape.
+   */
+  npcSeparation?: NpcSeparationDefinition;
   /**
    * Optional host-local tools unlocked through NPC quest rewards or barter
    * trades. Effects only matter in Garden worlds; tools are never signed into
@@ -1144,6 +1168,8 @@ export interface ResolvedWorldDefinition {
   tools?: ResolvedToolDefinition[];
   /** Normalized host-local coins; present only when configured, so coin-free worlds keep their exact shape. */
   coins?: ResolvedWorldCoins;
+  /** Normalized host-local NPC crowd separation; present only when configured. */
+  npcSeparation?: ResolvedNpcSeparation;
   /** Resolved tool application mode; always present (`"stack"` by default). */
   toolMode: ToolMode;
   /** Present only when the world enables dialogue-choice filtering. */
@@ -3627,6 +3653,43 @@ function resolveWorldCoins(worldId: string, raw: unknown): ResolvedWorldCoins | 
 }
 
 /**
+ * Validate and normalize one world's optional host-local NPC crowd separation.
+ * Only `radius` and `strength` are copied, so unknown fields never reach the
+ * runtime. Omitted `npcSeparation` returns `undefined` so unconfigured worlds
+ * keep their exact resolved shape and runtime behavior.
+ */
+function resolveWorldNpcSeparation(worldId: string, raw: unknown): ResolvedNpcSeparation | undefined {
+  if (raw === undefined) return undefined;
+  const prefix = `world-host: world "${worldId}" npcSeparation`;
+  if (!isRecord(raw)) throw new Error(`${prefix} must be an object`);
+  let radius = 1.5;
+  if (raw.radius !== undefined) {
+    if (
+      typeof raw.radius !== "number" ||
+      !Number.isFinite(raw.radius) ||
+      raw.radius < 0.5 ||
+      raw.radius > 5
+    ) {
+      throw new Error(`${prefix}.radius must be a finite number between 0.5 and 5`);
+    }
+    radius = raw.radius;
+  }
+  let strength = 0.5;
+  if (raw.strength !== undefined) {
+    if (
+      typeof raw.strength !== "number" ||
+      !Number.isFinite(raw.strength) ||
+      raw.strength < 0 ||
+      raw.strength > 1
+    ) {
+      throw new Error(`${prefix}.strength must be a finite number between 0 and 1`);
+    }
+    strength = raw.strength;
+  }
+  return { radius, strength };
+}
+
+/**
  * Validate and normalize one world's NPCs. Unknown fields are never copied into
  * the runtime, and malformed definitions are rejected with `world-host: npc ...`
  * errors so an operator typo cannot silently remove or move an actor. Route
@@ -3868,6 +3931,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
       world.filterDialogueChoices,
     );
     const coins = resolveWorldCoins(world.worldId, world.coins);
+    const npcSeparation = resolveWorldNpcSeparation(world.worldId, world.npcSeparation);
     const toolIds = tools === undefined ? undefined : new Set(tools.map((tool) => tool.id));
     const energy = gardenDefaults ? resolveGardenEnergy(world.worldId, world.garden?.energy) : undefined;
     // Quests are resolved after energy so an energy reward is accepted only
@@ -3923,6 +3987,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
       npcs,
       ...(tools === undefined ? {} : { tools }),
       ...(coins === undefined ? {} : { coins }),
+      ...(npcSeparation === undefined ? {} : { npcSeparation }),
       toolMode,
       ...(filterDialogueChoices === undefined ? {} : { filterDialogueChoices }),
       spawn,

@@ -27,7 +27,8 @@ fixed cycles keyed by the persisted world clock: the host selects the `[from,to)
 `elapsedSeconds % cycleSeconds`, resets to the segment's route start on a change (`nearestWalkable`), and reports the
 segment's `activity` (null when unscheduled); a one-point segment stands still. Base NPC, schedule and dialogue state is
 ephemeral; utility-AI need values persist in `WorldSave.npcNeeds` and optional random draw counters in
-`WorldSave.npcUtilityDraws` (see below). NPCs are not in exports or the signed
+`WorldSave.npcUtilityDraws` (see below). An optional world-level `npcSeparation` nudges overlapping NPCs apart after each
+tick (host-local only). NPCs are not in exports or the signed
 manifest `gameplay` descriptor, and never block players. The
 host-local `talk { npcId }` command re-checks the shared 2.5 m range against the authoritative pose, rejects silent
 NPCs, muted players and repeat attempts within 250 ms, and reports `invalid_talk`/`unknown_npc`/`too_far`/
@@ -371,6 +372,22 @@ gave `Coins 4`; buying gave `Coins 1`/stock `1 left`; a second purchase was refu
 `Coins 0`, carrot ×2 and `Sold out`/disabled; saved `coins: 0` and `tradeCounts.pip["buy-carrot"] = 2`; after a real
 restart `Coins 0`, carrot ×2 and sold-out persisted. A live demo check confirmed coin-free behavior.
 
+An optional world-level `npcSeparation` (`{ radius?, strength? }`; radius finite 0.5..5 default 1.5, strength finite 0..1
+default 0.5; unknown fields dropped; resolved only when configured) nudges overlapping NPCs apart after every NPC tick,
+before need/edit sync and interest snapshots. Malformed values fail startup with `world-host: world "<worldId>"
+npcSeparation must be an object`, `...npcSeparation.radius must be a finite number between 0.5 and 5` or
+`...npcSeparation.strength must be a finite number between 0 and 1`. Unordered NPC pairs in config order closer than
+`radius` are separated: moving (`!stopped && !done && speed > 0`) pairs each move half of `(radius - dist) * strength`
+along the pair normal, a mover against a stationary NPC takes the full push, two stationary NPCs stay, and exact overlaps
+use a deterministic pair-index direction. Pushed points are accepted only inside the walkable navigation grid (collision
+padding included), else an X-only then Z-only slide from the old position is tried, else the NPC stays. Only
+`follower.state.x/z` change: routes/targets, schedule/utility state, timers, needs, yaw/speed/done and players are
+untouched (no repathing, teleport, hiding or player avoidance). It is host-local config: `/worlds`, the manifest, saves,
+exports and interest shapes add nothing (interest carries the nudged authoritative x/z). Demo worlds configure none. A
+browser run with two identical-route walkers kept 1.798–1.859 m apart (avg 1.819, 107 samples) with `npcSeparation:
+{ radius: 1.8, strength: 1 }`, while the same world without it reported distance 0 for all 107 samples; `/worlds` exposed
+no separation config.
+
 NPCs can replace their fixed route/schedule with **needs-driven utility AI** (deterministic unless optional
 `utilityRandomness` adds seeded jitter) (`needs` 1..4 + `activities`
 1..8, configured together and never with `schedule`; `needs`: unique id ≤32 chars, start 0..10000 default 0, max >0..10000
@@ -446,8 +463,11 @@ browser run (two added Garden NPCs `steady` and `wanderer`, one `bored` need wei
 15 s showed `steady` always `alpha` while `wanderer` varied `alpha → beta → gamma → beta`; HUD rows read `Steady tester ·
 alpha | -2.5 / 0.5 | bored 0/100` and `Wanderer tester · alpha | 3.5 / 0.5 | bored 0/100`, `/worlds` exposed no randomness,
 and the garden save after stopping the host held `npcUtilityDraws: { wanderer: 24 }` (8 decisions × 3 draws; no `steady`
-entry) with `npcNeeds` for `steady`/`tilly`/`wanderer`. There is no per-player identity weighting, dynamic replanning,
-crowd separation or LLM/decision-provider seam.
+entry) with `npcNeeds` for `steady`/`tilly`/`wanderer`. A crowd-separation browser run (two identical-route `twin-a`/`twin-b`
+Garden walkers) kept them 1.798–1.859 m apart (avg 1.819, 107 samples) with `npcSeparation: { radius: 1.8, strength: 1 }`,
+while the same world without it reported distance 0 for all 107 samples; `/worlds` exposed no separation config. There is
+no per-player identity weighting, dynamic replanning or LLM/decision-provider seam (optional NPC–NPC crowd separation
+exists).
 
 Worlds can also declare decorative **scene props** (`scene.props`: supported Baku assets `tree`, `cafe-set`, `well`,
 `bench`, `lantern`, `fence`; at most 64, finite x/z within bounds, yaw radians, scale 0.25..4; malformed/unknown entries
@@ -651,4 +671,8 @@ reward errors unchanged; demo untouched; step reward item/energy/tool/coin grant
 uses and equip; no rewards on failed/expired/filtered/rate-limited hand-ins; steps without reward grant nothing; final
 hand-in grants the final reward on top; repeatable cycles re-grant; multi-item step rewards; expiry/re-accept reset;
 step `line` used for `npc:talk` and result for speaker and observers while `nodeId`, active node and choices follow the
-destination; no line → node text; accept/final unchanged; interest/manifest/`/worlds` unchanged; 542 tests total).
+destination; no line → node text; accept/final unchanged; interest/manifest/`/worlds` unchanged), 20 separation tests
+(`npcSeparation` config defaults/bounds/errors/omitted shape and demo/config non-exposure; identical-route coincidence
+without config vs deterministic separation with it; half/full pushes, stationary pairs, strength scaling, deterministic
+zero-distance fallback, radius boundary; walkable/axis-slide/bounds clamping; schedule reset ordering, route
+continuation/utility state preservation; interest shape and player isolation; 562 tests total).

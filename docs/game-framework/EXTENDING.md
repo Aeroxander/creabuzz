@@ -320,10 +320,13 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    values persist in `WorldSave.npcNeeds` and random draw counters in host-local `WorldSave.npcUtilityDraws` (restored so
    restarts continue the seeded sequence), with needs exposed read-only as interest `needs` for the HUD while
    activity/timer/pose remain ephemeral; demo Tilly cycles resting/strolling/tending in clear daytime, rests in
-   rain/heat/night and prefers tending to resting when watched). Host-restart persistence with client
+   rain/heat/night and prefers tending to resting when watched). Optional world-level `npcSeparation` (`radius` 0.5..5
+   default 1.5, `strength` 0..1 default 0.5; validated host-local config, absent from `/worlds`/manifest/saves) nudges
+   overlapping NPCs apart after each tick on walkable cells (both movers half each, mover vs stationary full, stationary
+   pairs stay; deterministic zero-distance fallback; no repathing, teleport or player avoidance). Host-restart persistence with client
    auto-reconnect is browser-verified.
    Next: deeper quests (random/branching objectives), dynamic
-   replanning/crowd separation or per-player identity weighting, or a decision-provider seam, deeper tools/economy (general shop UI, starting tools), deeper weather (cloud/rain physics, cross-host calendar),
+   obstacle replanning or per-player identity weighting, or a decision-provider seam, deeper tools/economy (general shop UI, starting tools), deeper weather (cloud/rain physics, cross-host calendar),
    physical-device and long-session performance coverage, and content-pipeline work (more villager characters/outfits and
    clips, converted CC0 packs, LODs/textures/collider tooling). The controller is flat-ground today. Keep Godot as a single-client pivot decision,
    not a second client maintained in parallel.

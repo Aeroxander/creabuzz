@@ -346,7 +346,22 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   (e.g. `work 5/100 · rest 2/100`). The model is deterministic by default and bounded: weather/day-night and
   player-presence modifiers, persisted need values and the needs HUD exist, and optional host-config `utilityRandomness`
   adds seeded random weighting with persisted draw counters; there is no per-player identity weighting,
-  dynamic obstacle replanning, crowd separation or LLM/decision-provider integration.
+  dynamic obstacle replanning or LLM/decision-provider integration.
+- **Crowd separation:** a world may set optional `npcSeparation` (`{ radius?, strength? }`: radius finite 0.5..5 default
+  1.5, strength finite 0..1 default 0.5; unknown fields dropped; resolved only when configured; malformed fails
+  `world-host: world "<id>" npcSeparation must be an object` / `.radius must be a finite number between 0.5 and 5` /
+  `.strength must be a finite number between 0 and 1`). After each NPC tick (after all movement/resets, before interest)
+  every unordered NPC pair closer than `radius` is nudged apart: both moving (`!stopped && !done && speed > 0`) → each
+  moves half of `(radius - dist) * strength` along the pair normal; only one moving → it takes the full push; two
+  stationary NPCs stay; an exact overlap uses a deterministic pair-index direction. Pushes are accepted only on walkable
+  grid cells (grid bounds + collision padding), else an X-only then Z-only slide from the old position is tried, else the
+  NPC stays. Only `follower.state.x/z` change — routes, targets, activity/schedule/utility state, yaw/speed and players
+  are untouched, so there is no repathing, teleport, hiding or player avoidance; host-local only (`/worlds`, manifest,
+  saves, exports and interest shapes unchanged; interest simply carries the nudged authoritative x/z). Demo worlds
+  configure none. Browser run: two identical-route `twin-a`/`twin-b` walkers stayed 1.798–1.859 m apart (avg 1.819, 107
+  samples) with `npcSeparation: { radius: 1.8, strength: 1 }`, vs distance 0 for all 107 samples without it; `/worlds`
+  exposed nothing. Screenshots: [images/one-game-world-lab-crowd-separation.png](images/one-game-world-lab-crowd-separation.png)
+  and [images/one-game-world-lab-crowd-separation-baseline.png](images/one-game-world-lab-crowd-separation-baseline.png).
 - **Performance and low-power rendering:** `/lab/world` has a `world-lab-performance` card with a **Low-power mode**
   checkbox (`world-lab-low-power`) and a live readout (`world-lab-perf`, e.g. `30 fps · 114 draws · 151 instances ·
   scale 0.52 · 721×515`). `Scene.View.onFrame` writes fps/draws/instances/renderScale/dpr/backing size/frame/sim/render
@@ -809,6 +824,12 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   alpha | 3.5 / 0.5 | bored 0/100`; `/worlds` exposed no randomness or draw fields, and the garden save after stopping
   the host held `npcUtilityDraws: { wanderer: 24 }` (8 decisions × 3 draws; no `steady` entry) with `npcNeeds` for
   `steady`/`tilly`/`wanderer`;
+- a **crowd-separation run** in a Garden with two added identical-route walkers (`twin-a`, `twin-b`: route `(-8,5) →
+  (-8,-2) → (-3,-2)` looped at 1.4 u/s): with `npcSeparation: { radius: 1.8, strength: 1 }`, 107 samples kept them
+  1.798–1.859 m apart (avg 1.819) while they walked the same route in parallel; the same world without `npcSeparation`
+  reported distance 0 for all 107 samples (exact overlap). `/worlds` exposed no `npcSeparation` in either run. Screenshots:
+  [images/one-game-world-lab-crowd-separation.png](images/one-game-world-lab-crowd-separation.png) and
+  [images/one-game-world-lab-crowd-separation-baseline.png](images/one-game-world-lab-crowd-separation-baseline.png);
 - a **live-demo Tilly check** after her audience/shyness modifiers were added: five NPCs, weather heat/day, Tilly
   transitioned `resting → tending` with HUD `Tilly gardener · tending · -4.5 / 1.5`;
 - an **NPC needs HUD + restart run** with a real host restart on the same data dir (Plaza with Guide and Tilly; Tilly
@@ -925,12 +946,12 @@ Automated unit tests cover the pure layer: **55 new tests** across collision, ch
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
 4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **100** (69 + 12 world-lighting + 4
 manifest-verification + 4 protocol-template + 4 NPC-talk-helper + 5 scene-transform + 2 performance-helper tests), framework **45** (36 + manifest gameplay + 8 browser
-template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **542 tests** (42 existing + 7
+template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **562 tests** (42 existing + 7
 collision/config/`/worlds` + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1
 legacy-move-gate + 1 crop-selection + 10 NPC route/interest + 11 NPC dialogue + 13 dialogue-rule + 9 NPC schedule + 9
 scene-prop + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain
 + 15 environment + 9 weather-growth + 10 rain-watering + 19 tools + 20 trade + 18 utility-AI + 12 utility-environment
-+ 13 utility-presence + 21 utility-random + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 20 tool-durability + 13 choice-filter + 21 coin + 17 pest + 16 timed-quest + 19 quest-step + 19 quest-step-reward tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice
++ 13 utility-presence + 21 utility-random + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 20 tool-durability + 13 choice-filter + 21 coin + 17 pest + 16 timed-quest + 19 quest-step + 19 quest-step-reward + 20 separation tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice
 payloads, `quest` accept/progress/complete events, `rest`, `trade`, seasonal harvest counts, environment
 phases/weather/forecast and regen/growth/watering, tool grants/discounts/harvest bonuses, energy and duplicate
 suppression).
@@ -989,7 +1010,7 @@ Idle).
   root-motion extraction or animation events; clip/state tuning is hand-authored. `Use` and `Jump` are single clips.
 - **Navigation is static and route-based.** Host NPCs use one 1 m grid built once from boxes and circle AABBs; every
   route leg is path-found at runtime creation and there is no dynamic rebuild, moving-obstacle replanning, off-mesh
-  links, crowd separation or behaviour tree. Schedules are fixed contiguous cycles (≤16 segments, ≤86400 s) keyed by
+  links or behaviour tree; optional world-level `npcSeparation` nudges overlapping NPCs apart without repathing. Schedules are fixed contiguous cycles (≤16 segments, ≤86400 s) keyed by
   the world clock: on a segment boundary the NPC teleports to the segment start. Optional needs-driven utility NPCs
   (needs 1..4 + activities 1..8; deterministic scoring with config-order ties unless optional `utilityRandomness` adds
   seeded jitter; activity durations/relief) choose activities host-side and reset to the next activity's route start on
@@ -1057,8 +1078,8 @@ Idle).
    outfits and clips (sitting, carrying, waving, tool use).
 4. **NPC depth.** Deeper quests beyond single prerequisites, cross-NPC chains, multi-item, repeatable, timed and
    sequential fetch quests (fetch quests, contexts, multi-objective needs, repeatable/timed/sequential quests, choice
-   filtering and branching dialogue trees exist now), dynamic obstacle replanning, crowd separation/behaviour trees,
-   and additional
+   filtering and branching dialogue trees exist now), dynamic obstacle replanning, behaviour trees (optional NPC–NPC
+   crowd separation exists), and additional
    villager characters (the guide rig exists now); NPC state/save semantics, seeded random utility weighting exists,
    signed/content-owned routes and a typed
    `NpcDecisionProvider` seam for optional server-side models.
@@ -1081,7 +1102,7 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 542 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment + 9 weather-growth + 10 rain-watering + 39 tools + 20 trade + 18 utility-AI + 12 utility-environment + 13 utility-presence + 21 utility-random + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 13 choice-filter + 21 coin + 17 pest + 16 timed-quest + 19 quest-step + 19 quest-step-reward tests
+pnpm --filter @creaton/world-rooms test        # 562 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment + 9 weather-growth + 10 rain-watering + 39 tools + 20 trade + 18 utility-AI + 12 utility-environment + 13 utility-presence + 21 utility-random + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 13 choice-filter + 21 coin + 17 pest + 16 timed-quest + 19 quest-step + 19 quest-step-reward + 20 separation tests
 
 # web client/package tests + build
 cd gameweb

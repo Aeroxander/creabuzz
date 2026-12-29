@@ -41,7 +41,7 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   100 tests (55 gameplay + 12 world-lighting + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
-  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 500 new host tests (world-rooms 542); browser evidence.
+  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 520 new host tests (world-rooms 562); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
@@ -310,7 +310,17 @@ The generic v0 plan below is implemented on `gameframework`:
   `{ jitter: 100, seed: 7 }`) watched for 15 s showed `steady` always `alpha` while `wanderer` varied `alpha → beta →
   gamma → beta`; HUD rows read `Steady tester · alpha | -2.5 / 0.5 | bored 0/100` and `Wanderer tester · alpha | 3.5 /
   0.5 | bored 0/100`; the save held `npcUtilityDraws: { wanderer: 24 }` (8 decisions × 3 draws, no `steady` entry) and
-  `/worlds` exposed no randomness. Tilly/demo configure no randomness and stay deterministic.
+  `/worlds` exposed no randomness. Tilly/demo configure no randomness and stay deterministic. An optional world-level
+  `npcSeparation` (`radius` 0.5..5 default 1.5, `strength` 0..1 default 0.5; errors `world-host: world "<id>"
+  npcSeparation ...`; host-local, never in `/worlds`/manifest/saves) runs after each NPC tick: unordered pairs closer than
+  `radius` are nudged apart — moving NPCs (`!stopped && !done && speed > 0`) each move half of `(radius - dist) * strength`
+  when both move, the mover takes the full push against a stationary NPC, stationary pairs stay; exact overlaps use a
+  deterministic pair-index direction; pushes are accepted only on walkable grid cells (else X-only/Z-only slide or no
+  move). Only follower x/z change: routes, targets, schedule/utility state, yaw/speed and players are unaffected (no
+  repathing or player avoidance); demo configs configure none. A browser run (two identical-route `twin-a`/`twin-b`
+  walkers looped at 1.4 u/s) kept 1.798–1.859 m (avg 1.819, 107 samples) with `npcSeparation: { radius: 1.8, strength: 1 }`
+  vs distance 0 for all 107 samples without it; `/worlds` exposed nothing. Screenshots:
+  `docs/game-framework/images/one-game-world-lab-crowd-separation.png` and `...-baseline.png`.
   Active activity id, remaining timer and pose stay ephemeral and `activity`, poses/speed remain authoritative. The demo
   gains a fifth NPC **Tilly** (gardener, speed 1.4) cycling resting at (2.5,6.5) 8 s → strolling 12 s → tending at
   (-4.5,1.5) 10 s → resting; both demo configs updated and demo tests extended. A browser run against a 4× faster Tilly
@@ -370,12 +380,12 @@ The generic v0 plan below is implemented on `gameframework`:
   spring/turnip, summer/tomato, autumn/carrot, winter-fallow cycle. A real browser host-restart run verified
   that clients show a reconnect notice while the host is down, auto-rejoin the restarted host on the same data dir, and
   keep position, claim/crop, inventory and energy; the restored crop then grew and harvested. Still partial: the
-  controller is flat-ground without slopes/steps or Jolt, random/branching quest objectives, dynamic replanning/crowd
-  separation are absent (contextual rules, branching
+  controller is flat-ground without slopes/steps or Jolt, random/branching quest objectives, dynamic obstacle replanning
+  are absent (optional host-level NPC crowd separation exists; contextual rules, branching
   dialogue trees with host-side choice filtering, fetch quests including multi-item, repeatable, timed and sequential
   quests with per-step rewards/step lines, single-prerequisite/cross-NPC chains and
   needs-driven utility NPCs with weather/day-night and player-presence modifiers, optional seeded random weighting,
-  persisted need values/random-draw counters and a needs HUD
+  persisted need values/random-draw counters and a needs HUD, plus optional NPC crowd separation
   are in place, with demo quest-giver Bram, merchant Pip and utility-AI Tilly),
   no additional distinct
   villager designs/CC0 packs are built yet, deeper tools/economy (a general shop UI, starting tools) and deeper

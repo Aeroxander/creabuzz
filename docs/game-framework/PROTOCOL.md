@@ -575,7 +575,8 @@ The kernel declares the contract; the world SDK owns the grid.
 - Only players connected right now are interest-bearing. Disconnected players stay in the host snapshot but are not
   sent. Garden plots are static interest entities; crops/claims are views over authoritative state. Host NPCs are
   host-local visual actors sent to every observer (no distance filter); they are not kernel entities, have no session,
-  and are not persisted.
+  and are not persisted. A world may configure host-local `npcSeparation`; it only nudges overlapping NPCs apart on the
+  host, and clients receive the resulting authoritative x/z with no extra fields and cannot influence separation.
 - The reference host does **not** sync entities through Colyseus schema. Synced room state only carries tiny metadata
   (`worldId`, `shardId`, `rulesetHash`, `tick`, `time`, `playerCount`). Each client receives a grouped
   `world:interest` message per tick with only its visible entities:

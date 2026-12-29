@@ -26,6 +26,7 @@ import {
   type BoxCollider,
   type CollisionWorld,
   type NavPoint,
+  type PathFollowerState,
 } from "@creaton/game-play";
 import {
   buildHostHealth,
@@ -786,7 +787,9 @@ export class WorldRuntime {
    * unreachable route rejects runtime creation instead of hanging or silently
    * dropping an actor. Routes, schedules, active activities, timers and poses
    * stay ephemeral; only utility need values and random draw counters are
-   * mirrored into WorldSave by `syncNpcNeeds` and `syncNpcUtilityDraws`.
+   * mirrored into WorldSave by `syncNpcNeeds` and `syncNpcUtilityDraws`. An
+   * optional world `npcSeparation` nudges overlapping NPCs after each tick but
+   * is never persisted or reflected in the resolved save shape.
    */
   private initNpcs(): void {
     const definitions = this.world.npcs;
@@ -1281,6 +1284,11 @@ export class WorldRuntime {
    * tick. A schedule change resets the NPC to the new segment's route start
    * (fresh follower and precomputed path) and spends this tick's movement
    * budget on that transition; an unchanged segment keeps advancing normally.
+   * After every runner has advanced (so schedule/utility resets land at their
+   * route starts first), an optional configured separation pass nudges
+   * overlapping NPCs within walkable space, then need/draw values are mirrored
+   * and interest snapshots follow. Worlds without `npcSeparation` skip that
+   * pass entirely.
    */
   private tickNpcs(dt: number, now: number): void {
     for (const npc of this.npcRunners) {
@@ -1300,12 +1308,109 @@ export class WorldRuntime {
       }
       this.advanceNpcFollower(npc, dt);
     }
+    // Separate after every runner has advanced, including route resets, so the
+    // post-reset positions participate this tick and interest snapshots below
+    // reflect the nudged poses. Unconfigured worlds skip the pass entirely.
+    if (this.world.npcSeparation !== undefined) this.separateNpcs();
     // Mirror post-tick need values and random draw counters into the save. The
     // tick marks the runtime dirty and flushes about once per second, so
     // persistence shares that path.
     let changed = this.syncNpcNeeds();
     if (this.syncNpcUtilityDraws()) changed = true;
     if (changed) this.markDirty();
+  }
+
+  /**
+   * Nudge overlapping NPC pairs apart within walkable space.
+   *
+   * Unordered pairs are visited exactly once in config order (`i < j`) and each
+   * push is applied immediately, so later pairs read the updated positions. An
+   * NPC counts as moving when `!stopped && !state.done && state.speed > 0`;
+   * stationary NPCs are never displaced. Both moving means each resolves half
+   * the overlap; only one moving means it resolves the whole overlap. For a
+   * zero-distance pair (or one closer than `1e-6`) the direction is the unit
+   * vector at angle `((i * 31 + j * 17) % 360) * PI / 180`, derived only from
+   * the pair indices in config order, so identical-route NPCs separate
+   * deterministically instead of dividing by zero.
+   *
+   * A pushed point is accepted only when it is inside the navigation grid and
+   * walkable; otherwise the push slides along X alone, then Z alone, and keeps
+   * the old position if neither is walkable. No point is snapped to a cell
+   * centre. Only `follower.state.x/z` are written, so yaw, speed, done/stopped
+   * state, route progress, active schedules/activities and timers are left
+   * untouched and the next tick continues toward the same target.
+   */
+  private separateNpcs(): void {
+    const separation = this.world.npcSeparation;
+    if (separation === undefined) return;
+    const { radius, strength } = separation;
+    for (let i = 0; i < this.npcRunners.length; i += 1) {
+      const a = this.npcRunners[i]!;
+      for (let j = i + 1; j < this.npcRunners.length; j += 1) {
+        const b = this.npcRunners[j]!;
+        const aState = a.follower.state;
+        const bState = b.follower.state;
+        const dx = bState.x - aState.x;
+        const dz = bState.z - aState.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist >= radius) continue;
+        const aMoving = !a.stopped && !aState.done && aState.speed > 0;
+        const bMoving = !b.stopped && !bState.done && bState.speed > 0;
+        if (!aMoving && !bMoving) continue;
+        const overlapPush = (radius - dist) * strength;
+        if (overlapPush <= 0) continue;
+        let nx: number;
+        let nz: number;
+        if (dist > 1e-6) {
+          nx = dx / dist;
+          nz = dz / dist;
+        } else {
+          // Deterministic fallback: an angle from the config-order pair indices.
+          const angle = ((i * 31 + j * 17) % 360) * (Math.PI / 180);
+          nx = Math.cos(angle);
+          nz = Math.sin(angle);
+        }
+        if (aMoving) {
+          const push = bMoving ? overlapPush / 2 : overlapPush;
+          this.moveNpcWithinWalkable(a, aState.x - nx * push, aState.z - nz * push);
+        }
+        if (bMoving) {
+          const push = aMoving ? overlapPush / 2 : overlapPush;
+          this.moveNpcWithinWalkable(b, bState.x + nx * push, bState.z + nz * push);
+        }
+      }
+    }
+  }
+
+  /**
+   * Move one NPC to the exact pushed point when it is walkable, otherwise try
+   * an X-only then a Z-only slide from the old position, and keep the old
+   * position when neither is walkable. `NavigationGrid.isWalkable` already
+   * rejects points outside the grid bounds as well as collision cells (with
+   * padding), so no separate bounds check or cell-centre snap is needed.
+   */
+  private moveNpcWithinWalkable(npc: NpcRunner, x: number, z: number): void {
+    const grid = this.navigationGrid;
+    if (grid === undefined) return;
+    const state = npc.follower.state;
+    const deltaX = x - state.x;
+    const deltaZ = z - state.z;
+    if (this.acceptNpcPosition(grid, state, x, z)) return;
+    if (this.acceptNpcPosition(grid, state, state.x + deltaX, state.z)) return;
+    this.acceptNpcPosition(grid, state, state.x, state.z + deltaZ);
+  }
+
+  /** Apply one exact candidate position when finite and walkable. */
+  private acceptNpcPosition(
+    grid: NavigationGrid,
+    state: PathFollowerState,
+    x: number,
+    z: number,
+  ): boolean {
+    if (!Number.isFinite(x) || !Number.isFinite(z) || !grid.isWalkable(x, z)) return false;
+    state.x = x;
+    state.z = z;
+    return true;
   }
 
   /**
