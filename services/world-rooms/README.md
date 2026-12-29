@@ -26,7 +26,8 @@ startup); it is presentation only, never persisted or in signed gameplay. Schedu
 fixed cycles keyed by the persisted world clock: the host selects the `[from,to)` segment for
 `elapsedSeconds % cycleSeconds`, resets to the segment's route start on a change (`nearestWalkable`), and reports the
 segment's `activity` (null when unscheduled); a one-point segment stands still. Base NPC, schedule and dialogue state is
-ephemeral; utility-AI need values persist in `WorldSave.npcNeeds` (see below). NPCs are not in exports or the signed
+ephemeral; utility-AI need values persist in `WorldSave.npcNeeds` and optional random draw counters in
+`WorldSave.npcUtilityDraws` (see below). NPCs are not in exports or the signed
 manifest `gameplay` descriptor, and never block players. The
 host-local `talk { npcId }` command re-checks the shared 2.5 m range against the authoritative pose, rejects silent
 NPCs, muted players and repeat attempts within 250 ms, and reports `invalid_talk`/`unknown_npc`/`too_far`/
@@ -48,7 +49,8 @@ tool per cycle) and
 strolling a three-point route 12 s and tending at (-4.5,1.5) 10 s in clear daytime, with rain/heat/night modifiers biasing
 her to rest and player-presence preferences — an audience within 4 m of the tend patch boosts tending, being watched
 within 5 m of the rest spot discourages resting; one talk line; her current need values are exposed in interest and shown
-in the client HUD, e.g. `work 5/100 · rest 2/100`).
+in the client HUD, e.g. `work 5/100 · rest 2/100`; Tilly configures no `utilityRandomness`, so the demo stays
+deterministic).
 
 NPCs can also define a **dialogue tree** (`dialogueTree: { start, nodes }`): 1..16 nodes with unique trimmed `id`
 (≤32 chars), trimmed text (≤280 chars) and 0..4 `choices` (`id` ≤32 chars unique per node, `label` ≤60 chars, `next`
@@ -350,7 +352,8 @@ gave `Coins 4`; buying gave `Coins 1`/stock `1 left`; a second purchase was refu
 `Coins 0`, carrot ×2 and `Sold out`/disabled; saved `coins: 0` and `tradeCounts.pip["buy-carrot"] = 2`; after a real
 restart `Coins 0`, carrot ×2 and sold-out persisted. A live demo check confirmed coin-free behavior.
 
-NPCs can replace their fixed route/schedule with deterministic **needs-driven utility AI** (`needs` 1..4 + `activities`
+NPCs can replace their fixed route/schedule with **needs-driven utility AI** (deterministic unless optional
+`utilityRandomness` adds seeded jitter) (`needs` 1..4 + `activities`
 1..8, configured together and never with `schedule`; `needs`: unique id ≤32 chars, start 0..10000 default 0, max >0..10000
 default 100 with start ≤ max, growthPerSecond 0..1000 default 1, weight 0..1000 default 1; `activities`: unique id ≤32,
 activity label 1..64, route 1..128 in-bounds points, utility −1000..1000 default 0, optional satisfies naming one of the
@@ -359,11 +362,19 @@ NPC's needs, relief 0..10000 default 0, durationSeconds 1..86400 default 10; mal
 `{ radius, near?, alone? }` (radius finite 0.5..32; `near`/`alone` finite −1000..1000 and at least one supplied; unknown
 fields dropped); malformed values fail `world-host: npc "<id>" activities[i].playerUtility must be an object` / `.radius
 must be a finite number between 0.5 and 32` / `.near must be a finite number between -1000 and 1000` / `.alone must be ...` /
-`must define near or alone`. All activity routes are path-found at creation (unreachable
+`must define near or alone`. Optional `utilityRandomness` on the NPC (`{ jitter?, seed? }`; jitter finite 0..1000 default
+0, seed integer 0..2147483647 default 0; unknown fields dropped; requires needs+activities) adds seeded random utility
+weighting; malformed values fail `world-host: npc "<id>" utilityRandomness must be an object` / `.jitter must be a finite
+number between 0 and 1000` / `.seed must be an integer between 0 and 2147483647` / `requires needs and activities on the
+same NPC`, and resolved config carries it only when configured. All activity routes are path-found at creation (unreachable
 fails `world-host: npc "<id>" activity "<activityId>" route is unreachable`). Needs start from saved
 `WorldSave.npcNeeds[npcId][needId]` values when present (finite, clamped to `0..max`), otherwise from `start`; the NPC
 picks the activity maximizing `utility + satisfiedNeed × needWeight + weatherUtility[currentWeather] + timeOfDayUtility[currentPhase] +
-presenceBonus` (config-order ties, no RNG), enters its route start and reports its label. The presence bonus is
+presenceBonus` (config-order ties). Without `utilityRandomness` or with jitter 0 this is deterministic and consumes no
+draws; with `jitter > 0` each decision adds `(utilityRandomUnit(seed, draws + index) * 2 - 1) * jitter` to every activity
+score after those terms (config order, one draw per activity; draw counter advances by `activities.length` after scoring;
+`utilityRandomUnit` is a pure 32-bit MurmurHash3-style mix in `[0, 1)`) and picks the highest resulting score (ties keep
+config order). The NPC enters its route start and reports its label. The presence bonus is
 `playerUtility.near` when any connected session with a player record has authoritative x/z within `playerUtility.radius`
 (inclusive horizontal distance) of **that activity's snapped route start**, otherwise `playerUtility.alone`; activities
 without `playerUtility` resolve to `null` and add 0. Presence is derived host-side at the choice instant from connected
@@ -386,6 +397,11 @@ optional (old saves load, non-utility worlds omit it), clamped to each need's cu
 ignored (new ids use `start`). On restart the initial activity is re-scored from restored needs at the current clock and
 the NPC re-enters that activity's route start with a full duration; active activity id, remaining timer and pose are
 ephemeral. `npcNeeds` is host-local and not in soft exports/imports, portal tickets, `/worlds` or the signed manifest.
+Random-utility NPCs also mirror consumed draws into optional `WorldSave.npcUtilityDraws` (`npcId → integer 0..1e9`,
+validated on load, old saves load, absent unless at least one `jitter > 0` NPC has consumed draws; when present it holds
+one entry per `jitter > 0` utility NPC; dropped when randomness or the NPC is removed); restart restores the counters and
+continues the seeded sequence (changing seed continues at the existing index; jitter 0 consumes none). Seed, jitter and
+draw counters are host-only and never sent to clients; interest adds only the chosen `activity` label and `needs`.
 Every observer's interest NPC view for a utility NPC also carries `needs: [{ id, value, max }]` in config order with
 current raw values (route/schedule NPCs omit it) — read-only HUD display data that clients cannot set and that scoring
 does not read back. Poses/activity in interest are unchanged and shared by observers. The demo Tilly cycles resting 8 s → strolling 12 s → tending 10 s →
@@ -405,8 +421,14 @@ with matching HUD rows. A needs HUD + real host-restart browser run (Guide + Til
 `tending` activity at `(-4.5, 1.5)`) saw the HUD `work 12/100` → `work 22/100` over 5 s (snapshot 11.63 → 21.59), saved
 `npcNeeds.tilly.work = 25.25` (no Guide entry), and after SIGTERM restart + auto-reconnect needs resuming at 26.06 → 29.31
 (`work 26/100` → `work 29/100`) with Tilly re-tending at `(-4.5, 1.5)`; Guide had no needs row. The live demo showed five
-NPCs, Tilly's row (`work 4/100 → 5/100`, `rest 26/100 → 2/100`) and no needs for the other four. There is no random
-utility, per-player identity weighting, dynamic replanning, crowd separation or LLM/decision-provider seam.
+NPCs, Tilly's row (`work 4/100 → 5/100`, `rest 26/100 → 2/100`) and no needs for the other four. A seeded random-utility
+browser run (two added Garden NPCs `steady` and `wanderer`, one `bored` need weight 0, three 2 s activities
+`alpha`/`beta`/`gamma` at utility 0; only `wanderer` configured `utilityRandomness: { jitter: 100, seed: 7 }`) watched for
+15 s showed `steady` always `alpha` while `wanderer` varied `alpha → beta → gamma → beta`; HUD rows read `Steady tester ·
+alpha | -2.5 / 0.5 | bored 0/100` and `Wanderer tester · alpha | 3.5 / 0.5 | bored 0/100`, `/worlds` exposed no randomness,
+and the garden save after stopping the host held `npcUtilityDraws: { wanderer: 24 }` (8 decisions × 3 draws; no `steady`
+entry) with `npcNeeds` for `steady`/`tilly`/`wanderer`. There is no per-player identity weighting, dynamic replanning,
+crowd separation or LLM/decision-provider seam.
 
 Worlds can also declare decorative **scene props** (`scene.props`: supported Baku assets `tree`, `cafe-set`, `well`,
 `bench`, `lantern`, `fence`; at most 64, finite x/z within bounds, yaw radians, scale 0.25..4; malformed/unknown entries
@@ -548,7 +570,14 @@ bonus, zeros accepted, unknown keys dropped; near/alone scoring at creation and 
 route-start rather than current-pose semantics; any connected session counts; sessions without player records ignored;
 mid-activity joins/moves/leaves not interrupting; player movement drives boundary switches; config-order ties;
 wire/save/manifest/export unchanged; demo Tilly modifiers and base sequence with players at spawn plus presence-driven
-demo choice), 8 needs-persistence tests (save `npcNeeds` validation/rejection, old saves without the field, non-utility
+demo choice), 21 utility-random tests (`utilityRandomness` config: absent omitted, defaults, unknown fields dropped,
+non-object/jitter/seed bounds/type errors, needs+activities requirement; `utilityRandomUnit` locked values, determinism,
+range and seed/index variation; jitter 0/absent identical deterministic choices with no draws or save key; draw
+accounting one per activity per decision including creation; exact seeded argmax with flips and gaps > 2×jitter;
+same-state reproducibility and seed variation; `npcUtilityDraws` save validation/old saves/export-import-portal
+non-leak, mirroring, restart sequence continuation matching a never-restarted reference, deterministic NPCs consuming no
+draws, cleanup on removed/disabled randomness, interest activity/needs and manifest/`/worlds` unchanged; demo untouched),
+8 needs-persistence tests (save `npcNeeds` validation/rejection, old saves without the field, non-utility
 saves unchanged, utility save round-trip, restored values choose the initial activity, lowered-max clamp and
 new/removed/unknown ids, removed utility NPC, interest `needs` shape/order/freshness/omission, export/import/portal/
 manifest non-leakage, demo Tilly needs exposure), 16 tool-equip tests (toolMode config default/valid/invalid/requires
@@ -597,4 +626,4 @@ non-leak/restart/pruning; accept reset/idempotent retention/repeatable cycle; in
 step, advances, grants no reward/energy/tool/coin and keeps status/timer; wrong-order and empty hand-in `quest_not_ready`
 without mutation; final completion reward/done/cleanup; multi-item step; filtering per current step; interest current
 need/shape/have plus `step`/`stepCount` only on active stepped rows, done row final need without step fields, timer
-composition; expiry clears progress and re-accept restarts at step 1; prereq/demo/manifest unchanged; 502 tests total).
+composition; expiry clears progress and re-accept restarts at step 1; prereq/demo/manifest unchanged; 523 tests total).

@@ -713,9 +713,12 @@ the source manifest from trust, verifies the export
   routes/durations/utilities/reliefs, `satisfies` must name a need; optional `weatherUtility` (keys must be configured
   weather ids, values ±1000) and `timeOfDayUtility` (keys `night`/`dawn`/`day`/`dusk`, values ±1000) require the
   corresponding environment config; optional `playerUtility` (`radius` 0.5..32, `near`/`alone` ±1000, at least one
-  bonus) reads host-authoritative connected-player positions at the activity's route start; all activity routes
-  path-found at creation; need values persist in validated `WorldSave.npcNeeds` (restored clamped on load), while
-  activity/timer/pose state is ephemeral and deterministic (config-order ties, no RNG); `needs` is read-only in interest.
+  bonus) reads host-authoritative connected-player positions at the activity's route start; optional `utilityRandomness`
+  `{ jitter 0..1000 default 0, seed integer 0..2147483647 default 0 }` requires needs+activities; all activity routes
+  path-found at creation; need values persist in validated `WorldSave.npcNeeds` (restored clamped on load) and random
+  draw counters in validated `WorldSave.npcUtilityDraws` (integers 0..1e9, only while jitter > 0 and draws exist), while
+  activity/timer/pose state is ephemeral; choices are deterministic (config-order ties) when `utilityRandomness` is
+  omitted or jitter is 0; `needs` is read-only in interest.
 - Environment: optional; `dayLengthSeconds` 1..86400 (default 600), weather `lengthSeconds` 1..86400 (default 60), 1..8
   weather entries with id/name ≤32 chars, `energyRegenMultiplier` 0..4 (default 1), `cropGrowthMultiplier` 0.25..4
   (default 1) and `watersCrops` boolean (default false); derived from the host wall clock, never persisted or in
@@ -789,13 +792,28 @@ activities[i].weatherUtility ...` / `... .timeOfDayUtility ...`. `playerUtility`
 `{ radius, near?, alone? }`: radius is finite 0.5..32, `near`/`alone` are finite −1000..1000 and at least one must be
 supplied; malformed values fail `world-host: npc "<id>" activities[i].playerUtility must be an object` / `.radius must
 be a finite number between 0.5 and 32` / `.near must be ...` / `.alone must be ...` / `must define near or alone`. The two must be configured together and `activities` cannot be combined with a
-non-empty `schedule`; malformed values fail startup (`world-host: npc "<id>" needs ...` / `... activities ...`). The base
+non-empty `schedule`; malformed values fail startup (`world-host: npc "<id>" needs ...` / `... activities ...`). Optional
+`utilityRandomness` (`{ jitter?, seed? }`, requires needs+activities on that NPC) adds **seeded random utility
+weighting**: `jitter` is a finite number 0..1000 (default 0) and `seed` an integer 0..2147483647 (default 0); unknown
+fields are dropped. Malformed values fail `world-host: npc "<id>" utilityRandomness must be an object` /
+`utilityRandomness.jitter must be a finite number between 0 and 1000` / `utilityRandomness.seed must be an integer
+between 0 and 2147483647`, and configuring it on a non-utility NPC fails `utilityRandomness requires needs and
+activities on the same NPC`. The resolved config carries `utilityRandomness: { jitter, seed }` only when configured. The base
 `route` remains schema-required but is not walked in utility mode. At runtime creation every activity route is
 path-found (an unreachable one fails with `world-host: npc "<id>" activity "<activityId>" route is unreachable`). Each
 runner's needs start from the saved `WorldSave.npcNeeds[npcId][needId]` value when one exists (finite, clamped to
 `0..max`), otherwise from the configured `start`; the NPC then picks the activity maximizing `utility + (satisfies ?
 needValue * needWeight : 0) + weatherUtility[currentWeatherId] + timeOfDayUtility[currentPhase] + presenceBonus` (missing keys and
-worlds without an environment/weather contribute 0; ties keep config order; no RNG). The presence bonus is
+worlds without an environment/weather contribute 0; ties keep config order). Without `utilityRandomness`, or with
+`jitter === 0`, the choice is fully deterministic and no random draws are consumed. With `jitter > 0`, each decision adds
+an independent uniform offset in `[-jitter, +jitter]` to every activity's score after all deterministic terms:
+`score += (utilityRandomUnit(seed, drawBase + index) * 2 - 1) * jitter`, where `drawBase` is the NPC's persisted draw
+count and `index` its 0-based config position; the highest resulting score still wins (strict `>`, so exact ties keep
+config order). `utilityRandomUnit(seed, drawIndex)` is a pure 32-bit MurmurHash3-style mix returning `[0, 1)`: same inputs
+always give the same value (locked values include `(0,0) = 0.07026689755730331`, `(0,1) = 0.7311201016418636`,
+`(42,7) = 0.6482970004435629`, `(2147483647,0) = 0.9949183166027069`), and different seeds/indices vary. After scoring,
+`drawBase += activities.length`: exactly one draw per configured activity per decision, including the initial choice at
+runtime creation and single-activity NPCs. The presence bonus is
 `playerUtility.near` when any connected session with a player record has authoritative x/z within `playerUtility.radius`
 (inclusive, horizontal distance) of **that activity's snapped route start** (`plan.waypoints[0]`), otherwise
 `playerUtility.alone`; activities without `playerUtility` add 0. Presence is derived host-side from player positions at
@@ -821,7 +839,13 @@ windows and resting in rain/night; and a third browser run (one NPC with `rest` 
 5/near −20 vs `tend` utility 0 + radius 4/near +10, 1.5 s activities) showed resting at `(2.5, 6.5)` while the player
 stood at spawn, tending at `(-4.5, 1.5)` after the player walked to `(0, 3.4)` (3.92 m from the rest start, 4.92 m from
 the tend start, so only rest was "near"), and resting again after the player walked to `(0, −3.4)`, with matching HUD
-rows and 98 samples. **Need persistence and HUD:** raw need values are mirrored into `WorldSave.npcNeeds`
+rows and 98 samples. A seeded random-utility browser run (`steady` with three equal-utility 2 s activities and no
+randomness; `wanderer` with the same activities plus `utilityRandomness: { jitter: 100, seed: 7 }`) watched both NPCs for
+15 s: `steady` stayed on `alpha` throughout, while `wanderer` varied `alpha → beta → gamma → beta` (3 distinct labels),
+with HUD rows `Steady tester · alpha | -2.5 / 0.5 | bored 0/100` and `Wanderer tester · alpha | 3.5 / 0.5 | bored 0/100`,
+`bored 0/100` needs intact and `/worlds` exposing neither randomness nor draw counters. After stopping the host the garden
+save held `npcUtilityDraws: { wanderer: 24 }` (8 decisions × 3 draws; no `steady` entry) alongside `npcNeeds` for
+`steady`/`tilly`/`wanderer`. **Need persistence and HUD:** raw need values are mirrored into `WorldSave.npcNeeds`
 (`npcId → needId → value`) after runner creation and after every NPC tick; the existing ~1 s save throttle writes them
 with the rest of the snapshot (a flush also syncs first). The field is optional and validated on load: a plain
 npcId→needId→finite-number map with non-empty ids and values 0..10000; malformed entries make the save invalid, old saves
@@ -835,14 +859,25 @@ signed manifest and `/worlds` neither include nor alter it. Every observer's `wo
 `needs: [{ id, value, max }]` for utility NPCs only, in config order, with the current (post-tick, unrounded) values and
 a fresh array each snapshot; route/schedule NPCs omit the key. Needs are read-only display data for the HUD (the demo
 shows e.g. `work 4/100 · rest 26/100` under Tilly); clients cannot set them and scoring still uses the host runner's
-state. A browser run (work start 10, +2/s, one 60 s `tending` activity at `(-4.5, 1.5)`, Guide alongside) showed the HUD
+state. **Random draw persistence:** an NPC's consumed random draws are mirrored into `WorldSave.npcUtilityDraws`
+(`npcId → integer` draws consumed) by the same sync points as needs (runner creation, every NPC tick, flush). The field is
+optional and validated: a plain map of non-empty NPC ids to integers 0..1,000,000,000; old saves without it load,
+malformed entries invalidate the save, and it is absent unless at least one `jitter > 0` utility NPC has consumed draws
+(when present it holds one entry per `jitter > 0` utility NPC). Deterministic worlds, old saves and the demo keep their
+exact prior save shape; removing randomness or the NPC drops the key on the next sync. On restart the saved counter is
+restored for `jitter > 0` NPCs (deterministic NPCs ignore any stale saved value), so the next decisions continue the
+seeded sequence as if the host had never restarted; changing `seed` continues the sequence at the existing draw index,
+and setting `jitter` to 0 stops consuming draws and drops the key. `npcUtilityDraws` is host-local save state and never
+appears in soft exports/imports, portal tickets, the manifest or `/worlds`; interest carries only the chosen `activity`
+label and needs, so the wire shape is unchanged. Tilly and both demo worlds configure no `utilityRandomness`, so the demo
+remains deterministic. A browser run (work start 10, +2/s, one 60 s `tending` activity at `(-4.5, 1.5)`, Guide alongside) showed the HUD
 `work 12/100` → `work 22/100` over 5 s (snapshot 11.63 → 21.59), saved `npcNeeds.tilly.work = 25.25` (no Guide entry),
 and after a real host restart on the same data dir the client auto-reconnected to needs resuming at 26.06 → 29.31
 (`work 26/100` → `work 29/100`) with Tilly re-tending at `(-4.5, 1.5)`; Guide rendered no needs row. The live demo showed
 Tilly's row (`work 4/100 · rest 26/100` → `work 5/100 · rest 2/100`) while the other four NPCs exposed none. The model
-is deterministic and bounded: weather/day-night and player-presence modifiers, need persistence and the needs HUD are in
-place, but there is no random utility, per-player identity weighting, dynamic obstacle replanning, crowd separation or
-LLM provider.
+is deterministic by default and bounded: weather/day-night and player-presence modifiers, need persistence, optional
+seeded `utilityRandomness` with persisted draw counters and the needs HUD are in place, but there is no per-player
+identity weighting, dynamic obstacle replanning, crowd separation or LLM provider.
 
 **Talking to NPCs.** A configured `dialogue` list, at least one `dialogueRules` entry, or a `dialogueTree` makes an
 NPC talkable (`talkable: true` in interest). The host-local `talk { npcId }` command trims the id, requires the player's

@@ -41,7 +41,7 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   88 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
-  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 460 new host tests (world-rooms 502); browser evidence.
+  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 481 new host tests (world-rooms 523); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
@@ -254,11 +254,13 @@ The generic v0 plan below is implemented on `gameframework`:
   stage; the client shows `· pests`, prompts `E — Clear pests` and logs the two events. A browser run (grow 8 s, energy 20,
   costs 1/1/1, `pests.afterSeconds: 2`) saw pests at ~2.1 s (stage 1, readyAt unchanged), no stage change 2.5 s later, a
   free clear (energy 18, readyAt +2.74 s), resumed growth to stage 3, harvest (energy 17, turnip ×1) and appearance/clear/
-  harvest chat. NPCs can instead run a deterministic **needs-driven utility AI**
+  harvest chat. NPCs can instead run a **needs-driven utility AI**
   (`needs` 1..4 + `activities` 1..8 configured together and never with `schedule`; bounded ids/labels/routes/
-  utility/relief/durations, `satisfies` naming a need, every activity route path-found at creation). Needs grow per tick;
+  utility/relief/durations, `satisfies` naming a need, every activity route path-found at creation; deterministic unless
+  optional `utilityRandomness` adds seeded jitter). Needs grow per tick;
   each activity scores `utility + satisfiedNeed × weight + weatherUtility[currentWeather] + timeOfDayUtility[currentPhase] +
-  playerPresenceBonus` (ties config order, no RNG) and runs for its duration; at the end its relief is applied to the satisfied need
+  playerPresenceBonus` (ties config order; with `utilityRandomness.jitter > 0` the host adds a seeded uniform offset
+  `±jitter` per activity from `utilityRandomUnit(seed, draws + index)`, one draw per activity per decision) and runs for its duration; at the end its relief is applied to the satisfied need
   (clamped), the next activity is chosen, and the NPC resets to that route's start (no movement on the switch tick,
   leftover time dropped, at most one switch per tick). Optional `weatherUtility` (keys must be configured weather ids)
   and `timeOfDayUtility` (night/dawn/day/dusk) maps add bounded ±1000 bonuses and require the matching environment;
@@ -272,7 +274,22 @@ The generic v0 plan below is implemented on `gameframework`:
   needs and re-scores the initial activity from them at the current clock, re-entering its route start with a full
   duration; active activity id, remaining timer and pose stay ephemeral. Interest adds optional `npcs[].needs`
   (`[{ id, value, max }]` for utility NPCs only, config order, read-only HUD data); `/lab/world` renders a needs row
-  under those NPCs.
+  under those NPCs. Optional `utilityRandomness` (`{ jitter? 0..1000 default 0, seed? integer 0..2147483647 default 0 }`,
+  requires needs+activities; malformed values fail `world-host: npc "<id>" utilityRandomness must be an object`, `.jitter
+  must be a finite number between 0 and 1000`, `.seed must be an integer between 0 and 2147483647`, or `requires needs and
+  activities on the same NPC`) adds seeded random utility weighting with no client control: each decision adds
+  `(utilityRandomUnit(seed, draws + index) * 2 - 1) * jitter` to every activity score after the deterministic terms and
+  picks the highest (ties config order); `utilityRandomUnit` is a pure 32-bit MurmurHash3-style mix in `[0, 1)` (e.g.
+  `(0,0) = 0.07026689755730331`, `(42,7) = 0.6482970004435629`). After each decision the NPC's draw counter advances by
+  `activities.length` and is mirrored to validated host-local `WorldSave.npcUtilityDraws` (`npcId → integer 0..1e9`,
+  absent unless a `jitter > 0` NPC has draws; key dropped when randomness/NPC is removed; never exported/imported/
+  portalled or in `/worlds`/manifest). Restart restores the counter and continues the seeded sequence; `jitter: 0` and
+  absent randomness consume no draws and keep the deterministic save/wire shapes. A seeded random-utility browser run
+  (two Garden NPCs with three equal-utility 2 s activities `alpha`/`beta`/`gamma`; `steady` deterministic, `wanderer` with
+  `{ jitter: 100, seed: 7 }`) watched for 15 s showed `steady` always `alpha` while `wanderer` varied `alpha → beta →
+  gamma → beta`; HUD rows read `Steady tester · alpha | -2.5 / 0.5 | bored 0/100` and `Wanderer tester · alpha | 3.5 /
+  0.5 | bored 0/100`; the save held `npcUtilityDraws: { wanderer: 24 }` (8 decisions × 3 draws, no `steady` entry) and
+  `/worlds` exposed no randomness. Tilly/demo configure no randomness and stay deterministic.
   Active activity id, remaining timer and pose stay ephemeral and `activity`, poses/speed remain authoritative. The demo
   gains a fifth NPC **Tilly** (gardener, speed 1.4) cycling resting at (2.5,6.5) 8 s → strolling 12 s → tending at
   (-4.5,1.5) 10 s → resting; both demo configs updated and demo tests extended. A browser run against a 4× faster Tilly
@@ -333,10 +350,11 @@ The generic v0 plan below is implemented on `gameframework`:
   that clients show a reconnect notice while the host is down, auto-rejoin the restarted host on the same data dir, and
   keep position, claim/crop, inventory and energy; the restored crop then grew and harvested. Still partial: the
   controller is flat-ground without slopes/steps or Jolt, random/branching quest objectives, per-step quest rewards or
-  dialogue, dynamic replanning/crowd separation or random utility weighting are absent (contextual rules, branching
+  dialogue, dynamic replanning/crowd separation are absent (contextual rules, branching
   dialogue trees with host-side choice filtering, fetch quests including multi-item, repeatable, timed and sequential
-  quests, single-prerequisite/cross-NPC chains and deterministic
-  needs-driven utility NPCs with weather/day-night and player-presence modifiers, persisted need values and a needs HUD
+  quests, single-prerequisite/cross-NPC chains and
+  needs-driven utility NPCs with weather/day-night and player-presence modifiers, optional seeded random weighting,
+  persisted need values/random-draw counters and a needs HUD
   are in place, with demo quest-giver Bram, merchant Pip and utility-AI Tilly),
   no additional distinct
   villager designs/CC0 packs are built yet, deeper tools/economy (a general shop UI, starting tools) and deeper

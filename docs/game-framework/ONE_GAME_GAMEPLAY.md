@@ -294,10 +294,21 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   config, and bad keys or values fail startup. `playerUtility` is `{ radius, near?, alone? }` (radius 0.5..32; near/alone
   ±1000; at least one bonus) and adds `near` when any connected player is within `radius` of that activity's snapped
   route start, else `alone`; presence comes from authoritative host player positions at the choice instant, and bad
-  values fail startup. Each runner's needs start from saved `WorldSave.npcNeeds[npcId][needId]` values when present
+  values fail startup. Optional `utilityRandomness` (`{ jitter?, seed? }`, requires needs+activities; jitter finite 0..1000
+  default 0, seed integer 0..2147483647 default 0; unknown fields dropped; resolved only when configured) adds seeded
+  random weighting; malformed config fails `world-host: npc "<id>" utilityRandomness ...` (`must be an object`, `.jitter
+  must be a finite number between 0 and 1000`, `.seed must be an integer between 0 and 2147483647`, or `requires needs and
+  activities on the same NPC`). Each runner's needs start from saved `WorldSave.npcNeeds[npcId][needId]` values when present
   (finite, clamped to `0..max`), otherwise from `start`. Each tick needs grow (clamped at max); the NPC picks the activity
   maximizing `utility + satisfiedNeed × needWeight + weatherUtility[currentWeather] + timeOfDayUtility[currentPhase] +
-  presenceBonus` (missing entries and worlds without environment contribute 0; ties keep config order; no RNG), walks
+  presenceBonus` (missing entries and worlds without environment contribute 0; ties keep config order). Without
+  `utilityRandomness` or with `jitter === 0` the choice is deterministic and consumes no draws. With `jitter > 0` each
+  decision adds an independent uniform offset in `[-jitter, +jitter]` to every activity score after those terms
+  (`(utilityRandomUnit(seed, drawBase + index) * 2 - 1) * jitter`, one draw per activity in config order; `drawBase`
+  advances by `activities.length` after each choice), then picks the highest resulting score (exact ties keep config
+  order); `utilityRandomUnit` is a pure 32-bit MurmurHash3-style mix returning `[0, 1)` from `(seed, drawIndex)`.
+  Draws are consumed by the initial choice at creation and by every activity-boundary choice, including single-activity
+  NPCs. The NPC walks
   that activity's route for its duration using the NPC's `loop`, then applies `relief` to the satisfied need (clamped
   0..max) and re-scores, resetting to the next activity's route start on the switch tick (no movement that tick, no
   leftover time, at most one switch per tick). Scoring runs only at creation and activity boundaries with the clock at
@@ -305,22 +316,27 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   they apply at the next choice. **Need values persist:** raw values are mirrored to `WorldSave.npcNeeds` after creation
   and every tick and saved with the existing ~1 s throttle; the optional field is validated on load (plain
   npcId→needId→finite 0..10000 map; old saves without it load; worlds with no utility NPCs omit it) and is host-local —
-  not in soft exports/imports, portal tickets, `/worlds` or the signed manifest. On restart saved needs are restored
+  not in soft exports/imports, portal tickets, `/worlds` or the signed manifest. Seeded random utility NPCs also mirror
+  their consumed draw counters to optional `WorldSave.npcUtilityDraws` (`npcId → integer 0..1e9`, validated on load, old
+  saves load, absent unless at least one `jitter > 0` NPC has draws; when present it has one entry per `jitter > 0`
+  utility NPC; removing randomness or the NPC drops the key). On restart saved needs and draw counters are restored
   (clamped to the current max; unknown ids ignored; new ids use `start`) and the initial activity is re-scored from them
   at the current clock, re-entering that activity's route start with a full duration; active activity id, remaining timer
   and pose are still ephemeral, so restart may re-pick the activity and resets the pose to its route start. The wire
   shape adds only optional `world:interest.npcs[].needs` (`[{ id, value, max }]`, utility NPCs only, config order,
   current raw values, read-only display data for the HUD); `activity` still reports the current label and
   x/z/yaw/speed stay host-authoritative, and `/lab/world` renders a needs row under such NPCs (e.g. `work 4/100 · rest
-  26/100`). The demo
+  26/100`). Seed, jitter and draw counters are host-only and never sent to clients; restarting with the saved counter
+  continues the seeded sequence (changing `seed` continues at the existing index; jitter 0 consumes none). The demo
   **Tilly** (gardener, speed 1.4) starts resting at `(2.5, 6.5)` and in clear daytime cycles resting 8 s → strolling a
   three-point route 12 s → tending at `(-4.5, 1.5)` 10 s, repeating as her rest/work needs change; her modifiers (tend
   rain −10/heat −2/night −6, rest rain +12/heat +2/night +12, stroll rain −12/heat −3/night −8) bias her to rest in
   rain, heat and at night, and her player preferences (tend radius 4/near +6 — an audience at the patch; rest radius
   5/near −12 — shy about resting while watched) bias her toward tending when someone is at the patch and away from
   resting when someone is at the rest spot; the HUD lists e.g. `Tilly gardener · strolling` and a needs row under her
-  (e.g. `work 5/100 · rest 2/100`). The model is deterministic and bounded: weather/day-night and player-presence
-  modifiers, persisted need values and the needs HUD exist, but there is no random utility, per-player identity weighting,
+  (e.g. `work 5/100 · rest 2/100`). The model is deterministic by default and bounded: weather/day-night and
+  player-presence modifiers, persisted need values and the needs HUD exist, and optional host-config `utilityRandomness`
+  adds seeded random weighting with persisted draw counters; there is no per-player identity weighting,
   dynamic obstacle replanning, crowd separation or LLM/decision-provider integration.
 - **Performance and low-power rendering:** `/lab/world` has a `world-lab-performance` card with a **Low-power mode**
   checkbox (`world-lab-low-power`) and a live readout (`world-lab-perf`, e.g. `30 fps · 114 draws · 151 instances ·
@@ -743,6 +759,13 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   resting (t≈10.8 s) with HUD rows `Tilly gardener · tending` and `Tilly gardener · resting`; no steady sample left the
   expected activity, and the player distances show only the rest location was "near" during the middle phase.
   Screenshot: [images/one-game-world-lab-utility-presence.png](images/one-game-world-lab-utility-presence.png);
+- a **seeded random-utility run** in a Garden with two added utility NPCs (`steady` and `wanderer`: one `bored` need weight
+  0 and three 2 s activities `alpha`/`beta`/`gamma` at utility 0; only `wanderer` configured `utilityRandomness: {
+  jitter: 100, seed: 7 }`): over 15 s of sampling `steady` stayed `alpha` while `wanderer` varied `alpha → beta → gamma
+  → beta` (3 distinct labels). HUD rows read `Steady tester · alpha | -2.5 / 0.5 | bored 0/100` and `Wanderer tester ·
+  alpha | 3.5 / 0.5 | bored 0/100`; `/worlds` exposed no randomness or draw fields, and the garden save after stopping
+  the host held `npcUtilityDraws: { wanderer: 24 }` (8 decisions × 3 draws; no `steady` entry) with `npcNeeds` for
+  `steady`/`tilly`/`wanderer`;
 - a **live-demo Tilly check** after her audience/shyness modifiers were added: five NPCs, weather heat/day, Tilly
   transitioned `resting → tending` with HUD `Tilly gardener · tending · -4.5 / 1.5`;
 - an **NPC needs HUD + restart run** with a real host restart on the same data dir (Plaza with Guide and Tilly; Tilly
@@ -859,12 +882,12 @@ Automated unit tests cover the pure layer: **55 new tests** across collision, ch
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
 4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **88** (69 + 4 manifest-verification + 4
 protocol-template + 4 NPC-talk-helper + 5 scene-transform + 2 performance-helper tests), framework **45** (36 + manifest gameplay + 8 browser
-template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **502 tests** (42 existing + 7
+template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **523 tests** (42 existing + 7
 collision/config/`/worlds` + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1
 legacy-move-gate + 1 crop-selection + 10 NPC route/interest + 11 NPC dialogue + 13 dialogue-rule + 9 NPC schedule + 9
 scene-prop + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain
 + 15 environment + 9 weather-growth + 10 rain-watering + 19 tools + 20 trade + 18 utility-AI + 12 utility-environment
-+ 13 utility-presence + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 20 tool-durability + 13 choice-filter + 21 coin + 17 pest + 16 timed-quest + 19 quest-step tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice
++ 13 utility-presence + 21 utility-random + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 20 tool-durability + 13 choice-filter + 21 coin + 17 pest + 16 timed-quest + 19 quest-step tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice
 payloads, `quest` accept/progress/complete events, `rest`, `trade`, seasonal harvest counts, environment
 phases/weather/forecast and regen/growth/watering, tool grants/discounts/harvest bonuses, energy and duplicate
 suppression).
@@ -901,8 +924,9 @@ Idle).
   per-player dialogue (`talk`, `npc:talk`) are now in place, the world lab renders host NPCs with the skinned villager
   avatar and host-advertised Baku café/tree/homestead scenery; legacy `move` is disabled by default. Still missing: the
   lab's `FarmModel` as host Garden (the host Garden is authoritative; optional gardening energy, rest spots and seasons
-  are in place, and quest-unlocked tools modify costs/harvest), deterministic needs-driven utility NPCs with
-  weather/day-night-weighted activities, player-presence preferences, persisted need values and a needs HUD, deeper quests (fetch quests with host-local state, multi-item objectives,
+  are in place, and quest-unlocked tools modify costs/harvest), needs-driven utility NPCs with
+  weather/day-night-weighted activities, player-presence preferences, optional seeded random utility weighting,
+  persisted need/random-draw state and a needs HUD, deeper quests (fetch quests with host-local state, multi-item objectives,
   rewards and single prerequisites/cross-NPC chains are in place alongside contextual rules and branching dialogue
   trees), additional distinct villager designs/animations (three palette rigs exist; Tilly adds a fifth demo NPC),
   deeper weather (day/night, weather
@@ -924,9 +948,10 @@ Idle).
   route leg is path-found at runtime creation and there is no dynamic rebuild, moving-obstacle replanning, off-mesh
   links, crowd separation or behaviour tree. Schedules are fixed contiguous cycles (≤16 segments, ≤86400 s) keyed by
   the world clock: on a segment boundary the NPC teleports to the segment start. Optional needs-driven utility NPCs
-  (needs 1..4 + activities 1..8; deterministic scoring, config-order ties, activity durations/relief) choose activities
-  host-side and reset to the next activity's route start on a switch; utility need values persist in the world save and
-  are shown in the HUD, but there is no random utility, dynamic route replanning, day/night lighting, hiding/despawn or
+  (needs 1..4 + activities 1..8; deterministic scoring with config-order ties unless optional `utilityRandomness` adds
+  seeded jitter; activity durations/relief) choose activities host-side and reset to the next activity's route start on
+  a switch; utility need values and random draw counters persist in the world save and needs are shown in the HUD, but
+  there is no per-player identity weighting, dynamic route replanning, day/night lighting, hiding/despawn or
   per-activity dialogue. Dialogue is a scripted per-player line
   cycle (≤16 lines, ≤280 chars, 250 ms cooldown, 2.5 m shared range) with contextual activity/inventory/energy rules,
   plus optional host-configured branching trees (≤16 nodes, ≤4 choices per node, ≤60-char labels, terminal nodes,
@@ -991,8 +1016,9 @@ Idle).
 4. **NPC depth.** Deeper quests beyond single prerequisites, cross-NPC chains, multi-item, repeatable, timed and
    sequential fetch quests (fetch quests, contexts, multi-objective needs, repeatable/timed/sequential quests, choice
    filtering and branching dialogue trees exist now), dynamic obstacle replanning, crowd separation/behaviour trees,
-   random utility weighting, and additional
-   villager characters (the guide rig exists now); NPC state/save semantics, signed/content-owned routes and a typed
+   and additional
+   villager characters (the guide rig exists now); NPC state/save semantics, seeded random utility weighting exists,
+   signed/content-owned routes and a typed
    `NpcDecisionProvider` seam for optional server-side models.
 5. **Game loop.** Add a general shop UI/economy layer, deeper weather (3D lighting) and a
    combined homestead/town world with claims and social groups, and a multi-player vertical slice; host-restart
@@ -1013,7 +1039,7 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 502 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment + 9 weather-growth + 10 rain-watering + 39 tools + 20 trade + 18 utility-AI + 12 utility-environment + 13 utility-presence + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 13 choice-filter + 21 coin + 17 pest + 16 timed-quest + 19 quest-step tests
+pnpm --filter @creaton/world-rooms test        # 523 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment + 9 weather-growth + 10 rain-watering + 39 tools + 20 trade + 18 utility-AI + 12 utility-environment + 13 utility-presence + 21 utility-random + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 13 choice-filter + 21 coin + 17 pest + 16 timed-quest + 19 quest-step tests
 
 # web client/package tests + build
 cd gameweb

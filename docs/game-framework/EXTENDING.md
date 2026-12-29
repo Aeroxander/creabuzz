@@ -310,15 +310,17 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    exports/portals, clamped), quests can reward coins, trades can price give/receive sides in coins
    (`trade_not_enough_coins`), and interest exposes read-only `self.coins` for a Coins HUD; the demo stays coin-free. The world lab also exposes live renderer telemetry and a
    persisted low-power render tier (30 fps cap, dynamic resolution) that defaults on narrow/touch viewports, with a
-   documented browser/emulated device budget. NPCs can also replace fixed routes/schedules with deterministic
+   documented browser/emulated device budget. NPCs can also replace fixed routes/schedules with
    **needs-driven utility AI** (`needs` + `activities`, utility = base + need × weight + weatherUtility[currentWeather] +
-   timeOfDayUtility[currentPhase] + playerPresenceBonus, config-order ties, per-activity durations/relief, activity routes
-   path-found at creation; need values persist in `WorldSave.npcNeeds` and are exposed read-only as interest `needs` for
-   the HUD, while activity/timer/pose remain ephemeral; demo Tilly cycles resting/strolling/tending in clear daytime,
-   rests in rain/heat/night and prefers tending to resting when watched). Host-restart persistence with client
+   timeOfDayUtility[currentPhase] + playerPresenceBonus, config-order ties unless optional `utilityRandomness { jitter,
+   seed }` adds seeded uniform score offsets, per-activity durations/relief, activity routes path-found at creation; need
+   values persist in `WorldSave.npcNeeds` and random draw counters in host-local `WorldSave.npcUtilityDraws` (restored so
+   restarts continue the seeded sequence), with needs exposed read-only as interest `needs` for the HUD while
+   activity/timer/pose remain ephemeral; demo Tilly cycles resting/strolling/tending in clear daytime, rests in
+   rain/heat/night and prefers tending to resting when watched). Host-restart persistence with client
    auto-reconnect is browser-verified.
    Next: deeper quests (random/branching objectives, per-step rewards or dialogue), dynamic
-   replanning/crowd separation and random utility weighting or per-player identity weighting, or a decision-provider seam, deeper tools/economy (general shop UI, starting tools), deeper weather (3D lighting),
+   replanning/crowd separation or per-player identity weighting, or a decision-provider seam, deeper tools/economy (general shop UI, starting tools), deeper weather (3D lighting),
    physical-device and long-session performance coverage, and content-pipeline work (more villager characters/outfits and
    clips, converted CC0 packs, LODs/textures/collider tooling). The controller is flat-ground today. Keep Godot as a single-client pivot decision,
    not a second client maintained in parallel.

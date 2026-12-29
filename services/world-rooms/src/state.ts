@@ -26,6 +26,9 @@ export const MAX_QUEST_ACCEPTED_AT = 1e15;
 /** Upper bound for a persisted count of completed intermediate quest steps. */
 export const MAX_QUEST_STEP = 7;
 
+/** Upper bound for a persisted count of random utility draws consumed by one NPC. */
+export const MAX_NPC_UTILITY_DRAWS = 1_000_000_000;
+
 /** Lifecycle of one player's NPC quest: accepted and hand-in pending, or completed. */
 export type QuestStatus = "active" | "done";
 
@@ -173,6 +176,17 @@ export interface WorldSave {
    * not persisted; a restart re-derives them from these values.
    */
   npcNeeds?: Record<string, Record<string, number>>;
+  /**
+   * Number of host-owned random utility draws consumed per NPC id, as raw
+   * integers. Host-local simulation state: the key is present only while at
+   * least one utility NPC configured with `jitter > 0` has consumed draws, and
+   * then carries one entry for every utility NPC configured with `jitter > 0`
+   * (including any that has consumed zero draws). It is absent for deterministic
+   * worlds and old saves so their exact shape stays unchanged. Never part of
+   * portable soft state, exports/imports, manifests, `/worlds` or portal
+   * payloads.
+   */
+  npcUtilityDraws?: Record<string, number>;
 }
 
 export function emptyWorldSave(worldId: string, shardId: string, kind: WorldKind, rulesetHash: string, seed: string, tickRateHz: number): WorldSave {
@@ -336,6 +350,24 @@ export function validateWorldSave(value: unknown): value is WorldSave {
         ) {
           return false;
         }
+      }
+    }
+  }
+  // Random utility draw counts are host-local and optional so old saves and
+  // deterministic worlds keep their exact shape. When present, the map must be
+  // a plain npcId -> integer count map bounded by MAX_NPC_UTILITY_DRAWS; empty
+  // maps are valid.
+  if (value.npcUtilityDraws !== undefined) {
+    if (!isPlainObject(value.npcUtilityDraws)) return false;
+    for (const [npcId, draws] of Object.entries(value.npcUtilityDraws)) {
+      if (!isNonEmptyString(npcId)) return false;
+      if (
+        typeof draws !== "number" ||
+        !Number.isInteger(draws) ||
+        draws < 0 ||
+        draws > MAX_NPC_UTILITY_DRAWS
+      ) {
+        return false;
       }
     }
   }

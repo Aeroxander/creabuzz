@@ -514,6 +514,14 @@ Verified in Chromium with WebGPU:
   Screenshot: `docs/game-framework/images/one-game-world-lab-utility-presence.png`. A live-demo check with Tilly's
   audience/shyness preferences showed five NPCs and resting → tending in heat/day with HUD `Tilly gardener · tending ·
   -4.5 / 1.5`.
+- **Seeded random utility AI:** in a Garden with two added utility NPCs (`steady` and `wanderer`: one `bored` need weight 0
+  and three 2 s activities `alpha`/`beta`/`gamma` at utility 0; only `wanderer` configured `utilityRandomness: { jitter:
+  100, seed: 7 }`, grow 0), 15 s of sampling showed `steady` on `alpha` throughout while `wanderer` varied `alpha → beta →
+  gamma → beta` (3 distinct labels). HUD rows read `Steady tester · alpha | -2.5 / 0.5 | bored 0/100` and `Wanderer
+  tester · alpha | 3.5 / 0.5 | bored 0/100`; `/worlds` exposed no randomness or draw fields, and the garden save after
+  stopping the host held `npcUtilityDraws: { wanderer: 24 }` (8 decisions × 3 draws; no `steady` entry) with `npcNeeds`
+  for `steady`/`tilly`/`wanderer`. The client has no new code for this: it already renders the host-chosen `activity`
+  label and the needs row.
 - **NPC needs HUD + persistence:** against a Plaza with Guide and Tilly (Tilly `work` start 10, max 100, growth 2/s, one
   60 s `tending` activity at `(-4.5, 1.5)`), the needs row under Tilly moved `work 12/100` → `work 22/100` over 5 s
   (snapshot 11.63 → 21.59) while she stayed tending at `(-4.5, 1.5)`; Guide rendered no needs row and exposed no `needs`.
@@ -738,16 +746,17 @@ charges persist in `StoredPlayer.toolUses`, exhausted tools stop contributing an
 opt-in via host `toolMode: "equip"` + `equipTool`; the demo stays in stack mode with unlimited tools. Render quality is a user-selectable low-power tier
 (30 fps cap, dynamic resolution) with live FPS/draw telemetry and a browser/emulated device budget; physical
 iOS/Android/low-end GPU devices, long sessions and larger worlds are still unmeasured. NPC activity can be needs-driven
-and utility-based (deterministic, config-order ties, no RNG; optional `weatherUtility`/`timeOfDayUtility` and
+and utility-based (deterministic by default with config-order ties; optional host-config `utilityRandomness` adds seeded
+jitter with persisted draw counters and no client control; optional `weatherUtility`/`timeOfDayUtility` and
 `playerUtility` bonuses are applied only at choice boundaries; demo Tilly cycles resting/strolling/tending in clear
 daytime, rests in rain/heat/night and prefers tending to resting when watched; need values persist host-side and render
-in a needs row, which continues after a host restart), but there is no random utility or per-player identity weighting,
+in a needs row, which continues after a host restart), but there is no per-player identity weighting,
 dynamic obstacle replanning, crowd separation or decision-provider seam. Terrain slopes/steps/Jolt, deeper quests, deeper tools, deeper weather and
 further asset production (more villager characters/outfits and clips, converted CC0 packs, LOD/texture pipeline) remain
 future work (fixed timed schedules are host-side and the HUD shows their activity); host-restart persistence with
 auto-reconnect, bench rest, seasonal Garden play, day/night-weather presentation, forecast, regen, crop-growth and rain
 auto-watering, crop pests (freeze/clear/harvest-block), branching dialogue with choice filtering, fetch quests (including multi-objective needs, repeatable, timed and sequential quests with countdown/expiry and ordered hand-ins), prerequisite chains, quest-unlocked tools with optional durability and opt-in equip-mode
-switching, stock-limited NPC barter/coin trades, optional coins HUD, needs-driven utility NPCs with weather/time and player-presence weighting, the needs HUD
+switching, stock-limited NPC barter/coin trades, optional coins HUD, needs-driven utility NPCs with weather/time and player-presence weighting, optional seeded random utility weighting with persisted draw counters, the needs HUD
 with persisted need values,
 low-power rendering/telemetry and the demo quest-giver Bram/merchant Pip/Tilly are
 browser-verified; legacy absolute `move` is disabled by default on the host,

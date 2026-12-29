@@ -633,21 +633,26 @@ with schedules picks the segment for `elapsedSeconds % cycleSeconds` using half-
 the NPC to that segment's route start on a change. `needs` is present only for needs-driven utility NPCs (in config
 order, with current raw need values and their max; absent for route/schedule NPCs) and is read-only HUD display data:
 clients must not treat it as authoritative scoring input or assume it is signed. Clients receive every configured NPC on
-every interest tick and must treat its transform and activity as authoritative. A host may instead configure deterministic **needs-driven utility
-AI** on an NPC (`needs` + `activities`, not combined with a schedule; see HOSTING): needs grow per tick, each activity
+every interest tick and must treat its transform and activity as authoritative. A host may instead configure **needs-driven utility AI** on an NPC (`needs` + `activities`, not combined with a schedule; see HOSTING), deterministic unless optional host-config `utilityRandomness` is set: needs grow per tick, each activity
 scores `utility + satisfiedNeed × weight + weatherUtility[currentWeather] + timeOfDayUtility[currentPhase] +
 playerPresenceBonus` (modifier maps are validated host config, missing entries/worlds without environment contribute 0;
 the presence bonus is the activity's configured `near` or `alone` value depending on whether any connected player is
 within its `playerUtility.radius` of that activity's snapped route start, derived from authoritative host positions; ties
-keep config order, no RNG), the chosen activity walks its route for a configured duration and applies relief to its need
+keep config order). With `utilityRandomness: { jitter, seed }` and `jitter > 0` (requires needs+activities; jitter
+0..1000 default 0, seed integer 0..2147483647 default 0), the host adds an independent seeded uniform offset in
+`[-jitter, +jitter]` to every activity score at each decision and picks the highest resulting score; the seed, jitter and
+per-NPC draw counter (`WorldSave.npcUtilityDraws`, host-local, validated, never exported) are never sent to clients, and
+restarts continue the same draw sequence. Without randomness (or with jitter 0) choices are fully deterministic and no
+draws are consumed. The chosen activity walks its route for a configured duration and applies relief to its need
 at the end before the next choice. Scoring runs only at creation and activity boundaries with the clock at that instant,
 so weather/phase changes and players joining, leaving or moving do not interrupt a running activity. The wire shape adds
 only the optional read-only `needs` array described above: `activity` carries the current label and `x/z/yaw/speed` the
 current pose. Need **values** persist host-locally in `WorldSave.npcNeeds` (validated on load, clamped to the current
 max, mirrored after creation and every tick; this is the one part of utility NPC state that survives restart); the
-active activity id, remaining timer and pose are ephemeral. On restart the host restores needs, re-scores the initial
-activity from them at the current clock and re-enters that activity's route start with a full duration. `npcNeeds` is
-not in soft exports/imports, portal tickets, the signed manifest or `/worlds`. NPC routes, schedules, needs/activities,
+active activity id, remaining timer and pose are ephemeral. On restart the host restores needs and any random draw
+counter, re-scores the initial activity from them at the current clock (continuing the seeded sequence for random
+utility NPCs) and re-enters that activity's route start with a full duration. `npcNeeds` and `npcUtilityDraws` are
+host-local save state and are not in soft exports/imports, portal tickets, the signed manifest or `/worlds`. NPC routes, schedules, needs/activities,
 dialogue lines and talk state are host config/session state and are not part of the signed manifest `gameplay`
 descriptor or portal exports. The reference client renders host NPCs with
 `/world-assets/villager/villager.glb` (five clips) and players with `/world-assets/spike/sprout.glb`; that avatar choice

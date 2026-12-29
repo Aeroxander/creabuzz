@@ -478,6 +478,28 @@ export interface ResolvedNpcActivity {
 }
 
 /**
+ * Optional seeded random utility weighting for one needs-driven NPC. When
+ * `jitter` is greater than 0, each decision adds an independent uniform offset
+ * in `[-jitter, +jitter]` to every activity's score before the highest score
+ * wins. `seed` selects the host-owned random sequence and is inert unless
+ * `jitter` is positive. Unknown fields are dropped on resolve.
+ * Changing `seed` starts a new sequence at the NPC's persisted draw index;
+ * `jitter: 0` consumes no draws and drops the saved counter.
+ */
+export interface NpcUtilityRandomnessDefinition {
+  /** Maximum score offset; finite, 0..1000. Defaults to 0 (deterministic, no RNG). */
+  jitter?: number;
+  /** Integer 0..2147483647 selecting the random sequence. Defaults to 0. */
+  seed?: number;
+}
+
+/** Normalized utility randomness settings with every default resolved. */
+export interface ResolvedNpcUtilityRandomness {
+  jitter: number;
+  seed: number;
+}
+
+/**
  * One contextual dialogue rule. At talk time the first matching rule in config
  * order supplies the lines; when none match the base `dialogue` is used. Every
  * supplied condition must hold for the rule to match. Unknown fields are
@@ -834,7 +856,8 @@ export interface NpcDefinition {
    * Optional needs-driven utility AI. Must be configured together with
    * `activities`; cannot be combined with a non-empty `schedule`. While the NPC
    * runs, each need grows every tick and the highest-scoring activity is chosen
-   * at each decision point. State is ephemeral and deterministic (no RNG).
+   * at each decision point. Choices are deterministic unless `utilityRandomness`
+   * opts into seeded jitter; needs themselves are ephemeral host-local state.
    */
   needs?: NpcNeedDefinition[];
   /**
@@ -844,6 +867,15 @@ export interface NpcDefinition {
    * replicated immediately when chosen.
    */
   activities?: NpcActivityDefinition[];
+  /**
+   * Optional seeded random weighting for the needs-driven utility AI. When
+   * `jitter` is greater than 0, each decision adds an independent uniform offset
+   * in `[-jitter, +jitter]` to every activity's score before the highest score
+   * wins. Omitted or `jitter: 0` keeps the deterministic choice (ties keep
+   * config order and no RNG is used). Requires `needs` and `activities` on the
+   * same NPC.
+   */
+  utilityRandomness?: NpcUtilityRandomnessDefinition;
   /** Travel speed in units per second; finite, > 0 and <= 20. Defaults to 1.5. */
   speed?: number;
   /** Loop back to the first route point after the last one. Defaults to true. */
@@ -932,6 +964,11 @@ export interface ResolvedNpcDefinition {
    * NPCs without utility AI keep their exact shape.
    */
   activities?: ResolvedNpcActivity[];
+  /**
+   * Normalized utility randomness; present only when configured, so
+   * deterministic NPCs keep their exact shape.
+   */
+  utilityRandomness?: ResolvedNpcUtilityRandomness;
 }
 
 /** Optional host-local currency configuration for one world. Unknown fields are dropped on resolve. */
@@ -1287,6 +1324,14 @@ export const MIN_NPC_ACTIVITY_DURATION_SECONDS = 1;
 export const MAX_NPC_ACTIVITY_DURATION_SECONDS = 86400;
 /** Default activity duration, in seconds. */
 export const DEFAULT_NPC_ACTIVITY_DURATION_SECONDS = 10;
+/** Largest allowed random utility score offset. */
+export const MAX_NPC_UTILITY_JITTER = 1000;
+/** Largest allowed random utility seed. */
+export const MAX_NPC_UTILITY_SEED = 2147483647;
+/** Default random utility score offset (0 keeps choices deterministic). */
+export const DEFAULT_NPC_UTILITY_JITTER = 0;
+/** Default random utility seed. */
+export const DEFAULT_NPC_UTILITY_SEED = 0;
 /** Smallest allowed player-presence radius for an activity, in world units. */
 export const MIN_NPC_PLAYER_UTILITY_RADIUS = 0.5;
 /** Largest allowed player-presence radius for an activity, in world units. */
@@ -2527,6 +2572,51 @@ function resolveNpcActivities(
 }
 
 /**
+ * Validate and normalize one NPC's optional utility randomness settings.
+ * Omitted resolves to `undefined`; otherwise every default is applied here and
+ * unknown fields are dropped. `jitter` is a finite 0..1000 and `seed` an
+ * integer 0..2147483647; a seed without a positive jitter is allowed but inert.
+ * All failures start with `world-host: npc "<id>" utilityRandomness`.
+ */
+function resolveNpcUtilityRandomness(
+  id: string,
+  raw: unknown,
+): ResolvedNpcUtilityRandomness | undefined {
+  if (raw === undefined) return undefined;
+  const label = `npc "${id}" utilityRandomness`;
+  if (!isRecord(raw)) throw new Error(`world-host: ${label} must be an object`);
+  let jitter = DEFAULT_NPC_UTILITY_JITTER;
+  if (raw.jitter !== undefined) {
+    if (
+      typeof raw.jitter !== "number" ||
+      !Number.isFinite(raw.jitter) ||
+      raw.jitter < 0 ||
+      raw.jitter > MAX_NPC_UTILITY_JITTER
+    ) {
+      throw new Error(
+        `world-host: ${label}.jitter must be a finite number between 0 and ${MAX_NPC_UTILITY_JITTER}`,
+      );
+    }
+    jitter = raw.jitter;
+  }
+  let seed = DEFAULT_NPC_UTILITY_SEED;
+  if (raw.seed !== undefined) {
+    if (
+      typeof raw.seed !== "number" ||
+      !Number.isInteger(raw.seed) ||
+      raw.seed < 0 ||
+      raw.seed > MAX_NPC_UTILITY_SEED
+    ) {
+      throw new Error(
+        `world-host: ${label}.seed must be an integer between 0 and ${MAX_NPC_UTILITY_SEED}`,
+      );
+    }
+    seed = raw.seed;
+  }
+  return { jitter, seed };
+}
+
+/**
  * Validate and normalize one NPC's optional contextual dialogue rules. Rules
  * keep their config order and each may supply any non-empty combination of
  * `activity`, `hasItem`, `minEnergy` and `maxEnergy`; `minCount` is only valid
@@ -3598,9 +3688,18 @@ function resolveWorldNpcs(
     if (entry.activities !== undefined && schedule.length > 0) {
       throw new Error(`world-host: npc "${id}" activities cannot be combined with schedule`);
     }
+    // Random utility weighting only makes sense for the needs-driven choice, so
+    // reject it on an NPC without the needs/activities pair (validated after
+    // the pair and schedule checks above).
+    if (entry.utilityRandomness !== undefined && (entry.needs === undefined || entry.activities === undefined)) {
+      throw new Error(
+        `world-host: npc "${id}" utilityRandomness requires needs and activities on the same NPC`,
+      );
+    }
     const needs = resolveNpcNeeds(id, entry.needs);
     const needIds = new Set((needs ?? []).map((need) => need.id));
     const activities = resolveNpcActivities(id, entry.activities, boundsHalfExtent, needIds, environment);
+    const utilityRandomness = resolveNpcUtilityRandomness(id, entry.utilityRandomness);
     const quests = resolveNpcQuests(id, entry.quests, energyEnabled, toolIds, coinsEnabled);
     const trades = resolveNpcTrades(id, entry.trades, toolIds, coinsEnabled);
     if (quests !== undefined) {
@@ -3635,6 +3734,7 @@ function resolveWorldNpcs(
       ...(trades === undefined ? {} : { trades }),
       ...(needs === undefined ? {} : { needs }),
       ...(activities === undefined ? {} : { activities }),
+      ...(utilityRandomness === undefined ? {} : { utilityRandomness }),
     };
   });
 }

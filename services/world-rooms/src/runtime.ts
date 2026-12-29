@@ -83,6 +83,7 @@ import {
 } from "./garden.js";
 
 import {
+  MAX_NPC_UTILITY_DRAWS,
   addStoredCoins,
   applySoftState,
   cleanDisplayName,
@@ -320,6 +321,12 @@ interface NpcRunner {
   activeActivityIndex: number;
   /** Seconds left in the active utility activity; 0 when not needs-driven. */
   activityRemainingSeconds: number;
+  /** Random utility score offset; 0 when the NPC is deterministic (absent or jitter 0). */
+  utilityJitter: number;
+  /** Seed selecting the host-owned random utility sequence; 0 when not configured. */
+  utilitySeed: number;
+  /** Number of random utility draws consumed so far; 0 for deterministic NPCs. */
+  utilityDraws: number;
   /** Active schedule or utility activity label, or `null` for a base-route NPC. */
   activity: string | null;
 }
@@ -627,6 +634,22 @@ function worldSeed(rules: JsonValue, worldId: string): string {
 }
 
 /**
+ * Deterministic uniform value in `[0, 1)` for one host-owned random utility
+ * draw. A draw is a pure function of the NPC's configured `seed` and its
+ * zero-based `drawIndex`; both are mixed with a 32-bit avalanche (MurmurHash3
+ * `fmix32`) so small changes in either produce unrelated values. The result
+ * depends only on those two integers, so it is stable across restarts and
+ * hosts.
+ */
+export function utilityRandomUnit(seed: number, drawIndex: number): number {
+  let hash = (seed >>> 0) ^ Math.imul((drawIndex + 1) >>> 0, 0x9e3779b1);
+  hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b);
+  hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35);
+  hash ^= hash >>> 16;
+  return (hash >>> 0) / 4294967296;
+}
+
+/**
  * Runtime for one live world shard: authoritative state, persistence, interest
  * filtering, commands, transfers and optional feature modules. Colyseus is the
  * transport around it; all mutations still go through this runtime.
@@ -757,14 +780,17 @@ export class WorldRuntime {
    * configured NPC. Every leg the NPC will traverse is pathfound up front so an
    * unreachable route rejects runtime creation instead of hanging or silently
    * dropping an actor. Routes, schedules, active activities, timers and poses
-   * stay ephemeral; only utility need values are mirrored into WorldSave by
-   * `syncNpcNeeds`.
+   * stay ephemeral; only utility need values and random draw counters are
+   * mirrored into WorldSave by `syncNpcNeeds` and `syncNpcUtilityDraws`.
    */
   private initNpcs(): void {
     const definitions = this.world.npcs;
     if (definitions.length === 0) {
-      // A config that removed every utility NPC must also drop any saved needs.
-      if (this.syncNpcNeeds()) this.markDirty();
+      // A config that removed every utility NPC must also drop any saved needs
+      // and random draw counters.
+      let changed = this.syncNpcNeeds();
+      if (this.syncNpcUtilityDraws()) changed = true;
+      if (changed) this.markDirty();
       return;
     }
     const half = this.settings.boundsHalfExtent;
@@ -801,7 +827,9 @@ export class WorldRuntime {
     for (const definition of definitions) {
       this.npcRunners.push(this.createNpcRunner(grid, definition));
     }
-    if (this.syncNpcNeeds()) this.markDirty();
+    let changed = this.syncNpcNeeds();
+    if (this.syncNpcUtilityDraws()) changed = true;
+    if (changed) this.markDirty();
   }
 
   /**
@@ -878,12 +906,16 @@ export class WorldRuntime {
    * clock. For a needs-driven NPC every activity route is pathfound up front
    * and its need values are restored from `WorldSave.npcNeeds` when present
    * (clamped to the configured `max`; configured `start` is used for first runs
-   * and needs with no saved value). The highest-scoring activity from those
-   * restored values becomes the initial one; the base route and any schedule
+   * and needs with no saved value). A random-utility NPC (jitter > 0) also
+   * restores its consumed draw counter from `WorldSave.npcUtilityDraws` before
+   * the initial decision; deterministic NPCs start at 0 and ignore any stale
+   * saved count. The highest-scoring activity from those restored values becomes
+   * the initial one; the base route and any schedule
    * are never used to move it, and base-route reachability is skipped (the base
-   * route is still shape-validated in config). Only need values persist: the
-   * active activity, remaining timer and pose are deliberately not persisted,
-   * so a restart re-scores at the current host clock and enters the chosen
+   * route is still shape-validated in config). Only need values and the draw
+   * counter persist: the active activity, remaining timer and pose are
+   * deliberately not persisted, so a restart re-scores at the current host
+   * clock and enters the chosen
    * activity's route start with a full `durationSeconds`. For a scheduled NPC
    * the base route is skipped for reachability and the segment matching the
    * loaded clock (elapsed time persists across restarts) is selected here,
@@ -896,9 +928,33 @@ export class WorldRuntime {
     // prepared or walked. Every activity route is pathfound now, including
     // loop-back legs, so a bad later activity rejects runtime creation.
     const utility = definition.needs !== undefined || definition.activities !== undefined;
-    // Only need values are restored; own-property lookups keep arbitrary NPC
-    // and need ids from colliding with prototype keys. Unknown ids are ignored
-    // and a finite saved value is clamped into the configured [0, max] range.
+    // Random utility weighting is opt-in per NPC. Only a random-utility NPC
+    // (jitter > 0) restores its consumed draw counter; deterministic NPCs keep
+    // draws at 0 and ignore any stale saved value. Own-property lookups keep
+    // arbitrary NPC ids from colliding with prototype keys, and a saved count
+    // that is not a valid integer in range falls back to 0.
+    const utilityRandomness = definition.utilityRandomness;
+    const utilityJitter = utilityRandomness?.jitter ?? 0;
+    const utilitySeed = utilityRandomness?.seed ?? 0;
+    let utilityDraws = 0;
+    if (utilityJitter > 0) {
+      const savedDraws = this.state.npcUtilityDraws;
+      if (savedDraws !== undefined && isRecord(savedDraws) && Object.hasOwn(savedDraws, definition.id)) {
+        const saved = savedDraws[definition.id];
+        if (
+          typeof saved === "number" &&
+          Number.isInteger(saved) &&
+          saved >= 0 &&
+          saved <= MAX_NPC_UTILITY_DRAWS
+        ) {
+          utilityDraws = saved;
+        }
+      }
+    }
+    // Only need values and draw counters are restored; own-property lookups keep
+    // arbitrary NPC and need ids from colliding with prototype keys. Unknown ids
+    // are ignored and a finite saved value is clamped into the configured
+    // [0, max] range.
     const savedNpcNeeds = this.state.npcNeeds;
     const savedForNpc =
       savedNpcNeeds !== undefined &&
@@ -1025,13 +1081,18 @@ export class WorldRuntime {
       activities,
       activeActivityIndex: -1,
       activityRemainingSeconds: 0,
+      utilityJitter,
+      utilitySeed,
+      utilityDraws,
       activity: null,
     };
     if (runner.activities.length > 0) {
       // Initial choice uses the restored need values (or configured starts on a
-      // first run). Ties go to the first activity in config order (strict
-      // greater-than comparison; no RNG). The chosen activity starts at its
-      // route beginning with a full duration; nothing else is restored.
+      // first run) and, for a random-utility NPC, the next seeded draws starting
+      // at the restored draw counter. Ties go to the first activity in config
+      // order (strict greater-than comparison); a deterministic NPC consumes no
+      // draws. The chosen activity starts at its route beginning with a full
+      // duration; nothing else is restored.
       const index = this.chooseUtilityActivity(runner, this.nowSeconds());
       const activity = runner.activities[index]!;
       runner.activeActivityIndex = index;
@@ -1060,8 +1121,12 @@ export class WorldRuntime {
    * start, otherwise `alone`. Weather/phase bonuses are zero when the world has
    * no environment/weather or the activity lists no matching entry; the player
    * bonus is zero when the activity configures none. Ties keep the first
-   * activity in config order; there is no RNG, so the choice is deterministic.
-   * Presence is read only here, at creation and activity boundaries.
+   * activity in config order (strict greater-than). When the NPC has
+   * `utilityJitter > 0`, each activity's score then receives an independent
+   * uniform offset in `[-jitter, +jitter]` from `utilityRandomUnit(seed,
+   * draws + index)` in config order, and the consumed draw counter advances by
+   * `activities.length`; deterministic NPCs consume no draws. Presence is read
+   * only here, at creation and activity boundaries.
    */
   private chooseUtilityActivity(npc: NpcRunner, now: number): number {
     const environment = this.world.environment;
@@ -1077,6 +1142,8 @@ export class WorldRuntime {
       const player = this.state.players[session.pubkey];
       if (player !== undefined) playerPositions.push({ x: player.x, z: player.z });
     }
+    const jitter = npc.utilityJitter;
+    const drawBase = npc.utilityDraws;
     let bestIndex = 0;
     let bestScore = Number.NEGATIVE_INFINITY;
     npc.activities.forEach((activity, index) => {
@@ -1099,11 +1166,17 @@ export class WorldRuntime {
         );
         score += near ? playerUtility.near : playerUtility.alone;
       }
+      if (jitter > 0) {
+        // One independent draw per activity in config order, starting at the
+        // NPC's consumed draw counter. The offset is uniform in [-jitter, +jitter].
+        score += (utilityRandomUnit(npc.utilitySeed, drawBase + index) * 2 - 1) * jitter;
+      }
       if (score > bestScore) {
         bestScore = score;
         bestIndex = index;
       }
     });
+    if (jitter > 0) npc.utilityDraws = drawBase + npc.activities.length;
     return bestIndex;
   }
 
@@ -1211,9 +1284,12 @@ export class WorldRuntime {
       }
       this.advanceNpcFollower(npc, dt);
     }
-    // Mirror post-tick need values into the save. The tick marks the runtime
-    // dirty and flushes about once per second, so persistence shares that path.
-    if (this.syncNpcNeeds()) this.markDirty();
+    // Mirror post-tick need values and random draw counters into the save. The
+    // tick marks the runtime dirty and flushes about once per second, so
+    // persistence shares that path.
+    let changed = this.syncNpcNeeds();
+    if (this.syncNpcUtilityDraws()) changed = true;
+    if (changed) this.markDirty();
   }
 
   /**
@@ -1261,6 +1337,44 @@ export class WorldRuntime {
       }
     }
     this.state.npcNeeds = next;
+    return changed;
+  }
+
+  /**
+   * Mirror each random-utility NPC's consumed draw counter into
+   * `WorldSave.npcUtilityDraws` as raw integers. The key is written only while
+   * at least one random-utility NPC (jitter > 0) exists and has consumed draws,
+   * and then carries one entry for every such NPC; deterministic worlds and old
+   * saves keep their exact shape. Making every random NPC deterministic or
+   * removing them drops a stale key. Returns whether the save changed.
+   */
+  private syncNpcUtilityDraws(): boolean {
+    const randomNpcs = this.npcRunners.filter((npc) => npc.utilityJitter > 0);
+    if (randomNpcs.length === 0 || !randomNpcs.some((npc) => npc.utilityDraws > 0)) {
+      if (this.state.npcUtilityDraws === undefined) return false;
+      delete this.state.npcUtilityDraws;
+      return true;
+    }
+    // Object.fromEntries defines own properties, so unusual ids such as
+    // "__proto__" are stored as data instead of mutating the object prototype.
+    const next = Object.fromEntries(randomNpcs.map((npc) => [npc.id, npc.utilityDraws])) as Record<
+      string,
+      number
+    >;
+    const previous = this.state.npcUtilityDraws;
+    let changed = previous === undefined || !isRecord(previous);
+    if (!changed && previous !== undefined) {
+      changed = Object.keys(previous).length !== randomNpcs.length;
+      if (!changed) {
+        for (const npc of randomNpcs) {
+          if (!Object.hasOwn(previous, npc.id) || previous[npc.id] !== npc.utilityDraws) {
+            changed = true;
+            break;
+          }
+        }
+      }
+    }
+    this.state.npcUtilityDraws = next;
     return changed;
   }
 
@@ -1421,10 +1535,12 @@ export class WorldRuntime {
    * set, so the next tick/command retries instead of silently losing state.
    */
   async flush(): Promise<void> {
-    // Runtime owns the save field: sync before persisting so a flush always
-    // writes the runner's current need values (and drops the key when no
-    // utility NPC is configured).
-    if (this.syncNpcNeeds()) this.markDirty();
+    // Runtime owns the save fields: sync before persisting so a flush always
+    // writes the runner's current need values and draw counters (and drops the
+    // keys when no utility/random-utility NPC is configured).
+    let changed = this.syncNpcNeeds();
+    if (this.syncNpcUtilityDraws()) changed = true;
+    if (changed) this.markDirty();
     if (this.saving) {
       await this.saving;
       if (this.dirty) return this.flush();
