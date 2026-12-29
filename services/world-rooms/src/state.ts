@@ -98,6 +98,20 @@ export interface CropRecord {
   growSeconds?: number;
   /** Favored season id that shortened this crop's growth at planting time. */
   season?: string;
+  /**
+   * Unix seconds when pests appeared on this crop. Present only while pests
+   * are active; growth is frozen at this time until a player clears them.
+   * Absent on old saves and in pest-free worlds.
+   */
+  pest?: number;
+  /**
+   * Absolute Unix seconds when this crop becomes ready. Recorded when pests
+   * first appear (so their pause can be added back on clearing) and kept
+   * afterwards; its presence also marks that this crop has already had its
+   * one pest, so clearing never respawns one. Absent on pest-free crops, which
+   * keep deriving ready time from `plantedAt + growSeconds` exactly as before.
+   */
+  readyAt?: number;
 }
 
 export interface WorldClockData {
@@ -400,6 +414,11 @@ export function validateWorldSave(value: unknown): value is WorldSave {
       return false;
     }
     if (crop.season !== undefined && typeof crop.season !== "string") return false;
+    // Crop pests are optional so old saves and pest-free crop records load
+    // unchanged; when present, both the pest time and the stored ready time
+    // must be finite, non-negative Unix seconds.
+    if (crop.pest !== undefined && !isUnixSeconds(crop.pest)) return false;
+    if (crop.readyAt !== undefined && !isUnixSeconds(crop.readyAt)) return false;
   }
   return true;
 }

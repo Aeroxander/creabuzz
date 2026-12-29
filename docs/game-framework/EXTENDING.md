@@ -286,7 +286,10 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    An optional world environment derives host-clock day/night phases and a weather cycle (with a next-weather forecast),
    shown as HUD/overlays, scaling Garden energy regeneration via `energyRegenMultiplier`, freezing planting-time crop
    growth via `cropGrowthMultiplier` (stacking with seasons) and auto-watering dry crops for free when a weather entry
-   sets `watersCrops`; it is derived, host-local and never persisted or exported. Quest rewards can grant world **tools** (`plantEnergyDiscount`/`waterEnergyDiscount`/`harvestEnergyDiscount`/
+   sets `watersCrops`; optional host-timed `garden.pests` (`afterSeconds`, optional `weather` filter) add deterministic
+   crop pests: one per crop, growth frozen at the pest timestamp, direct harvest refused (`pests_present`) and a free
+   `interact` clear that shifts `readyAt` (interest adds `crop.pest: true`/frozen stage; the demo has no pests).
+   Environment is derived, host-local and never persisted or exported. Quest rewards can grant world **tools** (`plantEnergyDiscount`/`waterEnergyDiscount`/`harvestEnergyDiscount`/
    `harvestBonus`) into per-player host-local ownership (quest rewards or barter `trade` offers on talkable NPCs such as
    the demo merchant Pip, validated for range/inventory/ownership); immune to client price/reward control, they change
    charged energy costs and harvest counts host-side and appear as `Tools: <names>` (stack mode) or as switchable
@@ -310,7 +313,7 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    rests in rain/heat/night and prefers tending to resting when watched). Host-restart persistence with client
    auto-reconnect is browser-verified.
    Next: deeper quests (sequential steps, timed objectives), dynamic
-   replanning/crowd separation and random utility weighting or per-player identity weighting, or a decision-provider seam, deeper tools/economy (general shop UI, starting tools), deeper weather (3D lighting, pests),
+   replanning/crowd separation and random utility weighting or per-player identity weighting, or a decision-provider seam, deeper tools/economy (general shop UI, starting tools), deeper weather (3D lighting),
    physical-device and long-session performance coverage, and content-pipeline work (more villager characters/outfits and
    clips, converted CC0 packs, LODs/textures/collider tooling). The controller is flat-ground today. Keep Godot as a single-client pivot decision,
    not a second client maintained in parallel.

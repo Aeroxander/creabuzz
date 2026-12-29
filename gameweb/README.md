@@ -164,6 +164,12 @@ world). The page:
   `turnip harvested (x2)`). The readout disappears when the host omits seasons; the debug hook exposes `season` and
   `plots` (`crop.stage`/`readyAt`/`plantedAt`); there are no seasonal visuals yet (day/night and weather are a separate
   optional environment below);
+- shows **crop pests** when the host configures `garden.pests`: interest `plots[].crop.pest: true` freezes the reported
+  `stage`, makes the plot prompt `Clear pests` (hint `E — Clear pests`) and appends `· pests` to the plot row
+  (`world-lab-plot-<id>`). Pressing E still sends `interact`; the host clears pests for free and the prompt/row recover
+  (growing or harvestable). Chat logs `pests appeared on <plot>` and `cleared pests on <plot>` from the two garden
+  events; the debug hook's `plots` include `crop.pest`. The client computes no spawn/freeze/clear logic — all of it is
+  host-side, and pest-free hosts show no pests;
 - shows the **environment** when the host sends `world:interest.environment`: a readout under the interaction hint
   (`world-lab-environment`, e.g. `Night · 04:11 · Rain · regen ×1.5 · growth ×1.25 · waters crops · next Heat in 1s`,
   `Night · 01:35 · Clear · next Rain in 2s`; HH:MM from the host hour). The regen and growth suffixes appear only when
@@ -364,6 +370,13 @@ Verified in Chromium with WebGPU:
   with `Coins 0`, carrot ×2 and the sold-out button persisted. Screenshot:
   `docs/game-framework/images/one-game-world-lab-coins.png`. The live demo is coin-free (no `coins` in the debug snapshot
   or HUD).
+- **Crop pests:** in a Garden with `pests: { afterSeconds: 2 }`, grow 8 s and energy 20 (costs 1/1/1, regen 0), after
+  claiming, planting and watering (energy 18, stage 1) pests appeared at ~2.1 s: debug `plots` held `crop.pest: true`,
+  stage 1, `readyAt` unchanged, the plot row read `turnip stage 1 · pests` and the hint `E — Clear pests`. After 2.5 s
+  more the stage was still 1 and `readyAt` unchanged. Pressing E cleared pests only: energy stayed 18, the crop
+  remained, `readyAt` shifted +2.74 s, the row lost `pests`; the crop then reached stage 3, E harvested it (energy 17,
+  turnip ×1) and chat logged `pests appeared on plot-2`, `cleared pests on plot-2` and `turnip harvested (x1)`.
+  Screenshot: `docs/game-framework/images/one-game-world-lab-pests.png`. The live demo is pest-free.
 - **Demo quest-giver:** against the live demo host (`:4200` Garden, then four NPCs including Bram at (3.5, 1.5)), walking
   from spawn to Bram showed `Talk to Bram`; `offer` → `accept` set the quest active with tracker
   `Bram's Turnip Errand ↻ — turnip 0/1 · reward carrot ×2`, the accepted chat line, and debug `quests` holding the active
@@ -681,8 +694,10 @@ refills with a per-session cooldown (no sleep/day cycle, buffs or multi-player o
 cycle that only changes favored-crop growth speed and in-season harvest yield (no visuals or off-season planting
 restrictions). Environment is a host-clock day/night and weather cycle with HUD/overlay presentation, a next-weather
 forecast, host-side energy-regen and planting-time crop-growth multipliers (weather at planting is frozen on the crop
-and stacks with seasons), and free rain auto-watering of dry crops when a weather entry sets `watersCrops`; there is no
-3D lighting, cloud/rain physics, pests or cross-host calendar. Branching dialogue trees are fixed host-configured text/choices; quests are fetch errands with
+and stacks with seasons), free rain auto-watering of dry crops when a weather entry sets `watersCrops`, and optional
+host-timed crop pests (`garden.pests`: deterministic spawn after `afterSeconds`, optional weather filter, growth frozen
+and harvest blocked until a free E clear; the demo has none); there is no 3D lighting, cloud/rain physics or cross-host
+calendar. Branching dialogue trees are fixed host-configured text/choices; quests are fetch errands with
 host-local per-player status, item/energy/tool rewards, optional multi-objective item needs (1–4 stacks handed in
 all-or-nothing) and one optional prerequisite (same- or cross-NPC chains, acyclic by config validation; on hosts without
 choice filtering locked accepts fail with `quest_locked`). Repeatable quests can be re-accepted after done and completed
@@ -705,7 +720,7 @@ dynamic obstacle replanning, crowd separation or decision-provider seam. Terrain
 further asset production (more villager characters/outfits and clips, converted CC0 packs, LOD/texture pipeline) remain
 future work (fixed timed schedules are host-side and the HUD shows their activity); host-restart persistence with
 auto-reconnect, bench rest, seasonal Garden play, day/night-weather presentation, forecast, regen, crop-growth and rain
-auto-watering, branching dialogue with choice filtering, fetch quests (including multi-objective needs and repeatable quests), prerequisite chains, quest-unlocked tools with optional durability and opt-in equip-mode
+auto-watering, crop pests (freeze/clear/harvest-block), branching dialogue with choice filtering, fetch quests (including multi-objective needs and repeatable quests), prerequisite chains, quest-unlocked tools with optional durability and opt-in equip-mode
 switching, stock-limited NPC barter/coin trades, optional coins HUD, needs-driven utility NPCs with weather/time and player-presence weighting, the needs HUD
 with persisted need values,
 low-power rendering/telemetry and the demo quest-giver Bram/merchant Pip/Tilly are

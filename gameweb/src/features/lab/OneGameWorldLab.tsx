@@ -293,7 +293,7 @@ interface PlotView {
   width: number;
   depth: number;
   owner: string | null;
-  crop: { crop: string; plantedAt: number; watered: boolean; stage: number; readyAt: number } | null;
+  crop: { crop: string; plantedAt: number; watered: boolean; stage: number; readyAt: number; pest?: boolean } | null;
 }
 
 interface InterestPayload {
@@ -479,6 +479,8 @@ function plotPromptFor(plot: PlotView, seed: SeedCrop): { prompt: string; action
   if (!plot.owner) return { prompt: "Claim plot", actionable: true };
   if (!plot.crop) return { prompt: `Plant ${seed}`, actionable: true };
   const crop = plot.crop.crop;
+  // A pest is always the next E step: clearing it resumes growth and unlocks harvest.
+  if (plot.crop.pest) return { prompt: "Clear pests", actionable: true };
   if (!plot.crop.watered) return { prompt: `Water ${crop}`, actionable: true };
   if (plot.crop.stage >= 3) return { prompt: `Harvest ${crop}`, actionable: true };
   return { prompt: `${crop.charAt(0).toUpperCase()}${crop.slice(1)} is growing…`, actionable: false };
@@ -510,6 +512,10 @@ function describeEvent(event: any): ChatLine | null {
   if (event?.type === "garden:planted") return { id, kind: "event", who: "garden", text: `${data.crop} planted in ${data.plotId}` };
   if (event?.type === "garden:watered") return { id, kind: "event", who: "garden", text: `${data.plotId} watered` };
   if (event?.type === "garden:harvested") return { id, kind: "event", who: "garden", text: `${data.crop} harvested (x${data.count})` };
+  if (event?.type === "garden:pests") return { id, kind: "event", who: "garden", text: `pests appeared on ${data.plotId}` };
+  if (event?.type === "garden:pests-cleared") {
+    return { id, kind: "event", who: shortKey(data.from), text: `cleared pests on ${data.plotId}` };
+  }
   if (event?.type === "npc:talk") {
     return { id, kind: "npc", who: data.name || "NPC", text: `“${String(data.line ?? "")}”` };
   }
@@ -2699,7 +2705,9 @@ export function OneGameWorldLab() {
                       <span className="font-semibold">{plot.plotId}</span>
                       <span className="text-right text-muted">
                         {plot.owner ? shortKey(plot.owner) : "unclaimed"}
-                        {plot.crop ? ` · ${plot.crop.crop} stage ${plot.crop.stage}` : ""}
+                        {plot.crop
+                          ? ` · ${plot.crop.crop} stage ${plot.crop.stage}${plot.crop.pest ? " · pests" : ""}`
+                          : ""}
                       </span>
                     </button>
                   </li>

@@ -85,6 +85,27 @@ export interface ResolvedGardenSeasons {
   cycle: ResolvedGardenSeason[];
 }
 
+/**
+ * Optional host-authoritative Garden crop pests. Presence enables pests;
+ * unknown fields are dropped on resolve. Pests appear on a crop once it has
+ * been planted for `afterSeconds` (optionally only during listed weather) and
+ * freeze its growth until a player clears them.
+ */
+export interface GardenPestsOptions {
+  /** Seconds after planting before pests may appear; integer 1..86400. Defaults to 10. */
+  afterSeconds?: number;
+  /** Weather ids that allow pests to appear; 1..8 unique configured weather entries. Omit for any weather. */
+  weather?: string[];
+}
+
+/** Normalized Garden pest settings with every default resolved. */
+export interface ResolvedGardenPests {
+  afterSeconds: number;
+  weather?: string[];
+}
+/** Alias matching the `*Options` naming used by energy settings. */
+export type ResolvedGardenPestsOptions = ResolvedGardenPests;
+
 export interface GardenWorldOptions {
   /** Seconds from planting to harvest once watered. Defaults to 20. */
   growSeconds?: number;
@@ -108,9 +129,14 @@ export interface GardenWorldOptions {
    * behave exactly as before; unknown fields are dropped on resolve.
    */
   seasons?: GardenSeasonsOptions;
+  /**
+   * Optional crop pests. Omitted means pests are disabled and worlds behave
+   * exactly as before; unknown fields are dropped on resolve.
+   */
+  pests?: GardenPestsOptions;
 }
 
-/** Normalized Garden options. All existing fields stay required; `energy` stays optional. */
+/** Normalized Garden options. All existing fields stay required; `energy`, `seasons` and `pests` stay optional. */
 export interface ResolvedGardenWorldOptions {
   growSeconds: number;
   interactionRange: number;
@@ -120,6 +146,7 @@ export interface ResolvedGardenWorldOptions {
   maxClaimsPerPlayer: number | null;
   energy?: ResolvedGardenEnergyOptions;
   seasons?: ResolvedGardenSeasons;
+  pests?: ResolvedGardenPests;
 }
 
 /** Effects a host-configured tool can apply to its owner, only inside a Garden. */
@@ -1117,6 +1144,14 @@ export const MAX_GARDEN_SEASON_GROWTH_MULTIPLIER = 4;
 const MAX_GARDEN_SEASON_ID_LENGTH = 32;
 /** Upper bound on a Garden season name, in characters after trimming. */
 const MAX_GARDEN_SEASON_NAME_LENGTH = 32;
+/** Default delay after planting before pests may appear on a crop. */
+export const DEFAULT_GARDEN_PEST_AFTER_SECONDS = 10;
+/** Smallest allowed pest delay after planting. */
+export const MIN_GARDEN_PEST_AFTER_SECONDS = 1;
+/** Largest allowed pest delay after planting. */
+export const MAX_GARDEN_PEST_AFTER_SECONDS = 86400;
+/** Upper bound on weather ids that can enable pests. */
+export const MAX_GARDEN_PEST_WEATHER_ENTRIES = 8;
 /** Default duration of one full world day/night cycle, in seconds. */
 export const DEFAULT_DAY_LENGTH_SECONDS = 600;
 /** Smallest allowed world day/night cycle duration, in seconds. */
@@ -1812,6 +1847,68 @@ function resolveGardenSeasons(
     return { id, name, crop, growthMultiplier };
   });
   return { lengthSeconds, cycle };
+}
+
+/**
+ * Validate and normalize one Garden world's optional crop pests. Omitted
+ * `pests` disables the feature and keeps the resolved Garden's exact prior
+ * shape; a supplied value must be an object with an optional integer
+ * `afterSeconds` (1..86400, default 10) and an optional non-empty list of
+ * unique weather ids that must name entries in the world's configured weather
+ * cycle. A weather filter therefore requires a configured environment weather
+ * cycle. Unknown fields are dropped. All failures start with
+ * `world-host: garden pests for <worldId> ...`.
+ */
+function resolveGardenPests(
+  worldId: string,
+  raw: unknown,
+  environment: ResolvedWorldEnvironment | undefined,
+): ResolvedGardenPests | undefined {
+  if (raw === undefined) return undefined;
+  const label = `world-host: garden pests for ${worldId}`;
+  if (!isRecord(raw)) throw new Error(`${label} must be an object`);
+  let afterSeconds = DEFAULT_GARDEN_PEST_AFTER_SECONDS;
+  if (raw.afterSeconds !== undefined) {
+    if (
+      typeof raw.afterSeconds !== "number" ||
+      !Number.isFinite(raw.afterSeconds) ||
+      !Number.isInteger(raw.afterSeconds) ||
+      raw.afterSeconds < MIN_GARDEN_PEST_AFTER_SECONDS ||
+      raw.afterSeconds > MAX_GARDEN_PEST_AFTER_SECONDS
+    ) {
+      throw new Error(
+        `${label}.afterSeconds must be an integer between ${MIN_GARDEN_PEST_AFTER_SECONDS} and ${MAX_GARDEN_PEST_AFTER_SECONDS}`,
+      );
+    }
+    afterSeconds = raw.afterSeconds;
+  }
+  let weather: string[] | undefined;
+  if (raw.weather !== undefined) {
+    if (!Array.isArray(raw.weather)) throw new Error(`${label}.weather must be an array`);
+    if (environment?.weather === undefined) {
+      throw new Error(`${label}.weather requires configured environment weather`);
+    }
+    if (raw.weather.length < 1 || raw.weather.length > MAX_GARDEN_PEST_WEATHER_ENTRIES) {
+      throw new Error(
+        `${label}.weather must contain between 1 and ${MAX_GARDEN_PEST_WEATHER_ENTRIES} entries`,
+      );
+    }
+    const configured = new Set(environment.weather.cycle.map((entry) => entry.id));
+    const seen = new Set<string>();
+    weather = raw.weather.map((rawEntry, index): string => {
+      const entryLabel = `${label}.weather[${index}]`;
+      if (typeof rawEntry !== "string") throw new Error(`${entryLabel} must be a non-empty string`);
+      const id = rawEntry.trim();
+      if (id.length === 0) throw new Error(`${entryLabel} must be a non-empty string`);
+      if (!configured.has(id)) {
+        throw new Error(`${label}.weather entry "${id}" must name a configured weather entry`);
+      }
+      if (seen.has(id)) throw new Error(`${label}.weather entry "${id}" is duplicated`);
+      seen.add(id);
+      return id;
+    });
+  }
+  return { afterSeconds, ...(weather === undefined ? {} : { weather }) };
 }
 
 /**
@@ -3553,6 +3650,9 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
     const seasons = gardenDefaults
       ? resolveGardenSeasons(world.worldId, world.garden?.seasons, crops)
       : undefined;
+    const pests = gardenDefaults
+      ? resolveGardenPests(world.worldId, world.garden?.pests, environment)
+      : undefined;
     const garden = gardenDefaults
       ? {
           growSeconds: nonNegative(world.garden?.growSeconds, 20),
@@ -3563,6 +3663,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
           maxClaimsPerPlayer: optionalCount(world.garden?.maxClaimsPerPlayer, DEFAULT_GARDEN_MAX_CLAIMS),
           ...(energy === undefined ? {} : { energy }),
           ...(seasons === undefined ? {} : { seasons }),
+          ...(pests === undefined ? {} : { pests }),
         }
       : undefined;
     return {

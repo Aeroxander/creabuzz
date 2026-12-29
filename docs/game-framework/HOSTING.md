@@ -274,6 +274,32 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   progress, remainingSeconds }` only when enabled, computed once per tick for every observer. Season state is derived,
   not persisted, signed or exported. The CLI demo and `examples/local.json` configure a 120 s four-season cycle on the
   **garden** (spring/turnip ×2, summer/tomato ×2, autumn/carrot ×2, winter fallow); the plaza has none.
+- `garden.pests` adds **optional crop pests**: `afterSeconds` (integer 1..86400, default 10) is how long after planting a
+  crop may be infested, and optional `weather` (1..8 unique trimmed ids naming configured environment weather entries;
+  requires a world weather cycle) restricts spawning to those weather ids at the tick. Non-object or invalid values fail
+  startup with `world-host: garden pests for <worldId> ...` (`must be an object`, `afterSeconds must be an integer
+  between 1 and 86400`, `weather must be an array`, `weather requires configured environment weather`, `weather must
+  contain between 1 and 8 entries`, `weather entry "<id>" must name a configured weather entry`, `weather entry "<id>" is
+  duplicated`). When enabled, the garden tick gives each crop at most one pest once `now - plantedAt >= afterSeconds` and
+  the weather filter (if any) matches: it records the crop's ready time on the crop record (`CropRecord.readyAt`,
+  persisted and kept after clearing so a cleared crop never respawns a pest), sets `pest = now` and emits
+  `world:event` `{ type: "garden:pests", data: { plotId, crop, at } }`. While `pest` is set, growth is frozen at the pest
+  timestamp (stage/readiness use that effective time; the stored `readyAt` is unchanged during the infestation), direct
+  `harvest` is refused with code `pests_present` ("Clear the pests first.") before any mutation/energy/event, and
+  `interact` clears the pest only (no energy, no crop change; harvest permission required) by adding the paused duration
+  `now - pest` to `readyAt` and deleting `pest`, emitting `{ type: "garden:pests-cleared", data: { plotId, crop, from } }`
+  and returning `{ plotId, crop, pestsCleared: true }`. The next `interact` resumes the normal water/growing/harvest
+  sequence. Dry and already-ready crops can be infested; clearing a ready crop keeps it ready. Interest plot views add
+  `crop.pest: true` only while a pest is active and report the frozen `stage` (pest-free crop views are identical);
+  `/lab/world` shows `· pests` in the plot row, prompts `E — Clear pests`, and logs `pests appeared on <plot>` /
+  `cleared pests on <plot>` in chat. Pests are host config/tick state persisted only on crop records (`pest` and the
+  optional `readyAt` marker, both validated on load); `/worlds`, manifests and exports gain nothing and the demo has no
+  `pests`. A browser run (grow 8 s, energy 20, costs 1/1/1, regen 0, `pests: { afterSeconds: 2 }`) watered a crop
+  (energy 18, stage 1), then saw pests at ~2.1 s (crop `pest: true`, row `turnip stage 1 · pests`, hint `E — Clear
+  pests`); after 2.5 s more the stage was still 1 and `readyAt` unchanged. Pressing E cleared the pest for free (energy
+  still 18, `readyAt` shifted +2.74 s, row no longer showed pests, hint back to growing); the crop then reached stage 3,
+  harvesting charged 1 energy and gave turnip ×1, and chat contained `pests appeared on plot-2`, `cleared pests on
+  plot-2` and `turnip harvested (x1)`. Screenshot: `images/one-game-world-lab-pests.png`.
 - `environment` adds **optional host-wall-clock day/night and weather**, disabled when omitted. `dayLengthSeconds`
   defaults to 600 and must be finite 1..86400; `weather` is optional and has `lengthSeconds` (default 60, 1..86400) and
   `cycle` (1..8 entries with trimmed unique `id` and `name` ≤32 chars, `energyRegenMultiplier` 0..4 default 1,
@@ -659,6 +685,11 @@ the source manifest from trust, verifies the export
 - Garden energy: optional; `max`/`starting`/costs/regen finite within `[0, 10000]` and costs/starting/regen `≤ max`;
   per-player energy persisted only in the world save, never in soft exports; every tick regenerates all stored players
   (weather may multiply the regen rate).
+- Garden pests: optional `garden.pests` object with integer `afterSeconds` 1..86400 (default 10) and optional `weather`
+  array 1..8 configured weather ids (requires environment weather); at most one pest per crop; crop records gain
+  optional `pest`/`readyAt` timestamps (validated, persisted); pest freezes growth, blocks harvest (`pests_present`), and
+  is cleared free via `interact` (harvest permission), shifting `readyAt`; interest adds `crop.pest: true` only while
+  active.
 - Coins: optional world `coins` object with integer `starting` 0..1e9 (default 0); player balances `StoredPlayer.coins`
   integer 0..1e9 (host-local, validated on load, never exported/imported/portalled, additions clamped); quest
   `reward.coins` and trade `give.coins`/`receive.coins` integer 1..1e9 only when coins are configured; coin affordability
@@ -994,8 +1025,10 @@ host restart Alice was still sold out with inventory/energy intact while Bob rem
 
 **Garden interaction.** A Garden world's `garden.interactionRange` (default 2 m) is the maximum distance from a plot's
 rectangle edge for the `interact` command. `interact` with `{ plotId?, crop? }` picks the nearest plot in range (or the
-given one), then advances the next valid step: claim (unclaimed) → plant (claimed, no crop) → water (unwatered) → harvest
-(stage 3 ready); a growing crop returns `crop_not_ready`. At the plant step `crop` selects any supported crop from the
+given one), then advances the next valid step: claim (unclaimed) → plant (claimed, no crop) → water (unwatered) →
+**clear pests** (crop has an active pest; clears only, free) → harvest (stage 3 ready); a growing crop returns
+`crop_not_ready`. Direct `harvest` refuses a pest-infested crop with `pests_present` ("Clear the pests first.") before
+energy or mutation; `interact` clears the pest instead, adding the paused time to the crop's ready time. At the plant step `crop` selects any supported crop from the
 world's `garden.crops` list (default `turnip`); an unsupported/non-string crop returns `unknown_crop`. `crop` is ignored on
 non-plant steps. It delegates to the normal handlers, so ownership and
 role checks are re-validated and the normal Garden events fire. When `garden.energy` is enabled, plant/water/harvest

@@ -191,6 +191,24 @@ four phases/three weather states with matching overlay alpha (0/0.2/0.45), rain 
 the forecast/growth HUD, and a turnip planted in clear and left unwatered being auto-watered by rain (energy unchanged
 at 7, HUD `Rain · waters crops · next Heat in 3s`, harvest 7→6); a no-env host showed no keys/HUD/overlays.
 
+Garden worlds can also configure **crop pests** (`garden.pests`: `{ afterSeconds?: integer 1..86400 (default 10), weather?:
+[1..8 configured weather ids] }`, malformed failing `world-host: garden pests for <worldId> ...`; `weather` requires a
+world weather cycle; unknown fields dropped). On each tick, each crop with neither `pest` nor `readyAt` gets at most one
+pest once `now - plantedAt >= afterSeconds` and the current weather matches the filter (if set): the host stores
+`CropRecord.readyAt` (persisted, kept after clearing so cleared crops never respawn), sets `CropRecord.pest = now` and
+emits `garden:pests` `{ plotId, crop, at }`. Both fields are optional crop-record numbers validated on load (old crops
+load); pest-free crop records/math are unchanged. While `pest` is set, growth/readiness calculations freeze at the pest
+timestamp (interest `stage` frozen; stored `readyAt` unchanged) and direct `harvest` is refused with code `pests_present`
+("Clear the pests first.") before energy/mutation/events. `interact` on a pest crop clears only — free, requires harvest
+permission (owner/co-owner/trusted) — by adding `now - pest` to `readyAt` and deleting `pest`, emitting
+`garden:pests-cleared` `{ plotId, crop, from }` and returning `{ plotId, crop, pestsCleared: true }`; the next interact
+resumes water/growing/harvest. Dry and ready crops can be infested; clearing a ready crop keeps it ready. Interest plot
+views add `crop.pest: true` only while a pest is active (pest-free views identical). `/worlds`, manifests and exports gain
+nothing; demo worlds have no `pests`. A browser run (grow 8 s, `afterSeconds: 2`, energy 20, costs 1/1/1, regen 0) saw
+pests at ~2.1 s (stage 1, `readyAt` unchanged, row `turnip stage 1 · pests`, hint `E — Clear pests`); after 2.5 s the
+stage was still 1; E cleared them for free (energy 18, `readyAt` shifted +2.74 s), growth resumed to stage 3, harvest
+charged 1 energy and gave turnip ×1, and chat logged appearance/clear/harvest.
+
 Worlds can also configure **tools** (`tools`: 1..8 entries `{ id, name, effect, value, uses? }`; unique trimmed `id` ≤32 chars,
 `name` ≤40 chars; `effect` one of `plantEnergyDiscount`, `waterEnergyDiscount`, `harvestEnergyDiscount`,
 `harvestBonus`; discount `value` finite >0..10000; harvestBonus integer 1..10; optional `uses` integer 1..10000 (omitted =
@@ -523,5 +541,9 @@ quest-free/linear worlds, manifest/`/worlds`/save/export unchanged), 21 coin tes
 resolved shapes, coin-free configs and demo; `coins` save validation/old saves/export-import-portal non-leak/helpers;
 trade buy/sell/mixed coin transfers, `trade_not_enough_coins` ordering with no mutation, exact boundaries, stock,
 per-player, muting, clamping and result/event shapes; quest coin rewards single/multi/repeatable/clamped and reward views
-only when configured; interest `self.coins` only in coin worlds and updates; manifest/`/worlds` unchanged; 450 tests
-total).
+only when configured; interest `self.coins` only in coin worlds and updates; manifest/`/worlds` unchanged), 17 pest
+tests (config afterSeconds/weather validation, resolved shape, demo untouched; crop `pest`/`readyAt` save validation/old
+crops/persistence; spawn threshold, weather filter, one-per-crop/no-respawn, ready/dry crops and events; stage freeze and
+`readyAt` shift on clear, ready-crop clear, resume; direct harvest `pests_present` with no mutation/energy;
+interact clears only/free/permission/range, next interact harvests; interest `pest: true` only active with frozen stage;
+manifest/`/worlds` unchanged; 467 tests total).

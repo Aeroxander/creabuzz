@@ -41,7 +41,7 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   88 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
-  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 408 new host tests (world-rooms 450); browser evidence.
+  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 425 new host tests (world-rooms 467); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
@@ -219,7 +219,19 @@ The generic v0 plan below is implemented on `gameframework`:
   and buys `Sell turnip (2 coins)`) saw `Coins 2`; buying with 2 refused with "You don't have enough coins." unchanged;
   selling gave `Coins 4`; buying gave `Coins 1`/stock `1 left`; another purchase refused; a second sale+purchase reached
   `Coins 0`, carrot ×2, `Sold out`/disabled; save held `coins: 0` and `tradeCounts.pip["buy-carrot"]=2`; after a real
-  restart `Coins 0`, carrot ×2 and sold-out persisted. Live demo remained coin-free. NPCs can instead run a deterministic **needs-driven utility AI**
+  restart `Coins 0`, carrot ×2 and sold-out persisted. Live demo remained coin-free. Optional `garden.pests` (`afterSeconds`
+  integer 1..86400 default 10; optional `weather` 1..8 configured weather ids requiring environment weather; malformed
+  fails `world-host: garden pests for <worldId> ...`; omitted = pest-free, demo has none) add deterministic crop pests:
+  each crop gets at most one pest once `now - plantedAt >= afterSeconds` and the weather filter matches (host tick), with
+  stored `CropRecord.pest`/`readyAt` (validated, persisted; `readyAt` kept after clearing so pests never respawn) and a
+  `garden:pests` event. While infested, stages/readiness are frozen at the pest timestamp and direct `harvest` is refused
+  with `pests_present` ("Clear the pests first."); `interact` clears only — free, harvest permission — shifting `readyAt`
+  by the paused duration, deleting `pest`, emitting `garden:pests-cleared` and returning `{plotId, crop, pestsCleared:
+  true}`; the next interact resumes water/growing/harvest. Interest adds `crop.pest: true` only while active with a frozen
+  stage; the client shows `· pests`, prompts `E — Clear pests` and logs the two events. A browser run (grow 8 s, energy 20,
+  costs 1/1/1, `pests.afterSeconds: 2`) saw pests at ~2.1 s (stage 1, readyAt unchanged), no stage change 2.5 s later, a
+  free clear (energy 18, readyAt +2.74 s), resumed growth to stage 3, harvest (energy 17, turnip ×1) and appearance/clear/
+  harvest chat. NPCs can instead run a deterministic **needs-driven utility AI**
   (`needs` 1..4 + `activities` 1..8 configured together and never with `schedule`; bounded ids/labels/routes/
   utility/relief/durations, `satisfies` naming a need, every activity route path-found at creation). Needs grow per tick;
   each activity scores `utility + satisfiedNeed × weight + weatherUtility[currentWeather] + timeOfDayUtility[currentPhase] +
@@ -305,9 +317,9 @@ The generic v0 plan below is implemented on `gameframework`:
   are in place, with demo quest-giver Bram, merchant Pip and utility-AI Tilly),
   no additional distinct
   villager designs/CC0 packs are built yet, deeper tools/economy (a general shop UI, starting tools) and deeper
-  weather (3D lighting, pests) are absent though quest-unlocked stat tools with optional durability and opt-in equip-mode
-  switching, stock-limited NPC barter trades, optional host-local coins (coin-priced trades and quest coin rewards) and
-  day/night phases plus a
+  weather (3D lighting) are absent though quest-unlocked stat tools with optional durability and opt-in equip-mode
+  switching, stock-limited NPC barter trades, optional host-local coins (coin-priced trades and quest coin rewards),
+  deterministic host-timed crop pests and day/night phases plus a
   weather cycle with HUD overlays, forecast, energy-regen, planting-time growth and rain auto-watering effects are in
   place, physical-device/long-session performance coverage is still missing though an emulated browser device budget and
   low-power mode are in place, and the lab's standalone farm is not host gameplay. Legacy

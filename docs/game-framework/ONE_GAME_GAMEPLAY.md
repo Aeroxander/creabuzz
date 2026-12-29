@@ -178,8 +178,27 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   seasons or weather writes `growSeconds`; only a world with neither keeps the old 3-key record.
   `/worlds.energy.regenPerSecond` remains the base rate, and weather applies even without Garden energy. The `next`
   entry and countdown come from the same host clock (last entry wraps to first). There is no 3D scene lighting,
-  cloud/rain physics, pests, cross-host calendar or off-season weather restriction; overlays and HUD are presentation
-  only.
+  cloud/rain physics, cross-host calendar or off-season weather restriction; overlays and HUD are presentation
+  only. Optional host-timed crop pests are separate fixed-cycle behaviour (below), not weather simulation.
+- **Crop pests:** a Garden may configure `garden.pests` (`afterSeconds` integer 1..86400 default 10, optional `weather`
+  1..8 configured weather ids requiring a weather cycle; invalid/non-object values fail `world-host: garden pests for
+  <worldId> ...`; omitted = no pests, and the demo has none). The garden tick deterministically gives each crop at most
+  one pest once `now − plantedAt >= afterSeconds` and the current weather matches the filter (when set): it stores the
+  crop's ready time (`readyAt` marker, persisted), sets `pest = now` and emits `garden:pests` `{ plotId, crop, at }`. While
+  a pest is active the crop's growth stages are frozen at the pest timestamp (no growth toward ready) and direct
+  `harvest` is refused with `pests_present` ("Clear the pests first.") before energy or mutation. Pressing E on the plot
+  (`interact`) clears pests only — free, harvest permission required — by adding the paused duration `now − pest` to
+  `readyAt` and deleting `pest`, emitting `garden:pests-cleared` `{ plotId, crop, from }` and returning `{ plotId, crop,
+  pestsCleared: true }`; the next E resumes water/growing/harvest. Dry and ready crops can be infested; clearing a ready
+  crop keeps it ready; cleared crops never get a second pest. Interest crop views add `pest: true` only while active and
+  report the frozen `stage`; `/lab/world` shows `· pests` in the plot row, prompts `E — Clear pests`, and logs `pests
+  appeared on <plot>` / `cleared pests on <plot>` in chat. Only crop records gain optional `pest`/`readyAt` fields
+  (validated on load); `/worlds`, manifests and exports are unchanged. A browser run (grow 8 s, `pests.afterSeconds: 2`,
+  energy 20, costs 1/1/1, regen 0) watered a crop (energy 18, stage 1); pests appeared at ~2.1 s (crop `pest: true`, row
+  `turnip stage 1 · pests`, hint `E — Clear pests`); 2.5 s later the stage was still 1 and `readyAt` unchanged. E
+  cleared the pest for free (energy 18, `readyAt` shifted +2.74 s, row clean, hint growing); the crop resumed to stage 3,
+  harvest charged 1 energy and gave turnip ×1, and chat logged `pests appeared on plot-2`, `cleared pests on plot-2` and
+  `turnip harvested (x1)`. Screenshot: [images/one-game-world-lab-pests.png](images/one-game-world-lab-pests.png);
 - **Tools:** worlds can define up to 8 optional tools (`{ id, name, effect, value, uses? }`; effects
   `plantEnergyDiscount`, `waterEnergyDiscount`, `harvestEnergyDiscount`, `harvestBonus`; discounts >0..10000, harvest
   bonus integer 1..10; optional `uses` integer 1..10000, omitted = unlimited).
@@ -640,6 +659,13 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   button persisted. Screenshot: [images/one-game-world-lab-coins.png](images/one-game-world-lab-coins.png). A live demo
   check confirmed the demo remains coin-free (no `coins` in the debug snapshot or HUD) while filtered Bram dialogue
   still worked;
+- a **crop-pest run** in a Garden (grow 8 s, energy max 30 starting 20, costs 1/1/1, regen 0, `pests: { afterSeconds: 2 }`):
+  claim/plant/water left energy 18 and stage 1; pests appeared at ~2.1 s (`crop.pest` true, stage 1, `readyAt` unchanged,
+  hint `E — Clear pests`, plot row `turnip stage 1 · pests`). After 2.5 s more the stage was still 1 and `readyAt` was
+  unchanged. Pressing E cleared pests only: energy stayed 18, the crop remained, `readyAt` shifted from `…012.286` to
+  `…015.027` (+2.74 s paused), the row lost `pests`; the crop then reached stage 3, E harvested it (energy 17, turnip ×1)
+  and chat logged `pests appeared on plot-2`, `cleared pests on plot-2` and `turnip harvested (x1)`. Screenshot:
+  [images/one-game-world-lab-pests.png](images/one-game-world-lab-pests.png);
 - a **utility-AI run** against a Plaza with one needs-driven NPC (4× faster cycle: rest 2 s, stroll 3 s, tend 2.5 s;
   work/rest growth 2.0/3.2): 12.5 s of sampling recorded the repeating order **resting → strolling → tending → resting →
   strolling → tending**. The HUD rows read `Tilly gardener · resting` at `(2.5, 6.5)`, `Tilly gardener · strolling` at
@@ -783,12 +809,12 @@ Automated unit tests cover the pure layer: **55 new tests** across collision, ch
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
 4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **88** (69 + 4 manifest-verification + 4
 protocol-template + 4 NPC-talk-helper + 5 scene-transform + 2 performance-helper tests), framework **45** (36 + manifest gameplay + 8 browser
-template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **450 tests** (42 existing + 7
+template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **467 tests** (42 existing + 7
 collision/config/`/worlds` + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1
 legacy-move-gate + 1 crop-selection + 10 NPC route/interest + 11 NPC dialogue + 13 dialogue-rule + 9 NPC schedule + 9
 scene-prop + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain
 + 15 environment + 9 weather-growth + 10 rain-watering + 19 tools + 20 trade + 18 utility-AI + 12 utility-environment
-+ 13 utility-presence + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 20 tool-durability + 13 choice-filter + 21 coin tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice
++ 13 utility-presence + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 20 tool-durability + 13 choice-filter + 21 coin + 17 pest tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice
 payloads, `quest` accept/complete events, `rest`, `trade`, seasonal harvest counts, environment
 phases/weather/forecast and regen/growth/watering, tool grants/discounts/harvest bonuses, energy and duplicate
 suppression).
@@ -881,9 +907,10 @@ Idle).
   can also barter items or optional coins for tools/items (`trade`) with a Trades row on focus; coin worlds show a
   `Coins N` HUD line. **Performance:** live FPS/draw telemetry and a persisted low-power mode
   (30 fps cap, dynamic resolution; default on mobile/narrow viewports) keep the reference lab usable on weaker devices.
-  **Weather depth:** planting-time weather growth (stacking with seasons), next-weather forecast, a HUD line and free
-  rain auto-watering of dry crops. Still missing: a general shop UI and starting tools, 3D lighting, pests, deeper
-  economy, and the lab's standalone `FarmModel` becoming the host Garden.
+  **Weather depth:** planting-time weather growth (stacking with seasons), next-weather forecast, a HUD line, free rain
+  auto-watering of dry crops and optional host-timed crop pests (afterSeconds + optional weather filter; freeze growth
+  until a free E clear). Still missing: a general shop UI and starting tools, 3D lighting, deeper economy, and the lab's
+  standalone `FarmModel` becoming the host Garden.
 - **No pointer/ray interaction in `/lab/world`, mouse click-to-move or gamepad remapping yet.** The world lab now
   supports proximity + E for the next Garden step and on-screen touch D-pad/Jump/E controls for phones/tablets; it still
   uses nearest-in-range + E, has no target picking and no camera-relative touch look beyond the existing drag orbit.
@@ -914,8 +941,7 @@ Idle).
    multi-objective needs, repeatable quests, choice filtering and branching dialogue trees exist now), dynamic obstacle replanning, crowd separation/behaviour trees, random utility weighting, and additional
    villager characters (the guide rig exists now); NPC state/save semantics, signed/content-owned routes and a typed
    `NpcDecisionProvider` seam for optional server-side models.
-5. **Game loop.** Add a general shop UI/economy layer, deeper weather (3D lighting,
-   pests) and a
+5. **Game loop.** Add a general shop UI/economy layer, deeper weather (3D lighting) and a
    combined homestead/town world with claims and social groups, and a multi-player vertical slice; host-restart
    persistence is browser-verified with auto-reconnect, and seasonal growth/yield rules, a day/night-weather cycle with
    energy-regen, planting-time growth and rain auto-watering effects plus a forecast, and quest-unlocked stat tools are
@@ -934,7 +960,7 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 450 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment + 9 weather-growth + 10 rain-watering + 39 tools + 20 trade + 18 utility-AI + 12 utility-environment + 13 utility-presence + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 13 choice-filter + 21 coin tests
+pnpm --filter @creaton/world-rooms test        # 467 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment + 9 weather-growth + 10 rain-watering + 39 tools + 20 trade + 18 utility-AI + 12 utility-environment + 13 utility-presence + 8 needs-persistence + 16 tool-equip + 13 trade-stock + 7 multi-quest + 7 repeat-quest + 13 choice-filter + 21 coin + 17 pest tests
 
 # web client/package tests + build
 cd gameweb

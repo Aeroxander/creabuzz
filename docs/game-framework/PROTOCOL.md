@@ -206,9 +206,18 @@ host-local. It may also carry host-local decorative
 `fence`, validated by the host and rendered by the reference client): scene is unsigned presentation only, is not part
 of `manifest.gameplay` or portal exports, and does not derive collision. A Garden `interact` command with optional
 `{ plotId, crop? }` lets the host pick the nearest plot within range and advance the next valid gardening step (crop
-selection at the plant step; default turnip); successful action commands broadcast a generic `player:action` event
-(`data: { from, action, plotId? }`), Garden events also carry `data.from`, and `world:interest.self.inventory` carries the
-player's crop counts, so clients replay `Use` and show pockets. A host with `garden.energy` enabled also exposes
+selection at the plant step; default turnip; an active **crop pest** is cleared first, free, before water/harvest); direct
+`harvest` is refused while a pest is active with `pests_present` ("Clear the pests first.") before energy or mutation.
+Successful action commands broadcast a generic `player:action` event (`data: { from, action, plotId? }`), Garden events
+also carry `data.from`, and `world:interest.self.inventory` carries the player's crop counts, so clients replay `Use` and
+show pockets. Optional host-local **crop pests** are configured as `garden.pests: { afterSeconds? (1..86400, default 10),
+weather?: [configured weather ids] }` (weather filter requires an environment weather cycle): the garden tick gives each
+crop at most one pest once its planted age reaches `afterSeconds` (and the current weather matches when filtered),
+records the crop's ready time, sets the pest timestamp and emits `world:event` `garden:pests`
+(`{ plotId, crop, at }`). While a pest is active the crop's growth stages are frozen at the pest timestamp, `readyAt` is
+unchanged, and `interact` clearing it shifts `readyAt` by the paused duration and emits `garden:pests-cleared`
+(`{ plotId, crop, from }`); cleared crops never get a second pest. Pest config/timestamps are host state persisted only on
+crop records; `/worlds`, manifests and exports gain nothing. A host with `garden.energy` enabled also exposes
 `energy`/`energyMax` on `world:interest.self` (only when enabled) and the resolved energy config as `/worlds.energy`
 (host-local convenience, null when disabled): plant/water/harvest are charged once (including through `interact`) and
 an unaffordable action returns `not_enough_energy` without mutating crops, inventory, claims or energy; claims/roles are
@@ -568,7 +577,8 @@ interface InterestPayload {
                   // only when the world configures an environment; weather only with a cycle
   players: Array<{ pubkey: string; name: string; x: number; z: number; yaw: number }>;
   plots: Array<{ plotId: string; x: number; z: number; width: number; depth: number; owner: string | null;
-                 crop: { crop: string; plantedAt: number; watered: boolean; stage: 0|1|2|3; readyAt: number } | null }>;
+                 crop: { crop: string; plantedAt: number; watered: boolean; stage: 0|1|2|3; readyAt: number;
+                         pest?: true } | null }>;
   npcs: Array<{ id: string; name: string; kind: string; avatar: string; x: number; z: number; yaw: number; speed: number;
                  talkable: boolean; activity: string | null;
                  trades?: Array<{ id: string; label: string; remaining?: number }>; // remaining only for stocked trades

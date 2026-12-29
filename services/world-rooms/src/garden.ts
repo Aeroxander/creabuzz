@@ -52,6 +52,10 @@ export interface SeasonView {
 export const NOT_ENOUGH_ENERGY_CODE = "not_enough_energy";
 /** Stable player-facing failure message paired with {@link NOT_ENOUGH_ENERGY_CODE}. */
 export const NOT_ENOUGH_ENERGY_ERROR = "You're too tired. Rest a little before gardening.";
+/** Stable failure code when harvesting a crop that still has pests. */
+export const PESTS_PRESENT_CODE = "pests_present";
+/** Stable player-facing failure message paired with {@link PESTS_PRESENT_CODE}. */
+export const PESTS_PRESENT_ERROR = "Clear the pests first.";
 
 /** Precision kept for stored energy values (three decimal places). */
 const ENERGY_DECIMALS = 1000;
@@ -265,13 +269,40 @@ function chargeEnergy(
   return undefined;
 }
 
-/** 0 = planted dry, 1 = watered sprout, 2 = growing, 3 = ready to harvest. */
+/**
+ * Relative ready time for one crop: the stored `readyAt` captured when pests
+ * first appeared, otherwise the original `plantedAt + growSeconds` calculation.
+ */
+function cropReadyAt(crop: CropRecord, growSeconds: number): number {
+  return crop.readyAt ?? crop.plantedAt + growSeconds;
+}
+
+/**
+ * 0 = planted dry, 1 = watered sprout, 2 = growing, 3 = ready to harvest.
+ *
+ * While a pest is active the crop's time is frozen at `crop.pest`, so the
+ * stage stays exactly where it was when pests appeared. After clearing, the
+ * stored `readyAt` has been shifted by the paused duration, so progress
+ * resumes from the same point it had at pest time. Crops without pests (or
+ * without a stored `readyAt`) keep the original `plantedAt` math.
+ */
 export function cropStage(crop: CropRecord, now: number, growSeconds: number): CropStage {
   if (!crop.watered) return 0;
   if (growSeconds <= 0) return 3;
-  const elapsed = Math.max(0, now - crop.plantedAt);
-  if (elapsed >= growSeconds) return 3;
-  if (elapsed >= growSeconds * 0.66) return 2;
+  if (crop.pest === undefined && crop.readyAt === undefined) {
+    const elapsed = Math.max(0, now - crop.plantedAt);
+    if (elapsed >= growSeconds) return 3;
+    if (elapsed >= growSeconds * 0.66) return 2;
+    return 1;
+  }
+  const effectiveNow = crop.pest === undefined ? now : Math.min(now, crop.pest);
+  const startedAt = cropReadyAt(crop, growSeconds) - growSeconds;
+  const elapsed = Math.max(0, effectiveNow - startedAt);
+  // The shifted absolute `readyAt` round-trips through floating-point addition
+  // and subtraction, so allow sub-microsecond rounding at stage boundaries.
+  const epsilon = 1e-6;
+  if (elapsed + epsilon >= growSeconds) return 3;
+  if (elapsed + epsilon >= growSeconds * 0.66) return 2;
   return 1;
 }
 
@@ -420,6 +451,8 @@ export interface GardenPlotView {
     watered: boolean;
     stage: CropStage;
     readyAt: number;
+    /** Present only while pests are active on this crop. */
+    pest?: true;
   } | null;
 }
 
@@ -441,7 +474,8 @@ export function gardenPlotView(state: WorldSave, plot: GardenPlotDefinition, opt
           plantedAt: crop.plantedAt,
           watered: crop.watered,
           stage: stage ?? 0,
-          readyAt: crop.plantedAt + growSeconds,
+          readyAt: cropReadyAt(crop, growSeconds),
+          ...(crop.pest === undefined ? {} : { pest: true }),
         }
       : null,
   };
@@ -637,6 +671,9 @@ function handleGardenCommand(
       if (!allowed.ok) return allowed.result;
       const crop = state.crops[allowed.plot.plotId];
       if (!crop) return fail("Nothing is growing there.", "plot_empty");
+      // Pest clearing is deliberately a separate free E step. A direct harvest
+      // refuses before readiness, claim touch, energy or any mutation/event.
+      if (crop.pest !== undefined) return fail(PESTS_PRESENT_ERROR, PESTS_PRESENT_CODE);
       const stage = cropStage(crop, context.now, cropGrowSeconds(crop, options));
       if (stage < 3) return fail("That crop is not ready yet.", "crop_not_ready");
       const touched = planTouchForAction(state, allowed.plot.plotId, command.playerPubkey, policy, context.now);
@@ -687,6 +724,37 @@ function handleGardenCommand(
       if (!chosen) return fail("Nothing is close enough to interact with.", "no_interaction");
       const claim = claimFor(state, chosen.plotId);
       const crop = state.crops[chosen.plotId];
+      // Pests are always the next E step and clearing is free: it never also
+      // waters, harvests or plants in the same press. Range was checked above;
+      // the same permission as harvesting (owner, co-owner or trusted) applies.
+      if (crop?.pest !== undefined) {
+        const allowed = requirePlotAction(
+          state,
+          command.playerPubkey,
+          options,
+          chosen.plotId,
+          "harvest",
+          policy,
+        );
+        if (!allowed.ok) return allowed.result;
+        const touched = planTouchForAction(
+          state,
+          chosen.plotId,
+          command.playerPubkey,
+          policy,
+          context.now,
+        );
+        if (!touched.ok) return touched.result;
+        const paused = Math.max(0, context.now - crop.pest);
+        crop.readyAt = cropReadyAt(crop, cropGrowSeconds(crop, options)) + paused;
+        delete crop.pest;
+        state.claims = touched.store;
+        context.emit({
+          type: "garden:pests-cleared",
+          data: { plotId: chosen.plotId, crop: crop.crop, from: command.playerPubkey },
+        });
+        return { ok: true, result: { plotId: chosen.plotId, crop: crop.crop, pestsCleared: true } };
+      }
       let nextAction: "claim" | "plant" | "water" | "harvest";
       if (!claim) nextAction = "claim";
       else if (!crop) nextAction = "plant";
@@ -764,6 +832,40 @@ function tickWeatherWatering(context: FeatureContext<WorldSave>, environment?: R
 }
 
 /**
+ * Pest spawning on the simulation tick. When the Garden configures pests,
+ * every crop that has not had its one pest yet and has been planted for at
+ * least `afterSeconds` gets pests at the host clock time, provided their
+ * configured weather filter (if any) matches the environment weather now.
+ * The crop's ready time is captured before the pest freezes growth; its
+ * presence afterwards also marks the crop as already visited, so clearing
+ * never respawns a second pest. One `garden:pests` event is emitted per
+ * affected crop. A no-op without pests or when the weather filter does not
+ * match. Reclaimed claims are cleared before this runs.
+ */
+function tickGardenPests(
+  context: FeatureContext<WorldSave>,
+  options: GardenOptions,
+  environment?: ResolvedWorldEnvironment,
+): void {
+  const pests = options.pests;
+  if (pests === undefined) return;
+  const weatherId =
+    environment?.weather === undefined ? undefined : weatherAt(environment.weather, context.now).id;
+  if (pests.weather !== undefined && (weatherId === undefined || !pests.weather.includes(weatherId))) {
+    return;
+  }
+  for (const [plotId, crop] of Object.entries(context.state.crops)) {
+    // `readyAt` is stored only once pests have visited this crop; a crop that
+    // was cleared keeps it so its one pest can never respawn.
+    if (Object.hasOwn(crop, "pest") || Object.hasOwn(crop, "readyAt")) continue;
+    if (context.now - crop.plantedAt < pests.afterSeconds) continue;
+    crop.readyAt = cropReadyAt(crop, cropGrowSeconds(crop, options));
+    crop.pest = context.now;
+    context.emit({ type: "garden:pests", data: { plotId, crop: crop.crop, at: context.now } });
+  }
+}
+
+/**
  * Advance host-authoritative energy for every stored player, including
  * offline players. A missing value initializes to the configured starting
  * amount (clamped), while an existing value regenerates by
@@ -814,6 +916,7 @@ export function createGardenModule(
     onTick(context, dtSeconds) {
       reclaimInactiveGardenClaims(context, policy);
       tickWeatherWatering(context, environment);
+      tickGardenPests(context, options, environment);
       tickGardenEnergy(context, options, dtSeconds, environment);
     },
   };
