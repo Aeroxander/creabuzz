@@ -615,7 +615,7 @@ test("example host config resolves the demo Guide for both worlds outside the pi
   for (const world of config.worlds) {
     assert.deepEqual(
       world.npcs.map((entry) => entry.id),
-      ["guide", "moss", "pip", "bram"],
+      ["guide", "moss", "pip", "bram", "tilly"],
       `${world.worldId} demo NPC order`,
     );
     const npc = world.npcs.find((entry) => entry.id === "guide");

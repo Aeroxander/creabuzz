@@ -316,6 +316,57 @@ const EXPECTED_BRAM: ResolvedNpcDefinition = {
   ],
 };
 
+/** Needs-driven Tilly, with default `dialogueRules`/`schedule` arrays and resolved utility fields. */
+const EXPECTED_TILLY: ResolvedNpcDefinition = {
+  id: "tilly",
+  name: "Tilly",
+  kind: "gardener",
+  avatar: "gardener",
+  route: [{ x: -4.5, z: 1.5 }],
+  speed: 1.4,
+  loop: false,
+  dialogue: ["Busy day in the garden."],
+  dialogueRules: [],
+  schedule: [],
+  needs: [
+    { id: "work", start: 0, max: 100, growthPerSecond: 0.5, weight: 1 },
+    { id: "rest", start: 20, max: 100, growthPerSecond: 0.8, weight: 1 },
+  ],
+  activities: [
+    {
+      id: "tend",
+      activity: "tending",
+      route: [{ x: -4.5, z: 1.5 }],
+      utility: 0.5,
+      satisfies: "work",
+      relief: 30,
+      durationSeconds: 10,
+    },
+    {
+      id: "rest",
+      activity: "resting",
+      route: [{ x: 2.5, z: 6.5 }],
+      utility: 0,
+      satisfies: "rest",
+      relief: 30,
+      durationSeconds: 8,
+    },
+    {
+      id: "stroll",
+      activity: "strolling",
+      route: [
+        { x: -8, z: -2 },
+        { x: -8, z: 2 },
+        { x: -4, z: 2 },
+      ],
+      utility: 5.5,
+      satisfies: null,
+      relief: 0,
+      durationSeconds: 12,
+    },
+  ],
+};
+
 test("npc avatar config exports the supported models, defaults to wren, and copies only documented fields", () => {
   assert.deepEqual(SUPPORTED_NPC_AVATARS, ["wren", "gardener", "merchant"]);
   assert.equal(DEFAULT_NPC_AVATAR, "wren");
@@ -556,7 +607,7 @@ test("avatar selection leaves talk results, dialogue rules, schedules, and saved
   }
 });
 
-test("CLI defaults and examples/local.json define Guide, Moss, Pip, and Bram with avatars and normalized fields", async () => {
+test("CLI defaults and examples/local.json define Guide, Moss, Pip, Bram, and Tilly with avatars and normalized fields", async () => {
   for (const [label, worlds] of [
     ["CLI defaults", DEFAULT_WORLDS],
     ["examples/local.json", await readExampleWorlds()],
@@ -565,13 +616,18 @@ test("CLI defaults and examples/local.json define Guide, Moss, Pip, and Bram wit
     for (const world of worlds) {
       assert.deepEqual(
         world.npcs?.map((npc) => npc.id),
-        ["guide", "moss", "pip", "bram"],
+        ["guide", "moss", "pip", "bram", "tilly"],
         `${label}/${world.worldId}: npc order`,
       );
       const rawGuide = world.npcs![0]!;
       assert.equal("avatar" in rawGuide, false, `${label}/${world.worldId}: Guide must rely on the default avatar`);
       const rawBram = world.npcs![3]!;
       assert.equal("avatar" in rawBram, false, `${label}/${world.worldId}: Bram must rely on the default avatar`);
+      const rawTilly = world.npcs![4]!;
+      assert.equal(rawTilly.id, "tilly", `${label}/${world.worldId}: Tilly is appended after Bram`);
+      assert.equal(rawTilly.avatar, "gardener", `${label}/${world.worldId}: Tilly avatar`);
+      assert.equal(rawTilly.loop, false, `${label}/${world.worldId}: Tilly does not loop activity routes`);
+      assert.deepEqual(rawTilly.dialogue, ["Busy day in the garden."], `${label}/${world.worldId}: Tilly dialogue`);
     }
 
     const resolved = resolveConfig("/tmp/creaton-npc-avatars-demo-unused", [...worlds]);
@@ -579,19 +635,19 @@ test("CLI defaults and examples/local.json define Guide, Moss, Pip, and Bram wit
     for (const world of resolved.worlds) {
       assert.deepEqual(
         world.npcs,
-        [EXPECTED_GUIDE, EXPECTED_MOSS, EXPECTED_PIP, EXPECTED_BRAM],
+        [EXPECTED_GUIDE, EXPECTED_MOSS, EXPECTED_PIP, EXPECTED_BRAM, EXPECTED_TILLY],
         `${label}/${world.worldId}: normalized demo NPCs`,
       );
       assert.deepEqual(
         world.npcs.map((npc) => npc.avatar),
-        ["wren", "gardener", "merchant", "wren"],
+        ["wren", "gardener", "merchant", "wren", "gardener"],
         `${label}/${world.worldId}: demo avatars`,
       );
     }
   }
 });
 
-test("both demo worlds open, expose all four avatars, and keep Guide nearest at its station from spawn", async () => {
+test("both demo worlds open, expose all demo avatars, and keep Guide nearest at its station from spawn", async () => {
   for (const [label, worlds] of [
     ["CLI defaults", DEFAULT_WORLDS],
     ["examples/local.json", await readExampleWorlds()],
@@ -605,28 +661,31 @@ test("both demo worlds open, expose all four avatars, and keep Guide nearest at 
         const views = a.latestInterest().npcs;
         assert.deepEqual(
           views.map((view) => view.id),
-          ["guide", "moss", "pip", "bram"],
+          ["guide", "moss", "pip", "bram", "tilly"],
           `${label}/${world.worldId}: NPC order`,
         );
         assert.deepEqual(
           views.map((view) => view.avatar),
-          ["wren", "gardener", "merchant", "wren"],
+          ["wren", "gardener", "merchant", "wren", "gardener"],
           `${label}/${world.worldId}: avatars`,
         );
         assert.deepEqual(
           views.map((view) => view.activity),
-          ["greeting", "tending", "trading", null],
-          `${label}/${world.worldId}: initial schedule activities`,
+          ["greeting", "tending", "trading", null, "resting"],
+          `${label}/${world.worldId}: initial schedule and utility activities`,
         );
-        // Both villagers are stationary (loop true, one-point route) and talkable.
-        // Moss's configured (6.5, 6.0) station snaps to the nearest walkable cell
-        // centre (6.5, 6.5); Pip's (11.5, 1.5) station is already a cell centre.
+        // Moss, Pip, Bram and the initially resting Tilly are stationary at this
+        // snapshot (one-point routes) and talkable. Moss's configured (6.5, 6.0)
+        // station snaps to the nearest walkable cell centre (6.5, 6.5); Pip's
+        // (11.5, 1.5) station is already a cell centre; Tilly starts on her rest
+        // activity at (2.5, 6.5) before choosing stroll at the first boundary.
         assert.deepEqual(
           views.slice(1).map((view) => ({ id: view.id, x: view.x, z: view.z, speed: view.speed, talkable: view.talkable })),
           [
             { id: "moss", x: 6.5, z: 6.5, speed: 0, talkable: true },
             { id: "pip", x: 11.5, z: 1.5, speed: 0, talkable: true },
             { id: "bram", x: 3.5, z: 1.5, speed: 0, talkable: true },
+            { id: "tilly", x: 2.5, z: 6.5, speed: 0, talkable: true },
           ],
           `${label}/${world.worldId}: stationary villagers and snapped stations`,
         );

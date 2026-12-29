@@ -210,6 +210,19 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   manifest/export data. The demo gives **Pip** two trades — Watering Can (2 carrots) and Sickle (2 turnips) — while the
   Watering Can costs 2 carrots; because Bram's errand rewards 2 carrots + the Hoe, the demo loop is farm a turnip → hand
   it to Bram → buy the Watering Can from Pip → farm faster → buy the Sickle.
+- **Needs-driven NPCs (utility AI):** an NPC may replace its fixed route/schedule with bounded `needs` (1..4: id, start,
+  max, growthPerSecond, weight) and `activities` (1..8: id, activity label, route, utility, optional satisfies, relief,
+  durationSeconds), configured together and never with `schedule`; malformed config fails `world-host: npc "<id>" needs
+  ...` / `... activities ...`, and every activity route is path-found at creation. Each tick needs grow (clamped at max);
+  the NPC picks the activity maximizing `utility + satisfiedNeed × needWeight` (ties keep config order; no RNG), walks
+  that activity's route for its duration using the NPC's `loop`, then applies `relief` to the satisfied need (clamped
+  0..max) and re-scores, resetting to the next activity's route start on the switch tick (no movement that tick, no
+  leftover time, at most one switch per tick). State is ephemeral (restart resets to `start` and re-picks) and the wire
+  shape is unchanged — `world:interest.npcs[].activity` reports the current label and x/z/yaw/speed stay
+  host-authoritative. The demo **Tilly** (gardener, speed 1.4) starts resting at `(2.5, 6.5)` and cycles resting 8 s →
+  strolling a three-point route 12 s → tending at `(-4.5, 1.5)` 10 s, repeating as her rest/work needs change; the HUD
+  lists e.g. `Tilly gardener · strolling`. The model is deterministic and bounded: no random utility, dynamic obstacle
+  replanning, crowd separation, need persistence, needs UI or LLM/decision-provider integration.
 - **Performance and low-power rendering:** `/lab/world` has a `world-lab-performance` card with a **Low-power mode**
   checkbox (`world-lab-low-power`) and a live readout (`world-lab-perf`, e.g. `30 fps · 114 draws · 151 instances ·
   scale 0.52 · 721×515`). `Scene.View.onFrame` writes fps/draws/instances/renderScale/dpr/backing size/frame/sim/render
@@ -287,12 +300,12 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   player, the talk fails with `quest_locked` (`Finish the earlier errand first.`) and does not mutate state, advance the
   node, emit events or stamp the cooldown; once the prerequisite is done, accept succeeds. Already-active/done accepts
   stay idempotent and completion is unaffected; locked quests are not listed in interest until accepted. The demo world
-  has four villagers: **Guide** (Wren; greeting/patrolling schedule, base lines and low-energy/turnip/patrolling rules),
+  has five villagers: **Guide** (Wren; greeting/patrolling schedule, base lines and low-energy/turnip/patrolling rules),
   **Moss** the gardener (avatar `gardener`, stationary at (6.5, 6), `tending`, carrot rule), **Pip** the merchant
   (avatar `merchant`, stationary at (11.5, 1.5), `trading`, tomato rule and two barter trades for the Watering Can and
-  Sickle) and **Bram** the elder (default Wren avatar,
-  stationary at (3.5, 1.5), a dialogue tree with `Bram's Turnip Errand`: bring 1 turnip for 2 carrots and the **Hoe**
-  tool). Routes,
+  Sickle), **Bram** the elder (default Wren avatar, stationary at (3.5, 1.5), a dialogue tree with `Bram's Turnip
+  Errand`: bring 1 turnip for 2 carrots and the **Hoe** tool) and **Tilly** the gardener (avatar `gardener`, needs-driven
+  utility AI cycling resting at (2.5, 6.5) → strolling → tending at (-4.5, 1.5), one talk line). Routes,
   collision and dialogue are host config; NPCs do not block players, are never persisted and are not in the signed
   manifest.
 - **Scene composition:** host `/worlds` may advertise decorative `scene.props` (validated `tree`, `cafe-set`, `well`,
@@ -375,7 +388,7 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   consumed, energy went 4 → 7 (exactly +3), the tracker showed both `✓` rows, both chat logs carried
   `completed “Mara's Carrot Soup”`, and Bob had no tracker of his own. Screenshot:
   [images/one-game-world-lab-quest-chain.png](images/one-game-world-lab-quest-chain.png);
-- a **live-demo quest check** against the demo host (`:4200` Garden, four NPCs incl. Bram at the snapped `(3.5, 1.5)`):
+- a **live-demo quest check** against the demo host (`:4200` Garden, then four NPCs incl. Bram at the snapped `(3.5, 1.5)`):
   walking from spawn to Bram showed `Talk to Bram` and E opened the tree; `offer` → `accept` set the quest active with
   tracker `Bram's Turnip Errand — turnip 0/1 · reward carrot ×2`, the accepted chat line, and debug `quests` carrying the
   active row. Screenshot: [images/one-game-world-lab-demo-quest.png](images/one-game-world-lab-demo-quest.png);
@@ -442,6 +455,14 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   leaving Pip's range. Screenshot: [images/one-game-world-lab-trades.png](images/one-game-world-lab-trades.png);
   a live-demo check walked to Pip at `(11.5, 1.5)` and found focus `Talk to Pip` with both demo trades
   (`Watering Can (2 carrots)`, `Sickle (2 turnips)`) and no tools yet;
+- a **utility-AI run** against a Plaza with one needs-driven NPC (4× faster cycle: rest 2 s, stroll 3 s, tend 2.5 s;
+  work/rest growth 2.0/3.2): 12.5 s of sampling recorded the repeating order **resting → strolling → tending → resting →
+  strolling → tending**. The HUD rows read `Tilly gardener · resting` at `(2.5, 6.5)`, `Tilly gardener · strolling` at
+  `(-7.5, -1.5)` and `Tilly gardener · tending` at `(-4.5, 1.5)`. Resting and tending stayed stationary (speed 0);
+  strolling moved at 1.4 u/s with changing positions (never reaching its route end within the 3 s duration), and the
+  strolling screenshot was captured mid-walk. On the live demo (`:4200` Garden, five NPCs) Tilly was observed
+  `strolling` with HUD `Tilly gardener · strolling · -7.5 / -0.4`. Screenshot:
+  [images/one-game-world-lab-utility-ai.png](images/one-game-world-lab-utility-ai.png);
 - a **villager NPC run** with two clients against a host whose Guide was walking: both clients loaded
   `sprout.glb` and `villager.glb`, reported `avatar: "sprout"`, `npcAvatar: "villager"` (fallback false) and the HUD
   `Host NPC avatar: villager (Idle/Walk/Run/Jump/Use)`. The Guide played `Walk`/`walk` at speed 1.6 with identical
@@ -545,14 +566,14 @@ Automated unit tests cover the pure layer: **55 new tests** across collision, ch
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
 4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **88** (69 + 4 manifest-verification + 4
 protocol-template + 4 NPC-talk-helper + 5 scene-transform + 2 performance-helper tests), framework **45** (36 + manifest gameplay + 8 browser
-template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **302 tests** (42 existing + 7
+template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **320 tests** (42 existing + 7
 collision/config/`/worlds` + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1
 legacy-move-gate + 1 crop-selection + 10 NPC route/interest + 11 NPC dialogue + 13 dialogue-rule + 9 NPC schedule + 9
 scene-prop + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain
-+ 15 environment + 9 weather-growth + 10 rain-watering + 19 tools + 20 trade tests; Garden/runtime event assertions
-cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice payloads, `quest` accept/complete events,
-`rest`, `trade`, seasonal harvest counts, environment phases/weather/forecast and regen/growth/watering, tool
-grants/discounts/harvest bonuses, energy and duplicate suppression).
++ 15 environment + 9 weather-growth + 10 rain-watering + 19 tools + 20 trade + 18 utility-AI tests; Garden/runtime
+event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice payloads, `quest`
+accept/complete events, `rest`, `trade`, seasonal harvest counts, environment phases/weather/forecast and
+regen/growth/watering, tool grants/discounts/harvest bonuses, energy and duplicate suppression).
 `one check` reports 0 errors and `one build` passes.
 
 A Chromium + WebGPU Playwright run against the built lab verified the end-to-end flow:
@@ -586,9 +607,10 @@ Idle).
   per-player dialogue (`talk`, `npc:talk`) are now in place, the world lab renders host NPCs with the skinned villager
   avatar and host-advertised Baku café/tree/homestead scenery; legacy `move` is disabled by default. Still missing: the
   lab's `FarmModel` as host Garden (the host Garden is authoritative; optional gardening energy, rest spots and seasons
-  are in place, and quest-unlocked tools modify costs/harvest), NPC needs/utility AI, deeper quests (fetch quests with host-local state,
+  are in place, and quest-unlocked tools modify costs/harvest), deterministic needs-driven utility NPCs, deeper quests (fetch quests with host-local state,
   rewards and single prerequisites/cross-NPC chains are in place alongside contextual rules and branching dialogue
-  trees), additional distinct villager designs/animations (three palette rigs exist), deeper weather (day/night, weather
+  trees), additional distinct villager designs/animations (three palette rigs exist; Tilly adds a fifth demo NPC),
+  deeper weather (day/night, weather
   with energy-regen, planting-time growth and rain auto-watering effects plus a next-weather forecast are in place),
   deeper tools (switching/durability/currency shops; barter trades exist), physical-device performance/long-session
   coverage and converted CC0 asset packs. Gameplay data does not travel through portals; the target host enforces its own
@@ -605,8 +627,10 @@ Idle).
 - **Navigation is static and route-based.** Host NPCs use one 1 m grid built once from boxes and circle AABBs; every
   route leg is path-found at runtime creation and there is no dynamic rebuild, moving-obstacle replanning, off-mesh
   links, crowd separation or behaviour tree. Schedules are fixed contiguous cycles (≤16 segments, ≤86400 s) keyed by
-  the world clock: on a segment boundary the NPC teleports to the segment start; there is no needs/utility AI, dynamic
-  route choice, day/night lighting, hiding/despawn, or per-activity dialogue. Dialogue is a scripted per-player line
+  the world clock: on a segment boundary the NPC teleports to the segment start. Optional needs-driven utility NPCs
+  (needs 1..4 + activities 1..8; deterministic scoring, config-order ties, activity durations/relief) choose activities
+  host-side and reset to the next activity's route start on a switch; there is no random utility, need persistence,
+  needs UI, dynamic route replanning, day/night lighting, hiding/despawn or per-activity dialogue. Dialogue is a scripted per-player line
   cycle (≤16 lines, ≤280 chars, 250 ms cooldown, 2.5 m shared range) with contextual activity/inventory/energy rules,
   plus optional host-configured branching trees (≤16 nodes, ≤4 choices per node, ≤60-char labels, terminal nodes,
   cycles allowed) and optional fetch quests (≤4 per NPC; accept/complete choices; persisted per-player quest status;
@@ -615,7 +639,7 @@ Idle).
   quests, quest log UI/history beyond active/done rows, voice/sound, player-written text or model call; talking does
   not affect NPC movement. NPC state/cursors/active tree nodes/cooldown are ephemeral and reset on restart or reconnect; quest status
   persists in the world save. The `/lab/play` solo lab still uses its own
-  local A* walker. NPCs are demo walkers, not simulated villagers.
+  local A* walker. NPCs are scripted/utility demo actors, not full simulated villagers.
 - **Farm loop.** Turnip/carrot/tomato selection, crop-aware E prompts, harvest, a Pocket inventory and optional
   per-player gardening energy (plant/water/harvest costs, exhaustion, regen, persistence) are wired through
   host-authoritative Garden claims/crops; host snapshots persist claims, crops, inventory and energy across restarts,
@@ -662,10 +686,10 @@ Idle).
 3. **Animation depth.** More clips per action, state-machine events, blend trees/layers for upper-body tool use,
    root-motion handling and a tool/harvest action set; extend the Baku/glTF pipeline with more villager characters,
    outfits and clips (sitting, carrying, waving, tool use).
-4. **NPC depth.** Needs/utility-based activity selection (beyond fixed timed schedules), deeper quests (multi-objective
-   steps, repeatable/timed objectives, filtering locked dialogue choices) beyond single prerequisites and cross-NPC
-   chains (fetch quests, contextual rules and branching dialogue trees exist now), dynamic
-   obstacle replanning, crowd separation and additional
+4. **NPC depth.** Deeper quests (multi-objective steps, repeatable/timed objectives, filtering locked dialogue choices)
+   beyond single prerequisites and cross-NPC chains (fetch quests, contextual rules and branching dialogue trees exist
+   now), dynamic obstacle replanning, crowd separation/behaviour trees, need weighting by weather/day-night or player
+   presence, need persistence/UI, and additional
    villager characters (the guide rig exists now); NPC state/save semantics, signed/content-owned routes and a typed
    `NpcDecisionProvider` seam for optional server-side models.
 5. **Game loop.** Add deeper tools (switching, durability, currency shops/stock limits), deeper weather (3D lighting,
@@ -688,7 +712,7 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 302 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment + 9 weather-growth + 10 rain-watering + 19 tools + 20 trade tests
+pnpm --filter @creaton/world-rooms test        # 320 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment + 9 weather-growth + 10 rain-watering + 19 tools + 20 trade + 18 utility-AI tests
 
 # web client/package tests + build
 cd gameweb

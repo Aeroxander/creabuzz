@@ -41,7 +41,7 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   88 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
-  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 260 new host tests (world-rooms 302); browser evidence.
+  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 278 new host tests (world-rooms 320); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
@@ -139,7 +139,18 @@ The generic v0 plan below is implemented on `gameframework`:
   turnips; Bram's errand gives 2 carrots + Hoe, forming a farm→hand-in→tool→faster-farm loop. A browser run verified the
   full three-loop sequence (first loop 3/2/1 costs, Bram reward, Pip Watering Can purchase + already-owned refusal, second
   loop 2/1/1, Sickle purchase, third loop 2/1/1 yielding 2 turnips; trade row hidden away from Pip), and a live-demo
-  check found both trades on Pip at (11.5,1.5). The world lab now has a
+  check found both trades on Pip at (11.5,1.5). NPCs can instead run a deterministic **needs-driven utility AI**
+  (`needs` 1..4 + `activities` 1..8 configured together and never with `schedule`; bounded ids/labels/routes/
+  utility/relief/durations, `satisfies` naming a need, every activity route path-found at creation). Needs grow per tick;
+  each activity scores `utility + satisfiedNeed × weight` (ties config order, no RNG) and runs for its duration; at the
+  end its relief is applied to the satisfied need (clamped), the next activity is chosen, and the NPC resets to that
+  route's start (no movement on the switch tick, leftover time dropped, at most one switch per tick). Needs/timers are
+  ephemeral and restart resets them; the interest shape is unchanged (`activity`, poses/speed authoritative). The demo
+  gains a fifth NPC **Tilly** (gardener, speed 1.4) cycling resting at (2.5,6.5) 8 s → strolling 12 s → tending at
+  (-4.5,1.5) 10 s → resting; both demo configs updated and demo tests extended. A browser run against a 4× faster Tilly
+  saw resting → strolling → tending → resting → strolling → tending over 12.5 s (rest/tend stationary at speed 0,
+  strolling at 1.4 u/s with changing positions) and the live demo showed Tilly strolling with the HUD activity. The world
+  lab now has a
   **performance card**: live renderer telemetry (`world-lab-perf`: fps/draws/instances/renderScale/backing from
   `Scene.View.onFrame` into a ref, copied to React at 2 Hz; debug `perf`) and a persisted **Low-power mode** toggle
   (`world-lab-low-power`) switching `Scene.quality.medium` to `Scene.quality.low` plus a 30 fps cap and dynamic
@@ -176,9 +187,11 @@ The generic v0 plan below is implemented on `gameframework`:
   spring/turnip, summer/tomato, autumn/carrot, winter-fallow cycle. A real browser host-restart run verified
   that clients show a reconnect notice while the host is down, auto-rejoin the restarted host on the same data dir, and
   keep position, claim/crop, inventory and energy; the restored crop then grew and harvested. Still partial: the
-  controller is flat-ground without slopes/steps or Jolt, NPC needs/utility AI and deeper quests (multi-objective steps,
-  repeatable/timed objectives, locked-choice filtering) are absent (contextual rules, branching dialogue trees, fetch
-  quests and single-prerequisite/cross-NPC chains are in place, with demo quest-giver Bram), no additional distinct
+  controller is flat-ground without slopes/steps or Jolt, deeper quests (multi-objective steps, repeatable/timed
+  objectives, locked-choice filtering), dynamic replanning/crowd separation/need persistence or richer utility inputs
+  are absent (contextual rules, branching dialogue trees, fetch quests, single-prerequisite/cross-NPC chains and
+  deterministic needs-driven utility NPCs are in place, with demo quest-giver Bram, merchant Pip and utility-AI Tilly),
+  no additional distinct
   villager designs/CC0 packs are built yet, deeper tools (switching/durability/currency shops/stock limits) and deeper
   weather (3D lighting, pests) are absent though quest-unlocked stat tools, NPC barter trades and day/night phases plus a
   weather cycle with HUD overlays, forecast, energy-regen, planting-time growth and rain auto-watering effects are in

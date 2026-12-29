@@ -339,6 +339,59 @@ const DEMO_BRAM_NPC: NpcDefinition = {
   },
 };
 
+/**
+ * Tilly the gardener: the demo's needs-driven utility NPC. Her needs and
+ * activities are ephemeral simulation state; the plain one-point base route is
+ * only a schema placeholder and is never walked. With the configured values
+ * the initial scores pick resting (20), then strolling (5.5) after 8s, then
+ * tending (10.5) after 12s, then resting again after 10s.
+ */
+const DEMO_TILLY_NPC: NpcDefinition = {
+  id: "tilly",
+  name: "Tilly",
+  kind: "gardener",
+  avatar: "gardener",
+  speed: 1.4,
+  loop: false,
+  route: [{ x: -4.5, z: 1.5 }],
+  dialogue: ["Busy day in the garden."],
+  needs: [
+    { id: "work", start: 0, max: 100, growthPerSecond: 0.5, weight: 1 },
+    { id: "rest", start: 20, max: 100, growthPerSecond: 0.8, weight: 1 },
+  ],
+  activities: [
+    {
+      id: "tend",
+      activity: "tending",
+      route: [{ x: -4.5, z: 1.5 }],
+      utility: 0.5,
+      satisfies: "work",
+      relief: 30,
+      durationSeconds: 10,
+    },
+    {
+      id: "rest",
+      activity: "resting",
+      route: [{ x: 2.5, z: 6.5 }],
+      utility: 0,
+      satisfies: "rest",
+      relief: 30,
+      durationSeconds: 8,
+    },
+    {
+      id: "stroll",
+      activity: "strolling",
+      route: [
+        { x: -8, z: -2 },
+        { x: -8, z: 2 },
+        { x: -4, z: 2 },
+      ],
+      utility: 5.5,
+      durationSeconds: 12,
+    },
+  ],
+};
+
 export const DEFAULT_WORLDS: WorldDefinition[] = [
   {
     worldId: "plaza",
@@ -350,7 +403,7 @@ export const DEFAULT_WORLDS: WorldDefinition[] = [
     scene: DEMO_PLAZA_SCENE,
     restSpots: DEMO_REST_SPOTS,
     tools: DEMO_TOOLS,
-    npcs: [DEMO_GUIDE_NPC, DEMO_MOSS_NPC, DEMO_PIP_NPC, DEMO_BRAM_NPC],
+    npcs: [DEMO_GUIDE_NPC, DEMO_MOSS_NPC, DEMO_PIP_NPC, DEMO_BRAM_NPC, DEMO_TILLY_NPC],
   },
   {
     worldId: "garden",
@@ -367,7 +420,7 @@ export const DEFAULT_WORLDS: WorldDefinition[] = [
     scene: DEMO_GARDEN_SCENE,
     restSpots: DEMO_REST_SPOTS,
     tools: DEMO_TOOLS,
-    npcs: [DEMO_GUIDE_NPC, DEMO_MOSS_NPC, DEMO_PIP_NPC, DEMO_BRAM_NPC],
+    npcs: [DEMO_GUIDE_NPC, DEMO_MOSS_NPC, DEMO_PIP_NPC, DEMO_BRAM_NPC, DEMO_TILLY_NPC],
   },
 ];
 

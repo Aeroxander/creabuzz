@@ -329,6 +329,67 @@ export interface ResolvedNpcScheduleEntry {
 }
 
 /**
+ * One need of an optional needs-driven NPC. Needs are host-local simulation
+ * state: they grow over time, feed activity utility scores through `weight`,
+ * and are relieved by activities that satisfy them. Unknown fields are dropped
+ * on resolve.
+ */
+export interface NpcNeedDefinition {
+  /** Unique identifier within its NPC; trimmed, 1..32 characters. */
+  id: string;
+  /** Initial value; finite, 0..10000, defaults to 0. Must not exceed `max`. */
+  start?: number;
+  /** Upper bound the value is clamped to; finite, > 0..10000, defaults to 100. */
+  max?: number;
+  /** Growth per simulated second; finite, 0..1000, defaults to 1. */
+  growthPerSecond?: number;
+  /** Multiplier applied to this need's value in activity scores; finite, 0..1000, defaults to 1. */
+  weight?: number;
+}
+
+/** Normalized need with every default applied. */
+export interface ResolvedNpcNeed {
+  id: string;
+  start: number;
+  max: number;
+  growthPerSecond: number;
+  weight: number;
+}
+
+/**
+ * One selectable activity of an optional needs-driven NPC. An activity owns a
+ * route walked for `durationSeconds` before its relief is applied and the next
+ * activity is chosen by utility. Unknown fields are dropped on resolve.
+ */
+export interface NpcActivityDefinition {
+  /** Unique identifier within its NPC; trimmed, 1..32 characters. */
+  id: string;
+  /** Activity label replicated to clients while this activity runs; trimmed, 1..64 characters. */
+  activity: string;
+  /** Route walked during this activity; same validation as the base `route`. */
+  route: NpcRoutePoint[];
+  /** Base utility added to the score; finite, -1000..1000, defaults to 0. */
+  utility?: number;
+  /** Need id relieved when this activity ends; must name a configured need on the same NPC. */
+  satisfies?: string;
+  /** Amount subtracted from the satisfied need after the duration; finite, 0..10000, defaults to 0. */
+  relief?: number;
+  /** Seconds this activity runs before the next choice; finite, 1..86400, defaults to 10. */
+  durationSeconds?: number;
+}
+
+/** Normalized activity with resolved defaults; `satisfies` is `null` when omitted. */
+export interface ResolvedNpcActivity {
+  id: string;
+  activity: string;
+  route: NpcRoutePoint[];
+  utility: number;
+  satisfies: string | null;
+  relief: number;
+  durationSeconds: number;
+}
+
+/**
  * One contextual dialogue rule. At talk time the first matching rule in config
  * order supplies the lines; when none match the base `dialogue` is used. Every
  * supplied condition must hold for the rule to match. Unknown fields are
@@ -607,6 +668,20 @@ export interface NpcDefinition {
    * `activity: null`. An empty array is rejected.
    */
   schedule?: NpcScheduleEntry[];
+  /**
+   * Optional needs-driven utility AI. Must be configured together with
+   * `activities`; cannot be combined with a non-empty `schedule`. While the NPC
+   * runs, each need grows every tick and the highest-scoring activity is chosen
+   * at each decision point. State is ephemeral and deterministic (no RNG).
+   */
+  needs?: NpcNeedDefinition[];
+  /**
+   * Optional activities for the needs-driven utility AI. Must be configured
+   * together with `needs`; cannot be combined with a non-empty `schedule`.
+   * Routes are pathfound up front by the runtime, and the activity label is
+   * replicated immediately when chosen.
+   */
+  activities?: NpcActivityDefinition[];
   /** Travel speed in units per second; finite, > 0 and <= 20. Defaults to 1.5. */
   speed?: number;
   /** Loop back to the first route point after the last one. Defaults to true. */
@@ -685,6 +760,16 @@ export interface ResolvedNpcDefinition {
    * so NPCs without trades keep their exact shape.
    */
   trades?: ResolvedNpcTrade[];
+  /**
+   * Normalized needs in config order; present only when configured, so NPCs
+   * without utility AI keep their exact shape.
+   */
+  needs?: ResolvedNpcNeed[];
+  /**
+   * Normalized activities in config order; present only when configured, so
+   * NPCs without utility AI keep their exact shape.
+   */
+  activities?: ResolvedNpcActivity[];
 }
 
 export interface WorldDefinition {
@@ -944,6 +1029,56 @@ export const MAX_NPC_SCHEDULE_SEGMENTS = 16;
 export const MAX_NPC_SCHEDULE_SECONDS = 86400;
 /** Upper bound on one activity label, in characters after trimming. */
 export const MAX_NPC_ACTIVITY_LENGTH = 64;
+/** Smallest number of needs configured for one needs-driven NPC. */
+export const MIN_NPC_NEEDS = 1;
+/** Upper bound on needs configured for one NPC. */
+export const MAX_NPC_NEEDS = 4;
+/** Upper bound on a need id, in characters after trimming. */
+export const MAX_NPC_NEED_ID_LENGTH = 32;
+/** Smallest allowed need value (`start` lower bound and floor after relief). */
+export const MIN_NPC_NEED_VALUE = 0;
+/** Largest allowed need value (ceiling for `start` and `max`). */
+export const MAX_NPC_NEED_VALUE = 10000;
+/** Default initial value of a need. */
+export const DEFAULT_NPC_NEED_START = 0;
+/** Default upper bound of a need. */
+export const DEFAULT_NPC_NEED_MAX = 100;
+/** Smallest allowed need growth per second. */
+export const MIN_NPC_NEED_GROWTH_PER_SECOND = 0;
+/** Largest allowed need growth per second. */
+export const MAX_NPC_NEED_GROWTH_PER_SECOND = 1000;
+/** Default need growth per second. */
+export const DEFAULT_NPC_NEED_GROWTH_PER_SECOND = 1;
+/** Smallest allowed need weight in activity scores. */
+export const MIN_NPC_NEED_WEIGHT = 0;
+/** Largest allowed need weight in activity scores. */
+export const MAX_NPC_NEED_WEIGHT = 1000;
+/** Default need weight in activity scores. */
+export const DEFAULT_NPC_NEED_WEIGHT = 1;
+/** Smallest number of activities configured for one needs-driven NPC. */
+export const MIN_NPC_ACTIVITIES = 1;
+/** Upper bound on activities configured for one NPC. */
+export const MAX_NPC_ACTIVITIES = 8;
+/** Upper bound on an activity id, in characters after trimming. */
+export const MAX_NPC_ACTIVITY_ID_LENGTH = 32;
+/** Smallest allowed base utility for one activity. */
+export const MIN_NPC_ACTIVITY_UTILITY = -1000;
+/** Largest allowed base utility for one activity. */
+export const MAX_NPC_ACTIVITY_UTILITY = 1000;
+/** Default base utility for one activity. */
+export const DEFAULT_NPC_ACTIVITY_UTILITY = 0;
+/** Default relief applied when an activity ends. */
+export const DEFAULT_NPC_ACTIVITY_RELIEF = 0;
+/** Smallest allowed relief applied when an activity ends. */
+export const MIN_NPC_ACTIVITY_RELIEF = 0;
+/** Largest allowed relief applied when an activity ends. */
+export const MAX_NPC_ACTIVITY_RELIEF = 10000;
+/** Smallest allowed activity duration, in seconds. */
+export const MIN_NPC_ACTIVITY_DURATION_SECONDS = 1;
+/** Largest allowed activity duration, in seconds (24 hours). */
+export const MAX_NPC_ACTIVITY_DURATION_SECONDS = 86400;
+/** Default activity duration, in seconds. */
+export const DEFAULT_NPC_ACTIVITY_DURATION_SECONDS = 10;
 /** Upper bound on contextual dialogue rules per NPC. */
 export const MAX_NPC_DIALOGUE_RULES = 8;
 /** Upper bound on nodes in one NPC dialogue tree. */
@@ -1674,6 +1809,208 @@ function resolveNpcSchedule(id: string, raw: unknown, boundsHalfExtent: number):
     );
   }
   return entries;
+}
+
+/**
+ * Validate and normalize one NPC's optional needs. Needs are supplied in
+ * config order because they are not reordered; every default is applied here
+ * and unknown fields are dropped. All failures start with
+ * `world-host: npc "<id>" needs ...` so an operator can find the actor.
+ */
+function resolveNpcNeeds(id: string, raw: unknown): ResolvedNpcNeed[] | undefined {
+  if (raw === undefined) return undefined;
+  const prefix = `npc "${id}" needs`;
+  if (!Array.isArray(raw)) throw new Error(`world-host: ${prefix} must be an array when present`);
+  if (raw.length < MIN_NPC_NEEDS || raw.length > MAX_NPC_NEEDS) {
+    throw new Error(`world-host: ${prefix} must contain between ${MIN_NPC_NEEDS} and ${MAX_NPC_NEEDS} entries`);
+  }
+  const seenIds = new Set<string>();
+  return raw.map((rawEntry, index): ResolvedNpcNeed => {
+    const label = `${prefix}[${index}]`;
+    if (!isRecord(rawEntry)) throw new Error(`world-host: ${label} must be an object`);
+    if (typeof rawEntry.id !== "string") throw new Error(`world-host: ${label}.id must be a non-empty string`);
+    const needId = rawEntry.id.trim();
+    if (needId.length === 0) throw new Error(`world-host: ${label}.id must be a non-empty string`);
+    if (needId.length > MAX_NPC_NEED_ID_LENGTH) {
+      throw new Error(`world-host: ${label}.id must be at most ${MAX_NPC_NEED_ID_LENGTH} characters`);
+    }
+    if (seenIds.has(needId)) {
+      throw new Error(`world-host: ${label}.id "${needId}" is duplicated`);
+    }
+    seenIds.add(needId);
+
+    let start = DEFAULT_NPC_NEED_START;
+    if (rawEntry.start !== undefined) {
+      if (
+        typeof rawEntry.start !== "number" ||
+        !Number.isFinite(rawEntry.start) ||
+        rawEntry.start < MIN_NPC_NEED_VALUE ||
+        rawEntry.start > MAX_NPC_NEED_VALUE
+      ) {
+        throw new Error(
+          `world-host: ${label}.start must be a finite number between ${MIN_NPC_NEED_VALUE} and ${MAX_NPC_NEED_VALUE}`,
+        );
+      }
+      start = rawEntry.start;
+    }
+    let max = DEFAULT_NPC_NEED_MAX;
+    if (rawEntry.max !== undefined) {
+      if (
+        typeof rawEntry.max !== "number" ||
+        !Number.isFinite(rawEntry.max) ||
+        !(rawEntry.max > 0) ||
+        rawEntry.max > MAX_NPC_NEED_VALUE
+      ) {
+        throw new Error(
+          `world-host: ${label}.max must be a finite number greater than 0 and at most ${MAX_NPC_NEED_VALUE}`,
+        );
+      }
+      max = rawEntry.max;
+    }
+    if (start > max) {
+      throw new Error(`world-host: ${label}.start must be less than or equal to max`);
+    }
+    let growthPerSecond = DEFAULT_NPC_NEED_GROWTH_PER_SECOND;
+    if (rawEntry.growthPerSecond !== undefined) {
+      if (
+        typeof rawEntry.growthPerSecond !== "number" ||
+        !Number.isFinite(rawEntry.growthPerSecond) ||
+        rawEntry.growthPerSecond < MIN_NPC_NEED_GROWTH_PER_SECOND ||
+        rawEntry.growthPerSecond > MAX_NPC_NEED_GROWTH_PER_SECOND
+      ) {
+        throw new Error(
+          `world-host: ${label}.growthPerSecond must be a finite number between ${MIN_NPC_NEED_GROWTH_PER_SECOND} and ${MAX_NPC_NEED_GROWTH_PER_SECOND}`,
+        );
+      }
+      growthPerSecond = rawEntry.growthPerSecond;
+    }
+    let weight = DEFAULT_NPC_NEED_WEIGHT;
+    if (rawEntry.weight !== undefined) {
+      if (
+        typeof rawEntry.weight !== "number" ||
+        !Number.isFinite(rawEntry.weight) ||
+        rawEntry.weight < MIN_NPC_NEED_WEIGHT ||
+        rawEntry.weight > MAX_NPC_NEED_WEIGHT
+      ) {
+        throw new Error(
+          `world-host: ${label}.weight must be a finite number between ${MIN_NPC_NEED_WEIGHT} and ${MAX_NPC_NEED_WEIGHT}`,
+        );
+      }
+      weight = rawEntry.weight;
+    }
+    return { id: needId, start, max, growthPerSecond, weight };
+  });
+}
+
+/**
+ * Validate and normalize one NPC's optional utility activities. Activities
+ * keep their config order (ties resolve to the first one). Routes use the same
+ * validation as the base route and schedule segments; reachability is checked
+ * when the runtime builds its navigation grid. `satisfies` must name one of
+ * the same NPC's resolved needs. All failures start with
+ * `world-host: npc "<id>" activities ...`.
+ */
+function resolveNpcActivities(
+  id: string,
+  raw: unknown,
+  boundsHalfExtent: number,
+  needIds: ReadonlySet<string>,
+): ResolvedNpcActivity[] | undefined {
+  if (raw === undefined) return undefined;
+  const prefix = `npc "${id}" activities`;
+  if (!Array.isArray(raw)) throw new Error(`world-host: ${prefix} must be an array when present`);
+  if (raw.length < MIN_NPC_ACTIVITIES || raw.length > MAX_NPC_ACTIVITIES) {
+    throw new Error(
+      `world-host: ${prefix} must contain between ${MIN_NPC_ACTIVITIES} and ${MAX_NPC_ACTIVITIES} entries`,
+    );
+  }
+  const seenIds = new Set<string>();
+  return raw.map((rawEntry, index): ResolvedNpcActivity => {
+    const label = `${prefix}[${index}]`;
+    if (!isRecord(rawEntry)) throw new Error(`world-host: ${label} must be an object`);
+    if (typeof rawEntry.id !== "string") throw new Error(`world-host: ${label}.id must be a non-empty string`);
+    const activityId = rawEntry.id.trim();
+    if (activityId.length === 0) throw new Error(`world-host: ${label}.id must be a non-empty string`);
+    if (activityId.length > MAX_NPC_ACTIVITY_ID_LENGTH) {
+      throw new Error(`world-host: ${label}.id must be at most ${MAX_NPC_ACTIVITY_ID_LENGTH} characters`);
+    }
+    if (seenIds.has(activityId)) {
+      throw new Error(`world-host: ${label}.id "${activityId}" is duplicated`);
+    }
+    seenIds.add(activityId);
+
+    if (typeof rawEntry.activity !== "string") {
+      throw new Error(`world-host: ${label}.activity must be a non-empty string`);
+    }
+    const activity = rawEntry.activity.trim();
+    if (activity.length === 0) {
+      throw new Error(`world-host: ${label}.activity must be a non-empty string`);
+    }
+    if (activity.length > MAX_NPC_ACTIVITY_LENGTH) {
+      throw new Error(`world-host: ${label}.activity must be at most ${MAX_NPC_ACTIVITY_LENGTH} characters`);
+    }
+
+    const route = resolveNpcRoute(rawEntry.route, `${label}.route`, boundsHalfExtent);
+
+    let utility = DEFAULT_NPC_ACTIVITY_UTILITY;
+    if (rawEntry.utility !== undefined) {
+      if (
+        typeof rawEntry.utility !== "number" ||
+        !Number.isFinite(rawEntry.utility) ||
+        rawEntry.utility < MIN_NPC_ACTIVITY_UTILITY ||
+        rawEntry.utility > MAX_NPC_ACTIVITY_UTILITY
+      ) {
+        throw new Error(
+          `world-host: ${label}.utility must be a finite number between ${MIN_NPC_ACTIVITY_UTILITY} and ${MAX_NPC_ACTIVITY_UTILITY}`,
+        );
+      }
+      utility = rawEntry.utility;
+    }
+
+    let satisfies: string | null = null;
+    if (rawEntry.satisfies !== undefined) {
+      if (typeof rawEntry.satisfies !== "string" || rawEntry.satisfies.trim().length === 0) {
+        throw new Error(`world-host: ${label}.satisfies must name one of this NPC's needs`);
+      }
+      const needId = rawEntry.satisfies.trim();
+      if (!needIds.has(needId)) {
+        throw new Error(`world-host: ${label}.satisfies must name one of this NPC's needs, got "${needId}"`);
+      }
+      satisfies = needId;
+    }
+
+    let relief = DEFAULT_NPC_ACTIVITY_RELIEF;
+    if (rawEntry.relief !== undefined) {
+      if (
+        typeof rawEntry.relief !== "number" ||
+        !Number.isFinite(rawEntry.relief) ||
+        rawEntry.relief < MIN_NPC_ACTIVITY_RELIEF ||
+        rawEntry.relief > MAX_NPC_ACTIVITY_RELIEF
+      ) {
+        throw new Error(
+          `world-host: ${label}.relief must be a finite number between ${MIN_NPC_ACTIVITY_RELIEF} and ${MAX_NPC_ACTIVITY_RELIEF}`,
+        );
+      }
+      relief = rawEntry.relief;
+    }
+
+    let durationSeconds = DEFAULT_NPC_ACTIVITY_DURATION_SECONDS;
+    if (rawEntry.durationSeconds !== undefined) {
+      if (
+        typeof rawEntry.durationSeconds !== "number" ||
+        !Number.isFinite(rawEntry.durationSeconds) ||
+        rawEntry.durationSeconds < MIN_NPC_ACTIVITY_DURATION_SECONDS ||
+        rawEntry.durationSeconds > MAX_NPC_ACTIVITY_DURATION_SECONDS
+      ) {
+        throw new Error(
+          `world-host: ${label}.durationSeconds must be a finite number between ${MIN_NPC_ACTIVITY_DURATION_SECONDS} and ${MAX_NPC_ACTIVITY_DURATION_SECONDS}`,
+        );
+      }
+      durationSeconds = rawEntry.durationSeconds;
+    }
+
+    return { id: activityId, activity, route, utility, satisfies, relief, durationSeconds };
+  });
 }
 
 /**
@@ -2509,6 +2846,21 @@ function resolveWorldNpcs(
     const dialogueRules = resolveNpcDialogueRules(id, entry.dialogueRules);
     const dialogueTree = resolveNpcDialogueTree(id, entry.dialogueTree);
     const schedule = resolveNpcSchedule(id, entry.schedule, boundsHalfExtent);
+    // Needs-driven utility AI is all-or-nothing: a need without an activity (or
+    // vice versa) would silently fall back to the base route, so reject it.
+    // Its dynamic choices also cannot share an NPC with a fixed-time schedule.
+    if (entry.needs !== undefined && entry.activities === undefined) {
+      throw new Error(`world-host: npc "${id}" needs require activities on the same NPC`);
+    }
+    if (entry.activities !== undefined && entry.needs === undefined) {
+      throw new Error(`world-host: npc "${id}" activities require needs on the same NPC`);
+    }
+    if (entry.activities !== undefined && schedule.length > 0) {
+      throw new Error(`world-host: npc "${id}" activities cannot be combined with schedule`);
+    }
+    const needs = resolveNpcNeeds(id, entry.needs);
+    const needIds = new Set((needs ?? []).map((need) => need.id));
+    const activities = resolveNpcActivities(id, entry.activities, boundsHalfExtent, needIds);
     const quests = resolveNpcQuests(id, entry.quests, energyEnabled, toolIds);
     const trades = resolveNpcTrades(id, entry.trades, toolIds);
     if (quests !== undefined) {
@@ -2541,6 +2893,8 @@ function resolveWorldNpcs(
       ...(dialogueTree === undefined ? {} : { dialogueTree }),
       ...(quests === undefined ? {} : { quests }),
       ...(trades === undefined ? {} : { trades }),
+      ...(needs === undefined ? {} : { needs }),
+      ...(activities === undefined ? {} : { activities }),
     };
   });
 }

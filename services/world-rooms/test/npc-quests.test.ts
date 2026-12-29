@@ -1742,7 +1742,7 @@ test("CLI and example demo configs define Bram's turnip quest in both worlds, an
     for (const world of resolved.worlds) {
       assert.deepEqual(
         world.npcs.map((npc) => npc.id),
-        ["guide", "moss", "pip", "bram"],
+        ["guide", "moss", "pip", "bram", "tilly"],
         `${label}/${world.worldId}: npc order`,
       );
       const bram = world.npcs.find((npc) => npc.id === "bram");

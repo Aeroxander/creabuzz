@@ -53,6 +53,7 @@ import type {
   NpcAvatar,
   NpcRoutePoint,
   ResolvedHostConfig,
+  ResolvedNpcActivity,
   ResolvedNpcDialogueChoice,
   ResolvedNpcDialogueRule,
   ResolvedNpcDialogueNode,
@@ -230,6 +231,26 @@ interface NpcScheduleSegment {
   plan: NpcRoutePlan;
 }
 
+/** Precomputed utility activity: route state plus scoring and relief inputs. */
+interface NpcUtilityActivity {
+  id: string;
+  activity: string;
+  plan: NpcRoutePlan;
+  utility: number;
+  satisfies: string | null;
+  relief: number;
+  durationSeconds: number;
+}
+
+/** Mutable need state owned by one runner; ephemeral and never persisted. */
+interface NpcNeedState {
+  id: string;
+  value: number;
+  max: number;
+  growthPerSecond: number;
+  weight: number;
+}
+
 interface NpcRunner {
   id: string;
   name: string;
@@ -261,7 +282,15 @@ interface NpcRunner {
   schedule: NpcScheduleSegment[];
   /** Index of the active schedule segment, or -1 when unscheduled. */
   activeSegmentIndex: number;
-  /** Active segment activity, or `null` when the NPC has no schedule. */
+  /** Mutable needs for a needs-driven NPC; empty for route/schedule NPCs. */
+  needs: NpcNeedState[];
+  /** Precomputed utility activities in config order; empty for route/schedule NPCs. */
+  activities: NpcUtilityActivity[];
+  /** Index of the active utility activity, or -1 when the NPC is not needs-driven. */
+  activeActivityIndex: number;
+  /** Seconds left in the active utility activity; 0 when not needs-driven. */
+  activityRemainingSeconds: number;
+  /** Active schedule or utility activity label, or `null` for a base-route NPC. */
   activity: string | null;
 }
 
@@ -358,7 +387,7 @@ export interface NpcView {
   speed: number;
   /** Whether the NPC has scripted dialogue or a dialogue tree the `talk` command can speak. */
   talkable: boolean;
-  /** Active schedule activity, or `null` when the NPC has no schedule. */
+  /** Active schedule or utility activity label, or `null` for a base-route NPC. */
   activity: string | null;
   /**
    * Barter trades in config order; present only when the NPC configures
@@ -597,7 +626,8 @@ export class WorldRuntime {
    * Validate one NPC route against the grid and precompute its path state.
    * Every forward leg plus the would-be loop-back leg (when `loop` is true) is
    * pathfound up front, so an unreachable route is rejected at creation. The
-   * same preparation is used for the base route and every schedule segment.
+   * same preparation is used for the base route, every schedule segment and
+   * every utility activity route.
    * Returns `null` when any leg cannot be found.
    */
   private prepareNpcRoute(
@@ -641,7 +671,8 @@ export class WorldRuntime {
    * Install a precomputed route plan on an NPC with a fresh follower: position
    * at `route[0]` snapped via `nearestWalkable`, precomputed path state, and
    * `stopped` for a one-point route. Used at creation and on every schedule
-   * segment change, so switching away and back always restarts that segment.
+   * segment or utility activity change, so switching away and back always
+   * restarts that route.
    */
   private enterNpcRoute(npc: NpcRunner, plan: NpcRoutePlan): void {
     npc.waypoints = plan.waypoints.map((point) => ({ x: point.x, z: point.z }));
@@ -662,22 +693,61 @@ export class WorldRuntime {
 
   /**
    * Validate every route the NPC will walk and initialize it for the current
-   * clock. When a schedule is present the base route is skipped for
-   * reachability and is never walked; only segment routes are validated and
-   * used. The segment matching the loaded clock (elapsed time persists across
-   * restarts) is selected here and always starts from its route beginning.
+   * clock. For a needs-driven NPC every activity route is pathfound up front
+   * and the highest-scoring activity becomes the initial one; the base route
+   * and any schedule are never used to move it, and base-route reachability is
+   * skipped (the base route is still shape-validated in config). For a
+   * scheduled NPC the base route is skipped for reachability and the segment
+   * matching the loaded clock (elapsed time persists across restarts) is
+   * selected here, always starting from its route beginning.
    */
   private createNpcRunner(grid: NavigationGrid, definition: ResolvedNpcDefinition): NpcRunner {
     const unreachable = (): Error => new Error(`world-host: npc "${definition.id}" route is unreachable`);
-    const baseRoute = definition.schedule.length === 0 ? this.prepareNpcRoute(grid, definition, definition.route) : null;
-    if (definition.schedule.length === 0 && baseRoute === null) throw unreachable();
+    // Needs/activities are validated as a pair in config; a utility NPC uses
+    // activity routes exclusively, so neither the base route nor a schedule is
+    // prepared or walked. Every activity route is pathfound now, including
+    // loop-back legs, so a bad later activity rejects runtime creation.
+    const utility = definition.needs !== undefined || definition.activities !== undefined;
+    const needs = (definition.needs ?? []).map((need): NpcNeedState => ({
+      id: need.id,
+      value: need.start,
+      max: need.max,
+      growthPerSecond: need.growthPerSecond,
+      weight: need.weight,
+    }));
+    const activities = utility
+      ? (definition.activities ?? []).map((activity: ResolvedNpcActivity): NpcUtilityActivity => {
+          const plan = this.prepareNpcRoute(grid, definition, activity.route);
+          if (plan === null) {
+            throw new Error(
+              `world-host: npc "${definition.id}" activity "${activity.id}" route is unreachable`,
+            );
+          }
+          return {
+            id: activity.id,
+            activity: activity.activity,
+            plan,
+            utility: activity.utility,
+            satisfies: activity.satisfies,
+            relief: activity.relief,
+            durationSeconds: activity.durationSeconds,
+          };
+        })
+      : [];
+    const baseRoute =
+      !utility && definition.schedule.length === 0
+        ? this.prepareNpcRoute(grid, definition, definition.route)
+        : null;
+    if (!utility && definition.schedule.length === 0 && baseRoute === null) throw unreachable();
     // Every segment is pathfound now, including loop-back legs, so a bad later
     // segment rejects runtime creation instead of surfacing mid-cycle.
-    const schedule = definition.schedule.map((entry): NpcScheduleSegment => {
-      const plan = this.prepareNpcRoute(grid, definition, entry.route);
-      if (plan === null) throw unreachable();
-      return { from: entry.from, to: entry.to, activity: entry.activity, plan };
-    });
+    const schedule = utility
+      ? []
+      : definition.schedule.map((entry): NpcScheduleSegment => {
+          const plan = this.prepareNpcRoute(grid, definition, entry.route);
+          if (plan === null) throw unreachable();
+          return { from: entry.from, to: entry.to, activity: entry.activity, plan };
+        });
     const runner: NpcRunner = {
       id: definition.id,
       name: definition.name,
@@ -722,9 +792,22 @@ export class WorldRuntime {
       })),
       schedule,
       activeSegmentIndex: -1,
+      needs,
+      activities,
+      activeActivityIndex: -1,
+      activityRemainingSeconds: 0,
       activity: null,
     };
-    if (baseRoute !== null) {
+    if (runner.activities.length > 0) {
+      // Initial choice uses the configured start values. Ties go to the first
+      // activity in config order (strict greater-than comparison; no RNG).
+      const index = this.chooseUtilityActivity(runner);
+      const activity = runner.activities[index]!;
+      runner.activeActivityIndex = index;
+      runner.activity = activity.activity;
+      runner.activityRemainingSeconds = activity.durationSeconds;
+      this.enterNpcRoute(runner, activity.plan);
+    } else if (baseRoute !== null) {
       this.enterNpcRoute(runner, baseRoute);
     } else {
       const index = activeScheduleSegmentIndex(schedule, this.clock.elapsedSeconds);
@@ -736,16 +819,119 @@ export class WorldRuntime {
   }
 
   /**
-   * Advance every NPC by `dt` seconds and apply schedule transitions. The
-   * clock has already advanced for this tick. A schedule change resets the NPC
-   * to the new segment's route start (fresh follower and precomputed path) and
-   * spends this tick's movement budget on that transition; an unchanged
-   * segment keeps advancing normally. Routes are static and every leg was
-   * validated at creation, so a failure here is defensive: the NPC is stopped
-   * and the error logged rather than retried every tick.
+   * Pick the highest-scoring utility activity for a needs-driven NPC. Score is
+   * `utility + (satisfies ? need.value * need.weight : 0)`. Ties keep the first
+   * activity in config order; there is no RNG, so the choice is deterministic.
+   */
+  private chooseUtilityActivity(npc: NpcRunner): number {
+    let bestIndex = 0;
+    let bestScore = Number.NEGATIVE_INFINITY;
+    npc.activities.forEach((activity, index) => {
+      let score = activity.utility;
+      if (activity.satisfies !== null) {
+        const need = npc.needs.find((candidate) => candidate.id === activity.satisfies);
+        if (need !== undefined) score += need.value * need.weight;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        bestIndex = index;
+      }
+    });
+    return bestIndex;
+  }
+
+  /**
+   * Advance one needs-driven NPC by `dt` seconds: grow needs (clamped to
+   * `max`), run down the activity timer, and either keep walking the current
+   * activity route or finish the activity. When the timer reaches zero the
+   * current activity's relief is applied to its satisfied need (after this
+   * tick's growth), the next activity is chosen from the post-relief values,
+   * and the NPC restarts at that activity's route start. The switch tick is
+   * spent on the transition: it does not move the new route and any leftover
+   * timer time is discarded. `dt` is capped at 1s and durations are at least
+   * 1s, so at most one switch can happen per tick.
+   */
+  private tickUtilityNpc(npc: NpcRunner, dt: number): void {
+    for (const need of npc.needs) {
+      need.value = Math.min(need.max, need.value + need.growthPerSecond * dt);
+    }
+    npc.activityRemainingSeconds -= dt;
+    if (npc.activityRemainingSeconds <= 0) {
+      const finished = npc.activities[npc.activeActivityIndex]!;
+      if (finished.satisfies !== null) {
+        const need = npc.needs.find((candidate) => candidate.id === finished.satisfies);
+        if (need !== undefined) {
+          // Relief is clamped into the need's own [0, max] range after growth.
+          need.value = Math.min(need.max, Math.max(0, need.value - finished.relief));
+        }
+      }
+      const index = this.chooseUtilityActivity(npc);
+      const next = npc.activities[index]!;
+      npc.activeActivityIndex = index;
+      npc.activity = next.activity;
+      npc.activityRemainingSeconds = next.durationSeconds;
+      this.enterNpcRoute(npc, next.plan);
+      return;
+    }
+    this.advanceNpcFollower(npc, dt);
+  }
+
+  /**
+   * Advance one NPC's follower along its current route by `dt` seconds,
+   * chaining zero-length or finished legs the same way for base routes,
+   * schedule segments and utility activities. Routes are static and every leg
+   * was validated at creation, so an unreachable leg here is defensive: the
+   * NPC is stopped and the error logged rather than retried every tick.
+   */
+  private advanceNpcFollower(npc: NpcRunner, dt: number): void {
+    if (npc.stopped) return;
+    npc.follower.update(dt);
+    let transitions = 0;
+    while (npc.follower.state.done && !npc.stopped && transitions < MAX_NPC_LEG_TRANSITIONS_PER_TICK) {
+      const lastIndex = npc.waypoints.length - 1;
+      let nextIndex: number;
+      if (npc.targetIndex >= lastIndex) {
+        if (!npc.loop || npc.waypoints.length <= 1) {
+          npc.stopped = true;
+          break;
+        }
+        nextIndex = 0;
+      } else {
+        nextIndex = npc.targetIndex + 1;
+      }
+      transitions += 1;
+      const from = { x: npc.follower.state.x, z: npc.follower.state.z };
+      const leg = buildNpcLeg(this.navigationGrid!, from, npc.waypoints[nextIndex]!);
+      if (leg === null) {
+        console.error(
+          `world-rooms: npc "${npc.id}" route is unreachable at waypoint ${nextIndex} in ${this.world.worldId}; stopping NPC`,
+        );
+        npc.follower.clear();
+        npc.stopped = true;
+        break;
+      }
+      npc.targetIndex = nextIndex;
+      npc.follower.setPath(leg);
+      // A real leg is now moving and this tick's time budget is spent. Only
+      // trivial (zero-length) legs continue within the same tick.
+      if (!npc.follower.state.done) break;
+    }
+  }
+
+  /**
+   * Advance every NPC by `dt` seconds. Needs-driven NPCs run their utility
+   * loop; scheduled NPCs switch segments exactly as before and base-route NPCs
+   * keep walking their fixed route. The clock has already advanced for this
+   * tick. A schedule change resets the NPC to the new segment's route start
+   * (fresh follower and precomputed path) and spends this tick's movement
+   * budget on that transition; an unchanged segment keeps advancing normally.
    */
   private tickNpcs(dt: number): void {
     for (const npc of this.npcRunners) {
+      if (npc.activities.length > 0) {
+        this.tickUtilityNpc(npc, dt);
+        continue;
+      }
       if (npc.schedule.length > 0) {
         const index = activeScheduleSegmentIndex(npc.schedule, this.clock.elapsedSeconds);
         if (index !== npc.activeSegmentIndex) {
@@ -756,38 +942,7 @@ export class WorldRuntime {
           continue;
         }
       }
-      if (npc.stopped) continue;
-      npc.follower.update(dt);
-      let transitions = 0;
-      while (npc.follower.state.done && !npc.stopped && transitions < MAX_NPC_LEG_TRANSITIONS_PER_TICK) {
-        const lastIndex = npc.waypoints.length - 1;
-        let nextIndex: number;
-        if (npc.targetIndex >= lastIndex) {
-          if (!npc.loop || npc.waypoints.length <= 1) {
-            npc.stopped = true;
-            break;
-          }
-          nextIndex = 0;
-        } else {
-          nextIndex = npc.targetIndex + 1;
-        }
-        transitions += 1;
-        const from = { x: npc.follower.state.x, z: npc.follower.state.z };
-        const leg = buildNpcLeg(this.navigationGrid!, from, npc.waypoints[nextIndex]!);
-        if (leg === null) {
-          console.error(
-            `world-rooms: npc "${npc.id}" route is unreachable at waypoint ${nextIndex} in ${this.world.worldId}; stopping NPC`,
-          );
-          npc.follower.clear();
-          npc.stopped = true;
-          break;
-        }
-        npc.targetIndex = nextIndex;
-        npc.follower.setPath(leg);
-        // A real leg is now moving and this tick's time budget is spent. Only
-        // trivial (zero-length) legs continue within the same tick.
-        if (!npc.follower.state.done) break;
-      }
+      this.advanceNpcFollower(npc, dt);
     }
   }
 

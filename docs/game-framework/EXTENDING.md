@@ -160,8 +160,8 @@ deterministically on the tick, replicates every NPC (including its `activity`) i
 and handles `talk {npcId}` by range-checking the authoritative pose and cycling the host-selected scripted pool (pool
 changes restart at line 0), or by traversing a host-configured dialogue tree with validated `choiceId` replies. NPC
 state/pool cursors/active tree nodes/cooldown are ephemeral, while quest status lives in `StoredPlayer.quests`;
-schedules are fixed cycles with no needs/utility AI, and there is no multi-step/cross-NPC quest chain, timed objective,
-player-written text or model call yet. That is the concrete seam this section extends; anything below remains future
+schedules are fixed cycles (optional needs-driven utility AI exists as noted below), and there is no multi-step/cross-NPC
+quest chain, timed objective, player-written text or model call yet. That is the concrete seam this section extends; anything below remains future
 work.
 
 Kernel seam: `NpcDecisionProvider` with bounded `facts`, `allowedActions`, server-chosen `seed` and optional dialogue.
@@ -287,11 +287,15 @@ Any client (web, Godot, Unity, test script) can speak the reference host protoco
    the demo merchant Pip, validated for range/inventory/ownership); immune to client price/reward control, they change
    charged energy costs and harvest counts host-side and appear as `Tools: <names>`. The world lab also exposes live renderer telemetry and a
    persisted low-power render tier (30 fps cap, dynamic resolution) that defaults on narrow/touch viewports, with a
-   documented browser/emulated device budget. Host-restart persistence with client auto-reconnect is browser-verified.
-   Next: NPC needs and deeper quests (multi-objective steps, repeatable/timed objectives, locked-choice filtering),
-   deeper tools (switching/durability/currency shops), deeper weather (3D lighting, pests), physical-device
-   and long-session performance coverage, and content-pipeline work (more villager characters/outfits and clips,
-   converted CC0 packs, LODs/textures/collider tooling). The controller is flat-ground today. Keep Godot as a single-client pivot decision,
+   documented browser/emulated device budget. NPCs can also replace fixed routes/schedules with deterministic
+   **needs-driven utility AI** (`needs` + `activities`, utility = base + need × weight, config-order ties, per-activity
+   durations/relief, activity routes path-found at creation, ephemeral state; demo Tilly cycles resting/strolling/tending).
+   Host-restart persistence with client auto-reconnect is browser-verified.
+   Next: deeper quests (multi-objective steps, repeatable/timed objectives, locked-choice filtering), dynamic
+   replanning/crowd separation and richer utility inputs (weather/day-night/player presence), need persistence/UI or
+   decision-provider seams, deeper tools (switching/durability/currency shops), deeper weather (3D lighting, pests),
+   physical-device and long-session performance coverage, and content-pipeline work (more villager characters/outfits and
+   clips, converted CC0 packs, LODs/textures/collider tooling). The controller is flat-ground today. Keep Godot as a single-client pivot decision,
    not a second client maintained in parallel.
 7. **Optional trust/execution layers.** Trustgraphs for host/player trust and moderation weighting; TEE for premium
    hosts; WAVS for deterministic season/payout settlement if there is a real multi-operator need; ZK only for a narrow

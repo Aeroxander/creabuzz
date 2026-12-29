@@ -307,7 +307,7 @@ Verified in Chromium with WebGPU:
   Mara's tree at `greet`; `handin` completed it: the carrot was consumed, energy went 4 → 7, the tracker showed two `✓`
   rows, both chat logs carried completed events, and Bob had no tracker of his own. Screenshot:
   `docs/game-framework/images/one-game-world-lab-quest-chain.png`.
-- **Demo quest-giver:** against the live demo host (`:4200` Garden, four NPCs including Bram at (3.5, 1.5)), walking
+- **Demo quest-giver:** against the live demo host (`:4200` Garden, then four NPCs including Bram at (3.5, 1.5)), walking
   from spawn to Bram showed `Talk to Bram`; `offer` → `accept` set the quest active with tracker
   `Bram's Turnip Errand — turnip 0/1 · reward carrot ×2`, the accepted chat line, and debug `quests` holding the active
   row. Screenshot: `docs/game-framework/images/one-game-world-lab-demo-quest.png`.
@@ -363,6 +363,13 @@ Verified in Chromium with WebGPU:
   2), and the Trades row disappeared after leaving Pip. Screenshot:
   `docs/game-framework/images/one-game-world-lab-trades.png`. A live-demo check walked to Pip at (11.5, 1.5) and found
   `Talk to Pip` with both demo trades (`Watering Can (2 carrots)`, `Sickle (2 turnips)`).
+- **Needs-driven utility AI:** against a Plaza with one utility NPC on a 4× faster cycle (rest 2 s, stroll 3 s, tend
+  2.5 s; growth 2.0/3.2), 12.5 s of sampling recorded the repeating order **resting → strolling → tending → resting →
+  strolling → tending**. HUD rows were `Tilly gardener · resting` at `(2.5, 6.5)`, `Tilly gardener · strolling` at
+  `(-7.5, -1.5)` and `Tilly gardener · tending` at `(-4.5, 1.5)`. Resting/tending stayed at speed 0 while strolling
+  moved at 1.4 u/s with changing positions; a strolling screenshot was captured. On the live demo (`:4200` Garden, five
+  NPCs) Tilly was observed strolling with HUD `Tilly gardener · strolling · -7.5 / -0.4`. Screenshot:
+  `docs/game-framework/images/one-game-world-lab-utility-ai.png`.
 - **Host restart + reconnect:** with grow 4 s and energy max 50 / starting 20 / costs 2-1-1 / regen 0.1/s, Alice claimed
   plot-2, planted, watered (stage 1, energy 17.22), walked to x=0.94 and let the host save. Playwright stopped the host
   with SIGTERM; both clients showed the reconnect notice. Restarting the host on the same data dir made both auto-rejoin
@@ -527,10 +534,12 @@ with the rig named by its `avatar` (`wren`/`gardener`/`merchant`; fallback reque
 from the host-reported speed and lists them with their current host schedule activity under **Host NPCs**
 (`world-lab-npcs`, `world-lab-npc-<id>`, e.g. `Guide guide · greeting`, `Moss gardener · tending`, `Pip merchant ·
 trading`). The HUD shows `Host NPC avatar: villager (Idle/Walk/Run/Jump/Use)` in `world-lab-npc-avatar`; the test hook
-reports `npcAvatar` / `npcAvatarFallback` / `npcAvatars` and per-NPC `avatar`. The demo has four villagers: Guide (Wren,
+reports `npcAvatar` / `npcAvatarFallback` / `npcAvatars` and per-NPC `avatar`. The demo has five villagers: Guide (Wren,
 greeting/patrolling), Moss (gardener, tending by the well/fences), Pip (merchant, trading near the café with two barter
-trades: Watering Can for 2 carrots and Sickle for 2 turnips) and Bram (elder with the default Wren rig, standing at
-(3.5, 1.5) with a dialogue tree and the `Bram's Turnip Errand` fetch quest for 2 carrots and the Hoe tool). When E is not
+trades: Watering Can for 2 carrots and Sickle for 2 turnips), Bram (elder with the default Wren rig, standing at
+(3.5, 1.5) with a dialogue tree and the `Bram's Turnip Errand` fetch quest for 2 carrots and the Hoe tool) and Tilly
+(gardener with needs-driven utility AI: resting at (2.5, 6.5) 8 s → strolling a three-point route 12 s → tending at
+(-4.5, 1.5) 10 s → repeating; the HUD shows `Tilly gardener · resting/strolling/tending`). When E is not
 focused on a Garden plot, it
 prompts `E — Talk to <name>` for the nearest talkable NPC within the shared 2.5 m range,
 sends host-local `talk { npcId }`, and shows broadcast `npc:talk` lines in `world-lab-dialogue` and the chat log
@@ -562,19 +571,22 @@ tool effects are flat energy discounts and/or harvest item bonuses; tools are un
 trades at NPCs (Pip sells the Watering Can and Sickle), with no currency, shop stock limits, starting tool, switching or
 durability. Render quality is a user-selectable low-power tier
 (30 fps cap, dynamic resolution) with live FPS/draw telemetry and a browser/emulated device budget; physical
-iOS/Android/low-end GPU devices, long sessions and larger worlds are still unmeasured. Terrain slopes/steps/Jolt, NPC
-needs/deeper quests, deeper tools, deeper weather and further asset production (more villager characters/outfits and
-clips, converted CC0 packs, LOD/texture pipeline) remain future work (fixed timed schedules are host-side and the HUD
-shows their activity); host-restart persistence with auto-reconnect, bench rest, seasonal Garden play,
-day/night-weather presentation, forecast, regen, crop-growth and rain auto-watering, branching dialogue, fetch quests,
-prerequisite chains, quest-unlocked tools, NPC barter trades, low-power rendering/telemetry and the demo quest-giver
-Bram/merchant Pip are browser-verified; legacy absolute `move` is disabled by default on the host,
+iOS/Android/low-end GPU devices, long sessions and larger worlds are still unmeasured. NPC activity can be needs-driven
+and utility-based (deterministic, config-order ties, no RNG; demo Tilly cycles resting/strolling/tending), but there is
+no random utility, weather/day-night or player-presence weighting, need persistence/UI, dynamic obstacle replanning,
+crowd separation or decision-provider seam. Terrain slopes/steps/Jolt, deeper quests, deeper tools, deeper weather and
+further asset production (more villager characters/outfits and clips, converted CC0 packs, LOD/texture pipeline) remain
+future work (fixed timed schedules are host-side and the HUD shows their activity); host-restart persistence with
+auto-reconnect, bench rest, seasonal Garden play, day/night-weather presentation, forecast, regen, crop-growth and rain
+auto-watering, branching dialogue, fetch quests, prerequisite chains, quest-unlocked tools, NPC barter trades,
+needs-driven utility NPCs, low-power rendering/telemetry and the demo quest-giver Bram/merchant Pip/Tilly are
+browser-verified; legacy absolute `move` is disabled by default on the host,
 and browser protocol helpers come from the shared framework. The controller is flat-ground with a height seam.
 
 ### Performance and device budget
 
-Measured with Chromium/WebGPU (headless, Apple GPU) against the demo-like Garden (4 NPCs, 8 props, 4 plots, 1 player,
-105 prop entities / 114 draws); each row is a fresh identity, warm-up 1.5 s, 4–5 s of samples:
+Measured with Chromium/WebGPU (headless, Apple GPU) against the demo-like Garden (4 NPCs at measurement time, 8 props,
+4 plots, 1 player, 105 prop entities / 114 draws); each row is a fresh identity, warm-up 1.5 s, 4–5 s of samples:
 
 | Scenario | FPS avg (min–max) | Backing buffer | Render scale | Draws / instances | Join | JS heap |
 | --- | --- | --- | --- | --- | --- | --- |

@@ -198,15 +198,18 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   write player state, are not part of the signed manifest `gameplay` descriptor and are not exported across portals;
   clients render and animate them from interest only. Optional `dialogueRules` (1..8 per NPC) add contextual talk lines,
   and optional `dialogueTree` replaces line/rule dialogue with a branching conversation of nodes and choices; optional
-  `quests` add fetch quests accepted/completed through those choices and optional `trades` add barter offers; see
-  "Talking to NPCs" and "Trading with NPCs" below. The CLI defaults and
-  `examples/local.json` include four NPCs in plaza and garden: **Guide** (avatar `wren`; 90 s greeting/patrolling
+  `quests` add fetch quests accepted/completed through those choices and optional `trades` add barter offers; optional
+  `needs` + `activities` replace fixed routes/schedules with needs-driven utility activity selection; see "Talking to
+  NPCs", "Trading with NPCs" and "Needs-driven NPCs" below. The CLI defaults and
+  `examples/local.json` include five NPCs in plaza and garden: **Guide** (avatar `wren`; 90 s greeting/patrolling
   schedule, three base lines and low-energy/turnip/patrolling rules), **Moss** (avatar `gardener`; stationary at
   `(6.5, 6)` with activity `tending`, base lines and a carrot rule), **Pip** (avatar `merchant`; stationary at
   `(11.5, 1.5)` with activity `trading`, base lines, a tomato rule and two barter trades — Watering Can for 2 carrots
   and Sickle for 2 turnips) and **Bram** (kind `elder`, default `wren`
   avatar; stationary at `(3.5, 1.5)`; a dialogue tree with one fetch quest, `Bram's Turnip Errand`: bring 1 turnip for
-  2 carrots and the **Hoe** tool; no energy reward so the same NPC config is valid in both worlds).
+  2 carrots and the **Hoe** tool; no energy reward so the same NPC config is valid in both worlds) and **Tilly** (kind
+  `gardener`, `gardener` avatar, speed 1.4; needs-driven utility AI: rests at `(2.5, 6.5)` for 8 s, strolls a three-point
+  route for 12 s and tends at `(-4.5, 1.5)` for 10 s, repeating as needs change; one talk line).
 - `scene.props` are **decorative only**, rendered by the reference client from the Baku-generated GLBs:
   `/world-assets/spike/{tree,cafe-set}.glb` and `/world-assets/homestead/{well,bench,lantern,fence}.glb`. Supported
   assets are `tree`, `cafe-set`, `well`, `bench`, `lantern` and `fence`; each prop has finite `x`/`z` within
@@ -585,6 +588,9 @@ the source manifest from trust, verifies the export
 - Trades: optional; 1..8 per NPC (NPC must be talkable), id ≤32 / label ≤60 chars, give items 1..4 entries (keys ≤32
   chars, integer counts 1..1000), receive items 1..4 and/or tools 1..4 unique ids naming configured world tools, at least
   one receive kind; trades are host config and add no save/manifest fields.
+- Utility NPCs: `needs` 1..4 and `activities` 1..8 configured together (not with `schedule`); bounded ids/labels/
+  routes/durations/utilities/reliefs, `satisfies` must name a need; all activity routes path-found at creation; state is
+  ephemeral and deterministic (config-order ties, no RNG).
 - Environment: optional; `dayLengthSeconds` 1..86400 (default 600), weather `lengthSeconds` 1..86400 (default 60), 1..8
   weather entries with id/name ≤32 chars, `energyRegenMultiplier` 0..4 (default 1), `cropGrowthMultiplier` 0.25..4
   (default 1) and `watersCrops` boolean (default false); derived from the host wall clock, never persisted or in
@@ -641,8 +647,30 @@ NPC resets to that segment's start (snapped with `nearestWalkable`, fresh follow
 reset-only), then walks/loops or stops per the NPC's `loop`; a one-point segment stands still. Switching away and back
 restarts that segment. `world:interest.npcs[].activity` reports the active segment's activity (`null` when the NPC has no
 schedule) and the client HUD shows it next to the NPC. Schedules are static host config, not signed, and the activity/NPC
-state is ephemeral; there is no needs/utility AI, hiding or automatic travel between segments. Contextual dialogue rules
-can vary spoken lines by active activity, player inventory or energy (see below).
+state is ephemeral; there is no hiding or automatic travel between segments. Contextual dialogue rules can vary spoken
+lines by active activity, player inventory or energy (see below).
+
+**Needs-driven NPCs (utility AI).** An NPC may instead configure `needs` (1..4: `{ id, start?, max?, growthPerSecond?,
+weight? }`; id trimmed unique 1..32 chars, start finite 0..10000 default 0, max finite >0..10000 default 100 with
+`start <= max`, growth 0..1000 default 1, weight 0..1000 default 1) and `activities` (1..8: `{ id, activity, route,
+utility?, satisfies?, relief?, durationSeconds? }`; id unique 1..32 chars, activity label 1..64 chars, route 1..128
+points within bounds, utility −1000..1000 default 0, `satisfies` naming one of this NPC's needs, relief 0..10000 default
+0, durationSeconds 1..86400 default 10). The two must be configured together and `activities` cannot be combined with a
+non-empty `schedule`; malformed values fail startup (`world-host: npc "<id>" needs ...` / `... activities ...`). The base
+`route` remains schema-required but is not walked in utility mode. At runtime creation every activity route is
+path-found (an unreachable one fails with `world-host: npc "<id>" activity "<activityId>" route is unreachable`); needs
+start at their `start` values and the NPC picks the activity maximizing `utility + (satisfies ? needValue *
+needWeight : 0)` (ties keep config order; no RNG), enters that activity's `route[0]` (snapped) and reports its
+`activity` label immediately. Each tick advances every need by `growthPerSecond * dt` (clamped to `max`), advances the
+follower along the current activity route (using the NPC's `loop`; one-point routes stand still) and decrements the
+activity timer. When the timer reaches zero the host applies `relief` to that activity's satisfied need (clamped to
+`0..max`), re-scores the activities, resets the NPC to the next activity's route start (the switch tick does not move;
+leftover time is not carried), sets the new label and resets the duration. At most one switch happens per tick. The
+utility sequence is designed so the demo Tilly cycles resting (8 s) → strolling (12 s) → tending (10 s) → resting; a
+browser run of a 4× faster version confirmed the repeating cycle and movement only while strolling. Needs/timers are
+ephemeral (restart resets to `start` and re-picks) and not saved/exported; interest `activity`, pose and speed remain
+the only exposure. The model is deterministic and bounded: no random utility, dynamic obstacle replanning, crowd
+separation, need persistence, needs UI or LLM provider.
 
 **Talking to NPCs.** A configured `dialogue` list, at least one `dialogueRules` entry, or a `dialogueTree` makes an
 NPC talkable (`talkable: true` in interest). The host-local `talk { npcId }` command trims the id, requires the player's
@@ -665,8 +693,8 @@ independent per-NPC cursor that remembers the selected pool (`base` or rule inde
 different pool starts at line 0, repeated talks cycle/wrap within that pool, and returning to an earlier pool restarts
 it. Cursors and the single 250 ms cooldown live on the ephemeral session record (per player/per NPC; never persisted;
 reset on reconnect). Talking never changes NPC movement. Linear line/rule dialogue has no quest effects or branching
-choices (those are configured separately on tree NPCs below), and there is still no needs/utility AI, player-written
-text or model call. `/lab/world` prompts talkable NPCs, sends `talk` on E when an NPC (rather than a Garden plot) is
+choices (those are configured separately on tree NPCs below); needs-driven utility behaviour is configured separately
+via `needs`/`activities`, and there is still no player-written text or model call. `/lab/world` prompts talkable NPCs, sends `talk` on E when an NPC (rather than a Garden plot) is
 focused, and shows the broadcast line in the HUD and chat log for all clients.
 
 **Branching dialogue trees.** An NPC may instead define `dialogueTree: { start, nodes }`: `nodes` holds 1..16 nodes

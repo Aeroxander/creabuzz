@@ -40,8 +40,10 @@ defaults and `examples/local.json` include a looping, talkable `Guide` with a 90
 (30..90) schedule, three base lines and three rules (low energy, turnip in pocket, patrolling). Both worlds also include
 stationary **Moss** (avatar `gardener`, activity `tending` at (6.5,6), carrot rule), **Pip** (avatar `merchant`,
 activity `trading` at (11.5,1.5), tomato rule and two barter trades: Watering Can for 2 carrots and Sickle for 2
-turnips) and **Bram** (kind `elder`, default `wren` avatar, stationary at
-(3.5,1.5), a five-node dialogue tree and `Bram's Turnip Errand`: bring 1 turnip for 2 carrots and the Hoe tool).
+turnips), **Bram** (kind `elder`, default `wren` avatar, stationary at
+(3.5,1.5), a five-node dialogue tree and `Bram's Turnip Errand`: bring 1 turnip for 2 carrots and the Hoe tool) and
+**Tilly** (kind `gardener`, `gardener` avatar, speed 1.4; needs-driven utility AI cycling resting at (2.5,6.5) 8 s,
+strolling a three-point route 12 s and tending at (-4.5,1.5) 10 s; one talk line).
 
 NPCs can also define a **dialogue tree** (`dialogueTree: { start, nodes }`): 1..16 nodes with unique trimmed `id`
 (≤32 chars), trimmed text (≤280 chars) and 0..4 `choices` (`id` ≤32 chars unique per node, `label` ≤60 chars, `next`
@@ -181,6 +183,24 @@ A browser run verified the three-loop sequence (base costs 3/2/1; Bram reward; W
 refusal; discounted 2/1/1 loop; Sickle purchase; final 2/1/1 loop yielding 2 turnips) and a live-demo check found both
 trades on Pip at (11.5,1.5).
 
+NPCs can replace their fixed route/schedule with deterministic **needs-driven utility AI** (`needs` 1..4 + `activities`
+1..8, configured together and never with `schedule`; `needs`: unique id ≤32 chars, start 0..10000 default 0, max >0..10000
+default 100 with start ≤ max, growthPerSecond 0..1000 default 1, weight 0..1000 default 1; `activities`: unique id ≤32,
+activity label 1..64, route 1..128 in-bounds points, utility −1000..1000 default 0, optional satisfies naming one of the
+NPC's needs, relief 0..10000 default 0, durationSeconds 1..86400 default 10; malformed values fail
+`world-host: npc "<id>" needs ...` / `... activities ...`). All activity routes are path-found at creation (unreachable
+fails `world-host: npc "<id>" activity "<activityId>" route is unreachable`). Needs start at `start`; the NPC picks the
+activity maximizing `utility + satisfiedNeed × needWeight` (config-order ties, no RNG), enters its route start and reports
+its label. Each tick grows needs (clamped at max), advances the follower (loop applies; one-point routes stand still) and
+decrements the timer; on ≤0 it applies relief to the satisfied need (clamped 0..max), re-scores, resets to the next
+activity's route start (no movement that tick, leftover time dropped, at most one switch per tick), sets the label and
+resets the timer. Needs/timers/activity state are ephemeral (restart resets to start and re-picks); poses/activity in
+interest are unchanged and shared by observers. The demo Tilly cycles resting 8 s → strolling 12 s → tending 10 s →
+resting. A browser run of a 4× faster Tilly recorded resting → strolling → tending → resting → strolling → tending over
+12.5 s (rest/tend speed 0, strolling 1.4 u/s with changing positions); the live demo showed Tilly strolling. There is no
+random utility, weather/time/player-presence weighting, need persistence/UI, dynamic replanning, crowd separation or
+LLM/decision-provider seam.
+
 Worlds can also declare decorative **scene props** (`scene.props`: supported Baku assets `tree`, `cafe-set`, `well`,
 `bench`, `lantern`, `fence`; at most 64, finite x/z within bounds, yaw radians, scale 0.25..4; malformed/unknown entries
 fail startup). Props are purely visual: they are not signed, not persisted and do not derive collision — declare matching
@@ -224,7 +244,7 @@ energy (the restored crop then grew and harvested). Successful actions emit a ge
 events also carry `data.from`; clients replay remote `Use` from these host-validated events. The protocol uses the
 reference client's `walk` intents (legacy absolute `move` is opt-in); host NPCs walk A* routes and can speak scripted
 lines through `talk`, while the client's solo farm/A* lab remains separate. New players start at the configured spawn (existing saved positions are
-kept). The CLI default demo worlds and `examples/local.json` include the four decorative pillars as boxes, four NPCs
+kept). The CLI default demo worlds and `examples/local.json` include the four decorative pillars as boxes, five NPCs
 (`guide`, `moss`, `pip`, `bram`) including a looping `Guide` and quest-giver Bram, the day/night-weather environment and
 the hoe/watering-can/sickle tools (Bram's errand grants the Hoe).
 
@@ -272,7 +292,7 @@ separation, demo props/collision), 17 garden-energy tests (config/defaults/limit
 costs/interact/exhaustion, independence, regen/rounding, restart persistence, exports, interest//worlds), 13
 contextual-dialogue-rule tests (config/limits, activity/inventory/energy selection, precedence/fallback, pool cursors,
 events/cooldown, demo rules), 8 NPC-avatar tests (default/wren/gardener/merchant, invalid values, NpcView avatar,
-demo four-NPC data, both demo worlds opening) and 14 rest-spot tests (config defaults/limits/demo bench/bounds,
+demo five-NPC data, both demo worlds opening) and 14 rest-spot tests (config defaults/limits/demo bench/bounds,
 `/worlds` exposure, range/unknown/invalid/not-joined checks, energy restore/rounding/cap, flavor rest without energy,
 cooldown ordering vs `energy_full`, zero cooldown and exact boundary, per-player/per-spot independence, ephemeral
 cooldown across reconnect/save/restart, broadcast payload and no generic `player:action`), 16 season tests (config
@@ -307,4 +327,9 @@ unlock), 20 trade tests (config/limits/errors including non-talkable rejection, 
 tools; item-for-item, item-for-tool and combined trades; result/event/player:action shapes; range/unknown/invalid/
 not-joined failures with no mutation; already-owned refusal; unaffordable refusal; repeatable item trades; muted players
 allowed; dialogue/cooldown preservation; per-player independence; persistence; export/import exclusion; interest
-trades ordering/omission; manifest/save unchanged; demo Pip trades and Bram→Pip loop; 302 tests total).
+trades ordering/omission; manifest/save unchanged; demo Pip trades and Bram→Pip loop), 18 utility-AI tests
+(needs/activities config/bounds/errors/pairing/schedule conflict/unreachable routes; initial utility choice and
+config-order ties; need growth and choice changes; relief clamping and duration boundaries; one switch per tick/no
+movement on switch; route reset and movement/stop; exact rest→stroll→tend→rest cycle; loop behavior; observer pose/label
+equality; ephemeral restart reset; utility NPC talk/quest/trade compatibility; demo Tilly order/avatars/views and
+sequence; 320 tests total).
