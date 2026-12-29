@@ -347,6 +347,10 @@ const DEMO_BRAM_NPC: NpcDefinition = {
  * tending (10.5) after 12s, then resting again after 10s in clear daytime.
  * Her weather and day/night modifiers bias her toward resting in rain/heat
  * and at night, without changing the base restart/relief cycle.
+ * Her player-presence modifiers make tending more attractive while a player
+ * is near its route start and resting less attractive while a player is near
+ * its route start; alone bonuses default to zero, so the clear-day cycle with
+ * players at spawn is unchanged.
  */
 const DEMO_TILLY_NPC: NpcDefinition = {
   id: "tilly",
@@ -369,6 +373,7 @@ const DEMO_TILLY_NPC: NpcDefinition = {
       utility: 0.5,
       weatherUtility: { rain: -10, heat: -2 },
       timeOfDayUtility: { night: -6 },
+      playerUtility: { radius: 4, near: 6 },
       satisfies: "work",
       relief: 30,
       durationSeconds: 10,
@@ -380,6 +385,7 @@ const DEMO_TILLY_NPC: NpcDefinition = {
       utility: 0,
       weatherUtility: { rain: 12, heat: 2 },
       timeOfDayUtility: { night: 12 },
+      playerUtility: { radius: 5, near: -12 },
       satisfies: "rest",
       relief: 30,
       durationSeconds: 8,

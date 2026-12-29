@@ -514,6 +514,7 @@
               "utility": 0.5,
               "weatherUtility": { "rain": -10, "heat": -2 },
               "timeOfDayUtility": { "night": -6 },
+              "playerUtility": { "radius": 4, "near": 6 },
               "satisfies": "work",
               "relief": 30,
               "durationSeconds": 10
@@ -530,6 +531,7 @@
               "utility": 0,
               "weatherUtility": { "rain": 12, "heat": 2 },
               "timeOfDayUtility": { "night": 12 },
+              "playerUtility": { "radius": 5, "near": -12 },
               "satisfies": "rest",
               "relief": 30,
               "durationSeconds": 8
@@ -1091,6 +1093,7 @@
               "utility": 0.5,
               "weatherUtility": { "rain": -10, "heat": -2 },
               "timeOfDayUtility": { "night": -6 },
+              "playerUtility": { "radius": 4, "near": 6 },
               "satisfies": "work",
               "relief": 30,
               "durationSeconds": 10
@@ -1107,6 +1110,7 @@
               "utility": 0,
               "weatherUtility": { "rain": 12, "heat": 2 },
               "timeOfDayUtility": { "night": 12 },
+              "playerUtility": { "radius": 5, "near": -12 },
               "satisfies": "rest",
               "relief": 30,
               "durationSeconds": 8

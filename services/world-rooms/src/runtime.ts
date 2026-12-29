@@ -54,6 +54,7 @@ import type {
   NpcRoutePoint,
   ResolvedHostConfig,
   ResolvedNpcActivity,
+  ResolvedNpcPlayerUtility,
   ResolvedNpcDialogueChoice,
   ResolvedNpcDialogueRule,
   ResolvedNpcDialogueNode,
@@ -241,6 +242,8 @@ interface NpcUtilityActivity {
   weatherUtility: Record<string, number>;
   /** Day/night phase -> score bonus; empty when the activity configured none. */
   timeOfDayUtility: Record<string, number>;
+  /** Player-presence bonus; `null` when the activity configured none. */
+  playerUtility: ResolvedNpcPlayerUtility | null;
   satisfies: string | null;
   relief: number;
   durationSeconds: number;
@@ -734,6 +737,7 @@ export class WorldRuntime {
             utility: activity.utility,
             weatherUtility: { ...activity.weatherUtility },
             timeOfDayUtility: { ...activity.timeOfDayUtility },
+            playerUtility: activity.playerUtility === null ? null : { ...activity.playerUtility },
             satisfies: activity.satisfies,
             relief: activity.relief,
             durationSeconds: activity.durationSeconds,
@@ -828,11 +832,15 @@ export class WorldRuntime {
    * Pick the highest-scoring utility activity for a needs-driven NPC at host
    * clock time `now` (in seconds). Score is
    * `utility + (satisfies ? need.value * need.weight : 0) + weatherBonus +
-   * phaseBonus`, where the weather bonus comes from the active weather id and
-   * the phase bonus from the active day/night phase. Both bonuses are zero when
-   * the world has no environment/weather or the activity lists no matching
-   * entry. Ties keep the first activity in config order; there is no RNG, so
-   * the choice is deterministic.
+   * phaseBonus + playerBonus`, where the weather bonus comes from the active
+   * weather id, the phase bonus from the active day/night phase, and the
+   * player bonus is `near` while at least one connected player's stored x/z
+   * position is within the activity's radius of that activity's snapped route
+   * start, otherwise `alone`. Weather/phase bonuses are zero when the world has
+   * no environment/weather or the activity lists no matching entry; the player
+   * bonus is zero when the activity configures none. Ties keep the first
+   * activity in config order; there is no RNG, so the choice is deterministic.
+   * Presence is read only here, at creation and activity boundaries.
    */
   private chooseUtilityActivity(npc: NpcRunner, now: number): number {
     const environment = this.world.environment;
@@ -840,6 +848,14 @@ export class WorldRuntime {
       environment?.weather === undefined ? undefined : weatherAt(environment.weather, now).id;
     const phase =
       environment === undefined ? undefined : timeOfDayAt(environment.dayLengthSeconds, now).phase;
+    // Only connected sessions with a stored player record can be present. The
+    // positions are fixed for this decision; nothing here changes a running
+    // activity or its timer.
+    const playerPositions: Array<{ x: number; z: number }> = [];
+    for (const session of this.sessions.values()) {
+      const player = this.state.players[session.pubkey];
+      if (player !== undefined) playerPositions.push({ x: player.x, z: player.z });
+    }
     let bestIndex = 0;
     let bestScore = Number.NEGATIVE_INFINITY;
     npc.activities.forEach((activity, index) => {
@@ -853,6 +869,14 @@ export class WorldRuntime {
       }
       if (phase !== undefined && Object.prototype.hasOwnProperty.call(activity.timeOfDayUtility, phase)) {
         score += activity.timeOfDayUtility[phase]!;
+      }
+      const playerUtility = activity.playerUtility;
+      if (playerUtility !== null) {
+        const start = activity.plan.waypoints[0]!;
+        const near = playerPositions.some(
+          (position) => Math.hypot(position.x - start.x, position.z - start.z) <= playerUtility.radius,
+        );
+        score += near ? playerUtility.near : playerUtility.alone;
       }
       if (score > bestScore) {
         bestScore = score;

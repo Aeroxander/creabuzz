@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -30,6 +31,7 @@ import {
   MAX_NPC_NEED_VALUE,
   MAX_NPC_NEED_WEIGHT,
   MAX_NPC_NEEDS,
+  MAX_NPC_PLAYER_UTILITY_RADIUS,
   MIN_NPC_ACTIVITIES,
   MIN_NPC_ACTIVITY_DURATION_SECONDS,
   MIN_NPC_ACTIVITY_RELIEF,
@@ -38,6 +40,7 @@ import {
   MIN_NPC_NEED_VALUE,
   MIN_NPC_NEED_WEIGHT,
   MIN_NPC_NEEDS,
+  MIN_NPC_PLAYER_UTILITY_RADIUS,
   resolveHostConfig,
   type NpcDefinition,
   type NpcRoutePoint,
@@ -53,6 +56,7 @@ import {
   type InterestPayload,
   type SessionTransport,
 } from "../src/runtime.js";
+import { createWorldHost } from "../src/server.js";
 
 const HOST_KEYS = serverKeypairFromHex("44".repeat(32));
 const PLAYER_A_KEYS = serverKeypairFromHex("11".repeat(32));
@@ -168,6 +172,7 @@ function resolveConfig(dataDir: string, worlds: WorldDefinition[]) {
     url: "http://127.0.0.1:4999",
     dataDir,
     keypair: HOST_KEYS,
+    allowLegacyMove: true,
     ruleset: { gameId: "npc-utility-test", engine: "creaton-world-sdk", engineVersion: "0.1.0", rules: RULES },
     worlds,
   });
@@ -331,6 +336,31 @@ async function readExampleWorlds(): Promise<WorldDefinition[]> {
   return raw.worlds;
 }
 
+async function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const { port } = probe.address() as AddressInfo;
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+/** Move one joined player through the public legacy move command and return its accepted x/z. */
+async function movePlayer(
+  runtime: WorldRuntime,
+  sessionId: string,
+  pubkey: string,
+  x: number,
+  z: number,
+  clock: TestClock,
+): Promise<{ x: number; z: number }> {
+  const result = await runtime.handleCommand(sessionId, commandFor(runtime, pubkey, "move", { x, z }, clock));
+  assert.equal(result.ok, true, `move failed: ${JSON.stringify(result)}`);
+  return successResultOf(result) as { x: number; z: number };
+}
+
 // ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------
@@ -396,6 +426,7 @@ test("utility config exports limits and resolves needs/activities with defaults,
       utility: -1.5,
       weatherUtility: {},
       timeOfDayUtility: {},
+      playerUtility: null,
       satisfies: "rest",
       relief: 5,
       durationSeconds: 2,
@@ -407,6 +438,7 @@ test("utility config exports limits and resolves needs/activities with defaults,
       utility: 0,
       weatherUtility: {},
       timeOfDayUtility: {},
+      playerUtility: null,
       satisfies: "work",
       relief: 0,
       durationSeconds: 10,
@@ -755,6 +787,7 @@ test("weatherUtility/timeOfDayUtility resolve trimmed maps with {} defaults and 
       utility: 0,
       weatherUtility: { rain: -10, heat: 2 },
       timeOfDayUtility: { night: -6, day: 3 },
+      playerUtility: null,
       satisfies: null,
       relief: 0,
       durationSeconds: 10,
@@ -766,6 +799,7 @@ test("weatherUtility/timeOfDayUtility resolve trimmed maps with {} defaults and 
       utility: 0,
       weatherUtility: {},
       timeOfDayUtility: {},
+      playerUtility: null,
       satisfies: null,
       relief: 0,
       durationSeconds: 10,
@@ -978,6 +1012,161 @@ test("timeOfDayUtility requires an environment and rejects bad shapes, phases an
       { environment: ENV_WITHOUT_WEATHER },
     ).worlds[0]!.npcs[0]!.activities![0]!;
     assert.deepEqual(activity.timeOfDayUtility, expected);
+  }
+});
+
+test("playerUtility resolves null by default and normalized near/alone bonuses, dropping unknown fields", () => {
+  assert.equal(MIN_NPC_PLAYER_UTILITY_RADIUS, 0.5);
+  assert.equal(MAX_NPC_PLAYER_UTILITY_RADIUS, 32);
+
+  const resolved = resolveOne({
+    id: "planner",
+    name: "Planner",
+    route: PLAIN_ROUTE,
+    needs: [{ id: "work" }],
+    activities: [
+      rawActivityWith({ playerUtility: { radius: 4, near: 6, unknown: true }, unknown: true }),
+      {
+        id: "aloneOnly",
+        activity: "resting",
+        route: PLAIN_ROUTE,
+        playerUtility: { radius: 5, alone: -12, " near ": 3 },
+      },
+      {
+        id: "both",
+        activity: "bothing",
+        route: PLAIN_ROUTE,
+        playerUtility: { radius: 32, near: -1000, alone: 1000, extra: "dropped" },
+      },
+      {
+        id: "zero",
+        activity: "zeroing",
+        route: PLAIN_ROUTE,
+        playerUtility: { radius: 0.5, near: 0, alone: 0 },
+      },
+      {
+        id: "undefinedModifier",
+        activity: "defaulting",
+        route: PLAIN_ROUTE,
+        playerUtility: undefined,
+      },
+      { id: "plain", activity: "idling", route: PLAIN_ROUTE },
+    ],
+  }).worlds[0]!.npcs[0]!;
+  const activities = resolved.activities!;
+  const byId = (id: string) => {
+    const found = activities.find((activity) => activity.id === id);
+    assert.ok(found, `expected activity ${id}`);
+    return found;
+  };
+
+  assert.deepEqual(byId("tend").playerUtility, { radius: 4, near: 6, alone: 0 });
+  assert.equal("unknown" in byId("tend").playerUtility!, false, "unknown modifier fields are dropped");
+  assert.deepEqual(byId("aloneOnly").playerUtility, { radius: 5, near: 0, alone: -12 });
+  assert.deepEqual(byId("both").playerUtility, { radius: 32, near: -1000, alone: 1000 });
+  assert.equal("extra" in byId("both").playerUtility!, false, "unknown modifier fields are dropped");
+  assert.deepEqual(byId("zero").playerUtility, { radius: 0.5, near: 0, alone: 0 });
+  assert.equal("playerUtility" in byId("undefinedModifier"), true);
+  assert.equal(byId("undefinedModifier").playerUtility, null);
+  assert.equal("playerUtility" in byId("plain"), true);
+  assert.equal(byId("plain").playerUtility, null);
+
+  // An explicit undefined bonus counts as omitted; the other supplied bonus
+  // (including 0) is kept and the absent one defaults to 0.
+  for (const [raw, expected] of [
+    [{ radius: 4, near: undefined, alone: 0 }, { radius: 4, near: 0, alone: 0 }],
+    [{ radius: 4, alone: undefined, near: 0 }, { radius: 4, near: 0, alone: 0 }],
+  ] as const) {
+    const activity = resolveOne(
+      rawUtilityNpc({ activities: [rawActivityWith({ playerUtility: raw })] }),
+    ).worlds[0]!.npcs[0]!.activities![0]!;
+    assert.deepEqual(activity.playerUtility, expected);
+  }
+});
+
+test("playerUtility rejects bad shapes, radius, near/alone bonuses and a missing supplied bonus", () => {
+  const radiusMessage =
+    'world-host: npc "guide" activities[0].playerUtility.radius must be a finite number between 0.5 and 32';
+  const nearMessage =
+    'world-host: npc "guide" activities[0].playerUtility.near must be a finite number between -1000 and 1000';
+  const aloneMessage =
+    'world-host: npc "guide" activities[0].playerUtility.alone must be a finite number between -1000 and 1000';
+  const cases: Array<{ value: unknown; message: string }> = [
+    { value: "near", message: 'world-host: npc "guide" activities[0].playerUtility must be an object' },
+    { value: [], message: 'world-host: npc "guide" activities[0].playerUtility must be an object' },
+    { value: null, message: 'world-host: npc "guide" activities[0].playerUtility must be an object' },
+    { value: 7, message: 'world-host: npc "guide" activities[0].playerUtility must be an object' },
+    { value: true, message: 'world-host: npc "guide" activities[0].playerUtility must be an object' },
+    { value: {}, message: radiusMessage },
+    { value: { near: 1 }, message: radiusMessage },
+    { value: { radius: undefined, near: 1 }, message: radiusMessage },
+    { value: { radius: 0.49, near: 1 }, message: radiusMessage },
+    { value: { radius: 0, near: 1 }, message: radiusMessage },
+    { value: { radius: -1, near: 1 }, message: radiusMessage },
+    { value: { radius: 32.01, near: 1 }, message: radiusMessage },
+    { value: { radius: 33, alone: 1 }, message: radiusMessage },
+    { value: { radius: Number.NaN, near: 1 }, message: radiusMessage },
+    { value: { radius: Number.POSITIVE_INFINITY, near: 1 }, message: radiusMessage },
+    { value: { radius: "4", near: 1 }, message: radiusMessage },
+    { value: { radius: null, near: 1 }, message: radiusMessage },
+    { value: { radius: 4, near: -1001 }, message: nearMessage },
+    { value: { radius: 4, near: 1001 }, message: nearMessage },
+    { value: { radius: 4, near: Number.NaN }, message: nearMessage },
+    { value: { radius: 4, near: Number.NEGATIVE_INFINITY }, message: nearMessage },
+    { value: { radius: 4, near: "1" }, message: nearMessage },
+    { value: { radius: 4, near: null }, message: nearMessage },
+    { value: { radius: 4, alone: -1001 }, message: aloneMessage },
+    { value: { radius: 4, alone: 1001 }, message: aloneMessage },
+    { value: { radius: 4, alone: Number.NaN }, message: aloneMessage },
+    { value: { radius: 4, alone: Number.POSITIVE_INFINITY }, message: aloneMessage },
+    { value: { radius: 4, alone: "1" }, message: aloneMessage },
+    { value: { radius: 4, alone: null }, message: aloneMessage },
+    {
+      value: { radius: 4 },
+      message: 'world-host: npc "guide" activities[0].playerUtility must define near or alone',
+    },
+    {
+      value: { radius: 4, near: undefined },
+      message: 'world-host: npc "guide" activities[0].playerUtility must define near or alone',
+    },
+    {
+      value: { radius: 4, alone: undefined },
+      message: 'world-host: npc "guide" activities[0].playerUtility must define near or alone',
+    },
+    {
+      value: { radius: 4, near: undefined, alone: undefined },
+      message: 'world-host: npc "guide" activities[0].playerUtility must define near or alone',
+    },
+  ];
+  for (const entry of cases) {
+    expectConfigError(
+      rawUtilityNpc({ activities: [rawActivityWith({ playerUtility: entry.value })] }),
+      entry.message,
+    );
+  }
+
+  // The label uses the activity's config index, so a later bad activity is findable.
+  expectConfigError(
+    rawUtilityNpc({
+      activities: [
+        rawActivityWith({}),
+        { id: "second", activity: "seconding", route: PLAIN_ROUTE, playerUtility: {} },
+      ],
+    }),
+    'world-host: npc "guide" activities[1].playerUtility.radius must be a finite number between 0.5 and 32',
+  );
+
+  // Inclusive bounds and explicit zero bonuses are accepted.
+  for (const [value, expected] of [
+    [{ radius: 0.5, near: 0 }, { radius: 0.5, near: 0, alone: 0 }],
+    [{ radius: 32, alone: 0 }, { radius: 32, near: 0, alone: 0 }],
+    [{ radius: 4, near: -1000, alone: 1000 }, { radius: 4, near: -1000, alone: 1000 }],
+    [{ radius: 4, near: 0, alone: 0 }, { radius: 4, near: 0, alone: 0 }],
+  ] as const) {
+    const activity = resolveOne(
+      rawUtilityNpc({ activities: [rawActivityWith({ playerUtility: value })] }),
+    ).worlds[0]!.npcs[0]!.activities![0]!;
+    assert.deepEqual(activity.playerUtility, expected);
   }
 });
 
@@ -1955,6 +2144,786 @@ test("restart re-picks the initial activity using the current weather and phase"
   }
 });
 
+test("playerUtility alone applies at creation and near/alone bonuses re-score at boundaries", async () => {
+  const world = utilityWorld({ spawn: { x: 8.5, z: 0.5 } }, {
+    needs: [{ id: "work", start: 0, growthPerSecond: 0, weight: 1 }],
+    activities: [
+      {
+        id: "alpha",
+        activity: "alphaing",
+        route: [{ x: 0.5, z: 0.5 }],
+        utility: 5,
+        playerUtility: { radius: 2, alone: 20 },
+        durationSeconds: 2,
+      },
+      {
+        id: "beta",
+        activity: "betaing",
+        route: [{ x: 8.5, z: 0.5 }],
+        utility: 8,
+        playerUtility: { radius: 2, near: 40 },
+        durationSeconds: 2,
+      },
+    ],
+  });
+  const { runtime, dataDir, clock } = await makeRuntime("player-utility-creation", world);
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    // Runtime creation saw no sessions: alpha 5 + alone 20 = 25 beats beta 8
+    // (without the alone bonus alpha's 5 would lose to beta's 8).
+    assert.equal(
+      a.latestInterest().npcs[0]!.activity,
+      "alphaing",
+      "at creation (no sessions) alpha's alone bonus 20 makes it 25 and beats beta's 8",
+    );
+    // The player joined at beta's route start, but joining must not re-score.
+    runtime.tick(1000);
+    clock.advance(1000);
+    assert.equal(
+      a.latestInterest().npcs[0]!.activity,
+      "alphaing",
+      "joining near beta does not interrupt alpha mid-activity",
+    );
+    runtime.tick(1000);
+    clock.advance(1000);
+    // Boundary at t=2: beta near 8 + 40 = 48; alpha is far, so alpha 5 + 20 = 25.
+    assert.equal(
+      a.latestInterest().npcs[0]!.activity,
+      "betaing",
+      "at the boundary beta's near bonus 40 makes it 48 and beats alpha's alone 25",
+    );
+    await movePlayer(runtime, "sA", PLAYER_A, 12.5, 12.5, clock);
+    runtime.tick(1000);
+    clock.advance(1000);
+    assert.equal(
+      a.latestInterest().npcs[0]!.activity,
+      "betaing",
+      "moving the player away does not interrupt beta mid-activity",
+    );
+    runtime.tick(1000);
+    clock.advance(1000);
+    // Boundary at t=4: the player is far from both starts, so alpha is 5 + 20
+    // = 25 and beta is 8 + 0 = 8 (without the alone bonus alpha's 5 would lose).
+    assert.equal(
+      a.latestInterest().npcs[0]!.activity,
+      "alphaing",
+      "at the boundary alpha's alone bonus 20 makes it 25 and beats beta's alone 8",
+    );
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("playerUtility radius boundary is inclusive and just beyond it is alone", async () => {
+  const world = utilityWorld({ spawn: { x: 12.5, z: 12.5 } }, {
+    needs: [{ id: "task", start: 100, max: 100, growthPerSecond: 0, weight: 1 }],
+    activities: [
+      {
+        id: "wait",
+        activity: "waiting",
+        route: [{ x: 12.5, z: 12.5 }],
+        utility: 0,
+        satisfies: "task",
+        relief: 100,
+        durationSeconds: 2,
+      },
+      {
+        id: "target",
+        activity: "targeting",
+        route: [{ x: 0.5, z: 0.5 }],
+        utility: 10,
+        playerUtility: { radius: 2, near: 50 },
+        durationSeconds: 2,
+      },
+      {
+        id: "other",
+        activity: "othering",
+        route: [{ x: 20.5, z: 20.5 }],
+        utility: 20,
+        durationSeconds: 2,
+      },
+    ],
+  });
+  const { runtime, dataDir, clock } = await makeRuntime("player-utility-radius", world);
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    assert.equal(a.latestInterest().npcs[0]!.activity, "waiting", "at creation no sessions: wait 100 wins");
+    const onBoundary = await movePlayer(runtime, "sA", PLAYER_A, 2.5, 0.5, clock);
+    assert.equal(
+      Math.hypot(onBoundary.x - 0.5, onBoundary.z - 0.5),
+      2,
+      "the player stands exactly on the radius-2 boundary of target's route start (0.5, 0.5)",
+    );
+    runtime.tick(1000);
+    clock.advance(1000);
+    assert.equal(a.latestInterest().npcs[0]!.activity, "waiting", "no decision before the 2 s boundary");
+    runtime.tick(1000);
+    clock.advance(1000);
+    assert.equal(
+      a.latestInterest().npcs[0]!.activity,
+      "targeting",
+      "distance exactly 2 is within radius 2: target 10 + 50 beats other 20",
+    );
+    const beyond = await movePlayer(runtime, "sA", PLAYER_A, 2.51, 0.5, clock);
+    assert.ok(
+      Math.hypot(beyond.x - 0.5, beyond.z - 0.5) > 2,
+      "the player is now just beyond the radius-2 boundary",
+    );
+    runtime.tick(1000);
+    clock.advance(1000);
+    assert.equal(
+      a.latestInterest().npcs[0]!.activity,
+      "targeting",
+      "moving just beyond the radius does not interrupt target mid-activity",
+    );
+    runtime.tick(1000);
+    clock.advance(1000);
+    assert.equal(
+      a.latestInterest().npcs[0]!.activity,
+      "othering",
+      "distance 2.01 is outside radius 2: target alone 10 loses to other 20",
+    );
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("playerUtility measures presence at the activity's snapped route start, not the NPC's current pose", async () => {
+  // Scenario A: the player stands at the next activity's route start while the
+  // NPC is still at its previous activity's start, far away.
+  const routeStartWorld = utilityWorld({ spawn: { x: 12.5, z: 12.5 } }, {
+    needs: [{ id: "task", start: 100, max: 100, growthPerSecond: 0, weight: 1 }],
+    activities: [
+      {
+        id: "wait",
+        activity: "waiting",
+        route: [{ x: 12.5, z: 12.5 }],
+        utility: 0,
+        satisfies: "task",
+        relief: 100,
+        durationSeconds: 2,
+      },
+      {
+        id: "walk",
+        activity: "walking",
+        route: [
+          { x: 0.5, z: 0.5 },
+          { x: 8.5, z: 0.5 },
+        ],
+        utility: 10,
+        playerUtility: { radius: 2, near: 50 },
+        durationSeconds: 2,
+      },
+      {
+        id: "other",
+        activity: "othering",
+        route: [{ x: 12.5, z: 8.5 }],
+        utility: 20,
+        durationSeconds: 2,
+      },
+    ],
+  });
+  const nearStart = await makeRuntime("player-utility-route-start", routeStartWorld);
+  try {
+    const a = new MockTransport();
+    await join(nearStart.runtime, "sA", a, PLAYER_A_KEYS, nearStart.clock, "Ada");
+    await movePlayer(nearStart.runtime, "sA", PLAYER_A, 0.5, 0.5, nearStart.clock);
+    nearStart.runtime.tick(1000);
+    nearStart.clock.advance(1000);
+    nearStart.runtime.tick(1000);
+    nearStart.clock.advance(1000);
+    assert.equal(
+      a.latestInterest().npcs[0]!.activity,
+      "walking",
+      "the player is near walk's route start (0.5, 0.5), while the NPC is at wait's start (12.5, 12.5): walk 10 + 50 wins",
+    );
+  } finally {
+    await nearStart.runtime.dispose();
+    await rm(nearStart.dataDir, { recursive: true, force: true });
+  }
+
+  // Scenario B: the player follows the NPC's current pose along a walk route,
+  // but the route start is farther than the radius behind them.
+  const currentPoseWorld = utilityWorld({ spawn: { x: 12.5, z: 12.5 } }, {
+    speed: 4,
+    needs: [{ id: "task", start: 100, max: 100, growthPerSecond: 0, weight: 1 }],
+    activities: [
+      {
+        id: "walk",
+        activity: "walking",
+        route: [
+          { x: 0.5, z: 0.5 },
+          { x: 8.5, z: 0.5 },
+        ],
+        utility: 10,
+        playerUtility: { radius: 2, near: 50 },
+        satisfies: "task",
+        relief: 100,
+        durationSeconds: 2,
+      },
+      {
+        id: "other",
+        activity: "othering",
+        route: [{ x: 12.5, z: 12.5 }],
+        utility: 20,
+        durationSeconds: 2,
+      },
+    ],
+  });
+  const atPose = await makeRuntime("player-utility-current-pose", currentPoseWorld);
+  try {
+    const a = new MockTransport();
+    await join(atPose.runtime, "sA", a, PLAYER_A_KEYS, atPose.clock, "Ada");
+    assert.equal(
+      a.latestInterest().npcs[0]!.activity,
+      "walking",
+      "at creation walk 10 + task 100 = 110 beats other 20",
+    );
+    atPose.runtime.tick(1000);
+    atPose.clock.advance(1000);
+    const pose = a.latestInterest().npcs[0]!;
+    assert.ok(
+      Math.hypot(pose.x - 0.5, pose.z - 0.5) > 2,
+      `the NPC has walked more than radius 2 from walk's route start, got (${pose.x}, ${pose.z})`,
+    );
+    await movePlayer(atPose.runtime, "sA", PLAYER_A, pose.x, pose.z, atPose.clock);
+    atPose.runtime.tick(1000);
+    atPose.clock.advance(1000);
+    assert.equal(
+      a.latestInterest().npcs[0]!.activity,
+      "othering",
+      "the player is at the NPC's current pose, not walk's route start: walk alone 10 loses to other 20",
+    );
+  } finally {
+    await atPose.runtime.dispose();
+    await rm(atPose.dataDir, { recursive: true, force: true });
+  }
+});
+
+test("playerUtility uses the activity's snapped route start rather than its configured point", async () => {
+  const world = utilityWorld({ spawn: { x: 0.5, z: 0.5 } }, {
+    needs: [{ id: "task", start: 100, max: 100, growthPerSecond: 0, weight: 1 }],
+    activities: [
+      {
+        id: "wait",
+        activity: "waiting",
+        route: [{ x: 12.5, z: 12.5 }],
+        utility: 0,
+        satisfies: "task",
+        relief: 100,
+        durationSeconds: 2,
+      },
+      {
+        id: "target",
+        activity: "targeting",
+        // (0.999, 0.999) is inside the cell whose snapped walkable centre is
+        // (0.5, 0.5); a radius of 0.5 excludes the configured point but
+        // includes the snapped one from the player's spawn at (0.5, 0.5).
+        route: [{ x: 0.999, z: 0.999 }],
+        utility: 10,
+        playerUtility: { radius: 0.5, near: 50 },
+        durationSeconds: 2,
+      },
+      {
+        id: "other",
+        activity: "othering",
+        route: [{ x: 8.5, z: 8.5 }],
+        utility: 20,
+        durationSeconds: 2,
+      },
+    ],
+  });
+  const { runtime, dataDir, clock } = await makeRuntime("player-utility-snapped-start", world);
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    assert.ok(
+      Math.hypot(0.5 - 0.999, 0.5 - 0.999) > 0.5,
+      "the spawn is outside radius 0.5 of the configured route point (0.999, 0.999)",
+    );
+    assert.ok(
+      Math.hypot(0.5 - 0.5, 0.5 - 0.5) <= 0.5,
+      "the spawn is inside radius 0.5 of the snapped route start (0.5, 0.5)",
+    );
+    assert.equal(a.latestInterest().npcs[0]!.activity, "waiting", "at creation no sessions: wait 100 wins");
+    runtime.tick(1000);
+    clock.advance(1000);
+    runtime.tick(1000);
+    clock.advance(1000);
+    assert.equal(
+      a.latestInterest().npcs[0]!.activity,
+      "targeting",
+      "the snapped start (0.5, 0.5) is within radius 0.5: target 10 + 50 beats other 20; the configured point would be alone 10",
+    );
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("playerUtility near counts any connected session and ignores disconnected stored players", async () => {
+  const world = utilityWorld({ spawn: { x: 12.5, z: 12.5 } }, {
+    needs: [{ id: "task", start: 100, max: 100, growthPerSecond: 0, weight: 1 }],
+    activities: [
+      {
+        id: "wait",
+        activity: "waiting",
+        route: [{ x: 12.5, z: 12.5 }],
+        utility: 0,
+        satisfies: "task",
+        relief: 100,
+        durationSeconds: 2,
+      },
+      {
+        id: "target",
+        activity: "targeting",
+        route: [{ x: 0.5, z: 0.5 }],
+        utility: 10,
+        playerUtility: { radius: 2, near: 50 },
+        durationSeconds: 2,
+      },
+      {
+        id: "other",
+        activity: "othering",
+        route: [{ x: 8.5, z: 8.5 }],
+        utility: 20,
+        durationSeconds: 2,
+      },
+    ],
+  });
+  const { runtime, dataDir, clock } = await makeRuntime("player-utility-any-session", world);
+  try {
+    const a = new MockTransport();
+    const b = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    await join(runtime, "sB", b, PLAYER_B_KEYS, clock, "Bob");
+    // Both players start far from target; only the second session moves near it.
+    await movePlayer(runtime, "sB", PLAYER_B, 0.5, 0.5, clock);
+    runtime.tick(1000);
+    clock.advance(1000);
+    assert.equal(a.latestInterest().npcs[0]!.activity, "waiting", "still waiting before the 2 s boundary");
+    runtime.tick(1000);
+    clock.advance(1000);
+    assert.equal(
+      a.latestInterest().npcs[0]!.activity,
+      "targeting",
+      "the second (non-first) connected session near target supplies the near bonus at the boundary",
+    );
+    // The first player stays far away. B disconnects while its stored record
+    // remains at target's route start; only connected sessions may count.
+    await runtime.leaveSession("sB");
+    runtime.tick(1000);
+    clock.advance(1000);
+    assert.equal(
+      a.latestInterest().npcs[0]!.activity,
+      "targeting",
+      "B leaving does not interrupt target mid-activity",
+    );
+    runtime.tick(1000);
+    clock.advance(1000);
+    assert.equal(
+      a.latestInterest().npcs[0]!.activity,
+      "othering",
+      "after B leaves, target is alone 10 despite B's stored pose and loses to other 20",
+    );
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("playerUtility ignores connected sessions without a stored player record", async () => {
+  const world = utilityWorld({ spawn: { x: 0.5, z: 0.5 } }, {
+    needs: [{ id: "task", start: 100, max: 100, growthPerSecond: 0, weight: 1 }],
+    activities: [
+      {
+        id: "wait",
+        activity: "waiting",
+        route: [{ x: 12.5, z: 12.5 }],
+        utility: 0,
+        satisfies: "task",
+        relief: 100,
+        durationSeconds: 2,
+      },
+      {
+        id: "target",
+        activity: "targeting",
+        route: [{ x: 0.5, z: 0.5 }],
+        utility: 10,
+        playerUtility: { radius: 2, near: 50 },
+        durationSeconds: 2,
+      },
+      {
+        id: "other",
+        activity: "othering",
+        route: [{ x: 8.5, z: 8.5 }],
+        utility: 20,
+        durationSeconds: 2,
+      },
+    ],
+  });
+  const { runtime, dataDir, clock } = await makeRuntime("player-utility-missing-record", world);
+  try {
+    const a = new MockTransport();
+    const b = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    await join(runtime, "sB", b, PLAYER_B_KEYS, clock, "Bob");
+    // A moves far away and keeps watching. B stays connected at target's route
+    // start, but its stored player record is removed before the boundary.
+    await movePlayer(runtime, "sA", PLAYER_A, 12.5, 12.5, clock);
+    delete runtime.state.players[PLAYER_B];
+    assert.equal(runtime.playerCount, 2, "both sessions are still connected");
+    runtime.tick(1000);
+    clock.advance(1000);
+    runtime.tick(1000);
+    clock.advance(1000);
+    assert.equal(
+      a.latestInterest().npcs[0]!.activity,
+      "othering",
+      "B's connected session has no stored player record, so target is alone 10 and loses to other 20",
+    );
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("playerUtility presence changes mid-activity do not interrupt, re-time or re-score the running activity", async () => {
+  const world = utilityWorld({ spawn: { x: 12.5, z: 12.5 } }, {
+    needs: [{ id: "task", start: 100, max: 100, growthPerSecond: 0, weight: 1 }],
+    activities: [
+      { id: "work", activity: "working", route: [{ x: 12.5, z: 12.5 }], utility: 30, durationSeconds: 5 },
+      {
+        id: "visit",
+        activity: "visiting",
+        route: [{ x: 0.5, z: 0.5 }],
+        utility: 10,
+        playerUtility: { radius: 2, near: 50 },
+        durationSeconds: 2,
+      },
+      { id: "solo", activity: "soloing", route: [{ x: 8.5, z: 8.5 }], utility: 20, durationSeconds: 2 },
+    ],
+  });
+  const { runtime, dataDir, clock } = await makeRuntime("player-utility-mid-activity", world);
+  try {
+    const a = new MockTransport();
+    const b = new MockTransport();
+    await join(runtime, "sB", b, PLAYER_B_KEYS, clock, "Bob");
+    assert.equal(
+      b.latestInterest().npcs[0]!.activity,
+      "working",
+      "at creation no sessions: work 30 beats solo 20 and visit 10",
+    );
+    runtime.tick(1000);
+    clock.advance(1000);
+    runtime.tick(1000);
+    clock.advance(1000);
+    assert.equal(b.latestInterest().npcs[0]!.activity, "working", "still working at 2 s");
+    // A joins and moves near visit's route start while work still has 3 s left.
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    await movePlayer(runtime, "sA", PLAYER_A, 0.5, 0.5, clock);
+    runtime.tick(1000);
+    clock.advance(1000);
+    runtime.tick(1000);
+    clock.advance(1000);
+    assert.equal(
+      b.latestInterest().npcs[0]!.activity,
+      "working",
+      "A joining and moving near visit mid-activity does not interrupt or re-time work through 4 s",
+    );
+    runtime.tick(1000);
+    clock.advance(1000);
+    assert.equal(
+      b.latestInterest().npcs[0]!.activity,
+      "visiting",
+      "at work's original 5 s boundary visit near 10 + 50 beats work 30",
+    );
+    // A leaves while visit is running; its stored record stays at the start.
+    await runtime.leaveSession("sA");
+    runtime.tick(1000);
+    clock.advance(1000);
+    assert.equal(
+      b.latestInterest().npcs[0]!.activity,
+      "visiting",
+      "A leaving mid-activity does not interrupt visit",
+    );
+    runtime.tick(1000);
+    clock.advance(1000);
+    assert.equal(
+      b.latestInterest().npcs[0]!.activity,
+      "working",
+      "at visit's 2 s boundary it is alone 10 and loses to work 30",
+    );
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("moving a player near or away drives a playerUtility switch only at boundaries", async () => {
+  const world = utilityWorld({ spawn: { x: 12.5, z: 12.5 } }, {
+    needs: [{ id: "work", start: 0, growthPerSecond: 0, weight: 1 }],
+    activities: [
+      {
+        id: "home",
+        activity: "homing",
+        route: [{ x: 0.5, z: 0.5 }],
+        utility: 10,
+        playerUtility: { radius: 2, near: 40 },
+        durationSeconds: 2,
+      },
+      { id: "away", activity: "awaying", route: [{ x: 12.5, z: 12.5 }], utility: 20, durationSeconds: 2 },
+    ],
+  });
+  const { runtime, dataDir, clock } = await makeRuntime("player-utility-moving", world);
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    assert.equal(
+      a.latestInterest().npcs[0]!.activity,
+      "awaying",
+      "creation saw no sessions: home alone 10 loses to away 20",
+    );
+    await movePlayer(runtime, "sA", PLAYER_A, 0.5, 0.5, clock);
+    runtime.tick(1000);
+    clock.advance(1000);
+    assert.equal(
+      a.latestInterest().npcs[0]!.activity,
+      "awaying",
+      "moving near home does not interrupt away mid-activity",
+    );
+    runtime.tick(1000);
+    clock.advance(1000);
+    assert.equal(
+      a.latestInterest().npcs[0]!.activity,
+      "homing",
+      "at the boundary home near 10 + 40 beats away 20",
+    );
+    await movePlayer(runtime, "sA", PLAYER_A, 12.5, 12.5, clock);
+    runtime.tick(1000);
+    clock.advance(1000);
+    assert.equal(
+      a.latestInterest().npcs[0]!.activity,
+      "homing",
+      "moving away does not interrupt home mid-activity",
+    );
+    runtime.tick(1000);
+    clock.advance(1000);
+    assert.equal(
+      a.latestInterest().npcs[0]!.activity,
+      "awaying",
+      "at the boundary home alone 10 loses to away 20",
+    );
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("playerUtility ties keep config order", async () => {
+  const cases: Array<{
+    label: string;
+    spawn: { x: number; z: number };
+    near: number;
+    alone: number;
+    detail: string;
+  }> = [
+    {
+      label: "near-tie",
+      spawn: { x: 0.5, z: 0.5 },
+      near: 5,
+      alone: 0,
+      detail: "first near 5 + 5 ties second 10; first wins",
+    },
+    {
+      label: "alone-tie",
+      spawn: { x: 12.5, z: 12.5 },
+      near: 0,
+      alone: 5,
+      detail: "first alone 5 + 5 ties second 10; first wins",
+    },
+  ];
+  for (const entry of cases) {
+    const world = utilityWorld({ spawn: entry.spawn }, {
+      needs: [{ id: "task", start: 100, max: 100, growthPerSecond: 0, weight: 1 }],
+      activities: [
+        {
+          id: "first",
+          activity: "firsting",
+          route: [{ x: 0.5, z: 0.5 }],
+          utility: 5,
+          playerUtility: { radius: 2, near: entry.near, alone: entry.alone },
+          durationSeconds: 2,
+        },
+        { id: "second", activity: "seconding", route: [{ x: 8.5, z: 0.5 }], utility: 10, durationSeconds: 2 },
+        {
+          id: "wait",
+          activity: "waiting",
+          route: [{ x: 12.5, z: 12.5 }],
+          utility: 0,
+          satisfies: "task",
+          relief: 100,
+          durationSeconds: 2,
+        },
+      ],
+    });
+    const { runtime, dataDir, clock } = await makeRuntime(`player-utility-tie-${entry.label}`, world);
+    try {
+      const a = new MockTransport();
+      await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+      assert.equal(a.latestInterest().npcs[0]!.activity, "waiting", `${entry.label}: wait 100 wins at creation`);
+      runtime.tick(1000);
+      clock.advance(1000);
+      assert.equal(a.latestInterest().npcs[0]!.activity, "waiting", `${entry.label}: no decision before the 2 s boundary`);
+      runtime.tick(1000);
+      clock.advance(1000);
+      assert.equal(a.latestInterest().npcs[0]!.activity, "firsting", `${entry.label}: ${entry.detail}`);
+    } finally {
+      await runtime.dispose();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  }
+});
+
+test("playerUtility adds no fields to interest, saves, manifests, exports or /worlds", async () => {
+  const needs = [{ id: "rest", start: 20, max: 100, growthPerSecond: 0, weight: 1 }];
+  const plainActivities: NpcDefinition["activities"] = [
+    {
+      id: "rest",
+      activity: "resting",
+      route: [{ x: 0.5, z: 0.5 }],
+      utility: 0,
+      satisfies: "rest",
+      relief: 30,
+      durationSeconds: 2,
+    },
+    { id: "stroll", activity: "strolling", route: [{ x: 8.5, z: 0.5 }], utility: 5.5, durationSeconds: 2 },
+  ];
+  const modifierActivities: NpcDefinition["activities"] = [
+    {
+      ...plainActivities[0]!,
+      playerUtility: { radius: 2, near: 10 },
+    },
+    plainActivities[1]!,
+  ];
+  // The spawn is far from both activity route starts, so the presence
+  // modifiers never change the NPC's choices in this comparison.
+  const plainWorld = utilityWorld({ spawn: { x: 12.5, z: 12.5 } }, { needs, activities: plainActivities });
+  const modifierWorld = utilityWorld({ spawn: { x: 12.5, z: 12.5 } }, { needs, activities: modifierActivities });
+
+  const plainConfig = resolveConfig(CONFIG_DIR, [plainWorld]);
+  const modifierConfig = resolveConfig(CONFIG_DIR, [modifierWorld]);
+  const plainManifest = manifestForWorld(plainConfig, plainConfig.worlds[0]!, 1_700_000_000);
+  const modifierManifest = manifestForWorld(modifierConfig, modifierConfig.worlds[0]!, 1_700_000_000);
+  assert.deepEqual(
+    { ...modifierManifest, signature: "" },
+    { ...plainManifest, signature: "" },
+    "a playerUtility modifier does not change any signed manifest field",
+  );
+  assert.equal(JSON.stringify(modifierManifest).includes("playerUtility"), false, "manifest has no playerUtility");
+
+  const plain = await makeRuntime("player-utility-wire-plain", plainWorld, makeClock(DEMO_CLEAR_DAY_MS));
+  const modifier = await makeRuntime("player-utility-wire-modifier", modifierWorld, makeClock(DEMO_CLEAR_DAY_MS));
+  try {
+    const authFor = (runtime: WorldRuntime, clock: TestClock) => {
+      const now = Math.floor(clock.nowMs / 1000);
+      return createPlayerSessionProofEvent(
+        {
+          purpose: "join",
+          playerPubkey: PLAYER_A,
+          serverId: runtime.config.serverId,
+          worldId: runtime.world.worldId,
+          shardId: runtime.world.shardId,
+          nonce: "player-utility-wire-auth",
+          issuedAt: now,
+          expiresAt: now + 120,
+        },
+        PLAYER_A_KEYS.secretKey,
+        { now },
+      );
+    };
+    const a = new MockTransport();
+    const b = new MockTransport();
+    const joinedPlain = await plain.runtime.joinSession("sA", a, {
+      pubkey: PLAYER_A,
+      name: "Ada",
+      auth: authFor(plain.runtime, plain.clock),
+    });
+    const joinedModifier = await modifier.runtime.joinSession("sA", b, {
+      pubkey: PLAYER_A,
+      name: "Ada",
+      auth: authFor(modifier.runtime, modifier.clock),
+    });
+    assert.equal(joinedPlain.ok, true);
+    assert.equal(joinedModifier.ok, true);
+    for (let tick = 0; tick < 3; tick += 1) {
+      plain.runtime.tick(1000);
+      plain.clock.advance(1000);
+      modifier.runtime.tick(1000);
+      modifier.clock.advance(1000);
+    }
+    assert.deepEqual(
+      b.latestInterest(),
+      a.latestInterest(),
+      "interest payload is identical with and without playerUtility",
+    );
+    assert.equal(
+      JSON.stringify(b.latestInterest()).includes("playerUtility"),
+      false,
+      "interest has no playerUtility field",
+    );
+
+    const plainExport = plain.runtime.createPlayerExport(PLAYER_A, 1_800_000_000);
+    const modifierExport = modifier.runtime.createPlayerExport(PLAYER_A, 1_800_000_000);
+    assert.deepEqual(modifierExport.payload, plainExport.payload, "export payload is unchanged");
+    assert.equal(modifierExport.payloadHash, plainExport.payloadHash, "export payload hash is unchanged");
+    assert.equal(JSON.stringify(modifierExport).includes("playerUtility"), false, "export has no playerUtility");
+
+    await plain.runtime.dispose();
+    await modifier.runtime.dispose();
+    const plainSaved = await readFile(plain.runtime.storePath, "utf8");
+    const modifierSaved = await readFile(modifier.runtime.storePath, "utf8");
+    assert.deepEqual(JSON.parse(modifierSaved), JSON.parse(plainSaved), "saved state is identical");
+    assert.equal(modifierSaved.includes("playerUtility"), false, "save has no playerUtility");
+  } finally {
+    await plain.runtime.dispose();
+    await modifier.runtime.dispose();
+    await rm(plain.dataDir, { recursive: true, force: true });
+    await rm(modifier.dataDir, { recursive: true, force: true });
+  }
+
+  const hostDataDir = await mkdtemp(path.join(tmpdir(), "creaton-npc-utility-worlds-host-"));
+  const port = await freePort();
+  const host = await createWorldHost({
+    serverId: "npc-utility-worlds-host",
+    url: `http://127.0.0.1:${port}`,
+    dataDir: hostDataDir,
+    keypair: HOST_KEYS,
+    ruleset: {
+      gameId: "npc-utility-test",
+      engine: "creaton-world-sdk",
+      engineVersion: "0.1.0",
+      rules: RULES,
+    },
+    origins: [`http://127.0.0.1:${port}`],
+    worlds: [modifierWorld],
+  });
+  try {
+    await host.listen(port, "127.0.0.1");
+    const response = await fetch(`http://127.0.0.1:${port}/worlds`);
+    assert.equal(response.status, 200);
+    const body = await response.text();
+    assert.equal(body.includes("playerUtility"), false, "/worlds exposes no playerUtility field");
+  } finally {
+    await host.shutdown();
+    await rm(hostDataDir, { recursive: true, force: true });
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Demo configs: Tilly
 // ---------------------------------------------------------------------------
@@ -1971,6 +2940,7 @@ const EXPECTED_TILLY_ACTIVITIES: ResolvedNpcActivity[] = [
     utility: 0.5,
     weatherUtility: { rain: -10, heat: -2 },
     timeOfDayUtility: { night: -6 },
+    playerUtility: { radius: 4, near: 6, alone: 0 },
     satisfies: "work",
     relief: 30,
     durationSeconds: 10,
@@ -1982,6 +2952,7 @@ const EXPECTED_TILLY_ACTIVITIES: ResolvedNpcActivity[] = [
     utility: 0,
     weatherUtility: { rain: 12, heat: 2 },
     timeOfDayUtility: { night: 12 },
+    playerUtility: { radius: 5, near: -12, alone: 0 },
     satisfies: "rest",
     relief: 30,
     durationSeconds: 8,
@@ -1997,6 +2968,7 @@ const EXPECTED_TILLY_ACTIVITIES: ResolvedNpcActivity[] = [
     utility: 5.5,
     weatherUtility: { rain: -12, heat: -3 },
     timeOfDayUtility: { night: -8 },
+    playerUtility: null,
     satisfies: null,
     relief: 0,
     durationSeconds: 12,
@@ -2012,6 +2984,7 @@ const RAW_TILLY_ACTIVITIES = [
     utility: 0.5,
     weatherUtility: { rain: -10, heat: -2 },
     timeOfDayUtility: { night: -6 },
+    playerUtility: { radius: 4, near: 6 },
     satisfies: "work",
     relief: 30,
     durationSeconds: 10,
@@ -2023,6 +2996,7 @@ const RAW_TILLY_ACTIVITIES = [
     utility: 0,
     weatherUtility: { rain: 12, heat: 2 },
     timeOfDayUtility: { night: 12 },
+    playerUtility: { radius: 5, near: -12 },
     satisfies: "rest",
     relief: 30,
     durationSeconds: 8,
@@ -2285,6 +3259,108 @@ test("demo Tilly prefers resting in rain or at night at fixed demo instants in b
             a.latestInterest().npcs.find((npc) => npc.id === "tilly")!.activity,
             "resting",
             `${prefix}: the modifiers keep Tilly resting instead of starting a stroll`,
+          );
+        } finally {
+          await runtime.dispose();
+          await rm(dataDir, { recursive: true, force: true });
+        }
+      }
+    }
+  }
+});
+
+test("demo Tilly's player-presence modifiers change the choice near the tend or rest route start in both worlds", async () => {
+  for (const [label, worlds] of [
+    ["CLI defaults", DEFAULT_WORLDS],
+    ["examples/local.json", await readExampleWorlds()],
+  ] as const) {
+    for (const world of worlds) {
+      const spawn = world.spawn ?? { x: 0, z: 0 };
+      assert.ok(
+        Math.hypot(spawn.x + 4.5, spawn.z - 1.5) > 4,
+        `${label}/${world.worldId}: spawn is outside tend's radius-4 presence check`,
+      );
+      assert.ok(
+        Math.hypot(spawn.x - 2.5, spawn.z - 6.5) > 5,
+        `${label}/${world.worldId}: spawn is outside rest's radius-5 presence check`,
+      );
+
+      // Case 1: a player near tending's route start from the start makes the
+      // first 8 s boundary pick tending (10.5) instead of strolling (5.5).
+      {
+        const dataDir = await mkdtemp(path.join(tmpdir(), "creaton-npc-utility-demo-presence-"));
+        const clock = makeClock(DEMO_CLEAR_DAY_MS);
+        const runtime = await openRuntime(dataDir, world, clock);
+        try {
+          const a = new MockTransport();
+          await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+          await movePlayer(runtime, "sA", PLAYER_A, -4.5, 1.5, clock);
+          const view = () => a.latestInterest().npcs.find((npc) => npc.id === "tilly")!;
+          assert.equal(
+            view().activity,
+            "resting",
+            `${label}/${world.worldId}: rest 20 still beats tend 0.5 + 6 with a player at tend's start`,
+          );
+          for (let tick = 0; tick < 7; tick += 1) {
+            runtime.tick(1000);
+            clock.advance(1000);
+          }
+          assert.equal(
+            view().activity,
+            "resting",
+            `${label}/${world.worldId}: still resting on the tick before the 8 s boundary`,
+          );
+          runtime.tick(1000); // t=8: rest relief, then re-score
+          assert.equal(
+            view().activity,
+            "tending",
+            `${label}/${world.worldId}: at 8 s tending 0.5 + work 4 + near 6 = 10.5 beats strolling 5.5`,
+          );
+        } finally {
+          await runtime.dispose();
+          await rm(dataDir, { recursive: true, force: true });
+        }
+      }
+
+      // Case 2: with players at spawn through t=20 the base cycle reaches
+      // tending, then moving one player to tend's start and one to rest's start
+      // changes the 30 s boundary from resting (17.6) to tending (6.5 > 5.6 > 5.5).
+      {
+        const dataDir = await mkdtemp(path.join(tmpdir(), "creaton-npc-utility-demo-presence-"));
+        const clock = makeClock(DEMO_CLEAR_DAY_MS);
+        const runtime = await openRuntime(dataDir, world, clock);
+        try {
+          const a = new MockTransport();
+          const b = new MockTransport();
+          await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+          await join(runtime, "sB", b, PLAYER_B_KEYS, clock, "Bob");
+          const view = () => a.latestInterest().npcs.find((npc) => npc.id === "tilly")!;
+          assert.equal(view().activity, "resting", `${label}/${world.worldId}: starts resting with players at spawn`);
+          for (let tick = 0; tick < 20; tick += 1) {
+            runtime.tick(1000);
+            clock.advance(1000);
+          }
+          assert.equal(
+            view().activity,
+            "tending",
+            `${label}/${world.worldId}: base sequence reaches tending at 20 s with players still at spawn`,
+          );
+          await movePlayer(runtime, "sA", PLAYER_A, -4.5, 1.5, clock); // near tend's route start
+          await movePlayer(runtime, "sB", PLAYER_B, 2.5, 6.5, clock); // near rest's route start
+          for (let tick = 20; tick < 29; tick += 1) {
+            runtime.tick(1000);
+            clock.advance(1000);
+          }
+          assert.equal(
+            view().activity,
+            "tending",
+            `${label}/${world.worldId}: moving the players near tend/rest at 20 s does not interrupt tending through 29 s`,
+          );
+          runtime.tick(1000); // t=30: tend relief, then re-score
+          assert.equal(
+            view().activity,
+            "tending",
+            `${label}/${world.worldId}: at 30 s tend 0.5 + 6 = 6.5, rest 17.6 - 12 = 5.6 and stroll 5.5, so tending wins instead of resting`,
           );
         } finally {
           await runtime.dispose();

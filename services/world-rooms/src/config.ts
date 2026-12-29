@@ -382,12 +382,37 @@ export interface NpcActivityDefinition {
    * Defaults to `{}`.
    */
   timeOfDayUtility?: Partial<Record<"night" | "dawn" | "day" | "dusk", number>>;
+  /**
+   * Player-presence bonus evaluated at the activity's route start: `near` is
+   * added while at least one connected player is within `radius`, otherwise
+   * `alone` is added. `radius` is finite 0.5..32; `near` and `alone` are finite
+   * -1000..1000 and at least one must be supplied. Defaults to omitted (no
+   * presence bonus).
+   */
+  playerUtility?: NpcPlayerUtilityDefinition;
   /** Need id relieved when this activity ends; must name a configured need on the same NPC. */
   satisfies?: string;
   /** Amount subtracted from the satisfied need after the duration; finite, 0..10000, defaults to 0. */
   relief?: number;
   /** Seconds this activity runs before the next choice; finite, 1..86400, defaults to 10. */
   durationSeconds?: number;
+}
+
+/** Raw player-presence bonus configuration on one activity. */
+export interface NpcPlayerUtilityDefinition {
+  /** Radius around the activity's route start, in world units; finite, 0.5..32. */
+  radius: number;
+  /** Bonus added while at least one connected player is within `radius`; finite, -1000..1000. */
+  near?: number;
+  /** Bonus added while no connected player is within `radius`; finite, -1000..1000. */
+  alone?: number;
+}
+
+/** Normalized player-presence bonus; `near` and `alone` default to 0. */
+export interface ResolvedNpcPlayerUtility {
+  radius: number;
+  near: number;
+  alone: number;
 }
 
 /** Normalized activity with resolved defaults; `satisfies` is `null` when omitted. */
@@ -400,6 +425,8 @@ export interface ResolvedNpcActivity {
   weatherUtility: Record<string, number>;
   /** Day/night phase -> bonus; empty when the activity configured none. */
   timeOfDayUtility: Record<string, number>;
+  /** Player-presence bonus; `null` when the activity configured none. */
+  playerUtility: ResolvedNpcPlayerUtility | null;
   satisfies: string | null;
   relief: number;
   durationSeconds: number;
@@ -1095,6 +1122,10 @@ export const MIN_NPC_ACTIVITY_DURATION_SECONDS = 1;
 export const MAX_NPC_ACTIVITY_DURATION_SECONDS = 86400;
 /** Default activity duration, in seconds. */
 export const DEFAULT_NPC_ACTIVITY_DURATION_SECONDS = 10;
+/** Smallest allowed player-presence radius for an activity, in world units. */
+export const MIN_NPC_PLAYER_UTILITY_RADIUS = 0.5;
+/** Largest allowed player-presence radius for an activity, in world units. */
+export const MAX_NPC_PLAYER_UTILITY_RADIUS = 32;
 /** Upper bound on contextual dialogue rules per NPC. */
 export const MAX_NPC_DIALOGUE_RULES = 8;
 /** Upper bound on nodes in one NPC dialogue tree. */
@@ -2014,6 +2045,65 @@ function resolveNpcActivityTimeOfDayUtility(
 }
 
 /**
+ * Validate and normalize one activity's optional player-presence bonus.
+ * Omitted resolves to `null`; otherwise `radius` is required and finite
+ * 0.5..32, `near` and `alone` are optional finite -1000..1000 bonuses that
+ * default to 0, and at least one of the two must be supplied explicitly (0 is
+ * a valid bonus). Unknown fields are dropped. All failures start with
+ * `world-host: npc "<id>" activities[i].playerUtility`.
+ */
+function resolveNpcActivityPlayerUtility(
+  label: string,
+  raw: unknown,
+): ResolvedNpcPlayerUtility | null {
+  if (raw === undefined) return null;
+  if (!isRecord(raw)) throw new Error(`world-host: ${label}.playerUtility must be an object`);
+  const radius = raw.radius;
+  if (
+    typeof radius !== "number" ||
+    !Number.isFinite(radius) ||
+    radius < MIN_NPC_PLAYER_UTILITY_RADIUS ||
+    radius > MAX_NPC_PLAYER_UTILITY_RADIUS
+  ) {
+    throw new Error(
+      `world-host: ${label}.playerUtility.radius must be a finite number between ${MIN_NPC_PLAYER_UTILITY_RADIUS} and ${MAX_NPC_PLAYER_UTILITY_RADIUS}`,
+    );
+  }
+  let near: number | undefined;
+  if (raw.near !== undefined) {
+    if (
+      typeof raw.near !== "number" ||
+      !Number.isFinite(raw.near) ||
+      raw.near < MIN_NPC_ACTIVITY_UTILITY ||
+      raw.near > MAX_NPC_ACTIVITY_UTILITY
+    ) {
+      throw new Error(
+        `world-host: ${label}.playerUtility.near must be a finite number between ${MIN_NPC_ACTIVITY_UTILITY} and ${MAX_NPC_ACTIVITY_UTILITY}`,
+      );
+    }
+    near = raw.near;
+  }
+  let alone: number | undefined;
+  if (raw.alone !== undefined) {
+    if (
+      typeof raw.alone !== "number" ||
+      !Number.isFinite(raw.alone) ||
+      raw.alone < MIN_NPC_ACTIVITY_UTILITY ||
+      raw.alone > MAX_NPC_ACTIVITY_UTILITY
+    ) {
+      throw new Error(
+        `world-host: ${label}.playerUtility.alone must be a finite number between ${MIN_NPC_ACTIVITY_UTILITY} and ${MAX_NPC_ACTIVITY_UTILITY}`,
+      );
+    }
+    alone = raw.alone;
+  }
+  if (near === undefined && alone === undefined) {
+    throw new Error(`world-host: ${label}.playerUtility must define near or alone`);
+  }
+  return { radius, near: near ?? 0, alone: alone ?? 0 };
+}
+
+/**
  * Validate and normalize one NPC's optional utility activities. Activities
  * keep their config order (ties resolve to the first one). Routes use the same
  * validation as the base route and schedule segments; reachability is checked
@@ -2081,6 +2171,7 @@ function resolveNpcActivities(
 
     const weatherUtility = resolveNpcActivityWeatherUtility(label, rawEntry.weatherUtility, environment);
     const timeOfDayUtility = resolveNpcActivityTimeOfDayUtility(label, rawEntry.timeOfDayUtility, environment);
+    const playerUtility = resolveNpcActivityPlayerUtility(label, rawEntry.playerUtility);
 
     let satisfies: string | null = null;
     if (rawEntry.satisfies !== undefined) {
@@ -2131,6 +2222,7 @@ function resolveNpcActivities(
       utility,
       weatherUtility,
       timeOfDayUtility,
+      playerUtility,
       satisfies,
       relief,
       durationSeconds,

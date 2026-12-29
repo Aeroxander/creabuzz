@@ -379,6 +379,17 @@ Verified in Chromium with WebGPU:
   boundaries; HUD rows were `Tilly gardener · tending` and `Tilly gardener · resting`. Screenshot while resting in rain:
   `docs/game-framework/images/one-game-world-lab-utility-environment.png`. A live-demo check with Tilly's rain/heat/night
   preferences showed five NPCs, clear/day and resting → strolling (`Tilly gardener · strolling · -7.5 / -1.5`).
+- **Player-presence utility AI:** against a Plaza with one utility NPC (`work` 100 static; `rest` utility 1 +
+  `playerUtility` radius 5/near −20 at `(2.5, 6.5)` vs `tend` utility 0 + radius 4/near +10 at `(-4.5, 1.5)`, 1.5 s
+  activities), 98 samples over three phases showed: **resting** at `(2.5, 6.5)` while the player stood at spawn
+  (6.96 m from the rest start, 4.74 m from the tend start — outside both radii); **tending** at `(-4.5, 1.5)` after the
+  player walked to `(0, 3.4)` (3.92 m from the rest start, inside radius 5 so rest lost its 1-point base edge, and
+  4.92 m from the tend start, outside radius 4); and **resting** again at `(2.5, 6.5)` after the player walked to
+  `(0, −3.4)` (10.18 m / 6.63 m away). Activity order was resting → tending → resting at t≈0 / 4.8 s / 10.8 s; HUD rows
+  were `Tilly gardener · resting` and `Tilly gardener · tending`; no steady sample left the expected activity.
+  Screenshot: `docs/game-framework/images/one-game-world-lab-utility-presence.png`. A live-demo check with Tilly's
+  audience/shyness preferences showed five NPCs and resting → tending in heat/day with HUD `Tilly gardener · tending ·
+  -4.5 / 1.5`.
 - **Host restart + reconnect:** with grow 4 s and energy max 50 / starting 20 / costs 2-1-1 / regen 0.1/s, Alice claimed
   plot-2, planted, watered (stage 1, energy 17.22), walked to x=0.94 and let the host save. Playwright stopped the host
   with SIGTERM; both clients showed the reconnect notice. Restarting the host on the same data dir made both auto-rejoin
@@ -549,7 +560,8 @@ trades: Watering Can for 2 carrots and Sickle for 2 turnips), Bram (elder with t
 (3.5, 1.5) with a dialogue tree and the `Bram's Turnip Errand` fetch quest for 2 carrots and the Hoe tool) and Tilly
 (gardener with needs-driven utility AI: resting at (2.5, 6.5) 8 s → strolling a three-point route 12 s → tending at
 (-4.5, 1.5) 10 s → repeating in clear daytime; her rain/heat/night preferences bias her to rest in rain, heat and at
-night; the HUD shows `Tilly gardener · resting/strolling/tending`). When E is not
+night, and her player preferences make an audience within 4 m of the tend patch boost tending while being watched
+within 5 m of the rest spot discourages resting; the HUD shows `Tilly gardener · resting/strolling/tending`). When E is not
 focused on a Garden plot, it
 prompts `E — Talk to <name>` for the nearest talkable NPC within the shared 2.5 m range,
 sends host-local `talk { npcId }`, and shows broadcast `npc:talk` lines in `world-lab-dialogue` and the chat log
@@ -582,16 +594,17 @@ trades at NPCs (Pip sells the Watering Can and Sickle), with no currency, shop s
 durability. Render quality is a user-selectable low-power tier
 (30 fps cap, dynamic resolution) with live FPS/draw telemetry and a browser/emulated device budget; physical
 iOS/Android/low-end GPU devices, long sessions and larger worlds are still unmeasured. NPC activity can be needs-driven
-and utility-based (deterministic, config-order ties, no RNG; optional `weatherUtility`/`timeOfDayUtility` bonuses are
-applied only at choice boundaries; demo Tilly cycles resting/strolling/tending in clear daytime and rests in
-rain/heat/night), but there is no player-presence or random utility weighting, need persistence/UI, dynamic obstacle
-replanning, crowd separation or decision-provider seam. Terrain slopes/steps/Jolt, deeper quests, deeper tools, deeper weather and
+and utility-based (deterministic, config-order ties, no RNG; optional `weatherUtility`/`timeOfDayUtility` and
+`playerUtility` bonuses are applied only at choice boundaries; demo Tilly cycles resting/strolling/tending in clear
+daytime, rests in rain/heat/night and prefers tending to resting when watched), but there is no random utility or
+per-player identity weighting, need persistence/UI, dynamic obstacle replanning, crowd separation or decision-provider
+seam. Terrain slopes/steps/Jolt, deeper quests, deeper tools, deeper weather and
 further asset production (more villager characters/outfits and clips, converted CC0 packs, LOD/texture pipeline) remain
 future work (fixed timed schedules are host-side and the HUD shows their activity); host-restart persistence with
 auto-reconnect, bench rest, seasonal Garden play, day/night-weather presentation, forecast, regen, crop-growth and rain
 auto-watering, branching dialogue, fetch quests, prerequisite chains, quest-unlocked tools, NPC barter trades,
-needs-driven utility NPCs with weather/time weighting, low-power rendering/telemetry and the demo quest-giver
-Bram/merchant Pip/Tilly are
+needs-driven utility NPCs with weather/time and player-presence weighting, low-power rendering/telemetry and the demo
+quest-giver Bram/merchant Pip/Tilly are
 browser-verified; legacy absolute `move` is disabled by default on the host,
 and browser protocol helpers come from the shared framework. The controller is flat-ground with a height seam.
 

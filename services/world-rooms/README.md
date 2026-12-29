@@ -44,7 +44,8 @@ turnips), **Bram** (kind `elder`, default `wren` avatar, stationary at
 (3.5,1.5), a five-node dialogue tree and `Bram's Turnip Errand`: bring 1 turnip for 2 carrots and the Hoe tool) and
 **Tilly** (kind `gardener`, `gardener` avatar, speed 1.4; needs-driven utility AI cycling resting at (2.5,6.5) 8 s,
 strolling a three-point route 12 s and tending at (-4.5,1.5) 10 s in clear daytime, with rain/heat/night modifiers biasing
-her to rest; one talk line).
+her to rest and player-presence preferences — an audience within 4 m of the tend patch boosts tending, being watched
+within 5 m of the rest spot discourages resting; one talk line).
 
 NPCs can also define a **dialogue tree** (`dialogueTree: { start, nodes }`): 1..16 nodes with unique trimmed `id`
 (≤32 chars), trimmed text (≤280 chars) and 0..4 `choices` (`id` ≤32 chars unique per node, `label` ≤60 chars, `next`
@@ -189,29 +190,46 @@ NPCs can replace their fixed route/schedule with deterministic **needs-driven ut
 default 100 with start ≤ max, growthPerSecond 0..1000 default 1, weight 0..1000 default 1; `activities`: unique id ≤32,
 activity label 1..64, route 1..128 in-bounds points, utility −1000..1000 default 0, optional satisfies naming one of the
 NPC's needs, relief 0..10000 default 0, durationSeconds 1..86400 default 10; malformed values fail
-`world-host: npc "<id>" needs ...` / `... activities ...`). All activity routes are path-found at creation (unreachable
+`world-host: npc "<id>" needs ...` / `... activities ...`). Activities may also set optional `playerUtility`
+`{ radius, near?, alone? }` (radius finite 0.5..32; `near`/`alone` finite −1000..1000 and at least one supplied; unknown
+fields dropped); malformed values fail `world-host: npc "<id>" activities[i].playerUtility must be an object` / `.radius
+must be a finite number between 0.5 and 32` / `.near must be a finite number between -1000 and 1000` / `.alone must be ...` /
+`must define near or alone`. All activity routes are path-found at creation (unreachable
 fails `world-host: npc "<id>" activity "<activityId>" route is unreachable`). Needs start at `start`; the NPC picks the
-activity maximizing `utility + satisfiedNeed × needWeight + weatherUtility[currentWeather] + timeOfDayUtility[currentPhase]`
-(config-order ties, no RNG), enters its route start and reports its label. `weatherUtility` (optional map of configured
+activity maximizing `utility + satisfiedNeed × needWeight + weatherUtility[currentWeather] + timeOfDayUtility[currentPhase] +
+presenceBonus` (config-order ties, no RNG), enters its route start and reports its label. The presence bonus is
+`playerUtility.near` when any connected session with a player record has authoritative x/z within `playerUtility.radius`
+(inclusive horizontal distance) of **that activity's snapped route start**, otherwise `playerUtility.alone`; activities
+without `playerUtility` resolve to `null` and add 0. Presence is derived host-side at the choice instant from connected
+players' authoritative positions (no client-supplied coordinates, no per-player identity weighting); it is not stored or
+exposed in interest. `weatherUtility` (optional map of configured
 weather ids → finite −1000..1000 bonuses) and `timeOfDayUtility` (optional map of `night`/`dawn`/`day`/`dusk` → finite
 −1000..1000 bonuses) require the matching environment config; non-object maps, non-finite/out-of-range values, duplicate
 keys after trimming, unknown weather ids/phases and missing weather/environment config fail startup under
 `world-host: npc "<id>" activities[i].weatherUtility ...` / `... .timeOfDayUtility ...`. Missing entries and worlds
 without environment contribute 0. Scoring runs only at creation and activity boundaries using the clock at that instant,
-so weather/phase changes do not interrupt a running activity. Both maps are always present (possibly `{}`) on resolved
-utility activities; the interest shape is unchanged and they are host config, not saved/exported. Each tick grows needs (clamped at max), advances the follower (loop applies; one-point routes stand still) and
+so weather/phase changes and players joining, leaving or moving do not interrupt or re-time a running activity; they
+apply at the next choice. Both environment maps are always present (possibly `{}`) on resolved utility activities and
+`playerUtility` is `null` when omitted; the interest shape is unchanged and all three are host config, not saved/exported. Each tick grows needs (clamped at max), advances the follower (loop applies; one-point routes stand still) and
 decrements the timer; on ≤0 it applies relief to the satisfied need (clamped 0..max), re-scores, resets to the next
 activity's route start (no movement that tick, leftover time dropped, at most one switch per tick), sets the label and
 resets the timer. Needs/timers/activity state are ephemeral (restart resets to start and re-picks); poses/activity in
 interest are unchanged and shared by observers. The demo Tilly cycles resting 8 s → strolling 12 s → tending 10 s →
-resting in clear daytime, with rain/heat/night modifiers biasing her to rest. A browser run of a 4× faster Tilly
+resting in clear daytime, with rain/heat/night modifiers biasing her to rest and player-presence preferences (tend
+radius 4/near +6, rest radius 5/near −12; with players at spawn `(0,0)` the stations are 4.74 m and 6.96 m away, so the
+base cycle is unchanged). A browser run of a 4× faster Tilly
 recorded resting → strolling → tending → resting → strolling → tending over 12.5 s (rest/tend speed 0, strolling
 1.4 u/s with changing positions); the live demo showed Tilly strolling. An environment-aware browser run (20 s day, 6 s
 clear/rain, `tend` 0/rain −150/night −150 vs `rest` 0/rain +10/night +10, 1.5 s activities) collected 272 samples/105
 steady with 40 tending in clear daytime, 27 resting in rain, 34 resting in clear night, 4 in night+rain and no wrong
 steady choice; transitions tended → resting in rain → tending (next clear day) → resting in rain, confirming modifiers
-only apply at boundaries. There is no random utility, player-presence weighting, need persistence/UI, dynamic
-replanning, crowd separation or LLM/decision-provider seam.
+only apply at boundaries. A player-presence browser run (one NPC with `rest` utility 1/radius 5/near −20 vs `tend`
+utility 0/radius 4/near +10, work 100 static, 1.5 s activities) collected 98 samples: resting at `(2.5, 6.5)` with the
+player at spawn, tending at `(-4.5, 1.5)` after the player walked to `(0, 3.4)` (3.92 m from the rest start, 4.92 m from
+the tend start), and resting again after the player walked to `(0, −3.4)`; transitions were resting → tending → resting
+with matching HUD rows. The live demo showed five NPCs and Tilly resting → tending in heat/day. There is no random
+utility, per-player identity weighting, need persistence/UI, dynamic replanning, crowd separation or
+LLM/decision-provider seam.
 
 Worlds can also declare decorative **scene props** (`scene.props`: supported Baku assets `tree`, `cafe-set`, `well`,
 `bench`, `lantern`, `fence`; at most 64, finite x/z within bounds, yaw radians, scale 0.25..4; malformed/unknown entries
@@ -347,5 +365,10 @@ equality; ephemeral restart reset; utility NPC talk/quest/trade compatibility; d
 sequence), 12 utility-environment tests (weatherUtility/timeOfDayUtility config, unknown weather ids/phases, non-object/
 non-finite/out-of-range values and duplicates, environment-required errors, empty maps, resolved `{}` defaults,
 weather and phase bonuses at creation, bonus-driven switches at boundaries, mid-activity weather/phase changes not
-interrupting, missing-key/no-environment zero contribution, config-order ties, demo Tilly modifiers and sequences; 332
-tests total).
+interrupting, missing-key/no-environment zero contribution, config-order ties, demo Tilly modifiers and sequences),
+13 utility-presence tests (playerUtility config: omitted → null, non-object, radius range, near/alone range, neither
+bonus, zeros accepted, unknown keys dropped; near/alone scoring at creation and boundaries; inclusive radius; snapped
+route-start rather than current-pose semantics; any connected session counts; sessions without player records ignored;
+mid-activity joins/moves/leaves not interrupting; player movement drives boundary switches; config-order ties;
+wire/save/manifest/export unchanged; demo Tilly modifiers and base sequence with players at spawn plus presence-driven
+demo choice; 345 tests total).

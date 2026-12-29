@@ -212,24 +212,30 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   it to Bram → buy the Watering Can from Pip → farm faster → buy the Sickle.
 - **Needs-driven NPCs (utility AI):** an NPC may replace its fixed route/schedule with bounded `needs` (1..4: id, start,
   max, growthPerSecond, weight) and `activities` (1..8: id, activity label, route, utility, optional satisfies, relief,
-  durationSeconds, optional weatherUtility/timeOfDayUtility), configured together and never with `schedule`; malformed
-  config fails `world-host: npc "<id>" needs ...` / `... activities ...`, and every activity route is path-found at
-  creation. `weatherUtility` maps configured weather ids to additive bonuses (±1000) and `timeOfDayUtility` maps
-  `night`/`dawn`/`day`/`dusk` to additive bonuses (±1000); each requires the matching environment config, and bad keys or
+  durationSeconds, optional weatherUtility/timeOfDayUtility/playerUtility), configured together and never with
+  `schedule`; malformed config fails `world-host: npc "<id>" needs ...` / `... activities ...`, and every activity route
+  is path-found at creation. `weatherUtility` maps configured weather ids to additive bonuses (±1000) and
+  `timeOfDayUtility` maps `night`/`dawn`/`day`/`dusk` to additive bonuses (±1000); each requires the matching environment
+  config, and bad keys or values fail startup. `playerUtility` is `{ radius, near?, alone? }` (radius 0.5..32; near/alone
+  ±1000; at least one bonus) and adds `near` when any connected player is within `radius` of that activity's snapped
+  route start, else `alone`; presence comes from authoritative host player positions at the choice instant, and bad
   values fail startup. Each tick needs grow (clamped at max); the NPC picks the activity maximizing `utility +
-  satisfiedNeed × needWeight + weatherUtility[currentWeather] + timeOfDayUtility[currentPhase]` (missing entries and
-  worlds without environment contribute 0; ties keep config order; no RNG), walks that activity's route for its
-  duration using the NPC's `loop`, then applies `relief` to the satisfied need (clamped 0..max) and re-scores, resetting
-  to the next activity's route start on the switch tick (no movement that tick, no leftover time, at most one switch per
-  tick). Scoring runs only at creation and activity boundaries with the clock at that instant, so weather/phase changes
-  do not interrupt the running activity; they apply at the next choice. State is ephemeral (restart resets to `start`
-  and re-picks) and the wire shape is unchanged — `world:interest.npcs[].activity` reports the current label and
-  x/z/yaw/speed stay host-authoritative. The demo **Tilly** (gardener, speed 1.4) starts resting at `(2.5, 6.5)` and in
-  clear daytime cycles resting 8 s → strolling a three-point route 12 s → tending at `(-4.5, 1.5)` 10 s, repeating as
-  her rest/work needs change; her modifiers (tend rain −10/heat −2/night −6, rest rain +12/heat +2/night +12, stroll
-  rain −12/heat −3/night −8) bias her to rest in rain, heat and at night, and the HUD lists e.g. `Tilly gardener ·
-  strolling`. The model is deterministic and bounded: weather/day-night modifiers exist, but there is no random
-  utility, player-presence weighting, dynamic obstacle replanning, crowd separation, need persistence, needs UI or
+  satisfiedNeed × needWeight + weatherUtility[currentWeather] + timeOfDayUtility[currentPhase] + presenceBonus`
+  (missing entries and worlds without environment contribute 0; ties keep config order; no RNG), walks that activity's
+  route for its duration using the NPC's `loop`, then applies `relief` to the satisfied need (clamped 0..max) and
+  re-scores, resetting to the next activity's route start on the switch tick (no movement that tick, no leftover time,
+  at most one switch per tick). Scoring runs only at creation and activity boundaries with the clock at that instant, so
+  weather/phase changes and players joining, leaving or moving do not interrupt the running activity; they apply at the
+  next choice. State is ephemeral (restart resets to `start` and re-picks) and the wire shape is unchanged —
+  `world:interest.npcs[].activity` reports the current label and x/z/yaw/speed stay host-authoritative. The demo
+  **Tilly** (gardener, speed 1.4) starts resting at `(2.5, 6.5)` and in clear daytime cycles resting 8 s → strolling a
+  three-point route 12 s → tending at `(-4.5, 1.5)` 10 s, repeating as her rest/work needs change; her modifiers (tend
+  rain −10/heat −2/night −6, rest rain +12/heat +2/night +12, stroll rain −12/heat −3/night −8) bias her to rest in
+  rain, heat and at night, and her player preferences (tend radius 4/near +6 — an audience at the patch; rest radius
+  5/near −12 — shy about resting while watched) bias her toward tending when someone is at the patch and away from
+  resting when someone is at the rest spot; the HUD lists e.g. `Tilly gardener · strolling`. The model is deterministic
+  and bounded: weather/day-night and player-presence modifiers exist, but there is no random utility, per-player
+  identity weighting, dynamic obstacle replanning, crowd separation, need persistence, needs UI or
   LLM/decision-provider integration.
 - **Performance and low-power rendering:** `/lab/world` has a `world-lab-performance` card with a **Low-power mode**
   checkbox (`world-lab-low-power`) and a live readout (`world-lab-perf`, e.g. `30 fps · 114 draws · 151 instances ·
@@ -313,8 +319,9 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   (avatar `merchant`, stationary at (11.5, 1.5), `trading`, tomato rule and two barter trades for the Watering Can and
   Sickle), **Bram** the elder (default Wren avatar, stationary at (3.5, 1.5), a dialogue tree with `Bram's Turnip
   Errand`: bring 1 turnip for 2 carrots and the **Hoe** tool) and **Tilly** the gardener (avatar `gardener`, needs-driven
-  utility AI cycling resting at (2.5, 6.5) → strolling → tending at (-4.5, 1.5) in clear daytime and preferring rest
-  in rain/heat/night via weather/time modifiers, one talk line). Routes,
+  utility AI cycling resting at (2.5, 6.5) → strolling → tending at (-4.5, 1.5) in clear daytime, preferring rest in
+  rain/heat/night via weather/time modifiers, liking an audience within 4 m of the tend patch and being shy about
+  resting within 5 m of the rest spot via player-presence modifiers, one talk line). Routes,
   collision and dialogue are host config; NPCs do not block players, are never persisted and are not in the signed
   manifest.
 - **Scene composition:** host `/worlds` may advertise decorative `scene.props` (validated `tree`, `cafe-set`, `well`,
@@ -481,6 +488,18 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   while resting in rain. Screenshot: [images/one-game-world-lab-utility-environment.png](images/one-game-world-lab-utility-environment.png);
 - a **live-demo Tilly check** after her modifiers were added: five NPCs, weather clear/day, Tilly transitioned
   `resting → strolling` with HUD `Tilly gardener · strolling · -7.5 / -1.5`;
+- a **player-presence utility run** in a Plaza (one NPC with work 100 static; `rest` utility 1 + `playerUtility` radius
+  5/near −20 at `(2.5, 6.5)` vs `tend` utility 0 + radius 4/near +10 at `(-4.5, 1.5)`, 1.5 s activities; spawn
+  `(0, 0)`): 98 samples over three phases. With the player at spawn (6.96 m from the rest start, 4.74 m from the tend
+  start — outside both radii) the NPC stayed resting at `(2.5, 6.5)`. After the player walked to `(0, 3.4)` — 3.92 m
+  from the rest start (inside radius 5, so rest lost its 1-point base edge) and 4.92 m from the tend start (outside
+  radius 4) — the next boundary chose tending at `(-4.5, 1.5)`. After the player walked to `(0, −3.4)` (10.18 m / 6.63 m
+  away) the next boundary chose resting again at `(2.5, 6.5)`. Transitions were resting (t≈0) → tending (t≈4.8 s) →
+  resting (t≈10.8 s) with HUD rows `Tilly gardener · tending` and `Tilly gardener · resting`; no steady sample left the
+  expected activity, and the player distances show only the rest location was "near" during the middle phase.
+  Screenshot: [images/one-game-world-lab-utility-presence.png](images/one-game-world-lab-utility-presence.png);
+- a **live-demo Tilly check** after her audience/shyness modifiers were added: five NPCs, weather heat/day, Tilly
+  transitioned `resting → tending` with HUD `Tilly gardener · tending · -4.5 / 1.5`;
 - a **villager NPC run** with two clients against a host whose Guide was walking: both clients loaded
   `sprout.glb` and `villager.glb`, reported `avatar: "sprout"`, `npcAvatar: "villager"` (fallback false) and the HUD
   `Host NPC avatar: villager (Idle/Walk/Run/Jump/Use)`. The Guide played `Walk`/`walk` at speed 1.6 with identical
@@ -584,12 +603,12 @@ Automated unit tests cover the pure layer: **55 new tests** across collision, ch
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
 4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **88** (69 + 4 manifest-verification + 4
 protocol-template + 4 NPC-talk-helper + 5 scene-transform + 2 performance-helper tests), framework **45** (36 + manifest gameplay + 8 browser
-template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **332 tests** (42 existing + 7
+template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **345 tests** (42 existing + 7
 collision/config/`/worlds` + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1
 legacy-move-gate + 1 crop-selection + 10 NPC route/interest + 11 NPC dialogue + 13 dialogue-rule + 9 NPC schedule + 9
 scene-prop + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain
 + 15 environment + 9 weather-growth + 10 rain-watering + 19 tools + 20 trade + 18 utility-AI + 12 utility-environment
-tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice
++ 13 utility-presence tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice
 payloads, `quest` accept/complete events, `rest`, `trade`, seasonal harvest counts, environment
 phases/weather/forecast and regen/growth/watering, tool grants/discounts/harvest bonuses, energy and duplicate
 suppression).
@@ -627,7 +646,7 @@ Idle).
   avatar and host-advertised Baku café/tree/homestead scenery; legacy `move` is disabled by default. Still missing: the
   lab's `FarmModel` as host Garden (the host Garden is authoritative; optional gardening energy, rest spots and seasons
   are in place, and quest-unlocked tools modify costs/harvest), deterministic needs-driven utility NPCs with
-  weather/day-night-weighted activities, deeper quests (fetch quests with host-local state,
+  weather/day-night-weighted activities and player-presence preferences, deeper quests (fetch quests with host-local state,
   rewards and single prerequisites/cross-NPC chains are in place alongside contextual rules and branching dialogue
   trees), additional distinct villager designs/animations (three palette rigs exist; Tilly adds a fifth demo NPC),
   deeper weather (day/night, weather
@@ -708,8 +727,8 @@ Idle).
    outfits and clips (sitting, carrying, waving, tool use).
 4. **NPC depth.** Deeper quests (multi-objective steps, repeatable/timed objectives, filtering locked dialogue choices)
    beyond single prerequisites and cross-NPC chains (fetch quests, contextual rules and branching dialogue trees exist
-   now), dynamic obstacle replanning, crowd separation/behaviour trees, player-presence/random utility weighting, need
-   persistence/UI, and additional
+   now), dynamic obstacle replanning, crowd separation/behaviour trees, random utility weighting, need persistence/UI,
+   and additional
    villager characters (the guide rig exists now); NPC state/save semantics, signed/content-owned routes and a typed
    `NpcDecisionProvider` seam for optional server-side models.
 5. **Game loop.** Add deeper tools (switching, durability, currency shops/stock limits), deeper weather (3D lighting,
@@ -732,7 +751,7 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 332 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment + 9 weather-growth + 10 rain-watering + 19 tools + 20 trade + 18 utility-AI + 12 utility-environment tests
+pnpm --filter @creaton/world-rooms test        # 345 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment + 9 weather-growth + 10 rain-watering + 19 tools + 20 trade + 18 utility-AI + 12 utility-environment + 13 utility-presence tests
 
 # web client/package tests + build
 cd gameweb

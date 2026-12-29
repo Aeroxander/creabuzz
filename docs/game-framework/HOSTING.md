@@ -591,8 +591,9 @@ the source manifest from trust, verifies the export
 - Utility NPCs: `needs` 1..4 and `activities` 1..8 configured together (not with `schedule`); bounded ids/labels/
   routes/durations/utilities/reliefs, `satisfies` must name a need; optional `weatherUtility` (keys must be configured
   weather ids, values ±1000) and `timeOfDayUtility` (keys `night`/`dawn`/`day`/`dusk`, values ±1000) require the
-  corresponding environment config; all activity routes path-found at creation; state is ephemeral and deterministic
-  (config-order ties, no RNG).
+  corresponding environment config; optional `playerUtility` (`radius` 0.5..32, `near`/`alone` ±1000, at least one
+  bonus) reads host-authoritative connected-player positions at the activity's route start; all activity routes
+  path-found at creation; state is ephemeral and deterministic (config-order ties, no RNG).
 - Environment: optional; `dayLengthSeconds` 1..86400 (default 600), weather `lengthSeconds` 1..86400 (default 60), 1..8
   weather entries with id/name ≤32 chars, `energyRegenMultiplier` 0..4 (default 1), `cropGrowthMultiplier` 0.25..4
   (default 1) and `watersCrops` boolean (default false); derived from the host wall clock, never persisted or in
@@ -655,35 +656,50 @@ lines by active activity, player inventory or energy (see below).
 **Needs-driven NPCs (utility AI).** An NPC may instead configure `needs` (1..4: `{ id, start?, max?, growthPerSecond?,
 weight? }`; id trimmed unique 1..32 chars, start finite 0..10000 default 0, max finite >0..10000 default 100 with
 `start <= max`, growth 0..1000 default 1, weight 0..1000 default 1) and `activities` (1..8: `{ id, activity, route,
-utility?, satisfies?, relief?, durationSeconds?, weatherUtility?, timeOfDayUtility? }`; id unique 1..32 chars, activity
-label 1..64 chars, route 1..128 points within bounds, utility −1000..1000 default 0, `satisfies` naming one of this
-NPC's needs, relief 0..10000 default 0, durationSeconds 1..86400 default 10). `weatherUtility` optionally maps configured
-weather ids to additive utility bonuses (−1000..1000; requires a world weather cycle), and `timeOfDayUtility` maps
-`night`/`dawn`/`day`/`dusk` to additive bonuses (−1000..1000; requires a configured environment); duplicate keys after
-trimming, unknown weather ids/phases and non-numbers fail under `world-host: npc "<id>" activities[i].weatherUtility
-...` / `... .timeOfDayUtility ...`. The two must be configured together and `activities` cannot be combined with a
+utility?, satisfies?, relief?, durationSeconds?, weatherUtility?, timeOfDayUtility?, playerUtility? }`; id unique
+1..32 chars, activity label 1..64 chars, route 1..128 points within bounds, utility −1000..1000 default 0, `satisfies`
+naming one of this NPC's needs, relief 0..10000 default 0, durationSeconds 1..86400 default 10). `weatherUtility`
+optionally maps configured weather ids to additive utility bonuses (−1000..1000; requires a world weather cycle), and
+`timeOfDayUtility` maps `night`/`dawn`/`day`/`dusk` to additive bonuses (−1000..1000; requires a configured environment);
+duplicate keys after trimming, unknown weather ids/phases and non-numbers fail under `world-host: npc "<id>"
+activities[i].weatherUtility ...` / `... .timeOfDayUtility ...`. `playerUtility` optionally sets a presence preference
+`{ radius, near?, alone? }`: radius is finite 0.5..32, `near`/`alone` are finite −1000..1000 and at least one must be
+supplied; malformed values fail `world-host: npc "<id>" activities[i].playerUtility must be an object` / `.radius must
+be a finite number between 0.5 and 32` / `.near must be ...` / `.alone must be ...` / `must define near or alone`. The two must be configured together and `activities` cannot be combined with a
 non-empty `schedule`; malformed values fail startup (`world-host: npc "<id>" needs ...` / `... activities ...`). The base
 `route` remains schema-required but is not walked in utility mode. At runtime creation every activity route is
 path-found (an unreachable one fails with `world-host: npc "<id>" activity "<activityId>" route is unreachable`); needs
 start at their `start` values and the NPC picks the activity maximizing `utility + (satisfies ? needValue *
-needWeight : 0) + weatherUtility[currentWeatherId] + timeOfDayUtility[currentPhase]` (missing keys and worlds without an
-environment/weather contribute 0; ties keep config order; no RNG), enters that activity's `route[0]` (snapped) and
-reports its `activity` label immediately. Scoring happens only at creation and activity boundaries using the host clock
-at that decision instant: weather/phase changes mid-activity do not interrupt or re-time the running activity; they
-apply at the next choice. Each tick advances every need by `growthPerSecond * dt` (clamped to `max`), advances the
+needWeight : 0) + weatherUtility[currentWeatherId] + timeOfDayUtility[currentPhase] + presenceBonus` (missing keys and
+worlds without an environment/weather contribute 0; ties keep config order; no RNG). The presence bonus is
+`playerUtility.near` when any connected session with a player record has authoritative x/z within `playerUtility.radius`
+(inclusive, horizontal distance) of **that activity's snapped route start** (`plan.waypoints[0]`), otherwise
+`playerUtility.alone`; activities without `playerUtility` add 0. Presence is derived host-side from player positions at
+that instant (no client-supplied coordinates, no per-player identity weighting), so a player at spawn can make one
+activity's location "near" and another's "alone". The NPC enters the chosen activity's `route[0]` (snapped) and reports
+its `activity` label immediately. Scoring happens only at creation and activity boundaries using the host clock at that
+decision instant: weather/phase changes or players joining, leaving or moving mid-activity do not interrupt or re-time
+the running activity; they apply at the next choice. Each tick advances every need by `growthPerSecond * dt` (clamped to `max`), advances the
 follower along the current activity route (using the NPC's `loop`; one-point routes stand still) and decrements the
 activity timer. When the timer reaches zero the host applies `relief` to that activity's satisfied need (clamped to
 `0..max`), re-scores the activities, resets the NPC to the next activity's route start (the switch tick does not move;
 leftover time is not carried), sets the new label and resets the duration. At most one switch happens per tick. The
 utility sequence is designed so the demo Tilly cycles resting (8 s) → strolling (12 s) → tending (10 s) → resting in
 clear daytime; her activities also carry `weatherUtility` (`tend` rain −10/heat −2, `rest` rain +12/heat +2, `stroll`
-rain −12/heat −3) and `timeOfDayUtility` (`tend` night −6, `rest` night +12, `stroll` night −8), so rain/heat/night
-bias her toward resting at `(2.5, 6.5)`. Host tests at controlled instants confirmed the base cycle at clear daytime and
-rest preference in rain/night; a browser run of a 4× faster plain version confirmed the repeating cycle and movement
-only while strolling, and a browser run with a 20 s day / 6 s clear-rain cycle confirmed tending only in clear
-non-night steady windows and resting in rain/night. Needs/timers are ephemeral (restart resets to `start` and re-picks)
-and not saved/exported; interest `activity`, pose and speed remain the only exposure. The model is deterministic and
-bounded: weather/day-night modifiers are in place, but there is no random utility, player-presence weighting, dynamic
+rain −12/heat −3), `timeOfDayUtility` (`tend` night −6, `rest` night +12, `stroll` night −8), and `playerUtility`
+(`tend` radius 4/near +6: she likes an audience at the patch; `rest` radius 5/near −12: she is shy about resting while
+watched). With players at spawn `(0, 0)` the two stations are 4.74 m and 6.96 m away, outside those radii, so the base
+cycle is unchanged; a player within 4 m of the tend patch raises tending, and one within 5 m of the rest spot lowers
+resting. Host tests at controlled instants confirmed the base cycle at clear daytime, rest preference in rain/night and
+presence-driven choices; a browser run of a 4× faster plain version confirmed the repeating cycle and movement only
+while strolling; a browser run with a 20 s day / 6 s clear-rain cycle confirmed tending only in clear non-night steady
+windows and resting in rain/night; and a third browser run (one NPC with `rest` utility 1 + `playerUtility` radius
+5/near −20 vs `tend` utility 0 + radius 4/near +10, 1.5 s activities) showed resting at `(2.5, 6.5)` while the player
+stood at spawn, tending at `(-4.5, 1.5)` after the player walked to `(0, 3.4)` (3.92 m from the rest start, 4.92 m from
+the tend start, so only rest was "near"), and resting again after the player walked to `(0, −3.4)`, with matching HUD
+rows and 98 samples. Needs/timers are ephemeral (restart resets to `start` and re-picks) and not saved/exported;
+interest `activity`, pose and speed remain the only exposure. The model is deterministic and bounded: weather/day-night
+and player-presence modifiers are in place, but there is no random utility, per-player identity weighting, dynamic
 obstacle replanning, crowd separation, need persistence, needs UI or LLM provider.
 
 **Talking to NPCs.** A configured `dialogue` list, at least one `dialogueRules` entry, or a `dialogueTree` makes an

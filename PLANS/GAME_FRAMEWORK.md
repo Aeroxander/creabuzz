@@ -41,7 +41,7 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   88 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
-  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 290 new host tests (world-rooms 332); browser evidence.
+  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 303 new host tests (world-rooms 345); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
@@ -142,12 +142,16 @@ The generic v0 plan below is implemented on `gameframework`:
   check found both trades on Pip at (11.5,1.5). NPCs can instead run a deterministic **needs-driven utility AI**
   (`needs` 1..4 + `activities` 1..8 configured together and never with `schedule`; bounded ids/labels/routes/
   utility/relief/durations, `satisfies` naming a need, every activity route path-found at creation). Needs grow per tick;
-  each activity scores `utility + satisfiedNeed × weight + weatherUtility[currentWeather] + timeOfDayUtility[currentPhase]`
-  (ties config order, no RNG) and runs for its duration; at the end its relief is applied to the satisfied need
+  each activity scores `utility + satisfiedNeed × weight + weatherUtility[currentWeather] + timeOfDayUtility[currentPhase] +
+  playerPresenceBonus` (ties config order, no RNG) and runs for its duration; at the end its relief is applied to the satisfied need
   (clamped), the next activity is chosen, and the NPC resets to that route's start (no movement on the switch tick,
   leftover time dropped, at most one switch per tick). Optional `weatherUtility` (keys must be configured weather ids)
   and `timeOfDayUtility` (night/dawn/day/dusk) maps add bounded ±1000 bonuses and require the matching environment;
   scoring runs only at creation and activity boundaries, so weather/phase changes do not interrupt a running activity.
+  Optional `playerUtility` `{ radius 0.5..32, near?/alone? ±1000, at least one bonus }` adds `near` when any connected
+  player's authoritative x/z is within `radius` of that activity's snapped route start, else `alone` (derived at the
+  choice instant; no client coordinates or per-player identity weighting); players joining/leaving/moving mid-activity do
+  not interrupt it.
   Needs/timers are ephemeral and restart resets them; the interest shape is unchanged (`activity`, poses/speed
   authoritative). The demo
   gains a fifth NPC **Tilly** (gardener, speed 1.4) cycling resting at (2.5,6.5) 8 s → strolling 12 s → tending at
@@ -158,8 +162,14 @@ The generic v0 plan below is implemented on `gameframework`:
   1.5 s activities) collected 272 samples/105 steady: 40 tending samples in clear daytime, 27 resting in rain, 34 resting
   in clear night and 4 in night+rain, with zero steady wrong choices; transitions were tending → resting (rain) →
   tending (next clear day) → resting (rain), showing modifiers apply only at activity boundaries. The demo Tilly now
-  carries rain/heat/night preferences (tend −10/−2/−6, rest +12/+2/+12, stroll −12/−3/−8); the live demo showed five NPCs
-  and Tilly resting → strolling in clear daytime. The world
+  carries rain/heat/night preferences (tend −10/−2/−6, rest +12/+2/+12, stroll −12/−3/−8) and player-presence
+  preferences (tend radius 4/near +6, rest radius 5/near −12); the live demo showed five NPCs and Tilly resting →
+  strolling in clear daytime, then resting → tending in heat. A third browser run (one NPC with `rest` utility 1 + radius
+  5/near −20 vs `tend` utility 0 + radius 4/near +10, 1.5 s activities) recorded 98 samples over three phases: resting
+  at `(2.5, 6.5)` with the player at spawn (6.96 m from the rest start, 4.74 m from the tend start), tending at
+  `(-4.5, 1.5)` after the player walked to `(0, 3.4)` (3.92 m from the rest start, 4.92 m from the tend start, so only
+  rest was near), and resting again at `(2.5, 6.5)` after the player walked to `(0, −3.4)`; transitions were resting
+  (t≈0) → tending (t≈4.8 s) → resting (t≈10.8 s) with matching HUD rows. The world
   lab now has a
   **performance card**: live renderer telemetry (`world-lab-perf`: fps/draws/instances/renderScale/backing from
   `Scene.View.onFrame` into a ref, copied to React at 2 Hz; debug `perf`) and a persisted **Low-power mode** toggle
@@ -198,10 +208,10 @@ The generic v0 plan below is implemented on `gameframework`:
   that clients show a reconnect notice while the host is down, auto-rejoin the restarted host on the same data dir, and
   keep position, claim/crop, inventory and energy; the restored crop then grew and harvested. Still partial: the
   controller is flat-ground without slopes/steps or Jolt, deeper quests (multi-objective steps, repeatable/timed
-  objectives, locked-choice filtering), dynamic replanning/crowd separation/need persistence or richer utility inputs
-  such as player presence/random weighting are absent (contextual rules, branching dialogue trees, fetch quests,
-  single-prerequisite/cross-NPC chains and deterministic needs-driven utility NPCs with weather/day-night modifiers are
-  in place, with demo quest-giver Bram, merchant Pip and utility-AI Tilly),
+  objectives, locked-choice filtering), dynamic replanning/crowd separation/need persistence or random utility weighting
+  are absent (contextual rules, branching dialogue trees, fetch quests, single-prerequisite/cross-NPC chains and
+  deterministic needs-driven utility NPCs with weather/day-night and player-presence modifiers are in place, with demo
+  quest-giver Bram, merchant Pip and utility-AI Tilly),
   no additional distinct
   villager designs/CC0 packs are built yet, deeper tools (switching/durability/currency shops/stock limits) and deeper
   weather (3D lighting, pests) are absent though quest-unlocked stat tools, NPC barter trades and day/night phases plus a
