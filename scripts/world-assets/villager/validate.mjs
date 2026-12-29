@@ -1,20 +1,27 @@
 #!/usr/bin/env node
-// Validate the Villager pack and write its manifest.
+// Validate the Villager pack (Wren, Moss and Pip) and write its manifest.
 //
 //   node scripts/world-assets/villager/validate.mjs [--build-dir DIR]
 //
 // What it does
-//   1. Parses villager.glb straight from its bytes (GLB container, JSON/BIN
+//   1. Parses all three GLBs (villager.glb, villager-gardener.glb,
+//      villager-merchant.glb) straight from their bytes (GLB container, JSON/BIN
 //      chunks, nodes, skin + inverse bind matrices, materials, POSITION /
 //      NORMAL / JOINTS_0 / WEIGHTS_0 accessors, indices and animation samplers)
 //      and measures bounds, triangle/vertex counts, materials, joints, bytes,
 //      clip durations/channels/keys and root motion.
 //   2. Checks the rig, budgets, base-at-ground, x/z centring, loops/one-shots,
-//      in-place walk/run, Jump root lift, material policy and flat-shaded data.
-//   3. Cross-checks the Baku preview report (armature, bones, actions, mesh,
+//      in-place walk/run, Jump root lift, material policy, flat-shaded data and
+//      that each variant's 18 base colours match VARIANTS[key].palette.
+//   3. Verifies variant parity: the BIN chunks are byte-identical and the JSON
+//      chunks are identical apart from the 18 material baseColorFactors, so
+//      geometry, normals, weights, rig, clips and root motion are shared while
+//      the palettes differ (pairwise differing-material counts are recorded).
+//   4. Cross-checks each Baku import report (armature, bones, actions, mesh,
 //      materials, render sizes) and each PNG's non-blank luminance statistics.
-//   4. Runs the Khronos glTF-Validator when its npm module is available.
-//   5. Writes gameweb/public/world-assets/villager/manifest.json only if every
+//   5. Runs the Khronos glTF-Validator on all three GLBs when its npm module is
+//      available.
+//   6. Writes gameweb/public/world-assets/villager/manifest.json only if every
 //      check passes.
 //
 // Exit code 0 on success, 1 on any failed check. Built-in modules only (Node 24).
@@ -26,7 +33,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32 } from 'node:zlib';
-import { ASSET, CHARACTER, CLIPS, CONFIRMATIONS, CONVENTIONS, LICENSE, LIMITS, PACK, PALETTE, PREVIEWS, REPORTS, RIG, TOOLING } from './assets.mjs';
+import { ASSET, ASSETS, BAKU_IMPORTS, CHARACTER, CLIPS, CONFIRMATIONS, CONVENTIONS, LICENSE, LIMITS, PACK, PALETTE, PREVIEWS, REPORTS, RIG, TOOLING, VARIANTS, VARIANT_ORDER } from './assets.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '../../..');
@@ -124,7 +131,7 @@ function readAccessorValues(gltf, bytes, binStart, accessorIndex) {
   return out;
 }
 
-function parseGLB(file) {
+function parseGLB(file, palette) {
   const buf = readFileSync(file);
   const out = { file, bytes: buf.length, problems: [], nodeNames: [], meshNodes: [], animations: [], joints: [], materials: [], materialDetails: [] };
 
@@ -170,6 +177,7 @@ function parseGLB(file) {
   out.chunkTypes = chunkTypes;
   out.binBytes = binLength;
   out.binStart = binStart;
+  out.binSha256 = binStart === null ? null : createHash('sha256').update(buf.subarray(binStart, binStart + binLength)).digest('hex');
   if (chunkTypes.join(',') !== 'JSON,BIN') out.problems.push(`expected exactly [JSON, BIN] chunks, found [${chunkTypes.join(', ')}]`);
   if (offset !== buf.length) out.problems.push('trailing bytes after the last chunk');
   if (!json) {
@@ -239,7 +247,7 @@ function parseGLB(file) {
   out.materials = materials.map((m) => m.name);
   for (const [i, mat] of materials.entries()) {
     const key = paletteKeyFor(mat.name);
-    const hex = PALETTE.character[key];
+    const hex = palette[key];
     const detail = {
       name: mat.name,
       doubleSided: mat.doubleSided === true,
@@ -249,7 +257,7 @@ function parseGLB(file) {
       hex: hex ?? null,
     };
     out.materialDetails.push(detail);
-    if (!hex) out.problems.push(`material "${mat.name}" is not listed in PALETTE.character`);
+    if (!hex) out.problems.push(`material "${mat.name}" is not listed in the variant palette`);
     else {
       const want = hexToLinear(hex);
       const got = mat.pbrMetallicRoughness?.baseColorFactor;
@@ -688,46 +696,57 @@ if (reportsMissing.length) warn(`Baku build report(s) not found in ${BUILD_DIR}:
 
 // --------------------------------------------------------------- GLB checks ---
 
-const glbFile = join(PUBLIC_DIR, ASSET.file);
-let glb = null;
-let measured = null;
-if (!existsSync(glbFile)) {
-  fail(`${ASSET.file}: missing (expected at ${relative(REPO, glbFile)})`);
-} else {
-  glb = parseGLB(glbFile);
-  for (const p of glb.problems) fail(`${ASSET.file}: ${p}`);
+// All three variants are parsed and measured independently from their bytes.
+// Their material slots must match each variant's palette; geometry/rig/clip
+// parity across variants is checked immediately below.
+const glbFiles = [];
+const measuredAssets = [];
+for (const key of VARIANT_ORDER) {
+  const asset = ASSETS[key];
+  const variant = VARIANTS[key];
+  const glbFile = join(PUBLIC_DIR, asset.file);
+  if (!existsSync(glbFile)) {
+    fail(`${asset.file}: missing (expected at ${relative(REPO, glbFile)})`);
+    continue;
+  }
+  const glb = parseGLB(glbFile, variant.palette);
+  for (const p of glb.problems) fail(`${asset.file}: ${p}`);
 
   const lim = LIMITS;
   if (glb.bounds) {
     const [w, h, d] = glb.bounds.size;
-    if (!inRange(w, lim.width)) fail(`${ASSET.file}: width ${w} m outside expected ${lim.width.join('-')} m`);
-    if (!inRange(h, lim.height)) fail(`${ASSET.file}: height ${h} m outside expected ${lim.height.join('-')} m`);
-    if (!inRange(d, lim.depth)) fail(`${ASSET.file}: depth ${d} m outside expected ${lim.depth.join('-')} m`);
-    if (Math.abs(glb.bounds.min[1]) > lim.minY) fail(`${ASSET.file}: base is not at y = 0 (min y = ${glb.bounds.min[1]} m, tolerance ${lim.minY} m)`);
-    if (Math.abs(glb.centre.x) > lim.centerXZ || Math.abs(glb.centre.z) > lim.centerXZ) fail(`${ASSET.file}: bounds centre x/z = ${glb.centre.x}/${glb.centre.z} m, outside +/-${lim.centerXZ} m`);
+    if (!inRange(w, lim.width)) fail(`${asset.file}: width ${w} m outside expected ${lim.width.join('-')} m`);
+    if (!inRange(h, lim.height)) fail(`${asset.file}: height ${h} m outside expected ${lim.height.join('-')} m`);
+    if (!inRange(d, lim.depth)) fail(`${asset.file}: depth ${d} m outside expected ${lim.depth.join('-')} m`);
+    if (Math.abs(glb.bounds.min[1]) > lim.minY) fail(`${asset.file}: base is not at y = 0 (min y = ${glb.bounds.min[1]} m, tolerance ${lim.minY} m)`);
+    if (Math.abs(glb.centre.x) > lim.centerXZ || Math.abs(glb.centre.z) > lim.centerXZ) fail(`${asset.file}: bounds centre x/z = ${glb.centre.x}/${glb.centre.z} m, outside +/-${lim.centerXZ} m`);
   }
-  if (!inRange(glb.triangles, lim.triangles)) fail(`${ASSET.file}: ${glb.triangles} triangles outside expected ${lim.triangles.join('-')}`);
-  if (!inRange(glb.vertices, lim.vertices)) fail(`${ASSET.file}: ${glb.vertices} vertices outside expected ${lim.vertices.join('-')}`);
-  if (!inRange(glb.bytes, lim.bytes)) fail(`${ASSET.file}: ${bytesFmt(glb.bytes)} outside expected ${lim.bytes.map(bytesFmt).join('-')}`);
-  if (!inRange(glb.counts.materials, lim.materials)) fail(`${ASSET.file}: ${glb.counts.materials} materials outside expected ${lim.materials.join('-')}`);
-  if (glb.counts.textures || glb.counts.images || glb.counts.samplers) fail(`${ASSET.file}: contains textures/images/samplers`);
-  if (glb.counts.meshNodes !== 1) fail(`${ASSET.file}: expected 1 mesh node, found ${glb.counts.meshNodes}`);
-  if (glb.counts.skins !== 1) fail(`${ASSET.file}: expected exactly 1 skin, found ${glb.counts.skins}`);
-  if (!glb.skin || glb.skin.joints.length !== lim.joints) fail(`${ASSET.file}: expected ${lim.joints} joints, found ${glb.skin?.joints?.length ?? 0}`);
-  if (glb.counts.animations !== EXPECTED_CLIP_NAMES.length) fail(`${ASSET.file}: expected ${EXPECTED_CLIP_NAMES.length} animations, found ${glb.counts.animations}`);
+  if (!inRange(glb.triangles, lim.triangles)) fail(`${asset.file}: ${glb.triangles} triangles outside expected ${lim.triangles.join('-')}`);
+  if (!inRange(glb.vertices, lim.vertices)) fail(`${asset.file}: ${glb.vertices} vertices outside expected ${lim.vertices.join('-')}`);
+  if (!inRange(glb.bytes, lim.bytes)) fail(`${asset.file}: ${bytesFmt(glb.bytes)} outside expected ${lim.bytes.map(bytesFmt).join('-')}`);
+  if (!inRange(glb.counts.materials, lim.materials)) fail(`${asset.file}: ${glb.counts.materials} materials outside expected ${lim.materials.join('-')}`);
+  if (glb.counts.textures || glb.counts.images || glb.counts.samplers) fail(`${asset.file}: contains textures/images/samplers`);
+  if (glb.counts.meshNodes !== 1) fail(`${asset.file}: expected 1 mesh node, found ${glb.counts.meshNodes}`);
+  if (glb.counts.skins !== 1) fail(`${asset.file}: expected exactly 1 skin, found ${glb.counts.skins}`);
+  if (!glb.skin || glb.skin.joints.length !== lim.joints) fail(`${asset.file}: expected ${lim.joints} joints, found ${glb.skin?.joints?.length ?? 0}`);
+  if (glb.counts.animations !== EXPECTED_CLIP_NAMES.length) fail(`${asset.file}: expected ${EXPECTED_CLIP_NAMES.length} animations, found ${glb.counts.animations}`);
 
-  // Baked +Z orientation: the face (eye geometry) must sit on the +Z side and
-  // the boot toes must extend further toward +Z than the heels. This is a
-  // coarse sanity check on top of the authored orientation notes.
-  measured = {
-    id: ASSET.id,
-    file: ASSET.file,
-    category: ASSET.category,
-    intendedUse: ASSET.intendedUse,
+  glbFiles.push({ key, asset, variant, glb, file: glbFile });
+  measuredAssets.push({
+    id: asset.id,
+    variant: key,
+    displayName: variant.displayName,
+    role: variant.role,
+    file: asset.file,
+    sha256: createHash('sha256').update(readFileSync(glbFile)).digest('hex'),
+    palette: variant.palette,
+    look: variant.look,
+    category: asset.category,
+    intendedUse: asset.intendedUse,
     dimensions: { units: 'm', width: glb.bounds.size[0], height: glb.bounds.size[1], depth: glb.bounds.size[2], axes: 'glTF world axes: X width, Y height (up), Z depth' },
     boundsYUp: glb.bounds,
-    origin: { groundY: glb.bounds.min[1], centreXZ: glb.centre, note: ASSET.originNote },
-    orientation: { front: '+Z', note: ASSET.orientationNote, evidence: glb.orientationEvidence },
+    origin: { groundY: glb.bounds.min[1], centreXZ: glb.centre, note: asset.originNote },
+    orientation: { front: '+Z', note: asset.orientationNote, evidence: glb.orientationEvidence },
     triangles: glb.triangles,
     vertices: glb.vertices,
     bytes: glb.bytes,
@@ -754,12 +773,58 @@ if (!existsSync(glbFile)) {
     morphTargets: false,
     animations: glb.animations,
     gltfVersion: glb.gltfVersion,
-    generator: ASSET.generator,
-    license: ASSET.license,
-    attribution: ASSET.attribution,
-    preview: ASSET.preview,
-    clipSheet: ASSET.clipSheet,
-    notes: ASSET.notes,
+    generator: asset.generator,
+    license: asset.license,
+    attribution: asset.attribution,
+    preview: asset.preview,
+    ...(asset.clipSheet ? { clipSheet: asset.clipSheet } : {}),
+    notes: asset.notes,
+  });
+}
+
+// Variant parity: same mesh/rig/weights/clips, different palette only.
+// Compare BIN chunk hashes and JSON after removing the 18 baseColorFactors;
+// also count how many material colours differ in each pair so two "variants"
+// that are effectively identical cannot pass as distinct characters.
+function normalizedJsonForParity(json) {
+  const copy = JSON.parse(JSON.stringify(json));
+  for (const material of copy.materials ?? []) {
+    if (material.pbrMetallicRoughness) delete material.pbrMetallicRoughness.baseColorFactor;
+  }
+  return JSON.stringify(copy);
+}
+
+let variantParity = null;
+if (glbFiles.length === VARIANT_ORDER.length) {
+  const normalized = glbFiles.map(({ key, glb }) => ({ key, json: normalizedJsonForParity(glb.json), binSha256: glb.binSha256, binBytes: glb.binBytes, materialDetails: glb.materialDetails }));
+  const base = normalized[0];
+  const binChunkIdentical = normalized.every((n) => n.binSha256 === base.binSha256 && n.binBytes === base.binBytes);
+  const jsonIdenticalExceptBaseColor = normalized.every((n) => n.json === base.json);
+  if (!binChunkIdentical) fail('variant parity: BIN chunks are not byte-identical across variants (geometry/rig/animation data differs)');
+  if (!jsonIdenticalExceptBaseColor) fail('variant parity: JSON chunks differ beyond material baseColorFactors');
+  const differingMaterialColors = {};
+  for (let i = 0; i < normalized.length; i++) {
+    for (let j = i + 1; j < normalized.length; j++) {
+      const a = normalized[i];
+      const b = normalized[j];
+      let count = 0;
+      for (let m = 0; m < Math.min(a.materialDetails.length, b.materialDetails.length); m++) {
+        const ca = a.materialDetails[m].baseColorFactor;
+        const cb = b.materialDetails[m].baseColorFactor;
+        if (!Array.isArray(ca) || !Array.isArray(cb) || ca.some((v, lane) => !nearly(v, cb[lane], 1e-9))) count++;
+      }
+      differingMaterialColors[`${a.key}-${b.key}`] = count;
+      if (count < 6) fail(`variant parity: ${a.key} and ${b.key} differ in only ${count} material colour(s); expected clearly distinct palettes`);
+    }
+  }
+  variantParity = {
+    binChunkIdentical,
+    binChunkSha256: base.binSha256,
+    binBytes: base.binBytes,
+    jsonIdenticalExceptBaseColor,
+    materialSlots: base.materialDetails.length,
+    differingMaterialColors,
+    note: 'All three GLBs share a byte-identical BIN chunk and identical JSON apart from the 18 material baseColorFactors: geometry, normals, skin weights, inverse bind matrices, rig, clips and root motion are shared. Only base colours differ; material names/order/roughness/metallic are identical.',
   };
 }
 
@@ -827,11 +892,22 @@ for (const check of PREVIEWS) {
 
 // ------------------------------------------------- Baku import cross-check ----
 
-const previewReport = report('preview.json');
-let bakuImport = null;
-if (previewReport?.result) {
-  const res = previewReport.result;
-  bakuImport = {
+// One Baku import report per GLB: preview.json (Wren hero + four clip stills),
+// gardener.json and merchant.json (one hero still each). Each is checked for
+// armature/bones/materials/actions and the declared rendered files.
+const bakuImports = {};
+for (const spec of BAKU_IMPORTS) {
+  const rep = report(spec.report);
+  if (!rep?.result) {
+    warn(`Baku report ${spec.report} unavailable — imported armature/bone/action checks for ${spec.file} are skipped (run via run.sh)`);
+    continue;
+  }
+  const res = rep.result;
+  const expectedRenders = PREVIEWS.filter((p) => p.report === spec.report);
+  bakuImports[spec.variant] = {
+    report: spec.report,
+    assetId: spec.assetId,
+    file: spec.file,
     imported: res.imported ?? null,
     armature: res.armature?.object ?? null,
     boneCount: res.armature?.boneCount ?? null,
@@ -843,36 +919,38 @@ if (previewReport?.result) {
     fps: res.fps ?? null,
     renders: (res.renders ?? []).map((r) => ({ file: r.file, clip: r.clip, seconds: r.seconds, frame: r.frame, width: r.width, height: r.height, engine: r.engine, samples: r.samples, device: r.device, blank: r.stats?.is_blank ?? null })),
   };
-  if (String(res.imported) !== 'FINISHED') fail(`Baku preview import did not finish (${res.imported})`);
-  if (res.armature?.object !== RIG.armature) fail(`Baku imported armature "${res.armature?.object}", expected "${RIG.armature}"`);
-  if (res.mesh?.object !== RIG.meshNode) fail(`Baku imported mesh object "${res.mesh?.object}", expected "${RIG.meshNode}"`);
-  if (JSON.stringify(res.armature?.bones ?? []) !== JSON.stringify(RIG.joints.map((j) => j.name))) fail(`Baku imported bones [${(res.armature?.bones ?? []).join(', ')}], expected the 15 authored joints`);
-  if (JSON.stringify(res.mesh?.materials ?? []) !== JSON.stringify(PALETTE.materialOrder)) fail(`Baku imported materials [${(res.mesh?.materials ?? []).join(', ')}], expected the 18 authored materials`);
-  if (JSON.stringify([...(res.actions ?? [])].sort()) !== JSON.stringify([...EXPECTED_CLIP_NAMES].sort())) fail(`Baku imported actions [${(res.actions ?? []).join(', ')}], expected ${EXPECTED_CLIP_NAMES.join(', ')}`);
-  const expectedRenders = PREVIEWS.filter((p) => p.report === 'preview.json');
-  if ((res.renders ?? []).length !== expectedRenders.length) fail(`Baku preview rendered ${(res.renders ?? []).length} images, expected ${expectedRenders.length}`);
+  if (String(res.imported) !== 'FINISHED') fail(`${spec.file}: Baku preview import did not finish (${res.imported})`);
+  if (res.asset !== undefined && res.asset !== spec.assetId) fail(`${spec.file}: Baku preview imported asset id "${res.asset}", expected "${spec.assetId}"`);
+  if (res.variant !== undefined && res.variant !== spec.variant) fail(`${spec.file}: Baku preview imported variant "${res.variant}", expected "${spec.variant}"`);
+  if (res.armature?.object !== RIG.armature) fail(`${spec.file}: Baku imported armature "${res.armature?.object}", expected "${RIG.armature}"`);
+  if (res.mesh?.object !== RIG.meshNode) fail(`${spec.file}: Baku imported mesh object "${res.mesh?.object}", expected "${RIG.meshNode}"`);
+  if (JSON.stringify(res.armature?.bones ?? []) !== JSON.stringify(RIG.joints.map((j) => j.name))) fail(`${spec.file}: Baku imported bones [${(res.armature?.bones ?? []).join(', ')}], expected the 15 authored joints`);
+  if (JSON.stringify(res.mesh?.materials ?? []) !== JSON.stringify(PALETTE.materialOrder)) fail(`${spec.file}: Baku imported materials [${(res.mesh?.materials ?? []).join(', ')}], expected the 18 authored materials`);
+  if (JSON.stringify([...(res.actions ?? [])].sort()) !== JSON.stringify([...EXPECTED_CLIP_NAMES].sort())) fail(`${spec.file}: Baku imported actions [${(res.actions ?? []).join(', ')}], expected ${EXPECTED_CLIP_NAMES.join(', ')}`);
+  if ((res.renders ?? []).length !== expectedRenders.length) fail(`${spec.file}: Baku preview rendered ${(res.renders ?? []).length} images, expected ${expectedRenders.length}`);
   for (const [i, exp] of expectedRenders.entries()) {
     const got = res.renders?.[i];
     if (!got) continue;
-    if (got.file !== exp.file) fail(`Baku render ${i} wrote ${got.file}, expected ${exp.file}`);
-    if (exp.clip && got.clip !== exp.clip) fail(`Baku render ${got.file} used clip ${got.clip}, expected ${exp.clip}`);
-    if (got.width !== exp.width || got.height !== exp.height) fail(`Baku render ${got.file} is ${got.width}x${got.height}, expected ${exp.width}x${exp.height}`);
+    if (got.file !== exp.file) fail(`${spec.file}: Baku render ${i} wrote ${got.file}, expected ${exp.file}`);
+    if (exp.clip && got.clip !== exp.clip) fail(`${spec.file}: Baku render ${got.file} used clip ${got.clip}, expected ${exp.clip}`);
+    if (got.width !== exp.width || got.height !== exp.height) fail(`${spec.file}: Baku render ${got.file} is ${got.width}x${got.height}, expected ${exp.width}x${exp.height}`);
   }
-  if ((res.renders?.[0]?.stats?.is_blank ?? true) !== false) fail('Baku hero Idle render is blank');
-  // Clip stills must be distinct images (not the same pose exported five times).
-  const stillHashes = new Set();
-  for (const file of expectedRenders.slice(1).map((p) => join(PUBLIC_DIR, p.file))) {
-    if (existsSync(file)) stillHashes.add(createHash('sha256').update(readFileSync(file)).digest('hex'));
+  if ((res.renders?.[0]?.stats?.is_blank ?? true) !== false) fail(`${spec.file}: Baku hero Idle render is blank`);
+  if (expectedRenders.length > 1) {
+    // Wren's clip stills must be distinct images (not the same pose five times).
+    const stillHashes = new Set();
+    for (const file of expectedRenders.slice(1).map((p) => join(PUBLIC_DIR, p.file))) {
+      if (existsSync(file)) stillHashes.add(createHash('sha256').update(readFileSync(file)).digest('hex'));
+    }
+    if (stillHashes.size !== expectedRenders.length - 1) fail(`${spec.file}: clip stills are byte-identical; the expected clips/frames were not rendered`);
   }
-  if (stillHashes.size !== expectedRenders.length - 1) fail('clip stills are byte-identical; the expected clips/frames were not rendered');
-} else {
-  warn('Baku preview report unavailable — imported armature/bone/action checks are skipped (run via run.sh)');
 }
+const bakuImport = bakuImports.wren ?? null;
 
 // ------------------------------------------------------- Khronos validator ----
 
 let khronos = { available: false, note: 'gltf-validator module not found; skipped' };
-if (existsSync(glbFile)) {
+if (glbFiles.length) {
   const candidates = [
     process.env.GLTF_VALIDATOR_MODULE,
     '/tmp/gltf-validator/node_modules/gltf-validator',
@@ -885,33 +963,47 @@ if (existsSync(glbFile)) {
     try {
       const require = createRequire(import.meta.url);
       const validator = require(modulePath);
-      const result = await validator.validateBytes(new Uint8Array(readFileSync(glbFile)), { uri: ASSET.file });
-      const issues = result.issues;
+      const files = {};
+      const totals = { errors: 0, warnings: 0, infos: 0, hints: 0 };
+      let validatorVersion = null;
+      for (const { asset, file } of glbFiles) {
+        const result = await validator.validateBytes(new Uint8Array(readFileSync(file)), { uri: asset.file });
+        const issues = result.issues;
+        validatorVersion = result.validatorVersion;
+        files[asset.file] = {
+          errors: issues.numErrors,
+          warnings: issues.numWarnings,
+          infos: issues.numInfos,
+          hints: issues.numHints,
+          messages: issues.messages.slice(0, 10).map((m) => ({ severity: m.severity, code: m.code, pointer: m.pointer, message: m.message })),
+          info: result.info ? { animationCount: result.info.animationCount, materialCount: result.info.materialCount, drawCallCount: result.info.drawCallCount, totalVertexCount: result.info.totalVertexCount, totalTriangleCount: result.info.totalTriangleCount } : null,
+        };
+        totals.errors += issues.numErrors;
+        totals.warnings += issues.numWarnings;
+        totals.infos += issues.numInfos;
+        totals.hints += issues.numHints;
+        if (issues.numErrors) fail(`${asset.file}: Khronos glTF-Validator reported ${issues.numErrors} error(s)`);
+        if (issues.numWarnings) fail(`${asset.file}: Khronos glTF-Validator reported ${issues.numWarnings} warning(s)`);
+      }
       khronos = {
         available: true,
         module: relative(REPO, modulePath) || modulePath,
-        validatorVersion: result.validatorVersion,
-        errors: issues.numErrors,
-        warnings: issues.numWarnings,
-        infos: issues.numInfos,
-        hints: issues.numHints,
-        messages: issues.messages.slice(0, 10).map((m) => ({ severity: m.severity, code: m.code, pointer: m.pointer, message: m.message })),
-        info: result.info ? { animationCount: result.info.animationCount, materialCount: result.info.materialCount, drawCallCount: result.info.drawCallCount, totalVertexCount: result.info.totalVertexCount, totalTriangleCount: result.info.totalTriangleCount } : null,
+        validatorVersion,
+        ...totals,
+        files,
       };
-      if (issues.numErrors) fail(`Khronos glTF-Validator reported ${issues.numErrors} error(s)`);
-      if (issues.numWarnings) fail(`Khronos glTF-Validator reported ${issues.numWarnings} warning(s)`);
     } catch (error) {
       khronos = { available: false, note: `gltf-validator could not run: ${error.message}` };
       warn(`Khronos glTF-Validator could not run: ${error.message}`);
     }
   } else {
-    warn('Khronos glTF-Validator not found (set GLTF_VALIDATOR_MODULE or install gltf-validator in /tmp/gltf-validator); external validation skipped');
+    warn('Khronos glTF-Validator not found (set GLTF_VALIDATOR_MODULE or install gltf-validator in /tmp/gltf-validator); external validation skipped for all three GLBs');
   }
 }
 
 // ------------------------------------------------------ stray-file check -----
 
-const expectedFiles = new Set(['manifest.json', ASSET.file, ...PREVIEWS.map((p) => p.file)]);
+const expectedFiles = new Set(['manifest.json', ...VARIANT_ORDER.map((key) => ASSETS[key].file), ...PREVIEWS.map((p) => p.file)]);
 const stray = [];
 function walk(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -932,15 +1024,17 @@ try {
   // Baku is not required just to validate files.
 }
 
-const totals = measured
+const totals = measuredAssets.length
   ? {
-      glbFiles: 1,
-      glbBytes: measured.bytes,
-      triangles: measured.triangles,
-      vertices: measured.vertices,
-      materials: measured.materials,
-      joints: measured.joints,
-      clips: measured.animations.length,
+      glbFiles: measuredAssets.length,
+      variants: measuredAssets.length,
+      glbBytes: measuredAssets.reduce((sum, a) => sum + a.bytes, 0),
+      triangles: measuredAssets.reduce((sum, a) => sum + a.triangles, 0),
+      vertices: measuredAssets.reduce((sum, a) => sum + a.vertices, 0),
+      materials: measuredAssets[0].materials,
+      materialInstances: measuredAssets.reduce((sum, a) => sum + a.materials, 0),
+      joints: measuredAssets[0].joints,
+      clips: measuredAssets[0].animations.length,
       previews: measuredPreviews.length,
     }
   : null;
@@ -973,11 +1067,14 @@ const manifest = {
   license: LICENSE,
   conventions: CONVENTIONS,
   palette: PALETTE,
+  variants: VARIANTS,
   rig: RIG,
   clips: CLIPS,
-  assets: measured ? [measured] : [],
+  assets: measuredAssets,
   previews: measuredPreviews,
+  variantParity,
   bakuImport,
+  bakuImports,
   khronosValidator: khronos,
   totals,
   confirmations: CONFIRMATIONS,
@@ -987,7 +1084,8 @@ const manifest = {
       'GLB magic "glTF", container version 2, header length matches file size, exactly [JSON, BIN] chunks ending at EOF, chunk lengths 4-byte aligned',
       'asset.version is 2.0 and the generator is the declared villager.mjs procedural generator; exactly one embedded buffer with no uri (self-contained); no textures, images, samplers, cameras or extensions',
       'all bufferViews 4-byte aligned and in bounds; all accessors aligned, in bounds and correctly typed',
-      '18 materials exactly match PALETTE.materialOrder; RGBA baseColorFactor equals hexToLinear(PALETTE.character[key]); doubleSided; no texture/emission/extension fields',
+      'each GLB has 18 materials exactly matching PALETTE.materialOrder; RGBA baseColorFactor equals hexToLinear(VARIANTS[key].palette[slot]) for that variant; doubleSided; no texture/emission/extension fields',
+      'variant parity: all three GLBs have byte-identical BIN chunks (positions, normals, joint indices, weights, inverse bind matrices, animation sampler data) and identical JSON apart from the 18 material baseColorFactors; each pair differs in at least 6 material base colours (recorded under variantParity)',
       'nodes: 17 expected names in order; VillagerRig -> Root -> Hips/Spine/Chest/Head, arm/leg chains; rest local translations equal pivot - parent pivot; no rest rotation/scale/matrix; VillagerBody is the sole mesh node with identity world transform',
       'scene contains [VillagerRig, VillagerBody]; all nodes reachable; skin joints are nodes 1..15; skeleton Root; 15 column-major inverse bind matrices equal T(-pivot)',
       'mesh: one mesh "Villager", attributes exactly POSITION/NORMAL/JOINTS_0/WEIGHTS_0 (no UVs, tangents or vertex colours), UNSIGNED_BYTE JOINTS_0, FLOAT WEIGHTS_0, no morph targets, indices in range',
@@ -1000,14 +1098,14 @@ const manifest = {
       'Idle/Walk/Run loop: first and last keys identical on every channel and no Root translation (in-place); Jump/Use one-shot: every channel starts and ends on the rest pose',
       'root motion: only Jump animates Root translation (peak +0.44 m, authored at t = 0.23 s); Root rotation and scale tracks are present only in Jump',
       'clip channel targets, key counts and durations match assets.mjs; every key time starts at 0 and strictly increases; rotation quaternions are unit length and sampler outputs finite; value-for-value equality of every animation output against the generator-authored arrays is enforced by the villager.mjs self-check',
-      'Baku preview: import FINISHED; armature VillagerRig with the 15 expected bones; mesh VillagerBody with the 18 expected materials; actions Idle/Walk/Run/Jump/Use; five stills rendered at the declared clips/frames/sizes',
-      'previews: PNG signature, chunk walk, CRC32 of every chunk, IHDR dimensions, IDAT and IEND at EOF; Baku luminance stats (is_blank=false, std_luma >= 0.05, 0.15 <= mean_luma <= 0.92, clipped_pct <= 5) for the hero, four clip stills and the contact sheet',
-      'Khronos glTF-Validator (when the npm module is available): zero errors and zero warnings required; the observed result is recorded under khronosValidator',
+      'Baku preview: three import reports (preview.json for villager.glb, gardener.json for villager-gardener.glb, merchant.json for villager-merchant.glb) each show import FINISHED, armature VillagerRig with the 15 expected bones, mesh VillagerBody with the 18 expected materials, actions Idle/Walk/Run/Jump/Use, and the declared renders (Wren: hero + four clip stills; Moss/Pip: one hero still each)',
+      'previews: PNG signature, chunk walk, CRC32 of every chunk, IHDR dimensions, IDAT and IEND at EOF; Baku luminance stats (is_blank=false, std_luma >= 0.05, 0.15 <= mean_luma <= 0.92, clipped_pct <= 5) for all seven stills and Wren\'s contact sheet',
+      'Khronos glTF-Validator (when the npm module is available): zero errors and zero warnings required for each of the three GLBs; per-file and aggregate results are recorded under khronosValidator',
       'stray files in the public villager folder are reported as warnings',
     ],
     bakuReports: { found: reportsFound, missing: reportsMissing, note: 'Baku reports live in the build dir (default /tmp/creaton-villager-build), not in git' },
     khronos: khronos.available
-      ? `Khronos glTF-Validator ${khronos.validatorVersion}: errors=${khronos.errors} warnings=${khronos.warnings} infos=${khronos.infos} hints=${khronos.hints}`
+      ? `Khronos glTF-Validator ${khronos.validatorVersion}: 3/3 GLBs clean — errors=${khronos.errors} warnings=${khronos.warnings} infos=${khronos.infos} hints=${khronos.hints}`
       : khronos.note,
     externalGltfValidator: TOOLING.externalValidation,
     result: failures.length === 0 ? 'pass' : 'fail',
@@ -1028,31 +1126,33 @@ console.log('  Baku:      ' + (bakuVersion ?? 'not on PATH (using testedVersion 
 console.log('  Node:      ' + process.version);
 console.log('  reports:   ' + (reportsFound.length ? reportsFound.join(', ') : 'none') + ' from ' + BUILD_DIR);
 console.log('');
-if (measured) {
-  const d = measured.dimensions;
-  console.log('  ' + 'ASSET'.padEnd(10) + ' ' + 'FILE'.padEnd(14) + ' ' + 'W x H x D (m)'.padEnd(22) + ' ' + 'MIN Y'.padStart(6) + ' ' + 'CENTRE X/Z'.padStart(12) + ' ' + 'TRIS'.padStart(6) + ' ' + 'VERTS'.padStart(6) + ' ' + 'MATS'.padStart(5) + ' ' + 'JOINTS'.padStart(7) + ' ' + 'BYTES'.padStart(10));
-  console.log(
-    '  ' +
-      measured.id.padEnd(10) + ' ' +
-      measured.file.padEnd(14) + ' ' +
-      `${d.width.toFixed(3)} x ${d.height.toFixed(3)} x ${d.depth.toFixed(3)}`.padEnd(22) + ' ' +
-      measured.boundsYUp.min[1].toFixed(3).padStart(6) + ' ' +
-      `${measured.origin.centreXZ.x.toFixed(3)}/${measured.origin.centreXZ.z.toFixed(3)}`.padStart(12) + ' ' +
-      String(measured.triangles).padStart(6) + ' ' +
-      String(measured.vertices).padStart(6) + ' ' +
-      String(measured.materials).padStart(5) + ' ' +
-      String(measured.joints).padStart(7) + ' ' +
-      bytesFmt(measured.bytes).padStart(10),
-  );
+if (measuredAssets.length) {
+  console.log('  ' + 'ASSET'.padEnd(12) + ' ' + 'FILE'.padEnd(24) + ' ' + 'W x H x D (m)'.padEnd(22) + ' ' + 'MIN Y'.padStart(6) + ' ' + 'CENTRE X/Z'.padStart(12) + ' ' + 'TRIS'.padStart(6) + ' ' + 'VERTS'.padStart(6) + ' ' + 'MATS'.padStart(5) + ' ' + 'JOINTS'.padStart(7) + ' ' + 'BYTES'.padStart(10));
+  for (const measured of measuredAssets) {
+    const d = measured.dimensions;
+    console.log(
+      '  ' +
+        measured.variant.padEnd(12) + ' ' +
+        measured.file.padEnd(24) + ' ' +
+        `${d.width.toFixed(3)} x ${d.height.toFixed(3)} x ${d.depth.toFixed(3)}`.padEnd(22) + ' ' +
+        measured.boundsYUp.min[1].toFixed(3).padStart(6) + ' ' +
+        `${measured.origin.centreXZ.x.toFixed(3)}/${measured.origin.centreXZ.z.toFixed(3)}`.padStart(12) + ' ' +
+        String(measured.triangles).padStart(6) + ' ' +
+        String(measured.vertices).padStart(6) + ' ' +
+        String(measured.materials).padStart(5) + ' ' +
+        String(measured.joints).padStart(7) + ' ' +
+        bytesFmt(measured.bytes).padStart(10),
+    );
+  }
   console.log('');
   console.log('  ' + 'CLIPS'.padEnd(8) + ' ' + 'DURATION'.padStart(8) + '  ' + 'PLAYBACK'.padEnd(8) + ' ' + 'CHANNELS'.padStart(8) + ' ' + 'KEYS'.padStart(5) + '  ' + 'ROOT MOTION');
-  for (const clip of glb.animations) {
+  for (const clip of glbFiles[0].glb.animations) {
     const root = clip.rootTranslation ? `translation peak +${clip.rootTranslationPeak.toFixed(2)} m` : 'none (in-place)';
     console.log('  ' + clip.name.padEnd(8) + ' ' + `${clip.duration.toFixed(3)} s`.padStart(8) + '  ' + (clip.loop ? 'loop' : 'once').padEnd(8) + ' ' + String(clip.channels).padStart(8) + ' ' + String(clip.keys).padStart(5) + '  ' + root);
   }
   console.log('');
-  console.log('  joints: ' + glb.skin.joints.join(', '));
-  console.log('  weighted vertices: ' + glb.weightedJoints.join(', ') + ' (Root has no geometry)');
+  console.log('  joints: ' + glbFiles[0].glb.skin.joints.join(', '));
+  console.log('  weighted vertices: ' + glbFiles[0].glb.weightedJoints.join(', ') + ' (Root has no geometry)');
   console.log('');
 }
 console.log('  ' + 'PREVIEW'.padEnd(32) + ' ' + 'SIZE'.padEnd(11) + ' ' + 'BYTES'.padStart(10) + '  LUMINANCE (mean / std / clipped%)');
@@ -1061,11 +1161,19 @@ for (const p of measuredPreviews) {
   console.log('  ' + p.file.padEnd(32) + ' ' + `${p.width}x${p.height}`.padEnd(11) + ' ' + bytesFmt(p.bytes).padStart(10) + '  ' + lum);
 }
 console.log('');
-if (bakuImport) {
-  console.log(`  Baku import: armature ${bakuImport.armature} (${bakuImport.boneCount} bones) + mesh ${bakuImport.mesh}; actions [${bakuImport.actions.join(', ')}]; fps ${bakuImport.fps}`);
-  console.log('  Baku bones: ' + bakuImport.bones.join(', '));
+for (const key of VARIANT_ORDER) {
+  const imported = bakuImports[key];
+  if (!imported) continue;
+  console.log(`  Baku import ${imported.file}: armature ${imported.armature} (${imported.boneCount} bones) + mesh ${imported.mesh}; actions [${imported.actions.join(', ')}]; fps ${imported.fps}; ${imported.renders.length} render(s)`);
 }
-console.log('  ' + (khronos.available ? `Khronos glTF-Validator ${khronos.validatorVersion}: errors=${khronos.errors} warnings=${khronos.warnings} infos=${khronos.infos} hints=${khronos.hints}` : 'Khronos glTF-Validator: ' + khronos.note));
+if (variantParity) console.log(`  variant parity: BIN chunks identical (${variantParity.binChunkSha256.slice(0, 12)}…, ${variantParity.binBytes} bytes); JSON identical except 18 baseColorFactors; differing material colours: ${Object.entries(variantParity.differingMaterialColors).map(([pair, n]) => `${pair}=${n}`).join(', ')}`);
+if (khronos.available) {
+  for (const [file, result] of Object.entries(khronos.files)) {
+    console.log(`  Khronos glTF-Validator ${khronos.validatorVersion} ${file}: errors=${result.errors} warnings=${result.warnings} infos=${result.infos} hints=${result.hints}`);
+  }
+} else {
+  console.log('  Khronos glTF-Validator: ' + khronos.note);
+}
 console.log('');
 for (const w of warnings) console.log('  warning: ' + w);
 for (const f of failures) console.log('  FAIL: ' + f);
@@ -1074,5 +1182,5 @@ if (failures.length) {
   console.log(`FAILED — ${failures.length} check(s) failed; manifest was not written.`);
   process.exit(1);
 }
-console.log(`OK — 1 GLB (${totals.triangles} triangles, ${totals.vertices} vertices, ${totals.materials} materials, ${totals.joints} joints, ${bytesFmt(totals.glbBytes)}), ${totals.clips} clips, ${measuredPreviews.length} previews.`);
+console.log(`OK — ${totals.glbFiles} GLBs (${totals.triangles} triangles, ${totals.vertices} vertices, ${totals.materials} material slots, ${totals.joints} joints, ${bytesFmt(totals.glbBytes)} total), ${totals.clips} clips each, ${measuredPreviews.length} previews.`);
 console.log('manifest: ' + relative(REPO, MANIFEST));

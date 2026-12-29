@@ -247,6 +247,86 @@
               ]
             }
           ]
+        },
+        {
+          "id": "moss",
+          "name": "Moss",
+          "kind": "gardener",
+          "avatar": "gardener",
+          "speed": 1.2,
+          "loop": true,
+          "route": [
+            {
+              "x": 6.5,
+              "z": 6.0
+            }
+          ],
+          "dialogue": [
+            "The beds are looking healthy today.",
+            "Watering is thirsty work—come back once your turnips are in."
+          ],
+          "dialogueRules": [
+            {
+              "hasItem": "carrot",
+              "minCount": 1,
+              "lines": [
+                "Carrots! Those will make a fine stew."
+              ]
+            }
+          ],
+          "schedule": [
+            {
+              "from": 0,
+              "to": 86400,
+              "activity": "tending",
+              "route": [
+                {
+                  "x": 6.5,
+                  "z": 6.0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "pip",
+          "name": "Pip",
+          "kind": "merchant",
+          "avatar": "merchant",
+          "speed": 1.2,
+          "loop": true,
+          "route": [
+            {
+              "x": 11.5,
+              "z": 1.5
+            }
+          ],
+          "dialogue": [
+            "Fresh seeds, fair prices—well, fair enough.",
+            "Come back when you've something to trade."
+          ],
+          "dialogueRules": [
+            {
+              "hasItem": "tomato",
+              "minCount": 1,
+              "lines": [
+                "Tomatoes! Fine stock—you grew those yourself?"
+              ]
+            }
+          ],
+          "schedule": [
+            {
+              "from": 0,
+              "to": 86400,
+              "activity": "trading",
+              "route": [
+                {
+                  "x": 11.5,
+                  "z": 1.5
+                }
+              ]
+            }
+          ]
         }
       ]
     },
@@ -482,6 +562,86 @@
                 {
                   "x": -10,
                   "z": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "moss",
+          "name": "Moss",
+          "kind": "gardener",
+          "avatar": "gardener",
+          "speed": 1.2,
+          "loop": true,
+          "route": [
+            {
+              "x": 6.5,
+              "z": 6.0
+            }
+          ],
+          "dialogue": [
+            "The beds are looking healthy today.",
+            "Watering is thirsty work—come back once your turnips are in."
+          ],
+          "dialogueRules": [
+            {
+              "hasItem": "carrot",
+              "minCount": 1,
+              "lines": [
+                "Carrots! Those will make a fine stew."
+              ]
+            }
+          ],
+          "schedule": [
+            {
+              "from": 0,
+              "to": 86400,
+              "activity": "tending",
+              "route": [
+                {
+                  "x": 6.5,
+                  "z": 6.0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "pip",
+          "name": "Pip",
+          "kind": "merchant",
+          "avatar": "merchant",
+          "speed": 1.2,
+          "loop": true,
+          "route": [
+            {
+              "x": 11.5,
+              "z": 1.5
+            }
+          ],
+          "dialogue": [
+            "Fresh seeds, fair prices—well, fair enough.",
+            "Come back when you've something to trade."
+          ],
+          "dialogueRules": [
+            {
+              "hasItem": "tomato",
+              "minCount": 1,
+              "lines": [
+                "Tomatoes! Fine stock—you grew those yourself?"
+              ]
+            }
+          ],
+          "schedule": [
+            {
+              "from": 0,
+              "to": 86400,
+              "activity": "trading",
+              "route": [
+                {
+                  "x": 11.5,
+                  "z": 1.5
                 }
               ]
             }

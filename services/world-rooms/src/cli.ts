@@ -174,6 +174,44 @@ const DEMO_GUIDE_NPC: NpcDefinition = {
   ],
 };
 
+/**
+ * Moss the gardener: a stationary villager tending the beds near the well. Uses
+ * the gardener avatar and speaks about carrots when the player carries one.
+ */
+const DEMO_MOSS_NPC: NpcDefinition = {
+  id: "moss",
+  name: "Moss",
+  kind: "gardener",
+  avatar: "gardener",
+  speed: 1.2,
+  loop: true,
+  route: [{ x: 6.5, z: 6.0 }],
+  dialogue: ["The beds are looking healthy today.", "Watering is thirsty work—come back once your turnips are in."],
+  dialogueRules: [
+    { hasItem: "carrot", minCount: 1, lines: ["Carrots! Those will make a fine stew."] },
+  ],
+  schedule: [{ from: 0, to: 86400, activity: "tending", route: [{ x: 6.5, z: 6.0 }] }],
+};
+
+/**
+ * Pip the merchant: a stationary villager trading near the plaza's east side.
+ * Uses the merchant avatar and speaks about tomatoes when the player carries one.
+ */
+const DEMO_PIP_NPC: NpcDefinition = {
+  id: "pip",
+  name: "Pip",
+  kind: "merchant",
+  avatar: "merchant",
+  speed: 1.2,
+  loop: true,
+  route: [{ x: 11.5, z: 1.5 }],
+  dialogue: ["Fresh seeds, fair prices—well, fair enough.", "Come back when you've something to trade."],
+  dialogueRules: [
+    { hasItem: "tomato", minCount: 1, lines: ["Tomatoes! Fine stock—you grew those yourself?"] },
+  ],
+  schedule: [{ from: 0, to: 86400, activity: "trading", route: [{ x: 11.5, z: 1.5 }] }],
+};
+
 export const DEFAULT_WORLDS: WorldDefinition[] = [
   {
     worldId: "plaza",
@@ -182,7 +220,7 @@ export const DEFAULT_WORLDS: WorldDefinition[] = [
     description: "No claims: presence, chat, emotes and portals.",
     collision: DEMO_PLAZA_COLLISION,
     scene: DEMO_PLAZA_SCENE,
-    npcs: [DEMO_GUIDE_NPC],
+    npcs: [DEMO_GUIDE_NPC, DEMO_MOSS_NPC, DEMO_PIP_NPC],
   },
   {
     worldId: "garden",
@@ -195,7 +233,7 @@ export const DEFAULT_WORLDS: WorldDefinition[] = [
     },
     collision: DEMO_GARDEN_COLLISION,
     scene: DEMO_GARDEN_SCENE,
-    npcs: [DEMO_GUIDE_NPC],
+    npcs: [DEMO_GUIDE_NPC, DEMO_MOSS_NPC, DEMO_PIP_NPC],
   },
 ];
 

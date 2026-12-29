@@ -50,6 +50,7 @@ import {
 } from "@creaton/game-world-sdk";
 import type {
   GardenPlotDefinition,
+  NpcAvatar,
   NpcRoutePoint,
   ResolvedHostConfig,
   ResolvedNpcDialogueRule,
@@ -197,6 +198,8 @@ interface NpcRunner {
   id: string;
   name: string;
   kind: string;
+  /** Resolved avatar model from the NPC definition. */
+  avatar: NpcAvatar;
   /** Travel speed from the NPC definition; reused when a segment resets the follower. */
   speed: number;
   /** Resolved route: the first point is the snapped walkable start cell centre. */
@@ -257,6 +260,8 @@ export interface NpcView {
   id: string;
   name: string;
   kind: string;
+  /** Avatar model the reference client renders for this NPC. */
+  avatar: NpcAvatar;
   x: number;
   z: number;
   yaw: number;
@@ -581,6 +586,7 @@ export class WorldRuntime {
       id: definition.id,
       name: definition.name,
       kind: definition.kind,
+      avatar: definition.avatar,
       speed: definition.speed,
       waypoints: [],
       follower: new PathFollower({ speed: definition.speed }),
@@ -668,6 +674,7 @@ export class WorldRuntime {
         id: npc.id,
         name: npc.name,
         kind: npc.kind,
+        avatar: npc.avatar,
         x: state.x,
         z: state.z,
         yaw: state.yaw,

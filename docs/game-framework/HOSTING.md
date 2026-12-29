@@ -76,7 +76,7 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
         "circles": [{ "id": "tree", "x": -6.5, "z": -2.2, "radius": 0.8 }]
       },
       "npcs": [                         // optional deterministic host-side actors; omitted = none
-        { "id": "guide", "name": "Guide", "kind": "guide", "speed": 1.4, "loop": true,
+        { "id": "guide", "name": "Guide", "kind": "guide", "avatar": "wren", "speed": 1.4, "loop": true,
           "route": [{ "x": -10, "z": -8 }, { "x": -10, "z": 8 }, { "x": -2, "z": 8 }],
           "dialogue": ["Welcome, traveler.", "Press E near a plot to garden."],   // optional; 1..16 lines, ≤280 chars
           "dialogueRules": [            // optional contextual lines; first matching rule wins, else base dialogue
@@ -141,12 +141,17 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   unreachable route fails runtime creation with `world-host: npc "<id>" route is unreachable`. Ticks advance each
   `PathFollower` once (loop-back/stop consumes the tick; residual time is not carried) independently of player presence.
   A route with `loop:false` stops at its last point with `speed: 0`; a one-point route stands still. Every observer's
-  `world:interest.npcs` carries all of the world's NPCs (`id`, `name`, `kind`, `x`, `z`, `yaw`, current `speed`,
-  `talkable`, `activity`), with no distance filtering. They never block players or write player state, are not part of
-  the signed manifest `gameplay` descriptor and are not exported across portals; clients render and animate them from
-  interest only. Optional `dialogueRules` (1..8 per NPC) add contextual talk lines; see "Talking to NPCs" below. The CLI
-  defaults and `examples/local.json` include a looping, talkable `Guide` with a 90 s greeting / patrolling schedule,
-  three base lines and three dialogue rules (low energy, turnips in pocket, patrolling) for plaza and garden.
+  `world:interest.npcs` carries all of the world's NPCs (`id`, `name`, `kind`, `avatar`, `x`, `z`, `yaw`, current
+  `speed`, `talkable`, `activity`), with no distance filtering. `avatar` selects the reference client's skinned villager
+  rig: `wren` (default), `gardener`, or `merchant`; any other value fails startup (`world-host: npc "<id>" avatar must be
+  one of wren, gardener, merchant`). Avatar choice is client presentation only: it is not persisted, not in signed
+  gameplay, and a client that lacks the named rig falls back to Wren, then sprout, then boxes. They never block players or
+  write player state, are not part of the signed manifest `gameplay` descriptor and are not exported across portals;
+  clients render and animate them from interest only. Optional `dialogueRules` (1..8 per NPC) add contextual talk lines;
+  see "Talking to NPCs" below. The CLI defaults and `examples/local.json` include three NPCs in plaza and garden:
+  **Guide** (avatar `wren`; 90 s greeting/patrolling schedule, three base lines and low-energy/turnip/patrolling rules),
+  **Moss** (avatar `gardener`; stationary at `(6.5, 6)` with activity `tending`, base lines and a carrot rule) and
+  **Pip** (avatar `merchant`; stationary at `(11.5, 1.5)` with activity `trading`, base lines and a tomato rule).
 - `scene.props` are **decorative only**, rendered by the reference client from the Baku-generated GLBs:
   `/world-assets/spike/{tree,cafe-set}.glb` and `/world-assets/homestead/{well,bench,lantern,fence}.glb`. Supported
   assets are `tree`, `cafe-set`, `well`, `bench`, `lantern` and `fence`; each prop has finite `x`/`z` within
@@ -435,8 +440,8 @@ the source manifest from trust, verifies the export
 - NPCs: at most 32 per world, 128 route points each, speed in `(0, 20]`, up to 16 schedule segments with a cycle of at
   most 86400 s and activity strings ≤64 chars; optional `dialogueRules` ≤8 per NPC (conditions `activity`/`hasItem`
   ≤64 chars, `minCount` integer 1..1,000,000 only with `hasItem`, `minEnergy`/`maxEnergy` in `[0, 10000]` with
-  `minEnergy ≤ maxEnergy`, 1..16 lines ≤280 chars); all active routes are path-found and validated when the runtime is
-  created.
+  `minEnergy ≤ maxEnergy`, 1..16 lines ≤280 chars); `avatar` must be `wren`, `gardener` or `merchant` (default
+  `wren`); all active routes are path-found and validated when the runtime is created.
 - Scene props: at most 64 per world, supported assets `tree`/`cafe-set`/`well`/`bench`/`lantern`/`fence`, x/z within
   bounds, yaw finite radians, scale in `[0.25, 4]`. Scene is host-local `/worlds` data and never signed.
 - Garden energy: optional; `max`/`starting`/costs/regen finite within `[0, 10000]` and costs/starting/regen `≤ max`;

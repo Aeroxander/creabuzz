@@ -1,14 +1,20 @@
 #!/usr/bin/env node
-// villager.glb — an original procedural, skinned low-poly villager for One Game.
+// villager.glb — an original procedural, skinned low-poly villager for One Game,
+// with two palette/outfit variants (Moss the gardener, Pip the merchant).
 //
 //   node scripts/world-assets/villager/villager.mjs            # generate + self-validate
 //   node scripts/world-assets/villager/villager.mjs --check    # validate the existing GLB only
 //   node scripts/world-assets/villager/villager.mjs --out P    # write somewhere else
+//   node scripts/world-assets/villager/villager.mjs --variant gardener   # villager-gardener.glb
+//   node scripts/world-assets/villager/villager.mjs --variant merchant   # villager-merchant.glb
 //
-// Wren, the village guide and gardener: a cozy stylised humanoid (1.762 m incl.
-// straw hat) with a chestnut bun, cream shirt, moss-green tunic, canvas apron
-// with a pocket flower, leather belt/pouch and boots. Built only from numbers in
-// this file — no third-party assets, textures, fonts, UVs or normal maps.
+// Wren (default), the village guide and gardener: a cozy stylised humanoid
+// (1.762 m incl. straw hat) with a chestnut bun, cream shirt, moss-green tunic,
+// canvas apron with a pocket flower, leather belt/pouch and boots. Moss and Pip
+// are the same mesh, rig, weights and clips with different palette values from
+// assets.mjs VARIANTS (plus small hat-band/apron/shirt colour changes); only the
+// 18 material base colours differ. Built only from numbers in this pack — no
+// third-party assets, textures, fonts, UVs or normal maps.
 //
 // Everything is deterministic: built-in modules only, no randomness, no
 // timestamps, no external tools. Output is a self-contained glTF 2.0 binary:
@@ -56,12 +62,22 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { VARIANTS } from './assets.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '../../..');
 const args = process.argv.slice(2);
-const outIndex = args.indexOf('--out');
-const OUT = outIndex >= 0 && args[outIndex + 1] ? resolve(args[outIndex + 1]) : resolve(REPO, 'gameweb/public/world-assets/villager/villager.glb');
+const argValue = (name) => {
+  const i = args.indexOf(name);
+  return i >= 0 && args[i + 1] ? args[i + 1] : null;
+};
+const VARIANT_KEY = argValue('--variant') ?? 'wren';
+const VARIANT = VARIANTS[VARIANT_KEY];
+if (!VARIANT) {
+  console.error(`unknown --variant "${VARIANT_KEY}"; expected one of: ${Object.keys(VARIANTS).join(', ')}`);
+  process.exit(2);
+}
+const OUT = argValue('--out') ? resolve(argValue('--out')) : resolve(REPO, 'gameweb/public/world-assets/villager', VARIANT.file);
 const CHECK_ONLY = args.includes('--check');
 
 // glTF stores little-endian floats; every supported build machine is LE, but
@@ -76,26 +92,38 @@ const f32 = Math.fround;
 // baseColorFactor glTF expects. Matte Principled look; only the brass buckle,
 // buttons and flower centre use a little metallic.
 
-const MATERIALS = [
-  { name: 'VillagerSkin', hex: '#EDBE96', roughness: 0.62 },
-  { name: 'VillagerBlush', hex: '#E07A62', roughness: 0.7 },
-  { name: 'VillagerHair', hex: '#6B4226', roughness: 0.66 },
-  { name: 'VillagerEye', hex: '#2E2118', roughness: 0.32 },
-  { name: 'VillagerEyeShine', hex: '#FFF6E4', roughness: 0.2 },
-  { name: 'VillagerMouth', hex: '#9C5B45', roughness: 0.55 },
-  { name: 'VillagerStraw', hex: '#E3B75C', roughness: 0.82 },
-  { name: 'VillagerStrawShade', hex: '#C4923F', roughness: 0.84 },
-  { name: 'VillagerCream', hex: '#F1E4C8', roughness: 0.78 },
-  { name: 'VillagerTunic', hex: '#5F7A3F', roughness: 0.8 },
-  { name: 'VillagerApron', hex: '#EAD9B4', roughness: 0.82 },
-  { name: 'VillagerTrousers', hex: '#6B4A33', roughness: 0.84 },
-  { name: 'VillagerLeather', hex: '#5A3D2A', roughness: 0.72 },
-  { name: 'VillagerBoots', hex: '#4A3222', roughness: 0.66 },
-  { name: 'VillagerBootCuff', hex: '#9A6B3F', roughness: 0.7 },
-  { name: 'VillagerTerracotta', hex: '#C25B36', roughness: 0.7 },
-  { name: 'VillagerBrass', hex: '#D2A24C', roughness: 0.42, metallic: 0.35 },
-  { name: 'VillagerSprout', hex: '#7BA64B', roughness: 0.7 },
+// Material slot contract (names, order, roughness, metallic) is shared by every
+// variant; only the hex color comes from VARIANTS[key].palette. Slot names stay
+// stable across variants on purpose (e.g. VillagerTerracotta carries the hat
+// band/bow and pocket trim, so Moss's is moss green and Pip's is teal). Wren's
+// palette is identical to the original literal table, keeping its GLB
+// byte-identical.
+const MATERIAL_SLOTS = [
+  { name: 'VillagerSkin', slot: 'skin', roughness: 0.62 },
+  { name: 'VillagerBlush', slot: 'blush', roughness: 0.7 },
+  { name: 'VillagerHair', slot: 'hair', roughness: 0.66 },
+  { name: 'VillagerEye', slot: 'eye', roughness: 0.32 },
+  { name: 'VillagerEyeShine', slot: 'eyeShine', roughness: 0.2 },
+  { name: 'VillagerMouth', slot: 'mouth', roughness: 0.55 },
+  { name: 'VillagerStraw', slot: 'straw', roughness: 0.82 },
+  { name: 'VillagerStrawShade', slot: 'strawShade', roughness: 0.84 },
+  { name: 'VillagerCream', slot: 'cream', roughness: 0.78 },
+  { name: 'VillagerTunic', slot: 'tunic', roughness: 0.8 },
+  { name: 'VillagerApron', slot: 'apron', roughness: 0.82 },
+  { name: 'VillagerTrousers', slot: 'trousers', roughness: 0.84 },
+  { name: 'VillagerLeather', slot: 'leather', roughness: 0.72 },
+  { name: 'VillagerBoots', slot: 'boots', roughness: 0.66 },
+  { name: 'VillagerBootCuff', slot: 'bootCuff', roughness: 0.7 },
+  { name: 'VillagerTerracotta', slot: 'terracotta', roughness: 0.7 },
+  { name: 'VillagerBrass', slot: 'brass', roughness: 0.42, metallic: 0.35 },
+  { name: 'VillagerSprout', slot: 'sprout', roughness: 0.7 },
 ];
+
+const MATERIALS = MATERIAL_SLOTS.map(({ name, slot, roughness, metallic = 0 }) => {
+  const hex = VARIANT.palette[slot];
+  if (!hex) throw new Error(`variant "${VARIANT.key}" has no palette entry for "${slot}" (${name})`);
+  return { name, hex, roughness, ...(metallic ? { metallic } : {}) };
+});
 
 function hexToLinear(hex) {
   const h = hex.replace('#', '');
@@ -1809,11 +1837,11 @@ if (!CHECK_ONLY) {
 const report = validateGlb(OUT);
 const relativeOut = OUT.startsWith(REPO + '/') ? OUT.slice(REPO.length + 1) : OUT;
 console.log('');
-console.log(`villager.glb — ${relativeOut}`);
+console.log(`${VARIANT.file} — ${relativeOut}`);
 if (report.stats) {
   const s = report.stats;
   const b = s.bounds;
-  console.log(`  "${'Wren, the village guide'}" · ${s.vertices} vertices · ${s.triangles} triangles · ${s.materials} materials · ${s.primitives} primitives · ${s.joints}-joint skin · ${(report.bytes.length / 1024).toFixed(1)} KB`);
+  console.log(`  "${`${VARIANT.displayName}, the ${VARIANT.role.toLowerCase()}`}" (${VARIANT.key} palette) · ${s.vertices} vertices · ${s.triangles} triangles · ${s.materials} materials · ${s.primitives} primitives · ${s.joints}-joint skin · ${(report.bytes.length / 1024).toFixed(1)} KB`);
   console.log(`  bounds ${b.size[0].toFixed(3)} × ${b.size[1].toFixed(3)} × ${b.size[2].toFixed(3)} m (W × H × D), minY ${b.min[1].toFixed(3)}, centre x/z ${s.centre.x.toFixed(3)}/${s.centre.z.toFixed(3)}`);
   console.log(`  joints: ${s.jointNames.join(', ')}`);
   for (const clip of s.clips) {

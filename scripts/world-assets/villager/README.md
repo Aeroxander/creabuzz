@@ -1,17 +1,32 @@
-# Villager — Wren, the village guide
+# Villagers — Wren the guide, Moss the gardener, Pip the merchant
 
-A single original, procedural, **skinned low-poly villager** for the Harvest
-Moon-style Creaton world (branch `gameframework`): a cozy village guide and
-gardener with a straw hat, chestnut bun, cream shirt, moss-green tunic, canvas
-apron with a pocket daisy, leather belt and pouch, and cuffed boots. One skinned
-mesh on a 15-joint humanoid rig with five clips — `Idle`, `Walk`, `Run`, `Jump`,
-`Use` — that load through the same contract as `sprout.glb`:
+Three original, procedural, **skinned low-poly villagers** for the Harvest
+Moon-style Creaton world (branch `gameframework`), built from one shared mesh:
+
+- **Wren, the village guide** — the reference character and default output:
+  straw hat with a terracotta ribbon bow, chestnut bun, cream shirt, moss-green
+  tunic, canvas apron with a pocket daisy, leather belt/pouch and cuffed boots.
+- **Moss, the gardener** — golden-olive tunic/overalls, tan/olive apron, straw
+  hat with a deep moss-green band, warm golden-brown hair, cream shirt and
+  brass/cream accents.
+- **Pip, the merchant** — terracotta tunic, deep teal apron and hat band,
+  butter-ochre shirt, deep plum trousers and leather, dark espresso hair and
+  brass accents.
+
+All three GLBs share the **same skinned mesh, 15-joint humanoid rig, 18 material
+slots and five clips** — `Idle`, `Walk`, `Run`, `Jump`, `Use` — and differ only
+in their material base colours. They load through the same contract as
+`sprout.glb`:
 
 ```ts
 const bytes = await (await fetch('/world-assets/villager/villager.glb')).arrayBuffer();
 const prefab = Scene.prefab(bytes);
 const idle = Animation.clip({ glb: bytes, animation: 'Idle' });
 // Animation.clip({ glb: bytes, animation: 'Walk' | 'Run' | 'Jump' | 'Use' })
+
+// Variants: fetch one of the other two GLBs instead.
+// /world-assets/villager/villager-gardener.glb  → Moss
+// /world-assets/villager/villager-merchant.glb  → Pip
 ```
 
 The pipeline is **Node 24 generator (procedural glTF 2.0) → Baku/Psychoscript
@@ -21,9 +36,11 @@ normal maps, fonts or morph targets.
 
 | What | Where |
 | --- | --- |
-| GLB | [`gameweb/public/world-assets/villager/villager.glb`](../../../gameweb/public/world-assets/villager/villager.glb) |
+| Wren GLB (default, unchanged) | [`gameweb/public/world-assets/villager/villager.glb`](../../../gameweb/public/world-assets/villager/villager.glb) |
+| Moss GLB | [`gameweb/public/world-assets/villager/villager-gardener.glb`](../../../gameweb/public/world-assets/villager/villager-gardener.glb) |
+| Pip GLB | [`gameweb/public/world-assets/villager/villager-merchant.glb`](../../../gameweb/public/world-assets/villager/villager-merchant.glb) |
 | Manifest | [`gameweb/public/world-assets/villager/manifest.json`](../../../gameweb/public/world-assets/villager/manifest.json) |
-| 6 previews | [`previews/`](../../../gameweb/public/world-assets/villager/previews/) — hero, four clip stills, 2×2 clip sheet |
+| 8 previews | [`previews/`](../../../gameweb/public/world-assets/villager/previews/) — Wren hero, four clip stills and 2×2 clip sheet; Moss hero; Pip hero |
 | Deliverable scripts | this folder: `villager.mjs`, `villager-preview.js`, `assets.mjs`, `validate.mjs`, `run.sh`, `README.md` |
 
 ## Quick start
@@ -40,17 +57,20 @@ export PATH="$HOME/.local/bin:$PATH"
 # repo Node 24 (run.sh activates this itself when present)
 . ./bin/activate-hermit
 
-# rebuild the GLB, previews and clip sheet, validate, write the manifest (from the repo root)
+# rebuild all three GLBs, previews and clip sheet, validate, write the manifest (from the repo root)
 bash scripts/world-assets/villager/run.sh
 
-# or just the deterministic GLB generator + its built-in self-check
-node scripts/world-assets/villager/villager.mjs
+# or just one deterministic GLB generator + its built-in self-check
+node scripts/world-assets/villager/villager.mjs                    # Wren → villager.glb
+node scripts/world-assets/villager/villager.mjs --variant gardener  # Moss → villager-gardener.glb
+node scripts/world-assets/villager/villager.mjs --variant merchant  # Pip → villager-merchant.glb
 ```
 
-`run.sh` exits non-zero if the generator self-check, the Baku preview, the
-contact sheet or any validator check fails, and makes the public outputs
-world-readable (`chmod 644`). It only resets/closes its own Baku sessions
-(`creaton-villager-preview`, `creaton-villager-sheet`).
+`run.sh` exits non-zero if any generator self-check, Baku preview, the contact
+sheet or any validator check fails, and makes the public outputs world-readable
+(`chmod 644`). It only resets/closes its own Baku sessions
+(`creaton-villager-preview`, `creaton-villager-sheet`,
+`creaton-villager-gardener`, `creaton-villager-merchant`).
 
 Environment overrides:
 
@@ -58,36 +78,50 @@ Environment overrides:
 | --- | --- | --- |
 | `BAKU_RUNTIME_DIR` | `/tmp/creaton-baku-runtime` | Baku daemon/session/shader-cache root |
 | `BAKU_VILLAGER_BUILD_DIR` | `/tmp/creaton-villager-build` | JSON reports from Baku (used for preview cross-checks and luminance stats) |
-| `BAKU_SESSION_PREFIX` | `creaton-villager` | Session names: `<prefix>-preview`, `<prefix>-sheet` |
+| `BAKU_SESSION_PREFIX` | `creaton-villager` | Session names: `<prefix>-preview`, `<prefix>-sheet`, `<prefix>-gardener`, `<prefix>-merchant` |
 | `GLTF_VALIDATOR_MODULE` | unset | Optional path to the npm `gltf-validator` module (also auto-detected in `/tmp/gltf-validator/node_modules/gltf-validator`) |
 
 ## Files
 
 ```
 scripts/world-assets/villager/
-  villager.mjs          dependency-free Node 24 generator for villager.glb + built-in self-check
-                        (--check to validate the existing GLB, --out P to write elsewhere)
-  villager-preview.js   Baku/Psychoscript preview: imports the GLB, checks rig/action names,
-                        renders the hero Idle + four clip stills; preview-only stage dressing
-  assets.mjs            source metadata: character/palette, rig, clips, budgets, preview list,
-                        confirmations
-  validate.mjs          independent Node GLB/PNG byte-level validator + Khronos runner + manifest writer
-  run.sh                one-command rebuild + preview + sheet + validate
+  villager.mjs          Node 24 generator for all three GLBs + built-in self-check
+                        (--variant wren|gardener|merchant; --check; --out P)
+  villager-preview.js   Baku/Psychoscript preview: imports a GLB, checks rig/action names,
+                        renders Wren's hero + four clip stills, or a hero-only still for Moss/Pip;
+                        preview-only stage dressing
+  assets.mjs            source metadata: VARIANTS (display name/role/description/palette for
+                        Wren/Moss/Pip), shared rig, clips, budgets, preview list, confirmations
+  validate.mjs          independent Node GLB/PNG byte-level validator for all three GLBs,
+                        variant-parity check, Khronos runner + manifest writer
+  run.sh                one-command rebuild (3 GLBs) + Wren previews/sheet + Moss/Pip heroes + validate
   README.md             this file
 
 gameweb/public/world-assets/villager/
   villager.glb
+  villager-gardener.glb
+  villager-merchant.glb
   manifest.json
   previews/
-    villager.png              1024x768  hero, Idle at ~0.42 s
+    villager.png              1024x768  Wren hero, Idle at ~0.42 s
     villager-walk.png          512x512  Walk still
     villager-run.png           512x512  Run still
     villager-jump.png          512x512  Jump still (apex)
     villager-use.png           512x512  Use still (wave)
     villager-clips.png        1054x1153  2x2 labelled clip sheet (Baku contact sheet)
+    gardener.png              1024x768  Moss hero, Idle at ~0.42 s
+    merchant.png              1024x768  Pip hero, Idle at ~0.42 s
 ```
 
-## Character — Wren, the village guide
+## Characters — one model, three palettes
+
+The geometry, rig, skin weights and clips below are **shared by all three
+GLBs**. The model was authored for Wren, the village guide; Moss and Pip reuse
+it unchanged and swap only material base colours. Everything in this section
+describes the shared mesh, using Wren's colours as the reference unless stated
+otherwise.
+
+### Wren, the village guide (reference palette, default output)
 
 Wren is a friendly, readable stylised villager, **1.762 m** tall including the
 straw hat, standing in a relaxed **A-pose** and **facing +Z** (glTF). The
@@ -122,44 +156,95 @@ tapered oriented tubes, oriented boxes, a closed surface of revolution for the
 hat, and thin curved apron panels. Every triangle owns its vertices and one
 hard face normal (flat shading).
 
+### Moss, the gardener
+
+Same model, recoloured as a cozy working gardener:
+
+- **Hat:** golden straw with a **deep moss-green ribbon band and bow** (Wren's
+  terracotta slot) — the strongest silhouette-level cue after the apron.
+- **Hair:** warm **golden-brown** cap, bun, side locks and fringe (vs Wren's
+  chestnut), with the same brows.
+- **Torso and sleeves:** **golden-olive tunic/overalls** (`#77823A`) against the
+  cream shirt, so the body reads as olive workwear rather than Wren's moss green.
+- **Apron:** **tan/olive canvas** (`#B49A5C`) with a cream pocket, green pocket
+  trim and the same brass-centred daisy and leaves; leather straps with brass
+  buttons.
+- **Legs and boots:** olive-brown trousers, warm saddle-brown leather, dark
+  olive-brown boots with tan cuffs; slightly warmer skin and blush.
+- **Accents:** brass (`#D4A64E`) and cream, tying back to Wren's pack palette.
+
+Compared with Wren, 15 of the 18 material colours differ. The tan/olive apron,
+green hat band and golden-brown hair are visible from the front and from game
+distance; the geometry silhouette is identical by design.
+
+### Pip, the merchant
+
+Same model, recoloured as a warmer, more mercantile villager:
+
+- **Hair:** **dark espresso** (`#3B2A22`) cap, bun, side locks, fringe and brows.
+- **Hat:** warmer straw with a **deep teal ribbon band and bow** (Wren's
+  terracotta slot), paired with the teal apron.
+- **Torso and sleeves:** **terracotta tunic** (`#B5512D`) with **butter-ochre
+  shirt** (`#E9C987`) sleeves, collar, rolled cuffs and tunic hem trim.
+- **Apron:** **deep teal** bib and skirt (`#2B6B68`) with a butter-ochre pocket
+  and teal pocket trim; same brass-centred daisy whose leaves are now a deeper
+  teal-green.
+- **Legs and boots:** **deep plum trousers**, plum-brown leather belt/pouch/
+  straps and boots, with tan/brass boot cuffs.
+- **Accents:** brighter brass (`#D9AB50`), slightly deeper warm skin and blush.
+
+Compared with Wren, 17 of the 18 material colours differ (only the eye highlight
+is shared); Moss and Pip differ in 17 as well. The terracotta torso, teal
+apron/hat band, ochre sleeves and plum legs give Pip a distinct colour block
+from both Wren and Moss at game scale.
+
 ### Palette and materials
 
-18 named Principled materials, in this order (base colours are stored as linear
-`baseColorFactor`; hex below is the sRGB source). Palette ties into the café,
-tree and homestead assets: warm timber browns, moss green, oat cream, terracotta,
-straw gold and a little brass.
+18 named Principled material **slots**, in this order, shared by all three GLBs
+(base colours are stored as linear `baseColorFactor`; hex below is the sRGB
+source). Wren's palette ties into the café, tree and homestead assets: warm
+timber browns, moss green, oat cream, terracotta, straw gold and a little brass.
 
-| # | Material | sRGB | Tris | Used for |
-| --- | --- | --- | ---: | --- |
-| 1 | `VillagerSkin` | `#EDBE96` | 620 | head, ears, neck, nose, forearms, hands, thumbs |
-| 2 | `VillagerBlush` | `#E07A62` | 96 | cheek ovals |
-| 3 | `VillagerHair` | `#6B4226` | 332 | hair cap, bun, side locks, fringe, brows |
-| 4 | `VillagerEye` | `#2E2118` | 128 | eyes |
-| 5 | `VillagerEyeShine` | `#FFF6E4` | 48 | eye highlights |
-| 6 | `VillagerMouth` | `#9C5B45` | 32 | smile |
-| 7 | `VillagerStraw` | `#E3B75C` | 84 | hat crown and brim top |
-| 8 | `VillagerStrawShade` | `#C4923F` | 60 | hat rim and underside |
-| 9 | `VillagerCream` | `#F1E4C8` | 250 | shirt sleeves/cuffs, collar, tunic hem trim, pocket, daisy petals |
-| 10 | `VillagerTunic` | `#5F7A3F` | 276 | tunic body, shoulder caps |
-| 11 | `VillagerApron` | `#EAD9B4` | 136 | apron bib and skirt |
-| 12 | `VillagerTrousers` | `#6B4A33` | 264 | pelvis, thighs, knees, shins |
-| 13 | `VillagerLeather` | `#5A3D2A` | 96 | belt, pouch body, apron straps |
-| 14 | `VillagerBoots` | `#4A3222` | 312 | boot shafts, toes, heels, soles |
-| 15 | `VillagerBootCuff` | `#9A6B3F` | 68 | boot cuffs, pouch flap |
-| 16 | `VillagerTerracotta` | `#C25B36` | 136 | hat ribbon and bow, pocket trim |
-| 17 | `VillagerBrass` | `#D2A24C` | 96 | strap buttons, pouch stud, daisy centre (metallic 0.35) |
-| 18 | `VillagerSprout` | `#7BA64B` | 20 | daisy leaves |
-| | **Total** | | **3,054** | |
+**Slot names are stable across variants.** The mesh and material contract is
+identical, so each slot keeps its name even when a variant puts a different
+colour in it — most notably `VillagerTerracotta`, which is the hat band/bow and
+pocket trim (terracotta for Wren, moss green for Moss, teal for Pip), and
+`VillagerCream`, which is the shirt/trim/pocket/petals (oat cream for Wren and
+Moss, butter-ochre for Pip). Roughness and metallic are identical per slot in
+all three files; only the base colour differs.
+
+| # | Material slot | Wren | Moss (gardener) | Pip (merchant) | Tris | Used for |
+| --- | --- | --- | --- | --- | ---: | --- |
+| 1 | `VillagerSkin` | `#EDBE96` | `#E7B88C` | `#E5B183` | 620 | head, ears, neck, nose, forearms, hands, thumbs |
+| 2 | `VillagerBlush` | `#E07A62` | `#DD8064` | `#D9775F` | 96 | cheek ovals |
+| 3 | `VillagerHair` | `#6B4226` | `#8C5A2E` | `#3B2A22` | 332 | hair cap, bun, side locks, fringe, brows |
+| 4 | `VillagerEye` | `#2E2118` | `#2E2118` | `#2A1E17` | 128 | eyes |
+| 5 | `VillagerEyeShine` | `#FFF6E4` | `#FFF6E4` | `#FFF6E4` | 48 | eye highlights |
+| 6 | `VillagerMouth` | `#9C5B45` | `#9C5B45` | `#94513F` | 32 | smile |
+| 7 | `VillagerStraw` | `#E3B75C` | `#D9B35C` | `#D6A34C` | 84 | hat crown and brim top |
+| 8 | `VillagerStrawShade` | `#C4923F` | `#B98D3C` | `#B17D34` | 60 | hat rim and underside |
+| 9 | `VillagerCream` | `#F1E4C8` | `#F0E6C9` | `#E9C987` | 250 | shirt sleeves/cuffs, collar, tunic hem trim, pocket, daisy petals |
+| 10 | `VillagerTunic` | `#5F7A3F` | `#77823A` | `#B5512D` | 276 | tunic body, shoulder caps |
+| 11 | `VillagerApron` | `#EAD9B4` | `#B49A5C` | `#2B6B68` | 136 | apron bib and skirt |
+| 12 | `VillagerTrousers` | `#6B4A33` | `#5F5232` | `#56384F` | 264 | pelvis, thighs, knees, shins |
+| 13 | `VillagerLeather` | `#5A3D2A` | `#6A492C` | `#3F2E3A` | 96 | belt, pouch body, apron straps |
+| 14 | `VillagerBoots` | `#4A3222` | `#463A25` | `#34272F` | 312 | boot shafts, toes, heels, soles |
+| 15 | `VillagerBootCuff` | `#9A6B3F` | `#A27A42` | `#AD7C42` | 68 | boot cuffs, pouch flap |
+| 16 | `VillagerTerracotta` | `#C25B36` | `#3F5C30` | `#2F7472` | 136 | hat ribbon/bow and pocket trim (green for Moss, teal for Pip) |
+| 17 | `VillagerBrass` | `#D2A24C` | `#D4A64E` | `#D9AB50` | 96 | strap buttons, pouch stud, daisy centre (metallic 0.35) |
+| 18 | `VillagerSprout` | `#7BA64B` | `#6B9740` | `#4F8A5A` | 20 | daisy leaves |
+| | **Total** | | | | **3,054** | |
 
 Metallic is 0 for every material except brass (0.35); roughness ranges from
 0.2 (eye shine) to 0.84 (trousers/straw shade). All materials are
 `doubleSided: true` (thin apron, leaves, brim underside) and have no textures,
-extensions or emission. The colours and roughness/metallic values are asserted
-against this palette in both the generator and `validate.mjs`.
+extensions or emission. For every variant, the colours are asserted against
+`VARIANTS[key].palette` in both the generator and `validate.mjs`; the shared
+roughness/metallic/name/order values are asserted too.
 
 ## Rig and skinning
 
-The GLB has **17 nodes**: armature `VillagerRig` (node 0), 15 joints (nodes
+Each GLB has **17 nodes**: armature `VillagerRig` (node 0), 15 joints (nodes
 1–15), and the skinned mesh node `VillagerBody` (node 16). Skin `VillagerSkin`
 lists joints in the order below (`JOINTS_0` = joint index 0–14); skeleton =
 `Root`. The rest pose is pure translation, so each **inverse bind matrix is
@@ -183,7 +268,9 @@ T(−pivot)** (column-major; identity for Root).
 | `Shin.R` | 13 | Thigh.R | (−0.10, 0.50, 0) | right knee, shin |
 | `Foot.R` | 14 | Shin.R | (−0.10, 0.10, 0) | right boot cuff/shaft, toe, heel, sole |
 
-Left is +X (the character faces +Z, so its left hand is on the +X side).
+Left is +X (the character faces +Z, so its left hand is on the +X side). The
+rig, node names, skin, inverse bind matrices, weights and vertex data are
+byte-identical in all three GLBs (the shared BIN chunk is compared by SHA-256).
 
 **Why skinned rather than rigid node-animated parts:** a single skinned mesh on a
 small humanoid skeleton is exactly the proven `sprout.mjs` pattern, so
@@ -214,7 +301,8 @@ from vertical, elbows slightly bent, legs straight, soles flat on y = 0.
 
 ## Clips
 
-All clips use LINEAR samplers, start at t = 0 with strictly increasing key
+All three GLBs carry the same five clips with byte-identical sampler data. All
+clips use LINEAR samplers, start at t = 0 with strictly increasing key
 times, and share one input (time) accessor per clip. Rotation values are
 quaternions from Euler degrees in the order `Z * Y * X` (X = pitch, Y = yaw,
 Z = roll); translation tracks store absolute node translations; scale is a
@@ -298,22 +386,34 @@ at z = −0.095 m, and hair spans z = −0.215…+0.138 m (back bun to front fri
 
 ## Measured dimensions and budgets
 
-Measured by `validate.mjs` from the on-disk GLB (`manifest.json` holds full
+Measured by `validate.mjs` from the on-disk GLBs (`manifest.json` holds full
 precision, material details, per-joint vertex counts, clip targets and bounds):
+
+| Variant | File | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| Wren (guide) | `villager.glb` | 355,596 (347.3 KB) | `0022ef253433c87ba022bf33fb52ac9d9bf8c727f4cf3267f89f49910afbc2fe` |
+| Moss (gardener) | `villager-gardener.glb` | 355,600 (347.3 KB) | `4d705b37191313968514cdaa170659b655d73aca2b948f5a9f84e1547385eca4` |
+| Pip (merchant) | `villager-merchant.glb` | 355,600 (347.3 KB) | `6417eee790e3035d1d62d29039ef065ea05fd18bf480b75fbb315deb7b5747ea` |
 
 | Metric | Measured | Budget / expected |
 | --- | --- | --- |
-| File | `villager.glb`, **355,596 bytes (347.3 KB)** | 30 KB–500 KB ✅ |
+| File bytes (each) | **347.3 KB** (355,596–355,600 bytes) | 30 KB–500 KB ✅ |
 | Dimensions W × H × D | **0.7691 × 1.7620 × 0.5448 m** | W 0.65–0.95, H 1.65–1.82, D 0.45–0.75 ✅ |
 | Bounds | x −0.3845…+0.3845, y 0…1.7620, z −0.2724…+0.2724 | minY = 0.000; centre x/z = 0.000 / 0.000 ✅ |
-| Triangles | **3,054** (18 primitives) | 900–4,000 ✅ |
-| Vertices | **6,570** (flat-shaded; polygons own their vertices) | 1,500–12,000 ✅ |
-| Materials | **18** | 6–18 ✅ |
+| Triangles | **3,054** each (18 primitives) | 900–4,000 ✅ |
+| Vertices | **6,570** each (flat-shaded; polygons own their vertices) | 1,500–12,000 ✅ |
+| Materials | **18** slots each (54 material instances total) | 6–18 ✅ |
 | Joints | **15** (14 with geometry + motion-only Root) | 15 ✅ |
 | Animations | **5** (`Idle`, `Walk`, `Run`, `Jump`, `Use`) | exactly those names ✅ |
 | Accessors / bufferViews / nodes | 168 / 168 / 17 | one embedded buffer, all in bounds ✅ |
 | Textures / images / UVs / morph targets | 0 / 0 / 0 / none | none ✅ |
 | Extensions | none (`extensionsUsed` absent) | core glTF 2.0 ✅ |
+
+The GLB byte difference (4 bytes) comes only from JSON float formatting for
+different base colours; the BIN chunk is identical in all three files
+(317,776 bytes, SHA-256 `eecf8571e57c4e5bd9e7e7f47c0e98cd396df247e61f9c2eca60b95b79e34718`).
+`variantParity.differingMaterialColors` records 15 differing slots for
+Wren↔Moss, 17 for Wren↔Pip and 17 for Moss↔Pip.
 
 Height is the straw-hat crown top (1.762 m); the head itself reaches 1.687 m.
 Width is set by the mitten hands (±0.3845 m); depth by the 12-sided hat brim.
@@ -330,13 +430,26 @@ top at about 2.29 m; the apex hand centre reaches 2.434 m.
 | [`previews/villager-jump.png`](../../../gameweb/public/world-assets/villager/previews/villager-jump.png) | 512×512 | 262,295 | 0.688 / 0.132 / 0.09% | Jump, frame 6 (≈0.25 s, apex, root +0.44 m, arms raised) |
 | [`previews/villager-use.png`](../../../gameweb/public/world-assets/villager/previews/villager-use.png) | 512×512 | 262,866 | 0.689 / 0.134 / 0.14% | Use, frame 6 (≈0.25 s, bow + raised-hand wave) |
 | [`previews/villager-clips.png`](../../../gameweb/public/world-assets/villager/previews/villager-clips.png) | 1054×1153 | 1,064,805 | 0.608 / 0.255 / 0.08% | 2×2 labelled sheet of the four clip stills (Baku `render.contact_sheet`, `--detail true`) |
+| [`previews/gardener.png`](../../../gameweb/public/world-assets/villager/previews/gardener.png) | 1024×768 | 755,069 | 0.675 / 0.148 / 0.10% | **Moss** hero: imported `villager-gardener.glb` holding Idle at frame 10 (~0.42 s) on the same preview stage |
+| [`previews/merchant.png`](../../../gameweb/public/world-assets/villager/previews/merchant.png) | 1024×768 | 756,001 | 0.664 / 0.155 / 0.10% | **Pip** hero: imported `villager-merchant.glb` holding Idle at frame 10 (~0.42 s) on the same preview stage |
 
-All six images are non-blank per Baku's render reports (`is_blank: false`;
-`std_luma` 0.132–0.255; `mean_luma` 0.608–0.697; `clipped_pct` ≤ 0.14%). The
-hero is rendered with EEVEE at 48 samples through a 55 mm lens; clip stills use
-40 samples and a 50 mm lens from a wider three-quarter camera so the Jump apex
-fits. The hero framing places the hat top near 13% and the boot soles near 90%
-of the image height, centred horizontally.
+All eight images are non-blank per Baku's render reports (`is_blank: false`;
+`std_luma` 0.132–0.255; `mean_luma` 0.608–0.697; `clipped_pct` ≤ 0.14%). Each
+hero is rendered with EEVEE at 48 samples through a 55 mm lens; Wren's clip
+stills use 40 samples and a 50 mm lens from a wider three-quarter camera so the
+Jump apex fits. The hero framing places the hat top near 13% and the boot soles
+near 90% of the image height, centred horizontally.
+
+The three heroes use the identical preview camera, lighting and stage, so a
+pixel diff between them isolates the recoloured character. Against Wren's hero,
+the changed pixels for Moss are dominated by tan/olive apron and straw tones
+and for Pip by teal and terracotta tones; the Baku reports confirm all three
+renders are non-blank and the validator cross-checks each import.
+
+Wren's six previews were already present before this round; the two full
+pipeline runs here reproduced the pre-existing Wren hero, clip stills and sheet
+**byte-for-byte** (same SHA-256s as the baseline), so they were kept intact
+rather than rewritten with different framing or settings.
 
 **Preview-only stage dressing** (built after import, never exported and never
 present in the GLB; `Prev*` materials): grass ground plane, six flagstones
@@ -360,9 +473,11 @@ VIL=scripts/world-assets/villager
 PUB=gameweb/public/world-assets/villager
 mkdir -p "$PUB/previews" /tmp/creaton-villager-build
 
-# 1. deterministic GLB + generator self-check
-node "$VIL/villager.mjs"
-node "$VIL/villager.mjs" --check          # validate the existing GLB only
+# 1. deterministic GLBs + generator self-check (Wren is the default output)
+node "$VIL/villager.mjs"                    # → villager.glb (byte-identical default)
+node "$VIL/villager.mjs" --variant gardener  # → villager-gardener.glb (Moss)
+node "$VIL/villager.mjs" --variant merchant  # → villager-merchant.glb (Pip)
+node "$VIL/villager.mjs" --check             # validate the existing Wren GLB only
 
 # 2. import + render in Baku (hero Idle + four clip stills)
 ba --session creaton-villager-preview session.reset --width 1024 --height 768 --samples 32
@@ -381,31 +496,47 @@ ba --session creaton-villager-sheet render.contact_sheet \
   --detail true > /tmp/creaton-villager-build/sheet.json
 rm -f "$PUB/previews/"*.cells.json
 
-# 4. validate + write manifest
+# 3b. hero previews for Moss and Pip (hero-only; one new Baku session each)
+for spec in "gardener:gardener.png:Moss:gardener.json" "merchant:merchant.png:Pip:merchant.json"; do
+  IFS=: read -r variant hero name report <<< "$spec"
+  ba --session "creaton-villager-$variant" session.reset --width 1024 --height 768 --samples 32
+  ba --session "creaton-villager-$variant" script "$PWD/$VIL/villager-preview.js" --root "$PWD" \
+    --module_paths "$PWD/scripts/world-assets" --timeout_ms 900000 \
+    --params "{\"outDir\":\"$PWD/$PUB\",\"previewDir\":\"$PWD/$PUB/previews\",\"glb\":\"$PWD/$PUB/villager-$variant.glb\",\"heroFile\":\"$hero\",\"heroOnly\":true,\"variant\":\"$variant\",\"assetId\":\"$variant\",\"displayName\":\"$name\"}" \
+    > "/tmp/creaton-villager-build/$report"
+  ba --session "creaton-villager-$variant" session.shutdown
+done
+
+# 4. validate all three GLBs + write manifest
 node "$VIL/validate.mjs" --build-dir /tmp/creaton-villager-build
 
 # 5. free only the sessions this run owns
 ba --session creaton-villager-preview session.shutdown
 ba --session creaton-villager-sheet session.shutdown
+ba --session creaton-villager-gardener session.shutdown
+ba --session creaton-villager-merchant session.shutdown
 ```
 
 `--module_paths "$PWD/scripts/world-assets"` lets `villager-preview.js` import
 the shared, unmodified spike helpers `../spike/lib/geo.js` and
 `../spike/lib/stage.js` (Baku refuses imports that leave the script's own
 directory unless their root is listed). No spike file is edited.
-`villager.mjs` has no imports beyond Node built-ins.
+`villager.mjs` imports only Node built-ins and the sibling `assets.mjs` (the
+single source of truth for the three palettes); it has no third-party
+dependencies. `--variant wren|gardener|merchant` selects the palette and default
+output file; `--out P` still overrides the path, and `--check` only validates.
 
 `validate.mjs` can run standalone: `node
 scripts/world-assets/villager/validate.mjs [--build-dir DIR]`. Without the Baku
 reports it skips the preview cross-checks and luminance stats and warns for
-each; all structural, budget, clip and PNG checks still run.
+each; all structural, budget, parity, clip and PNG checks still run.
 
 ## Validation
 
 There are three independent layers:
 
-1. **Generator self-check — `villager.mjs`** re-parses the bytes it just wrote
-   and verifies: GLB container/alignment; one embedded buffer; node count,
+1. **Generator self-check — `villager.mjs`** runs for each `--variant`, re-parses
+   the bytes it just wrote and verifies: GLB container/alignment; one embedded buffer; node count,
    names, hierarchy, rest translations; skin joints/skeleton; inverse bind
    matrices = T(−pivot); material names/counts/base colours/roughness/metallic/
    doubleSided and no texture/emission/extension fields; one mesh with exactly
@@ -416,34 +547,52 @@ There are three independent layers:
    increasing key times from 0; unit quaternions; loop first/last equality;
    one-shot rest-pose endpoints; no loop root translation; Jump root peak 0.44 m;
    and that **every animation value equals the authored clip data**. It then
-   runs the FK pose checks listed above. Any failure exits non-zero.
+   runs the FK pose checks listed above. All three variants report
+   `validation: 0 errors`; any failure exits non-zero.
 
-2. **Pack validator — `validate.mjs`** independently re-parses `villager.glb`
+2. **Pack validator — `validate.mjs`** independently re-parses all three GLBs
    from bytes and re-measures everything for the manifest: container/chunks,
-   buffer/accessor bounds, palette, nodes/hierarchy, skin + inverse bind
-   matrices, mesh attributes, hard weights, normals/winding, indices, bounds,
-   budgets, base at ground, x/z centring, orientation evidence, clip names/
-   durations/channels/keys/endpoints/root motion, and the authored channel
-   targets. It cross-checks the Baku preview report (import status, armature,
-   15 bones, mesh, 18 materials, five actions, frame ranges, rendered files/
-   clips/sizes, four distinct clip stills) and every PNG (signature, chunk walk
-   with CRC32, IHDR dimensions, IDAT/IEND, Baku luminance stats). It runs the
-   Khronos glTF-Validator when the module is available and writes
-   `manifest.json` only when every check passes.
+   buffer/accessor bounds, per-variant palette, nodes/hierarchy, skin + inverse
+   bind matrices, mesh attributes, hard weights, normals/winding, indices,
+   bounds, budgets, base at ground, x/z centring, orientation evidence, clip
+   names/durations/channels/keys/endpoints/root motion, and the authored channel
+   targets. It then verifies **variant parity**: the BIN chunks must be
+   byte-identical, the JSON must be identical apart from the 18 material
+   `baseColorFactor` values, and each pair must differ in at least 6 material
+   colours (observed: 15 / 17 / 17). It cross-checks each of the three Baku
+   import reports (import status, armature, 15 bones, mesh, 18 materials, five
+   actions, frame ranges, rendered files/clips/sizes, four distinct Wren clip
+   stills) and every PNG (signature, chunk walk with CRC32, IHDR dimensions,
+   IDAT/IEND, Baku luminance stats). It runs the Khronos glTF-Validator on all
+   three GLBs when the module is available and writes `manifest.json` only when
+   every check passes.
 
 3. **Khronos glTF-Validator** (npm `gltf-validator`, GPL-3.0) — run
    automatically by `validate.mjs` when installed, and also run manually on the
-   final build. It rejects zero errors/warnings; the observed result is stored
-   under `khronosValidator` in the manifest.
+   final build. It requires zero errors/warnings per file; per-file results are
+   stored under `khronosValidator.files` in the manifest.
 
 ### Evidence from the final build
 
-`node scripts/world-assets/villager/villager.mjs` (also the first step of
-`run.sh`):
+`bash scripts/world-assets/villager/run.sh` (exit 0) runs the generator
+self-check for each variant, the Baku previews/sheet and the validator. The
+three generator summaries share the same counts, bounds, clips and FK numbers;
+the only differences are the file name, display line and palette:
 
 ```
 villager.glb — gameweb/public/world-assets/villager/villager.glb
-  "Wren, the village guide" · 6570 vertices · 3054 triangles · 18 materials · 18 primitives · 15-joint skin · 347.3 KB
+  "Wren, the village guide and gardener" (wren palette) · 6570 vertices · 3054 triangles · 18 materials · 18 primitives · 15-joint skin · 347.3 KB
+  ...
+  validation: 0 errors
+villager-gardener.glb — gameweb/public/world-assets/villager/villager-gardener.glb
+  "Moss, the gardener" (gardener palette) · 6570 vertices · 3054 triangles · 18 materials · 18 primitives · 15-joint skin · 347.3 KB
+  ...
+  validation: 0 errors
+villager-merchant.glb — gameweb/public/world-assets/villager/villager-merchant.glb
+  "Pip, the merchant" (merchant palette) · 6570 vertices · 3054 triangles · 18 materials · 18 primitives · 15-joint skin · 347.3 KB
+  ...
+  validation: 0 errors
+
   bounds 0.769 × 1.762 × 0.545 m (W × H × D), minY 0.000, centre x/z 0.000/0.000
   joints: Root, Hips, Spine, Chest, Head, UpperArm.L, Forearm.L, UpperArm.R, Forearm.R, Thigh.L, Shin.L, Foot.L, Thigh.R, Shin.R, Foot.R
   Idle  2.000 s  loop      10 channels, 5 keys
@@ -453,20 +602,24 @@ villager.glb — gameweb/public/world-assets/villager/villager.glb
   Use   0.600 s  one-shot  14 channels, 8 keys
   pose check: lowest boot sole — Idle -0.004 m, Walk -0.009 m, Run -0.000 m, Use -0.003 m, Jump apex 0.533 m (root lift 0.44 m)
   pose check: Use wave hand (-0.578, 1.571, 0.326) · Jump apex hand (0.147, 2.434, 0.138) · rest hand x 0.345
-  validation: 0 errors
 ```
 
-`bash scripts/world-assets/villager/run.sh` (final validation table):
+(The `bounds`/clip/pose lines above are identical for all three variants; the
+generator prints them for each.)
+
+Final validation table (from `run.sh`):
 
 ```
 Villager pack — validation
   repo:      /Volumes/ExternalSSD/Applications/creabuzz
   Baku:      0.7.5
   Node:      v24.15.0
-  reports:   preview.json, sheet.json from /tmp/creaton-villager-build
+  reports:   preview.json, sheet.json, gardener.json, merchant.json from /tmp/creaton-villager-build
 
-  ASSET      FILE           W x H x D (m)           MIN Y   CENTRE X/Z   TRIS  VERTS  MATS  JOINTS      BYTES
-  villager   villager.glb   0.769 x 1.762 x 0.545   0.000  0.000/0.000   3054   6570    18      15   347.3 KB
+  ASSET        FILE                     W x H x D (m)           MIN Y   CENTRE X/Z   TRIS  VERTS  MATS  JOINTS      BYTES
+  wren         villager.glb             0.769 x 1.762 x 0.545   0.000  0.000/0.000   3054   6570    18      15   347.3 KB
+  gardener     villager-gardener.glb    0.769 x 1.762 x 0.545   0.000  0.000/0.000   3054   6570    18      15   347.3 KB
+  merchant     villager-merchant.glb    0.769 x 1.762 x 0.545   0.000  0.000/0.000   3054   6570    18      15   347.3 KB
 
   CLIPS    DURATION  PLAYBACK CHANNELS  KEYS  ROOT MOTION
   Idle      2.000 s  loop           10     5  none (in-place)
@@ -485,57 +638,77 @@ Villager pack — validation
   previews/villager-jump.png       512x512       256.1 KB  0.688 / 0.132 / 0.09%
   previews/villager-use.png        512x512       256.7 KB  0.689 / 0.134 / 0.14%
   previews/villager-clips.png      1054x1153    1039.8 KB  0.608 / 0.255 / 0.08%
+  previews/gardener.png            1024x768      737.4 KB  0.675 / 0.148 / 0.10%
+  previews/merchant.png            1024x768      738.3 KB  0.664 / 0.155 / 0.10%
 
-  Baku import: armature VillagerRig (15 bones) + mesh VillagerBody; actions [Idle, Jump, Run, Use, Walk]; fps 24
-  Baku bones: Root, Hips, Spine, Chest, Head, UpperArm.L, Forearm.L, UpperArm.R, Forearm.R, Thigh.L, Shin.L, Foot.L, Thigh.R, Shin.R, Foot.R
-  Khronos glTF-Validator 2.0.0-dev.3.10: errors=0 warnings=0 infos=0 hints=0
+  Baku import villager.glb: armature VillagerRig (15 bones) + mesh VillagerBody; actions [Idle, Jump, Run, Use, Walk]; fps 24; 5 render(s)
+  Baku import villager-gardener.glb: armature VillagerRig (15 bones) + mesh VillagerBody; actions [Idle, Jump, Run, Use, Walk]; fps 24; 1 render(s)
+  Baku import villager-merchant.glb: armature VillagerRig (15 bones) + mesh VillagerBody; actions [Idle, Jump, Run, Use, Walk]; fps 24; 1 render(s)
+  variant parity: BIN chunks identical (eecf8571e57c…, 317776 bytes); JSON identical except 18 baseColorFactors; differing material colours: wren-gardener=15, wren-merchant=17, gardener-merchant=17
+  Khronos glTF-Validator 2.0.0-dev.3.10 villager.glb: errors=0 warnings=0 infos=0 hints=0
+  Khronos glTF-Validator 2.0.0-dev.3.10 villager-gardener.glb: errors=0 warnings=0 infos=0 hints=0
+  Khronos glTF-Validator 2.0.0-dev.3.10 villager-merchant.glb: errors=0 warnings=0 infos=0 hints=0
 
-OK — 1 GLB (3054 triangles, 6570 vertices, 18 materials, 15 joints, 347.3 KB), 5 clips, 6 previews.
+
+OK — 3 GLBs (9162 triangles, 19710 vertices, 18 material slots, 15 joints, 1041.8 KB total), 5 clips each, 8 previews.
 manifest: gameweb/public/world-assets/villager/manifest.json
 ```
+
+Manifest totals: `glbFiles: 3`, `variants: 3`, `glbBytes: 1,066,796`,
+`triangles: 9,162`, `vertices: 19,710`, `materials: 18` slots (54 material
+instances), `joints: 15`, `clips: 5`, `previews: 8`.
 
 Baku's raw luminance values are floating point; the CLI formats them to three
 decimals (mean/std) and two decimals (clipped %). `manifest.json` stores the
 3-decimal luminance and the raw `clippedPct` from the Baku report.
 
 **Baku import check** (`villager-preview.js`): the glTF importer reports
-`FINISHED`, armature `VillagerRig` with exactly the 15 authored bones in order,
-mesh object `VillagerBody` with the 18 `Villager*` materials in palette order,
-and actions `Idle, Jump, Run, Use, Walk`. At Baku's 24 fps the action frame
-ranges are Idle `[0, 48]` (2.0 s), Walk `[0, 24]` (1.0 s), Run `[0, 16.8]`
-(0.7 s), Jump `[0, 12]` (0.5 s), Use `[0, 14.4]` (0.6 s), matching the glTF
-durations. The preview then renders Idle at frame 10 (0.42 s), Walk/Run at
-frame 0, Jump at frame 6 (0.25 s) and Use at frame 6 (0.25 s).
+`FINISHED` for each GLB — armature `VillagerRig` with exactly the 15 authored
+bones in order, mesh object `VillagerBody` with the 18 `Villager*` material
+slots in palette order, and actions `Idle, Jump, Run, Use, Walk`. At Baku's
+24 fps the action frame ranges are Idle `[0, 48]` (2.0 s), Walk `[0, 24]`
+(1.0 s), Run `[0, 16.8]` (0.7 s), Jump `[0, 12]` (0.5 s), Use `[0, 14.4]`
+(0.6 s), matching the glTF durations. Wren's preview renders Idle at frame 10
+(0.42 s) plus the four clip stills; Moss and Pip render only the Idle hero at
+frame 10 (0.42 s), each in its own Baku session.
 
 **Khronos glTF-Validator 2.0.0-dev.3.10** (npm `gltf-validator`, run by
 `validate.mjs` and manually):
 
 ```
-villager.glb: errors=0 warnings=0 infos=0 hints=0
-validator 2.0.0-dev.3.10 | animationCount 5 | materialCount 18 | drawCallCount 18 | totalVertexCount 6570 | totalTriangleCount 3054
+villager.glb:          errors=0 warnings=0 infos=0 hints=0
+villager-gardener.glb: errors=0 warnings=0 infos=0 hints=0
+villager-merchant.glb: errors=0 warnings=0 infos=0 hints=0
+validator 2.0.0-dev.3.10 | per GLB: animationCount 5 | materialCount 18 | drawCallCount 18 | totalVertexCount 6570 | totalTriangleCount 3054
 ```
 
-`gltf-validator` reports 0 errors, 0 warnings, 0 infos and 0 hints, including
-the skin and all five animations. It is **not required** by `run.sh`; install
-it once and `validate.mjs` picks it up (or point `GLTF_VALIDATOR_MODULE` at it):
+All three files report 0 errors, 0 warnings, 0 infos and 0 hints, including the
+skin and all five animations. The validator is **not required** by `run.sh`;
+install it once and `validate.mjs` picks it up (or point
+`GLTF_VALIDATOR_MODULE` at it):
 
 ```sh
 mkdir -p /tmp/gltf-validator && cd /tmp/gltf-validator
 npm init -y >/dev/null && npm install gltf-validator >/dev/null
 cd - >/dev/null
 node scripts/world-assets/villager/validate.mjs --build-dir /tmp/creaton-villager-build
-# → Khronos glTF-Validator 2.0.0-dev.3.10: errors=0 warnings=0 infos=0 hints=0
+# → each of the three GLBs: errors=0 warnings=0 infos=0 hints=0
 ```
 
 Without the module, `validate.mjs` prints a warning and records
 `khronosValidator.available: false`; all other checks still run.
 
-**Reproducibility:** `run.sh` was run twice on the final build and the SHA-256
-hashes of the GLB, manifest and all six PNGs matched byte-for-byte:
+**Reproducibility:** `run.sh` was run twice on the final build (after the
+validator refactor) and the SHA-256 hashes of all three GLBs, the manifest and
+all eight PNGs matched byte-for-byte:
 
 ```
+4d705b37191313968514cdaa170659b655d73aca2b948f5a9f84e1547385eca4  villager-gardener.glb
+6417eee790e3035d1d62d29039ef065ea05fd18bf480b75fbb315deb7b5747ea  villager-merchant.glb
 0022ef253433c87ba022bf33fb52ac9d9bf8c727f4cf3267f89f49910afbc2fe  villager.glb
-85b98a762a396df7aa38a1115fe9b52ecbc92e83d302d20127627c5254646662  manifest.json
+12a3c5ba2c7c9e801799e1f010960bfbe05514348f764511e03686c9ebb839aa  manifest.json
+81e370596faf2b70febc203d09bd86e63bfb060e91a6c6e518e95a4418bcf523  previews/gardener.png
+b2dc85e3694f1a87669567d0f0d5d6da446cc073431c2881f8649ee1d4e59e13  previews/merchant.png
 ca559767f3ea1f095324dcbe375b723df619ee8b7206e2e6e08e63cf8807651a  previews/villager-clips.png
 ca3976ff218a6e8877a7fe8fc0c09641192dc259babd0e3ee9590b7d4b3f736a  previews/villager-jump.png
 88537f5c361175928164534382a23483772fcbb78dcee95cb38c88adf026a9e1  previews/villager-run.png
@@ -544,8 +717,13 @@ e86996e3092abd1cfb347e92418864ee35d7df9b9c2a8a8f3b6f3f4206c7e675  previews/villa
 a702ba1f2eabe7726775e962b1e938d27b1c89a74eb51d48e2dd914bce206867  previews/villager.png
 ```
 
-After the runs, `ba session.list` showed no `creaton-villager-*` sessions —
-`run.sh`'s `EXIT` trap closes only its own two.
+**Wren unchanged:** before this round's edits, the checked-in `villager.glb`
+hashed to `0022ef253433c87ba022bf33fb52ac9d9bf8c727f4cf3267f89f49910afbc2fe`
+(355,596 bytes); after the variant work and two full rebuilds it is identical.
+The six pre-existing Wren preview hashes also match their pre-edit baseline.
+
+After the runs, `ba session.list` showed no Baku sessions — `run.sh`'s `EXIT`
+trap closes only its own four (`-preview`, `-sheet`, `-gardener`, `-merchant`).
 
 ### Optional extra validation
 
@@ -553,8 +731,9 @@ The Khronos validator is described above. A direct One Game client load
 (`Scene.prefab` + `Animation.clip`) was **not** run as part of this pack's
 checks because the `one/game` runtime is not installed in this checkout; the
 compatibility evidence is the sprout-identical node/skin/clip structure, core
-glTF 2.0 with no extensions, Khronos 0/0/0/0 and the successful Baku glTF
-import with the expected armature, bones and actions. The `sprout.glb` loader
+glTF 2.0 with no extensions, Khronos 0/0/0/0 for all three GLBs and the
+successful Baku glTF import of each with the expected armature, bones and
+actions. The `sprout.glb` loader
 code path in `gameweb/src/features/lab/` was read (not modified) to confirm the
 `Scene.prefab(bytes)` + `Animation.clip({ glb: bytes, animation: "<name>" })`
 contract and the clip names.
@@ -567,14 +746,24 @@ contract and the clip names.
 - **18 materials** is the top of the 6–18 budget; all are used and each is one
   primitive (18 draw calls in the validator's estimate). Merging similar colours
   would reduce material count but works against the palette readability.
+- **Variants are palette-only by design.** Moss and Pip reuse Wren's mesh, skin
+  weights, 15-joint rig and five clips; only the 18 material base colours
+  differ. Material slot names stay stable (`VillagerTerracotta` is the hat
+  band/bow and pocket trim, so it is green for Moss and teal for Pip; the
+  `VillagerCream` slot is butter-ochre for Pip). Geometry/outfit *shape* changes
+  would be a new asset, not a variant. The validator enforces this contract
+  (identical BIN chunk; JSON identical apart from base colours; ≥ 6 differing
+  material colours per pair).
 - **Run's forward lean is in Hips + Spine + Chest (4° + 6° + 4° = 14°), not
   Root**, to keep the boots on the ground without IK. Idle/Walk/Run have small
   residual boot-sole deviations (−0.004 m / −0.009 m / 0.000 m) by design; Jump
   and Use are tuned to 0.000 / −0.003 m. There is no foot IK or foot-lock; this
   is a stylised FK cycle.
-- **Extra previews:** the brief asked for `previews/villager.png`; this pack also
-  ships four 512×512 clip stills and a 2×2 labelled clip sheet so the five clips
-  are visible as evidence. They are validated like the hero.
+- **Extra previews:** beyond the three hero previews (`villager.png`,
+  `gardener.png`, `merchant.png`), the pack keeps Wren's four 512×512 clip
+  stills and 2×2 labelled clip sheet so the five shared clips are visible as
+  evidence. Moss and Pip are hero-only (no clip sheets), as requested. All eight
+  images are validated like the heroes.
 - **Contact-sheet sidecar:** Baku writes `villager-clips.cells.json` next to the
   sheet; `run.sh` removes it, and the validator warns if any unexpected file is
   left in the public folder.
@@ -582,22 +771,25 @@ contract and the clip names.
   when absent, that one check is skipped with a warning and the manifest records
   it as unavailable.
 - **Preview-only dressing** (path, flowers, fence, shrubs, planter) is never
-  exported; the GLB has only the 18 `Villager*` materials.
+  exported; each GLB has only the 18 `Villager*` material slots.
 - **Baku Blender coordinates:** the preview script imports the unmodified spike
-  helpers and therefore works in Blender's Z-up/−Y-front space; the GLB itself
-  is +Y-up/+Z-front. No conversion node or rotation is baked into the GLB.
+  helpers and therefore works in Blender's Z-up/−Y-front space; the GLBs
+  themselves are +Y-up/+Z-front. No conversion node or rotation is baked in.
 - **Flat-shaded vertex count** (6,570 for 3,054 triangles) is higher than a
   smooth-shaded mesh would be because every polygon owns its vertices and every
   triangle is flat. File size remains 347.3 KB (well under 500 KB).
 - **Determinism:** the generator writes fixed data with no timestamps; the
   preview's dressing uses seeded PRNGs. Two full runs produced identical bytes
-  for the GLB, manifest and all PNGs (see hashes above).
+  for all three GLBs, the manifest and all eight PNGs (see hashes above). The
+  manifest is deterministic and now documents three assets (hence ~102 KB);
+  Wren's GLB and six previews remain byte-identical to their pre-variant
+  baseline.
 
 ## Cleanup
 
 ```sh
 # stop any sessions this pack still owns (safe if already closed)
-for s in preview sheet; do ba --session "creaton-villager-$s" session.shutdown; done
+for s in preview sheet gardener merchant; do ba --session "creaton-villager-$s" session.shutdown; done
 # remove temp build reports / validator scratch (not in git)
 rm -rf /tmp/creaton-villager-build /tmp/gltf-validator-villager
 # optional: remove the shared Baku runtime cache (affects the spike/homestead too)
@@ -606,11 +798,12 @@ rm -rf /tmp/creaton-villager-build /tmp/gltf-validator-villager
 
 ## License / attribution
 
-- **Asset:** original procedural work created for Creaton (December 2026),
+- **Assets:** original procedural work created for Creaton (December 2026),
   generated by `scripts/world-assets/villager/villager.mjs` (Node.js) and
-  rendered by `villager-preview.js` (Baku / Psychoscript). No third-party art
-  assets, textures, fonts, models or reference rigs. Free to use within the
-  Creaton project.
+  rendered by `villager-preview.js` (Baku / Psychoscript): `villager.glb`
+  (Wren), `villager-gardener.glb` (Moss) and `villager-merchant.glb` (Pip), plus
+  all eight preview images. No third-party art assets, textures, fonts, models
+  or reference rigs. Free to use within the Creaton project.
 - **Baku** 0.7.5: GPL-3.0-or-later, © Anomaly; <https://github.com/anomalyco/baku>.
   Build-time tool only; not linked into the generated assets.
 - **Blender** 5.3.0: GPL-3.0-or-later, © Blender Foundation; bundled inside Baku
@@ -618,6 +811,6 @@ rm -rf /tmp/creaton-villager-build /tmp/gltf-validator-villager
 - **Khronos glTF-Validator** 2.0.0-dev.3.10 (npm `gltf-validator`): Apache-2.0,
   build-time validation only.
 - Only `scripts/world-assets/villager/**` and
-  `gameweb/public/world-assets/villager/**` were created for this pack. No
-  spike/homestead files, app source, host/services code or other READMEs were
-  modified, and nothing was committed.
+  `gameweb/public/world-assets/villager/**` were created or modified for this
+  pack. No spike/homestead files, app source, host/services code or other
+  READMEs were modified, and nothing was committed.

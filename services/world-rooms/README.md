@@ -20,7 +20,9 @@ Worlds can also configure deterministic **host NPCs** (`npcs`: id/name/kind/rout
 `schedule`; at most 32, ≤128 route points, speed ≤20, 1..16 lines of ≤280 chars, 1..16 contiguous schedule segments with
 cycle ≤86400 s and activity ≤64 chars). The runtime builds a 1 m A* grid over the collision layout, path-finds every
 active route/schedule leg at creation (any unreachable route rejects runtime creation), advances followers once per
-tick and sends every NPC in `world:interest.npcs` (`talkable`, `activity` included) to all observers. Schedules are
+tick and sends every NPC in `world:interest.npcs` (`avatar`, `talkable`, `activity` included) to all observers. `avatar`
+selects the reference client's skinned villager rig (`wren` default, `gardener`, `merchant`; any other value fails
+startup); it is presentation only, never persisted or in signed gameplay. Schedules are
 fixed cycles keyed by the persisted world clock: the host selects the `[from,to)` segment for
 `elapsedSeconds % cycleSeconds`, resets to the segment's route start on a change (`nearestWalkable`), and reports the
 segment's `activity` (null when unscheduled); a one-point segment stands still. NPC/schedule state is ephemeral, not in
@@ -35,7 +37,9 @@ order from live state: active `activity`, `hasItem`/`minCount` inventory, and in
 (only when Garden energy is enabled); first match wins, else base `dialogue`; an empty chosen pool returns
 `npc_no_dialogue`. Rules only choose configured lines; client payload fields beyond `npcId` are ignored. The CLI
 defaults and `examples/local.json` include a looping, talkable `Guide` with a 90 s `greeting` (0..30) / `patrolling`
-(30..90) schedule, three base lines and three rules (low energy, turnip in pocket, patrolling).
+(30..90) schedule, three base lines and three rules (low energy, turnip in pocket, patrolling). Both worlds also include
+stationary **Moss** (avatar `gardener`, activity `tending` at (6.5,6), carrot rule) and **Pip** (avatar `merchant`,
+activity `trading` at (11.5,1.5), tomato rule).
 
 Worlds can also declare decorative **scene props** (`scene.props`: supported Baku assets `tree`, `cafe-set`, `well`,
 `bench`, `lantern`, `fence`; at most 64, finite x/z within bounds, yaw radians, scale 0.25..4; malformed/unknown entries
@@ -126,4 +130,5 @@ equality, restart/clock behavior), 9 scene-prop tests (config validation/default
 separation, demo props/collision), 17 garden-energy tests (config/defaults/limits, state and old saves,
 costs/interact/exhaustion, independence, regen/rounding, restart persistence, exports, interest//worlds) and 13
 contextual-dialogue-rule tests (config/limits, activity/inventory/energy selection, precedence/fallback, pool cursors,
-events/cooldown, demo rules; 134 tests total).
+events/cooldown, demo rules) and 8 NPC-avatar tests (default/wren/gardener/merchant, invalid values, NpcView avatar,
+demo three-NPC data, both demo worlds opening; 142 tests total).

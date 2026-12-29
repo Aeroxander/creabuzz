@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Rebuild the Villager asset from scratch: the Node 24 glTF generator + its
-# self-check, the Baku preview (hero Idle + four clip stills), the 2x2 clip
-# contact sheet, then validation + manifest.
+# Rebuild the Villager pack from scratch: the Node 24 glTF generator + its
+# self-check for all three palette variants (Wren, Moss the gardener, Pip the
+# merchant), Wren's Baku preview (hero Idle + four clip stills + 2x2 clip
+# contact sheet), one Baku hero preview each for Moss and Pip, then validation
+# + manifest.
 #
 #   bash scripts/world-assets/villager/run.sh
 #
@@ -29,6 +31,8 @@ export PATH="$HOME/.local/bin:$PATH"
 
 S_PREVIEW="$PREFIX-preview"
 S_SHEET="$PREFIX-sheet"
+S_GARDENER="$PREFIX-gardener"
+S_MERCHANT="$PREFIX-merchant"
 
 if ! command -v ba >/dev/null 2>&1; then
   cat >&2 <<'EOF'
@@ -68,15 +72,19 @@ echo ""
 
 cleanup() {
   # Close only the sessions this script owns; ignore "already closed".
-  for s in "$S_PREVIEW" "$S_SHEET"; do
+  for s in "$S_PREVIEW" "$S_SHEET" "$S_GARDENER" "$S_MERCHANT"; do
     ba --session "$s" session.shutdown >/dev/null 2>&1 || true
   done
 }
 trap cleanup EXIT
 
-# 1. Generate the GLB (deterministic, built-in modules only) and self-validate it.
-echo "[glb] generating + self-checking villager.glb ..."
-node "$VILLAGER_DIR/villager.mjs"
+# 1. Generate the three GLBs (deterministic; Node built-ins + local assets.mjs)
+#    and self-validate each one. Wren is the default variant and keeps the
+#    original file name/bytes; Moss and Pip are palette-only variants.
+for variant in wren gardener merchant; do
+  echo "[glb] generating + self-checking $variant ..."
+  node "$VILLAGER_DIR/villager.mjs" --variant "$variant"
+done
 
 # 2. Import the GLB in Baku and render the hero Idle preview + four clip stills.
 echo "[preview] reset session '$S_PREVIEW' and run villager-preview.js ..."
@@ -114,6 +122,28 @@ echo "[sheet] ok"
 # Baku writes a cells.json sidecar next to every contact sheet; keep previews clean.
 rm -f "$PREVIEW_DIR"/*.cells.json
 
+# 3b. Hero previews for the two palette variants (Moss and Pip). Each uses its
+#     own Baku session and renders only the Idle hero still at 1024x768.
+render_hero() {
+  local variant="$1" glb="$2" hero="$3" asset_id="$4" display_name="$5" session="$6" report="$7"
+  echo "[preview] reset session '$session' and render previews/$hero ..."
+  ba --session "$session" session.reset --width 1024 --height 768 --samples 32 >/dev/null
+  local params
+  params="{\"outDir\":\"$PUBLIC_DIR\",\"previewDir\":\"$PREVIEW_DIR\",\"glb\":\"$PUBLIC_DIR/$glb\",\"heroFile\":\"$hero\",\"heroOnly\":true,\"variant\":\"$variant\",\"assetId\":\"$asset_id\",\"displayName\":\"$display_name\"}"
+  if ! ba --session "$session" script "$VILLAGER_DIR/villager-preview.js" --root "$REPO_ROOT" \
+      --module_paths "$REPO_ROOT/scripts/world-assets" --timeout_ms 900000 \
+      --params "$params" >"$BUILD_DIR/$report" 2>"$BUILD_DIR/${report%.json}.err"; then
+    echo "!! $variant preview failed; tail of $BUILD_DIR/${report%.json}.err:" >&2
+    tail -c 2500 "$BUILD_DIR/${report%.json}.err" >&2 || true
+    exit 1
+  fi
+  ba --session "$session" session.shutdown >/dev/null 2>&1 || true
+  echo "[preview] ok ($variant)"
+}
+
+render_hero gardener villager-gardener.glb gardener.png gardener Moss "$S_GARDENER" gardener.json
+render_hero merchant villager-merchant.glb merchant.png merchant Pip "$S_MERCHANT" merchant.json
+
 # 4. Validate + write the manifest (also runs the Khronos validator when available).
 echo ""
 node "$VILLAGER_DIR/validate.mjs" --build-dir "$BUILD_DIR"
@@ -121,4 +151,4 @@ node "$VILLAGER_DIR/validate.mjs" --build-dir "$BUILD_DIR"
 # 5. Make the public outputs world-readable so a local web server or another
 # user can serve them. (Baku writes its PNGs with owner-only permissions.)
 chmod 755 "$PUBLIC_DIR" "$PREVIEW_DIR" 2>/dev/null || true
-chmod 644 "$PUBLIC_DIR"/villager.glb "$PUBLIC_DIR"/manifest.json "$PREVIEW_DIR"/*.png 2>/dev/null || true
+chmod 644 "$PUBLIC_DIR"/*.glb "$PUBLIC_DIR"/manifest.json "$PREVIEW_DIR"/*.png 2>/dev/null || true

@@ -405,13 +405,15 @@ interface InterestPayload {
   players: Array<{ pubkey: string; name: string; x: number; z: number; yaw: number }>;
   plots: Array<{ plotId: string; x: number; z: number; width: number; depth: number; owner: string | null;
                  crop: { crop: string; plantedAt: number; watered: boolean; stage: 0|1|2|3; readyAt: number } | null }>;
-  npcs: Array<{ id: string; name: string; kind: string; x: number; z: number; yaw: number; speed: number;
+  npcs: Array<{ id: string; name: string; kind: string; avatar: string; x: number; z: number; yaw: number; speed: number;
                  talkable: boolean; activity: string | null }>;
 }
 ```
 
 `npcs` is a host-local extension for the reference world rooms (the kernel does not define NPCs); `speed` is the
-current follower speed and `0` when the actor is stopped. `talkable` is true when the NPC has base scripted dialogue or at least one contextual dialogue rule; clients
+current follower speed and `0` when the actor is stopped. `avatar` is a host-config presentation hint (`wren`, `gardener` or `merchant` in the reference host) naming which
+villager rig the client should use; it is not gameplay state and clients fall back to Wren/sprout/boxes if that rig is
+unavailable. `talkable` is true when the NPC has base scripted dialogue or at least one contextual dialogue rule; clients
 should prompt only those actors, while the host re-checks dialogue, range and session state on the command. `activity`
 is the active schedule segment's label, or `null` when the NPC has no schedule; a host with schedules picks the segment
 for `elapsedSeconds % cycleSeconds` using half-open `[from, to)` intervals and resets the NPC to that segment's route

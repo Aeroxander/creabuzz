@@ -150,9 +150,10 @@ console, mute/ban persistence or appeals workflow; those are product surfaces to
 ## 6. NPCs: scripts, Jev and LLMs
 
 The reference host now has a **route + schedule + contextual scripted-dialogue** NPC layer: each world's `npcs` config
-supplies waypoints, speed, `loop`, optional `dialogue` lines, optional `dialogueRules` (activity/inventory/energy
-conditions selecting a line pool, first match else base) and an optional contiguous `schedule` of timed `[from,to)`
-activity segments with per-segment routes (keyed by the persisted world clock, reset to the segment start on a change).
+supplies an `avatar` rig hint (`wren`, `gardener`, `merchant`), waypoints, speed, `loop`, optional `dialogue` lines,
+optional `dialogueRules` (activity/inventory/energy conditions selecting a line pool, first match else base) and an
+optional contiguous `schedule` of timed `[from,to)` activity segments with per-segment routes (keyed by the persisted
+world clock, reset to the segment start on a change).
 The runtime path-finds the active routes once at creation with the shared `NavigationGrid`/`PathFollower`, advances them
 deterministically on the tick, replicates every NPC (including its `activity`) in `world:interest.npcs` to all observers
 and handles `talk {npcId}` by range-checking the authoritative pose and cycling the host-selected scripted pool (pool

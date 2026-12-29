@@ -1,10 +1,19 @@
-// villager-preview.js — Baku preview of villager.glb (not an exporter).
+// villager-preview.js — Baku preview of a villager GLB (not an exporter).
 //
 // Run (see README.md / run.sh):
 //   ba --session creaton-villager-preview session.reset --width 1024 --height 768 --samples 32
 //   ba --session creaton-villager-preview script scripts/world-assets/villager/villager-preview.js \
 //      --root . --module_paths scripts/world-assets \
 //      --params '{"outDir":"<abs>/gameweb/public/world-assets/villager","previewDir":"<abs>/.../previews"}'
+//
+// Default params render Wren: villager.glb -> previews/villager.png (hero) plus
+// the four clip stills. Palette variants are hero-only:
+//   --params '{"outDir":"...","previewDir":"...","glb":".../villager-gardener.glb",
+//              "heroFile":"gardener.png","heroOnly":true,"variant":"gardener",
+//              "assetId":"gardener","displayName":"Moss"}'
+//   --params '{"outDir":"...","previewDir":"...","glb":".../villager-merchant.glb",
+//              "heroFile":"merchant.png","heroOnly":true,"variant":"merchant",
+//              "assetId":"merchant","displayName":"Pip"}'
 //
 // Imports the generated GLB with Blender's glTF importer, checks the imported
 // armature / mesh / bone / action names, then renders:
@@ -25,6 +34,11 @@ import { sky, sun, ground, colorManagement, renderSettings } from '../spike/lib/
 const OUT = params.outDir;
 const PREV = params.previewDir;
 const GLB = params.glb ?? `${OUT}/villager.glb`;
+const HERO_FILE = params.heroFile ?? 'villager.png';
+const HERO_ONLY = params.heroOnly === true;
+const VARIANT = params.variant ?? 'wren';
+const ASSET_ID = params.assetId ?? 'villager';
+const DISPLAY_NAME = params.displayName ?? 'Wren';
 const FPS = bpy.context.scene.render.fps;
 
 // ------------------------------------------------------------- import --------
@@ -183,15 +197,19 @@ async function shoot(file, clip, seconds, width, height, view, samples) {
 
 const renders = [];
 // Hero: Idle held at ~0.42 s (gentle inhale + weight shift), like sprout-preview.
-renders.push(await shoot('villager.png', 'Idle', 0.42, 1024, 768, HERO_VIEW, 48));
-// Clip stills at their most readable moments.
-renders.push(await shoot('villager-walk.png', 'Walk', 0.0, 512, 512, CLIP_VIEW, 40));
-renders.push(await shoot('villager-run.png', 'Run', 0.0, 512, 512, CLIP_VIEW, 40));
-renders.push(await shoot('villager-jump.png', 'Jump', 0.25, 512, 512, CLIP_VIEW, 40));
-renders.push(await shoot('villager-use.png', 'Use', 0.27, 512, 512, CLIP_VIEW, 40));
+renders.push(await shoot(HERO_FILE, 'Idle', 0.42, 1024, 768, HERO_VIEW, 48));
+if (!HERO_ONLY) {
+  // Clip stills at their most readable moments (Wren's clip sheet).
+  renders.push(await shoot('villager-walk.png', 'Walk', 0.0, 512, 512, CLIP_VIEW, 40));
+  renders.push(await shoot('villager-run.png', 'Run', 0.0, 512, 512, CLIP_VIEW, 40));
+  renders.push(await shoot('villager-jump.png', 'Jump', 0.25, 512, 512, CLIP_VIEW, 40));
+  renders.push(await shoot('villager-use.png', 'Use', 0.27, 512, 512, CLIP_VIEW, 40));
+}
 
 return {
-  asset: 'villager',
+  asset: ASSET_ID,
+  variant: VARIANT,
+  displayName: DISPLAY_NAME,
   glb: GLB,
   fps: FPS,
   imported: String(imported),

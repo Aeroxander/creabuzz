@@ -150,11 +150,11 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   smoothing; large corrections snap), so remote motion no longer snaps at the tick rate.
 - **Host NPCs, schedules and scripted dialogue:** the runtime simulates configured NPC routes with the shared
   `NavigationGrid`/`PathFollower`, optionally following a contiguous timed `schedule` of activity segments keyed by the
-  persisted world clock, and sends every observer `world:interest.npcs` (`id`, `name`, `kind`, `x`, `z`, `yaw`, current
-  `speed`, `talkable`, `activity`). On a segment change the host resets the NPC to that segment's start; an active
-  one-point segment stands still. `/lab/world` renders host NPCs with the skinned **villager** avatar (`villager.glb`;
-  sprout fallback if the asset is unavailable, box fallback if neither loads), while players keep the sprout avatar
-  (box fallback). It interpolates their transforms, animates from the host-reported speed (`Walk` when moving, `Idle`
+  persisted world clock, and sends every observer `world:interest.npcs` (`id`, `name`, `kind`, `avatar`, `x`, `z`, `yaw`,
+  current `speed`, `talkable`, `activity`). On a segment change the host resets the NPC to that segment's start; an
+  active one-point segment stands still. `/lab/world` preloads the three skinned villager rigs and renders each host NPC
+  with the rig named by its `avatar` (`wren` default, `gardener`, `merchant`; fallback chain: requested rig → Wren →
+  sprout → box), while players keep the sprout avatar (box fallback). It interpolates their transforms, animates from the host-reported speed (`Walk` when moving, `Idle`
   when stopped) and lists them with their
   current `activity` under **Host NPCs** in the Players panel (`world-lab-npcs`, e.g. `Guide guide · greeting`). A
   Garden plot in range keeps priority; otherwise the client
@@ -168,9 +168,11 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   when energy is enabled). The first matching rule in config order supplies the lines; otherwise the base `dialogue`
   applies. Switching line pool starts at line 0; repeated talks cycle/wrap within that pool; returning to an earlier
   pool restarts it. Cursors/cooldown are session-ephemeral and reset on reconnect; client payloads other than `npcId`
-  never affect selection. The demo Guide has low-energy, turnip-in-pocket and patrolling rules above the base lines.
-  Routes, collision and dialogue are host config; NPCs do not block players, are never persisted and are not in the
-  signed manifest.
+  never affect selection. The demo world has three villagers: **Guide** (Wren; greeting/patrolling schedule, base lines
+  and low-energy/turnip/patrolling rules), **Moss** the gardener (avatar `gardener`, stationary at (6.5, 6), `tending`,
+  carrot rule) and **Pip** the merchant (avatar `merchant`, stationary at (11.5, 1.5), `trading`, tomato rule). Routes,
+  collision and dialogue are host config; NPCs do not block players, are never persisted and are not in the signed
+  manifest.
 - **Scene composition:** host `/worlds` may advertise decorative `scene.props` (validated `tree`, `cafe-set`, `well`,
   `bench`, `lantern`, `fence` assets with x/z/yaw/scale). `/lab/world` loads the Baku GLBs from the existing spike set
   (`spike/tree.glb`, `spike/cafe-set.glb`) and the new **homestead pack** (`homestead/well.glb`, `bench.glb`,
@@ -219,6 +221,13 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   interest targets on both clients (`targetDelta 0`), and players stayed sprout avatars. The live demo simultaneously
   loaded the villager, sprout and all six scene assets (nine props / 105 entities). Screenshot:
   [images/one-game-world-lab-villager.png](images/one-game-world-lab-villager.png);
+- a **three-villager run** with two clients against a plaza with Guide (`wren`), Moss (`gardener`) and Pip (`merchant`)
+  at a station: both clients preloaded `villager.glb`, `villager-gardener.glb` and `villager-merchant.glb` plus
+  `sprout.glb`, reported `npcAvatar: "villager"`, fallback false and all three rigs loaded, and each NPC reported its own
+  `avatar` and idle clip in interest and debug (bob agreed on all three). The HUD listed `Guide guide · greeting`,
+  `Moss gardener · tending` and `Pip merchant · trading`; E from spawn (Guide 2.12 m away) focused Guide. The live demo
+  simultaneously loaded all three villagers, all six scene assets and 105 prop entities. Screenshot:
+  [images/one-game-world-lab-villagers.png](images/one-game-world-lab-villagers.png);
 - a **real host-restart run** (Playwright spawned the host itself on port 4212 with a dedicated data dir; grow 4 s;
   energy max 50 / starting 20 / costs 2/1/1 / regen 0.1/s): Alice claimed plot-2, planted and watered (row
   `turnip stage 1`, energy 17.22), walked to x=0.94 and let the host save. After a graceful SIGTERM the host stayed down
@@ -284,11 +293,11 @@ Automated unit tests cover the pure layer: **55 new tests** across collision, ch
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
 4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **86** (69 + 4 manifest-verification + 4
 protocol-template + 4 NPC-talk-helper + 5 scene-transform tests), framework **45** (36 + manifest gameplay + 8 browser
-template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **134 tests** (42 existing + 7
+template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **142 tests** (42 existing + 7
 collision/config/`/worlds` + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1
 legacy-move-gate + 1 crop-selection + 10 NPC route/interest + 11 NPC dialogue + 13 dialogue-rule + 9 NPC schedule + 9
-scene-prop + 17 garden-energy tests; Garden/runtime event assertions cover `data.from`, generic `player:action`,
-`npc:talk`, energy and duplicate suppression).
+scene-prop + 17 garden-energy + 8 NPC-avatar tests; Garden/runtime event assertions cover `data.from`, generic
+`player:action`, `npc:talk`, energy and duplicate suppression).
 `one check` reports 0 errors and `one build` passes.
 
 A Chromium + WebGPU Playwright run against the built lab verified the end-to-end flow:
@@ -323,7 +332,8 @@ Idle).
   avatar and host-advertised Baku café/tree/homestead scenery; legacy `move` is disabled by default. Still missing: the
   lab's `FarmModel` as host Garden (the host Garden is authoritative; optional gardening energy is in place, but tools
   and seasons are not built), NPC needs/utility AI, branching/quest-aware dialogue (contextual activity/inventory/energy
-  rules are in place), additional villager characters/animations and converted CC0 asset packs. Gameplay data does not travel through portals; the target host enforces its own
+  rules are in place), additional distinct villager designs/animations (three palette rigs exist) and converted CC0
+  asset packs. Gameplay data does not travel through portals; the target host enforces its own
   signed rules. The world lab verifies manifest signatures/expiry/host+world binding before using `gameplay`; session
   proofs/portal consent now come from shared `playerSessionProofTemplate`/`portalConsentTemplate` builders and commands
   from `buildCommandEnvelope` (signed with the app's NIP-07/passkey/local signer), so the duplicated browser protocol
@@ -352,14 +362,16 @@ Idle).
 - **No pointer/ray interaction in `/lab/world`, mouse click-to-move or gamepad remapping yet.** The world lab now
   supports proximity + E for the next Garden step; the lab still uses nearest-in-range + E, and no target picking is
   wired.
-- **Asset coverage:** three original procedural packs now total **14 GLBs / 21,434 tris / 21 previews**: the spike set
+- **Asset coverage:** three original procedural packs now total **16 GLBs / 27,542 tris / 23 previews**: the spike set
   (9 GLBs / 16,106 tris / ~1.1 MB / 10 previews: tree, 5 turnip stages, café, sprout), the homestead pack (4 GLBs /
-  2,274 tris / 149.6 KB / 5 previews: well, bench, lantern, fence) and the **villager character pack** (`villager.glb`:
-  3,054 tris, 6,570 verts, 18 materials, 15 joints, 5 clips, 347.3 KB, 6 previews: hero + Walk/Run/Jump/Use + 2×2 sheet;
-  Wren, the village guide, 1.762 m tall). `/lab/world` renders players as sprout and host NPCs as the villager, plus the
-  Baku café/orchard trees and homestead props via host `scene` props. Still missing: additional villager characters,
-  outfits and clips, animals, sitting/carrying/tool animations, LODs, texture/KTX2 pipeline, asset-derived colliders,
-  performance budgets and converted CC0 packs; visual sign-off is a human task.
+  2,274 tris / 149.6 KB / 5 previews: well, bench, lantern, fence) and the **villager character pack** (3 GLBs /
+  9,162 tris / 1,066,796 bytes / 8 previews: Wren `villager.glb` guide in cream/moss, **Moss** `villager-gardener.glb`
+  in olive/tan, **Pip** `villager-merchant.glb` in terracotta/teal; each 3,054 tris, 6,570 verts, 18 material slots, 15
+  joints, five clips, 355,600 bytes and 1.762 m tall; shared rig/clips, palette-only variants; Wren unchanged; Khronos
+  clean). `/lab/world` preloads all three and renders players as sprout and host NPCs with their selected rig, plus the
+  Baku café/orchard trees and homestead props via host `scene` props. Still missing: additional distinct villager
+  designs/outfits and clips, animals, sitting/carrying/tool animations, LODs, texture/KTX2 pipeline, asset-derived
+  colliders, performance budgets and converted CC0 packs; visual sign-off is a human task.
 
 ## Next steps
 
@@ -390,7 +402,7 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 134 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy tests
+pnpm --filter @creaton/world-rooms test        # 142 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar tests
 
 # web client/package tests + build
 cd gameweb

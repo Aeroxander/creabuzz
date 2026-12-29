@@ -264,6 +264,7 @@ test("talk config defaults dialogue to [], trims lines, and keeps only documente
     id: "guide",
     name: "Guide",
     kind: "npc",
+    avatar: "wren",
     route: [{ x: 0, z: 0 }],
     speed: 1.5,
     loop: true,
@@ -275,6 +276,7 @@ test("talk config defaults dialogue to [], trims lines, and keeps only documente
     "id",
     "name",
     "kind",
+    "avatar",
     "route",
     "speed",
     "loop",
@@ -407,10 +409,10 @@ test("talk validates its payload, refuses unknown or silent NPCs, and exposes ta
 
     const views = a.latestInterest().npcs;
     assert.deepEqual(views, [
-      { id: "guide", name: "Guide", kind: "guide", x: GUIDE_POSE.x, z: GUIDE_POSE.z, yaw: 0, speed: 0, talkable: true, activity: null },
-      { id: "silent", name: "Silent", kind: "silent", x: GUIDE_POSE.x, z: GUIDE_POSE.z, yaw: 0, speed: 0, talkable: false, activity: null },
+      { id: "guide", name: "Guide", kind: "guide", avatar: "wren", x: GUIDE_POSE.x, z: GUIDE_POSE.z, yaw: 0, speed: 0, talkable: true, activity: null },
+      { id: "silent", name: "Silent", kind: "silent", avatar: "wren", x: GUIDE_POSE.x, z: GUIDE_POSE.z, yaw: 0, speed: 0, talkable: false, activity: null },
     ]);
-    assert.deepEqual(Object.keys(views[0]!), ["id", "name", "kind", "x", "z", "yaw", "speed", "talkable", "activity"]);
+    assert.deepEqual(Object.keys(views[0]!), ["id", "name", "kind", "avatar", "x", "z", "yaw", "speed", "talkable", "activity"]);
 
     const invalidPayloads: Array<{ name: string; payload: JsonValue }> = [
       { name: "missing npcId", payload: {} },

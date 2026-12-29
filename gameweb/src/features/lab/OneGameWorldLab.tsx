@@ -30,7 +30,13 @@ import { composeScenePart } from "./scene-props";
 const DEFAULT_HOST = "http://localhost:4200";
 const DEFAULT_BOUNDS_HALF_EXTENT = 24;
 const AVATAR_GLB = "/world-assets/spike/sprout.glb";
-const NPC_AVATAR_GLB = "/world-assets/villager/villager.glb";
+/** Villager rigs available to host NPCs, keyed by the host's `avatar` value. Keep in sync with host config. */
+const NPC_AVATAR_GLBS: Record<string, string> = {
+  wren: "/world-assets/villager/villager.glb",
+  gardener: "/world-assets/villager/villager-gardener.glb",
+  merchant: "/world-assets/villager/villager-merchant.glb",
+};
+const DEFAULT_NPC_AVATAR = "wren";
 const INITIAL_CAMERA_ORBIT = { yaw: 0, pitch: 0.58, radius: 12 };
 const MIN_CAMERA_PITCH = 0.2;
 const MAX_CAMERA_PITCH = 1.28;
@@ -88,6 +94,8 @@ interface RemoteAvatar {
   entity: number;
   /** True for host NPCs (villager avatar), false for remote players (sprout avatar). */
   npc: boolean;
+  /** Rig used to animate this avatar; null when it fell back to the box. */
+  playback: AvatarAssets | null;
   animation: AnimationStateMachine;
   clip: string;
   speed: number;
@@ -208,6 +216,7 @@ interface NpcView {
   id: string;
   name: string;
   kind: string;
+  avatar?: string;
   x: number;
   z: number;
   yaw: number;
@@ -398,7 +407,7 @@ export function OneGameWorldLab() {
   const [selfInventory, setSelfInventory] = useState<Record<string, number>>({});
   const [selfEnergy, setSelfEnergy] = useState<{ current: number; max: number } | null>(null);
   const [avatarAssets, setAvatarAssets] = useState<AvatarAssets | "loading" | "failed">("loading");
-  const [npcAssets, setNpcAssets] = useState<AvatarAssets | "loading" | "failed">("loading");
+  const [npcAssets, setNpcAssets] = useState<Record<string, AvatarAssets> | "loading">("loading");
 
   const roomRef = useRef<ColyseusRoom | null>(null);
   const roomMetaRef = useRef<RoomMeta | null>(null);
@@ -492,13 +501,20 @@ export function OneGameWorldLab() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      try {
-        const assets = await fetchAvatarAssets(NPC_AVATAR_GLB);
-        if (!cancelled) setNpcAssets(assets);
-      } catch (error) {
-        console.warn("world lab: villager NPC avatar unavailable; falling back to sprout avatars", error);
-        if (!cancelled) setNpcAssets("failed");
-      }
+      const settled = await Promise.all(
+        Object.entries(NPC_AVATAR_GLBS).map(async ([key, url]) => {
+          try {
+            return [key, await fetchAvatarAssets(url)] as const;
+          } catch (error) {
+            console.warn(`world lab: villager rig "${key}" unavailable; it will fall back`, error);
+            return [key, null] as const;
+          }
+        }),
+      );
+      if (cancelled) return;
+      const loaded: Record<string, AvatarAssets> = {};
+      for (const [key, assets] of settled) if (assets) loaded[key] = assets;
+      setNpcAssets(loaded);
     })();
     return () => {
       cancelled = true;
@@ -659,8 +675,11 @@ export function OneGameWorldLab() {
     let cancelled = false;
     let room: ColyseusRoom | null = null;
     const avatarSet = avatarAssets === "failed" ? null : avatarAssets;
-    // Host NPCs use the villager rig when available; a failed villager fetch falls back to the sprout avatar.
-    const npcPlayback = npcAssets === "failed" ? avatarSet : npcAssets;
+    // Host NPCs use the villager rig named by interest (`avatar`), falling back to Wren, then sprout, then box.
+    const npcRigs = npcAssets;
+    const npcRigFor = (avatar: string | undefined): AvatarAssets | null =>
+      npcRigs[avatar ?? DEFAULT_NPC_AVATAR] ?? npcRigs[DEFAULT_NPC_AVATAR] ?? null;
+    const loadedNpcAvatars = Object.keys(npcRigs);
     const collisionWorld = collisionWorldFor(activeWorld);
     const worldGameplay = gameplayFor(activeWorld);
     const interactionRange =
@@ -711,30 +730,20 @@ export function OneGameWorldLab() {
     interactHintRef.current = "Walk near a plot or NPC and press E.";
     localRef.current = { x: 0, z: 0 };
 
+    const spawnRig = (rig: AvatarAssets, x: number, z: number, yaw: number): number =>
+      world.spawn(
+        Scene.Transform({ position: [x, 0, z], rotation: Scene.turn(yaw) }),
+        Scene.Instance({ prefab: rig.prefab }),
+        Animation.Player({ clip: rig.clips.Idle, loop: true, playing: true, speed: 1 }),
+      );
+
     const spawnAvatar = (x: number, z: number, yaw: number, self: boolean): number => {
-      if (avatarSet) {
-        return world.spawn(
-          Scene.Transform({ position: [x, 0, z], rotation: Scene.turn(yaw) }),
-          Scene.Instance({ prefab: avatarSet.prefab }),
-          Animation.Player({ clip: avatarSet.clips.Idle, loop: true, playing: true, speed: 1 }),
-        );
-      }
+      if (avatarSet) return spawnRig(avatarSet, x, z, yaw);
       const mesh = Scene.mesh(Scene.geometry.box({ size: [0.8, 1.8, 0.8] }));
       return world.spawn(
         Scene.Transform({ position: [x, 0.9, z], rotation: Scene.turn(yaw) }),
         Scene.Model({ mesh, material: Scene.standard, color: Scene.color(self ? "#63c88e" : "#f0b6ff") }),
       );
-    };
-
-    const spawnNpcAvatar = (x: number, z: number, yaw: number): number => {
-      if (npcPlayback) {
-        return world.spawn(
-          Scene.Transform({ position: [x, 0, z], rotation: Scene.turn(yaw) }),
-          Scene.Instance({ prefab: npcPlayback.prefab }),
-          Animation.Player({ clip: npcPlayback.clips.Idle, loop: true, playing: true, speed: 1 }),
-        );
-      }
-      return spawnAvatar(x, z, yaw, false);
     };
 
     const despawnAll = () => {
@@ -834,6 +843,7 @@ export function OneGameWorldLab() {
           avatar = {
             entity: spawnAvatar(player.x, player.z, avatarYaw, false),
             npc: false,
+            playback: avatarSet,
             animation: new AnimationStateMachine(),
             clip: "Idle",
             speed: 0,
@@ -879,9 +889,12 @@ export function OneGameWorldLab() {
         const npcYaw = typeof npc.yaw === "number" && Number.isFinite(npc.yaw) ? npc.yaw : 0;
         let avatar = npcEntities.get(npc.id);
         if (avatar === undefined) {
+          // Use the NPC's requested villager rig; fall back to Wren, then the player rig, then a box.
+          const rig = npcRigFor(npc.avatar) ?? avatarSet;
           avatar = {
-            entity: spawnNpcAvatar(npc.x, npc.z, npcYaw),
+            entity: rig ? spawnRig(rig, npc.x, npc.z, npcYaw) : spawnAvatar(npc.x, npc.z, npcYaw, false),
             npc: true,
+            playback: rig,
             animation: new AnimationStateMachine(),
             clip: "Idle",
             speed: 0,
@@ -1117,8 +1130,8 @@ export function OneGameWorldLab() {
       const movingAvatars = [...playerEntities.values(), ...npcEntities.values()];
       for (const avatar of movingAvatars) {
         const isNpc = avatar.npc;
-        // Remote players use the sprout rig; host NPCs use the villager rig (or sprout when the villager fetch failed).
-        const playback = isNpc ? npcPlayback : avatarSet;
+        // Remote players use sprout; each host NPC uses the rig chosen for its `avatar` (or the fallback chain above).
+        const playback = avatar.playback;
         // Interpolate the 10 Hz host updates so remote motion is smooth at display rate (snap on a large correction).
         const distance = Math.hypot(
           avatar.targetX - avatar.renderX,
@@ -1180,8 +1193,9 @@ export function OneGameWorldLab() {
       joined: roomRef.current !== null,
       worldId: activeWorld.worldId,
       avatar: avatarSet ? "sprout" : "box",
-      npcAvatar: npcAssets === "failed" ? (avatarSet ? "sprout-fallback" : "box") : "villager",
-      npcAvatarFallback: npcAssets === "failed",
+      npcAvatar: loadedNpcAvatars.length > 0 ? "villager" : avatarSet ? "sprout-fallback" : "box",
+      npcAvatarFallback: loadedNpcAvatars.length === 0,
+      npcAvatars: loadedNpcAvatars,
       self: controller
         ? { ...controller.state, events: { ...controller.events } }
         : null,
@@ -1216,6 +1230,7 @@ export function OneGameWorldLab() {
         targetYaw: avatar.targetYaw,
         talkable: lastNpcs.find((npc) => npc.id === id)?.talkable !== false,
         activity: lastNpcs.find((npc) => npc.id === id)?.activity ?? null,
+        avatar: lastNpcs.find((npc) => npc.id === id)?.avatar ?? DEFAULT_NPC_AVATAR,
       })),
       dialogue: dialogueRef.current,
       scene: {
@@ -2235,9 +2250,9 @@ export function OneGameWorldLab() {
           </p>
           <p className="mt-1 font-mono text-2xs text-muted" data-testid="world-lab-npc-avatar">
             {npcAssets === "loading"
-              ? "Loading villager NPC avatar…"
-              : npcAssets === "failed"
-                ? "Host NPC avatar: sprout fallback (villager asset unavailable)"
+              ? "Loading villager NPC avatars…"
+              : Object.keys(npcAssets).length === 0
+                ? "Host NPC avatar: sprout fallback (villager assets unavailable)"
                 : "Host NPC avatar: villager (Idle/Walk/Run/Jump/Use)"}
           </p>
           <p className="mt-1 font-mono text-xs text-mint-ink" data-testid="world-lab-interact-hint">

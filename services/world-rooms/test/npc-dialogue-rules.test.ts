@@ -323,6 +323,7 @@ test("dialogueRules config defaults to [], resolves in order, and keeps only doc
     "id",
     "name",
     "kind",
+    "avatar",
     "route",
     "speed",
     "loop",
@@ -1193,7 +1194,7 @@ test("rules-only NPCs are talkable and return npc_no_dialogue when no rule match
         { id: "silent", talkable: false, activity: null },
       ],
     );
-    assert.deepEqual(Object.keys(views[0]!), ["id", "name", "kind", "x", "z", "yaw", "speed", "talkable", "activity"]);
+    assert.deepEqual(Object.keys(views[0]!), ["id", "name", "kind", "avatar", "x", "z", "yaw", "speed", "talkable", "activity"]);
 
     // No rule matches and base dialogue is empty: npc_no_dialogue before cooldown.
     const noMatch = await talkAs(runtime, "sA", PLAYER_A, "guide", clock);

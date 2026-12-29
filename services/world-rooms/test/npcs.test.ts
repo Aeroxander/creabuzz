@@ -159,12 +159,12 @@ test("npc config resolves defaults, copies only documented fields, and keeps wor
   ]);
   assert.deepEqual(resolved.worlds[0]!.npcs, []);
   assert.deepEqual(resolved.worlds[1]!.npcs, [
-    { id: "guide", name: "Guide", kind: "npc", route: [{ x: 1, z: 2 }, { x: -3, z: 4 }], speed: 1.5, loop: true, dialogue: [], dialogueRules: [], schedule: [] },
-    { id: "courier", name: "Courier", kind: "courier", route: [{ x: 0, z: 0 }], speed: 4, loop: false, dialogue: [], dialogueRules: [], schedule: [] },
-    { id: "speedy", name: "Speedy", kind: "npc", route: [{ x: 24, z: -24 }], speed: 20, loop: true, dialogue: [], dialogueRules: [], schedule: [] },
+    { id: "guide", name: "Guide", kind: "npc", avatar: "wren", route: [{ x: 1, z: 2 }, { x: -3, z: 4 }], speed: 1.5, loop: true, dialogue: [], dialogueRules: [], schedule: [] },
+    { id: "courier", name: "Courier", kind: "courier", avatar: "wren", route: [{ x: 0, z: 0 }], speed: 4, loop: false, dialogue: [], dialogueRules: [], schedule: [] },
+    { id: "speedy", name: "Speedy", kind: "npc", avatar: "wren", route: [{ x: 24, z: -24 }], speed: 20, loop: true, dialogue: [], dialogueRules: [], schedule: [] },
   ]);
   assert.deepEqual(resolved.worlds[2]!.npcs, []);
-  assert.deepEqual(Object.keys(resolved.worlds[1]!.npcs[0]!).sort(), ["dialogue", "dialogueRules", "id", "kind", "loop", "name", "route", "schedule", "speed"]);
+  assert.deepEqual(Object.keys(resolved.worlds[1]!.npcs[0]!).sort(), ["avatar", "dialogue", "dialogueRules", "id", "kind", "loop", "name", "route", "schedule", "speed"]);
   assert.equal("color" in resolved.worlds[1]!.npcs[0]!, false);
   assert.equal("extra" in resolved.worlds[1]!.npcs[0]!.route[0]!, false);
   assert.equal("flag" in resolved.worlds[1]!.npcs[1]!, false);
@@ -284,7 +284,7 @@ test("npc walks an A* route around a box, loops, and sends identical interest vi
 
     const initial = a.latest("world:interest") as InterestPayload;
     assert.deepEqual(initial.npcs, [
-      { id: "guide", name: "Guide", kind: "guide", x: ROUTE[0]!.x, z: ROUTE[0]!.z, yaw: 0, speed: 4, talkable: false, activity: null },
+      { id: "guide", name: "Guide", kind: "guide", avatar: "wren", x: ROUTE[0]!.x, z: ROUTE[0]!.z, yaw: 0, speed: 4, talkable: false, activity: null },
     ]);
     assert.deepEqual(b.latest("world:interest").npcs, initial.npcs);
 
@@ -296,7 +296,7 @@ test("npc walks an A* route around a box, loops, and sends identical interest vi
       assert.deepEqual(payloadA.npcs, payloadB.npcs, `observers must receive identical NPC views at tick ${tick}`);
       assert.equal(payloadA.npcs.length, 1);
       const view = payloadA.npcs[0]!;
-      assert.deepEqual(Object.keys(view).sort(), ["activity", "id", "kind", "name", "speed", "talkable", "x", "yaw", "z"]);
+      assert.deepEqual(Object.keys(view).sort(), ["activity", "avatar", "id", "kind", "name", "speed", "talkable", "x", "yaw", "z"]);
       assert.equal(view.id, "guide");
       assert.equal(view.name, "Guide");
       assert.equal(view.kind, "guide");
@@ -587,7 +587,7 @@ test("npc simulation leaves player state and saves unchanged, and resets to the 
       await join(restarted, "sA-restarted", b, PLAYER_A_KEYS, "Ada");
       const payload = b.latest("world:interest") as InterestPayload;
       assert.deepEqual(payload.npcs, [
-        { id: "ghost", name: "Ghost", kind: "ghost", x: -2.5, z: 0.5, yaw: 0, speed: 4, talkable: false, activity: null },
+        { id: "ghost", name: "Ghost", kind: "ghost", avatar: "wren", x: -2.5, z: 0.5, yaw: 0, speed: 4, talkable: false, activity: null },
       ]);
       restarted.tick(100);
       const moved = (b.latest("world:interest") as InterestPayload).npcs[0]!;
@@ -600,7 +600,7 @@ test("npc simulation leaves player state and saves unchanged, and resets to the 
   }
 });
 
-test("example host config resolves a demo NPC for both worlds outside the pillar footprints", async () => {
+test("example host config resolves the demo Guide for both worlds outside the pillar footprints", async () => {
   const raw = JSON.parse(await readFile(new URL("../examples/local.json", import.meta.url), "utf8")) as Partial<WorldHostConfig>;
   assert.ok(Array.isArray(raw.worlds));
   const config = resolveHostConfig({
@@ -613,10 +613,12 @@ test("example host config resolves a demo NPC for both worlds outside the pillar
   });
   assert.deepEqual(config.worlds.map((world) => world.worldId), ["plaza", "garden"]);
   for (const world of config.worlds) {
-    assert.equal(world.npcs.length, 1, `${world.worldId} should have one demo NPC`);
-    const npc = world.npcs[0]!;
+    assert.deepEqual(world.npcs.map((entry) => entry.id), ["guide", "moss", "pip"], `${world.worldId} demo NPC order`);
+    const npc = world.npcs.find((entry) => entry.id === "guide");
+    assert.ok(npc, `${world.worldId} should have a demo Guide`);
     assert.equal(npc.name, "Guide");
     assert.equal(npc.kind, "guide");
+    assert.equal(npc.avatar, "wren");
     assert.equal(npc.speed, 1.4);
     assert.equal(npc.loop, true);
     assert.equal(npc.dialogue.length, 3, `${world.worldId} guide should have three dialogue lines`);

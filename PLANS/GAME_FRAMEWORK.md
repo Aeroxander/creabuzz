@@ -41,18 +41,20 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   86 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 4 manifest + 4 protocol-template + 14
-  existing app); 4 package smoke tests; framework 45; SDK 15; 92 new host tests (world-rooms 134); browser evidence.
+  existing app); 4 package smoke tests; framework 45; SDK 15; 100 new host tests (world-rooms 142); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
   plaza (café, two trees, well, bench, lantern, three fences = 9 props) and garden (8 props, no café) with separately
   declared host collision. The **homestead pack** adds 4 Baku-generated GLBs (well, bench, lantern, fence; 2,274 tris,
   149.6 KB, 5 previews) with its own validator/manifest (Khronos glTF-Validator 0 errors/warnings), and the **villager
-  pack** adds the skinned **Wren** guide (15 joints, 5 clips Idle/Walk/Run/Jump/Use, 3,054 tris, 18 materials, 347.3 KB,
-  6 previews) via a Node glTF generator + Baku preview and its own validator/manifest (Khronos 0 errors/warnings),
-  bringing the original procedural assets to **14 GLBs / 21,434 tris / 21 previews**. `/lab/world` renders players as
-  sprout, host NPCs as villager (sprout fallback; box fallback if both fail) and shows `npcAvatar` in the test hook. The
-  host simulates configured A*
+  pack** adds three palette variants on one 15-joint/5-clip rig — **Wren** guide, **Moss** gardener, **Pip** merchant
+  (3 GLBs; 3,054 tris, 18 material slots each; 9,162 tris, 1,066,796 bytes, 8 previews; Wren unchanged) via a Node glTF
+  generator + Baku previews and its own validator/manifest (Khronos 0 errors/warnings), bringing the original procedural
+  assets to **16 GLBs / 27,542 tris / 23 previews**. `/lab/world` preloads all three rigs, renders players as sprout and
+  each host NPC with its `avatar` rig (fallback: requested → Wren → sprout → box) and exposes `npcAvatars`/per-NPC
+  `avatar` in the test hook. Demo worlds have Guide/`wren`, Moss/`gardener`, Pip/`merchant`; a two-client run verified all
+  three rigs/assets and per-NPC avatars. The host simulates configured A*
   NPC routes deterministically, replicates them in `world:interest.npcs` to every observer, follows fixed timed
   schedules (contiguous 0..cycle segments with activity labels; segment routes validated at creation; reset to segment
   start on change) and serves scripted per-player dialogue via `talk {npcId}` / `npc:talk` (2.5 m shared range, 250 ms
@@ -61,7 +63,8 @@ The generic v0 plan below is implemented on `gameframework`:
   `hasItem`/`minCount` and inclusive energy bounds when energy is enabled; first match else base lines, pool switch
   restarts at line 0) drive the demo Guide's low-energy, turnip-in-pocket and patrolling lines. A two-client browser run
   verified base cycling → activity line → inventory line beating activity, broadcast to the observer.
-  `/lab/world` renders/interpolates NPCs (host NPCs use the skinned villager Wren; players stay sprout), with activity
+  `/lab/world` renders/interpolates NPCs (host NPCs use the skinned villager rig named by their `avatar` — Wren,
+  gardener Moss or merchant Pip; players stay sprout), with activity
   labels, prompts talkable ones on E (Garden plots keep priority), shows broadcast dialogue and composes the Baku
   café/tree/homestead scene. Optional Garden **energy** (config-gated; max/starting/costs/regen; plant/water/harvest
   charged once including through `interact`; `not_enough_energy`; per-player persisted pool, tick regen; `self.energy`/
@@ -70,8 +73,8 @@ The generic v0 plan below is implemented on `gameframework`:
   that clients show a reconnect notice while the host is down, auto-rejoin the restarted host on the same data dir, and
   keep position, claim/crop, inventory and energy; the restored crop then grew and harvested. Still partial: the
   controller is flat-ground without slopes/steps or Jolt, NPC needs/utility AI and branching/quest dialogue are absent
-  (contextual dialogue rules are in place), no additional villager characters/CC0 packs are built yet, tools/seasons are
-  absent, and the lab's standalone farm is not host gameplay. Legacy
+  (contextual dialogue rules are in place), no additional distinct villager designs/CC0 packs are built yet,
+  tools/seasons are absent, and the lab's standalone farm is not host gameplay. Legacy
   absolute `move` is disabled by default (`allowLegacyMove` opt-in). The world lab verifies manifests before using
   signed gameplay, and browser proofs/consent/commands now use shared framework helpers.
 - **Federation proof:** two independent CLI hosts in `services/world-rooms/test/federation.test.ts`, with signed auth

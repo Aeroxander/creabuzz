@@ -174,6 +174,12 @@ export interface ResolvedNpcDialogueRule {
   lines: string[];
 }
 
+/** Avatar models the reference client can render for an NPC. */
+export const SUPPORTED_NPC_AVATARS = ["wren", "gardener", "merchant"] as const;
+
+/** One supported NPC avatar name. */
+export type NpcAvatar = (typeof SUPPORTED_NPC_AVATARS)[number];
+
 /** Host-configured non-player character that walks a fixed route and optionally speaks scripted dialogue. */
 export interface NpcDefinition {
   /** Unique identifier within its world; trimmed. */
@@ -182,6 +188,8 @@ export interface NpcDefinition {
   name: string;
   /** Free-form category replicated to clients. Defaults to `"npc"`. */
   kind?: string;
+  /** Avatar model replicated to clients; one of the supported names. Defaults to `"wren"`. */
+  avatar?: NpcAvatar;
   /** Route waypoints in travel order; 1..128 points within ±`boundsHalfExtent`. */
   route: NpcRoutePoint[];
   /**
@@ -215,6 +223,8 @@ export interface ResolvedNpcDefinition {
   id: string;
   name: string;
   kind: string;
+  /** Resolved avatar model; always present, defaulting to `"wren"`. */
+  avatar: NpcAvatar;
   route: NpcRoutePoint[];
   speed: number;
   loop: boolean;
@@ -329,7 +339,7 @@ export interface ResolvedWorldDefinition {
   collision: { boxes: BoxCollider[]; circles: CircleCollider[] };
   /** Normalized decorative props in config order; always present (`{ props: [] }` when omitted). */
   scene: { props: ResolvedScenePropDefinition[] };
-  /** Normalized NPC definitions (only id/name/kind/route/speed/loop/dialogue/dialogueRules/schedule are kept). */
+  /** Normalized NPC definitions (only id/name/kind/avatar/route/speed/loop/dialogue/dialogueRules/schedule are kept). */
   npcs: ResolvedNpcDefinition[];
   /** Validated default spawn for newly created players. */
   spawn: { x: number; z: number };
@@ -405,6 +415,7 @@ export const MAX_NPC_ROUTE_POINTS = 128;
 export const DEFAULT_NPC_SPEED = 1.5;
 export const MAX_NPC_SPEED = 20;
 export const DEFAULT_NPC_KIND = "npc";
+export const DEFAULT_NPC_AVATAR: NpcAvatar = "wren";
 /** Upper bound on scripted dialogue lines per NPC. */
 export const MAX_NPC_DIALOGUE_LINES = 16;
 /** Upper bound on one scripted dialogue line, in characters after trimming. */
@@ -879,6 +890,20 @@ function resolveWorldNpcs(worldId: string, raw: unknown, boundsHalfExtent: numbe
       if (trimmed.length > 0) kind = trimmed;
     }
 
+    // Avatar is a closed enum: an unknown or malformed value rejects startup
+    // rather than silently falling back, so an operator typo cannot render the
+    // wrong actor. Omitted defaults to the original wren model.
+    let avatar: NpcAvatar = DEFAULT_NPC_AVATAR;
+    if (entry.avatar !== undefined) {
+      if (
+        typeof entry.avatar !== "string" ||
+        !(SUPPORTED_NPC_AVATARS as readonly string[]).includes(entry.avatar)
+      ) {
+        throw new Error(`world-host: npc "${id}" avatar must be one of ${SUPPORTED_NPC_AVATARS.join(", ")}`);
+      }
+      avatar = entry.avatar as NpcAvatar;
+    }
+
     // The base route is always required and shape-validated. When a schedule
     // is present this route is not walked and is not checked for reachability
     // in the runtime; only the schedule's segment routes run.
@@ -927,7 +952,7 @@ function resolveWorldNpcs(worldId: string, raw: unknown, boundsHalfExtent: numbe
     const dialogueRules = resolveNpcDialogueRules(id, entry.dialogueRules);
     const schedule = resolveNpcSchedule(id, entry.schedule, boundsHalfExtent);
 
-    return { id, name, kind, route, speed, loop, dialogue, dialogueRules, schedule };
+    return { id, name, kind, avatar, route, speed, loop, dialogue, dialogueRules, schedule };
   });
 }
 
