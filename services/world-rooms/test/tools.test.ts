@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -32,6 +32,7 @@ import {
   type ResolvedToolDefinition,
   type ToolDefinition,
   type ToolEffect,
+  type ToolMode,
   type WorldDefinition,
   type WorldHostConfig,
 } from "../src/config.js";
@@ -45,6 +46,7 @@ import {
   manifestForWorld,
   WorldRuntime,
   type InterestPayload,
+  type RuntimeModeration,
   type SessionTransport,
 } from "../src/runtime.js";
 import { createWorldHost } from "../src/server.js";
@@ -303,7 +305,12 @@ function questWorld(options: {
   };
 }
 
-async function openRuntime(dataDir: string, world: WorldDefinition, clock: Clock): Promise<WorldRuntime> {
+async function openRuntime(
+  dataDir: string,
+  world: WorldDefinition,
+  clock: Clock,
+  moderation?: RuntimeModeration,
+): Promise<WorldRuntime> {
   const config = resolveHostConfig({
     serverId: "tools-host",
     url: "http://127.0.0.1:4999",
@@ -314,12 +321,18 @@ async function openRuntime(dataDir: string, world: WorldDefinition, clock: Clock
   });
   const resolvedWorld = config.worlds[0]!;
   const manifest = manifestForWorld(config, resolvedWorld, clock.seconds());
-  return WorldRuntime.create({ world: resolvedWorld, config, manifest, now: () => clock.nowMs });
+  return WorldRuntime.create({
+    world: resolvedWorld,
+    config,
+    manifest,
+    now: () => clock.nowMs,
+    ...(moderation === undefined ? {} : { moderation }),
+  });
 }
 
-async function makeRuntime(label: string, world: WorldDefinition, clock = makeClock()) {
+async function makeRuntime(label: string, world: WorldDefinition, clock = makeClock(), moderation?: RuntimeModeration) {
   const dataDir = await mkdtemp(path.join(tmpdir(), `creaton-tools-${label}-`));
-  const runtime = await openRuntime(dataDir, world, clock);
+  const runtime = await openRuntime(dataDir, world, clock, moderation);
   return { runtime, dataDir, clock };
 }
 
@@ -374,6 +387,16 @@ function commandFor(
     payload,
     issuedAt: Math.floor(clock.nowMs / 1000),
   };
+}
+
+async function equipAs(
+  runtime: WorldRuntime,
+  sessionId: string,
+  playerPubkey: string,
+  payload: JsonValue,
+  clock: Clock,
+): Promise<CommandResult & { commandId?: string }> {
+  return runtime.handleCommand(sessionId, commandFor(runtime, playerPubkey, "equipTool", payload, clock));
 }
 
 async function talkAs(
@@ -499,6 +522,45 @@ test("tools config is optional, resolves the four effects, trims fields, drops u
     for (const tool of resolved.tools!) {
       assert.deepEqual(Object.keys(tool).sort(), ["effect", "id", "name", "value"]);
     }
+  }
+});
+
+test("toolMode defaults to stack, accepts only exact stack/equip alongside tools and is always resolved", () => {
+  const defaulted = resolveWorlds([gardenWorld({ tools: DEMO_TOOLS })])[0]!;
+  assert.equal(defaulted.toolMode, "stack");
+  assert.equal(
+    resolveWorlds([gardenWorld({ tools: DEMO_TOOLS, toolMode: "stack" })])[0]!.toolMode,
+    "stack",
+  );
+  assert.equal(
+    resolveWorlds([gardenWorld({ tools: DEMO_TOOLS, toolMode: "equip" })])[0]!.toolMode,
+    "equip",
+  );
+  // A tool-less world still resolves the default and keeps its prior shape.
+  const bare = resolveWorlds([gardenWorld()])[0]!;
+  assert.equal(bare.toolMode, "stack");
+  assert.equal(Object.hasOwn(bare, "tools"), false);
+
+  // Only the exact strings are accepted; no trimming, casing or coercion.
+  const invalid: unknown[] = [" equip", "equip ", "Equip", "EQUIP", "Stack", "stacked", "", 7, null, true, {}];
+  for (const toolMode of invalid) {
+    assert.throws(
+      () => resolveWorlds([gardenWorld({ tools: DEMO_TOOLS, toolMode: toolMode as ToolMode })]),
+      /^Error: world-host: tools for garden toolMode must be "stack" or "equip"$/,
+      `invalid toolMode ${JSON.stringify(toolMode)}`,
+    );
+    assert.throws(
+      () => resolveWorlds([gardenWorld({ toolMode: toolMode as ToolMode })]),
+      /^Error: world-host: tools for garden toolMode must be "stack" or "equip"$/,
+      `invalid toolMode without tools ${JSON.stringify(toolMode)}`,
+    );
+  }
+  for (const toolMode of ["stack", "equip"] as const) {
+    assert.throws(
+      () => resolveWorlds([gardenWorld({ toolMode })]),
+      /^Error: world-host: tools for garden toolMode requires configured tools$/,
+      `toolMode without tools: ${toolMode}`,
+    );
   }
 });
 
@@ -731,6 +793,43 @@ test("validateWorldSave accepts old saves without tools and rejects malformed ow
   assert.equal(validateWorldSave(stale), true, "stale but well-formed id");
 });
 
+test("validateWorldSave accepts old saves without equippedTool, validates present ids and soft state never carries it", () => {
+  const state = emptyWorldSave("garden", "main", "garden", "r".repeat(64), "seed", 10);
+  const owner = ensureStoredPlayer(state, OWNER, "Owner", 100);
+  assert.equal(validateWorldSave(state), true, "old save without equippedTool");
+  assert.equal(Object.hasOwn(emptyWorldSave("garden", "main", "garden", "r".repeat(64), "seed", 10), "equippedTool"), false);
+
+  for (const equippedTool of ["hoe", " hoe ", "i".repeat(MAX_TOOL_ID_LENGTH)]) {
+    const candidate = structuredClone(state);
+    candidate.players[OWNER]!.equippedTool = equippedTool;
+    assert.equal(validateWorldSave(candidate), true, `valid equippedTool ${JSON.stringify(equippedTool)}`);
+  }
+
+  const invalid: Array<[string, unknown]> = [
+    ["empty", ""],
+    ["blank", "   "],
+    ["too long", "i".repeat(MAX_TOOL_ID_LENGTH + 1)],
+    ["number", 7],
+    ["object", { id: "hoe" }],
+    ["array", ["hoe"]],
+    ["null", null],
+    ["boolean", true],
+  ];
+  for (const [label, equippedTool] of invalid) {
+    const candidate = structuredClone(state);
+    (candidate.players[OWNER] as { equippedTool?: unknown }).equippedTool = equippedTool;
+    assert.equal(validateWorldSave(candidate), false, `invalid equippedTool: ${label}`);
+  }
+
+  // Host-local selection, owned tools and quest state stay out of portable soft state.
+  owner.tools = ["hoe"];
+  owner.equippedTool = "hoe";
+  owner.quests = { bram: { errand: "done" } };
+  owner.energy = 2;
+  assert.deepEqual(softStateOf(owner), { displayName: "Owner" });
+  assert.equal("equippedTool" in softStateOf(owner), false);
+});
+
 test("owned tools persist in the world save across flush and restart, and old saves without tools still load", async () => {
   const clock = makeClock();
   const world = questWorld({ tools: DEMO_TOOLS });
@@ -749,6 +848,11 @@ test("owned tools persist in the world save across flush and restart, and old sa
       await runtime.flush();
       const saved = JSON.parse(await readFile(runtime.storePath, "utf8")) as WorldSave;
       assert.deepEqual(saved.players[PLAYER_A]!.tools, ["hoe"]);
+      assert.equal(
+        Object.hasOwn(saved.players[PLAYER_A]!, "equippedTool"),
+        false,
+        "stack worlds never write equippedTool",
+      );
       assert.equal(Object.hasOwn(saved, "tools"), false, "tools are never world-save top-level config");
     } finally {
       await runtime.dispose();
@@ -881,6 +985,11 @@ test("completing quests unlocks tools in grant order, exposes them in world conf
     const first = await completeQuest(runtime, "sA", PLAYER_A_KEYS, "bram", clock);
     assert.equal(first.ok, true);
     assert.deepEqual(runtime.state.players[PLAYER_A]!.tools, ["sickle", "hoe"], "grant order is preserved");
+    assert.equal(
+      Object.hasOwn(runtime.state.players[PLAYER_A]!, "equippedTool"),
+      false,
+      "stack mode never records an equipped tool on grant",
+    );
     runtime.tick(100);
     assert.deepEqual(
       a.latestInterest().self.tools?.map((tool) => tool.id),
@@ -891,6 +1000,7 @@ test("completing quests unlocks tools in grant order, exposes them in world conf
       { id: "hoe", name: "Hoe", effect: "plantEnergyDiscount", value: 1 },
       { id: "sickle", name: "Sickle", effect: "harvestBonus", value: 1 },
     ]);
+    assert.equal(a.latestInterest().self.equippedTool, null, "stack mode exposes equippedTool as null");
     assert.deepEqual((successResultOf(first) as Record<string, unknown>).quest, {
       npcId: "bram",
       questId: "errand-one",
@@ -1025,6 +1135,8 @@ test("interest self.tools is present only for tool-configured worlds, ignores re
     const self = a.latestInterest().self;
     assert.equal(Object.hasOwn(self, "tools"), false);
     assert.equal(self.tools, undefined);
+    assert.equal(Object.hasOwn(self, "equippedTool"), false, "no tools config keeps the prior self shape");
+    assert.equal(self.equippedTool, undefined);
   } finally {
     await unconfigured.runtime.dispose();
     await rm(unconfigured.dataDir, { recursive: true, force: true });
@@ -1090,11 +1202,52 @@ test("GET /worlds exposes resolved tools or null while manifests and world saves
   }
 });
 
+test("GET /worlds adds resolved toolMode only for tool-configured worlds and manifests/saves stay mode-free", async () => {
+  const port = await freePort();
+  const dataDir = await mkdtemp(path.join(tmpdir(), "creaton-tools-worlds-mode-"));
+  const host = await createWorldHost({
+    serverId: "tools-worlds-mode",
+    url: `http://127.0.0.1:${port}`,
+    dataDir,
+    keypair: generateServerKeypair(),
+    ruleset: { gameId: "tools-worlds-mode", engine: "creaton-world-sdk", engineVersion: "0.1.0", rules: RULES },
+    origins: [`http://127.0.0.1:${port}`],
+    worlds: [
+      questWorld({ tools: DEMO_TOOLS, overrides: { toolMode: "equip" } }),
+      questWorld({ tools: DEMO_TOOLS, overrides: { worldId: "stack-garden", toolMode: "stack" } }),
+      gardenWorld({ worldId: "bare-garden" }),
+    ],
+  });
+  try {
+    await host.listen(port, "127.0.0.1");
+    const body = (await (await fetch(`http://127.0.0.1:${port}/worlds`)).json()) as { worlds: any[] };
+    const equip = body.worlds.find((world) => world.worldId === "garden");
+    const stack = body.worlds.find((world) => world.worldId === "stack-garden");
+    const bare = body.worlds.find((world) => world.worldId === "bare-garden");
+    assert.equal(equip.toolMode, "equip");
+    assert.equal(stack.toolMode, "stack");
+    assert.equal(bare.tools, null);
+    assert.equal(Object.hasOwn(bare, "toolMode"), false, "tool-less world keeps its prior /worlds shape");
+    assert.deepEqual(equip.tools, DEMO_TOOLS);
+    assert.deepEqual(stack.tools, DEMO_TOOLS);
+
+    // toolMode is host config convenience only: neither manifests nor saves carry it.
+    for (const runtime of host.runtimes.values()) {
+      assert.equal(JSON.stringify(runtime.manifest).includes('"toolMode"'), false, `${runtime.world.worldId}: manifest`);
+      assert.equal(Object.hasOwn(runtime.state, "toolMode"), false, `${runtime.world.worldId}: save`);
+      assert.equal(Object.hasOwn(runtime.state, "equippedTool"), false, `${runtime.world.worldId}: save`);
+    }
+  } finally {
+    await host.shutdown();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Garden effects
 // ---------------------------------------------------------------------------
 
-function gardenFixture(options: GardenOptions, tools?: readonly ToolDefinition[]) {
+function gardenFixture(options: GardenOptions, tools?: readonly ToolDefinition[], toolMode: ToolMode = "stack") {
   const state = emptyWorldSave("garden", "main", "garden", "r".repeat(64), "seed", 10);
   for (const [pubkey, name] of [
     [OWNER, "Owner"],
@@ -1113,7 +1266,7 @@ function gardenFixture(options: GardenOptions, tools?: readonly ToolDefinition[]
     tick: 0,
     emit: (event) => events.push(event),
   };
-  const module = createGardenModule(options, undefined, tools);
+  const module = createGardenModule(options, undefined, tools, toolMode);
   const send = async (
     type: string,
     payload: JsonValue,
@@ -1364,6 +1517,642 @@ test("unowned tools and owned ids missing from the world config have no effect",
   assert.equal(other.inventory.turnip, 2, "owned Sickle adds its bonus");
 });
 
+test("equip mode applies only the equipped tool's direct plant, water and harvest effects", async () => {
+  for (const [equipped, expectedEnergy, expectedCount] of [
+    ["hoe", [17, 15, 12], 1],
+    ["watering-can", [16, 15, 12], 1],
+    ["sickle", [16, 14, 11], 2],
+  ] as const) {
+    const { state, send, events } = gardenFixture(energyOptions(), DEMO_TOOLS, "equip");
+    const owner = state.players[OWNER]!;
+    owner.tools = ["hoe", "watering-can", "sickle"];
+    owner.equippedTool = equipped;
+    owner.energy = 20;
+    assert.equal((await send("claim", { plotId: "plot-1" }))?.ok, true, `${equipped}: claim`);
+    assert.equal(owner.energy, 20, `${equipped}: claim is free`);
+    assert.equal((await send("plant", { plotId: "plot-1", crop: "turnip" }))?.ok, true, `${equipped}: plant`);
+    assert.equal(owner.energy, expectedEnergy[0], `${equipped}: plant energy`);
+    assert.equal((await send("water", { plotId: "plot-1" }))?.ok, true, `${equipped}: water`);
+    assert.equal(owner.energy, expectedEnergy[1], `${equipped}: water energy`);
+    const harvested = await send("harvest", { plotId: "plot-1" });
+    assert.equal(harvested?.ok, true, `${equipped}: harvest`);
+    if (harvested?.ok) {
+      assert.deepEqual(harvested.result, { plotId: "plot-1", crop: "turnip", count: expectedCount });
+    }
+    assert.equal(owner.energy, expectedEnergy[2], `${equipped}: harvest energy`);
+    assert.equal(owner.inventory.turnip, expectedCount, `${equipped}: only the equipped harvest bonus applies`);
+    assert.equal(
+      (events.filter((event) => event.type === "garden:harvested").at(-1)?.data as { count?: number } | undefined)?.count,
+      expectedCount,
+      `${equipped}: harvest event count`,
+    );
+  }
+});
+
+test("equip mode clamps the single equipped discount at zero and ignores other owned discounts", async () => {
+  const { state, send } = gardenFixture(energyOptions(), DISCOUNT_TOOLS, "equip");
+  const owner = state.players[OWNER]!;
+  owner.tools = ["free-hoe", "spade", "big-can", "big-scythe"];
+  owner.equippedTool = "free-hoe";
+  owner.energy = 20;
+  assert.equal((await send("claim", { plotId: "plot-1" }))?.ok, true);
+  assert.equal((await send("plant", { plotId: "plot-1", crop: "turnip" }))?.ok, true);
+  assert.equal(owner.energy, 20, "plant 4 - 10 clamps to 0; the owned spade does not add to it");
+  assert.equal((await send("water", { plotId: "plot-1" }))?.ok, true);
+  assert.equal(owner.energy, 18, "the owned Big Can discount is not active while the hoe is equipped");
+  assert.equal((await send("harvest", { plotId: "plot-1" }))?.ok, true);
+  assert.equal(owner.energy, 15, "the owned Big Scythe discount is not active while the hoe is equipped");
+  assert.equal(owner.inventory.turnip, 1);
+});
+
+test("equip mode keeps energy-disabled harvest bonuses and seasonal stacking with only the equipped bonus", async () => {
+  const seasons: GardenOptions["seasons"] = {
+    lengthSeconds: 60,
+    cycle: [{ id: "spring", name: "Spring", crop: "turnip", growthMultiplier: 1 }],
+  };
+  assert.ok(seasons);
+
+  // Sickle equipped: 1 base + 1 season + 1 sickle = 3; energy stays disabled.
+  {
+    const { state, send } = gardenFixture(energyFreeOptions({ seasons }), DEMO_TOOLS, "equip");
+    const owner = state.players[OWNER]!;
+    owner.tools = ["hoe", "watering-can", "sickle"];
+    owner.equippedTool = "sickle";
+    owner.energy = 7;
+    owner.x = 0;
+    owner.z = 0;
+    for (let step = 0; step < 4; step += 1) {
+      const result = await send("interact", {});
+      assert.equal(result?.ok, true, `sickle interact step ${step}`);
+      if (step === 3 && result?.ok) {
+        assert.deepEqual(result.result, { action: "harvest", plotId: "plot-1", crop: "turnip", count: 3 });
+      }
+    }
+    assert.equal(owner.energy, 7, "an energy-disabled world never charges or initializes energy");
+    assert.equal(owner.inventory.turnip, 3);
+  }
+
+  // Hoe equipped: the owned sickle's bonus is inactive, but the season bonus still applies.
+  {
+    const { state, send } = gardenFixture(energyFreeOptions({ seasons }), DEMO_TOOLS, "equip");
+    const owner = state.players[OWNER]!;
+    owner.tools = ["hoe", "watering-can", "sickle"];
+    owner.equippedTool = "hoe";
+    owner.x = 0;
+    owner.z = 0;
+    for (let step = 0; step < 4; step += 1) {
+      const result = await send("interact", {});
+      assert.equal(result?.ok, true, `hoe interact step ${step}`);
+      if (step === 3 && result?.ok) {
+        assert.deepEqual(result.result, { action: "harvest", plotId: "plot-1", crop: "turnip", count: 2 });
+      }
+    }
+    assert.equal(owner.inventory.turnip, 2, "1 base + 1 season, without the owned Sickle's bonus");
+    assert.equal(Object.hasOwn(owner, "energy"), false);
+  }
+});
+
+test("equip mode applies the equipped tool on the interact path too", async () => {
+  for (const [equipped, expectedEnergy, expectedCount] of [
+    ["hoe", [17, 15, 12], 1],
+    ["watering-can", [16, 15, 12], 1],
+    ["sickle", [16, 14, 11], 2],
+  ] as const) {
+    const { state, send } = gardenFixture(energyOptions(), DEMO_TOOLS, "equip");
+    const owner = state.players[OWNER]!;
+    owner.tools = ["hoe", "watering-can", "sickle"];
+    owner.equippedTool = equipped;
+    owner.energy = 20;
+    owner.x = 0;
+    owner.z = 0;
+    for (const [action, expectedAfter] of [
+      ["claim", 20],
+      ["plant", expectedEnergy[0]],
+      ["water", expectedEnergy[1]],
+      ["harvest", expectedEnergy[2]],
+    ] as const) {
+      const result = await send("interact", {});
+      assert.equal(result?.ok, true, `${equipped}: ${action}`);
+      if (result?.ok) {
+        const resultView = result.result as { action?: string; count?: number };
+        assert.equal(resultView.action, action, `${equipped}: action`);
+        if (action === "harvest") {
+          assert.deepEqual(result.result, { action: "harvest", plotId: "plot-1", crop: "turnip", count: expectedCount });
+        }
+      }
+      assert.equal(owner.energy, expectedAfter, `${equipped}: ${action} energy`);
+    }
+    assert.equal(owner.inventory.turnip, expectedCount, `${equipped}: interact harvest count`);
+  }
+});
+
+test("stack mode stays cumulative and ignores a recorded equippedTool", async () => {
+  const { state, send } = gardenFixture(energyOptions(), DEMO_TOOLS, "stack");
+  const owner = state.players[OWNER]!;
+  owner.tools = ["hoe", "watering-can", "sickle"];
+  owner.equippedTool = "hoe";
+  owner.energy = 20;
+  assert.equal((await send("claim", { plotId: "plot-1" }))?.ok, true);
+  assert.equal((await send("plant", { plotId: "plot-1", crop: "turnip" }))?.ok, true);
+  assert.equal(owner.energy, 17, "plant 4 - 1 (Hoe)");
+  assert.equal((await send("water", { plotId: "plot-1" }))?.ok, true);
+  assert.equal(owner.energy, 16, "water 2 - 1 (Watering Can still applies in stack mode)");
+  assert.equal((await send("harvest", { plotId: "plot-1" }))?.ok, true);
+  assert.equal(owner.energy, 13, "harvest 3 with no matching discount");
+  assert.equal(owner.inventory.turnip, 2, "1 base + 1 Sickle bonus still applies in stack mode");
+});
+
+test("equip mode falls back to the first owned configured tool for absent, stale or unowned selections and switches back", async () => {
+  const plots = [
+    { plotId: "plot-1", x: 0, z: 0, width: 5, depth: 5 },
+    { plotId: "plot-2", x: 10, z: 0, width: 5, depth: 5 },
+    { plotId: "plot-3", x: 20, z: 0, width: 5, depth: 5 },
+    { plotId: "plot-4", x: 30, z: 0, width: 5, depth: 5 },
+    { plotId: "plot-5", x: 40, z: 0, width: 5, depth: 5 },
+  ];
+  // Config order is hoe then sickle; ownership order differs and includes an unknown id.
+  const { state, send } = gardenFixture(
+    energyOptions({ plots, maxClaimsPerPlayer: 5 }),
+    [DEMO_TOOLS[0]!, DEMO_TOOLS[2]!],
+    "equip",
+  );
+  const owner = state.players[OWNER]!;
+  owner.tools = ["ghost", "sickle", "hoe"];
+  const cycle = async (plotId: string) => {
+    owner.energy = 20;
+    owner.inventory = {};
+    assert.equal((await send("claim", { plotId }))?.ok, true, `${plotId}: claim`);
+    assert.equal((await send("plant", { plotId, crop: "turnip" }))?.ok, true, `${plotId}: plant`);
+    const plantEnergy = owner.energy;
+    assert.equal((await send("water", { plotId }))?.ok, true, `${plotId}: water`);
+    const waterEnergy = owner.energy;
+    const harvested = await send("harvest", { plotId });
+    assert.equal(harvested?.ok, true, `${plotId}: harvest`);
+    const count = harvested?.ok ? (harvested.result as { count: number }).count : -1;
+    return { plantEnergy, waterEnergy, harvestEnergy: owner.energy, count };
+  };
+
+  // No recorded selection: fallback is the first owned configured tool in config order (hoe).
+  assert.equal(Object.hasOwn(owner, "equippedTool"), false);
+  assert.deepEqual(await cycle("plot-1"), { plantEnergy: 17, waterEnergy: 15, harvestEnergy: 12, count: 1 });
+
+  // Stale id removed from the current config: fallback hoe, never an error.
+  owner.equippedTool = "watering-can";
+  assert.deepEqual(await cycle("plot-2"), { plantEnergy: 17, waterEnergy: 15, harvestEnergy: 12, count: 1 });
+
+  // Recorded id is configured but no longer owned: fallback hoe, unknown owned ids ignored.
+  owner.tools = ["ghost", "hoe"];
+  owner.equippedTool = "sickle";
+  assert.deepEqual(await cycle("plot-3"), { plantEnergy: 17, waterEnergy: 15, harvestEnergy: 12, count: 1 });
+
+  // Valid selection switches to sickle: no plant/water discount, harvest bonus applies.
+  owner.tools = ["ghost", "sickle", "hoe"];
+  owner.equippedTool = "sickle";
+  assert.deepEqual(await cycle("plot-4"), { plantEnergy: 16, waterEnergy: 14, harvestEnergy: 11, count: 2 });
+
+  // Switching back re-applies only the hoe and drops the sickle bonus.
+  owner.equippedTool = "hoe";
+  assert.deepEqual(await cycle("plot-5"), { plantEnergy: 17, waterEnergy: 15, harvestEnergy: 12, count: 1 });
+});
+
+test("equip mode auto-records the first owned configured tool on quest grant, keeps valid selections and updates interest", async () => {
+  const world = questWorld({
+    tools: DEMO_TOOLS,
+    npcs: [
+      questNpc("bram", "errand-one", { items: { carrot: 1 }, tools: ["sickle", "hoe"] }, { x: 0.5, z: 0.5 }),
+      questNpc("oracle", "errand-two", { tools: ["watering-can"] }, { x: -0.5, z: 0.5 }),
+    ],
+    overrides: { toolMode: "equip" },
+  });
+  const { runtime, dataDir, clock } = await makeRuntime("equip-grant", world);
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    const player = runtime.state.players[PLAYER_A]!;
+    runtime.tick(100);
+    assert.equal(Object.hasOwn(player, "equippedTool"), false, "nothing is recorded before a grant");
+    assert.equal(a.latestInterest().self.equippedTool, null, "none owned resolves to null");
+    assert.deepEqual(a.latestInterest().self.tools, []);
+
+    await acceptQuest(runtime, "sA", PLAYER_A_KEYS, "bram", clock);
+    assert.equal(Object.hasOwn(player, "equippedTool"), false, "accepting grants nothing");
+    player.inventory.turnip = 1;
+    clock.advance(250);
+    const first = await completeQuest(runtime, "sA", PLAYER_A_KEYS, "bram", clock);
+    assert.equal(first.ok, true);
+    assert.deepEqual(player.tools, ["sickle", "hoe"], "grant order is preserved");
+    assert.equal(player.equippedTool, "hoe", "auto-equip picks the first owned tool in world config order");
+    runtime.tick(100);
+    assert.equal(a.latestInterest().self.equippedTool, "hoe", "interest reflects the recorded tool");
+
+    // A later grant keeps the still-valid active tool.
+    clock.advance(250);
+    await acceptQuest(runtime, "sA", PLAYER_A_KEYS, "oracle", clock);
+    player.inventory.turnip = 1;
+    clock.advance(250);
+    const second = await completeQuest(runtime, "sA", PLAYER_A_KEYS, "oracle", clock);
+    assert.equal(second.ok, true);
+    assert.ok(player.tools?.includes("watering-can"));
+    assert.equal(player.equippedTool, "hoe", "a later grant keeps the existing valid active tool");
+    runtime.tick(100);
+    assert.equal(a.latestInterest().self.equippedTool, "hoe");
+
+    // Equipping another owned configured tool updates interest; tools stay config-ordered.
+    const equipped = await equipAs(runtime, "sA", PLAYER_A, { toolId: "sickle" }, clock);
+    assert.deepEqual(successResultOf(equipped), { toolId: "sickle", name: "Sickle", at: clock.seconds() });
+    runtime.tick(100);
+    assert.equal(a.latestInterest().self.equippedTool, "sickle");
+    assert.deepEqual(a.latestInterest().self.tools?.map((tool) => tool.id), ["hoe", "watering-can", "sickle"]);
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("equipTool rejects each failure code in validation order without mutating or broadcasting", async () => {
+  const world = questWorld({ tools: DEMO_TOOLS, overrides: { toolMode: "equip" } });
+  const { runtime, dataDir, clock } = await makeRuntime("equip-failures", world);
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    const player = runtime.state.players[PLAYER_A]!;
+    player.tools = ["hoe", "sickle", "spade"];
+    player.equippedTool = "hoe";
+    player.energy = 9;
+    player.inventory = { turnip: 2 };
+    const before = structuredClone(player);
+    const messageCount = a.messages.length;
+
+    const invalidPayloads: JsonValue[] = [
+      {},
+      { toolId: "" },
+      { toolId: "   " },
+      { toolId: 7 },
+      { toolId: null },
+      { toolId: { id: "hoe" } },
+      { toolId: ["hoe"] },
+      { other: "hoe" },
+    ];
+    for (const payload of invalidPayloads) {
+      assert.deepEqual(
+        failureOf(await equipAs(runtime, "sA", PLAYER_A, payload, clock)),
+        { code: "invalid_tool", error: "Choose a tool to equip." },
+        JSON.stringify(payload),
+      );
+    }
+
+    // Unknown before ownership: spade is owned but not configured.
+    for (const toolId of ["spade", "  spade  "]) {
+      assert.deepEqual(
+        failureOf(await equipAs(runtime, "sA", PLAYER_A, { toolId }, clock)),
+        { code: "unknown_tool", error: "That tool is not available here." },
+      );
+    }
+    // Configured but not owned.
+    assert.deepEqual(
+      failureOf(await equipAs(runtime, "sA", PLAYER_A, { toolId: "watering-can" }, clock)),
+      { code: "tool_not_owned", error: "You don't own that tool." },
+    );
+    assert.deepEqual(player, before, "every failure leaves the player unchanged");
+    assert.equal(a.messages.length, messageCount, "failures broadcast no interest or events");
+
+    // Shape is validated before the session; a valid shape with no player is not_joined.
+    const savedPlayer = runtime.state.players[PLAYER_A]!;
+    delete runtime.state.players[PLAYER_A];
+    assert.deepEqual(
+      failureOf(await equipAs(runtime, "sA", PLAYER_A, {}, clock)),
+      { code: "invalid_tool", error: "Choose a tool to equip." },
+    );
+    assert.deepEqual(
+      failureOf(await equipAs(runtime, "sA", PLAYER_A, { toolId: "hoe" }, clock)),
+      { code: "not_joined", error: "Join the world before equipping a tool." },
+    );
+    runtime.state.players[PLAYER_A] = savedPlayer;
+    assert.deepEqual(
+      failureOf(
+        await runtime.handleCommand(
+          "ghost-session",
+          commandFor(runtime, PLAYER_A, "equipTool", { toolId: "hoe" }, clock),
+        ),
+      ),
+      { code: "not_joined", error: "Join the world before sending commands." },
+    );
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+
+  // No tools configured: missing shape still wins over tools_not_configured.
+  const noTools = await makeRuntime("equip-no-tools", gardenWorld());
+  try {
+    const a = new MockTransport();
+    await join(noTools.runtime, "sA", a, PLAYER_A_KEYS, noTools.clock, "Ada");
+    const player = noTools.runtime.state.players[PLAYER_A]!;
+    assert.deepEqual(
+      failureOf(await equipAs(noTools.runtime, "sA", PLAYER_A, { toolId: 7 }, noTools.clock)),
+      { code: "invalid_tool", error: "Choose a tool to equip." },
+    );
+    assert.deepEqual(
+      failureOf(await equipAs(noTools.runtime, "sA", PLAYER_A, { toolId: "hoe" }, noTools.clock)),
+      { code: "tools_not_configured", error: "This world has no tools." },
+    );
+    assert.equal(Object.hasOwn(player, "equippedTool"), false);
+  } finally {
+    await noTools.runtime.dispose();
+    await rm(noTools.dataDir, { recursive: true, force: true });
+  }
+
+  // Stack mode is checked before tool existence or ownership.
+  const stacked = await makeRuntime("equip-stacked", questWorld({ tools: DEMO_TOOLS }));
+  try {
+    const a = new MockTransport();
+    await join(stacked.runtime, "sA", a, PLAYER_A_KEYS, stacked.clock, "Ada");
+    const player = stacked.runtime.state.players[PLAYER_A]!;
+    player.tools = ["hoe"];
+    const messageCount = a.messages.length;
+    for (const toolId of ["hoe", "spade", "missing"]) {
+      assert.deepEqual(
+        failureOf(await equipAs(stacked.runtime, "sA", PLAYER_A, { toolId }, stacked.clock)),
+        { code: "tool_mode_stacked", error: "This world applies all owned tools automatically." },
+      );
+    }
+    assert.equal(Object.hasOwn(player, "equippedTool"), false, "stack mode never writes an equipped tool");
+    assert.equal(a.messages.length, messageCount, "stacked failures broadcast nothing");
+  } finally {
+    await stacked.runtime.dispose();
+    await rm(stacked.dataDir, { recursive: true, force: true });
+  }
+});
+
+test("equipTool sets only equippedTool, trims ids, ignores extra fields, is idempotent, per-player and updates interest", async () => {
+  const world = questWorld({ tools: DEMO_TOOLS, overrides: { toolMode: "equip" } });
+  const { runtime, dataDir, clock } = await makeRuntime("equip-success", world);
+  try {
+    const a = new MockTransport();
+    const b = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    await join(runtime, "sB", b, PLAYER_B_KEYS, clock, "Bob");
+    const ada = runtime.state.players[PLAYER_A]!;
+    const bob = runtime.state.players[PLAYER_B]!;
+    ada.tools = ["hoe", "watering-can", "sickle"];
+    ada.inventory = { turnip: 2 };
+    ada.energy = 9;
+    ada.quests = { bram: { errand: "active" } };
+    const adaBefore = structuredClone(ada);
+    const bobBefore = structuredClone(bob);
+    const aMessageCount = a.messages.length;
+    const bMessageCount = b.messages.length;
+
+    const first = await equipAs(
+      runtime,
+      "sA",
+      PLAYER_A,
+      { toolId: " hoe ", ignored: "field", name: "not-a-name" },
+      clock,
+    );
+    assert.deepEqual(successResultOf(first), { toolId: "hoe", name: "Hoe", at: clock.seconds() });
+    assert.equal(ada.equippedTool, "hoe", "payload ids are trimmed");
+    const adaWithoutEquipped: Record<string, unknown> = { ...ada };
+    delete adaWithoutEquipped.equippedTool;
+    assert.deepEqual(
+      adaWithoutEquipped,
+      adaBefore,
+      "success changes no energy, inventory, quests, tools, profile or timestamp",
+    );
+    assert.deepEqual(bob, bobBefore, "another player is untouched");
+    assert.equal(a.messages.length, aMessageCount, "success emits no world event or interest");
+    assert.equal(b.messages.length, bMessageCount, "success emits nothing to other players");
+
+    // Re-equipping the same tool with a fresh command id succeeds idempotently.
+    assert.deepEqual(
+      successResultOf(await equipAs(runtime, "sA", PLAYER_A, { toolId: "hoe" }, clock)),
+      { toolId: "hoe", name: "Hoe", at: clock.seconds() },
+    );
+    assert.equal(ada.equippedTool, "hoe");
+    assert.equal(a.messages.length, aMessageCount);
+
+    // Same command id replays the cached success without executing again.
+    const replayCommand = commandFor(runtime, PLAYER_A, "equipTool", { toolId: "sickle" }, clock);
+    assert.equal((await runtime.handleCommand("sA", replayCommand)).ok, true);
+    const replayed = await runtime.handleCommand("sA", replayCommand);
+    assert.equal(replayed.ok, true);
+    if (replayed.ok) assert.equal(replayed.duplicate, true);
+    assert.equal(ada.equippedTool, "sickle");
+
+    // Interest is per-player: Ada sees hoe/sickle, Bob (none owned) sees null.
+    runtime.tick(100);
+    assert.equal(a.latestInterest().self.equippedTool, "sickle");
+    assert.equal(b.latestInterest().self.equippedTool, null, "none owned is still present as null");
+    assert.deepEqual(b.latestInterest().self.tools, []);
+
+    // Bob's own selection is independent of Ada's.
+    bob.tools = ["watering-can"];
+    assert.equal((await equipAs(runtime, "sB", PLAYER_B, { toolId: "watering-can" }, clock)).ok, true);
+    assert.equal(ada.equippedTool, "sickle");
+    assert.equal(bob.equippedTool, "watering-can");
+    runtime.tick(100);
+    assert.equal(a.latestInterest().self.equippedTool, "sickle");
+    assert.equal(b.latestInterest().self.equippedTool, "watering-can");
+
+    // Ada switches back; Bob keeps his own tool.
+    assert.equal((await equipAs(runtime, "sA", PLAYER_A, { toolId: "hoe" }, clock)).ok, true);
+    runtime.tick(100);
+    assert.equal(a.latestInterest().self.equippedTool, "hoe");
+    assert.equal(b.latestInterest().self.equippedTool, "watering-can");
+    assert.equal(ada.equippedTool, "hoe");
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("muted players may equip tools while chat stays muted", async () => {
+  const world = questWorld({ tools: DEMO_TOOLS, overrides: { toolMode: "equip" } });
+  const { runtime, dataDir, clock } = await makeRuntime("equip-muted", world, makeClock(), {
+    isBanned: () => false,
+    isMuted: () => true,
+  });
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    const player = runtime.state.players[PLAYER_A]!;
+    player.tools = ["hoe"];
+    const equipped = await equipAs(runtime, "sA", PLAYER_A, { toolId: "hoe" }, clock);
+    assert.equal(equipped.ok, true, JSON.stringify(equipped));
+    assert.equal(player.equippedTool, "hoe");
+    assert.deepEqual(
+      failureOf(await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "chat", { text: "hello" }, clock))),
+      { code: "muted", error: "You are muted by a host moderator." },
+      "the mute gate still applies to chat",
+    );
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("equip mode persists equippedTool and its effects across restart and sanitizes old or stale saves", async () => {
+  const world = questWorld({ tools: DEMO_TOOLS, overrides: { toolMode: "equip" } });
+  const dataDir = await mkdtemp(path.join(tmpdir(), "creaton-tools-equip-restart-"));
+  const clock = makeClock();
+  try {
+    let runtime = await openRuntime(dataDir, world, clock);
+    try {
+      const a = new MockTransport();
+      await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+      const player = runtime.state.players[PLAYER_A]!;
+      player.tools = ["hoe", "watering-can", "sickle"];
+      assert.equal((await equipAs(runtime, "sA", PLAYER_A, { toolId: "watering-can" }, clock)).ok, true);
+      await runtime.flush();
+      const saved = JSON.parse(await readFile(runtime.storePath, "utf8")) as WorldSave;
+      assert.equal(saved.players[PLAYER_A]!.equippedTool, "watering-can");
+      assert.equal(Object.hasOwn(saved, "toolMode"), false, "save never carries toolMode");
+      assert.equal(Object.hasOwn(saved, "equippedTool"), false, "equippedTool is per player, not top level");
+      assert.equal(validateWorldSave(saved), true);
+    } finally {
+      await runtime.dispose();
+    }
+
+    // Restart: the selection loads unchanged and still drives only its own effect.
+    runtime = await openRuntime(dataDir, world, clock);
+    try {
+      const a = new MockTransport();
+      await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+      runtime.tick(100);
+      assert.equal(a.latestInterest().self.equippedTool, "watering-can");
+      const player = runtime.state.players[PLAYER_A]!;
+      assert.equal(player.equippedTool, "watering-can");
+      assert.equal(player.energy, 20, "a tick initializes the configured starting energy");
+      assert.equal(
+        (await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "claim", { plotId: "plot-1" }, clock))).ok,
+        true,
+      );
+      assert.equal(
+        (await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "plant", { plotId: "plot-1", crop: "turnip" }, clock))).ok,
+        true,
+      );
+      assert.equal(player.energy, 16, "planting is not discounted by the equipped watering can");
+      assert.equal(
+        (await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "water", { plotId: "plot-1" }, clock))).ok,
+        true,
+      );
+      assert.equal(player.energy, 15, "the persisted watering can still discounts watering");
+      assert.equal(
+        (await runtime.handleCommand("sA", commandFor(runtime, PLAYER_A, "harvest", { plotId: "plot-1" }, clock))).ok,
+        true,
+      );
+      assert.equal(player.energy, 12);
+      assert.equal(player.inventory.turnip, 1, "the persisted watering can adds no harvest bonus");
+    } finally {
+      await runtime.dispose();
+    }
+
+    // An old save without equippedTool loads in an equip world and resolves the first owned configured tool.
+    const savePath = path.join(dataDir, "worlds", "garden.json");
+    const oldSave = JSON.parse(await readFile(savePath, "utf8")) as WorldSave;
+    delete oldSave.players[PLAYER_A]!.equippedTool;
+    assert.equal(validateWorldSave(oldSave), true, "old save without equippedTool validates");
+    await writeFile(savePath, JSON.stringify(oldSave));
+    runtime = await openRuntime(dataDir, world, clock);
+    try {
+      assert.equal(runtime.state.players[PLAYER_A]!.equippedTool, "hoe");
+      await runtime.flush();
+      const sanitized = JSON.parse(await readFile(savePath, "utf8")) as WorldSave;
+      assert.equal(sanitized.players[PLAYER_A]!.equippedTool, "hoe", "sanitized selection is persisted");
+      const a = new MockTransport();
+      await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+      runtime.tick(100);
+      assert.equal(a.latestInterest().self.equippedTool, "hoe");
+    } finally {
+      await runtime.dispose();
+    }
+
+    // A stale saved id also sanitizes to the first owned configured tool.
+    const staleSave = JSON.parse(await readFile(savePath, "utf8")) as WorldSave;
+    staleSave.players[PLAYER_A]!.equippedTool = "removed-tool";
+    await writeFile(savePath, JSON.stringify(staleSave));
+    runtime = await openRuntime(dataDir, world, clock);
+    try {
+      assert.equal(runtime.state.players[PLAYER_A]!.equippedTool, "hoe");
+      await runtime.flush();
+      const sanitized = JSON.parse(await readFile(savePath, "utf8")) as WorldSave;
+      assert.equal(sanitized.players[PLAYER_A]!.equippedTool, "hoe");
+    } finally {
+      await runtime.dispose();
+    }
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("soft exports and imports neither carry nor clear equippedTool in equip worlds", async () => {
+  const world = questWorld({ tools: DEMO_TOOLS, overrides: { toolMode: "equip" } });
+  const source = await makeRuntime("equip-export-source", world);
+  const target = await makeRuntime("equip-export-target", world);
+  const fresh = await makeRuntime("equip-export-fresh", world);
+  try {
+    const a = new MockTransport();
+    await join(source.runtime, "sA", a, PLAYER_A_KEYS, source.clock, "Ada");
+    const sourcePlayer = source.runtime.state.players[PLAYER_A]!;
+    sourcePlayer.tools = ["hoe", "sickle"];
+    sourcePlayer.inventory = { turnip: 1 };
+    assert.equal((await equipAs(source.runtime, "sA", PLAYER_A, { toolId: "hoe" }, source.clock)).ok, true);
+    const envelope = source.runtime.createPlayerExport(PLAYER_A);
+    const keys = envelope.payload.entries.map((entry) => entry.key);
+    assert.equal(keys.some((key) => /tool|equip/i.test(key)), false, "export keys never name tools or equipped state");
+    assert.equal(JSON.stringify(envelope).includes("hoe"), false, "export payload never names an equipped tool");
+    assert.equal(JSON.stringify(envelope).includes("equippedTool"), false);
+
+    const targetB = new MockTransport();
+    await join(target.runtime, "sB", targetB, PLAYER_B_KEYS, target.clock, "Bob");
+    target.clock.advance(1000);
+    fresh.clock.advance(1000);
+    target.runtime.state.players[PLAYER_A] = {
+      pubkey: PLAYER_A,
+      name: "Ada",
+      x: 1,
+      z: 0.5,
+      yaw: 0,
+      inventory: {},
+      profile: {},
+      tools: ["sickle"],
+      equippedTool: "sickle",
+      updatedAt: 100,
+    };
+    const merged = target.runtime.importSoft({
+      envelope,
+      mode: "merge",
+      sourceManifest: source.runtime.manifest,
+      now: target.clock.seconds(),
+    });
+    assert.equal(merged.ok, true, JSON.stringify(merged));
+    assert.deepEqual(target.runtime.state.players[PLAYER_A]!.tools, ["sickle"], "imports never clear owned tools");
+    assert.equal(
+      target.runtime.state.players[PLAYER_A]!.equippedTool,
+      "sickle",
+      "imports never clear or overwrite equippedTool",
+    );
+    assert.equal(target.runtime.state.players[PLAYER_A]!.inventory.turnip, 1, "portable inventory still imports");
+
+    const created = fresh.runtime.importSoft({
+      envelope: source.runtime.createPlayerExport(PLAYER_A),
+      mode: "new-character",
+      sourceManifest: source.runtime.manifest,
+      now: fresh.clock.seconds(),
+    });
+    assert.equal(created.ok, true, JSON.stringify(created));
+    assert.equal(Object.hasOwn(fresh.runtime.state.players[PLAYER_A]!, "tools"), false);
+    assert.equal(Object.hasOwn(fresh.runtime.state.players[PLAYER_A]!, "equippedTool"), false);
+  } finally {
+    await source.runtime.dispose();
+    await target.runtime.dispose();
+    await fresh.runtime.dispose();
+    await rm(source.dataDir, { recursive: true, force: true });
+    await rm(target.dataDir, { recursive: true, force: true });
+    await rm(fresh.dataDir, { recursive: true, force: true });
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Demo configs and flow
 // ---------------------------------------------------------------------------
@@ -1375,6 +2164,11 @@ test("both demo configs configure the three tools and Bram's Hoe reward, and bot
   ] as const) {
     for (const world of worlds) {
       assert.deepEqual(world.tools, DEMO_TOOLS, `${label}/${world.worldId}: raw tools`);
+      assert.equal(
+        Object.hasOwn(world, "toolMode"),
+        false,
+        `${label}/${world.worldId}: demo config stays unconfigured (default stack)`,
+      );
       const bram = world.npcs?.find((npc) => npc.id === "bram");
       assert.ok(bram, `${label}/${world.worldId}: Bram`);
       assert.deepEqual(
@@ -1386,6 +2180,7 @@ test("both demo configs configure the three tools and Bram's Hoe reward, and bot
     const resolved = resolveWorlds(worlds);
     for (const world of resolved) {
       assert.deepEqual(world.tools, DEMO_TOOLS, `${label}/${world.worldId}: resolved tools`);
+      assert.equal(world.toolMode, "stack", `${label}/${world.worldId}: demo resolves to stack`);
       const bram = world.npcs.find((npc) => npc.id === "bram")!;
       assert.deepEqual(bram.quests?.[0]?.reward, {
         items: { carrot: 2 },
@@ -1411,6 +2206,7 @@ test("both demo configs configure the three tools and Bram's Hoe reward, and bot
       const body = (await (await fetch(`http://127.0.0.1:${port}/worlds`)).json()) as { worlds: any[] };
       for (const world of body.worlds) {
         assert.deepEqual(world.tools, DEMO_TOOLS, `${label}/${world.worldId}: /worlds tools`);
+        assert.equal(world.toolMode, "stack", `${label}/${world.worldId}: /worlds toolMode`);
         assert.equal(JSON.stringify(world.manifest).includes('"tools"'), false, `${label}/${world.worldId}: manifest`);
       }
     } finally {
@@ -1435,6 +2231,7 @@ test("completing demo Bram's errand unlocks the Hoe and applies its -1 plant cos
         await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
         runtime.tick(100);
         assert.deepEqual(a.latestInterest().self.tools, [], `${label}: no tools before Bram's errand`);
+        assert.equal(a.latestInterest().self.equippedTool, null, `${label}: demo stack world shows null`);
 
         const bramView = a.latestInterest().npcs.find((npc) => npc.id === "bram");
         assert.ok(bramView, `${label}: Bram appears in interest`);

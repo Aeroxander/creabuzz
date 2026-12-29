@@ -41,7 +41,7 @@ The generic v0 plan below is implemented on `gameframework`:
   stale-input stop) and broadcasts `x/z/yaw/y`; the host also range-checks Garden `interact` (E), emits generic
   `player:action` events and remote positions are interpolated. New players start at the configured spawn. Gameweb has
   88 tests (55 gameplay + 4 NPC-talk helpers + 5 scene-transform helpers + 2 performance helpers + 4 manifest + 4
-  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 311 new host tests (world-rooms 353); browser evidence.
+  protocol-template + 14 existing app); 4 package smoke tests; framework 45; SDK 15; 327 new host tests (world-rooms 369); browser evidence.
   The host exposes host-local decorative `scene.props` in `/worlds` (validated `tree`/`cafe-set`/`well`/`bench`/
   `lantern`/`fence` assets ≤64 props with x/z/yaw/scale; unsigned, not in manifest gameplay or saves, no collision
   derived); `/lab/world` loads the Baku GLBs, composes each part under prop yaw/uniform scale, and renders the demo
@@ -116,15 +116,27 @@ The generic v0 plan below is implemented on `gameframework`:
   **tools** (`tools`: 1..8 entries `{id, name, effect, value}`; effects plantEnergyDiscount/waterEnergyDiscount/
   harvestEnergyDiscount with value >0..10000 or harvestBonus integer 1..10) are unlocked per player only by quest
   `reward.tools` (1..8 unique ids naming configured tools; a tool can be the only reward); grants land in persisted
-  host-local `StoredPlayer.tools` (deduped, capped 32, excluded from exports/imports/portals). Owned tools still in
-  config apply host-side to direct and `interact` actions: discounts sum and reduce charged energy (clamped at 0; the
-  insufficient-energy check uses the reduced cost), harvestBonus sums into `inventory + 1 + seasonBonus + toolBonus`.
-  `/worlds.tools` and `world:interest.self.tools` (present only when tools are configured, in config order, empty until
-  unlocked) expose config/owned tools; `/lab/world` shows `Tools: <names>` (`world-lab-tools`) and debug `tools`.
-  Demo worlds define hoe(plant −1)/watering-can(water −1)/sickle(+1 harvest), and Bram's errand rewards 2 carrots + the
-  Hoe. A browser run verified no tools/HUD at join, a first turnip loop costing plant/water/harvest 3/2/1 energy
-  (12→9→7→6), the hand-in unlocking `Hoe` with `Tools: Hoe`, and a second planting costing 2 (water 2, harvest 1, no
-  sickle bonus); a host without tools showed null `/worlds.tools`, empty `tools` and no HUD. Talkable NPCs can also
+  host-local `StoredPlayer.tools` (deduped, capped 32, excluded from exports/imports/portals). Optional world-level
+  `toolMode` is `"stack"` (default) or `"equip"` (other values/tool-less configs fail). In `stack` worlds owned tools
+  still in config apply host-side to direct and `interact` actions: discounts sum and reduce charged energy (clamped at
+  0; the insufficient-energy check uses the reduced cost), harvestBonus sums into `inventory + 1 + seasonBonus +
+  toolBonus`. In `equip` worlds only one active tool applies: `StoredPlayer.equippedTool` (trimmed 1..32 chars when
+  present, validated on load, persisted host-locally, never exported/imported/portalled) when it names an owned
+  configured tool, otherwise the first owned configured tool in config order, else none — discounts use only that
+  tool and harvestBonus is that tool's value only. `equipTool { toolId }` switches the active tool
+  (`invalid_tool`/`not_joined`/`tools_not_configured`/`tool_mode_stacked`/`unknown_tool`/`tool_not_owned`, no event, no
+  side effects on failure, idempotent); quest/trade tool grants auto-equip the first owned configured tool only when no
+  valid active tool is recorded. `/worlds.tools` (and `/worlds.toolMode` when tools exist) and
+  `world:interest.self.tools`/`equippedTool` (present only when tools are configured; `equippedTool` is the active id
+  in equip mode, else null) expose the state; `/lab/world` shows `Tools: <names>` text in stack mode and
+  `world-lab-tool-<id>` buttons (`aria-pressed`) when `equippedTool` is non-null, and debug exposes `tools`/`equippedTool`.
+  Demo worlds define hoe(plant −1)/watering-can(water −1)/sickle(+1 harvest) and stay in `stack` mode, and Bram's
+  errand rewards 2 carrots + the Hoe. A browser run verified no tools/HUD at join, a first turnip loop costing
+  plant/water/harvest 3/2/1 energy (12→9→7→6), the hand-in unlocking `Hoe` with `Tools: Hoe`, and a second planting
+  costing 2 (water 2, harvest 1, no sickle bonus); a host without tools showed null `/worlds.tools`, empty `tools` and
+  no HUD. An equip-mode browser run (one-turnip trade granting all three tools) saw the HUD buttons auto-equip Hoe,
+  then loops with Hoe **2/2/1** (yield 1), Watering Can **3/1/1** (yield 1) and Sickle **3/2/1** (yield **2**); after a
+  real host restart the Sickle stayed active with all tools, energy 8 and 4 turnips persisted. Talkable NPCs can also
   configure **barter trades** (`trades`: 1..8 `{id, label, give:{items}, receive:{items?, tools?}}`; bounded
   ids/labels/items/counts, receive tools must name configured world tools, at least one receive kind; NPC must be
   talkable; malformed fails `world-host: npc "<id>" trades ...`). Interest `npcs[].trades` carries `{id,label}` only for
@@ -223,8 +235,8 @@ The generic v0 plan below is implemented on `gameframework`:
   needs-driven utility NPCs with weather/day-night and player-presence modifiers, persisted need values and a needs HUD
   are in place, with demo quest-giver Bram, merchant Pip and utility-AI Tilly),
   no additional distinct
-  villager designs/CC0 packs are built yet, deeper tools (switching/durability/currency shops/stock limits) and deeper
-  weather (3D lighting, pests) are absent though quest-unlocked stat tools, NPC barter trades and day/night phases plus a
+  villager designs/CC0 packs are built yet, deeper tools (durability/currency shops/stock limits) and deeper
+  weather (3D lighting, pests) are absent though quest-unlocked stat tools with opt-in equip-mode switching, NPC barter trades and day/night phases plus a
   weather cycle with HUD overlays, forecast, energy-regen, planting-time growth and rain auto-watering effects are in
   place, physical-device/long-session performance coverage is still missing though an emulated browser device budget and
   low-power mode are in place, and the lab's standalone farm is not host gameplay. Legacy

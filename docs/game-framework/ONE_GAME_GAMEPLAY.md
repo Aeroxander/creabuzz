@@ -190,10 +190,22 @@ The host enforces the same XZ collision geometry the client predicts with; no se
   toolBonus`), direct or via `interact`, with or without energy. `/worlds.tools` advertises the config and
   `world:interest.self.tools` lists owned tools in config order (present only when tools are configured, empty until
   unlocked); `/lab/world` shows `Tools: <names>` (`world-lab-tools`) when any tool is owned, and the debug hook exposes
-  `tools`. The demo worlds define `hoe` (plant −1 energy), `watering-can` (water −1 energy) and `sickle` (+1 harvest),
-  and Bram's errand grants the Hoe: the first planting costs 3 energy, the next after the hand-in costs 2. There is no
-  currency shop, stock limit, starting tool, switching, durability or client-computed effect; tools can also be bought
-  through NPC barter trades below.
+  `tools`. An optional world-level `toolMode` is `"stack"` (default) or `"equip"`; both are host config, and `toolMode`
+  without tools, or any other value, fails startup (`world-host: tools for <worldId> toolMode ...`). In `equip` worlds
+  only one active tool applies to Garden actions: `StoredPlayer.equippedTool` when it names an owned configured tool,
+  otherwise the first owned configured tool in config order (or none); only that tool's discount or harvest bonus is
+  used, never a sum. `equipTool { toolId }` switches the active tool host-side (`invalid_tool`, `not_joined`,
+  `tools_not_configured`, `tool_mode_stacked`, `unknown_tool`, `tool_not_owned`; extra fields ignored; no
+  range/cooldown/mute gate; no event), persists `equippedTool` in the player save (host-local, never exported,
+  imported or portalled) and returns `{ toolId, name, at }`; quest/trade grants auto-equip the first owned configured
+  tool only when no valid active tool is recorded. `world:interest.self.equippedTool` is present whenever tools are
+  configured (active id in equip mode, `null` in stack mode or when none is owned), and `/worlds.toolMode` is exposed
+  as unsigned convenience. `/lab/world` keeps the text line in stack mode and renders clickable
+  `world-lab-tool-<id>` buttons with `aria-pressed` when `equippedTool` is non-null; the debug hook exposes
+  `equippedTool` and `tools`. The demo worlds define `hoe` (plant −1 energy), `watering-can` (water −1 energy) and
+  `sickle` (+1 harvest) and stay in the default `stack` mode, where Bram's errand grants the Hoe: the first planting
+  costs 3 energy, the next after the hand-in costs 2. There is no currency shop, stock limit, starting tool, durability
+  or client-computed effect; tools can also be bought through NPC barter trades below.
 - **Trading:** any talkable NPC may configure `trades` (1..8 barter offers `{ id, label, give: { items }, receive: { items?,
   tools? } }`; bounded items/counts/labels, receive tools must name configured world tools, at least one receive kind;
   malformed config fails `world-host: npc "<id>" trades ...`). `world:interest.npcs` carries `trades: [{ id, label }]`
@@ -441,6 +453,16 @@ Integration evidence (two Chromium/WebGPU clients against a live host with one t
   harvest still cost 1 (no Watering Can/Sickle), energy ended at 1, inventory `carrot × 1 · turnip × 1`, and no second
   harvest bonus appeared. Screenshot: [images/one-game-world-lab-tools.png](images/one-game-world-lab-tools.png). On a
   host without tools config, `/worlds.tools` was null, debug `tools` was `[]` and no Tools HUD rendered;
+- an **equip-mode tool-switch run** in a Garden (`toolMode: "equip"`; energy max 40 starting 30, costs 3/2/1, grow 2 s,
+  regen 0; tools `hoe`/`watering-can`/`sickle`; a one-turnip trade grants all three): no tools loop costs **3/2/1**
+  (energy 30 → 24) yielding 1, with no Tools HUD. After the trade the HUD showed `Tools: HOE | WATERING CAN | SICKLE`
+  buttons and `equippedTool` was `hoe` (auto-equipped first in config order). Hoe loop: **2/2/1** (24 → 19), harvest
+  yielded **1** (Sickle did not leak). Clicking `world-lab-tool-watering-can` changed `equippedTool` and
+  `aria-pressed`; its loop cost **3/1/1** (19 → 14), yield 1. Clicking `world-lab-tool-sickle` gave **3/2/1** (14 → 8)
+  and the harvest yielded **2 turnips**. Screenshot:
+  [images/one-game-world-lab-tool-equip.png](images/one-game-world-lab-tool-equip.png). After a real SIGTERM host
+  restart on the same data dir the client auto-reconnected with `equippedTool` still `sickle`, all three tools,
+  energy 8 and 4 turnips intact, and the Sickle button still `aria-pressed="true"` (no errors);
 - a **live-demo tools check** on `:4200`: `/worlds` exposed `hoe`, `watering-can` and `sickle` for both demo worlds;
 - a **performance matrix** in a demo-like Garden (4 NPCs, 8 props, no weather overlay; fresh identity per context):
   desktop medium **60.3 fps** (59.8–60.8) at 1400×1000, 114 draws / 151 instances, 18.2 ms frame, join 868 ms, 21.8 MB
@@ -624,12 +646,12 @@ Automated unit tests cover the pure layer: **55 new tests** across collision, ch
 navigation and farm still run through `gameweb`'s `one test` (69 total with the 14 existing app tests); the package has
 4 additional smoke tests (`pnpm --filter @creaton/game-play test`), gameweb **88** (69 + 4 manifest-verification + 4
 protocol-template + 4 NPC-talk-helper + 5 scene-transform + 2 performance-helper tests), framework **45** (36 + manifest gameplay + 8 browser
-template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **353 tests** (42 existing + 7
+template/command tests), SDK **15** (14 + gameplay pass-through) and the host has **369 tests** (42 existing + 7
 collision/config/`/worlds` + 1 vertical/jump + 1 interact loop + 7 `walk` input + 5 spawn/manifest-mirror + 1
 legacy-move-gate + 1 crop-selection + 10 NPC route/interest + 11 NPC dialogue + 13 dialogue-rule + 9 NPC schedule + 9
 scene-prop + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain
 + 15 environment + 9 weather-growth + 10 rain-watering + 19 tools + 20 trade + 18 utility-AI + 12 utility-environment
-+ 13 utility-presence + 8 needs-persistence tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice
++ 13 utility-presence + 8 needs-persistence + 16 tool-equip tests; Garden/runtime event assertions cover `data.from`, generic `player:action`, `npc:talk`, tree node/choice
 payloads, `quest` accept/complete events, `rest`, `trade`, seasonal harvest counts, environment
 phases/weather/forecast and regen/growth/watering, tool grants/discounts/harvest bonuses, energy and duplicate
 suppression).
@@ -672,7 +694,7 @@ Idle).
   trees), additional distinct villager designs/animations (three palette rigs exist; Tilly adds a fifth demo NPC),
   deeper weather (day/night, weather
   with energy-regen, planting-time growth and rain auto-watering effects plus a next-weather forecast are in place),
-  deeper tools (switching/durability/currency shops; barter trades exist), physical-device performance/long-session
+  deeper tools (durability/currency shops/stock limits; barter trades and opt-in tool switching exist), physical-device performance/long-session
   coverage and converted CC0 asset packs. Gameplay data does not travel through portals; the target host enforces its own
   signed rules. The world lab verifies manifest signatures/expiry/host+world binding before using `gameplay`; session
   proofs/portal consent now come from shared `playerSessionProofTemplate`/`portalConsentTemplate` builders and commands
@@ -715,13 +737,12 @@ Idle).
   clock/phase/weather, forecast, daylight-tint and rain overlays, a weather multiplier on Garden energy regeneration,
   planting-time weather growth and free rain auto-watering of dry crops. **Tools:** quest-unlocked world tools reduce
   plant/water/harvest energy costs and/or add harvest items, applied
-  host-side and shown as `Tools: <names>`; talkable NPCs can also barter items for tools (`trade`) with a Trades row on
-  focus. **Performance:** live FPS/draw telemetry and a persisted low-power mode
+  host-side and shown as `Tools: <names>` (or as switchable buttons in opt-in `toolMode: "equip"` worlds); talkable NPCs
+  can also barter items for tools (`trade`) with a Trades row on focus. **Performance:** live FPS/draw telemetry and a persisted low-power mode
   (30 fps cap, dynamic resolution; default on mobile/narrow viewports) keep the reference lab usable on weaker devices.
   **Weather depth:** planting-time weather growth (stacking with seasons), next-weather forecast, a HUD line and free
-  rain auto-watering of dry crops. Still missing: tool switching/durability/currency shops, 3D lighting, pests,
-  economy, and the
-  lab's standalone `FarmModel` becoming the host Garden.
+  rain auto-watering of dry crops. Still missing: tool durability/currency shops/stock limits, 3D lighting, pests,
+  economy, and the lab's standalone `FarmModel` becoming the host Garden.
 - **No pointer/ray interaction in `/lab/world`, mouse click-to-move or gamepad remapping yet.** The world lab now
   supports proximity + E for the next Garden step and on-screen touch D-pad/Jump/E controls for phones/tablets; it still
   uses nearest-in-range + E, has no target picking and no camera-relative touch look beyond the existing drag orbit.
@@ -752,7 +773,7 @@ Idle).
    now), dynamic obstacle replanning, crowd separation/behaviour trees, random utility weighting, and additional
    villager characters (the guide rig exists now); NPC state/save semantics, signed/content-owned routes and a typed
    `NpcDecisionProvider` seam for optional server-side models.
-5. **Game loop.** Add deeper tools (switching, durability, currency shops/stock limits), deeper weather (3D lighting,
+5. **Game loop.** Add deeper tools (durability, currency shops/stock limits), deeper weather (3D lighting,
    pests) and a
    combined homestead/town world with claims and social groups, and a multi-player vertical slice; host-restart
    persistence is browser-verified with auto-reconnect, and seasonal growth/yield rules, a day/night-weather cycle with
@@ -772,7 +793,7 @@ pnpm --filter @creaton/game-play test          # 4 package smoke tests
 pnpm --filter @creaton/game-framework test     # 45 tests (manifest gameplay + browser templates/commands)
 pnpm --filter @creaton/game-world-sdk test     # 15 tests (gameplay pass-through)
 pnpm --filter @creaton/world-rooms check
-pnpm --filter @creaton/world-rooms test        # 353 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment + 9 weather-growth + 10 rain-watering + 19 tools + 20 trade + 18 utility-AI + 12 utility-environment + 13 utility-presence + 8 needs-persistence tests
+pnpm --filter @creaton/world-rooms test        # 369 tests, incl. collision/config//worlds + jump + interact + walk + spawn + legacy-move gate + crop selection + 10 NPC route/interest + 11 dialogue + 13 dialogue-rules + 9 schedule + 9 scene + 17 garden-energy + 8 NPC-avatar + 14 rest-spot + 16 season + 17 dialogue-tree + 25 quest + 15 quest-chain + 15 environment + 9 weather-growth + 10 rain-watering + 19 tools + 20 trade + 18 utility-AI + 12 utility-environment + 13 utility-presence + 8 needs-persistence + 16 tool-equip tests
 
 # web client/package tests + build
 cd gameweb

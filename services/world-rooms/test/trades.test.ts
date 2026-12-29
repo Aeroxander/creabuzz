@@ -1437,3 +1437,65 @@ test("both demo configs give Pip the two trades, keep the rest of Pip and other 
     }
   }
 });
+
+test("equip-mode trades auto-select the first owned configured tool only when no valid active tool exists", async () => {
+  const HOE_TRADE: NpcTradeDefinition = {
+    id: "hoe-for-turnips",
+    label: "Hoe (2 turnips)",
+    give: { items: { turnip: 2 } },
+    receive: { tools: ["hoe"] },
+  };
+  const world = tradeWorld([tradeNpc("pip", [ITEM_TRADE, CAN_TRADE, SICKLE_TRADE, HOE_TRADE])], {
+    toolMode: "equip",
+  });
+  const { runtime, dataDir, clock } = await makeRuntime("equip-grant", world);
+  try {
+    const a = new MockTransport();
+    await join(runtime, "sA", a, PLAYER_A_KEYS, clock, "Ada");
+    const ada = runtime.state.players[PLAYER_A]!;
+    ada.inventory = { turnip: 4, carrot: 2 };
+    assert.equal((await tradeAs(runtime, "sA", PLAYER_A, "pip", "sickle-for-turnips", clock)).ok, true);
+    assert.deepEqual(ada.tools, ["sickle"]);
+    assert.equal(ada.equippedTool, "sickle", "first grant auto-equips when no valid tool was active");
+    clock.advance(1000);
+    assert.equal(
+      (await tradeAs(runtime, "sA", PLAYER_A, "pip", "watering-can-for-carrots", clock)).ok,
+      true,
+    );
+    assert.deepEqual(ada.tools, ["sickle", "watering-can"]);
+    assert.equal(ada.equippedTool, "sickle", "a later grant keeps the valid active tool");
+    runtime.tick(100);
+    assert.equal(a.latestInterest().self.equippedTool, "sickle");
+
+    // A stale stored selection is not a valid active tool, so the grant records
+    // the first owned tool in world config order (hoe before sickle).
+    const b = new MockTransport();
+    await join(runtime, "sB", b, PLAYER_B_KEYS, clock, "Bob");
+    const bob = runtime.state.players[PLAYER_B]!;
+    bob.inventory = { turnip: 2 };
+    bob.tools = ["sickle"];
+    bob.equippedTool = "removed-tool";
+    assert.equal((await tradeAs(runtime, "sB", PLAYER_B, "pip", "hoe-for-turnips", clock)).ok, true);
+    assert.deepEqual(bob.tools, ["sickle", "hoe"]);
+    assert.equal(bob.equippedTool, "hoe", "first owned configured tool in world config order");
+    runtime.tick(100);
+    assert.equal(b.latestInterest().self.equippedTool, "hoe");
+    assert.equal(a.latestInterest().self.equippedTool, "sickle", "players remain independent");
+
+    // An item-only trade grants no tool and never records a selection, even
+    // when the player owns a tool but has no valid equipped marker yet.
+    const c = new MockTransport();
+    const playerCKeys = serverKeypairFromHex("33".repeat(32));
+    await join(runtime, "sC", c, playerCKeys, clock, "Cara");
+    const cara = runtime.state.players[playerCKeys.pubkey]!;
+    cara.inventory = { turnip: 2 };
+    cara.tools = ["sickle"];
+    assert.equal(Object.hasOwn(cara, "equippedTool"), false);
+    assert.equal((await tradeAs(runtime, "sC", playerCKeys.pubkey, "pip", "carrots-for-turnips", clock)).ok, true);
+    assert.deepEqual(cara.tools, ["sickle"]);
+    assert.equal(Object.hasOwn(cara, "equippedTool"), false, "an item-only trade does not auto-equip");
+  } finally {
+    await runtime.dispose();
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});

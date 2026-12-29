@@ -308,11 +308,37 @@ Example configs: [examples/local.json](../../services/world-rooms/examples/local
   energy discounts sum and reduce the action's energy cost (clamped at 0; the `not_enough_energy` check uses the
   reduced cost; energy disabled means discounts have no effect), and `harvestBonus` values sum into the harvest count
   (`inventory + 1 + seasonBonus + toolBonus`, direct/`interact`, with or without energy). Result/event shapes are
-  unchanged. `/worlds.tools` exposes the resolved tool list (else null); `world:interest.self.tools` is present only
-  when the world configures tools (empty `[]` until a tool is owned) and lists owned tools in config order as
-  `{ id, name, effect, value }`. `/lab/world` shows `Tools: <names>` (`world-lab-tools`) when any tool is owned. The
-  CLI demo and `examples/local.json` define `hoe` (plantEnergyDiscount 1), `watering-can` (waterEnergyDiscount 1) and
-  `sickle` (harvestBonus 1) in both worlds, and Bram's errand rewards 2 carrots plus the Hoe.
+  unchanged. `/worlds.tools` exposes the resolved tool list (else null); with tools, `/worlds.toolMode` also reports
+  `"stack"` or `"equip"` (unsigned convenience). `world:interest.self.tools` is present only when the world configures
+  tools (empty `[]` until a tool is owned) and lists owned tools in config order as `{ id, name, effect, value }`.
+  **Tool switching (equip mode):** an optional world-level `toolMode` is `"stack"` (default) or `"equip"`; any other
+  value fails startup with `world-host: tools for <worldId> toolMode must be "stack" or "equip"`, and setting it
+  without `tools` fails with `world-host: tools for <worldId> toolMode requires configured tools`. In `stack` mode the
+  rules above apply unchanged (the CLI demo and `examples/local.json` stay in `stack`). In `equip` mode only one active
+  tool applies to Garden actions: `StoredPlayer.equippedTool` when it names an owned tool that is still configured,
+  otherwise the first owned configured tool in world config order, otherwise none. Only that tool's matching energy
+  discount or `harvestBonus` applies (never a sum), with the same clamp-at-0, `not_enough_energy`, energy-disabled
+  harvest and seasonal stacking rules as stack mode. The host-local `equipTool { toolId }` command checks payload shape
+  (`invalid_tool`, "Choose a tool to equip."), joined player (`not_joined`), configured tools
+  (`tools_not_configured`), world mode (`tool_mode_stacked`, "This world applies all owned tools automatically."),
+  the configured tool (`unknown_tool`) and ownership (`tool_not_owned`, "You don't own that tool.") in that order;
+  failures mutate nothing. Extra fields are ignored, there is no range/cooldown/mute gate, success is idempotent and
+  sets only `StoredPlayer.equippedTool`, marks the save dirty, returns `{ toolId, name, at }` and emits no world event
+  (other players' equip state is not broadcast). In equip mode a quest or trade tool grant auto-equips the first owned
+  configured tool only when no valid active tool is recorded (a valid selection is kept); loading a save sanitizes an
+  invalid/absent selection to the first owned configured tool when one exists. `StoredPlayer.equippedTool` is trimmed
+  1..32 chars when present (validated on load; old saves load without it), host-local and never carried or cleared by
+  soft exports/imports or portals; stack worlds never write it. Whenever tools are configured,
+  `world:interest.self.equippedTool` is also present: the active id in equip mode, or `null` in stack mode / when none
+  is owned. `/lab/world` shows the plain `Tools: <names>` line (`world-lab-tools`) in stack mode and clickable
+  `world-lab-tool-<id>` buttons with `aria-pressed` when `equippedTool` is non-null; clicking sends
+  `equipTool { toolId }` and refusals appear in `world-lab-command-error`. The CLI demo and `examples/local.json`
+  define `hoe` (plantEnergyDiscount 1), `watering-can` (waterEnergyDiscount 1) and `sickle` (harvestBonus 1) in both
+  worlds without `toolMode` (so `stack`), and Bram's errand rewards 2 carrots plus the Hoe. A browser run of an
+  equip-mode Garden (tools granted by a one-turnip trade) confirmed: no tools 3/2/1 yielding 1; Hoe equipped 2/2/1
+  yielding 1; Watering Can equipped 3/1/1 yielding 1; Sickle equipped 3/2/1 yielding 2; HUD buttons switched
+  `equippedTool` with `aria-pressed`, and after a real host restart the Sickle/energy 8/4 turnips persisted with the
+  Sickle button still pressed.
 - `allowLegacyMove` is **false by default**: the legacy absolute `move {x,z,yaw?,jump?}` command is rejected with
   `legacy_move_disabled` on public/default hosts. Set `"allowLegacyMove": true` only for old clients/tests that cannot
   send `walk` input intents. The reference client `/lab/world` uses `walk`. `/worlds` exposes the host-level flag.
@@ -585,8 +611,10 @@ the source manifest from trust, verifies the export
   per-player energy persisted only in the world save, never in soft exports; every tick regenerates all stored players
   (weather may multiply the regen rate).
 - Tools: optional; 1..8 entries, ids ≤32 chars, names ≤40 chars, effect in the four supported values, discount value
-  >0..10000, harvestBonus integer 1..10; quest `reward.tools` 1..8 unique ids naming configured tools; owned tools
-  persist in the player save and never appear in soft exports or portals.
+  >0..10000, harvestBonus integer 1..10; optional `toolMode` `"stack"` (default) or `"equip"` (requires tools);
+  quest `reward.tools` 1..8 unique ids naming configured tools; owned tools and optional `equippedTool` persist in the
+  player save and never appear in soft exports or portals; `equipTool` is validated host-side (unknown/unowned/stack
+  rejected) and switchable at most one tool at a time in equip mode.
 - Trades: optional; 1..8 per NPC (NPC must be talkable), id ≤32 / label ≤60 chars, give items 1..4 entries (keys ≤32
   chars, integer counts 1..1000), receive items 1..4 and/or tools 1..4 unique ids naming configured world tools, at least
   one receive kind; trades are host config and add no save/manifest fields.

@@ -70,9 +70,11 @@ import { runtimeSettings } from "./config.js";
 import { timeOfDayAt, weatherAt, type EnvironmentView } from "./environment.js";
 import {
   createGardenModule,
+  effectiveToolIds,
   gardenPlotView,
   normalizeGardenEnergy,
   plotEntityId,
+  resolveEquippedToolId,
   roundGardenEnergy,
   seasonAt,
   type GardenPlotView,
@@ -350,6 +352,13 @@ export interface InterestPayload {
      * Owned ids no longer present in the world config are ignored.
      */
     tools?: ToolView[];
+    /**
+     * Effective active tool id in an `equip` world, or `null` in a `stack`
+     * world or when the player owns no configured tool. Present exactly when
+     * the world configures tools, so tool-free worlds keep their prior self
+     * shape. Read-only display data; effects always use host state.
+     */
+    equippedTool?: string | null;
   };
   players: PlayerView[];
   plots: GardenPlotView[];
@@ -571,6 +580,17 @@ export class WorldRuntime {
     this.lock = params.lock;
     this.lockPath = params.lock.lockPath;
     this.storePath = params.store.filePath;
+    // Equip worlds persist one active tool per player. A loaded save may
+    // predate the field or name a tool the current config no longer has, so
+    // resolve it to the first owned configured tool when one exists. Stack
+    // worlds never write the field.
+    if (this.world.toolMode === "equip") {
+      let equippedChanged = false;
+      for (const player of Object.values(this.state.players)) {
+        if (this.ensureEquippedTool(player)) equippedChanged = true;
+      }
+      if (equippedChanged) this.markDirty();
+    }
     this.grid = new InterestGrid<GridEntity>({
       enterRadius: this.settings.interest.enterRadius,
       exitRadius: this.settings.interest.exitRadius,
@@ -579,7 +599,9 @@ export class WorldRuntime {
     this.features = new FeatureRegistry<WorldSave>();
     if (this.world.kind === "garden" && this.world.garden) {
       const garden = this.world.garden;
-      this.features.register(createGardenModule(garden, this.world.environment, this.world.tools));
+      this.features.register(
+        createGardenModule(garden, this.world.environment, this.world.tools, this.world.toolMode),
+      );
       for (const plot of garden.plots) {
         this.plotMap.set(plot.plotId, plot);
         this.grid.upsert({ id: plotEntityId(plot.plotId), kind: "plot", plotId: plot.plotId, x: plot.x, z: plot.z });
@@ -597,6 +619,7 @@ export class WorldRuntime {
     this.router.register("rest", (context) => this.handleRest(context));
     this.router.register("talk", (context) => this.handleTalk(context));
     this.router.register("trade", (context) => this.handleTrade(context));
+    this.router.register("equipTool", (context) => this.handleEquipTool(context));
     this.router.setFallback(async (context) => {
       const handled = await this.features.command(this.featureContext(context.now), context.command);
       return handled ?? { ok: false, error: "Unknown command.", code: "unknown_command" };
@@ -1215,6 +1238,21 @@ export class WorldRuntime {
     };
   }
 
+  /**
+   * Resolve the player's active tool in an `equip` world and record it when a
+   * configured owned tool exists. Keeps a still-valid selection; a stale,
+   * removed or absent selection falls back to the first owned configured tool.
+   * No-op in `stack` worlds and when the player owns no configured tool.
+   * Returns whether `equippedTool` changed.
+   */
+  private ensureEquippedTool(player: StoredPlayer): boolean {
+    if (this.world.toolMode !== "equip" || this.world.tools === undefined) return false;
+    const active = resolveEquippedToolId(this.world.tools, player.tools, player.equippedTool);
+    if (active === undefined || player.equippedTool === active) return false;
+    player.equippedTool = active;
+    return true;
+  }
+
   markDirty(): void {
     this.dirty = true;
   }
@@ -1419,6 +1457,16 @@ export class WorldRuntime {
       }));
   }
 
+  /**
+   * Effective active tool id for interest: the resolved equip tool in an
+   * `equip` world, or `null` in a `stack` world or when no configured tool is
+   * owned. Recomputed per snapshot from host state; never read from clients.
+   */
+  private equippedToolId(player: StoredPlayer): string | null {
+    if (this.world.tools === undefined || this.world.toolMode !== "equip") return null;
+    return resolveEquippedToolId(this.world.tools, player.tools, player.equippedTool) ?? null;
+  }
+
   private sendInterest(session: SessionRecord, now = this.nowSeconds()): void {
     const player = this.state.players[session.pubkey];
     if (!player) return;
@@ -1464,7 +1512,8 @@ export class WorldRuntime {
     // adds `quests`, so quest-free worlds keep the exact prior self shape.
     const quests = this.worldHasQuests() ? this.questViews(player) : undefined;
     // Tools are opt-in per world too: a world without a tool config keeps the
-    // exact prior self shape, while a configured world always adds `tools`.
+    // exact prior self shape, while a configured world always adds `tools` and
+    // `equippedTool` (null in stack worlds or before any configured tool is owned).
     const tools = this.world.tools === undefined ? undefined : this.toolViews(player);
     const payload: InterestPayload = {
       tick: this.clock.tick,
@@ -1485,7 +1534,7 @@ export class WorldRuntime {
               energyMax: gardenEnergy.max,
             }),
         ...(quests === undefined ? {} : { quests }),
-        ...(tools === undefined ? {} : { tools }),
+        ...(tools === undefined ? {} : { tools, equippedTool: this.equippedToolId(player) }),
       },
       players,
       plots,
@@ -1910,6 +1959,45 @@ export class WorldRuntime {
   }
 
   /**
+   * Equip one owned configured tool in an `equip` world. The client only names
+   * the tool; ownership, tool config and mode are checked against host state
+   * before the single `equippedTool` field changes. There is no range,
+   * cooldown or mute gate and no world event is emitted. A repeated success is
+   * harmless (the field already holds the id). Every failure runs before
+   * mutation, in the fixed order: payload shape, session, tool config, mode,
+   * configured tool, ownership.
+   */
+  private handleEquipTool(context: { state: WorldSave; command: CommandEnvelope; now: number }): CommandResult {
+    const payload = context.command.payload;
+    const toolId = isRecord(payload) && typeof payload.toolId === "string" ? payload.toolId.trim() : "";
+    if (!toolId) {
+      return { ok: false, error: "Choose a tool to equip.", code: "invalid_tool" };
+    }
+    const session = this.session(context.command.playerPubkey);
+    const player = context.state.players[context.command.playerPubkey];
+    if (!session || !player) {
+      return { ok: false, error: "Join the world before equipping a tool.", code: "not_joined" };
+    }
+    const tools = this.world.tools;
+    if (tools === undefined || tools.length === 0) {
+      return { ok: false, error: "This world has no tools.", code: "tools_not_configured" };
+    }
+    if (this.world.toolMode !== "equip") {
+      return { ok: false, error: "This world applies all owned tools automatically.", code: "tool_mode_stacked" };
+    }
+    const tool = tools.find((candidate) => candidate.id === toolId);
+    if (tool === undefined) {
+      return { ok: false, error: "That tool is not available here.", code: "unknown_tool" };
+    }
+    if (!(player.tools ?? []).includes(toolId)) {
+      return { ok: false, error: "You don't own that tool.", code: "tool_not_owned" };
+    }
+    player.equippedTool = toolId;
+    this.markDirty();
+    return { ok: true, result: { toolId: tool.id, name: tool.name, at: context.now } };
+  }
+
+  /**
    * Execute one host-authoritative barter trade with a nearby NPC. The client
    * only names the focused NPC and the trade; range, ownership, affordability
    * and all inventory/tool changes are validated and applied from authoritative
@@ -1965,6 +2053,10 @@ export class WorldRuntime {
       player.inventory[item] = (player.inventory[item] ?? 0) + count;
     }
     grantStoredTools(player, trade.receive.tools);
+    // In an equip world a grant fills in the first owned configured tool only
+    // when the player had no valid selection; an existing active tool stays.
+    // An item-only trade grants no tools and so never records a selection.
+    if (trade.receive.tools.length > 0) this.ensureEquippedTool(player);
     this.broadcastEvent({
       type: "trade",
       data: {
@@ -2120,6 +2212,9 @@ export class WorldRuntime {
           // Tools are host-local and grant atomically with the rest of the
           // completion; already-owned ids are no-ops and grant order is kept.
           grantStoredTools(player, quest.reward.tools);
+          // In an equip world, auto-select the first owned configured tool only
+          // when the player had no valid active tool; an existing one stays.
+          this.ensureEquippedTool(player);
         }
         setStoredQuestStatus(player, npc.id, quest.id, "done");
       }

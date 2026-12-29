@@ -294,6 +294,8 @@ interface InterestPayload {
     energyMax?: number;
     quests?: QuestView[];
     tools?: ToolView[];
+    /** Equip-mode active tool id; null in stack-mode worlds or when none is owned. */
+    equippedTool?: string | null;
   };
   players: PlayerView[];
   plots: PlotView[];
@@ -688,6 +690,8 @@ export function OneGameWorldLab() {
   const [selfQuests, setSelfQuests] = useState<QuestView[]>([]);
   const [environment, setEnvironment] = useState<EnvironmentView | null>(null);
   const [selfTools, setSelfTools] = useState<ToolView[]>([]);
+  /** Active tool id in equip-mode worlds; null in stack-mode worlds or when none is owned. */
+  const [equippedTool, setEquippedTool] = useState<string | null>(null);
   const [lowPower, setLowPower] = useState(false);
   const [perfHud, setPerfHud] = useState<{
     fps: number;
@@ -1077,6 +1081,7 @@ export function OneGameWorldLab() {
     let lastQuests: QuestView[] = [];
     let lastEnvironment: EnvironmentView | null = null;
     let lastTools: ToolView[] = [];
+    let lastEquippedTool: string | null = null;
     let raf = 0;
     const orbit = cameraOrbitRef.current;
 
@@ -1100,6 +1105,8 @@ export function OneGameWorldLab() {
     lastEnvironment = null;
     setSelfTools([]);
     lastTools = [];
+    setEquippedTool(null);
+    lastEquippedTool = null;
     npcTradesRef.current = {};
     focusTradesRef.current = null;
     focusTradesKeyRef.current = "";
@@ -1248,6 +1255,13 @@ export function OneGameWorldLab() {
         : [];
       lastTools = incomingTools;
       setSelfTools(incomingTools);
+      // Equip-mode worlds pick one active tool; stack-mode worlds send null (or omit the field on older hosts).
+      const incomingEquippedTool =
+        typeof payload.self.equippedTool === "string" && payload.self.equippedTool.length > 0
+          ? payload.self.equippedTool
+          : null;
+      lastEquippedTool = incomingEquippedTool;
+      setEquippedTool(incomingEquippedTool);
 
       const serverY = payload.self.y ?? 0;
       lastServerSelf = {
@@ -1660,6 +1674,7 @@ export function OneGameWorldLab() {
       quests: lastQuests,
       environment: lastEnvironment,
       tools: lastTools,
+      equippedTool: lastEquippedTool,
       lowPower: lowPowerRef.current,
       perf: (() => {
         const perf = perfRef.current;
@@ -1854,6 +1869,8 @@ export function OneGameWorldLab() {
       lastEnvironment = null;
       setSelfTools([]);
       lastTools = [];
+      setEquippedTool(null);
+      lastEquippedTool = null;
       npcTradesRef.current = {};
       focusTradesRef.current = null;
       focusTradesKeyRef.current = "";
@@ -2880,9 +2897,35 @@ export function OneGameWorldLab() {
             </p>
           ) : null}
           {selfTools.length > 0 ? (
-            <p className="mt-1 font-mono text-xs text-mint-ink" data-testid="world-lab-tools">
-              Tools: {selfTools.map((tool) => tool.name).join(" · ")}
-            </p>
+            equippedTool ? (
+              <div
+                className="mt-1 flex flex-wrap items-center gap-1.5"
+                data-testid="world-lab-tools"
+                role="group"
+                aria-label="Equipped tool"
+              >
+                <span className="font-mono text-xs text-mint-ink">Tools:</span>
+                {selfTools.map((tool) => {
+                  const active = tool.id === equippedTool;
+                  return (
+                    <button
+                      aria-pressed={active}
+                      className={`btn btn-ghost btn-sm ${active ? "bg-white/15 text-ink" : "text-muted"}`}
+                      data-testid={`world-lab-tool-${tool.id}`}
+                      key={tool.id}
+                      onClick={() => sendAction("equipTool", { toolId: tool.id })}
+                      type="button"
+                    >
+                      {tool.name}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="mt-1 font-mono text-xs text-mint-ink" data-testid="world-lab-tools">
+                Tools: {selfTools.map((tool) => tool.name).join(" · ")}
+              </p>
+            )
           ) : null}
           {dialogue ? (
             <p

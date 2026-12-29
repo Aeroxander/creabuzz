@@ -175,11 +175,14 @@ world). The page:
   `watersCrops` and `next`); hosts without environment omit the key, so no HUD or overlays render. The client only
   presents host-clock state; weather's regen/growth/watering and forecast are applied/computed host-side;
 - shows **owned tools** when `world:interest.self.tools` is non-empty: a mint line under the environment/hint area
-  (`world-lab-tools`, e.g. `Tools: Hoe` or `Tools: Hoe · Watering Can · Sickle`), and the debug hook exposes `tools`
-  (`{ id, name, effect, value }[]`). Tools are unlocked by completing host quests (Bram's errand in the demo grants the
-  Hoe) or by bartering at a merchant (Pip sells the Watering Can/Sickle); the HUD is hidden until a tool is owned or when
-  the host omits tools, and the client never computes costs, bonuses or ownership — discounts/harvest bonuses apply
-  host-side;
+  (`world-lab-tools`). In stack-mode hosts (the demo) this is plain text (e.g. `Tools: Hoe` or `Tools: Hoe · Watering
+  Can · Sickle`); when `world:interest.self.equippedTool` is non-null (equip-mode hosts) it renders clickable
+  `world-lab-tool-<id>` buttons with the active one `aria-pressed="true"`, and clicking sends host-local
+  `equipTool { toolId }` (refusals appear in `world-lab-command-error`). The debug hook exposes `tools`
+  (`{ id, name, effect, value }[]`) and `equippedTool` (`string | null`). Tools are unlocked by completing host quests
+  (Bram's errand in the demo grants the Hoe) or by bartering at a merchant (Pip sells the Watering Can/Sickle); the HUD
+  is hidden until a tool is owned or when the host omits tools, and the client never computes costs, bonuses or
+  ownership — discounts/harvest bonuses apply host-side;
 - shows a **Trades** row when the focused talkable NPC advertises `trades` in `world:interest.npcs` (`world-lab-trades`,
   one button per offer as `world-lab-trade-<id>` with the configured label; e.g. `Watering Can (2 carrots)`). Clicking
   sends host-local `trade { npcId, tradeId }`; the host validates range/ownership/inventory and the row disappears when
@@ -329,6 +332,16 @@ Verified in Chromium with WebGPU:
   Watering Can/Sickle), ending at 1 energy with inventory `carrot 1 · turnip 1` and no harvest bonus. A host without
   tools showed null `/worlds.tools`, debug `tools: []` and no HUD. Screenshot:
   `docs/game-framework/images/one-game-world-lab-tools.png`.
+- **Equip-mode tool switching:** in a `toolMode: "equip"` Garden (energy max 40 starting 30, grow 2 s, costs 3/2/1,
+  regen 0; tools hoe/watering-can/sickle; a one-turnip trade granted all three): no-tools loop cost **3/2/1** (30 → 24)
+  yielding 1; after the trade, debug `tools` listed all three and `equippedTool` was `hoe` (auto-equipped first in
+  config order), with three `world-lab-tool-*` buttons and Hoe pressed. Hoe loop cost **2/2/1** (24 → 19) and yielded
+  **1** (the Sickle's bonus did not leak). Clicking `world-lab-tool-watering-can` switched `equippedTool` and pressed
+  state; its loop cost **3/1/1** (19 → 14), yielding 1. Clicking `world-lab-tool-sickle` gave **3/2/1** (14 → 8) and a
+  **2-turnip** harvest (inventory 4). After a real host restart on the same data dir the client auto-reconnected with
+  `equippedTool` still `sickle`, all three tools, energy 8 and 4 turnips preserved, and the Sickle button still
+  `aria-pressed="true"`; no page/console errors. Screenshot:
+  `docs/game-framework/images/one-game-world-lab-tool-equip.png`.
 - **Performance matrix:** against a demo-like Garden (4 NPCs, 8 props, tools, no weather overlay; fresh identity per
   context) with WebGPU: desktop medium held **60.3 fps** (59.8–60.8) at 1400×1000 with 114 draws / 151 instances,
   18.2 ms frame, join 868 ms and 21.8 MB JS heap. Toggling low-power on the same page switched the live renderer to
@@ -600,8 +613,8 @@ host-local per-player status, item/energy rewards and one optional prerequisite 
 config validation; locked accepts fail with `quest_locked`). There are no multi-objective steps, repeatable or timed
 objectives, locked-choice filtering or a quest log/history beyond active/done rows. Tool ownership is permanent and
 tool effects are flat energy discounts and/or harvest item bonuses; tools are unlocked by quest rewards or barter
-trades at NPCs (Pip sells the Watering Can and Sickle), with no currency, shop stock limits, starting tool, switching or
-durability. Render quality is a user-selectable low-power tier
+trades at NPCs (Pip sells the Watering Can and Sickle), with no currency, shop stock limits, starting tool or
+durability; tool switching is opt-in via host `toolMode: "equip"` + `equipTool` and the demo stays in stack mode. Render quality is a user-selectable low-power tier
 (30 fps cap, dynamic resolution) with live FPS/draw telemetry and a browser/emulated device budget; physical
 iOS/Android/low-end GPU devices, long sessions and larger worlds are still unmeasured. NPC activity can be needs-driven
 and utility-based (deterministic, config-order ties, no RNG; optional `weatherUtility`/`timeOfDayUtility` and
@@ -612,8 +625,9 @@ dynamic obstacle replanning, crowd separation or decision-provider seam. Terrain
 further asset production (more villager characters/outfits and clips, converted CC0 packs, LOD/texture pipeline) remain
 future work (fixed timed schedules are host-side and the HUD shows their activity); host-restart persistence with
 auto-reconnect, bench rest, seasonal Garden play, day/night-weather presentation, forecast, regen, crop-growth and rain
-auto-watering, branching dialogue, fetch quests, prerequisite chains, quest-unlocked tools, NPC barter trades,
-needs-driven utility NPCs with weather/time and player-presence weighting, the needs HUD with persisted need values,
+auto-watering, branching dialogue, fetch quests, prerequisite chains, quest-unlocked tools with opt-in equip-mode
+switching, NPC barter trades, needs-driven utility NPCs with weather/time and player-presence weighting, the needs HUD
+with persisted need values,
 low-power rendering/telemetry and the demo quest-giver Bram/merchant Pip/Tilly are
 browser-verified; legacy absolute `move` is disabled by default on the host,
 and browser protocol helpers come from the shared framework. The controller is flat-ground with a height seam.

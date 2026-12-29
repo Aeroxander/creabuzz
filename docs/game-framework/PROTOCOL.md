@@ -199,7 +199,9 @@ the host's `allowLegacyMove: true` for old clients/tests; its clamp/step/collisi
 `world:interest` carries `y` for self and other players. The client predicts with the same `@creaton/game-play` rules
 using the layout advertised in `GET /worlds` (`collision`, `boundsHalfExtent`, `playerRadius`, `interactionRange`).
 Collision layout and interaction range are host config, not signed kernel data and not carried through portals;
-`/worlds` is a reference-host HTTP extension, not a protocol requirement. It may also carry host-local decorative
+`/worlds` is a reference-host HTTP extension, not a protocol requirement. With world tools it also carries
+`toolMode: "stack" | "equip"` (unsigned convenience; absent when no tools are configured); the tool state itself is
+host-local. It may also carry host-local decorative
 `scene: { props: [{ asset, x, z, yaw, scale }] }` (supported assets `tree`, `cafe-set`, `well`, `bench`, `lantern`,
 `fence`, validated by the host and rendered by the reference client): scene is unsigned presentation only, is not part
 of `manifest.gameplay` or portal exports, and does not derive collision. A Garden `interact` command with optional
@@ -233,14 +235,26 @@ base); and while `watersCrops` is true the Garden tick marks every dry crop `wat
 charge, claim touch or `garden:watered` event; all plots/owners, online or offline), after which normal growth/harvest
 rules apply. A rain-watered crop stays watered when the weather changes. Day/night and weather are otherwise presentation, not client-settable, saved, signed or exported. Optional host-local **tools**
 (`tools: [{ id, name, effect, value }]`, effects `plantEnergyDiscount`/`waterEnergyDiscount`/`harvestEnergyDiscount`/
-`harvestBonus`) are advertised in `/worlds.tools`; players own none initially and unlock them only through host-validated
-quest rewards `reward.tools` (ids must name configured tools). On quest completion the host grants the ids to
-`StoredPlayer.tools` (persisted host-locally, never exported/imported/portalled). Owned tools still present in config
-apply host-side to direct and `interact` Garden actions: matching energy discounts sum and reduce the charged cost
-(clamped at 0; the `not_enough_energy` check uses the reduced cost), and `harvestBonus` values sum into the harvest
-`count` (stacking with the seasonal +1). `world:interest.self.tools` (present only when the world configures tools,
-`[]` until a tool is owned) lists owned tools in config order as `{ id, name, effect, value }`. Clients never choose or
-grant tools or compute the effects. A host-local `rest { spotId }` command targets one host-configured rest spot (bench):
+`harvestBonus`; optional `toolMode: "stack" | "equip"`, default `"stack"`) are advertised in `/worlds.tools` and
+`/worlds.toolMode`; players own none initially and unlock them only through host-validated quest rewards `reward.tools`
+or barter trades (ids must name configured tools). Grants go to `StoredPlayer.tools` (persisted host-locally, never
+exported/imported/portalled). In `stack` worlds (default, and what the demo uses) owned tools still present in config
+apply host-side to direct and `interact` Garden actions cumulatively: matching energy discounts sum and reduce the
+charged cost (clamped at 0; the `not_enough_energy` check uses the reduced cost), and `harvestBonus` values sum into the
+harvest `count` (stacking with the seasonal +1). In `equip` worlds only one active tool applies: `StoredPlayer.equippedTool`
+when it names an owned tool still in config, otherwise the first owned configured tool in world config order (or none);
+only that tool's energy discount/harvest bonus is used (never a sum), with the same clamp/energy-disabled/season rules.
+A host-local `equipTool { toolId }` command switches the active tool in equip worlds: the host checks payload shape
+(`invalid_tool`), joined player (`not_joined`), configured tools (`tools_not_configured`), world mode
+(`tool_mode_stacked`), the configured tool (`unknown_tool`) and ownership (`tool_not_owned`) in that order; failures
+mutate nothing. Success sets `StoredPlayer.equippedTool` (host-local, persisted, never exported/imported/portalled),
+returns `{ toolId, name, at }`, emits no world event and has no range/cooldown/mute gate. In equip worlds a quest/trade
+tool grant auto-equips the first owned configured tool only when no valid active tool is recorded; a valid selection is
+kept. `world:interest.self.tools` (present only when the world configures tools, `[]` until a tool is owned) lists owned
+tools in config order as `{ id, name, effect, value }`; `world:interest.self.equippedTool` is present whenever tools are
+configured — the active tool id in equip mode, or `null` in stack mode / when none is owned. Clients never choose or
+grant tools or compute the effects: the reference client shows `Tools: <names>` as text in stack mode and as
+`equipTool` buttons when `equippedTool` is non-null. A host-local `rest { spotId }` command targets one host-configured rest spot (bench):
 the host re-checks the spot id, the authoritative player distance to the spot centre against its advertised `radius`,
 a per-session/per-spot `cooldownSeconds`, and then energy fullness (`invalid_rest`, `not_joined`, `unknown_rest_spot`,
 `too_far`, `rest_cooldown`, `energy_full`). With `garden.energy` enabled it restores the player's energy to `max` and
@@ -297,7 +311,7 @@ broadcasts `npc:talk` with `{ from, name, npcId, kind, line, nodeId, choices, at
 and sent to every observer, while only the speaking client renders the buttons. A terminal node clears the player's
 active node so a later bare talk restarts at `start`; active nodes are per-player/per-NPC session state (never saved or
 exported, reset on reconnect). Plain line/rule NPCs keep their exact cursor, result and event shapes and ignore
-`choiceId`. `walk`, `interact`, `talk`, `rest` and `trade` are reference-host commands, not kernel envelope changes.
+`choiceId`. `walk`, `interact`, `talk`, `rest`, `trade` and `equipTool` are reference-host commands, not kernel envelope changes.
 
 Client note: every player-signed operation, including portal consent, is now a kind-27000 Nostr event, so NIP-07 and
 passkey signers can handle the whole flow through ordinary Nostr event signing. The legacy raw BIP-340 consent path
@@ -485,6 +499,8 @@ interface InterestPayload {
             // present (possibly []) only when at least one NPC configures quests
           tools?: Array<{ id: string; name: string; effect: string; value: number }>;
             // present (possibly []) only when the world configures tools; owned tools only
+          equippedTool?: string | null;
+            // present whenever the world configures tools: active id in equip mode, else null
         };
   season?: { index: number; id: string; name: string; crop: string | null; growthMultiplier: number;
              progress: number; remainingSeconds: number };  // only when the Garden enables seasons

@@ -297,6 +297,7 @@ test("environment config is optional, defaults clocks and weather, trims fields 
     "scene",
     "shardId",
     "spawn",
+    "toolMode",
     "worldId",
   ]);
 

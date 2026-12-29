@@ -130,6 +130,16 @@ export type ToolEffect =
   | "harvestBonus";
 
 /**
+ * How a world applies its configured tools: `stack` applies every owned tool
+ * cumulatively (the default and the original behavior), while `equip` applies
+ * only the player's one equipped tool. Unknown fields are dropped on resolve.
+ */
+export const TOOL_MODES = ["stack", "equip"] as const;
+
+/** Accepted world tool modes. */
+export type ToolMode = (typeof TOOL_MODES)[number];
+
+/**
  * One host-local tool that players unlock through NPC quest rewards. Effects
  * apply only in Garden worlds; tools are never signed, exported or portalled.
  * Unknown fields are dropped on resolve.
@@ -855,6 +865,12 @@ export interface WorldDefinition {
    */
   tools?: ToolDefinition[];
   /**
+   * Optional tool application mode. Omitted means `"stack"`: every owned tool
+   * applies cumulatively, preserving the original behavior. `"equip"` applies
+   * only the player's one equipped tool. Configured only alongside `tools`.
+   */
+  toolMode?: ToolMode;
+  /**
    * Default spawn position on the XZ plane for newly created players. Defaults
    * to `{ x: 0, z: 0 }`. Must be finite and within ±`boundsHalfExtent`.
    */
@@ -937,6 +953,8 @@ export interface ResolvedWorldDefinition {
   npcs: ResolvedNpcDefinition[];
   /** Normalized tools in config order; present only when configured. */
   tools?: ResolvedToolDefinition[];
+  /** Resolved tool application mode; always present (`"stack"` by default). */
+  toolMode: ToolMode;
   /** Validated default spawn for newly created players. */
   spawn: { x: number; z: number };
 }
@@ -1536,6 +1554,31 @@ function resolveWorldTools(worldId: string, raw: unknown): ResolvedToolDefinitio
     }
     return { id, name, effect, value };
   });
+}
+
+/**
+ * Validate and normalize one world's optional tool application mode. Omitted
+ * resolves to `"stack"`, preserving the cumulative behavior. Only the exact
+ * strings `"stack"` and `"equip"` are accepted (no trimming); any other value
+ * is refused. Configuring a mode without world `tools` is also refused.
+ * All failures start with `world-host: tools for <worldId> ...`.
+ */
+function resolveWorldToolMode(
+  worldId: string,
+  raw: unknown,
+  tools: readonly ResolvedToolDefinition[] | undefined,
+): ToolMode {
+  const label = `world-host: tools for ${worldId}`;
+  if (raw !== undefined) {
+    if (raw !== "stack" && raw !== "equip") {
+      throw new Error(`${label} toolMode must be "stack" or "equip"`);
+    }
+    if (tools === undefined) {
+      throw new Error(`${label} toolMode requires configured tools`);
+    }
+    return raw;
+  }
+  return "stack";
 }
 
 /**
@@ -3179,6 +3222,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
     // Tools are world-level and resolved before NPCs so quest reward ids can
     // be checked against the configured set.
     const tools = resolveWorldTools(world.worldId, world.tools);
+    const toolMode = resolveWorldToolMode(world.worldId, world.toolMode, tools);
     const toolIds = tools === undefined ? undefined : new Set(tools.map((tool) => tool.id));
     const energy = gardenDefaults ? resolveGardenEnergy(world.worldId, world.garden?.energy) : undefined;
     // Quests are resolved after energy so an energy reward is accepted only
@@ -3228,6 +3272,7 @@ export function resolveHostConfig(config: WorldHostConfig): ResolvedHostConfig {
       restSpots,
       npcs,
       ...(tools === undefined ? {} : { tools }),
+      toolMode,
       spawn,
     };
   });

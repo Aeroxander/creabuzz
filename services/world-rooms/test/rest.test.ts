@@ -194,6 +194,7 @@ test("rest spot config resolves defaults, normalizes fields, drops unknown field
     "scene",
     "shardId",
     "spawn",
+    "toolMode",
     "worldId",
   ]);
 });

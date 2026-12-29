@@ -42,6 +42,13 @@ export interface StoredPlayer {
    * portable soft state, soft exports/imports or portal payloads.
    */
   tools?: string[];
+  /**
+   * Host-local id of the tool the player currently equips in an `equip`-mode
+   * world. Trimmed tool id; absent until resolved (or in stack worlds, which
+   * never set it). Never part of portable soft state, soft exports/imports,
+   * portal payloads or the world-save top level.
+   */
+  equippedTool?: string;
   updatedAt: number;
 }
 
@@ -289,6 +296,14 @@ export function validateWorldSave(value: unknown): value is WorldSave {
         seenTools.add(id);
       }
     }
+    // The equipped tool is host-local and optional so old saves and stack
+    // worlds keep their exact shape. When present it must be a string whose
+    // trimmed value is a non-empty tool id of at most MAX_TOOL_ID_LENGTH.
+    if (player.equippedTool !== undefined) {
+      if (typeof player.equippedTool !== "string") return false;
+      const equippedId = player.equippedTool.trim();
+      if (equippedId.length === 0 || equippedId.length > MAX_TOOL_ID_LENGTH) return false;
+    }
   }
   for (const crop of Object.values(value.crops)) {
     if (!isRecord(crop) || typeof crop.crop !== "string" || typeof crop.plantedAt !== "number" || typeof crop.watered !== "boolean") {
@@ -397,7 +412,7 @@ export function grantStoredTools(player: StoredPlayer, toolIds: readonly string[
 /**
  * Portable soft view of one player: display name, inventory counts and imported
  * profile fields. Claims, plots, crops, host-local gardening energy and NPC
- * quest progress and owned tools are deliberately absent.
+ * quest progress, owned tools and the equipped tool are deliberately absent.
  */
 export function softStateOf(player: StoredPlayer | undefined): SoftState {
   if (!player) return {};

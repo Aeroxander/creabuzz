@@ -22,6 +22,7 @@ import type {
   ResolvedToolDefinition,
   ResolvedWorldDefinition,
   ResolvedWorldEnvironment,
+  ToolMode,
 } from "./config.js";
 import { weatherAt } from "./environment.js";
 import type { CropRecord, WorldSave } from "./state.js";
@@ -123,6 +124,52 @@ function normalizeEnergyCost(cost: number): number {
 
 /** Discount effects a tool can apply to one Garden action. */
 type DiscountToolEffect = "plantEnergyDiscount" | "waterEnergyDiscount" | "harvestEnergyDiscount";
+
+/**
+ * Resolve one player's active tool id for an `equip` world: the stored
+ * `equippedTool` when it is a non-empty string naming a tool that is both owned
+ * and still present in the current world tool config, otherwise the first
+ * owned tool still in config order, otherwise `undefined`. Stale, removed and
+ * unknown ids simply fall through; they never throw. Callers apply the mode
+ * themselves (stack worlds never use this).
+ */
+export function resolveEquippedToolId(
+  tools: readonly ResolvedToolDefinition[] | undefined,
+  owned: readonly string[] | undefined,
+  equippedTool: string | undefined,
+): string | undefined {
+  if (tools === undefined || owned === undefined || owned.length === 0) return undefined;
+  if (
+    typeof equippedTool === "string" &&
+    equippedTool.length > 0 &&
+    owned.includes(equippedTool) &&
+    tools.some((tool) => tool.id === equippedTool)
+  ) {
+    return equippedTool;
+  }
+  return tools.find((tool) => owned.includes(tool.id))?.id;
+}
+
+/**
+ * Effective owned tool ids for one player under a world's tool mode. In
+ * `stack` mode every owned id is active, so effects sum cumulatively exactly as
+ * before. In `equip` mode exactly one tool is active (see
+ * {@link resolveEquippedToolId}), so only that tool's effect can apply. This
+ * is the single resolution shared by Garden effects and runtime interest.
+ */
+export function effectiveToolIds(
+  tools: readonly ResolvedToolDefinition[] | undefined,
+  owned: readonly string[] | undefined,
+  equippedTool: string | undefined,
+  toolMode: ToolMode,
+): string[] {
+  if (toolMode === "stack") {
+    if (tools === undefined || owned === undefined || owned.length === 0) return [];
+    return [...owned];
+  }
+  const active = resolveEquippedToolId(tools, owned, equippedTool);
+  return active === undefined ? [] : [active];
+}
 
 /**
  * Sum the values of the player's owned tools that apply one effect. Only
@@ -377,11 +424,15 @@ function handleGardenCommand(
   policy: ClaimPolicy,
   tools?: readonly ResolvedToolDefinition[],
   environment?: ResolvedWorldEnvironment,
+  toolMode: ToolMode = "stack",
 ): CommandResult | undefined {
   const state = context.state;
   const player = playerOf(state, command.playerPubkey);
   if (!player) return fail("Join the world before acting.", "player_not_joined");
   const payload = isRecord(command.payload) ? command.payload : {};
+  // `stack` keeps every owned id active; `equip` resolves exactly one tool.
+  // This drives every discount and harvest bonus below, direct or via interact.
+  const activeTools = effectiveToolIds(tools, player.tools, player.equippedTool, toolMode);
 
   switch (command.type) {
     case "claim": {
@@ -493,7 +544,7 @@ function handleGardenCommand(
         const charged = chargeEnergy(
           player,
           options.energy,
-          effectiveEnergyCost(tools, player.tools, "plantEnergyDiscount", options.energy.plantCost),
+          effectiveEnergyCost(tools, activeTools, "plantEnergyDiscount", options.energy.plantCost),
         );
         if (charged) return charged;
       }
@@ -528,7 +579,7 @@ function handleGardenCommand(
         const charged = chargeEnergy(
           player,
           options.energy,
-          effectiveEnergyCost(tools, player.tools, "waterEnergyDiscount", options.energy.waterCost),
+          effectiveEnergyCost(tools, activeTools, "waterEnergyDiscount", options.energy.waterCost),
         );
         if (charged) return charged;
       }
@@ -550,7 +601,7 @@ function handleGardenCommand(
         const charged = chargeEnergy(
           player,
           options.energy,
-          effectiveEnergyCost(tools, player.tools, "harvestEnergyDiscount", options.energy.harvestCost),
+          effectiveEnergyCost(tools, activeTools, "harvestEnergyDiscount", options.energy.harvestCost),
         );
         if (charged) return charged;
       }
@@ -560,7 +611,7 @@ function handleGardenCommand(
       // the crop was planted in. A favored harvest yields one extra item.
       const harvestSeason = options.seasons === undefined ? undefined : seasonAt(options.seasons, context.now);
       const seasonBonus = harvestSeason?.crop === crop.crop ? 1 : 0;
-      const toolBonus = ownedToolValue(tools, player.tools, "harvestBonus");
+      const toolBonus = ownedToolValue(tools, activeTools, "harvestBonus");
       const count = (player.inventory[crop.crop] ?? 0) + 1 + seasonBonus + toolBonus;
       player.inventory[crop.crop] = count;
       context.emit({ type: "garden:harvested", data: { plotId: allowed.plot.plotId, crop: crop.crop, count, from: command.playerPubkey } });
@@ -611,7 +662,7 @@ function handleGardenCommand(
         type: nextAction,
         payload: nextAction === "plant" ? { plotId: chosen.plotId, crop: plantCrop } : { plotId: chosen.plotId },
       };
-      const nestedResult = handleGardenCommand(context, nested, options, policy, tools, environment);
+      const nestedResult = handleGardenCommand(context, nested, options, policy, tools, environment, toolMode);
       if (!nestedResult) return fail("Nothing happened.", "interaction_failed");
       if (!nestedResult.ok) return nestedResult;
       return {
@@ -706,12 +757,13 @@ export function createGardenModule(
   options: GardenOptions,
   environment?: ResolvedWorldEnvironment,
   tools?: readonly ResolvedToolDefinition[],
+  toolMode: ToolMode = "stack",
 ): WorldFeatureModule<WorldSave> {
   const policy = gardenClaimPolicy(options);
   return {
     id: "garden",
     onCommand(context, command) {
-      return handleGardenCommand(context, command, options, policy, tools, environment);
+      return handleGardenCommand(context, command, options, policy, tools, environment, toolMode);
     },
     onTick(context, dtSeconds) {
       reclaimInactiveGardenClaims(context, policy);

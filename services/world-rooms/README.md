@@ -155,19 +155,36 @@ at 7, HUD `Rain · waters crops · next Heat in 3s`, harvest 7→6); a no-env ho
 Worlds can also configure **tools** (`tools`: 1..8 entries `{ id, name, effect, value }`; unique trimmed `id` ≤32 chars,
 `name` ≤40 chars; `effect` one of `plantEnergyDiscount`, `waterEnergyDiscount`, `harvestEnergyDiscount`,
 `harvestBonus`; discount `value` finite >0..10000; harvestBonus integer 1..10; malformed values fail startup with
-`world-host: tools for <worldId> ...`). Tools are world-level (both plaza and garden can declare them) but only affect
-Garden actions. Ownership is granted only by quest rewards: `reward.tools` (1..8 unique ids naming configured tools; a
-tool can be the only reward; lint errors under `world-host: npc "<id>" quests[i].reward.tools ...`) are added to
-`StoredPlayer.tools` on successful completion (deduped, capped at 32, validated on load, persisted and host-local;
-never exported/imported/portalled). Owned tools still present in config apply host-side to direct and `interact`
-actions: matching energy discounts sum and reduce the charged cost (clamped at 0, `not_enough_energy` uses the reduced
-cost), and `harvestBonus` sums into `inventory + 1 + seasonBonus + toolBonus`, with or without energy; result/event
-shapes are unchanged. `/worlds.tools` exposes the resolved config or null; `world:interest.self.tools` is present only
-when tools are configured (empty `[]` until unlocked) and lists owned tools in config order as `{ id, name, effect,
-value }`; `/lab/world` shows `Tools: <names>` (`world-lab-tools`). Demo worlds define hoe/watering-can/sickle and
-Bram's errand rewards 2 carrots + the Hoe. A browser run verified no tools/HUD at join, first-loop costs 3/2/1, the
-hand-in granting `Hoe` (`Tools: Hoe`), and the next planting costing 2 while water/harvest stayed 2/1; a no-tools host
-had null `/worlds.tools`, empty `tools` and no HUD.
+`world-host: tools for <worldId> ...`). Optional world-level `toolMode` is `"stack"` (default) or `"equip"` (exact
+strings only; invalid fails `world-host: tools for <worldId> toolMode must be "stack" or "equip"`, and setting it
+without tools fails `... toolMode requires configured tools`). Tools are world-level (both plaza and garden can declare
+them) but only affect Garden actions. Ownership is granted only by quest rewards: `reward.tools` (1..8 unique ids
+naming configured tools; a tool can be the only reward; lint errors under `world-host: npc "<id>" quests[i].reward.tools
+...`) or barter `receive.tools`, and they are added to `StoredPlayer.tools` on success (deduped, capped at 32, validated
+on load, persisted and host-local; never exported/imported/portalled). In `stack` mode owned tools still present in
+config apply host-side to direct and `interact` actions cumulatively: matching energy discounts sum and reduce the
+charged cost (clamped at 0, `not_enough_energy` uses the reduced cost), and `harvestBonus` sums into `inventory + 1 +
+seasonBonus + toolBonus`, with or without energy; result/event shapes are unchanged. In `equip` mode only one active
+tool applies: `StoredPlayer.equippedTool` when it names an owned configured tool, otherwise the first owned configured
+tool in world config order, else none — only that tool's discount or `harvestBonus` value is used (never a sum), with
+the same clamp/energy-disabled/season rules. The host-local `equipTool { toolId }` command validates shape
+(`invalid_tool`), session (`not_joined`), configured tools (`tools_not_configured`), mode (`tool_mode_stacked`),
+configured id (`unknown_tool`) and ownership (`tool_not_owned`) in order, ignores extra fields, has no
+range/cooldown/mute gate, emits no event, and on success sets only `StoredPlayer.equippedTool` (trimmed 1..32 chars when
+present, validated on load, persisted host-locally, excluded from exports/imports/portals), returning `{ toolId, name,
+at }`; equipping is idempotent. Quest/trade tool grants auto-equip the first owned configured tool only when no valid
+active tool is recorded, and loading sanitizes invalid/absent selections; stack worlds never write it.
+`/worlds.tools` exposes the resolved config or null and `/worlds.toolMode` reports the mode when tools exist;
+`world:interest.self.tools` is present only when tools are configured (empty `[]` until unlocked) and lists owned
+tools in config order as `{ id, name, effect, value }`; `world:interest.self.equippedTool` is present whenever tools are
+configured (active id in equip mode, `null` in stack mode or when none is owned). `/lab/world` shows `Tools: <names>`
+text in stack mode and clickable `world-lab-tool-<id>` buttons with `aria-pressed` when `equippedTool` is non-null. Demo
+worlds define hoe/watering-can/sickle and stay in `stack` mode; Bram's errand rewards 2 carrots + the Hoe. A browser
+run verified no tools/HUD at join, first-loop costs 3/2/1, the hand-in granting `Hoe` (`Tools: Hoe`), and the next
+planting costing 2 while water/harvest stayed 2/1; a no-tools host had null `/worlds.tools`, empty `tools` and no HUD.
+An equip-mode browser run (one-turnip trade granting all three tools) saw buttons and `equippedTool: "hoe"` after the
+trade, then loops with Hoe **2/2/1** (yield 1), Watering Can **3/1/1** (yield 1) and Sickle **3/2/1** (yield **2**);
+after a real restart the Sickle stayed active with tools, energy 8 and 4 turnips persisted.
 
 Talkable NPCs can also define **barter trades** (`trades`: 1..8 per NPC; `{ id, label, give: { items }, receive: { items?,
 tools? } }`; unique trimmed id ≤32/label ≤60 chars; give items 1..4 entries and receive items 1..4 entries with trimmed
@@ -388,4 +405,9 @@ wire/save/manifest/export unchanged; demo Tilly modifiers and base sequence with
 demo choice), 8 needs-persistence tests (save `npcNeeds` validation/rejection, old saves without the field, non-utility
 saves unchanged, utility save round-trip, restored values choose the initial activity, lowered-max clamp and
 new/removed/unknown ids, removed utility NPC, interest `needs` shape/order/freshness/omission, export/import/portal/
-manifest non-leakage, demo Tilly needs exposure; 353 tests total).
+manifest non-leakage, demo Tilly needs exposure), 16 tool-equip tests (toolMode config default/valid/invalid/requires
+tools, `/worlds.toolMode`; equippedTool save validation/old saves/export-import non-leak; equip-mode single-tool
+discounts and harvest bonus, fallback order, stale ids, auto-equip on grant and keeping a valid selection, stack mode
+unchanged; `equipTool` shape/session/mode/unknown/unowned failures with no mutation, success/idempotence/extra
+fields/trim/per-player/persistence/no event; interest `equippedTool` null stack/none-owned, updates and per-player
+isolation; host restart; demo configs stay stack; manifest unchanged; 369 tests total).
