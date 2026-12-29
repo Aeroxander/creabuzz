@@ -34,10 +34,32 @@ previews → flat-emission palette diagnostics → Node validator + Khronos
 glTF-Validator → manifest**. Nothing is downloaded or imported from third-party
 art; there are no textures, UVs, normal maps, fonts or morph targets.
 
-Style: chibi proportions (head roughly a third of total height), big expressive
-eyes with two highlights, blush, freckles where they fit, simple mitten hands,
+Style: **ultra-chibi proportions** (the bare head sphere is roughly 35–36% of
+total height after the 2026-12-29 pass; the head-weighted silhouette including
+hair, hats and braids is 51–67%), big expressive eyes with two highlights,
+blush, freckles where they fit, simple mitten hands,
 saturated earthy HM palette, and wide readable silhouettes that still read from
 a 12 m third-person camera.
+
+### Ultra-chibi proportions (2026-12-29)
+
+The first cast read as chibi-ish but still tall at the 12 m camera. The
+generator now folds every authored design through `CHIBI_PROPORTIONS` in
+`characters.mjs` after the outfit geometry is built: everything skinned to the
+`Head` joint (head, face, hair, hats, braids, flowers) scales **1.2× about the
+neck pivot**, while the whole body scales **0.84×** uniformly. The rig offsets
+are recomputed to match, the five clips are rebuilt on the new rest pose, and
+the independent validator applies the same `chibiRig()` transform (a pure
+function shared with the generator) before checking rest nodes and inverse bind
+matrices. The 15-joint names, five clip names/durations, faces +Z and grounded
+soles are unchanged. The Use wave guard now measures a raised hand against the
+shorter chibi shoulder line (5 cm instead of 10 cm); the hand still clears the
+headwear. Previews and manifest were regenerated; total height dropped ~2–3 cm
+on every character while head width grew ~20%, so the silhouette reads rounder
+and more storybook-like. Measured from the GLB weights, the Head-weighted
+geometry (head, hair, hats, braids, flowers) rose from 41–55% of total height
+before the pass to 51–67% after (farmer 42.1% → 51.7%, Wren 54.6% → 66.9%, Pip
+41.2% → 50.8%, Bram 53.8% → 66.8%, Tilly 53.5% → 65.5%).
 
 ## Quick start
 
@@ -164,11 +186,11 @@ its flight without any IK.
 
 | ID | File | Name | Role | Height | Triangles | Vertices | Bytes | Materials |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `farmer` | `farmer.glb` | Rowan | Player farmer | 1.345 m | 6,608 | 13,942 | 710,876 | 25 |
-| `wren` | `wren.glb` | Wren | Village guide | 1.315 m | 8,334 | 17,768 | 891,680 | 27 |
-| `pip` | `pip.glb` | Pip | Village merchant | 1.291 m | 6,904 | 14,512 | 738,720 | 26 |
-| `bram` | `bram.glb` | Bram | Village elder and mayor | 1.370 m | 6,882 | 14,874 | 752,384 | 24 |
-| `tilly` | `tilly.glb` | Tilly | Village gardener | 1.300 m | 9,554 | 20,540 | 1,023,224 | 29 |
+| `farmer` | `farmer.glb` | Rowan | Player farmer | 1.315 m | 6,608 | 13,942 | 710,976 | 25 |
+| `wren` | `wren.glb` | Wren | Village guide | 1.288 m | 8,334 | 17,768 | 891,732 | 27 |
+| `pip` | `pip.glb` | Pip | Village merchant | 1.258 m | 6,904 | 14,512 | 738,828 | 26 |
+| `bram` | `bram.glb` | Bram | Village elder and mayor | 1.326 m | 6,882 | 14,874 | 752,444 | 24 |
+| `tilly` | `tilly.glb` | Tilly | Village gardener | 1.274 m | 9,554 | 20,540 | 1,023,272 | 29 |
 
 Heights are the mesh bounding-box height including headwear (budgets: farmer
 bytes ≤ 1.5 MB, triangles ≤ 15k; villagers ≤ 1.6–1.7 MB and ≤ 16–17k). Exact
@@ -177,7 +199,7 @@ checks live in [`manifest.json`](../../../gameweb/public/world-assets/hm/charact
 
 ### Rowan, the player farmer (`farmer`)
 
-Chibi farmer with a **wide golden straw hat** (crown 1.345 m, brim radius 0.345 m)
+Chibi farmer with a **wide golden straw hat** (crown 1.315 m, brim radius ≈0.41 m)
 with a scarlet ribbon band, woven ring and back bow; **warm brown hair** in
 side-swept tufts with nape tufts and temple wisps; cream-white shirt with rolled
 sleeves; full **denim-blue bib overalls** — curved bib, shoulder straps, a

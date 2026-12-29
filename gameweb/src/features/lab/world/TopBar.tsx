@@ -1,4 +1,4 @@
-import { Menu, MessageCircle, Users, X } from "lucide-react";
+import { CloudRain, CloudSun, Menu, MessageCircle, MoonStar, Users, X } from "lucide-react";
 import { calendarHudText, environmentHudText, seasonHudText } from "./helpers";
 import { HUD_BUTTON_CLASS, ICON_HUD_BUTTON_CLASS } from "./styles";
 import type { CalendarView, EnvironmentView, SeasonView } from "./types";
@@ -24,7 +24,7 @@ export function ProfileChip({
     >
       <span
         aria-hidden="true"
-        className="flex size-9 shrink-0 items-center justify-center rounded-full bg-mint-ink/15 text-sm font-bold text-mint-ink"
+        className="hm-avatar flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-bold"
       >
         {(displayName || "T").slice(0, 1).toUpperCase()}
       </span>
@@ -39,7 +39,7 @@ export function ProfileChip({
       </span>
       <button
         aria-label={`Friends and social${friendCount > 0 ? ` (${friendCount} mutual friends)` : ""}`}
-        className="btn btn-ghost btn-sm shrink-0 px-2 text-ink"
+        className="btn btn-ghost hm-wood-btn btn-sm shrink-0 px-2 text-ink"
         data-testid="world-lab-friends-button"
         onClick={onOpenSocial}
         type="button"
@@ -64,33 +64,34 @@ export function EnvironmentChips({
   season: SeasonView | null;
   calendar?: CalendarView | null;
 }) {
+  if (!environment && !calendar && !season) return null;
+  const weatherName = environment?.weather?.name ?? calendar?.weather.name ?? "";
+  const phase = environment?.timeOfDay.phase ?? calendar?.phase;
+  const rainy = /rain|storm|drizzle|shower/i.test(weatherName);
+  const Emblem = rainy ? CloudRain : phase === "night" ? MoonStar : CloudSun;
   return (
-    <>
-      {environment ? (
-        <p
-          className="glass max-w-full rounded-2xl px-3 py-1 text-center font-mono text-2xs text-muted"
-          data-testid="world-lab-environment"
-        >
-          {environmentHudText(environment)}
-        </p>
-      ) : null}
-      {calendar ? (
-        <p
-          className="glass max-w-full rounded-2xl px-3 py-1 text-center font-mono text-2xs text-mint-ink"
-          data-testid="world-lab-calendar"
-        >
-          {calendarHudText(calendar)}
-        </p>
-      ) : null}
-      {season ? (
-        <p
-          className="glass max-w-full rounded-2xl px-3 py-1 text-center font-mono text-2xs text-mint-ink"
-          data-testid="world-lab-season"
-        >
-          {seasonHudText(season)}
-        </p>
-      ) : null}
-    </>
+    <div className="hm-almanac" data-testid="world-lab-almanac">
+      <span aria-hidden="true" className="hm-almanac-emblem">
+        <Emblem size={18} />
+      </span>
+      <div className="hm-almanac-lines">
+        {environment ? (
+          <p className="hm-almanac-line" data-testid="world-lab-environment">
+            {environmentHudText(environment)}
+          </p>
+        ) : null}
+        {calendar ? (
+          <p className="hm-almanac-line hm-almanac-line--date" data-testid="world-lab-calendar">
+            {calendarHudText(calendar)}
+          </p>
+        ) : null}
+        {season ? (
+          <p className="hm-almanac-line" data-testid="world-lab-season">
+            {seasonHudText(season)}
+          </p>
+        ) : null}
+      </div>
+    </div>
   );
 }
 

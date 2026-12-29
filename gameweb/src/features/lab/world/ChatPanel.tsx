@@ -29,7 +29,7 @@ export function ChatPanel({
   onChatSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   return (
-    <section aria-label="Chat" className="pointer-events-auto glass-text flex min-h-0 flex-col rounded-2xl p-3" data-testid="world-lab-chat">
+    <section aria-label="Chat" className="hm-card hm-note pointer-events-auto flex min-h-0 flex-col p-3" data-testid="world-lab-chat">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-2xs font-semibold tracking-wide text-muted uppercase">Chat</h2>
         {wideLayout ? (
@@ -77,7 +77,7 @@ export function ChatPanel({
             ))}
           </div>
           <div
-            className="mt-2 max-h-40 min-h-16 flex-1 overflow-y-auto rounded-xl border border-white/10 bg-black/25 p-2 text-xs"
+            className="hm-letter mt-2 max-h-40 min-h-16 flex-1 overflow-y-auto rounded-xl border border-white/10 bg-black/25 p-2 text-xs"
             data-testid="world-lab-chat-log"
             ref={chatLogRef}
           >

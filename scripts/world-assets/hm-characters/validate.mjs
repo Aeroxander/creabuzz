@@ -21,7 +21,7 @@ import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from '
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BASE_RIG, CHARACTERS, CHARACTER_ORDER, CLIP_CONTRACT, JOINT_NAMES, LICENSE_NOTE } from './characters.mjs';
+import { BASE_RIG, CHARACTERS, CHARACTER_ORDER, chibiRig, CLIP_CONTRACT, JOINT_NAMES, LICENSE_NOTE } from './characters.mjs';
 import { buildCharacter } from './hm-characters.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -98,7 +98,8 @@ function accessor(json, bin, index) {
 }
 
 function rigJoints(spec) {
-  const rig = { ...BASE_RIG, ...spec.rig, sole: { ...BASE_RIG.sole, ...(spec.rig.sole ?? {}) } };
+  // Mirror the generator: authored rig -> ultra-chibi rest pose.
+  const rig = chibiRig({ ...BASE_RIG, ...spec.rig, sole: { ...BASE_RIG.sole, ...(spec.rig.sole ?? {}) } });
   const pos = {
     Root: [0, 0, 0],
     Hips: [0, rig.hipsY, 0],

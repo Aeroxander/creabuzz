@@ -1326,8 +1326,8 @@ pnpm --filter @creaton/world-rooms test        # 507 host tests (498 integration
 # web client/package tests + build
 cd gameweb
 ~/.local/bin/one check
-~/.local/bin/one test          # 125 tests, including 55 gameplay + 12 world-lighting + 4 NPC-talk helper + 5 scene-transform + 2 performance-helper + 4 manifest + 4 protocol-template + 6 shared-calendar helper + 4 tool-upgrade helper + 8 camp-cooking helper + 3 crop-visual helper + 4 meadow helper tests
-node scripts/test-unit.mjs     # the same 125 pure tests without the One binary (Node 24 + tsx + test-support shims)
+~/.local/bin/one test          # 133 tests, including 55 gameplay + 12 world-lighting + 8 atmosphere palette + 4 NPC-talk helper + 5 scene-transform + 2 performance-helper + 4 manifest + 4 protocol-template + 6 shared-calendar helper + 4 tool-upgrade helper + 8 camp-cooking helper + 3 crop-visual helper + 4 meadow helper tests
+node scripts/test-unit.mjs     # the same 133 pure tests without the One binary (Node 24 + tsx + test-support shims)
 ~/.local/bin/one build
 ~/.local/bin/one serve --port 3100
 # open http://127.0.0.1:3100/lab/play in a WebGPU browser

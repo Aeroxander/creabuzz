@@ -44,19 +44,19 @@ export function DesktopHud({
         {envChips}
       </div>
       {hasStatusToast ? (
-        <div className="pointer-events-none absolute top-[7rem] left-1/2 z-40 flex w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-2">
+        <div className="pointer-events-none absolute top-[9.25rem] left-1/2 z-40 flex w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-2">
           {toasts}
         </div>
       ) : null}
       {inWorld ? (
         <>
-          <div className="pointer-events-none absolute top-[7rem] bottom-[15rem] left-4 z-20 w-64 overflow-y-auto">
+          <div className="pointer-events-none absolute top-[9.25rem] bottom-[19rem] left-4 z-20 w-64 overflow-y-auto">
             {quests}
           </div>
-          <div className="pointer-events-none absolute top-[7rem] right-4 bottom-[20rem] z-20 w-80 overflow-y-auto">
+          <div className="pointer-events-none absolute top-[9.25rem] right-4 bottom-[20rem] z-20 w-80 overflow-y-auto">
             {nearby}
           </div>
-          <div className="pointer-events-none absolute bottom-4 left-4 z-20 w-64">{pocket}</div>
+          <div className="pointer-events-none absolute bottom-4 left-4 z-20 w-72">{pocket}</div>
           <div className="pointer-events-none absolute bottom-4 left-1/2 z-20 flex w-[21rem] -translate-x-1/2 flex-col gap-2">
             {hint}
             {action}
@@ -144,9 +144,9 @@ export function MobileHud({
           >
             {hint}
             {action ? (
-              <div className="pointer-events-auto max-h-[40dvh] overflow-y-auto">{action}</div>
+              <div className="pointer-events-auto max-h-[40dvh] shrink-0 overflow-y-auto">{action}</div>
             ) : null}
-            <div className="pointer-events-auto">{pocket}</div>
+            <div className="pointer-events-auto shrink-0">{pocket}</div>
           </div>
         </>
       )}

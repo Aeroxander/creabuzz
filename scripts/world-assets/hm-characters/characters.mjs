@@ -94,6 +94,51 @@ export const BASE_RIG = {
   sole: { halfW: 0.085, heelZ: -0.11, toeZ: 0.2 },
 };
 
+// 2026-12-29 visual pass: the first cast read as "chibi-ish" but still too
+// tall and lanky at a 12 m camera. The generator folds every character through
+// these proportions AFTER the original design geometry is built: the body
+// (everything not skinned to the Head joint) shrinks uniformly, while the head,
+// hair and headwear scale up about the neck pivot. That keeps every outfit,
+// decal and hat as authored and produces a stronger big-head / short-body,
+// storybook-chibi silhouette. The upload still has the same 15-joint rig and
+// five clips; only the rest pose and vertical offsets change.
+export const CHIBI_PROPORTIONS = {
+  bodyScale: 0.84,
+  headScale: 1.2,
+};
+
+/** Return the post-chibi rest rig consistent with the transformed geometry. */
+export function chibiRig(rig) {
+  const b = CHIBI_PROPORTIONS.bodyScale;
+  const h = CHIBI_PROPORTIONS.headScale;
+  const pivot = rig.headPivotY * b;
+  return {
+    ...rig,
+    hipsY: rig.hipsY * b,
+    spineY: rig.spineY * b,
+    chestY: rig.chestY * b,
+    headPivotY: pivot,
+    shoulderX: rig.shoulderX * b,
+    shoulderY: rig.shoulderY * b,
+    elbowX: rig.elbowX * b,
+    elbowY: rig.elbowY * b,
+    elbowZ: rig.elbowZ * b,
+    handX: rig.handX * b,
+    handY: rig.handY * b,
+    handZ: rig.handZ * b,
+    thighX: rig.thighX * b,
+    hipJointY: rig.hipJointY * b,
+    kneeY: rig.kneeY * b,
+    kneeZ: rig.kneeZ * b,
+    ankleY: rig.ankleY * b,
+    headCY: pivot + (rig.headCY - rig.headPivotY) * h,
+    headRX: rig.headRX * h,
+    headRY: rig.headRY * h,
+    headRZ: rig.headRZ * h,
+    sole: { halfW: rig.sole.halfW * b, heelZ: rig.sole.heelZ * b, toeZ: rig.sole.toeZ * b },
+  };
+}
+
 export const CHARACTERS = {
   farmer: {
     id: 'farmer',
@@ -358,7 +403,7 @@ export const CHARACTERS = {
       torsoDeep: 1.07,
       sole: { halfW: 0.09, heelZ: -0.112, toeZ: 0.205 },
     },
-    budgets: { bytes: 1_700_000, triangles: 17_000, height: [1.34, 1.5], width: [0.68, 1.0], depth: [0.42, 0.75] },
+    budgets: { bytes: 1_700_000, triangles: 17_000, height: [1.30, 1.47], width: [0.68, 1.0], depth: [0.42, 0.75] },
     heroFile: 'bram.png',
     clipStills: false,
   },

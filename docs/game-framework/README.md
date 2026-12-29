@@ -384,7 +384,7 @@ What the tests cover, mapped to the acceptance list:
   390×844 (touch D-pad move/release, tap Jump, tap E claim/plant, accessible controls visible; hidden on desktop 1400)
   and the cross-host portal flow with the target host join. The browser suite was rerun under both `walk` and signed
   gameplay;
-  gameweb has 125 tests including 12 world-lighting, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper,
+  gameweb has 133 tests including 12 world-lighting, 8 atmosphere palette, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper,
   5 scene-transform, 2 performance-helper, 6 shared-calendar helper, 4 tool-upgrade helper, 8 camp-cooking, 3
   crop-visual and 4 meadow helper unit tests, and a tampered-`gameplay` browser run was rejected (`manifest_bad_signature`, no
   worlds/join) while valid hosts verified.
@@ -495,6 +495,8 @@ The art now mixes original procedural packs (spike + homestead + villager) with 
 
 ## Where to read next
 
+- [ART_DIRECTION.md](ART_DIRECTION.md) — the 2026-12-29 storybook visual pass: parchment/wood HUD, hand-painted
+  atmosphere and rain, ultra-chibi cast, tournament decisions, and the GhibliGenerator / TypeGPU / CC0-pack evaluation.
 - [PROTOCOL.md](PROTOCOL.md) — exact envelopes, signatures, replay rules, import modes, offer tags, wiring details.
 - [HOSTING.md](HOSTING.md) — run a host, config, data dir/backups, keys, endpoints, trusted sources, limits and
   federation demo.

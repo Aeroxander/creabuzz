@@ -19,7 +19,7 @@ export function NearbyPanel({
   playerPubkey: string | null;
 }) {
   return (
-    <section className={CARD_CLASS} data-testid="world-lab-nearby">
+    <section className={`${CARD_CLASS} hm-ledger`} data-testid="world-lab-nearby">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-2xs font-semibold tracking-wide text-muted uppercase">Nearby</h2>
         <span className="font-mono text-2xs text-muted">

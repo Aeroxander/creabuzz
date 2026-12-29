@@ -116,11 +116,11 @@
         "brass": "#E9B148",
         "leaf": "#5E8B3E"
       },
-      "height": 1.345,
+      "height": 1.315,
       "triangles": 6608,
       "vertices": 13942,
-      "bytes": 710876,
-      "sha256": "bbcde03767d6127171ef37bf1785b10418203e00198b47372fa3a00e14c4236e",
+      "bytes": 710976,
+      "sha256": "04012b27dc2230308b4284fcd7aca90769a14b1993ba7cfb7140fcdf1822ff68",
       "materialCount": 25,
       "materials": [
         "HmFarmerSkin",
@@ -220,19 +220,19 @@
       },
       "bounds": {
         "min": [
-          -0.403,
+          -0.409,
           0,
-          -0.341
+          -0.409
         ],
         "max": [
-          0.403,
-          1.345,
-          0.341
+          0.409,
+          1.315,
+          0.409
         ],
         "size": [
-          0.805,
-          1.345,
-          0.682
+          0.818,
+          1.315,
+          0.818
         ]
       },
       "centre": {
@@ -252,33 +252,33 @@
         "idleSampledLowestSoleY": 0,
         "walkLowestSoleY": 0,
         "walkHighestSoleY": 0.02,
-        "walkSampledLowestSoleY": -0.0035,
+        "walkSampledLowestSoleY": -0.0029,
         "runLowestSoleY": 0,
         "runHighestSoleY": 0.07,
-        "runSampledLowestSoleY": -0.005,
+        "runSampledLowestSoleY": -0.0042,
         "useLowestSoleY": 0,
         "useHighestSoleY": 0,
         "useSampledLowestSoleY": -0.0003,
-        "jumpApexLowestSoleY": 0.5636,
+        "jumpApexLowestSoleY": 0.5639,
         "jumpApexRootLift": 0.44,
         "jumpSampleCount": 215,
         "useWaveHandR": [
-          -0.384,
-          0.891,
-          0.189
+          -0.323,
+          0.748,
+          0.158
         ],
         "useWaveHandRKey4": [
-          -0.26,
-          0.886,
-          0.173
+          -0.219,
+          0.745,
+          0.146
         ],
-        "useWaveHandRadius": 0.428,
+        "useWaveHandRadius": 0.36,
         "jumpApexHandL": [
-          0.234,
-          1.649,
-          0.084
+          0.196,
+          1.476,
+          0.07
         ],
-        "restHandX": 0.352,
+        "restHandX": 0.296,
         "torsoHalfWidth": 0.18,
         "waveClear": 0.365,
         "waveBrimY": 1.15
@@ -304,14 +304,14 @@
         "hero": {
           "file": "previews/characters/farmer.png",
           "valid": true,
-          "bytes": 761049,
+          "bytes": 760573,
           "width": 1024,
           "height": 768
         },
         "turnaround": {
           "file": "previews/characters/farmer-turnaround.png",
           "valid": true,
-          "bytes": 922226,
+          "bytes": 922210,
           "width": 1960,
           "height": 682
         },
@@ -322,7 +322,7 @@
             "valid": true,
             "width": 512,
             "height": 512,
-            "bytes": 263306
+            "bytes": 262680
           },
           {
             "name": "run",
@@ -330,7 +330,7 @@
             "valid": true,
             "width": 512,
             "height": 512,
-            "bytes": 263217
+            "bytes": 262384
           },
           {
             "name": "jump",
@@ -338,7 +338,7 @@
             "valid": true,
             "width": 512,
             "height": 512,
-            "bytes": 264544
+            "bytes": 263972
           },
           {
             "name": "use",
@@ -346,13 +346,13 @@
             "valid": true,
             "width": 512,
             "height": 512,
-            "bytes": 264927
+            "bytes": 264617
           }
         ],
         "clipSheet": {
           "file": "previews/characters/farmer-clips.png",
           "valid": true,
-          "bytes": 1070347,
+          "bytes": 1068008,
           "width": 1054,
           "height": 1153
         }
@@ -397,11 +397,11 @@
         "leaf": "#5A8A3D",
         "brass": "#E9B148"
       },
-      "height": 1.315,
+      "height": 1.288,
       "triangles": 8334,
       "vertices": 17768,
-      "bytes": 891680,
-      "sha256": "4666ddc5e04656ecbc69a65b8da10da8d0d8a599c8adabf4e08b1a82250706b3",
+      "bytes": 891732,
+      "sha256": "dceefbd41031388f7415f6e414588a9942cfc1fc1cf9247343139e0efb237e6f",
       "materialCount": 27,
       "materials": [
         "HmWrenSkin",
@@ -503,19 +503,19 @@
       },
       "bounds": {
         "min": [
-          -0.373,
+          -0.397,
           0,
-          -0.331
+          -0.397
         ],
         "max": [
-          0.373,
-          1.315,
-          0.331
+          0.397,
+          1.288,
+          0.397
         ],
         "size": [
-          0.745,
-          1.315,
-          0.662
+          0.794,
+          1.288,
+          0.794
         ]
       },
       "centre": {
@@ -535,33 +535,33 @@
         "idleSampledLowestSoleY": 0,
         "walkLowestSoleY": 0,
         "walkHighestSoleY": 0.02,
-        "walkSampledLowestSoleY": -0.0065,
+        "walkSampledLowestSoleY": -0.0055,
         "runLowestSoleY": 0,
         "runHighestSoleY": 0.07,
-        "runSampledLowestSoleY": -0.0057,
+        "runSampledLowestSoleY": -0.0048,
         "useLowestSoleY": 0,
         "useHighestSoleY": 0,
         "useSampledLowestSoleY": -0.0003,
-        "jumpApexLowestSoleY": 0.5637,
+        "jumpApexLowestSoleY": 0.564,
         "jumpApexRootLift": 0.44,
         "jumpSampleCount": 215,
         "useWaveHandR": [
-          -0.361,
-          0.856,
-          0.177
+          -0.304,
+          0.719,
+          0.149
         ],
         "useWaveHandRKey4": [
-          -0.244,
-          0.854,
-          0.163
+          -0.205,
+          0.718,
+          0.137
         ],
-        "useWaveHandRadius": 0.402,
+        "useWaveHandRadius": 0.338,
         "jumpApexHandL": [
-          0.212,
-          1.603,
-          0.079
+          0.178,
+          1.437,
+          0.066
         ],
-        "restHandX": 0.322,
+        "restHandX": 0.27,
         "torsoHalfWidth": 0.169,
         "waveClear": 0.355,
         "waveBrimY": 1.115
@@ -587,14 +587,14 @@
         "hero": {
           "file": "previews/characters/wren.png",
           "valid": true,
-          "bytes": 761865,
+          "bytes": 763403,
           "width": 1024,
           "height": 768
         },
         "turnaround": {
           "file": "previews/characters/wren-turnaround.png",
           "valid": true,
-          "bytes": 927046,
+          "bytes": 928378,
           "width": 1960,
           "height": 682
         }
@@ -639,11 +639,11 @@
         "leatherShade": "#5E3D22",
         "brass": "#EFB647"
       },
-      "height": 1.291,
+      "height": 1.258,
       "triangles": 6904,
       "vertices": 14512,
-      "bytes": 738720,
-      "sha256": "62ba2985b84626c15847ce85419c7b0017e1151bfae782af5aad0fb4929b3948",
+      "bytes": 738828,
+      "sha256": "29e3a83b3e480f5e63c5ced6ed34b507157a72e689228ca6028681628db8433c",
       "materialCount": 26,
       "materials": [
         "HmPipSkin",
@@ -746,19 +746,19 @@
       },
       "bounds": {
         "min": [
-          -0.419,
+          -0.352,
           0,
-          -0.248
+          -0.298
         ],
         "max": [
-          0.419,
-          1.291,
-          0.251
+          0.352,
+          1.258,
+          0.301
         ],
         "size": [
-          0.837,
-          1.291,
-          0.499
+          0.703,
+          1.258,
+          0.599
         ]
       },
       "centre": {
@@ -778,33 +778,33 @@
         "idleSampledLowestSoleY": 0,
         "walkLowestSoleY": 0,
         "walkHighestSoleY": 0.02,
-        "walkSampledLowestSoleY": -0.0053,
+        "walkSampledLowestSoleY": -0.0045,
         "runLowestSoleY": 0,
         "runHighestSoleY": 0.07,
-        "runSampledLowestSoleY": -0.0054,
+        "runSampledLowestSoleY": -0.0045,
         "useLowestSoleY": 0,
         "useHighestSoleY": 0,
         "useSampledLowestSoleY": -0.0003,
-        "jumpApexLowestSoleY": 0.5637,
+        "jumpApexLowestSoleY": 0.564,
         "jumpApexRootLift": 0.44,
         "jumpSampleCount": 215,
         "useWaveHandR": [
-          -0.397,
-          0.88,
-          0.197
+          -0.334,
+          0.739,
+          0.166
         ],
         "useWaveHandRKey4": [
-          -0.275,
-          0.876,
-          0.182
+          -0.231,
+          0.736,
+          0.153
         ],
-        "useWaveHandRadius": 0.444,
+        "useWaveHandRadius": 0.373,
         "jumpApexHandL": [
-          0.249,
-          1.643,
-          0.079
+          0.209,
+          1.47,
+          0.065
         ],
-        "restHandX": 0.368,
+        "restHandX": 0.309,
         "torsoHalfWidth": 0.198,
         "waveClear": 0.3,
         "waveBrimY": 1.14
@@ -830,14 +830,14 @@
         "hero": {
           "file": "previews/characters/pip.png",
           "valid": true,
-          "bytes": 757940,
+          "bytes": 759395,
           "width": 1024,
           "height": 768
         },
         "turnaround": {
           "file": "previews/characters/pip-turnaround.png",
           "valid": true,
-          "bytes": 919475,
+          "bytes": 920259,
           "width": 1960,
           "height": 682
         }
@@ -881,11 +881,11 @@
         "brass": "#E5B04C",
         "ribbon": "#B63E30"
       },
-      "height": 1.37,
+      "height": 1.326,
       "triangles": 6882,
       "vertices": 14874,
-      "bytes": 752384,
-      "sha256": "4206686258cef41957d78266d78120e70298636b99309fc3f1b7cf644a7d0da7",
+      "bytes": 752444,
+      "sha256": "c989703261cb5c4050d2109848e8daa65b297879dc2476614473178d56b6a0c6",
       "materialCount": 24,
       "materials": [
         "HmBramSkin",
@@ -987,19 +987,19 @@
       },
       "bounds": {
         "min": [
-          -0.449,
+          -0.377,
           0,
-          -0.256
+          -0.307
         ],
         "max": [
-          0.449,
-          1.37,
-          0.256
+          0.377,
+          1.326,
+          0.307
         ],
         "size": [
-          0.897,
-          1.37,
-          0.512
+          0.754,
+          1.326,
+          0.614
         ]
       },
       "centre": {
@@ -1019,33 +1019,33 @@
         "idleSampledLowestSoleY": 0,
         "walkLowestSoleY": 0,
         "walkHighestSoleY": 0.02,
-        "walkSampledLowestSoleY": -0.0066,
+        "walkSampledLowestSoleY": -0.0055,
         "runLowestSoleY": 0,
         "runHighestSoleY": 0.07,
-        "runSampledLowestSoleY": -0.0061,
+        "runSampledLowestSoleY": -0.0051,
         "useLowestSoleY": 0,
         "useHighestSoleY": 0,
-        "useSampledLowestSoleY": -0.0004,
-        "jumpApexLowestSoleY": 0.5634,
+        "useSampledLowestSoleY": -0.0003,
+        "jumpApexLowestSoleY": 0.5638,
         "jumpApexRootLift": 0.44,
         "jumpSampleCount": 215,
         "useWaveHandR": [
-          -0.431,
-          0.957,
-          0.204
+          -0.362,
+          0.804,
+          0.171
         ],
         "useWaveHandRKey4": [
-          -0.292,
-          0.951,
-          0.186
+          -0.245,
+          0.799,
+          0.156
         ],
-        "useWaveHandRadius": 0.476,
+        "useWaveHandRadius": 0.4,
         "jumpApexHandL": [
-          0.268,
-          1.729,
-          0.09
+          0.225,
+          1.543,
+          0.075
         ],
-        "restHandX": 0.398,
+        "restHandX": 0.334,
         "torsoHalfWidth": 0.196,
         "waveClear": 0.32,
         "waveBrimY": 1.23
@@ -1054,8 +1054,8 @@
         "bytes": 1700000,
         "triangles": 17000,
         "height": [
-          1.34,
-          1.5
+          1.3,
+          1.47
         ],
         "width": [
           0.68,
@@ -1071,14 +1071,14 @@
         "hero": {
           "file": "previews/characters/bram.png",
           "valid": true,
-          "bytes": 761955,
+          "bytes": 762182,
           "width": 1024,
           "height": 768
         },
         "turnaround": {
           "file": "previews/characters/bram-turnaround.png",
           "valid": true,
-          "bytes": 922893,
+          "bytes": 920638,
           "width": 1960,
           "height": 682
         }
@@ -1125,11 +1125,11 @@
         "leaf": "#5A8A3D",
         "brass": "#E9B148"
       },
-      "height": 1.3,
+      "height": 1.274,
       "triangles": 9554,
       "vertices": 20540,
-      "bytes": 1023224,
-      "sha256": "d04269d51d7909d295cd3ae31cfe520ea5da85302320028fa40a5011a8319209",
+      "bytes": 1023272,
+      "sha256": "00d68493a368818f756a18a320875537e01e22e76cdba90fb1ab029026ee8db5",
       "materialCount": 29,
       "materials": [
         "HmTillySkin",
@@ -1233,19 +1233,19 @@
       },
       "bounds": {
         "min": [
-          -0.372,
+          -0.403,
           0,
-          -0.336
+          -0.403
         ],
         "max": [
-          0.372,
-          1.3,
-          0.336
+          0.403,
+          1.274,
+          0.403
         ],
         "size": [
-          0.743,
-          1.3,
-          0.672
+          0.806,
+          1.274,
+          0.806
         ]
       },
       "centre": {
@@ -1265,33 +1265,33 @@
         "idleSampledLowestSoleY": 0,
         "walkLowestSoleY": 0,
         "walkHighestSoleY": 0.02,
-        "walkSampledLowestSoleY": -0.0038,
+        "walkSampledLowestSoleY": -0.0032,
         "runLowestSoleY": 0,
         "runHighestSoleY": 0.07,
-        "runSampledLowestSoleY": -0.0051,
+        "runSampledLowestSoleY": -0.0043,
         "useLowestSoleY": 0,
         "useHighestSoleY": 0,
         "useSampledLowestSoleY": -0.0003,
-        "jumpApexLowestSoleY": 0.5637,
+        "jumpApexLowestSoleY": 0.5641,
         "jumpApexRootLift": 0.44,
         "jumpSampleCount": 215,
         "useWaveHandR": [
-          -0.362,
-          0.845,
-          0.179
+          -0.304,
+          0.71,
+          0.15
         ],
         "useWaveHandRKey4": [
-          -0.245,
-          0.844,
-          0.166
+          -0.206,
+          0.709,
+          0.139
         ],
-        "useWaveHandRadius": 0.404,
+        "useWaveHandRadius": 0.339,
         "jumpApexHandL": [
-          0.21,
-          1.595,
-          0.078
+          0.177,
+          1.43,
+          0.065
         ],
-        "restHandX": 0.321,
+        "restHandX": 0.27,
         "torsoHalfWidth": 0.175,
         "waveClear": 0.36,
         "waveBrimY": 1.11
@@ -1317,14 +1317,14 @@
         "hero": {
           "file": "previews/characters/tilly.png",
           "valid": true,
-          "bytes": 761776,
+          "bytes": 763348,
           "width": 1024,
           "height": 768
         },
         "turnaround": {
           "file": "previews/characters/tilly-turnaround.png",
           "valid": true,
-          "bytes": 927873,
+          "bytes": 929248,
           "width": 1960,
           "height": 682
         }
@@ -1512,11 +1512,11 @@
       "method": "rebuild each character in memory with the deterministic generator and compare SHA-256 with the committed-to-disk bytes",
       "result": "PASS (5/5 byte-identical)",
       "sha256": {
-        "farmer": "bbcde03767d6127171ef37bf1785b10418203e00198b47372fa3a00e14c4236e",
-        "wren": "4666ddc5e04656ecbc69a65b8da10da8d0d8a599c8adabf4e08b1a82250706b3",
-        "pip": "62ba2985b84626c15847ce85419c7b0017e1151bfae782af5aad0fb4929b3948",
-        "bram": "4206686258cef41957d78266d78120e70298636b99309fc3f1b7cf644a7d0da7",
-        "tilly": "d04269d51d7909d295cd3ae31cfe520ea5da85302320028fa40a5011a8319209"
+        "farmer": "04012b27dc2230308b4284fcd7aca90769a14b1993ba7cfb7140fcdf1822ff68",
+        "wren": "dceefbd41031388f7415f6e414588a9942cfc1fc1cf9247343139e0efb237e6f",
+        "pip": "29e3a83b3e480f5e63c5ced6ed34b507157a72e689228ca6028681628db8433c",
+        "bram": "c989703261cb5c4050d2109848e8daa65b297879dc2476614473178d56b6a0c6",
+        "tilly": "00d68493a368818f756a18a320875537e01e22e76cdba90fb1ab029026ee8db5"
       }
     },
     "warnings": []

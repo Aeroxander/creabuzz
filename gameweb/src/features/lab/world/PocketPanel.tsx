@@ -1,3 +1,4 @@
+import { Coins, Leaf, Wheat } from "lucide-react";
 import {
   hourLabel,
   ownedToolUpgrades,
@@ -85,7 +86,8 @@ export function PocketPanel({
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-2xs font-semibold tracking-wide text-muted uppercase">Pocket</h2>
         {selfCoins !== null ? (
-          <p className="font-mono text-xs text-mint-ink" data-testid="world-lab-coins">
+          <p className="hm-purse font-mono text-xs text-mint-ink" data-testid="world-lab-coins">
+            <Coins aria-hidden="true" size={13} />
             Coins {selfCoins}
           </p>
         ) : null}
@@ -100,17 +102,18 @@ export function PocketPanel({
             aria-valuemax={selfEnergy.max}
             aria-valuemin={0}
             aria-valuenow={selfEnergy.current}
-            className="h-1.5 overflow-hidden rounded-full bg-white/10"
+            className="hm-energy-track h-1.5 overflow-hidden rounded-full bg-white/10"
             role="progressbar"
           >
             <span
-              className="block h-full rounded-full bg-mint-ink transition-[width]"
+              className="hm-energy-fill block h-full rounded-full bg-mint-ink transition-[width]"
               style={{
                 width: `${Math.max(0, Math.min(100, (selfEnergy.current / selfEnergy.max) * 100))}%`,
               }}
             />
           </div>
-          <p className="mt-1 font-mono text-2xs text-mint-ink" data-testid="world-lab-energy">
+          <p className="hm-energy-line mt-1 font-mono text-2xs text-mint-ink" data-testid="world-lab-energy">
+            <Leaf aria-hidden="true" size={12} />
             Energy {selfEnergy.current.toFixed(1)} / {selfEnergy.max}
             {activeWorld?.energy
               ? ` · plant ${activeWorld.energy.plantCost} · water ${activeWorld.energy.waterCost} · harvest ${activeWorld.energy.harvestCost} · ${
@@ -212,10 +215,13 @@ export function PocketPanel({
       ) : null}
       {activeWorld?.kind === "garden" ? (
         <label
-          className="mt-2 flex items-center justify-between gap-2 text-2xs font-semibold text-muted"
+          className="hm-satchel mt-2 flex items-center justify-between gap-2 text-2xs font-semibold text-muted"
           htmlFor="world-lab-seed"
         >
-          Seed
+          <span className="hm-satchel-label">
+            <Wheat aria-hidden="true" size={14} />
+            Seed
+          </span>
           <select
             className="rounded-lg border border-white/10 bg-black/30 px-2 py-1 text-xs text-ink"
             data-testid="world-lab-seed"

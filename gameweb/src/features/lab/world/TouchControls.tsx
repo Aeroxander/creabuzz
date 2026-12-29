@@ -18,7 +18,7 @@ function HoldButton({
   return (
     <button
       aria-label={label}
-      className="flex size-12 touch-none items-center justify-center rounded-full border border-white/20 bg-black/55 text-lg font-semibold text-ink backdrop-blur select-none active:bg-white/20"
+      className="hm-touch-btn flex size-12 touch-none items-center justify-center rounded-full border text-lg font-semibold select-none"
       data-testid={testId}
       onContextMenu={(event) => event.preventDefault()}
       onLostPointerCapture={onRelease}
@@ -80,7 +80,7 @@ export function TouchControls({
         >
           ←
         </HoldButton>
-        <span aria-hidden="true" className="flex size-12 items-center justify-center text-2xs text-muted select-none">
+        <span aria-hidden="true" className="hm-touch-label flex size-12 items-center justify-center text-2xs select-none">
           Move
         </span>
         <HoldButton
@@ -105,7 +105,7 @@ export function TouchControls({
       <div className="pointer-events-auto flex items-end gap-2">
         <button
           aria-label="Jump"
-          className="flex size-14 touch-none items-center justify-center rounded-full border border-white/20 bg-black/55 text-xs font-semibold text-ink backdrop-blur select-none active:bg-white/20"
+          className="hm-touch-btn flex size-14 touch-none items-center justify-center rounded-full border text-xs font-semibold select-none"
           data-testid="world-touch-jump"
           onClick={onJump}
           type="button"
@@ -114,7 +114,7 @@ export function TouchControls({
         </button>
         <button
           aria-label="Interact"
-          className="flex size-16 touch-none items-center justify-center rounded-full border border-mint-ink/50 bg-mint-ink/20 text-lg font-semibold text-mint-ink backdrop-blur select-none active:bg-mint-ink/35"
+          className="hm-touch-btn hm-touch-btn--action flex size-16 touch-none items-center justify-center rounded-full border text-lg font-semibold select-none"
           data-testid="world-touch-interact"
           onClick={onInteract}
           type="button"

@@ -34,7 +34,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BASE_RIG, CHARACTERS, CHARACTER_ORDER, CLIP_CONTRACT, JOINT_NAMES, MATERIAL_DEFAULTS } from './characters.mjs';
+import { BASE_RIG, CHARACTERS, CHARACTER_ORDER, CHIBI_PROPORTIONS, chibiRig, CLIP_CONTRACT, JOINT_NAMES, MATERIAL_DEFAULTS } from './characters.mjs';
 import { createMesh } from './lib/mesh.mjs';
 import { buildClips, makeJoints, poseStats, quatFromEuler } from './lib/clips.mjs';
 import { design as farmerDesign } from './designs/farmer.mjs';
@@ -180,11 +180,33 @@ export function buildCharacter(id) {
   const names = describeCharacter(spec, rig);
   const allMaterials = describeMaterials(spec);
   const M = Object.fromEntries(allMaterials.map((m) => [m.slot, m.name]));
-  const { joints, index, restLocal } = makeJoints(rig);
+  // Joint indices are stable across the chibi fold below; only rest offsets change.
+  const { index } = makeJoints(rig);
 
   // --- geometry -------------------------------------------------------------
   const b = createMesh(allMaterials, (name) => index[name]);
   designFn(b, M, rig, spec);
+
+  // Fold the authored design into the ultra-chibi rest pose. All geometry is
+  // either Head-weighted (head, face, hair, hats, braids, head flowers) or body
+  // weighted (everything else), so the same transform can be applied per vertex
+  // before accessors are written. Both scales are uniform, which keeps the
+  // authored flat normals valid and leaves winding untouched.
+  const headJoint = JOINT_NAMES.indexOf('Head');
+  const bodyScale = CHIBI_PROPORTIONS.bodyScale;
+  const headScale = CHIBI_PROPORTIONS.headScale;
+  const headPivot = rig.headPivotY * bodyScale;
+  for (const prim of b.prims) {
+    for (let i = 0; i < prim.pos.length / 3; i += 1) {
+      const head = prim.joints[i * 4] === headJoint;
+      const y = prim.pos[i * 3 + 1];
+      prim.pos[i * 3] *= head ? headScale : bodyScale;
+      prim.pos[i * 3 + 1] = head ? headPivot + (y - rig.headPivotY) * headScale : y * bodyScale;
+      prim.pos[i * 3 + 2] *= head ? headScale : bodyScale;
+    }
+  }
+  const finalRig = chibiRig(rig);
+  const { joints, restLocal } = makeJoints(finalRig);
 
   // --- mesh → accessors (only materials that actually carry faces) ----------
   const writer = new BinWriter();
@@ -241,7 +263,7 @@ export function buildCharacter(id) {
   const inverseBindAcc = writer.accessor(Float32Array.from(ibm), { componentType: 5126, type: 'MAT4', count: joints.length });
 
   // --- clips & animations ---------------------------------------------------
-  const { clips } = buildClips(rig);
+  const { clips } = buildClips(finalRig);
   const animations = clips.map((clip) => buildAnimation(clip, restLocal, writer));
 
   // --- nodes / scene --------------------------------------------------------
@@ -296,7 +318,7 @@ export function buildCharacter(id) {
   const glb = Buffer.concat([header, jsonHeader, jsonPadded, binHeader, paddedBin]);
 
   // --- built-in validation --------------------------------------------------
-  const expected = { names, rig, materials: used.map((m) => ({ ...m })), clips, limits: limitsFor(spec), wave: WAVE_CLEAR[id] ?? { r: 0.3, brimY: 1.15 } };
+  const expected = { names, rig: finalRig, materials: used.map((m) => ({ ...m })), clips, limits: limitsFor(spec), wave: WAVE_CLEAR[id] ?? { r: 0.3, brimY: 1.15 } };
   const report = validateGlb(glb, spec, expected);
   report.stats.id = spec.id;
   report.stats.file = spec.file;
@@ -304,7 +326,7 @@ export function buildCharacter(id) {
   report.stats.role = spec.role;
   report.stats.generator = GENERATOR;
   report.stats.sha256 = createHash('sha256').update(glb).digest('hex');
-  return { glb, report, rig, spec };
+  return { glb, report, rig: finalRig, spec };
 }
 
 function limitsFor(spec) {
@@ -807,7 +829,9 @@ export function validateGlb(bytes, spec, expected) {
   for (const keyIndex of [3, 4]) {
     const hand = use.perKey[keyIndex].handR;
     const horizontal = Math.hypot(hand[0], hand[2]);
-    if (hand[1] < rig.shoulderY + 0.1) fail(`Use wave hand is too low at key ${keyIndex} (y = ${hand[1].toFixed(3)})`);
+    // Chibi arms are short by design; the raised wave only needs to clear the
+    // shoulder line (5 cm on the compact body), not the old longer-arm height.
+    if (hand[1] < rig.shoulderY + 0.05) fail(`Use wave hand is too low at key ${keyIndex} (y = ${hand[1].toFixed(3)})`);
     if (horizontal < wave.r && hand[1] > wave.brimY - 0.1) fail(`Use wave hand is inside the headwear silhouette at key ${keyIndex} (r = ${horizontal.toFixed(3)}, need ${wave.r}, y = ${hand[1].toFixed(3)})`);
     if (hand[2] < 0.02) fail(`Use wave hand is not in front of the body at key ${keyIndex}`);
   }

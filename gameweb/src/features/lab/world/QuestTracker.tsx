@@ -23,7 +23,7 @@ function questRepeatableMark(quest: QuestView) {
 export function QuestTracker({ quests }: { quests: QuestView[] }) {
   const activeQuestCount = quests.filter((quest) => quest.status === "active").length;
   return (
-    <section className={CARD_CLASS} data-testid="world-lab-quests">
+    <section className={`${CARD_CLASS} hm-ledger`} data-testid="world-lab-quests">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-2xs font-semibold tracking-wide text-muted uppercase">Quests</h2>
         <span className="font-mono text-2xs text-muted">{activeQuestCount} active</span>

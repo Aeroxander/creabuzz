@@ -1,0 +1,948 @@
+/*
+ * "Parchment & wood storybook" HUD skin for the One Game world lab.
+ *
+ * Scoped to `.hm-world`, the class on the <main> of /lab/world, so no other
+ * Creaton screen picks up these tokens. Paper grain and wood grain are CSS
+ * gradients (no images, fonts or dependencies). Unlayered on purpose: these
+ * rules own the look inside the world lab while the app-wide layers keep the
+ * rest of the product untouched.
+ */
+
+.hm-world {
+  --hm-ink: #3a2817;
+  --hm-ink-soft: #6a5236;
+  --hm-leaf: #3d6727;
+  --hm-leaf-deep: #2c4a1c;
+  --hm-leaf-light: #7fa84f;
+  --hm-wood: #6f4726;
+  --hm-wood-deep: #472b14;
+  --hm-wood-light: #9a6a38;
+  --hm-paper: #f7ebd0;
+  --hm-paper-light: #fdf6e3;
+  --hm-paper-deep: #ead7ae;
+  --hm-gold: #e9b949;
+  --hm-gold-deep: #b57e1f;
+  --hm-terracotta: #b8562c;
+  --hm-terracotta-deep: #8d3c1b;
+  --hm-cream: #fff8e7;
+  --hm-focus: #ffd36b;
+  --hm-font-ui: ui-rounded, "Avenir Next", "Nunito", "Trebuchet MS", system-ui, -apple-system, sans-serif;
+  --hm-font-display: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+  font-family: var(--hm-font-ui);
+  color: var(--hm-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.hm-world ::selection {
+  color: #3a2817;
+  background: #f4cd6c;
+}
+
+/* ------------------------------------------------------------------ paper */
+
+.hm-world .hm-card,
+.hm-world .glass-text {
+  position: relative;
+  color: var(--hm-ink);
+  background-color: var(--hm-paper);
+  background-image:
+    radial-gradient(120% 90% at 12% 0%, rgba(255, 252, 240, 0.9) 0%, rgba(255, 252, 240, 0) 58%),
+    radial-gradient(120% 100% at 100% 100%, rgba(176, 130, 72, 0.22) 0%, rgba(176, 130, 72, 0) 62%),
+    repeating-linear-gradient(0deg, rgba(121, 86, 39, 0.045) 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(90deg, rgba(121, 86, 39, 0.03) 0 1px, transparent 1px 7px),
+    linear-gradient(180deg, #fcf3dd 0%, #f5e7c6 55%, #eddab2 100%);
+  border: 2px solid #8a5a2d;
+  border-radius: 18px;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 251, 235, 0.9),
+    inset 0 0 0 5px rgba(196, 148, 86, 0.24),
+    0 2px 0 #5a3a1e,
+    0 12px 24px -10px rgba(26, 15, 5, 0.62);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  overflow-wrap: break-word;
+}
+
+/* Paper cards nested inside a parchment dialog read as lighter slips. */
+.hm-world .glass-text .hm-card {
+  border-color: rgba(138, 90, 45, 0.55);
+  border-radius: 14px;
+  background-image:
+    radial-gradient(120% 90% at 12% 0%, rgba(255, 252, 240, 0.75) 0%, rgba(255, 252, 240, 0) 58%),
+    repeating-linear-gradient(0deg, rgba(121, 86, 39, 0.04) 0 1px, transparent 1px 4px),
+    linear-gradient(180deg, #fdf6e6, #f4e6c8);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 251, 235, 0.8),
+    0 2px 0 rgba(90, 58, 30, 0.25),
+    0 6px 14px -8px rgba(26, 15, 5, 0.35);
+}
+
+/* ------------------------------------------------------- carved wooden sign */
+
+/* `html.retro` is the app's default theme and its `.btn` / `.glass` /
+ * `.headline` rules outrank plain `.hm-world` selectors. The world lab is a
+ * cozy farm game, not the retro arcade shell, so every rule that retro touches
+ * is restated with an `html.retro` prefix at the same cascade position. This
+ * keeps the variant rules (ghost/secondary/wood) winning over each other and
+ * over retro while leaving all other screens on the retro theme. */
+.hm-world .glass,
+html.retro .hm-world .glass {
+  color: var(--hm-cream);
+  background-color: var(--hm-wood);
+  background-image:
+    linear-gradient(180deg, rgba(255, 235, 190, 0.24) 0%, rgba(255, 235, 190, 0) 42%),
+    repeating-linear-gradient(90deg, rgba(40, 22, 8, 0.16) 0 2px, transparent 2px 14px),
+    linear-gradient(180deg, #8a5a2c, #6c4320 55%, #57351a);
+  border: 2px solid #3f2612;
+  border-radius: 12px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 235, 195, 0.34),
+    0 2px 0 #2f1c0c,
+    0 8px 14px -6px rgba(20, 12, 4, 0.5);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* A `.glass` panel nested in a parchment dialog (private social board) is
+ * another paper slip rather than a dark sign, so its ink-brown copy stays legible. */
+.hm-world .glass-text .glass {
+  color: var(--hm-ink);
+  background-color: #fbf3df;
+  background-image:
+    radial-gradient(120% 90% at 12% 0%, rgba(255, 252, 240, 0.8) 0%, rgba(255, 252, 240, 0) 58%),
+    repeating-linear-gradient(0deg, rgba(121, 86, 39, 0.045) 0 1px, transparent 1px 4px),
+    linear-gradient(180deg, #fcf5e5, #f3e4c5);
+  border: 1.5px solid #b98a4e;
+  border-radius: 14px;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 251, 235, 0.85),
+    0 2px 0 rgba(90, 58, 30, 0.22);
+}
+
+.hm-world .glass.hm-hint,
+.hm-world .glass.hm-hint.text-mint-ink {
+  color: #ffe9b8;
+}
+
+/* ------------------------------------------------------------------- type */
+
+.hm-world .font-mono {
+  font-family: var(--hm-font-ui);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+.hm-world h1,
+.hm-world .headline,
+html.retro .hm-world h1,
+html.retro .hm-world .headline {
+  font-family: var(--hm-font-display);
+  font-weight: 700;
+  letter-spacing: 0.005em;
+  color: var(--hm-ink);
+  text-transform: none;
+  text-shadow: 0 1px 0 rgba(255, 250, 235, 0.65);
+}
+
+.hm-world .hm-card h2,
+.hm-world .glass-text h2:not(.headline) {
+  font-family: var(--hm-font-display);
+  font-size: 0.8125rem;
+  line-height: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--hm-terracotta-deep);
+  text-transform: uppercase;
+}
+
+.hm-world .hm-card h2::before,
+.hm-world .glass-text h2:not(.headline)::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 2px 60% 2px 60%;
+  background: linear-gradient(135deg, #86b156, #3d6727);
+  transform: rotate(-8deg) translateY(-1px);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.hm-world .hm-card h3,
+.hm-world .hm-card h4,
+.hm-world .glass-text h3,
+.hm-world .glass-text h4 {
+  color: var(--hm-leaf-deep);
+  font-family: var(--hm-font-ui);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+/* ------------------------------------------- legacy utility colour bridges */
+
+.hm-world [class~="text-ink"] {
+  color: var(--hm-ink);
+}
+
+.hm-world [class~="text-muted"] {
+  color: var(--hm-ink-soft);
+}
+
+.hm-world [class~="text-mint-ink"] {
+  color: var(--hm-leaf);
+}
+
+.hm-world [class~="text-night"] {
+  color: var(--hm-cream);
+}
+
+.hm-world [class~="text-warn"] {
+  color: #8a4a12;
+}
+
+.hm-world [class~="text-danger"] {
+  color: #9a2a1c;
+}
+
+.hm-world [class~="text-on-mint"] {
+  color: #3a2410;
+}
+
+.hm-world [class~="bg-black/20"],
+.hm-world [class~="bg-black/25"] {
+  background-color: rgba(176, 136, 82, 0.16);
+}
+
+.hm-world [class~="bg-black/30"] {
+  background-color: #fbf2dc;
+}
+
+.hm-world [class~="bg-black/35"] {
+  background-color: var(--hm-wood);
+}
+
+.hm-world [class~="bg-black/55"],
+.hm-world [class~="bg-black/65"] {
+  background-color: rgba(32, 21, 10, 0.64);
+}
+
+.hm-world [class~="bg-white/5"] {
+  background-color: rgba(255, 250, 235, 0.55);
+}
+
+.hm-world [class~="bg-white/10"] {
+  background-color: rgba(168, 124, 68, 0.22);
+}
+
+.hm-world [class~="bg-white/20"] {
+  background-color: rgba(168, 124, 68, 0.34);
+}
+
+.hm-world [class~="bg-mint-ink/10"] {
+  background-color: #e4edcd;
+}
+
+.hm-world [class~="bg-mint-ink/15"] {
+  background-color: #e0eac6;
+}
+
+.hm-world [class~="bg-mint-ink/20"] {
+  background-color: #d8e7b6;
+}
+
+.hm-world [class~="bg-mint-ink/35"] {
+  background-color: #c9dfa1;
+}
+
+.hm-world [class~="bg-mint-ink"] {
+  background-color: var(--hm-leaf);
+}
+
+.hm-world [class~="bg-warn"] {
+  background-color: #c98a2b;
+}
+
+.hm-world [class~="bg-danger"] {
+  background-color: #b03a28;
+}
+
+.hm-world [class~="bg-night"] {
+  background-color: #2b2318;
+}
+
+.hm-world [class~="border-white/10"],
+.hm-world [class~="border-white/20"] {
+  border-color: rgba(138, 96, 50, 0.42);
+}
+
+.hm-world [class~="border-mint-ink/60"],
+.hm-world [class~="border-mint-ink/50"] {
+  border-color: #5c8735;
+}
+
+.hm-world [class~="border-mint-ink/40"] {
+  border-color: rgba(92, 135, 53, 0.65);
+}
+
+.hm-world [class~="border-danger/40"] {
+  border-color: #b4533f;
+}
+
+.hm-world [class~="border-warn/40"] {
+  border-color: #b07a2c;
+}
+
+.hm-world [class~="hover:bg-white/5"]:hover {
+  background-color: rgba(168, 124, 68, 0.14);
+}
+
+.hm-world [class~="hover:bg-white/10"]:hover {
+  background-color: rgba(168, 124, 68, 0.24);
+}
+
+.hm-world [class~="hover:bg-white/20"]:hover {
+  background-color: rgba(168, 124, 68, 0.38);
+}
+
+.hm-world [class~="hover:bg-mint-ink/20"]:hover {
+  background-color: #d3e4ae;
+}
+
+.hm-world [class~="hover:text-ink"]:hover {
+  color: var(--hm-ink);
+}
+
+/* ---------------------------------------------------------------- buttons */
+
+.hm-world .btn,
+.hm-world .hm-wood-btn,
+html.retro .hm-world .btn,
+html.retro .hm-world .hm-wood-btn {
+  font-family: var(--hm-font-ui);
+  font-weight: 700;
+  letter-spacing: 0.012em;
+  text-transform: none;
+  color: var(--hm-cream);
+  text-shadow: 0 1px 0 rgba(46, 26, 10, 0.5);
+  border: 2px solid #3d2410;
+  border-radius: 14px;
+  background-color: var(--hm-wood);
+  background-image:
+    linear-gradient(180deg, rgba(255, 233, 190, 0.3) 0%, rgba(255, 233, 190, 0) 44%),
+    repeating-linear-gradient(90deg, rgba(60, 34, 12, 0.16) 0 2px, transparent 2px 11px),
+    linear-gradient(180deg, #91602f, #734a23 52%, #5c381a);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 235, 195, 0.5),
+    inset 0 -3px 0 rgba(46, 26, 10, 0.52),
+    0 3px 0 #38200d,
+    0 8px 14px -8px rgba(20, 12, 4, 0.6);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transition:
+    transform 0.12s ease,
+    filter 0.15s ease,
+    box-shadow 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.hm-world .btn:hover,
+.hm-world button.hm-wood-btn:hover,
+html.retro .hm-world .btn:hover,
+html.retro .hm-world button.hm-wood-btn:hover {
+  filter: brightness(1.09) saturate(1.05);
+  transform: translateY(-1px);
+}
+
+.hm-world .btn:active,
+.hm-world .btn.is-pressed,
+.hm-world button.hm-wood-btn:active,
+html.retro .hm-world .btn:active,
+html.retro .hm-world .btn.is-pressed,
+html.retro .hm-world button.hm-wood-btn:active {
+  transform: translateY(1px) scale(0.985);
+  filter: brightness(0.96);
+  box-shadow:
+    inset 0 2px 5px rgba(30, 16, 5, 0.55),
+    0 1px 0 #38200d;
+}
+
+/* Painted leaf-green wood: the main action in a card (Claim plot, Send, Connect). */
+.hm-world .btn.btn-secondary,
+html.retro .hm-world .btn.btn-secondary {
+  color: var(--hm-cream);
+  border-color: #2b4117;
+  background-color: #476f2a;
+  background-image:
+    linear-gradient(180deg, rgba(255, 248, 214, 0.28) 0%, rgba(255, 248, 214, 0) 44%),
+    repeating-linear-gradient(90deg, rgba(26, 42, 12, 0.16) 0 2px, transparent 2px 12px),
+    linear-gradient(180deg, #66923a, #4b752c 52%, #3a5c20);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 220, 0.45),
+    inset 0 -3px 0 rgba(26, 42, 12, 0.52),
+    0 3px 0 #263a13,
+    0 8px 14px -8px rgba(20, 12, 4, 0.6);
+}
+
+/* Golden wheat wood with dark ink for the highest-emphasis buttons. */
+.hm-world .btn.btn-primary,
+html.retro .hm-world .btn.btn-primary {
+  color: #3a2410;
+  text-shadow: none;
+  border-color: #7a5418;
+  background-color: #e3b145;
+  background-image:
+    linear-gradient(180deg, rgba(255, 250, 220, 0.6) 0%, rgba(255, 250, 220, 0) 44%),
+    repeating-linear-gradient(90deg, rgba(120, 80, 20, 0.12) 0 2px, transparent 2px 12px),
+    linear-gradient(180deg, #f4cc6a, #e3b144 52%, #c9932d);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 235, 0.7),
+    inset 0 -3px 0 rgba(130, 88, 20, 0.42),
+    0 3px 0 #7a5418,
+    0 8px 14px -8px rgba(20, 12, 4, 0.6);
+}
+
+/* Pale honey wood with ink text: quiet actions inside cards. */
+.hm-world .btn.btn-ghost,
+.hm-world .btn.btn-ghost.text-ink,
+html.retro .hm-world .btn.btn-ghost,
+html.retro .hm-world .btn.btn-ghost.text-ink {
+  color: var(--hm-ink);
+  text-shadow: 0 1px 0 rgba(255, 251, 235, 0.55);
+  border-color: #8a5a2d;
+  background-color: #eddaad;
+  background-image:
+    linear-gradient(180deg, rgba(255, 252, 236, 0.85) 0%, rgba(255, 252, 236, 0) 46%),
+    repeating-linear-gradient(90deg, rgba(121, 86, 39, 0.09) 0 2px, transparent 2px 11px),
+    linear-gradient(180deg, #f6e4bb, #ead09a 55%, #dcbd80);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 236, 0.85),
+    inset 0 -2px 0 rgba(140, 96, 44, 0.3),
+    0 2px 0 #8a5a2d,
+    0 6px 10px -6px rgba(40, 25, 8, 0.35);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.hm-world .btn.btn-ghost:hover,
+.hm-world .btn.btn-ghost.text-ink:hover,
+html.retro .hm-world .btn.btn-ghost:hover,
+html.retro .hm-world .btn.btn-ghost.text-ink:hover {
+  background-color: #f2e0b6;
+  filter: brightness(1.04);
+}
+
+/* Friends button rides in the profile card and should read as carved wood. */
+.hm-world .btn.btn-ghost.hm-wood-btn,
+html.retro .hm-world .btn.btn-ghost.hm-wood-btn {
+  color: var(--hm-cream);
+  text-shadow: 0 1px 0 rgba(46, 26, 10, 0.5);
+  border-color: #3d2410;
+  background-color: var(--hm-wood);
+  background-image:
+    linear-gradient(180deg, rgba(255, 233, 190, 0.3) 0%, rgba(255, 233, 190, 0) 44%),
+    repeating-linear-gradient(90deg, rgba(60, 34, 12, 0.16) 0 2px, transparent 2px 11px),
+    linear-gradient(180deg, #91602f, #734a23 52%, #5c381a);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 235, 195, 0.5),
+    inset 0 -3px 0 rgba(46, 26, 10, 0.52),
+    0 2px 0 #38200d,
+    0 6px 10px -6px rgba(20, 12, 4, 0.5);
+}
+
+/* Secondary text riding inside a carved-wood button turns to warm cream. */
+.hm-world .hm-wood-btn [class~="text-muted"],
+.hm-world .hm-wood-btn [class~="text-ink"],
+.hm-world .btn.btn-ghost.hm-wood-btn [class~="text-ink"] {
+  color: #ffe8b8;
+}
+
+.hm-world .hm-wood-btn [class~="text-mint-ink"] {
+  color: #ffe0a0;
+}
+
+.hm-world .btn[disabled],
+.hm-world .btn[aria-disabled="true"] {
+  opacity: 0.55;
+  filter: grayscale(0.25) saturate(0.8);
+}
+
+.hm-world .btn[disabled]:hover,
+.hm-world .btn[aria-disabled="true"]:hover {
+  transform: none;
+  filter: grayscale(0.25) saturate(0.8);
+}
+
+/* Round paper chips (plots, emotes, ship, tools) keep their round shape. */
+.hm-world .hm-card button[aria-pressed="true"]:not(.btn):not([class~="bg-mint-ink"]),
+.hm-world .glass-text button[aria-pressed="true"]:not(.btn):not([class~="bg-mint-ink"]) {
+  border-color: #5c8735;
+  background-color: #e3edca;
+  box-shadow:
+    inset 0 0 0 1px rgba(92, 135, 53, 0.55),
+    0 1px 0 rgba(92, 135, 53, 0.35);
+}
+
+/* ----------------------------------------------------------- fields & focus */
+
+.hm-world input:not([type="checkbox"]):not([type="radio"]),
+.hm-world select,
+.hm-world textarea {
+  color: var(--hm-ink);
+  font-family: var(--hm-font-ui);
+  background-color: #fdf6e3;
+  border: 2px solid #94643a;
+  border-radius: 12px;
+  box-shadow: inset 0 2px 5px rgba(92, 62, 28, 0.16);
+}
+
+.hm-world input::placeholder,
+.hm-world textarea::placeholder {
+  color: #7d6647;
+  opacity: 1;
+}
+
+.hm-world select option {
+  color: #3a2817;
+  background-color: #fdf6e3;
+}
+
+.hm-world input[type="checkbox"],
+.hm-world input[type="radio"] {
+  accent-color: var(--hm-leaf);
+}
+
+.hm-world :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--hm-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px rgba(52, 33, 14, 0.72);
+}
+
+/* ---------------------------------------------------------- almanac plaque */
+
+.hm-world .hm-almanac {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(56rem, 100%);
+  padding: 5px 14px 5px 8px;
+  color: var(--hm-cream);
+  text-align: left;
+  border: 2px solid #3f2612;
+  border-radius: 14px;
+  background-color: var(--hm-wood);
+  background-image:
+    linear-gradient(180deg, rgba(255, 235, 190, 0.2) 0%, rgba(255, 235, 190, 0) 40%),
+    repeating-linear-gradient(90deg, rgba(40, 22, 8, 0.16) 0 2px, transparent 2px 14px),
+    linear-gradient(180deg, #8a5a2c, #6c4320 55%, #57351a);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 240, 205, 0.25),
+    0 3px 0 #35200f,
+    0 10px 18px -8px rgba(20, 12, 4, 0.65);
+}
+
+.hm-world .hm-almanac-emblem {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  color: #fff0c8;
+  border: 2px solid #3f2612;
+  border-radius: 10px;
+  background: radial-gradient(circle at 35% 25%, #bb8943, #7c5228 70%, #5c3a1b);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 205, 0.45);
+}
+
+.hm-world .hm-almanac-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.hm-world .hm-almanac-line {
+  margin: 0;
+  color: #fff6e0;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.05rem;
+  letter-spacing: 0.01em;
+  overflow-wrap: anywhere;
+}
+
+.hm-world .hm-almanac-line--date {
+  color: #ffe0a0;
+  font-weight: 700;
+}
+
+/* ----------------------------------------------------------- profile badge */
+
+.hm-world [data-testid="world-lab-profile"] {
+  padding: 6px 7px 6px 7px;
+  border-radius: 999px;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 251, 235, 0.9),
+    inset 0 0 0 4px rgba(196, 148, 86, 0.22),
+    0 2px 0 #5a3a1e,
+    0 8px 16px -8px rgba(26, 15, 5, 0.55);
+}
+
+.hm-world .hm-avatar {
+  color: #fff9ea;
+  font-family: var(--hm-font-display);
+  font-weight: 700;
+  border: 2px solid #6f4726;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 28%, #f6d284, #d08a44 62%, #a35c28);
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 245, 220, 0.5),
+    0 2px 0 rgba(70, 42, 18, 0.45);
+  text-shadow: 0 1px 0 rgba(70, 42, 18, 0.4);
+}
+
+/* ---------------------------------------------------------- pocket & purse */
+
+.hm-world .hm-purse {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  padding: 3px 10px 3px 9px;
+  color: #3a2410;
+  font-family: var(--hm-font-ui);
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 1.05rem;
+  white-space: nowrap;
+  border: 2px solid #8a5a1e;
+  border-radius: 999px;
+  background-color: #efbd4b;
+  background-image: linear-gradient(180deg, #fbe39b, #efbd4b 55%, #d9a233);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 235, 0.8),
+    0 2px 0 #7a4f1c,
+    0 4px 8px -4px rgba(40, 25, 8, 0.4);
+}
+
+.hm-world .hm-energy-track {
+  height: 16px;
+  padding: 2px;
+  overflow: hidden;
+  background-color: #d8bf93;
+  background-image: linear-gradient(180deg, #c8ac7c, #e5d2ab);
+  border: 2px solid #6f4a25;
+  border-radius: 999px;
+  box-shadow:
+    inset 0 2px 4px rgba(60, 38, 15, 0.35),
+    0 1px 0 rgba(255, 250, 235, 0.8);
+}
+
+.hm-world .hm-energy-fill {
+  min-width: 6px;
+  border-radius: 999px;
+  background-color: #6f9a3f;
+  background-image:
+    repeating-linear-gradient(-45deg, rgba(255, 250, 220, 0.22) 0 5px, transparent 5px 10px),
+    linear-gradient(180deg, #a9cf63, #6f9a3f 60%, #537b2c);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 225, 0.65);
+}
+
+.hm-world .hm-energy-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  color: #4a3a22;
+  font-family: var(--hm-font-ui);
+  font-weight: 600;
+}
+
+.hm-world .hm-energy-line svg {
+  flex: none;
+  color: var(--hm-leaf);
+}
+
+.hm-world .hm-satchel {
+  margin-top: 10px;
+  padding: 6px 8px 6px 10px;
+  color: var(--hm-ink);
+  border: 1.5px dashed #a27645;
+  border-radius: 12px;
+  background-color: #f0e0ba;
+  background-image: repeating-linear-gradient(0deg, rgba(121, 86, 39, 0.05) 0 1px, transparent 1px 4px);
+}
+
+.hm-world .hm-satchel select {
+  min-height: 34px;
+  font-weight: 700;
+}
+
+.hm-world .hm-satchel-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--hm-leaf-deep);
+  font-weight: 700;
+}
+
+.hm-world .hm-satchel-label svg {
+  color: var(--hm-terracotta);
+}
+
+/* ----------------------------------------------------------- ledger & notes */
+
+.hm-world .hm-ledger ul > li {
+  padding: 4px 0;
+  border-bottom: 1px dashed rgba(138, 96, 50, 0.32);
+}
+
+.hm-world .hm-ledger ul > li:last-child {
+  border-bottom: 0;
+}
+
+/* ---------------------------------------------------- garden paper seed tags */
+
+.hm-world .hm-plot {
+  border-style: dashed;
+  border-color: rgba(138, 96, 50, 0.55);
+  border-radius: 11px;
+  background-color: #fbf3df;
+  background-image: repeating-linear-gradient(0deg, rgba(121, 86, 39, 0.05) 0 1px, transparent 1px 4px);
+  box-shadow: inset 0 0 0 1px rgba(255, 251, 235, 0.75);
+}
+
+.hm-world .hm-plot:hover {
+  background-color: #f8edd3;
+}
+
+.hm-world .hm-plot[aria-pressed="true"] {
+  border-style: solid;
+  border-color: #5c8735;
+  background-color: #e6efd0;
+  background-image: repeating-linear-gradient(0deg, rgba(92, 135, 53, 0.06) 0 1px, transparent 1px 4px);
+  box-shadow:
+    inset 0 0 0 1px rgba(92, 135, 53, 0.5),
+    0 1px 0 rgba(92, 135, 53, 0.4);
+}
+
+.hm-world .hm-hint {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 0 rgba(46, 26, 10, 0.5);
+}
+
+.hm-world [data-testid="world-lab-shipping-value"] {
+  font-weight: 800;
+}
+
+.hm-world .hm-letter {
+  color: var(--hm-ink);
+  line-height: 20px;
+  border: 1.5px solid #c19a63;
+  border-radius: 10px;
+  background-color: #fdf8e9;
+  background-image: repeating-linear-gradient(0deg, transparent 0 19px, rgba(139, 96, 50, 0.18) 19px 20px);
+  box-shadow: inset 0 2px 4px rgba(92, 62, 28, 0.12);
+  overflow-wrap: anywhere;
+}
+
+.hm-world .hm-letter > p {
+  padding-top: 0;
+  padding-bottom: 0;
+  line-height: 20px;
+}
+
+.hm-world .hm-note {
+  background-image:
+    radial-gradient(120% 90% at 12% 0%, rgba(255, 252, 240, 0.92) 0%, rgba(255, 252, 240, 0) 58%),
+    radial-gradient(120% 100% at 100% 100%, rgba(176, 130, 72, 0.2) 0%, rgba(176, 130, 72, 0) 62%),
+    repeating-linear-gradient(0deg, rgba(121, 86, 39, 0.04) 0 1px, transparent 1px 4px),
+    linear-gradient(180deg, #fdf6e6 0%, #f7e9c9 55%, #f0debb 100%);
+}
+
+/* ------------------------------------------------------- dialogue nameplate */
+
+.hm-world .hm-nameplate {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 1px 9px 2px;
+  color: #fff6e0;
+  font-family: var(--hm-font-display);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  vertical-align: 1px;
+  background-color: #8f4d25;
+  background-image: linear-gradient(180deg, #b46a38, #8f4d25 60%, #7a3f1d);
+  border: 1.5px solid #4a2711;
+  border-radius: 8px 8px 8px 3px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 235, 200, 0.4),
+    0 1px 0 #3f2110;
+}
+
+.hm-world .hm-dialogue {
+  border-color: #9a5a2d;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 251, 235, 0.9),
+    inset 0 0 0 5px rgba(224, 178, 92, 0.32),
+    0 2px 0 #5a3a1e,
+    0 12px 24px -10px rgba(26, 15, 5, 0.62);
+}
+
+/* ------------------------------------------------------------- touch & misc */
+
+.hm-world .hm-touch-btn {
+  color: #fff7e2;
+  border: 2px solid #3f2612;
+  background-color: var(--hm-wood);
+  background-image:
+    linear-gradient(180deg, rgba(255, 235, 190, 0.3) 0%, rgba(255, 235, 190, 0) 42%),
+    repeating-linear-gradient(90deg, rgba(60, 34, 12, 0.18) 0 2px, transparent 2px 11px),
+    linear-gradient(180deg, #9a6633, #724823 55%, #5a371a);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 200, 0.5),
+    inset 0 -3px 0 rgba(46, 26, 10, 0.5),
+    0 3px 0 #38200d,
+    0 8px 14px -8px rgba(0, 0, 0, 0.6);
+  text-shadow: 0 1px 0 rgba(46, 26, 10, 0.5);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.hm-world .hm-touch-btn:active {
+  transform: translateY(1px) scale(0.96);
+  filter: brightness(0.95);
+}
+
+.hm-world .hm-touch-btn--action {
+  color: #3a2410;
+  font-weight: 800;
+  text-shadow: none;
+  border-color: #7a5418;
+  background-color: #e5b445;
+  background-image:
+    linear-gradient(180deg, rgba(255, 250, 220, 0.6) 0%, rgba(255, 250, 220, 0) 45%),
+    linear-gradient(180deg, #f7d375, #e5b445 55%, #c9932d);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 235, 0.7),
+    inset 0 -3px 0 rgba(130, 88, 20, 0.45),
+    0 3px 0 #7a5418,
+    0 8px 14px -8px rgba(0, 0, 0, 0.6);
+}
+
+.hm-world .hm-touch-label {
+  color: #fff4d8;
+  font-weight: 700;
+  text-shadow:
+    0 1px 2px rgba(30, 18, 6, 0.9),
+    0 0 6px rgba(30, 18, 6, 0.7);
+}
+
+.hm-world .hm-kbd {
+  display: inline-block;
+  padding: 1px 7px 2px;
+  color: var(--hm-ink);
+  font-family: var(--hm-font-ui);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1rem;
+  border: 1.5px solid #8a5a2d;
+  border-radius: 7px;
+  background-image: linear-gradient(180deg, #fdf6e6, #edd9b3);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 240, 0.9),
+    0 2px 0 #8a5a2d;
+}
+
+.hm-world [data-testid="world-lab-connection-error"],
+.hm-world [data-testid="world-lab-identity-error"] {
+  background-color: #f9e3d5;
+}
+
+.hm-world [data-testid="world-lab-reconnecting"],
+.hm-world [data-testid="world-lab-view-error"],
+.hm-world [data-testid="world-lab-command-error"] {
+  background-color: #faefd3;
+}
+
+.hm-world [data-testid="world-lab-welcome-retry"] {
+  color: var(--hm-cream);
+}
+
+/* Comfortable touch targets on phones and tablets, without changing desktop density. */
+@media (max-width: 1023px) {
+  .hm-world [class~="hm-wood-btn"] {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .hm-world .hm-card button:not(.btn):not(.hm-plot) {
+    min-height: 36px;
+  }
+
+  .hm-world .hm-plot {
+    min-height: 44px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  /* Keep the plot picker to one swipeable row on phones so the farm tools
+     and the pocket stay close to the thumb instead of pushing the dock tall. */
+  .hm-world [data-testid="world-lab-plots"] {
+    flex-wrap: nowrap;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 2px 2px 6px;
+    scrollbar-width: thin;
+    scrollbar-color: #b4874f #f3e0b8;
+  }
+
+  .hm-world [data-testid="world-lab-plots"] > button {
+    flex: none;
+  }
+
+  /* Farm actions and chat controls are thumb targets on phones: use the full
+     44 px visual too, not just the invisible hit-area extension. */
+  .hm-world .btn.btn-sm {
+    height: 44px;
+  }
+
+  .hm-world button[class~="bg-black/25"],
+  .hm-world button[data-testid^="world-lab-tool-"] {
+    min-height: 44px;
+  }
+
+  .hm-world input:not([type="checkbox"]):not([type="radio"]),
+  .hm-world select,
+  .hm-world textarea,
+  .hm-world .hm-satchel select {
+    min-height: 44px;
+  }
+
+  .hm-world [data-testid="world-lab-chat-collapse"],
+  .hm-world [data-testid="world-lab-chat-close"] {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hm-world .btn,
+  .hm-world .hm-wood-btn,
+  .hm-world .hm-touch-btn,
+  html.retro .hm-world .btn,
+  html.retro .hm-world .hm-wood-btn,
+  html.retro .hm-world .hm-touch-btn {
+    transition: none;
+  }
+
+  .hm-world .btn:hover,
+  .hm-world button.hm-wood-btn:hover,
+  html.retro .hm-world .btn:hover,
+  html.retro .hm-world button.hm-wood-btn:hover {
+    transform: none;
+  }
+}

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Rebuild the HM chibi character pack from scratch:
-#   1. Node 24 generator + built-in self-check for all four GLBs
-#      (farmer, wren, pip, bram)
+#   1. Node 24 generator + built-in self-check for all five GLBs
+#      (farmer, wren, pip, bram, tilly)
 #   2. Baku previews: a garden hero for each character, four clip stills + a 2x2
 #      clip sheet for the farmer, and clean studio turnaround tiles
 #      (front / three-quarter / side / back) for every character

@@ -7,7 +7,7 @@ export function InteractHint({ hint }: { hint: string }) {
   return (
     <div className="pointer-events-none flex justify-center">
       <p
-        className="glass pointer-events-auto max-w-full rounded-full px-3 py-1.5 text-center font-mono text-2xs text-mint-ink"
+        className="hm-hint glass pointer-events-auto max-w-full rounded-full px-3 py-1.5 text-center font-mono text-2xs text-mint-ink"
         data-testid="world-lab-interact-hint"
       >
         {hint}
@@ -34,7 +34,7 @@ export function GardenActions({
   onAction: SendAction;
 }) {
   return (
-    <section className={CARD_CLASS} data-testid="world-lab-garden-actions">
+    <section className={`${CARD_CLASS} hm-garden`} data-testid="world-lab-garden-actions">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-2xs font-semibold tracking-wide text-muted uppercase">Garden</h2>
         <p className="text-2xs text-muted">
@@ -58,7 +58,7 @@ export function GardenActions({
           return (
             <button
               aria-pressed={selected}
-              className={`rounded-xl border px-2.5 py-1.5 text-left text-xs transition ${
+              className={`hm-plot rounded-xl border px-2.5 py-1.5 text-left text-xs transition ${
                 selected ? "border-mint-ink/60 bg-mint-ink/10" : "border-white/10 bg-black/20 hover:bg-white/5"
               }`}
               data-testid={`world-lab-plot-button-${plot.plotId}`}
@@ -149,10 +149,10 @@ export function DialogueTrades({
   onDialogueChoice: (choice: DialogueChoice) => void;
 }) {
   return (
-    <section className={CARD_CLASS}>
+    <section className={`${CARD_CLASS} hm-dialogue`}>
       {dialogue ? (
         <p aria-live="polite" className="text-sm text-ink" data-testid="world-lab-dialogue" role="status">
-          <span className="font-semibold text-mint-ink">{dialogue.npcName}</span> <span>{dialogue.line}</span>
+          <span className="hm-nameplate">{dialogue.npcName}</span> <span>{dialogue.line}</span>
         </p>
       ) : null}
       {dialogue && dialogueChoices.length > 0 ? (

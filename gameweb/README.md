@@ -51,6 +51,8 @@ classes remain unchanged. One UI is used selectively for shared interactive plum
   same retro classes and API. This covers the composer, post "More" sheet, and room sheets.
 - Navigation/layout, cards, buttons, inputs, feed and game UI remain semantic HTML + Tailwind, so the retro treatment is
   preserved.
+- `/lab/world` is the deliberate exception: its HUD is scoped under `.hm-world` and restores the storybook
+  treatment even while `html.retro` is the app default (see "Storybook atmosphere, rain and Harvest Moon HUD" below).
 - No Tamagui; no platform-native button skin is imposed on the custom UI.
 
 ## Run
@@ -855,11 +857,15 @@ rebuilds are byte-identical where checked. Combined they add **42 GLBs / 129,601
   `windmill` (3.2×5.92×2.72 m, 4,192) and `village-store` (5.58×3.78×5.06 m, 10,924); 30,951 tris / 2,043,324 bytes.
   Manifests carry exact footprints used for collision; previews include a contact sheet. Generator:
   `scripts/world-assets/hm-buildings/`.
-- **Characters — 5 skinned GLBs** (`hm/characters/`): `farmer` (Rowan, 1.345 m, 6,608 tris), `wren` (guide, 1.315 m,
-  8,334), `pip` (merchant, 1.291 m, 6,904), `bram` (elder/mayor, 1.370 m, 6,882) and `tilly` (gardener, 1.300 m,
-  9,554); 38,282 tris / 4,116,884 bytes. All share the 15-joint rig, face +Z with soles at y=0 and carry exactly five
+- **Characters — 5 skinned GLBs** (`hm/characters/`): `farmer` (Rowan, 1.315 m, 6,608 tris), `wren` (guide, 1.288 m,
+  8,334), `pip` (merchant, 1.258 m, 6,904), `bram` (elder/mayor, 1.326 m, 6,882) and `tilly` (gardener, 1.274 m,
+  9,554); 38,282 tris / 4,117,252 bytes. All share the 15-joint rig, face +Z with soles at y=0 and carry exactly five
   clips (`Idle` 2.0 s, `Walk` 1.0 s, `Run` 0.7 s, `Jump` 0.5 s, `Use` 0.6 s); 15 previews. Generator:
-  `scripts/world-assets/hm-characters/`.
+  `scripts/world-assets/hm-characters/`. **Ultra-chibi pass (2026-12-29):** the generator now scales the body 0.84× and
+  the head/hair/headwear 1.2× about the neck (recomputing rig offsets, clips and the validator's `chibiRig()` rest pose),
+  taking the bare head sphere to ~35–36% of height (Head-weighted geometry including hair and hats is 51–67%, up
+  from 41–55%) with much shorter limbs while keeping the same joints and clips; previews and manifest were
+  regenerated.
 - **Ground + meadow:** a tiled low-poly meadow texture (`hm/ground/meadow.png` + manifest) under a merged, four-batch
   instanced grass layer built from `hm/nature/grass-tuft.glb` (desktop: 1,035 tufts at 1.3 m spacing; mobile low-power:
   533 tufts at 1.85 m). The lawn is cut around the four Garden plots, collision and spawn.
@@ -872,6 +878,61 @@ rebuilds are byte-identical where checked. Combined they add **42 GLBs / 129,601
   the existing well/bench/lantern/fences. Matching collision adds the store box and five Garden building boxes:
   Garden **11 boxes / 14 circles**, Plaza **7 boxes / 14 circles** (12 HM tree/boulder circles + well + lantern).
   Building footprints come from the manifest and are padded a few centimetres in `demo.ts`.
+
+### Storybook atmosphere, rain and Harvest Moon HUD (2026-12-29)
+
+The world-lab presentation pass replaces the procedural-looking daylight, CSS “scanline” rain and dark purple glass
+HUD with an original, warm storybook look. Harvest Moon / Story of Seasons and Studio Ghibli were mood references only;
+every asset, icon, texture and shader is original work, and the host remains authoritative for time, weather and
+lighting inputs. The full decision record, tooling evaluation and limits are in
+[`docs/game-framework/ART_DIRECTION.md`](../docs/game-framework/ART_DIRECTION.md).
+
+- **Atmosphere & rain — authored overlay + standard engine look.** `world/AtmosphereOverlay.tsx` paints seeded cumulus
+  banks, sun/moon glow, light shafts, pollen, fireflies/stars, a meadow-frond frame, a warm vignette and an original
+  procedurally generated paper-grain tile (`public/world-assets/atmosphere/paper-grain.png`), while the shared look
+  volume adds a mild `Scene.ColorGrade` + `Scene.Bloom`. Rain is a real three-layer canvas field
+  (`world/rain-field.ts`): batched wind-slanted streaks with head glints, four rain curtains, ripples/crown splashes
+  where drops meet the meadow, and bottom mist; the clear weather has no rain node. `world/painted-atmosphere.ts`
+  renders the sky paint at ~20 fps desktop / ~9 fps low-power, cached per quantised hour/weather, fails closed, and
+  paints a still frame under `prefers-reduced-motion`. Daytime exposure was tuned after review (lower day cloud/sun/
+  haze palette, 0.28 day edge scrim, 7% warm clear-day wash / 5.5% rain wash); the exposed engine scene measured ~238
+  luma before the overlay.
+- **HUD — “Parchment & Wood Storybook”.** `world/hm-theme.css` (scoped to `.hm-world`), nine restyled components and
+  the new `world-lab-almanac` wrapper turn the glass cards into opaque cream parchment with chestnut stitched frames,
+  a carved wooden almanac plaque for weather/date/season, serif storybook headings, honey/leaf/wood buttons, paper
+  ledger rows, a coin-purse badge, striped leaf-energy bar, wheat seed satchel and wooden touch controls. The
+  `html.retro` app theme outranked the plain `.hm-world` rules, so the same buttons/glass/headings are restated under
+  `html.retro .hm-world` to restore the intended 14 px rounded controls, serif titles and reduced-motion
+  `transition: none`. On phones the bottom dock scrolls as one sheet, the Garden card is fully visible (214 px) once a
+  plot is focused, and all HUD controls are ≥44 px. Every existing test id, aria label, copy string, handler and
+  network call is preserved (desktop 50 / mobile 44 ids; adds `world-lab-almanac` and `world-lab-painted-atmosphere`).
+- **Cast — ultra-chibi pass.** All five HM characters now scale the body 0.84× and head/hair/headwear 1.2× about the
+  neck in the generator, with rig offsets, clips and validator rest pose recomputed; heights are 1.258–1.326 m with
+  head-weighted geometry at 51–67% of height (see the character table above). No joints or clips changed.
+- **Verification.** `one check` 0/0; `one test` and `node scripts/test-unit.mjs` **133 pass / 0 fail** (125 existing +
+  8 new atmosphere palette tests); `one build` succeeds. Live on isolated hosts (hour ≈ 14.9) in rain and clear:
+  desktop **60.3 / 60.2 fps**, 337 draws, 456 instances; mobile low-power **31.1 / 30.2 fps**; 0 page/console errors;
+  0 horizontal overflow; the rain canvas changes on 43% of pixels per 320 ms and is static under reduced motion; all
+  overlay hit-tests resolve to HUD controls. A full Playwright audit covered all five menu tabs, social drawer,
+  Bram dialogue (`role=status`, `aria-live=polite`), plot selection, seed picker, chat send/collapse, mobile chat
+  sheet, Nearby, Jump and the mobile menu with zero errors. Cast rebuild passed the independent validator, Khronos
+  0/0/0/0 and byte-identical repeatability.
+- **Tournament evidence.** Four isolated workers (two HUD, two atmosphere), two independent pairwise judges and the
+  lead's merge/fix review. The HUD judge chose A over B because B shipped `Plant` with cream-on-cream text (~1.0:1)
+  and lost its Garden tile palette to a `.btn.btn-ghost` cascade bug; the atmosphere judge chose B for its painted
+  sky and richer rain over A's subtler renderer-native grade. Both verdicts (`hud-verdict.md`, `atmos-verdict.md`)
+  and full probes are under `/tmp/ghibli-tournament/judging/` at the time of writing.
+
+**GhibliGenerator / TypeGPU / asset packs:** GhibliGenerator is GPL-3.0 and a Blender addon, so it was used as a
+technique reference only (layered precipitation planes, light-reactive painted props, sky banks) and its ideas were
+re-implemented originally. `typegpu` is already embedded through One Game; `typegpu-kit` was not added because it
+would duplicate the engine loop — the native `Scene.ColorGrade`/`Bloom`/`Sky`/`Effect` hooks are the right seam. The
+existing Quaternius nature pack (CC0) stays; any future import should use one consistent CC0 family (Poly Haven /
+ambientCG textures are the best fit) with manifests and credits, not GPL/NC packs or AI “Ghibli-style” assets.
+
+Screenshots from the merged build: [rain desktop](../docs/game-framework/images/one-game-world-lab-storybook-rain.jpg),
+[clear desktop](../docs/game-framework/images/one-game-world-lab-storybook-clear.jpg) and
+[rain mobile](../docs/game-framework/images/one-game-world-lab-storybook-mobile-rain.jpg).
 
 ### Nature pack (Quaternius Stylized Nature MegaKit, CC0)
 
@@ -939,7 +1000,7 @@ TypeScript, shared by the host and the web client, and covered by 55 `one test` 
   `PathFollower` to walk a six-waypoint loop around the café, crate and tree, with its own animation state machine.
 - **HUD/test hook:** `window.__oneGamePlayLab.snapshot()` exposes read-only state (player, animation, events, focus,
   plots, inventory, NPC, audio, asset flags) for Playwright; it exposes no controls. The controls hint and test ids are
-  `play-*`; `one check`, `one test` (125 total, including 12 world-lighting, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform, 2 performance-helper, 6 shared-calendar helper, 4 tool-upgrade helper, 8 camp-cooking helper, 3 crop-visual helper and 4 meadow helper tests), the portable `node scripts/test-unit.mjs` (same 125 without the One binary) and `one build` pass. The whole
+  `play-*`; `one check`, `one test` (133 total, including 12 world-lighting, 8 atmosphere palette, 4 manifest-verification, 4 protocol-template, 4 NPC-talk helper, 5 scene-transform, 2 performance-helper, 6 shared-calendar helper, 4 tool-upgrade helper, 8 camp-cooking helper, 3 crop-visual helper and 4 meadow helper tests), the portable `node scripts/test-unit.mjs` (same 133 without the One binary) and `one build` pass. The whole
   HUD/debug overlay (badge, Sprout Hollow intro/controls/notice/perf, Sprout/Garden/Neighbour cards) is **closed by
   default** for a clean game view; the **Debug** button (`play-debug-toggle`) opens it, and **Close debug** or the
   intro × (`play-info-close`) hides it again. Reloads start closed again.

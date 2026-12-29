@@ -30,6 +30,7 @@ import {
 } from "./world-lighting";
 import { DialogueTrades, GardenActions, InteractHint } from "./world/ActionCards";
 import { AtmosphereOverlay } from "./world/AtmosphereOverlay";
+import "./world/hm-theme.css";
 import { ChatPanel, MobileChatSheet } from "./world/ChatPanel";
 import { CookbookTab } from "./world/CookbookTab";
 import { HowToPlayTab } from "./world/HowToPlayTab";
@@ -632,7 +633,25 @@ export function OneGameWorldLab() {
       Scene.Transform({ rotation: Scene.aim([-0.6, -1, 0.4]) }),
       Scene.DirectionalLight({ illuminance: 70_000 }),
     );
-    const skyEntity = world.spawn(Scene.Volume(), Scene.Sky(), Scene.Ambient(), Scene.Tonemap());
+    // Look volume shared by the whole camera (see `game-rendering.md`): a warm, gently saturated
+    // storybook grade and a soft highlight bloom let the 3D scene sit inside the painted atmosphere
+    // instead of reading as default procedural PBR. Values are deliberately mild and daylight-safe.
+    const skyEntity = world.spawn(
+      Scene.Volume(),
+      Scene.Sky(),
+      Scene.Ambient(),
+      Scene.Tonemap(),
+      Scene.ColorGrade({
+        temperature: 0.06,
+        tint: 0.008,
+        saturation: 1.08,
+        contrast: 1.05,
+        lift: [0.012, 0.008, 0.004],
+        gamma: [1.02, 1.0, 0.97],
+        gain: [1.02, 1.0, 0.96],
+      }),
+      Scene.Bloom({ intensity: 0.14, threshold: 1.2, knee: 0.55, radius: 0.5 }),
+    );
     // Capture the shipped renderer defaults from the live cursors so "no environment" can restore them exactly.
     const sunLight = world.entity(sunEntity).get(Scene.DirectionalLight);
     const ambient = world.entity(skyEntity).get(Scene.Ambient);
@@ -2838,7 +2857,7 @@ export function OneGameWorldLab() {
     );
 
   return (
-    <main className="relative min-h-dvh overflow-x-hidden bg-night" data-testid="one-game-world-lab">
+    <main className="hm-world relative min-h-dvh overflow-x-hidden bg-night" data-testid="one-game-world-lab">
       <Scene.View
         cameras={camera}
         onError={(error) => setViewError(error.message)}
@@ -2863,7 +2882,7 @@ export function OneGameWorldLab() {
         style={{ position: "fixed", inset: 0 }}
         world={world}
       />
-      <AtmosphereOverlay environment={environment} />
+      <AtmosphereOverlay environment={environment} lowPower={lowPower} />
 
       {wideLayout ? (
         <DesktopHud
